@@ -12,7 +12,7 @@ const BYTES_PER_TOKEN = 4;
 
 /**
  * Why an attempt cannot work yet, or null (docs/model.md, "The queue"): what the Governor can see without leaving itself. A tool run (`act`) needs no model and
- * no credential. Nothing is stored; a fixed file or secret is seen on the next look.
+ * no credential; a check that runs verifications needs the projects' credentials and no model. Nothing is stored; a fixed file or secret is seen on the next look.
  */
 export function unready(gov: Gov, attempt: AttemptRow, snapshot: Parameters<typeof manifestOf>[1]): Extract<Wait, { kind: "unready" }> | null {
   const problem = (what: Extract<Wait, { kind: "unready" }>["problem"], name = ""): Extract<Wait, { kind: "unready" }> => ({ kind: "unready", problem: what, name });
@@ -20,6 +20,14 @@ export function unready(gov: Gov, attempt: AttemptRow, snapshot: Parameters<type
   const manifest = manifestOf(gov, snapshot);
   const agent = manifest.agents[attempt.agent];
   if (!agent) return null;
+  const credential = (): Extract<Wait, { kind: "unready" }> | null => {
+    for (const project of manifest.projects) {
+      const named = credentialOf(manifest, project);
+      if (named && !hasSecret(gov, attempt.workspace_id, secretName(named))) return problem("credential", secretName(named));
+    }
+    return null;
+  };
+  if (payloadOf(attempt).verify) return credential();
   const { models, from } = modelsOf(gov, attempt.workspace_id, manifest);
   if (models.length === 0) return problem("no-model");
   const holder = from?.id ?? attempt.workspace_id;
@@ -27,10 +35,8 @@ export function unready(gov: Gov, attempt: AttemptRow, snapshot: Parameters<type
   if (keyless.length === models.length) return problem("model-key", keyless[0]?.name ?? "");
   const routes = routesOf(gov, attempt.workspace_id, manifest, agent.model);
   if (!agent.engine.some((engine) => speaks(engine, routes))) return problem("engine-model", attempt.agent);
-  for (const project of manifest.projects) {
-    const credential = credentialOf(manifest, project);
-    if (credential && !hasSecret(gov, attempt.workspace_id, secretName(credential))) return problem("credential", secretName(credential));
-  }
+  const missing = credential();
+  if (missing) return missing;
   const routed = models.find((model) => model.name === agent.model) ?? models[0];
   const window = (routed?.context_tokens ?? MODEL_DEFAULTS.context_tokens) * (routed?.compact_at ?? MODEL_DEFAULTS.compact_at);
   if (agent.prompt.bytes / BYTES_PER_TOKEN > window) return problem("prompt", attempt.agent);

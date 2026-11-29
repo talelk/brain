@@ -85,6 +85,10 @@ export interface WorkingCopy {
   changed(signal?: AbortSignal): Promise<string[]>;
   /** The files, as `<project>/<path>`, left with conflict markers by merging what the attempt starts from. */
   readonly conflicts: readonly string[];
+  /** Notes what each project holds now, once it is set up: what differs from it later is what this run changed. */
+  begin(signal?: AbortSignal): Promise<void>;
+  /** The projects this run has changed since `begin`, as of the last push. */
+  touched(): string[];
 }
 
 export interface WorkingCopyRequest {
@@ -257,6 +261,9 @@ export async function prepareWorkingCopy(request: WorkingCopyRequest): Promise<W
   for (const copy of copies) conflicts.push(...await mergeStates(request, copy, inherited.get(copy.name) ?? []));
   /** The state commit of each project at the tree last pushed: asking again for an unchanged tree makes no new commit. */
   const pushedAt = new Map<string, { tree: string; commit: string }>();
+  /** The tree of each project at `begin`, and the projects pushed with another since. */
+  const started = new Map<string, string>();
+  const touched = new Set<string>();
   return {
     root,
     conflicts,
@@ -281,6 +288,8 @@ export async function prepareWorkingCopy(request: WorkingCopyRequest): Promise<W
       }
       return lines;
     },
+    begin: async (signal) => { for (const copy of copies) started.set(copy.name, (await snapshot(request.attemptDir, copy, signal)).tree); },
+    touched: () => [...touched],
     trees: async (signal) => {
       const lines: string[] = [];
       for (const copy of copies) lines.push(`${copy.name} ${(await snapshot(request.attemptDir, copy, signal)).tree}`);
@@ -290,6 +299,7 @@ export async function prepareWorkingCopy(request: WorkingCopyRequest): Promise<W
       const pushed: Record<string, string> = {};
       for (const copy of copies) {
         const { tree, env } = await snapshot(request.attemptDir, copy, signal);
+        if (started.has(copy.name) && started.get(copy.name) !== tree) touched.add(copy.name);
         const baseTree = await git(["-C", copy.mirror, "rev-parse", `${copy.base}^{tree}`], { signal });
         if (tree === baseTree.text) continue;
         const known = pushedAt.get(copy.name);

@@ -22,7 +22,7 @@ const greet = {
     "tools/greet.send/tool.toml": 'description = "Sends a greeting."\neffect = "write"\nnetwork = ["api.example.test"]\nsecrets = ["greet"]\n',
     "tools/greet.send/run.sh": "#!/bin/sh\necho '{}'\n",
     "tools/greet.send/test.sh": "#!/bin/sh\necho 'greet.send: ok'\n",
-    "plays/greet.toml": 'title = "Greet"\n[[step]]\nid = "do"\nagent = "greeter"\ngoal = "Greet."\n',
+    "plays/greet.toml": 'title = "Greet"\n[[step]]\nid = "do"\nagent = "greeter"\ngoal = "Greet."\nverify = [{ command = "./said-hello.sh" }, { file = "greeting.md" }]\n',
   }),
   "packs/greet/.hidden": "left out",
   "README.md": "# Packs\n",
@@ -66,6 +66,8 @@ describe("importing a pack", () => {
     const imported = await bring();
     expect(imported).toEqual({
       name: "greet", commit: first, requires: ["base"], replaces: [], agents: ["greeter"], plays: ["greet"], skills: [],
+      // What the pack runs to verify work is code an admin reads before taking it.
+      commands: [{ play: "greet", command: "./said-hello.sh" }],
       tools: [{ name: "greet.send", effect: "write", network: ["api.example.test"], secrets: ["greet"] }],
     });
     const files = (await harness.admin.query("workspace.files", { workspaceId: platformId })).files.map((file) => file.path).filter((path) => path.startsWith("packs/greet/"));

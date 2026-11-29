@@ -1,4 +1,4 @@
-import type { JobOffer, JsonValue, OfferToolCall } from "@brain/contracts";
+import type { JobOffer, JsonValue, OfferToolCall, Outcome, VerificationRow } from "@brain/contracts";
 
 /**
  * The task text of an attempt: everything of the offer the agent is to know, in one text with the same headings every time. The agent's
@@ -12,8 +12,15 @@ export interface AttemptPaths { readonly work?: string; readonly out: string; /*
 export interface ReviewPatch { readonly path?: string; readonly inline?: string }
 
 /** The final-answer formats of the kinds that must end with JSON (packs/README.md, "Final-answer formats"). Brain states them: no prompt has to. */
-export const PLAN_SHAPE = '{"summary": "string", "tasks": [{"title": "string", "goal": "string", "agent": "string", "after": ["title of an earlier task"], "needs": ["a tool the task calls, or files.write"]}]}';
+const PLANNED_TASKS = '"tasks": [{"title": "string", "goal": "string", "agent": "string", "after": ["title of an earlier task"], "needs": ["a tool the task calls, or files.write"]}]';
+export const PLAN_SHAPE = `{"summary": "string", ${PLANNED_TASKS}}`;
+/** The plan of a goal that does not say yet what done means: the planner may say it. */
+export const PLAN_OUTCOME_SHAPE = `{"summary": "string", "outcome": {"acceptance": ["what must be true when the goal is done"], "constraints": ["what must hold while it is worked on"], "deliverables": ["the name of a file the goal leaves in /out"]}, ${PLANNED_TASKS}}`;
 export const CHECK_SHAPE = '{"pass": true, "score": 0.9, "findings": "string"}';
+/** The check of a whole goal also says what it found of each criterion, and what it could not settle. */
+export const GOAL_CHECK_SHAPE = '{"pass": true, "score": 0.9, "findings": "string", "criteria": [{"id": "c1", "status": "met | unmet | unknown | na", "evidence": "string"}], "uncertainty": ["string"]}';
+/** Whether the planner is asked what done means: not when the goal says it already, and not for a follow-up. */
+export const asksOutcome = (offer: JobOffer): boolean => offer.kind === "plan" && !offer.context.outcome && !offer.task.followUp;
 export const JUDGE_SHAPE = '{"keep": "<the attempt id of the one candidate to keep>", "findings": "string"}';
 
 const RESULT_CHARS = 12_000;
@@ -64,7 +71,10 @@ export const SCHEMA_LEAD = "matching this JSON Schema:";
 /** What the attempt's last reply must be, when Brain reads it: a plan, a verdict, a judgement, or a step's declared result. */
 function finalAnswer(offer: JobOffer): string | undefined {
   const json = "Reply with one JSON object and nothing else, no code fence:";
-  if (offer.kind === "plan") return `${json}\n${PLAN_SHAPE}\n"after" holds titles of earlier tasks of the list, [] when a task waits for none.`;
+  const after = '"after" holds titles of earlier tasks of the list, [] when a task waits for none.';
+  if (asksOutcome(offer)) return `${json}\n${PLAN_OUTCOME_SHAPE}\n${after}\n"outcome" says what done means for the goal as a whole: at most 12 acceptance criteria, each one a claim that can be judged true or false from the results and the files. When it has any, or deliverables, the goal is checked against it once its tasks are done. Leave it out when the checks of the tasks are enough.`;
+  if (offer.kind === "plan") return `${json}\n${PLAN_SHAPE}\n${after}`;
+  if (offer.kind === "check" && offer.task.goalCheck) return `${json}\n${GOAL_CHECK_SHAPE}\n"pass", "score" and "findings" are always there, "score" from 0 to 1, and "criteria" holds every criterion above, by its id. "uncertainty" is [] when nothing is left open.`;
   if (offer.kind === "check") return `${json}\n${CHECK_SHAPE}\nAll three are always there. "score" is from 0 to 1.`;
   if (offer.kind === "judge") return `Keep exactly one candidate. ${json}\n${JUDGE_SHAPE}`;
   if (offer.kind !== "work" || !offer.task.outputSchema) return undefined;
@@ -74,6 +84,31 @@ function finalAnswer(offer: JobOffer): string | undefined {
 /** Whether the commands this agent runs may call the model themselves (docs/model.md, "An agent"). */
 export const modelCommands = (offer: JobOffer): boolean => offer.agent.modelInCommands && offer.agent.native === "all";
 const MODEL_IN_COMMANDS = "# The model, from a command\nA command you run may call the model itself, to run code that needs one (an agent of the project on its test cases). The environment holds `BRAIN_MODEL_URL`, `BRAIN_MODEL_TOKEN`, `BRAIN_MODEL_NAME` and `BRAIN_MODEL_API`. With `BRAIN_MODEL_API` equal to `openai-compatible`, POST to `$BRAIN_MODEL_URL/chat/completions`; with `anthropic`, POST to `$BRAIN_MODEL_URL/messages`. Send `Authorization: Bearer $BRAIN_MODEL_TOKEN` and the model `$BRAIN_MODEL_NAME`. These calls count against your token and spend limits, and are refused from 80% of either: what is left is for your answer, which says what could not run. The token ends with this attempt; never print it or write it to a file.";
+
+const bullets = (lines: ReadonlyArray<string>): string => lines.map((line) => `- ${line.replace(/\s+/gu, " ")}`).join("\n");
+
+/**
+ * What done means for the goal (docs/model.md, "What done means"): its constraints, which every attempt holds; its criteria, for whoever
+ * plans or checks; and the files it leaves.
+ */
+function doneMeans(offer: JobOffer, outcome: Outcome): string | undefined {
+  const { kind, task } = offer;
+  const criteria = outcome.acceptance.map((criterion) => `${criterion.id}: ${criterion.text}`);
+  const parts = [
+    ...(outcome.constraints.length > 0 ? [`## Constraints: they hold in everything you do\n${bullets(outcome.constraints)}`] : []),
+    ...(criteria.length === 0 ? [] : task.goalCheck
+      ? [`## Acceptance criteria: judge every one\n${bullets(criteria)}\nYou check the goal as a whole, over the results its tasks were accepted with. Of each criterion say met, unmet, unknown (what you can read does not settle it) or na (it does not apply), with the evidence you read. One unmet criterion fails the goal; the findings say what is missing, so that tasks can be planned for it.`]
+      : kind === "plan" ? [`## Acceptance criteria\nThe goal is checked against these once its tasks are done: plan so that each is met and shown.\n${bullets(criteria)}`]
+        : kind === "check" || kind === "judge" ? [`## Acceptance criteria of the goal as a whole\nThey are judged once all its tasks are done: judge the goal of this task, not these.\n${bullets(criteria)}`] : []),
+    ...(outcome.deliverables.length > 0 ? [`## Files the goal leaves in /out\nUnder exactly these names, by whichever task makes each.\n${bullets(outcome.deliverables)}`] : []),
+  ];
+  return parts.length === 0 ? undefined : `# What done means\n${parts.join("\n")}`;
+}
+
+const verifiedPart = (rows: ReadonlyArray<VerificationRow>): string =>
+  `# Already verified by Brain\nThese were looked up or run on the work itself. Do not redo them; judge what they do not show.\n${rows.map((row) => `- ${row.pass ? "passed" : "FAILED"}: ${row.kind} ${row.name}${row.tail ? `\n\n\`\`\`\n${row.tail}\n\`\`\`` : ""}`).join("\n")}`;
+
+const FOLLOW_UP = "# A follow-up plan\nThe tasks whose results are above are done. The goal was then checked against what done means and does not meet it yet: the findings say what is missing. Plan only the tasks that close those gaps, with titles no earlier task has. Each starts from what the done tasks changed.";
 
 /** What a run that goes on from a save point was given back. */
 export interface Restored {
@@ -98,12 +133,14 @@ function restoredParts(restored: Restored, handoff: string): string[] {
 /** What a reopened session is told: that it was interrupted, what stands, and what has happened since. */
 export function resumeNote(offer: JobOffer, paths: AttemptPaths, restored: Restored): string {
   const { findings } = offer.task;
-  const { answers } = offer.context;
+  const { answers, outcome } = offer.context;
+  const means = outcome ? doneMeans(offer, outcome) : undefined;
   return [
     "This session was reopened from where it was last saved: it was interrupted, or something happened since. Go on with the same task.",
     `${paths.work && offer.projects.length > 0 ? `The working copy (${paths.work}) and ${paths.out}` : paths.out} hold what was saved. The files may be ahead of what you remember (look at \`git status\` in a project before you edit it), and the last things you did may be missing from this session: check the record below before you repeat anything. ${DO_NOT_REPEAT}`,
     ...(findings.length > 0 ? [`# Findings so far\n${findings.map((finding, index) => `${index + 1}. ${finding}`).join("\n")}`] : []),
-    // What may be new since the session was saved: results of the tasks this one waits for, the shared board and the answers.
+    // What may be new since the session was saved: what done means, results of the tasks this one waits for, the shared board and the answers.
+    ...(means ? [means] : []),
     ...(offer.context.results.length > 0 ? [waitedFor(offer.context.results)] : []),
     ...(offer.context.notes.length > 0 ? [board(offer.context.notes)] : []),
     ...(answers.length > 0 ? [answered(answers)] : []),
@@ -119,10 +156,14 @@ const answered = (answers: JobOffer["context"]["answers"]): string => `# Answers
 export function composeTask(offer: JobOffer, paths: AttemptPaths, patches: ReadonlyMap<string, ReviewPatch> = new Map(), files?: ReadonlyMap<string, ReviewPatch>, restored?: Restored): string {
   const { task, context, kind } = offer;
   const parts: string[] = [`[${kind} attempt, round ${task.round}]`, `# Goal\n${task.title}\n\n${task.goal}`];
+  const means = context.outcome ? doneMeans(offer, context.outcome) : undefined;
+  if (means) parts.push(means);
   if (task.findings.length > 0) parts.push(`# Findings of earlier rounds\nThis is round ${task.round}. Earlier checks of this task found the following; each point must be dealt with.\n${task.findings.map((finding, index) => `${index + 1}. ${finding}`).join("\n")}`);
   if (context.results.length > 0) parts.push(waitedFor(context.results));
   if (context.notes.length > 0) parts.push(board(context.notes));
   if (context.answers.length > 0) parts.push(answered(context.answers));
+  if (task.followUp) parts.push(FOLLOW_UP);
+  if (context.verification && context.verification.length > 0) parts.push(verifiedPart(context.verification));
   if (offer.resume && restored) parts.push([`# Earlier work on this task\nThis task was worked on before and did not finish; you go on from there in a new session. The working copy and ${paths.out} hold what was saved. Continue: do not start over, and verify what you rely on. ${DO_NOT_REPEAT}`, ...restoredParts(restored, offer.resume.handoff)].join("\n\n"));
   const { agents, tools, plays } = context.catalog;
   if (agents.length + tools.length + plays.length > 0) {
@@ -130,11 +171,13 @@ export function composeTask(offer: JobOffer, paths: AttemptPaths, patches: Reado
   }
   if (context.review && context.review.length > 0) {
     const candidate = kind === "judge";
-    parts.push(`# ${candidate ? "The candidates" : "What to check"}\n${context.review.map((entry) => {
+    // A check of a whole goal reads many results: each is given its share of the room.
+    const room = task.goalCheck ? Math.max(1500, Math.floor(60_000 / context.review.length)) : RESULT_CHARS;
+    parts.push(`# ${candidate ? "The candidates" : task.goalCheck ? "What the goal's tasks came to" : "What to check"}\n${context.review.map((entry) => {
       const patch = patches.get(entry.attemptId);
       const diff = patch?.path ? `The changes to the working copy are in the patch file ${patch.path}; read it.` : patch?.inline ? `The changes to the working copy:\n${patch.inline}` : "The working copy was not changed.";
       const kept = entry.files.length === 0 ? "" : `\n### Files kept as results\n${entry.files.map((file) => { const shown = files?.get(`${entry.attemptId}/${file.name}`); return `- ${file.name} (${file.bytes} bytes)${shown?.path ? `: read it at ${shown.path}` : shown?.inline ? `:\n${shown.inline}` : ""}`; }).join("\n")}`;
-      return `## ${candidate ? "Candidate" : "Result"} ${entry.attemptId} (by agent ${entry.agent})\n### Result\n${cut(entry.result, RESULT_CHARS)}\n### Recorded tool calls\n${toolCalls(entry.toolCalls)}\n### Changes\n${diff}${kept}`;
+      return `## ${candidate ? "Candidate" : "Result"} ${entry.attemptId} (by agent ${entry.agent})\n### Result\n${cut(entry.result, room)}\n### Recorded tool calls\n${toolCalls(entry.toolCalls)}\n### Changes\n${diff}${kept}`;
     }).join("\n\n")}`);
   }
   parts.push(environment(paths, offer.projects.length, reachable(offer)));

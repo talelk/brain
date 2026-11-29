@@ -14,7 +14,8 @@
     "./engines": "./src/engines.ts",
     "./validate": "./src/validate.ts",
     "./media": "./src/media.ts",
-    "./okf": "./src/okf.ts"
+    "./okf": "./src/okf.ts",
+    "./outcome": "./src/outcome.ts"
   },
   "dependencies": {
     "ajv": "8.20.0",

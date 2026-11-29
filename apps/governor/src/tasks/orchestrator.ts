@@ -1,4 +1,4 @@
-import { ATTEMPT_COMPLETED_EVENT, BrainError, MAX_ATTEMPTS, type Actor, type AttemptFailure, type JsonValue, type LimitHit, type TaskNeed } from "@brain/contracts";
+import { ATTEMPT_COMPLETED_EVENT, BrainError, hasGoalCheck, MAX_ATTEMPTS, type Actor, type AttemptFailure, type JsonValue, type LimitHit, type Outcome, type TaskNeed, type VerificationRow } from "@brain/contracts";
 import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { expireApprovals } from "../trust/approvals";
@@ -10,12 +10,14 @@ import { expireCheckpoints, holdBudgets, holdForCheckpoint } from "./checkpoint"
 import { closeHealed, healFailed } from "./heal";
 import { judgeSlice, roundSpent, slicesSpent } from "./slices";
 import { closeSuperseded } from "./superseded";
-import { afterCheck, missingMemory, blockedReason, claimedFiles, unkeptClaim, afterPersonCheck, afterWork, checkerOf, doers, groupOutcome, promote, readJudgement, readPlan, readVerdict, passes, renderGoal, recoveryOf, ANSWER_TRIES, SKIPPED, type RecoveryHistory, type WorkFacts, type WorkState } from "./decide";
+import { afterCheck, missingMemory, blockedReason, claimedFiles, unkeptClaim, afterPersonCheck, afterWork, checkerOf, doers, groupOutcome, promote, readJudgement, readPlan, readVerdict, passes, renderGoal, recoveryOf, judgeGoal, readRows, repeats, unchanged, verificationFindings, ANSWER_TRIES, SKIPPED, type RecoveryHistory, type Verdict, type WorkFacts, type WorkState } from "./decide";
 import { advanceReconcile, endCalls, openCalls, resolveUnknown, settledBy } from "./reconcile";
 import {
-  ACTIVE_ATTEMPT, agentCapsOf, agentsOf, attemptOf, carried, createPlanned, failureOf, insertTask, json, needOf, payloadOf, queueAttempt, scopeOf, setState, settingsOf, stepOf, taskOf, TERMINAL,
+  ACTIVE_ATTEMPT, agentCapsOf, agentsOf, attemptOf, carried, createPlanned, failureOf, insertTask, json, needOf, payloadOf, queueAttempt, scopeOf, setState, settingsOf, stepOf, taskOf, TERMINAL, writeOutcome,
   type AttemptRow, type TaskRow,
 } from "./store";
+import { acceptedOfGoal, deliverableRows, deliverablesOf, lastCheck, outcomeOfGoal, outcomeView } from "./outcome";
+import { verificationOf } from "./verify";
 
 /**
  * The orchestrator (docs/architecture.md section 5): it reads the facts, asks `decide.ts` what follows, and writes that. `settle` runs
@@ -24,6 +26,11 @@ import {
 
 /** How many times a plan that cannot be used is made again before the goal fails. */
 const REPLANS = 2;
+/** The agent that checks a goal as a whole. */
+const GOAL_CHECKER = "checker";
+const PLANNER = "planner";
+/** A goal whose work is that of its sub-tasks: what is checked as a whole. */
+const isGroupGoal = (task: TaskRow): boolean => task.parent_id === null && task.agent === null;
 
 const undone = "SELECT 1 FROM task_deps d JOIN tasks t ON t.id = d.waits_for WHERE d.task_id=? AND t.state != 'done' LIMIT 1";
 const brokenChild = "SELECT id FROM tasks WHERE parent_id=? AND state IN ('failed','stopped') ORDER BY position LIMIT 1";
@@ -91,10 +98,64 @@ function followSubtasks(gov: Gov, task: TaskRow): boolean {
   if (children.length === 0 && activeAttempts(gov, task.id) > 0) return false;
   const outcome = groupOutcome(children, task.for_each !== null);
   if (outcome.state === "done" && advanceReconcile(gov, task)) return false;
-  if (outcome.state === "done") setState(gov, task, "done", { result: outcome.result });
+  if (outcome.state === "done") {
+    const contract = task.parent_id === null ? outcomeOfGoal(gov.db, task.id) : null;
+    if (contract && hasGoalCheck(contract)) return checkGoal(gov, task, contract, outcome.result);
+    setState(gov, task, "done", { result: outcome.result });
+  }
   else if (outcome.state === "needs_you" && (need?.kind !== "failed-subtask" || need.taskId !== outcome.need.taskId)) setState(gov, task, "needs_you", { need: outcome.need });
   else if (outcome.state === "running" && task.state === "needs_you") setState(gov, task, "running");
   else return false;
+  return true;
+}
+
+/**
+ * A goal whose tasks are all done and whose outcome says what must hold is checked as a whole before it is done: its deliverables by code,
+ * then its criteria by the checker, over the results its tasks were accepted with. True when something changed.
+ */
+function checkGoal(gov: Gov, task: TaskRow, contract: Outcome, result: string): boolean {
+  if (lastCheck(gov.db, task.id, task.round)?.pass === 1) {
+    setState(gov, task, "done", { result });
+    return true;
+  }
+  if (activeAttempts(gov, task.id) > 0) {
+    // A sub-task that broke was tried again while the check still waited to run.
+    if (task.state !== "needs_you") return false;
+    setState(gov, task, "running");
+    return true;
+  }
+  const goal = setState(gov, task, "running", { result });
+  const accepted = acceptedOfGoal(gov.db, goal.id);
+  const rows = deliverableRows(deliverablesOf(gov.db, contract, accepted));
+  const missing = rows.filter((row) => !row.pass);
+  if (missing.length > 0) {
+    const findings = verificationFindings(rows);
+    recordBrainCheck(gov, goal, { attemptId: null, pass: false, findings, rows });
+    afterGoalFail(gov, goal, { pass: false, score: 0, findings }, unchanged);
+  } else if (contract.acceptance.length === 0) {
+    recordBrainCheck(gov, goal, { attemptId: null, pass: true, findings: verificationFindings(rows), rows });
+    finish(gov, goal);
+  } else {
+    // Never by an agent that did any of the work it would judge.
+    const agents = agentsOf(manifestOf(gov, goal.snapshot_digest));
+    const produced = accepted.some((id) => attemptOf(gov.db, id).agent === GOAL_CHECKER);
+    if (!agents.has(GOAL_CHECKER) || produced) needsPerson(gov, goal, { kind: "check", findings: "" });
+    else queueAttempt(gov, { task: goal, kind: "check", agent: GOAL_CHECKER, payload: { review: accepted, goal: { criteria: contract.acceptance }, ...(rows.length > 0 ? { verification: rows } : {}) } });
+  }
+  return true;
+}
+
+/** A goal that did not meet its outcome gets tasks for what is missing, until its rounds are used up or the check says the same again. */
+function afterGoalFail(gov: Gov, goal: TaskRow, verdict: Verdict, same: (previous: string | undefined, current: string) => boolean): void {
+  const decision = afterCheck({ maxRounds: goal.max_rounds, targetScore: null, approve: false, round: goal.round }, { ...verdict, pass: false }, previousFindings(gov, goal.id), same);
+  if (decision.next === "needs") needsPerson(gov, goal, decision.need);
+  else if (decision.next === "again" && !followUp(gov, goal, decision.round)) needsPerson(gov, goal, { kind: "check", findings: `${verdict.findings}\n\nThis workspace has no planner agent, so no task was added for it.` });
+}
+
+/** Queues the planner to add the tasks that close what a check of the goal found; false when the workspace has none. */
+function followUp(gov: Gov, goal: TaskRow, round: number, actor?: Actor): boolean {
+  if (!manifestOf(gov, goal.snapshot_digest).agents[PLANNER]) return false;
+  queueAttempt(gov, { task: setState(gov, goal, "running", { round }, actor), kind: "plan", agent: PLANNER, payload: { followUp: true } });
   return true;
 }
 
@@ -209,23 +270,58 @@ function passed(gov: Gov, task: TaskRow): void {
   else finish(gov, task);
 }
 
-function recordCheck(gov: Gov, task: TaskRow, check: { by: { kind: "agent" | "person"; id: string }; attemptId: string | null; pass: boolean; score: number | null; findings: string }, actor: Actor): void {
-  gov.db.prepare("INSERT INTO checks(task_id, round, by_kind, by_id, attempt_id, pass, score, findings, created_at_ms) VALUES (?,?,?,?,?,?,?,?,?)")
-    .run(task.id, task.round, check.by.kind, check.by.id, check.attemptId, check.pass ? 1 : 0, check.score, check.findings, gov.clock.nowMs());
-  append(gov.db, { type: "task.checked", workspaceId: task.workspace_id, subject: `task:${task.id}`, payload: { round: task.round, by: check.by, attemptId: check.attemptId, pass: check.pass, score: check.score }, actor });
+function recordCheck(gov: Gov, task: TaskRow, check: { by: { kind: "agent" | "person"; id: string }; attemptId: string | null; pass: boolean; score: number | null; findings: string }, actor: Actor, verified?: { readonly rows: readonly VerificationRow[]; readonly attempt?: string }): number {
+  const checkId = Number(gov.db.prepare("INSERT INTO checks(task_id, round, by_kind, by_id, attempt_id, pass, score, findings, created_at_ms) VALUES (?,?,?,?,?,?,?,?,?)")
+    .run(task.id, task.round, check.by.kind, check.by.id, check.attemptId, check.pass ? 1 : 0, check.score, check.findings, gov.clock.nowMs()).lastInsertRowid);
+  // What was verified is named here and what it printed is not: that stays with the attempt that ran it.
+  const proof = verified && verified.rows.length > 0 ? { checkId, verification: verified.rows.map(({ tail: _tail, ...row }) => row), ...(verified.attempt ? { verifyAttempt: verified.attempt } : {}) } : {};
+  append(gov.db, { type: "task.checked", workspaceId: task.workspace_id, subject: `task:${task.id}`, payload: { round: task.round, by: check.by, attemptId: check.attemptId, pass: check.pass, score: check.score, ...proof }, actor });
+  return checkId;
 }
 
-/** Takes an attempt's result as the task's and has it checked by something other than the agent that produced it. */
+/** A check Brain makes by code. It is recorded as Brain's, never as the agent whose work it looked at or whose sandbox it ran in. */
+function recordBrainCheck(gov: Gov, task: TaskRow, check: { attemptId: string | null; pass: boolean; findings: string; rows?: readonly VerificationRow[]; ranBy?: string }): void {
+  recordCheck(gov, task, { by: { kind: "agent", id: "brain" }, attemptId: check.attemptId, pass: check.pass, score: check.pass ? null : 0, findings: check.findings },
+    { kind: "agent", id: "brain", ...(check.attemptId ? { attemptId: check.attemptId } : {}) }, check.rows ? { rows: check.rows, ...(check.ranBy ? { attempt: check.ranBy } : {}) } : undefined);
+}
+
+/**
+ * Takes an attempt's result as the task's and has it checked, in this order: what code sees in the report and among the files kept, the
+ * step's and its projects' verifications run on the work, then someone other than the agent that produced it.
+ */
 function check(gov: Gov, task: TaskRow, work: AttemptRow): void {
   const settings = settingsOf(task);
   const held = setState(gov, task, "running", { result: work.result ?? "", output: json<JsonValue>(work.output_json) });
-  // Of several candidates a judge already kept this one; that judgement is its check unless the step also names a reviewer.
-  if (settings.candidates !== null && settings.reviewBy === null) return passed(gov, held);
+  const wanted = verificationOf(gov, held, work);
+  const verifies = wanted.files.length + wanted.items.length > 0;
+  // Of several candidates a judge already kept this one; that judgement is its check unless the step also names a reviewer or something to verify.
+  if (settings.candidates !== null && settings.reviewBy === null && !verifies) return passed(gov, held);
   const wrong = reportProblem(gov, task, work);
   if (wrong !== undefined) return refuseReport(gov, held, work, wrong);
-  const by = checkerOf(settings, work.agent, agentsOf(manifestOf(gov, task.snapshot_digest)));
-  if (by === null) needsPerson(gov, held, { kind: "check", findings: "" });
-  else queueAttempt(gov, { task: held, kind: "check", agent: by, payload: { review: [work.id] } });
+  if (!verifies) return review(gov, held, work);
+  // What only a run can show is run when every file asked for is there: a missing one fails the round without a runner.
+  if (wanted.items.length > 0 && wanted.files.every((row) => row.pass)) return void queueAttempt(gov, { task: held, kind: "check", agent: work.agent, payload: { review: [work.id], verify: wanted } });
+  afterVerification(gov, held, work, wanted.files);
+}
+
+/** Queues the reviewer of a result: the step's, else the `checker` agent, never the one that produced it; with neither, a person. */
+function review(gov: Gov, task: TaskRow, work: AttemptRow, verification?: readonly VerificationRow[]): void {
+  const by = checkerOf(settingsOf(task), work.agent, agentsOf(manifestOf(gov, task.snapshot_digest)));
+  if (by === null) needsPerson(gov, task, { kind: "check", findings: "" });
+  else queueAttempt(gov, { task, kind: "check", agent: by, payload: { review: [work.id], ...(verification ? { verification } : {}) } });
+}
+
+/**
+ * What follows once a work attempt was verified. Brain's check fails the round with no reviewer asked. When it passes it is the check of a
+ * step that names no reviewer; a step that names one has the reviewer, given what was verified, judge the rest.
+ */
+function afterVerification(gov: Gov, task: TaskRow, work: AttemptRow, rows: readonly VerificationRow[], ranBy?: string): void {
+  const pass = rows.every((row) => row.pass);
+  const findings = verificationFindings(rows);
+  recordBrainCheck(gov, task, { attemptId: work.id, pass, findings, rows, ...(ranBy ? { ranBy } : {}) });
+  if (!pass) decideAfterCheck(gov, task, { pass: false, score: 0, findings }, unchanged);
+  else if (settingsOf(task).reviewBy === null) passed(gov, task);
+  else review(gov, task, work, rows);
 }
 
 /** The work failed for good: where another run would not help, a person looks at it; else the task fails. */
@@ -290,27 +386,52 @@ function reportProblem(gov: Gov, task: TaskRow, work: AttemptRow): string | unde
 
 /** The check Brain makes itself: a report that is wrong in a way code can see goes back as a failed round, with the reason, and no reviewer is asked. */
 function refuseReport(gov: Gov, task: TaskRow, work: AttemptRow, findings: string): void {
-  recordCheck(gov, task, { by: { kind: "agent", id: "brain" }, attemptId: work.id, pass: false, score: 0, findings }, { kind: "agent", id: "brain", attemptId: work.id });
+  recordBrainCheck(gov, task, { attemptId: work.id, pass: false, findings });
   decideAfterCheck(gov, task, { pass: false, score: 0, findings });
 }
 
-function decideAfterCheck(gov: Gov, task: TaskRow, verdict: { readonly pass: boolean; readonly score: number | null; readonly findings: string }): void {
-  // The findings of the agent check before this one (this one is recorded already): a verdict that repeats it ends the rounds.
-  const before = (gov.db.prepare("SELECT findings FROM checks WHERE task_id=? AND pass=0 AND by_kind='agent' ORDER BY id DESC LIMIT 1 OFFSET 1").get(task.id) as { findings: string } | undefined)?.findings;
-  const decision = afterCheck({ ...settingsOf(task), round: task.round }, verdict, before);
+/** The findings of the failed agent check before the last one, which is recorded already: a verdict that repeats it ends the rounds. */
+const previousFindings = (gov: Gov, taskId: string): string | undefined =>
+  (gov.db.prepare("SELECT findings FROM checks WHERE task_id=? AND pass=0 AND by_kind='agent' ORDER BY id DESC LIMIT 1 OFFSET 1").get(taskId) as { findings: string } | undefined)?.findings;
+
+function decideAfterCheck(gov: Gov, task: TaskRow, verdict: Verdict, same: (previous: string | undefined, current: string) => boolean = repeats): void {
+  const decision = afterCheck({ ...settingsOf(task), round: task.round }, verdict, previousFindings(gov, task.id), same);
   if (decision.next === "done") finish(gov, task);
   else if (decision.next === "needs") needsPerson(gov, task, decision.need);
   else setState(gov, task, "ready", { round: decision.round });
 }
 
+/** A check that ran a step's verifications: its rows decide, as Brain's check. */
+function afterVerifyEnded(gov: Gov, task: TaskRow, attempt: AttemptRow): void {
+  const { verify, review: reviewed } = payloadOf(attempt);
+  if (attempt.state !== "succeeded") return needsPerson(gov, task, { kind: "check", findings: `The verification did not run: ${failureOf(attempt)?.detail ?? attempt.state}` });
+  const rows = readRows(verify!.items, json<JsonValue>(attempt.output_json));
+  afterVerification(gov, task, attemptOf(gov.db, reviewed![0] as string), [...verify!.files, ...rows], attempt.id);
+}
+
+const unread = (attempt: AttemptRow): string => (attempt.state === "succeeded" ? "The checker's answer could not be read as {pass, score, findings}." : `The check did not run: ${failureOf(attempt)?.detail ?? attempt.state}`);
+
+/** The checker's judgement of a whole goal: done, or tasks for what is missing. */
+function afterGoalCheckEnded(gov: Gov, task: TaskRow, attempt: AttemptRow): void {
+  const answer = attempt.state === "succeeded" ? readVerdict(attempt.result ?? "", json<JsonValue>(attempt.output_json)) : undefined;
+  if (!answer) return needsPerson(gov, task, { kind: "check", findings: unread(attempt) });
+  const verdict = judgeGoal(answer, payloadOf(attempt).goal?.criteria ?? []);
+  recordCheck(gov, task, { by: { kind: "agent", id: attempt.agent }, attemptId: null, pass: verdict.pass, score: verdict.score, findings: verdict.findings }, { kind: "agent", id: attempt.agent, attemptId: attempt.id });
+  if (verdict.pass) finish(gov, task);
+  else afterGoalFail(gov, task, verdict, repeats);
+}
+
 function afterCheckEnded(gov: Gov, task: TaskRow, attempt: AttemptRow): void {
+  const payload = payloadOf(attempt);
+  if (payload.verify) return afterVerifyEnded(gov, task, attempt);
+  if (payload.goal) return afterGoalCheckEnded(gov, task, attempt);
   const verdict = attempt.state === "succeeded" ? readVerdict(attempt.result ?? "", json<JsonValue>(attempt.output_json)) : undefined;
-  if (!verdict) {
-    return needsPerson(gov, task, { kind: "check", findings: attempt.state === "succeeded" ? "The checker's answer could not be read as {pass, score, findings}." : `The check did not run: ${failureOf(attempt)?.detail ?? attempt.state}` });
-  }
-  const pass = passes(verdict, task.target_score);
-  recordCheck(gov, task, { by: { kind: "agent", id: attempt.agent }, attemptId: payloadOf(attempt).review?.[0] ?? null, pass, score: verdict.score, findings: verdict.findings }, { kind: "agent", id: attempt.agent, attemptId: attempt.id });
-  decideAfterCheck(gov, task, verdict);
+  if (!verdict) return needsPerson(gov, task, { kind: "check", findings: unread(attempt) });
+  // A task's check judges the task: the goal's criteria are judged when the goal is checked, whatever a task's checker says of them.
+  const judged: Verdict = { pass: verdict.pass, score: verdict.score, findings: verdict.findings };
+  const pass = passes(judged, task.target_score);
+  recordCheck(gov, task, { by: { kind: "agent", id: attempt.agent }, attemptId: payload.review?.[0] ?? null, pass, score: judged.score, findings: judged.findings }, { kind: "agent", id: attempt.agent, attemptId: attempt.id });
+  decideAfterCheck(gov, task, judged);
 }
 
 function afterJudgeEnded(gov: Gov, task: TaskRow, attempt: AttemptRow): void {
@@ -322,7 +443,14 @@ function afterJudgeEnded(gov: Gov, task: TaskRow, attempt: AttemptRow): void {
 }
 
 function afterPlanEnded(gov: Gov, task: TaskRow, attempt: AttemptRow): void {
-  if (attempt.state !== "succeeded") return void setState(gov, task, "failed", { result: `The plan could not be made: ${failureOf(attempt)?.detail ?? attempt.state}` });
+  const more = payloadOf(attempt).followUp === true;
+  /** A goal whose work is done never fails because no more of it could be planned: a person looks at what the check found. */
+  const giveUpPlan = (why: string): void => {
+    if (!more) return void setState(gov, task, "failed", { result: why });
+    const found = (gov.db.prepare("SELECT findings FROM checks WHERE task_id=? AND pass=0 ORDER BY id DESC LIMIT 1").get(task.id) as { findings: string } | undefined)?.findings;
+    needsPerson(gov, task, { kind: "check", findings: `${found ?? ""}\n\nNo task was added for it. ${why}`.trim() });
+  };
+  if (attempt.state !== "succeeded") return giveUpPlan(`The plan could not be made: ${failureOf(attempt)?.detail ?? attempt.state}`);
   const manifest = manifestOf(gov, task.snapshot_digest);
   const read = readPlan(attempt.result ?? "", json<JsonValue>(attempt.output_json), agentCapsOf(manifest), Object.keys(manifest.tools));
   // A plan with more tasks than the goal may have is one that cannot be used.
@@ -330,14 +458,18 @@ function afterPlanEnded(gov: Gov, task: TaskRow, attempt: AttemptRow): void {
   const plan = capped ? { problem: capped.said } : read;
   if ("problem" in plan) {
     // A plan that cannot be used is made again, with the reason, before the goal fails: the planner can fix what a person would only be told.
-    const made = (gov.db.prepare("SELECT COUNT(*) AS n FROM attempts WHERE task_id=? AND kind='plan' AND state='succeeded'").get(task.id) as { n: number }).n;
+    const made = (gov.db.prepare("SELECT COUNT(*) AS n FROM attempts WHERE task_id=? AND kind='plan' AND round=? AND state='succeeded'").get(task.id, task.round) as { n: number }).n;
     if (made <= REPLANS) {
       gov.db.prepare("UPDATE attempts SET payload_json=json_set(payload_json, '$.refused', ?) WHERE id=?").run(plan.problem, attempt.id);
-      return void queueAttempt(gov, { task, kind: "plan", agent: attempt.agent, payload: {} });
+      return void queueAttempt(gov, { task, kind: "plan", agent: attempt.agent, payload: carried(payloadOf(attempt)) });
     }
-    return void setState(gov, task, "failed", { result: `The plan could not be used: ${plan.problem}` });
+    return giveUpPlan(`The plan could not be used: ${plan.problem}`);
   }
-  createPlanned(gov, { kind: "agent", id: attempt.agent, attemptId: attempt.id }, task, plan.tasks);
+  const planner: Actor = { kind: "agent", id: attempt.agent, attemptId: attempt.id };
+  // What done means, as the person or the Play said it, stands; the planner's is taken where nobody said.
+  if (!more && plan.outcome && !outcomeOfGoal(gov.db, task.id)) writeOutcome(gov, planner, task, plan.outcome);
+  const since = more ? (gov.db.prepare("SELECT id FROM tasks WHERE parent_id=? ORDER BY position").all(task.id) as Array<{ id: string }>).map((row) => row.id) : [];
+  createPlanned(gov, planner, task, plan.tasks, since);
   if (plan.summary !== "" || plan.moved.length > 0) gov.db.prepare("INSERT INTO notes(workspace_id, root_id, author, attempt_id, text, created_at_ms) VALUES (?,?,?,?,?,?)").run(task.workspace_id, task.root_id, attempt.agent, attempt.id, `Plan: ${plan.summary}${plan.moved.length > 0 ? ` Agents changed to fit what they can do: ${plan.moved.join("; ")}.` : ""}`, gov.clock.nowMs());
   if (manifest.limits.confirm_plans === "auto") setState(gov, task, "running");
   else needsPerson(gov, task, { kind: "confirm-plan" });
@@ -486,6 +618,7 @@ export function personCheck(gov: Gov, task: TaskRow, input: { pass: boolean; fin
     if (!resolveUnknown(gov, decision.callId, { happened: decision.happened, by: "person", name, ...(findings ? { findings } : {}) }, undefined, actor)) throw new BrainError("CONFLICT", "This call is settled already");
     return continueAfter(gov, task.id);
   }
+  if (need?.kind === "check" && isGroupGoal(task)) return personCheckedGoal(gov, task, input, actor);
   const kept = decision.next === "done" && decision.attemptId !== undefined ? attemptOf(gov.db, decision.attemptId) : undefined;
   const checked = kept?.id ?? (gov.db.prepare("SELECT attempt_id AS id FROM checks WHERE task_id=? AND round=? ORDER BY id DESC LIMIT 1").get(task.id, task.round) as { id: string | null } | undefined)?.id
     ?? workFacts(gov, task).latest.find((attempt) => attempt.state === "succeeded")?.id ?? null;
@@ -498,4 +631,24 @@ export function personCheck(gov: Gov, task: TaskRow, input: { pass: boolean; fin
     return void advanceReconcile(gov, taskOf(gov.db, task.id));
   }
   setState(gov, task, "done", accepted ? { result: accepted.result ?? "", output: json<JsonValue>(accepted.output_json) } : {}, actor);
+}
+
+/**
+ * A person's word on a goal that was checked as a whole. Accepting it is final; accepting one a check had not passed waives what was not
+ * shown to hold, and the record says which. Sending it back has the planner add tasks for their findings.
+ */
+function personCheckedGoal(gov: Gov, goal: TaskRow, input: { pass: boolean; findings: string }, actor: Actor): void {
+  const failed = gov.db.prepare("SELECT 1 FROM checks WHERE task_id=? AND round=? AND pass=0").get(goal.id, goal.round) !== undefined;
+  const view = outcomeView(gov.db, goal);
+  const checkId = recordCheck(gov, goal, { by: { kind: "person", id: actor.id }, attemptId: null, pass: input.pass, score: null, findings: input.findings }, actor);
+  if (!input.pass) {
+    if (!followUp(gov, goal, goal.round + 1, actor)) throw new BrainError("CONFLICT", "This workspace has no planner agent to add tasks: accept the goal or stop it");
+    return;
+  }
+  if (failed) {
+    const criteria = (view?.acceptance ?? []).filter((criterion) => criterion.state !== "met" && criterion.state !== "na").map((criterion) => criterion.text);
+    const deliverables = (view?.deliverables ?? []).filter((entry) => entry.file === null).map((entry) => entry.path);
+    append(gov.db, { type: "task.waived", workspaceId: goal.workspace_id, subject: `task:${goal.id}`, payload: { checkId, title: goal.title, criteria, deliverables }, actor });
+  }
+  finish(gov, setState(gov, goal, "running", {}, actor));
 }

@@ -72,6 +72,11 @@ _Avoid_: runner group, pool, label, tag, zone
 person typed.
 _Avoid_: mission, work item, card, ticket, bead
 
+**Outcome**: What must be true when a goal is done: its acceptance criteria, what holds while
+it is worked on, and the files it leaves in `/out`. Part of the goal, said by a person, a Play or the
+planner; the goal is checked against it.
+_Avoid_: contract, objective, definition of done, success criteria, target
+
 **Attempt**: One run of a task on a runner. A long task's work is a chain of attempts: a
 **slice** is one that ran its time and handed on, and an attempt that ends on purpose, its work
 unfinished (a wait, a slice, a stopping runner), **yields**.
@@ -91,7 +96,7 @@ is set and what is used.
 _Avoid_: quota, budget (a budget is the complexity budget; `[budget]` is only the key a Play writes its goal limits under)
 
 **Check**: The judgement of a task's result by something other than the agent that
-produced it: another agent, or a person.
+produced it: Brain's own code (what it can look up or run), another agent, or a person.
 _Avoid_: verdict, evaluation, validation, review (a review is one kind of check)
 
 **Approval**: A person's yes or no to one exact tool call with an effect, bound to what

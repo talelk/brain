@@ -98,6 +98,9 @@ function unifiedDiff(path: string, before: string | undefined, after: string): s
 
 // --- asking ---
 
+/** What a Play says proves its work: a fix that could change it could make any failure pass, or run a command of its own. */
+const proofOf = (play: SnapshotManifest["plays"][string] | undefined): JsonValue => (play ? { outcome: play.outcome ?? null, verify: Object.fromEntries(play.step.filter((step) => step.verify?.length).map((step) => [step.id, step.verify])) } as unknown as JsonValue : { outcome: null, verify: {} });
+
 /**
  * Checks a proposal before a person is asked: it is a heal task's own failed task, one proposal at a time, only files a heal may change, and the workspace
  * stays valid. Returns the diff to show (stored under its digest) and the commit the diff was made on; refuses in words the healer can act on.
@@ -148,6 +151,7 @@ export async function planFix(gov: Gov, attempt: AttemptRow, task: TaskRow, rowI
   }
   for (const name of new Set([...Object.keys(manifest.plays), ...Object.keys(active.plays)])) {
     if (differs(manifest.plays[name]?.budget, active.plays[name]?.budget)) throw new ToolRefusal(`A fix does not change what a goal may use: the [budget] of the Play ${name} is decided by an admin`);
+    if (differs(proofOf(manifest.plays[name]), proofOf(active.plays[name]))) throw new ToolRefusal(`A fix does not change what proves a goal done: the [outcome] and the verify of the steps of the Play ${name} are decided by an admin`);
   }
   if (failed?.agent && !manifest.agents[failed.agent]) throw new ToolRefusal(`The change removes the agent ${failed.agent}, which the failed task needs`);
   const parts: string[] = [];

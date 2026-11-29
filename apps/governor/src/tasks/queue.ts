@@ -9,7 +9,7 @@ import { capOf, COST, microUsd, overCap, spentToday } from "../trust/usage";
 import { activeManifest, manifestOf } from "../workspace/store";
 import { exhausted, goalOf, type Goal } from "./budget";
 import { reconcileWait } from "./reconcile";
-import { ACTIVE_ATTEMPT, needOf, payloadOf, taskOf, type AttemptRow, type TaskRow } from "./store";
+import { ACTIVE_ATTEMPT, needOf, payloadOf, taskOf, usesModel, type AttemptRow, type TaskRow } from "./store";
 
 /**
  * The queue (docs/model.md, "The queue"): the one order in which queued attempts start, the reasons they have not, and what a person sees of it.
@@ -110,8 +110,8 @@ export function blockOf(gov: Gov, entry: Entry, at: Standing): Wait | null {
   }
   const cannot = unready(gov, attempt, task.snapshot_digest);
   if (cannot) return cannot;
-  // An approved call uses no model: the person who approved it has decided that it happens.
-  const goal = attempt.kind === "act" ? null : goalOf(gov, task, at.now, at.goals);
+  // What calls no model waits for no budget: an approved call, which the person who approved it decided happens, and verifications.
+  const goal = usesModel(attempt) ? goalOf(gov, task, at.now, at.goals) : null;
   const spent = goal && exhausted(goal, goal.held);
   if (spent) return { kind: "goal-budget", limit: spent.name, value: spent.value, used: spent.used };
   const held = at.running.get(attempt.workspace_id) ?? new Set<string>();
@@ -120,7 +120,7 @@ export function blockOf(gov: Gov, entry: Entry, at: Standing): Wait | null {
   const agent = manifestOf(gov, task.snapshot_digest).agents[attempt.agent];
   // What it would hold of the day: what its agent may spend, and for one with no spend limit the least it is given to hold.
   const reserve = microUsd(agent?.limits.spend_usd ?? 0) || Math.min(GOAL_FLOORS.microUsd, capOf(manifest));
-  if (attempt.kind !== "act" && overCap(gov, attempt.workspace_id, manifest, reserve)) {
+  if (usesModel(attempt) && overCap(gov, attempt.workspace_id, manifest, reserve)) {
     return { kind: "daily-cap", spentMicroUsd: spentToday(gov, attempt.workspace_id), capMicroUsd: microUsd(manifest.limits.daily_spend_usd), until: nextUtcDay(at.now) };
   }
   return null;

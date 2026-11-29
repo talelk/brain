@@ -1,4 +1,4 @@
-import type { ApprovalState, AttemptEventBody, BrainToolResponse, JobOffer, JsonValue, OfferTool, ReportedOutcome } from "@brain/contracts";
+import { expectHolds, VERIFY_TAIL_CHARS, type ApprovalState, type AttemptEventBody, type BrainToolResponse, type JobOffer, type JsonValue, type OfferTool, type ReportedOutcome, type VerificationRow, type VerifyItem } from "@brain/contracts";
 import { schemaProblem } from "@brain/contracts/validate";
 import { isJsonObject } from "../engines/json-reply";
 import { boundedToolText } from "../engines/tool-calls";
@@ -145,6 +145,26 @@ export class ToolCalls {
     emit({ kind: "tool.result", callId: act.callId, outcome: result.outcome, output: result.output });
     await this.deps.delivered();
     return result;
+  }
+
+  /** A `read` tool run to verify work: no model asked for it and no person approves it. It passes when it succeeds and says what `expect` asks. */
+  async verify(item: Extract<VerifyItem, { kind: "tool" }>): Promise<VerificationRow> {
+    const { offer, emit } = this.deps;
+    const callId = `${offer.attemptId}-f${offer.fence}-call-${++this.sequence}`;
+    const tool = offer.tools.find((candidate) => candidate.name === item.tool && candidate.effect === "read" && candidate.runs !== "brain");
+    emit({ kind: "tool.call", callId, tool: item.tool, effect: "read", input: item.input });
+    let result: CallResult;
+    try {
+      const problem = tool ? this.inputProblem(tool, item.input) : "it is not a read tool this runner may run";
+      result = problem || !tool ? failed(`The check cannot be run: ${problem}`) : ran(await this.perform(tool, callId, item.input, this.deps.signal));
+    } catch (error) {
+      if (isLeaseLost(error)) this.deps.leaseLost();
+      result = failed(`The check could not be carried out: ${error instanceof Error ? error.message.slice(0, 300) : "unknown error"}`);
+    }
+    emit({ kind: "tool.result", callId, outcome: result.outcome, output: result.output });
+    const pass = result.outcome === "succeeded" && (item.expect === undefined || expectHolds(item.expect, result.output));
+    const said = typeof result.output === "string" ? result.output : JSON.stringify(result.output);
+    return { kind: "tool", name: item.name, pass, tail: `${pass || item.expect === undefined || result.outcome !== "succeeded" ? "" : `Expected ${item.expect}\n`}${said.slice(-VERIFY_TAIL_CHARS)}` };
   }
 
   /** Runs a script tool or a host command now. */

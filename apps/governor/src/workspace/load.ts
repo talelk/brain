@@ -1,7 +1,6 @@
 import {
   AgentFile, BRAIN_TOOLS, BrainFile, effectOf, fieldSchema, isIndexedDocument, MAX_INDEXED_BYTES, MemoryTranslation, isReserved, readConcept, PACK_MANIFEST, packContents, packPath, readPackManifest, parseRef, parseWhen, PLATFORM_PACK, PlayFile, splitPackRef, secretName, sha256Digest, splitTitle, templateRefs, ToolFile,
-  type Digest, type JsonSchema, type Language, type Problem, type Ref, type SnapshotManifest, type StepSpec,
-} from "@brain/contracts";
+  type Digest, type JsonSchema, type Language, type Problem, type Ref, type SnapshotManifest, type StepSpec, type VerifySpec } from "@brain/contracts";
 import { parse as parseToml } from "smol-toml";
 import type { z } from "zod";
 import { classifyPath, readPack, type Files } from "./files";
@@ -120,8 +119,25 @@ function resolvePacks(refs: readonly string[], packsDir: string, releasedDir: st
   return { order, pins: Object.fromEntries(Object.entries(inUse).filter(([name]) => state.has(name))) };
 }
 
-/** What is wrong with one Play: its steps, the agents they name and the values their templates refer to. */
-function playProblems(play: PlayFile, agents: ReadonlySet<string>): string[] {
+/** What of a workspace a Play's steps may name. */
+interface Named { readonly agents: ReadonlySet<string>; readonly tools: SnapshotManifest["tools"]; readonly projects: ReadonlySet<string> }
+
+/** What is wrong with a step's `verify` entry that names a tool: it must be a `read` tool a runner runs, given the inputs it takes. */
+function toolProblem(entry: VerifySpec, tools: Named["tools"]): string | undefined {
+  const tool = tools[entry.tool as string];
+  if (!tool) return `tool "${entry.tool}" does not exist`;
+  if (tool.effect !== "read" || tool.runs === "brain") return `"${entry.tool}" cannot verify: only a read tool that a runner runs can`;
+  const schema = tool.input_schema as { properties?: Readonly<Record<string, unknown>>; required?: readonly string[] };
+  const given = Object.keys(entry.with ?? {});
+  const unknown = given.find((name) => schema.properties && !(name in schema.properties));
+  if (unknown !== undefined) return `"${entry.tool}" takes no input "${unknown}"`;
+  const absent = (schema.required ?? []).find((name) => !given.includes(name));
+  return absent === undefined ? undefined : `"${entry.tool}" needs the input "${absent}": give it in with`;
+}
+
+/** What is wrong with one Play: its steps, the agents, tools and projects they name and the values their templates refer to. */
+function playProblems(play: PlayFile, named: Named): string[] {
+  const { agents } = named;
   const found: string[] = [];
   const inputNames = new Set(Object.keys(play.inputs));
   // A webhook delivery arrives as the input `delivery`.
@@ -171,6 +187,13 @@ function playProblems(play: PlayFile, agents: ReadonlySet<string>): string[] {
       else if (ref.kind === "input" && ref.path.length > 0 && ref.name !== "delivery" && play.inputs[ref.name]?.type !== "object") say(`${shown} reads a field of input "${ref.name}", which is not of type object`);
     };
     for (const { raw, ref } of templateRefs(step.goal ?? "")) checkRef(ref, raw);
+    for (const entry of step.verify ?? []) {
+      if (entry.project !== undefined && !named.projects.has(entry.project)) say(`verify names the project "${entry.project}", which this workspace does not have`);
+      const wrong = entry.tool === undefined ? undefined : toolProblem(entry, named.tools);
+      if (wrong !== undefined) say(`verify: ${wrong}`);
+      // A file and a tool's input may take the Play's values, of this step's own results too; a command never does.
+      for (const text of [entry.file, ...textsOf(entry.with ?? {})]) for (const { raw, ref } of templateRefs(text ?? "")) checkRef(ref, raw);
+    }
     if (step.when !== undefined) {
       const when = parseWhen(step.when);
       if (!when) say("when must be one comparison, such as steps.<id>.result.<field> == \"value\"");
@@ -193,8 +216,16 @@ function playProblems(play: PlayFile, agents: ReadonlySet<string>): string[] {
     }
     earlier.set(step.id, step);
   }
+  const outcome = play.outcome;
+  // What done means is known when the goal starts: only the Play's inputs can be filled into it.
+  for (const text of outcome ? [...outcome.acceptance, ...outcome.constraints, ...outcome.deliverables] : []) {
+    for (const { raw, ref } of templateRefs(text)) if (ref?.kind !== "input" || !inputNames.has(ref.name)) found.push(`outcome: ${raw} is not an input of this Play`);
+  }
   return found;
 }
+
+/** Every string inside a tool's input. */
+const textsOf = (value: unknown): string[] => (typeof value === "string" ? [value] : value !== null && typeof value === "object" ? Object.values(value).flatMap(textsOf) : []);
 
 /** What two schemas of inputs must share to be the same inputs: each name, its type and whether it is required. */
 const shapeOf = (schema: JsonSchema): string => {
@@ -342,7 +373,7 @@ export function loadWorkspace(workspace: Files, packsDir: string, releasedDir?: 
     const file = files.get(path) as LoadedFile;
     const play = readToml(PlayFile, file.bytes, shown(path), problems);
     if (!play) continue;
-    for (const message of playProblems(play, agentNames)) problems.push({ path: shown(path), message });
+    for (const message of playProblems(play, { agents: agentNames, tools, projects: new Set(brain.project.map((project) => project.name)) })) problems.push({ path: shown(path), message });
     plays[name] = { ...play, source: file.source };
   }
 

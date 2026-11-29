@@ -1,7 +1,7 @@
-import { MAX_ATTEMPTS, MAX_SLICES, type TaskNeed } from "@brain/contracts";
+import { expectHolds, MAX_ATTEMPTS, MAX_SLICES, parseExpect, type TaskNeed } from "@brain/contracts";
 import { describe, expect, it } from "vitest";
 import {
-  afterCheck, afterPersonCheck, afterWork, repeats, backoffMs, checkerOf, doers, forEachItems, groupOutcome, promote, readJudgement, readPlan, readVerdict, blockedReason, claimedFiles, missingMemory, unkeptClaim, renderGoal, resultObject, recoveryOf, whenHolds,
+  afterCheck, afterPersonCheck, afterWork, repeats, judgeGoal, passes, readRows, unchanged, verificationFindings, backoffMs, checkerOf, doers, forEachItems, groupOutcome, promote, readJudgement, readPlan, readVerdict, blockedReason, claimedFiles, missingMemory, unkeptClaim, renderGoal, resultObject, recoveryOf, whenHolds,
   type Scope, type StepSettings, type WorkFacts,
 } from "../../apps/governor/src/tasks/decide";
 
@@ -249,5 +249,56 @@ describe("an attempt that fails, recovered by its cause", () => {
   it("waits for a budget without using a try, and asks a person about a merge conflict", () => {
     expect(recoveryOf("budget", { tries: 4 }, { infrastructure: false })).toEqual({ action: "wait", tries: 4, delayMs: 0, countsAsTry: false });
     expect(recoveryOf("conflict", { tries: 0 }, { infrastructure: false })).toMatchObject({ action: "person", why: "conflict" });
+  });
+});
+
+describe("what done means", () => {
+  const asked = [{ id: "c1", text: "Login works" }, { id: "c2", text: "A test covers it" }];
+  const verdict = (criteria: unknown, pass = true) => readVerdict("", { pass, score: 0.9, findings: "ok", criteria } as never) as NonNullable<ReturnType<typeof readVerdict>>;
+
+  it("a pass with an unmet criterion is a fail, whatever the checker says of the whole and whatever its score", () => {
+    const unmet = verdict([{ id: "c1", status: "met", evidence: "a" }, { id: "c2", status: "unmet", evidence: "no test" }]);
+    expect(passes(unmet, null)).toBe(false);
+    expect(afterCheck({ maxRounds: 3, targetScore: null, approve: false, round: 1 }, unmet)).toEqual({ next: "again", round: 2 });
+    expect(passes(verdict([{ id: "c1", status: "unknown", evidence: "" }, { id: "c2", status: "na", evidence: "" }]), null)).toBe(true);
+  });
+  it("a check of a goal judges the criteria it was asked, calls one it left out unknown, and names the unmet ones in its findings", () => {
+    const judged = judgeGoal(verdict([{ id: "c2", status: "unmet", evidence: "no test" }, { id: "c9", status: "unmet", evidence: "" }, { id: "c1", status: "sure" }]), asked);
+    expect(judged).toMatchObject({ pass: false, criteria: [{ id: "c1", status: "unknown" }, { id: "c2", status: "unmet" }] });
+    expect(judged.findings).toBe("ok\n\n- Not met: A test covers it (no test)");
+    expect(judgeGoal(verdict([{ id: "c1", status: "met", evidence: "" }]), asked).pass).toBe(true);
+    expect(judgeGoal(verdict([{ id: "c1", status: "met", evidence: "" }], false), asked).pass).toBe(false);
+  });
+  it("reads the planner's outcome with its tasks, leaves one out that says nothing, and refuses one of more than twelve criteria", () => {
+    const agents = new Map([["dev", { tools: [], writes: true }]]);
+    const plan = (outcome: unknown) => readPlan("", { summary: "s", outcome, tasks: [{ title: "T", goal: "G", agent: "dev", after: [] }] } as never, agents);
+    expect(plan({ acceptance: ["It works", "It works"], deliverables: ["/out/a.md"], note: "x" })).toMatchObject({ outcome: { acceptance: [{ id: "c1", text: "It works" }], constraints: [], deliverables: ["a.md"] } });
+    expect(plan({})).not.toHaveProperty("outcome");
+    expect(plan(null)).not.toHaveProperty("outcome");
+    expect(plan({ acceptance: Array.from({ length: 13 }, (_, at) => `c${at}`) })).toMatchObject({ problem: expect.stringContaining("outcome") as string });
+  });
+});
+
+describe("what Brain verifies by running", () => {
+  const items = [{ kind: "command" as const, name: "pnpm test", command: "pnpm test" }, { kind: "tool" as const, name: "health.read", tool: "health.read", input: {} }];
+  it("takes one row for each thing it asked, and one the runner says nothing of did not pass", () => {
+    expect(readRows(items, { verification: [{ kind: "command", name: "other", pass: true, exit: 0 }] })).toEqual([
+      { kind: "command", name: "pnpm test", pass: true, exit: 0 }, { kind: "tool", name: "health.read", pass: false, tail: "The runner reported nothing of this." },
+    ]);
+    expect(readRows(items, null).map((row) => row.pass)).toEqual([false, false]);
+  });
+  it("says what failed with the end of what it printed, and only the same output twice ends the rounds", () => {
+    const findings = verificationFindings([{ kind: "file", name: "a.md", pass: true }, { kind: "command", name: "pnpm test", pass: false, exit: 1, tail: "1 failed" }]);
+    expect(findings).toBe("Verification failed.\n\n- the command `pnpm test` failed with exit code 1\n\n```\n1 failed\n```");
+    expect(unchanged(findings, findings)).toBe(true);
+    expect(unchanged(findings, findings.replace("1 failed", "2 failed"))).toBe(false);
+    expect(verificationFindings([{ kind: "file", name: "a.md", pass: true }])).toBe("Verified: the file a.md was kept.");
+  });
+  it("reads a tool's expect against its result", () => {
+    expect(expectHolds("result.ok == true", { ok: true })).toBe(true);
+    expect(expectHolds('result.items.0.state != "down"', { items: [{ state: "up" }] })).toBe(true);
+    expect(expectHolds("result.ok == true", { ok: "true" })).toBe(false);
+    expect(expectHolds('result == "up"', "up")).toBe(true);
+    expect(parseExpect("ok == true")).toBeUndefined();
   });
 });

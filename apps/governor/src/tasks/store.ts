@@ -1,6 +1,6 @@
 import {
   BrainError, LIMIT_DEFAULTS, type Actor, type AttemptFailure, type AttemptKind, type AttemptState, type Digest, type FailureCause, type JsonValue, type SavePoint, type SnapshotManifest, type StepSpec, type TaskNeed, type TaskState,
-  type Yield,
+  type Yield, type Criterion, type VerificationRow, type VerifyItem, type Outcome, type OutcomeInput, isEmptyOutcome, outcomeOf, OUTCOME_LINE_CHARS,
 } from "@brain/contracts";
 import { randomBytes } from "node:crypto";
 import type { Db } from "../db";
@@ -32,6 +32,16 @@ export interface AttemptRow {
 /** What an attempt is given beyond its task: the attempts under check or judgement, or the approved call of an `act`. `offered` lists the stored bytes its offer named. */
 export interface AttemptPayload {
   readonly review?: readonly string[];
+  /** A check that runs verifications instead of asking a model: what a runner is to run, and the files the Governor already looked up. */
+  readonly verify?: { readonly items: readonly VerifyItem[]; readonly files: readonly VerificationRow[] };
+  /** What was verified of the result under check, for the reviewer. */
+  readonly verification?: readonly VerificationRow[];
+  /** A check of a whole goal: the criteria it is asked about. */
+  readonly goal?: { readonly criteria: readonly Criterion[] };
+  /** A plan that adds the tasks a check of the goal found missing. */
+  readonly followUp?: boolean;
+  /** The projects this attempt changed, compared with what each of its runs started from. */
+  readonly changed?: readonly string[];
   /** The call of an `act`: an approved one, or one that settles an unknown call (`reconciles`), by making it again or asking its check. */
   readonly act?: { readonly callId: string; readonly approvalId?: string; readonly tool: string; readonly input: JsonValue; readonly operationId?: string; readonly reconciles?: string; readonly how?: "repeat" | "check" };
   /** What was tried before this attempt, and why it was queued (`tasks/decide.ts`, `recoveryOf`). */
@@ -64,7 +74,7 @@ export interface AttemptPayload {
 interface Recovering { readonly cause?: FailureCause; readonly badAnswers?: number; readonly compacted?: boolean; readonly compact?: boolean; readonly savepoint?: number; readonly losses?: number }
 /** What an attempt that does the same work again is given of the one before: what it is to do, and nothing its run left. */
 export function carried(payload: AttemptPayload): AttemptPayload {
-  const { stateCommits: _pushed, offered: _offered, savepoint: _saved, run: _run, lost: _lost, allowance: _allowed, yield: _yielded, turns: _turns, progress: _moved, recovery: _tried, limited: _limited, retried: _retried, ...rest } = payload;
+  const { stateCommits: _pushed, changed: _changed, offered: _offered, savepoint: _saved, run: _run, lost: _lost, allowance: _allowed, yield: _yielded, turns: _turns, progress: _moved, recovery: _tried, limited: _limited, retried: _retried, ...rest } = payload;
   return rest;
 }
 /** A save point as the Governor keeps it: its number within the attempt, when it was recorded and the last event before it. */
@@ -76,6 +86,12 @@ export const utcDay = (ms: number): string => new Date(ms).toISOString().slice(0
 export const TERMINAL: readonly TaskState[] = ["done", "failed", "stopped"];
 export const ACTIVE_ATTEMPT = "('queued','offered','running')";
 export const json = <T>(text: string | null): T | null => (text === null ? null : (JSON.parse(text) as T));
+/**
+ * Whether an attempt calls a model: not an approved call (`act`), and not a check that only runs verifications. What uses none waits for no
+ * budget and holds none. `MODEL_ATTEMPT` is the same as a condition on `attempts a`.
+ */
+export const usesModel = (attempt: Pick<AttemptRow, "kind" | "payload_json">): boolean => attempt.kind !== "act" && payloadOf(attempt as AttemptRow).verify === undefined;
+export const MODEL_ATTEMPT = "a.kind != 'act' AND json_type(a.payload_json, '$.verify') IS NULL";
 
 export function taskOf(db: Db, taskId: string): TaskRow {
   const row = db.prepare("SELECT * FROM tasks WHERE id=?").get(taskId) as TaskRow | undefined;
@@ -188,13 +204,25 @@ export function queueAttempt(gov: Gov, input: NewAttempt): string {
 
 // --- a Play, or a plan, to tasks ---
 
+/** Says what a goal's outcome is from now on (docs/model.md, "What done means"); an empty one takes it away. It has no column (tasks/outcome.ts). */
+export function writeOutcome(gov: Gov, actor: Actor, root: Pick<TaskRow, "id" | "workspace_id" | "title">, outcome: Outcome): void {
+  append(gov.db, { type: "task.outcome", workspaceId: root.workspace_id, subject: `task:${root.id}`, payload: { title: root.title, ...outcome } as unknown as JsonValue, actor });
+}
+
+/** A Play's `[outcome]` with its inputs filled in; null when nothing of it is left. */
+function playOutcome(declared: OutcomeInput, scope: Scope): Outcome | null {
+  const filled = (lines: readonly string[]): string[] => lines.map((line) => renderGoal(line, scope).slice(0, OUTCOME_LINE_CHARS));
+  const outcome = outcomeOf({ acceptance: filled(declared.acceptance), constraints: filled(declared.constraints), deliverables: filled(declared.deliverables) });
+  return isEmptyOutcome(outcome) ? null : outcome;
+}
+
 /** The agents a snapshot holds. */
 export const agentsOf = (manifest: SnapshotManifest): ReadonlySet<string> => new Set(Object.keys(manifest.agents));
 /** The agents of a workspace, each with what it can do. */
 export const agentCapsOf = (manifest: SnapshotManifest): ReadonlyMap<string, AgentCaps> => new Map(Object.entries(manifest.agents).map(([name, agent]) => [name, { tools: agent.tools, writes: agent.native === "all" }]));
 
-/** The root task of a Play and one sub-task per step, each waiting for the steps it names in `after`. */
-export function createFromPlay(gov: Gov, actor: Actor, input: { workspaceId: string; snapshotDigest: Digest; play: string; inputs: Readonly<Record<string, JsonValue>>; title?: string | undefined; goal?: string | undefined; createdBy: string }): TaskRow {
+/** The root task of a Play and one sub-task per step, each waiting for the steps it names in `after`. An outcome given with it replaces the Play's. */
+export function createFromPlay(gov: Gov, actor: Actor, input: { workspaceId: string; snapshotDigest: Digest; play: string; inputs: Readonly<Record<string, JsonValue>>; title?: string | undefined; goal?: string | undefined; createdBy: string; outcome?: Outcome | undefined }): TaskRow {
   const play = manifestOf(gov, input.snapshotDigest).plays[input.play];
   if (!play) throw new BrainError("NOT_FOUND", `The workspace has no Play ${input.play}`);
   const root = insertTask(gov, actor, {
@@ -202,6 +230,8 @@ export function createFromPlay(gov: Gov, actor: Actor, input: { workspaceId: str
     state: "running", createdBy: input.createdBy, play: input.play, inputs: input.inputs,
   });
   const scope: Scope = { inputs: input.inputs, steps: {} };
+  const outcome = input.outcome ?? (play.outcome ? playOutcome(play.outcome, scope) : null);
+  if (outcome) writeOutcome(gov, actor, root, outcome);
   const byStep = new Map<string, string>();
   for (const [position, step] of play.step.entries()) {
     const agent = step.agent ?? (Array.isArray(step.candidates) ? (step.candidates[0] ?? null) : null);
@@ -214,13 +244,16 @@ export function createFromPlay(gov: Gov, actor: Actor, input: { workspaceId: str
   return root;
 }
 
-/** The sub-tasks a plan proposes, under the task that asked for the plan. `after` names titles of the same plan. */
-export function createPlanned(gov: Gov, actor: Actor, parent: TaskRow, tasks: readonly PlannedTask[]): void {
+/**
+ * The sub-tasks a plan proposes, under the task that asked for the plan. `after` names titles of the same plan. A follow-up plan's tasks also
+ * wait for the tasks `since`, so that they start from what those did.
+ */
+export function createPlanned(gov: Gov, actor: Actor, parent: TaskRow, tasks: readonly PlannedTask[], since: readonly string[] = []): void {
   const byTitle = new Map<string, string>();
   for (const planned of tasks) {
     const task = insertTask(gov, actor, {
       workspaceId: parent.workspace_id, parent, snapshotDigest: parent.snapshot_digest, title: planned.title, goal: planned.goal, agent: planned.agent, state: "waiting",
-      createdBy: parent.created_by, after: planned.after.map((title) => byTitle.get(title) as string),
+      createdBy: parent.created_by, after: [...since, ...planned.after.map((title) => byTitle.get(title) as string)],
     });
     byTitle.set(planned.title, task.id);
   }

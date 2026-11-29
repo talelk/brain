@@ -1,9 +1,10 @@
 import { modelsOf } from "../workspace/platform";
-import { effectOf, hostCapability, MODEL_DEFAULTS, secretName, signStoreGrant, type BlobRef, type Digest, type JobOffer, type JsonValue, type OfferProject, type OfferTool, type OfferToolCall, type SnapshotManifest, type ToolOutcome, type ModelRoute, speaks, fieldSchema, type Reconciled } from "@brain/contracts";
+import { effectOf, hostCapability, MODEL_DEFAULTS, secretName, signStoreGrant, type VerifyItem, type BlobRef, type Digest, type JobOffer, type JsonValue, type OfferProject, type OfferTool, type OfferToolCall, type SnapshotManifest, type ToolOutcome, type ModelRoute, speaks, fieldSchema, type Reconciled } from "@brain/contracts";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { repoPath } from "../integrations/github";
 import { attemptOf, json, payloadOf, taskOf, type AttemptRow, type TaskRow, stepOf } from "../tasks/store";
+import { outcomeOfGoal } from "../tasks/outcome";
 import { manifestOf } from "../workspace/store";
 import { resumeOf, runStart } from "./savepoint";
 import { operationIdOf } from "../tasks/reconcile";
@@ -30,7 +31,8 @@ export const serves = (domains: ReadonlySet<string>, domain: string | undefined)
  * the workspace as it is now, so a tightening holds for queued work at once: a workspace that names one is served by the runners enrolled for it,
  * one that names none by the runners enrolled without any. Then one of the agent's engines, everything the agent's tools need, and
  * `native-tools` when the agent uses the engine's own. An `act` attempt runs one tool and no engine; a host command must be one the
- * runner's host offers.
+ * runner's host offers. A check that runs verifications needs what its tools need and, for a command, a sandbox of one of the agent's
+ * engines (`native-tools`); it calls no model.
  */
 export function missing(gov: Gov, now: SnapshotManifest, manifest: SnapshotManifest, attempt: AttemptRow, runner: Placeable): { what: "domain" | "agent" | "engine" | "capability"; name: string } | null {
   if (!serves(runner.domains, now.runner_domain)) return { what: "domain", name: now.runner_domain ?? "" };
@@ -38,9 +40,13 @@ export function missing(gov: Gov, now: SnapshotManifest, manifest: SnapshotManif
   if (!agent) return { what: "agent", name: attempt.agent };
   const lacks = (needs: readonly string[] | undefined): string | undefined => (needs ?? []).find((capability) => !runner.capabilities.has(capability));
   const act = payloadOf(attempt).act;
-  if (act) {
-    const tool = manifest.tools[act.tool];
-    return capability(lacks([...(tool?.needs ?? []), ...(tool?.host_command === undefined ? [] : [hostCapability(tool.host_command)])]));
+  const toolNeeds = (name: string): string[] => { const tool = manifest.tools[name]; return [...(tool?.needs ?? []), ...(tool?.host_command === undefined ? [] : [hostCapability(tool.host_command)])]; };
+  if (act) return capability(lacks(toolNeeds(act.tool)));
+  const verify = payloadOf(attempt).verify;
+  if (verify) {
+    const runsCommands = verify.items.some((item) => item.kind === "command");
+    if (runsCommands && !agent.engine.some((engine) => runner.engines.has(engine))) return { what: "engine", name: agent.engine.join(" or ") };
+    return capability(lacks([...(runsCommands ? ["native-tools"] : []), ...verifyTools(verify.items).flatMap(toolNeeds)]));
   }
   const routes = routesOf(gov, attempt.workspace_id, manifest, agent.model);
   const speaking = agent.engine.filter((engine) => speaks(engine, routes));
@@ -49,6 +55,7 @@ export function missing(gov: Gov, now: SnapshotManifest, manifest: SnapshotManif
   if (!usable.some((engine) => runner.engines.has(engine))) return { what: "engine", name: usable.join(" or ") };
   return capability(agent.tools.map((tool) => lacks(manifest.tools[tool]?.needs)).find((name) => name !== undefined) ?? (agent.native !== "none" && !runner.capabilities.has("native-tools") ? "native-tools" : undefined));
 }
+const verifyTools = (items: readonly VerifyItem[]): string[] => items.flatMap((item) => (item.kind === "tool" ? [item.tool] : []));
 type Model = SnapshotManifest["models"][number];
 /** The models an agent is offered: the one it names, or else the workspace's first model of each API, in the order of `brain.toml`. */
 function offeredModels(all: readonly Model[], named: string | undefined): readonly Model[] {
@@ -70,8 +77,11 @@ const capability = (name: string | undefined): { what: "capability"; name: strin
 
 const blob = (db: Db, digest: Digest): BlobRef => ({ digest, bytes: (db.prepare("SELECT bytes FROM artifacts WHERE digest=?").get(digest) as { bytes: number }).bytes });
 
-/** The tasks a task starts from: every task it waits for, directly or through another, oldest first. */
-function inheritedTasks(db: Db, task: TaskRow): string[] {
+/**
+ * The tasks a task starts from: every task it waits for, directly or through another, oldest first. A check of a whole goal (`whole`) starts
+ * from every task under it.
+ */
+function inheritedTasks(db: Db, task: TaskRow, whole: boolean): string[] {
   const seen = new Map<string, number>();
   const walk = (taskId: string): void => {
     const next = db.prepare(`SELECT t.id, t.rowid AS at FROM tasks t WHERE t.id IN (SELECT waits_for FROM task_deps WHERE task_id=?)
@@ -82,6 +92,7 @@ function inheritedTasks(db: Db, task: TaskRow): string[] {
       walk(row.id);
     }
   };
+  if (whole) walk(task.id);
   for (const { waits_for: id } of db.prepare("SELECT waits_for FROM task_deps WHERE task_id=?").all(task.id) as Array<{ waits_for: string }>) {
     if (!seen.has(id)) {
       seen.set(id, (db.prepare("SELECT rowid AS at FROM tasks WHERE id=?").get(id) as { at: number }).at);
@@ -108,9 +119,9 @@ function earlierState(db: Db, task: TaskRow, attempt: AttemptRow): { attemptId: 
 }
 
 /** The state commits a task starts from: those of the attempts whose changes were accepted, oldest first, each once (the store's side of `inheritedPatches`). */
-function inheritedStates(db: Db, task: TaskRow): Array<{ attemptId: string; commits: Record<string, string> }> {
+function inheritedStates(db: Db, task: TaskRow, whole: boolean): Array<{ attemptId: string; commits: Record<string, string> }> {
   const states: Array<{ attemptId: string; commits: Record<string, string> }> = [];
-  for (const id of inheritedTasks(db, task)) {
+  for (const id of inheritedTasks(db, task, whole)) {
     const attempt = db.prepare("SELECT a.id, a.working_copy AS patch, a.payload_json AS payload FROM checks c JOIN attempts a ON a.id = c.attempt_id WHERE c.task_id=? AND c.pass=1 ORDER BY c.id DESC LIMIT 1").get(id) as { id: string; patch: Digest | null; payload: string } | undefined;
     const commits = attempt?.patch ? stateOf(attempt.payload) : undefined;
     if (attempt && commits && !states.some((state) => state.attemptId === attempt.id)) states.push({ attemptId: attempt.id, commits });
@@ -183,35 +194,41 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
   const payload = payloadOf(attempt);
   const allowance = payload.allowance as NonNullable<typeof payload.allowance>;
   const declared = stepOf(gov, task)?.outputs;
+  const whole = payload.goal !== undefined;
+  const contract = payload.goal ? undefined : outcomeOfGoal(db, task.root_id);
+  // A check of the goal is asked about the criteria it was queued with, whatever is said of the goal by the time it is claimed.
+  const outcome = payload.goal ? { ...(outcomeOfGoal(db, task.root_id) ?? { constraints: [], deliverables: [] }), acceptance: payload.goal.criteria } : contract;
 
-  // A `for_each` step is given as its copies, not as the list that groups them.
+  // A `for_each` step is given as its copies, not as the list that groups them. A follow-up plan is given what the goal's tasks came to.
   const results = (db.prepare(`SELECT t.id, t.title, t.result, t.output_json FROM tasks t WHERE t.for_each IS NULL AND (t.id IN (SELECT waits_for FROM task_deps WHERE task_id=?)
-    OR t.parent_id IN (SELECT d.waits_for FROM task_deps d JOIN tasks g ON g.id = d.waits_for WHERE d.task_id=? AND g.for_each IS NOT NULL)) ORDER BY t.rowid`).all(task.id, task.id) as
+    OR t.parent_id IN (SELECT d.waits_for FROM task_deps d JOIN tasks g ON g.id = d.waits_for WHERE d.task_id=? AND g.for_each IS NOT NULL) OR (? AND t.parent_id=? AND t.state='done')) ORDER BY t.rowid`).all(task.id, task.id, payload.followUp ? 1 : 0, task.id) as
     Array<{ id: string; title: string; result: string | null; output_json: string | null }>)
     .map((row) => ({ taskId: row.id, title: row.title, result: row.result ?? "", ...(row.output_json !== null ? { output: JSON.parse(row.output_json) as JsonValue } : {}) }));
   const notes = db.prepare("SELECT author, text, created_at_ms AS at FROM notes WHERE root_id=? ORDER BY id").all(task.root_id) as Array<{ author: string; text: string; at: number }>;
   const answers = (db.prepare("SELECT input_json, output_json FROM tool_calls WHERE task_id=? AND tool='task.ask' AND json_extract(output_json, '$.status')='answered' ORDER BY rowid").all(task.id) as Array<{ input_json: string; output_json: string }>)
     .map((row) => ({ question: (JSON.parse(row.input_json) as { question: string }).question, ...(JSON.parse(row.output_json) as { answer: string; by: string; at: number }) }))
     .map(({ question, answer, by, at }) => ({ question, answer, by, at }));
+  // A check of a whole goal reads many results: each is given its share of the record.
+  const calls = (id: string): OfferToolCall[] => callsOf(db, id).slice(whole ? -Math.max(5, Math.floor(120 / (payload.review?.length ?? 1))) : 0);
   const review = (payload.review ?? []).map((id) => {
     const reviewed = attemptOf(db, id);
     return {
       attemptId: id, agent: reviewed.agent, result: reviewed.result ?? "", ...(reviewed.output_json !== null ? { output: JSON.parse(reviewed.output_json) as JsonValue } : {}),
-      toolCalls: callsOf(db, id), ...(reviewed.working_copy !== null ? { diff: blob(db, reviewed.working_copy) } : {}),
+      toolCalls: calls(id), ...(reviewed.working_copy !== null ? { diff: blob(db, reviewed.working_copy) } : {}),
       files: (db.prepare("SELECT l.name, l.digest, a.bytes FROM artifact_links l JOIN artifacts a ON a.digest=l.digest WHERE l.attempt_id=? AND l.kind='output' ORDER BY l.id").all(id) as Array<{ name: string; digest: Digest; bytes: number }>),
     };
   });
 
   // A check works on the change it checks; the work itself continues from what an earlier attempt of the task left.
-  const inherited = inheritedStates(db, task);
-  const reviewed = attempt.kind === "check" && review[0] ? stateOf(attemptOf(db, review[0].attemptId).payload_json) : undefined;
+  const inherited = inheritedStates(db, task, whole);
+  const reviewed = attempt.kind === "check" && !whole && review[0] ? stateOf(attemptOf(db, review[0].attemptId).payload_json) : undefined;
   if (reviewed && review[0]) inherited.push({ attemptId: review[0].attemptId, commits: reviewed });
   // The work itself continues from what the task's work last pushed: its state is the last one merged.
   const own = attempt.kind === "work" || attempt.kind === "act" ? earlierState(db, task, attempt) : undefined;
   if (own) inherited.push(own);
   const commits = baseCommits(db, taskOf(db, task.root_id), manifest);
   // An `act` that settles a call may run its tool's check, which the agent itself may not have.
-  const tools: OfferTool[] = [...new Set([...agent.tools, ...(payload.act ? [payload.act.tool] : [])])].filter((name) => manifest.tools[name]).map((name) => {
+  const tools: OfferTool[] = [...new Set([...agent.tools, ...(payload.act ? [payload.act.tool] : []), ...verifyTools(payload.verify?.items ?? [])])].filter((name) => manifest.tools[name]).map((name) => {
     const tool = manifest.tools[name] as SnapshotManifest["tools"][string];
     return {
       name, description: tool.description, effect: effectOf(name, tool.effect), inputSchema: tool.input_schema, ...(tool.output_schema ? { outputSchema: tool.output_schema } : {}), files: tool.files.map((file) => ({ path: file.path, digest: file.digest, bytes: file.bytes })),
@@ -232,8 +249,8 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
   db.prepare("UPDATE attempts SET payload_json=? WHERE id=?").run(JSON.stringify({ ...payload, offered, run: runStart(db, attempt, saved?.resume) }), attempt.id);
   return {
     attemptId: attempt.id, fence: attempt.fence, kind: attempt.kind, workspaceId: attempt.workspace_id, offerExpiresAt: attempt.offer_expires_at_ms ?? 0,
-    task: { id: task.id, title: task.title, goal: task.goal, round: task.round, findings: findingsOf(db, task), ...(attempt.kind === "work" && declared ? { outputSchema: fieldSchema(declared, "outputs") } : {}) },
-    context: { results, notes, answers, catalog: { agents: describe(manifest.agents), tools: describe(manifest.tools), plays: describe(manifest.plays) }, ...(review.length > 0 ? { review } : {}) },
+    task: { id: task.id, title: task.title, goal: task.goal, round: task.round, findings: findingsOf(db, task), ...(attempt.kind === "work" && declared ? { outputSchema: fieldSchema(declared, "outputs") } : {}), ...(whole ? { goalCheck: true as const } : {}), ...(payload.followUp ? { followUp: true as const } : {}) },
+    context: { results, notes, answers, catalog: { agents: describe(manifest.agents), tools: describe(manifest.tools), plays: describe(manifest.plays) }, ...(outcome ? { outcome } : {}), ...(payload.verification ? { verification: payload.verification } : {}), ...(review.length > 0 ? { review } : {}) },
     snapshotDigest: task.snapshot_digest,
     agent: {
       name: attempt.agent, promptDigest: agent.prompt.digest, engines: agent.engine, native: agent.native, modelInCommands: agent.model_in_commands,
@@ -244,6 +261,7 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
     tools, projects, inheritedStates: inherited,
     ...(gov.store && manifest.projects.length > 0 ? { store: { url: gov.store.url, goalId: task.root_id, token: signStoreGrant({ workspaceId: attempt.workspace_id, goalId: task.root_id, attemptId: attempt.id, expiresAt: Math.floor(gov.clock.nowMs() / 1000) + STORE_TOKEN_SECONDS }, gov.store.privateKeyPem) } } : {}),
     model: { gatewayUrl: `${gov.gatewayUrl}/model/v1`, routes: routesOf(gov, attempt.workspace_id, manifest, agent.model) },
+    ...(payload.verify ? { verify: payload.verify.items } : {}),
     ...(payload.act ? { act: { callId: payload.act.callId, ...(payload.act.approvalId ? { approvalId: payload.act.approvalId } : {}), tool: payload.act.tool, input: payload.act.input, operationId: payload.act.operationId ?? operationIdOf(db, payload.act.callId) } } : {}),
     ...(saved ? { resume: payload.recovery?.compact ? { ...saved.resume, compact: true as const } : saved.resume } : {}),
   };

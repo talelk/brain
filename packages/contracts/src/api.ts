@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { AuditVerifyResult } from "./audit-chain";
 import { isSlug, MAX_FILE_BYTES, networkHost, PLATFORM_KINDS, type PlatformKind, type Language, type PlayFile, type Problem, type SnapshotManifest, packRef, isRemoteAddress } from "./files";
+import { OutcomeInput, type TaskOutcome, type VerificationRow } from "./outcome";
 import type { PackExtension } from "./plugin";
 import { PRIORITIES, type GoalLimitName, type LimitName, type Priority } from "./limits";
 import type { ApprovalState, AttemptEvent, AttemptFailure, AttemptKind, Digest, Effect, FailureCause, JsonValue, RunnerCapability, ToolOutcome, YieldReason } from "./protocol";
@@ -115,6 +116,8 @@ export interface PackImport {
   readonly replaces: ReadonlyArray<{ readonly path: string; readonly pack: string }>;
   /** `effect` is the one Brain applies; `raisedFrom` is the lower one the file declares, when Brain does not take it. */
   readonly tools: ReadonlyArray<{ readonly name: string; readonly effect: Effect; readonly network: readonly string[]; readonly secrets: readonly string[]; readonly raisedFrom?: Effect; /** What the file says of a call whose outcome is unknown. */ readonly idempotent?: boolean; readonly check?: string; readonly compensate?: string }>;
+  /** The commands the pack's Plays run to verify work. */
+  readonly commands: ReadonlyArray<{ readonly play: string; readonly command: string }>;
   readonly agents: readonly string[];
   readonly plays: readonly string[];
   /** Its skills: files agents read, whose scripts run inside the sandbox of whoever lists them. */
@@ -254,6 +257,8 @@ export interface Attempt {
   readonly finishedAt: number | null;
   /** When its latest save point was recorded: a lost runner loses nothing saved by then. */
   readonly savepointAt: number | null;
+  /** A check attempt that runs a step's or a project's verifications, with no model. */
+  readonly verify?: true;
   /** Why it ended on purpose before its work did, when it did: the work went on, or waits to, in a later attempt. */
   readonly yield: YieldReason | null;
 }
@@ -266,6 +271,8 @@ export interface Check {
   readonly score: number | null;
   readonly findings: string;
   readonly at: number;
+  /** For a check Brain made by running something: what each verification came to. */
+  readonly verification?: readonly VerificationRow[];
 }
 /** Exactly what an approver is shown and what their decision is bound to, through `subjectDigest`. */
 export interface ApprovalSubject {
@@ -351,6 +358,8 @@ export interface Task extends TaskSummary {
   readonly usage: Usage;
   /** What the goal it belongs to may use and has used; null when no limit of a goal applies to it. */
   readonly budget: GoalBudget | null;
+  /** For a goal: what must be true when it is done, with what its checks found. Null when it has none. */
+  readonly outcome: TaskOutcome | null;
   /** For a failed task: the heal task that looks into it, once there is one. */
   readonly heal: { readonly taskId: string; readonly state: TaskState } | null;
   readonly version: number;
@@ -765,7 +774,7 @@ export const commands = table({
   "token.create": ["admin", z.strictObject({ ...inWorkspace, name: z.string().trim().min(1).max(60), role: z.enum(TOKEN_ROLES), days: z.int().min(1).max(365).default(90) })],
   "token.revoke": ["admin", z.strictObject({ ...inWorkspace, tokenId: id })],
   /** A goal, or a Play with its inputs. */
-  "task.create": ["member", z.strictObject({ ...inWorkspace, goal: text.optional(), title: z.string().trim().min(1).max(200).optional(), play: name("a Play name").optional(), inputs: z.record(z.string(), z.json()).default({}) }).refine((input) => input.goal !== undefined || input.play !== undefined, "give a goal or a Play")],
+  "task.create": ["member", z.strictObject({ ...inWorkspace, goal: text.optional(), title: z.string().trim().min(1).max(200).optional(), play: name("a Play name").optional(), inputs: z.record(z.string(), z.json()).default({}), outcome: OutcomeInput.optional() }).refine((input) => input.goal !== undefined || input.play !== undefined, "give a goal or a Play")],
   /** Accepts the plan proposed for a root task. */
   "task.confirm": ["member", z.strictObject({ ...inWorkspace, taskId: id })],
   /** Changes, adds or removes sub-tasks that have not started. The whole list is one edit: it is checked as it ends up, whatever the order of its changes. */
@@ -773,6 +782,7 @@ export const commands = table({
     z.strictObject({ op: z.literal("add"), ...subtask }),
     z.strictObject({ op: z.literal("change"), id, title: subtask.title.optional(), goal: text.optional(), agent: subtask.agent.optional(), after: z.array(id).max(50).optional() }),
     z.strictObject({ op: z.literal("remove"), id }),
+    z.strictObject({ op: z.literal("outcome"), outcome: OutcomeInput }),
   ])).min(1).max(100) })],
   "task.stop": ["member", z.strictObject({ ...inWorkspace, taskId: id })],
   /** A task's priority and whether it is paused (docs/model.md, The queue); what is not given stays as it is. */

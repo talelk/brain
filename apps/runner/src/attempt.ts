@@ -1,8 +1,7 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { isAttemptId, resultDigest, signReceipt, routeOf, speaks } from "@brain/contracts";
+import { CRITERION_STATUSES, isAttemptId, MAX_CRITERIA, resultDigest, signReceipt, routeOf, speaks } from "@brain/contracts";
 import type { AttemptEventBody, AttemptFailure, BlobRef, CompleteRequest, JobOffer, JsonValue, ModelRoute, Yield } from "@brain/contracts";
-import { execa } from "execa";
 import type { RunnerConfig } from "./config";
 import { isJsonObject } from "./engines/json-reply";
 import type { EngineAdapter, EngineResume, EngineSessionSpec } from "./engines/port";
@@ -13,7 +12,8 @@ import { boundedToolText, toolNameNote } from "./engines/tool-calls";
 import { Yields } from "./engines/yields";
 import { type GovernorClient, isLeaseLost } from "./governor-client";
 import { EventSpool } from "./spool";
-import { CHECK_SHAPE, composeTask, JUDGE_SHAPE, PLAN_SHAPE, type Restored, resumeNote, type ReviewPatch, modelCommands } from "./task-text";
+import { asksOutcome, CHECK_SHAPE, composeTask, GOAL_CHECK_SHAPE, JUDGE_SHAPE, PLAN_OUTCOME_SHAPE, PLAN_SHAPE, type Restored, resumeNote, type ReviewPatch, modelCommands } from "./task-text";
+import { runDirectlyForTests, runVerification, SETUP_TIMEOUT_MS } from "./verify";
 import { restoreOutputs, restoreSession, SavePoints } from "./savepoint";
 import { ToolCalls } from "./tools/calls";
 import { redacted } from "./tools/script";
@@ -35,7 +35,6 @@ const RENEW_MS = 15_000;
 const LEASE_MARGIN_MS = 5_000;
 /** A check or judge answers in one short JSON object, but a reasoning model may think at length first: its reply gets room for both. */
 const VERDICT_OUTPUT_TOKENS = 32_768;
-const SETUP_TIMEOUT_MS = 20 * 60_000;
 const INLINE_PATCH_CHARS = 20_000;
 const NO_USAGE: CompleteRequest["usage"] = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, microUsd: 0, turns: 0 };
 
@@ -52,12 +51,35 @@ export function pickEngine(offer: JobOffer, engines: readonly string[], sandboxA
   return undefined;
 }
 
+const isLines = (value: JsonValue | undefined): boolean => Array.isArray(value) && value.every((line) => typeof line === "string" && line.trim() !== "");
+/** What is wrong with a goal check's `criteria` and `uncertainty`: every criterion asked is answered, by its id, with a status. */
+function criteriaProblems(value: { readonly [key: string]: JsonValue }, asked: readonly string[]): string[] {
+  const criteria = value["criteria"];
+  const uncertainty = value["uncertainty"];
+  const problems = uncertainty === undefined || isLines(uncertainty) ? [] : ['"uncertainty" must be a list of strings'];
+  if (!Array.isArray(criteria)) return [...problems, '"criteria" must be a list'];
+  const answered = new Set<string>();
+  for (const entry of criteria as readonly JsonValue[]) {
+    if (isJsonObject(entry) && typeof entry["id"] === "string" && (CRITERION_STATUSES as readonly unknown[]).includes(entry["status"]) && typeof entry["evidence"] === "string") answered.add(entry["id"]);
+    else return [...problems, `each of "criteria" is {"id", "status": ${CRITERION_STATUSES.map((status) => `"${status}"`).join(" | ")}, "evidence"}`];
+  }
+  const unanswered = asked.filter((id) => !answered.has(id));
+  return unanswered.length === 0 ? problems : [...problems, `"criteria" says nothing of ${unanswered.join(", ")}`];
+}
+
 /** The final answers that must be JSON, by kind (packs/README.md, "Final-answer formats"). */
 function answerFormat(offer: JobOffer): AnswerFormat | undefined {
-  if (offer.kind === "plan") return { shape: PLAN_SHAPE, problems: (value) => {
+  if (offer.kind === "plan") return { shape: asksOutcome(offer) ? PLAN_OUTCOME_SHAPE : PLAN_SHAPE, problems: (value) => {
     if (!isJsonObject(value)) return ["the answer is not an object"];
     const problems: string[] = [];
     if (typeof value["summary"] !== "string") problems.push('"summary" must be a string');
+    const outcome = value["outcome"];
+    if (outcome !== undefined && outcome !== null && asksOutcome(offer)) {
+      const lists = isJsonObject(outcome) ? ["acceptance", "constraints", "deliverables"].filter((key) => outcome[key] !== undefined && !isLines(outcome[key])) : [];
+      if (!isJsonObject(outcome)) problems.push('"outcome" must be an object, or left out');
+      else if (lists.length > 0) problems.push(`"outcome": ${lists.map((key) => `"${key}"`).join(", ")} must be lists of non-empty strings`);
+      else if (((outcome["acceptance"] as JsonValue[] | undefined)?.length ?? 0) > MAX_CRITERIA) problems.push(`"outcome": "acceptance" holds at most ${MAX_CRITERIA} criteria`);
+    }
     const tasks = value["tasks"];
     if (!Array.isArray(tasks)) return [...problems, '"tasks" must be a list'];
     tasks.forEach((task, index) => {
@@ -67,10 +89,11 @@ function answerFormat(offer: JobOffer): AnswerFormat | undefined {
     });
     return problems;
   } };
-  if (offer.kind === "check") return { shape: CHECK_SHAPE, problems: (value) => (!isJsonObject(value) ? ["the answer is not an object"] : [
+  if (offer.kind === "check") return { shape: offer.task.goalCheck ? GOAL_CHECK_SHAPE : CHECK_SHAPE, problems: (value) => (!isJsonObject(value) ? ["the answer is not an object"] : [
     ...(typeof value["pass"] === "boolean" ? [] : ['"pass" must be true or false']),
     ...(typeof value["score"] === "number" && value["score"] >= 0 && value["score"] <= 1 ? [] : ['"score" must be a number from 0 to 1']),
     ...(typeof value["findings"] === "string" ? [] : ['"findings" must be a string']),
+    ...(offer.task.goalCheck ? criteriaProblems(value, (offer.context.outcome?.acceptance ?? []).map((criterion) => criterion.id)) : []),
   ]) };
   if (offer.kind === "judge") {
     const candidates = (offer.context.review ?? []).map((entry) => entry.attemptId);
@@ -93,7 +116,7 @@ interface Ended { readonly outcome: CompleteRequest["outcome"]; readonly result:
 
 /**
  * Runs one claimed attempt to its end: acknowledges it, keeps its lease, sets up its folders and working copy, runs its engine session
- * (or, for `act`, its one approved call), uploads what it produced and completes it with a signed receipt. `abort` stops it: its reason
+ * (or, for `act`, its one approved call; for a check that verifies by running, its verifications), uploads what it produced and completes it with a signed receipt. `abort` stops it: its reason
  * is `stopped` (the Governor no longer wants it) or `lease` (the lease is gone, and then nothing is completed). `yields` asks it to end with
  * its work unfinished: it saves where it stands and completes `held` with the reason.
  */
@@ -102,7 +125,8 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
   const { attemptId, fence } = offer;
   if (!isAttemptId(attemptId)) throw new Error("the attempt id cannot name a folder");
   const attemptDir = join(cfg.stateDir, "attempts", attemptId);
-  const picked = offer.kind === "act" ? undefined : pickEngine(offer, cfg.engines, context.sandboxAvailable, cfg.fixtureFor);
+  // An approved call and a check that runs verifications run no engine session.
+  const picked = offer.kind === "act" || offer.verify ? undefined : pickEngine(offer, cfg.engines, context.sandboxAvailable, cfg.fixtureFor);
   const engineName = picked?.id ?? "none";
   const stop = (cause: AbortCause): void => { if (!abort.signal.aborted) abort.abort(cause); };
 
@@ -157,8 +181,8 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
     emit({ kind: "status", phase: "setup", detail: offer.projects.length > 0 ? `preparing the working copy of ${offer.projects.map((project) => project.name).join(", ")}` : "preparing the attempt" });
     const inherited = offer.inheritedStates.map((state, index) => ({ label: state.attemptId === attemptId || state.attemptId === offer.resume?.from ? "the saved work of this task" : `the changes of prerequisite ${index + 1} of ${offer.inheritedStates.length}`, ...state }));
     copy = await prepareWorkingCopy({
-      // An agent that edits files resolves a conflict itself, when it does the task's work.
-      stateDir: cfg.stateDir, workspaceId: offer.workspaceId, attemptDir, projects: offer.projects, inherited, attemptId, store: offer.store, signal: setting, resolve: offer.kind === "work" && offer.agent.native === "all",
+      // An agent that edits files resolves a conflict itself, when it does the task's work. A check of a whole goal reads conflicting changes with their markers.
+      stateDir: cfg.stateDir, workspaceId: offer.workspaceId, attemptDir, projects: offer.projects, inherited, attemptId, store: offer.store, signal: setting, resolve: (offer.kind === "work" && offer.agent.native === "all") || offer.task.goalCheck === true,
       credential: async (project) => { const { value } = await client.secret(attemptId, { fence, name: project.credential!, use: { project: project.name } }); hidden.push(value); return value; },
     });
 
@@ -167,6 +191,10 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
       const done = await tools.act(offer.act);
       // The attempt did its work when the call was run and its outcome is on record, whichever way the call went.
       ended = { outcome: "succeeded", result: boundedToolText(done.output), output: { tool: offer.act.tool, outcome: done.outcome, output: done.output } };
+    } else if (offer.verify) {
+      const rows = await runVerification({ offer, cfg, client, tools, attemptDir, sandboxAvailable: context.sandboxAvailable, emit: (detail) => emit({ kind: "status", phase: "engine", detail }), signal: setting }, offer.verify);
+      // The attempt did its work when every verification ran and is on record, whichever way each went.
+      ended = { outcome: "succeeded", result: `${rows.filter((row) => row.pass).length} of ${rows.length} verifications passed`, output: { verification: rows as unknown as JsonValue } };
     } else if (!picked) {
       const wanted = `${offer.agent.engines.join(", ")}${offer.agent.native === "none" ? "" : ` with native tools "${offer.agent.native}"`}`;
       ended = { outcome: "failed", result: "", failure: { reason: "runner", detail: `this runner cannot run agent ${offer.agent.name}: it needs one of ${wanted}, and the runner has ${cfg.engines.join(", ")}${context.sandboxAvailable ? "" : " without an engine sandbox"}`, infrastructure: true } };
@@ -251,7 +279,7 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
         // Said before it fails: a setup that downloads has nowhere to download from.
         if (offer.projects.every((other) => other.network.length === 0)) emit({ kind: "status", phase: "setup", detail: `no project of this workspace names a network host, so the setup command of ${project.name} reaches none: name the hosts it needs under the project's network` });
         const ran = engine instanceof SandboxedEngine ? await engine.exec(project.setup, `${SANDBOX_PATHS.work}/${project.name}`, SETUP_TIMEOUT_MS, setting)
-          : cfg.unsandboxedForTests === true ? await setupDirectlyForTests(project.setup, join(attemptDir, "work", project.name), setting) : undefined;
+          : cfg.unsandboxedForTests === true ? await runDirectlyForTests(project.setup, join(attemptDir, "work", project.name), SETUP_TIMEOUT_MS, setting) : undefined;
         setting.throwIfAborted();
         if (!ran) emit({ kind: "status", phase: "setup", detail: `the setup command of ${project.name} was not run: the ${picked.id} engine runs outside a sandbox` });
         else if (ran.timedOut || ran.exitCode !== 0) {
@@ -279,6 +307,8 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
         limits: { timeoutMs: Math.min(cfg.attemptTimeoutMs, offer.agent.limits.activeMs ?? Number.POSITIVE_INFINITY), maxTokens: offer.agent.limits.tokens, maxMicroUsd: offer.agent.limits.spendMicroUsd, maxTurns: offer.agent.limits.turns, ...(offer.kind === "check" || offer.kind === "judge" ? { maxOutputTokens: VERDICT_OUTPUT_TOKENS } : {}) },
       };
       setting.throwIfAborted();
+      // What this run changes in a project from here on is its own: the Governor verifies a project the task's work changed.
+      if (offer.kind === "work") await copy?.begin(setting);
       // A slice of the work is judged by what it left other than it found it, and by the calls that succeeded in it.
       const found = await save?.fingerprint();
       const changed = async (): Promise<boolean> => (await save?.fingerprint()) !== found;
@@ -345,6 +375,7 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
     const receipt = { attemptId, fence, snapshotDigest: offer.snapshotDigest, resultDigest: resultDigest(result, output ?? null) };
     await client.complete(attemptId, {
       fence, outcome: ended.outcome, result, usage, engine: engineName, ...(ended.yield ? { yield: ended.yield } : {}), baseCommits: copy?.baseCommits ?? {}, stateCommits: ended.stateCommits ?? {},
+      ...(offer.kind === "work" && copy ? { changed: copy.touched() } : {}),
       ...(output !== undefined ? { output } : {}), ...(ended.failure ? { failure: ended.failure } : {}), ...(ended.workingCopy ? { workingCopy: ended.workingCopy } : {}),
       receipt: { receipt, signature: signReceipt(receipt, context.privateKeyPem) },
     }).catch((error: unknown) => { if (!isLeaseLost(error)) throw error; });
@@ -354,10 +385,4 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
     spool.discard();
     if (existsSync(attemptDir)) rmSync(attemptDir, { recursive: true, force: true });
   }
-}
-
-/** TEST ONLY: a project's setup command on this host, in the working copy. There is no sandbox here. */
-async function setupDirectlyForTests(command: string, cwd: string, signal: AbortSignal): Promise<{ exitCode: number; output: string; timedOut: boolean }> {
-  const result = await execa("/bin/bash", ["-c", command], { cwd, all: true, timeout: SETUP_TIMEOUT_MS, extendEnv: false, reject: false, env: { PATH: "/usr/local/bin:/usr/bin:/bin", HOME: "/tmp", LANG: "C.UTF-8" }, cancelSignal: signal });
-  return { exitCode: result.exitCode ?? 1, output: String(result.all ?? ""), timedOut: result.timedOut === true };
 }

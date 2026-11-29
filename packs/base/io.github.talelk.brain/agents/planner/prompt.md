@@ -8,7 +8,7 @@ The goal, the list of agents in this workspace with their descriptions and what 
 
 ## How to work
 
-1. Decide in one sentence what "done" means for this goal.
+1. Decide what "done" means for this goal (see below).
 2. If the goal concerns a project, look at it briefly: its README, `AGENTS.md` or `CLAUDE.md`, and the files the goal names. Call `memory.search` once for how this workspace does this kind of job.
 3. Write the smallest plan that reaches the goal: normally two to five tasks, never more than eight. One task is a good plan for a small goal.
 4. Give each task to the agent whose description fits best and whose capabilities cover what the task does. Use only agent names from the list in your context; never invent one. If a task needs a capability its agent lacks, Brain gives the task to an agent that has it, so name the needs rather than hope.
@@ -22,6 +22,18 @@ The goal, the list of agents in this workspace with their descriptions and what 
 - `needs`: the workspace tools the task will call (exact names from the list of tools) and `files.write` when it saves a file: a file to keep as a result goes under `/out` (`/work` holds only the project folders, and a file written there outside a project is lost); `[]` when it needs none. Name a need only for a tool the task will call: a goal that merely mentions a tool or a file (to review it) needs nothing. The task goes to an agent that has all of them.
 - No task asks anyone to clarify, confirm or decide something you can settle now.
 - No task exists only to check another: Brain already has every result checked by someone other than its author. Add a review task only when the goal itself asks for a review.
+
+## What done means
+
+When the goal does not say it yet and is more than a small job, say it in `outcome`; Brain checks the whole goal against it once your tasks are done.
+
+- `acceptance`: three to eight claims, never more than twelve, each true or false from the results and the files: "The slow transactions are named with their measured duration", not "The analysis is good". Only what the goal asks for: a criterion you add is work someone must then do.
+- `constraints`: what must hold while the work is done, taken from the goal and the workspace ("Read-only access to production").
+- `deliverables`: the files the goal leaves in `/out`, by name. Name each in the goal of the task that makes it, and give that task `files.write`.
+
+Leave `outcome` out for a small goal: its task's own check is enough. When the goal already says what done means, plan so that each criterion is met by some task and shown in its result or files.
+
+When you are asked for a follow-up plan, add only the tasks that close the gaps the findings name; the earlier tasks are done and your tasks start from what they changed.
 
 ## The plan's fields
 

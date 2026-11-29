@@ -5,7 +5,7 @@ import type { Gov } from "../dispatch";
 import { capOf, microUsd, spentToday } from "../trust/usage";
 import { modelsOf } from "../workspace/platform";
 import { activeManifest, manifestOf } from "../workspace/store";
-import { json, payloadOf, taskOf, type AttemptRow, type TaskRow } from "./store";
+import { json, MODEL_ATTEMPT, payloadOf, taskOf, usesModel, type AttemptRow, type TaskRow } from "./store";
 
 /**
  * What a whole goal may use and has used (docs/model.md, "The limits of a goal"), and what each attempt of it is given. A goal's tasks, and
@@ -200,9 +200,9 @@ export function agentRemainder(gov: Gov, attempt: AttemptRow, manifest: Snapshot
   return { turns: left(limits.turns, used.turns), tokens: left(limits.tokens, used.tokens), microUsd: left(microUsd(limits.spend_usd), used.microUsd), limits };
 }
 
-/** How many attempts of a goal's scope wait to be claimed, this one among them. Approved calls use no model and take no share. */
+/** How many attempts of a goal's scope wait to be claimed, this one among them. What calls no model takes no share. */
 const queuedIn = (db: Db, rootId: string): number =>
-  (db.prepare(`${GOAL_SCOPE} SELECT COUNT(*) AS n FROM goals JOIN tasks t ON t.root_id = goals.id JOIN attempts a ON a.task_id = t.id WHERE a.state='queued' AND a.kind != 'act'`).get(rootId) as { n: number }).n;
+  (db.prepare(`${GOAL_SCOPE} SELECT COUNT(*) AS n FROM goals JOIN tasks t ON t.root_id = goals.id JOIN attempts a ON a.task_id = t.id WHERE a.state='queued' AND ${MODEL_ATTEMPT}`).get(rootId) as { n: number }).n;
 
 /** The most of a daily cap one attempt of an agent with no spend limit holds while it runs. */
 const DAILY_SHARE = 0.1;
@@ -222,7 +222,7 @@ export function allowanceFor(gov: Gov, attempt: AttemptRow, manifest: SnapshotMa
   const bound = (kind: "tokens" | "microUsd" | "activeMs", cap: number | null, already: number): number => {
     const limit = goal?.limits[kind] ?? 0;
     const mine = cap === null ? 0 : Math.max(1, cap);
-    if (!goal || limit === 0 || attempt.kind === "act") return mine;
+    if (!goal || limit === 0 || !usesModel(attempt)) return mine;
     const left = Math.max(0, limit - goal.held[kind]);
     const share = already + Math.ceil(Math.min(left, Math.max(floorOf(kind, limit), left / waiting)));
     if (mine > 0 && mine <= share) return mine;
@@ -234,8 +234,8 @@ export function allowanceFor(gov: Gov, attempt: AttemptRow, manifest: SnapshotMa
   const activeMs = bound("activeMs", null, ranBefore);
   const allowance: Allowance = { turns: agent.turns === null ? 0 : Math.max(1, agent.turns), tokens, microUsd: money, activeMs, ...(bounded.length > 0 ? { goal: bounded } : {}) };
   const cap = capOf(activeManifest(gov, attempt.workspace_id));
-  if (money > 0 || cap === 0 || attempt.kind === "act") return { allowance, reserveMicroUsd: money };
-  const queued = (gov.db.prepare("SELECT COUNT(*) AS n FROM attempts WHERE workspace_id=? AND state='queued' AND kind != 'act'").get(attempt.workspace_id) as { n: number }).n;
+  if (money > 0 || cap === 0 || !usesModel(attempt)) return { allowance, reserveMicroUsd: usesModel(attempt) ? money : 0 };
+  const queued = (gov.db.prepare(`SELECT COUNT(*) AS n FROM attempts a WHERE a.workspace_id=? AND a.state='queued' AND ${MODEL_ATTEMPT}`).get(attempt.workspace_id) as { n: number }).n;
   const left = Math.max(0, cap - spentToday(gov, attempt.workspace_id));
   const floor = Math.min(GOAL_FLOORS.microUsd, cap);
   return { allowance, reserveMicroUsd: own.micro + Math.min(left, Math.max(floor, Math.min(left / Math.max(1, queued), cap * DAILY_SHARE))) };

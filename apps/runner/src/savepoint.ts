@@ -29,7 +29,7 @@ export interface SavePointDeps {
   readonly attemptId: string;
   readonly fence: number;
   readonly client: Pick<GovernorClient, "uploadArtifact">;
-  readonly copy: Pick<WorkingCopy, "baseCommits" | "diff" | "push" | "trees"> | undefined;
+  readonly copy: Pick<WorkingCopy, "baseCommits" | "diff" | "push" | "trees" | "touched"> | undefined;
   /** The attempt's state and output folders, on this host. */
   readonly stateDir: string;
   readonly outDir: string;
@@ -167,7 +167,7 @@ export class SavePoints {
     const ref = ({ digest, bytes }: Taken): BlobRef => ({ digest, bytes });
     deps.emit({
       kind: "savepoint", engine: deps.engine, ...(deps.engineVersion ? { engineVersion: deps.engineVersion } : {}), ...(session ? { session: ref(session) } : {}), outputs: ref(list),
-      stateCommits: this.states, baseCommits: deps.copy?.baseCommits ?? {}, usage: this.used,
+      stateCommits: this.states, baseCommits: deps.copy?.baseCommits ?? {}, changed: deps.copy?.touched() ?? [], usage: this.used,
     });
     this.held = new Set([list.digest, ...files.map((file) => file.digest), ...(session ? [session.digest] : [])]);
     this.last = key;

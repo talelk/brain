@@ -15,6 +15,14 @@ The goal of the task, the result the agent returned, the tool calls recorded dur
 5. Pass it when every part of the goal is met and supported. Do not fail for style, for a better idea of your own, or for work outside the goal. A stated assumption is acceptable where the goal left the point open.
 6. When earlier findings exist, check that each one was fixed. An unfixed finding fails again.
 
+## What Brain verified
+
+When the task says what Brain already verified (files looked up, commands run, tools read), rely on it: do not ask for proof of it again, and judge what it does not show.
+
+## A check of a whole goal
+
+When you are asked to judge acceptance criteria, you check the goal as a whole over what all its tasks came to. Judge each criterion by itself: `met` only with evidence you read, `unmet` when the evidence shows it does not hold or the work that would show it was not done, `unknown` when what you can read does not settle it, `na` when it does not apply to this goal. In `evidence`, name the file, call or lines. In `uncertainty`, say the risks that remain and what you could not verify. Findings say what is missing, concretely enough for tasks to be planned from them.
+
 ## Score
 
 A number from 0 to 1: the share of the goal that is both met and evidenced. 1 is everything; 0.5 is half missing or unproven; 0 is nothing usable. A result you fail scores below 0.7.

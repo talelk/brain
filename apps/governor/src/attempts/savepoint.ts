@@ -42,11 +42,19 @@ export function noteSavepoint(gov: Gov, attempt: AttemptRow, seq: number, point:
   const before = (db.prepare("SELECT json_extract(payload_json, '$.savepoint.seq') AS seq FROM attempts WHERE id=?").get(attempt.id) as { seq: number | null }).seq ?? 0;
   const kept: SavedProgress = { ...point, seq: before + 1, at: gov.clock.nowMs(), lastEvent: seq - 1 };
   db.prepare("UPDATE attempts SET payload_json=json_set(payload_json, '$.savepoint', json(?), '$.stateCommits', json(?)) WHERE id=?").run(JSON.stringify(kept), JSON.stringify(point.stateCommits), attempt.id);
+  noteChanged(db, attempt.id, point.changed);
   // The commits the work stands on go with its state: without them the next run could set the state on another base.
   if (Object.keys(point.baseCommits).length > 0) db.prepare("UPDATE attempts SET base_commits_json=? WHERE id=? AND base_commits_json IS NULL").run(JSON.stringify(point.baseCommits), attempt.id);
   // What was uploaded before the newest thing this one names, and it does not name, belongs to a save point that is replaced.
   const old = (db.prepare("SELECT id, digest FROM artifact_links WHERE attempt_id=? AND kind='session' AND id<?").all(attempt.id, newest) as Array<{ id: number; digest: Digest }>).filter((row) => !keep.has(row.digest));
   dropLinks(gov, old);
+}
+
+/** Adds the projects a run changed to those its attempt has changed: a run that is lost has already changed them. */
+export function noteChanged(db: Db, attemptId: string, projects: readonly string[] | undefined): void {
+  if (!projects || projects.length === 0) return;
+  const had = json<string[]>((db.prepare("SELECT json_extract(payload_json, '$.changed') AS changed FROM attempts WHERE id=?").get(attemptId) as { changed: string | null }).changed) ?? [];
+  db.prepare("UPDATE attempts SET payload_json=json_set(payload_json, '$.changed', json(?)) WHERE id=?").run(JSON.stringify([...new Set([...had, ...projects])]), attemptId);
 }
 
 /**

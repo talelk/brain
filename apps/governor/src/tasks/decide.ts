@@ -1,4 +1,4 @@
-import { MAX_ATTEMPTS, MAX_SLICES, parseRef, RETRY_DELAYS_MS, parseWhen, renderTemplate, type FailureCause, type JsonValue, type Ref, type TaskNeed, type TaskState } from "@brain/contracts";
+import { CRITERION_STATUSES, MAX_ATTEMPTS, MAX_SLICES, parseRef, PlannedOutcome, RETRY_DELAYS_MS, parseWhen, renderTemplate, isEmptyOutcome, outcomeOf, VERIFY_TAIL_CHARS, type Criterion, type CriterionStatus, type CriterionVerdict, type FailureCause, type JsonValue, type Outcome, type Ref, type TaskNeed, type TaskState, type VerificationRow, type VerifyItem } from "@brain/contracts";
 
 /**
  * The decisions of orchestration (docs/architecture.md section 5) as pure functions over plain data: what a waiting task becomes, what
@@ -226,16 +226,40 @@ export function checkerOf(settings: StepSettings, producedBy: string, agents: Re
 
 // --- the check ---
 
-export interface Verdict { readonly pass: boolean; readonly score: number | null; readonly findings: string }
-/** A checker's final answer, `{pass, score?, findings}`. Undefined when it is not that. */
+export interface Verdict {
+  readonly pass: boolean; readonly score: number | null; readonly findings: string;
+  /** What a check of a goal found of each criterion it judged. */
+  readonly criteria?: readonly CriterionVerdict[];
+  /** What the check says it is not sure of. */
+  readonly uncertainty?: readonly string[];
+}
+const record = (value: JsonValue | undefined): { readonly [key: string]: JsonValue } => (value !== null && typeof value === "object" && !Array.isArray(value) ? (value as { readonly [key: string]: JsonValue }) : {});
+/** A checker's final answer, `{pass, score?, findings, criteria?, uncertainty?}`. Undefined when it is not that. */
 export function readVerdict(result: string, output: JsonValue | null | undefined): Verdict | undefined {
   const value = output !== null && typeof output === "object" && !Array.isArray(output) ? (output as { readonly [key: string]: JsonValue }) : resultObject(result);
   if (!value || typeof value["pass"] !== "boolean") return undefined;
   const score = typeof value["score"] === "number" && Number.isFinite(value["score"]) ? value["score"] : null;
-  return { pass: value["pass"], score, findings: typeof value["findings"] === "string" ? value["findings"] : "" };
+  const criteria = (Array.isArray(value["criteria"]) ? (value["criteria"] as readonly JsonValue[]) : []).flatMap((entry): CriterionVerdict[] => {
+    const { id, status, evidence } = record(entry);
+    return typeof id === "string" && (CRITERION_STATUSES as readonly unknown[]).includes(status) ? [{ id, status: status as CriterionStatus, evidence: typeof evidence === "string" ? evidence : "" }] : [];
+  });
+  const uncertainty = (Array.isArray(value["uncertainty"]) ? (value["uncertainty"] as readonly JsonValue[]) : []).filter((line): line is string => typeof line === "string" && line.trim() !== "").slice(0, 20);
+  return { pass: value["pass"], score, findings: typeof value["findings"] === "string" ? value["findings"] : "", ...(criteria.length > 0 ? { criteria } : {}), ...(uncertainty.length > 0 ? { uncertainty } : {}) };
 }
-/** A check passes when the checker says so and, with a target score, the score reaches it. */
-export const passes = (verdict: Verdict, targetScore: number | null): boolean => verdict.pass && (targetScore === null || (verdict.score ?? 0) >= targetScore);
+/** A check passes when the checker says so, none of the criteria it judged is unmet and, with a target score, the score reaches it. */
+export const passes = (verdict: Verdict, targetScore: number | null): boolean =>
+  verdict.pass && !(verdict.criteria ?? []).some((criterion) => criterion.status === "unmet") && (targetScore === null || (verdict.score ?? 0) >= targetScore);
+
+/**
+ * What a check of a whole goal came to: only the criteria it was asked about count, one it did not answer is unknown, and one unmet fails it
+ * whatever it said of the whole. The findings name each unmet criterion, for the planner that closes the gap.
+ */
+export function judgeGoal(verdict: Verdict, asked: readonly Criterion[]): Verdict {
+  const criteria = asked.map((criterion): CriterionVerdict => verdict.criteria?.find((one) => one.id === criterion.id) ?? { id: criterion.id, status: "unknown", evidence: "" });
+  const unmet = asked.flatMap((criterion, index) => { const found = criteria[index] as CriterionVerdict; return found.status === "unmet" ? [`- Not met: ${criterion.text}${found.evidence ? ` (${found.evidence})` : ""}`] : []; });
+  const findings = [verdict.findings, unmet.join("\n")].filter((part) => part !== "").join("\n\n");
+  return { pass: verdict.pass && unmet.length === 0, score: verdict.score, findings, criteria, ...(verdict.uncertainty ? { uncertainty: verdict.uncertainty } : {}) };
+}
 
 export type AfterCheck =
   | { readonly next: "done" }
@@ -252,14 +276,16 @@ export function repeats(previous: string | undefined, current: string): boolean 
   for (const word of a) if (b.has(word)) shared += 1;
   return shared / (a.size + b.size - shared) >= 0.6;
 }
+/** Whether what code found is exactly what it found before: output is mostly the same words whatever changed, so only the same text counts. */
+export const unchanged = (previous: string | undefined, current: string): boolean => previous === current;
 
 /**
- * What follows a check by an agent: done (or a sign-off), another round with the findings, or a person once the rounds are used up, or at once when the
+ * What follows a check: done (or a sign-off), another round with the findings, or a person once the rounds are used up, or at once when the
  * findings repeat the previous check's: another round would be asked for the same thing and change nothing.
  */
-export function afterCheck(task: Pick<StepSettings, "maxRounds" | "targetScore" | "approve"> & { readonly round: number }, verdict: Verdict, previousFindings?: string): AfterCheck {
+export function afterCheck(task: Pick<StepSettings, "maxRounds" | "targetScore" | "approve"> & { readonly round: number }, verdict: Verdict, previousFindings?: string, same: (previous: string | undefined, current: string) => boolean = repeats): AfterCheck {
   if (passes(verdict, task.targetScore)) return task.approve ? { next: "needs", need: { kind: "sign-off" } } : { next: "done" };
-  if (repeats(previousFindings, verdict.findings)) return { next: "needs", need: { kind: "check", findings: verdict.findings, repeated: true } };
+  if (same(previousFindings, verdict.findings)) return { next: "needs", need: { kind: "check", findings: verdict.findings, repeated: true } };
   return task.round < task.maxRounds ? { next: "again", round: task.round + 1 } : { next: "needs", need: { kind: "check", findings: verdict.findings } };
 }
 
@@ -287,6 +313,36 @@ export function readJudgement(result: string, output: JsonValue | null | undefin
   const named = value?.["keep"];
   const keep = typeof named === "number" ? attemptIds[named - 1] : typeof named === "string" && attemptIds.includes(named) ? named : undefined;
   return keep === undefined ? undefined : { keep, findings: typeof value?.["findings"] === "string" ? value["findings"] : "" };
+}
+
+// --- what Brain verifies by running ---
+
+/**
+ * What a runner reports of the verifications it was given, one row for each in order. One it says nothing of did not pass: nothing is taken
+ * as proven that was not reported.
+ */
+export function readRows(items: readonly VerifyItem[], output: JsonValue | null | undefined): VerificationRow[] {
+  const reported = record(output ?? null)["verification"];
+  const rows = Array.isArray(reported) ? (reported as readonly JsonValue[]) : [];
+  return items.map((item, index) => {
+    const row = record(rows[index]);
+    const exit = row["exit"];
+    const tail = row["tail"];
+    return {
+      kind: item.kind, name: item.name, pass: row["pass"] === true, ...(typeof exit === "number" ? { exit } : {}),
+      ...(typeof tail === "string" && tail !== "" ? { tail: tail.slice(-VERIFY_TAIL_CHARS) } : row["pass"] === undefined ? { tail: "The runner reported nothing of this." } : {}),
+    };
+  });
+}
+
+const verified = (row: VerificationRow): string =>
+  row.kind === "file" ? `the file ${row.name} ${row.pass ? "was kept" : "was not kept in /out"}`
+    : `${row.kind === "command" ? "the command" : "the check with the tool"} \`${row.name}\` ${row.pass ? "passed" : `failed${row.exit === undefined ? "" : ` with exit code ${row.exit}`}`}`;
+/** The findings of a check Brain made by code: what failed, with the end of what it printed; or that all of it passed. */
+export function verificationFindings(rows: readonly VerificationRow[]): string {
+  const failed = rows.filter((row) => !row.pass);
+  if (failed.length === 0) return `Verified: ${rows.map(verified).join("; ")}.`;
+  return `Verification failed.\n\n${failed.map((row) => `- ${verified(row)}${row.tail ? `\n\n\`\`\`\n${row.tail.replace(/```/gu, "'''").trim()}\n\`\`\`` : ""}`).join("\n")}`;
 }
 
 // --- what an agent says it did ---
@@ -339,7 +395,7 @@ export interface PlannedTask { readonly title: string; readonly goal: string; re
  * of earlier tasks. A task's needs are the ones the planner declares in `needs` (tools, and `files.write`): a goal that only names a tool or a file may be reviewing it, so the text of a goal is never read for needs. An agent that lacks one is replaced by the agent that has all of them and the fewest capabilities (the planner chose
  * by description and cannot see capabilities as plainly); the plan is refused only when no agent has them all.
  */
-export function readPlan(result: string, output: JsonValue | null | undefined, agents: ReadonlyMap<string, AgentCaps>, tools: readonly string[] = []): { readonly summary: string; readonly tasks: readonly PlannedTask[]; readonly moved: readonly string[] } | { readonly problem: string } {
+export function readPlan(result: string, output: JsonValue | null | undefined, agents: ReadonlyMap<string, AgentCaps>, tools: readonly string[] = []): { readonly summary: string; readonly tasks: readonly PlannedTask[]; readonly moved: readonly string[]; readonly outcome?: Outcome } | { readonly problem: string } {
   const value = output !== null && typeof output === "object" && !Array.isArray(output) ? (output as { readonly [key: string]: JsonValue }) : resultObject(result);
   const list = value?.["tasks"];
   if (!value || !Array.isArray(list)) return { problem: "The plan is not a JSON object with a list of tasks" };
@@ -375,7 +431,14 @@ export function readPlan(result: string, output: JsonValue | null | undefined, a
     if (missing !== undefined) return { problem: `${at} waits for "${String(missing)}", which is not an earlier task of the plan` };
     tasks.push({ title: title.trim().slice(0, 200), goal, agent, after: after as readonly string[] });
   }
-  return { summary: typeof value["summary"] === "string" ? value["summary"] : "", tasks, moved };
+  let outcome: Outcome | undefined;
+  if (value["outcome"] !== undefined && value["outcome"] !== null) {
+    const read = PlannedOutcome.safeParse(value["outcome"]);
+    if (!read.success) return { problem: `The outcome of the plan is not {"acceptance": [at most 12 criteria], "constraints": [lines], "deliverables": [file names]}: ${read.error.issues.slice(0, 3).map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")}` };
+    const made = outcomeOf(read.data);
+    if (!isEmptyOutcome(made)) outcome = made;
+  }
+  return { summary: typeof value["summary"] === "string" ? value["summary"] : "", tasks, moved, ...(outcome ? { outcome } : {}) };
 }
 
 // --- a task with sub-tasks ---

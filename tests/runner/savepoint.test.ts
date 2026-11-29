@@ -27,7 +27,7 @@ function world(over: Partial<SavePointDeps> = {}) {
   const save = new SavePoints({
     attemptId: "a1", fence: 1, stateDir, outDir, engine: "pi", engineVersion: "1.4.0", secrets: () => [], emit: (event) => void events.push(event), flush: () => Promise.resolve(), signal: new AbortController().signal, nowMs: () => now,
     client: { uploadArtifact: (_attempt, upload, bytes) => { uploads.push({ name: upload.name, kind: upload.kind, text: Buffer.from(bytes).toString("utf8") }); return Promise.resolve({ digest: sha256Digest(bytes), bytes: bytes.length }); } },
-    copy: { baseCommits: { app: "0".repeat(40) }, diff: () => Promise.resolve(new Uint8Array()), trees: () => Promise.resolve(""), push: () => { tree.during(); return Promise.resolve(tree.states); } },
+    copy: { baseCommits: { app: "0".repeat(40) }, diff: () => Promise.resolve(new Uint8Array()), trees: () => Promise.resolve(""), touched: () => [], push: () => { tree.during(); return Promise.resolve(tree.states); } },
     ...over,
   });
   const session = join(stateDir, "pi", "sessions", "s.jsonl");
@@ -145,7 +145,7 @@ describe("a save point", () => {
   });
 
   it("does not end the attempt when it cannot be taken at a turn, but fails the call it was taken for", async () => {
-    const w = world({ copy: { baseCommits: {}, diff: () => Promise.resolve(new Uint8Array()), trees: () => Promise.resolve(""), push: () => Promise.reject(new Error("the store is away")) } });
+    const w = world({ copy: { baseCommits: {}, diff: () => Promise.resolve(new Uint8Array()), trees: () => Promise.resolve(""), touched: () => [], push: () => Promise.reject(new Error("the store is away")) } });
     await w.save.keep();
     expect(w.events).toMatchObject([{ kind: "text", channel: "diagnostic", text: expect.stringContaining("the store is away") as string }]);
     await expect(w.save.sync()).rejects.toThrow("the store is away");

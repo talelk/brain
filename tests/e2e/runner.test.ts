@@ -137,4 +137,36 @@ describe("the runner and the Governor together", () => {
     await runAll();
     expect(await getTask(member, workspaceId, taskId)).toMatchObject({ state: "done", result: expect.stringContaining("Ship on Tuesdays.") as string });
   });
+
+  it("verifies work with real commands, with no model: a failed one starts a round, the project's own runs too, and the goal is checked against what done means", async () => {
+    const brain = (await harness.admin.query("file.read", { workspaceId, path: "brain.toml" })).content;
+    await harness.admin.command("file.write", { workspaceId, files: [
+      { path: "brain.toml", content: brain.replace('credential = "secret:github"\n', 'credential = "secret:github"\nverify = ["grep -q items src/cart.js"]\n') },
+      { path: "plays/proven.toml", content: `title = "Proven"
+[outcome]
+acceptance = ["The total adds the prices"]
+deliverables = ["notes.md"]
+[[step]]
+id = "total"
+agent = "developer"
+verify = [{ command = "grep -q reduce src/cart.js", project = "shop" }, { file = "notes.md" }]
+goal = """Add the prices.
+FIXTURE @work #1 write shop/src/cart.js export const total = (items) => items.length * 2;\\\\n
+FIXTURE @work #2+ write shop/src/cart.js export const total = (items) => items.reduce((sum, item) => sum + item.price, 0);\\\\n
+FIXTURE @work out notes.md The total adds the prices.
+FIXTURE @work reply Changed the total in round %round%."""
+` },
+    ] });
+    const taskId = await start("proven");
+    expect(await runAll()).toBe(5);
+    const task = await getTask(member, workspaceId, taskId);
+    expect(task).toMatchObject({ state: "done", result: "Changed the total in round 2.", outcome: { acceptance: [{ state: "met" }], deliverables: [{ path: "notes.md", file: { name: "notes.md" } }] } });
+    expect(task.attempts.map((attempt) => [attempt.kind, attempt.verify ?? false, attempt.state, attempt.engine])).toEqual([
+      ["work", false, "succeeded", "fixture"], ["check", true, "succeeded", "none"], ["work", false, "succeeded", "fixture"], ["check", true, "succeeded", "none"], ["check", false, "succeeded", "fixture"],
+    ]);
+    const checks = task.checks.filter((check) => check.taskId === step(task, "total").id);
+    expect(checks.map((check) => [check.by.id, check.pass])).toEqual([["brain", false], ["brain", true]]);
+    expect(checks[0]?.verification?.map((row) => [row.name, row.pass, row.exit])).toEqual([["notes.md", true, undefined], ["shop: grep -q reduce src/cart.js", false, 1], ["shop: grep -q items src/cart.js", true, 0]]);
+    expect(await harness.admin.query("audit.verify", {})).toMatchObject({ ok: true });
+  });
 });

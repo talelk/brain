@@ -82,6 +82,8 @@ export function checkImported(gov: Gov, files: Files): Omit<PackImport, "commit"
       const raised = declared(tool) !== entry.effect;
       return { name: tool, effect: entry.effect, network: [...entry.network], secrets: [...entry.secrets], ...(raised ? { raisedFrom: declared(tool) } : {}), ...(entry.idempotent ? { idempotent: true } : {}), ...(entry.check ? { check: entry.check } : {}), ...(entry.compensate ? { compensate: entry.compensate } : {}) };
     }),
+    // What a Play of the pack runs to verify work is code of the pack's, which an admin reads before taking it.
+    commands: own(manifest.plays).flatMap(([play, entry]) => entry.step.flatMap((step) => (step.verify ?? []).flatMap((check) => (check.command === undefined ? [] : [{ play, command: check.command }])))),
     agents: own(manifest.agents).map(([agent]) => agent), plays: own(manifest.plays).map(([play]) => play), skills: own(manifest.skills ?? {}).map(([skill]) => skill),
   };
 }

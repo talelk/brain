@@ -1,5 +1,5 @@
 import {
-  BrainError, GOAL_LIMITS, type ChainLink, type TaskState, type Reconciled, type ArtifactLink, type Attempt, type AttemptEvent, type AttemptFailure, type Check, type JsonValue, type Note, type PullRequest, type PlayFile, type SubtaskSummary, type Task, type TaskSummary, type ToolCall, fieldSchema } from "@brain/contracts";
+  BrainError, GOAL_LIMITS, isEmptyOutcome, outcomeOf, type VerificationRow, type ChainLink, type TaskState, type Reconciled, type ArtifactLink, type Attempt, type AttemptEvent, type AttemptFailure, type Check, type JsonValue, type Note, type PullRequest, type PlayFile, type SubtaskSummary, type Task, type TaskSummary, type ToolCall, fieldSchema } from "@brain/contracts";
 import type { Governor } from "../app";
 import { tx, type Db } from "../db";
 import { log } from "../log";
@@ -14,8 +14,9 @@ import { queueOf, queuedOf, steerOf } from "./queue";
 import { budgetRootOf, budgetView, capProblem, exhausted, goalOf, limitsOf, type Goal } from "./budget";
 import { continueCheckpoint, spentSummary } from "./checkpoint";
 import { forEachItems } from "./decide";
-import { personCheck, reviveTask, settle, startPlan, stopTask } from "./orchestrator";
-import { createFromPlay, insertTask, json, needOf, scopeOf, setState, taskIn, TERMINAL, type TaskRow } from "./store";
+import { closeAttempt, personCheck, reviveTask, settle, startPlan, stopTask } from "./orchestrator";
+import { outcomeView } from "./outcome";
+import { ACTIVE_ATTEMPT, createFromPlay, insertTask, json, needOf, scopeOf, setState, taskIn, TERMINAL, writeOutcome, type AttemptRow, type TaskRow } from "./store";
 import { schemaProblem } from "@brain/contracts/validate";
 
 /** The commands a person steers work with and the queries of the Today, Tasks and Task screens (docs/architecture.md sections 4 and 10). */
@@ -121,6 +122,22 @@ function assertAcyclic(db: Db, parent: TaskRow): void {
   for (const child of children) visit(child.id, []);
 }
 
+/**
+ * What the checks Brain made by code verified, by check: the rows its `task.checked` event keeps, each with the end of what was printed,
+ * which the attempt that ran it holds.
+ */
+function verificationsOf(db: Db, taskId: string): ReadonlyMap<number, readonly VerificationRow[]> {
+  const events = db.prepare(`${TREE} SELECT e.payload_json AS payload FROM events e WHERE e.subject IN (SELECT 'task:' || id FROM tree) AND e.type = 'task.checked' AND json_type(e.payload_json, '$.verification') IS NOT NULL ORDER BY e.seq`).all(taskId) as Array<{ payload: string }>;
+  return new Map(events.map(({ payload }) => {
+    const { checkId, verification, verifyAttempt } = JSON.parse(payload) as { checkId: number; verification: VerificationRow[]; verifyAttempt?: string };
+    const ran = verifyAttempt === undefined ? undefined : db.prepare("SELECT output_json AS output FROM attempts WHERE id=?").get(verifyAttempt) as { output: string | null } | undefined;
+    const printed = (json<{ verification?: VerificationRow[] }>(ran?.output ?? null)?.verification ?? []);
+    // The runner's rows are those of what it ran, which follow the files the Governor looked up itself.
+    let at = 0;
+    return [checkId, verification.map((row) => { if (row.kind === "file") return row; const tail = printed[at++]?.tail; return typeof tail === "string" ? { ...row, tail } : row; })] as const;
+  }));
+}
+
 export function registerTasks(governor: Governor): void {
   const { gov } = governor;
   const { registry } = gov;
@@ -137,6 +154,8 @@ export function registerTasks(governor: Governor): void {
     const workspace = getWorkspace(ctx.db, input.workspaceId);
     const createdBy = ctx.actor.id;
     let root: TaskRow;
+    const given = input.outcome ? outcomeOf(input.outcome) : undefined;
+    const outcome = given && !isEmptyOutcome(given) ? given : undefined;
     if (input.play !== undefined) {
       const play = manifestOf(ctx.gov, workspace.snapshotDigest).plays[input.play];
       if (!play) throw new BrainError("NOT_FOUND", `The workspace has no Play ${input.play}`);
@@ -144,10 +163,11 @@ export function registerTasks(governor: Governor): void {
       if (max > 0 && play.step.length > max) throw new BrainError("INVALID_INPUT", `${input.play} has ${play.step.length} steps, and a goal has at most ${max} sub-tasks (max_subtasks in brain.toml)`);
       const problem = schemaProblem(fieldSchema(play.inputs, "inputs"), input.inputs as JsonValue);
       if (problem) throw new BrainError("INVALID_INPUT", `The inputs of ${input.play} are not valid: ${problem}`, [{ path: "inputs", message: problem }]);
-      root = createFromPlay(ctx.gov, ctx.actor, { workspaceId: workspace.id, snapshotDigest: workspace.snapshotDigest, play: input.play, inputs: input.inputs as Record<string, JsonValue>, title: input.title ?? playTitle(play, input.inputs as Record<string, JsonValue>), goal: input.goal, createdBy });
+      root = createFromPlay(ctx.gov, ctx.actor, { workspaceId: workspace.id, snapshotDigest: workspace.snapshotDigest, play: input.play, inputs: input.inputs as Record<string, JsonValue>, title: input.title ?? playTitle(play, input.inputs as Record<string, JsonValue>), goal: input.goal, createdBy, outcome });
     } else {
       const goal = input.goal as string;
       root = insertTask(ctx.gov, ctx.actor, { workspaceId: workspace.id, parent: null, snapshotDigest: workspace.snapshotDigest, title: input.title ?? titleOf(goal), goal, agent: null, state: "running", createdBy });
+      if (outcome) writeOutcome(ctx.gov, ctx.actor, root, outcome);
       startPlan(ctx.gov, root);
     }
     settle(ctx.gov, workspace.id);
@@ -172,6 +192,16 @@ export function registerTasks(governor: Governor): void {
       if (!notStarted(db, row)) throw new BrainError("CONFLICT", `"${row.title}" has already started`);
       return row;
     };
+    // What done means is the goal's own, changed whatever its sub-tasks are doing. A check of the goal that was asked about the old one is stopped, and one that waits for a person is made again.
+    for (const change of input.changes) {
+      if (change.op !== "outcome") continue;
+      if (parent.parent_id !== null) throw new BrainError("CONFLICT", "What done means is said of a goal, not of a sub-task");
+      writeOutcome(ctx.gov, ctx.actor, parent, outcomeOf(change.outcome));
+      for (const attempt of db.prepare(`SELECT * FROM attempts WHERE task_id=? AND state IN ${ACTIVE_ATTEMPT} AND json_type(payload_json, '$.goal') IS NOT NULL`).all(parent.id) as AttemptRow[]) {
+        closeAttempt(ctx.gov, attempt, "stopped", { reason: "stopped", detail: "What done means was changed", infrastructure: false });
+      }
+      if (needOf(parent)?.kind === "check") setState(ctx.gov, parent, "running", {}, ctx.actor);
+    }
     // The changes are one edit, whatever their order: removals first, then changes and additions, and the result is checked as it stands.
     for (const change of input.changes) {
       if (change.op !== "remove") continue;
@@ -303,17 +333,18 @@ export function registerTasks(governor: Governor): void {
     if (!row) throw new BrainError("NOT_FOUND", "Task not found");
     const inTree = `IN (${TREE} SELECT id FROM tree)`;
     const { models } = manifestOf(ctx.gov, row.snapshot_digest);
-    const attempts = (db.prepare(`SELECT a.*, json_extract(a.payload_json, '$.savepoint.at') AS saved_at_ms, json_extract(a.payload_json, '$.yield.reason') AS yielded, r.name AS runner, u.model, u.input_tokens, u.output_tokens, u.cached_input_tokens, ${COST} AS micro_usd FROM attempts a LEFT JOIN runners r ON r.id = a.runner_id LEFT JOIN usage u ON u.attempt_id = a.id
+    const attempts = (db.prepare(`SELECT a.*, json_type(a.payload_json, '$.verify') IS NOT NULL AS verifies, json_extract(a.payload_json, '$.savepoint.at') AS saved_at_ms, json_extract(a.payload_json, '$.yield.reason') AS yielded, r.name AS runner, u.model, u.input_tokens, u.output_tokens, u.cached_input_tokens, ${COST} AS micro_usd FROM attempts a LEFT JOIN runners r ON r.id = a.runner_id LEFT JOIN usage u ON u.attempt_id = a.id
       WHERE a.task_id ${inTree} ORDER BY a.rowid`).all(row.id) as Array<{ id: string; task_id: string; kind: Attempt["kind"]; agent: string; state: Attempt["state"]; round: number; runner: string | null; engine: string | null; model: string | null;
-      result: string | null; failure_json: string | null; input_tokens: number | null; output_tokens: number | null; cached_input_tokens: number | null; micro_usd: number | null; created_at_ms: number; started_at_ms: number | null; finished_at_ms: number | null; saved_at_ms: number | null; yielded: Attempt["yield"] }>)
+      result: string | null; failure_json: string | null; input_tokens: number | null; output_tokens: number | null; cached_input_tokens: number | null; micro_usd: number | null; created_at_ms: number; started_at_ms: number | null; finished_at_ms: number | null; saved_at_ms: number | null; yielded: Attempt["yield"]; verifies: number }>)
       .map((a): Attempt => ({
         priced: (a.micro_usd ?? 0) > 0 || (a.input_tokens ?? 0) + (a.output_tokens ?? 0) === 0 || models.some((model) => model.name === a.model && (model.input_usd_per_mtok ?? model.output_usd_per_mtok) !== undefined),
         id: a.id, taskId: a.task_id, kind: a.kind, agent: a.agent, state: a.state, round: a.round, runner: a.runner, engine: a.engine, model: a.model, result: a.result, failure: json<AttemptFailure>(a.failure_json),
-        usage: { microUsd: a.micro_usd ?? 0, inputTokens: a.input_tokens ?? 0, outputTokens: a.output_tokens ?? 0, cachedInputTokens: a.cached_input_tokens ?? 0 }, createdAt: a.created_at_ms, startedAt: a.started_at_ms, finishedAt: a.finished_at_ms, savepointAt: a.saved_at_ms, yield: a.yielded,
+        usage: { microUsd: a.micro_usd ?? 0, inputTokens: a.input_tokens ?? 0, outputTokens: a.output_tokens ?? 0, cachedInputTokens: a.cached_input_tokens ?? 0 }, createdAt: a.created_at_ms, startedAt: a.started_at_ms, finishedAt: a.finished_at_ms, savepointAt: a.saved_at_ms, yield: a.yielded, ...(a.verifies === 1 ? { verify: true as const } : {}),
       }));
     const checks = (db.prepare(`SELECT c.*, u.name FROM checks c LEFT JOIN "user" u ON u.id = c.by_id AND c.by_kind='person' WHERE c.task_id ${inTree} ORDER BY c.id`).all(row.id) as
       Array<{ id: number; task_id: string; round: number; by_kind: "agent" | "person"; by_id: string; name: string | null; pass: number; score: number | null; findings: string; created_at_ms: number }>)
       .map((c): Check => ({ id: c.id, taskId: c.task_id, round: c.round, by: { kind: c.by_kind, id: c.by_id, name: c.name ?? c.by_id }, pass: c.pass === 1, score: c.score, findings: c.findings, at: c.created_at_ms }));
+    const verified = checks.some((check) => check.by.id === "brain") ? verificationsOf(db, row.id) : new Map<number, readonly VerificationRow[]>();
     const toolCalls = (db.prepare(`SELECT * FROM tool_calls WHERE task_id ${inTree} ORDER BY rowid`).all(row.id) as
       Array<{ id: string; attempt_id: string; tool: string; effect: ToolCall["effect"]; input_json: string; output_json: string | null; outcome: ToolCall["outcome"]; approval_id: string | null; created_at_ms: number; finished_at_ms: number | null }>);
     /** The calls an `act` made again to settle them: their result says how it went. */
@@ -335,13 +366,14 @@ export function registerTasks(governor: Governor): void {
       steer: (({ priority, paused }) => ({ priority, paused }))(steerOf(db, row)), queued: queuedOf(ctx.gov, row.id),
       settings: { reviewBy: row.review_by, maxRounds: row.max_rounds, targetScore: row.target_score, approve: row.approve === 1, when: row.when_expr, candidates: json<number | string[]>(row.candidates_json), judge: row.judge },
       subtasks: (db.prepare(`${SUMMARY} WHERE t.id ${inTree} AND t.id != ? ORDER BY t.rowid`).all(row.id, row.id) as SummaryRow[]).map((sub): SubtaskSummary => ({ ...summary(sub), goal: sub.goal, waitsFor: waitsFor(db, sub.id) })),
-      attempts, checks, toolCalls: shown,
+      attempts, checks: checks.map((check) => { const verification = verified.get(check.id); return verification ? { ...check, verification } : check; }), toolCalls: shown,
       approvals: approvalsWhere(db, `a.task_id ${inTree} ORDER BY a.rowid`, row.id),
       notes: db.prepare("SELECT n.id, COALESCE((SELECT task_id FROM attempts WHERE id = n.attempt_id), n.root_id) AS taskId, n.author, n.text, n.created_at_ms AS at FROM notes n WHERE n.root_id=? ORDER BY n.id").all(row.root_id) as Note[],
       artifacts: db.prepare(`SELECT l.digest, l.name, l.kind, l.media_type AS mediaType, a.bytes, l.attempt_id AS attemptId FROM artifact_links l JOIN artifacts a ON a.digest = l.digest WHERE l.task_id ${inTree} AND l.kind != 'session' ORDER BY l.id`).all(row.id) as ArtifactLink[],
       pullRequests: db.prepare(`SELECT task_id AS taskId, project, branch, url, number, state, created_at_ms AS at FROM pull_requests WHERE task_id ${inTree} ORDER BY id`).all(row.id) as PullRequest[],
       usage: usageWhere(db, `u.task_id ${inTree}`, row.id), version: row.version,
       budget: budgetView(goalOf(ctx.gov, row, ctx.now(), new Map())),
+      outcome: row.parent_id === null ? outcomeView(db, row) : null,
       heal: (db.prepare("SELECT id AS taskId, state FROM tasks INDEXED BY tasks_created_by WHERE created_by=? AND parent_id IS NULL").get(`${HEAL}${row.id}`) as { taskId: string; state: Task["state"] } | undefined) ?? null,
     };
   });

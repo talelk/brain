@@ -3,6 +3,7 @@ import { isCron } from "./cron";
 import { EFFECTS } from "./effects";
 import { BUNDLED_ENGINES, MODEL_PROVIDERS } from "./engines";
 import { DURATION, LIMIT_DEFAULTS } from "./limits";
+import { OutcomeInput } from "./outcome";
 import type { Digest, JsonValue } from "./protocol";
 import { isSlug, SLUG } from "./slug";
 import type { ConceptFacts } from "./okf";
@@ -104,6 +105,32 @@ export function fieldSchema(fields: Readonly<Record<string, InputSpec>>, kind: "
   return { type: "object", properties, required: names.filter((name) => fields[name]?.required), ...(kind === "inputs" ? { additionalProperties: false } : {}) };
 }
 
+// --- verification: of a Play step, and of a project ---
+
+/** A command Brain runs to prove work. It is run as written: nothing is filled into it. */
+const command = z.string().trim().min(1).max(2000);
+/**
+ * One of a step's `verify` entries (docs/model.md, "Verification"): a file the work keeps in `/out`, a command run on the work's state, or a
+ * `read` tool with its input and, optionally, what its result must say.
+ */
+export const VerifySpec = z.strictObject({
+  file: z.string().trim().min(1).max(300).optional(),
+  command: command.optional(),
+  project: slug("a project name").optional(),
+  tool: toolName.optional(),
+  with: z.record(z.string(), z.json()).optional(),
+  expect: z.string().min(1).max(500).optional(),
+}).superRefine((entry, ctx) => {
+  const add = (path: string, message: string): void => ctx.addIssue({ code: "custom", path: [path], message });
+  if ([entry.file, entry.command, entry.tool].filter((value) => value !== undefined).length !== 1) ctx.addIssue({ code: "custom", message: "a verify entry has one of file, command or tool" });
+  if (entry.project !== undefined && entry.command === undefined) add("project", "project is where a command runs");
+  if (entry.command?.includes("{{")) add("command", "a command is run as it is written: nothing is filled into it");
+  if (entry.tool === undefined && entry.with !== undefined) add("with", "with is the input of a tool");
+  if (entry.tool === undefined && entry.expect !== undefined) add("expect", "expect is read from the result of a tool");
+  if (entry.expect !== undefined && !parseExpect(entry.expect)) add("expect", 'expect must be one comparison of the result, such as result.ok == true');
+});
+export type VerifySpec = z.infer<typeof VerifySpec>;
+
 // --- brain.toml ---
 
 /** `"6h"`: hours, or `"5 rounds"`: work attempts (docs/model.md, "Checkpoints"). */
@@ -171,6 +198,8 @@ export const BrainFile = z.strictObject({
     setup: z.string().min(1).optional(),
     /** Hosts the project's sandbox may reach. Left out or `[]`, no network; `["*"]` is any public host. */
     network: z.array(networkHost).default([]),
+    /** Commands that prove a change of this project, run in it after any work that changed it (docs/model.md, "Verification"). */
+    verify: z.array(command).max(10).optional(),
   })).default([]),
   github: z.strictObject({ credential: secretRef, webhook_secret: secretRef.optional() }).optional(),
   /** A git remote that receives the workspace folder after every commit (docs/model.md, "A workspace folder"). `credential` defaults to the GitHub one. */
@@ -185,7 +214,8 @@ export type BrainFile = z.infer<typeof BrainFile>;
 /**
  * What a fix of a failed task never changes of the workspace (docs/model.md, "When a task fails"): who may do what, where its files, projects
  * and models are, where its work runs, and what a goal may use (a Play's `[budget]` too). The names are those of the manifest, a dot naming a
- * key of it; an admin changes them in Settings. `workspace.fix`'s description names each.
+ * key of it; an admin changes them in Settings. `workspace.fix`'s description names each. Nor does a fix change what proves a Play's work
+ * (its `[outcome]` and its steps' `verify`).
  */
 export const FIX_LOCKED = [
   "approvals", "github", "git", "teams", "webhook", "platform", "models", "projects", "visibility", "runner_domain",
@@ -281,6 +311,8 @@ export const StepSpec = z.strictObject({
   approve: z.boolean().default(false),
   /** What the step's result holds: the agent is asked for that JSON object, its answer is checked, and later steps may read these fields only. */
   outputs: outputFields,
+  /** What Brain proves of the work with code before anyone judges it: files kept, commands run, tools read. */
+  verify: z.array(VerifySpec).max(10).optional(),
 });
 export type StepSpec = z.infer<typeof StepSpec>;
 export const PlayFile = z.strictObject({
@@ -288,6 +320,8 @@ export const PlayFile = z.strictObject({
   checkpoint: checkpoint.optional(),
   /** What a goal started from this Play may use. Where `brain.toml` limits the same, the stricter of the two holds. */
   budget: z.strictObject(goalLimits).partial().optional(),
+  /** What must be true when a goal started from this Play is done (docs/model.md, "What done means"). `{{input}}` is filled in. */
+  outcome: OutcomeInput.optional(),
   description: z.string().default(""),
   inputs,
   trigger: z.strictObject({
@@ -387,6 +421,21 @@ export function parseWhen(text: string): When | undefined {
   const quoted = /^"([^"]*)"$|^'([^']*)'$/u.exec(right);
   const value = quoted ? (quoted[1] ?? quoted[2] ?? "") : right === "true" ? true : right === "false" ? false : right !== "" && Number.isFinite(Number(right)) ? Number(right) : undefined;
   return ref && value !== undefined ? { ref, op: text.slice(at, at + 2) as When["op"], value } : undefined;
+}
+
+/** Reads a verify entry's `expect`: one comparison of `result` or of a field of it. */
+export function parseExpect(text: string): When | undefined {
+  const when = parseWhen(text);
+  return when?.ref.kind === "input" && when.ref.name === "result" ? when : undefined;
+}
+/** Whether a tool's result says what `expect` asks. A field the result does not have makes `==` false and `!=` true. */
+export function expectHolds(expect: string, result: JsonValue): boolean {
+  const when = parseExpect(expect);
+  if (!when || when.ref.kind !== "input") return false;
+  let at: JsonValue | undefined = result;
+  for (const key of when.ref.path) at = at !== null && typeof at === "object" ? (Array.isArray(at) ? at[Number(key)] : (at as { readonly [name: string]: JsonValue })[key]) : undefined;
+  const equal = at !== undefined && at === when.value;
+  return when.op === "==" ? equal : !equal;
 }
 
 // --- the snapshot: one manifest of everything a workspace folder and its packs hold ---

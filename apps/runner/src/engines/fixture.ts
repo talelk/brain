@@ -45,8 +45,8 @@ import { answerFor, engineToolName, ToolRequests } from "./tool-calls";
  *
  * Without a `reply` or `json` the answer depends on the kind: `fixture: done` for work, or the plainest JSON that fits when the step
  * declares outputs (and for a correction `fixture: done`, which therefore fails); a plan of one task for the workspace's
- * `worker` agent (or its first agent) for plan; `{"pass": true, "score": 1, "findings": "fixture check"}` for check; and the first
- * candidate for judge. The kind, the round, the agents and the candidates are read from the task text the runner composes
+ * `worker` agent (or its first agent) for plan; `{"pass": true, "score": 1, "findings": "fixture check"}` for check, with every criterion
+ * met when it checks a goal; and the first candidate for judge. The kind, the round, the agents and the candidates are read from the task text the runner composes
  * (`task-text.ts`).
  *
  * Example, a Play step checked twice:
@@ -96,7 +96,12 @@ const unescaped = (text: string): string => text.replace(/\\(n|\\)/gu, (_all, wh
 const splitFirst = (args: string): [string, string] => { const space = args.search(/[ \t]/u); return space < 0 ? [args, ""] : [args.slice(0, space), args.slice(space + 1).trim()]; };
 
 function defaultAnswer(kind: string, task: string): string {
-  if (kind === "check") return JSON.stringify({ pass: true, score: 1, findings: "fixture check" });
+  if (kind === "check") {
+    const judged = task.split("## Acceptance criteria: judge every one\n")[1];
+    const criteria: Array<{ id: string; status: string; evidence: string }> = [];
+    for (const line of judged?.split("\n") ?? []) { const id = /^- (c\d+): /u.exec(line)?.[1]; if (!id) break; criteria.push({ id, status: "met", evidence: "fixture evidence" }); }
+    return JSON.stringify({ pass: true, score: 1, findings: "fixture check", ...(criteria.length > 0 ? { criteria, uncertainty: [] } : {}) });
+  }
   if (kind === "judge") return JSON.stringify({ keep: /^## Candidate (\S+)/mu.exec(task)?.[1] ?? "", findings: "fixture judge" });
   if (kind === "plan") {
     const lines = task.split("\n");

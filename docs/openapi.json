@@ -1202,6 +1202,9 @@
               }
             ]
           },
+          "verify": {
+            "const": true
+          },
           "yield": {
             "anyOf": [
               {
@@ -1496,6 +1499,12 @@
                   "type": "string"
                 }
               },
+              "changed": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
               "usage": {
                 "type": "object",
                 "properties": {
@@ -1786,6 +1795,12 @@
           },
           "at": {
             "type": "number"
+          },
+          "verification": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VerificationRow"
+            }
           }
         },
         "required": [
@@ -1797,6 +1812,17 @@
           "round",
           "score",
           "taskId"
+        ]
+      },
+      "CriterionState": {
+        "type": "string",
+        "enum": [
+          "met",
+          "na",
+          "unchecked",
+          "unknown",
+          "unmet",
+          "waived"
         ]
       },
       "Effect": {
@@ -5135,6 +5161,16 @@
               }
             ]
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TaskOutcome"
+              }
+            ]
+          },
           "heal": {
             "anyOf": [
               {
@@ -5538,6 +5574,7 @@
           "microUsd",
           "needs",
           "notes",
+          "outcome",
           "output",
           "parentId",
           "play",
@@ -5721,6 +5758,42 @@
             "additionalProperties": {
               "$ref": "#/$defs/__schema0"
             }
+          },
+          "outcome": {
+            "type": "object",
+            "properties": {
+              "acceptance": {
+                "default": [],
+                "maxItems": 12,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                }
+              },
+              "constraints": {
+                "default": [],
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                }
+              },
+              "deliverables": {
+                "default": [],
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                }
+              }
+            },
+            "additionalProperties": false
           }
         },
         "required": [
@@ -6131,6 +6204,108 @@
               "until"
             ]
           }
+        ]
+      },
+      "TaskOutcome": {
+        "type": "object",
+        "properties": {
+          "acceptance": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "state": {
+                  "$ref": "#/components/schemas/CriterionState"
+                },
+                "evidence": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "evidence",
+                "id",
+                "state",
+                "text"
+              ]
+            }
+          },
+          "constraints": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "deliverables": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "file": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "digest": {
+                          "type": "string"
+                        },
+                        "mediaType": {
+                          "type": "string"
+                        },
+                        "bytes": {
+                          "type": "number"
+                        },
+                        "attemptId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "attemptId",
+                        "bytes",
+                        "digest",
+                        "mediaType",
+                        "name"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "file",
+                "path"
+              ]
+            }
+          },
+          "uncertainty": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "waived": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "acceptance",
+          "constraints",
+          "deliverables",
+          "uncertainty",
+          "waived"
         ]
       },
       "tasks.list.input": {
@@ -6682,6 +6857,36 @@
           "instanceAdmin",
           "name",
           "sessionId"
+        ]
+      },
+      "VerificationRow": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "command",
+              "file",
+              "tool"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "pass": {
+            "type": "boolean"
+          },
+          "exit": {
+            "type": "number"
+          },
+          "tail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "pass"
         ]
       },
       "Wait": {

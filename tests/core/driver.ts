@@ -26,6 +26,8 @@ export interface Reply {
   readonly baseCommits?: Readonly<Record<string, string>>;
   /** The commit of each project the attempt pushed to the git store; by default a runner that left a patch is taken to have pushed one commit per project. */
   readonly stateCommits?: Readonly<Record<string, string>>;
+  /** The projects the run changed; by default those it pushed a commit of. */
+  readonly changed?: readonly string[];
 }
 /** What a script is given for one attempt: the offer, and the calls an engine's tools would make. */
 export interface Turn {
@@ -117,18 +119,20 @@ export async function enrolRunner(harness: Harness, script: Script = {}, options
       for (const [name, content] of Object.entries(reply.files ?? {})) await upload(offer, name, content, "output");
       const workingCopy = reply.patch !== undefined ? await upload(offer, "working-copy.patch", reply.patch, "patch") : undefined;
       const receipt = { attemptId: offer.attemptId, fence, snapshotDigest: offer.snapshotDigest, resultDigest: resultDigest(result, output) };
+      // A runner that left a patch also pushed its state to the git store: one commit per project.
+      const stateCommits = reply.stateCommits ?? (workingCopy ? Object.fromEntries(offer.projects.map((project) => [project.name, createHash("sha1").update(`${offer.attemptId}:${project.name}`).digest("hex")])) : {});
       const body: CompleteRequest = {
         fence, outcome: reply.outcome ?? (reply.yield ? "held" : "succeeded"), ...(reply.yield ? { yield: reply.yield } : {}), result, ...(reply.output !== undefined ? { output: reply.output } : {}), ...(reply.failure ? { failure: reply.failure } : {}),
         usage: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, microUsd: 0, turns: 0, ...reply.usage }, engine: offer.agent.engines[0] ?? "fixture", ...(workingCopy ? { workingCopy } : {}),
         baseCommits: reply.baseCommits ?? {},
-        // A runner that left a patch also pushed its state to the git store: one commit per project.
-        stateCommits: reply.stateCommits ?? (workingCopy ? Object.fromEntries(offer.projects.map((project) => [project.name, createHash("sha1").update(`${offer.attemptId}:${project.name}`).digest("hex")])) : {}),
+        stateCommits, ...(offer.kind === "work" ? { changed: reply.changed ?? Object.keys(stateCommits) } : {}),
         receipt: { receipt, signature: signReceipt(receipt, privateKeyPem) },
       };
       return fetch(at(offer, "complete"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     },
     async finish(offer) {
-      const run = scripts[offer.agent.name];
+      // A check that runs verifications asks no agent: the test says what each came to under "@verify".
+      const run = scripts[offer.verify ? "@verify" : offer.agent.name];
       if (!run) throw new Error(`the test has no script for the agent ${offer.agent.name} (${offer.kind} attempt of "${offer.task.title}")`);
       let seq = numbered.get(`${offer.attemptId}:${offer.fence}`) ?? 0;
       let calls = 0;

@@ -42,7 +42,7 @@ const event = z.discriminatedUnion("kind", [
   z.object({
     ...seen, kind: z.literal("savepoint"), engine: z.string().min(1).max(100), engineVersion: z.string().max(100).optional(),
     session: z.strictObject({ digest, bytes: count.max(MAX_SESSION_BYTES) }).optional(), outputs: z.strictObject({ digest, bytes: count }).optional(),
-    stateCommits: stateIds, baseCommits: commits, usage: z.strictObject({ ...used, turns: count }),
+    stateCommits: stateIds, baseCommits: commits, changed: names.optional(), usage: z.strictObject({ ...used, turns: count }),
   }),
 ]);
 const blobRef = wire<BlobRef>()(z.strictObject({ digest, bytes: count }));
@@ -68,7 +68,7 @@ export const RUNNER_REQUESTS = {
   complete: wire<CompleteRequest>()(z.strictObject({
     fence, outcome: z.enum(["succeeded", "failed", "held"]), result: text, output: z.json().optional(), failure: failure.optional(),
     yield: z.strictObject({ reason: z.enum(YIELD_REASONS), changed: z.boolean().optional() }).optional(),
-    usage: z.strictObject({ ...used, turns: count }), engine: z.string().max(100), workingCopy: blobRef.optional(), baseCommits: commits, stateCommits: stateIds,
+    usage: z.strictObject({ ...used, turns: count }), engine: z.string().max(100), workingCopy: blobRef.optional(), baseCommits: commits, stateCommits: stateIds, changed: names.optional(),
     receipt: z.strictObject({ receipt: z.custom<SignedRunReceipt["receipt"]>(), signature: z.string().min(1).max(500) }),
   })),
 } as const;

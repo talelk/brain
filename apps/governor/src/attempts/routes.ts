@@ -24,7 +24,7 @@ import { reserveUsage, settleUsage } from "../trust/usage";
 import { allowanceFor, goalOf } from "../tasks/budget";
 import { activeManifest, manifestOf } from "../workspace/store";
 import { buildOffer, credentialOf, missing, OFFER_FOR_MS, placeable } from "./offer";
-import { noteLost, noteSavepoint } from "./savepoint";
+import { noteChanged, noteLost, noteSavepoint } from "./savepoint";
 import { blockOf, dispatchOrder, standing } from "../tasks/queue";
 import { readCapped } from "../body-limit";
 import { body, runnerOf } from "./runners";
@@ -304,8 +304,10 @@ export function registerAttempts(governor: Governor): void {
     const attempt = heldAttempt(gov, c, input.fence);
     const manifest = manifestOf(gov, taskOf(db, attempt.task_id).snapshot_digest);
     // Only a secret a tool of this agent declares, or the credential of a project.
+    const { act, verify } = payloadOf(attempt);
+    const runs = (tool: string): boolean => (verify ? verify.items.some((item) => item.kind === "tool" && item.tool === tool) : manifest.agents[attempt.agent]?.tools.includes(tool) === true || act?.tool === tool);
     const allowed = "tool" in input.use
-      ? (manifest.agents[attempt.agent]?.tools.includes(input.use.tool) || payloadOf(attempt).act?.tool === input.use.tool) && manifest.tools[input.use.tool]?.secrets.includes(input.name)
+      ? runs(input.use.tool) && manifest.tools[input.use.tool]?.secrets.includes(input.name)
       : manifest.projects.some((project) => {
         const credential = credentialOf(manifest, project);
         return "project" in input.use && project.name === input.use.project && credential !== undefined && secretName(credential) === input.name;
@@ -320,6 +322,7 @@ export function registerAttempts(governor: Governor): void {
   app.post(RUNNER_ROUTES.modelToken, async (c) => {
     const input = await body(c, RUNNER_REQUESTS.fenced);
     const attempt = heldAttempt(gov, c, input.fence);
+    if (payloadOf(attempt).verify) throw new BrainError("FORBIDDEN", "A check that runs verifications calls no model");
     return c.json({ token: modelToken(gov, attempt.id, attempt.fence) } satisfies ModelTokenResponse);
   });
 
@@ -356,6 +359,7 @@ export function registerAttempts(governor: Governor): void {
       const saved = !input.yield || db.prepare("SELECT 1 FROM attempts WHERE id=? AND json_type(payload_json, '$.savepoint') IS NOT NULL").get(attempt.id) !== undefined;
       if (attempt.kind === "work" && input.outcome !== "failed" && saved) setStates(gov, attempt, input.stateCommits);
       else noteStates(gov, attempt, input.stateCommits);
+      if (attempt.kind === "work") noteChanged(db, attempt.id, input.changed);
       settleUsage(gov, attempt.id, input.usage);
       // An `act` attempt ends with how its one call went, also when the call failed.
       const acted = payloadOf(attempt).act;

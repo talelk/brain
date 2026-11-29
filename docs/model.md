@@ -92,6 +92,7 @@ access = "read"             # "write" (the default) allows pull requests; "read"
 credential = "secret:github"
 setup = "pnpm install --frozen-lockfile"
 network = ["registry.npmjs.org"]  # the only hosts its sandbox reaches; left out: no network
+verify = ["pnpm test"]      # optional: run after any work that changed this project; see Verification
 
 [github]
 credential = "secret:github"
@@ -348,6 +349,11 @@ goal_elapsed_time = "2d"
 type = "string"
 required = true
 
+[outcome]                   # optional: what must be true when a goal of this Play is done; see What done means
+acceptance = ["The cause of {{issue}} is named", "A test fails without the change and passes with it"]
+constraints = ["No change outside the cause"]
+deliverables = ["diagnosis.md"]
+
 [trigger]                   # optional; a Play can always be started by hand
 schedule = "0 8 * * 1"      # or: webhook = "github.issues.opened"
 paused = false              # schedules only: true keeps the schedule in the file but never fires it
@@ -361,6 +367,7 @@ goal = "Find the cause of: {{issue}}"
 id = "change"
 agent = "developer"
 after = ["investigate"]
+verify = [{ command = "pnpm test", project = "kios-newrh" }, { file = "notes.md" }]
 review_by = "reviewer"
 max_rounds = 3
 
@@ -399,6 +406,7 @@ Step fields, and nothing else:
 | `outputs` | What the step's result holds, in the form of a tool's inputs: `outputs = { healthy = { type = "boolean", required = true } }`. The agent is told to answer with that JSON object and its answer is checked. A `{{steps.<id>.result.<field>}}`, `when` or `for_each` that names a field the step does not declare, or compares it with a value of another type, is refused when the Play is saved. |
 | `requires` | Memory entry names the step needs (`*` for any run of characters, as in `app-screens-*`). When one has no entry, the step is skipped with a note that says which, instead of running and failing. |
 | `approve` | A person signs off before the step counts as done. |
+| `verify` | What Brain proves of the work with code before anyone judges it: files kept, commands run, `read` tools asked. See Verification. |
 
 ### A skill
 
@@ -550,8 +558,8 @@ shapes, `template-*` memory) lets a new domain be written from the same parts.
 
 1. A person types a goal, or starts a Play, or a trigger starts one.
 2. The goal becomes a **task**. With a Play, its steps become sub-tasks. Without one, the
-   `planner` agent proposes sub-tasks and a person confirms them (or the workspace
-   confirms automatically). Until a sub-task starts, a person who can steer may change its words
+   `planner` agent proposes sub-tasks, and may say what done means for the goal, and a person
+   confirms them (or the workspace confirms automatically). Until a sub-task starts, a person who can steer may change its words
    or agent, reorder it, remove it, or add one.
 3. The Governor starts every task whose prerequisites are done, on a **runner**, in the order
    of **the queue** (below). Each run of a task is an **attempt**. Agents never start each other; an agent that needs help
@@ -586,8 +594,10 @@ shapes, `template-*` memory) lets a new domain be written from the same parts.
    first, open, above the rest.
    Where Brain reads an answer (a plan, a check, a judgement, a step with `outputs`) it tells
    the agent the JSON it must answer with; a prompt does not repeat it.
-5. The result is **checked** by something other than the agent that produced it: the
-   step's reviewer, the base pack's `checker`, or a person. Only a checked task is done (a skipped
+5. The result is **checked** by something other than the agent that produced it, code before a
+   model and a model before a person: what Brain can see in the report and among the files kept,
+   the step's and its projects' verifications (see Verification), the step's reviewer or the base
+   pack's `checker`, and a person where judgement or risk asks for one. Only a checked task is done (a skipped
    step, and a task that only groups others, have nothing to check). When a
    reviewer's verdict repeats almost word for word the one before, the rounds stop there and a
    person is asked at once, with that said: another round would change nothing.
@@ -601,6 +611,7 @@ shapes, `template-*` memory) lets a new domain be written from the same parts.
    with the reason said. An agent that cannot write files has only its answer to save, so when
    its result says it saved `/out/<name>` Brain keeps the result itself as that file.
 6. Code changes leave only as a pull request opened from the working copy's diff.
+7. A goal that says what done means (see below) is checked as a whole once its tasks are done.
 
 A task is in one of these states: `waiting`, `ready`, `running`, `needs_you` (shown as Needs
 you), `done`, `failed`, `stopped`. A member can try a failed or stopped task again.
@@ -637,6 +648,71 @@ shorter than a lease takes nothing back. The report of an attempt that has ended
 half an hour, so a Brain that was away longer still takes it, unless it has given the attempt to
 another run. Stored files are checked each time they are read: content
 that no longer matches its fingerprint is refused.
+
+## What done means
+
+A goal may have an **outcome**: what must be true when it is done. It is part of the goal, not a
+thing of its own, and has three lists, each optional: `acceptance`, at most 12 criteria, each a
+claim that can be judged true or false from the results and the files; `constraints`, what holds
+while the goal is worked on (`Read-only production access`); and `deliverables`, the names of
+the files the goal leaves in `/out`.
+
+Three can say it. A person, with the goal or while it has not ended (`task.create`, and
+`task.edit` with `outcome`; saying an empty one takes it away). A Play, in `[outcome]`, with its
+inputs filled in when the goal starts. And the planner, in its plan, for a goal nobody said it of.
+A person's words stand over a Play's, and both over the planner's; a plan with more than 12
+criteria is refused and made again. Every attempt of the goal reads the constraints and the
+deliverables; the planner and the checkers read the criteria too.
+
+**The goal is checked as a whole** once its tasks are done, when it has criteria or
+deliverables. First code: every deliverable is a file some task's accepted attempt kept in
+`/out`; one missing fails the check with no model asked. Then, for the criteria, the `checker`
+reads the accepted results, their calls, changes and files, and answers each criterion `met`,
+`unmet`, `unknown` (what it can read does not settle it) or `na` (it does not apply), with its
+evidence, and what it is not sure of. A pass with an unmet criterion is a fail. Deliverables
+alone are Brain's check, with no model. A task's own check judges that task, not the goal's
+criteria.
+
+A goal that fails this check is not sent back as a whole: the planner adds the tasks that close
+the gap, which start from what the done tasks changed and are confirmed as any plan is, and the
+goal is checked again. This goes on for 3 rounds, and stops at once when the check finds the same
+thing twice; then, or where no planner can add a task, a person decides: **accept** the goal as it
+is, which records what was waived (the criteria not shown to hold and the files missing), say
+what is missing for the planner to add, or stop it. Changing what done means while a person is
+asked checks the goal again. With no agent that can check (no `checker`, or only one that did the
+work itself), a person judges.
+
+## Verification
+
+What code can prove, code proves, before a model is asked and without one. A step's `verify`
+lists what must hold of its work:
+
+```toml
+verify = [
+  { file = "report.md" },                                 # kept in /out
+  { command = "pnpm test", project = "shop" },            # exit code 0 on the work's state
+  { tool = "http.check", with = { url = "https://shop.example/health" }, expect = 'result.status == 200' },
+]
+```
+
+A **file** is looked up among what the attempt kept. A **command** runs in a sandbox on the
+state the work left, in its project's folder (the folder that holds them all, with no
+`project`), after the project's `setup`, with that project's network and the work's `/out` files,
+and passes when it exits 0. It is run exactly as written: nothing is filled into it, and only a
+Play's or `brain.toml`'s author writes one; no agent can. A **tool** must be a `read` tool a
+runner runs: it is asked with `with` (which may take the Play's inputs and earlier results) and
+passes when it succeeds and, with `expect`, its result says so (`result.<field> ==` or `!=` a
+text, a number or a boolean). A project's `verify` commands apply the same way to any work that
+changed that project, planned goals included; for several candidates, only the one kept is
+verified.
+
+A missing file, a failed command or a failed tool sends the task back as a failed round, with
+what failed and the end of what it printed, and no reviewer is asked; the same output twice asks
+a person at once. When all of it passes and the step names no `review_by`, that is the task's
+check: no model checks it. With `review_by`, the reviewer is told what was verified and judges
+the rest. Every such check is recorded as Brain's, never as the agent whose work or sandbox it
+was. A verification calls no model, so it waits for no budget; its time counts as a goal's active
+time. A runner that cannot run commands in a sandbox does not take one.
 
 ## Long work
 
@@ -786,7 +862,8 @@ goal go on by itself.
 it: a plan with more is refused and made again, `task.create` is refused in words, a `for_each`
 that would make more holds its task for a person (raise the cap in `brain.toml`, then continue),
 and neither a Play nor an edit of a plan may add past them. A healer's fix changes none of these,
-nor a Play's `[budget]`.
+nor a Play's `[budget]`, `[outcome]` or a step's `verify`: what a goal may use and what proves it
+done are an admin's.
 
 ## Where things are in the app
 
@@ -1011,8 +1088,10 @@ admin may approve it. Of `brain.toml` it never changes what an admin decides in 
 `approvals`, `github`, `git`, `teams`, `webhook`, `platform`, `models`, `projects` (the
 `[[model]]` and `[[project]]` entries), `visibility`, `runner_domain` and what a goal may use
 (`limits.goal_spend_usd`, `limits.goal_tokens`, `limits.goal_active_time`,
-`limits.goal_elapsed_time`, `limits.max_subtasks`, `limits.max_depth`, and a Play's `[budget]`). So a project's missing
-network host or a broken setup command is a question to a person.
+`limits.goal_elapsed_time`, `limits.max_subtasks`, `limits.max_depth`, and a Play's `[budget]`). Nor does it
+change what proves a Play's work, its `[outcome]` and its steps' `verify`: a fix that could would make any
+failure pass, or run a command of its own. So a project's missing network host, a broken setup command or
+a wrong verification is a question to a person.
 
 ## When a newer identical task made a waiting one useless
 
@@ -1089,7 +1168,8 @@ and any workspace may use it.
 a branch, tag or commit; a secret for a private one). Brain reads it at one commit, holds it to
 what every pack is held to, writes it into `packs/<name>/` and shows what it may do: each tool's
 effect, hosts (any public host marked) and secrets, with a tool declared lower than Brain
-treats it marked, and which files of the packs it requires it replaces.
+treats it marked, the commands its Plays run to verify work, and which files of the packs it
+requires it replaces.
 Nothing uses it until it is released like any other pack; where it came from is in the audit
 log. Sharing a pack is pushing the admin workspace's folder to its `[git] remote`. A pack
 moves only between Brains that read the same format: another is refused, not adapted.

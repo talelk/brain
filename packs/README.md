@@ -182,8 +182,8 @@ repeats it**:
 
 | Attempt | The agent answers with |
 |---|---|
-| `plan` (the `planner`) | `{"summary", "tasks": [{"title", "goal", "agent", "after", "needs"}]}`; `after` holds titles of earlier tasks of the list |
-| `check` (the `checker` and every `review_by` agent) | `{"pass", "score", "findings"}`; `score` is from 0 to 1 |
+| `plan` (the `planner`) | `{"summary", "tasks": [{"title", "goal", "agent", "after", "needs"}]}`; `after` holds titles of earlier tasks of the list. For a goal that does not say what done means, also an optional `"outcome": {"acceptance", "constraints", "deliverables"}` |
+| `check` (the `checker` and every `review_by` agent) | `{"pass", "score", "findings"}`; `score` is from 0 to 1. A check of a whole goal also gives `"criteria": [{"id", "status", "evidence"}]` (`met`, `unmet`, `unknown`, `na`) and `"uncertainty"` |
 | `judge` | `{"keep": "<attemptId>", "findings"}`; the judgement is the check of the kept result unless the step also names `review_by` |
 | `work` of a step with `outputs` | the JSON object those outputs describe, or a first line `BLOCKED:` |
 

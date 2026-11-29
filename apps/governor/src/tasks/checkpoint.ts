@@ -5,7 +5,7 @@ import { COST } from "../trust/usage";
 import { manifestOf } from "../workspace/store";
 import { amount, budgetNeed, budgetRootOf, exhausted, GOAL_SCOPE, goalOf, type Goal, type Hit } from "./budget";
 import { advanceReconcile } from "./reconcile";
-import { ACTIVE_ATTEMPT, needOf, setState, taskOf, type AttemptRow, type TaskRow } from "./store";
+import { ACTIVE_ATTEMPT, MODEL_ATTEMPT, needOf, setState, taskOf, type AttemptRow, type TaskRow } from "./store";
 
 /** A goal pauses for a person (docs/model.md, "Checkpoints"): as its Play or `[limits]` says, and when one of its limits is used up. */
 const HOUR_MS = 3_600_000;
@@ -118,7 +118,7 @@ interface Open { readonly goal: Goal; readonly queued: AttemptRow[]; readonly ru
 export function holdBudgets(gov: Gov, workspaceId: string, cut: (attempt: AttemptRow, hit: Hit) => void): boolean {
   const { db } = gov;
   const now = gov.clock.nowMs();
-  const attempts = db.prepare("SELECT a.*, t.root_id FROM attempts a JOIN tasks t ON t.id = a.task_id WHERE a.workspace_id=? AND a.state IN ('queued','offered','running') AND a.kind != 'act' ORDER BY a.created_at_ms, a.rowid").all(workspaceId) as Array<AttemptRow & { root_id: string }>;
+  const attempts = db.prepare(`SELECT a.*, t.root_id FROM attempts a JOIN tasks t ON t.id = a.task_id WHERE a.workspace_id=? AND a.state IN ('queued','offered','running') AND ${MODEL_ATTEMPT} ORDER BY a.created_at_ms, a.rowid`).all(workspaceId) as Array<AttemptRow & { root_id: string }>;
   const held = db.prepare(`SELECT * FROM tasks WHERE workspace_id=? AND state='needs_you' AND ${SPENT}`).all(workspaceId) as TaskRow[];
   const known = new Map<string, Goal | null>();
   const open = new Map<string, Open>();

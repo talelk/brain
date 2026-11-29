@@ -2,6 +2,7 @@ import type { JsonSchema } from "./files";
 import type { LimitHit } from "./limits";
 import type { SignedRunReceipt } from "./run-receipt";
 import type { ModelProvider } from "./engines";
+import type { Outcome, VerificationRow, VerifyItem } from "./outcome";
 
 /** Wire types between a runner and the Governor (docs/architecture.md section 6). */
 
@@ -105,8 +106,11 @@ export interface JobOffer {
   readonly kind: AttemptKind;
   readonly workspaceId: string;
   readonly offerExpiresAt: number;
-  /** `outputSchema`: for the work of a Play step that declares `outputs`, what its final answer must be. */
-  readonly task: { readonly id: string; readonly title: string; readonly goal: string; readonly round: number; readonly findings: ReadonlyArray<string>; readonly outputSchema?: JsonSchema };
+  /**
+   * `outputSchema`: for the work of a Play step that declares `outputs`, what its final answer must be. `goalCheck`: this check judges the
+   * whole goal against its outcome. `followUp`: this plan adds the tasks that a goal check found missing.
+   */
+  readonly task: { readonly id: string; readonly title: string; readonly goal: string; readonly round: number; readonly findings: ReadonlyArray<string>; readonly outputSchema?: JsonSchema; readonly goalCheck?: true; readonly followUp?: true };
   readonly context: {
     /** Results of the tasks this one waits for. */
     readonly results: ReadonlyArray<{ readonly taskId: string; readonly title: string; readonly result: string; readonly output?: JsonValue }>;
@@ -116,6 +120,10 @@ export interface JobOffer {
     readonly answers: ReadonlyArray<{ readonly question: string; readonly answer: string; readonly by: string; readonly at: number }>;
     /** What the workspace holds, by name and description. A planner assigns sub-tasks to `catalog.agents`. */
     readonly catalog: { readonly agents: ReadonlyArray<CatalogEntry>; readonly tools: ReadonlyArray<CatalogEntry>; readonly plays: ReadonlyArray<CatalogEntry> };
+    /** What must be true when the goal is done; absent when the goal says none. */
+    readonly outcome?: Outcome;
+    /** For a `check`: what Brain already verified of the result under check, by running it. */
+    readonly verification?: ReadonlyArray<VerificationRow>;
     /** For `check`: what is checked. For `judge`: one entry per candidate. */
     readonly review?: ReadonlyArray<{ readonly attemptId: string; readonly agent: string; readonly result: string; readonly output?: JsonValue; readonly toolCalls: ReadonlyArray<OfferToolCall>; /** What the reviewed attempt changed, as a diff to read (the attempt's `working-copy.patch`). */ readonly diff?: BlobRef; /** The files the reviewed attempt kept as results (its `out/`), so a check can read what it checks. */ readonly files: ReadonlyArray<BlobRef & { readonly name: string }> }>;
   };
@@ -152,6 +160,8 @@ export interface JobOffer {
   readonly model: { readonly gatewayUrl: string; readonly routes: ReadonlyArray<ModelRoute> };
   /** For `act`: the one call to run, and nothing else. */
   readonly act?: OfferAct;
+  /** For a `check` that verifies by running: what to run, in order, on the checked state. No engine and no model. */
+  readonly verify?: ReadonlyArray<VerifyItem>;
   /** For `work`: where the work stood when it was last saved, when there is a save point to go on from. */
   readonly resume?: Resume;
 }
@@ -175,6 +185,8 @@ export interface SavePoint {
   /** The commit of each project pushed to the git store, for the projects that differ from their base commit. */
   readonly stateCommits: Readonly<Record<string, string>>;
   readonly baseCommits: Readonly<Record<string, string>>;
+  /** The projects this attempt has changed since its run began. */
+  readonly changed?: ReadonlyArray<string>;
   /** What the attempt had used so far. */
   readonly usage: AttemptUsage & { readonly turns: number };
 }
@@ -357,6 +369,8 @@ export interface CompleteRequest extends Fenced {
   readonly baseCommits: Readonly<Record<string, string>>;
   /** The commit of each project the attempt pushed to the store (its whole state); empty when nothing differs from the base commits. */
   readonly stateCommits: Readonly<Record<string, string>>;
+  /** The projects this run changed, compared with what it started from. */
+  readonly changed?: ReadonlyArray<string>;
   readonly receipt: SignedRunReceipt;
 }
 export interface CompleteResponse { readonly accepted: true }

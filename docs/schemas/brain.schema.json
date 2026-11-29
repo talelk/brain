@@ -247,6 +247,15 @@
             "items": {
               "type": "string"
             }
+          },
+          "verify": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            }
           }
         },
         "required": [

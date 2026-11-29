@@ -249,8 +249,8 @@ with `?view=1` a page (sandboxed), image, PDF or video is shown.
 
 Commands: `setup.create`, `workspace.create` (its input may carry `platform: "admin"` or `"read"`, a first model, a first project (with the `network` hosts it may reach) and `folderRemote`, all kept in the first `brain.toml` with a daily spend cap of 20 dollars; keys become the secrets `model-<name>` and `github`; defaults are not written), `pack.release`, `pack.import`, `packs.updateAll`, `workspace.archive`, `workspace.stopAll`,
 `file.write`, `file.delete`, `secret.set`, `secret.delete`, `member.set`,
-`member.remove`, `task.create` (a goal, optionally a Play and inputs), `task.confirm`
-(accept a proposed plan), `task.edit` (change, add or remove sub-tasks not yet started),
+`member.remove`, `task.create` (a goal, optionally a Play and inputs, and an `outcome`), `task.confirm`
+(accept a proposed plan), `task.edit` (change, add or remove sub-tasks not yet started; `{op: "outcome"}` says anew what done means for a goal),
 `task.stop`, `task.steer` (a task's priority and pause), `task.checkpoint` (continue a goal paused at its checkpoint, with an optional new goal written as a note; events `task.checkpointed` and `task.checkpoint_expired`; docs/model.md, "Checkpoints"), `task.retry`, `task.check` (a person's check or sign-off), `task.answer`,
 `approval.decide`, `memory.decide`, `token.create`, `token.revoke`, `runner.token` (a name and the trust `domains`), `runner.remove`; and for users (docs/model.md, Users, invitations and groups) `user.invite`, `invitation.revoke`, `invitation.accept` (public: it redeems an invitation or a reset link), `user.set` (instance role, active), `user.resetLink`, `session.revoke` (the caller's own, or any person's for an instance admin), `profile.set` (name, password), `group.set`, `group.delete`.
 
@@ -360,6 +360,40 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
 - Before a reviewer is asked (`check` in `tasks/orchestrator.ts`), `reportProblem` reads the result: a first line `BLOCKED:`, or a file the result says it saved that was not kept (one under `/out` with no `output` artifact link, or one under `/work` outside the project folders; for an agent that cannot write files, Brain keeps its answer as the claimed `/out` file), records a failed check by `brain` and decides the round as any failed check does.
 - A step's goal is filled in when its task becomes `ready` (inputs and items are already shown while it waits). A goal a
   person rewrote with `task.edit` is kept as they wrote it.
+- **Outcome** (`tasks/outcome.ts`; docs/model.md, "What done means"). A goal's outcome is the latest audit event
+  `task.outcome` on its root (`{acceptance: [{id, text}], constraints, deliverables}`, read along `events_subject`; no
+  column, and not the plan attempt's output, which its receipt signs). `task.create` writes the one given with it, else
+  `createFromPlay` writes the Play's `[outcome]` with its inputs filled in; `afterPlanEnded` writes the planner's when
+  the goal has none; `task.edit` writes a new one on a goal that has not ended, stops a goal check that is queued or
+  running (it was asked about the old criteria) and sets a goal that needs a person for its check back to `running`.
+  Every offer of a task carries the goal's as `context.outcome`. `task.get` gives a goal `outcome`: each criterion with
+  its state (matched to the latest goal check's answers by its words: `met`, `unmet`, `unknown`, `na`, `unchecked`, or
+  `waived`), each deliverable with the file of an accepted attempt that is it, and the check's `uncertainty`.
+- **Verification** (`tasks/verify.ts`, `check` in `tasks/orchestrator.ts`). The order is: `reportProblem` (below) and the
+  step's `file` entries, looked up among the work attempt's `output` links; then, when every file is there and there is
+  something to run, a `check` attempt with `payload.verify {items, files}` for the work's agent: the step's commands
+  and tools (a tool's input with the Play's values filled in) and, for each project the task's work changed, the
+  project's `verify` commands. A project counts as changed when an attempt of the task (and candidate) reported it in
+  `changed` and the checked attempt's state still holds it. `afterVerifyEnded` takes one row for each item, one not
+  reported failing, and records one check by `brain` (`by_kind agent`, `attempt_id` the checked work attempt) with the
+  rows named in the `task.checked` event (`checkId`, `verification`, `verifyAttempt`); what each printed stays in the
+  verifying attempt's output, from which `task.get` fills `checks[].verification`. A failure ends the round without a
+  reviewer (the same findings twice, compared exactly, ask a person); a pass is the check unless the step names
+  `review_by`, whose `check` attempt is given the rows (`payload.verification`). Such an attempt calls no model
+  (`usesModel`, `tasks/store.ts`): the queue holds it for no budget and no cap, `unready` asks only for the projects'
+  credentials, and `missing` for an engine of the agent and `native-tools` when it runs a command, and what its tools need.
+- **The check of a goal** (`checkGoal`). When every sub-task of a goal is done and its outcome has criteria or
+  deliverables, and its round has no passing check and the goal no active attempt: missing deliverables are a failed
+  check by `brain`; else, with criteria, a `check` attempt by `checker` over the accepted attempts
+  (`acceptedOfGoal`: each done task's latest passing check) with `payload.goal {criteria}`, whose offer starts from the
+  state of every task under the goal, carries `task.goalCheck`, and cuts each reviewed result and its calls to a share
+  of the room; with deliverables alone a passing check by `brain`. `judgeGoal` answers every criterion asked (an
+  unanswered one `unknown`) and fails a pass with an unmet one. A fail is another round (`followUp`): a `plan` attempt
+  on the goal with `payload.followUp`, given the done sub-tasks' results and the findings, whose tasks also wait for
+  every sub-task there is; `confirm_plans` applies. A follow-up that fails or cannot be used, a goal out of rounds, the
+  same findings twice, no planner or no checker leave the goal `needs_you` (`check`), never `failed`. A person's pass
+  is final and, where a check of the round had failed, appends `task.waived {checkId, criteria, deliverables}`; their
+  findings queue another follow-up plan.
 - The orchestrator runs after every change and on a timer. For each workspace it makes `ready` every `waiting` task
   whose prerequisites are `done` and whose `when` holds (a task whose `when` is false is `done` with result `skipped`),
   and queues a `work` attempt for each `ready` task. A step whose `requires` names a memory entry the snapshot lacks is
@@ -405,7 +439,7 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   the `goal.*` limit and the work goes on instead of failing; work a budget ended while a call of it was unknown goes
   back to `ready` once that is settled (`continueAfter`), where a checkpoint or the daily cap holds it. `max_subtasks` and `max_depth` are checked (`capProblem`)
   by `readPlan`, the `task.create` tool, `for_each` (the group needs a person), `task.edit` and `task.create` of a Play.
-- A `work` attempt's result moves the task to checking: a `check` attempt for `review_by` (or the base pack's `checker`
+- A `work` attempt's result moves the task to checking (after the verifications above): a `check` attempt for `review_by` (or the base pack's `checker`
   when the step names none) receives the goal, the result, the tool calls and the working-copy diff, and returns
   `{pass, score?, findings}`. Pass (and `score >= target_score` when set) continues; otherwise the task is queued again
   with the findings while `round < max_rounds` (default 3), and after that it is `needs_you`. When the checker would be
@@ -569,8 +603,9 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   `hostCommand`, `mcp`), projects (name, repo, branch, access, setup, network, credential secret name, base commit), the
   state commits it starts from (section 8) and the git store's address, token and goal id, model (gateway URL and the
   routes the attempt may call, each with its API, name, window and compaction share: the agent's own model, or else the
-  first model of each API; a workspace that names no model uses the admin workspace's), and for `act` the approved call
-  to run. `contracts/src/engines.ts` names the one API each
+  first model of each API; a workspace that names no model uses the admin workspace's), for `act` the approved call
+  to run and for a check that verifies by running `verify`, what it runs. `context.outcome` and `context.verification`
+  carry what done means and what was already verified. `contracts/src/engines.ts` names the one API each
   engine speaks. `task.outputSchema` is set for the work of a step with `outputs`; the task text then ends with the format the
   attempt must answer with, as it does for a plan, a check and a judgement, and the runner checks the answer, with one
   correction session (a first line `BLOCKED:` stands as it is). The queue holds an attempt none of whose engines speaks one of the routes (`unready`, `engine-model`), `claim`
@@ -585,6 +620,15 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   `secret` leases only a secret a tool of the attempt's agent declares, or the credential of a project.
   `tool-call` and `brain-tool` carry the commits the attempt's working copy stands on (`baseCommits`) and the state commits it has pushed so far
   (`stateCommits`); the Governor keeps them on the attempt from the first call, so it knows them before the attempt ends.
+- **A check that verifies by running** (`apps/runner/src/verify.ts`) prepares the working copy on the checked state,
+  puts the checked attempt's saved files in `/out`, runs the `setup` of the projects its commands name (all of them for a
+  command that names none), then each item in order: a command in an engine sandbox of the agent (`work` writable, those
+  projects' hosts only, at most 20 minutes) through its `exec`, a tool as any tool call (recorded as `tool.call` and
+  `tool.result`) with `expect` read from its result. No engine session runs and `model-token` is refused. It completes
+  `succeeded` with `output {verification: [{kind, name, pass, exit?, tail?}]}`; a runner with no sandbox fails it as the
+  infrastructure's. Without a sandbox the commands run on the host only under the test-only switch that setup uses.
+- A `work` attempt's save points and `complete` name `changed`, the projects whose tree differs from what the run
+  started from (after its setup); the Governor keeps their union on the attempt.
 - `complete` carries the result text, optional structured output, usage (with `turns`), an optional `yield` (only with
   `held`; one that saved nothing leaves what the work goes on from as it was), the working-copy diff artifact, the base
   commits, the state commits, and a receipt signed with the runner's key over the attempt id, fence, snapshot digest and result digest. The
@@ -711,7 +755,7 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   checks the paths (`brain.toml`, `agents/`, `tools/`, `plays/`, `memory/`, `docs/`), that the folder would still be valid
   and that nothing of `FIX_LOCKED` (`contracts/src/files.ts`: `approvals`, `github`, `git`, `teams`, `webhook`,
   `platform`, `models`, `projects`, `visibility`, `runner_domain`, and under `limits` the goal limits, `max_subtasks` and
-  `max_depth`) changed, nor the `[budget]` of any Play; the tool's description names each. It stores the change as a unified diff whose
+  `max_depth`) changed, nor the `[budget]`, `[outcome]` or steps' `verify` of any Play; the tool's description names each. It stores the change as a unified diff whose
   digest is the approval's `patchDigest`; the subject's `baseCommit` is the workspace's commit. A standing approval never
   covers it, only an admin decides it, and it is refused when the workspace's commit is no longer `baseCommit`. When it is
   approved the Governor commits (as `file.write` does, the message ending with the failed task's id), activates the
