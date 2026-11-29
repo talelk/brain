@@ -126,6 +126,25 @@ describe("an engine in its sandbox", () => {
     expect(gov.completions.get(talker.attemptId)).toMatchObject({ outcome: "succeeded", result: "nothing to read" });
   });
 
+  it("runs a check's verifications in a sandbox of the agent's engine, on the projects they name and with only their hosts, and starts no session", async () => {
+    let root = "";
+    const started: EngineSessionSpec[] = [];
+    const launcher = inProcessLauncher(() => root, started);
+    const { gov, runner, stateDir } = await runnerWorld({ engines: ["pi"], launcher, unsandboxedForTests: false });
+    root = join(stateDir, "attempts");
+    const origin = bareRepository({ "a.txt": "a\n" });
+    const named = (name: string, network: string[]) => ({ name, repo: origin.repo, branch: "main", access: "write" as const, network, setup: "echo ready > ready.log" });
+    const offer = gov.offer({
+      kind: "check", agent: { engines: ["pi"], native: "all" }, projects: [named("app", ["registry.npmjs.org"]), named("other", ["pypi.org"])],
+      verify: [{ kind: "command", name: "app: ok", command: "cat a.txt ready.log", project: "app" }, { kind: "command", name: "app: no", command: "exit 4", project: "app" }],
+    });
+    await runner.runOnce();
+    expect(launcher.opened).toEqual([{ engine: "pi", attemptId: offer.attemptId, requestId: `verify-${offer.attemptId}-1`, cpuMillicores: 1000, memoryMb: 1024, work: "rw", egressHosts: ["registry.npmjs.org"] }]);
+    expect(launcher.closed).toBe(1);
+    expect(started).toEqual([]);
+    expect(gov.completions.get(offer.attemptId)).toMatchObject({ outcome: "succeeded", engine: "none", output: { verification: [{ pass: true, exit: 0, tail: "a\nready" }, { pass: false, exit: 4 }] } });
+  });
+
   it("fails the attempt as the runner's problem when the sandbox cannot start, and never runs the engine in the runner", async () => {
     const launcher: Launcher = { health: async () => ({ docker: true, missingImages: [] }), runTool: async () => { throw new Error("unused"); }, hostCommand: async () => { throw new Error("unused"); }, openEngine: async () => { throw new Error("engine sandbox create failed 503: docker run failed") ; } };
     const { gov, runner } = await runnerWorld({ engines: ["pi"], launcher, unsandboxedForTests: false });

@@ -61,6 +61,28 @@ async function sandboxedRunner(drainMs = 5000) {
   return { ...world, launcher };
 }
 
+describe.skipIf(!IMAGE)("a check that verifies, in an engine sandbox", () => {
+  it("runs the setup and each command in the container, on the work's files, and leaves no container behind", { timeout: 180_000 }, async () => {
+    const origin = bareRepository({ "total.txt": "42\n" });
+    const runner = await sandboxedRunner();
+    const offer = runner.gov.offer({
+      kind: "check", agent: { engines: ["pi"], native: "all" }, projects: [{ name: "app", repo: origin.repo, branch: "main", access: "write", network: [], setup: "echo ready > ready.log" }],
+      context: { review: [{ attemptId: "w1", agent: "dev", result: "Done.", toolCalls: [], files: [{ name: "report.md", ...runner.gov.blob("# Report") }] }] },
+      verify: [
+        { kind: "command", name: "app: pwd", command: "pwd && cat total.txt ready.log /out/report.md && echo built > build.log", project: "app" },
+        { kind: "command", name: "app: no", command: "echo 'one test failed' >&2; exit 3", project: "app" },
+        { kind: "command", name: "ls", command: "ls /work" },
+      ],
+    });
+    await runner.runner.runOnce();
+    expect(runner.gov.completions.get(offer.attemptId)).toMatchObject({ outcome: "succeeded", engine: "none", output: { verification: [
+      { pass: true, exit: 0, tail: "/work/app\n42\nready\n# Report" }, { pass: false, exit: 3, tail: "one test failed" }, { pass: true, exit: 0, tail: "app" },
+    ] } });
+    expect(runner.launcher.names).toHaveLength(1);
+    expect(execFileSync("docker", ["ps", "-aq", "--filter", `name=brain-test-${process.pid}-`], { encoding: "utf8" })).toBe("");
+  });
+});
+
 describe.skipIf(!IMAGE)("a Pi attempt in an engine sandbox", () => {
   it("that is lost reopens its session in another container on another runner, with the same files, and runs no command again", { timeout: 180_000 }, async () => {
     const origin = bareRepository({ "a.txt": "a\n" });
