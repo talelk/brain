@@ -1,4 +1,4 @@
-import { createEffect, createSignal, Match, on, onCleanup, onMount, Show, Switch, type JSX } from "solid-js";
+import { createEffect, createSignal, Match, on, onCleanup, onMount, Show, Switch, type Accessor, type JSX } from "solid-js";
 import { useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import type { Task } from "@brain/contracts";
 import { useQuery } from "../data/api";
@@ -59,8 +59,9 @@ export default function TaskScreen(): JSX.Element {
   const [order, setOrder] = createSignal<readonly string[]>();
   createEffect(on(() => params.taskId, () => setOrder(undefined), { defer: true }));
   const unstarted = (task: Task): boolean => place.can("member") && !hasEnded(task) && task.subtasks.some((sub) => sub.parentId === task.id && (sub.state === "waiting" || sub.state === "ready"));
-  const full = (children: (task: Task) => JSX.Element): JSX.Element => (
-    <Show when={whole.data()} fallback={<Show when={whole.error()} fallback={<Loading shape="lines" />}><Failure error={whole.error()} retry={whole.refetch} /></Show>}>{(read) => children(read())}</Show>
+  /** What reads the whole record, once it is there; it is given the record as it is now, so that each newer answer shows in place. */
+  const full = (children: (task: Accessor<Task>) => JSX.Element): JSX.Element => (
+    <Show when={whole.data()} fallback={<Show when={whole.error()} fallback={<Loading shape="lines" />}><Failure error={whole.error()} retry={whole.refetch} /></Show>}>{(read) => children(read)}</Show>
   );
   return (
     <Ready shape="lines" data={record.data()?.parentId === null ? record.data() : undefined} error={record.error()} retry={record.refetch}>
@@ -82,7 +83,7 @@ export default function TaskScreen(): JSX.Element {
             <Tabs id="goal-view" class="goal-main min-w-0" label={t("task.view")} value={view()} onChange={(value) => show(value as View)} panelClass="pt-5" items={VIEWS.map((value) => ({ value, label: t(`goal.view.${value}`) }))}>
               <Switch>
                 <Match when={view() === "summary"}><GoalReading record={task()} onSelect={select} onPlan={() => show("plan")} /></Match>
-                <Match when={view() === "evidence"}>{full((read) => <EvidenceView record={read} onSelect={select} />)}</Match>
+                <Match when={view() === "evidence"}>{full((read) => <EvidenceView record={read()} onSelect={select} />)}</Match>
                 <Match when={view() === "plan"}>
                   <div class="flex flex-col gap-5">
                     <div class="rounded-card border border-rule bg-sheet p-3 sm:p-4">
@@ -97,7 +98,7 @@ export default function TaskScreen(): JSX.Element {
                     </Show>
                   </div>
                 </Match>
-                <Match when={view() === "timeline"}>{full((read) => <div class="rounded-card border border-rule bg-sheet p-4 sm:p-5"><Timeline record={read} selected={link() ?? ""} onSelect={select} /></div>)}</Match>
+                <Match when={view() === "timeline"}>{full((read) => <div class="rounded-card border border-rule bg-sheet p-4 sm:p-5"><Timeline record={read()} selected={link() ?? ""} onSelect={select} /></div>)}</Match>
               </Switch>
             </Tabs>
           </div>

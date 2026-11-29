@@ -99,7 +99,7 @@ export function Timeline(props: { record: Task; selected: string; onSelect: (id:
               <tr class="border-t border-rule">
                 <td class="py-1.5 pe-3"><bdi>{label(bar().taskId)}</bdi></td>
                 <td class="py-1.5 pe-3 sm:whitespace-nowrap">{kindOf(bar())}, <bdi>{bar().agent}</bdi>{bar().round > 1 ? `, ${t("graph.round", { round: bar().round })}` : ""}</td>
-                <td class="py-1.5 pe-3 whitespace-nowrap">{stateOf(bar())}</td>
+                <td class="py-1.5 pe-3 sm:whitespace-nowrap">{stateOf(bar())}</td>
                 <td class="py-1.5 pe-3 whitespace-nowrap max-sm:hidden">{dateTime(bar().start)}</td>
                 <td class="py-1.5 pe-3 whitespace-nowrap tabular-nums">{duration(bar().end - bar().start)}</td>
                 <td class="py-1.5 pe-3 whitespace-nowrap tabular-nums max-sm:hidden">{duration(bar().start - bar().queuedAt)}</td>
@@ -197,7 +197,8 @@ export function Timeline(props: { record: Task; selected: string; onSelect: (id:
       </div>
 
       <Show when={model().groups.length === 0}><p class="py-6 text-center t-text text-ink-3">{t("timeline.empty")}</p></Show>
-      <p class="mt-3 min-h-[2.5rem] t-text text-ink-2" aria-live="polite" data-testid="timeline-readout">{readout()}</p>
+      {/* Its height holds on a phone whatever it says: a page that grew or shrank under a finger would move the bar being touched. */}
+      <p class="mt-3 min-h-[2.5rem] t-text text-ink-2 max-sm:min-h-[6.25rem]" aria-live="polite" data-testid="timeline-readout">{readout()}</p>
       {/* The legend names what the chart shows, and nothing else. */}
       <ul class="mt-2 flex flex-wrap gap-x-4 gap-y-1.5 t-meta text-ink-3" aria-label={t("timeline.legend")}>
         <For each={KINDS.filter((kind) => bars().some((bar) => bar.kind === kind))}>{(kind) => <li class="flex items-center gap-1.5"><span class="tl-swatch" data-kind={kind} aria-hidden="true" />{t(`attempt.kind.${kind}`)}</li>}</For>

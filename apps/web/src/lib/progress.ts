@@ -1,4 +1,4 @@
-import type { Attempt, AttemptKind, ChainLink, QueueAction, SubtaskSummary, Task, TaskState } from "@brain/contracts";
+import type { Attempt, AttemptKind, ChainLink, QueueAction, SubtaskSummary, Task, TaskNeed, TaskState } from "@brain/contracts";
 import { isVerified, recordVerified } from "./verified";
 
 /** What the links of a goal's chain add up to, for the words beside them (ChainProgress). */
@@ -48,6 +48,8 @@ export interface Step {
 
 const ENDED: readonly TaskState[] = ["done", "failed", "stopped"];
 export const hasEnded = (task: { readonly state: TaskState }): boolean => ENDED.includes(task.state);
+/** The last thing a running attempt did that says something of the work: a runner's own status lines (engines, set-up) belong to Details. */
+export const lastDeed = (attempt: Pick<Attempt, "doing">): QueueAction | null => attempt.doing?.filter((action) => action.kind !== "status").at(-1) ?? null;
 const UNDER_WAY: readonly Attempt["state"][] = ["offered", "running"];
 
 /** Tasks in the order they will run: each after the ones of the list it waits for, otherwise as listed. */
@@ -89,7 +91,7 @@ function stepOf(record: Task, task: SubtaskSummary | Task, depth: number): Step 
     task, state, depth,
     checkedBy: check ? check.by : null,
     after: state === "waiting" ? task.waitsFor.flatMap((id) => { const other = others.get(id); return other && other.state !== "done" ? [other] : []; }) : [],
-    working: running ? { agent: running.agent, kind: running.kind, verify: running.verify === true, since: running.startedAt ?? running.createdAt, doing: running.doing?.at(-1) ?? null } : null,
+    working: running ? { agent: running.agent, kind: running.kind, verify: running.verify === true, since: running.startedAt ?? running.createdAt, doing: lastDeed(running) } : null,
     reason: state === "failed" ? (last?.failure?.detail ?? null) : null,
   };
 }
@@ -158,6 +160,9 @@ export function savedAt(record: Pick<Task, "attempts">): number | undefined {
   }
   return latest.size === 0 ? undefined : Math.min(...latest.values());
 }
+
+/** Whether the decision a task waits for shows the result and the files it is about, to be judged: they are not shown a second time beside it. */
+export const judgesResult = (need: TaskNeed | null): boolean => need?.kind === "sign-off" || (need?.kind === "check" && !need.cause);
 
 /** The files a goal and what is under it kept as results: a name saved by several attempts once, as the last left it. */
 export const resultFiles = (record: Pick<Task, "artifacts">): Task["artifacts"][number][] =>

@@ -8,7 +8,7 @@ import { offline } from "../data/live";
 import { usePlace } from "../data/session";
 import { t } from "../i18n";
 import { money, titleOf } from "../lib/format";
-import { hasEnded, partOf, stepsOf, type Step } from "../lib/progress";
+import { hasEnded, judgesResult, partOf, stepsOf, type Step } from "../lib/progress";
 import { isVerified, recordVerified } from "../lib/verified";
 import { ApprovalView } from "./ApprovalView";
 import { TaskDecision } from "./Decision";
@@ -46,6 +46,8 @@ function StepRecord(props: { task: Task; onSelect: (id: string) => void }): JSX.
   const decided = () => task().approvals.filter((approval) => { const need = task().needs; return !(need?.kind === "approval" && approval.id === need.approvalId); });
   const children = () => task().subtasks.filter((sub) => sub.parentId === task().id);
   const retriable = (): boolean => task().state === "failed" || (task().state === "stopped" && !task().supersededBy);
+  /** What a person is asked to judge stands in the decision, with its files: not again below it. */
+  const judged = (): boolean => place.can("member") && judgesResult(task().needs);
   return (
     <div class="flex flex-col gap-4" data-testid="step-record">
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -67,7 +69,7 @@ function StepRecord(props: { task: Task; onSelect: (id: string) => void }): JSX.
       <UnknownCalls task={task()} />
       <QueuedNotice task={task()} />
       <LimitNotice task={task()} />
-      <Show when={hasResult(task())}><Part title={resultTitle(task())}><ResultText task={task()} /></Part></Show>
+      <Show when={hasResult(task()) && !judged()}><Part title={resultTitle(task())}><ResultText task={task()} /></Part></Show>
       <Part title={t("task.asked")}>
         <GoalText text={task().goal} />
         <Show when={task().settings.when}><p class="mt-2 t-meta text-ink-3">{t("task.when", { when: task().settings.when ?? "" })}</p></Show>
@@ -81,7 +83,7 @@ function StepRecord(props: { task: Task; onSelect: (id: string) => void }): JSX.
         <Part title={t("task.check")} aside={task().settings.reviewBy ? t("task.check.by", { agent: task().settings.reviewBy ?? "", rounds: task().settings.maxRounds }) : undefined}><CheckList checks={task().checks} record={task()} /></Part>
       </Show>
       <Show when={!(task().state === "done" && task().result === "skipped") && (task().attempts.length > 0 || task().toolCalls.length > 0)}>
-        <Part title={t("task.evidence")}><Evidence task={task()} /></Part>
+        <Part title={t("task.evidence")}><Evidence task={task()} withoutFiles={judged()} /></Part>
       </Show>
       <Show when={decided().length > 0}>
         <Part title={t("task.approvals")}>
@@ -128,9 +130,10 @@ function StepEvidence(props: { record: Task; step: Step; onSelect: (id: string) 
   const place = usePlace();
   const part = (): Task => partOf(props.record, props.step.task.id);
   const nothing = (): boolean => part().attempts.length === 0 && part().checks.length === 0 && part().approvals.length === 0;
+  const name = (): string => (props.step.task.id === props.record.id ? t("graph.goal") : titleOf(props.step.task));
   return (
-    <section class="rounded-card border border-rule bg-sheet px-4 py-2" aria-label={titleOf(props.step.task)}>
-      <Disclosure open={props.open} summary={<span class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5"><StateWord state={props.step.task.state} paused={props.step.task.paused} verified={props.step.state === "verified"} others={!place.can("member")} /><span class="min-w-0 truncate font-semibold text-ink" dir="auto">{props.step.task.id === props.record.id ? t("graph.goal") : titleOf(props.step.task)}</span></span>}>
+    <section class="rounded-card border border-rule bg-sheet px-4 py-2" aria-label={name()}>
+      <Disclosure open={props.open} summary={<span class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5"><StateWord state={props.step.task.state} paused={props.step.task.paused} verified={props.step.state === "verified"} others={!place.can("member")} /><span class="min-w-0 truncate font-semibold text-ink" dir="auto">{name()}</span></span>}>
         <div class="flex flex-col gap-4 pb-3">
           <Show when={!nothing()} fallback={<p class="t-meta text-ink-3">{t("evidence.none")}</p>}>
             <Show when={part().checks.length > 0}><Part title={t("evidence.verdicts")}><CheckList checks={part().checks} record={props.record} /></Part></Show>

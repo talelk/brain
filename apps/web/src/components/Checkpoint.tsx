@@ -2,12 +2,15 @@ import { createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
 import { Button, Textarea, TextInput } from "@talelk/newui-atoms";
 import type { GoalLimitName, Role, Task, TaskNeed } from "@brain/contracts";
-import { command, useAction } from "../data/api";
+import { command, useAction, useQuery } from "../data/api";
 import { offline } from "../data/live";
 import { t } from "../i18n";
 import { useSession } from "../data/session";
 import { amount } from "../lib/amounts";
-import { dateTime } from "../lib/format";
+import { dateTime, duration, money } from "../lib/format";
+import { activeMs } from "../lib/progress";
+import { said } from "../lib/said";
+import { ProgressNote } from "./Progress";
 import { limitPlace } from "../lib/queue";
 import { Failure } from "./ui/states";
 import { done } from "./ui/toast";
@@ -17,6 +20,22 @@ type Point = Extract<TaskNeed, { kind: "checkpoint" }>;
 const RAISES: Record<GoalLimitName, { readonly field: "spendUsd" | "tokens" | "activeMinutes" | "elapsedHours"; readonly step: string }> = {
   "goal.spend_usd": { field: "spendUsd", step: "any" }, "goal.tokens": { field: "tokens", step: "1" }, "goal.active_time": { field: "activeMinutes", step: "1" }, "goal.elapsed_time": { field: "elapsedHours", step: "1" },
 };
+
+/** How far a goal has come, counted from its record in the page's language: what it cost, where it stands and the latest note on it. */
+function SoFar(props: { workspaceId: string; goalId: string }): JSX.Element {
+  const goal = useQuery("task.get", () => ({ workspaceId: props.workspaceId, taskId: props.goalId, view: "summary" }));
+  return (
+    <Show when={goal.data()} fallback={<Show when={goal.error()}><Failure error={goal.error()} retry={goal.refetch} /></Show>}>
+      {(read) => (
+        <div class="flex flex-col gap-2" data-testid="checkpoint-so-far">
+          <p class="t-text text-ink">{t("goal.spent", { cost: money(read().usage.microUsd), time: duration(activeMs(read(), Date.now())) })}</p>
+          <ProgressNote task={read()} />
+          <Show when={read().notes.at(-1)}>{(note) => <p class="line-clamp-4 whitespace-pre-wrap break-words rounded-card bg-paper px-4 py-3 t-text text-ink" dir="auto"><span class="font-semibold text-ink-2"><bdi>{note().author}</bdi></span> {said(note().text)}</p>}</Show>
+        </div>
+      )}
+    </Show>
+  );
+}
 
 /** A goal that paused for a person: at its schedule, at a used-up limit, or because its work stopped moving. */
 export function Checkpoint(props: { workspaceId: string; role: Role; task: Task; need: Point }): JSX.Element {
@@ -59,8 +78,8 @@ export function Checkpoint(props: { workspaceId: string; role: Role; task: Task;
           <p class="t-text text-ink-2">{t("need.checkpoint.budget.text", { limit: t(`goal.limit.${limits()[0] as GoalLimitName}`), used: amount(props.need.limit ?? "", props.need.used ?? 0), value: amount(props.need.limit ?? "", props.need.value ?? 0) })}</p>
         </Match>
       </Switch>
-      {/* What a scheduled checkpoint sums up of the progress; the others say all they know above. */}
-      <Show when={props.need.reason === "scheduled"}><p class="t-text text-ink" dir="auto">{props.need.summary}</p></Show>
+      {/* A scheduled pause shows how far the goal has come; the others say all they know above. */}
+      <Show when={props.need.reason === "scheduled"}><SoFar workspaceId={props.workspaceId} goalId={props.task.rootId} /></Show>
       <Show when={limits().length > 0}>
         <fieldset class="rounded-card bg-paper px-4 py-3">
           <legend class="sr-only">{t("need.checkpoint.raise.title")}</legend>

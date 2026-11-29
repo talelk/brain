@@ -35,7 +35,7 @@ describe("the steps of a goal", () => {
       sub("next", "ready"),
     ],
     attempts: [
-      attempt("a1", "research", "succeeded"), attempt("a2", "draft", "running", { startedAt: 100, doing: [{ kind: "tool", label: "web.fetch", at: 1 }] }), attempt("a3", "check", "succeeded"),
+      attempt("a1", "research", "succeeded"), attempt("a2", "draft", "running", { startedAt: 100, doing: [{ kind: "tool", label: "web.fetch", at: 1 }, { kind: "status", label: "pi runs agent worker", at: 2 }] }), attempt("a3", "check", "succeeded"),
       attempt("a4", "broken", "failed", { failure: { reason: "limit", detail: "Out of turns", infrastructure: false } }),
     ],
     checks: [check("research", true), check("check", false)],

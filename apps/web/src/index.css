@@ -570,6 +570,9 @@ details[open] > summary > .details-mark { transform: rotate(90deg); }
 /* A sheet or a menu that opens from the foot of a phone. */
 .floating { box-shadow: var(--float); }
 
+/* What is scrolled to, by focus or by a link, is not left under the phone's bottom bar. */
+#app-shell-content { scroll-padding-bottom: var(--bottom-bar); }
+
 /* The toasts clear the phone's bottom bar. */
 @media (max-width: 767px) {
   [data-scope="toast"][data-part="group"] { bottom: calc(var(--bottom-bar) + 0.5rem) !important; }

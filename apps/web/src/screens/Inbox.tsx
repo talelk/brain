@@ -204,8 +204,9 @@ function Decisions(props: { workspaceId: string | undefined; slug: string | unde
       </Show>
     }>
       {(key) => {
-        let last = chosen() as InboxItem;
-        return <Detail item={items().find((item) => item.key === key) ? (last = items().find((item) => item.key === key) as InboxItem) : last} onBack={back} />;
+        // What was shown stays while the next one is chosen.
+        const item = createMemo((before: InboxItem) => items().find((one) => one.key === key) ?? before, chosen() as InboxItem);
+        return <Detail item={item()} onBack={back} />;
       }}
     </Show>
   );

@@ -8,7 +8,7 @@ import { usePlace } from "../data/session";
 import { t, tn } from "../i18n";
 import { useNow } from "../lib/clock";
 import { ago, bytes, dateTime, duration, money, shortHash, titleOf } from "../lib/format";
-import { activeMs, hasEnded, headlineOf, leafSteps, needsOf, resultFiles, segmentOf, stepsOf, tally, underWay, type Segment, type Step } from "../lib/progress";
+import { activeMs, hasEnded, headlineOf, judgesResult, lastDeed, leafSteps, needsOf, resultFiles, segmentOf, stepsOf, tally, underWay, type Segment, type Step } from "../lib/progress";
 import { said } from "../lib/said";
 import { mayDecide, TaskDecision } from "./Decision";
 import { GoalLimits } from "./GoalLimits";
@@ -160,9 +160,12 @@ function Needs(props: { record: Task; onSelect: (id: string) => void }): JSX.Ele
 
 /** What came of a goal that has something to say of it: the result, then what it leaves. */
 function Result(props: { record: Task }): JSX.Element {
+  const place = usePlace();
   const files = () => resultFiles(props.record);
+  /** A goal whose result is being judged shows it in the decision. */
+  const judged = (): boolean => place.can("member") && judgesResult(props.record.needs);
   return (
-    <Show when={hasResult(props.record)}>
+    <Show when={hasResult(props.record) && !judged()}>
       <Part title={resultTitle(props.record)} testid="goal-result">
         <div class="flex flex-col gap-4 rounded-card border border-rule bg-sheet p-4 sm:p-5">
           <ResultText task={props.record} />
@@ -279,7 +282,7 @@ function Progress(props: { record: Task; onSelect: (id: string) => void }): JSX.
             {(plan) => (
               <p class="flex items-start gap-2 rounded-card border border-rule bg-sheet px-4 py-3 t-text text-ink-2">
                 <Icon name="lucide-map" class={`mt-0.5 size-4 shrink-0 text-accent-text ${plan().state === "running" ? "working" : ""}`} />
-                <span>{t("task.planning")}<Show when={plan().doing?.at(-1)}>{(action) => <span class="block t-meta text-ink-3"><bdi>{actionText(action())}</bdi></span>}</Show></span>
+                <span>{t("task.planning")}<Show when={lastDeed(plan())}>{(action) => <span class="block t-meta text-ink-3"><bdi>{actionText(action())}</bdi></span>}</Show></span>
               </p>
             )}
           </Match>

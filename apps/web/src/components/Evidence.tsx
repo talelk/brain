@@ -121,7 +121,7 @@ const ACTIVITY_SHOWN = 10;
 const Heading = (props: { children: JSX.Element }): JSX.Element => <h4 class="mb-1 t-meta font-semibold text-ink-3">{props.children}</h4>;
 
 /** What a record holds of what was done: every tool call with its input and output, what the agents' own tools did, the files kept and the diff. */
-export function Evidence(props: { task: Task }): JSX.Element {
+export function Evidence(props: { task: Task; /** The files are shown elsewhere on the same page. */ withoutFiles?: boolean }): JSX.Element {
   const [opened, setOpened] = createSignal<readonly string[]>([]);
   const [calls, setCalls] = createSignal(CALLS_SHOWN);
   const [activity, setActivity] = createSignal(ACTIVITY_SHOWN);
@@ -132,7 +132,7 @@ export function Evidence(props: { task: Task }): JSX.Element {
   return (
     <Show when={!empty()} fallback={<p class="t-meta text-ink-3">{t("evidence.none")}</p>}>
       <div class="flex flex-col gap-5">
-        <Show when={files().length > 0}>
+        <Show when={files().length > 0 && !props.withoutFiles}>
           <div>
             <Heading>{t("evidence.files")}</Heading>
             <Outputs files={files().map((file) => ({ name: file.name, bytes: file.bytes, url: artifactUrl(file.digest) }))} />

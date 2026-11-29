@@ -24,7 +24,7 @@ function Inputs(props: { input: ToolCall["input"] }): JSX.Element {
 export function Reconcile(props: { workspaceId: string; task: Task; need: Asked }): JSX.Element {
   const [findings, setFindings] = createSignal("");
   const answer = useAction(async (happened: boolean) => { await command("task.check", { workspaceId: props.workspaceId, taskId: props.task.id, pass: happened, findings: findings() }); setFindings(""); done(t("toast.recorded")); });
-  const call = (): ToolCall | undefined => props.task.toolCalls.find((one) => one.id === props.need.callId);
+  const call = (): ToolCall | undefined => props.task.unknownCalls.find((one) => one.id === props.need.callId);
   return (
     <div class="flex flex-col gap-3" data-testid="reconcile">
       <p class="t-text text-ink-2">{t("need.reconcile.text")}</p>

@@ -34,10 +34,11 @@ test("a typed goal gets a plan that the person changes, confirms and sees finish
   await write.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Polish", { exact: true }).first()).toBeVisible();
 
-  // What the planner made of the goal stands with it.
-  await expect(page.getByTestId("goal-plan")).toContainText("Research, then write.");
+  // What the planner made of the goal is read with the plan, and stands with it once confirmed.
+  await expect(page.getByRole("region", { name: "Confirm the plan" })).toContainText("Research, then write.");
   await page.getByRole("button", { name: "Confirm plan" }).click();
   await expect(page.getByTestId("goal-status")).toContainText("Done and checked. 2 of 2 steps checked.");
+  await expect(page.getByTestId("goal-plan")).toContainText("Research, then write.");
   await expect(page.getByRole("heading", { name: "Result" }).first()).toBeVisible();
   await expect(page.getByTestId("goal-result")).toContainText("Written from the facts.");
   // It ran as the person changed it: under the new title, by the editor.

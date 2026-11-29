@@ -231,7 +231,8 @@ export const mayDecide = (role: Role, need: TaskNeed, record: Task | undefined):
  * waits for nothing.
  */
 export function TaskDecision(props: { workspaceId: string; role: Role; task: Pick<TaskSummary, "id">; onSelect: (taskId: string) => void; where?: JSX.Element }): JSX.Element {
-  const record = useQuery("task.get", () => ({ workspaceId: props.workspaceId, taskId: props.task.id }));
+  /** Everything a decision reads is in the summary, the call whose outcome is asked about included: never the calls of the whole tree. */
+  const record = useQuery("task.get", () => ({ workspaceId: props.workspaceId, taskId: props.task.id, view: "summary" }));
   /** Names what is asked, so what a person typed for one need is not kept for the next. */
   const asked = (): string | undefined => { const read = record.data(); return read?.needs ? `${read.id}:${JSON.stringify(read.needs)}` : undefined; };
   return (
