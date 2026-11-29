@@ -1,7 +1,7 @@
 import type { RunnerState } from "@brain/contracts";
 import { join } from "node:path";
 import { type AttemptContext, runAttempt } from "./attempt";
-import { sweepCaches } from "./cache";
+import { clearStaleLocks, sweepCaches } from "./cache";
 import type { RunnerConfig } from "./config";
 import type { AbortCause } from "./engines/run";
 import { ENGINE_SANDBOX_IMAGE } from "./engines/sandboxed";
@@ -52,7 +52,7 @@ const SWEEP_EVERY_MS = 6 * 3_600_000;
  * test drives a runner step by step.
  */
 export class Runner {
-  private readonly running = new Map<string, AbortController>();
+  private readonly running = new Map<string, { readonly abort: AbortController; readonly ended: Promise<unknown> }>();
   private sessionExpiresAt = 0;
   private heartbeatMs = 15_000;
   private sweptAt = 0;
@@ -64,6 +64,7 @@ export class Runner {
 
   static async connect(cfg: RunnerConfig): Promise<Runner> {
     const keys = loadOrCreateKeys(cfg.stateDir);
+    clearStaleLocks(cfg.stateDir);
     const client = new GovernorClient({ governorUrl: cfg.governorUrl, blobDir: join(cfg.stateDir, "blobs"), ...(cfg.transport ? { transport: cfg.transport } : {}) });
     let runnerId = readCredential(cfg.stateDir);
     if (!runnerId) {
@@ -118,19 +119,24 @@ export class Runner {
     // The session is renewed well before it ends, so no request of a running attempt meets an expired token.
     if (Date.now() > this.sessionExpiresAt - Math.max(60_000, this.heartbeatMs * 3)) await this.hello();
     const answer = await this.client.heartbeat({ ...(await this.state()), running: [...this.running.keys()] });
-    for (const attemptId of answer.stop) this.running.get(attemptId)?.abort("stopped" satisfies AbortCause);
+    for (const attemptId of answer.stop) this.running.get(attemptId)?.abort.abort("stopped" satisfies AbortCause);
   }
 
   /** Claims one attempt and runs it to its end. False when there was no work. */
   async runOnce(): Promise<boolean> {
     const { offer } = await this.client.claim({ freeSlots: Math.max(0, this.cfg.slots - this.running.size) });
     if (!offer) return false;
+    // The same attempt offered to this runner again, before its earlier run noticed its lease was lost: that run ends first, as both use one folder.
+    const earlier = this.running.get(offer.attemptId);
+    if (earlier) { earlier.abort.abort("lease" satisfies AbortCause); await earlier.ended; }
     const abort = new AbortController();
-    this.running.set(offer.attemptId, abort);
     const context: AttemptContext = { cfg: this.cfg, client: this.client, privateKeyPem: this.keys.privateKeyPem, sandboxAvailable: this.sandboxAvailable };
-    try { await runAttempt(context, offer, abort); }
+    const run = runAttempt(context, offer, abort);
+    const entry = { abort, ended: run.catch(() => undefined) };
+    this.running.set(offer.attemptId, entry);
+    try { await run; }
     catch (error) { if (typeof error === "object" && error !== null) this.failedAttempts.set(error, offer.attemptId); throw error; }
-    finally { this.running.delete(offer.attemptId); }
+    finally { if (this.running.get(offer.attemptId) === entry) this.running.delete(offer.attemptId); }
     return true;
   }
 
@@ -157,7 +163,7 @@ export class Runner {
         }
       }
     };
-    const grace = new Promise<void>((resolve) => signal.addEventListener("abort", () => { for (const attempt of this.running.values()) attempt.abort("lease" satisfies AbortCause); setTimeout(resolve, 10_000).unref(); }, { once: true }));
+    const grace = new Promise<void>((resolve) => signal.addEventListener("abort", () => { for (const attempt of this.running.values()) attempt.abort.abort("lease" satisfies AbortCause); setTimeout(resolve, 10_000).unref(); }, { once: true }));
     await Promise.race([Promise.all([beat(), ...Array.from({ length: this.cfg.slots }, () => slot())]), grace]);
   }
 }

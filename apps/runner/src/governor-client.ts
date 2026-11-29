@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { join } from "node:path";
 import { RUNNER_ROUTES, sha256Digest, isDigest } from "@brain/contracts";
 import type {
-  AckRequest, ApprovalPollResponse, ArtifactUpload, ArtifactUploadResponse, BlobRef, BrainToolRequest, BrainToolResponse, ChallengeRequest, ChallengeResponse, ClaimRequest,
+  AckRequest, AckResponse, ApprovalPollResponse, ArtifactUpload, ArtifactUploadResponse, BlobRef, BrainToolRequest, BrainToolResponse, ChallengeRequest, ChallengeResponse, ClaimRequest,
   ClaimResponse, CompleteRequest, CompleteResponse, EnrollRequest, EnrollResponse, EventsRequest, EventsResponse, Fenced, HeartbeatRequest, HeartbeatResponse, HelloRequest,
   HelloResponse, LeaseResponse, ModelTokenRequest, ModelTokenResponse, SecretRequest, SecretResponse, ToolCallRequest, ToolCallResponse,
 } from "@brain/contracts";
@@ -11,7 +11,9 @@ import type {
  * The runner's side of the `/runner/v1` protocol (docs/architecture.md section 6): one method per route of `RUNNER_ROUTES`, with exactly
  * the request and response types of protocol.ts. A request is JSON and is answered with the response type as JSON; a refusal is any other
  * status with `{error: {code, message}}`. Everything after `hello` carries the session token as a bearer credential; a 401 asks the
- * runner to say hello again, once, and repeats the request. Blobs are checked against their digest and size and kept on disk.
+ * runner to say hello again, once, and repeats the request. A request of an attempt that does not get through (the Governor is restarting)
+ * is sent again until a lease would have run out: each of them may arrive twice and counts once. Blobs are checked against their digest and
+ * size and kept on disk.
  */
 export interface GovernorClientConfig {
   readonly governorUrl: string;
@@ -19,7 +21,13 @@ export interface GovernorClientConfig {
   readonly blobDir: string;
   /** Transport seam: the platform's fetch by default; tests hand in a Governor that runs in the same process. */
   readonly transport?: typeof fetch;
+  /** How long a request of an attempt is sent again while the Governor cannot be reached; the length of a lease by default. */
+  readonly repeatForMs?: number;
 }
+
+/** What a proxy answers while the Governor behind it is away. */
+const AWAY: ReadonlySet<number> = new Set([502, 503, 504]);
+const LEASE_MS = 60_000;
 
 /** A refusal from the Governor. `code` is the error code of its body when it has one. */
 export class GovernorError extends Error {
@@ -44,7 +52,19 @@ export class GovernorClient {
 
   setToken(token: string): void { this.token = token; }
 
+  /** Sends a request, and one of an attempt again while the Governor cannot be reached. */
   private async send(path: string, init: { method: "GET" | "POST"; body?: string | Uint8Array; contentType?: string; timeoutMs?: number }): Promise<Response> {
+    const deadline = performance.now() + (/\/(?:attempts|blobs)\//u.test(path) && !path.endsWith("/renew") ? this.cfg.repeatForMs ?? LEASE_MS : 0);
+    for (let wait = 250; ; wait = Math.min(5000, wait * 2)) {
+      let failure: unknown;
+      const response = await this.sendOnce(path, init).catch((error: unknown) => { failure = error; return undefined; });
+      if (response && !AWAY.has(response.status)) return response;
+      if (performance.now() + wait >= deadline) { if (response) return response; throw failure; }
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
+
+  private async sendOnce(path: string, init: { method: "GET" | "POST"; body?: string | Uint8Array; contentType?: string; timeoutMs?: number }): Promise<Response> {
     const once = (): Promise<Response> => (this.cfg.transport ?? fetch)(`${this.cfg.governorUrl.replace(/\/$/u, "")}${path}`, {
       method: init.method,
       headers: { ...(init.body === undefined ? {} : { "content-type": init.contentType ?? "application/json" }), ...(this.token ? { authorization: `Bearer ${this.token}` } : {}) },
@@ -82,7 +102,7 @@ export class GovernorClient {
   // --- an attempt ---
 
   claim(request: ClaimRequest): Promise<ClaimResponse> { return this.post("claim", RUNNER_ROUTES.claim, request); }
-  ack(attemptId: string, request: AckRequest): Promise<LeaseResponse> { return this.post("ack", route(RUNNER_ROUTES.ack, { id: attemptId }), request); }
+  ack(attemptId: string, request: AckRequest): Promise<AckResponse> { return this.post("ack", route(RUNNER_ROUTES.ack, { id: attemptId }), request); }
   renew(attemptId: string, request: Fenced): Promise<LeaseResponse> { return this.post("renew", route(RUNNER_ROUTES.renew, { id: attemptId }), request); }
   events(attemptId: string, request: EventsRequest): Promise<EventsResponse> { return this.post("events", route(RUNNER_ROUTES.events, { id: attemptId }), request); }
   toolCall(attemptId: string, request: ToolCallRequest): Promise<ToolCallResponse> { return this.post("tool-call", route(RUNNER_ROUTES.toolCall, { id: attemptId }), request); }

@@ -72,6 +72,15 @@ describe("groups and the access resolver", () => {
   });
 });
 
+describe("an account a workspace admin makes", () => {
+  it("is on the audit log with its address redacted", async () => {
+    await harness.admin.command("member.set", { workspaceId, email: "quentin@example.com", role: "viewer", name: "Quentin", password: PASSWORD });
+    const made = events("user.created").map((event) => event.payload).join();
+    expect(made).toContain("q***@example.com");
+    expect(made).not.toContain("quentin@example.com");
+  });
+});
+
 describe("invitations", () => {
   it("an invitation is a one-use link: the person chooses a name and password, is signed in and gets what it granted", async () => {
     const { groupId } = await harness.admin.command("group.set", { name: "Newcomers", memberIds: [], grants: [{ workspaceId: otherId, role: "viewer" }] });

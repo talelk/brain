@@ -187,7 +187,7 @@ Everything else:
 
 | Table | Holds |
 |---|---|
-| `instance` | key/value: setup state, schema digest, audit key id, the last event sent to Teams and the webhook |
+| `instance` | key/value: setup state, schema digest, audit key id, how far the audit log was read for Teams and the webhook (`cards_through`), and each channel's cursor (`teams_cursor:<workspace>`, `webhook_cursor:<workspace>`: last event delivered or given up, tries, next try, first failure, last error) |
 | `workspaces` | id, slug, name, status, active snapshot digest |
 | `members` | workspace, user, role (`viewer`, `member`, `admin`); `instance_admins` lists the Brain's admins: admin of every workspace, and the only ones who create workspaces and manage runners, users and groups |
 | `groups`, `group_members`, `group_grants` | a named set of users and the role it gives on a workspace (`group_grants`); `access.ts` takes the highest of a person's own and their groups' roles |
@@ -316,7 +316,7 @@ gets no Starter. Users: `access.ts` gives a person the highest of their own role
 workspace, with their people. Invitation and reset links carry a 32-byte token in the address fragment (`/#invite=` and `/#reset=`, so it never reaches a log), stored as a keyed digest,
 valid 7 days (a reset 1 day), single use, answered by one refusal whatever is wrong with a token, and redeemed at most 10 times a minute per client address that fail. `auth.user()` answers
 nobody for a deactivated user, `session.create` is refused for one, and a refused sign-in of a deactivated account is answered like a wrong password and audited, deactivating or a forced sign-out deletes the sessions and ends the user's
-event streams, and every `/api/auth` route but the password sign-in is closed (there are no passkeys or second factor); sign-out is the audited `session.revoke`. Accepting an invitation is one transaction: the invitation is used up (and found still pending), the account and its credential made, the grants applied and the event appended together, so a revoke that comes in between leaves no account; the sign-in cookies are made after the commit (`after` of the command). The last admin of a workspace is counted through groups as well as `members`. Audit events keep a redacted address (`n***@example.com`), never the address (one exception, a defect: `user.created`, written by `member.set`, holds the full address). A session is the
+event streams, and every `/api/auth` route but the password sign-in is closed (there are no passkeys or second factor); sign-out is the audited `session.revoke`. Accepting an invitation is one transaction: the invitation is used up (and found still pending), the account and its credential made, the grants applied and the event appended together, so a revoke that comes in between leaves no account; the sign-in cookies are made after the commit (`after` of the command). The last admin of a workspace is counted through groups as well as `members`. Audit events keep a redacted address (`n***@example.com`), never the address. A session is the
 only credential of a person; another system uses a workspace's API token (below), and runners and attempts use their own. Outgoing mail (`BRAIN_SMTP_URL`, `BRAIN_SMTP_FROM`) is optional and best effort: the connection must be encrypted (`smtps://`, or STARTTLS) unless `BRAIN_SMTP_INSECURE=1`, messages carry Date and Message-ID, and the answer of `user.invite` says only that mail was handed over (`mail: "queued"`); the audit log records whether the server accepted it (`user.mail_accepted`, `user.mail_failed`), never that it arrived. Sign-ins
 and failed sign-ins of existing accounts are audit events; refused sign-ins are one row per account in a minute, the rest counted into one more row. The answers of `user.invite`, `user.resetLink`, `token.create` and `runner.token` are shown once. Such an answer is not
 kept for idempotency, and the same key sent again is refused.
@@ -384,7 +384,9 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   (`Fix an issue: The login page shows…`); a goal a person typed is titled by its first line.
 - An attempt that fails for an infrastructure reason (runner lost, lease expired, model refusal, a model endpoint or a
   connection that did not answer) is retried after 5, 20 and 80 seconds, 5, 15 and 30 minutes, then every hour, 13 tries in
-  all (about seven hours: `RETRY_DELAYS_MS` in `limits.ts`), before the task fails. An `act` attempt is never retried on its own.
+  all (about seven hours: `RETRY_DELAYS_MS` in `limits.ts`), before the task fails. The retry is an attempt of its own that
+  carries the payload of the failed one, without what it pushed (it is found on the failed one) and what its offer named. An
+  `act` attempt is never retried on its own.
 - A check whose findings repeat the previous agent check's (the same words by at least 0.6, Jaccard on word sets; findings under eight words must have the same words) does not
   start another round: the task needs a person, with `repeated` set on the need so the screen says so.
 - A task that fails (a work or plan attempt ended and no retry is left) is healed (`tasks/heal.ts`), in the transaction
@@ -432,15 +434,27 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   `needs` are matched against them. There are no runner groups: any runner whose capabilities and engines fit may take
   an attempt (an agent with `native` other than `none` needs `native-tools`; an `act` attempt needs only what its tool
   needs). `heartbeat` answers the attempts the runner should stop.
-- `claim` takes the first queued attempt this runner fits in the order of `dispatchOrder` (`tasks/queue.ts`, the same function the `queue` query uses, so the
+- `claim` takes the first queued attempt that is due (`available_at_ms` is not later than now: `dispatchOrder` reads no
+  other, so any number of attempts waiting for a retry starve none; the `queue` query reads those apart, the soonest 100
+  with the count of the rest in `later`, and they are left out of `attemptsWaiting` and of `oldest_queued_seconds`) and this runner fits in the order of `dispatchOrder` (`tasks/queue.ts`, the same function the `queue` query uses, so the
   screen is the dispatcher's own order): priority (`high`, `normal`, `low`), then the attempt's turn within its workspace at that priority, where the turn counts the
   workspace's offered and running tasks first and then its queued attempts oldest first (this is the round-robin that stops one workspace starving the others), then age (for `high`, the
-  task promoted last first). It leaves out a workspace that is paused (`limits.paused`, absent in an older snapshot means false), a paused task, an attempt in its retry
-  backoff, a workspace with `running_tasks` (when not 0) distinct tasks offered or running (an attempt of a task that already holds a place is let through), and
+  task promoted last first). It leaves out a workspace that is paused (`limits.paused`, absent in an older snapshot means false), a paused task, a workspace with `running_tasks` (when not 0) distinct tasks offered or running (an attempt of a task that already holds a place is let through), and
   one whose spend of the day plus what the attempt's agent may spend would pass the daily cap. A runner fits when `missing` (`attempts/offer.ts`) names no engine or capability it lacks. `claim` returns a **JobOffer** and reserves the agent's `spend_usd` in `usage`. For an agent `turns`, `tokens` and `spend_usd` of 0 are no cap: the engine is given no turn or token ceiling. An
   offer not acknowledged in 30 s is taken back; `ack` starts a 60 s lease that `renew` extends (`renew` answers `stop`
-  for an attempt whose task was stopped); an expired lease requeues the attempt, and its next offer moves the fence (after `MAX_ATTEMPTS` tries in
-  all it fails instead).
+  for an attempt whose task was stopped); an expired lease (or the removal of the runner) requeues the attempt, and its next
+  offer moves the fence (after `MAX_ATTEMPTS` tries in all it fails instead). One exception (`releaseAttempt`): an `act`
+  attempt that is `running` and whose call is not `read` is failed, and its call recorded as `failed` with the output
+  `{"unknown": true, "error": "..."}`: it is never offered again, the task goes back to its agent, which is told, and a call
+  of the same tool and input in that task is not covered by a standing approval. An `act` offer never acknowledged ran
+  nothing and is offered again.
+- **Offered again.** `ack` answers `lastSeq`, the number of the last event the Governor holds of the attempt (0 for none),
+  and the runner numbers its events on from it. A call id is `<attempt>-f<fence>-call-<n>` and names one call: `tool-call`,
+  `brain-tool` and the call's approval refuse (`CONFLICT`) a known id with another tool or input digest (a call its event
+  reported first, with an input cut to size, takes the whole input from the request).
+- A runner sends a request of an attempt again (not `renew`) while the Governor cannot be reached or a proxy answers 502,
+  503 or 504 for it, with waits growing from 250 ms to 5 s, until a lease's length has passed. Each may arrive twice and
+  counts once: events by their number, calls by their id, a completion by its signature.
 - JobOffer: attempt id, fence, kind, workspace id, offer expiry, task (id, title, goal, round, prior findings), context
   (prerequisite results, notes, answers, catalog, and for `check` and `judge` the results under review with their tool
   calls, diffs and saved files), snapshot digest, agent (name, prompt digest, engine list, native level, `modelInCommands`,
@@ -455,7 +469,8 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   attempt must answer with, as it does for a plan, a check and a judgement, and the runner checks the answer, with one
   correction session (a first line `BLOCKED:` stands as it is). The queue holds an attempt none of whose engines speaks one of the routes (`unready`, `engine-model`), `claim`
   gives it only to a runner with one that does, and the runner picks the first such engine and calls that route.
-- `events` appends to `attempt_events`; a `tool.call` and its `tool.result` also record the call in `tool_calls`.
+- `events` appends to `attempt_events`; a `tool.call` and its `tool.result` also record the call in `tool_calls`. An event
+  whose number is held is kept once when it is the same, and refused (`CONFLICT`) when it is another.
   `artifacts` stores bytes in the CAS, linked to the attempt and its task. `blobs/:digest` serves only what the
   snapshots of the attempts the runner holds name (manifest, prompts, tool and skill files, memory entries, documents)
   and what their offers named.
@@ -508,7 +523,8 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   snapshot digest, and for a pull request the digest of the diff the approver reads, the state commit whose tree is opened and the commit it is made on). If a standing approval in
   the snapshot covers it (the call names at least one target among its string inputs and every
   string input is a listed target, under `per_day` for the UTC day, up to and including `until`)
-  it is approved at once and counted. Otherwise an approval is pending and the task shows in
+  it is approved at once and counted (never when the task holds a call of the same tool and input whose outcome is
+  unknown, section 6). Otherwise an approval is pending and the task shows in
   `needs_you`; the runner waits up to ten minutes. Approved in time: the call runs and
   the attempt continues. Otherwise the agent is told the call is held, the attempt ends
   `held`, and when a person approves, an `act` attempt runs exactly that call and the
@@ -544,8 +560,11 @@ and `blobs/:digest` (snapshot manifest and the files it names).
 - **`platform.*`** (pack `platform`; effect `read`; run in the transaction that records the call): refused unless the calling task's
   workspace is a platform workspace (`admin` or `read`; `platform.tool-drift` only `admin`). Each call that reads another workspace appends a `platform.read` event (workspace = the target;
   payload: source and target addresses, tool, what was read) in that transaction. A value of the target's secrets that appears in
-  a returned text is replaced by `[secret]` (a defect: task titles and the goals of `platform.repeats` are not yet
-  passed through it), no secret is ever read otherwise, and every text is cut to a size. Inputs and outputs are in
+  a returned text (task and sub-task titles, goals, results, failures, calls, findings, files and the goals of
+  `platform.repeats`) is replaced by `[secret]` (`tools/hider.ts`), as it is and as it reads escaped inside JSON
+  (`scrubText` of the contracts, which the runner uses too), as are the keys of the models a workspace takes from the
+  admin workspace; a text is scrubbed whole and then cut, and `platform.tasks` `query` matches only the scrubbed text.
+  No secret is ever read otherwise, and every text is cut to a size. Inputs and outputs are in
   `packs/README.md`. `platform.repeats` reads `tasks`, `attempts` and `tool_calls` of every workspace on `gov.clock`:
   a task counts when it is `done`, was created within the last `days` (30), has a `work` attempt, is not a heal task or a task of
   `workspace-healer`, `capitalizer` or `syncer`. Its job is the agent's name plus the ordered names of its calls that `succeeded`, leaving out
@@ -575,7 +594,9 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   attempts/<attempt>/tools/<tool>/     a tool's files, mounted at /tools
 ```
 
-The attempt's folder is removed when it ends.
+The attempt's folder is removed when it ends, and one a stopped runner left is removed before the attempt runs again. A
+runner that starts removes the `*.lock` files a stopped git command left in its mirrors. A runner offered an attempt it
+still runs ends that run first.
 
 - On `ack` the runner fetches each project mirror and creates the working copy at the recorded commit (the branch head
   when none is recorded yet). It then merges, in order, the **state commits** the offer names (fetched from the git store,
@@ -595,8 +616,8 @@ The attempt's folder is removed when it ends.
 - Logs: the Governor writes one `key=value` line per event to stdout (`LOG_LEVEL`, default
   `info`): startup, 5xx and unhandled errors with a request id (also the `x-request-id`
   header), runner rejections and lost leases, model gateway upstream failures, mail delivery, workspace reconciles, ignored
-  fields of an imported pack, and background work that failed (tool calls, timers, schedules, sweeps, retention). An
-  undelivered Teams card is a plain line on stderr. A line never holds a secret, a prompt or a result. A runner whose Governor is unreachable logs one
+  fields of an imported pack, and background work that failed (tool calls, timers, schedules, sweeps, retention,
+  deliveries; a receiver that does not take an event is Health's to show). A line never holds a secret, a prompt or a result. A runner whose Governor is unreachable logs one
   line with the cause code and attempt id, backs off, and logs one line when it reconnects.
 - At the end of a session that succeeded, the runner uploads the files in `out/` as artifacts (plain files, at most 200
   of at most 32 MB each; the attempt names what it left out) and, for a `work` attempt, uploads the **diff** of the
@@ -605,16 +626,19 @@ The attempt's folder is removed when it ends.
   commit of each project is recorded on the attempt.
 - Every task of one goal works on the commit the goal's first attempt found (or the head of the pull request that started it).
   An offer names the state commit of the accepted result of every task the task waits for, directly or through another,
-  oldest first; then, for a `check`, the state of the result it checks, and for a `work` or `act` attempt, the state of
-  the task's own earlier attempt (a commit holds the ones before it, so naming them all costs nothing: a merge of a
-  commit already there changes nothing).
+  oldest first; then, for a `check`, the state of the result it checks, and for a `work` or `act` attempt, what the
+  task's own work last pushed (a commit holds the ones before it, so naming them all costs nothing: a merge of a commit
+  already there changes nothing). That is the attempt's own `stateCommits` when it is offered again, else those of the
+  newest earlier `work` attempt of the task (same candidate) that has the key: one that pushed, or one whose work came to
+  its end, where an empty map says there was no change.
 - **The git store** (`apps/store`) is where work passes from one runner to the next, and where a pull request is read from. The
   **state commit** of an attempt is the tree of its whole working copy, with the base commit and the inherited commits as
   parents; there is one for every project whose tree differs from its base commit's. The runner pushes it to the store before a
   call with an effect (so a pull request can be opened) and at the end, to the ref `refs/brain/<goal id>/<commit>` of the
   repository `<workspace id>/<project>.git`; `complete` reports the commit of each project (`stateCommits`) and the Governor
   keeps them in the attempt's `payload`. The next offer names commits, never branches. A ref is named by the commit it points
-  at, so what a runner fetches is the commit the offer names.
+  at, so what a runner fetches is the commit the offer names. The Governor takes `stateCommits` from every call that names
+  some, and, for `work` that did not fail, exactly as `complete` reports them.
   The store is a process of its own (`git http-backend` behind a small HTTP server) and never calls the Governor: the
   offer carries a token the Governor signed (Ed25519, `store.key` in its data directory; the store holds only the public
   key, `store.pub`, read at each request), naming the workspace, the goal, the attempt and an expiry. The token reads every
@@ -660,14 +684,24 @@ The attempt's folder is removed when it ends.
   pull request's head commit instead of the branch head.
 - `[teams] webhook` receives a card when a task needs a person and when a root task is
   done or failed; `message.send` posts to it. `[webhook] {url, secret}` receives the same events as CloudEvents 1.0
-  (`integrations/webhook.ts`: `application/cloudevents+json`, signed `x-brain-signature-256`, three tries, a failure recorded
-  as `webhook.failed`; each workspace's deliveries wait in order in memory, at most 100, apart from the Teams cards and from
-  other workspaces, and are lost if the Governor stops). Both are sent from the audit log by one reader, from where it last stopped, so a restart
-  repeats none; the reader moves on before it sends, so one still being sent when the Governor stops is lost; a workspace's `webhook` is in the manifest only when it names one.
+  (`integrations/webhook.ts`: `application/cloudevents+json`, signed `x-brain-signature-256`; `id` is the event's `seq`).
+  A card and a CloudEvent carry the task's address under the workspace's slug. A workspace's `webhook` is in the manifest
+  only when it names one.
+- **The outbox** (`integrations/outbox.ts`) is the audit log itself. Every 3 s a reader takes the events after
+  `cards_through` of the types that are sent (`task.needs_you`, and `task.done` and `task.failed` of a root task), gives each
+  workspace and channel that has no cursor one just before its first such event (so a channel newly named is sent no
+  history, and one no longer named loses its cursor), and writes the cursors and `cards_through` once per page, in one
+  transaction. Then, per workspace and channel, one delivery at a time takes the next such event after the cursor
+  (`events_workspace`), sends it and moves the cursor only when it was taken: at least once, in order, across any stop.
+  A try that fails keeps the cursor and waits as `RETRY_DELAYS_MS` says (the last wait repeating); a try that fails 24
+  hours or more after the event first failed appends `webhook.failed` (channel, event, type, task, reason) and moves on.
+  A change of the workspace's files, or `secret.set`, sets what waits to be tried at once. A channel that is slow or silent holds up only
+  itself. Receivers de-duplicate by the CloudEvent `id`.
 - Health: `GET /health/ready` answers when the process and its database do. The `health` query reports runners, whether
   each model's server answers (asked at most once a minute), the audit log's verification, and the time of the last
   backup: the modification time of `<data>/backup.marker`, which the backup command leaves; also the version and, for a
-  workspace with `[git]`, the last push of its folder (`folderPush`).
+  workspace with `[git]`, the last push of its folder (`folderPush`); and `deliveries`, one entry per channel the workspace
+  names, with the events waiting (counted up to 1000), the last error, since when it fails and the next try.
 - Metrics (`health/metrics.ts`): `GET /metrics`, Prometheus text, for a scraper beside the Governor (the demo host's vmagent); it is an
   HTTP route like `/health/ready`, not a command or query. It asks for `Authorization: Bearer <BRAIN_METRICS_TOKEN>`
   (compared in constant time; 401 otherwise). It answers 404, as if absent, while `BRAIN_METRICS_TOKEN` is unset and to any request that carries
@@ -677,7 +711,7 @@ The attempt's folder is removed when it ends.
   `event_loop_lag_seconds{quantile}` (since the last scrape), `workspaces`, `tasks{workspace,state}`, `goals_today{result=started|done|failed}`
   (root tasks, since 00:00 UTC), `attempts_today{kind,state}`, `tokens_today{workspace,direction}`, `micro_usd_today{workspace}`,
   `approvals_pending`, `tasks_waiting{wait}` (the kinds of `Wait`: slot, daily-cap, task, no-runner, capability, backoff, ...),
-  `oldest_queued_seconds`, `schedules_overdue` (a scheduled Play more than 5 minutes past its time and not started), `runners{state=enrolled|online}`,
+  `oldest_queued_seconds` (of the attempts that are due), `schedules_overdue` (a scheduled Play more than 5 minutes past its time and not started), `runners{state=enrolled|online}`,
   `runner_slots`, `runner_free_slots`, `sqlite_bytes{file=db|wal}`, `audit_events` (length of the chain) and the histogram
   `http_request_duration_seconds{route,status}` (route class: `v1/command`, `v1/query`, `v1/events`, `v1/artifacts`, `runner`, `model`, `hooks`,
   `api/auth`, `health`, `metrics`, `web`; status class `2xx`..`5xx`). `tests/core/metrics.test.ts` covers the token, the 404s and the presence of the metrics.
@@ -692,6 +726,8 @@ The attempt's folder is removed when it ends.
 
 SolidJS, Vite, the `@talelk/newui-*` design system, English, French and Arabic (RTL).
 Text a pack or a workspace wrote for people (`[translations.<lang>]`, `memory/<name>.<lang>.md`; docs/model.md, Translations) is shown through `human()` of `src/i18n`: the page language's text when the file has it, the English otherwise, at every place that shows an agent, tool or Play description, a Play title or input description, a pack description or a memory title (the Schedules list, the Today Play chips, the Team graph and the New workspace packs included). The forms edit the English text and write the translations back untouched, dropping only a translated input the form removed.
+The Task page says in a card when a call's outcome is unknown (`components/UnknownCalls.tsx`, and "Unknown" in the
+Evidence), and Health shows per notification channel what waits, the last error and the next try (`components/Deliveries.tsx`).
 The platform workspace is shown with a "Platform" badge in the sidebar and in the Overview table; the New workspace wizard offers the three kinds (ordinary, `read`, `admin`), and the Settings form the same choice, only to a platform administrator (`me.instanceAdmin`); the wizard then adds the `platform` pack. The admin workspace's Workspace screen has a Packs tab (`packs.list` and `pack.files`: each pack's working version, releases, the workspaces using each, the difference between two versions, and Release; Import from a git repository, showing what the pack may do before its release (`pack.import`); and Update all workspaces (`packs.updateAll`)), for its admins. Any workspace with `updates` shows an "Update available" badge (sidebar, Settings, Overview) and, to its admin, the difference (`pack.files`), the workspace's own copies that the new release changes, and "Update to vN", which writes the pin through `file.write`.
 First paint: the Governor serves the built files compressed (Brotli or gzip) and caches `/assets` for a year; the page's own chunk downloads beside the questions of who is signed in; a reload paints from the tab's last `me` and asks again behind it; a page that waits shows grey blocks in the shape of its content. On a wide screen a Workspace list opens with its first item selected; a phone keeps the list first (Memory opens none while proposals wait).
 Frame: `AppShell` with a left sidebar (collapsible to icons, a drawer on phones): Overview, Live, Village, Queue,
@@ -734,6 +770,14 @@ the handoffs between them, read from the Plays' steps and the recent tasks the w
 - `tests/e2e`: the real runner on its fixture engine against the Governor in one process: a pipeline to a checked
   result, a native edit that leaves as an approved pull request, a held call carried out later, a skill that reaches its
   agent, an external MCP tool that runs only once approved, and `pnpm brain runner` joining a Governor.
+- **Crash injection** (`tests/e2e/crash.test.ts`, in `test:e2e`): the real Governor over HTTP, git store and runner, the
+  runner a process of its own (`runner-process.ts`, which alone may set the test-only unsandboxed mode) that a tool script
+  or the test kills; the Governor stopped and started; a clock moved forward by hand; no fault switch in the product, and
+  every wait on a message, an exit, a request or a change of the record. One `test()` per case: the runner killed five
+  times; a Brain-run tool, an approved call and a held call across a kill; recovery from the pushed state and past a lock
+  git left; the Governor restarted during an attempt; a receiver down across a restart; a flipped byte in the store. It
+  prints per case the runs interrupted, the attempts that recovered and the model tokens spent again.
+  `tests/core/integrity.test.ts` holds the same record rules against the scripted runner.
 - `tests/runner`: the runner on its own (engines, working copies and the git store, tool calls and approval waits, the MCP
   tool client, outage and caches), and `brain check` with every shipped pack tool's `test.sh`.
 - `tests/unit/live.test.ts`: the shaping of Live (stage counts, flow widths, the feed built from tasks and grouped so equal events become one line with a count, activity buckets, token samples, goals that just finished).

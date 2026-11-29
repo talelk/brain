@@ -62,7 +62,8 @@ export class ToolCalls {
     const tool = offer.agent.tools.includes(toolName) ? offer.tools.find((candidate) => candidate.name === toolName) : undefined;
     if (!tool) return JSON.stringify({ refused: true, error: `There is no tool ${toolName} in this task.` });
     if (this.waitingForPerson) return JSON.stringify({ refused: true, error: "This task now waits for a person's answer. Make no more calls: end your turn and say what you are waiting for." });
-    const callId = `${offer.attemptId}-call-${++this.sequence}`;
+    // The fence is part of the id: an attempt offered again never reuses the id, and so never the approval or the answer, of an earlier call.
+    const callId = `${offer.attemptId}-f${offer.fence}-call-${++this.sequence}`;
     emit({ kind: "tool.call", callId, tool: tool.name, effect: tool.effect, input });
     let result: CallResult;
     try {

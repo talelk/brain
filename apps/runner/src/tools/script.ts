@@ -4,7 +4,7 @@ import type { BlobRef, JsonValue, OfferTool, JsonSchema } from "@brain/contracts
 import { execa } from "execa";
 import { isJsonObject } from "../engines/json-reply";
 import type { Launcher } from "../launcher-client";
-import { isToolName, type CommandResult } from "@brain/contracts";
+import { isToolName, scrubText, scrubValue, type CommandResult } from "@brain/contracts";
 import { schemaProblem } from "@brain/contracts/validate";
 
 /** What running a tool came to: the output the agent and the record get, and whether it worked. */
@@ -15,29 +15,11 @@ const fail = (error: string, extra: Record<string, JsonValue> = {}): ToolRunResu
 /** The environment variable a tool reads a secret from: `BRAIN_SECRET_` and the secret's name in capitals, dashes as underscores. */
 export const secretEnvName = (secret: string): string => `BRAIN_SECRET_${secret.toUpperCase().replace(/-/gu, "_")}`;
 
-/**
- * Every leased value is removed from whatever a tool printed before it reaches an event, an artifact or the model: as it is, and as
- * it reads inside a JSON string (newlines, quotes and backslashes escaped). A value shorter than four characters is left alone on
- * purpose: removing "ab" would mangle every other word of the output, and such a value is no secret worth the damage.
- */
-function scrubSecrets(text: string, values: readonly string[]): string {
-  let out = text;
-  for (const value of values) {
-    if (value.length < 4) continue;
-    out = out.split(value).join("[redacted]");
-    const escaped = JSON.stringify(value).slice(1, -1);
-    if (escaped !== value) out = out.split(escaped).join("[redacted]");
-  }
-  return out;
-}
-
-/** The same removal on a decoded JSON value, keys and strings alike: an escape the text form did not show (`\u0041`) is plain here. */
-export function scrubValue(value: JsonValue, secrets: readonly string[]): JsonValue {
-  if (typeof value === "string") return scrubSecrets(value, secrets);
-  if (Array.isArray(value)) return value.map((item) => scrubValue(item, secrets));
-  if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [scrubSecrets(key, secrets), scrubValue(item, secrets)]));
-  return value;
-}
+/** Every leased value is removed from whatever a tool printed before it reaches an event, an artifact or the model. */
+const scrubSecrets = (text: string, values: readonly string[]): string => scrubText(text, values, REDACTED);
+/** The same removal on a decoded JSON value, keys and strings alike. */
+export const redacted = (value: JsonValue, secrets: readonly string[]): JsonValue => scrubValue(value, secrets, REDACTED);
+const REDACTED = "[redacted]";
 
 /** Where an attempt's copy of a tool's files is: the folder the launcher mounts at `/tools`. */
 const toolDir = (attemptDir: string, tool: string): string => join(attemptDir, "tools", tool);
@@ -79,7 +61,7 @@ export function scriptResult(run: CommandResult, secrets: readonly string[], out
   if (run.timedOut) return fail("the tool ran longer than its timeout and was stopped", stderr ? { stderr } : {});
   let parsed: JsonValue | undefined;
   try { parsed = stdout ? JSON.parse(stdout) as JsonValue : undefined; } catch { parsed = undefined; }
-  if (parsed !== undefined) parsed = scrubValue(parsed, secrets);
+  if (parsed !== undefined) parsed = redacted(parsed, secrets);
   if (run.exitCode === 0) {
     if (parsed === undefined) return fail("the tool printed no JSON result", { stdout: stdout.slice(0, 2000) });
     const problem = outputSchema ? schemaProblem(outputSchema, parsed, "output") : undefined;

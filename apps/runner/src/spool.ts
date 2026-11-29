@@ -1,4 +1,4 @@
-import type { AttemptEvent, AttemptEventBody, EventsResponse } from "@brain/contracts";
+import { boundedEventValue, MAX_EVENT_CHARS, type AttemptEvent, type AttemptEventBody, type EventsResponse } from "@brain/contracts";
 
 /**
  * The events of one attempt on their way to the Governor: numbered in order, sent in batches, sent again after a failed delivery, and
@@ -10,33 +10,25 @@ const MAX_EVENTS = 2048;
 const MAX_BYTES = 8 * 1024 * 1024;
 const BATCH_EVENTS = 128;
 const BATCH_BYTES = 512 * 1024;
-/** One event never weighs more than this: a longer text or output is cut, and says so. */
-const MAX_EVENT_CHARS = 256 * 1024;
-
 function bounded(body: AttemptEventBody): AttemptEventBody {
   if (body.kind === "text" && body.text.length > MAX_EVENT_CHARS) return { ...body, text: `${body.text.slice(0, MAX_EVENT_CHARS)}\n[cut: ${body.text.length} characters]` };
   if (body.kind === "native.result" && body.output.length > MAX_EVENT_CHARS) return { ...body, output: `${body.output.slice(0, MAX_EVENT_CHARS)}\n[cut: ${body.output.length} characters]` };
-  if (body.kind === "tool.result" || body.kind === "tool.call" || body.kind === "native.call") {
-    const value = body.kind === "tool.result" ? body.output : body.input;
-    const text = JSON.stringify(value) ?? "null";
-    if (text.length > MAX_EVENT_CHARS) {
-      const cut = { cut: true, characters: text.length, start: text.slice(0, MAX_EVENT_CHARS) };
-      return body.kind === "tool.result" ? { ...body, output: cut } : { ...body, input: cut };
-    }
-  }
+  if (body.kind === "tool.result") return { ...body, output: boundedEventValue(body.output) };
+  if (body.kind === "tool.call" || body.kind === "native.call") return { ...body, input: boundedEventValue(body.input) };
   return body;
 }
 
 export class EventSpool {
   private pending: Array<{ event: AttemptEvent; bytes: number }> = [];
   private bytes = 0;
-  private sequence = 0;
+  private sequence: number;
   private sending: Promise<void> | undefined;
   private dead = false;
   /** Text events given up because the spool was full. */
   dropped = 0;
 
-  constructor(private readonly send: (events: readonly AttemptEvent[]) => Promise<EventsResponse>, private readonly now: () => number = Date.now) {}
+  /** `after`: the number of the last event of the attempt the Governor already holds (0 for a first run). */
+  constructor(private readonly send: (events: readonly AttemptEvent[]) => Promise<EventsResponse>, after = 0, private readonly now: () => number = Date.now) { this.sequence = after; }
 
   push(body: AttemptEventBody): void {
     if (this.dead) return;

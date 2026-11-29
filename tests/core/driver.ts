@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import {
   resultDigest, signReceipt,
-  type ApprovalPollResponse, type AttemptEventBody, type AttemptFailure, type AttemptUsage, type BlobRef, type BrainToolResponse, type ClaimResponse, type CompleteRequest, type HeartbeatResponse, type HelloResponse,
-  type JobOffer, type JsonValue, type LeaseResponse, type ModelTokenResponse, type ToolCallResponse, type ToolOutcome,
+  type AckResponse, type ApprovalPollResponse, type AttemptEventBody, type AttemptFailure, type AttemptUsage, type BlobRef, type BrainToolResponse, type ClaimResponse, type CompleteRequest, type HeartbeatResponse, type HelloResponse,
+  type JobOffer, type JsonValue, type ModelTokenResponse, type ToolCallResponse, type ToolOutcome,
 } from "@brain/contracts";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { BASE_URL, type Harness } from "./harness";
@@ -46,7 +46,7 @@ export interface Driver {
   /** Replaces or adds scripts by agent name. */
   script(more: Script): void;
   claim(): Promise<JobOffer | null>;
-  ack(offer: JobOffer): Promise<LeaseResponse>;
+  ack(offer: JobOffer): Promise<AckResponse>;
   /** Runs the script of an offer's agent and completes the attempt. */
   finish(offer: JobOffer): Promise<Response>;
   complete(offer: JobOffer, reply: Reply | string, fence?: number): Promise<Response>;
@@ -96,11 +96,17 @@ export async function enrolRunner(harness: Harness, script: Script = {}, options
     return (await response.json()) as BlobRef;
   };
 
+  /** The last event number the Governor held when each offer was acknowledged: a runner numbers on from there. */
+  const numbered = new Map<string, number>();
   const driver: Driver = {
     runnerId, fetch,
     script: (more) => void Object.assign(scripts, more),
     claim: async () => (await post<ClaimResponse>("/runner/v1/claim", { freeSlots: 1 })).offer,
-    ack: (offer) => post<LeaseResponse>(at(offer, "ack"), { fence: offer.fence, engine: offer.agent.engines[0] ?? "fixture" }),
+    async ack(offer) {
+      const answer = await post<AckResponse>(at(offer, "ack"), { fence: offer.fence, engine: offer.agent.engines[0] ?? "fixture" });
+      numbered.set(`${offer.attemptId}:${offer.fence}`, answer.lastSeq);
+      return answer;
+    },
     heartbeat: (running) => post<HeartbeatResponse>("/runner/v1/heartbeat", { ...state, running }),
     async complete(offer, given, fence = offer.fence) {
       const reply: Reply = typeof given === "string" ? { result: given } : given;
@@ -122,7 +128,7 @@ export async function enrolRunner(harness: Harness, script: Script = {}, options
     async finish(offer) {
       const run = scripts[offer.agent.name];
       if (!run) throw new Error(`the test has no script for the agent ${offer.agent.name} (${offer.kind} attempt of "${offer.task.title}")`);
-      let seq = 0;
+      let seq = numbered.get(`${offer.attemptId}:${offer.fence}`) ?? 0;
       let calls = 0;
       const event = async (body: AttemptEventBody): Promise<void> => void (await post(at(offer, "events"), { fence: offer.fence, events: [{ ...body, seq: (seq += 1), at: Date.now() }] }));
       const turn: Turn = {

@@ -8,6 +8,7 @@ import { ArtifactDiff } from "./Diff";
 import { tableOf, viewOf, type View } from "../lib/toolview";
 import { Code, Details, Failure, Grid, Keyed, Loading } from "./bits";
 import { Outputs } from "./Outputs";
+import { isUnknown } from "./UnknownCalls";
 
 const OUTCOME_TONE: Record<ToolCall["outcome"], string> = { succeeded: "text-ok", failed: "text-bad", rejected: "text-bad", held: "text-needs-text", pending: "text-needs-text" };
 
@@ -101,7 +102,7 @@ export function Evidence(props: { task: Task }): JSX.Element {
           <div>
             <h4 class="mb-1 t-small font-semibold text-ink-2">{tn("evidence.calls", props.task.toolCalls.length)}</h4>
             <Keyed each={props.task.toolCalls} by={(call) => call.id}>
-              {(call) => <Call name={call().tool} meta={`${t(`effect.${call().effect}`)}, ${dateTime(call().at)}`} outcome={t(`outcome.${call().outcome}`)} tone={OUTCOME_TONE[call().outcome]} input={show(call().input)} output={call().output === null ? null : show(call().output)} />}
+              {(call) => <Call name={call().tool} meta={`${t(`effect.${call().effect}`)}, ${dateTime(call().at)}`} outcome={t(isUnknown(call()) ? "outcome.unknown" : `outcome.${call().outcome}`)} tone={isUnknown(call()) ? OUTCOME_TONE.held : OUTCOME_TONE[call().outcome]} input={show(call().input)} output={call().output === null ? null : show(call().output)} />}
             </Keyed>
           </div>
         </Show>

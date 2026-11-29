@@ -1,5 +1,6 @@
 import type { JsonValue } from "@brain/contracts";
 import type { Gov } from "../dispatch";
+import { hiderOf } from "./hider";
 
 /**
  * `platform.repeats` (docs/architecture.md section 7): work that was done the same way, found without a model. Pure grouping over plain rows,
@@ -53,15 +54,16 @@ function groupRepeats(jobs: readonly Job[], min = MIN_REPEATS): JsonValue[] {
   });
 }
 
-/** The done jobs of every workspace in the last `days` days, with the tools each called. Heal tasks and the platform's own agents are not work to repeat. */
-export function repeatsOf(gov: Gov, days: number): JsonValue {
+/** The done jobs of every workspace in the last `days` days, with the tools each called and its goal with its workspace's secrets hidden. Heal tasks and the platform's own agents are not work to repeat. */
+export function repeatsOf(gov: Gov, days: number, hidden = hiderOf(gov)): JsonValue {
   const since = gov.clock.nowMs() - days * DAY_MS;
   const eligible = `FROM tasks t JOIN workspaces w ON w.id = t.workspace_id WHERE t.state='done' AND t.agent IS NOT NULL AND t.agent NOT IN ('workspace-healer','capitalizer','syncer') AND t.created_at_ms >= ?
     AND (SELECT created_by FROM tasks r WHERE r.id = t.root_id) NOT LIKE 'heal:%' AND EXISTS (SELECT 1 FROM attempts a WHERE a.task_id = t.id AND a.kind = 'work')`;
-  const tasks = gov.db.prepare(`SELECT t.id, w.slug AS workspace, t.agent, t.goal, t.created_at_ms AS at ${eligible} ORDER BY t.created_at_ms, t.rowid`).all(since) as Array<Omit<Job, "tools">>;
+  const tasks = gov.db.prepare(`SELECT t.id, t.workspace_id AS workspaceId, w.slug AS workspace, t.agent, t.goal, t.created_at_ms AS at ${eligible} ORDER BY t.created_at_ms, t.rowid`).all(since) as Array<Omit<Job, "tools"> & { workspaceId: string }>;
   const calls = new Map<string, string[]>();
   for (const row of gov.db.prepare(`SELECT c.task_id AS id, c.tool FROM tool_calls c WHERE c.outcome='succeeded' AND c.task_id IN (SELECT t.id ${eligible}) ORDER BY c.rowid`).all(since) as Array<{ id: string; tool: string }>) {
     if (!NOISE.has(row.tool)) calls.set(row.id, [...(calls.get(row.id) ?? []), row.tool]);
   }
-  return { days, min: MIN_REPEATS, candidates: groupRepeats(tasks.map((task) => ({ ...task, tools: calls.get(task.id) ?? [] }))) };
+  // Hidden before the jobs are grouped, so before a goal is cut.
+  return { days, min: MIN_REPEATS, candidates: groupRepeats(tasks.map(({ workspaceId, ...task }) => ({ ...task, goal: hidden(workspaceId, task.goal), tools: calls.get(task.id) ?? [] }))) };
 }

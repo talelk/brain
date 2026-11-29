@@ -150,7 +150,7 @@ export class FakeGovernor {
     if (this.fenced.has(attemptId) || fence !== 1) throw new Refusal("LEASE_LOST", "the fence moved");
     const lease = { leaseExpiresAt: Date.now() + 60_000, stop: false };
     switch (action) {
-      case "ack": this.acks.set(attemptId, json<{ engine: string }>().engine); return answer(200, lease);
+      case "ack": this.acks.set(attemptId, json<{ engine: string }>().engine); return answer(200, { ...lease, lastSeq: Math.max(0, ...(this.events.get(attemptId) ?? []).map((event) => event.seq)) });
       case "renew": return answer(200, lease);
       case "events": {
         const { events } = json<{ events: AttemptEvent[] }>();

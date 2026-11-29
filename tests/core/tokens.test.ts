@@ -1,7 +1,6 @@
 import { commands, PUBLISHED, queries, TOKEN_MAY, type CommandType, type QueryType } from "@brain/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { deliverNotifications } from "../../apps/governor/src/integrations/teams";
-import { webhooksSettled } from "../../apps/governor/src/integrations/webhook";
+import { deliveriesSettled, deliverNotifications } from "../../apps/governor/src/integrations/outbox";
 import { enrolRunner, type Driver } from "./driver";
 import { createHarness, type Client, type Harness } from "./harness";
 import { makeWorkspace, pass } from "./work";
@@ -53,8 +52,8 @@ describe("an API token", () => {
     const system = withToken(made.token);
     const { taskId } = await system.command("task.create", { workspaceId, play: "one" });
     await driver.drain();
-    await deliverNotifications(harness.governor.gov);
-    await webhooksSettled(harness.governor.gov);
+    deliverNotifications(harness.governor.gov);
+    await deliveriesSettled(harness.governor.gov);
     expect(sent).toEqual([expect.objectContaining({ type: "brain.task.needs_you" })]);
 
     const record = await system.query("task.get", { workspaceId, taskId });

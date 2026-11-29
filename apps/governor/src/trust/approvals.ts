@@ -1,5 +1,5 @@
 import {
-  approvalSubjectDigest, BrainError, domainDigest, type Approval, type ApprovalState, type ApprovalSubject, type BrainFile, type Digest, type Effect, type JsonValue, type SnapshotManifest, type ToolOutcome,
+  approvalSubjectDigest, boundedEventValue, BrainError, domainDigest, type Approval, type ApprovalState, type ApprovalSubject, type BrainFile, type Digest, type Effect, type JsonValue, type SnapshotManifest, type ToolOutcome,
 } from "@brain/contracts";
 import type { Governor } from "../app";
 import { tx, type Db } from "../db";
@@ -49,10 +49,28 @@ export function standingCovers(standing: BrainFile["approvals"][string] | undefi
 /** The row of a call: the attempt's own call id, except in an `act` attempt, which carries the id of the call it was approved to run. */
 export const callRowId = (attempt: AttemptRow, callId: string): string => (payloadOf(attempt).act?.callId === callId ? callId : `${attempt.id}:${callId}`);
 
+const inputDigestOf = (input: JsonValue): Digest => domainDigest("brain:tool-input:v1", input);
+
+/**
+ * A call id names one call. Refuses a tool or an input other than those on record under it, so that no approval and no answer given for one
+ * call is ever used for another. A call the runner's event reported first, with a long input cut to size, takes the whole input here.
+ */
+export function assertSameCall(gov: Gov, id: string, call: { tool: string; input: JsonValue }): void {
+  const known = gov.db.prepare("SELECT tool, input_digest, outcome, approval_id FROM tool_calls WHERE id=?").get(id) as { tool: string; input_digest: Digest; outcome: string; approval_id: string | null } | undefined;
+  if (!known) return;
+  const digest = inputDigestOf(call.input);
+  if (known.tool === call.tool && known.input_digest === digest) return;
+  if (known.tool === call.tool && known.outcome === "pending" && known.approval_id === null && known.input_digest === inputDigestOf(boundedEventValue(call.input))) {
+    gov.db.prepare("UPDATE tool_calls SET input_json=?, input_digest=? WHERE id=?").run(JSON.stringify(call.input), digest, id);
+    return;
+  }
+  throw new BrainError("CONFLICT", "This call id already names another call");
+}
+
 export function openCall(gov: Gov, attempt: AttemptRow, callId: string, call: { tool: string; effect: Effect; input: JsonValue }): string {
   const id = callRowId(attempt, callId);
   gov.db.prepare("INSERT OR IGNORE INTO tool_calls(id, workspace_id, task_id, attempt_id, tool, effect, input_json, input_digest, created_at_ms) VALUES (?,?,?,?,?,?,?,?,?)")
-    .run(id, attempt.workspace_id, attempt.task_id, attempt.id, call.tool, call.effect, JSON.stringify(call.input), domainDigest("brain:tool-input:v1", call.input), gov.clock.nowMs());
+    .run(id, attempt.workspace_id, attempt.task_id, attempt.id, call.tool, call.effect, JSON.stringify(call.input), inputDigestOf(call.input), gov.clock.nowMs());
   return id;
 }
 /** Records how a call ended, once. A call that was held is finished later, by the attempt that carries it out. */
@@ -79,6 +97,7 @@ export interface CallDecision { readonly rowId: string; readonly state: Approval
 export function authorizeCall(gov: Gov, attempt: AttemptRow, call: { callId: string; tool: string; effect: Effect; input: JsonValue } & PullRequestChange): CallDecision {
   const { db } = gov;
   const rowId = callRowId(attempt, call.callId);
+  assertSameCall(gov, rowId, call);
   const known = db.prepare("SELECT approval_id FROM tool_calls WHERE id=?").get(rowId) as { approval_id: string | null } | undefined;
   if (known?.approval_id) {
     const approval = db.prepare("SELECT * FROM approvals WHERE id=?").get(known.approval_id) as ApprovalRow;
@@ -92,7 +111,9 @@ export function authorizeCall(gov: Gov, attempt: AttemptRow, call: { callId: str
   const now = gov.clock.nowMs();
   const today = utcDay(now);
   const used = (db.prepare("SELECT count FROM standing_uses WHERE workspace_id=? AND tool=? AND day=?").get(task.workspace_id, call.tool, today) as { count: number } | undefined)?.count ?? 0;
-  const standing = standingCovers(manifest.approvals[call.tool], call.input, used, today);
+  // A call this task already made whose end is not known may have happened: asked again, a person decides, whatever stands.
+  const unsure = db.prepare("SELECT 1 FROM tool_calls WHERE task_id=? AND tool=? AND input_digest=? AND outcome='failed' AND json_extract(output_json, '$.unknown')=1").get(task.id, call.tool, inputDigestOf(call.input)) !== undefined;
+  const standing = !unsure && standingCovers(manifest.approvals[call.tool], call.input, used, today);
   const id = newId("ap");
   db.prepare("INSERT INTO approvals(id, workspace_id, task_id, attempt_id, tool, effect, subject_json, subject_digest, state, standing, expires_at_ms, decided_at_ms, created_at_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
     .run(id, task.workspace_id, task.id, attempt.id, call.tool, call.effect, JSON.stringify(subject), approvalSubjectDigest(subject as unknown as JsonValue), standing ? "approved" : "pending", standing ? 1 : 0, standing ? null : now + PENDING_FOR_MS, standing ? now : null, now);

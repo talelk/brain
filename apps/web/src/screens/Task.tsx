@@ -18,6 +18,7 @@ import { Markdown } from "../components/Markdown";
 import { PlanEditor } from "../components/PlanEditor";
 import { ConfirmButton, Details, Failure, Icon, Keyed, Loading, needText, NeedsMark, Ready, StateWord } from "../components/bits";
 import { LimitNotice, QueuedNotice } from "../components/Limits";
+import { UnknownCalls } from "../components/UnknownCalls";
 import { Head } from "../components/Shell";
 import { said } from "../lib/said";
 
@@ -211,6 +212,7 @@ function Detail(props: { task: Task; isGoal: boolean; onSelect: (id: string) => 
       <Show when={unstarted() && place.can("member")}>
         <Part title={t("plan.edit.title")}><Details summary={t("plan.edit.open")}><PlanEditor root={task()} /></Details></Part>
       </Show>
+      <UnknownCalls task={task()} />
       <QueuedNotice task={task()} />
       <LimitNotice task={task()} />
       <Show when={task().result !== null || task().state === "failed"}>

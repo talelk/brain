@@ -3444,6 +3444,9 @@
               "$ref": "#/components/schemas/QueueItem"
             }
           },
+          "later": {
+            "type": "number"
+          },
           "blocked": {
             "type": "array",
             "items": {
@@ -3486,6 +3489,7 @@
           "admin",
           "blocked",
           "hidden",
+          "later",
           "now",
           "paused",
           "runners",

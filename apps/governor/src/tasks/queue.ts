@@ -39,17 +39,32 @@ export function steerOf(db: Db, task: Pick<TaskRow, "id" | "parent_id">, cache =
 
 export interface Entry { readonly attempt: AttemptRow; readonly task: TaskRow; readonly steer: Steer }
 
+const entriesOf = (db: Db, attempts: readonly AttemptRow[], cache = new Map<string, Steer>()): Entry[] =>
+  attempts.map((attempt) => { const task = taskOf(db, attempt.task_id); return { attempt, task, steer: steerOf(db, task, cache) }; });
+
+/** The most attempts that wait for their next try one reading lists, soonest first. */
+const PARKED_LISTED = 100;
 /**
- * Every queued attempt of an active workspace in the order the Governor starts them: priority first; within a priority the workspaces take turns (an attempt's turn is
+ * The attempts of an active workspace that wait for their next try, of some workspaces or tasks. The dispatcher never reads them (they are
+ * not due), so any number of them hides nothing that is ready; what a person looks at reads them apart.
+ */
+function parked(gov: Gov, column: "workspace_id" | "task_id", ids: readonly string[]): { rows: AttemptRow[]; total: number } {
+  const from = `FROM attempts a JOIN workspaces w ON w.id = a.workspace_id WHERE a.state='queued' AND a.available_at_ms > ? AND w.status='active' AND a.${column} IN (SELECT value FROM json_each(?))`;
+  const values = [gov.clock.nowMs(), JSON.stringify(ids)];
+  const rows = gov.db.prepare(`SELECT a.* ${from} ORDER BY a.available_at_ms, a.rowid LIMIT ${PARKED_LISTED}`).all(...values) as AttemptRow[];
+  return { rows, total: rows.length < PARKED_LISTED ? rows.length : (gov.db.prepare(`SELECT COUNT(*) AS n ${from}`).get(...values) as { n: number }).n };
+}
+
+/**
+ * Every queued attempt of an active workspace that is due, in the order the Governor starts them: priority first; within a priority the workspaces take turns (an attempt's turn is
  * the number of tasks its workspace already has running, then its place among its own queued attempts, oldest first); then age, and for `high` the task promoted last first.
  */
-export function dispatchOrder(gov: Gov): Entry[] {
+export function dispatchOrder(gov: Gov, now = gov.clock.nowMs()): Entry[] {
   const { db } = gov;
-  const queued = db.prepare("SELECT a.* FROM attempts a JOIN workspaces w ON w.id = a.workspace_id WHERE a.state='queued' AND w.status='active' ORDER BY a.created_at_ms, a.rowid LIMIT 5000").all() as AttemptRow[];
+  const queued = db.prepare("SELECT a.* FROM attempts a JOIN workspaces w ON w.id = a.workspace_id WHERE a.state='queued' AND a.available_at_ms <= ? AND w.status='active' ORDER BY a.created_at_ms, a.rowid LIMIT 5000").all(now) as AttemptRow[];
   const running = runningTasks(gov);
-  const cache = new Map<string, Steer>();
   // Within a priority and a workspace: oldest first, and of the `high` ones the task promoted last.
-  const within = queued.map((attempt) => ({ attempt, task: taskOf(db, attempt.task_id) })).map(({ attempt, task }) => ({ attempt, task, steer: steerOf(db, task, cache) }))
+  const within = entriesOf(db, queued)
     .sort((a, b) => RANK[a.steer.priority] - RANK[b.steer.priority] || (a.steer.priority === "high" ? b.steer.at - a.steer.at : 0) || a.attempt.created_at_ms - b.attempt.created_at_ms);
   const turns = new Map<string, number>();
   return within.map((entry, place) => {
@@ -101,8 +116,8 @@ const SAMPLES = 3;
 
 interface Placed { readonly entry: Entry; readonly wait: Wait; readonly rank: number | null; readonly startsAt: number | null }
 
-/** The queue as the dispatcher sees it, whoever asks: every queued attempt with its wait, rank and estimated start, and the runners. */
-function placed(gov: Gov): { readonly items: Placed[]; readonly runners: ReturnType<typeof listRunners> } {
+/** The queue as the dispatcher sees it, whoever asks: every attempt that is due, then those given that wait for their next try, each with its wait, rank and estimated start; and the runners. */
+function placed(gov: Gov, later: readonly AttemptRow[] = []): { readonly items: Placed[]; readonly runners: ReturnType<typeof listRunners> } {
   const { db } = gov;
   const at = standing(gov);
   const runners = listRunners(gov);
@@ -116,7 +131,7 @@ function placed(gov: Gov): { readonly items: Placed[]; readonly runners: ReturnT
   const ranked: Placed[] = [];
   const held: Placed[] = [];
   let ahead = 0;
-  for (const entry of dispatchOrder(gov)) {
+  for (const entry of [...dispatchOrder(gov, at.now), ...entriesOf(db, later)]) {
     const blocked = blockOf(gov, entry, at);
     if (blocked?.kind === "paused-workspace" || blocked?.kind === "paused-task" || blocked?.kind === "backoff" || blocked?.kind === "unready") { held.push({ entry, wait: blocked, rank: null, startsAt: null }); continue; }
     const manifest = manifestOf(gov, entry.task.snapshot_digest);
@@ -138,7 +153,7 @@ function placed(gov: Gov): { readonly items: Placed[]; readonly runners: ReturnT
 /** The wait of a task, or of the sub-task of its tree that is first in line, when something under it is queued; null when nothing is. */
 export function queuedOf(gov: Gov, taskId: string): { taskId: string; title: string; wait: Wait; rank: number | null; startsAt: number | null } | null {
   const tree = new Set((gov.db.prepare("WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id = tree.id) SELECT id FROM tree").all(taskId) as Array<{ id: string }>).map((row) => row.id));
-  const found = placed(gov).items.filter((item) => tree.has(item.entry.task.id)).sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity))[0];
+  const found = placed(gov, parked(gov, "task_id", [...tree]).rows).items.filter((item) => tree.has(item.entry.task.id)).sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity))[0];
   return found ? { taskId: found.entry.task.id, title: found.entry.task.title, wait: found.wait, rank: found.rank, startsAt: found.startsAt } : null;
 }
 
@@ -146,6 +161,8 @@ export function queuedOf(gov: Gov, taskId: string): { taskId: string; title: str
 export function waitKinds(gov: Gov): Map<string, number> {
   const counts = new Map<string, number>();
   for (const { wait } of placed(gov).items) counts.set(wait.kind, (counts.get(wait.kind) ?? 0) + 1);
+  const later = (gov.db.prepare("SELECT COUNT(*) AS n FROM attempts a JOIN workspaces w ON w.id = a.workspace_id WHERE a.state='queued' AND a.available_at_ms > ? AND w.status='active'").get(gov.clock.nowMs()) as { n: number }).n;
+  if (later > 0) counts.set("backoff", later);
   const blocked = (gov.db.prepare(`SELECT COUNT(*) AS n FROM tasks t JOIN tasks r ON r.id = t.root_id WHERE t.state='waiting' AND t.agent IS NOT NULL AND r.state NOT IN ('done','failed','stopped')
     AND EXISTS (SELECT 1 FROM task_deps d JOIN tasks w ON w.id = d.waits_for WHERE d.task_id = t.id AND w.state != 'done')`).get() as { n: number }).n;
   if (blocked > 0) counts.set("task", (counts.get("task") ?? 0) + blocked);
@@ -179,7 +196,9 @@ export function queueOf(gov: Gov, user: User, only?: string): Queue {
   if (only !== undefined && !accessOf(gov, user.id, only)) throw new BrainError("NOT_FOUND", "Workspace not found");
   const seen = (workspaceId: string): { id: string; slug: string; name: string; role: Role } | undefined => (only === undefined || only === workspaceId ? mine.get(workspaceId) : undefined);
 
-  const { items, runners } = placed(gov);
+  const shown = [...mine.keys()].filter((id) => seen(id));
+  const later = parked(gov, "workspace_id", shown);
+  const { items, runners } = placed(gov, later.rows);
   const titles = db.prepare("SELECT r.title AS goal FROM tasks r WHERE r.id=?");
   const item = (placedItem: Placed, workspace: { id: string; slug: string; name: string; role: Role }): QueueItem => {
     const { entry } = placedItem;
@@ -190,7 +209,8 @@ export function queueOf(gov: Gov, user: User, only?: string): Queue {
     };
   };
   const waiting: QueueItem[] = [];
-  let hidden = 0;
+  // Those that wait for their next try in workspaces the caller does not see are counted with the rest that are hidden.
+  let hidden = only === undefined ? parked(gov, "workspace_id", (db.prepare("SELECT id FROM workspaces WHERE status='active'").all() as Array<{ id: string }>).map((row) => row.id).filter((id) => !mine.has(id))).total : 0;
   for (const placedItem of items) {
     const workspace = seen(placedItem.entry.attempt.workspace_id);
     if (workspace) waiting.push(item(placedItem, workspace));
@@ -226,5 +246,5 @@ export function queueOf(gov: Gov, user: User, only?: string): Queue {
     engines: user.instanceAdmin ? runner.engines : [], capabilities: user.instanceAdmin ? runner.capabilities : [], occupied: lane(runner.id).runs, hiddenOccupied: lane(runner.id).hidden,
   }));
   const paused = [...mine.values()].filter((workspace) => seen(workspace.id) && (activeManifest(gov, workspace.id).limits as { paused?: boolean }).paused === true).map(({ id, slug, name }) => ({ id, slug, name }));
-  return { now, runners: shownRunners, waiting, blocked, hidden, running, paused, admin: user.instanceAdmin };
+  return { now, runners: shownRunners, waiting, blocked, hidden, later: later.total - later.rows.length, running, paused, admin: user.instanceAdmin };
 }

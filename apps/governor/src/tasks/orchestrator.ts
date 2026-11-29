@@ -264,7 +264,9 @@ export function attemptEnded(gov: Gov, attemptId: string): void {
       gov.db.prepare("UPDATE attempts SET failure_json=? WHERE id=?").run(JSON.stringify(stopped), attempt.id);
     }
     if (retry.retry) {
-      queueAttempt(gov, { task, kind: attempt.kind, agent: attempt.agent, candidate: attempt.candidate, payload: { ...payloadOf(attempt), offered: [] }, tries: retry.tries, delayMs: retry.delayMs });
+      // What this attempt pushed stays on it: the retry finds it there, until it pushes its own.
+      const { stateCommits: _pushed, offered: _offered, ...carried } = payloadOf(attempt);
+      queueAttempt(gov, { task, kind: attempt.kind, agent: attempt.agent, candidate: attempt.candidate, payload: carried, tries: retry.tries, delayMs: retry.delayMs });
       if (attempt.kind === "work") setState(gov, task, "ready");
     } else if (attempt.kind === "work" || attempt.kind === "act") afterWorkEnded(gov, task);
     else if (attempt.kind === "check") afterCheckEnded(gov, task, attempt);

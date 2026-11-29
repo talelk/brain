@@ -1,5 +1,6 @@
 import type { Governor } from "../app";
 import { append } from "../events";
+import { retryNow } from "../integrations/outbox";
 import { referencedSecrets } from "../workspace/load";
 import { activeManifest } from "../workspace/store";
 import { verify } from "./audit";
@@ -9,6 +10,7 @@ export function registerTrust({ gov: { registry } }: Governor): void {
   registry.command("secret.set", (ctx, input) => {
     setSecret(ctx.gov, ctx.db, { workspaceId: input.workspaceId, name: input.name, value: input.value, by: ctx.actor.id });
     append(ctx.db, { type: "secret.set", workspaceId: input.workspaceId, subject: `secret:${input.name}`, payload: { name: input.name }, actor: ctx.actor });
+    retryNow(ctx.gov, input.workspaceId);
     return {};
   });
   registry.command("secret.delete", (ctx, input) => {

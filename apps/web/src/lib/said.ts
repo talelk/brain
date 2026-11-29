@@ -17,6 +17,7 @@ const SAID: readonly (readonly [string, RegExp])[] = [
   ["address404", /^There is nothing at this address\.?$/u],
   ["play404", /^The workspace has no Play (?<play>.+)\.?$/u],
   ["path404", /^The workspace has no file (?<path>.+)\.?$/u],
+  ["teamsSecret", /^The secret (?<name>\S+) that holds the Teams webhook is not set$/u],
   ["secret404", /^The secret (?<name>.+) is not set\.?$/u],
   ["member404", /^This person is not a member of the workspace\.?$/u],
   ["subtask404", /^(?<id>.+) is not a sub-task of this task\.?$/u],
@@ -102,6 +103,10 @@ const SAID: readonly (readonly [string, RegExp])[] = [
   ["problemMemoryLongTitle", /^a memory entry's title is at most 200 characters$/u],
   ["problemMemoryTitle", /^the translation of a memory entry starts with its title, written as a line `# Title`$/u],
   ["problemMemoryTranslation", /^translates the memory entry (?<name>\S+), which does not exist$/u],
+  ["deliveryStatus", /^it answered (?<status>\d+)$/u],
+  ["deliverySilent", /^it did not answer$/u],
+  ["deliverySecret", /^the secret (?<name>\S+) is not set$/u],
+  ["teamsStatus", /^Teams answered (?<status>\d+); the message was not posted$/u],
   ["workspaceInvalid", /^The workspace would not be valid, so nothing was changed$/u],
   ["auditUnverifiedDetail", /^The audit log does not verify$/u],
 ];

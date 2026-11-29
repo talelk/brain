@@ -9,6 +9,7 @@ export * from "./files";
 export * from "./plugin";
 export * from "./api";
 export * from "./protocol";
+export * from "./scrub";
 export * from "./ports";
 export * from "./hash";
 export * from "./audit-chain";

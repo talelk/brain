@@ -108,7 +108,7 @@ describe("script tools", () => {
     const { gov, runner } = await runnerWorld({ launcher });
     const offer = gov.offer({ tools: [gov.tool("host.logs", { hostCommand: "host.logs", inputSchema: SCHEMA })], task: { goal: 'FIXTURE tool host.logs {"container": "web", "lines": 100}\nFIXTURE reply %last%' } });
     await runner.runOnce();
-    expect(ran).toEqual([["host.logs", { container: "web", lines: "100" }, "read", `${offer.attemptId}-call-1`, expect.any(AbortSignal)]]);
+    expect(ran).toEqual([["host.logs", { container: "web", lines: "100" }, "read", `${offer.attemptId}-f1-call-1`, expect.any(AbortSignal)]]);
     expect(gov.completions.get(offer.attemptId)).toMatchObject({ outcome: "succeeded", result: "web  Up 3 hours" });
   });
 });

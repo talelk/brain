@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { OfferProject } from "@brain/contracts";
 import { describe, expect, it } from "vitest";
 import { GovernorClient } from "../../apps/runner/src/governor-client";
@@ -45,6 +45,22 @@ describe("the runner's session", () => {
     await running;
     expect(gov.completions.has(offer.attemptId)).toBe(false);
     expect(existsSync(join(stateDir, "attempts", offer.attemptId))).toBe(false);
+  });
+
+  it("runs an attempt offered again from empty folders, numbering its events on from the last the Governor holds", async () => {
+    const { gov, runner, stateDir, cfg } = await runnerWorld();
+    const offer = gov.offer({ agent: { native: "read" }, task: { goal: "FIXTURE reply again" } });
+    // What a runner that was stopped left: the attempt's folders, a lock of a git command in a mirror, and the events it had sent.
+    const left = join(stateDir, "attempts", offer.attemptId, "work", "half-done");
+    const lock = join(stateDir, "repos", "ws1", "app.git", "refs", "heads", "main.lock");
+    for (const path of [left, lock]) { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, ""); }
+    gov.events.set(offer.attemptId, [{ kind: "status", phase: "setup", detail: "before", seq: 7, at: 1 }]);
+    const { enrollToken: _used, ...restarted } = cfg;
+    await Runner.connect(restarted);
+    expect(existsSync(lock)).toBe(false);
+    await runner.runOnce();
+    expect(gov.completions.get(offer.attemptId)).toMatchObject({ outcome: "succeeded", result: "again" });
+    expect(gov.eventsOf(offer.attemptId).map((event) => event.seq)).toEqual(gov.eventsOf(offer.attemptId).map((_event, index) => 7 + index));
   });
 
   it("keeps verified blobs on disk and refuses bytes that do not match their digest", async () => {
@@ -104,7 +120,7 @@ describe("a work attempt", () => {
     expect(gov.eventsOf(offer.attemptId, "native.result")[0]).toMatchObject({ ok: true, output: "installed\n" });
     expect(gov.eventsOf(offer.attemptId, "tool.call").map((event) => [event.tool, event.effect, event.input])).toEqual([["echo.back", "read", { n: 1 }], ["task.note", "read", { text: "added the feature" }]]);
     expect(gov.eventsOf(offer.attemptId, "tool.result").map((event) => [event.outcome, event.output])).toEqual([["succeeded", { echo: { n: 1 } }], ["succeeded", { id: "note-1" }]]);
-    expect(gov.brainCalls).toEqual([{ fence: 1, callId: `${offer.attemptId}-call-2`, tool: "task.note", input: { text: "added the feature" }, baseCommits: done.baseCommits, stateCommits: expect.any(Object) }]);
+    expect(gov.brainCalls).toEqual([{ fence: 1, callId: `${offer.attemptId}-f1-call-2`, tool: "task.note", input: { text: "added the feature" }, baseCommits: done.baseCommits, stateCommits: expect.any(Object) }]);
     expect(gov.eventsOf(offer.attemptId, "usage").at(-1)).toMatchObject(done.usage);
     // Nothing of the attempt stays on the runner but the mirror.
     expect(existsSync(join(stateDir, "attempts", offer.attemptId))).toBe(false);
@@ -197,7 +213,7 @@ describe("calls with an effect", () => {
     const { gov, runner, stateDir } = await runnerWorld();
     const offer = gov.offer({ tools: tools(gov, stateDir), task: { goal } });
     await runner.runOnce();
-    expect(gov.toolCalls).toEqual([{ fence: 1, callId: `${offer.attemptId}-call-1`, tool: "deploy.restart", input: { container: "web" }, baseCommits: {}, stateCommits: {} }]);
+    expect(gov.toolCalls).toEqual([{ fence: 1, callId: `${offer.attemptId}-f1-call-1`, tool: "deploy.restart", input: { container: "web" }, baseCommits: {}, stateCommits: {} }]);
     expect(existsSync(join(stateDir, "restarted"))).toBe(true);
     expect(gov.completions.get(offer.attemptId)).toMatchObject({ outcome: "succeeded", result: 'The tool answered: {"done":true}' });
   });

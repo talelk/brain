@@ -136,7 +136,7 @@ export interface JobOffer {
   readonly projects: ReadonlyArray<OfferProject>;
   /**
    * The state commits this attempt starts from, oldest first and each once: those of every task this one waits for, directly or through another,
-   * then the task's own earlier attempt, if it has one. A `check` attempt is given, last, the state of the result it checks. Each names the attempt
+   * then what the task's own work last pushed (this attempt's own when it is offered again, else the newest earlier attempt's), if anything. A `check` attempt is given, last, the state of the result it checks. Each names the attempt
    * that pushed it and its commit of each project. A commit holds what the ones before it did, so merging them in this order on each project's
    * base commit gives where the work starts. The runner fetches `refs/brain/<goal>/<commit>` from the store and refuses a ref that does not
    * point at the commit named here.
@@ -157,6 +157,11 @@ export interface ModelRoute { readonly provider: ModelProvider; readonly route: 
 export interface Fenced { readonly fence: number }
 export interface AckRequest extends Fenced { readonly engine: string }
 export interface LeaseResponse { readonly leaseExpiresAt: number; readonly stop: boolean }
+/**
+ * `lastSeq` is the number of the last event of the attempt the Governor holds, 0 for none: an attempt that is offered again numbers its
+ * events on from it, so none of the new run is taken for one of the old.
+ */
+export interface AckResponse extends LeaseResponse { readonly lastSeq: number }
 
 export type ToolOutcome = "succeeded" | "failed" | "held" | "rejected";
 export type AttemptEventBody =
@@ -168,6 +173,14 @@ export type AttemptEventBody =
   | { readonly kind: "tool.result"; readonly callId: string; readonly outcome: ToolOutcome; readonly output: JsonValue }
   | { readonly kind: "usage"; readonly inputTokens: number; readonly outputTokens: number; readonly cachedInputTokens: number; readonly microUsd: number };
 export type AttemptEvent = AttemptEventBody & { readonly seq: number; readonly at: number };
+
+/** A tool's input or output in an event never weighs more than this: a longer one is sent cut, and says so. */
+export const MAX_EVENT_CHARS = 256 * 1024;
+/** The form an input or output takes in an event: itself, or its start and its length when it is too long. */
+export function boundedEventValue(value: JsonValue): JsonValue {
+  const text = JSON.stringify(value) ?? "null";
+  return text.length > MAX_EVENT_CHARS ? { cut: true, characters: text.length, start: text.slice(0, MAX_EVENT_CHARS) } : value;
+}
 export interface EventsRequest extends Fenced { readonly events: ReadonlyArray<AttemptEvent> }
 export interface EventsResponse { readonly through: number }
 
@@ -176,7 +189,14 @@ export interface ArtifactUpload extends Fenced { readonly name: string; readonly
 export type ArtifactUploadResponse = BlobRef;
 
 /**
- * A call an attempt makes. `baseCommits` are the commits its working copy stands on, by project; a runner always sends them. `stateCommits` are the
+ * The output of a call that was started and whose end is not known (its outcome is `failed`): the runner that made it was lost. Such a call
+ * is never made again on its own.
+ */
+export interface UnknownCallOutput { readonly unknown: true; readonly error: string }
+
+/**
+ * A call an attempt makes. `callId` is the runner's `<attempt>-f<fence>-call-<n>` and names one call: the same id with another tool or
+ * input is refused with CONFLICT. `baseCommits` are the commits its working copy stands on, by project; a runner always sends them. `stateCommits` are the
  * commits of what it has changed so far, by project (only the projects that changed), already pushed to the git store: a runner sends them before a call
  * with an effect, and a pull request is opened from them.
  */

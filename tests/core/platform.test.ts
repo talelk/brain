@@ -5,7 +5,7 @@ import { repeatsOf } from "../../apps/governor/src/tools/repeats";
 import { runSchedules } from "../../apps/governor/src/tasks/triggers";
 import { enrolRunner, type Driver, type Turn } from "./driver";
 import { createHarness, type Client, type Harness } from "./harness";
-import { getTask, makeWorkspace, pass, testClock } from "./work";
+import { getTask, makeWorkspace, pass, step, testClock } from "./work";
 
 /** The platform workspaces (docs/model.md): the one admin workspace keeps the packs and, like any `read` one, reads every other workspace and proposes changes, each approved by an admin. */
 const PACKS = fileURLToPath(new URL("../../packs", import.meta.url));
@@ -340,5 +340,52 @@ describe("update all workspaces", () => {
     expect((await factory()).updates).toEqual([]);
     expect((await factory()).snapshot.pins).toEqual({ base: update?.latest });
     expect((await harness.admin.query("file.read", { workspaceId, path: "brain.toml" })).content).toContain(`packs = ["software-factory", "base@${update?.latest}"]`);
+  });
+});
+
+describe("a secret in another workspace's record", () => {
+  it("never shows through the platform tools: not in a title or a goal, not escaped as JSON, not cut in two, and not by searching for it", async () => {
+    const secret = 'line-one-of-the-key\n"line-two" of the key';
+    const across = "s3cr3t-across-the-cut";
+    const inherited = "key-of-the-admin-model";
+    await harness.admin.command("secret.set", { workspaceId: alpha.workspaceId, name: "private-key", value: secret });
+    await harness.admin.command("secret.set", { workspaceId: alpha.workspaceId, name: "token", value: across });
+    // Alpha names no model of its own for this: it takes the admin workspace's, whose key its record may repeat.
+    await harness.admin.command("secret.set", { workspaceId: platformId, name: "admin-model", value: inherited });
+    for (const [workspaceId, brain] of [[platformId, '[[model]]\nname = "main"\nprovider = "openai-compatible"\nurl = "https://model.example/v1"\nmodel = "fixture"\nkey = "secret:admin-model"\n'], [alpha.workspaceId, ""]] as const) {
+      const { content } = await harness.admin.query("file.read", { workspaceId, path: "brain.toml" });
+      await harness.admin.command("file.write", { workspaceId, files: [{ path: "brain.toml", content: `${content.split("[[model]]")[0]}${brain}` }] });
+    }
+    // The goal holds the second secret across the 500th character, where the list cuts it, and the title holds it too.
+    const goalText = `${"x".repeat(488)} ${across} and ${inherited}`;
+    const { taskId } = await harness.admin.command("task.create", { workspaceId: alpha.workspaceId, play: "job", inputs: { what: goalText }, title: `Rotate ${across}` });
+    const { db } = harness.governor.gov;
+    const sub = step(await getTask(harness.admin, alpha.workspaceId, (await start(alpha.workspaceId, `Use ${across}`)).taskId), "do").id;
+    db.prepare("UPDATE tasks SET title=? WHERE id=?").run(`Step with ${inherited}`, sub);
+    const attempt = db.prepare("SELECT id FROM attempts WHERE task_id=?").get(sub) as { id: string };
+    db.prepare("INSERT INTO tool_calls(id, workspace_id, task_id, attempt_id, tool, effect, input_json, input_digest, output_json, outcome, created_at_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+      .run("call_secret", alpha.workspaceId, sub, attempt.id, "lint.run", "read", JSON.stringify({ key: secret }), "sha256:0", JSON.stringify({ echoed: `${"y".repeat(1990)}${across}` }), "succeeded", 1);
+    const parent = (db.prepare("SELECT parent_id AS id FROM tasks WHERE id=?").get(sub) as { id: string }).id;
+    const seen: JsonValue[] = [];
+    driver.script({
+      capitalizer: async ({ brain }) => {
+        seen.push(await brain("platform.tasks", { workspace: "alpha", limit: 50 }), await brain("platform.task", { workspace: "alpha", id: parent }), await brain("platform.task", { workspace: "alpha", id: taskId }), await brain("platform.repeats", { days: 90 }));
+        seen.push(answerOf(await brain("platform.tasks", { workspace: "alpha", query: "s3cr3t-across" })));
+        return "Read.";
+      },
+    });
+    for (const week of [1, 2, 3, 4]) {
+      await start(alpha.workspaceId, `Publish the report with ${across} number ${week}`, "scribe");
+    }
+    await driver.drain();
+    await harness.admin.command("task.create", { workspaceId: platformId, play: "capitalize" });
+    await driver.drain();
+    const everything = JSON.stringify(seen);
+    // Every start of the secrets that a cut could leave, and the escaped form of the one with quotes and a newline.
+    for (const leak of ["s3cr3t", "line-one-of-the-key", "line-two", inherited]) expect(everything, leak).not.toContain(leak);
+    expect(everything).toContain("Rotate [secret]");
+    expect(everything).toContain("Step with [secret]");
+    expect(everything).toContain("Publish the report with [secret]");
+    expect(seen.at(-1)).toEqual({ tasks: [] });
   });
 });

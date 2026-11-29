@@ -1,8 +1,8 @@
 import { modelsOf } from "../workspace/platform";
 import {
   ATTEMPT_COMPLETED_EVENT, BrainError, hmacSha256Hex, isDigest, MAX_ATTEMPTS, receiptShapeProblem, receiptSignatureOk, resultDigest, RUNNER_REQUESTS, RUNNER_ROUTES, secretName,
-  type ApprovalPollResponse, type ArtifactUploadResponse, type AttemptFailure, type ClaimResponse, type CompleteResponse, type EventsResponse, type JsonValue, type LeaseResponse, type ModelTokenResponse,
-  type RunReceipt, type SecretResponse, type ToolCallResponse,
+  type AckResponse, type ApprovalPollResponse, type ArtifactUploadResponse, type AttemptFailure, type ClaimResponse, type CompleteResponse, type EventsResponse, type JsonValue, type LeaseResponse, type ModelTokenResponse,
+  type Effect, type RunReceipt, type SecretResponse, type ToolCallResponse, type UnknownCallOutput,
 } from "@brain/contracts";
 import type { Context } from "hono";
 import { timingSafeEqual } from "node:crypto";
@@ -49,9 +49,14 @@ function noteCommits(gov: Gov, attempt: AttemptRow, baseCommits: Readonly<Record
   if (baseCommits && Object.keys(baseCommits).length > 0) gov.db.prepare("UPDATE attempts SET base_commits_json=? WHERE id=? AND base_commits_json IS NULL").run(JSON.stringify(baseCommits), attempt.id);
 }
 
-/** Keeps the state commits an attempt has pushed so far, so a pull request can be opened from them before the attempt ends. */
+const setStates = (gov: Gov, attempt: AttemptRow, stateCommits: Readonly<Record<string, string>>): void =>
+  void gov.db.prepare("UPDATE attempts SET payload_json=json_set(payload_json, '$.stateCommits', json(?)) WHERE id=?").run(JSON.stringify(stateCommits), attempt.id);
+/**
+ * Keeps the state commits an attempt has pushed so far: a pull request can be opened from them before the attempt ends, and the work goes on
+ * from them if the attempt is lost. A call that names none says nothing: an attempt offered again has pushed nothing yet.
+ */
 function noteStates(gov: Gov, attempt: AttemptRow, stateCommits: Readonly<Record<string, string>> | undefined): void {
-  if (stateCommits && Object.keys(stateCommits).length > 0) gov.db.prepare("UPDATE attempts SET payload_json=json_set(payload_json, '$.stateCommits', json(?)) WHERE id=?").run(JSON.stringify(stateCommits), attempt.id);
+  if (stateCommits && Object.keys(stateCommits).length > 0) setStates(gov, attempt, stateCommits);
 }
 
 /** A token for the model gateway, bound to the attempt and its fence. It holds its own proof, so nothing is stored. */
@@ -68,13 +73,27 @@ export function attemptOfModelToken(gov: Gov, token: string): AttemptRow | undef
   return attempt?.state === "running" && attempt.fence === Number(attemptFence) ? attempt : undefined;
 }
 
-/** Takes an attempt back from its runner, which is refused from then on, and puts it in the queue again (its next offer moves the fence); after five such tries in all it fails. */
+/** The last event of an attempt the Governor holds; 0 for none. */
+const lastSeq = (gov: Gov, attemptId: string): number => (gov.db.prepare("SELECT COALESCE(MAX(seq), 0) AS seq FROM attempt_events WHERE attempt_id=?").get(attemptId) as { seq: number }).seq;
+
+/**
+ * Takes an attempt back from its runner, which is refused from then on, and puts it in the queue again (its next offer moves the fence); after
+ * `MAX_ATTEMPTS` tries in all it fails. An `act` attempt that had started and whose call does more than read is not put back: whether the
+ * call happened is not known, so it fails and the call is recorded as unknown. One whose offer was never acknowledged ran nothing.
+ */
 export function releaseAttempt(gov: Gov, attemptId: string, why: string): void {
   const { db } = gov;
   const attempt = attemptOf(db, attemptId);
   const failure: AttemptFailure = { reason: "runner", detail: why, infrastructure: true };
-  if (attempt.tries + 1 >= MAX_ATTEMPTS) {
-    closeAttempt(gov, attempt, "failed", { ...failure, limit: { name: "attempts", value: MAX_ATTEMPTS, used: attempt.tries + 1 } });
+  const act = payloadOf(attempt).act;
+  const call = act ? db.prepare("SELECT effect FROM tool_calls WHERE id=?").get(act.callId) as { effect: Effect } : undefined;
+  const cut = attempt.state === "running" && call !== undefined && call.effect !== "read";
+  if (cut || attempt.tries + 1 >= MAX_ATTEMPTS) {
+    closeAttempt(gov, attempt, "failed", cut ? failure : { ...failure, limit: { name: "attempts", value: MAX_ATTEMPTS, used: attempt.tries + 1 } });
+    if (act) {
+      const output: UnknownCallOutput | { error: string } = cut ? { unknown: true, error: `Whether this call happened is not known: its runner was lost while it ran. ${why}.` } : { error: `The call was not made: ${why}.` };
+      finishCall(gov, act.callId, "failed", { ...output });
+    }
     return attemptEnded(gov, attempt.id);
   }
   db.prepare("UPDATE attempts SET state='queued', runner_id=NULL, tries=tries+1, available_at_ms=?, offer_expires_at_ms=NULL, lease_expires_at_ms=NULL WHERE id=?").run(gov.clock.nowMs() + backoffMs(attempt.tries + 1), attempt.id);
@@ -103,7 +122,7 @@ function claim(gov: Gov, runnerId: string): AttemptRow | undefined {
   const row = db.prepare("SELECT capabilities_json, engines_json FROM runners WHERE id=?").get(runnerId) as { capabilities_json: string; engines_json: string };
   const runner = { capabilities: new Set(JSON.parse(row.capabilities_json) as string[]), engines: new Set(JSON.parse(row.engines_json) as string[]) };
   const at = standing(gov);
-  for (const entry of dispatchOrder(gov)) {
+  for (const entry of dispatchOrder(gov, now)) {
     const { attempt, task } = entry;
     const manifest = manifestOf(gov, task.snapshot_digest);
     const agent = manifest.agents[attempt.agent];
@@ -150,7 +169,7 @@ export function registerAttempts(governor: Governor): void {
     const leaseExpiresAt = gov.clock.nowMs() + LEASE_MS;
     db.prepare("UPDATE attempts SET state='running', engine=?, lease_expires_at_ms=?, offer_expires_at_ms=NULL, started_at_ms=COALESCE(started_at_ms, ?) WHERE id=?").run(input.engine, leaseExpiresAt, gov.clock.nowMs(), attempt.id);
     markChanged(db, attempt.workspace_id);
-    return c.json({ leaseExpiresAt, stop: false } satisfies LeaseResponse);
+    return c.json({ leaseExpiresAt, stop: false, lastSeq: lastSeq(gov, attempt.id) } satisfies AckResponse);
   });
 
   app.post(RUNNER_ROUTES.renew, async (c) => {
@@ -169,13 +188,19 @@ export function registerAttempts(governor: Governor): void {
     const attempt = heldAttempt(gov, c, input.fence);
     return c.json(tx(db, (): EventsResponse => {
       for (const { seq, at, ...event } of input.events) {
-        if (db.prepare("INSERT OR IGNORE INTO attempt_events(attempt_id, seq, at_ms, kind, body_json) VALUES (?,?,?,?,?)").run(attempt.id, seq, at, event.kind, JSON.stringify(event)).changes === 0) continue;
+        const text = JSON.stringify(event);
+        if (db.prepare("INSERT OR IGNORE INTO attempt_events(attempt_id, seq, at_ms, kind, body_json) VALUES (?,?,?,?,?)").run(attempt.id, seq, at, event.kind, text).changes === 0) {
+          // The same event sent again, because its answer was lost, is kept once; another event under its number is never dropped in silence.
+          const kept = db.prepare("SELECT body_json AS body FROM attempt_events WHERE attempt_id=? AND seq=?").get(attempt.id, seq) as { body: string };
+          if (kept.body !== text) throw new BrainError("CONFLICT", `Event ${seq} of this attempt is already another one`);
+          continue;
+        }
         // A call the runner ran itself (a `read` tool, or one approved at once) is recorded from what it reports.
         if (event.kind === "tool.call") openCall(gov, attempt, event.callId, event);
         else if (event.kind === "tool.result") finishCall(gov, callRowId(attempt, event.callId), event.outcome, event.output);
       }
       markChanged(db, attempt.workspace_id);
-      return { through: (db.prepare("SELECT COALESCE(MAX(seq), 0) AS seq FROM attempt_events WHERE attempt_id=?").get(attempt.id) as { seq: number }).seq };
+      return { through: lastSeq(gov, attempt.id) };
     }));
   });
 
@@ -271,13 +296,13 @@ export function registerAttempts(governor: Governor): void {
     const failure: AttemptFailure | null = input.outcome === "failed" ? withLimit(gov, attempt, input.failure ?? { reason: "engine", detail: input.result, infrastructure: false }, input.usage) : null;
     tx(db, () => {
       const now = gov.clock.nowMs();
-      db.prepare(`UPDATE attempts SET state=?, result=?, output_json=?, failure_json=?, receipt_json=?, receipt_signature=?, working_copy=?, base_commits_json=?, engine=?, finished_at_ms=?,
-        payload_json=CASE WHEN ? IS NULL THEN payload_json ELSE json_set(payload_json, '$.stateCommits', json(?)) END,
-        lease_expires_at_ms=NULL, offer_expires_at_ms=NULL WHERE id=?`).run(
+      db.prepare("UPDATE attempts SET state=?, result=?, output_json=?, failure_json=?, receipt_json=?, receipt_signature=?, working_copy=?, base_commits_json=?, engine=?, finished_at_ms=?, lease_expires_at_ms=NULL, offer_expires_at_ms=NULL WHERE id=?").run(
         input.outcome, input.result, output === null ? null : JSON.stringify(output), failure ? JSON.stringify(failure) : null, JSON.stringify(signed), signature, input.workingCopy?.digest ?? null,
-        Object.keys(input.baseCommits).length > 0 ? JSON.stringify(input.baseCommits) : null, input.engine, now,
-        Object.keys(input.stateCommits).length > 0 ? JSON.stringify(input.stateCommits) : null, Object.keys(input.stateCommits).length > 0 ? JSON.stringify(input.stateCommits) : null, attempt.id,
+        Object.keys(input.baseCommits).length > 0 ? JSON.stringify(input.baseCommits) : null, input.engine, now, attempt.id,
       );
+      // Work that came to its end says what it left, and nothing when it left no change; one that failed keeps what it had pushed.
+      if (attempt.kind === "work" && input.outcome !== "failed") setStates(gov, attempt, input.stateCommits);
+      else noteStates(gov, attempt, input.stateCommits);
       settleUsage(gov, attempt.id, input.usage);
       // An `act` attempt ends with how its one call went, also when the call failed.
       const acted = payloadOf(attempt).act;

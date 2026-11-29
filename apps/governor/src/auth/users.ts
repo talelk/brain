@@ -39,7 +39,7 @@ const noteRefusal = (gov: Gov, key: string, now: number): void => {
   refusals.get(gov)?.set(key, kept);
 };
 /** What the audit log keeps of an address: enough to recognise it, not to use it. The person's id (or the invitation's) finds the rest. */
-const redacted = (email: string): string => `${email.slice(0, 1)}***@${email.split("@")[1] ?? ""}`;
+export const redacted = (email: string): string => `${email.slice(0, 1)}***@${email.split("@")[1] ?? ""}`;
 const invalidLink = (): BrainError => new BrainError("NOT_FOUND", "This link is not valid, or it has expired or been used");
 
 const activeAdmins = (ctx: Ctx): number => (ctx.db.prepare("SELECT COUNT(*) AS n FROM instance_admins a WHERE NOT EXISTS (SELECT 1 FROM deactivated_users d WHERE d.user_id = a.user_id)").get() as { n: number }).n;

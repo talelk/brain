@@ -176,6 +176,11 @@ export function ConfirmButton(props: { label: string; confirm: string; busy?: bo
   );
 }
 
+/** Good or not, as a word with its own shape. */
+export const Sign = (props: { ok: boolean; yes: string; no: string }): JSX.Element => (
+  <span class={`inline-flex items-center gap-1.5 whitespace-nowrap t-small font-medium ${props.ok ? "text-ok" : "text-bad"}`}><Icon name={props.ok ? "lucide-circle-check" : "lucide-circle-x"} />{props.ok ? props.yes : props.no}</span>
+);
+
 /** The last push of the workspace folder to its git remote: when, and why not when it failed. */
 export function PushStatus(props: { push: FolderPush | null | undefined }): JSX.Element {
   return (

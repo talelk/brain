@@ -100,8 +100,8 @@ function collect(gov: Gov, build: Build, now: number): string {
   page.gauge("brain_approvals_pending", "Approvals waiting for a person.", one(gov, "SELECT COUNT(*) AS n FROM approvals WHERE state='pending'"));
 
   for (const [kind, n] of waitKinds(gov)) page.gauge("brain_tasks_waiting", "Tasks that wait to start, by why (docs/model.md, the queue).", n, { wait: kind });
-  const oldest = (db.prepare("SELECT MIN(created_at_ms) AS at FROM attempts WHERE state='queued'").get() as { at: number | null }).at;
-  page.gauge("brain_oldest_queued_seconds", "Age of the longest-queued attempt; 0 when none is queued.", oldest === null ? 0 : Math.max(0, Math.round((now - oldest) / 1000)));
+  const oldest = (db.prepare("SELECT MIN(created_at_ms) AS at FROM attempts WHERE state='queued' AND available_at_ms <= ?").get(now) as { at: number | null }).at;
+  page.gauge("brain_oldest_queued_seconds", "Age of the longest-queued attempt that is due; 0 when none is. One that waits for its next try is left out.", oldest === null ? 0 : Math.max(0, Math.round((now - oldest) / 1000)));
   page.gauge("brain_schedules_overdue", "Scheduled Plays whose time passed more than five minutes ago and that have not started.", one(gov, "SELECT COUNT(*) AS n FROM triggers WHERE kind='schedule' AND next_run_at_ms IS NOT NULL AND next_run_at_ms < ?", now - OVERDUE_MS));
 
   const runners = listRunners(gov);

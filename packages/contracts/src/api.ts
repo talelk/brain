@@ -413,6 +413,8 @@ export interface Queue {
   readonly runners: readonly QueueRunner[];
   /** Ready tasks in the order the Governor will start them, then those held (paused, backoff). Only workspaces the caller sees. */
   readonly waiting: readonly QueueItem[];
+  /** How many tasks that wait for their next try are not listed in `waiting`: only the soonest 100 are. */
+  readonly later: number;
   /** Tasks that wait for another task, oldest first (at most 100). */
   readonly blocked: readonly QueueItem[];
   /** How many waiting tasks are in workspaces the caller does not see. */
@@ -609,12 +611,25 @@ export interface Runner {
   readonly version: string;
   readonly lastSeenAt: number | null;
 }
+/** How one channel that follows a workspace's work is doing: the Teams card or the webhook (docs/model.md, "Systems that follow work"). */
+export interface DeliveryHealth {
+  readonly channel: "teams" | "webhook";
+  /** Events not yet delivered; at most 1000 are counted. */
+  readonly waiting: number;
+  /** Why the last try that failed did; null when the last try got through. */
+  readonly lastError: string | null;
+  /** When the event being tried first failed; null while deliveries get through. */
+  readonly failingSince: number | null;
+  readonly nextTryAt: number | null;
+}
 export interface Health {
   readonly version: string;
   readonly runners: readonly Runner[];
   readonly models: ReadonlyArray<{ readonly name: string; readonly reachable: boolean; readonly detail: string; readonly priced: boolean }>;
   readonly audit: { readonly events: number; readonly lastCheckpointAt: number | null; readonly problem: string | null };
   readonly backup: { readonly lastAt: number | null };
+  /** One entry per channel the workspace names in `brain.toml`; empty when it names none. */
+  readonly deliveries: readonly DeliveryHealth[];
   /** Present when the workspace folder has a git remote. */
   readonly folderPush?: FolderPush | null;
 }

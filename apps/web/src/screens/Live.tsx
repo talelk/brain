@@ -7,7 +7,7 @@ import { useQuery } from "../data/api";
 import { useSession } from "../data/session";
 import { t } from "../i18n";
 import { money } from "../lib/format";
-import { activityBuckets, feedEvents, groupFeed, mergeEvents, newGoals, pushSamples, stageCounts, successRate, type Samples } from "../lib/live";
+import { activityBuckets, feedEvents, groupFeed, mergeEvents, newGoals, pushSamples, stageCounts, successRate, type Samples, dueOf } from "../lib/live";
 import { Feed, Lane, reduced, Ring, River, Tick, Ticker, Tile, useTick, visible, watch, type Ending, type Leaving } from "../components/LiveParts";
 import type { Station, WorldRun } from "../components/World";
 import { Head } from "../components/Shell";
@@ -165,7 +165,7 @@ export function Board(props: { view: "live" | "village" }): JSX.Element {
   const stations = createMemo((): Station[] => (overview()?.workspaces ?? []).map((workspace) => {
     const busy = new Set(runs().filter((entry) => entry.run.workspaceSlug === workspace.slug).map((entry) => entry.run.agent));
     const recent = [...new Set(events().filter((event) => event.slug === workspace.slug && event.agent !== null).map((event) => event.agent as string))].filter((agent) => !busy.has(agent)).slice(0, 3);
-    return { slug: workspace.slug, name: workspace.name, platform: workspace.platform !== null, recent, needs: workspace.needsYou, waiting: (queue.data()?.waiting ?? []).filter((item) => item.workspaceSlug === workspace.slug).length, done: workspace.doneToday, failed: workspace.failedToday, running: runs().filter((entry) => entry.run.workspaceSlug === workspace.slug).length, rate: successRate(workspace.doneToday, workspace.failedToday) };
+    return { slug: workspace.slug, name: workspace.name, platform: workspace.platform !== null, recent, needs: workspace.needsYou, waiting: dueOf(queue.data()).filter((item) => item.workspaceSlug === workspace.slug).length, done: workspace.doneToday, failed: workspace.failedToday, running: runs().filter((entry) => entry.run.workspaceSlug === workspace.slug).length, rate: successRate(workspace.doneToday, workspace.failedToday) };
   }));
   const heroes = createMemo((): WorldRun[] => runs().map(({ run }) => ({ id: run.attemptId, agent: run.agent, kind: run.kind, slug: run.workspaceSlug, workspace: run.workspaceName, goal: run.goalTitle, rootId: run.rootId, href: `/w/${run.workspaceSlug}/tasks/${run.rootId}?link=${run.taskId}`, doing: run.doing, startedAt: run.startedAt, tokens: run.tokens })));
   const totals = createMemo(() => { const done = stations().reduce((n, s) => n + s.done, 0); const failed = stations().reduce((n, s) => n + s.failed, 0); const c = counts(); const open = c.queued + c.running + c.checking + c.needs; return { rate: successRate(done, failed), progress: done + failed + open === 0 ? 0 : (done + failed) / (done + failed + open) }; });

@@ -96,7 +96,7 @@ function Row(props: { item: QueueItem; shared: boolean }): JSX.Element {
         <div class="col-span-2 flex flex-wrap items-center gap-2 sm:col-span-1 sm:col-start-3 sm:row-start-1 sm:justify-end max-sm:col-start-2">
           <label class="flex items-center gap-1.5 t-small text-ink-3">
             <span class="sr-only sm:not-sr-only">{t("queue.priority")}</span>
-            <select class="rounded-control border border-outline-gray-2 bg-surface-elevation-1 px-2 py-1 t-small text-ink focus-visible:focus-ring" value={item().priority} aria-label={t("queue.priority")} onChange={(event) => void steer.run({ priority: event.currentTarget.value as Priority })}>
+            <select class="rounded-control border border-outline-gray-2 bg-surface-elevation-1 py-1 pe-8 ps-2 t-small text-ink focus-visible:focus-ring rtl:bg-[position:left_0.5rem_center]" value={item().priority} aria-label={t("queue.priority")} onChange={(event) => void steer.run({ priority: event.currentTarget.value as Priority })}>
               <For each={PRIORITIES}>{(priority) => <option value={priority} selected={item().priority === priority}>{t(`queue.priority.${priority}`)}</option>}</For>
             </select>
           </label>
@@ -118,8 +118,8 @@ function Paused(props: { queue: Queue; admin: boolean }): JSX.Element {
   return (
     <For each={props.queue.paused}>
       {(workspace) => (
-        <div class="flex flex-wrap items-center gap-3 rounded-card border border-amber-border bg-amber-soft px-4 py-3" role="status">
-          <Icon name="lucide-pause-circle" class="size-5 text-amber-text" />
+        <div class="flex flex-wrap items-center gap-3 rounded-card border border-[var(--needs-line)] bg-needs-soft px-4 py-3" role="status">
+          <Icon name="lucide-pause-circle" class="size-5 text-needs-text" />
           <p class="min-w-0 flex-1 t-text text-ink">{t("queue.paused", { name: workspace.name })}</p>
           <Show when={props.admin && session.workspaces().find((entry) => entry.id === workspace.id)?.role === "admin"}><Button variant="solid" theme="blue" size="md" iconLeft="lucide-play" loading={resume.busy()} onClick={() => void resume.run(workspace.id)}>{t("queue.resumeWorkspace")}</Button></Show>
         </div>
@@ -164,6 +164,7 @@ export default function QueueScreen(): JSX.Element {
                   <Keyed each={data().waiting} by={(item) => item.taskId}>{(item) => <Row item={item()} shared={place() === undefined} />}</Keyed>
                 </ol>
               </Show>
+              <Show when={data().later > 0}><p class="mt-3 t-small text-ink-3">{tn("queue.later", data().later)}</p></Show>
               <Show when={data().hidden > 0}><p class="mt-3 t-small text-ink-3">{tn("queue.hidden", data().hidden)}</p></Show>
             </Section>
             <Show when={data().blocked.length > 0}>

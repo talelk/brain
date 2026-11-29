@@ -8,6 +8,7 @@ import type { Governor } from "../app";
 import type { Gov } from "../dispatch";
 import { append } from "../events";
 import { commitNewWorkspace, createWorkspace, starterWorkspace, type NewWorkspace } from "../workspace/handlers";
+import { redacted } from "./users";
 
 const tokenPath = (dataDir: string): string => join(dataDir, "setup.token");
 const setupDone = (db: Db): boolean => getInstance(db, "setup") === "done";
@@ -81,7 +82,7 @@ export function registerAuth({ gov: { registry } }: Governor): void {
       }
       // The account is made by the auth library, outside the transaction of `run`, so its own record is written here at once: a membership that then fails leaves an account that is on the audit chain.
       const userId = await ctx.gov.auth.createAccount({ email: input.email, name: input.name, password: input.password });
-      tx(ctx.db, () => append(ctx.db, { type: "user.created", workspaceId: input.workspaceId, subject: `user:${userId}`, payload: { userId, email: input.email }, actor: ctx.actor }));
+      tx(ctx.db, () => append(ctx.db, { type: "user.created", workspaceId: input.workspaceId, subject: `user:${userId}`, payload: { userId, email: redacted(input.email) }, actor: ctx.actor }));
       return { userId, created: true };
     },
     run(ctx, input, { userId, created }) {

@@ -14,7 +14,7 @@ import { type GovernorClient, isLeaseLost } from "./governor-client";
 import { EventSpool } from "./spool";
 import { CHECK_SHAPE, composeTask, JUDGE_SHAPE, PLAN_SHAPE, type ReviewPatch, modelCommands } from "./task-text";
 import { ToolCalls } from "./tools/calls";
-import { scrubValue } from "./tools/script";
+import { redacted } from "./tools/script";
 import { placeSkills, placeWorkspaceFiles } from "./workspace-files";
 import { collectOutputs, prepareWorkingCopy, SetupError, type WorkingCopy } from "./working-copy";
 import { schemaProblem } from "@brain/contracts/validate";
@@ -107,10 +107,11 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
   const lease = await client.ack(attemptId, { fence, engine: engineName });
   if (lease.stop) stop("stopped");
   let deadline = performance.now() + (lease.leaseExpiresAt - Date.now()) - LEASE_MARGIN_MS;
-  const spool = new EventSpool((events) => client.events(attemptId, { fence, events }).catch((error: unknown) => { if (isLeaseLost(error)) { spool.discard(); stop("lease"); } throw error; }));
+  // An attempt offered again numbers its events on from the last one the Governor holds, so none of this run is taken for one of the old.
+  const spool = new EventSpool((events) => client.events(attemptId, { fence, events }).catch((error: unknown) => { if (isLeaseLost(error)) { spool.discard(); stop("lease"); } throw error; }), lease.lastSeq);
   /** The attempt's model token: a command or the model may print it, and it still works while the attempt runs, so it leaves in no event and no result. */
   const hidden: string[] = [];
-  const emit = (event: AttemptEventBody): void => spool.push(scrubValue(event as unknown as JsonValue, hidden) as unknown as AttemptEventBody);
+  const emit = (event: AttemptEventBody): void => spool.push(redacted(event as unknown as JsonValue, hidden) as unknown as AttemptEventBody);
   const renewing = setInterval(() => {
     void client.renew(attemptId, { fence }).then((renewed) => {
       deadline = performance.now() + (renewed.leaseExpiresAt - Date.now()) - LEASE_MARGIN_MS;
@@ -125,6 +126,8 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
   let engine: EngineAdapter | undefined;
   let ended: Ended;
   try {
+    // A runner that was stopped in the middle of this attempt left its folders behind; what it had done is in the git store and the record.
+    rmSync(attemptDir, { recursive: true, force: true });
     mkdirSync(join(attemptDir, "work"), { recursive: true });
     mkdirSync(join(attemptDir, "out"), { recursive: true });
     mkdirSync(join(attemptDir, "state"), { recursive: true });
@@ -268,8 +271,8 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
     // An attempt whose lease is gone belongs to someone else now: nothing more is said about it.
     if (abort.signal.aborted && abort.signal.reason === ("lease" satisfies AbortCause)) return;
     await spool.drain().catch(() => undefined);
-    const result = scrubValue(ended.result, hidden) as string;
-    const output = ended.output === undefined ? undefined : scrubValue(ended.output, hidden);
+    const result = redacted(ended.result, hidden) as string;
+    const output = ended.output === undefined ? undefined : redacted(ended.output, hidden);
     const receipt = { attemptId, fence, snapshotDigest: offer.snapshotDigest, resultDigest: resultDigest(result, output ?? null) };
     await client.complete(attemptId, {
       fence, outcome: ended.outcome, result, usage, engine: engineName, baseCommits: copy?.baseCommits ?? {}, stateCommits: ended.stateCommits ?? {},

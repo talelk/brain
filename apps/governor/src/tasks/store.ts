@@ -31,7 +31,7 @@ export interface AttemptPayload {
   readonly review?: readonly string[];
   readonly act?: { readonly callId: string; readonly approvalId: string; readonly tool: string; readonly input: JsonValue };
   readonly offered?: readonly Digest[];
-  /** The commit of each project the attempt pushed to the git store, set when it ended. */
+  /** The commit of each project the attempt pushed to the git store, as of its last push; empty when its work ended with no change. */
   readonly stateCommits?: Readonly<Record<string, string>>;
 }
 

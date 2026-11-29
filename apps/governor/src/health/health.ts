@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { Governor } from "../app";
 import { listRunners } from "../attempts/runners";
 import type { Gov } from "../dispatch";
+import { deliveryHealth } from "../integrations/outbox";
 import { verify } from "../trust/audit";
 import { readSecret } from "../trust/secrets";
 import { lastPush } from "../workspace/push";
@@ -80,6 +81,7 @@ export function registerHealth({ gov, app }: Governor): void {
       },
       // The backup command leaves this file; its time is when the last backup finished.
       backup: { lastAt: existsSync(marker) ? Math.round(statSync(marker).mtimeMs) : null },
+      deliveries: deliveryHealth(gov, input.workspaceId),
       ...(manifest.git ? { folderPush: lastPush(gov, input.workspaceId) } : {}),
     };
   });

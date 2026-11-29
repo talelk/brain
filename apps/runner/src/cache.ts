@@ -16,6 +16,16 @@ export function touchMirror(mirror: string): void {
   else writeFileSync(marker, "");
 }
 
+/**
+ * Removes the locks a git command left in a mirror when the runner was stopped in the middle of it: they would refuse every later fetch.
+ * Only for a runner that is starting, which is the one user of its folder and runs no git yet.
+ */
+export function clearStaleLocks(stateDir: string): void {
+  const repos = join(stateDir, "repos");
+  if (!existsSync(repos)) return;
+  for (const path of readdirSync(repos, { recursive: true, encoding: "utf8" })) if (path.endsWith(".lock")) rmSync(join(repos, path), { force: true });
+}
+
 /** Removes the cached blobs and mirrors not used for a week; returns how many. */
 export function sweepCaches(stateDir: string, now = Date.now()): number {
   let removed = 0;

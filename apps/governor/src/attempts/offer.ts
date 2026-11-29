@@ -67,7 +67,21 @@ function inheritedTasks(db: Db, task: TaskRow): string[] {
   return [...seen].sort((a, b) => a[1] - b[1]).map(([id]) => id);
 }
 
-const stateOf = (payload: string): Record<string, string> | undefined => (JSON.parse(payload) as { stateCommits?: Record<string, string> }).stateCommits;
+const pushedBy = (payload: string): Record<string, string> | undefined => (JSON.parse(payload) as { stateCommits?: Record<string, string> }).stateCommits;
+/** The state commits of an attempt, when it left a change. */
+const stateOf = (payload: string): Record<string, string> | undefined => { const commits = pushedBy(payload); return commits && Object.keys(commits).length > 0 ? commits : undefined; };
+
+/**
+ * What the task's work last pushed, which the next run goes on from: the attempt's own when it is offered again, else that of the newest
+ * earlier attempt of the task that pushed, or that ended with no change (then nothing, whatever an older one pushed).
+ */
+function earlierState(db: Db, task: TaskRow, attempt: AttemptRow): { attemptId: string; commits: Record<string, string> } | undefined {
+  const earlier = attempt.kind === "work" && pushedBy(attempt.payload_json) ? { id: attempt.id, payload: attempt.payload_json }
+    : db.prepare("SELECT id, payload_json AS payload FROM attempts WHERE task_id=? AND kind='work' AND candidate IS ? AND id != ? AND json_type(payload_json, '$.stateCommits') IS NOT NULL ORDER BY rowid DESC LIMIT 1")
+      .get(task.id, attempt.candidate, attempt.id) as { id: string; payload: string } | undefined;
+  const commits = earlier && stateOf(earlier.payload);
+  return earlier && commits ? { attemptId: earlier.id, commits } : undefined;
+}
 
 /** The state commits a task starts from: those of the attempts whose changes were accepted, oldest first, each once (the store's side of `inheritedPatches`). */
 function inheritedStates(db: Db, task: TaskRow): Array<{ attemptId: string; commits: Record<string, string> }> {
@@ -114,9 +128,10 @@ function callsOf(db: Db, attemptId: string): OfferToolCall[] {
 function findingsOf(db: Db, task: TaskRow): string[] {
   const checks = (db.prepare(`SELECT c.round, c.by_kind, c.by_id, c.findings, u.name FROM checks c LEFT JOIN "user" u ON u.id = c.by_id AND c.by_kind='person' WHERE c.task_id=? AND c.pass=0 ORDER BY c.id`).all(task.id) as
     Array<{ round: number; by_kind: string; by_id: string; findings: string; name: string | null }>).map((row) => `Round ${row.round}, check by ${row.by_kind === "person" ? (row.name ?? "a person") : row.by_id}: ${row.findings || "not accepted"}`);
-  const calls = (db.prepare(`SELECT c.tool, c.input_json, c.output_json, c.outcome, p.state FROM tool_calls c JOIN approvals p ON p.id = c.approval_id JOIN attempts a ON a.id = c.attempt_id
-    WHERE c.task_id=? AND a.state='held' AND p.state != 'pending' ORDER BY c.rowid`).all(task.id) as Array<{ tool: string; input_json: string; output_json: string | null; outcome: string; state: string }>).map((row) => {
+  const calls = (db.prepare(`SELECT c.tool, c.input_json, c.output_json, c.outcome, p.state, json_extract(c.output_json, '$.unknown') AS unknown FROM tool_calls c JOIN approvals p ON p.id = c.approval_id JOIN attempts a ON a.id = c.attempt_id
+    WHERE c.task_id=? AND a.state='held' AND p.state != 'pending' ORDER BY c.rowid`).all(task.id) as Array<{ tool: string; input_json: string; output_json: string | null; outcome: string; state: string; unknown: number | null }>).map((row) => {
     const call = `Your earlier call to ${row.tool} with ${clip(row.input_json)}`;
+    if (row.unknown === 1) return `${call} was approved after you stopped and was started, but whether it happened is not known. Find out what it left before you do anything like it again, and say what you found.`;
     if (row.state === "approved") return row.outcome === "succeeded" ? `${call} was approved after you stopped, and it ran. Its answer: ${clip(row.output_json ?? "null")}` : `${call} was approved after you stopped, but it did not succeed: ${clip(row.output_json ?? "no answer")}${row.tool === "workspace.fix" && /workspace changed after/u.test(row.output_json ?? "") ? ". The files you read are now the current ones: read them again and call workspace.fix again with the change made on them, without asking anyone" : ""}`;
     return `${call} did not happen (${row.state === "rejected" ? "a person declined it" : "nobody decided in time"}): ${clip(row.output_json ?? "")}. Do not repeat it.`;
   });
@@ -157,12 +172,9 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
   const inherited = inheritedStates(db, task);
   const reviewed = attempt.kind === "check" && review[0] ? stateOf(attemptOf(db, review[0].attemptId).payload_json) : undefined;
   if (reviewed && review[0]) inherited.push({ attemptId: review[0].attemptId, commits: reviewed });
-  // The work itself continues from what an earlier attempt of the same task left: its state is the last one merged.
-  const earlier = attempt.kind === "work" || attempt.kind === "act"
-    ? (db.prepare("SELECT id, payload_json AS payload FROM attempts WHERE task_id=? AND kind='work' AND working_copy IS NOT NULL AND candidate IS ? AND id != ? ORDER BY rowid DESC LIMIT 1").get(task.id, attempt.candidate, attempt.id) as { id: string; payload: string } | undefined)
-    : undefined;
-  const own = earlier ? stateOf(earlier.payload) : undefined;
-  if (earlier && own) inherited.push({ attemptId: earlier.id, commits: own });
+  // The work itself continues from what the task's work last pushed: its state is the last one merged.
+  const own = attempt.kind === "work" || attempt.kind === "act" ? earlierState(db, task, attempt) : undefined;
+  if (own) inherited.push(own);
   const commits = baseCommits(db, taskOf(db, task.root_id), manifest);
   const tools: OfferTool[] = agent.tools.map((name) => {
     const tool = manifest.tools[name] as SnapshotManifest["tools"][string];

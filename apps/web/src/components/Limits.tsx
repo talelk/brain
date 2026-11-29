@@ -136,7 +136,7 @@ export function LimitNotice(props: { task: Task }): JSX.Element {
   return (
     <Show when={hit()}>
       {(h) => (
-        <div class="mb-6 rounded-xl border border-amber-border bg-amber-soft px-4 py-3" role="note" data-testid="limit-notice">
+        <div class="mb-6 rounded-xl border border-[var(--needs-line)] bg-needs-soft px-4 py-3" role="note" data-testid="limit-notice">
           <p class="t-text font-medium text-ink">{t("limit.hit.title")}</p>
           <p class="mt-1 t-text text-ink-2" dir="auto">{t(h().name === "step.max_rounds" ? "limit.hit.rounds" : "limit.hit.text", { limit: tKey(`limit.${h().name}`, h().name), value: shown(h().value, h().name), used: shown(h().used, h().name), where: where(h()) })}</p>
           <Show when={raise(h())}>{(to) => <Button class="mt-2" variant="solid" theme="blue" size="md" route={to()}>{t("queue.raise")}</Button>}</Show>

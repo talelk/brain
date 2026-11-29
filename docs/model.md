@@ -220,6 +220,14 @@ is one of its targets). The attempt waits ten minutes, then ends and the task ne
 an approval given later runs that call in an attempt of its own (`act`). A call nobody decides in
 seven days expires and does not happen.
 
+An approval is for exactly one call: the tool, its input, the task and its snapshot. It never
+carries out another call, and an attempt that is run again asks anew. When the runner is lost
+while it carries out a call approved this way, Brain cannot know whether the call happened, so it
+never makes it again by itself: the call is recorded as failed and its outcome **unknown**, the
+task page says so, the agent that works on the task next is told, and the same call asked again
+needs a person, even where a standing approval would cover it. A call whose runner had not yet
+started it is carried out as approved.
+
 The file's `effect` is what decides, for a tool Brain runs too: a workspace or pack copy of
 `message.send` that says `effect = "read"` sends without an approval. `git.open-pr` and
 `workspace.fix` carry out only what an approval shows, so a copy that says `read` does
@@ -523,6 +531,15 @@ shapes, `template-*` memory) lets a new domain be written from the same parts.
 A task is in one of these states: `waiting`, `ready`, `running`, `needs_you` (shown as Needs
 you), `done`, `failed`, `stopped`. A member can try a failed or stopped task again.
 
+**Nothing recorded is lost when something stops.** A runner that stops answering loses its attempt
+after a minute, and the attempt is offered again, to any runner. It goes on from what the task's
+work had last pushed to the git store (before a call with an effect, or at its end), never from the
+project's own commit. The record keeps every run: each run's calls have ids of their own, its
+events follow those of the run before, and no approval or answer of an earlier call is used for a
+later one. While Brain itself restarts, a runner keeps its attempt and sends again what did not
+arrive, for as long as a lease lasts. Stored files are checked each time they are read: content that
+no longer matches its fingerprint is refused.
+
 ## Checkpoints
 
 A long goal pauses on its own so a person can look. `checkpoint = "6h"` (hours) or
@@ -555,9 +572,16 @@ done or failed. Each is a [CloudEvent](https://cloudevents.io) (JSON, `type` suc
 `brain.task.done`, `subject` the task, `data` its title, whether it is a goal, what it needs
 and its address), with `x-brain-signature-256: sha256=<HMAC-SHA256 of the body>` made with
 the secret. The `id` is the event's place in the audit log, so a receiver can tell a repeat.
-A delivery is tried three times; one that fails is dropped and recorded in the audit log, and
-one still waiting when Brain stops is lost. A slow receiver delays only its own workspace.
-Only an admin writes the webhook, and a healer's fix cannot change it.
+**Nothing is lost on the way.** The audit log is what there is to send: for each workspace Brain
+keeps, for the webhook and for Teams each, the last event the other side took, and moves on only
+when it takes the next. Events go one at a time, in order, at least once (the same `id` twice is
+the same event). A receiver that does not take one is tried again, after waits growing from 5
+seconds to an hour; after a day of failing that event is given up, recorded in the audit log as
+`webhook.failed`, and the next one goes. Stopping or restarting Brain loses nothing, and a change
+of the workspace's files or the setting of a secret tries at once what waits. A channel that is newly named is sent no history. Health
+shows, for each of the two, how many events wait and why the last try failed. A slow receiver
+delays only its own workspace. Only an admin writes the webhook, and a healer's fix cannot change
+it.
 
 ## The queue
 
@@ -591,6 +615,9 @@ and on which runner, what waits and in which order, and why each waiting task is
   set; the agent's prompt alone is larger than the model's window before compaction. A secret set
   later is seen at once and the task starts; a file fixed later reaches a task when it runs on the
   new snapshot. Nothing is stored for it.
+- **A task that waits for its retry is not in line.** Until its time it holds up nobody, however
+  many there are, and it is not counted as waiting for a runner. The queue lists it with the time
+  it is tried again (the soonest 100, and how many more there are).
 - **An estimated start** when at least three attempts of that kind finished recently: the
   median of their durations, spread over the runners' slots. Otherwise none; it is never invented.
 - **Steering**, for members: set a task's priority (`low`, `normal`, `high`), **Run next**, pause
@@ -757,7 +784,9 @@ Its agents **read everything and change only their own workspace**:
   `platform.file` (any file of any workspace), `platform.repeats` and, for the admin workspace
   only, `platform.tool-drift` (see below). Each call is recorded in the audit log with the
   source and the target workspace. A secret's value is never shown (only `secret:<name>`
-  references exist in files, and a value that a tool call echoed is hidden), and every answer is
+  references exist in files; a value that a record repeats, in a title, a goal, or a tool's input
+  or answer, escaped or not, is hidden before anything is cut, as is the key of a model the
+  workspace takes from the admin workspace; and a search matches only what can be shown), and every answer is
   cut to a size.
 - **Write.** A task of the admin workspace (not a heal task) may call `workspace.fix`, as
   a heal task does, but only for files under `packs/` of its own workspace: the change is
@@ -829,7 +858,8 @@ adopted tool includes its `run.sh` and a `test.sh` that proves it. Then the pack
 
 - **Evidence**: each tool call with its input and output, and the files produced.
 - **Check**: who or what checked the result and what they found.
-- **Approvals**: who approved which exact call, and what they were shown.
+- **Approvals**: who approved which exact call, and what they were shown. A call whose end is not
+  known says so.
 - **Cost**: tokens and money per attempt, against the workspace's daily cap.
 - **Audit**: one append-only, hash-chained log of every change and decision.
 
@@ -903,6 +933,8 @@ Brain at `/users`; everyone else is an instance **member**. A person is `active`
   history, tasks, approvals waiting for them and audit trail stay; the workspace roles stay and
   work again when the person is reactivated. At least one active instance admin always exists:
   the last one cannot be demoted or deactivated, and nobody deactivates themselves.
+- **What the log keeps of an address.** The audit log keeps of an e-mail address only its first
+  letter and its domain; the person's id finds the rest.
 - **Sign-in log.** A person's detail shows their open sessions, their recent sign-ins and
   failed attempts (from the audit log), and their access: every workspace with the role and
   whether it comes directly or through a group.

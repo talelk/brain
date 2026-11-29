@@ -1,4 +1,4 @@
-import { BrainError, isReserved, isSlug, type BrainToolRequest, type BrainToolResponse, type JsonValue, type ToolOutcome } from "@brain/contracts";
+import { BrainError, domainDigest, isReserved, isSlug, type BrainToolRequest, type BrainToolResponse, type JsonValue, type ToolOutcome } from "@brain/contracts";
 import { tx } from "../db";
 import type { Gov } from "../dispatch";
 import { openPullRequest, pullRequestChange } from "../integrations/pull-request";
@@ -6,7 +6,7 @@ import { postTeams } from "../integrations/teams";
 import { proposeMemory, searchMemory } from "../memory/memory";
 import { settle } from "../tasks/orchestrator";
 import { insertTask, taskOf, type AttemptRow, type TaskRow } from "../tasks/store";
-import { authorizeCall, callRowId, finishCall, openCall, type PullRequestChange } from "../trust/approvals";
+import { assertSameCall, authorizeCall, callRowId, finishCall, openCall, type PullRequestChange } from "../trust/approvals";
 import { getWorkspace, manifestOf } from "../workspace/store";
 import { applyFix, commitFix, planFix, WorkspaceChanged, type FixPlan } from "./fix";
 import { runPlatform } from "./platform";
@@ -83,6 +83,9 @@ export function runBrainTool(gov: Gov, attempt: AttemptRow, request: Omit<BrainT
   const tool = manifest.agents[attempt.agent]?.tools.includes(request.tool) ? manifest.tools[request.tool] : undefined;
   if (!tool || tool.runs !== "brain") throw new BrainError("FORBIDDEN", `The agent ${attempt.agent} has no tool ${request.tool} that Brain runs`);
   const rowId = callRowId(attempt, request.callId);
+  // Before anything is answered or joined: the same call id with another tool or input gets nothing of the call that holds it.
+  const same = (): void => assertSameCall(gov, rowId, request);
+  tx(db, same);
   const answered = (outcome: ToolOutcome, output: JsonValue): BrainToolResponse => {
     const error = (output as { error?: unknown } | null)?.error;
     if (outcome === "succeeded") return { state: "done", output };
@@ -103,12 +106,15 @@ export function runBrainTool(gov: Gov, attempt: AttemptRow, request: Omit<BrainT
         fix = await planFix(gov, attempt, task, rowId, tool.input_schema, request.input);
       } catch (e) {
         return tx(db, () => {
+          same();
           openCall(gov, attempt, request.callId, { tool: request.tool, effect: tool.effect, input: request.input });
           return finish("failed", { error: words(e) });
         });
       }
     }
     const first = tx(db, (): BrainToolResponse | { change: PullRequestChange } => {
+      // Looked at again: another request under this id may have been recorded while the fix was planned.
+      same();
       const known = db.prepare("SELECT outcome, output_json, approval_id FROM tool_calls WHERE id=?").get(rowId) as { outcome: ToolOutcome | "pending"; output_json: string | null; approval_id: string | null } | undefined;
       // A call the Governor already carried out is answered as it was; a runner that reported the call as held has not been answered yet.
       if (known && known.outcome !== "pending" && known.outcome !== "held") return answered(known.outcome, JSON.parse(known.output_json ?? "null") as JsonValue);
@@ -147,7 +153,8 @@ export function runBrainTool(gov: Gov, attempt: AttemptRow, request: Omit<BrainT
     }
   };
   // The same call asked twice at once is carried out once.
-  const running = inFlight.get(rowId) ?? run().finally(() => inFlight.delete(rowId));
-  inFlight.set(rowId, running);
+  const key = `${rowId}\n${request.tool}\n${domainDigest("brain:tool-input:v1", request.input)}`;
+  const running = inFlight.get(key) ?? run().finally(() => inFlight.delete(key));
+  inFlight.set(key, running);
   return running;
 }

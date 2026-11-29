@@ -7,14 +7,10 @@ import { command, query, useAction, useQuery } from "../data/api";
 import { usePlace, useSession } from "../data/session";
 import { t, tn } from "../i18n";
 import { ago, count, dateTime } from "../lib/format";
-import { Code, ConfirmButton, Failure, Icon, Keyed, PushStatus, Ready } from "../components/bits";
+import { Code, ConfirmButton, Failure, Keyed, PushStatus, Ready, Sign } from "../components/bits";
+import { Deliveries } from "../components/Deliveries";
 import { Head } from "../components/Shell";
 import { auditBreak, said } from "../lib/said";
-
-/** Good or not, as a word with its own shape. */
-const Sign = (props: { ok: boolean; yes: string; no: string }): JSX.Element => (
-  <span class={`inline-flex items-center gap-1.5 whitespace-nowrap t-small font-medium ${props.ok ? "text-ok" : "text-bad"}`}><Icon name={props.ok ? "lucide-circle-check" : "lucide-circle-x"} />{props.ok ? props.yes : props.no}</span>
-);
 
 function RunnerRow(props: { runner: Runner; admin: boolean }): JSX.Element {
   const remove = useAction(() => command("runner.remove", { runnerId: props.runner.id }));
@@ -135,6 +131,7 @@ export default function HealthScreen(): JSX.Element {
                     </ul>
                   </Show>
                 </Section>
+                <Deliveries deliveries={loaded().deliveries} />
                 <Show when={loaded().folderPush !== undefined}>
                   <Section title={t("health.folderPush")} description={t("health.folderPush.aside")} headingLevel={2}><div class="rounded-card border border-outline-gray-1 bg-surface-elevation-1 p-4"><PushStatus push={loaded().folderPush} /></div></Section>
                 </Show>
