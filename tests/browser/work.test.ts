@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, openWorkspace, signIn, starter, test } from "./stack";
 
 const planner = `You are the planner.
@@ -41,4 +42,35 @@ test("a typed goal gets a plan that the person changes, confirms and sees finish
   await expect(page.getByRole("button", { name: /^Polish/u })).toBeVisible();
   await page.getByRole("button", { name: /^Polish/u }).click();
   await expect(page.getByText("Agent: editor")).toBeVisible();
+});
+
+const diagnosing = `You are the planner.
+FIXTURE @plan json {"summary": "Measure.", "outcome": {"acceptance": ["The slow screen is named", "Its duration is measured"], "deliverables": ["diagnosis.md"]}, "tasks": [{"title": "Measure", "goal": "Measure it.\\\\nFIXTURE @work out diagnosis.md The stock screen takes 4 s.\\\\nFIXTURE @work reply Saved /out/diagnosis.md", "agent": "worker", "after": []}]}
+`;
+
+test("a person reads what done means with the plan, changes it, and sees what the check of the goal found", async ({ page, stack }) => {
+  const workspace = await starter(await stack.setUp());
+  await workspace.connectModel();
+  await workspace.write({ "agents/planner/prompt.md": diagnosing });
+  await signIn(page, stack);
+  await openWorkspace(page, "Starter");
+  await page.getByRole("textbox", { name: "Your goal" }).fill("Find why the stock screen is slow");
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+
+  // The plan waits with what done means beside it, nothing checked yet.
+  const means = page.getByRole("region", { name: "What done means" });
+  await expect(means.getByTestId("criterion")).toHaveCount(2);
+  await expect(means.getByText("Not checked yet")).toHaveCount(2);
+  await means.getByRole("button", { name: "Change" }).click();
+  await means.getByLabel("Must be true").fill("The slow screen is named\nIts duration is measured\n\nA cause is proposed");
+  await means.getByRole("button", { name: "Save" }).click();
+  await expect(means.getByTestId("criterion")).toHaveCount(3);
+
+  await page.getByRole("button", { name: "Confirm plan" }).click();
+  // The goal is checked as a whole once its task is done: each criterion with what was found, and the file it had to leave.
+  await expect(page.getByText("Done, checked by checker").first()).toBeVisible();
+  await expect(page.getByTestId("criterion").getByText("Met", { exact: true })).toHaveCount(3);
+  await expect(page.getByTestId("deliverable").getByRole("link", { name: "diagnosis.md" })).toBeVisible();
+  await expect(page.getByText("Whole goal")).toBeVisible();
+  expect(await new AxeBuilder({ page }).analyze().then((result) => result.violations.map((violation) => violation.id))).toEqual([]);
 });

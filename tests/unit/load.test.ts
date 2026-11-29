@@ -96,11 +96,32 @@ describe("a folder is refused, with the file and what to fix, when", () => {
     ["when is not one comparison", { "brain.toml": brain, "plays/p.toml": play('[[step]]\nid = "a"\nagent = "worker"\n[[step]]\nid = "b"\nagent = "worker"\nafter = ["a"]\nwhen = "steps.a.result.ok"\n') }, /when must be one comparison/u],
     ["when reads a step this one does not wait for", { "brain.toml": brain, "plays/p.toml": play('[[step]]\nid = "a"\nagent = "worker"\n[[step]]\nid = "b"\nagent = "worker"\nwhen = "steps.a.result.ok == true"\n') }, /when \(.*\) reads step "a"/u],
     ["for_each does not name an earlier result", { "brain.toml": brain, "plays/p.toml": play('[[step]]\nid = "a"\nagent = "worker"\nfor_each = "issue"\n', '[inputs.issue]\ntype = "array"\n') }, /for_each must name a list in an earlier result/u],
+    ["a verify command names a project the workspace has not", { "brain.toml": brain, "plays/p.toml": play('[[step]]\nid = "a"\nagent = "worker"\nverify = [{ command = "make", project = "shop" }]\n') }, /step "a": verify names the project "shop"/u],
+    ["a verify tool is one that changes something", { "brain.toml": brain, "tools/deploy.restart/tool.toml": 'description = "x"\neffect = "privileged"\n', "tools/deploy.restart/run.sh": "echo", "plays/p.toml": play('[[step]]\nid = "a"\nagent = "worker"\nverify = [{ tool = "deploy.restart" }]\n') }, /only a read tool that a runner runs can/u],
+    ["a verify tool is one Brain runs", { "brain.toml": brain, "plays/p.toml": play('[[step]]\nid = "a"\nagent = "worker"\nverify = [{ tool = "task.note" }]\n') }, /only a read tool that a runner runs can/u],
+    ["a verify tool is not given an input it requires", { "brain.toml": brain, "plays/p.toml": play('[[step]]\nid = "a"\nagent = "worker"\nverify = [{ tool = "echo" }]\n') }, /"echo" needs the input "words"/u],
+    ["a value is filled into a verify command", { "brain.toml": brain, "plays/p.toml": play('[[step]]\nid = "a"\nagent = "worker"\nverify = [{ command = "git show {{ref}}" }]\n', '[inputs.ref]\ntype = "string"\n') }, /a command is run as it is written: nothing is filled into it/u],
+    ["expect is not one comparison of the result", { "brain.toml": brain, "plays/p.toml": play('[[step]]\nid = "a"\nagent = "worker"\nverify = [{ tool = "echo", with = { words = ["a"] }, expect = "words == 1" }]\n') }, /expect must be one comparison of the result/u],
+    ["a verify entry is two things", { "brain.toml": brain, "plays/p.toml": play('[[step]]\nid = "a"\nagent = "worker"\nverify = [{ file = "a.md", command = "make" }]\n') }, /one of file, command or tool/u],
+    ["a project's verify command is empty", { "brain.toml": `${brain}[[project]]\nname = "shop"\nrepo = "https://x.test/a.git"\nverify = [""]\n` }, /^brain\.toml: project\.0\.verify\.0/u],
+    ["what done means reads a step's result", { "brain.toml": brain, "plays/p.toml": play('[[step]]\nid = "a"\nagent = "worker"\n', '[outcome]\nacceptance = ["{{steps.a.result}} holds"]\n') }, /outcome: \{\{steps\.a\.result\}\} is not an input of this Play/u],
+    ["what done means has more than twelve criteria", { "brain.toml": brain, "plays/p.toml": play('[[step]]\nid = "a"\nagent = "worker"\n', `[outcome]\nacceptance = ${JSON.stringify(Array.from({ length: 13 }, (_, at) => `c${at}`))}\n`) }, /^plays\/p\.toml: outcome\.acceptance/u],
     ["an input is named like a reserved word", { "brain.toml": brain, "plays/p.toml": play('[[step]]\nid = "a"\nagent = "worker"\n', '[inputs.item]\ntype = "string"\n') }, /an input cannot be named "item"/u],
   ])("%s", (_name, files, expected) => {
     const loaded = load(files);
     expect(loaded.manifest).toBeUndefined();
     expect(problemsOf(files).join("\n")).toMatch(expected);
+  });
+
+  it("reads a Play's outcome and a step's verify, with the Play's values where they may stand", () => {
+    const files = {
+      "brain.toml": `${brain}[[project]]\nname = "shop"\nrepo = "https://x.test/a.git"\nverify = ["pnpm test"]\n`,
+      "plays/p.toml": play('[[step]]\nid = "a"\nagent = "worker"\nverify = [{ file = "{{system}}.md" }, { command = "pnpm lint", project = "shop" }, { tool = "echo", with = { words = ["{{system}}"] }, expect = \'result.ok == true\' }]\n', '[inputs.system]\ntype = "string"\n[outcome]\nacceptance = ["{{system}} answers"]\ndeliverables = ["{{system}}.md"]\n'),
+    };
+    expect(problemsOf(files)).toEqual([]);
+    const { manifest } = load(files);
+    expect(manifest?.plays["p"]).toMatchObject({ outcome: { acceptance: ["{{system}} answers"], constraints: [], deliverables: ["{{system}}.md"] }, step: [{ verify: [{ file: "{{system}}.md" }, { command: "pnpm lint", project: "shop" }, { tool: "echo" }] }] });
+    expect(manifest?.projects).toMatchObject([{ name: "shop", verify: ["pnpm test"] }]);
   });
 
   it("accepts the template forms a Play may use", () => {

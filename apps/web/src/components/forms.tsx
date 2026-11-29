@@ -2,7 +2,7 @@ import { createEffect, createSignal, For, on, Show, type Accessor, type JSX } fr
 import { createStore, unwrap } from "solid-js/store";
 import { Button, Switch, Textarea, TextInput } from "@talelk/newui-atoms";
 import { Select, toast } from "@talelk/newui-molecules";
-import type { AgentFile, InputSpec, PlayFile, Problem, SnapshotManifest, StepSpec, ToolFile } from "@brain/contracts";
+import type { AgentFile, InputSpec, PlayFile, Problem, SnapshotManifest, StepSpec, ToolFile, VerifySpec } from "@brain/contracts";
 import { EFFECT_FLOOR, EFFECTS, effectOf } from "@brain/contracts/effects";
 import { LIMIT_DEFAULTS } from "@brain/contracts/limits";
 import { type ApiFailure, command, useAction, useQuery, type Action } from "../data/api";
@@ -13,7 +13,10 @@ import { agentToml, brainOf, brainToml, paths, playToml, toolToml, type Brain, t
 import { ENGINES, NATIVE_LEVELS, slugify } from "../lib/model";
 import { onGithub, projectNameOf } from "../lib/repo";
 import { CodeEditor } from "./CodeEditor";
-import { Choice, ListField, NumberField, PickMany, Rows } from "./fields";
+import { Choice, LinesField, ListField, NumberField, PickMany, Rows } from "./fields";
+import { OutcomeFields, type OutcomeDraft } from "./Outcome";
+import { linesOf } from "../lib/lines";
+import { VerifyRows } from "./VerifyRows";
 import { Markdown } from "./Markdown";
 import { PushStatus } from "./bits";
 import { Empty, Failure } from "./ui/states";
@@ -242,7 +245,13 @@ export function PlayForm(props: { name: string; initial: PlayFile; isNew: boolea
   const [paused, setPaused] = createSignal(props.initial.trigger?.paused === true);
   const write = useWrite(props.onSaved);
   const agents = (): { label: string; value: string }[] => names(props.snapshot.agents);
-  const file = (): PlayFile => ({ ...unwrap(play), inputs: fromRows(inputs()), trigger: trigger() === "none" ? undefined : trigger() === "schedule" ? { schedule: when(), ...(paused() ? { paused: true } : {}) } : { webhook: when() } });
+  const [outcome, setOutcome] = createSignal<OutcomeDraft>({ acceptance: props.initial.outcome?.acceptance ?? [], constraints: props.initial.outcome?.constraints ?? [], deliverables: props.initial.outcome?.deliverables ?? [] });
+  /** What done means as the file holds it: left out when nothing is written. */
+  const written = (): PlayFile["outcome"] => {
+    const lists = { acceptance: linesOf(outcome().acceptance), constraints: linesOf(outcome().constraints), deliverables: linesOf(outcome().deliverables) };
+    return Object.values(lists).some((list) => list.length > 0) ? lists : undefined;
+  };
+  const file = (): PlayFile => ({ ...unwrap(play), outcome: written(), inputs: fromRows(inputs()), trigger: trigger() === "none" ? undefined : trigger() === "schedule" ? { schedule: when(), ...(paused() ? { paused: true } : {}) } : { webhook: when() } });
   const save = (): void => void write.run([{ path: paths.play(props.name), content: playToml(file()) }], `${props.isNew ? "Add" : "Change"} the Play ${props.name}`);
   const step = (index: number, patch: Partial<StepSpec>): void => setPlay("step", index, patch);
   /** A step's id is made from its agent (`developer`, then `developer-2`) until the person names it. A step already saved keeps its id: other steps and goals refer to it. */
@@ -308,9 +317,10 @@ export function PlayForm(props: { name: string; initial: PlayFile; isNew: boolea
                     <Show when={earlier().length > 0}>
                       <div class="mt-3"><PickMany label={t("play.step.after")} options={earlier().map((id) => ({ value: id, label: id }))} value={current().after} onChange={(after) => step(index, { after })} disabled={props.readOnly} /></div>
                     </Show>
-                    <Disclosure class="mt-3" summary={<span>{t("play.step.more")}{[current().review_by && t("play.step.tag.review", { agent: current().review_by ?? "" }), current().approve && t("play.step.tag.approve"), current().when && t("play.step.tag.when"), current().for_each && t("play.step.tag.forEach"), current().candidates !== undefined && t("play.step.tag.candidates")].filter(Boolean).map((tag) => ` (${tag})`).join("")}</span>}>
+                    <Disclosure class="mt-3" summary={<span>{t("play.step.more")}{[current().verify?.length ? t("play.step.tag.verify") : undefined, current().review_by && t("play.step.tag.review", { agent: current().review_by ?? "" }), current().approve && t("play.step.tag.approve"), current().when && t("play.step.tag.when"), current().for_each && t("play.step.tag.forEach"), current().candidates !== undefined && t("play.step.tag.candidates")].filter(Boolean).map((tag) => ` (${tag})`).join("")}</span>}>
+                      <VerifyRows value={current().verify ?? []} onChange={(verify: VerifySpec[]) => step(index, { verify: verify.length > 0 ? verify : undefined })} snapshot={props.snapshot} disabled={props.readOnly} />
                       <div class="grid gap-4 pt-1 sm:grid-cols-2">
-                        <Select size="md" label={t("play.step.reviewBy")} description={t("play.step.reviewBy.help")} options={[{ label: t("play.step.reviewBy.default"), value: "" }, ...agents().filter((agent) => agent.value !== current().agent)]} value={current().review_by ?? ""} onValueChange={(value) => step(index, { review_by: value || undefined })} disabled={props.readOnly} />
+                        <Select size="md" label={t("play.step.reviewBy")} description={t(current().verify?.length ? "play.step.reviewBy.verified.help" : "play.step.reviewBy.help")} options={[{ label: t(current().verify?.length ? "play.step.reviewBy.verified" : "play.step.reviewBy.default"), value: "" }, ...agents().filter((agent) => agent.value !== current().agent)]} value={current().review_by ?? ""} onValueChange={(value) => step(index, { review_by: value || undefined })} disabled={props.readOnly} />
                         <NumberField label={t("play.step.maxRounds")} min={1} max={10} step={1} value={current().max_rounds} onChange={(value) => step(index, { max_rounds: value ?? LIMIT_DEFAULTS.max_rounds })} disabled={props.readOnly} />
                         <NumberField label={t("play.step.targetScore")} description={t("play.step.targetScore.help")} min={0} max={1} step={0.05} value={current().target_score} onChange={(value) => step(index, { target_score: value })} disabled={props.readOnly} />
                         <TextInput size="md" label={t("play.step.when")} description={t("play.step.when.help")} class="t-code" value={current().when ?? ""} onInput={(event) => step(index, { when: event.currentTarget.value || undefined })} disabled={props.readOnly} />
@@ -328,6 +338,9 @@ export function PlayForm(props: { name: string; initial: PlayFile; isNew: boolea
           </For>
         </ol>
         <Show when={!props.readOnly}><div><Button variant="ghost" size="md" iconLeft="lucide-plus" onClick={() => { const agent = agents()[0]?.value ?? ""; setPlay("step", [...play.step, { ...blankStep(agent), id: unique(slugify(agent) || "step", play.step.length), after: play.step.at(-1)?.id ? [play.step.at(-1)?.id ?? ""] : [] }]); }}>{t("play.step.add")}</Button></div></Show>
+      </Group>
+      <Group title={t("outcome.title")} text={t("play.outcome.text")}>
+        <Disclosure open={props.initial.outcome !== undefined} summary={t("play.outcome.open")}><OutcomeFields value={outcome()} onChange={setOutcome} disabled={props.readOnly} /></Disclosure>
       </Group>
       <Group title={t("play.inputs")} text={t("play.inputs.text")}>
         <InputRows label={t("play.inputs")} rows={inputs()} onChange={setInputs} readOnly={props.readOnly} />
@@ -388,8 +401,9 @@ export function ProjectsForm(props: { snapshot: SnapshotManifest; readOnly: bool
                 <TextInput size="md" class="t-code" label={t("field.name")} placeholder={projectNameOf(project().repo)} value={project().name} onInput={(event) => change({ ...project(), name: event.currentTarget.value })} required disabled={props.readOnly} />
                 <TextInput size="md" class="t-code" label={t("projects.branch")} value={project().branch} onInput={(event) => change({ ...project(), branch: event.currentTarget.value })} required disabled={props.readOnly} />
                 <SecretField label={t("projects.credential")} description={t("projects.credential.help")} value={project().credential} onChange={(credential) => change({ ...project(), credential })} disabled={props.readOnly} />
-                <TextInput size="md" class="t-code" label={t("projects.setup")} description={t("projects.setup.help")} placeholder="pnpm install --frozen-lockfile" value={project().setup ?? ""} onInput={(event) => change({ ...project(), setup: event.currentTarget.value || undefined })} disabled={props.readOnly} />
+                <TextInput size="md" class="t-code" dir="ltr" label={t("projects.setup")} description={t("projects.setup.help")} placeholder="pnpm install --frozen-lockfile" value={project().setup ?? ""} onInput={(event) => change({ ...project(), setup: event.currentTarget.value || undefined })} disabled={props.readOnly} />
               </div>
+              <LinesField label={t("projects.verify")} description={t("projects.verify.help")} placeholder="pnpm test" rows={2} code value={project().verify ?? []} onChange={(verify) => change({ ...project(), verify: verify.length > 0 ? verify : undefined })} disabled={props.readOnly} />
               <NetworkField label={t("projects.network")} placeholder="registry.npmjs.org" value={project().network} onChange={(network) => change({ ...project(), network })} disabled={props.readOnly} />
             </Disclosure>
           </div>

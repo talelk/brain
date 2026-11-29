@@ -176,7 +176,7 @@ function Pill(props: { run: QueueRun; samples: readonly number[]; now: number; e
               <svg viewBox="0 0 24 24" class="size-5" fill="none" stroke={tone()} stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={props.ending === "failed" ? "M7 7l10 10M17 7L7 17" : props.ending === "stopped" ? "M8 8h8v8H8z" : props.ending === "done" ? "M5 12.5l4.5 4.5L19 7.5" : "M12 12h.01"} pathLength="1" class="live-check" /></svg>
             </Show>
           </Ring>
-          <span class="absolute -bottom-0.5 -end-0.5 grid size-5 place-items-center rounded-full border border-rule-2 bg-sheet text-ink-2" aria-hidden="true"><Icon name={kindIcon(run().kind)} class="size-3" /></span>
+          <span class="absolute -bottom-0.5 -end-0.5 grid size-5 place-items-center rounded-full border border-rule-2 bg-sheet text-ink-2" aria-hidden="true"><Icon name={run().verify ? "lucide-terminal" : kindIcon(run().kind)} class="size-3" /></span>
         </span>
         <div class="min-w-0 flex-1">
           <p class="flex items-center gap-1.5 truncate t-text font-medium text-ink"><bdi>{run().agent}</bdi><span class="t-meta font-normal text-ink-3 tabular-nums">· <bdi>{props.ending ? t(`state.${props.ending}`) : run().startedAt ? duration(elapsed()) : "…"}</bdi></span></p>

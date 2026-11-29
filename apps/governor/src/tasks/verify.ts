@@ -1,7 +1,7 @@
-import { deliverableName, keptAs, type JsonValue, type VerificationRow, type VerifyItem, type VerifySpec } from "@brain/contracts";
+import { deliverableName, keptAs, type VerificationRow, type VerifyItem, type VerifySpec } from "@brain/contracts";
 import type { Gov } from "../dispatch";
 import { manifestOf } from "../workspace/store";
-import { renderGoal, type Scope } from "./decide";
+import { fillInput, renderGoal } from "./decide";
 import { payloadOf, scopeOf, stepOf, type AttemptRow, type TaskRow } from "./store";
 
 /**
@@ -10,13 +10,6 @@ import { payloadOf, scopeOf, stepOf, type AttemptRow, type TaskRow } from "./sto
  * read tool are run by a runner, in a check attempt that calls no model.
  */
 export interface Verification { readonly files: readonly VerificationRow[]; readonly items: readonly VerifyItem[] }
-
-/** A tool's input with the values of the Play filled into its text. */
-const filled = (value: JsonValue, scope: Scope): JsonValue =>
-  typeof value === "string" ? renderGoal(value, scope)
-    : Array.isArray(value) ? value.map((one) => filled(one as JsonValue, scope))
-      : value !== null && typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([key, one]) => [key, filled(one as JsonValue, scope)]))
-        : value;
 
 /** The projects the work of a task, for one candidate, has changed: in any of its attempts, and still different from where the goal began. */
 function changedProjects(gov: Gov, task: TaskRow, work: AttemptRow): ReadonlySet<string> {
@@ -42,7 +35,7 @@ export function verificationOf(gov: Gov, task: TaskRow, work: AttemptRow): Verif
       const name = deliverableName(renderGoal(entry.file, scope));
       files.push({ kind: "file", name, pass: keptAs(name, kept) !== undefined });
     } else if (entry.command !== undefined) command(entry.command, entry.project);
-    else if (entry.tool !== undefined) items.push({ kind: "tool", name: entry.tool, tool: entry.tool, input: filled(entry.with ?? {}, scope), ...(entry.expect === undefined ? {} : { expect: entry.expect }) });
+    else if (entry.tool !== undefined) items.push({ kind: "tool", name: entry.tool, tool: entry.tool, input: fillInput(entry.with ?? {}, scope), ...(entry.expect === undefined ? {} : { expect: entry.expect }) });
   }
   const changed = changedProjects(gov, task, work);
   for (const project of manifest.projects) if (changed.has(project.name)) for (const line of project.verify ?? []) command(line, project.name);

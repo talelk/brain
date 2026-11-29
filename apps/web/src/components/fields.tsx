@@ -1,6 +1,7 @@
 import { For, Show, type Accessor, type JSX } from "solid-js";
-import { Button, Checkbox, TextInput } from "@talelk/newui-atoms";
+import { Button, Checkbox, Textarea, TextInput } from "@talelk/newui-atoms";
 import { t } from "../i18n";
+import { typedLines } from "../lib/lines";
 
 /** The form controls the workspace forms share, on top of the design system's inputs. */
 
@@ -8,6 +9,12 @@ import { t } from "../i18n";
 export function ListField(props: { label: string; description?: string; value: readonly string[]; onChange: (value: string[]) => void; placeholder?: string; disabled?: boolean }): JSX.Element {
   return <TextInput size="md" label={props.label} description={props.description} placeholder={props.placeholder} disabled={props.disabled} value={props.value.join(", ")}
     onChange={(event) => props.onChange(event.currentTarget.value.split(",").map((part) => part.trim()).filter((part) => part !== ""))} />;
+}
+
+/** Entries typed one on a line. What is typed is kept as it is; whoever saves it drops the blank lines. */
+export function LinesField(props: { label: string; description?: string; value: readonly string[]; onChange: (value: string[]) => void; placeholder?: string; rows?: number; /** The entries are names or commands: set as code, left to right. */ code?: boolean; disabled?: boolean }): JSX.Element {
+  return <Textarea size="md" label={props.label} description={props.description} placeholder={props.placeholder} rows={Math.max(props.rows ?? 3, props.value.length)} disabled={props.disabled} dir={props.code ? "ltr" : "auto"} class={props.code ? "t-code" : undefined}
+    value={props.value.join("\n")} onInput={(event) => props.onChange(typedLines(event.currentTarget.value))} />;
 }
 
 export function NumberField(props: { label: string; description?: string; value: number | undefined; onChange: (value: number | undefined) => void; min?: number; max?: number; step?: number; disabled?: boolean }): JSX.Element {

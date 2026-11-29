@@ -23,7 +23,8 @@ function line(goal: OverviewGoal, needs: readonly OverviewNeed[]): string {
   }
   if (doing?.kind === "running") {
     const step = titleOf({ title: doing.title, stepId: doing.stepId });
-    return t(step === goal.title ? `home.doing.${doing.attempt}` : `home.doing.${doing.attempt}.step`, { agent: doing.agent, step });
+    const kind = doing.verify ? "verify" : doing.attempt;
+    return t(step === goal.title ? `home.doing.${kind}` : `home.doing.${kind}.step`, { agent: doing.agent, step });
   }
   if (doing) return doing.text;
   if (goal.paused) return t("home.goal.paused");

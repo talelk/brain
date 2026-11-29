@@ -78,7 +78,7 @@ function homeGoals(db: Db, ids: readonly string[], now: number): OverviewGoal[] 
   /** The first row of each goal in the order the query gives them. */
   const first = <T extends { root: string }>(list: readonly T[]): Map<string, T> => new Map([...list].reverse().map((row) => [row.root, row]));
   const needs = first(rows<{ root: string; id: string; needs_json: string }>(db, `SELECT root_id AS root, id, needs_json FROM tasks WHERE root_id ${inChosen} AND state='needs_you' AND needs_json IS NOT NULL ORDER BY updated_at_ms, rowid`, wanted));
-  const running = first(rows<{ root: string; agent: string; kind: AttemptKind; title: string; step_id: string | null }>(db, `SELECT t.root_id AS root, a.agent, a.kind, t.title, t.step_id FROM tasks t JOIN attempts a ON a.task_id = t.id WHERE t.root_id ${inChosen} AND a.state='running' ORDER BY a.started_at_ms DESC, a.rowid DESC`, wanted));
+  const running = first(rows<{ root: string; agent: string; kind: AttemptKind; verifies: number; title: string; step_id: string | null }>(db, `SELECT t.root_id AS root, a.agent, a.kind, json_type(a.payload_json, '$.verify') IS NOT NULL AS verifies, t.title, t.step_id FROM tasks t JOIN attempts a ON a.task_id = t.id WHERE t.root_id ${inChosen} AND a.state='running' ORDER BY a.started_at_ms DESC, a.rowid DESC`, wanted));
   const done = JSON.stringify(chosen.filter((id) => summary.get(id)?.state === "done"));
   const failed = JSON.stringify(chosen.filter((id) => summary.get(id)?.state === "failed"));
   // What came back: the goal's own result, else that of the task of it that finished last.
@@ -96,7 +96,7 @@ function homeGoals(db: Db, ids: readonly string[], now: number): OverviewGoal[] 
     const why = failures.get(id);
     const doing: OverviewDoing | null =
       need ? { kind: "needs", taskId: need.id, need: json<TaskNeed>(need.needs_json) as TaskNeed } :
-      run ? { kind: "running", agent: run.agent, attempt: run.kind, title: run.title, stepId: run.step_id } :
+      run ? { kind: "running", agent: run.agent, attempt: run.kind, ...(run.verifies === 1 ? { verify: true as const } : {}), title: run.title, stepId: run.step_id } :
       came ? { kind: "result", text: firstLine(came.result) } :
       why ? { kind: "failure", text: firstLine((json<AttemptFailure>(why.failure_json) as AttemptFailure).detail) } : null;
     return [{

@@ -53,6 +53,17 @@ export function renderGoal(template: string, scope: Scope, keepSteps = false): s
   return renderTemplate(template, (ref) => (keepSteps && ref.kind === "step" ? `{{steps.${[ref.step, "result", ...ref.path].join(".")}}}` : resolveRef(ref, scope)));
 }
 
+/** A tool's input with the values of a Play filled into its texts: a text that is one placeholder and nothing else becomes the value itself, of its own type. */
+export function fillInput(value: JsonValue, scope: Scope): JsonValue {
+  if (typeof value === "string") {
+    const alone = /^\{\{([^{}]*)\}\}$/u.exec(value);
+    const ref = alone ? parseRef(alone[1] ?? "") : undefined;
+    return ref ? (resolveRef(ref, scope) ?? "") : renderGoal(value, scope);
+  }
+  if (Array.isArray(value)) return value.map((one) => fillInput(one as JsonValue, scope));
+  return value !== null && typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([key, one]) => [key, fillInput(one as JsonValue, scope)])) : value;
+}
+
 /** Whether a step's `when` holds. A left side that does not resolve makes `==` false and `!=` true. */
 export function whenHolds(expression: string, scope: Scope): boolean {
   const when = parseWhen(expression);

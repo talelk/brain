@@ -1127,6 +1127,15 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   sessions and sign-in log) and **Profile** (`/profile`, from the account menu). Lists of records are `ui/Table.tsx`: a
   table, and on a phone one block for each row.
 
+**What done means** (`components/Outcome.tsx`, from `task.get.outcome`): on a goal's page, and with the plan in the
+decision that confirms it, each criterion with its state (icon and word) and the check's evidence, the deliverables with
+a link to each file saved, the constraints and what the check could not settle; a member of a goal that has not ended
+edits it as three lists, one entry on a line (`task.edit`). A goal that needs a person for its check lists what accepting
+would waive, with **Accept as it is** and **Plan what is missing** (`GoalVerdict` in `Decision.tsx`). A check Brain made
+by code shows its rows (`components/Verifications.tsx`: file, command or tool, passed or failed, the exit code and the
+output closed unless it failed). The Play form writes `[outcome]` and each step's `verify` (`VerifyRows.tsx`), the
+project form its `verify` commands, and a pack import lists the commands its Plays run.
+
 Wave 1's pieces: while a task's work is queued, offered or running, the Task page says when it was last saved
 (`components/SavedProgress.tsx`, from `attempts[].savepointAt`); a task that holds no runner says "Waiting, no runner in
 use" and what lets it go on (`components/Waiting.tsx`); a goal with limits shows each with what is used
@@ -1193,6 +1202,10 @@ platform administrator, and Health's Add a runner takes the domains of the token
 - `tests/core/effects.test.ts` holds unknown calls, their settling, operation ids, replays and the tool keys against the
   scripted runner, `tests/core/causes.test.ts` each recovery through the Governor, `tests/runner/effects.test.ts` what the
   runner reports, the refused events and merge conflicts.
+- `tests/core/outcome.test.ts` holds what done means and the check of a goal (who says it, follow-up plans, waivers),
+  `tests/core/verification.test.ts` a step's and a project's verification against the scripted runner,
+  `tests/runner/verify.test.ts` what a runner runs for it, and a case of `tests/e2e/runner.test.ts` real commands through
+  the runner.
 - `tests/core/boundaries.test.ts`: no network unless granted, the effect floor (a lower copy waits for approval, on an
   older snapshot too), trust-domain placement and its guard, and what a fix never changes.
 - `tests/runner`: the runner on its own (engines, working copies and the git store, tool calls and approval waits, the MCP

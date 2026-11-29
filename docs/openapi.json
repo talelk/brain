@@ -2907,6 +2907,9 @@
                   "attempt": {
                     "$ref": "#/components/schemas/AttemptKind"
                   },
+                  "verify": {
+                    "const": true
+                  },
                   "title": {
                     "type": "string"
                   },
@@ -4041,6 +4044,9 @@
           "kind": {
             "$ref": "#/components/schemas/AttemptKind"
           },
+          "verify": {
+            "const": true
+          },
           "priority": {
             "type": "string",
             "enum": [
@@ -4124,6 +4130,9 @@
           },
           "kind": {
             "$ref": "#/components/schemas/AttemptKind"
+          },
+          "verify": {
+            "const": true
           },
           "workspaceSlug": {
             "type": "string"

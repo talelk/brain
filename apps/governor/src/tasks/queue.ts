@@ -128,6 +128,8 @@ export function blockOf(gov: Gov, entry: Entry, at: Standing): Wait | null {
 
 // --- what a person sees ---
 
+const verifies = (attempt: AttemptRow): { verify?: true } => (payloadOf(attempt).verify ? { verify: true } : {});
+
 const median = (values: readonly number[]): number => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] as number;
 const SAMPLES = 3;
 
@@ -239,7 +241,7 @@ export function queueOf(gov: Gov, user: User, only?: string): Queue {
     const { entry } = placedItem;
     return {
       taskId: entry.task.id, rootId: entry.task.root_id, title: entry.task.title, goalTitle: (titles.get(entry.task.root_id) as { goal: string }).goal, workspaceId: workspace.id, workspaceSlug: workspace.slug, workspaceName: workspace.name,
-      agent: entry.attempt.agent, kind: entry.attempt.kind, priority: entry.steer.priority, paused: entry.steer.paused, rank: placedItem.rank, since: entry.attempt.created_at_ms, wait: placedItem.wait, startsAt: placedItem.startsAt,
+      agent: entry.attempt.agent, kind: entry.attempt.kind, ...verifies(entry.attempt), priority: entry.steer.priority, paused: entry.steer.paused, rank: placedItem.rank, since: entry.attempt.created_at_ms, wait: placedItem.wait, startsAt: placedItem.startsAt,
       canSteer: roleAtLeast(workspace.role, "member"),
     };
   };
@@ -283,7 +285,7 @@ export function queueOf(gov: Gov, user: User, only?: string): Queue {
     const workspace = seen(row.workspace_id);
     if (!workspace) { lane.hidden += 1; continue; }
     running += 1;
-    lane.runs.push({ doing: doingOf(db, row.id), attemptId: row.id, taskId: row.task_id, rootId: row.root_id, title: row.title, goalTitle: row.goal_title, agent: row.agent, kind: row.kind, workspaceSlug: workspace.slug, workspaceName: workspace.name, startedAt: row.started_at_ms, tokens: row.tokens, microUsd: row.micro });
+    lane.runs.push({ doing: doingOf(db, row.id), attemptId: row.id, taskId: row.task_id, rootId: row.root_id, title: row.title, goalTitle: row.goal_title, agent: row.agent, kind: row.kind, ...verifies(row), workspaceSlug: workspace.slug, workspaceName: workspace.name, startedAt: row.started_at_ms, tokens: row.tokens, microUsd: row.micro });
   }
   const lane = (id: string) => lanes.get(id) ?? { runs: [] as QueueRun[], hidden: 0 };
   const shownRunners: QueueRunner[] = runners.map((runner) => ({

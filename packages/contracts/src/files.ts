@@ -3,7 +3,7 @@ import { isCron } from "./cron";
 import { EFFECTS } from "./effects";
 import { BUNDLED_ENGINES, MODEL_PROVIDERS } from "./engines";
 import { DURATION, LIMIT_DEFAULTS } from "./limits";
-import { OutcomeInput } from "./outcome";
+import { MAX_CRITERIA, MAX_OUTCOME_LINES, OUTCOME_LINE_CHARS } from "./outcome";
 import type { Digest, JsonValue } from "./protocol";
 import { isSlug, SLUG } from "./slug";
 import type { ConceptFacts } from "./okf";
@@ -104,6 +104,16 @@ export function fieldSchema(fields: Readonly<Record<string, InputSpec>>, kind: "
   }
   return { type: "object", properties, required: names.filter((name) => fields[name]?.required), ...(kind === "inputs" ? { additionalProperties: false } : {}) };
 }
+
+// --- what done means ---
+
+const outcomeLines = (max: number) => z.array(z.string().trim().min(1).max(OUTCOME_LINE_CHARS)).max(max).default([]);
+const outcomeShape = { acceptance: outcomeLines(MAX_CRITERIA), constraints: outcomeLines(MAX_OUTCOME_LINES), deliverables: outcomeLines(MAX_OUTCOME_LINES) };
+/** An outcome as a person, a Play or the planner writes it: plain lines (outcome.ts). */
+export const OutcomeInput = z.strictObject(outcomeShape);
+export type OutcomeInput = z.infer<typeof OutcomeInput>;
+/** The planner's answer is read leniently: a key Brain does not know is left out. */
+export const PlannedOutcome = z.object(outcomeShape);
 
 // --- verification: of a Play step, and of a project ---
 

@@ -81,6 +81,14 @@ function ImportPack(props: { onImported: () => void; onRelease: (name: string) =
                 )}
               </For>
             </ul>
+            <Show when={pack().commands.length > 0}>
+              <div>
+                <p class="t-text text-ink-2">{t("packs.import.commands")}</p>
+                <ul class="mt-1 flex flex-col gap-1">
+                  <For each={pack().commands}>{(entry) => <li class="flex flex-wrap items-baseline gap-x-2 t-text text-ink-2"><span class="code-ltr text-ink">{entry.play}</span><code class="t-code code-ltr min-w-0 break-all rounded-control bg-wash px-1.5 text-ink" dir="ltr">{entry.command}</code></li>}</For>
+                </ul>
+              </div>
+            </Show>
             <div><Button variant="solid" theme="blue" size="md" loading={props.releasing} disabled={props.released(pack().name)} onClick={() => props.onRelease(pack().name)}>{t("packs.release.named", { name: pack().name })}</Button></div>
           </section>
         )}

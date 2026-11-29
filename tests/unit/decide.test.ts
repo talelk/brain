@@ -1,7 +1,7 @@
 import { expectHolds, MAX_ATTEMPTS, MAX_SLICES, parseExpect, type TaskNeed } from "@brain/contracts";
 import { describe, expect, it } from "vitest";
 import {
-  afterCheck, afterPersonCheck, afterWork, repeats, judgeGoal, passes, readRows, unchanged, verificationFindings, backoffMs, checkerOf, doers, forEachItems, groupOutcome, promote, readJudgement, readPlan, readVerdict, blockedReason, claimedFiles, missingMemory, unkeptClaim, renderGoal, resultObject, recoveryOf, whenHolds,
+  afterCheck, afterPersonCheck, afterWork, repeats, fillInput, judgeGoal, passes, readRows, unchanged, verificationFindings, backoffMs, checkerOf, doers, forEachItems, groupOutcome, promote, readJudgement, readPlan, readVerdict, blockedReason, claimedFiles, missingMemory, unkeptClaim, renderGoal, resultObject, recoveryOf, whenHolds,
   type Scope, type StepSettings, type WorkFacts,
 } from "../../apps/governor/src/tasks/decide";
 
@@ -293,6 +293,9 @@ describe("what Brain verifies by running", () => {
     expect(unchanged(findings, findings)).toBe(true);
     expect(unchanged(findings, findings.replace("1 failed", "2 failed"))).toBe(false);
     expect(verificationFindings([{ kind: "file", name: "a.md", pass: true }])).toBe("Verified: the file a.md was kept.");
+  });
+  it("fills a Play's values into a tool's input, a lone placeholder keeping the value's own type", () => {
+    expect(fillInput({ url: "https://x.test/{{issue}}", number: "{{delivery.pull_request.number}}", list: ["{{item}}", 3], none: "{{nope}}" }, scope)).toEqual({ url: "https://x.test/Login fails", number: 7, list: [{ title: "a" }, 3], none: "" });
   });
   it("reads a tool's expect against its result", () => {
     expect(expectHolds("result.ok == true", { ok: true })).toBe(true);

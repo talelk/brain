@@ -712,7 +712,8 @@ a person at once. When all of it passes and the step names no `review_by`, that 
 check: no model checks it. With `review_by`, the reviewer is told what was verified and judges
 the rest. Every such check is recorded as Brain's, never as the agent whose work or sandbox it
 was. A verification calls no model, so it waits for no budget; its time counts as a goal's active
-time. A runner that cannot run commands in a sandbox does not take one.
+time. Commands wait for a runner that offers `native-tools` and one of the agent's engines, and a
+tool for a runner that has what it needs; commands never run outside a sandbox.
 
 ## Long work
 
@@ -914,6 +915,10 @@ of Work, reached from it and from search; **Insights** also shows today and the 
 what runs and waits, spend against the daily caps, and each workspace. Search (Cmd-K or Ctrl-K) starts a goal, opens the
 Inbox, goes to any page or workspace, and finds goals of every workspace by the words of their
 title or text.
+
+A goal's page says **what done means** for it, with what its checks found of each criterion and
+the files it must leave, and takes a change while the goal has not ended; the plan waiting to be
+confirmed shows it with the plan. A check Brain made by code lists what it looked up and ran.
 
 A state is always said with an icon and a word. Orange means that something needs the person and
 nothing else; green means verified and nothing else. A screen shows plain words and one main action

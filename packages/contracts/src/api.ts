@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { AuditVerifyResult } from "./audit-chain";
-import { isSlug, MAX_FILE_BYTES, networkHost, PLATFORM_KINDS, type PlatformKind, type Language, type PlayFile, type Problem, type SnapshotManifest, packRef, isRemoteAddress } from "./files";
-import { OutcomeInput, type TaskOutcome, type VerificationRow } from "./outcome";
+import { isSlug, MAX_FILE_BYTES, networkHost, PLATFORM_KINDS, type PlatformKind, type Language, type PlayFile, type Problem, type SnapshotManifest, packRef, isRemoteAddress, OutcomeInput } from "./files";
+import type { TaskOutcome, VerificationRow } from "./outcome";
 import type { PackExtension } from "./plugin";
 import { PRIORITIES, type GoalLimitName, type LimitName, type Priority } from "./limits";
 import type { ApprovalState, AttemptEvent, AttemptFailure, AttemptKind, Digest, Effect, FailureCause, JsonValue, RunnerCapability, ToolOutcome, YieldReason } from "./protocol";
@@ -418,6 +418,8 @@ export interface QueueItem {
   readonly workspaceName: string;
   readonly agent: string | null;
   readonly kind: AttemptKind;
+  /** A check that runs verifications, with no model. */
+  readonly verify?: true;
   readonly priority: Priority;
   readonly paused: boolean;
   readonly rank: number | null;
@@ -437,6 +439,7 @@ export interface QueueRun {
   readonly goalTitle: string;
   readonly agent: string;
   readonly kind: AttemptKind;
+  readonly verify?: true;
   readonly workspaceSlug: string;
   readonly workspaceName: string;
   readonly startedAt: number | null;
@@ -607,7 +610,7 @@ export type OverviewDoing =
   /** The task of it that has waited longest for a person, and what it waits for. */
   | { readonly kind: "needs"; readonly taskId: string; readonly need: TaskNeed }
   /** The attempt of it that started last and still runs. */
-  | { readonly kind: "running"; readonly agent: string; readonly attempt: AttemptKind; readonly title: string; readonly stepId: string | null }
+  | { readonly kind: "running"; readonly agent: string; readonly attempt: AttemptKind; /** The check runs verifications, with no model. */ readonly verify?: true; readonly title: string; readonly stepId: string | null }
   /** The first line of what came back, or of why it failed (200 characters at most). */
   | { readonly kind: "result" | "failure"; readonly text: string };
 /** A goal as Home shows it: one that waits for a person, one under way, or one that ended in the last 48 hours. */

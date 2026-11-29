@@ -1,14 +1,14 @@
-import { z } from "zod";
 import type { Digest, JsonValue } from "./protocol";
 
 /**
  * The outcome of a goal, what must be true when it is done (docs/model.md, "What done means"), and what Brain records when it proves work with
- * code instead of a model (docs/model.md, "Verification").
+ * code instead of a model (docs/model.md, "Verification"). The web app imports it: it takes no library (the schemas are in files.ts).
  */
 
 /** The most acceptance criteria an outcome has. */
 export const MAX_CRITERIA = 12;
-const MAX_LINES = 20;
+/** The most constraints, and the most deliverables. */
+export const MAX_OUTCOME_LINES = 20;
 export const OUTCOME_LINE_CHARS = 500;
 /** How much of the end of a command's output, or of a tool's answer, a verification keeps. */
 export const VERIFY_TAIL_CHARS = 2000;
@@ -16,14 +16,6 @@ export const VERIFY_TAIL_CHARS = 2000;
 export interface Criterion { readonly id: string; readonly text: string }
 /** What must be true when a goal is done: the criteria it is judged by, what holds while it is worked on, and the files it leaves in `/out`. */
 export interface Outcome { readonly acceptance: readonly Criterion[]; readonly constraints: readonly string[]; readonly deliverables: readonly string[] }
-
-const lines = (max: number) => z.array(z.string().trim().min(1).max(OUTCOME_LINE_CHARS)).max(max).default([]);
-const shape = { acceptance: lines(MAX_CRITERIA), constraints: lines(MAX_LINES), deliverables: lines(MAX_LINES) };
-/** An outcome as a person, a Play or the planner writes it: plain lines. */
-export const OutcomeInput = z.strictObject(shape);
-export type OutcomeInput = z.infer<typeof OutcomeInput>;
-/** The planner's answer is read leniently: a key Brain does not know is left out. */
-export const PlannedOutcome = z.object(shape);
 
 /** A deliverable's name among the files an attempt keeps: its path under `/out`, however it was written. */
 export const deliverableName = (path: string): string => path.trim().replace(/^(?:\.\/|\/out\/|out\/)+/u, "").replace(/\/+$/u, "");
@@ -40,8 +32,8 @@ const once = (values: readonly string[]): string[] => [...new Set(values.map((va
 export function outcomeOf(input: { readonly acceptance?: readonly string[] | undefined; readonly constraints?: readonly string[] | undefined; readonly deliverables?: readonly string[] | undefined }): Outcome {
   return {
     acceptance: once(input.acceptance ?? []).slice(0, MAX_CRITERIA).map((text, index) => ({ id: `c${index + 1}`, text })),
-    constraints: once(input.constraints ?? []).slice(0, MAX_LINES),
-    deliverables: once((input.deliverables ?? []).map(deliverableName)).slice(0, MAX_LINES),
+    constraints: once(input.constraints ?? []).slice(0, MAX_OUTCOME_LINES),
+    deliverables: once((input.deliverables ?? []).map(deliverableName)).slice(0, MAX_OUTCOME_LINES),
   };
 }
 export const isEmptyOutcome = (outcome: Outcome): boolean => outcome.acceptance.length === 0 && outcome.constraints.length === 0 && outcome.deliverables.length === 0;

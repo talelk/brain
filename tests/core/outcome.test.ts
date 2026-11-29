@@ -187,6 +187,22 @@ describe("the check of a whole goal", () => {
     expect(await task(taskId)).toMatchObject({ state: "done", outcome: { waived: false, acceptance: [{ state: "met" }] } });
   });
 
+  it("is stopped and made again when what done means changes while it runs", async () => {
+    driver.script({ analyst: () => report, checker: checker(answer({ c1: "met" })) });
+    const taskId = await start();
+    await driver.step();
+    await driver.step();
+    const old = (await driver.claim()) as JobOffer;
+    expect(old.task.goalCheck).toBe(true);
+    await driver.ack(old);
+    await member.command("task.edit", { workspaceId, taskId, changes: [{ op: "outcome", outcome: { acceptance: ["The cause is named"] } }] });
+    expect((await driver.heartbeat([old.attemptId])).stop).toEqual([old.attemptId]);
+    await expect(driver.complete(old, answer({ c1: "met", c2: "met" }))).resolves.toMatchObject({ ok: false });
+    const [again] = await driver.drain();
+    expect(again?.context.outcome?.acceptance).toEqual([{ id: "c1", text: "The cause is named" }]);
+    expect(await task(taskId)).toMatchObject({ state: "done", outcome: { acceptance: [{ text: "The cause is named", state: "met" }] } });
+  });
+
   it("with deliverables alone is Brain's check and calls no model", async () => {
     driver.script({ analyst: () => report, checker: checker() });
     const { taskId } = await member.command("task.create", { workspaceId, play: "plain", outcome: { deliverables: ["diagnosis.md"] } });

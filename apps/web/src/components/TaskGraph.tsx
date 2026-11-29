@@ -61,6 +61,9 @@ const HANG_H = 17;
 /** A check or approval line takes a second line when its words are long: the box is as tall as what hangs under it. */
 const hangHeight = (hang: Hang): number => (hang.text.length > 27 ? 2 * HANG_H - 2 : HANG_H);
 const NODE_H = 74;
+/** The room under the last line that hangs, and the box's own edges. */
+const HANGS_END = 8;
+const nodeHeight = (hung: readonly Hang[]): number => NODE_H + (hung.length > 0 ? HANGS_END : 0) + hung.reduce((sum, hang) => sum + hangHeight(hang), 0);
 
 export function TaskGraph(props: { record: Task; order?: readonly string[]; selected: string; onSelect: (id: string) => void }): JSX.Element {
   const tasks = createMemo((): TaskSummary[] => {
@@ -77,7 +80,7 @@ export function TaskGraph(props: { record: Task; order?: readonly string[]; sele
     const from = sub.parentId === props.record.id && waits.length > 0 ? waits : [...parent, ...waits];
     return [...new Set(from)].map((id) => ({ from: id, to: sub.id }));
   }));
-  const shape = createMemo(() => layout(tasks().map((task) => ({ id: task.id, h: NODE_H + mine(task.id).reduce((sum, hang) => sum + hangHeight(hang), 0) })), links()));
+  const shape = createMemo(() => layout(tasks().map((task) => ({ id: task.id, h: nodeHeight(mine(task.id)) })), links()));
   const byId = (id: string): TaskSummary => tasks().find((task) => task.id === id) as TaskSummary;
   let scroller: HTMLDivElement | undefined;
   /** The selected node is brought into view inside the graph, which scrolls sideways when it is wider than its pane. */

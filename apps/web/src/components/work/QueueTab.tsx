@@ -128,7 +128,7 @@ function Row(props: { item: QueueItem; shared: boolean }): JSX.Element {
         <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           {/* The whole row opens the task; its controls lie above the link. */}
           <A href={`/w/${item().workspaceSlug}/tasks/${item().rootId}?link=${item().taskId}`} class="page-start truncate t-text font-medium text-ink after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent" dir="auto">{item().goalTitle}</A>
-          <Badge theme="gray" size="sm" label={t(`queue.kind.${item().kind}`)} />
+          <Badge theme="gray" size="sm" label={t(`queue.kind.${item().verify ? "verify" : item().kind}`)} />
           <Show when={item().priority !== "normal"}><Badge theme={item().priority === "high" ? "blue" : "gray"} size="sm" label={t(`queue.priority.${item().priority}`)} /></Show>
           <Show when={item().paused}><Badge theme="gray" size="sm" prefix={<Icon name="lucide-pause" class="size-3" />} label={t("state.paused")} /></Show>
         </div>

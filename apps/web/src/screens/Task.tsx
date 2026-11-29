@@ -16,6 +16,8 @@ import { Evidence } from "../components/Evidence";
 import { Markdown } from "../components/Markdown";
 import { PlanEditor } from "../components/PlanEditor";
 import { DecisionCard } from "../components/Decision";
+import { OutcomePanel } from "../components/Outcome";
+import { Verifications } from "../components/Verifications";
 import { Page } from "../components/ui/Page";
 import { Tabs } from "../components/ui/Tabs";
 import { done } from "../components/ui/toast";
@@ -48,16 +50,18 @@ function Needs(props: { task: Task; onSelect: (id: string) => void; onOrder: (id
   );
 }
 
-function CheckRow(props: { check: Check }): JSX.Element {
+function CheckRow(props: { check: Check; /** It judged the goal as a whole against what done means. */ whole: boolean }): JSX.Element {
   return (
     <li class="border-b border-rule py-3 last:border-b-0">
       <p class="flex flex-wrap items-center gap-x-2 t-text">
         <span class={`inline-flex items-center gap-1.5 font-semibold ${props.check.pass ? "text-ok" : "text-bad"}`}><Icon name={props.check.pass ? "lucide-badge-check" : "lucide-undo-2"} />{props.check.pass ? t("check.passed") : t("check.sentBack")}</span>
-        <span class="text-ink-2">{t(props.check.by.kind === "agent" ? "check.byAgent" : "check.byPerson", { name: props.check.by.name, round: props.check.round })}</span>
-        <Show when={props.check.score !== null}><span class="text-ink-2">{t("check.score", { score: Math.round((props.check.score ?? 0) * 100) })}</span></Show>
+        <span class="text-ink-2">{t(props.check.by.id === "brain" ? "check.byBrain" : props.check.by.kind === "agent" ? "check.byAgent" : "check.byPerson", { name: props.check.by.name, round: props.check.round })}</span>
+        <Show when={props.whole}><span class="rounded-full border border-rule-2 px-2 t-meta font-medium text-ink-2">{t("check.whole")}</span></Show>
+        <Show when={props.check.score !== null && props.check.by.id !== "brain"}><span class="text-ink-2">{t("check.score", { score: Math.round((props.check.score ?? 0) * 100) })}</span></Show>
         <span class="ms-auto t-meta text-ink-3">{dateTime(props.check.at)}</span>
       </p>
-      <Show when={props.check.findings}><Markdown text={props.check.findings} class="mt-2" /></Show>
+      {/* The findings of a check that ran something say what its rows say. */}
+      <Show when={props.check.verification} fallback={<Show when={props.check.findings}><Markdown text={props.check.findings} class="mt-2" /></Show>}>{(rows) => <Verifications rows={rows()} />}</Show>
     </li>
   );
 }
@@ -94,6 +98,9 @@ function Detail(props: { task: Task; isGoal: boolean; onSelect: (id: string) => 
   const children = (): TaskSummary[] => (props.isGoal ? [] : task().subtasks.filter((sub) => sub.parentId === task().id));
   const unstarted = (): boolean => props.isGoal && task().needs?.kind !== "confirm-plan" && task().subtasks.some((sub) => sub.parentId === task().id && (sub.state === "waiting" || sub.state === "ready"));
   const skipped = (): boolean => task().state === "done" && task().result === "skipped";
+  /** What done means is said of a goal whose work is that of its sub-tasks; a plan that waits to be confirmed shows it with the plan. */
+  const outcomeEditable = (): boolean => open() && task().agent === null && place.can("member");
+  const outcomeShown = (): boolean => props.isGoal && task().parentId === null && task().needs?.kind !== "confirm-plan" && (task().outcome !== null || (outcomeEditable() && task().heals === undefined));
   return (
     <article aria-label={task().title}>
       <DetailHeader class="mb-5" headingLevel={2} title={<bdi>{props.isGoal ? t("graph.goal") : titleOf(task())}</bdi>}
@@ -124,6 +131,11 @@ function Detail(props: { task: Task; isGoal: boolean; onSelect: (id: string) => 
       }>
         <Part title={t("task.goal")}><Markdown text={task().goal} /></Part>
       </Show>
+      <Show when={outcomeShown()}>
+        <Part title={t("outcome.title")}>
+          <Show when={task().outcome} fallback={<Disclosure summary={t("outcome.open")}><OutcomePanel task={task()} editable={outcomeEditable()} /></Disclosure>}><OutcomePanel task={task()} editable={outcomeEditable()} /></Show>
+        </Part>
+      </Show>
       <Show when={unstarted() && place.can("member")}>
         <Part title={t("plan.edit.title")}><Disclosure summary={t("plan.edit.open")}><PlanEditor root={task()} /></Disclosure></Part>
       </Show>
@@ -146,7 +158,7 @@ function Detail(props: { task: Task; isGoal: boolean; onSelect: (id: string) => 
       </Show>
       <Show when={task().checks.length > 0}>
         <Part title={t("task.check")} aside={task().settings.reviewBy ? t("task.check.by", { agent: task().settings.reviewBy ?? "", rounds: task().settings.maxRounds }) : undefined}>
-          <ul><Keyed each={task().checks} by={(check) => check.id}>{(check) => <CheckRow check={check()} />}</Keyed></ul>
+          <ul><Keyed each={task().checks} by={(check) => check.id}>{(check) => <CheckRow check={check()} whole={task().outcome !== null && check().taskId === task().id} />}</Keyed></ul>
         </Part>
       </Show>
       <Show when={!skipped() && (runs().length > 0 || task().toolCalls.length > 0)}>
@@ -178,8 +190,8 @@ function Detail(props: { task: Task; isGoal: boolean; onSelect: (id: string) => 
                     {(attempt, index) => (
                       <tr class="border-b border-rule last:border-b-0">
                         <td class="whitespace-nowrap py-1.5 pe-3 font-medium text-ink">{t("task.run", { n: index() + 1 })}</td>
-                        <td class="whitespace-nowrap py-1.5 pe-3 text-ink-2">{t(`attempt.kind.${attempt.kind}`)}, {attempt.agent}</td>
-                        <td class="whitespace-nowrap py-1.5 pe-3 text-ink-3">{[attempt.engine, attempt.model].filter(Boolean).join(", ")}</td>
+                        <td class="whitespace-nowrap py-1.5 pe-3 text-ink-2">{t(`attempt.kind.${attempt.verify ? "verify" : attempt.kind}`)}<Show when={!attempt.verify}>, {attempt.agent}</Show></td>
+                        <td class="whitespace-nowrap py-1.5 pe-3 text-ink-3">{attempt.verify ? t("attempt.noModel") : [attempt.engine, attempt.model].filter(Boolean).join(", ")}</td>
                         <td class="whitespace-nowrap py-1.5 pe-3 text-ink-3">{attempt.yield ? t(`yield.${attempt.yield}`) : t(`attempt.state.${attempt.state}`)}<Show when={attempt.startedAt && attempt.finishedAt}> ({duration((attempt.finishedAt ?? 0) - (attempt.startedAt ?? 0))})</Show></td>
                         <td class="whitespace-nowrap py-1.5 pe-3 text-ink-3">{tokens(attempt.usage)}</td>
                         <td class="whitespace-nowrap py-1.5 text-end tabular-nums text-ink">{attempt.priced ? money(attempt.usage.microUsd) : t("cost.unpriced")}</td>

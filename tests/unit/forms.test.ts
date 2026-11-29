@@ -29,6 +29,16 @@ describe("a file saved by a form says what the file said", () => {
       expect(PlayFile.parse(parse(playToml(play)))).toEqual(play);
     }
   });
+  it("a Play keeps what done means and what verifies a step, and a project its verify commands", () => {
+    const play = PlayFile.parse({
+      title: "P", inputs: { system: { type: "string", required: true } },
+      outcome: { acceptance: ["{{system}} is \"fast\"", "A baseline is measured"], deliverables: ["diagnosis.md"] },
+      step: [{ id: "a", agent: "x", goal: "g", outputs: { ok: { type: "boolean" } }, verify: [{ file: "diagnosis.md" }, { command: "pnpm test -- --reporter=dot", project: "shop" }, { tool: "http.check", with: { url: "https://x.test", retries: 0, headers: { accept: "" } }, expect: 'result.state == "up"' }] }, { id: "b", agent: "x", goal: "h", verify: [{ command: "make" }] }],
+    });
+    expect(PlayFile.parse(parse(playToml(play)))).toEqual(play);
+    const brain = BrainFile.parse({ name: "W", project: [{ name: "shop", repo: "https://x.test/a.git", verify: ["pnpm lint", "pnpm test"] }] });
+    expect(BrainFile.parse(parse(brainToml(brainOf({ ...brain, models: brain.model, projects: brain.project, github: null, teams: null, packs: [] } as never))))).toEqual(brain);
+  });
   it("a tool and a Play step keep their outputs", () => {
     const outputs = { state: { type: "string", required: true }, names: { type: "array", items: { type: "string" } } };
     const tool = ToolFile.parse({ description: "x", effect: "read", outputs, inputs: { name: { type: "string", required: true } } });

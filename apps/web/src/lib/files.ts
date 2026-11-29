@@ -68,7 +68,7 @@ export function brainToml(brain: Brain): string {
     approvals: Object.fromEntries(Object.entries(brain.approvals).map(([tool, rule]) => [tool, { ...rule }])),
   });
   // An empty network is the default, no network, so `compact` leaves it out; a grant (`["*"]` included) is written.
-  const project = brain.projects.map((entry) => compact({ ...entry, branch: differs(entry.branch, "main"), access: differs(entry.access, "write") }));
+  const project = brain.projects.map((entry) => compact({ ...entry, branch: differs(entry.branch, "main"), access: differs(entry.access, "write"), verify: entry.verify?.map((line) => line.trim()).filter((line) => line !== "") }));
   return toToml({ ...file, ...(project.length > 0 ? { project } : {}) });
 }
 
@@ -98,14 +98,14 @@ export function toolToml(tool: ToolFile): string {
 }
 
 function stepTable(step: StepSpec): TomlTable {
-  const { id, agent, goal, after, for_each, review_by, max_rounds, target_score, candidates, judge, when, requires, approve, outputs } = step;
-  // `outputs` is added after `compact`, which would drop a table it must keep.
-  return { ...compact({ id, agent, goal, after, for_each, when, requires, review_by, max_rounds: differs(max_rounds, LIMIT_DEFAULTS.max_rounds), target_score, candidates: candidates as TomlValue, judge, approve: approve || undefined }), ...(outputs ? { outputs: inputsTable(outputs) } : {}) };
+  const { id, agent, goal, after, for_each, review_by, max_rounds, target_score, candidates, judge, when, requires, approve, outputs, verify } = step;
+  // `outputs` and `verify` are added after `compact`, which would drop a table or an empty value they must keep.
+  return { ...compact({ id, agent, goal, after, for_each, when, requires, review_by, max_rounds: differs(max_rounds, LIMIT_DEFAULTS.max_rounds), target_score, candidates: candidates as TomlValue, judge, approve: approve || undefined }), ...(verify && verify.length > 0 ? { verify: verify.map((entry) => ({ ...entry }) as TomlTable) } : {}), ...(outputs ? { outputs: inputsTable(outputs) } : {}) };
 }
 
 export function playToml(play: PlayFile): string {
-  const { title, description, checkpoint, budget, inputs, trigger, step, translations } = play;
-  return toToml({ ...compact({ title, description, checkpoint }), ...(budget ? compact({ budget: { ...budget } }) : {}), inputs: inputsTable(inputs), ...compact({ trigger: trigger ? { ...trigger } : undefined }), step: step.map(stepTable), ...compact({ translations: keepInputs(translations, inputs) }) });
+  const { title, description, checkpoint, budget, outcome, inputs, trigger, step, translations } = play;
+  return toToml({ ...compact({ title, description, checkpoint }), ...(budget ? compact({ budget: { ...budget } }) : {}), ...(outcome ? compact({ outcome: { ...outcome } }) : {}), inputs: inputsTable(inputs), ...compact({ trigger: trigger ? { ...trigger } : undefined }), step: step.map(stepTable), ...compact({ translations: keepInputs(translations, inputs) }) });
 }
 
 /** Where each kind of thing lives in the workspace folder. */

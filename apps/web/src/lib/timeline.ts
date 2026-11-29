@@ -10,6 +10,8 @@ export interface TimelineBar {
   readonly id: string;
   readonly taskId: string;
   readonly kind: AttemptKind;
+  /** A check that runs verifications, with no model. */
+  readonly verify?: true;
   /** Why the attempt ended on purpose, when it did. */
   readonly yield: YieldReason | null;
   readonly state: AttemptState;
@@ -128,7 +130,7 @@ export function buildTimeline(record: Task, now: number): Timeline {
     if (bars.length === 0 && shown.length === 0) { if (task.agent !== null) notStarted += 1; continue; }
     const lanes = packLanes(bars, least);
     const placed: TimelineBar[] = bars.map(({ attempt, start: from, end: to }, index) => ({
-      id: attempt.id, taskId: task.id, kind: attempt.kind, state: attempt.state, yield: attempt.yield, agent: attempt.agent, round: attempt.round, queuedAt: Math.min(attempt.createdAt, from), start: from, end: to, lane: lanes[index] as number,
+      id: attempt.id, taskId: task.id, kind: attempt.kind, ...(attempt.verify ? { verify: true as const } : {}), state: attempt.state, yield: attempt.yield, agent: attempt.agent, round: attempt.round, queuedAt: Math.min(attempt.createdAt, from), start: from, end: to, lane: lanes[index] as number,
       microUsd: attempt.usage.microUsd, tokens: attempt.usage.inputTokens + attempt.usage.outputTokens,
       retry: mine.some((other) => other.kind === attempt.kind && other.round === attempt.round && other.id !== attempt.id && other.state === "failed" && other.createdAt < attempt.createdAt),
     }));
