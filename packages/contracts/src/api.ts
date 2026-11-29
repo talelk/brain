@@ -782,7 +782,8 @@ export interface DeliveryHealth {
 export interface Health {
   readonly version: string;
   readonly runners: readonly Runner[];
-  readonly models: ReadonlyArray<{ readonly name: string; readonly reachable: boolean; readonly detail: string; readonly priced: boolean }>;
+  /** `model` is what the entry calls; `inherited` is there for a model of the admin workspace, named by its address only to an instance admin. */
+  readonly models: ReadonlyArray<{ readonly name: string; readonly model: string; readonly reachable: boolean; readonly detail: string; readonly priced: boolean; readonly inherited?: { readonly workspace: string } }>;
   readonly audit: { readonly events: number; readonly lastCheckpointAt: number | null; readonly problem: string | null };
   readonly backup: { readonly lastAt: number | null };
   /** The bytes the proofs of the workspace's goals hold: the proof files and what they list (docs/model.md, "The proof of a goal"). */

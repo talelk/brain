@@ -109,9 +109,9 @@ function answerFromRecord(gov: Gov, rowId: string, output: { readonly [key: stri
  * Whether a call may run now. A `read` call may. A call with an effect is approved at once when a standing approval covers it; otherwise
  * an approval is pending and the task needs a person. Asking again for the same call answers what was decided. While an identical effect is
  * unknown it is not made again (unless its tool is idempotent), and one an earlier, cut-short run of this round already made is answered
- * from the record once: asked again after that, a person decides.
+ * from the record once: asked again after that, a person decides. A call that cannot succeed is refused by `ready` and asks nobody.
  */
-export function authorizeCall(gov: Gov, attempt: AttemptRow, call: { callId: string; tool: string; effect: Effect; input: JsonValue } & PullRequestChange): CallDecision {
+export function authorizeCall(gov: Gov, attempt: AttemptRow, call: { callId: string; tool: string; effect: Effect; input: JsonValue } & PullRequestChange, /** Throws when Brain knows the call cannot succeed: asked before anyone is, and before a standing approval is used. */ ready?: () => void): CallDecision {
   const { db } = gov;
   const rowId = callRowId(attempt, call.callId);
   assertSameCall(gov, rowId, call);
@@ -138,6 +138,7 @@ export function authorizeCall(gov: Gov, attempt: AttemptRow, call: { callId: str
     const note = `Already done at ${at} by an earlier run of this work, so nothing was run. This is its answer. Ask again only to do it a second time: a person is asked first.`;
     return answerFromRecord(gov, rowId, { replayed: { callId: done.id, at: done.finished_at_ms }, note, result: JSON.parse(done.output_json ?? "null") as JsonValue }, note);
   }
+  ready?.();
   const manifest = manifestOf(gov, task.snapshot_digest);
   const subject = approvalSubject(manifest, { tool: call.tool, input: call.input, taskId: task.id, snapshotDigest: task.snapshot_digest, patchDigest: call.patchDigest, stateCommit: call.stateCommit, baseCommit: call.baseCommit });
   const now = gov.clock.nowMs();

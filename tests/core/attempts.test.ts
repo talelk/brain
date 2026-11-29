@@ -400,7 +400,7 @@ describe("the record of an attempt and the health of what runs it", () => {
     await driver.heartbeat([]);
     const health = await member.query("health", { workspaceId });
     expect(health.runners).toMatchObject([{ name: "test runner", online: true }]);
-    expect(health.models).toEqual([{ name: "main", reachable: true, detail: "", priced: false }, { name: "spare", reachable: false, detail: "The model server refused the key", priced: false }, { name: "claude", reachable: true, detail: "", priced: false }]);
+    expect(health.models).toEqual([{ name: "main", model: "small", reachable: true, detail: "", priced: false }, { name: "spare", model: "large", reachable: false, detail: "The model server refused the key", priced: false }, { name: "claude", model: "opus", reachable: true, detail: "", priced: false }]);
     expect(upstream.map((request) => request.url)).toEqual(["https://one.example/v1/models", "https://two.example/v1/models", "https://three.example/v1/models"]);
     expect(health.audit).toMatchObject({ problem: null, events: expect.any(Number) });
     expect(health.backup).toEqual({ lastAt: null });

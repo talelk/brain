@@ -4,7 +4,7 @@ import { TabButtons } from "@talelk/newui-molecules";
 import { Section } from "@talelk/newui-organisms";
 import { command, useAction, useQuery } from "../data/api";
 import { useSession } from "../data/session";
-import { LOCALES, locale, setLocale, t, type Locale } from "../i18n";
+import { LOCALES, locale, setLocale, t, type Locale, tn } from "../i18n";
 import { setTheme, theme } from "../lib/theme";
 import { Failure, Ready } from "../components/ui/states";
 import { Page } from "../components/ui/Page";
@@ -25,7 +25,7 @@ export default function ProfileScreen(): JSX.Element {
     setCurrent(""); setNext("");
     done(t("profile.password.saved"));
   });
-  const others = useAction(async () => { const answer = await command("session.revoke", { keepCurrent: true }); done(t("profile.sessions.ended", { n: answer.revoked })); });
+  const others = useAction(async () => { const answer = await command("session.revoke", { keepCurrent: true }); done(tn("profile.sessions.ended", answer.revoked)); });
   return (
     <Page width="reading" title={t("profile.title")} description={t("profile.text")}>
       <div class="flex flex-col gap-8">

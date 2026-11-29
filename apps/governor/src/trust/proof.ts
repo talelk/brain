@@ -61,8 +61,36 @@ export interface OpenFacts {
   /** Every task that does work (one with no sub-task); `passed`: the latest check of its round passed. */
   readonly tasks: ReadonlyArray<{ readonly title: string; readonly state: string; readonly skipped: boolean; readonly passed: boolean }>;
   readonly failedVerifications: readonly string[];
-  readonly unknownCalls: readonly string[];
+  /** The calls with an effect that are open: which, and why. */
+  readonly unknownCalls: ReadonlyArray<{ readonly text: string; readonly reason?: string }>;
+  readonly failedCalls: ReadonlyArray<{ readonly text: string; readonly reason?: string }>;
   readonly unpriced: readonly string[];
+}
+
+/** A call with an effect, as the record has it. */
+interface CallFacts {
+  readonly task_id: string; readonly tool: string; readonly effect: "write" | "privileged"; readonly outcome: string; readonly input_digest: string; readonly approval_id: string | null;
+  readonly unknown: number | null; readonly error: string | null; readonly replayed: number; readonly refused: number;
+}
+const outcomeOfCall = (call: CallFacts): "done" | "failed" | "rejected" | "unknown" | "held" =>
+  (call.outcome === "succeeded" ? "done" : call.unknown === 1 ? "unknown" : call.outcome === "rejected" ? "rejected" : call.outcome === "held" ? "held" : "failed");
+
+/**
+ * The calls with an effect that a goal's end leaves open, in the order they were asked: those whose outcome is unknown, and those that did not
+ * go through, which are the failed ones and those allowed and then never made. One that the same task made again later with the same input,
+ * with success, is closed. A call a person declined, or nobody decided, was never to happen; one refused for an identical unknown call is that call.
+ */
+function openCalls(calls: readonly CallFacts[], allowed: ReadonlySet<string>): { readonly unknown: readonly CallFacts[]; readonly failed: readonly CallFacts[] } {
+  const key = (call: CallFacts): string => `${call.task_id} ${call.tool} ${call.input_digest}`;
+  const succeeded = new Map(calls.flatMap((call, at) => (call.outcome === "succeeded" ? [[key(call), at] as const] : [])));
+  const left = calls.filter((call, at) => call.outcome !== "succeeded" && call.refused !== 1 && (succeeded.get(key(call)) ?? -1) < at);
+  return {
+    unknown: left.filter((call) => outcomeOfCall(call) === "unknown"),
+    failed: left.filter((call) => {
+      const end = outcomeOfCall(call);
+      return end === "failed" || ((end === "rejected" || end === "held") && call.approval_id !== null && allowed.has(call.approval_id));
+    }),
+  };
 }
 
 /** What a goal that ended leaves open, the gravest first. */
@@ -71,7 +99,8 @@ export function uncertaintyOf(facts: OpenFacts): Uncertainty[] {
     ...facts.criteria.filter((one) => one.state === "waived").map((one) => ({ kind: "waived" as const, text: one.text })),
     ...facts.criteria.filter((one) => one.state === "unmet" || one.state === "unknown" || one.state === "unchecked").map((one) => ({ kind: "criterion" as const, text: one.text })),
     ...facts.missingFiles.map((text) => ({ kind: "missing-file" as const, text })),
-    ...facts.unknownCalls.map((text) => ({ kind: "unknown-call" as const, text })),
+    ...facts.unknownCalls.map((call) => ({ kind: "unknown-call" as const, ...call })),
+    ...facts.failedCalls.map((call) => ({ kind: "failed-call" as const, ...call })),
     ...facts.failedVerifications.map((text) => ({ kind: "verification" as const, text })),
     ...facts.tasks.filter((task) => task.state !== "done").map((task) => ({ kind: "unfinished" as const, text: task.title })),
     ...facts.tasks.filter((task) => task.state === "done" && !task.skipped && !task.passed).map((task) => ({ kind: "unchecked" as const, text: task.title })),
@@ -146,12 +175,24 @@ function proofOf(gov: Gov, root: TaskRow): { readonly record: ProofRecord; reado
   const criteria = (outcome?.acceptance ?? []).map((one) => ({ text: one.text, state: one.state, evidence: one.evidence }));
   const deliverables = (outcome?.deliverables ?? []).map((one) => ({ path: one.path, file: one.file ? { task: root.title, name: one.file.name, digest: one.file.digest, bytes: one.file.bytes } : null }));
 
-  const approvals = all<{ task_id: string; tool: string; effect: string; subject_json: string; subject_digest: Digest; state: string; standing: number; decided_by: string | null; name: string | null; decided_at_ms: number | null; reason: string | null }>(db,
+  const approvals = all<{ id: string; task_id: string; tool: string; effect: string; subject_json: string; subject_digest: Digest; state: string; standing: number; decided_by: string | null; name: string | null; decided_at_ms: number | null; reason: string | null }>(db,
     `SELECT p.*, u.name FROM approvals p LEFT JOIN "user" u ON u.id = p.decided_by WHERE p.task_id IN (${marks}) ORDER BY p.rowid`, ...ids);
-  const effects = all<{ task_id: string; tool: string; effect: "write" | "privileged"; outcome: string; unknown: number | null; replayed: number | null }>(db,
-    `SELECT task_id, tool, effect, outcome, json_extract(output_json, '$.unknown') AS unknown, json_type(output_json, '$.replayed') IS NOT NULL AS replayed FROM tool_calls WHERE task_id IN (${marks}) AND effect != 'read' ORDER BY rowid`, ...ids)
-    .filter((call) => call.replayed !== 1)
-    .map((call) => ({ task: title(call.task_id), tool: call.tool, effect: call.effect, outcome: call.outcome === "succeeded" ? "done" as const : call.unknown === 1 ? "unknown" as const : call.outcome === "rejected" ? "rejected" as const : call.outcome === "held" ? "held" as const : "failed" as const }));
+  const calls = all<CallFacts>(db,
+    `SELECT task_id, tool, effect, outcome, input_digest, approval_id, json_extract(output_json, '$.unknown') AS unknown, json_extract(output_json, '$.error') AS error, json_type(output_json, '$.replayed') IS NOT NULL AS replayed, json_type(output_json, '$.refused') IS NOT NULL AS refused FROM tool_calls WHERE task_id IN (${marks}) AND effect != 'read' ORDER BY rowid`, ...ids)
+    .filter((call) => call.replayed !== 1);
+  const effects = calls.map((call) => ({ task: title(call.task_id), tool: call.tool, effect: call.effect, outcome: outcomeOfCall(call) }));
+  const open = openCalls(calls, new Set(approvals.filter((one) => one.state === "approved").map((one) => one.id)));
+  const said = (call: CallFacts): { text: string; reason?: string } => ({ text: `${title(call.task_id)}: ${call.tool}`, ...(call.error ? { reason: call.error } : {}) });
+  /** The same call refused the same way several times is one point. */
+  const points = (list: readonly CallFacts[]): Array<{ text: string; reason?: string }> => [...new Map(list.map(said).map((one) => [JSON.stringify(one), one])).values()];
+  /** How the calls of the allowed approvals ended, by who allowed them. */
+  const byApproval = new Map(calls.flatMap((call) => (call.approval_id === null ? [] : [[call.approval_id, outcomeOfCall(call)] as const])));
+  const allowed = (standing: number): { all: number; failed: number; unknown: number } => {
+    const mine = approvals.filter((one) => one.state === "approved" && one.standing === standing).map((one) => byApproval.get(one.id));
+    return { all: mine.length, failed: mine.filter((end) => end !== undefined && end !== "done" && end !== "unknown").length, unknown: mine.filter((end) => end === "unknown").length };
+  };
+  const byPerson = allowed(0);
+  const byStanding = allowed(1);
   const pulls = all<{ project: string; number: number; url: string; state: string }>(db, `SELECT project, number, url, state FROM pull_requests WHERE task_id IN (${marks}) ORDER BY id`, ...ids);
 
   const manifest = manifestOf(gov, root.snapshot_digest);
@@ -175,7 +216,7 @@ function proofOf(gov: Gov, root: TaskRow): { readonly record: ProofRecord; reado
     criteria, missingFiles: deliverables.filter((one) => one.file === null).map((one) => one.path), checker: outcome?.uncertainty ?? [],
     tasks: leaves.map((task) => ({ title: task.title, state: task.state, skipped: task.state === "done" && task.result === "skipped", passed: passedNow(task) })),
     failedVerifications: latestRows.filter((one) => !one.row.pass).map((one) => `${title(one.task)}: ${one.row.name}`),
-    unknownCalls: effects.filter((call) => call.outcome === "unknown").map((call) => `${call.task}: ${call.tool}`), unpriced,
+    unknownCalls: points(open.unknown), failedCalls: points(open.failed), unpriced,
   });
   const ran = attempts.filter((attempt) => attempt.started_at_ms !== null);
   const passed = checks.filter((check) => check.pass === 1);
@@ -185,7 +226,12 @@ function proofOf(gov: Gov, root: TaskRow): { readonly record: ProofRecord; reado
     criteria: { met: criteria.filter((one) => one.state === "met").length, total: criteria.filter((one) => one.state !== "na").length },
     verifications: { passing: latestRows.filter((one) => one.row.pass).length, total: latestRows.length },
     checks: { brain: passed.filter((check) => check.by_id === "brain").length, agent: passed.filter((check) => check.by_kind === "agent" && check.by_id !== "brain").length, person: passed.filter((check) => check.by_kind === "person").length },
-    approvals: { person: approvals.filter((one) => one.state === "approved" && one.standing === 0).length, standing: approvals.filter((one) => one.state === "approved" && one.standing === 1).length },
+    approvals: {
+      person: byPerson.all, standing: byStanding.all,
+      ...(byPerson.failed ? { personFailed: byPerson.failed } : {}), ...(byPerson.unknown ? { personUnknown: byPerson.unknown } : {}),
+      ...(byStanding.failed ? { standingFailed: byStanding.failed } : {}), ...(byStanding.unknown ? { standingUnknown: byStanding.unknown } : {}),
+    },
+    ...(open.failed.length + open.unknown.length > 0 ? { calls: { failed: points(open.failed).length, unknown: points(open.unknown).length } } : {}),
     receipts: { signed: ran.filter((attempt) => attempt.receipt_signature !== null).length, runs: ran.length },
     files: files.length, changes: diffs.length, pullRequests: pulls.length, open: uncertainty.slice(0, OPEN_SHOWN), openCount: uncertainty.length, unpriced: unpriced.length > 0,
   };
@@ -213,6 +259,7 @@ function proofOf(gov: Gov, root: TaskRow): { readonly record: ProofRecord; reado
     }))),
     approvals: kept("approvals", approvals.map((one) => ({
       task: title(one.task_id), tool: one.tool, effect: one.effect, input: JSON.stringify((JSON.parse(one.subject_json) as { input: JsonValue }).input), state: one.state, standing: one.standing === 1,
+      ...(byApproval.has(one.id) ? { outcome: byApproval.get(one.id)! } : {}),
       by: one.name ?? (one.standing === 1 ? null : one.decided_by), at: one.decided_at_ms, reason: one.reason, subject: one.subject_digest,
     }))),
     uncertainty: kept("uncertainty", uncertainty),
@@ -234,10 +281,21 @@ const line = (text: string): string => text.replace(/`{3,}/gu, " ").replace(/\s+
 /** A longer text of the record, set apart so nothing in it reads as part of the document. */
 const quoted = (text: string): string => text.trim().split("\n").map((part) => `> ${part}`).join("\n");
 const OPEN_SAID: Record<Uncertainty["kind"], string> = {
-  criterion: "Not shown to hold", waived: "Accepted without being shown to hold", "missing-file": "File not left", checker: "The check was not sure", unchecked: "Done with no independent check",
+  "failed-call": "Did not go through", criterion: "Not shown to hold", waived: "Accepted without being shown to hold", "missing-file": "File not left", checker: "The check was not sure", unchecked: "Done with no independent check",
   skipped: "Step skipped", verification: "Verification did not pass", "unknown-call": "Not known whether it happened", unfinished: "Not finished", unpriced: "Cost not priced for the model",
 };
 const MEANT: Record<CriterionState, string> = { met: "met", unmet: "not met", unknown: "not settled", na: "does not apply", unchecked: "not checked", waived: "accepted without being shown" };
+
+const CALL_ENDED = { failed: "the call failed", rejected: "the call was not made", held: "the call was not made", unknown: "whether the call happened is not known" } as const;
+
+/** What the first line of the document says of calls with an effect that are open; empty when none is. */
+function callsSaid(calls: ProofSummary["calls"]): string {
+  const said = [
+    ...(calls?.failed ? [`${calls.failed} call${calls.failed === 1 ? "" : "s"} with an effect did not go through`] : []),
+    ...(calls?.unknown ? [`${calls.unknown} may or may not have happened`] : []),
+  ];
+  return said.length === 0 ? "" : `, but ${said.join(" and ")}`;
+}
 
 /** The proof as a document a person reads. Each part answers one question; a part with nothing to say says that. */
 export function proofMarkdown(proof: ProofRecord): string {
@@ -270,8 +328,8 @@ export function proofMarkdown(proof: ProofRecord): string {
       `- Packs ${proof.configuration.packs.map((pack) => `${pack.name}${pack.release === null ? " (as Brain ships it)" : `@${pack.release}`}`).join(", ") || "none"}`,
     ]],
     ["Execution", list(proof.execution.map((one) => `- ${one.kind} of ${line(one.task)} by ${one.agent}, ${one.state}; ${one.engine && one.engine !== "none" ? `engine ${one.engine}, ` : ""}${one.model ? `model ${one.model}` : "no model"}, runner ${one.runner ?? "none"}; receipt ${one.receipt ?? "none"}`), "No run was made.", "execution")],
-    ["Approvals", list(proof.approvals.map((one) => `- ${one.state}: ${one.tool} (${one.effect}) for ${line(one.task)}, ${one.standing ? "by a standing approval" : one.by ? `by ${line(one.by)}` : "by nobody"}${one.at === null ? "" : `, ${at(one.at)}`}${one.reason ? `: ${line(one.reason)}` : ""}; shown: ${line(one.input)}; ${one.subject}`), "No call needed an approval.", "approvals")],
-    ["Remaining uncertainty", list(proof.uncertainty.map((one) => `- ${OPEN_SAID[one.kind]}: ${line(one.text)}`), "Nothing is recorded as open. That is not proof that nothing is.", "uncertainty")],
+    ["Approvals", list(proof.approvals.map((one) => `- ${one.state}${one.state === "approved" && one.outcome && one.outcome !== "done" ? ` (${CALL_ENDED[one.outcome]})` : ""}: ${one.tool} (${one.effect}) for ${line(one.task)}, ${one.standing ? "by a standing approval" : one.by ? `by ${line(one.by)}` : "by nobody"}${one.at === null ? "" : `, ${at(one.at)}`}${one.reason ? `: ${line(one.reason)}` : ""}; shown: ${line(one.input)}; ${one.subject}`), "No call needed an approval.", "approvals")],
+    ["Remaining uncertainty", list(proof.uncertainty.map((one) => `- ${OPEN_SAID[one.kind]}: ${line(one.text)}${one.reason ? `. ${line(one.reason)}` : ""}`), "Nothing is recorded as open. That is not proof that nothing is.", "uncertainty")],
     ["Cost", [
       `- $${(cost.microUsd / 1_000_000).toFixed(4)}${cost.unpriced ? " (some of the work used a model with no price: the real cost is higher)" : ""}`,
       `- ${cost.inputTokens} tokens in, ${cost.outputTokens} out, ${cost.cachedInputTokens} read from a cache`, `- ${time(cost.activeMs)} of running, ${time(cost.elapsedMs)} from start to end`,
@@ -281,7 +339,7 @@ export function proofMarkdown(proof: ProofRecord): string {
   const stated = goal.state === "done" ? (summary.verified ? "Done and checked" : summary.waived ? "Done: accepted by a person although its check had not passed" : "Done, not every part checked") : goal.state === "failed" ? "Failed" : "Stopped";
   return [
     `# Proof of work: ${line(goal.title)}`, "",
-    `${stated}. Started ${at(goal.startedAt)} by ${line(goal.startedBy)}, ended ${at(goal.endedAt)}. Task ${goal.taskId}.`, "",
+    `${stated}${callsSaid(summary.calls)}. Started ${at(goal.startedAt)} by ${line(goal.startedBy)}, ended ${at(goal.endedAt)}. Task ${goal.taskId}.`, "",
     "A receipt shows which enrolled runner signed what it sent, not that the conclusion is right. Read the verification and what remains open.", "",
     ...parts.flatMap(([heading, body]) => [`## ${heading}`, "", ...body, ""]),
   ].join("\n");

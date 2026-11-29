@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { bodyWithout } from "../../apps/web/src/lib/documents";
-import { homeWorkspace, orderedPlays, startable, troublesOf } from "../../apps/web/src/lib/home";
+import { homeWorkspace, orderedPlays, splitGoals, startable, troublesOf } from "../../apps/web/src/lib/home";
+import { stepOfItem } from "../../apps/web/src/lib/inbox";
+import { modelLabel } from "../../apps/web/src/lib/model";
+import type { InboxItem, TaskState } from "@brain/contracts";
 import { knowledgeTabs, settingsTabs } from "../../apps/web/src/lib/sections";
 import { isSkillName, skillBody, skillText } from "../../apps/web/src/lib/skills";
 import { teamArrows, teamLayout } from "../../apps/web/src/lib/team";
@@ -32,6 +35,27 @@ describe("Home's warning strip", () => {
     expect(troublesOf(well as never)).toEqual([]);
     expect(troublesOf({ runners: [], models: [], audit: { problem: null } } as never)).toEqual(["runner"]);
     expect(troublesOf({ runners: [{ online: false }], models: [{ reachable: true }, { reachable: false }], audit: { problem: "broken" } } as never)).toEqual(["runner", "model", "audit"]);
+  });
+});
+
+describe("the goals Home shows", () => {
+  it("are those under way apart from those that ended, six and four at most", () => {
+    const states: TaskState[] = ["needs_you", "done", "running", "waiting", "failed", "ready", "running", "running", "running", "stopped", "done", "done"];
+    const { ongoing, ended } = splitGoals(states.map((state, id) => ({ id, state })));
+    expect(ongoing.map((goal) => goal.id)).toEqual([0, 2, 3, 5, 6, 7]);
+    expect(ended.map((goal) => goal.id)).toEqual([1, 4, 9, 10]);
+  });
+  it("names a model by its entry and by what the entry calls", () => {
+    expect([modelLabel({ name: "main", model: "qwen3" }), modelLabel({ name: "main", model: "main" })]).toEqual(["main (qwen3)", "main"]);
+  });
+});
+
+describe("the step an inbox item names", () => {
+  const item = (title: string, id = "s"): InboxItem => ({ kind: "approval", task: { id, rootId: "g", title, stepId: "post", goalTitle: "Post the summary" } }) as unknown as InboxItem;
+  it("is said only when it says more than the goal's title", () => {
+    expect(stepOfItem(item("Send it"))?.id).toBe("s");
+    expect(stepOfItem(item("Post the summary"))).toBeUndefined();
+    expect(stepOfItem(item("Anything", "g"))).toBeUndefined();
   });
 });
 

@@ -19,7 +19,7 @@ const VERSION = (JSON.parse(readFileSync(new URL("../../package.json", import.me
 /** The commit this build was made from, as the deploy or `pnpm brain start` names it; empty when nothing says. */
 const commit = (): string => process.env["BRAIN_COMMIT"] ?? "";
 const FRESH_FOR_MS = 60_000;
-type ModelHealth = Omit<Health["models"][number], "priced">;
+type ModelHealth = Pick<Health["models"][number], "name" | "reachable" | "detail">;
 const probes = new WeakMap<Gov, Map<string, { at: number; answer: ModelHealth }>>();
 const audits = new WeakMap<Gov, { at: number; problem: string | null }>();
 const proofs = new WeakMap<Gov, Map<string, { at: number; bytes: number }>>();
@@ -99,7 +99,8 @@ export function registerHealth({ gov, app }: Governor): void {
     const now = ctx.now();
     const manifest = activeManifest(gov, input.workspaceId);
     const own = modelsOf(gov, input.workspaceId, manifest);
-    const models = await Promise.all(own.models.map(async (model) => ({ ...(await modelHealth(gov, own.from?.id ?? input.workspaceId, model, now)), priced: model.input_usd_per_mtok !== undefined || model.output_usd_per_mtok !== undefined })));
+    const inherited = own.from ? { inherited: { workspace: ctx.user?.instanceAdmin ? own.from.slug : "" } } : {};
+    const models = await Promise.all(own.models.map(async (model) => ({ ...(await modelHealth(gov, own.from?.id ?? input.workspaceId, model, now)), model: model.model, ...inherited, priced: model.input_usd_per_mtok !== undefined || model.output_usd_per_mtok !== undefined })));
     const marker = join(gov.dataDir, "backup.marker");
     return {
       version: commit() ? `${VERSION}+${commit().slice(0, 12)}` : VERSION, runners: listRunners(gov).map((runner) => (ctx.user?.instanceAdmin ? runner : { ...runner, engines: [], capabilities: [] })), models,

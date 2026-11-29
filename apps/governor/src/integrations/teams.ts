@@ -6,12 +6,19 @@ import { activeManifest } from "../workspace/store";
 
 /** Teams (docs/architecture.md section 9): the cards the outbox sends when a task needs a person or a goal ends (outbox.ts), and the `message.send` tool. */
 
-/** Posts one card to the workspace's Teams webhook. Refuses, in plain words, when the workspace has none. */
-export async function postTeams(gov: Gov, workspaceId: string, text: string, link?: string): Promise<void> {
+/** The address of the workspace's Teams webhook, read now. Refuses, in plain words, when there is none to post to. */
+export function teamsAddress(gov: Gov, workspaceId: string): string {
   const teams = activeManifest(gov, workspaceId).teams;
   if (!teams) throw new ToolRefusal("This workspace has no Teams channel: brain.toml has no [teams] webhook");
   const url = readSecret(gov, workspaceId, secretName(teams.webhook));
   if (url === undefined) throw new ToolRefusal(`The secret ${secretName(teams.webhook)} that holds the Teams webhook is not set`);
+  if (!/^https?:\/\//iu.test(url)) throw new ToolRefusal(`The secret ${secretName(teams.webhook)} does not hold the address of a Teams webhook`);
+  return url;
+}
+
+/** Posts one card to the workspace's Teams webhook. Refuses, in plain words, when the workspace has none. */
+export async function postTeams(gov: Gov, workspaceId: string, text: string, link?: string): Promise<void> {
+  const url = teamsAddress(gov, workspaceId);
   const card = {
     type: "message",
     attachments: [{ contentType: "application/vnd.microsoft.card.adaptive", content: {

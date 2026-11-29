@@ -215,10 +215,6 @@ body {
     field-sizing: content;
     max-height: 70vh;
   }
-  ::placeholder {
-    color: color-mix(in oklab, var(--ink-3) 78%, transparent);
-    opacity: 1;
-  }
   a {
     color: inherit;
   }
@@ -228,6 +224,36 @@ body {
     outline-offset: 2px;
   }
 }
+
+/* What stands in an empty field is an example or a prompt, never taken for typed words: the faintest ink that still reads. Unlayered, so it
+   holds against the design system's own fields. */
+::placeholder {
+  color: var(--ink-gray-5);
+  opacity: 1;
+}
+
+/*
+ * A button that cannot be used reads as one in every variant and both themes: flat, grey words, a dashed edge. It loses its colour, so a soft
+ * or outlined action is not taken for one that works; the words stay legible. A button that is only busy keeps its look.
+ */
+[data-slot="button"]:disabled {
+  background: var(--wash);
+  border: 1px dashed color-mix(in oklab, var(--ink-gray-4) 70%, transparent);
+  color: var(--ink-3);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+/* A button with no box of its own stays without one: its words or icon fade. */
+[data-slot="button"][data-variant="ghost"]:disabled { background: transparent; border-color: transparent; color: var(--ink-gray-5); }
+
+/* The mark of a segmented choice is measured from the left edge, so it starts there in right-to-left too. */
+[data-slot="tab-buttons"] [data-slot="tab-indicator"] { left: 0; right: auto; }
+
+/* The help under a checkbox starts where its words do, not under the box. */
+[data-slot="field"]:has(> [data-slot="checkbox-root"]) > [data-slot="description"] { padding-inline-start: 1.5rem; }
+
+/* The panel beside signing in: its mark, words and note stand on one generous inset. */
+[data-slot="auth-layout"] > aside { padding: 3rem clamp(2.5rem, 7vw, 7rem); }
 
 /* A phone zooms into a field whose text is under 16 px. */
 @media (max-width: 767px) {
@@ -440,7 +466,7 @@ body {
 .chain-hang .small-ring { margin-block-start: 0.25rem; }
 .chain-hang .small-ring { flex: none; width: 0.5rem; height: 0.5rem; border-radius: 999px; border: 2px solid var(--ink); }
 .chain-hang[data-tone="ok"] .small-ring { border-color: var(--ok-mark); }
-.chain-hang[data-tone="needs"] .small-ring { border-color: var(--needs-mark); }
+.chain-hang[data-tone="needs"] .small-ring { border-color: var(--needs-mark); background: var(--needs-mark); }
 .chain-hang[data-tone="bad"] .small-ring { border-color: var(--bad); }
 .chain-hang[data-tone="quiet"] .small-ring { border-color: var(--rule-2); }
 
@@ -458,6 +484,8 @@ body {
 .prose-brain ul { list-style: disc; }
 .prose-brain ol { list-style: decimal; }
 .prose-brain li { margin: 0.1875rem 0; }
+/* A person's own words keep their line ends. */
+.prose-brain[data-breaks] :is(p, blockquote, li) { white-space: pre-line; }
 .prose-brain li::marker { color: var(--ink-3); }
 .prose-brain strong { font-weight: 650; }
 .prose-brain a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px; }
@@ -557,8 +585,9 @@ details[open] > summary > .details-mark { transform: rotate(90deg); }
 .live-typing i:nth-child(3) { animation-delay: 0.4s; }
 
 /*
- * The chain, the unit of progress (ChainProgress): one link per step, overlapping like the mark of the app. Filled green only when a step
- * is verified; done but unchecked is ink; working pulses teal; orange needs you; dashed waits.
+ * The chain, the unit of progress (ChainProgress): one link per step, overlapping like the mark of the app. Only finished work is filled:
+ * green when a step is verified, ink when it is done and unchecked. The rest differ by shape as well as colour: work under way is hatched and
+ * pulses, what needs you is a heavy ring, what failed is struck through, what waits or was stopped is dashed.
  */
 .links { display: flex; align-items: center; min-width: 0; }
 /* Each link overlaps the one before it, parted by a ring of the sheet, so a chain reads as links and not as one bar. */
@@ -568,12 +597,14 @@ details[open] > summary > .details-mark { transform: rotate(90deg); }
 .links[data-dense] > i { flex: 1 1 0; width: auto; min-width: 0; height: 0.5rem; margin: 0; border-width: 1px; border-radius: 2px; box-shadow: none; }
 .links > i[data-link="verified"] { border-color: var(--ok-mark); background: var(--ok-mark); }
 .links > i[data-link="done"] { border-color: var(--ink-2); background: var(--ink-2); }
-.links > i[data-link="running"] { border-color: var(--accent); background: var(--accent); }
+.links > i[data-link="running"] { border-color: var(--accent); background: repeating-linear-gradient(135deg, var(--accent) 0 2px, var(--accent-soft) 2px 5px); }
 .links > i[data-link="ready"] { border-color: var(--accent); }
-.links > i[data-link="needs_you"] { border-color: var(--needs-mark); background: var(--needs-mark); }
-.links > i[data-link="failed"] { border-color: var(--bad); background: var(--bad); }
+.links > i[data-link="needs_you"] { border-color: var(--needs-text); background: var(--needs-soft); box-shadow: inset 0 0 0 1px var(--needs-text), 0 0 0 1.5px var(--sheet); }
+.links > i[data-link="failed"] { border-color: var(--bad); background: linear-gradient(var(--bad), var(--bad)) center / 100% 2px no-repeat, var(--bad-soft); }
 .links > i[data-link="waiting"] { border-width: 1.5px; border-style: dashed; }
 .links > i[data-link="stopped"] { border-style: dashed; background: var(--wash-2); }
+/* The thin segments of a long chain have no room for a second ring. */
+.links[data-dense] > i[data-link="needs_you"] { border-width: 2px; box-shadow: none; }
 
 /* Only work under way moves: a slow pulse. */
 .working { animation: working 2.4s ease-in-out infinite; }
@@ -585,7 +616,7 @@ details[open] > summary > .details-mark { transform: rotate(90deg); }
 .floating { box-shadow: var(--float); }
 
 /* What is scrolled to, by focus or by a link, is not left under the phone's bottom bar. */
-#app-shell-content { scroll-padding-bottom: var(--bottom-bar); }
+#app-shell-content { scroll-padding-bottom: var(--bottom-bar); scrollbar-gutter: stable; }
 
 /* The toasts clear the phone's bottom bar. */
 @media (max-width: 767px) {
@@ -698,23 +729,24 @@ details[open] > summary > .details-mark { transform: rotate(90deg); }
 }
 
 /*
- * The page of a goal: one reading column of at most 760 px. Where the page is at least 1100 px wide (its place, not the window), what it
- * costs and holds stands in a rail beside the column; else cost and time follow the head and the rest follows the column, so that what needs
- * the person and the result come first.
+ * The page of a goal: a column of at most 760 px for its head, tabs and what is read. Where the page is at least 1100 px wide (its place, not
+ * the window), what it costs and holds stands in a rail beside the column; else cost and time follow the head and the rest follows the column,
+ * so that what needs the person and the result come first. The head and the tabs stand at the same place on every view: the plan and the
+ * timeline widen below the tabs only, from the same start edge to the end of the page.
  */
 .goal-frame { container: goal / inline-size; }
-.goal { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "stats" "main" "more"; gap: 1.25rem; margin-inline: auto; max-width: 47.5rem; }
-/* Only the summary has a rail. */
-.goal:not([data-view="summary"]) { grid-template-areas: "head" "main"; }
-.goal[data-view="plan"], .goal[data-view="timeline"] { max-width: none; }
+.goal { display: grid; grid-template-columns: minmax(0, 47.5rem) minmax(0, 1fr); grid-template-areas: "head ." "stats ." "main ." "more ."; align-content: start; row-gap: 1.25rem; padding-inline-start: max(0px, calc((100% - 47.5rem) / 2)); }
+.goal[data-view="plan"], .goal[data-view="timeline"] { grid-template-areas: "head ." "stats ." "main main"; }
 .goal-head { grid-area: head; }
 .goal-rail { display: contents; }
 .goal-stats { grid-area: stats; min-width: 0; }
 .goal-more { grid-area: more; min-width: 0; }
 .goal-main { grid-area: main; }
 @container goal (min-width: 68.75rem) {
-  .goal[data-view="summary"] { grid-template-columns: minmax(0, 47.5rem) 17.5rem; grid-template-rows: auto 1fr; grid-template-areas: "head rail" "main rail"; column-gap: 2rem; max-width: 67rem; }
-  .goal[data-view="summary"] > .goal-rail { display: flex; flex-direction: column; gap: 1rem; grid-area: rail; min-width: 0; position: sticky; top: 0.75rem; align-self: start; }
+  .goal { grid-template-columns: minmax(0, 47.5rem) 19.5rem minmax(0, 1fr); grid-template-rows: auto 1fr; grid-template-areas: "head rail ." "main rail ."; padding-inline-start: max(0px, calc((100% - 67rem) / 2)); }
+  .goal[data-view="plan"], .goal[data-view="timeline"] { grid-template-areas: "head rail ." "main main main"; }
+  .goal > .goal-rail { display: flex; flex-direction: column; gap: 1rem; grid-area: rail; min-width: 0; padding-inline-start: 2rem; align-self: start; }
+  .goal[data-view="summary"] > .goal-rail, .goal[data-view="evidence"] > .goal-rail { position: sticky; top: 0.75rem; }
 }
 
 @media (max-width: 639px) {
@@ -727,19 +759,19 @@ details[open] > summary > .details-mark { transform: rotate(90deg); }
   .tl-attempts > tbody > tr > td.max-sm\:hidden { display: none; }
 }
 
-/* The progress of a goal as segments of one bar: green only when verified, and a shape besides the colour for what is not done. */
+/* The progress of a goal as segments of one bar, drawn like the links of a chain: filled only when finished, and a shape besides the colour. */
 .segments { display: flex; gap: 3px; width: 100%; }
-.segments > [data-segment] { flex: 1 1 0; min-width: 3px; height: 0.5rem; border-radius: 3px; background: var(--wash-2); }
-.segments > [data-segment="verified"] { background: var(--ok-mark); }
-.segments > [data-segment="done"] { background: var(--ink-2); }
-.segments > [data-segment="working"] { background: var(--accent); }
-.segments > [data-segment="needs"] { background: var(--needs-mark); }
-.segments > [data-segment="failed"] { background: var(--bad); }
-.segments > [data-segment="waiting"] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--rule-2); }
-.segments > [data-segment="stopped"] { background: var(--wash-2); border: 1.5px dashed var(--ink-3); }
+.segments > [data-segment] { flex: 1 1 0; min-width: 4px; height: 0.625rem; border: 1.5px solid transparent; border-radius: 3px; }
+.segments > [data-segment="verified"] { border-color: var(--ok-mark); background: var(--ok-mark); }
+.segments > [data-segment="done"] { border-color: var(--ink-2); background: var(--ink-2); }
+.segments > [data-segment="working"] { border-color: var(--accent); background: repeating-linear-gradient(135deg, var(--accent) 0 2px, var(--accent-soft) 2px 5px); }
+.segments > [data-segment="needs"] { border-width: 2.5px; border-color: var(--needs-text); background: var(--needs-soft); }
+.segments > [data-segment="failed"] { border-color: var(--bad); background: linear-gradient(var(--bad), var(--bad)) center / 100% 2px no-repeat, var(--bad-soft); }
+.segments > [data-segment="waiting"] { border-color: var(--rule-2); background: transparent; }
+.segments > [data-segment="stopped"] { border-style: dashed; border-color: var(--ink-3); background: var(--wash-2); }
 /* A decision that is someone else's is not orange: orange says it needs the reader. */
-.segments[data-others] > [data-segment="needs"] { background: var(--ink-3); }
-.links[data-others] > i[data-link="needs_you"] { border-color: var(--ink-3); background: var(--ink-3); }
+.segments[data-others] > [data-segment="needs"] { border-color: var(--ink-3); background: var(--wash-2); }
+.links[data-others] > i[data-link="needs_you"] { border-color: var(--ink-3); background: var(--wash-2); box-shadow: inset 0 0 0 1px var(--ink-3), 0 0 0 1.5px var(--sheet); }
 
 /* One decision in the list of the Inbox: a whole row is the way to it, and the chosen one carries a bar at its start. */
 .inbox-row { position: relative; display: flex; width: 100%; flex-direction: column; align-items: flex-start; gap: 0.25rem; padding: 0.75rem 1rem; border-block-end: 1px solid var(--rule); text-align: start; cursor: pointer; transition: background-color var(--quick) ease; }

@@ -62,6 +62,19 @@ function writable(gov: Gov, task: TaskRow, name: string): SnapshotManifest["proj
   return project;
 }
 
+/**
+ * What pushing a branch of a project takes, as it stands now: a project this workspace may change, its credential and the git store. Refuses
+ * in plain words, so it is asked before a person is and again when the approved call is made.
+ */
+export function pushable(gov: Gov, task: TaskRow, name: string): { readonly project: SnapshotManifest["projects"][number]; readonly token: string } {
+  const project = writable(gov, task, name);
+  const credential = credentialOf(manifestOf(gov, task.snapshot_digest), project);
+  const token = credential ? readSecret(gov, task.workspace_id, secretName(credential)) : undefined;
+  if (!token) throw new ToolRefusal(`The project ${project.name} has no credential set, so its branch cannot be pushed`);
+  if (!gov.store) throw new ToolRefusal("This Governor has no git store (BRAIN_STORE_URL), so the state of the change cannot be read");
+  return { project, token };
+}
+
 /** isomorphic-git's HTTP client over the Governor's own `fetch`. */
 export const httpOver = (send: typeof fetch): HttpClient => ({
   async request({ url, method = "GET", headers = {}, body }) {
@@ -156,11 +169,7 @@ export async function findPullRequest(gov: Gov, task: TaskRow, projectName: stri
 /** Opens the pull request an approval was given for: `change` is the diff that was shown, the state commit and the commit of the approved subject. */
 export async function openPullRequest(gov: Gov, attempt: AttemptRow, task: TaskRow, input: { project: string; title: string; body: string }, change: PullRequestChange & { patchDigest: Digest; stateCommit: string }): Promise<OpenedPullRequest> {
   const { patchDigest, stateCommit, baseCommit: base } = change;
-  const project = writable(gov, task, input.project);
-  const credential = credentialOf(manifestOf(gov, task.snapshot_digest), project);
-  const token = credential ? readSecret(gov, task.workspace_id, secretName(credential)) : undefined;
-  if (!token) throw new ToolRefusal(`The project ${project.name} has no credential set, so its branch cannot be pushed`);
-  if (!gov.store) throw new ToolRefusal("This Governor has no git store (BRAIN_STORE_URL), so the state of the change cannot be read");
+  const { project, token } = pushable(gov, task, input.project);
 
   const branch = `brain/${task.id}`;
   const http = httpOver(gov.fetch);

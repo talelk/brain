@@ -75,12 +75,14 @@ const isThematicBreak = (line: string) => {
 };
 const isRule = (line: string) => line.includes("-") && line.includes("|") && splitRow(line).every((cell) => /^:?-{2,}:?$/u.test(cell));
 
-export function markdownBlocks(text: string): Block[] {
+/** `breaks`: the text is a person's own, whose every line end is meant: lines of a paragraph, a quote or a list item stay apart. */
+export function markdownBlocks(text: string, breaks = false): Block[] {
+  const join = breaks ? "\n" : " ";
   const blocks: Block[] = [];
   const lines = text.replaceAll("\r\n", "\n").split("\n");
   let paragraph: string[] = [];
   const flush = () => {
-    if (paragraph.length > 0) blocks.push({ kind: "paragraph", text: paragraph.join(" ") });
+    if (paragraph.length > 0) blocks.push({ kind: "paragraph", text: paragraph.join(join) });
     paragraph = [];
   };
   let index = 0;
@@ -120,7 +122,7 @@ export function markdownBlocks(text: string): Block[] {
       flush();
       const body: string[] = [];
       for (; index < lines.length && /^\s*>/u.test(lines[index] ?? ""); index += 1) body.push((lines[index] ?? "").replace(/^\s*>\s?/u, ""));
-      blocks.push({ kind: "quote", text: body.join(" ") });
+      blocks.push({ kind: "quote", text: body.join(join) });
       continue;
     }
     const first = BULLET.exec(line);
@@ -134,7 +136,7 @@ export function markdownBlocks(text: string): Block[] {
         if (!match) {
           // A wrapped continuation line belongs to the previous item; a blank or unrelated line ends the list.
           const tail = stack[stack.length - 1]?.list.items.at(-1);
-          if (tail && /^\s{2,}\S/u.test(raw) && !/^\s*(```|#|>)/u.test(raw)) { tail.text += ` ${raw.trim()}`; continue; }
+          if (tail && /^\s{2,}\S/u.test(raw) && !/^\s*(```|#|>)/u.test(raw)) { tail.text += `${join}${raw.trim()}`; continue; }
           break;
         }
         const indent = (match[1] ?? "").length;

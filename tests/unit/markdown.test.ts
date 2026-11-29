@@ -40,3 +40,18 @@ describe("an excerpt of a result", () => {
     expect(plainText(measured)).toBe("Before.");
   });
 });
+
+describe("a person's own text", () => {
+  const typed = "Summarise the week.\nKeep customer_id and __init__.py.\n\n- one\n  still one\n> said\n> twice";
+  it("keeps its line ends, its names their underscores", () => {
+    expect(markdownBlocks(typed, true)).toEqual([
+      { kind: "paragraph", text: "Summarise the week.\nKeep customer_id and __init__.py." },
+      { kind: "list", list: { ordered: false, items: [{ text: "one\nstill one", children: [] }] } },
+      { kind: "quote", text: "said\ntwice" },
+    ]);
+    expect(parseInline("Keep customer_id and __init__.py.")).toEqual([{ kind: "text", text: "Keep customer_id and __init__.py." }]);
+  });
+  it("is one flowing paragraph where it is not a person's, as agents wrap their lines", () => {
+    expect(markdownBlocks("A line\nwrapped.")).toEqual([{ kind: "paragraph", text: "A line wrapped." }]);
+  });
+});

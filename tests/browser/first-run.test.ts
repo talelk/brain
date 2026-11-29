@@ -28,7 +28,7 @@ test("from the setup link to a checked result @phone", async ({ page, stack }) =
   await page.getByLabel("Model name").fill("fixture-model");
   await page.getByRole("button", { name: "Connect the model" }).click();
   await expect(page.getByRole("textbox", { name: "Your goal" })).toBeVisible();
-  await expect(page.getByText("Model connected: fixture-model")).toBeVisible();
+  await expect(page.getByText("The model main (fixture-model) is set up but not answering.")).toBeVisible();
 
   await page.getByRole("button", { name: 'Start "Say hello"' }).click();
   // A goal started from a Play is on its own page, and the page follows it until the result is checked.

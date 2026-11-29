@@ -34,11 +34,18 @@ id = "measure"
 agent = "dev"
 goal = "Measure the response time before anything changes and save it as /out/baseline.md."
 `;
+const announce = `title = "Announce"
+[[step]]
+id = "announce"
+agent = "dev"
+goal = "Tell the team."
+`;
 const restart = 'description = "Restarts a container."\neffect = "privileged"\n[inputs.container]\ntype = "string"\nrequired = true\n';
 
 beforeAll(async () => {
-  harness = await createHarness();
-  ({ workspaceId } = await makeWorkspace(harness, "Proofs", { agents: { dev: { tools: ["deploy.restart"] }, checker: {} }, tools: { "deploy.restart": restart }, plays: { fix: play, measure } }));
+  harness = await createHarness({ fetch: (input) => (String(input).startsWith("https://teams.example") ? Promise.resolve(new Response("", { status: teams })) : Promise.reject(new Error("tests do not reach the network"))) });
+  ({ workspaceId } = await makeWorkspace(harness, "Proofs", { brain: '[teams]\nwebhook = "secret:teams"\n', agents: { dev: { tools: ["deploy.restart", "message.send"] }, checker: {} }, tools: { "deploy.restart": restart }, plays: { fix: play, measure, announce } }));
+  await harness.admin.command("secret.set", { workspaceId, name: "teams", value: "https://teams.example.test/hook" });
   await harness.admin.command("secret.set", { workspaceId, name: "api", value: SECRET });
   member = await harness.member(workspaceId, "noa@example.com", "member");
   driver = await enrolRunner(harness);
@@ -50,6 +57,8 @@ const start = async (): Promise<string> => (await member.command("task.create", 
 const proved = (taskId: string) => harness.governor.gov.db.prepare("SELECT payload_json AS payload FROM events WHERE subject=? AND type='task.proved' ORDER BY seq").all(`task:${taskId}`) as Array<{ payload: string }>;
 const download = async (digest: Digest): Promise<string> => { const answer = await member.fetch(`/v1/artifacts/${encodeURIComponent(digest)}`); expect(answer.status).toBe(200); return answer.text(); };
 let asked = false;
+/** How Teams answers a post. */
+let teams = 400;
 const works = (): void => driver.script({
   dev: async (turn) => {
     if (turn.offer.kind === "act") return { output: { tool: "deploy.restart", outcome: "succeeded", output: { restarted: true } } };
@@ -104,6 +113,64 @@ describe("a goal that ends", () => {
     expect(files.map((file) => file.path).filter((path) => path.startsWith(`out/${taskId}/`))).toEqual([`out/${taskId}/proof.json`, `out/${taskId}/proof.md`]);
     expect(done.artifacts.some((artifact) => artifact.name.startsWith("proof."))).toBe(false);
     expect((await harness.admin.query("audit.verify", {})).ok).toBe(true);
+  });
+
+  it("names a call with an effect that failed after it was approved, with why, as open, and never reads as if it happened", async () => {
+    teams = 400;
+    const send = { callId: "post-1", tool: "message.send", input: { text: "Done." } };
+    let sent = false;
+    driver.script({
+      dev: async (turn) => {
+        if (turn.offer.kind === "act") { await turn.post("brain-tool", { callId: turn.offer.act!.callId, tool: turn.offer.act!.tool, input: turn.offer.act!.input }); return "sent"; }
+        if (sent) return "I tried to tell them.";
+        sent = true;
+        await turn.post("brain-tool", send);
+        return { outcome: "held", result: "Waiting." };
+      },
+    });
+    const { taskId } = await member.command("task.create", { workspaceId, play: "announce" });
+    await driver.step();
+    const approval = (await member.query("inbox", { workspaceId, kind: ["approval"] })).items[0]!.approval!;
+    await member.command("approval.decide", { workspaceId, approvalId: approval.id, subjectDigest: approval.subjectDigest, decision: "approve" });
+    await driver.drain();
+    const done = await task(taskId);
+    expect(done.state).toBe("done");
+    const why = "Teams answered 400; the message was not posted";
+    expect(done.proof?.summary).toMatchObject({ approvals: { person: 1, standing: 0, personFailed: 1 }, calls: { failed: 1, unknown: 0 } });
+    expect(done.proof?.summary?.open[0]).toEqual({ kind: "failed-call", text: "announce: message.send", reason: why });
+    const record = JSON.parse(await download(done.proof!.files.json)) as ProofRecord;
+    expect(record.uncertainty[0]).toEqual({ kind: "failed-call", text: "announce: message.send", reason: why });
+    expect(record.approvals).toMatchObject([{ state: "approved", outcome: "failed" }]);
+    const markdown = await download(done.proof!.files.markdown);
+    expect(markdown).toContain("but 1 call with an effect did not go through.");
+    expect(markdown).toContain(`- Did not go through: announce: message.send. ${why}`);
+    expect(markdown).toContain("- approved (the call failed): message.send");
+  });
+
+  it("closes a failed call that the same work then made with success", async () => {
+    let tries = 0;
+    teams = 400;
+    driver.script({
+      dev: async (turn) => {
+        // The first two runs are the work and what carries the approved calls out.
+        for (;;) {
+          const call = { callId: `post-${(tries += 1)}`, tool: "message.send", input: { text: "Done." } };
+          await turn.post("brain-tool", call);
+          const [pending] = (await member.query("approvals.list", { workspaceId, state: "pending" })).approvals;
+          await member.command("approval.decide", { workspaceId, approvalId: pending!.id, subjectDigest: pending!.subjectDigest, decision: "approve" });
+          const answer = await turn.post<{ state: string }>("brain-tool", call);
+          if (answer.state === "done") return "Told them.";
+          teams = 200;
+        }
+      },
+    });
+    const { taskId } = await member.command("task.create", { workspaceId, play: "announce" });
+    await driver.drain();
+    const done = await task(taskId);
+    expect(tries).toBe(2);
+    expect(done.proof?.summary?.calls).toBeUndefined();
+    expect(done.proof?.summary?.open.filter((one) => one.kind === "failed-call")).toEqual([]);
+    expect(done.proof?.summary?.approvals).toMatchObject({ person: 2, personFailed: 1 });
   });
 
   it("quotes what a task measured before the work, saved as baseline.md, with a secret taken out before it is cut", async () => {

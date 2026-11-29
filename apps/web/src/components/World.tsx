@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Sh
 import { A } from "@solidjs/router";
 import type { QueueAction } from "@brain/contracts";
 import { t, tn } from "../i18n";
-import { duration, money } from "../lib/format";
+import { duration, money, actionText } from "../lib/format";
 import { classOf, drawEmote, drawHero, HERO_H, HERO_W, lookOf, paintCastle, paintCottage, paintGround, paintProp, roofOf, type Art, type Class, type Mood } from "../lib/rpg/art";
 import { startMusic, type Music } from "../lib/rpg/music";
 import { hashOf, layout, reconcile, seeded, step, TILE, walking, type Hero, type Layout, type Lot } from "../lib/rpg/world";
@@ -62,9 +62,9 @@ function loadOptions(): Options {
 const CLASS_ICON: Record<Class, string> = { knight: "lucide-shield", mage: "lucide-wand-sparkles", cleric: "lucide-heart-pulse", scribe: "lucide-feather", builder: "lucide-hammer", ranger: "lucide-binoculars" };
 const ACTION_ICON = { tool: "lucide-wrench", native: "lucide-terminal", text: "lucide-message-circle", status: "lucide-loader" } as const;
 
-/** The words of an action: a tool by the last part of its name ("git.open-pr" reads "open pr"), speech as it is, a phase as "getting ready". */
+/** The words of an action: a tool by its name, speech as it is, a phase as "getting ready". */
 const actionWords = (action: QueueAction | undefined): string =>
-  !action ? t("live.doing.thinking") : action.kind === "text" ? `“${action.label}”` : action.kind === "status" ? t("live.doing.status") : (action.label.split(".").at(-1) ?? action.label).replaceAll(/[-_]/gu, " ");
+  !action ? t("live.doing.thinking") : action.kind === "text" ? `“${action.label}”` : action.kind === "status" ? t("live.doing.status") : actionText(action);
 
 /** Small chiptune sounds, made only after the person turned sound on. */
 function chiptune(): { play: (kind: "arrive" | "done" | "failed" | "needs") => void; close: () => void } {

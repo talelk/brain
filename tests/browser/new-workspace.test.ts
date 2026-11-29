@@ -24,7 +24,7 @@ test("a workspace is made from a pack and its first goal is started", async ({ p
   await page.getByLabel("Address").fill("http://127.0.0.1:9/v1");
   await page.getByLabel("Model name").fill("fixture-model");
   await page.getByRole("button", { name: "Connect the model" }).click();
-  await expect(page.getByText("Model connected: fixture-model")).toBeVisible();
+  await expect(page.getByTestId("sample-model")).toContainText("main (fixture-model)");
   await expect(page.getByTestId("suggested")).toContainText("Handle a customer request");
 
   await page.getByRole("textbox", { name: "Your goal" }).fill("Answer the customer who asked where their invoice is");
@@ -48,7 +48,7 @@ test("a workspace with no model asks for one in the place of the goal box, and o
   await page.getByRole("button", { name: "Create the workspace" }).click();
   await expect(page).toHaveURL(/\/w\/with-a-model/u);
   await expect(page.getByRole("textbox", { name: "Your goal" })).toBeFocused();
-  await expect(page.getByText("Model connected: given-model")).toBeVisible();
+  await expect(page.getByTestId("sample-model")).toContainText("main (given-model)");
   await expect(page.getByTestId("connect-model")).toHaveCount(0);
 });
 
@@ -59,7 +59,7 @@ test("a workspace with no model of its own uses the admin workspace's model and 
   const made = await api.command("workspace.create", { name: "Plain two", packs: ["base"] });
   await signIn(page, stack);
   await page.goto(`${stack.url}/w/${made.slug}`);
-  await expect(page.getByText("Model connected: shared-model")).toBeVisible();
+  await expect(page.getByTestId("sample-model")).toContainText("shared (shared-model)");
   await expect(page.getByText("uses the model of hub")).toBeVisible();
   await expect(page.getByTestId("connect-model")).toHaveCount(0);
 });

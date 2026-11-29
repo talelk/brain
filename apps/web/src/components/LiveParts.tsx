@@ -3,9 +3,9 @@ import { A } from "@solidjs/router";
 import { Avatar } from "@talelk/newui-atoms";
 import type { OverviewWorkspace, QueueAction, QueueRun, QueueRunner } from "@brain/contracts";
 import { intlLocale, t, tn } from "../i18n";
-import { ago, count, duration, isolate, money, titleOf } from "../lib/format";
+import { ago, count, duration, isolate, money, titleOf, actionText } from "../lib/format";
 import { areaPath, flowLinks, ribbonWidth, STAGES, successRate, type FeedGroup, type Stage, type StageCounts } from "../lib/live";
-import { Keyed, actionText } from "./bits";
+import { Keyed } from "./bits";
 import { Disclosure } from "./ui/Disclosure";
 import { Icon } from "./ui/Icon";
 
@@ -157,8 +157,6 @@ const ACTION_TONE = { tool: "var(--accent)", native: "var(--ink-blue-8)", text: 
 const KIND_ICON: Record<QueueRun["kind"], string> = { work: "lucide-hammer", check: "lucide-shield-check" } as Record<QueueRun["kind"], string>;
 /** The icon of what an attempt is for: a check looks, any other work builds. */
 const kindIcon = (kind: string): string => (kind === "check" ? "lucide-shield-check" : kind === "plan" ? "lucide-map" : kind === "summary" ? "lucide-file-text" : (KIND_ICON[kind as QueueRun["kind"]] ?? "lucide-hammer"));
-
-/** The words of an action: a tool as its last name part ("git.open-pr" reads "open pr"), a line of speech as it is. */
 
 /** An attempt in a slot, as a member of the team at work: the agent with the kind of work as a badge, a speech bubble with what it is doing now, the trail of its last actions and the token stream. */
 function Pill(props: { run: QueueRun; samples: readonly number[]; now: number; ending?: Ending; ambient?: boolean }): JSX.Element {

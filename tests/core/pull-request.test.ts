@@ -170,6 +170,22 @@ describe("git.open-pr", () => {
     await driver.drain();
   });
 
+  it("asks nobody for a pull request it knows cannot be pushed: the project has no credential set", async () => {
+    await harness.admin.command("secret.delete", { workspaceId, name: "github" });
+    driver.script({
+      developer: async (turn) => {
+        await turn.upload("working-copy.patch", patchOf({ "src/cart.js": "export const total = () => 3;\n" }), "patch");
+        const state = await stateOf(turn, { "src/cart.js": "export const total = () => 3;\n" });
+        expect(await openPr(turn, { project: "shop", title: "No key", body: "x" }, { shop: state })).toMatchObject({ state: "failed", error: "The project shop has no credential set, so its branch cannot be pushed" });
+        return "Not opened.";
+      },
+    });
+    await member.command("task.create", { workspaceId, play: "solo" });
+    await driver.drain();
+    expect((await member.query("approvals.list", { workspaceId, state: "pending" })).approvals).toEqual([]);
+    await harness.admin.command("secret.set", { workspaceId, name: "github", value: "ghp-test-token" });
+  });
+
   it("a state the git store does not hold is refused in words, and nothing is pushed", async () => {
     const missing = "1".repeat(40);
     driver.script({

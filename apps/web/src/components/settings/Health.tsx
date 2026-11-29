@@ -14,6 +14,8 @@ import { Failure, Ready, Empty } from "../ui/states";
 import { Deliveries } from "../Deliveries";
 import { auditBreak, said } from "../../lib/said";
 import { DomainBadges } from "../Trust";
+import { ModelFix } from "../ModelFix";
+import { modelLabel } from "../../lib/model";
 import { Disclosure } from "../ui/Disclosure";
 
 function RunnerRow(props: { runner: Runner; admin: boolean }): JSX.Element {
@@ -154,10 +156,12 @@ export function Health(): JSX.Element {
                       <Keyed each={loaded().models} by={(model) => model.name}>
                         {(model) => (
                           <li class="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-rule py-3 last:border-b-0">
-                            <code class="t-code code-ltr font-medium text-ink">{model().name}</code>
+                            <code class="t-code code-ltr font-medium text-ink">{modelLabel(model())}</code>
                             <Sign ok={model().reachable} yes={t("health.models.reachable")} no={t("health.models.unreachable")} />
                             <span class="min-w-0 flex-1 basis-48 t-text text-ink-2">{said(model().detail)}</span>
                             <Show when={!model().priced}><span class="inline-flex items-center gap-1.5 t-meta text-ink-2"><Icon name="lucide-info" class="size-3.5 text-ink-3" />{t("health.models.unpriced")}</span></Show>
+                            <Show when={model().inherited}><span class="basis-full t-meta text-ink-3">{model().inherited?.workspace ? t("health.models.inherited", { workspace: model().inherited?.workspace ?? "" }) : t("health.models.inherited.admin")}</span></Show>
+                            <Show when={!model().reachable || place.can("admin")}><span class="basis-full"><ModelFix model={model()} /></span></Show>
                           </li>
                         )}
                       </Keyed>

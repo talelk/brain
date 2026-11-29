@@ -1,5 +1,6 @@
-import { createEffect, createSignal, For, on, Show, untrack, type Accessor, type JSX } from "solid-js";
+import { createEffect, createSignal, For, on, onMount, Show, untrack, type Accessor, type JSX } from "solid-js";
 import { createStore, unwrap } from "solid-js/store";
+import { useSearchParams } from "@solidjs/router";
 import { Button, Switch, Textarea, TextInput } from "@talelk/newui-atoms";
 import { Select, toast } from "@talelk/newui-molecules";
 import type { AgentFile, InputSpec, PlayFile, Problem, SnapshotManifest, StepSpec, ToolFile, VerifySpec } from "@brain/contracts";
@@ -421,7 +422,14 @@ export function ProjectsForm(props: { snapshot: SnapshotManifest; readOnly: bool
 const browserZone = (): string => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; } };
 
 /** A group of settings behind one line. */
-const More = (props: { id: string; summary: JSX.Element; children: JSX.Element }): JSX.Element => <Disclosure id={`settings-${props.id}`} class="border-t border-rule py-3" summary={props.summary}>{props.children}</Disclosure>;
+/** An address that names the group (`?open=models`) opens it and brings it into view. */
+function More(props: { id: string; summary: JSX.Element; children: JSX.Element }): JSX.Element {
+  const [search] = useSearchParams<{ open?: string }>();
+  const named = untrack(() => search.open === props.id);
+  let place: HTMLDivElement | undefined;
+  onMount(() => { if (named) requestAnimationFrame(() => place?.scrollIntoView({ block: "start" })); });
+  return <div ref={place}><Disclosure id={`settings-${props.id}`} open={named} class="border-t border-rule py-3" summary={props.summary}>{props.children}</Disclosure></div>;
+}
 
 export function SettingsForm(props: { snapshot: SnapshotManifest; readOnly: boolean }): JSX.Element {
   const session = useSession();

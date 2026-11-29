@@ -10,14 +10,14 @@ import type { Digest } from "./protocol";
 export interface ProofFile { readonly task: string; readonly name: string; readonly digest: Digest; readonly bytes: number }
 
 /**
- * Why something is still open. `criterion`: not shown to hold; `waived`: a person accepted the goal without it; `missing-file`: a file the
+ * Why something is still open. `failed-call`: a call with an effect did not go through and was not made again with success; `criterion`: not shown to hold; `waived`: a person accepted the goal without it; `missing-file`: a file the
  * goal was to leave is not there; `checker`: what the goal's check said it is not sure of; `unchecked`: a task counts as done with no
  * independent check; `skipped`: a step was skipped; `verification`: a verification did not pass; `unknown-call`: whether an effect happened
  * was never found out; `unfinished`: a task did not finish; `unpriced`: some of the cost could not be priced.
  */
-export const UNCERTAINTY_KINDS = ["unknown-call", "unfinished", "criterion", "missing-file", "verification", "waived", "unchecked", "skipped", "checker", "unpriced"] as const;
+export const UNCERTAINTY_KINDS = ["unknown-call", "failed-call", "unfinished", "criterion", "missing-file", "verification", "waived", "unchecked", "skipped", "checker", "unpriced"] as const;
 export type UncertaintyKind = (typeof UNCERTAINTY_KINDS)[number];
-export interface Uncertainty { readonly kind: UncertaintyKind; readonly text: string }
+export interface Uncertainty { readonly kind: UncertaintyKind; readonly text: string; /** For a call: why, as the record says it. */ readonly reason?: string }
 
 /** What a task measured before the work, as it saved it in `/out/baseline.md`. */
 export interface ProofBaseline { readonly task: string; readonly measured: string }
@@ -36,7 +36,10 @@ export interface ProofSummary {
   readonly verifications: { readonly passing: number; readonly total: number };
   /** Checks that passed, by who made them. */
   readonly checks: { readonly brain: number; readonly agent: number; readonly person: number };
-  readonly approvals: { readonly person: number; readonly standing: number };
+  /** Calls that were allowed, by a person or a standing approval; `failed` and `unknown` count those among them that were not seen to happen. */
+  readonly approvals: { readonly person: number; readonly standing: number; readonly personFailed?: number; readonly personUnknown?: number; readonly standingFailed?: number; readonly standingUnknown?: number };
+  /** The calls with an effect that the proof leaves open. Absent when there is none. */
+  readonly calls?: { readonly failed: number; readonly unknown: number };
   /** Runs whose end an enrolled runner signed, of all the runs. */
   readonly receipts: { readonly signed: number; readonly runs: number };
   readonly files: number;
@@ -76,7 +79,7 @@ export interface ProofRecord {
     /** The digest of the receipt the runner signed; null for a run that ended with none. */
     readonly receipt: Digest | null;
   }>;
-  readonly approvals: ReadonlyArray<{ readonly task: string; readonly tool: string; readonly effect: string; readonly input: string; readonly state: string; readonly standing: boolean; readonly by: string | null; readonly at: number | null; readonly reason: string | null; readonly subject: Digest }>;
+  readonly approvals: ReadonlyArray<{ readonly task: string; readonly tool: string; readonly effect: string; readonly input: string; readonly state: string; readonly standing: boolean; readonly by: string | null; readonly at: number | null; readonly reason: string | null; readonly subject: Digest; /** How the call it was asked for ended. */ readonly outcome?: "done" | "failed" | "rejected" | "unknown" | "held" }>;
   readonly uncertainty: readonly Uncertainty[];
   readonly cost: { readonly microUsd: number; readonly inputTokens: number; readonly outputTokens: number; readonly cachedInputTokens: number; readonly unpriced: boolean; readonly activeMs: number; readonly elapsedMs: number };
   readonly failures: ReadonlyArray<{ readonly task: string; readonly attempt: string; readonly reason: string; readonly detail: string }>;

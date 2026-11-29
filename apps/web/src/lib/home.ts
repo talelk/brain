@@ -1,12 +1,13 @@
-import type { Health, SnapshotManifest, TaskSummary, WorkspaceSummary } from "@brain/contracts";
+import type { Health, SnapshotManifest, TaskState, TaskSummary, WorkspaceSummary } from "@brain/contracts";
 import { roleAtLeast } from "./model";
 
 /** What Home works out from what the Governor answers (docs/model.md, "Where things are in the app"). Pure, so it is tested by itself. */
 
 /** The most Plays Home suggests; the rest are behind "All Plays". */
 export const SUGGESTED = 4;
-/** The most goals Home shows as cards. */
-export const CARDS = 6;
+/** The most goals Home shows as cards: of those under way, and of those that ended lately. */
+const CARDS = 6;
+const ENDED_CARDS = 4;
 
 /**
  * Every Play of a workspace, the most useful to start first: those a person started here most recently, then the workspace's own, then each
@@ -24,6 +25,12 @@ export function orderedPlays(snapshot: Pick<SnapshotManifest, "plays" | "packs">
   };
   const rest = [...names].sort((a, b) => place(a) - place(b) || a.localeCompare(b));
   return [...new Set([...started.filter((name) => names.includes(name)), ...rest])];
+}
+
+/** The goals of Home apart: those under way, waiting ones included, and those that ended lately, each in the order given. */
+export function splitGoals<T extends { readonly state: TaskState }>(goals: readonly T[]): { readonly ongoing: T[]; readonly ended: T[] } {
+  const over = (goal: T): boolean => goal.state === "done" || goal.state === "failed" || goal.state === "stopped";
+  return { ongoing: goals.filter((goal) => !over(goal)).slice(0, CARDS), ended: goals.filter(over).slice(0, ENDED_CARDS) };
 }
 
 /** What is wrong enough that work waits or the record is in doubt; each is one part of Home's single warning strip. */

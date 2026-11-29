@@ -13,3 +13,6 @@ export const FAILURE_BUCKETS = ["limits", "stalled", "setup", "engine", "checks"
 export const NATIVE_LEVELS = ["none", "read", "all"] as const;
 export const ENGINES = BUNDLED_ENGINES;
 export { isSlug, slugify, slugifyTool } from "@brain/contracts/slug";
+
+/** A model as it is named everywhere: the entry of `brain.toml` and, when it says more, what the entry calls. */
+export const modelLabel = (entry: { readonly name: string; readonly model: string }): string => (entry.model === "" || entry.model === entry.name ? entry.name : `${entry.name} (${entry.model})`);

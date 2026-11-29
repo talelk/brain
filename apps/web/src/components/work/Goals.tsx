@@ -29,8 +29,8 @@ function Row(props: { task: TaskSummary; slug: string; where: string | undefined
   const task = (): TaskSummary => props.task;
   const note = (): JSX.Element | undefined => {
     const need = task().needs;
+    // A wait further down is already said by the row's state.
     if (need) return <span class={props.others ? "" : "text-needs-text"}>{needText(need)}</span>;
-    if (task().waitingForYou > 0) return props.others ? t("state.others") : <span class="text-needs-text">{t("link.needsYou")}</span>;
     if (task().supersededBy) return t("tasks.superseded");
     return task().createdByName ? undefined : (task().play ?? undefined);
   };

@@ -28,7 +28,7 @@ function CheckRow(props: { check: Check; /** It judged the goal as a whole again
         <span class="ms-auto t-meta text-ink-3">{dateTime(props.check.at)}</span>
       </p>
       {/* The findings of a check that ran something say what its rows say. */}
-      <Show when={props.check.verification} fallback={<Show when={props.check.findings}><Markdown text={props.check.findings} class="mt-2" /></Show>}>{(rows) => <Verifications rows={rows()} />}</Show>
+      <Show when={props.check.verification} fallback={<Show when={props.check.findings}><Markdown text={props.check.findings} breaks={props.check.by.kind === "person"} class="mt-2" /></Show>}>{(rows) => <Verifications rows={rows()} />}</Show>
     </li>
   );
 }

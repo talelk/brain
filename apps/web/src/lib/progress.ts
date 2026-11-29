@@ -126,16 +126,40 @@ export const workUnderWay = (record: Pick<Task, "attempts">): Attempt[] => under
 
 /**
  * The one thing a goal's status says first. `finishing`: paused, with work still saving. `others`: a decision waits that the reader cannot
- * take.
+ * take. `unmade`: done, with a call that had an effect and did not go through.
  */
-export type Headline = "planning" | "running" | "queued" | "finishing" | "paused" | "needs" | "others" | "done" | "verified" | "waived" | "failed" | "stopped";
+export type Headline = "planning" | "running" | "queued" | "finishing" | "paused" | "needs" | "others" | "done" | "verified" | "waived" | "unmade" | "failed" | "stopped";
 export function headlineOf(record: Task, canDecide: boolean): Headline {
-  if (record.state === "done") return record.waived || record.subtasks.some((sub) => sub.waived) ? "waived" : recordVerified(record) ? "verified" : "done";
+  if (record.state === "done") {
+    if (record.waived || record.subtasks.some((sub) => sub.waived)) return "waived";
+    // What its proof leaves open as not made is said before how well the rest was checked.
+    return record.proof?.summary?.calls ? "unmade" : recordVerified(record) ? "verified" : "done";
+  }
   if (record.state === "failed" || record.state === "stopped") return record.state;
   if (record.state === "needs_you" || record.waitingForYou > 0) return canDecide ? "needs" : "others";
   if (record.paused) return underWay(record).length > 0 ? "finishing" : "paused";
   if (underWay(record).length === 0) return "queued";
   return record.subtasks.length === 0 && record.agent === null ? "planning" : "running";
+}
+
+/**
+ * What Brain is doing in a goal at this moment: who is on it, in which step (when that is not the goal's own), the last thing it did, and how
+ * many more steps are under way beside it. Nothing for a goal that ended and nothing about work that waits for a person: that is said by the
+ * status and its decision.
+ */
+export interface Now { readonly step: SubtaskSummary | null; readonly agent: string; readonly verify: boolean; readonly deed: QueueAction | null; readonly more: number }
+export function nowOf(record: Task): Now | undefined {
+  if (hasEnded(record)) return undefined;
+  const working = stepsOf(record).filter((step) => step.state === "working" && step.working);
+  const first = working[0];
+  if (first?.working) {
+    const own = first.task.id === record.id || first.task.title === record.title;
+    return { step: own ? null : (first.task as SubtaskSummary), agent: first.working.agent, verify: first.working.verify, deed: first.working.doing, more: working.length - 1 };
+  }
+  if (record.needs !== null) return undefined;
+  /** An attempt of the goal itself, as its plan or its check, or of a task that has no step of its own. */
+  const other = record.attempts.filter((attempt) => attempt.state === "running" && [record, ...record.subtasks].find((task) => task.id === attempt.taskId)?.needs === null).at(-1);
+  return other ? { step: null, agent: other.agent, verify: other.verify === true, deed: lastDeed(other), more: 0 } : undefined;
 }
 
 /** The time agents and checks ran for a goal, runs that are under way counted until now. */

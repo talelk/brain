@@ -4091,11 +4091,38 @@
               },
               "standing": {
                 "type": "number"
+              },
+              "personFailed": {
+                "type": "number"
+              },
+              "personUnknown": {
+                "type": "number"
+              },
+              "standingFailed": {
+                "type": "number"
+              },
+              "standingUnknown": {
+                "type": "number"
               }
             },
             "required": [
               "person",
               "standing"
+            ]
+          },
+          "calls": {
+            "type": "object",
+            "properties": {
+              "failed": {
+                "type": "number"
+              },
+              "unknown": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "failed",
+              "unknown"
             ]
           },
           "receipts": {
@@ -7413,6 +7440,7 @@
             "enum": [
               "checker",
               "criterion",
+              "failed-call",
               "missing-file",
               "skipped",
               "unchecked",
@@ -7424,6 +7452,9 @@
             ]
           },
           "text": {
+            "type": "string"
+          },
+          "reason": {
             "type": "string"
           }
         },

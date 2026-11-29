@@ -170,7 +170,8 @@ export default function LiveScreen(): JSX.Element {
   const totals = createMemo(() => { const done = stations().reduce((n, s) => n + s.done, 0); const failed = stations().reduce((n, s) => n + s.failed, 0); const c = counts(); const open = c.queued + c.running + c.checking + c.needs; return { rate: successRate(done, failed), progress: done + failed + open === 0 ? 0 : (done + failed) / (done + failed + open) }; });
   /** The decisions the person can take, as the Inbox counts them; the tasks named beside it are the first of those. */
   const waitingCount = (): number => (overview()?.workspaces ?? []).reduce((sum, workspace) => sum + workspace.needsYou, 0);
-  const needs = (): NonNullable<ReturnType<typeof overview>>["needsYou"] => overview()?.needsYou ?? [];
+  /** One link for each goal that waits, to the first of its decisions. */
+  const needs = (): NonNullable<ReturnType<typeof overview>>["needsYou"] => [...new Map([...(overview()?.needsYou ?? [])].reverse().map((need) => [need.rootId, need])).values()].reverse();
   const ready = (): boolean => queue.data() !== undefined && overview() !== undefined;
 
   /** The flow and the village are two drawings of one page. */

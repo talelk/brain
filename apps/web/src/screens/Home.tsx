@@ -5,12 +5,16 @@ import type { Overview, WorkspaceSummary } from "@brain/contracts";
 import { useQuery, type Loaded } from "../data/api";
 import { PlaceProvider, usePlace, useSession } from "../data/session";
 import { t } from "../i18n";
-import { CARDS, homeWorkspace, orderedPlays, startable, troublesOf } from "../lib/home";
+import { isolate } from "../lib/format";
+import { modelLabel } from "../lib/model";
+import { said } from "../lib/said";
+import { homeWorkspace, orderedPlays, splitGoals, startable, troublesOf } from "../lib/home";
 import { hrefOf } from "../lib/destinations";
 import { connected, ConnectModel, SampleGoal } from "../components/home/FirstRun";
 import { GoalBox } from "../components/home/GoalBox";
-import { GoalCards, OngoingHead } from "../components/home/Ongoing";
+import { GoalCards, GoalsHead } from "../components/home/Ongoing";
 import { Suggested } from "../components/home/Suggested";
+import { ModelFix } from "../components/ModelFix";
 import { NeedsBanner } from "../components/NeedsBanner";
 import { WorkspaceActions } from "../components/Share";
 import { Page } from "../components/ui/Page";
@@ -21,17 +25,34 @@ const LAST = "brain.home.workspace";
 const recall = (): string | undefined => { try { return localStorage.getItem(LAST) ?? undefined; } catch { return undefined; } };
 const remember = (id: string): void => { try { localStorage.setItem(LAST, id); } catch { /* a per-browser convenience only */ } };
 
-/** The one warning strip: only when no runner is online, a model cannot be reached or the record has a problem. */
+/** The one warning strip: only when no runner is online, a model does not answer (which, and why) or the record has a problem. */
 function Warning(): JSX.Element {
   const place = usePlace();
   const health = useQuery("health", () => ({ workspaceId: place.id() }));
   const troubles = () => { const answer = health.data(); return answer ? troublesOf(answer) : []; };
+  const silent = () => (health.data()?.models ?? []).filter((model) => !model.reachable);
+  const others = () => troubles().filter((trouble): trouble is Exclude<typeof trouble, "model"> => trouble !== "model");
   return (
     <Show when={troubles().length > 0}>
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-card border border-bad bg-bad-soft px-4 py-3" role="status" data-testid="home-warning">
-        <Icon name="lucide-triangle-alert" class="size-4 shrink-0 text-bad" />
-        <p class="min-w-0 flex-1 basis-56 t-text text-ink"><For each={troubles()}>{(trouble) => <span class="me-2">{t(`home.trouble.${trouble}`)}</span>}</For></p>
-        <A href={place.to("/settings/health")} class="link t-text font-medium">{t("home.trouble.open")}</A>
+      <div class="flex gap-3 rounded-card border border-bad bg-bad-soft px-4 py-3" role="status" data-testid="home-warning">
+        <Icon name="lucide-triangle-alert" class="mt-0.5 size-4 shrink-0 text-bad" />
+        <ul class="flex min-w-0 flex-1 flex-col gap-2">
+          <For each={silent()}>
+            {(model) => (
+              <li class="t-text text-ink" data-testid="home-model-trouble">
+                <p>{t("home.trouble.model", { name: isolate(modelLabel(model)) })}</p>
+                <Show when={model.detail}><p class="t-text text-ink-2" dir="auto">{said(model.detail)}</p></Show>
+                <p><ModelFix model={model} /></p>
+              </li>
+            )}
+          </For>
+          <Show when={others().length > 0}>
+            <li class="flex flex-wrap items-center gap-x-3 gap-y-1 t-text text-ink">
+              <span class="min-w-0 flex-1 basis-56"><For each={others()}>{(trouble) => <span class="me-2">{t(`home.trouble.${trouble}`)}</span>}</For></span>
+              <A href={place.to("/settings/health")} class="link font-medium">{t("home.trouble.open")}</A>
+            </li>
+          </Show>
+        </ul>
       </div>
     </Show>
   );
@@ -114,22 +135,37 @@ function Ongoing(props: { overview: Loaded<Overview>; slug: string | undefined; 
   const base = (): string => (props.slug === undefined ? "" : `/w/${props.slug}`);
   /** The two decisions the Inbox would show first. */
   const waiting = useQuery("inbox", () => { const here = props.slug === undefined ? undefined : session.workspaces().find((workspace) => workspace.slug === props.slug)?.id; return { ...(here ? { workspaceId: here } : {}), limit: 2 }; });
+  const queue = () => ({ running: sum((workspace) => workspace.attemptsRunning), waiting: sum((workspace) => workspace.attemptsWaiting), href: `${base()}/work/queue` });
+  const cards = (label: string, goals: Overview["goals"], needs: Overview["needsYou"]): JSX.Element => (
+    <GoalCards label={label} goals={goals} workspaces={session.workspaces()} where={props.slug === undefined && session.workspaces().length > 1} needs={needs} />
+  );
   return (
     <Ready shape="lines" data={props.overview.data()} error={props.overview.error()} retry={props.overview.refetch}>
-      {(loaded) => (
-        <div class="flex flex-col gap-4">
-          <NeedsBanner total={sum((workspace) => workspace.needsYou)} items={waiting.data()?.items ?? []} href={hrefOf("inbox", props.slug)} />
-          <Show when={loaded().goals.length > 0} fallback={
-            // Beside the goal box an empty list says nothing more than the box does.
-            <Show when={!props.startsHere}><Empty bordered icon="lucide-list-checks" title={t("home.empty")} description={t("home.empty.text")} action={<Button variant="outline" size="md" route={`${base()}/work`}>{t("home.all")}</Button>} /></Show>
-          }>
-            <section aria-labelledby="ongoing">
-              <OngoingHead running={sum((workspace) => workspace.attemptsRunning)} waiting={sum((workspace) => workspace.attemptsWaiting)} queueHref={`${base()}/work/queue`} workHref={`${base()}/work`} />
-              <GoalCards goals={loaded().goals.slice(0, CARDS)} workspaces={session.workspaces()} where={props.slug === undefined && session.workspaces().length > 1} needs={loaded().needsYou} />
-            </section>
-          </Show>
-        </div>
-      )}
+      {(loaded) => {
+        const goals = createMemo(() => splitGoals(loaded().goals));
+        return (
+          <div class="flex flex-col gap-4">
+            <NeedsBanner total={sum((workspace) => workspace.needsYou)} items={waiting.data()?.items ?? []} href={hrefOf("inbox", props.slug)} />
+            <Show when={loaded().goals.length > 0} fallback={
+              // Beside the goal box an empty list says nothing more than the box does.
+              <Show when={!props.startsHere}><Empty bordered icon="lucide-list-checks" title={t("home.empty")} description={t("home.empty.text")} action={<Button variant="outline" size="md" route={`${base()}/work`}>{t("home.all")}</Button>} /></Show>
+            }>
+              <Show when={goals().ongoing.length > 0}>
+                <section aria-labelledby="ongoing">
+                  <GoalsHead id="ongoing" title={t("home.ongoing")} queue={queue()} workHref={`${base()}/work`} />
+                  {cards(t("home.ongoing"), goals().ongoing, loaded().needsYou)}
+                </section>
+              </Show>
+              <Show when={goals().ended.length > 0}>
+                <section aria-labelledby="finished">
+                  <GoalsHead id="finished" title={t("home.finished")} queue={goals().ongoing.length === 0 ? queue() : undefined} workHref={goals().ongoing.length === 0 ? `${base()}/work` : undefined} />
+                  {cards(t("home.finished"), goals().ended, loaded().needsYou)}
+                </section>
+              </Show>
+            </Show>
+          </div>
+        );
+      }}
     </Ready>
   );
 }

@@ -70,6 +70,7 @@ describe("the least effect of a built-in tool", () => {
 
   it("holds a lowered copy of message.send for a person, in a task created on an older snapshot too", async () => {
     const { workspaceId } = await makeWorkspace(harness, "Old snapshots", { brain: '[teams]\nwebhook = "secret:teams-webhook"\n', agents: { sender: { tools: ["message.send"] } }, tools: { "message.send": lowered }, plays: { job: play("sender") } });
+    await harness.admin.command("secret.set", { workspaceId, name: "teams-webhook", value: "https://teams.example.test/hook" });
     const driver: Driver = await enrolRunner(harness, { checker: () => pass() }, { name: "floors" });
     const { step: taskId } = await start(harness.admin, workspaceId);
     // The task as an earlier Brain recorded it: its snapshot says the copy only reads.

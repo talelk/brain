@@ -1,6 +1,7 @@
 import type { Attempt, Check, SubtaskSummary, Task, TaskNeed, TaskState } from "@brain/contracts";
 import { describe, expect, it } from "vitest";
-import { activeMs, headlineOf, inOrder, keptVerified, leafSteps, needsOf, partOf, resultFiles, savedAt, segmentOf, stepsOf, tally, workUnderWay } from "../../apps/web/src/lib/progress";
+import { activeMs, headlineOf, inOrder, keptVerified, leafSteps, needsOf, nowOf, partOf, resultFiles, savedAt, segmentOf, stepsOf, tally, workUnderWay } from "../../apps/web/src/lib/progress";
+import { deedText } from "../../apps/web/src/lib/format";
 import { curve, layout } from "../../apps/web/src/lib/graph";
 import { elapsedLabel } from "../../apps/web/src/lib/timeline";
 
@@ -114,6 +115,36 @@ describe("how a goal stands", () => {
     expect(partOf(record, "s")).toMatchObject({ attempts: [{ id: "a" }], checks: [{ taskId: "s" }] });
     expect(partOf(record, "g").artifacts).toEqual([]);
     expect(resultFiles(record).map((file) => file.bytes)).toEqual([2]);
+  });
+});
+
+describe("what Brain does now", () => {
+  const deed = { kind: "tool" as const, label: "message.send", at: 1 };
+  const working = (more: Partial<Task> = {}): Task => goal({ title: "Weekly summary", subtasks: [sub("send", "running", { title: "Send it" }), sub("read", "running", { title: "Read" })], attempts: [attempt("a", "send", "running", { doing: [deed] }), attempt("b", "read", "running")], ...more });
+
+  it("names the step under way, who is on it and the tool by its whole name, and counts the others", () => {
+    expect(nowOf(working())).toMatchObject({ step: { id: "send" }, agent: "worker", deed: { label: "message.send" }, more: 1 });
+    expect(deedText(deed)).toBe("using message.send");
+    expect(deedText({ kind: "text", label: "Reading the log.", at: 1 })).toBe("Reading the log.");
+  });
+
+  it("says nothing of work that waits for a person, though its run is still under way, nor of a goal that ended", () => {
+    const need: TaskNeed = { kind: "approval", approvalId: "ap" };
+    const waits = goal({ title: "Post", agent: "worker", state: "needs_you", needs: need, attempts: [attempt("a", "g", "running", { doing: [deed] })] });
+    expect(nowOf(waits)).toBeUndefined();
+    const one = working({ subtasks: [sub("send", "needs_you", { needs: need }), sub("read", "running", { title: "Read" })] });
+    expect(nowOf(one)).toMatchObject({ step: { id: "read" }, more: 0 });
+    expect(nowOf(working({ state: "done" }))).toBeUndefined();
+  });
+
+  it("does not say the goal's own title again as its step", () => {
+    expect(nowOf(goal({ title: "Say hello", agent: "worker", attempts: [attempt("a", "g", "running")] }))).toMatchObject({ step: null, agent: "worker", more: 0 });
+    expect(nowOf(goal({ title: "Say hello", subtasks: [sub("s", "running", { title: "Say hello" })], attempts: [attempt("a", "s", "running")] }))).toMatchObject({ step: null });
+  });
+
+  it("a goal done with a call that did not go through is not said to be done and checked", () => {
+    const proof = { summary: { calls: { failed: 1, unknown: 0 } } } as unknown as Task["proof"];
+    expect(headlineOf(goal({ state: "done", subtasks: [sub("s", "done")], checks: [check("s", true)], proof }), true)).toBe("unmade");
   });
 });
 

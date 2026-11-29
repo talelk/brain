@@ -68,9 +68,9 @@ function Card(props: { goal: OverviewGoal; workspace: WorkspaceSummary | undefin
 }
 
 /** The goals as cards, at most as many as given. */
-export function GoalCards(props: { goals: readonly OverviewGoal[]; workspaces: readonly WorkspaceSummary[]; where: boolean; needs: readonly OverviewNeed[] }): JSX.Element {
+export function GoalCards(props: { label: string; goals: readonly OverviewGoal[]; workspaces: readonly WorkspaceSummary[]; where: boolean; needs: readonly OverviewNeed[] }): JSX.Element {
   return (
-    <ul class="grid gap-3 sm:grid-cols-2" aria-label={t("home.ongoing")}>
+    <ul class="grid gap-3 sm:grid-cols-2" aria-label={props.label}>
       <Keyed each={props.goals} by={(goal) => goal.taskId}>
         {(goal) => <Card goal={goal()} workspace={props.workspaces.find((workspace) => workspace.id === goal().workspaceId)} where={props.where} needs={props.needs} />}
       </Keyed>
@@ -78,15 +78,15 @@ export function GoalCards(props: { goals: readonly OverviewGoal[]; workspaces: r
   );
 }
 
-/** "Ongoing work": the heading with the queue's line and the way to every goal. */
-export function OngoingHead(props: { running: number; waiting: number; queueHref: string; workHref: string }): JSX.Element {
+/** A heading over goals; the first one also says the queue's line and leads to every goal. */
+export function GoalsHead(props: { id: string; title: string; queue?: { readonly running: number; readonly waiting: number; readonly href: string } | undefined; workHref?: string | undefined }): JSX.Element {
   return (
     <div class="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1">
-      <h2 id="ongoing" class="t-head text-ink">{t("home.ongoing")}</h2>
-      <Show when={props.running + props.waiting > 0}>
-        <A href={props.queueHref} class="link t-meta" aria-label={t("queue.chip.open")} data-testid="queue-chip">{t("queue.chip", { running: props.running, waiting: props.waiting })}</A>
+      <h2 id={props.id} class="t-head text-ink">{props.title}</h2>
+      <Show when={props.queue && props.queue.running + props.queue.waiting > 0 ? props.queue : undefined}>
+        {(queue) => <A href={queue().href} class="link t-meta" aria-label={t("queue.chip.open")} data-testid="queue-chip">{t("queue.chip", { running: queue().running, waiting: queue().waiting })}</A>}
       </Show>
-      <A href={props.workHref} class="link ms-auto t-text">{t("home.all")}</A>
+      <Show when={props.workHref}>{(href) => <A href={href()} class="link ms-auto t-text">{t("home.all")}</A>}</Show>
     </div>
   );
 }

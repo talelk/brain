@@ -53,6 +53,8 @@ export default function TaskScreen(): JSX.Element {
   });
   /** The step the address names, when it is one of this goal's. */
   const link = (): string | undefined => (record.data()?.subtasks.some((sub) => sub.id === search.link) ? search.link : undefined);
+  /** The plan and the timeline are drawings: they take the page's width below the tabs, beside nothing but the head. */
+  const wide = (): boolean => view() === "plan" || view() === "timeline";
   const show = (next: View): void => setSearch({ view: next === "summary" ? undefined : next }, { replace: true });
   /** Choosing the goal itself in a drawing of it leads to its summary. */
   const select = (id: string): void => { if (id === params.taskId) setSearch({ view: undefined, link: undefined }); else setSearch({ link: id }); };
@@ -77,7 +79,7 @@ export default function TaskScreen(): JSX.Element {
                   </>} />
               </div>
               <GoalStatus record={task()} />
-              <Controls task={task()} evidence={view() === "evidence"} onEvidence={() => show(view() === "evidence" ? "summary" : "evidence")} />
+              <Controls task={task()} />
             </div>
             <Tabs id="goal-view" class="goal-main min-w-0" label={t("task.view")} value={view()} onChange={(value) => show(value as View)} panelClass="pt-5" items={VIEWS.map((value) => ({ value, label: t(`goal.view.${value}`) }))}>
               <Switch>
@@ -90,7 +92,7 @@ export default function TaskScreen(): JSX.Element {
                       <Show when={task().subtasks.length === 0 && task().state === "running"}><p class="mt-3 t-meta text-ink-3">{t("task.planning")}</p></Show>
                     </div>
                     <Show when={unstarted(task())}>
-                      <section class="mx-auto w-full max-w-[47.5rem] rounded-card border border-rule bg-sheet p-4 sm:p-5" aria-label={t("plan.edit.title")}>
+                      <section class="w-full max-w-[47.5rem] rounded-card border border-rule bg-sheet p-4 sm:p-5" aria-label={t("plan.edit.title")}>
                         <h2 class="mb-2 t-head text-ink">{t("plan.edit.title")}</h2>
                         <PlanEditor root={task()} onOrder={setOrder} />
                       </section>
@@ -101,7 +103,7 @@ export default function TaskScreen(): JSX.Element {
               </Switch>
             </Tabs>
             {/* After the column in the page, so that a keyboard and a screen reader meet what needs the person first; the grid places it. */}
-            <Show when={view() === "summary"}><aside class="goal-rail" aria-label={t("goal.rail")} data-testid="goal-rail"><GoalRail record={task()} /></aside></Show>
+            <aside class="goal-rail" aria-label={t("goal.rail")} data-testid="goal-rail"><GoalRail record={task()} more={!wide()} /></aside>
           </div>
           <StepSheet taskId={link()} onSelect={select} onClose={() => setSearch({ link: undefined }, { replace: true })} />
         </div>

@@ -1,4 +1,4 @@
-import type { TaskState, Usage } from "@brain/contracts";
+import type { QueueAction, TaskState, Usage } from "@brain/contracts";
 import { human, intlLocale, locale, t, tn } from "../i18n";
 
 /** How the app writes money, time, sizes and hashes. Money arrives in micro-USD, times in milliseconds. */
@@ -55,6 +55,11 @@ export const shortHash = (value: string): string => value.replace(/^sha256:/u, "
 export const shownState = (task: { readonly state: TaskState; readonly waitingForYou: number }): TaskState => (task.state === "running" && task.waitingForYou > 0 ? "needs_you" : task.state);
 
 export const stateLabel = (state: TaskState): string => t(`state.${state}`);
+
+/** What an attempt did, as the record names it: a tool or a call by its whole name, what it said as it said it. */
+export const actionText = (action: QueueAction): string => action.label;
+/** The same as part of a sentence: "using git.open-pr", or what it said. */
+export const deedText = (action: QueueAction): string => (action.kind === "tool" || action.kind === "native" ? t("deed.using", { tool: isolate(action.label) }) : isolate(action.label));
 
 /** A JSON value as one readable line or block. */
 export const show = (value: unknown): string => (typeof value === "string" ? value : JSON.stringify(value, null, 2) ?? "");

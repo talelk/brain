@@ -2,7 +2,7 @@ import { createMemo, createSignal, For, onCleanup, Show, type JSX } from "solid-
 import { Keyed } from "./bits";
 import { Button, createMediaQuery } from "@talelk/newui-atoms";
 import type { Task, TaskSummary } from "@brain/contracts";
-import { direction, intlLocale, t } from "../i18n";
+import { direction, intlLocale, t, tn } from "../i18n";
 import { useNow } from "../lib/clock";
 import { dateTime, duration, isolate, money, titleOf } from "../lib/format";
 import { buildTimeline, elapsedLabel, fractionOf, pan, SHORT_SPAN_MS, ticks, zoom, type Timeline as Model, type TimelineBar, type TimelineRow, type TimelineWait, type View } from "../lib/timeline";
@@ -82,7 +82,7 @@ export function Timeline(props: { record: Task; selected: string; onSelect: (id:
     if (shown) return `${label(shown.taskId)}: ${describe(shown)}`;
     const mine = bars().filter((bar) => bar.taskId === props.selected);
     const last = mine.at(-1);
-    return last ? `${label(last.taskId)}: ${describe(last)}${mine.length > 1 ? ` (${t("timeline.attempts", { n: mine.length })})` : ""}` : t("timeline.hint");
+    return last ? `${label(last.taskId)}: ${describe(last)}${mine.length > 1 ? ` (${tn("timeline.attempts", mine.length)})` : ""}` : t("timeline.hint");
   };
   const height = (row: TimelineRow): number => row.lanes * LANE + (row.waits.length > 0 ? STRIP : 0) + 8;
   const top = (row: TimelineRow, lane: number): number => (row.waits.length > 0 ? STRIP : 0) + lane * LANE + 4;
@@ -208,7 +208,7 @@ export function Timeline(props: { record: Task; selected: string; onSelect: (id:
         <Show when={bars().some((bar) => bar.start > bar.queuedAt)}><li class="flex items-center gap-1.5"><span class="tl-swatch tl-swatch-queued" aria-hidden="true" />{t("timeline.legend.queued")}</li></Show>
       </ul>
       </Show>
-      <Show when={model().notStarted > 0}><p class="mt-2 t-meta text-ink-3">{t("timeline.notStarted", { n: model().notStarted })}</p></Show>
+      <Show when={model().notStarted > 0}><p class="mt-2 t-meta text-ink-3">{tn("timeline.notStarted", model().notStarted)}</p></Show>
 
       {/* Under the chart, closed until asked for; where there is no chart, the table is what is shown. */}
       <Show when={drawn()} fallback={table()}>

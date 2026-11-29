@@ -29,6 +29,13 @@ const Column = (props: { title: string; children: JSX.Element }): JSX.Element =>
 /** How many of a kind of thing there are, as a line; nothing for none. */
 const counted = (base: PluralBase, n: number): string[] => (n > 0 ? [tn(base, n)] : []);
 
+/** The calls somebody or something allowed, never said as if they happened when some did not. */
+function allowed(base: PluralBase, n: number, failed = 0, unknown = 0): string[] {
+  if (n === 0) return [];
+  const rest = [...counted("proof.approvals.failed", failed), ...counted("proof.approvals.unknown", unknown)];
+  return [rest.length > 0 ? t("proof.approvals.but", { line: tn(base, n), rest: rest.join(" · ") }) : tn(base, n)];
+}
+
 function trustLines(summary: ProofSummary): string[] {
   const { criteria, verifications, checks, approvals, receipts } = summary;
   const checked = [...counted("proof.checks.brain", checks.brain), ...counted("proof.checks.agent", checks.agent), ...counted("proof.checks.person", checks.person)];
@@ -36,25 +43,41 @@ function trustLines(summary: ProofSummary): string[] {
     ...(criteria.total > 0 ? [t("proof.criteria", { met: criteria.met, total: criteria.total })] : []),
     ...(verifications.total > 0 ? [t("proof.verifications", { passing: verifications.passing, total: verifications.total })] : []),
     ...(checked.length > 0 ? checked : [t("proof.checks.none")]),
-    ...counted("proof.approvals.person", approvals.person), ...counted("proof.approvals.standing", approvals.standing),
+    ...allowed("proof.approvals.person", approvals.person, approvals.personFailed, approvals.personUnknown),
+    ...allowed("proof.approvals.standing", approvals.standing, approvals.standingFailed, approvals.standingUnknown),
     ...(receipts.runs > 0 ? [t("proof.receipts", { signed: receipts.signed, runs: receipts.runs })] : []),
   ];
 }
 const left = (summary: ProofSummary): string[] => [...counted("proof.files", summary.files), ...counted("proof.changes", summary.changes), ...counted("proof.pulls", summary.pullRequests)];
 
-const happened = (summary: ProofSummary): string => t(summary.state !== "done" ? `proof.state.${summary.state}` : summary.waived ? "proof.state.waived" : summary.verified ? "proof.state.verified" : "proof.state.done");
+/** The headline: how it ended and how well that was checked, and then what with an effect did not happen. */
+const happened = (summary: ProofSummary): string => [
+  t(summary.state !== "done" ? `proof.state.${summary.state}` : summary.waived ? "proof.state.waived" : summary.verified ? "proof.state.verified" : "proof.state.done"),
+  ...counted("proof.calls.failed", summary.calls?.failed ?? 0), ...counted("proof.calls.unknown", summary.calls?.unknown ?? 0),
+].join(" ");
 
-/** An open point as the card says it: the record names a step by its title, and one nobody wrote (the step's id) reads as words. */
+/**
+ * An open point as the card says it: the record names a step by its title, and one nobody wrote (the step's id) reads as words. The goal's own
+ * title, which heads the page, is not said again before the tool of one of its calls.
+ */
 function openText(item: Uncertainty, task: Task): string {
+  const own = `${task.title}: `;
+  if ((item.kind === "failed-call" || item.kind === "unknown-call") && item.text.startsWith(own)) return item.text.slice(own.length);
   const step = task.subtasks.find((sub) => sub.title === sub.stepId && (item.text === sub.title || item.text.startsWith(`${sub.title}: `)));
   return step ? `${titleOf(step)}${item.text.slice(step.title.length)}` : item.text;
 }
 
+const CALLS: readonly Uncertainty["kind"][] = ["failed-call", "unknown-call"];
+
 function Open(props: { item: Uncertainty; task: Task }): JSX.Element {
+  const call = (): boolean => CALLS.includes(props.item.kind);
   return (
     <li class="flex gap-2 t-text text-ink">
-      <Icon name="lucide-circle-dashed" class="mt-0.5 size-4 shrink-0 text-ink-3" />
-      <span class="min-w-0 break-words">{t(`proof.item.${props.item.kind}`)}<Show when={props.item.text}>: <bdi>{openText(props.item, props.task)}</bdi></Show></span>
+      <Icon name={call() ? (props.item.kind === "failed-call" ? "lucide-circle-x" : "lucide-circle-help") : "lucide-circle-dashed"} class={`mt-0.5 size-4 shrink-0 ${call() ? "text-bad" : "text-ink-3"}`} />
+      <span class="min-w-0 break-words">
+        {t(`proof.item.${props.item.kind}`)}<Show when={props.item.text}>: <bdi>{openText(props.item, props.task)}</bdi></Show>
+        <Show when={props.item.reason}>{(reason) => <span class="block t-meta text-ink-2" dir="auto">{said(reason())}</span>}</Show>
+      </span>
     </li>
   );
 }
@@ -72,8 +95,15 @@ export function ProofCard(props: { task: Task; proof: TaskProof }): JSX.Element 
   const place = usePlace();
   const proof = (): TaskProof => props.proof;
   const [document_, setDocument] = createSignal<{ of: string; text: string }>();
-  const shown = (): string | undefined => (document_()?.of === proof().files.markdown ? document_()?.text : undefined);
-  const read = useAction(async () => { const of = proof().files.markdown; setDocument({ of, text: await artifactText(of) }); });
+  const [open, setOpen] = createSignal(false);
+  const loaded = (): string | undefined => (document_()?.of === proof().files.markdown ? document_()?.text : undefined);
+  const shown = (): string | undefined => (open() ? loaded() : undefined);
+  const read = useAction(async () => { const of = proof().files.markdown; if (loaded() === undefined) setDocument({ of, text: await artifactText(of) }); setOpen(true); });
+  let toggle: HTMLDivElement | undefined;
+  let whole: HTMLDivElement | undefined;
+  /** Opening puts the keyboard at the start of the document; closing puts it back on the button that opened it. */
+  const show = async (): Promise<void> => { await read.run(); queueMicrotask(() => whole?.focus({ preventScroll: true })); };
+  const close = (): void => { setOpen(false); queueMicrotask(() => toggle?.querySelector("button")?.focus()); };
   /** What is printed is the whole proof, so it is read first. */
   const print = async (): Promise<void> => {
     if (shown() === undefined) await read.run();
@@ -98,7 +128,7 @@ export function ProofCard(props: { task: Task; proof: TaskProof }): JSX.Element 
         </div>
         <Show when={!proof().forgotten}>
           <div class="proof-actions flex flex-wrap items-center gap-x-3 gap-y-1">
-            <Show when={shown() === undefined}><Button variant="outline" size="md" iconLeft="lucide-file-text" loading={read.busy()} onClick={() => void read.run()}>{t("proof.read")}</Button></Show>
+            <div ref={toggle}><Button variant="outline" size="md" iconLeft={shown() === undefined ? "lucide-file-text" : "lucide-chevron-up"} loading={read.busy()} aria-expanded={shown() !== undefined} aria-controls="proof-document" onClick={() => (shown() === undefined ? void show() : close())}>{t(shown() === undefined ? "proof.read" : "proof.close")}</Button></div>
             <a class="link inline-flex min-h-9 items-center gap-1.5 t-text font-medium" href={artifactUrl(proof().files.markdown)} download={`${file("proof")}.md`}><Icon name="lucide-download" class="size-4" />{t("proof.download")}</a>
             <a class="link inline-flex min-h-9 items-center t-text" href={artifactUrl(proof().files.json)} download={`${file("proof")}.json`}>{t("proof.download.json")}</a>
             <Button variant="ghost" size="md" iconLeft="lucide-printer" loading={read.busy()} onClick={() => void print()}>{t("proof.print")}</Button>
@@ -109,7 +139,7 @@ export function ProofCard(props: { task: Task; proof: TaskProof }): JSX.Element 
         {(summary) => (
           <div class="mt-4 grid gap-x-8 gap-y-5 border-t border-rule pt-4 md:grid-cols-3">
             <Column title={t("proof.happened")}>
-              <p class="mb-1"><StateWord state={summary().state} verified={summary().verified} /></p>
+              <p class="mb-1"><StateWord state={summary().state} verified={summary().verified && summary().calls === undefined} /></p>
               <p class="t-text text-ink">{happened(summary())}</p>
               <Show when={summary().baseline}>
                 {(baseline) => (
@@ -141,7 +171,14 @@ export function ProofCard(props: { task: Task; proof: TaskProof }): JSX.Element 
       <Failure error={read.error() ?? keep.error()} class="mt-3" />
       <Show when={!proof().forgotten}>
         {/* The document is the record, in English, whatever the language of the page. */}
-        <Show when={shown()}>{(text) => <div class="mt-4 rounded-card bg-paper px-4 py-3" dir="ltr" lang="en" data-testid="proof-document"><Markdown text={text()} /></div>}</Show>
+        <div id="proof-document">
+          <Show when={shown()}>{(text) => (
+            <>
+              <div ref={whole} class="mt-4 rounded-card bg-paper px-4 py-3" tabindex="-1" role="region" aria-label={t("proof.title")} data-testid="proof-document"><div dir="ltr" lang="en"><Markdown text={text()} /></div></div>
+              <div class="proof-actions mt-2"><Button variant="ghost" size="md" iconLeft="lucide-chevron-up" onClick={close}>{t("proof.close")}</Button></div>
+            </>
+          )}</Show>
+        </div>
         <div class="proof-actions mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-rule pt-3">
           <p class="min-w-0 flex-1 basis-56 t-meta text-ink-2" data-testid="proof-kept">{keptWords(proof())}</p>
           <Show when={place.can("member") && !proof().archived}>

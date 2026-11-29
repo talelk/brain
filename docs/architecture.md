@@ -482,7 +482,10 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   the transaction (`beforeCommit`, `db.ts`), so it sees the whole tree as it ended and any later change of the result.
   `proofOf` reads rows and the snapshot, hides the workspace's secrets (`tools/hider.ts`) in every text before cutting it,
   and keeps at most 200 rows of each list. Its baseline is the first file named `baseline.md` among the saved files, in
-  the order of the tasks, quoted when it is UTF-8 of at most 64 KiB and named otherwise. It stores `proof.json` and
+  the order of the tasks, quoted when it is UTF-8 of at most 64 KiB and named otherwise. `openCalls` picks the calls with
+  an effect it leaves open (unknown, failed, or allowed and never made, none that the task later made again with success
+  with the same input), each a point `unknown-call` or `failed-call` with the recorded reason; the summary counts them
+  (`calls`) and, among the allowed ones, those not seen to happen (`approvals.personFailed` and so on). It stores `proof.json` and
   `proof.md`, links them with kind `proof` (replacing the earlier two) and each file it is about with kind `proven`
   (adding to what earlier proofs of the goal listed) and appends `task.proved {title, state, digest, markdown}`. `task.get.proof` gives a goal that ended the summary of the stored JSON, whether a person keeps it, and until
   when the bulk and the proof are kept; the file listing shows them as `out/<goal>/proof.{json,md}`.
@@ -823,6 +826,11 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   work goes on, given its outcome. A rejection queues it again with the reason. A
   pending approval nobody decides in seven days, or whose attempt ended otherwise, expires:
   the call did not happen.
+- Before an approval is made (or a standing one used), a tool Brain runs is asked what it lacks
+  (`prerequisites` in `tools/brain.ts`, handed to `authorizeCall`): the Teams address (`teamsAddress`), a project's
+  credential and the git store (`pushable`); `git.open-pr`'s change and `workspace.fix`'s proposal are checked while their
+  subject is built. A refusal records the call as failed with the reason. The tool looks again when the approved call is
+  made. A call answered from the record is answered before this.
 - An approval decision must carry the subject digest the approver was shown; a decision
   on a changed subject is refused. The requester of a task may approve; the deciding
   person must be a `member` or `admin` of the workspace.
@@ -1044,7 +1052,7 @@ still runs ends that run first.
   A change of the workspace's files, or `secret.set`, sets what waits to be tried at once. A channel that is slow or silent holds up only
   itself. Receivers de-duplicate by the CloudEvent `id`.
 - Health: `GET /health/ready` answers when the process and its database do. The `health` query reports runners, whether
-  each model's server answers (asked at most once a minute), the audit log's verification, and the time of the last
+  each model's server answers (asked at most once a minute; each with what the entry calls and, when inherited, from where), the audit log's verification, and the time of the last
   backup: the modification time of `<data>/backup.marker`, which the backup command leaves; also `proofBytes` (what the
   workspace's proofs hold, read at most once a minute), `archived` (how many goals are archived, the bytes they hold and the
   five kept longest; found among the workspace's stopped goals along `tasks_workspace_state` with one look at each one's
@@ -1093,6 +1101,8 @@ light and dark (`data-theme`; dark lifts surfaces by lightness):
   same scale; nothing is under 12 px (graph and timeline marks use 11). Fields are 16 px on phones; figures are tabular.
 - **Space and shape.** A 4 px grid; radius `--radius-control` 6, `--radius-card` 10, `--radius-goal` 14; borders for
   structure, one shadow (`--float`) for floating layers. Content widths of `Page`: `reading` 760, `list` 1120, `full`.
+- **Controls.** A disabled button is flat with grey words and a dashed edge in every variant; a placeholder is the
+  faintest ink that reads; the help under a checkbox starts with its words (`index.css`, unlayered over the design system).
 - **Motion.** `--quick` 120 ms for colour and state, `--enter` 200 ms for what arrives, a short FLIP move for a reordered
   queue, a slow pulse (`.working`) only for work under way; a refresh moves nothing. `prefers-reduced-motion` stops all.
 - **Components** (`src/components/ui/`, reused by every screen): `Page` with `PageHeader` (title, one sentence, actions,
@@ -1100,7 +1110,7 @@ light and dark (`data-theme`; dark lifts surfaces by lightness):
   which keeps the last answer; `Empty`, one per page: icon, one sentence, one action; `Failure`, the plain sentence,
   Try again, and the code and the server's words under Details, `lib/errors.ts`); the offline banner of the shell;
   `StateWord` (always icon and word), `NeedsMark`, `NeedsCount`; `ChainProgress`, one link per step, filled green only
-  when verified (`lib/progress.ts`); `Disclosure`, the "Details" a browser remembers by its `id`; `Tabs` and `LinkTabs`
+  when verified, and otherwise only when done: working, needing a person and failed differ by shape (`lib/progress.ts`); `Disclosure`, the "Details" a browser remembers by its `id`; `Tabs` and `LinkTabs`
   (the page's direction, the chosen one's mark on the row's rule); `toast.ts` (`done`, said once when something was
   done, beside the item moving to its new state). `components/Decision.tsx` is the one control that answers what a task
   waits for (plan, approval, question, check, sign-off, candidates, failed sub-task, checkpoint, "Did this happen?", a
@@ -1138,10 +1148,13 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
 - **Home** (`/` and `/w/<slug>`): "What do you want to accomplish?". Across workspaces it works in one the person may
   start goals in (`lib/home.ts`, the last chosen kept in the browser) and reads `overview`; of one workspace it reads
   `overview` with its id. `components/home/`: `ConnectModel` in the goal box's place while there is no model, and
-  `SampleGoal` before the first goal; `GoalBox` (a chosen Play, also `?play=`, turns it into the Play's inputs; the draft
+  `SampleGoal` before the first goal (its line asks `health` whether the model answers); `GoalBox` (a chosen Play, also `?play=`, turns it into the Play's inputs; the draft
   kept per workspace); chips for the workspace picker and each project's access; `Suggested` (`orderedPlays`, four and an
-  "All Plays" sheet searched with `lib/commands.ts`); `NeedsBanner` (`inbox` with `limit: 2`); `Ongoing` (six cards of `overview.goals` with
-  `ChainProgress`, the queue line and "See all work"). The warning strip reads `health` of the workspace (`troublesOf`).
+  "All Plays" sheet searched with `lib/commands.ts`); `NeedsBanner` (`inbox` with `limit: 2`); `Ongoing` (cards of `overview.goals` with
+  `ChainProgress`, split by `splitGoals` into six under way and four ended lately, the queue line and "See all work"). The
+  warning strip reads `health` of the workspace (`troublesOf`); `health.models` names each entry's model and, for an
+  inherited one, the admin workspace (to an instance admin), and `components/ModelFix.tsx` links to where it is changed
+  (`/settings/general?open=models`).
   A person who may not start work gets no box. Plays are ordered from `tasks.list` of the workspace's last 50 goals.
 - **Work** (`components/work/`): one header (Live, Insights, New goal), tabs Goals, Queue and Scheduled, one search field
   and the switcher's workspace. **Goals** (`Goals.tsx`): state chips and an order (`?order=`: newest and
@@ -1198,10 +1211,12 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
 - **Task** (`/w/<slug>/tasks/<goal>`; a sub-task's address redirects to its goal with `?link=`): `PageHeader` with the
   title (two lines until asked), `GoalStatus` (one sentence and a segment for each step, `lib/progress.ts`: pure, the
   steps in dependency order with their state, what is verified, what a direction keeps), `Controls` (Steer with what is
-  kept said first, Pause or Resume, Evidence, Stop or Retry) and four tabs (`?view=`). The summary (`Cockpit.tsx`) is one
-  column of at most 760 px, with a 280 px rail of cost, time, limits, deliverables and "Progress saved" beside it where the
-  page's content box is at least 1100 px (a container query), else cost and time under the head and the rest after the
-  column (the rail's two parts are grid areas of their own). It and the plan read
+  kept said first, Pause or Resume, Stop or Retry) and four tabs (`?view=`). One grid for every view: the head and a
+  column of at most 760 px start at the same edge, with a 280 px rail beside them where the page's content box is at least
+  1100 px (a container query), else cost and time under the head and the rest after the column (the rail's two parts are
+  grid areas of their own). The rail holds cost and time on every view, and limits, deliverables and "Progress saved" on
+  the summary and the evidence; the plan and the timeline widen under the tabs to the end of the page. The scroller keeps
+  the room of its scroll bar (`scrollbar-gutter`), so nothing moves between a short view and a long one. It and the plan read
   `task.get` with `view: "summary"`; the evidence (`Steps.tsx`, grouped by step) and the timeline read it whole. A step
   (`?link=`) opens in a side sheet (`StepSheet`, 560 px at most, the whole screen on a phone) with its own record. The
   plan is `TaskGraph.tsx` (columns by what each waits for, read from the top in a pane narrower than 560 px) with

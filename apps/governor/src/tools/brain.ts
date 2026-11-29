@@ -1,8 +1,8 @@
 import { BrainError, domainDigest, isReserved, isSlug, type BrainToolRequest, type BrainToolResponse, type JsonValue, type ToolOutcome } from "@brain/contracts";
 import { tx } from "../db";
 import type { Gov } from "../dispatch";
-import { openPullRequest, pullRequestChange } from "../integrations/pull-request";
-import { postTeams } from "../integrations/teams";
+import { openPullRequest, pullRequestChange, pushable } from "../integrations/pull-request";
+import { postTeams, teamsAddress } from "../integrations/teams";
 import { proposeMemory, searchMemory } from "../memory/memory";
 import { capProblem } from "../tasks/budget";
 import { continueAfter, settle } from "../tasks/orchestrator";
@@ -71,6 +71,15 @@ async function runOutside(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: st
   return { ...(await openPullRequest(gov, attempt, task, { project: input["project"] as string, title: input["title"] as string, body: input["body"] as string }, { ...change, patchDigest, stateCommit })) };
 }
 
+/**
+ * What Brain knows an effect tool of its own needs before it can succeed. A call that lacks it is refused with the reason and asks nobody;
+ * the tool looks again when the approved call is made. `workspace.fix` is checked whole before it is asked (`planFix`).
+ */
+function prerequisites(gov: Gov, task: TaskRow, tool: string, input: Input): void {
+  if (tool === "message.send") teamsAddress(gov, task.workspace_id);
+  if (tool === "git.open-pr") pushable(gov, task, input["project"] as string);
+}
+
 const words = (e: unknown): string => {
   if (e instanceof ToolRefusal || e instanceof BrainError) return e.message;
   log("error", "tool.failed", errorFields(e));
@@ -134,7 +143,7 @@ export function runBrainTool(gov: Gov, attempt: AttemptRow, request: Omit<BrainT
         const problem = asked ? undefined : schemaProblem(tool.input_schema, request.input);
         if (problem) throw new ToolRefusal(`The input of ${request.tool} is not valid: ${problem}`);
         const change = !asked && request.tool === "git.open-pr" ? pullRequestChange(gov, attempt, task, input["project"] as string, request.baseCommits, request.stateCommits) : fix ?? {};
-        const decision = authorizeCall(gov, attempt, { callId: request.callId, tool: request.tool, effect: tool.effect, input: request.input, ...change });
+        const decision = authorizeCall(gov, attempt, { callId: request.callId, tool: request.tool, effect: tool.effect, input: request.input, ...change }, () => prerequisites(gov, task, request.tool, input));
         if (decision.answered) return { state: "answered", ...decision.answered };
         if (decision.state === "pending") return { state: "pending", approvalId: decision.approvalId as string };
         if (decision.state !== "approved") return { state: "rejected", reason: decision.reason ?? "The call was not approved" };

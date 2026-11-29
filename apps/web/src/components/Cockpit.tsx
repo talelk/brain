@@ -7,8 +7,8 @@ import { offline } from "../data/live";
 import { usePlace } from "../data/session";
 import { t, tn } from "../i18n";
 import { useNow } from "../lib/clock";
-import { ago, bytes, dateTime, duration, isolate, money, shortHash, titleOf, tokens } from "../lib/format";
-import { activeMs, hasEnded, headlineOf, judgesResult, lastDeed, leafSteps, needsOf, resultFiles, segmentOf, stepsOf, tally, underWay, type Segment, type Step } from "../lib/progress";
+import { ago, bytes, dateTime, deedText, duration, isolate, money, shortHash, titleOf, tokens } from "../lib/format";
+import { activeMs, hasEnded, headlineOf, judgesResult, lastDeed, leafSteps, needsOf, nowOf, resultFiles, segmentOf, stepsOf, tally, underWay, type Segment, type Step } from "../lib/progress";
 import { said } from "../lib/said";
 import { mayDecide, TaskDecision } from "./Decision";
 import { GoalLimits } from "./GoalLimits";
@@ -22,7 +22,7 @@ import { hasResult, PullList, ResultText, resultTitle, RunsTable, Superseded } f
 import { SavedProgress } from "./SavedProgress";
 import { UnknownCalls } from "./UnknownCalls";
 import { Waiting } from "./Waiting";
-import { actionText, askedText, Keyed } from "./bits";
+import { askedText, Keyed } from "./bits";
 import { Disclosure } from "./ui/Disclosure";
 import { Failure } from "./ui/states";
 import { Icon } from "./ui/Icon";
@@ -78,18 +78,11 @@ export function GoalStatus(props: { record: Task }): JSX.Element {
     ].join(" ");
   };
   const tone = (): string => ({ needs: "text-needs-text", failed: "text-bad", verified: "text-ok" } as Partial<Record<ReturnType<typeof headline>, string>>)[headline()] ?? "text-ink";
-  /** What Brain is doing at this moment: the step under way, who is on it and the last thing it did; how many more run beside it. */
   const doingNow = (): string | undefined => {
-    if (hasEnded(props.record)) return undefined;
-    const working = stepsOf(props.record).filter((step) => step.working);
-    const first = working[0];
-    const planning = first ? undefined : props.record.attempts.filter((attempt) => attempt.state === "running").at(-1);
-    const who = first?.working?.verify ? t("attempt.kind.verify") : (first?.working?.agent ?? planning?.agent);
-    if (who === undefined) return undefined;
-    const deed = first ? first.working?.doing : planning ? lastDeed(planning) : null;
-    const step = first && first.task.id !== props.record.id ? isolate(titleOf(first.task as SubtaskSummary)) : undefined;
-    const what = [...(step ? [step] : []), isolate(who), ...(deed ? [isolate(actionText(deed))] : [])].join(" · ");
-    return [t("goal.now", { what }), ...(working.length > 1 ? [tn("goal.now.more", working.length - 1)] : [])].join(" ");
+    const doing = nowOf(props.record);
+    if (!doing) return undefined;
+    const what = [...(doing.step ? [isolate(titleOf(doing.step))] : []), isolate(doing.verify ? t("attempt.kind.verify") : doing.agent), ...(doing.deed ? [deedText(doing.deed)] : [])].join(" · ");
+    return [t("goal.now", { what }), ...(doing.more > 0 ? [tn("goal.now.more", doing.more)] : [])].join(" ");
   };
   return (
     <div class="flex flex-col gap-3">
@@ -113,10 +106,10 @@ const Cell = (props: { label: string; value: string; note?: string | undefined }
 );
 
 /**
- * Cost and time, the goal's limits, what it leaves behind and when its progress was last saved: in a rail beside the column where there is
- * room, else cost and time above it and the rest after it.
+ * Cost and time, on every view of a goal; and with `more`, its limits, what it leaves behind and when its progress was last saved: in a rail
+ * beside the column where there is room, else cost and time above it and the rest after it.
  */
-export function GoalRail(props: { record: Task }): JSX.Element {
+export function GoalRail(props: { record: Task; more: boolean }): JSX.Element {
   const now = useNow(30_000);
   const files = () => resultFiles(props.record);
   const elapsed = (): string => (props.record.finishedAt === null ? t("goal.time.elapsed", { time: duration(now() - props.record.createdAt) }) : t("goal.time.took", { time: duration(props.record.finishedAt - props.record.createdAt) }));
@@ -126,6 +119,7 @@ export function GoalRail(props: { record: Task }): JSX.Element {
         <Cell label={t("task.cost")} value={money(props.record.usage.microUsd)} note={props.record.attempts.some((attempt) => !attempt.priced) ? t("goal.cost.unpriced") : undefined} />
         <Cell label={t("goal.time")} value={duration(activeMs(props.record, now()))} note={elapsed()} />
       </div>
+      <Show when={props.more}>
       <div class="goal-more flex flex-col gap-4">
       <GoalLimits task={props.record} />
       <Show when={files().length > 0 || props.record.pullRequests.length > 0}>
@@ -148,6 +142,7 @@ export function GoalRail(props: { record: Task }): JSX.Element {
       </Show>
       <Show when={!hasEnded(props.record)}><SavedProgress task={props.record} /></Show>
       </div>
+      </Show>
     </>
   );
 }
@@ -167,7 +162,7 @@ function Needs(props: { record: Task; onSelect: (id: string) => void }): JSX.Ele
             {(task) => (
               <li>
                 <TaskDecision workspaceId={place.id()} role={place.summary().role} task={task()} onSelect={props.onSelect}
-                  where={<Show when={task().id !== props.record.id}><button type="button" class="link min-w-0 truncate t-text" dir="auto" onClick={() => props.onSelect(task().id)}>{titleOf(task() as SubtaskSummary)}</button></Show>} />
+                  where={<Show when={task().id !== props.record.id}><button type="button" class="link min-w-0 truncate t-text" dir="auto" onClick={() => props.onSelect(task().id)}>{task().title === props.record.title ? t("goal.needs.step") : titleOf(task() as SubtaskSummary)}</button></Show>} />
               </li>
             )}
           </Keyed>
@@ -208,7 +203,7 @@ function Understood(props: { record: Task }): JSX.Element {
     <Part title={t("goal.understood")} testid="goal-understood">
       <div class="flex flex-col gap-4 rounded-card border border-rule bg-sheet p-4 sm:p-5">
         <Show when={record().heals}>{(failed) => <p class="t-text text-ink-2">{t("heal.for")} <A href={`${place.to(`/tasks/${failed().rootId}`)}?link=${failed().id}`} class="link"><bdi>{failed().title}</bdi></A></p>}</Show>
-        <GoalText text={record().goal} />
+        <GoalText text={record().goal} breaks />
         <Show when={record().settings.when}><p class="t-meta text-ink-3">{t("task.when", { when: record().settings.when ?? "" })}</p></Show>
         <Show when={!waiting() && record().plan?.summary}>
           <div data-testid="goal-plan">
@@ -248,7 +243,7 @@ function stepWords(step: Step, now: number, mine: boolean): { word: string; more
     const working = step.working;
     if (!working) return { word: t("step.working"), more: agent };
     const word = t(working.kind === "check" ? "step.checking" : "step.working");
-    return { word, more: [working.verify ? t("attempt.kind.verify") : working.agent, ...(working.doing ? [actionText(working.doing)] : []), duration(now - working.since)].join(" · ") };
+    return { word, more: [working.verify ? t("attempt.kind.verify") : working.agent, ...(working.doing ? [deedText(working.doing)] : []), duration(now - working.since)].join(" · ") };
   }
   if (step.state === "waiting") return { word: t("step.waiting"), more: step.after.length > 0 ? t("step.waitingFor", { names: step.after.map((other) => titleOf(other as SubtaskSummary)).join(", ") }) : agent };
   if (step.state === "needs") return { word: t(mine ? "step.needs" : "state.others"), more: askedText(task) };
@@ -304,7 +299,7 @@ function Progress(props: { record: Task; onSelect: (id: string) => void; onEvide
             {(plan) => (
               <p class="flex items-start gap-2 rounded-card border border-rule bg-sheet px-4 py-3 t-text text-ink-2">
                 <Icon name="lucide-map" class={`mt-0.5 size-4 shrink-0 text-accent-text ${plan().state === "running" ? "working" : ""}`} />
-                <span>{t("task.planning")}<Show when={lastDeed(plan())}>{(action) => <span class="block t-meta text-ink-3"><bdi>{actionText(action())}</bdi></span>}</Show></span>
+                <span>{t("task.planning")}<Show when={lastDeed(plan())}>{(action) => <span class="block t-meta text-ink-3"><bdi>{deedText(action())}</bdi></span>}</Show></span>
               </p>
             )}
           </Match>

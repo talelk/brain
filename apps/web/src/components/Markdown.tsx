@@ -59,16 +59,16 @@ const bodyOf = (text: string): string => {
 /**
  * `file`: the text is a file's content, whose frontmatter is not part of what is read. `page`: the text is a page of its own under a
  * heading, so its highest heading stands right under that one, whatever its level in the file. `titled`: the names that heading above it
- * goes by; a text that opens by saying one of them again opens without it.
+ * goes by; a text that opens by saying one of them again opens without it. `breaks`: a person typed it, so its line ends are kept.
  */
-export function Markdown(props: { text: string; file?: boolean; page?: boolean; titled?: readonly string[]; class?: string }): JSX.Element {
+export function Markdown(props: { text: string; file?: boolean; page?: boolean; titled?: readonly string[]; breaks?: boolean; class?: string }): JSX.Element {
   const blocks = createMemo(() => {
-    const all = markdownBlocks(props.file ? bodyOf(props.text) : props.text);
+    const all = markdownBlocks(props.file ? bodyOf(props.text) : props.text, props.breaks);
     const first = all[0];
     const again = first?.kind === "heading" && props.titled?.some((title) => title.toLocaleLowerCase() === first.text.trim().toLocaleLowerCase());
     // A text that says nothing but that heading keeps it: an empty place would say less.
     return again && all.length > 1 ? all.slice(1) : all;
   });
   const above = (): number => (props.page ? Math.max(0, Math.min(6, ...blocks().flatMap((item) => (item.kind === "heading" ? [item.level] : []))) - 1) : 0);
-  return <div class={`prose-brain ${props.class ?? ""}`} dir="auto"><For each={blocks()}>{(item) => block(item, above())}</For></div>;
+  return <div class={`prose-brain ${props.class ?? ""}`} data-breaks={props.breaks ? "" : undefined} dir="auto"><For each={blocks()}>{(item) => block(item, above())}</For></div>;
 }

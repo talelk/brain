@@ -237,6 +237,52 @@ describe("a call with an effect", () => {
     expect((await getTask(member, workspaceId, taskId)).toolCalls.map((call) => [call.tool, call.outcome])).toEqual([["message.send", "succeeded"], ["message.send", "succeeded"]]);
   });
 
+  it("is not asked of a person when Brain knows it cannot succeed: no Teams channel, no secret, or one that holds no address", async () => {
+    const without = await makeWorkspace(harness, "No channel", { agents: { operator: { tools: ["message.send"] } }, plays: { operate: play("operator") } });
+    const secretless = await makeWorkspace(harness, "No secret", { brain: '[teams]\nwebhook = "secret:teams-webhook"\n', agents: { operator: { tools: ["message.send"] } }, plays: { operate: play("operator") } });
+    const said: string[] = [];
+    driver.script({ operator: async ({ brain }) => { const answer = await brain("message.send", { text: "Hello" }); said.push(answer.state === "failed" ? answer.error : answer.state); return "Not sent."; } });
+    const run = async (id: string): Promise<void> => {
+      const { taskId } = await harness.admin.command("task.create", { workspaceId: id, play: "operate", inputs: { what: "Say hello" } });
+      await driver.drain();
+      const task = await getTask(harness.admin, id, taskId);
+      expect(task.state).toBe("done");
+      expect(task.toolCalls.map((call) => [call.tool, call.outcome])).toEqual([["message.send", "failed"]]);
+      expect((await harness.admin.query("approvals.list", { workspaceId: id })).approvals).toEqual([]);
+    };
+    await run(without.workspaceId);
+    await run(secretless.workspaceId);
+    await harness.admin.command("secret.set", { workspaceId: secretless.workspaceId, name: "teams-webhook", value: "not an address" });
+    await run(secretless.workspaceId);
+    expect(said).toEqual([
+      "This workspace has no Teams channel: brain.toml has no [teams] webhook",
+      "The secret teams-webhook that holds the Teams webhook is not set",
+      "The secret teams-webhook does not hold the address of a Teams webhook",
+    ]);
+  });
+
+  it("is looked at again once approved: a channel that went away meanwhile fails the call in the same words", async () => {
+    const own = await makeWorkspace(harness, "Gone channel", { brain: '[teams]\nwebhook = "secret:teams-webhook"\n', agents: { operator: { tools: ["message.send"] } }, plays: { operate: play("operator") } });
+    await harness.admin.command("secret.set", { workspaceId: own.workspaceId, name: "teams-webhook", value: "https://teams.example/other" });
+    posted.length = 0;
+    let answered: unknown;
+    driver.script({
+      operator: async ({ brain, post }) => {
+        const asked = await brain("message.send", { text: "Hello" });
+        expect(asked).toMatchObject({ state: "pending" });
+        await harness.admin.command("secret.delete", { workspaceId: own.workspaceId, name: "teams-webhook" });
+        const [approval] = (await harness.admin.query("approvals.list", { workspaceId: own.workspaceId, state: "pending" })).approvals;
+        await harness.admin.command("approval.decide", { workspaceId: own.workspaceId, approvalId: approval!.id, decision: "approve", subjectDigest: approval!.subjectDigest });
+        answered = await post("brain-tool", { callId: "call-1", tool: "message.send", input: { text: "Hello" } });
+        return "Not sent.";
+      },
+    });
+    await harness.admin.command("task.create", { workspaceId: own.workspaceId, play: "operate", inputs: { what: "Say hello" } });
+    await driver.drain();
+    expect(answered).toEqual({ state: "failed", error: "The secret teams-webhook that holds the Teams webhook is not set" });
+    expect(posted).toEqual([]);
+  });
+
   it("a tool the agent does not have, or an input that does not fit, is refused before anyone is asked", async () => {
     driver.script({
       operator: async ({ post, brain }) => {

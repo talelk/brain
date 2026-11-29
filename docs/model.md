@@ -299,6 +299,13 @@ operation. A script gets it as `BRAIN_OPERATION_ID` and an MCP tool in its reque
 admin's to say, and an import of a pack shows them. A check must be a `read` tool a runner runs, with
 the same inputs. A host command runs once for its call, so it is never `idempotent`.
 
+**Nobody is asked to allow a call Brain knows cannot succeed.** A tool Brain runs itself says
+first what it lacks: `message.send` without a Teams channel (`[teams]` and its secret holding a web
+address), `git.open-pr` without the project's credential or the git store, a project it may not
+change or a working copy with no change, and a `workspace.fix` that would not be valid. Such a call
+fails at once with the reason, no approval is asked and no standing approval is used; the agent can
+act on it. The same is looked at again when an approved call is made.
+
 The file's `effect` decides, except below the **floor** of the tools that change something
 outside the task: `git.open-pr`, `message.send` and `workspace.fix` are `write` at least. A file
 that declares one `read` is not refused; Brain treats it as `write`, for tasks already created on
@@ -747,11 +754,18 @@ counts. It holds:
 | Configuration | the exact snapshot and its commit, the Play and the packs with their releases |
 | Execution | every run: kind, agent, engine, model, runner and the digest of the receipt the runner signed |
 | Approval | each call that needed one, what was shown, and the person or standing approval that decided it |
-| Remaining uncertainty | calls whose outcome is not known, work not finished, criteria not shown to hold or waived, files missing, failed verifications, work done with no independent check, steps skipped, what the checker was not sure of and cost that could not be priced |
+| Remaining uncertainty | every call with an effect whose outcome is not known or that did not go through (failed, or allowed and then never made), each with why, unless the same work made the same call again with success; work not finished, criteria not shown to hold or waived, files missing, failed verifications, work done with no independent check, steps skipped, what the checker was not sure of and cost that could not be priced |
 | Cost | tokens, money, running and elapsed time, and the failures and retries |
 
 The shipped planner has the first task of work that changes something measurable measure it first
 and save `baseline.md`; a Play's step or the goal's own words can ask for the same.
+
+A goal can be done and every part checked while something it set out to do did not happen: a
+message that was refused, a call that failed. The proof says so wherever it says how the goal
+ended: its headline keeps what was checked and adds how many calls did not go through, its card
+does not show the goal as verified in green, the goal's page says "done, but not every call went
+through", and an approved call that failed is said to have failed beside "approved by a person".
+**Verified** itself still says what checks found, so lists of goals show it unchanged.
 
 A receipt shows which enrolled runner signed what it sent, **not that the conclusion is right**:
 that is what the verification and the open points are for. Once the goal has ended its page shows
@@ -992,11 +1006,15 @@ stands in the box's place, and before the first goal the sample goal of the `bas
 offered. Under the box are at most four **suggested** Plays (the ones a person started there
 last, then the workspace's own, then each pack's in the order the workspace lists them, `base`
 last) and **All Plays**, searched. Then, when decisions wait for the person, how many, the two most
-urgent and the way to the Inbox, and **ongoing work**: up to six goals as cards, those that wait for a person first, then
-those under way, then those that ended in the last two days, each with its state, its chain and
+urgent and the way to the Inbox, **ongoing work**: up to six goals under way as cards, those that
+wait for a person first, and apart from them the goals **recently finished**, up to four of those
+that ended in the last two days; each card with its state, its chain and
 how many of its steps are checked, its cost, one line (what it is doing, what it needs or what
 came of it) and, when it needs the person, one button. One warning strip appears only when no
-runner is online, a model cannot be reached or the record has a problem, and leads to Health.
+runner is online, a model does not answer or the record has a problem. It names the model, says why
+it does not answer and leads to where it is changed (the settings of the workspace the model comes
+from, else whom to ask); runners and the record lead to Health, which says the same of each model.
+The sample goal's card says whether the model answers, not only that one is set.
 A public workspace's goals show on its own Home only, and a person who may not start work is
 offered no goal box.
 
@@ -1035,10 +1053,14 @@ showing what it last read and sends nothing; a goal being typed is kept.
 
 A goal's page leads with how it stands, not with its drawing. At its head: the title, one sentence
 (its state, how many steps are checked, its cost and time at work), a bar with one segment for each
-step, while it runs a line saying what Brain does now (the step, who is on it and the last thing it
-did) and, for members, **Steer**, **Pause** or **Resume**, **Evidence** and **Stop** (which keeps
-finished steps and files); a goal that failed or was stopped offers **Retry**, and one that is done
-only its evidence. It has four views (`?view=`):
+step, while it runs a line saying what Brain does now (the step, who is on it and what it uses or
+says; nothing of work that waits for a person, which the sentence and the decision say) and, for
+members, **Steer**, **Pause** or **Resume** and **Stop** (which keeps finished steps and files); a
+goal that failed or was stopped offers **Retry**. The bar fills only for finished work; a step under
+way, one that needs a person and one that failed differ in shape as well as colour. **Evidence** is
+a view behind its tab, the one way to it. The head, the tabs and the cost and time stand in the same
+place on every view; the plan and the timeline widen below the tabs only. It has four views
+(`?view=`):
 
 - the **summary**, one reading column: the **proof** first once the goal has ended; **Needs you**,
   every decision that waits anywhere in the goal, the longest waiting first, taken there (a person
@@ -1054,7 +1076,8 @@ only its evidence. It has four views (`?view=`):
   **Details**: the version of the files, the tokens used, every attempt and the way to the plan's
   graph. Beside the column, where the page is wide enough: cost, time at work and since the start,
   the goal's limits, the files and pull requests it leaves, and "Progress saved 2 minutes ago"
-  while work runs. On a narrower page cost and time stand under the head and the rest after the
+  while work runs (cost and time on every view, the rest beside the summary and the evidence). On a
+  narrower page cost and time stand under the head and the rest after the
   column, so that what needs the person and the result come first. The row of a goal that is one
   agent's own work, with no step under it, leads to its evidence;
 - **Evidence**: the proof, then step by step its verdicts, approvals, pull requests, files, calls

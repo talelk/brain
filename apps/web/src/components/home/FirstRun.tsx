@@ -2,10 +2,12 @@ import { createSignal, Show, type JSX } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import { Button, TextInput } from "@talelk/newui-atoms";
 import type { Workspace } from "@brain/contracts";
-import { command, useAction } from "../../data/api";
+import { command, useAction, useQuery } from "../../data/api";
 import { usePlace } from "../../data/session";
 import { human, t } from "../../i18n";
 import { brainOf, brainToml, paths } from "../../lib/files";
+import { isolate } from "../../lib/format";
+import { modelLabel } from "../../lib/model";
 import { offline } from "../../data/live";
 import { Failure } from "../ui/states";
 import { Icon } from "../ui/Icon";
@@ -60,7 +62,10 @@ export function SampleGoal(props: { workspace: Workspace }): JSX.Element {
   const place = usePlace();
   const navigate = useNavigate();
   const hello = () => props.workspace.snapshot.plays["hello"];
-  const model = (): string => props.workspace.snapshot.models[0]?.model ?? props.workspace.inheritedModels[0]?.model ?? "";
+  const model = (): string => { const first = props.workspace.snapshot.models[0] ?? props.workspace.inheritedModels[0]; return first ? modelLabel(first) : ""; };
+  /** Whether the model answers, as Health last asked it: connected is said only of one that does. */
+  const health = useQuery("health", () => (model() === "" ? undefined : { workspaceId: place.id() }));
+  const answers = (): boolean | undefined => health.data()?.models[0]?.reachable;
   const inherited = (): string | undefined => (props.workspace.snapshot.models.length === 0 ? props.workspace.inheritedModels[0]?.workspace : undefined);
   const start = useAction(async () => {
     const { taskId } = await command("task.create", { workspaceId: place.id(), play: "hello", inputs: {} });
@@ -76,7 +81,10 @@ export function SampleGoal(props: { workspace: Workspace }): JSX.Element {
               <h2 id="sample-goal" class="t-head text-ink">{t("first.hello.title")}</h2>
               <p class="mt-0.5 t-text text-ink-2" dir="auto">{human(play().translations, ["description"], play().description)}</p>
               <Show when={model() !== ""} fallback={<p class="mt-1 t-meta text-ink-3">{t("first.hello.after")}</p>}>
-                <p class="mt-1 flex items-center gap-1.5 t-meta text-ink-3"><Icon name="lucide-check" class="size-3.5" /><span>{t("first.model.done", { name: model() })}</span></p>
+                <p class={`mt-1 flex items-center gap-1.5 t-meta ${answers() === false ? "font-medium text-bad" : "text-ink-3"}`} data-testid="sample-model">
+                  <Icon name={answers() === false ? "lucide-triangle-alert" : answers() ? "lucide-check" : "lucide-circle-dashed"} class="size-3.5 shrink-0" />
+                  <span>{t(answers() === false ? "first.model.silent" : answers() ? "first.model.done" : "first.model.set", { name: isolate(model()) })}</span>
+                </p>
                 <Show when={inherited()}>{(workspace) => <p class="t-meta text-ink-3">{t("first.model.inherited", { workspace: workspace() })}</p>}</Show>
               </Show>
             </div>

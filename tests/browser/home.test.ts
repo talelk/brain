@@ -118,13 +118,20 @@ test("Home starts a goal: the workspace and its projects, four Plays and all of 
   await expect(page.getByRole("combobox", { name: "In" })).toHaveValue(workspace.id);
   await expect(page.getByTestId("home-chips")).toContainText("shopcan open pull requests");
   await expect(page.getByTestId("home-chips")).toContainText("docsread only");
-  await expect(page.getByTestId("home-warning")).toContainText("A model cannot be reached.");
-  await expect(page.getByTestId("home-warning").getByRole("link", { name: "Open Health" })).toHaveAttribute("href", "/w/starter/settings/health");
+  await expect(page.getByTestId("home-warning")).toContainText("The model main (fixture-model) is not answering.");
+  await expect(page.getByTestId("home-warning")).toContainText("The model server did not answer.");
+  // It leads to where the model is changed, opened at that group.
+  await page.getByTestId("home-warning").getByRole("link", { name: "Change the model" }).click();
+  await expect(page).toHaveURL(/\/w\/starter\/settings\/general\?open=models$/u);
+  await expect(page.getByRole("textbox", { name: "Address" })).toBeVisible();
+  await page.goBack();
+  // Only runners and the record lead to Health.
+  await expect(page.getByTestId("home-warning").getByRole("link", { name: "Open Health" })).toHaveCount(0);
   // The chips only say what the files say; this Brain keeps no repositories, so the goal started below has none.
   await workspace.write({ "brain.toml": content });
   await expect(page.getByTestId("home-chips")).not.toContainText("shop");
   // Before the first goal, the sample goal is offered under the box.
-  await expect(page.getByTestId("sample-goal")).toContainText("Model connected: fixture-model");
+  await expect(page.getByTestId("sample-goal")).toContainText("The model main (fixture-model) is set up but not answering.");
 
   // Four suggestions at most, and every Play behind one button, searched by name.
   const suggested = page.getByTestId("suggested");

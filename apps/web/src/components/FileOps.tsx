@@ -44,7 +44,7 @@ export function TransferDialog(props: { mode: "copy" | "move" | undefined; files
     <Dialog.Root open={props.mode !== undefined} onOpenChange={(open) => { if (!open) { props.onClose(); run.clear(); } }}>
       <Dialog.Content size="lg">
         <Dialog.Header>
-          <Dialog.Title>{props.mode === "move" ? t("files.move.title", { n: sources().length }) : t("files.copy.title", { n: sources().length })}</Dialog.Title>
+          <Dialog.Title>{props.mode === "move" ? tn("files.move.title", sources().length) : tn("files.copy.title", sources().length)}</Dialog.Title>
           <Dialog.Description>{t("files.transfer.text")}</Dialog.Description>
         </Dialog.Header>
         <form class="mt-4 flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); if (ready() && !inside()) void run.run(); }}>

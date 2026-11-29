@@ -3,17 +3,17 @@ import { describe, expect, it } from "vitest";
 import { proofMarkdown, scrubbed, uncertaintyOf, type OpenFacts } from "../../apps/governor/src/trust/proof";
 
 /** The proof of a goal (docs/model.md, "The proof of a goal"): what is open, what leaves it, and the document a person reads. */
-const nothing: OpenFacts = { criteria: [], missingFiles: [], checker: [], tasks: [], failedVerifications: [], unknownCalls: [], unpriced: [] };
+const nothing: OpenFacts = { criteria: [], missingFiles: [], checker: [], tasks: [], failedVerifications: [], unknownCalls: [], failedCalls: [], unpriced: [] };
 
 describe("what a goal leaves open", () => {
   it("is every criterion not shown to hold, what is missing, unknown or unfinished, and what nobody else checked, the gravest first", () => {
     const open = uncertaintyOf({
       criteria: [{ text: "met", state: "met" }, { text: "left", state: "na" }, { text: "unmet", state: "unmet" }, { text: "unsure", state: "unknown" }, { text: "never", state: "unchecked" }, { text: "forgiven", state: "waived" }],
-      missingFiles: ["report.md"], checker: ["peak load"], failedVerifications: ["look: pnpm test"], unknownCalls: ["send: message.send"], unpriced: ["local"],
+      missingFiles: ["report.md"], checker: ["peak load"], failedVerifications: ["look: pnpm test"], unknownCalls: [{ text: "send: message.send" }], failedCalls: [{ text: "post: ticket.close", reason: "Answered 400" }], unpriced: ["local"],
       tasks: [{ title: "alone", state: "done", skipped: false, passed: false }, { title: "fine", state: "done", skipped: false, passed: true }, { title: "skip", state: "done", skipped: true, passed: false }, { title: "broke", state: "failed", skipped: false, passed: false }],
     });
     expect(open.map((one) => `${one.kind} ${one.text}`)).toEqual([
-      "unknown-call send: message.send", "unfinished broke", "criterion unmet", "criterion unsure", "criterion never", "missing-file report.md", "verification look: pnpm test", "waived forgiven",
+      "unknown-call send: message.send", "failed-call post: ticket.close", "unfinished broke", "criterion unmet", "criterion unsure", "criterion never", "missing-file report.md", "verification look: pnpm test", "waived forgiven",
       "unchecked alone", "skipped skip", "checker peak load", "unpriced local",
     ]);
     expect(uncertaintyOf(nothing)).toEqual([]);

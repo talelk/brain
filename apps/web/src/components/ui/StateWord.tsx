@@ -23,8 +23,8 @@ export function StateWord(props: { state: TaskState; /** The work passed a check
   );
 }
 
-/** The orange mark of "needs you": the open link of the chain. */
-export const NeedsMark = (props: { class?: string }): JSX.Element => <span class={`inline-block h-[1.0625rem] w-[0.6875rem] shrink-0 rounded-full border-[2.5px] border-needs-mark ${props.class ?? ""}`} aria-hidden="true" />;
+/** The orange mark of "needs you": the same sign as the state word's, so it never reads as a character beside the words. */
+export const NeedsMark = (props: { class?: string }): JSX.Element => <Icon name={ICON.needs_you} class={`size-4 shrink-0 text-needs-text ${props.class ?? ""}`} />;
 
 /** A count of what waits for the person, as a small orange pill. Zero shows nothing. */
 export function NeedsCount(props: { n: number; class?: string }): JSX.Element {

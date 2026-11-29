@@ -54,8 +54,16 @@ test("a typed goal gets a plan that the person changes, confirms and sees finish
   const proof = page.getByTestId("proof");
   await expect(proof.getByRole("heading", { name: "Why you can trust it" })).toBeVisible();
   await expect(proof).toContainText("A signature shows which runner sent a result, not that the conclusion is right.");
+  // The whole proof opens under the card and closes again, the keyboard following it.
   await proof.getByRole("button", { name: "Read the whole proof" }).click();
   await expect(page.getByTestId("proof-document")).toContainText("Remaining uncertainty");
+  await expect(page.getByTestId("proof-document")).toBeFocused();
+  const toggle = proof.getByRole("button", { name: "Close the whole proof" }).first();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await proof.getByRole("button", { name: "Close the whole proof" }).last().click();
+  await expect(page.getByTestId("proof-document")).toHaveCount(0);
+  await expect(proof.getByRole("button", { name: "Read the whole proof" })).toBeFocused();
+  await expect(proof.getByRole("button", { name: "Read the whole proof" })).toHaveAttribute("aria-expanded", "false");
   const file = page.waitForEvent("download");
   await proof.getByRole("link", { name: "Download" }).click();
   expect((await file).suggestedFilename()).toBe("proof.md");
@@ -111,8 +119,26 @@ test("a person reads what done means with the plan, changes it, and sees what th
   await expect(page.getByTestId("proof-baseline")).toContainText("The stock screen takes 4 s before any change.");
   await expect(page.getByTestId("proof-baseline")).not.toContainText("**");
   expect(await new AxeBuilder({ page }).analyze().then((result) => result.violations.map((violation) => violation.id))).toEqual([]);
-  // The evidence is grouped by step, the goal's own check among them.
-  await page.getByRole("button", { name: "Evidence" }).click();
+  // The head, the tabs and what it cost stand in one place on every view; the plan and the timeline widen below the tabs only.
+  await expect(page.getByRole("button", { name: "Evidence" })).toHaveCount(0);
+  const frame = async (): Promise<number[]> => {
+    const boxes = await Promise.all([page.getByRole("heading", { level: 1 }), page.getByRole("tablist"), page.getByTestId("goal-rail").getByText("Cost", { exact: true })].map((part) => part.boundingBox()));
+    return boxes.flatMap((box) => [Math.round(box?.x ?? -1), Math.round(box?.y ?? -1)]);
+  };
+  for (const size of [{ width: 1456, height: 900 }, { width: 1180, height: 760 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(size);
+    await page.getByRole("tab", { name: "Summary" }).click();
+    const first = await frame();
+    expect(first.every((at) => at >= 0)).toBe(true);
+    for (const view of ["Evidence", "Plan", "Timeline"]) {
+      await page.getByRole("tab", { name: view }).click();
+      await expect(page).toHaveURL(new RegExp(`view=${view.toLowerCase()}`, "u"));
+      expect(await frame(), `${view} at ${size.width}`).toEqual(first);
+    }
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+  // The evidence is grouped by step, the goal's own check among them; its tab is the one way to it.
+  await page.getByRole("tab", { name: "Evidence" }).click();
   await expect(page).toHaveURL(/view=evidence/u);
   await page.getByRole("region", { name: "The goal" }).locator("summary").first().click();
   await expect(page.getByText("Whole goal")).toBeVisible();
