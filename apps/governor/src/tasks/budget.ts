@@ -155,14 +155,14 @@ export function budgetView(goal: Goal | null): GoalBudget | null {
 /** What one attempt may use, in all its runs. 0 is no cap; `goal` names the bounds that a limit of its goal set, not its agent's. */
 export interface Allowance { readonly turns: number; readonly tokens: number; readonly microUsd: number; readonly activeMs: number; readonly goal?: ReadonlyArray<"tokens" | "microUsd" | "activeMs"> }
 
-/** Whether an attempt ended because a limit of its goal did, and not for anything it did: its work goes on once the goal may use more. */
-export const endedByGoal = (failure: AttemptFailure | null): boolean => failure?.limit?.name.startsWith("goal.") === true;
+/** Whether an attempt ended because money, tokens or time ran out, and not for anything it did: its work goes on once there is room. */
+export const waitsForBudget = (failure: AttemptFailure | null): boolean => failure?.cause === "budget";
 
 /**
- * Whether an attempt is where the work of its round was given up: it carries a failure of its own, or was stopped. A failure that is tried
- * again for the infrastructure's sake is not one, nor is an end a limit of the goal made: the work goes on from there.
+ * Whether an attempt is where the work of its round was given up: it carries a failure of its own, or was stopped. A failure that was tried
+ * again is not one, nor is an end for want of budget: the work goes on from there.
  */
-export const gaveUp = (failure: AttemptFailure | null): boolean => failure !== null && failure.infrastructure !== true && !endedByGoal(failure);
+export const gaveUp = (failure: AttemptFailure | null, retried = false): boolean => failure !== null && !retried && failure.infrastructure !== true && !waitsForBudget(failure);
 
 /**
  * What the work of a task's round has used before an attempt (`through` it, when given), back to where it was last given up: what is left of
@@ -171,12 +171,12 @@ export const gaveUp = (failure: AttemptFailure | null): boolean => failure !== n
 export function roundUse(db: Db, attempt: AttemptRow, through = false): { readonly turns: number; readonly tokens: number; readonly microUsd: number } {
   const sum = { turns: 0, tokens: 0, microUsd: 0 };
   if (attempt.kind !== "work") return sum;
-  const rows = db.prepare(`SELECT a.failure_json, json_extract(a.payload_json, '$.turns') AS turns, u.input_tokens + u.output_tokens AS tokens, COALESCE(u.settled_micro_usd, u.metered_micro_usd) AS micro
+  const rows = db.prepare(`SELECT a.failure_json, json_extract(a.payload_json, '$.retried') AS retried, json_extract(a.payload_json, '$.turns') AS turns, u.input_tokens + u.output_tokens AS tokens, COALESCE(u.settled_micro_usd, u.metered_micro_usd) AS micro
     FROM attempts a LEFT JOIN usage u ON u.attempt_id = a.id WHERE a.task_id=? AND a.kind='work' AND a.candidate IS ? AND a.round=? AND a.rowid ${through ? "<=" : "<"} (SELECT rowid FROM attempts WHERE id=?) ORDER BY a.rowid DESC`)
-    .all(attempt.task_id, attempt.candidate, attempt.round, attempt.id) as Array<{ failure_json: string | null; turns: number | null; tokens: number | null; micro: number | null }>;
+    .all(attempt.task_id, attempt.candidate, attempt.round, attempt.id) as Array<{ failure_json: string | null; retried: number | null; turns: number | null; tokens: number | null; micro: number | null }>;
   for (const row of rows) {
     const failure = json<AttemptFailure>(row.failure_json);
-    if (gaveUp(failure)) break;
+    if (gaveUp(failure, row.retried === 1)) break;
     if (failure?.infrastructure === true) continue;
     sum.turns += row.turns ?? 0;
     sum.tokens += row.tokens ?? 0;

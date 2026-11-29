@@ -233,12 +233,20 @@ export const ToolFile = z.strictObject({
   host_command: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/u, "must be the name of a command declared on the runner host").optional(),
   /** A tool of an external MCP server: its URL and the tool's name there. Its schemas are the files beside, `input.schema.json` and `output.schema.json`. */
   mcp: z.strictObject({ url: z.string().refine(isRemoteAddress, "must be an http or https address without a password in it"), tool: z.string().min(1).max(128) }).optional(),
+  /** Making the same call again with the same operation id does nothing more: Brain may repeat a call whose outcome is unknown. */
+  idempotent: z.boolean().optional(),
+  /** A `read` tool with the same inputs that answers whether a call happened: `{"done": true | false | null, "result"?}`. */
+  check: z.string().min(1).max(100).optional(),
+  /** The tool that undoes a call, shown to the person who decides about one; Brain never runs it. */
+  compensate: z.string().min(1).max(100).optional(),
   inputs,
   /** What the result holds: it is checked, and told to whoever reads the tool's schema. */
   outputs: outputFields,
   translations: translations({ description: z.string().min(1).optional(), inputs: translatedInputs }),
 }).superRefine((tool, ctx) => {
   translatedInputsExist(tool, ctx);
+  if (tool.runs === "brain") for (const key of ["idempotent", "check", "compensate"] as const) if (tool[key] !== undefined) ctx.addIssue({ code: "custom", path: [key], message: "Brain settles the calls of the tools it runs itself" });
+  if (tool.idempotent === true && tool.host_command !== undefined) ctx.addIssue({ code: "custom", path: ["idempotent"], message: "a privileged host command runs once for its call, so it cannot be made again: name a check tool instead" });
   if (tool.runs !== undefined && tool.host_command !== undefined) ctx.addIssue({ code: "custom", path: ["host_command"], message: "a tool is run by Brain or by a host command, not both" });
   if (tool.host_command !== undefined && tool.outputs !== undefined) ctx.addIssue({ code: "custom", path: ["outputs"], message: "a host command answers with text, so it declares no outputs" });
   if (tool.mcp !== undefined) {

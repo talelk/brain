@@ -6,7 +6,7 @@ import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { putArtifact, readArtifact } from "../trust/artifacts";
 import { classifyPath, releasedDirOf, type Files } from "./files";
-import { commitChange, readHead, type Author } from "./git";
+import { commitChange, findCommit, readHead, type Author } from "./git";
 import { loadWorkspace, type Loaded } from "./load";
 import { seedPacks } from "./packs";
 import { guardPlatform, guardRunnerDomain } from "./platform";
@@ -134,6 +134,17 @@ export function checkFolder(gov: Gov, slug: string, change: Pick<FolderChange, "
   return inTurn(dir, async () => {
     const head = await readHead(dir);
     return { before: head.files, manifest: applied(head, change, { shipped: gov.packsDir, released: releasedDirOf(gov.dataDir) }).loaded.manifest };
+  });
+}
+
+/** The folder as it is committed now, ready to be made the active snapshot, when it holds a commit with `message` made on `parent`. */
+export function committedWith(gov: Gov, slug: string, parent: string, message: string): Promise<Committed | undefined> {
+  const dir = workspaceDir(gov, slug);
+  return inTurn(dir, async () => {
+    const loaded = await loadFolder(gov, slug);
+    if ((await findCommit(dir, loaded.commit, parent, message)) === undefined) return undefined;
+    if (!loaded.manifest) throw new BrainError("INVALID_WORKSPACE", "The workspace's folder is not valid, so the change cannot be taken up", loaded.problems);
+    return { commit: loaded.commit, snapshotDigest: storeSnapshot(gov, { ...loaded, manifest: loaded.manifest }), manifest: loaded.manifest, paths: [] };
   });
 }
 

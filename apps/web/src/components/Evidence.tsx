@@ -8,9 +8,30 @@ import { ArtifactDiff } from "./Diff";
 import { tableOf, viewOf, type View } from "../lib/toolview";
 import { Code, Details, Failure, Grid, Keyed, Loading } from "./bits";
 import { Outputs } from "./Outputs";
-import { isUnknown } from "./UnknownCalls";
 
 const OUTCOME_TONE: Record<ToolCall["outcome"], string> = { succeeded: "text-ok", failed: "text-bad", rejected: "text-bad", held: "text-needs-text", pending: "text-needs-text" };
+
+/** For a call that was unknown: who found out, whether it happened, and what they said of it. */
+const settled = (call: ToolCall): string | undefined => {
+  const found = call.reconciled;
+  if (!found) return undefined;
+  const who = t(`reconciled.${found.by}.${found.happened ? "yes" : "no"}`, { name: found.name ?? "" });
+  return found.happened && found.findings ? `${who}: ${found.findings}` : who;
+};
+/** A call's output as shown: how it was settled is said in words above it, not repeated as data. */
+const outputOf = (call: ToolCall): ToolCall["output"] => {
+  const output = call.output;
+  if (output === null || typeof output !== "object" || Array.isArray(output) || !("reconciled" in output)) return output;
+  const { reconciled: _said, ...rest } = output as { readonly [key: string]: NonNullable<ToolCall["output"]> };
+  return Object.keys(rest).length === 0 ? null : rest;
+};
+/** How a call ended, as one word: unknown, answered from the record, settled as done or not, else its outcome. */
+const outcomeOf = (call: ToolCall): { readonly label: string; readonly tone: string } => {
+  if (call.unknown) return { label: t("outcome.unknown"), tone: OUTCOME_TONE.held };
+  if (call.replayed) return { label: t("outcome.replayed"), tone: "text-ink-3" };
+  if (call.reconciled) return call.reconciled.happened ? { label: t("outcome.happened"), tone: "text-ok" } : { label: t("outcome.notHappened"), tone: "text-ink-2" };
+  return { label: t(`outcome.${call.outcome}`), tone: OUTCOME_TONE[call.outcome] };
+};
 
 /** A value inside a card: short text stays inline, a list of objects is a table, a long or multi-line text or anything else nested is a block. */
 function Value(props: { value: unknown }): JSX.Element {
@@ -54,11 +75,12 @@ function Output(props: { text: string }): JSX.Element {
   );
 }
 
-function Call(props: { name: string; meta: string; outcome: string; tone: string; input: string; output: string | null }): JSX.Element {
+function Call(props: { name: string; meta: string; outcome: string; tone: string; note?: string | undefined; input: string; output: string | null }): JSX.Element {
   return (
     <Details class="border-b border-rule py-2 last:border-b-0"
       summary={<><code class="t-code code-ltr shrink-0 font-medium text-ink">{props.name}</code><span class="min-w-0 truncate font-normal text-ink-3 max-sm:hidden">{props.meta}</span><span class={`ms-auto whitespace-nowrap ps-2 ${props.tone}`}>{props.outcome}</span></>}>
       <div class="flex flex-col gap-2 pb-1">
+        <Show when={props.note}><p class="t-small font-medium text-ink-2" data-testid="call-settled">{props.note}</p></Show>
         <div><p class="mb-1 t-small text-ink-3">{t("evidence.input")}</p><Output text={props.input} /></div>
         <Show when={props.output !== null}><div><p class="mb-1 t-small text-ink-3">{t("evidence.output")}</p><Output text={props.output ?? ""} /></div></Show>
       </div>
@@ -102,7 +124,7 @@ export function Evidence(props: { task: Task }): JSX.Element {
           <div>
             <h4 class="mb-1 t-small font-semibold text-ink-2">{tn("evidence.calls", props.task.toolCalls.length)}</h4>
             <Keyed each={props.task.toolCalls} by={(call) => call.id}>
-              {(call) => <Call name={call().tool} meta={`${t(`effect.${call().effect}`)}, ${dateTime(call().at)}`} outcome={t(isUnknown(call()) ? "outcome.unknown" : `outcome.${call().outcome}`)} tone={isUnknown(call()) ? OUTCOME_TONE.held : OUTCOME_TONE[call().outcome]} input={show(call().input)} output={call().output === null ? null : show(call().output)} />}
+              {(call) => <Call name={call().tool} meta={`${t(`effect.${call().effect}`)}, ${dateTime(call().at)}`} outcome={outcomeOf(call()).label} tone={outcomeOf(call()).tone} note={settled(call())} input={show(call().input)} output={outputOf(call()) === null ? null : show(outputOf(call()))} />}
             </Keyed>
           </div>
         </Show>

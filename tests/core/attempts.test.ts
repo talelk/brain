@@ -112,15 +112,15 @@ describe("a runner", () => {
     expect((await post(offer, "renew", {})).status).toBe(409);
     expect((await driver.complete(offer, "Too late.")).status).toBe(409);
     expect(await driver.heartbeat([offer.attemptId])).toEqual({ stop: [offer.attemptId] });
-    expect(await driver.claim()).toBeNull();
-    clock.advance(5_000);
+    // The first retry of a lost runner is at once; the next waits.
     const again = (await driver.claim()) as JobOffer;
     expect(again).toMatchObject({ attemptId: offer.attemptId, fence: 2 });
     // An offer nobody acknowledges is taken back too.
     clock.advance(31_000);
     sweep();
     expect((await driver.ack(again).catch((e: { status: number }) => e.status))).toBe(409);
-    clock.advance(20_000);
+    expect(await driver.claim()).toBeNull();
+    clock.advance(5_000);
     await driver.drain();
     expect(await state(taskId)).toBe("done");
     expect((await getTask(member, workspaceId, taskId)).attempts.map((attempt) => [attempt.kind, attempt.state])).toEqual([["work", "succeeded"], ["check", "succeeded"]]);

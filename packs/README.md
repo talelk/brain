@@ -246,6 +246,14 @@ The protocol is that of [docs/model.md](../docs/model.md), "A tool": one JSON ob
 standard input, one on standard output and exit 0; any other exit is a failure, said as
 `{"error": "<why>"}` (these tools use exit 2). A script tool declares its `[outputs]`.
 
+A tool with an effect says how an unfinished call of it is settled (docs/model.md, "A tool"). A script
+that sent a change and got no answer prints `{"error": "...", "unknown": true}`, so Brain records the
+call as unknown instead of failed; one that ran out of time or was killed is unknown without saying so.
+`BRAIN_OPERATION_ID` names the logical call: send it where the other side can use it as an idempotency
+key. Mark `idempotent = true` only when a second call with the same input changes nothing more
+(`github.label` is: it adds and removes labels; a comment is not). Name a `check` (a read tool with the
+same inputs answering `{"done": true | false | null}`) or leave the question to a person.
+
 `test.sh` takes no input, uses no network, exits 0 and prints `<tool>: ok` (or
 `<tool>: skipped (...)` where something the sandbox image carries is missing here). Tests put
 a stub `curl` first on `PATH`. `pnpm brain check <folder>` runs them and holds what `run.sh`

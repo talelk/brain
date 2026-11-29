@@ -38,6 +38,8 @@ const lose = (): void => {
   sweepAttempts(harness.governor.gov);
   clock.advance(2 * 3600_000);
 };
+/** A person says whether the unknown call of a task happened. */
+const answer = async (taskId: string, pass: boolean, findings = ""): Promise<void> => { await member.command("task.check", { workspaceId, taskId, pass, findings }); };
 const approve = async (): Promise<void> => {
   for (const approval of (await member.query("approvals.list", { workspaceId, state: "pending" })).approvals) await member.command("approval.decide", { workspaceId, approvalId: approval.id, decision: "approve", subjectDigest: approval.subjectDigest });
 };
@@ -62,6 +64,8 @@ describe("an attempt that is offered again", () => {
     await approve();
     expect((await ask(first, "call-1", "staging")).body).toMatchObject({ state: "approved" });
     lose();
+    // The approved call was not heard of again: whether it happened is a person's to say before the work goes on.
+    await answer(taskId, false);
     const second = await claim();
     expect([second.attemptId, second.fence]).toEqual([first.attemptId, first.fence + 1]);
     expect(await ask(second, "call-1", "PRODUCTION-DB")).toMatchObject({ status: 409, body: { error: { code: "CONFLICT" } } });
@@ -167,7 +171,7 @@ describe("an approved call", () => {
     expect([again.attemptId, again.kind, again.act?.input]).toEqual([offered.attemptId, "act", { container: "db" }]);
   });
 
-  it("whose runner is lost while it runs is never offered again: it is failed and unknown, the agent is told, and nothing that stands covers it", async () => {
+  it("whose runner is lost while it runs is never made again unasked: it is unknown, the work waits until a person says whether it happened, and the agent is told", async () => {
     // The day's one use of the standing approval is taken, so a person is asked for this one.
     const other = await start();
     expect((await ask(await claim(), "call-1", "cache")).body).toMatchObject({ state: "approved" });
@@ -176,18 +180,21 @@ describe("an approved call", () => {
     const act = await claim();
     expect(act.kind).toBe("act");
     lose();
-    const next = await claim();
-    expect(next.kind).toBe("work");
-    expect(next.task.findings.join("\n")).toContain("whether it happened is not known");
+    expect(await driver.claim()).toBeNull();
     const record = await getTask(member, workspaceId, taskId);
     expect(record.attempts.filter((attempt) => attempt.kind === "act").map((attempt) => attempt.state)).toEqual(["failed"]);
-    expect(record.toolCalls).toMatchObject([{ tool: "deploy.restart", outcome: "failed", output: { unknown: true, error: expect.stringContaining("not known") as string } }]);
-    // A new day: the standing approval has uses again, and still a person decides this call.
+    expect(record.toolCalls).toMatchObject([{ tool: "deploy.restart", outcome: "failed", unknown: true, output: { unknown: true, error: expect.stringContaining("not known") as string } }]);
+    expect(record.needs).toEqual({ kind: "reconcile", callId: record.toolCalls[0]?.id, tool: "deploy.restart", since: expect.any(Number) as number });
+    await answer(taskId, false, "The container still shows its old start time.");
+    const next = await claim();
+    expect(next.kind).toBe("work");
+    expect(next.task.findings.join("\n")).toMatch(/did not happen.*old start time/su);
+    expect((await getTask(member, workspaceId, taskId)).toolCalls[0]).toMatchObject({ outcome: "failed", reconciled: { happened: false, by: "person", name: expect.any(String) as string } });
+    // It did not happen, so asking for it again is a new call with a new approval, which what stands may give.
     clock.advance(86_400_000);
     sweepAttempts(harness.governor.gov);
     clock.advance(2 * 3600_000);
-    const later = await claim();
-    expect((await ask(later, "call-2", "cache")).body).toMatchObject({ state: "pending" });
+    expect((await ask(await claim(), "call-2", "cache")).body).toMatchObject({ state: "approved" });
   });
 
   it("is not offered again when its runner is removed", async () => {

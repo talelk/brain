@@ -1,12 +1,12 @@
 import { join } from "node:path";
-import { isToolName, TOOL_RUN_FIELDS } from "@brain/contracts";
+import { isToolName, OPERATION_ID, TOOL_RUN_FIELDS } from "@brain/contracts";
 import { execa } from "execa";
 import { attemptFolder, egressHosts, hardening, isDirectory, network, refuse, type Reply, type SandboxOptions, slug, whenCreated } from "./sandbox-common";
 
 /**
  * The tool sandbox: one container for one run of a tool's `run.sh`. It sees the tool's files read-only at `/tools`, the attempt's working
  * copy read-only at `/work` (its working directory), the attempt's `/out` read-write (a tool that builds a deliverable saves it there), and a small `/tmp`. Its network is the tool's own `network` hosts on the egress
- * proxy, or none. The tool's leased secrets are environment variables of this one run: named on the docker command line, valued in the
+ * proxy, or none. A call with an effect is given its operation id as `BRAIN_OPERATION_ID`. The tool's leased secrets are environment variables of this one run: named on the docker command line, valued in the
  * docker client's own environment, so they are never on an argv another process can read. The input is the script's standard input.
  */
 export const TOOL_IMAGE = "brain-sandbox-tool";
@@ -26,6 +26,7 @@ interface ToolSandboxShape {
   readonly user: string;
   readonly network: readonly string[];
   readonly secretNames: readonly string[];
+  readonly operationId?: string;
 }
 
 /** The `docker run` argv of a tool run: nothing in it comes from the caller except the values named in the shape. */
@@ -33,7 +34,7 @@ function toolSandboxArgs(shape: ToolSandboxShape): string[] {
   return ["run", "-i", "--rm", "--name", shape.name, ...shape.network,
     ...hardening(TOOL_CPU_MILLICORES, TOOL_MEMORY_MB, TOOL_PIDS, shape.user, 64),
     "-v", `${shape.toolDirectory}:/tools:ro`, "-v", `${shape.workDirectory}:/work:ro`, ...(shape.outDirectory ? ["-v", `${shape.outDirectory}:/out:rw`] : []), "-w", "/work",
-    "-e", "HOME=/tmp", "-e", "TMPDIR=/tmp", "-e", "LANG=C.UTF-8", ...shape.secretNames.flatMap((name) => ["-e", name]),
+    "-e", "HOME=/tmp", "-e", "TMPDIR=/tmp", "-e", "LANG=C.UTF-8", ...(shape.operationId ? ["-e", `BRAIN_OPERATION_ID=${shape.operationId}`] : []), ...shape.secretNames.flatMap((name) => ["-e", name]),
     "--label", `${TOOL_LABEL}=${shape.requestId}`,
     TOOL_IMAGE, "/bin/bash", "/tools/run.sh"];
 }
@@ -49,9 +50,11 @@ export async function runTool(options: SandboxOptions, body: Record<string, unkn
   const timeoutMs = Math.min(3_600_000, Math.max(1000, Number(body["timeoutMs"] ?? 60_000)));
   const secretEnv = body["secretEnv"] ?? {};
   if (typeof secretEnv !== "object" || secretEnv === null || Array.isArray(secretEnv) || Object.keys(secretEnv).length > 16) return refuse(422, "secretEnv must be an object of at most 16 values");
+  const operationId = body["operationId"];
+  if (operationId !== undefined && (typeof operationId !== "string" || !OPERATION_ID.test(operationId))) return refuse(422, "operationId invalid");
   const secrets: Record<string, string> = {};
   for (const [name, value] of Object.entries(secretEnv as Record<string, unknown>)) {
-    if (!/^[A-Z][A-Z0-9_]{0,63}$/u.test(name) || /^(?:PATH|HOME|LD_|DYLD_|DOCKER_|GIT_|SSL_)/u.test(name) || typeof value !== "string" || value.length === 0 || Buffer.byteLength(value, "utf8") > 8192) return refuse(422, `secretEnv ${name} is invalid`);
+    if (!/^[A-Z][A-Z0-9_]{0,63}$/u.test(name) || /^(?:PATH|HOME|LD_|DYLD_|DOCKER_|GIT_|SSL_|BRAIN_OPERATION_ID$)/u.test(name) || typeof value !== "string" || value.length === 0 || Buffer.byteLength(value, "utf8") > 8192) return refuse(422, `secretEnv ${name} is invalid`);
     secrets[name] = value;
   }
   const hosts = egressHosts(body["egressHosts"], options.egressGrantsDir);
@@ -68,7 +71,7 @@ export async function runTool(options: SandboxOptions, body: Record<string, unkn
   const name = `brain-tool-${slug(requestId)}-${Date.now().toString(36)}`;
   const net = await network(hosts.hosts, options.egressGrantsDir);
   try {
-    const args = toolSandboxArgs({ name, requestId, toolDirectory, workDirectory, ...(isDirectory(outDirectory) ? { outDirectory } : {}), user: options.user, network: net.args, secretNames: Object.keys(secrets) });
+    const args = toolSandboxArgs({ name, requestId, toolDirectory, workDirectory, ...(isDirectory(outDirectory) ? { outDirectory } : {}), user: options.user, network: net.args, secretNames: Object.keys(secrets), ...(typeof operationId === "string" ? { operationId } : {}) });
     const run = execa("docker", args, {
       input, timeout: timeoutMs, maxBuffer: 1024 * 1024, extendEnv: false, reject: false, ...(signal ? { cancelSignal: signal } : {}),
       env: { ...secrets, PATH: process.env["PATH"] ?? "/usr/local/bin:/usr/bin:/bin", HOME: process.env["HOME"] ?? "/tmp", ...(process.env["DOCKER_HOST"] ? { DOCKER_HOST: process.env["DOCKER_HOST"] } : {}) },

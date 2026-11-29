@@ -125,7 +125,7 @@ describe("a call with an effect", () => {
     await decide(approval as Approval, "approve");
     const offers = await driver.drain();
     expect(offers.map((offer) => offer.kind)).toEqual(["act", "work", "check"]);
-    expect(offers[0]?.act).toEqual({ callId: held.toolCalls[0]?.id, approvalId: approval?.id, tool: "deploy.restart", input: { container: "db-3" } });
+    expect(offers[0]?.act).toEqual({ operationId: expect.stringMatching(/^op_[0-9a-f]{32}$/u) as string, callId: held.toolCalls[0]?.id, approvalId: approval?.id, tool: "deploy.restart", input: { container: "db-3" } });
     const task = await getTask(member, workspaceId, taskId);
     expect(task).toMatchObject({ state: "done", result: "db-3 was restarted and answers again." });
     expect(task.toolCalls).toMatchObject([{ tool: "deploy.restart", outcome: "succeeded", output: { restarted: "db-3" } }]);

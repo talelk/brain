@@ -150,8 +150,8 @@ export interface JobOffer {
   readonly store?: { readonly url: string; readonly token: string; readonly goalId: string };
   /** The model gateway, and the model routes the attempt may call: the agent's own model, or else the workspace's first of each API. The engine takes the one it speaks. */
   readonly model: { readonly gatewayUrl: string; readonly routes: ReadonlyArray<ModelRoute> };
-  /** For `act`: the approved call to run, and nothing else. */
-  readonly act?: { readonly callId: string; readonly approvalId: string; readonly tool: string; readonly input: JsonValue };
+  /** For `act`: the one call to run, and nothing else. */
+  readonly act?: OfferAct;
   /** For `work`: where the work stood when it was last saved, when there is a save point to go on from. */
   readonly resume?: Resume;
 }
@@ -204,7 +204,15 @@ export interface Resume {
   readonly handoff: string;
   /** The workspace-tool calls of the earlier work, oldest first. */
   readonly calls: ReadonlyArray<ResumeCall>;
+  /** The conversation outgrew the model's window: an engine that reopens it compacts it before it goes on. */
+  readonly compact?: true;
 }
+
+/**
+ * The one call of an `act` attempt: a call a person approved, an idempotent call made again with the same operation id, or the `read` call of
+ * a tool's `check`, which needs no approval. `operationId` names the logical operation the call is part of (docs/model.md, "A tool").
+ */
+export interface OfferAct { readonly callId: string; readonly approvalId?: string; readonly tool: string; readonly input: JsonValue; readonly operationId: string }
 
 /** One model of the workspace, with its context window and the share of it at which a long conversation is compacted. */
 export interface ModelRoute { readonly provider: ModelProvider; readonly route: string; readonly contextTokens: number; readonly compactAt: number }
@@ -220,6 +228,8 @@ export interface LeaseResponse { readonly leaseExpiresAt: number; readonly stop:
 export interface AckResponse extends LeaseResponse { readonly lastSeq: number }
 
 export type ToolOutcome = "succeeded" | "failed" | "held" | "rejected";
+/** What a runner reports of a call: how it ended, or `unknown` when it was started and the runner cannot tell whether it happened. */
+export type ReportedOutcome = ToolOutcome | "unknown";
 export type AttemptEventBody =
   | { readonly kind: "status"; readonly phase: "setup" | "engine" | "upload"; readonly detail: string }
   | { readonly kind: "text"; readonly channel: "assistant" | "diagnostic"; readonly text: string }
@@ -227,7 +237,7 @@ export type AttemptEventBody =
   | { readonly kind: "native.result"; readonly callId: string; readonly ok: boolean; readonly output: string }
   /** `engineCallId` is the id the engine's session holds the call under, when the engine gives one. */
   | { readonly kind: "tool.call"; readonly callId: string; readonly tool: string; readonly effect: Effect; readonly input: JsonValue; readonly engineCallId?: string }
-  | { readonly kind: "tool.result"; readonly callId: string; readonly outcome: ToolOutcome; readonly output: JsonValue }
+  | { readonly kind: "tool.result"; readonly callId: string; readonly outcome: ReportedOutcome; readonly output: JsonValue }
   | { readonly kind: "usage"; readonly inputTokens: number; readonly outputTokens: number; readonly cachedInputTokens: number; readonly microUsd: number }
   | ({ readonly kind: "savepoint" } & SavePoint);
 export type AttemptEvent = AttemptEventBody & { readonly seq: number; readonly at: number };
@@ -247,8 +257,8 @@ export interface ArtifactUpload extends Fenced { readonly name: string; readonly
 export type ArtifactUploadResponse = BlobRef;
 
 /**
- * The output of a call that was started and whose end is not known (its outcome is `failed`): the runner that made it was lost. Such a call
- * is never made again on its own.
+ * The output of a call that was started and whose end is not known (its outcome is `failed`): its runner was lost, or its tool or server did
+ * not say. Brain makes it again only when its tool is `idempotent`; otherwise a `check` tool or a person says whether it happened.
  */
 export interface UnknownCallOutput { readonly unknown: true; readonly error: string }
 
@@ -262,7 +272,15 @@ export interface CallRequest extends Fenced { readonly callId: string; readonly 
 /** Asks to run a workspace tool that has an effect. `approved` may run now; `pending` is polled on `approvals/:approvalId`. */
 export type ToolCallRequest = CallRequest;
 export type ApprovalState = "pending" | "approved" | "rejected" | "expired";
-export interface ToolCallResponse { readonly callId: string; readonly state: ApprovalState; readonly approvalId?: string; readonly reason?: string }
+export interface ToolCallResponse {
+  readonly callId: string; readonly state: ApprovalState; readonly approvalId?: string; readonly reason?: string;
+  /** The Governor answers the call itself, from its record: nothing is run. */
+  readonly answered?: AnsweredCall;
+  /** The logical operation the call is part of, given to the tool (`BRAIN_OPERATION_ID`); set when it may run. */
+  readonly operationId?: string;
+}
+/** An answer the Governor gives a call without running it: an effect already done by an earlier run, or one whose identical call is unknown. */
+export type AnsweredCall = { readonly outcome: ToolOutcome; readonly output: JsonValue };
 export interface ApprovalPollResponse { readonly state: ApprovalState; readonly reason?: string }
 
 /**
@@ -274,6 +292,9 @@ export type BrainToolRequest = CallRequest;
 export type BrainToolResponse =
   | { readonly state: "done"; readonly output: JsonValue }
   | { readonly state: "failed"; readonly error: string }
+  /** It was started and Brain cannot tell whether it happened. */
+  | { readonly state: "unknown"; readonly error: string }
+  | ({ readonly state: "answered" } & AnsweredCall)
   | { readonly state: "pending"; readonly approvalId: string }
   | { readonly state: "rejected"; readonly reason: string };
 
@@ -292,7 +313,19 @@ export interface AttemptFailure {
   readonly infrastructure: boolean;
   /** Set when a limit stopped the attempt (docs/model.md, Limits). A runner names the limit; the Governor fills in the value and the use. */
   readonly limit?: LimitHit | undefined;
+  /** What kind of failure it was: it decides how the work recovers (docs/model.md, "Recovering from a failure"). */
+  readonly cause?: FailureCause | undefined;
+  /** For `rate-limit`: how long the model's provider asked to wait. */
+  readonly retryAfterMs?: number | undefined;
 }
+/**
+ * `runner-lost`: the runner went away. `rate-limit`: the model's provider refused for quota or rate. `endpoint`: it did not answer.
+ * `setup`: the attempt could not be set up for a reason outside the task. `overflow`: the conversation outgrew the model's window.
+ * `bad-answer`: the final answer was not the JSON asked for. `budget`: the daily cap or a limit of the goal. `conflict`: the changes the task
+ * starts from do not merge.
+ */
+export const FAILURE_CAUSES = ["runner-lost", "rate-limit", "endpoint", "setup", "overflow", "bad-answer", "budget", "conflict"] as const;
+export type FailureCause = (typeof FAILURE_CAUSES)[number];
 /**
  * Why an attempt ended on purpose before its work did: it completes `held` with this. A yield is no failure: it uses no try, heals nothing and
  * counts as no failure. `slice`: the time one session may run is nearly over. `drain`: its runner is stopping. `approval` and `question`: it

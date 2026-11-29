@@ -196,6 +196,12 @@ function playProblems(play: PlayFile, agents: ReadonlySet<string>): string[] {
   return found;
 }
 
+/** What two schemas of inputs must share to be the same inputs: each name, its type and whether it is required. */
+const shapeOf = (schema: JsonSchema): string => {
+  const { properties = {}, required = [] } = schema as { properties?: Record<string, { type?: unknown }>; required?: string[] };
+  return JSON.stringify(Object.keys(properties).sort().map((name) => [name, properties[name]?.type, required.includes(name)]));
+};
+
 export function loadWorkspace(workspace: Files, packsDir: string, releasedDir?: string): Loaded {
   const problems: Problem[] = [];
   const files = new Map<string, LoadedFile>();
@@ -299,6 +305,19 @@ export function loadWorkspace(workspace: Files, packsDir: string, releasedDir?: 
       ...tool, source: file.source, input_schema: fieldSchema(tool.inputs, "inputs"), ...(tool.outputs ? { output_schema: fieldSchema(tool.outputs, "outputs") } : {}),
       files: others.map((entry) => ({ path: entry, ...blob((files.get(`tools/${name}/${entry}`) as LoadedFile).bytes) })),
     };
+  }
+
+  // What a tool names to settle or undo its calls is a tool of the folder: its check reads, and takes the same inputs.
+  for (const [name, tool] of Object.entries(tools)) {
+    const at = shown(`tools/${name}/tool.toml`);
+    const add = (message: string): void => void problems.push({ path: at, message });
+    if (tool.effect === "read" && (tool.idempotent !== undefined || tool.check !== undefined || tool.compensate !== undefined)) add("a read tool changes nothing, so it has no idempotent, check or compensate");
+    if (tool.compensate !== undefined && (tool.compensate === name || !toolFiles.has(tool.compensate))) add(`compensate names another tool of the workspace: "${tool.compensate}" is not one`);
+    if (tool.check === undefined) continue;
+    const check = tools[tool.check];
+    if (!check) { if (!toolFiles.has(tool.check)) add(`the check tool "${tool.check}" does not exist`); continue; }
+    if (check.effect !== "read" || check.runs === "brain") add(`the check tool "${tool.check}" must be a read tool that a runner runs`);
+    else if (shapeOf(check.input_schema) !== shapeOf(tool.input_schema)) add(`the check tool "${tool.check}" must take the same inputs: the same names, types and required ones`);
   }
 
   const modelNames = new Set(brain.model.map((model) => model.name));

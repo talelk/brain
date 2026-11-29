@@ -44,6 +44,15 @@ function readUsage(value: unknown, into: AttemptUsage): AttemptUsage {
   return next;
 }
 
+/** A `retry-after` header as milliseconds from now: seconds, or an HTTP date. */
+function retryAfterMs(header: string | null, now: number): number | undefined {
+  if (header === null || header.trim() === "") return undefined;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds)) return seconds < 0 ? undefined : Math.round(seconds * 1000);
+  const at = Date.parse(header);
+  return Number.isNaN(at) ? undefined : Math.max(0, at - now);
+}
+
 async function forward(gov: Gov, c: Context, provider: Provider, fromCommand = false): Promise<Response> {
   const request = c.req.raw;
   const token = /^Bearer (.+)$/u.exec(request.headers.get("authorization") ?? "")?.[1] ?? request.headers.get("x-api-key") ?? "";
@@ -82,6 +91,8 @@ async function forward(gov: Gov, c: Context, provider: Provider, fromCommand = f
   if (provider === "openai-compatible" && call["stream"] === true) call["stream_options"] = { ...(call["stream_options"] as object | undefined), include_usage: true };
 
   let last = refusal(502, "No model of this workspace could be reached");
+  /** The soonest a model that refused for quota said it may be asked again. */
+  let again: number | undefined;
   for (const model of models) {
     const key = model.key ? readSecret(gov, from?.id ?? attempt.workspace_id, secretName(model.key)) : undefined;
     if (model.key && key === undefined) {
@@ -106,11 +117,18 @@ async function forward(gov: Gov, c: Context, provider: Provider, fromCommand = f
     // Out of quota, rate limited or down: the next model of the workspace is tried.
     if (upstream.status === 402 || upstream.status === 429 || upstream.status >= 500) {
       log("warn", "gateway.upstream_failed", { attempt: attempt.id, model: model.name, status: upstream.status, ms: Date.now() - started });
-      last = new Response(await upstream.text(), { status: upstream.status, headers: { "content-type": upstream.headers.get("content-type") ?? "application/json" } });
+      const after = upstream.headers.get("retry-after");
+      const wait = retryAfterMs(after, gov.clock.nowMs());
+      if (wait !== undefined && (upstream.status === 429 || upstream.status === 402)) again = Math.min(again ?? Number.POSITIVE_INFINITY, wait);
+      last = new Response(await upstream.text(), { status: upstream.status, headers: { "content-type": upstream.headers.get("content-type") ?? "application/json", ...(after ? { "retry-after": after } : {}) } });
       continue;
     }
+    // A model answered: what was noted of an earlier refusal no longer holds.
+    gov.db.prepare("UPDATE attempts SET payload_json=json_remove(payload_json, '$.limited') WHERE id=? AND json_type(payload_json, '$.limited') IS NOT NULL").run(attempt.id);
     return relay(gov, upstream, attempt.id, attempt.workspace_id, model);
   }
+  // Every route refused: should the attempt fail for it, the retry waits at least this long.
+  if (again !== undefined && gov.db.open) gov.db.prepare("UPDATE attempts SET payload_json=json_set(payload_json, '$.limited', ?) WHERE id=?").run(gov.clock.nowMs() + again, attempt.id);
   return last;
 }
 

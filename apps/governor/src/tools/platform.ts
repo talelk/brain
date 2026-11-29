@@ -9,7 +9,7 @@ import { currentText } from "./fix";
 import { driftOf } from "./drift";
 import { hiderOf } from "./hider";
 import { repeatsOf } from "./repeats";
-import { ToolRefusal } from "./schema";
+import { outcomeSaid, ToolRefusal } from "./schema";
 
 /**
  * The platform workspace's read-only tools (docs/architecture.md section 7; inputs and outputs in packs/README.md). They run inside the transaction that
@@ -98,7 +98,7 @@ export function runPlatform(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: 
         return { id: one.id, task: one.task_id, kind: one.kind, agent: one.agent, state: one.state, round: one.round, ...(failure ? { failure: `${failure.reason}${failure.infrastructure ? " (infrastructure)" : ""}: ${shown(failure.detail, 800)}` } : {}), said: shown(one.result, 800) };
       }),
       toolCalls: (db.prepare(`SELECT task_id, tool, effect, outcome, input_json, output_json FROM tool_calls WHERE task_id IN (${marks}) ORDER BY rowid LIMIT 40`).all(...ids) as Array<{ task_id: string; tool: string; effect: string; outcome: string; input_json: string; output_json: string | null }>)
-        .map((one) => ({ task: one.task_id, tool: one.tool, effect: one.effect, outcome: one.outcome, input: shown(one.input_json, 1500), output: shown(one.output_json, 2000) })),
+        .map((one) => ({ task: one.task_id, tool: one.tool, effect: one.effect, outcome: outcomeSaid(one.outcome, one.output_json), input: shown(one.input_json, 1500), output: shown(one.output_json, 2000) })),
       checks: (db.prepare(`SELECT round, by_id, pass, findings FROM checks WHERE task_id IN (${marks}) ORDER BY id DESC LIMIT 10`).all(...ids) as Array<{ round: number; by_id: string; pass: number; findings: string }>).map((one) => ({ round: one.round, by: one.by_id, pass: one.pass === 1, findings: shown(one.findings, 1000) })),
       cost_usd: dollars(usage.micro), tokens: usage.tokens,
     };

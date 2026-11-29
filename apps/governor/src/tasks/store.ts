@@ -1,5 +1,5 @@
 import {
-  BrainError, LIMIT_DEFAULTS, type Actor, type AttemptFailure, type AttemptKind, type AttemptState, type Digest, type JsonValue, type SavePoint, type SnapshotManifest, type StepSpec, type TaskNeed, type TaskState,
+  BrainError, LIMIT_DEFAULTS, type Actor, type AttemptFailure, type AttemptKind, type AttemptState, type Digest, type FailureCause, type JsonValue, type SavePoint, type SnapshotManifest, type StepSpec, type TaskNeed, type TaskState,
   type Yield,
 } from "@brain/contracts";
 import { randomBytes } from "node:crypto";
@@ -32,7 +32,14 @@ export interface AttemptRow {
 /** What an attempt is given beyond its task: the attempts under check or judgement, or the approved call of an `act`. `offered` lists the stored bytes its offer named. */
 export interface AttemptPayload {
   readonly review?: readonly string[];
-  readonly act?: { readonly callId: string; readonly approvalId: string; readonly tool: string; readonly input: JsonValue };
+  /** The call of an `act`: an approved one, or one that settles an unknown call (`reconciles`), by making it again or asking its check. */
+  readonly act?: { readonly callId: string; readonly approvalId?: string; readonly tool: string; readonly input: JsonValue; readonly operationId?: string; readonly reconciles?: string; readonly how?: "repeat" | "check" };
+  /** What was tried before this attempt, and why it was queued (`tasks/decide.ts`, `recoveryOf`). */
+  readonly recovery?: Recovering;
+  /** When every route of the model refused for quota: the earliest it may be asked again (`attempts/gateway.ts`). */
+  readonly limited?: number;
+  /** The failure of this attempt was tried again: it gives nothing of the round up. */
+  readonly retried?: boolean;
   readonly offered?: readonly Digest[];
   /** The commit of each project the attempt pushed to the git store, as of its last push; empty when its work ended with no change. */
   readonly stateCommits?: Readonly<Record<string, string>>;
@@ -50,9 +57,14 @@ export interface AttemptPayload {
   /** For a slice: whether it moved the work on (`tasks/slices.ts`). */
   readonly progress?: boolean;
 }
+/**
+ * Why an attempt waits to be tried again (`cause`), what was tried already, and for a lost runner the number of the save point at the last
+ * loss and how many there were.
+ */
+interface Recovering { readonly cause?: FailureCause; readonly badAnswers?: number; readonly compacted?: boolean; readonly compact?: boolean; readonly savepoint?: number; readonly losses?: number }
 /** What an attempt that does the same work again is given of the one before: what it is to do, and nothing its run left. */
 export function carried(payload: AttemptPayload): AttemptPayload {
-  const { stateCommits: _pushed, offered: _offered, savepoint: _saved, run: _run, lost: _lost, allowance: _allowed, yield: _yielded, turns: _turns, progress: _moved, ...rest } = payload;
+  const { stateCommits: _pushed, offered: _offered, savepoint: _saved, run: _run, lost: _lost, allowance: _allowed, yield: _yielded, turns: _turns, progress: _moved, recovery: _tried, limited: _limited, retried: _retried, ...rest } = payload;
   return rest;
 }
 /** A save point as the Governor keeps it: its number within the attempt, when it was recorded and the last event before it. */

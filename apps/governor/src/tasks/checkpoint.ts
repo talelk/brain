@@ -4,6 +4,7 @@ import { append, SYSTEM } from "../events";
 import { COST } from "../trust/usage";
 import { manifestOf } from "../workspace/store";
 import { amount, budgetNeed, budgetRootOf, exhausted, GOAL_SCOPE, goalOf, type Goal, type Hit } from "./budget";
+import { advanceReconcile } from "./reconcile";
 import { ACTIVE_ATTEMPT, needOf, setState, taskOf, type AttemptRow, type TaskRow } from "./store";
 
 /** A goal pauses for a person (docs/model.md, "Checkpoints"): as its Play or `[limits]` says, and when one of its limits is used up. */
@@ -63,6 +64,8 @@ function resume(gov: Gov, task: TaskRow): void {
   if (gov.db.prepare(`SELECT 1 FROM attempts WHERE task_id=? AND state IN ${ACTIVE_ATTEMPT} AND kind != 'act'`).get(task.id)) setState(gov, task, "running");
   else if (task.for_each !== null && !gov.db.prepare("SELECT 1 FROM tasks WHERE parent_id=? LIMIT 1").get(task.id)) setState(gov, task, "waiting");
   else setState(gov, task, "ready");
+  // A call that became unknown while the checkpoint was open is asked about, or settled, now.
+  advanceReconcile(gov, taskOf(gov.db, task.id));
 }
 
 /** The tasks of a goal's scope that wait at a checkpoint its used-up limit opened. */

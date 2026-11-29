@@ -5,12 +5,13 @@ import { expireApprovals } from "../trust/approvals";
 import { linkArtifact, putArtifact } from "../trust/artifacts";
 import { settleUsage } from "../trust/usage";
 import { manifestOf } from "../workspace/store";
-import { budgetNeed, capProblem, endedByGoal, type Hit } from "./budget";
+import { budgetNeed, capProblem, waitsForBudget, type Hit } from "./budget";
 import { expireCheckpoints, holdBudgets, holdForCheckpoint } from "./checkpoint";
 import { closeHealed, healFailed } from "./heal";
 import { judgeSlice, roundSpent } from "./slices";
 import { closeSuperseded } from "./superseded";
-import { afterCheck, missingMemory, blockedReason, claimedFiles, unkeptClaim, afterPersonCheck, afterWork, checkerOf, doers, groupOutcome, promote, readJudgement, readPlan, readVerdict, passes, renderGoal, retryOf, SKIPPED, type WorkFacts, type WorkState } from "./decide";
+import { afterCheck, missingMemory, blockedReason, claimedFiles, unkeptClaim, afterPersonCheck, afterWork, checkerOf, doers, groupOutcome, promote, readJudgement, readPlan, readVerdict, passes, renderGoal, recoveryOf, ANSWER_TRIES, SKIPPED, type RecoveryHistory, type WorkFacts, type WorkState } from "./decide";
+import { advanceReconcile, endCalls, openCalls, resolveUnknown, settledBy } from "./reconcile";
 import {
   ACTIVE_ATTEMPT, agentCapsOf, agentsOf, attemptOf, carried, createPlanned, failureOf, insertTask, json, needOf, payloadOf, queueAttempt, scopeOf, setState, settingsOf, stepOf, taskOf, TERMINAL,
   type AttemptRow, type TaskRow,
@@ -89,6 +90,7 @@ function followSubtasks(gov: Gov, task: TaskRow): boolean {
   const children = gov.db.prepare("SELECT id, state, result FROM tasks WHERE parent_id=? ORDER BY position").all(task.id) as Array<{ id: string; state: TaskRow["state"]; result: string | null }>;
   if (children.length === 0 && activeAttempts(gov, task.id) > 0) return false;
   const outcome = groupOutcome(children, task.for_each !== null);
+  if (outcome.state === "done" && advanceReconcile(gov, task)) return false;
   if (outcome.state === "done") setState(gov, task, "done", { result: outcome.result });
   else if (outcome.state === "needs_you" && (need?.kind !== "failed-subtask" || need.taskId !== outcome.need.taskId)) setState(gov, task, "needs_you", { need: outcome.need });
   else if (outcome.state === "running" && task.state === "needs_you") setState(gov, task, "running");
@@ -110,10 +112,13 @@ function startReady(gov: Gov, ready: readonly TaskRow[]): void {
     const goingOn = settings.candidates !== null && doing.some((one) => one.last?.state === "held");
     for (const { agent, candidate, last } of doing) {
       if (goingOn && last?.state !== "held") continue;
-      // Work a stopping runner gave back is no new try: it keeps the count of the one it goes on from.
-      const tries = last?.state === "held" && payloadOf(last).yield?.reason === "drain" ? last.tries : 0;
-      queueAttempt(gov, { task, kind: "work", agent, candidate, tries });
+      // Work a stopping runner gave back, or a budget held, is no new try: it keeps the count of the one it goes on from, and what was tried.
+      const on = last && ((last.state === "held" && payloadOf(last).yield?.reason === "drain") || (last.state !== "succeeded" && waitsForBudget(failureOf(last)))) ? last : undefined;
+      const recovery = on && payloadOf(on).recovery;
+      queueAttempt(gov, { task, kind: "work", agent, candidate, tries: on?.tries ?? 0, ...(recovery ? { payload: { recovery } } : {}) });
     }
+    // Work queued on a task with a call still unknown (one tried again by a person) waits while that is settled.
+    advanceReconcile(gov, taskOf(gov.db, task.id));
   }
 }
 
@@ -147,18 +152,24 @@ export function settle(gov: Gov, workspaceId: string): void {
 function goOn(gov: Gov, task: TaskRow, attempt: AttemptRow): void {
   // One that was waiting for a person to approve a call waits no more: the approval expired with the attempt.
   if (attempt.kind === "work" && attempt.candidate === null) { if (task.state === "running" || needOf(task)?.kind === "approval") setState(gov, task, "ready"); return; }
-  queueAttempt(gov, { task, kind: attempt.kind, agent: attempt.agent, candidate: attempt.candidate, payload: carried(payloadOf(attempt)), tries: attempt.tries });
+  const { recovery } = payloadOf(attempt);
+  queueAttempt(gov, { task, kind: attempt.kind, agent: attempt.agent, candidate: attempt.candidate, payload: { ...carried(payloadOf(attempt)), ...(recovery ? { recovery } : {}) }, tries: attempt.tries });
 }
 
 /** Ends an attempt that ran on past a limit of time of its goal, and queues its work to go on once the goal may use more. */
 function cutByGoal(gov: Gov, attempt: AttemptRow, hit: Hit): void {
-  const failure: AttemptFailure = { reason: "limit", detail: `The goal reached its limit of ${hit.name.slice("goal.".length).replace("_", " ")}`, infrastructure: false, limit: { name: hit.name, value: hit.value, used: hit.used } };
+  const failure: AttemptFailure = { reason: "limit", cause: "budget", detail: `The goal reached its limit of ${hit.name.slice("goal.".length).replace("_", " ")}`, infrastructure: false, limit: { name: hit.name, value: hit.value, used: hit.used } };
   closeAttempt(gov, attempt, "stopped", failure);
   goOn(gov, taskOf(gov.db, attempt.task_id), attempt);
+  advanceReconcile(gov, taskOf(gov.db, attempt.task_id));
 }
 
-/** Fails a task because a limit of its agent, or of its slices, is used up before its work came to an end; the limit is kept on the attempt. */
+/**
+ * Fails a task because a limit of its agent, or of its slices, is used up before its work came to an end; the limit is kept on the attempt.
+ * A call left unknown is settled first.
+ */
 function spend(gov: Gov, task: TaskRow, attempt: AttemptRow, limit: LimitHit, detail: string): void {
+  if (advanceReconcile(gov, task)) return;
   const failure: AttemptFailure = { reason: "limit", detail, infrastructure: false, limit };
   gov.db.prepare("UPDATE attempts SET failure_json=? WHERE id=?").run(JSON.stringify(failure), attempt.id);
   setState(gov, task, "failed", { result: detail });
@@ -186,10 +197,15 @@ function workFacts(gov: Gov, task: TaskRow): { facts: WorkFacts; latest: Attempt
   };
 }
 
+/** Ends a checked task. A call its check left unknown is settled first, and the result checked again. */
+function finish(gov: Gov, task: TaskRow): void {
+  if (!advanceReconcile(gov, task)) setState(gov, task, "done");
+}
+
 /** A checked result: done, or a person's sign-off first. */
 function passed(gov: Gov, task: TaskRow): void {
   if (task.approve === 1) needsPerson(gov, task, { kind: "sign-off" });
-  else setState(gov, task, "done");
+  else finish(gov, task);
 }
 
 function recordCheck(gov: Gov, task: TaskRow, check: { by: { kind: "agent" | "person"; id: string }; attemptId: string | null; pass: boolean; score: number | null; findings: string }, actor: Actor): void {
@@ -211,9 +227,29 @@ function check(gov: Gov, task: TaskRow, work: AttemptRow): void {
   else queueAttempt(gov, { task: held, kind: "check", agent: by, payload: { review: [work.id] } });
 }
 
+/** The work failed for good: where another run would not help, a person looks at it; else the task fails. */
+function giveUp(gov: Gov, task: TaskRow, attempt: AttemptRow | undefined, detail: string): void {
+  const failure = attempt ? failureOf(attempt) : null;
+  const recovery = failure && attempt ? recoveryOf(failure.cause, attempt, historyOf(failure, attempt)) : undefined;
+  if (recovery?.action !== "person" || settingsOf(task).candidates !== null) return void setState(gov, task, "failed", { result: detail });
+  const findings = recovery.why === "conflict" ? `The work could not start: ${detail}. Nothing of this task ran. Send it back once the changes it waits for are made to merge (or give it an agent that can edit files), or stop the goal.`
+    : badAnswer(detail, attempt?.result ?? "");
+  needsPerson(gov, task, { kind: "check", findings, cause: recovery.why });
+}
+
+/** What a person reads of an answer that was not in the form asked for: what was wrong with the last one, and the answer itself. */
+function badAnswer(detail: string, answer: string): string {
+  // The runner says the form asked for before what is wrong with it; a person needs the second.
+  const wrong = detail.slice(detail.lastIndexOf("}): ") < 0 ? 0 : detail.lastIndexOf("}): ") + 4);
+  const quoted = answer.trim() === "" ? "" : `\n\nThe last answer:\n\n${answer.trim().slice(0, 4000).split("\n").map((line) => `> ${line}`).join("\n")}`;
+  return `The agent was asked ${ANSWER_TRIES} times and never answered in the form asked for. The last time: ${wrong}. Pass it as it is, or send it back with what to change.${quoted}`;
+}
+
 function afterWorkEnded(gov: Gov, task: TaskRow): void {
   // A task held at a checkpoint goes on when a person answers it.
   if (needOf(task)?.kind === "checkpoint") return;
+  // Nothing of a task goes on to its check or its end while a call of it is unknown.
+  if (advanceReconcile(gov, task)) return;
   const { facts, latest } = workFacts(gov, task);
   const decision = afterWork(settingsOf(task), facts);
   if (decision.next === "wait") return;
@@ -225,7 +261,7 @@ function afterWorkEnded(gov: Gov, task: TaskRow): void {
     if (spent) spend(gov, task, spent.attempt, spent.limit!, `The agent ${spent.attempt.agent} used all it may use in this round before its work was done.`);
     else setState(gov, task, "ready");
   }
-  else if (decision.next === "failed") setState(gov, task, "failed", { result: decision.detail });
+  else if (decision.next === "failed") giveUp(gov, task, latest.find((attempt) => attempt.state === "failed") as AttemptRow | undefined, decision.detail);
   else if (decision.next === "judge") queueAttempt(gov, { task: setState(gov, task, "running"), kind: "judge", agent: decision.by, payload: { review: decision.attemptIds } });
   else check(gov, task, latest.find((attempt) => attempt.id === decision.attemptId) as AttemptRow);
 }
@@ -261,7 +297,7 @@ function decideAfterCheck(gov: Gov, task: TaskRow, verdict: { readonly pass: boo
   // The findings of the agent check before this one (this one is recorded already): a verdict that repeats it ends the rounds.
   const before = (gov.db.prepare("SELECT findings FROM checks WHERE task_id=? AND pass=0 AND by_kind='agent' ORDER BY id DESC LIMIT 1 OFFSET 1").get(task.id) as { findings: string } | undefined)?.findings;
   const decision = afterCheck({ ...settingsOf(task), round: task.round }, verdict, before);
-  if (decision.next === "done") setState(gov, task, "done");
+  if (decision.next === "done") finish(gov, task);
   else if (decision.next === "needs") needsPerson(gov, task, decision.need);
   else setState(gov, task, "ready", { round: decision.round });
 }
@@ -306,36 +342,90 @@ function afterPlanEnded(gov: Gov, task: TaskRow, attempt: AttemptRow): void {
   else needsPerson(gov, task, { kind: "confirm-plan" });
 }
 
-/** Called in the transaction that gave an attempt its final state: retries an infrastructure failure, lets work that yielded go on, or moves the task on. */
+/** What the record says of a failed attempt, for the table of recovery (`recoveryOf`). */
+const historyOf = (failure: AttemptFailure, attempt: AttemptRow): RecoveryHistory => {
+  const payload = payloadOf(attempt);
+  // The gateway noted when the model may be asked again; else what the engine said of it.
+  const noted = payload.limited === undefined ? undefined : payload.limited - (attempt.finished_at_ms ?? payload.limited);
+  return { infrastructure: failure.infrastructure, retryAfterMs: noted ?? failure.retryAfterMs, badAnswers: payload.recovery?.badAnswers ?? 0, compacted: payload.recovery?.compacted === true };
+};
+
+/**
+ * Recovers an attempt that failed, by the table of `recoveryOf`: tried again later, queued to wait for its budget, or left to the end of its
+ * kind (a person, or a failed task). True when the work goes on by itself.
+ */
+function recover(gov: Gov, task: TaskRow, attempt: AttemptRow, failure: AttemptFailure): boolean {
+  const recovery = recoveryOf(failure.cause, attempt, historyOf(failure, attempt));
+  if (recovery.action === "wait") {
+    goOn(gov, task, attempt);
+    return true;
+  }
+  if (recovery.action === "retry") {
+    const before = payloadOf(attempt).recovery;
+    const bad = (before?.badAnswers ?? 0) + (failure.cause === "bad-answer" ? 1 : 0);
+    const kept = { ...(failure.cause ? { cause: failure.cause } : {}), ...(bad > 0 ? { badAnswers: bad } : {}), ...(recovery.compact || before?.compacted ? { compacted: true } : {}), ...(recovery.compact ? { compact: true } : {}) };
+    // A failure that is tried again gives nothing up: what the round used still counts.
+    gov.db.prepare("UPDATE attempts SET payload_json=json_set(payload_json, '$.retried', json('true')) WHERE id=?").run(attempt.id);
+    // What this attempt pushed and saved stays on it: the retry finds it there, until it pushes and saves its own.
+    queueAttempt(gov, { task, kind: attempt.kind, agent: attempt.agent, candidate: attempt.candidate, payload: { ...carried(payloadOf(attempt)), ...(Object.keys(kept).length > 0 ? { recovery: kept } : {}) }, tries: recovery.tries, delayMs: recovery.delayMs });
+    if (attempt.kind === "work") setState(gov, task, "ready");
+    return true;
+  }
+  // Work tried as many times as allowed says which limit ended it.
+  if (recovery.action === "fail" && recovery.spent && failure.limit === undefined) {
+    const stopped = { ...failure, limit: { name: "attempts" as const, value: MAX_ATTEMPTS, used: attempt.tries + 1 } };
+    gov.db.prepare("UPDATE attempts SET failure_json=? WHERE id=?").run(JSON.stringify(stopped), attempt.id);
+  }
+  return false;
+}
+
+/** Called in the transaction that gave an attempt its final state: recovers a failure, lets work that yielded go on, or moves the task on. */
 export function attemptEnded(gov: Gov, attemptId: string): void {
   const attempt = attemptOf(gov.db, attemptId);
   const task = taskOf(gov.db, attempt.task_id);
   const yielded = attempt.state === "held" ? payloadOf(attempt).yield?.reason : undefined;
-  if (!TERMINAL.includes(task.state) && ((attempt.state === "failed" && attempt.kind !== "act" && endedByGoal(failureOf(attempt))) || (yielded === "drain" && attempt.kind !== "work"))) goOn(gov, task, attempt);
-  else if (!TERMINAL.includes(task.state)) {
-    const slice = yielded === "slice" ? judgeSlice(gov, task, attempt) : null;
-    // An approved call is never repeated on its own: whether it happened is not known.
-    const retry = attempt.state === "failed" && attempt.kind !== "act" ? retryOf(failureOf(attempt), attempt.tries) : { retry: false as const };
-    // An infrastructure failure that was tried as many times as allowed says which limit ended it.
-    if (!retry.retry && attempt.state === "failed" && attempt.kind !== "act" && failureOf(attempt)?.infrastructure === true && failureOf(attempt)?.limit === undefined) {
-      const stopped = { ...(failureOf(attempt) as AttemptFailure), limit: { name: "attempts" as const, value: MAX_ATTEMPTS, used: attempt.tries + 1 } };
-      gov.db.prepare("UPDATE attempts SET failure_json=? WHERE id=?").run(JSON.stringify(stopped), attempt.id);
+  if (!TERMINAL.includes(task.state) && payloadOf(attempt).act?.reconciles !== undefined) {
+    settledBy(gov, attempt);
+    continueAfter(gov, task.id);
+  } else if (!TERMINAL.includes(task.state)) {
+    const failure = attempt.state === "failed" && attempt.kind !== "act" ? failureOf(attempt) : null;
+    if (yielded === "drain" && attempt.kind !== "work") goOn(gov, task, attempt);
+    else {
+      const slice = yielded === "slice" ? judgeSlice(gov, task, attempt) : null;
+      // An approved call is never repeated on its own: whether it happened is settled apart (tasks/reconcile.ts).
+      if (slice?.next === "stalled") needsPerson(gov, task, { kind: "checkpoint", reason: "stalled", summary: slice.summary, until: null });
+      else if (slice?.next === "capped") spend(gov, task, attempt, slice.limit, `The work was cut into ${slice.limit.value} slices and had not come to an end.`);
+      else if (failure && recover(gov, task, attempt, failure)) { /* it goes on */ }
+      else if (attempt.kind === "work" || attempt.kind === "act") afterWorkEnded(gov, task);
+      else if (attempt.kind === "check") afterCheckEnded(gov, task, attempt);
+      else if (attempt.kind === "judge") afterJudgeEnded(gov, task, attempt);
+      else afterPlanEnded(gov, task, attempt);
     }
-    if (slice?.next === "stalled") needsPerson(gov, task, { kind: "checkpoint", reason: "stalled", summary: slice.summary, until: null });
-    else if (slice?.next === "capped") spend(gov, task, attempt, slice.limit, `The work was cut into ${slice.limit.value} slices and had not come to an end.`);
-    else if (retry.retry) {
-      // What this attempt pushed and saved stays on it: the retry finds it there, until it pushes and saves its own.
-      queueAttempt(gov, { task, kind: attempt.kind, agent: attempt.agent, candidate: attempt.candidate, payload: carried(payloadOf(attempt)), tries: retry.tries, delayMs: retry.delayMs });
-      if (attempt.kind === "work") setState(gov, task, "ready");
-    } else if (attempt.kind === "work" || attempt.kind === "act") afterWorkEnded(gov, task);
-    else if (attempt.kind === "check") afterCheckEnded(gov, task, attempt);
-    else if (attempt.kind === "judge") afterJudgeEnded(gov, task, attempt);
-    else afterPlanEnded(gov, task, attempt);
+    advanceReconcile(gov, taskOf(gov.db, task.id));
     // A task that has just failed, with no attempt left, is looked into.
     const ended = taskOf(gov.db, task.id);
     if (ended.state === "failed") healFailed(gov, ended);
   }
   settle(gov, attempt.workspace_id);
+}
+
+/**
+ * A task goes on once a call of it was settled: to the next one that is unknown, else to what follows its latest attempt. An attempt that
+ * waits in the queue starts by itself.
+ */
+export function continueAfter(gov: Gov, taskId: string): void {
+  let task = taskOf(gov.db, taskId);
+  if (TERMINAL.includes(task.state) || advanceReconcile(gov, task)) return;
+  const queued = gov.db.prepare(`SELECT kind FROM attempts WHERE task_id=? AND state IN ${ACTIVE_ATTEMPT} LIMIT 1`).get(task.id) as { kind: string } | undefined;
+  if (needOf(task)?.kind === "reconcile") task = setState(gov, task, queued?.kind === "work" ? "ready" : "running");
+  if (!queued && task.state === "running" && task.agent !== null) {
+    const last = gov.db.prepare("SELECT * FROM attempts WHERE task_id=? AND kind != 'act' ORDER BY rowid DESC LIMIT 1").get(task.id) as AttemptRow | undefined;
+    if (last?.kind === "plan") afterPlanEnded(gov, task, last);
+    else if (last) afterWorkEnded(gov, task);
+    const ended = taskOf(gov.db, task.id);
+    if (ended.state === "failed") healFailed(gov, ended);
+  }
+  settle(gov, task.workspace_id);
 }
 
 /** Ends an attempt from the Governor's side (its runner is gone, or its task was stopped), with no receipt. */
@@ -344,6 +434,7 @@ export function closeAttempt(gov: Gov, attempt: AttemptRow, state: "failed" | "s
   gov.db.prepare("UPDATE attempts SET state=?, failure_json=?, finished_at_ms=?, lease_expires_at_ms=NULL, offer_expires_at_ms=NULL WHERE id=?").run(state, JSON.stringify(failure), now, attempt.id);
   settleUsage(gov, attempt.id);
   expireApprovals(gov, { attemptId: attempt.id }, failure.detail);
+  endCalls(gov, attempt, failure.detail, "closed");
   append(gov.db, { type: ATTEMPT_COMPLETED_EVENT, workspaceId: attempt.workspace_id, subject: `attempt:${attempt.id}`, payload: { taskId: attempt.task_id, outcome: state, failure: failure as unknown as JsonValue }, actor: SYSTEM });
 }
 
@@ -380,14 +471,26 @@ export function startPlan(gov: Gov, root: TaskRow): void {
   queueAttempt(gov, { task: root, kind: "plan", agent: "planner" });
 }
 
-/** A person's check, sign-off or choice among candidates. */
-export function personCheck(gov: Gov, task: TaskRow, input: { pass: boolean; findings: string; keep?: string | undefined }, actor: Actor): void {
-  const decision = afterPersonCheck({ round: task.round, needs: needOf(task) }, input);
+/** A person's check, sign-off or choice among candidates, or their word on whether an unknown call happened. */
+export function personCheck(gov: Gov, task: TaskRow, input: { pass: boolean; findings: string; keep?: string | undefined }, actor: Actor, name = "a person"): void {
+  const need = needOf(task);
+  const decision = afterPersonCheck({ round: task.round, needs: need }, input);
   if ("refused" in decision) throw new BrainError("CONFLICT", decision.refused);
+  if (decision.next === "reconciled") {
+    const findings = input.findings.trim();
+    if (!resolveUnknown(gov, decision.callId, { happened: decision.happened, by: "person", name, ...(findings ? { findings } : {}) }, undefined, actor)) throw new BrainError("CONFLICT", "This call is settled already");
+    return continueAfter(gov, task.id);
+  }
   const kept = decision.next === "done" && decision.attemptId !== undefined ? attemptOf(gov.db, decision.attemptId) : undefined;
   const checked = kept?.id ?? (gov.db.prepare("SELECT attempt_id AS id FROM checks WHERE task_id=? AND round=? ORDER BY id DESC LIMIT 1").get(task.id, task.round) as { id: string | null } | undefined)?.id
     ?? workFacts(gov, task).latest.find((attempt) => attempt.state === "succeeded")?.id ?? null;
   recordCheck(gov, task, { by: { kind: "person", id: actor.id }, attemptId: checked, pass: input.pass, score: null, findings: input.findings }, actor);
-  if (decision.next === "again") setState(gov, task, "ready", { round: decision.round }, actor);
-  else setState(gov, task, "done", kept ? { result: kept.result ?? "", output: json<JsonValue>(kept.output_json) } : {}, actor);
+  if (decision.next === "again") return void setState(gov, task, "ready", { round: decision.round }, actor);
+  // A failed answer a person accepts is the result; a call still unknown is settled first, and the result then checked again.
+  const accepted = kept ?? (need?.kind === "check" && need.cause !== undefined ? gov.db.prepare("SELECT * FROM attempts WHERE task_id=? AND kind='work' AND round=? ORDER BY rowid DESC LIMIT 1").get(task.id, task.round) as AttemptRow | undefined : undefined);
+  if (openCalls(gov.db, task.id).length > 0) {
+    setState(gov, task, "running", {}, actor);
+    return void advanceReconcile(gov, taskOf(gov.db, task.id));
+  }
+  setState(gov, task, "done", accepted ? { result: accepted.result ?? "", output: json<JsonValue>(accepted.output_json) } : {}, actor);
 }

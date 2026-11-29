@@ -1,5 +1,5 @@
 import {
-  approvalSubjectDigest, boundedEventValue, BrainError, domainDigest, effectOf, type Approval, type ApprovalState, type ApprovalSubject, type BrainFile, type Digest, type Effect, type JsonValue, type SnapshotManifest, type ToolOutcome,
+  approvalSubjectDigest, boundedEventValue, BrainError, domainDigest, effectOf, type AnsweredCall, type Approval, type ApprovalState, type ApprovalSubject, type BrainFile, type Digest, type Effect, type JsonValue, type SnapshotManifest, type ToolOutcome,
 } from "@brain/contracts";
 import type { Governor } from "../app";
 import { tx, type Db } from "../db";
@@ -9,6 +9,7 @@ import { append, SYSTEM } from "../events";
 import { attemptEnded } from "../tasks/orchestrator";
 import { attemptOf, needOf, newId, payloadOf, queueAttempt, setState, taskOf, utcDay, type AttemptRow, type TaskRow } from "../tasks/store";
 import { manifestOf } from "../workspace/store";
+import { callOf, doneBefore, isIdempotent, isUnknownCall, openTwin, replayedBefore, resolveUnknown, type CallRow } from "../tasks/reconcile";
 
 /**
  * Approvals (docs/architecture.md section 7). A call with an effect is bound to a subject: the tool and its definition, the input, the task
@@ -79,8 +80,14 @@ export function openCall(gov: Gov, attempt: AttemptRow, callId: string, call: { 
 export function finishCall(gov: Gov, id: string, outcome: ToolOutcome, output: JsonValue): void {
   const done = gov.db.prepare("UPDATE tool_calls SET outcome=?, output_json=?, finished_at_ms=? WHERE id=? AND outcome IN ('pending','held')").run(outcome, JSON.stringify(output), gov.clock.nowMs(), id);
   if (done.changes === 0) return;
-  const call = gov.db.prepare("SELECT workspace_id, task_id, attempt_id, tool, effect, input_digest FROM tool_calls WHERE id=?").get(id) as { workspace_id: string; task_id: string; attempt_id: string; tool: string; effect: Effect; input_digest: Digest };
-  append(gov.db, { type: "tool.called", workspaceId: call.workspace_id, subject: `task:${call.task_id}`, payload: { callId: id, tool: call.tool, effect: call.effect, inputDigest: call.input_digest, outcome }, actor: { kind: "agent", id: attemptOf(gov.db, call.attempt_id).agent, attemptId: call.attempt_id } });
+  const call = callOf(gov.db, id) as CallRow;
+  const actor = { kind: "agent" as const, id: attemptOf(gov.db, call.attempt_id).agent, attemptId: call.attempt_id };
+  append(gov.db, { type: "tool.called", workspaceId: call.workspace_id, subject: `task:${call.task_id}`, payload: { callId: id, tool: call.tool, effect: call.effect, inputDigest: call.input_digest, outcome, ...(isUnknownCall(call) ? { unknown: true } : {}) }, actor });
+  if (outcome !== "succeeded" || call.effect === "read" || !isIdempotent(gov, taskOf(gov.db, call.task_id), call.tool)) return;
+  // Making an idempotent call again settles the identical calls before it: they are one operation, and it is done.
+  for (let twin = openTwin(gov.db, call.task_id, call.tool, call.input_digest, id); twin && isUnknownCall(twin); twin = openTwin(gov.db, call.task_id, call.tool, call.input_digest, id)) {
+    resolveUnknown(gov, twin.id, { happened: true, by: "repeat" }, JSON.parse(JSON.stringify(output)) as JsonValue, actor);
+  }
 }
 
 // --- asking and deciding ---
@@ -90,17 +97,25 @@ interface ApprovalRow {
   readonly subject_digest: Digest; readonly state: ApprovalState; readonly standing: number; readonly expires_at_ms: number | null; readonly decided_by: string | null;
   readonly decided_at_ms: number | null; readonly reason: string | null; readonly created_at_ms: number; readonly version: number;
 }
-export interface CallDecision { readonly rowId: string; readonly state: ApprovalState; readonly approvalId?: string; readonly reason?: string; readonly subject?: ApprovalSubject }
+export interface CallDecision { readonly rowId: string; readonly state: ApprovalState; readonly approvalId?: string; readonly reason?: string; readonly subject?: ApprovalSubject; /** The call is answered from the record: nothing is run. */ readonly answered?: AnsweredCall }
+
+/** The answer of a call Brain answers itself, kept as its output: an identical call is unknown (`refused`), or the effect is done (`replayed`). */
+function answerFromRecord(gov: Gov, rowId: string, output: { readonly [key: string]: JsonValue }, said: string): CallDecision {
+  finishCall(gov, rowId, "rejected", output);
+  return { rowId, state: "rejected", reason: said, answered: { outcome: "rejected", output } };
+}
 
 /**
  * Whether a call may run now. A `read` call may. A call with an effect is approved at once when a standing approval covers it; otherwise
- * an approval is pending and the task needs a person. Asking again for the same call answers what was decided.
+ * an approval is pending and the task needs a person. Asking again for the same call answers what was decided. While an identical effect is
+ * unknown it is not made again (unless its tool is idempotent), and one an earlier, cut-short run of this round already made is answered
+ * from the record once: asked again after that, a person decides.
  */
 export function authorizeCall(gov: Gov, attempt: AttemptRow, call: { callId: string; tool: string; effect: Effect; input: JsonValue } & PullRequestChange): CallDecision {
   const { db } = gov;
   const rowId = callRowId(attempt, call.callId);
   assertSameCall(gov, rowId, call);
-  const known = db.prepare("SELECT approval_id FROM tool_calls WHERE id=?").get(rowId) as { approval_id: string | null } | undefined;
+  const known = callOf(db, rowId);
   if (known?.approval_id) {
     const approval = db.prepare("SELECT * FROM approvals WHERE id=?").get(known.approval_id) as ApprovalRow;
     return { rowId, state: approval.state, approvalId: approval.id, subject: JSON.parse(approval.subject_json) as ApprovalSubject, ...(approval.reason ? { reason: approval.reason } : {}) };
@@ -108,15 +123,28 @@ export function authorizeCall(gov: Gov, attempt: AttemptRow, call: { callId: str
   openCall(gov, attempt, call.callId, call);
   const effect = effectOf(call.tool, call.effect);
   if (effect === "read") return { rowId, state: "approved" };
+  const row = callOf(db, rowId) as CallRow;
+  // Answered from the record before, and asked again under the same id.
+  if (row.outcome !== "pending" && row.outcome !== "held") return { rowId, state: "rejected", answered: { outcome: row.outcome, output: JSON.parse(row.output_json ?? "null") as JsonValue } };
   const task = taskOf(db, attempt.task_id);
+  const twin = openTwin(db, task.id, row.tool, row.input_digest, rowId);
+  if (twin && !isIdempotent(gov, task, call.tool)) {
+    const said = "An identical call was made and whether it happened is not known yet, so this one is not made. Do not repeat it or look for another way: Brain finds out before anything more of this task runs.";
+    return answerFromRecord(gov, rowId, { refused: twin.id, error: said }, said);
+  }
+  const done = doneBefore(db, attempt, row);
+  if (done) {
+    const at = new Date(done.finished_at_ms ?? done.created_at_ms).toISOString();
+    const note = `Already done at ${at} by an earlier run of this work, so nothing was run. This is its answer. Ask again only to do it a second time: a person is asked first.`;
+    return answerFromRecord(gov, rowId, { replayed: { callId: done.id, at: done.finished_at_ms }, note, result: JSON.parse(done.output_json ?? "null") as JsonValue }, note);
+  }
   const manifest = manifestOf(gov, task.snapshot_digest);
   const subject = approvalSubject(manifest, { tool: call.tool, input: call.input, taskId: task.id, snapshotDigest: task.snapshot_digest, patchDigest: call.patchDigest, stateCommit: call.stateCommit, baseCommit: call.baseCommit });
   const now = gov.clock.nowMs();
   const today = utcDay(now);
   const used = (db.prepare("SELECT count FROM standing_uses WHERE workspace_id=? AND tool=? AND day=?").get(task.workspace_id, call.tool, today) as { count: number } | undefined)?.count ?? 0;
-  // A call this task already made whose end is not known may have happened: asked again, a person decides, whatever stands.
-  const unsure = db.prepare("SELECT 1 FROM tool_calls WHERE task_id=? AND tool=? AND input_digest=? AND outcome='failed' AND json_extract(output_json, '$.unknown')=1").get(task.id, call.tool, inputDigestOf(call.input)) !== undefined;
-  const standing = !unsure && standingCovers(manifest.approvals[call.tool], call.input, used, today);
+  // A second time of an effect that was answered from the record is a person's to allow, whatever stands.
+  const standing = !replayedBefore(db, row) && standingCovers(manifest.approvals[call.tool], call.input, used, today);
   const id = newId("ap");
   db.prepare("INSERT INTO approvals(id, workspace_id, task_id, attempt_id, tool, effect, subject_json, subject_digest, state, standing, expires_at_ms, decided_at_ms, created_at_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
     .run(id, task.workspace_id, task.id, attempt.id, call.tool, effect, JSON.stringify(subject), approvalSubjectDigest(subject as unknown as JsonValue), standing ? "approved" : "pending", standing ? 1 : 0, standing ? null : now + PENDING_FOR_MS, standing ? now : null, now);

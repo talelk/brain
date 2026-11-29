@@ -71,6 +71,10 @@ function ImportPack(props: { onImported: () => void; onRelease: (name: string) =
                     <Badge theme={tool.effect === "read" ? "gray" : "amber"} size="md" label={t(`effect.${tool.effect}`)} />
                     <span>{t("packs.import.reach", { hosts: hosts(tool.network), secrets: tool.secrets.join(", ") || t("packs.import.noSecret") })}</span>
                     <Show when={tool.raisedFrom}>{(declared) => <Badge theme="red" size="md" label={t("packs.import.raised", { declared: t(`effect.${declared()}`), effect: t(`effect.${tool.effect}`) })} />}</Show>
+                    {/* What the file says of a call whose outcome is unknown: Brain makes an idempotent one again by itself. */}
+                    <Show when={tool.idempotent}><Badge theme="amber" size="md" label={t("packs.import.idempotent")} /></Show>
+                    <Show when={tool.check}>{(check) => <span>{t("packs.import.check", { tool: check() })}</span>}</Show>
+                    <Show when={tool.compensate}>{(undo) => <span>{t("packs.import.compensate", { tool: undo() })}</span>}</Show>
                   </li>
                 )}
               </For>

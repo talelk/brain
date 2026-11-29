@@ -58,6 +58,8 @@ export interface EngineResume {
    * starts from nothing. Whatever else the session holds is not this attempt's use.
    */
   readonly used?: EngineUsage;
+  /** The conversation outgrew the model's window: it is compacted before the session goes on. */
+  readonly compact?: boolean;
 }
 
 /** What an engine can do beyond a session. */

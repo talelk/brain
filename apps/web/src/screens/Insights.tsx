@@ -97,7 +97,7 @@ function Goes(props: { data: Insights; shared: boolean }): JSX.Element {
   const rows = createMemo((): RankRow[] => {
     if (dimension() === "tool") {
       const byTime = measure() === "time";
-      return [...props.data.byTool].sort((a, b) => (byTime ? b.ms - a.ms : b.calls - a.calls)).map((tool) => ({ key: tool.tool, label: tool.tool, value: byTime ? tool.ms : tool.calls, text: byTime ? duration(tool.ms) : tn("insights.calls", tool.calls), sub: tool.failed > 0 ? tn("insights.failedCalls", tool.failed) : undefined, trend: tool.perDay }));
+      return [...props.data.byTool].sort((a, b) => (byTime ? b.ms - a.ms : b.calls - a.calls)).map((tool) => ({ key: tool.tool, label: tool.tool, value: byTime ? tool.ms : tool.calls, text: byTime ? duration(tool.ms) : tn("insights.calls", tool.calls), sub: [...(tool.failed > 0 ? [tn("insights.failedCalls", tool.failed)] : []), ...(tool.unknown > 0 ? [tn("insights.unknownCalls", tool.unknown)] : [])].join(", ") || undefined, trend: tool.perDay }));
     }
     const money$ = measure() === "money";
     return [...ranks()].sort((a, b) => (money$ ? b.microUsd - a.microUsd : b.ms - a.ms)).slice(0, 8).map((rank) => ({

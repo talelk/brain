@@ -2,6 +2,7 @@ import type { Actor, AttemptFailure, SnapshotManifest } from "@brain/contracts";
 import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { currentText } from "../tools/fix";
+import { outcomeSaid } from "../tools/schema";
 import { activeManifest, getWorkspace } from "../workspace/store";
 import { insertTask, taskOf, utcDay, type TaskRow } from "./store";
 
@@ -47,7 +48,7 @@ function evidenceOf(gov: Gov, failed: TaskRow, manifest: SnapshotManifest): stri
       const failure = row["failure_json"] ? (JSON.parse(row["failure_json"] as string) as AttemptFailure) : undefined;
       return `- ${row["id"] as string} ${row["kind"] as string} by ${row["agent"] as string} on task ${row["task_id"] as string}, ${row["state"] as string}${failure ? `, failure ${failure.reason}${failure.infrastructure ? " (infrastructure)" : ""}: ${cut(failure.detail, 1500)}` : ""}${row["result"] ? `\n  said: ${cut(row["result"] as string, 800)}` : ""}`;
     }).join("\n") || "none"}`,
-    `## Tool calls, oldest first\n${calls.map((row) => `- ${row["tool"] as string} (${row["effect"] as string}) ${row["outcome"] as string}\n  input: ${cut(row["input_json"] as string, 800)}\n  output: ${cut(row["output_json"] as string | null, 1500)}`).join("\n") || "none"}`,
+    `## Tool calls, oldest first\n${calls.map((row) => `- ${row["tool"] as string} (${row["effect"] as string}) ${outcomeSaid(row["outcome"] as string, row["output_json"] as string | null)}\n  input: ${cut(row["input_json"] as string, 800)}\n  output: ${cut(row["output_json"] as string | null, 1500)}`).join("\n") || "none"}`,
     `## Checks\n${checks.map((row) => `- round ${row["round"] as number} by ${row["by_id"] as string}: ${row["pass"] === 1 ? "passed" : "failed"}: ${cut(row["findings"] as string, 1000)}`).join("\n") || "none"}`,
   ];
   // The files the failure may come from: the agents that attempted, their tools that were called, the Play, and brain.toml.

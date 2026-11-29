@@ -210,6 +210,9 @@ timeout_seconds = 90        # 60 when not written
 needs = ["bash"]            # what the runner must have
 network = ["api.github.com"]  # the only hosts the sandbox may reach. Left out or []: no network
 secrets = []                # secret names the tool receives
+idempotent = false          # true: the same call with the same operation id does nothing more
+check = "deploy.status"     # optional: a read tool, same inputs, that says whether a call happened
+compensate = "deploy.start" # optional: the tool a person is shown to undo a call with
 
 [inputs.container]
 type = "string"
@@ -225,7 +228,8 @@ required = true
 `run.sh` does the work; `test.sh` proves it without touching anything real. One script
 protocol: the validated inputs arrive as one JSON object on standard input; exit 0 with one
 JSON object on standard output is the result; any other exit is a failure, said as
-`{"error": "<why>"}`. A tool that declares `[outputs]` has its result checked against them: a
+`{"error": "<why>"}`. A script that cannot tell whether what it asked for was done (a request that
+went out and brought no answer) adds `"unknown": true`. A tool that declares `[outputs]` has its result checked against them: a
 result without a required output, or with one of the wrong type, is a failed call (a field
 that is not declared is allowed). A host command answers with text, so it declares no
 outputs. Inputs and outputs are what other systems read as the tool's JSON Schema
@@ -240,12 +244,43 @@ own (`act`), and the work goes on with its result. A call nobody decides in seve
 does not happen.
 
 An approval is for exactly one call: the tool, its input, the task and its snapshot. It never
-carries out another call, and an attempt that is run again asks anew. When the runner is lost
-while it carries out a call approved this way, Brain cannot know whether the call happened, so it
-never makes it again by itself: the call is recorded as failed and its outcome **unknown**, the
-task page says so, the agent that works on the task next is told, and the same call asked again
-needs a person, even where a standing approval would cover it. A call whose runner had not yet
-started it is carried out as approved.
+carries out another call, and an attempt that is run again asks anew. A call whose runner had not
+yet started it is carried out as approved.
+
+**An effect is never silently made twice, nor silently lost.** Brain does not promise that an
+effect happens exactly once: only the other side can promise that, so Brain keeps track of what it
+knows. When a call with an effect may have happened and nobody heard how it ended, it is recorded
+as failed with its outcome **unknown**: its runner was lost, or its task stopped, or its attempt
+ended while it ran; it ran out of time or was killed; its sandbox or server did not answer after
+the request left; or Brain stopped while it carried the call out itself. A call that cannot have
+started did not happen, and is recorded so. While a call is unknown the same call (same tool,
+same input) is not made again, and nothing more of its task runs, is checked or becomes done. Brain
+settles it, one call at a time, in this order:
+
+1. A tool that says `idempotent = true` is called again by Brain with the same input, approval and
+   **operation id**, twice at most.
+2. Else a tool that names a `check` has it asked: a `read` tool with the same inputs that answers
+   `{"done": true}` (it happened; `result` holds what it left), `{"done": false}` (it did not; it is
+   safe to ask for it again) or `{"done": null}` (it cannot tell).
+3. A pull request and a change of the workspace's files Brain looks up itself: it asks GitHub for
+   the pull request of the task's branch, and looks for its commit in the workspace's folder, which
+   it then takes up.
+4. Otherwise a person is asked **"Did this happen?"**, with the call's input, when it was made and,
+   if the tool names one, the tool that undoes it (`compensate`, which Brain never runs). Their
+   answer (`task.check`; findings are kept for the agent) settles it. An API token cannot answer.
+
+An effect that succeeded in a run of the round that was cut short (a lost runner, a failed or
+stopped attempt, or one settled as done) is not made again when the resumed work asks for it: the
+agent is answered once from the record. Asked again after that, a person decides, whatever stands.
+
+Every call with an effect belongs to an **operation**, named from its task, tool, input and how many
+identical calls had succeeded before it, so a repeat of a failed or unknown call is the same
+operation. A script gets it as `BRAIN_OPERATION_ID` and an MCP tool in its request's `_meta`
+(`io.github.talelk.brain/operationId`): a system that records it can make the effect once.
+
+`idempotent`, `check` and `compensate` are for tools with an effect that a runner runs; they are an
+admin's to say, and an import of a pack shows them. A check must be a `read` tool a runner runs, with
+the same inputs. A host command runs once for its call, so it is never `idempotent`.
 
 The file's `effect` decides, except below the **floor** of the tools that change something
 outside the task: `git.open-pr`, `message.send` and `workspace.fix` are `write` at least. A file
@@ -274,7 +309,8 @@ them. Brain's own client makes the call from the tool sandbox, so it is governed
 the same effect, approval, secret lease, egress and record, and an engine never talks to the
 server itself. The tool's structured result is the result; one that only answers in text gives
 `{"text": "..."}`; an error of the server or the tool is a failed call. Servers over HTTP
-(Streamable HTTP) only. `pnpm brain mcp-tools <url> --system <name>` writes these folders
+(Streamable HTTP) only. A server that fails or says nothing after a call was sent to it leaves the
+call unknown. `pnpm brain mcp-tools <url> --system <name>` writes these folders
 from a server's list of tools, each `privileged` until an admin lowers it: what a server says
 of its own tools is not trusted.
 
@@ -578,7 +614,9 @@ session holds as done is not run again. Any other engine, a new release or a dam
 on in a new session from a **handoff** Brain writes from the record, without a model: the calls
 whose outcome is unknown, what is still required, the calls made, the files kept, the notes, the
 agent's last words and commands. The attempt says which of the two it did. A retry of failed work
-goes on the same way. A new check round starts a new session, on the work last pushed. Work never
+goes on the same way. A new check round starts a new session, on the work last pushed. Work whose
+changes do not merge with those of the tasks it waits for starts, for an agent that edits files, with
+the conflict markers in them to resolve first. Work never
 goes on from a guess: when the git store no longer holds the saved changes, the task fails and says
 so.
 
@@ -622,6 +660,25 @@ session to yield, and ends where it is any that has not within the drain time
 attempt is saved and given back, and Brain queues its work again at once with no try used. A second
 signal stops the runner at once. `pnpm brain stop` and the deploy of a server stop the runner first,
 so a new version loses no work.
+
+## Recovering from a failure
+
+A failed request is not failed work. Each kind of failure recovers its own way, from the work's last
+save point; the queue says why a task waits and until when.
+
+| What failed | What Brain does |
+|---|---|
+| The runner was lost | Offers the attempt again at once, then after growing waits; a save point newer than the last loss starts that count afresh (100 losses at most) |
+| The model refused for quota or rate (429) | Tries again no sooner than the provider asked (`retry-after`; the gateway tries the workspace's other models first) |
+| The model or a service did not answer, or the attempt could not be set up | Tries again after 5, 20 and 80 seconds, 5, 15 and 30 minutes, then hourly, 13 tries in all (about seven hours) |
+| The conversation outgrew the model's window | Goes on once with the conversation compacted (an engine that cannot reopen it goes on from the record); a second time fails |
+| The answer was not the JSON Brain asked for, even after one correction | Asks three times in all, then a person checks the result (a plan fails) |
+| The daily cap or a goal's limit was reached mid-attempt | The work waits for room (tomorrow's budget, or a raised limit); no try is used |
+| The changes a task starts from do not merge | An agent that edits files starts with the conflict markers and resolves them first; otherwise a person checks |
+| A call with an effect timed out or its end was lost | It is unknown and settled first (see A tool) |
+| The work stopped moving | A person decides (a checkpoint, see Long work) |
+| A check found the same thing again | A person decides |
+| Anything else, such as an agent past its limit | The task fails, and is healed |
 
 ## Checkpoints
 
@@ -743,9 +800,11 @@ and on which runner, what waits and in which order, and why each waiting task is
   (the missing one is named); a limit of its goal leaves nothing for it; the workspace's daily
   spend cap has no room for what the attempt would hold (the agent's `spend_usd`, or 5 cents for an
   agent with no spend limit, which holds a share of what is left of the day, at most a tenth of the
-  cap, so that attempts started together cannot pass it); another task it
-  waits for (named); the workspace's queue is paused; the task is paused; the time of the
-  retry after an infrastructure failure; or **it cannot work yet** (below).
+  cap, so that attempts started together cannot pass it; it waits for the next day's budget);
+  another task it waits for (named); a call of the task whose outcome is not known yet; the
+  workspace's queue is paused; the task is paused; the time of the next try and why (a lost runner,
+  the model's rate limit, a model that did not answer, a setup, a bad answer); or **it cannot work
+  yet** (below).
 - **A task that cannot work is not started, and does not fail later.** Before an attempt is
   offered, Brain checks what it can see without leaving the Governor, and the task waits with
   the sentence of the first thing that is wrong: the workspace has no model (its own or the
@@ -797,7 +856,7 @@ and no money cap is set unless a person sets one.
 | `tokens` | one round of an agent's work | 2,000,000 (always bounded with an unpriced model) | `agent.toml [limits]` |
 | `spend_usd` | one round of an agent's work | 0 (no cap) | `agent.toml [limits]` |
 | `max_rounds` | check rounds of one step | 3 | the step in the Play |
-| attempts | one attempt is retried after an infrastructure failure, with waits growing from 5 seconds to an hour, for about seven hours (13 tries in all) | 13 (not editable) | Brain |
+| attempts | one attempt is tried again after a failure of the infrastructure, as its cause says (see Recovering from a failure), for about seven hours (13 tries in all) | 13 (not editable) | Brain |
 | time | one slice: one session of one attempt | 1 hour | `BRAIN_RUNNER_ATTEMPT_TIMEOUT_SECONDS` of the runner |
 | slices | one round of a task's work | 100 | Brain |
 | sandbox | one attempt | 2 CPUs, 4 GB | `BRAIN_RUNNER_SANDBOX_*` of the runner |
@@ -842,8 +901,8 @@ recorded for every task (attempts, tool calls, approvals, checks, usage).
   goals started per day (calendar heatmap) and attempts started by weekday and hour (load);
   per day, goals finished and failed and the times a person was asked (approvals and
   questions); where time and money go, ranked by workspace, agent and Play with a small
-  trend each, and time and calls by tool (money is recorded per attempt, so it is not split by
-  tool); how long goals of each Play take and attempts of each agent run (p50 and p90, the
+  trend each, and time and calls by tool, with how many failed and how many are unknown (money is
+  recorded per attempt, so it is not split by tool); how long goals of each Play take and attempts of each agent run (p50 and p90, the
   nearest rank); how long attempts waited in the queue, by day; why tasks failed (limits,
   setup, engine, checks, other) with the failing tasks one click away; and work started again with
   the same Play and inputs or the same words. Everything is computed from the existing rows when
@@ -870,8 +929,9 @@ finds the cause of the repeated failure. It then does one of two things:
   answer comes back to the healer, which may then call `workspace.fix`.
 
 A task is healed once, a heal task is never healed, and a failure that only infrastructure
-caused (model unreachable or refusing for quota, runner lost, a connection that dropped, a model that says its window overflowed when no turn of the conversation came near it, a reply that spent its whole output limit, an answer that is not the JSON Brain asked for even after one correction) is not healed: it is tried again by itself for about seven hours (see the limit `attempts`), and the failed task says so
-when that is not enough. A heal task that waits for a person is stopped when the task it heals is done, whoever made it so. The healer knows Brain's own rules (a workspace with no model of its own uses the
+caused (model unreachable or refusing for quota, runner lost, a connection that dropped, a model that says its window overflowed when no turn of the conversation came near it, a reply that spent its whole output limit) is not healed: it is tried again by itself for about seven hours (see Recovering from a failure), and the failed task says so
+when that is not enough. A bad answer or changes that do not merge go to a person instead, and work
+a budget holds waits. A heal task that waits for a person is stopped when the task it heals is done, whoever made it so. The healer knows Brain's own rules (a workspace with no model of its own uses the
 admin workspace's) and does not ask a person about them. The
 healer never edits project code and never retries by itself. `[healing]` in `brain.toml`
 turns this off or caps the heal tasks a workspace starts in a UTC day. `workspace.fix`
@@ -1009,7 +1069,7 @@ adopted tool includes its `run.sh` and a `test.sh` that proves it. Then the pack
 - **Evidence**: each tool call with its input and output, and the files produced.
 - **Check**: who or what checked the result and what they found.
 - **Approvals**: who approved which exact call, and what they were shown. A call whose end is not
-  known says so.
+  known says so, and how it was settled and by whom.
 - **Cost**: tokens and money per attempt, against the workspace's daily cap.
 - **Audit**: one append-only, hash-chained log of every change and decision.
 
@@ -1055,7 +1115,8 @@ commands and queries of `docs/openapi.json`.
 - It holds that role in that workspace and nothing anywhere else, a public workspace included.
 - A **member** token may start, steer, stop and retry tasks. A **viewer** token only reads.
 - It never does what waits for a person: it cannot confirm a plan, check or sign off a result,
-  answer a question, pass a checkpoint, approve a call or decide a memory proposal.
+  say whether a call happened, answer a question, pass a checkpoint, approve a call or decide a
+  memory proposal.
 - It never changes files, secrets, people or tokens, and a platform workspace takes none.
 - The audit log names the token as who did it. A task it started shows the token's name.
 - It belongs to the workspace, not to who made it: it holds until it expires or an admin

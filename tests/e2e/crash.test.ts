@@ -18,10 +18,11 @@ import { getTask, makeWorkspace, step, testClock } from "../core/work";
 import { bareRepository, tempDir } from "../runner/git-repo";
 
 /**
- * Crash injection (docs/architecture.md section 11): the real Governor, git store and runner, the runner a process of its own that is
- * killed, the Governor stopped and started again, and no fault switch in the product. A tool script marks each time it runs and may kill
- * the runner that started it; the test learns what happened from messages, exits, requests and the record, never from a pause.
- * What a killed runner had saved is gone on from: its save points. One case is one `test()`.
+ * Crash injection (docs/architecture.md section 11): the real Governor, git store, runner and launcher, the runner a process of its own
+ * that is killed, the Governor stopped and started again, a model whose connection drops, and no fault switch in the product. A tool marks
+ * each time it runs and may kill the runner that started it; the test learns what happened from messages, exits, requests and the record,
+ * never from a pause. What a killed runner had saved is gone on from: its save points; an effect it cut is never made again unless that is
+ * safe. One case is one `test()`.
  */
 const origin = bareRepository({ "README.md": "# Shop\n" });
 /** Only ever moved forward, from now: the runner reads its lease against its own clock. */
@@ -41,6 +42,19 @@ let unreachable: { refused(): void } | undefined;
 /** While set, nothing the Governor sends gets out. */
 let receiverDown = false;
 const received: Array<{ url: string; body: string }> = [];
+/** While set, a Teams post of a call is held: the test is told when it arrives, and answers or fails it. */
+let heldPost: ((fail: () => void) => void) | undefined;
+/** An MCP server of one tool, and a model: both scripted. */
+let mcp: Server;
+let model: Server;
+/** The calls the MCP server took, each with the operation id it came with, and the tickets it made: one for each operation. */
+const mcpCalls: Array<{ operation: string }> = [];
+const tickets = new Set<string>();
+/** While it answers true, the model's reply is cut in the middle. */
+let dropModel: () => boolean = () => false;
+let modelRequests = 0;
+let launcher: ChildProcess;
+let launcherSocket: string;
 /** The gates scripts wait at, by name: who is told when one arrives, and how it is let through. */
 const arrivals = new Map<string, (response: ServerResponse) => void>();
 const atGate = (name: string): Promise<() => void> => new Promise((arrived) => arrivals.set(name, (response) => arrived(() => response.end("go"))));
@@ -57,10 +71,10 @@ interface RunnerProcess {
   kill(): void;
 }
 const processes = new Set<ChildProcess>();
-async function startRunner(options: { waitMs?: number; stateDir?: string; fixtureFor?: readonly string[] } = {}): Promise<RunnerProcess> {
+async function startRunner(options: { waitMs?: number; stateDir?: string; fixtureFor?: readonly string[]; engines?: readonly string[]; launcherSocket?: string } = {}): Promise<RunnerProcess> {
   const stateDir = options.stateDir ?? runnerState;
   const cfg = {
-    governorUrl: `http://127.0.0.1:${(governorServer.address() as AddressInfo).port}`, stateDir, name: "crash runner", enrollToken: (await harness.admin.command("runner.token", {})).token, capabilities: ["bash"], engines: ["fixture"], slots: 1,
+    governorUrl: governorUrl(), stateDir, name: "crash runner", enrollToken: (await harness.admin.command("runner.token", {})).token, capabilities: ["bash"], engines: options.engines ?? ["fixture"], slots: 1, ...(options.launcherSocket ? { launcherSocket: options.launcherSocket } : {}),
     attemptTimeoutMs: 60_000, drainMs: 5_000, sandbox: { cpuMillicores: 1000, memoryMb: 1024 }, approval: { pollMs: 20, waitMs: options.waitMs ?? 100 }, ...(options.fixtureFor ? { fixtureFor: options.fixtureFor } : {}),
   };
   const child = spawn(process.execPath, ["--import", "tsx", "tests/e2e/runner-process.ts"], { env: { ...process.env, BRAIN_TEST_RUNNER: JSON.stringify(cfg) }, stdio: ["ignore", "inherit", "inherit", "ipc"], detached: true });
@@ -117,7 +131,7 @@ const report = (): string => ["case: runs interrupted / attempts recovered / mod
   return `${name}: ${entry.interrupted} / ${recovered} of ${attempts.length} / ${attempts.reduce((sum, id) => sum + lostTokens(id), 0)} / ${attempts.reduce((sum, id) => sum + repeated(id), 0)}`;
 })].join("\n");
 /** Runs attempts, each life of the runner after the one that died, until the queue gives nothing; how many lives ended in a crash. */
-async function toRest(name: string, options: { waitMs?: number; stateDir?: string; fixtureFor?: readonly string[] } = {}): Promise<number> {
+async function toRest(name: string, options: Parameters<typeof startRunner>[0] = {}): Promise<number> {
   let crashes = 0;
   let runner = await startRunner(options);
   for (;;) {
@@ -146,7 +160,20 @@ function until<T>(read: () => T | undefined, what: string): Promise<T> {
     look();
   });
 }
+const governorUrl = (): string => `http://127.0.0.1:${(governorServer.address() as AddressInfo).port}`;
 const start = async (play: string): Promise<string> => (await harness.admin.command("task.create", { workspaceId, play })).taskId;
+/** The sub-task of a goal that waits to know whether a call happened. */
+const asked = async (taskId: string, tool: string): Promise<string> => {
+  const work = step(await record(taskId), "work");
+  expect(work).toMatchObject({ state: "needs_you", needs: { kind: "reconcile", tool } });
+  return work.id;
+};
+const answer = (taskId: string, happened: boolean): Promise<unknown> => harness.admin.command("task.check", { workspaceId, taskId, pass: happened, findings: "" });
+/** Kills every runner process that is alive: the one carrying out what a server was just asked. */
+const killRunners = (): void => { for (const child of processes) if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL"); };
+/** Each attempt of a task as its kind and state. */
+const shape = (task: Task): Array<[string, string]> => task.attempts.map((attempt) => [attempt.kind, attempt.state]);
+const listen = async (server: Server): Promise<number> => { await new Promise<void>((done) => server.listen(0, "127.0.0.1", done)); return (server.address() as AddressInfo).port; };
 const record = (taskId: string): Promise<Task> => getTask(harness.admin, workspaceId, taskId);
 const pendingApproval = (): Promise<{ id: string; subjectDigest: string }> =>
   until(() => db().prepare("SELECT id, subject_digest AS subjectDigest FROM approvals WHERE state='pending' LIMIT 1").get() as { id: string; subjectDigest: string } | undefined, "an approval is asked for");
@@ -164,16 +191,6 @@ const crashes = (gate: string, tool: string, kills: number): string => `#!/bin/b
 beforeAll(async () => {
   git = await startGitServer(dirname(origin.repo));
   store = await startStore({ root: tempDir("crash-store"), publicKeyPem: () => readFileSync(join(harness.dataDir, "store.pub"), "utf8") }, 0, "127.0.0.1");
-  harness = await createHarness({
-    clock, storeUrl: `http://127.0.0.1:${store.port}`,
-    fetch: (input, init) => {
-      const url = String(input);
-      if (!url.includes(".example.test")) return fetch(input, init);
-      if (receiverDown) return Promise.reject(new TypeError("fetch failed"));
-      received.push({ url, body: String(init?.body) });
-      return Promise.resolve(new Response(""));
-    },
-  });
   // One address for the Governor's whole life, whichever process of it answers.
   governorServer = serve({
     fetch: (request) => {
@@ -184,26 +201,90 @@ beforeAll(async () => {
     port: 0, hostname: "127.0.0.1",
   });
   await new Promise((done) => governorServer.once("listening", done));
+  harness = await createHarness({
+    clock, storeUrl: `http://127.0.0.1:${store.port}`, gatewayUrl: governorUrl(),
+    fetch: (input, init) => {
+      const url = String(input);
+      if (!url.includes(".example.test")) return fetch(input, init);
+      const body = String(init?.body);
+      if (heldPost && body.includes("crash-message")) return new Promise<Response>((_done, reject) => heldPost?.(() => reject(new TypeError("fetch failed"))));
+      if (receiverDown) return Promise.reject(new TypeError("fetch failed"));
+      received.push({ url, body });
+      return Promise.resolve(new Response(""));
+    },
+  });
+  // The first tool call it takes is carried out and never answered: its runner is killed instead.
+  mcp = createServer((request, response) => {
+    let raw = "";
+    request.on("data", (chunk: Buffer) => { raw += chunk.toString("utf8"); });
+    request.on("end", () => {
+      const message = JSON.parse(raw || "{}") as { id?: number; method?: string; params?: { _meta?: Record<string, string> } };
+      const reply = (result: object): void => void response.writeHead(200, { "content-type": "application/json", "mcp-session-id": "s1" }).end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
+      if (message.method === "initialize") return reply({ protocolVersion: "2025-11-25", capabilities: {}, serverInfo: { name: "tickets", version: "1" } });
+      if (message.method !== "tools/call") return void response.writeHead(202).end();
+      const operation = message.params?._meta?.["io.github.talelk.brain/operationId"] ?? "";
+      mcpCalls.push({ operation });
+      const made = !tickets.has(operation);
+      tickets.add(operation);
+      if (mcpCalls.length === 1) { killRunners(); return void response.destroy(); }
+      return reply({ content: [{ type: "text", text: made ? "created" : "already there" }] });
+    });
+  });
+  const mcpPort = await listen(mcp);
+  // A model that answers in one reply; while told to, it cuts the connection halfway through the stream.
+  model = createServer((request, response) => {
+    request.resume();
+    request.on("end", () => {
+      modelRequests += 1;
+      const chunk = (delta: object, finish: string | null, extra: object = {}): string => `data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: "main", choices: [{ index: 0, delta, finish_reason: finish }], ...extra })}\n\n`;
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      if (dropModel()) { response.write(chunk({ role: "assistant", content: "Half an ans" }, null), () => response.destroy()); return; }
+      response.end(`${chunk({ role: "assistant", content: "A whole answer." }, null)}${chunk({}, "stop", { usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 } })}data: [DONE]\n\n`);
+    });
+  });
+  const modelPort = await listen(model);
+  // The real launcher, with no Docker: a stub answers for it, first on the PATH. It runs the operator's host commands.
+  const host = tempDir("crash-host");
+  writeFileSync(join(host, "docker"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
   gates = createServer((request, response) => {
     const [what = "", tool = "", times = ""] = (request.url ?? "").slice(1).split("/");
+    // The host command made its mark: its runner is killed before it hears how the command ended.
+    if (what === "host-ran") { if (runs("host").length === 1) killRunners(); return void response.end("ran"); }
     if (what !== "recorded") return arrivals.get(what)?.(response);
     const reported = (): true | undefined => ((db().prepare(`SELECT COUNT(*) AS n FROM attempt_events e JOIN attempts a ON a.id = e.attempt_id WHERE e.kind='tool.call' AND json_extract(e.body_json, '$.tool')=? AND json_type(a.payload_json, '$.savepoint') IS NOT NULL`).get(tool) as { n: number }).n >= Number(times) ? true : undefined);
     void until(reported, `the report of call ${times} of ${tool}`).then(() => response.end("recorded"));
   });
-  await new Promise<void>((done) => gates.listen(0, "127.0.0.1", done));
-  const gate = `http://127.0.0.1:${(gates.address() as AddressInfo).port}`;
+  const gate = `http://127.0.0.1:${await listen(gates)}`;
+  writeFileSync(join(host, "mark.sh"), `#!/bin/bash\necho "$1" >> ${join(marks, "host")}\ncurl -s --max-time 5 ${gate}/host-ran > /dev/null\n`, { mode: 0o755 });
+  writeFileSync(join(host, "marked.sh"), `#!/bin/bash\nif grep -qx "$1" ${join(marks, "host")} 2>/dev/null; then echo '{"done": true}'; else echo '{"done": false}'; fi\n`, { mode: 0o755 });
+  const command = (script: string, effect: string) => ({ argv: ["/bin/bash", join(host, script), "{target}"], effect, args: { target: "^[a-z]{1,20}$" }, timeoutMs: 20_000 });
+  writeFileSync(join(host, "commands.json"), JSON.stringify({ commands: { "host.mark": command("mark.sh", "privileged"), "host.marked": command("marked.sh", "read") } }));
+  launcherSocket = join(host, "run", "launcher.sock");
+  launcher = spawn(process.execPath, ["--import", "tsx", "apps/launcher/src/main.ts"], { env: { PATH: `${host}:/usr/bin:/bin`, DOCKER_HOST: `unix://${join(host, "no-docker.sock")}`, BRAIN_LAUNCHER_SOCKET: launcherSocket, BRAIN_LAUNCHER_HOST_COMMANDS: join(host, "commands.json") }, stdio: ["ignore", "pipe", "inherit"] });
+  await new Promise<void>((ready, failed) => {
+    launcher.stdout?.on("data", (chunk: Buffer) => { if (chunk.toString().includes("listening")) ready(); });
+    launcher.once("exit", (code) => failed(new Error(`the launcher left with ${code}`)));
+  });
 
-  const tool = (effect: string, input?: string): string => `description = "A tool of the crash cases."\neffect = "${effect}"\nneeds = ["bash"]\n${input ? `[inputs.${input}]\ntype = "string"\nrequired = true\n` : ""}`;
+  const tool = (effect: string, input?: string, settle = ""): string => `description = "A tool of the crash cases."\neffect = "${effect}"\nneeds = ["bash"]\n${settle}${input ? `[inputs.${input}]\ntype = "string"\nrequired = true\n` : ""}`;
+  const hostTool = (effect: string, command: string, settle = ""): string => `description = "A host command of the crash cases."\neffect = "${effect}"\nhost_command = "${command}"\n${settle}[inputs.target]\ntype = "string"\nrequired = true\n`;
   const steps = ["one", "two", "three", "four", "five"].map((word) => `step.${word}`);
   const tools = {
     "deploy.later": tool("privileged", "container"), "crash.five": tool("read"), "crash.once": tool("read"), "crash.after": tool("read"), "crash.other": tool("read"), "crash.portable": tool("read"), "crash.corrupt": tool("read"), "state.look": tool("read"), "gate.wait": tool("read"),
-    "deploy.restart": tool("privileged", "container"), "deploy.ping": tool("write", "target"), ...Object.fromEntries(steps.map((name) => [name, tool("write", "target")])),
+    "deploy.restart": tool("privileged", "container"), "deploy.ping": tool("write", "target"), ...Object.fromEntries(steps.map((name) => [name, tool("write", "target", 'check = "step.check"\n')])), "step.check": tool("read", "target"),
+    "effect.once": tool("write", "target", "idempotent = true\n"), "host.mark": hostTool("privileged", "host.mark", 'check = "host.marked"\n'), "host.marked": hostTool("read", "host.marked"),
+    "message.send": 'description = "Posts a message."\neffect = "write"\nruns = "brain"\n[inputs.text]\ntype = "string"\nrequired = true\n',
   };
-  const standing = (name: string): string => `[approvals."${name}"]\ntargets = ["ping"]\nper_day = 100\nuntil = "2099-01-01"\n`;
+  const standing = (name: string, target = "ping"): string => `[approvals."${name}"]\ntargets = ["${target}"]\nper_day = 100\nuntil = "2099-01-01"\n`;
   const plays = {
     five: play("five", "dev", "usage 1000 100", "tool task.note {\"text\": \"Looked.\"}", "tool crash.five {}", "reply Survived: %last%"),
     note: play("note", "dev", "tool task.note {\"text\": \"Seen once.\"}", "tool crash.once {}", "reply Noted."),
-    asked: play("asked", "dev", "tool deploy.restart {\"container\": \"staging\"}", "tool deploy.restart {\"container\": \"staging\"}", "reply Restart handled."),
+    asked: play("asked", "dev", ...[1, 2, 3].map(() => "tool deploy.restart {\"container\": \"staging\"}"), "reply Restart handled."),
+    once: play("once", "dev", "tool effect.once {\"target\": \"ping\"}", "reply Once: %last%"),
+    ticket: play("ticket", "ticketer", "tool tickets.create {}", "reply Ticket: %last%"),
+    hosted: play("hosted", "operator", "tool host.mark {\"target\": \"ping\"}", "reply Marked."),
+    message: play("message", "dev", "tool message.send {\"text\": \"crash-message\"}", "reply Sent: %last%"),
+    modeled: play("modeled", "modeler", "reply unused"),
     held: play("held", "dev", "tool deploy.restart {\"container\": \"db\"}", "reply Restart handled."),
     state: play("state", "author", "tool state.look {}", "write shop/notes.txt written before the crash", "tool deploy.ping {\"target\": \"ping\"}", "tool crash.after {}", "tool state.look {}", "reply Done."),
     steps: play("steps", "author", ...steps.flatMap((name, index) => [`write shop/step${index + 1}.txt done ${index + 1}`, `out step${index + 1}.md kept ${index + 1}`, `tool ${name} {"target": "ping"}`]), "reply All five."),
@@ -218,13 +299,18 @@ beforeAll(async () => {
     spent: `[budget]\ngoal_tokens = 40000\n${play("spent", "plain", "usage 50000 100", "reply Used it all.")}`.replace(/^(\[budget\]\n.*\n)(title = .*\n)/u, "$2$1"),
   };
   ({ workspaceId } = await makeWorkspace(harness, "Crash", {
-    brain: `[[project]]\nname = "shop"\nrepo = "${git.origin}/origin.git"\nbranch = "main"\naccess = "write"\ncredential = "secret:github"\n[teams]\nwebhook = "secret:teams"\n[webhook]\nurl = "https://ci.example.test/brain"\nsecret = "secret:signing"\n${["deploy.ping", ...steps].map(standing).join("")}`,
-    agents: { dev: { tools: [...Object.keys(tools), "task.note"] }, author: { native: "all", tools: ["gate.wait", "state.look", "deploy.ping", "crash.after", "crash.other", "crash.portable", "crash.corrupt", ...steps] }, plain: {} },
+    brain: `[[model]]\nname = "main"\nprovider = "openai-compatible"\nurl = "http://127.0.0.1:${modelPort}/v1"\nmodel = "scripted"\n[[project]]\nname = "shop"\nrepo = "${git.origin}/origin.git"\nbranch = "main"\naccess = "write"\ncredential = "secret:github"\n[teams]\nwebhook = "secret:teams"\n[webhook]\nurl = "https://ci.example.test/brain"\nsecret = "secret:signing"\n${["deploy.ping", ...steps, "effect.once", "host.mark"].map((name) => standing(name)).join("")}${standing("message.send", "crash-message")}`,
+    agents: { dev: { tools: [...Object.keys(tools).filter((name) => !name.startsWith("host.") && name !== "step.check"), "task.note"] }, operator: { tools: ["host.mark"] }, modeler: {}, author: { native: "all", tools: ["gate.wait", "state.look", "deploy.ping", "crash.after", "crash.other", "crash.portable", "crash.corrupt", ...steps] }, plain: {} },
     tools,
   }));
   const scripts: Record<string, string> = {
     "crash.five": crashes(gate, "crash.five", 5), "crash.once": crashes(gate, "crash.once", 1), "crash.after": crashes(gate, "crash.after", 1),
-    ...Object.fromEntries(["crash.other", "crash.portable", "crash.corrupt", ...steps].map((name) => [name, crashes(gate, name, 1)])),
+    ...Object.fromEntries(["crash.other", "crash.portable", "crash.corrupt"].map((name) => [name, crashes(gate, name, 1)])),
+    // Each step leaves its mark under its operation id, then kills its runner: its check finds the mark and says it happened.
+    ...Object.fromEntries(steps.map((name) => [name, crashes(gate, name, 1).replace("echo ran >> $file\n", `echo ran >> $file\ntouch ${marks}/done-$BRAIN_OPERATION_ID\n`)])),
+    "step.check": `#!/bin/bash\ncat > /dev/null\nif [ -e ${marks}/done-$BRAIN_OPERATION_ID ]; then echo '{"done": true, "result": {"ran": true}}'; else echo '{"done": false}'; fi\n`,
+    // Idempotent: the operation it already did is not done again. It kills its runner right after the first time.
+    "effect.once": `#!/bin/bash\ncat > /dev/null\necho $BRAIN_OPERATION_ID >> ${marks}/operations\nif [ -e ${marks}/done-$BRAIN_OPERATION_ID ]; then echo '{"ran": true}'; exit 0; fi\necho ran >> ${marks}/effect\ntouch ${marks}/done-$BRAIN_OPERATION_ID\nkill -9 $PPID\n`,
     "state.look": `#!/bin/bash\ncat > /dev/null\n{ cat shop/notes.txt 2>/dev/null || echo absent; echo; } | head -n 1 >> ${join(marks, "state")}\necho '{"ran": true}'\n`,
     "gate.wait": `#!/bin/bash\ncat > /dev/null\necho ran >> ${join(marks, "gate")}\ncurl -s --max-time 40 ${gate}/hold > /dev/null\necho '{"ran": true}'\n`,
     // Marks each container it restarted, and kills its runner the first time.
@@ -232,12 +318,18 @@ beforeAll(async () => {
     "deploy.ping": "#!/bin/bash\ncat > /dev/null\necho '{\"pong\": true}'\n",
     "deploy.later": `#!/bin/bash\ncat > /dev/null\necho ran >> ${join(marks, "later")}\necho '{"restarted": true}'\n`,
   };
-  await harness.admin.command("file.write", { workspaceId, files: Object.entries(scripts).map(([name, content]) => ({ path: `tools/${name}/run.sh`, content })) });
+  await harness.admin.command("file.write", { workspaceId, files: [...Object.entries(scripts).map(([name, content]) => ({ path: `tools/${name}/run.sh`, content }))] });
   // An agent a runner may run with either of two engines.
   const author = ["state.look", "deploy.ping", "crash.portable"];
   await harness.admin.command("file.write", { workspaceId, files: [
+    { path: "tools/tickets.create/tool.toml", content: `description = "A ticket."\neffect = "write"\nneeds = ["bash"]\nidempotent = true\nnetwork = ["127.0.0.1:${mcpPort}"]\n[mcp]\nurl = "http://127.0.0.1:${mcpPort}/mcp"\ntool = "create_ticket"\n` },
+    { path: "tools/tickets.create/input.schema.json", content: '{"type": "object", "properties": {}}' },
+    { path: "agents/ticketer/agent.toml", content: `description = "Files tickets."\nengine = ["fixture"]\ntools = ["tickets.create"]\n` },
+    { path: "agents/ticketer/prompt.md", content: "File.\n" },
+    { path: "agents/modeler/agent.toml", content: `description = "Asks the model."\nengine = ["pi"]\n` },
     { path: "agents/switcher/agent.toml", content: `description = "Switches."\nengine = ["codex", "fixture"]\nnative = "all"\ntools = ${JSON.stringify(author)}\n` },
     { path: "agents/switcher/prompt.md", content: "Switch.\n" },
+    { path: "agents/modeler/prompt.md", content: "Ask.\n" },
     ...Object.entries(plays).map(([name, content]) => ({ path: `plays/${name}.toml`, content })),
   ] });
   for (const [name, value] of [["github", "ghp-test-token"], ["teams", "https://teams.example.test/hook"], ["signing", "shared-signing-secret"]] as const) await harness.admin.command("secret.set", { workspaceId, name, value });
@@ -246,8 +338,8 @@ beforeAll(async () => {
 afterAll(async () => {
   process.stdout.write(`${report()}\n`);
   for (const child of processes) if (child.pid && child.exitCode === null && child.signalCode === null) process.kill(-child.pid, "SIGKILL");
-  gates?.closeAllConnections();
-  gates?.close();
+  for (const server of [gates, mcp, model]) { server?.closeAllConnections(); server?.close(); }
+  launcher?.kill("SIGKILL");
   governorServer?.close();
   harness?.close();
   await git?.close();
@@ -276,14 +368,17 @@ describe("crash injection", () => {
     expect(work?.savepointAt).toEqual(expect.any(Number));
   });
 
-  test("killed five times along the work: every file, saved output and call is kept, and nothing done is done again", async () => {
+  test("killed five times along the work, each time during a call with an effect: its check finds it happened, and nothing done is done again", async () => {
     const taskId = await start("steps");
     expect(await toRest("five kills along the work")).toBe(5);
     const task = await record(taskId);
     expect(task).toMatchObject({ state: "done", result: "All five." });
     const [work] = task.attempts;
-    expect(task.attempts.map((attempt) => attempt.kind)).toEqual(["work", "check"]);
+    // Each cut call is unknown until its check, an act of its own, finds the mark left under its operation id.
+    expect(task.attempts.map((attempt) => attempt.kind)).toEqual(["work", "act", "act", "act", "act", "act", "check"]);
     for (const word of ["one", "two", "three", "four", "five"]) expect(runs(`step.${word}`)).toEqual(["ran"]);
+    const effects = task.toolCalls.filter((call) => call.effect === "write");
+    expect(effects.map((call) => [call.outcome, call.reconciled?.by, call.reconciled?.happened])).toEqual(effects.map(() => ["succeeded", "check", true]));
     expect(repeated(work?.id ?? "")).toBe(0);
     expect(resumed(work?.id ?? "")).toHaveLength(5);
     expect(resumed(work?.id ?? "").every((line) => line.endsWith("the fixture session is reopened"))).toBe(true);
@@ -356,13 +451,19 @@ describe("crash injection", () => {
     expect(task.toolCalls.filter((call) => call.tool === "task.note")).toHaveLength(1);
   });
 
-  test("a runner killed during a call a person approved: the resumed agent does not repeat it by itself, and a call again waits for a new decision", async () => {
+  test("a runner killed during a call a person approved: a person says it happened, an identical call is answered from the record, and a second one waits for a new decision", async () => {
     const taskId = await start("asked");
     const first = await startRunner({ waitMs: 30_000 });
     const crashed = first.run();
     await decide(await pendingApproval(), "approve");
     expect(await crashed).toEqual({ died: true });
     takeBack("approved call");
+    // Nothing of the task starts until a person says whether the restart happened.
+    const work = await asked(taskId, "deploy.restart");
+    const idle = await startRunner();
+    expect(await idle.run()).toEqual({ died: false, worked: false });
+    idle.kill();
+    await answer(work, true);
     const second = await startRunner({ waitMs: 30_000 });
     const rerun = second.run();
     await decide(await pendingApproval(), "reject");
@@ -372,22 +473,105 @@ describe("crash injection", () => {
     expect(runs("restart-staging")).toEqual(["ran"]);
     const task = await record(taskId);
     expect(task.approvals.map((approval) => approval.state).sort()).toEqual(["approved", "rejected"]);
-    expect(db().prepare("SELECT 1 FROM attempt_events WHERE attempt_id=? AND kind='text' AND body_json LIKE '%not calling deploy.restart again%'").get(task.attempts[0]?.id)).toBeDefined();
+    expect(task.toolCalls.map((call) => [call.outcome, (call.output as { replayed?: unknown } | null)?.replayed !== undefined])).toEqual([["succeeded", false], ["rejected", true], ["rejected", false]]);
   });
 
-  test("a runner killed while it carries out a held call: the call runs once, is recorded as unknown, and the agent goes on without repeating it", async () => {
+  test("a runner killed while it carries out a held call: the call runs once, a person says whether it happened, and the work goes on", async () => {
     const taskId = await start("held");
     const waiting = await startRunner();
     expect(await waiting.run()).toEqual({ died: false, worked: true });
     waiting.kill();
     await decide(await pendingApproval(), "approve");
-    // The approved call kills its runner; the agent goes on in its session, told that the outcome is not known.
     expect(await toRest("held call")).toBe(1);
+    await answer(await asked(taskId, "deploy.restart"), true);
+    await toRest("held call");
     expect(runs("restart-db")).toEqual(["ran"]);
     const task = await record(taskId);
-    expect(task.attempts.map((attempt) => [attempt.kind, attempt.state])).toEqual([["work", "held"], ["act", "failed"], ["work", "succeeded"], ["check", "succeeded"]]);
-    expect(task.toolCalls).toMatchObject([{ tool: "deploy.restart", outcome: "failed", output: { unknown: true } }]);
+    expect(shape(task)).toEqual([["work", "held"], ["act", "failed"], ["work", "succeeded"], ["check", "succeeded"]]);
+    expect(task.toolCalls).toMatchObject([{ tool: "deploy.restart", outcome: "succeeded", reconciled: { happened: true, by: "person" } }]);
     expect(task.state).toBe("done");
+  });
+
+  test("an idempotent script cut off during its effect is made again with the same operation id, which does it once", async () => {
+    const taskId = await start("once");
+    expect(await toRest("idempotent script")).toBe(1);
+    expect(runs("effect")).toEqual(["ran"]);
+    const operations = runs("operations");
+    expect(operations).toHaveLength(2);
+    expect(new Set(operations).size).toBe(1);
+    expect(operations[0]).toMatch(/^op_[0-9a-f]{32}$/u);
+    const task = await record(taskId);
+    expect(task.state).toBe("done");
+    expect(shape(task)).toEqual([["work", "succeeded"], ["act", "succeeded"], ["check", "succeeded"]]);
+    expect(task.toolCalls).toMatchObject([{ tool: "effect.once", outcome: "succeeded", reconciled: { happened: true, by: "repeat" } }]);
+  });
+
+  test("an idempotent MCP tool cut off while its server answers is called again with the same operation id", async () => {
+    const taskId = await start("ticket");
+    const first = await startRunner({ waitMs: 30_000 });
+    const crashed = first.run();
+    await decide(await pendingApproval(), "approve");
+    expect(await crashed).toEqual({ died: true });
+    takeBack("idempotent MCP tool");
+    await toRest("idempotent MCP tool");
+    expect([mcpCalls.length, tickets.size]).toEqual([2, 1]);
+    expect(new Set(mcpCalls.map((call) => call.operation))).toEqual(new Set([expect.stringMatching(/^op_[0-9a-f]{32}$/u) as string]));
+    const task = await record(taskId);
+    expect(task.state).toBe("done");
+    expect(task.toolCalls).toMatchObject([{ tool: "tickets.create", outcome: "succeeded", reconciled: { happened: true, by: "repeat" } }]);
+  });
+
+  test("a host command cut off is run once, and its check, another host command, says whether it happened", async () => {
+    const taskId = await start("hosted");
+    expect(await toRest("host command", { launcherSocket })).toBe(1);
+    expect(runs("host")).toEqual(["ping"]);
+    const task = await record(taskId);
+    expect(task.state).toBe("done");
+    expect(shape(task)).toEqual([["work", "succeeded"], ["act", "succeeded"], ["check", "succeeded"]]);
+    expect(task.toolCalls[0]).toMatchObject({ tool: "host.mark", outcome: "succeeded", reconciled: { happened: true, by: "check", name: "host.marked" } });
+  });
+
+  test("a call Brain carries out, cut off by a stop of the Governor, is posted once: a person says whether it arrived", async () => {
+    const taskId = await start("message");
+    let posts = 0;
+    let failPost = (): void => undefined;
+    const arrived = new Promise<void>((done) => { heldPost = (fail) => { posts += 1; failPost = fail; done(); }; });
+    const runner = await startRunner();
+    const running = runner.run();
+    await arrived;
+    await harness.restart();
+    heldPost = undefined;
+    // The old Governor's request fails once the new one is there; what it answers reaches the runner as a failure of the call.
+    failPost();
+    expect(await running).toEqual({ died: false, worked: true });
+    runner.kill();
+    await toRest("brain call");
+    expect(posts).toBe(1);
+    expect(received.filter((one) => one.body.includes("crash-message"))).toEqual([]);
+    await answer(await asked(taskId, "message.send"), true);
+    await toRest("brain call");
+    const task = await record(taskId);
+    expect(task.state).toBe("done");
+    expect(task.toolCalls).toMatchObject([{ tool: "message.send", outcome: "succeeded", reconciled: { happened: true, by: "person" } }]);
+  });
+
+  test("a model connection dropped in the middle of a reply: the attempt is tried again from where it was saved", async () => {
+    const taskId = await start("modeled");
+    const work = (): { id: string; state: string } | undefined => db().prepare("SELECT a.id, a.state FROM attempts a JOIN tasks t ON t.id=a.task_id WHERE t.root_id=? AND a.kind='work' ORDER BY a.rowid LIMIT 1").get(taskId) as { id: string; state: string } | undefined;
+    dropModel = () => work()?.state === "running" && (db().prepare("SELECT COUNT(*) AS n FROM attempts a JOIN tasks t ON t.id=a.task_id WHERE t.root_id=? AND a.kind='work'").get(taskId) as { n: number }).n === 1;
+    const runner = await startRunner({ engines: ["pi", "fixture"] });
+    expect(await runner.run()).toEqual({ died: false, worked: true });
+    const dropped = (await record(taskId)).attempts[0];
+    expect(dropped).toMatchObject({ state: "failed", failure: { cause: "endpoint", infrastructure: true } });
+    clock.advance(10_000);
+    expect(await runner.run()).toEqual({ died: false, worked: true });
+    runner.kill();
+    await toRest("model drop");
+    const task = await record(taskId);
+    expect(task).toMatchObject({ state: "done", result: "A whole answer." });
+    expect(shape(task).slice(0, 2)).toEqual([["work", "failed"], ["work", "succeeded"]]);
+    expect(modelRequests).toBeGreaterThanOrEqual(2);
+    expect(task.heal).toBeNull();
   });
 
   test("a recovered attempt starts from what it had pushed to the git store, not from the base commit", async () => {

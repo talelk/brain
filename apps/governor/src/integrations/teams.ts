@@ -1,6 +1,6 @@
 import { secretName, type TaskNeed } from "@brain/contracts";
 import type { Gov } from "../dispatch";
-import { ToolRefusal } from "../tools/schema";
+import { mayHaveHappened, ToolRefusal, UnknownOutcome } from "../tools/schema";
 import { readSecret } from "../trust/secrets";
 import { activeManifest } from "../workspace/store";
 
@@ -19,13 +19,16 @@ export async function postTeams(gov: Gov, workspaceId: string, text: string, lin
       ...(link ? { actions: [{ type: "Action.OpenUrl", title: "Open in Brain", url: link }] } : {}),
     } }],
   };
-  const response = await gov.fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(card), redirect: "error", signal: AbortSignal.timeout(10_000) });
+  // The address is a secret: neither a failure of the request nor an answer is said in its words.
+  const response = await gov.fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(card), redirect: "error", signal: AbortSignal.timeout(10_000) })
+    .catch(() => { throw new UnknownOutcome("Teams did not answer, so whether the message was posted is not known"); });
+  if (mayHaveHappened(response.status)) throw new UnknownOutcome(`Teams answered ${response.status}, so whether the message was posted is not known`);
   if (!response.ok) throw new ToolRefusal(`Teams answered ${response.status}; the message was not posted`);
 }
 
 const NEEDS: Record<Exclude<TaskNeed["kind"], "checkpoint">, string> = {
   "confirm-plan": "has a plan to confirm", approval: "has a call waiting for approval", answer: "has a question for you", check: "has a result to check", "sign-off": "is waiting for your sign-off",
-  judge: "has candidates to choose from", "failed-subtask": "has a sub-task that failed",
+  judge: "has candidates to choose from", "failed-subtask": "has a sub-task that failed", reconcile: "needs to know whether a call happened",
 };
 const CHECKPOINTS: Record<Extract<TaskNeed, { kind: "checkpoint" }>["reason"], string> = {
   scheduled: "reached its checkpoint: continue, change the goal or stop it", budget: "used up a limit of its goal: raise it, or stop the goal", stalled: "does not seem to move on: continue, change the goal or stop it",

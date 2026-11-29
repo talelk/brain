@@ -12,8 +12,11 @@ import json, os, subprocess, sys, tempfile
 VERSION = "2025-11-25"
 TEXT_LIMIT = 200000
 
-def fail(why):
-    print(json.dumps({"error": why[:2000]}))
+# Set once the tool call has been sent: what fails after that may have been carried out.
+sent = False
+
+def fail(why, unsure=False):
+    print(json.dumps({"error": why[:2000], **({"unknown": True} if unsure else {})}))
     sys.exit(2)
 
 with open(os.path.join(sys.argv[1], "mcp.json")) as handle:
@@ -47,7 +50,10 @@ with tempfile.TemporaryDirectory() as tmp:
         if message is not None:
             cmd += ["--data-binary", "@-"]
         cmd += ["--", config["url"]]
-        run = subprocess.run(cmd, input=None if message is None else json.dumps(message), capture_output=True, text=True)
+        try:
+            run = subprocess.run(cmd, input=None if message is None else json.dumps(message), capture_output=True, text=True)
+        except OSError as error:
+            fail("curl could not be run: %s" % error)
         status = int(run.stdout.strip() or 0)
         headers = {}
         if os.path.exists(received):
@@ -63,14 +69,16 @@ with tempfile.TemporaryDirectory() as tmp:
             os.remove(body)
         # A stream of events that ends late still holds the answer: curl is judged only when nothing came.
         if run.returncode != 0 and not text:
-            fail("the server could not be reached (curl exit %d): %s" % (run.returncode, run.stderr[:300].replace("\n", " ").strip()))
+            # Exit codes 5 to 7: the name did not resolve or nothing answered the connection, so nothing was sent.
+            fail("the server could not be reached (curl exit %d): %s" % (run.returncode, run.stderr[:300].replace("\n", " ").strip()), sent and run.returncode not in (5, 6, 7))
         return status, headers, text
 
     def answer(number, method, params):
         """A JSON-RPC request and its result."""
         status, headers, text = send({"jsonrpc": "2.0", "id": number, "method": method, "params": params})
         if status != 200:
-            fail("the server answered %d to %s%s" % (status, method, ": " + text[:300] if text else ""))
+            # A timeout or a failure of the server may come after it did what was asked.
+            fail("the server answered %d to %s%s" % (status, method, ": " + text[:300] if text else ""), sent and (status == 408 or status >= 500))
         if "text/event-stream" in headers.get("content-type", ""):
             messages = []
             for block in text.replace("\r\n", "\n").split("\n\n"):
@@ -88,15 +96,22 @@ with tempfile.TemporaryDirectory() as tmp:
                 if "error" in reply:
                     fail("%s failed: %s" % (method, (reply["error"] or {}).get("message", "no message")))
                 return headers, reply.get("result") or {}
-        fail("the server sent no answer to " + method)
+        fail("the server sent no answer to " + method, sent)
 
     headers, started = answer(1, "initialize", {"protocolVersion": VERSION, "capabilities": {}, "clientInfo": {"name": "brain", "version": "1"}})
     session = headers.get("mcp-session-id")
     version = started.get("protocolVersion", VERSION)
     send({"jsonrpc": "2.0", "method": "notifications/initialized"})
-    _, result = answer(2, "tools/call", {"name": config["tool"], "arguments": arguments})
+    operation = os.environ.get("BRAIN_OPERATION_ID", "")
+    meta = {"_meta": {"io.github.talelk.brain/operationId": operation}} if operation else {}
+    sent = True
+    _, result = answer(2, "tools/call", {"name": config["tool"], "arguments": arguments, **meta})
+    sent = False
     if session:
-        send(None, "DELETE")
+        try:
+            send(None, "DELETE")
+        except SystemExit:
+            pass
 
 content = result.get("content") or []
 said = "\n".join(part.get("text", "") for part in content if isinstance(part, dict) and part.get("type") == "text")[:TEXT_LIMIT]

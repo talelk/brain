@@ -1,5 +1,5 @@
-import { type AttemptEventBody, type AttemptFailure, type AttemptUsage, type JsonValue, MODEL_DEFAULTS, type YieldReason } from "@brain/contracts";
-import { failureKind } from "./failure-detail";
+import { type AttemptEventBody, type AttemptFailure, type AttemptUsage, type FailureCause, type JsonValue, MODEL_DEFAULTS, type YieldReason } from "@brain/contracts";
+import { failureKind, quotaRetryAfterMs } from "./failure-detail";
 import { decodeModelJson, wholeJsonObject } from "./json-reply";
 import { overAllowanceReason } from "./limits";
 import type { EngineAdapter, EngineSessionSpec } from "./port";
@@ -54,18 +54,26 @@ const NO_USE = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, microUsd
 /** The Governor shows a failure's detail to a person; the runner never sends more than this of an engine's message. */
 const DETAIL_CHARS = 500;
 
-function failed(reason: AttemptFailure["reason"], detail: string, infrastructure = false): AttemptFailure {
-  return { reason, detail: detail.replace(/\s+/gu, " ").trim().slice(0, DETAIL_CHARS), infrastructure };
+function failed(reason: AttemptFailure["reason"], detail: string, infrastructure = false, cause?: FailureCause): AttemptFailure {
+  return { reason, detail: detail.replace(/\s+/gu, " ").trim().slice(0, DETAIL_CHARS), infrastructure, ...(cause ? { cause } : {}) };
 }
 
 /** What an engine's own failure is for the task: a model that refused or did not answer is not the task's doing, so the attempt may be retried as it is. */
 export function engineFailure(detail: string, turnTokens = Number.POSITIVE_INFINITY, window: number = MODEL_DEFAULTS.context_tokens): AttemptFailure {
-  if (detail.includes(SANDBOX_REFUSAL)) return failed("runner", detail, true);
+  if (detail.includes(SANDBOX_REFUSAL)) return failed("runner", detail, true, "setup");
   const kind = failureKind(detail);
-  // A model that says its window overflowed when no turn of the conversation came near it is wrong about it: the endpoint's fault, tried again, not the task's.
-  if (kind === "overflow" && turnTokens < window / 2) return failed("engine", `${detail} (the conversation's largest turn was ${turnTokens} tokens, far under the window of ${window}; tried again as a fault of the endpoint)`, true);
+  if (kind === "overflow") {
+    // A model that says its window overflowed when no turn of the conversation came near it is wrong about it: the endpoint's fault, tried again, not the task's.
+    if (turnTokens < window / 2) return failed("engine", `${detail} (the conversation's largest turn was ${turnTokens} tokens, far under the window of ${window}; tried again as a fault of the endpoint)`, true, "endpoint");
+    return failed("engine", detail, false, "overflow");
+  }
+  if (kind === "model-refused") {
+    const wait = quotaRetryAfterMs(detail);
+    return { ...failed("model-refused", detail, true, "rate-limit"), ...(wait === undefined ? {} : { retryAfterMs: wait }) };
+  }
   // A model that spent its whole output allowance thinking is a flake of the model, not a fault of the task: the attempt is tried again.
-  return kind === "model-refused" ? failed("model-refused", detail, true) : failed("engine", detail, kind === "endpoint" || detail.includes("whole output limit"));
+  const flake = kind === "endpoint" || detail.includes("whole output limit");
+  return failed("engine", detail, flake, flake ? "endpoint" : undefined);
 }
 
 /** One engine session from start to its terminal event, with the agent's limits and the attempt's time limit enforced. */
@@ -147,7 +155,7 @@ async function runSession(request: SessionRequest): Promise<SessionResult> {
   // What a session that was ended on purpose reports of its own end is no failure; a limit that stopped it stands.
   if (yields?.reason && (cause === "yield" || (cause === undefined && stopped?.reason === "yielded")) && !failure) return { ok: true, text, usage, yielded: yields.reason };
   if (cause === "timeout") failure = failed("timeout", `the attempt ran longer than ${Math.round(spec.limits.timeoutMs / 1000)} seconds and was stopped`);
-  else if (cause === "lease") failure = failed("runner", "the lease on the attempt was lost", true);
+  else if (cause === "lease") failure = failed("runner", "the lease on the attempt was lost", true, "runner-lost");
   else if (cause === "stopped") failure = failed("stopped", "the attempt was stopped");
   else if (!failure) {
     if (!stopped) failure = failed("engine", "the engine's event stream ended without a result");
@@ -194,8 +202,8 @@ export async function runEngine(request: SessionRequest, format?: AnswerFormat):
   if (format.blocked && first.text.trimStart().startsWith("BLOCKED:")) return first;
   const judged = problemsOf(first.text, format);
   if (judged.problems.length === 0) return { ...first, output: judged.value! };
-  // A reply that is not the required JSON is a flake of the model, not a fault of the task: the Governor tries again (three times at most).
-  const wrong = (problems: readonly string[]): AttemptFailure => failed("engine", `the agent's final answer is not the required JSON (${format.shape}): ${problems.join("; ")}`, true);
+  // A reply that is not the required JSON is a flake of the model, not a fault of the task: the Governor tries again, three times in all, then a person looks.
+  const wrong = (problems: readonly string[]): AttemptFailure => failed("engine", `the agent's final answer is not the required JSON (${format.shape}): ${problems.join("; ")}`, true, "bad-answer");
   // The correction is part of the same allowance: with little of it left the first reply stands and the attempt fails on it.
   const used = first.usage.inputTokens + first.usage.outputTokens + first.usage.cachedInputTokens;
   const allowance = request.spec.limits.maxTokens;

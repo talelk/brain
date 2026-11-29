@@ -9,9 +9,10 @@ export function waitText(wait: Wait): string {
   switch (wait.kind) {
     case "slot": return wait.ahead === 0 ? t("queue.wait.next") : tn("queue.wait.ahead", wait.ahead);
     case "running-tasks": return t("queue.wait.running-tasks", { used: wait.used, limit: wait.limit });
-    case "daily-cap": return t("queue.wait.daily-cap", { spent: money(wait.spentMicroUsd), cap: money(wait.capMicroUsd) });
+    case "daily-cap": return t("queue.wait.daily-cap", { spent: money(wait.spentMicroUsd), cap: money(wait.capMicroUsd), time: dateTime(wait.until) });
+    case "reconcile": return t("queue.wait.reconcile", { tool: wait.tool });
     case "goal-budget": return t("queue.wait.goal-budget", { limit: t(`goal.limit.${wait.limit}`), used: amount(wait.limit, wait.used), value: amount(wait.limit, wait.value) });
-    case "person": return t("queue.wait.person", { need: t(`need.${wait.need}`) });
+    case "person": return wait.need === "reconcile" ? t("queue.wait.person.reconcile") : t("queue.wait.person", { need: t(`need.${wait.need}`) });
     case "capability": return wait.what === "capability" && wait.missing.startsWith(HOST_CAPABILITY) ? t("queue.wait.capability.host", { name: wait.missing.slice(HOST_CAPABILITY.length) }) : t(`queue.wait.capability.${wait.what}`, { name: wait.missing });
     case "domain": return wait.domain === null ? t("queue.wait.domain.none") : t("queue.wait.domain.named", { name: wait.domain });
     case "no-runner": return t("queue.wait.no-runner");
@@ -19,7 +20,7 @@ export function waitText(wait: Wait): string {
     case "paused-workspace": return t("queue.wait.paused-workspace");
     case "paused-task": return t("queue.wait.paused-task");
     case "unready": return t(`queue.wait.unready.${wait.problem}`, { name: wait.name });
-    case "backoff": return t("queue.wait.backoff", { time: dateTime(wait.until), tries: wait.tries });
+    case "backoff": return t(wait.cause && wait.cause !== "budget" && wait.cause !== "conflict" ? `queue.wait.backoff.${wait.cause}` : "queue.wait.backoff", { time: dateTime(wait.until), tries: wait.tries });
   }
 }
 

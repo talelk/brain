@@ -1,9 +1,9 @@
-import type { ApprovalState, AttemptEventBody, BrainToolResponse, JobOffer, JsonValue, OfferTool, ToolOutcome } from "@brain/contracts";
+import type { ApprovalState, AttemptEventBody, BrainToolResponse, JobOffer, JsonValue, OfferTool, ReportedOutcome } from "@brain/contracts";
 import { schemaProblem } from "@brain/contracts/validate";
 import { isJsonObject } from "../engines/json-reply";
 import { boundedToolText } from "../engines/tool-calls";
 import { type GovernorClient, isLeaseLost } from "../governor-client";
-import type { Launcher } from "../launcher-client";
+import { LauncherRefusal, type Launcher } from "../launcher-client";
 import type { Yields } from "../engines/yields";
 import { type ApprovalVerdict, type ApprovalWait, waitForApproval } from "./approval";
 import { runScriptTool, type ToolRunResult } from "./script";
@@ -15,9 +15,11 @@ import { runScriptTool, type ToolRunResult } from "./script";
  * - a Brain-run tool is carried out by the Governor.
  * A `read` call runs at once. A `write` or `privileged` call is first asked for: approved, it runs; pending, the runner waits a minute for a
  * person, then runs it, or tells the agent why not. Still pending, an engine that yields ends there, and so does it after a question to a
- * person; any other is told that the call is held, and finishes its session.
+ * person; any other is told that the call is held, and finishes its session. The Governor may answer a call itself, from its record. A call
+ * with an effect whose end cannot be told (a timeout, a lost sandbox) is reported `unknown`, and its report reaches the Governor before the
+ * agent reads the answer.
  */
-export interface CallResult { readonly outcome: ToolOutcome; readonly output: JsonValue }
+export interface CallResult { readonly outcome: ReportedOutcome; readonly output: JsonValue }
 
 export interface ToolCallsDeps {
   readonly offer: JobOffer;
@@ -29,6 +31,8 @@ export interface ToolCallsDeps {
   readonly syncState: () => Promise<void>;
   /** After a call with an effect has its result on record: what it changed is saved. */
   readonly saved: () => Promise<void>;
+  /** Delivers the events reported so far. */
+  readonly delivered: () => Promise<void>;
   /** A secret was leased: it is removed from whatever leaves the attempt from here on. */
   readonly leased: (value: string) => void;
   /** The commits the attempt's working copy stands on, by project: sent with every call, so the Governor knows them before the attempt ends. */
@@ -48,7 +52,10 @@ export interface ToolCallsDeps {
 }
 
 const failed = (error: string): CallResult => ({ outcome: "failed", output: { error } });
-const ran = (result: ToolRunResult): CallResult => ({ outcome: result.ok ? "succeeded" : "failed", output: result.output });
+const UNKNOWN_NOTE = "Whether this happened is not known. Do not make it again and do not look for another way: Brain finds out. Say in your answer that its outcome is unknown.";
+const unknownResult = (output: JsonValue): CallResult => ({ outcome: "unknown", output: { ...(isJsonObject(output) ? output : { error: output }), unknown: true, note: UNKNOWN_NOTE } });
+/** A call that ran: a result it cannot tell the end of is unknown for a call with an effect, and a failure of a read. */
+const ran = (result: ToolRunResult, effect: OfferTool["effect"] = "read"): CallResult => (result.unknown && effect !== "read" ? unknownResult(result.output) : { outcome: result.ok ? "succeeded" : "failed", output: result.output });
 const NOT_DONE = "The call was not made. Do not repeat it and do not look for another way to do the same thing.";
 
 export class ToolCalls {
@@ -83,17 +90,23 @@ export class ToolCalls {
       result = problem ? failed(`The input does not fit the tool's inputs: ${problem}`) : tool.runs === "brain" ? await this.brain(tool, callId, input) : tool.effect === "read" ? ran(await this.perform(tool, callId, input, signal)) : await this.withApproval(tool, callId, input, signal);
     } catch (error) {
       if (isLeaseLost(error)) this.deps.leaseLost();
-      result = failed(`The call could not be carried out: ${error instanceof Error ? error.message.slice(0, 300) : "unknown error"}`);
+      const said = `The call could not be carried out: ${error instanceof Error ? error.message.slice(0, 300) : "unknown error"}`;
+      // A Brain-run call with an effect whose answer never came back may have been carried out.
+      result = tool.runs === "brain" && tool.effect !== "read" && !isLeaseLost(error) ? unknownResult({ error: said }) : failed(said);
     }
     // A call the session ends on while it waits for approval has no end yet: nothing is reported, and it stays open for the person.
     if (result.outcome === "held" && this.deps.yields?.atOnce) return boundedToolText(result.output);
     if (tool.name === "task.create" && result.outcome === "succeeded") this.subtasks = true;
     emit({ kind: "tool.result", callId, outcome: result.outcome, output: result.output });
-    if (tool.effect !== "read" && !this.deps.yields?.atOnce) await this.deps.saved();
+    if (tool.effect !== "read") {
+      // The end of an effect is on record before the agent goes on from it: a runner lost from here on loses no answer.
+      await this.deps.delivered();
+      if (!this.deps.yields?.atOnce) await this.deps.saved();
+    }
     return boundedToolText(result.output);
   }
 
-  /** The one approved call of an `act` attempt: run exactly as it was approved, with the call id it was asked under. */
+  /** The one call of an `act` attempt, run exactly as the offer gives it: an approved one, one made again, or a tool's check. */
   async act(act: NonNullable<JobOffer["act"]>): Promise<CallResult> {
     const { offer, emit, client } = this.deps;
     const tool = offer.tools.find((candidate) => candidate.name === act.tool);
@@ -101,22 +114,27 @@ export class ToolCalls {
     let result: CallResult;
     try {
       const problem = tool ? this.inputProblem(tool, act.input) : `the offer does not carry tool ${act.tool}`;
-      // The approval is read once more at the last moment: a change is never made on an approval that is no longer current.
-      const state: ApprovalState | undefined = problem ? undefined : (await client.approval(offer.attemptId, act.approvalId, { fence: offer.fence })).state;
-      if (problem || !tool) result = failed(`The approved call cannot be run: ${problem}`);
-      else if (state !== "approved") result = failed(`The approval of this call is ${state}, so nothing was run.`);
+      // The approval is read once more at the last moment: a change is never made on an approval that is no longer current. Only a read, a tool's check, needs none.
+      const state: ApprovalState | undefined = problem || !act.approvalId ? undefined : (await client.approval(offer.attemptId, act.approvalId, { fence: offer.fence })).state;
+      if (problem || !tool) result = failed(`The call cannot be run: ${problem}`);
+      else if (act.approvalId ? state !== "approved" : tool.effect !== "read") result = failed(act.approvalId ? `The approval of this call is ${state}, so nothing was run.` : "A call with an effect needs its approval, so nothing was run.");
       else if (tool.runs === "brain") result = this.brainAnswer(await client.brainTool(offer.attemptId, { fence: offer.fence, callId: act.callId, tool: tool.name, input: act.input, baseCommits: this.deps.baseCommits(), stateCommits: this.deps.stateCommits() }));
-      else result = ran(await this.perform(tool, act.callId, act.input, this.deps.signal));
+      else {
+        // Reported before it runs, so that the record knows a runner that is lost came to the call.
+        await this.deps.delivered();
+        result = ran(await this.perform(tool, act.callId, act.input, this.deps.signal, act.operationId), tool.effect);
+      }
     } catch (error) {
       if (isLeaseLost(error)) this.deps.leaseLost();
-      result = failed(`The approved call could not be carried out: ${error instanceof Error ? error.message.slice(0, 300) : "unknown error"}`);
+      result = failed(`The call could not be carried out: ${error instanceof Error ? error.message.slice(0, 300) : "unknown error"}`);
     }
     emit({ kind: "tool.result", callId: act.callId, outcome: result.outcome, output: result.output });
+    await this.deps.delivered();
     return result;
   }
 
   /** Runs a script tool or a host command now. */
-  private async perform(tool: OfferTool, callId: string, input: JsonValue, signal: AbortSignal): Promise<ToolRunResult> {
+  private async perform(tool: OfferTool, callId: string, input: JsonValue, signal: AbortSignal, operationId?: string): Promise<ToolRunResult> {
     const { offer, client, launcher } = this.deps;
     if (tool.hostCommand !== undefined) {
       if (!launcher) return { ok: false, output: { error: "Host commands need the launcher on this runner, and it has none. The command was not run." } };
@@ -124,14 +142,18 @@ export class ToolCalls {
       const args = Object.fromEntries(Object.entries(isJsonObject(input) ? input : {}).map(([name, value]) => [name, typeof value === "string" ? value : JSON.stringify(value)]));
       try {
         const done = await launcher.hostCommand(tool.hostCommand, args, tool.effect === "read" ? "read" : "privileged", callId, signal);
-        if (done.timedOut) return { ok: false, output: { error: "the command ran longer than its timeout and was stopped", output: done.stdout } };
-        return done.exitCode === 0 ? { ok: true, output: done.stdout.trim() } : { ok: false, output: { error: `the command ended with exit code ${done.exitCode}`, output: done.stdout, stderr: done.stderr } };
+        if (done.timedOut) return { ok: false, unknown: true, output: { error: "the command ran longer than its timeout and was stopped", output: done.stdout } };
+        if (done.exitCode === 0) return { ok: true, output: done.stdout.trim() };
+        return { ok: false, ...(done.exitCode < 0 || done.exitCode >= 128 ? { unknown: true as const } : {}), output: { error: `the command ended with exit code ${done.exitCode}`, output: done.stdout, stderr: done.stderr } };
       } catch (error) {
-        return { ok: false, output: { error: error instanceof Error ? error.message.slice(0, 500) : "the launcher refused the command" } };
+        const said = error instanceof Error ? error.message.slice(0, 500) : "the launcher refused the command";
+        // A refusal ran nothing, except one that says the call already ran; a failure on the way may have run it.
+        const refused = error instanceof LauncherRefusal && error.status !== 409;
+        return { ok: false, ...(refused ? {} : { unknown: true as const }), output: { error: said } };
       }
     }
     return runScriptTool({
-      attemptId: offer.attemptId, attemptDir: this.deps.attemptDir, tool, callId, input, launcher, unsandboxedForTests: this.deps.unsandboxedForTests, signal,
+      attemptId: offer.attemptId, attemptDir: this.deps.attemptDir, tool, callId, input, launcher, unsandboxedForTests: this.deps.unsandboxedForTests, signal, operationId,
       blob: (ref) => client.blob(ref),
       secret: async (name) => { const { value } = await client.secret(offer.attemptId, { fence: offer.fence, name, use: { tool: tool.name } }); this.deps.leased(value); return value; },
     });
@@ -154,10 +176,11 @@ export class ToolCalls {
     const { offer, client } = this.deps;
     await this.deps.syncState();
     const asked = await client.toolCall(offer.attemptId, { fence: offer.fence, callId, tool: tool.name, input, baseCommits: this.deps.baseCommits(), stateCommits: this.deps.stateCommits() });
+    if (asked.answered) return asked.answered;
     const verdict: ApprovalVerdict = asked.state === "approved" ? { state: "approved" }
       : asked.state === "pending" && asked.approvalId ? await this.wait(asked.approvalId, signal)
       : { state: "rejected", reason: asked.reason ?? (asked.state === "expired" ? "the approval expired without a decision" : "the call was rejected") };
-    return verdict.state === "approved" ? ran(await this.perform(tool, callId, input, signal)) : this.notApproved(verdict, asked.approvalId);
+    return verdict.state === "approved" ? ran(await this.perform(tool, callId, input, signal, asked.operationId), tool.effect) : this.notApproved(verdict, asked.approvalId);
   }
 
   private brainAnswer(answer: BrainToolResponse): CallResult {
@@ -170,6 +193,8 @@ export class ToolCalls {
       return { outcome: "succeeded", output: answer.output };
     }
     if (answer.state === "failed") return failed(answer.error);
+    if (answer.state === "unknown") return unknownResult({ error: answer.error });
+    if (answer.state === "answered") return { outcome: answer.outcome, output: answer.output };
     if (answer.state === "rejected") return { outcome: "rejected", output: { status: "rejected", reason: answer.reason, note: NOT_DONE } };
     return this.notApproved({ state: "held" }, answer.approvalId);
   }

@@ -159,7 +159,8 @@ export function ToolForm(props: { name: string; initial: ToolFile; isNew: boolea
   const scripted = (): boolean => tool.runs === undefined && tool.host_command === undefined && tool.mcp === undefined;
   const [script, setScript, scriptError] = useFileText(() => paths.script(props.name), "#!/bin/sh\nset -eu\n\n# The call's input arrives as JSON on standard input; print the result as JSON.\n", props.isNew || !scripted());
   const write = useWrite(props.onSaved);
-  const file = (): ToolFile => ({ ...unwrap(tool), inputs: fromRows(inputs()) });
+  /** A read tool changes nothing: what it would say of an unknown call is left out of its file. */
+  const file = (): ToolFile => ({ ...unwrap(tool), ...(tool.effect === "read" ? { idempotent: undefined, check: undefined, compensate: undefined } : {}), inputs: fromRows(inputs()) });
   const save = (): void => { const text = script(); if (scripted() && text === undefined) return; void write.run([{ path: paths.tool(props.name), content: toolToml(file()) }, ...(scripted() ? [{ path: paths.script(props.name), content: text ?? "" }] : [])], `${props.isNew ? "Add" : "Change"} the tool ${props.name}`); };
   return (
     <form onSubmit={(event) => { event.preventDefault(); save(); }}>
@@ -174,6 +175,15 @@ export function ToolForm(props: { name: string; initial: ToolFile; isNew: boolea
       <Show when={tool.mcp === undefined}>
         <Group title={t("tool.inputs")} text={t("tool.inputs.text")}>
           <InputRows label={t("tool.inputs")} rows={inputs()} onChange={setInputs} readOnly={props.readOnly} />
+        </Group>
+      </Show>
+      <Show when={tool.runs !== "brain" && tool.effect !== "read"}>
+        <Group title={t("tool.unknown")} text={t("tool.unknown.text")}>
+          <Show when={tool.host_command === undefined}><Switch label={t("tool.idempotent")} description={t("tool.idempotent.help")} checked={tool.idempotent === true} onCheckedChange={(on) => setTool("idempotent", on || undefined)} disabled={props.readOnly} /></Show>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <TextInput size="md" label={t("tool.check")} description={t("tool.check.help")} value={tool.check ?? ""} onInput={(event) => setTool("check", event.currentTarget.value.trim() || undefined)} disabled={props.readOnly} />
+            <TextInput size="md" label={t("tool.compensate")} description={t("tool.compensate.help")} value={tool.compensate ?? ""} onInput={(event) => setTool("compensate", event.currentTarget.value.trim() || undefined)} disabled={props.readOnly} />
+          </div>
         </Group>
       </Show>
       <Show when={tool.runs === undefined}>

@@ -148,7 +148,7 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
     const tools = new ToolCalls({
       offer, client, launcher: cfg.launcher, attemptDir, emit: counted, signal: abort.signal, unsandboxedForTests: cfg.unsandboxedForTests === true, yields, suspends,
       // Before a call with an effect: a save point, and the diff uploaded, so the Governor has both for the call. After it, another.
-      syncState: async () => { await save?.sync(); }, saved: async () => { await save?.keep(); }, leased: (value) => { hidden.push(value); },
+      syncState: async () => { await save?.sync(); }, saved: async () => { await save?.keep(); }, delivered: () => spool.drain().catch(() => undefined), leased: (value) => { hidden.push(value); },
       baseCommits: () => copy?.baseCommits ?? {}, stateCommits: () => save?.states ?? {}, leaseLost: () => { spool.discard(); stop("lease"); },
       ...(cfg.approval ? { approval: cfg.approval } : {}),
     });
@@ -157,7 +157,8 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
     emit({ kind: "status", phase: "setup", detail: offer.projects.length > 0 ? `preparing the working copy of ${offer.projects.map((project) => project.name).join(", ")}` : "preparing the attempt" });
     const inherited = offer.inheritedStates.map((state, index) => ({ label: state.attemptId === attemptId || state.attemptId === offer.resume?.from ? "the saved work of this task" : `the changes of prerequisite ${index + 1} of ${offer.inheritedStates.length}`, ...state }));
     copy = await prepareWorkingCopy({
-      stateDir: cfg.stateDir, workspaceId: offer.workspaceId, attemptDir, projects: offer.projects, inherited, attemptId, store: offer.store, signal: setting,
+      // An agent that edits files resolves a conflict itself, when it does the task's work.
+      stateDir: cfg.stateDir, workspaceId: offer.workspaceId, attemptDir, projects: offer.projects, inherited, attemptId, store: offer.store, signal: setting, resolve: offer.kind === "work" && offer.agent.native === "all",
       credential: async (project) => { const { value } = await client.secret(attemptId, { fence, name: project.credential!, use: { project: project.name } }); hidden.push(value); return value; },
     });
 
@@ -264,12 +265,14 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
       const offered = offer.tools.filter((tool) => offer.agent.tools.includes(tool.name));
       const commandEnv = modelCommands(offer) ? { BRAIN_MODEL_URL: `${model.baseUrl}/commands`, BRAIN_MODEL_TOKEN: model.token, BRAIN_MODEL_NAME: model.name, BRAIN_MODEL_API: picked.route?.provider ?? "openai-compatible" } : undefined;
       const places = { ...(seesFiles ? { work: paths.work } : {}), ...(workspace ? { workspace } : {}), ...(seesFiles && offer.skills.length > 0 ? { skills: `${paths.work}/.workspace/skills` } : {}), out: paths.out };
+      const conflicts = copy && copy.conflicts.length > 0 ? `\n\n# Resolve these first\nThe changes of the tasks you wait for conflict in these files, which hold conflict markers (lines starting <<<<<<<, ======= and >>>>>>>). Resolve every one before anything else, keeping what each side meant, and leave no marker:\n${copy.conflicts.slice(0, 100).map((path) => `- ${paths.work}/${path}`).join("\n")}` : "";
+      if (conflicts) emit({ kind: "status", phase: "setup", detail: `the changes this task starts from conflict in ${copy!.conflicts.slice(0, 20).join(", ")}: the agent resolves them first` });
       const setupFailed = setupNotes.length > 0 ? `\n\n# Setup did not finish\n${setupNotes.join("\n")}\nDependencies may be missing; run what you need yourself, or say so in your result if you cannot.` : "";
       const resumed: EngineResume | undefined = reopened && offer.resume && restored
-        ? { sessionFile: `${paths.state}/${reopened.file}`, calls: offer.resume.calls, note: resumeNote(offer, places, restored) + setupFailed, ...(offer.resume.from === attemptId ? { used: offer.resume.usage } : {}) } : undefined;
+        ? { sessionFile: `${paths.state}/${reopened.file}`, calls: offer.resume.calls, note: resumeNote(offer, places, restored) + setupFailed + conflicts, ...(offer.resume.from === attemptId ? { used: offer.resume.usage } : {}), ...(offer.resume.compact ? { compact: true } : {}) } : undefined;
       const spec: EngineSessionSpec = {
         attemptId, instructions: prompt + toolNameNote(offered), model, native: offer.agent.native, outDir: paths.out, stateDir: paths.state, ...(commandEnv ? { commandEnv } : {}), ...(resumed ? { resume: resumed } : {}),
-        task: composeTask(offer, places, reviewed, reviewedFiles, restored) + setupFailed,
+        task: composeTask(offer, places, reviewed, reviewedFiles, restored) + setupFailed + conflicts,
         ...(seesFiles ? { workDir: paths.work } : {}),
         tools: offered.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema, effect: tool.effect })),
         // One session is one slice of the work: the runner's time for it, or less where the goal limits its active time.
@@ -320,11 +323,11 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
     const asked = !cause && !session && offer.kind !== "act" ? yields.reason : undefined;
     if (!asked) await save?.keep();
     const failure: AttemptFailure = cause === "stopped" ? { reason: "stopped", detail: "the attempt was stopped", infrastructure: false }
-      : error instanceof SetupError ? { reason: "setup", detail: error.message.slice(0, 1000), infrastructure: error.infrastructure }
-      : isLeaseLost(error) || cause === "lease" ? { reason: "runner", detail: "the lease on the attempt was lost", infrastructure: true }
+      : error instanceof SetupError ? { reason: "setup", detail: error.message.slice(0, 1000), infrastructure: error.infrastructure, ...(error.conflict ? { cause: "conflict" as const } : error.infrastructure ? { cause: "setup" as const } : {}) }
+      : isLeaseLost(error) || cause === "lease" ? { reason: "runner", cause: "runner-lost", detail: "the lease on the attempt was lost", infrastructure: true }
       : engineFailure(error instanceof Error ? error.message : "the runner failed");
     ended = asked ? { outcome: "held", result: "", yield: { reason: asked } }
-      : { outcome: "failed", result: "", failure: failure.reason === "engine" ? { reason: "runner", detail: failure.detail, infrastructure: true } : failure };
+      : { outcome: "failed", result: "", failure: failure.reason === "engine" ? { reason: "runner", cause: "endpoint", detail: failure.detail, infrastructure: true } : failure };
   } finally {
     if (engine instanceof SandboxedEngine) await engine.close();
     // Nothing is still reading the attempt's folders when its end is reported and they are removed.
@@ -335,6 +338,8 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
     // An attempt whose lease is gone belongs to someone else now: nothing more is said about it.
     if (abort.signal.aborted && abort.signal.reason === ("lease" satisfies AbortCause)) return;
     await spool.drain().catch(() => undefined);
+    // A call whose end the Governor has not heard of is not completed over: the lease runs out and the Governor holds it as unknown.
+    if (spool.undelivered) return;
     const result = redacted(ended.result, hidden) as string;
     const output = ended.output === undefined ? undefined : redacted(ended.output, hidden);
     const receipt = { attemptId, fence, snapshotDigest: offer.snapshotDigest, resultDigest: resultDigest(result, output ?? null) };

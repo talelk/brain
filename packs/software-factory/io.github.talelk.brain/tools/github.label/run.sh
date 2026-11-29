@@ -8,8 +8,8 @@ exec python3 -I -c '
 
 import json, os, re, subprocess, sys, tempfile
 
-def fail(why):
-    print(json.dumps({"error": why}))
+def fail(why, unsure=False):
+    print(json.dumps({"error": why, **({"unknown": True} if unsure else {})}))
     sys.exit(2)
 
 try:
@@ -47,8 +47,9 @@ def api(method, path, body=None):
             data = json.dumps(body)
         cmd += ["--", "https://api.github.com/repos/" + repo + path]
         r = subprocess.run(cmd, input=data, capture_output=True, text=True)
+        # Exit codes 5 to 7: the name did not resolve or nothing answered, so nothing was sent. A change sent with no answer back may have been made.
         if r.returncode != 0:
-            fail("the request failed (curl exit %d): %s" % (r.returncode, r.stderr[:200].replace("\n", " ").strip() or "no detail"))
+            fail("the request failed (curl exit %d): %s" % (r.returncode, r.stderr[:200].replace("\n", " ").strip() or "no detail"), method != "GET" and r.returncode not in (5, 6, 7))
         status = int(r.stdout.strip() or 0)
         try:
             with open(out) as handle:
@@ -57,10 +58,10 @@ def api(method, path, body=None):
             parsed = None
         return status, parsed
 
-def need(status, parsed, ok=(200, 201)):
+def need(status, parsed, ok=(200, 201), changes=False):
     if status not in ok:
         message = parsed.get("message") if isinstance(parsed, dict) else None
-        fail("GitHub answered %d%s" % (status, ": " + str(message)[:200] if message else ""))
+        fail("GitHub answered %d%s" % (status, ": " + str(message)[:200] if message else ""), changes and (status == 408 or status >= 500))
     return parsed
 
 def cut(text, n=8000):
@@ -84,9 +85,12 @@ from urllib.parse import quote
 for name in remove:
     s, parsed = api("DELETE", "/issues/%d/labels/%s" % (number, quote(name, safe="")))
     if s != 404:
-        need(s, parsed)
+        need(s, parsed, changes=True)
 if add:
-    need(*api("POST", "/issues/%d/labels" % number, {"labels": add}))
-labels = need(*api("GET", "/issues/%d/labels?per_page=100" % number))
+    need(*api("POST", "/issues/%d/labels" % number, {"labels": add}), changes=True)
+s, parsed = api("GET", "/issues/%d/labels?per_page=100" % number)
+if s != 200:
+    fail("the labels were changed, but GitHub answered %d when asked for them" % s, True)
+labels = parsed
 print(json.dumps({"labels": [l["name"] for l in labels]}))
 '

@@ -159,14 +159,21 @@ describe("what the next run is offered to go on from", () => {
     // An effect call with no end, and a read call with none.
     await send(first, { kind: "tool.call", callId: "call-2", tool: "deploy.restart", effect: "privileged", input: { container: "db" }, engineCallId: "tc-2" }, { kind: "tool.call", callId: "call-3", tool: "task.note", effect: "read", input: { text: "unfinished" }, engineCallId: "tc-3" });
     await send(first, { kind: "usage", inputTokens: 500, outputTokens: 40, cachedInputTokens: 60, microUsd: 900 });
+    // The effect was asked for and approved before the runner was lost.
+    await driver.fetch(at(first, "tool-call"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fence: first.fence, callId: "call-2", tool: "deploy.restart", input: { container: "db" } }) });
+    for (const approval of (await member.query("approvals.list", { workspaceId, state: "pending" })).approvals) await member.command("approval.decide", { workspaceId, approvalId: approval.id, decision: "approve", subjectDigest: approval.subjectDigest });
     lose();
     expect(payload(first.attemptId)["lost"]).toMatchObject({ tokens: 600, microUsd: 900 });
+    // Whether it happened is not known: the work goes on once a person says.
+    expect(await driver.claim()).toBeNull();
+    const held = (await member.query("tasks.list", { workspaceId, state: "needs_you" })).tasks.find((task) => task.needs?.kind === "reconcile");
+    await member.command("task.check", { workspaceId, taskId: held?.id ?? "", pass: true, findings: "" });
     const second = await claim();
     const resume = second.resume;
     expect(resume).toMatchObject({ from: first.attemptId, seq: 1, engine: "fixture", session: saved.session, outputs: saved.outputs, usage: USED });
     expect(resume?.calls).toEqual([
       { engineCallId: "tc-1", tool: "task.note", input: { text: "seen" }, state: "succeeded", output: { id: "1" } },
-      { engineCallId: "tc-2", tool: "deploy.restart", input: { container: "db" }, state: "unknown", output: null },
+      { engineCallId: "tc-2", tool: "deploy.restart", input: { container: "db" }, state: "succeeded", output: { reconciled: expect.objectContaining({ happened: true, by: "person" }) as JsonValue } },
     ]);
     expect(second.inheritedStates).toEqual([{ attemptId: first.attemptId, commits: { shop: sha("b") } }]);
     expect(resume?.handoff).toContain("deploy.restart");

@@ -15,6 +15,14 @@ export interface Launcher {
   openEngine(request: EngineSandboxRequest): Promise<EngineChannel>;
 }
 
+/** The launcher refused a request before it ran anything (a 4xx answer). Any other failure of a run may have come after it started. */
+export class LauncherRefusal extends Error {
+  constructor(message: string, readonly status: number) { super(message); this.name = "LauncherRefusal"; }
+}
+
+/** What a failed answer of the launcher is: a refusal, or a failure it met while running what was asked. */
+const refused = (status: number, message: string): Error => (status >= 400 && status < 500 ? new LauncherRefusal(message, status) : new Error(message));
+
 /**
  * Client for the launcher's Unix-socket HTTP API. The scoped token is read from the file beside the socket unless
  * BRAIN_LAUNCHER_TOKEN is set.
@@ -72,14 +80,14 @@ export class LauncherClient implements Launcher {
 
   async runTool(run: ToolRun, signal?: AbortSignal): Promise<CommandResult> {
     const answer = await this.call("POST", "/v1/tool-runs", run, run.timeoutMs + 60_000, signal);
-    if (answer.status !== 200) throw new Error(`the tool sandbox could not run (${answer.status}): ${String(answer.json["error"] ?? "")}`);
+    if (answer.status !== 200) throw refused(answer.status, `the tool sandbox could not run (${answer.status}): ${String(answer.json["error"] ?? "")}`);
     return LauncherClient.result(answer.json);
   }
 
   async hostCommand(command: string, args: Readonly<Record<string, string>>, allow: "read" | "privileged", invocationId: string, signal?: AbortSignal): Promise<CommandResult> {
     // The operator's own timeout of a command is at most ten minutes; the answer is waited for a little longer than that.
     const answer = await this.call("POST", "/v1/host-commands/run", { command, args, allow, invocationId }, 630_000, signal);
-    if (answer.status !== 200) throw new Error(String(answer.json["error"] ?? `host command refused (${answer.status})`));
+    if (answer.status !== 200) throw refused(answer.status, String(answer.json["error"] ?? `host command refused (${answer.status})`));
     return LauncherClient.result(answer.json);
   }
 

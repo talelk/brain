@@ -2,7 +2,7 @@ import { modelsOf } from "../workspace/platform";
 import {
   ATTEMPT_COMPLETED_EVENT, BrainError, hmacSha256Hex, isDigest, MAX_ATTEMPTS, receiptShapeProblem, receiptSignatureOk, resultDigest, RUNNER_REQUESTS, RUNNER_ROUTES, secretName,
   type AckResponse, type ApprovalPollResponse, type ArtifactUploadResponse, type AttemptFailure, type ClaimResponse, type CompleteResponse, type EventsResponse, type JsonValue, type LeaseResponse, type ModelTokenResponse,
-  type Effect, type RunReceipt, type SavePoint, type SecretResponse, type ToolCallResponse, type UnknownCallOutput,
+  type ReportedOutcome, type RunReceipt, type SavePoint, type SecretResponse, type ToolCallResponse,
 } from "@brain/contracts";
 import type { Context } from "hono";
 import { timingSafeEqual } from "node:crypto";
@@ -11,7 +11,8 @@ import { tx } from "../db";
 import type { Gov } from "../dispatch";
 import { log } from "../log";
 import { append, markChanged, SYSTEM } from "../events";
-import { backoffMs } from "../tasks/decide";
+import { recoveryOf } from "../tasks/decide";
+import { advanceReconcile, callOf, endCalls, isExecuting, isIdempotent, openTwin, operationIdOf, reported, type CallRow } from "../tasks/reconcile";
 import { withLimit } from "./limits";
 import { attemptEnded, closeAttempt, settle } from "../tasks/orchestrator";
 import { attemptOf, payloadOf, queueAttempt, setState, taskOf, type AttemptRow } from "../tasks/store";
@@ -74,37 +75,51 @@ export function attemptOfModelToken(gov: Gov, token: string): AttemptRow | undef
   return attempt?.state === "running" && attempt.fence === Number(attemptFence) ? attempt : undefined;
 }
 
+/** Records how a runner says a call ended. The Governor knows better of a call it is carrying out itself. */
+function runnerResult(gov: Gov, callId: string, outcome: ReportedOutcome, output: JsonValue): void {
+  const call = callOf(gov.db, callId);
+  if (!call || isExecuting(call)) return;
+  const said = reported(call.effect, outcome, output);
+  finishCall(gov, callId, said.outcome, said.output);
+}
+
 /** The last event of an attempt the Governor holds; 0 for none. */
 const lastSeq = (gov: Gov, attemptId: string): number => (gov.db.prepare("SELECT COALESCE(MAX(seq), 0) AS seq FROM attempt_events WHERE attempt_id=?").get(attemptId) as { seq: number }).seq;
 
 /**
- * Takes an attempt back from its runner, which is refused from then on, and puts it in the queue again (its next offer moves the fence); after
- * `MAX_ATTEMPTS` tries in all it fails. An `act` attempt that had started and whose call does more than read is not put back: whether the
- * call happened is not known, so it fails and the call is recorded as unknown. One whose offer was never acknowledged ran nothing.
+ * Takes an attempt back from its runner, which is refused from then on, and puts it in the queue again as `recoveryOf` says for a lost
+ * runner (its next offer moves the fence); tried too often, it fails. An `act` that had started and runs a call with an effect on the runner
+ * is not put back: it fails, its call is unknown, and settling it is a matter of its own (tasks/reconcile.ts). A call Brain carries out
+ * itself runs once however often it is asked, so its `act` is put back.
  */
 export function releaseAttempt(gov: Gov, attemptId: string, why: string): void {
   const { db } = gov;
   const attempt = attemptOf(db, attemptId);
-  const failure: AttemptFailure = { reason: "runner", detail: why, infrastructure: true };
+  const failure: AttemptFailure = { reason: "runner", cause: "runner-lost", detail: why, infrastructure: true };
   noteLost(gov, attempt, attempt.lease_expires_at_ms === null ? gov.clock.nowMs() : Math.min(gov.clock.nowMs(), attempt.lease_expires_at_ms - LEASE_MS));
-  const act = payloadOf(attempt).act;
-  const call = act ? db.prepare("SELECT effect FROM tool_calls WHERE id=?").get(act.callId) as { effect: Effect } : undefined;
-  const cut = attempt.state === "running" && call !== undefined && call.effect !== "read";
-  if (cut || attempt.tries + 1 >= MAX_ATTEMPTS) {
+  const payload = payloadOf(attempt);
+  const act = payload.act;
+  const call = act ? callOf(db, act.callId) : undefined;
+  const effect = act ? manifestOf(gov, taskOf(db, attempt.task_id).snapshot_digest).tools[act.tool] : undefined;
+  const cut = attempt.state === "running" && call !== undefined && call.effect !== "read" && effect?.runs !== "brain";
+  const saved = payload.savepoint?.seq;
+  const losses = payload.recovery?.losses ?? 0;
+  const recovery = recoveryOf("runner-lost", attempt, { infrastructure: true, savedSince: (saved ?? 0) > (payload.recovery?.savepoint ?? 0), losses });
+  if (cut || recovery.action !== "retry") {
     closeAttempt(gov, attempt, "failed", cut ? failure : { ...failure, limit: { name: "attempts", value: MAX_ATTEMPTS, used: attempt.tries + 1 } });
-    if (act) {
-      const output: UnknownCallOutput | { error: string } = cut ? { unknown: true, error: `Whether this call happened is not known: its runner was lost while it ran. ${why}.` } : { error: `The call was not made: ${why}.` };
-      finishCall(gov, act.callId, "failed", { ...output });
-    }
     return attemptEnded(gov, attempt.id);
   }
-  db.prepare("UPDATE attempts SET state='queued', runner_id=NULL, tries=tries+1, available_at_ms=?, offer_expires_at_ms=NULL, lease_expires_at_ms=NULL WHERE id=?").run(gov.clock.nowMs() + backoffMs(attempt.tries + 1), attempt.id);
+  const next = { ...payload.recovery, cause: "runner-lost" as const, losses: losses + 1, ...(saved === undefined ? {} : { savepoint: saved }) };
+  db.prepare("UPDATE attempts SET state='queued', runner_id=NULL, tries=?, available_at_ms=?, offer_expires_at_ms=NULL, lease_expires_at_ms=NULL, payload_json=json_set(payload_json, '$.recovery', json(?)) WHERE id=?")
+    .run(recovery.tries, gov.clock.nowMs() + recovery.delayMs, JSON.stringify(next), attempt.id);
   // Nothing is held for an attempt that waits to be claimed again: it reserves anew then.
   db.prepare("UPDATE usage SET reserved_micro_usd=0 WHERE attempt_id=?").run(attempt.id);
   expireApprovals(gov, { attemptId: attempt.id }, why);
-  append(db, { type: "attempt.requeued", workspaceId: attempt.workspace_id, subject: `attempt:${attempt.id}`, payload: { taskId: attempt.task_id, why, tries: attempt.tries + 1 }, actor: SYSTEM });
+  endCalls(gov, attempt, why, "released");
+  append(db, { type: "attempt.requeued", workspaceId: attempt.workspace_id, subject: `attempt:${attempt.id}`, payload: { taskId: attempt.task_id, why, tries: recovery.tries }, actor: SYSTEM });
   const task = taskOf(db, attempt.task_id);
   if (attempt.kind === "work" && (task.state === "running" || task.state === "needs_you")) setState(gov, task, "ready");
+  advanceReconcile(gov, taskOf(db, attempt.task_id));
   settle(gov, attempt.workspace_id);
 }
 
@@ -213,7 +228,7 @@ export function registerAttempts(governor: Governor): void {
         }
         // A call the runner ran itself (a `read` tool, or one approved at once) is recorded from what it reports.
         if (event.kind === "tool.call") openCall(gov, attempt, event.callId, event);
-        else if (event.kind === "tool.result") finishCall(gov, callRowId(attempt, event.callId), event.outcome, event.output);
+        else if (event.kind === "tool.result") runnerResult(gov, callRowId(attempt, event.callId), event.outcome, event.output);
         else if (event.kind === "savepoint") { const { kind: _kind, ...point } = event; noteSavepoint(gov, attempt, seq, point as SavePoint); }
       }
       markChanged(db, attempt.workspace_id);
@@ -249,7 +264,8 @@ export function registerAttempts(governor: Governor): void {
     const problem = schemaProblem(tool.input_schema, input.input);
     if (problem) throw new BrainError("INVALID_INPUT", `The input of ${input.tool} is not valid: ${problem}`);
     const decision = tx(db, () => authorizeCall(gov, attempt, { callId: input.callId, tool: input.tool, effect: tool.effect, input: input.input }));
-    return c.json({ callId: input.callId, state: decision.state, ...(decision.approvalId ? { approvalId: decision.approvalId } : {}), ...(decision.reason ? { reason: decision.reason } : {}) } satisfies ToolCallResponse);
+    const runs = !decision.answered && (decision.state === "approved" || decision.state === "pending") && tool.effect !== "read";
+    return c.json({ callId: input.callId, state: decision.state, ...(decision.approvalId ? { approvalId: decision.approvalId } : {}), ...(decision.reason ? { reason: decision.reason } : {}), ...(decision.answered ? { answered: decision.answered } : {}), ...(runs ? { operationId: operationIdOf(db, decision.rowId) } : {}) } satisfies ToolCallResponse);
   });
 
   app.get(RUNNER_ROUTES.approval, (c) => {
@@ -258,6 +274,11 @@ export function registerAttempts(governor: Governor): void {
     const approvalId = c.req.param("approvalId");
     const row = db.prepare("SELECT state, reason FROM approvals WHERE id=? AND (attempt_id=? OR ?)").get(approvalId, attempt.id, payloadOf(attempt).act?.approvalId === approvalId ? 1 : 0) as { state: ApprovalPollResponse["state"]; reason: string | null } | undefined;
     if (!row) throw new BrainError("NOT_FOUND", "Approval not found");
+    // Approved, but an identical call has become unknown meanwhile: it is not made until that one is settled.
+    const call = row.state === "approved" ? db.prepare("SELECT * FROM tool_calls WHERE approval_id=?").get(approvalId) as CallRow | undefined : undefined;
+    if (call && openTwin(db, call.task_id, call.tool, call.input_digest, call.id) && !isIdempotent(gov, taskOf(db, call.task_id), call.tool)) {
+      return c.json({ state: "rejected", reason: "An identical call was made and whether it happened is not known yet" } satisfies ApprovalPollResponse);
+    }
     return c.json({ state: row.state, ...(row.reason ? { reason: row.reason } : {}) } satisfies ApprovalPollResponse);
   });
 
@@ -276,7 +297,7 @@ export function registerAttempts(governor: Governor): void {
     const manifest = manifestOf(gov, taskOf(db, attempt.task_id).snapshot_digest);
     // Only a secret a tool of this agent declares, or the credential of a project.
     const allowed = "tool" in input.use
-      ? manifest.agents[attempt.agent]?.tools.includes(input.use.tool) && manifest.tools[input.use.tool]?.secrets.includes(input.name)
+      ? (manifest.agents[attempt.agent]?.tools.includes(input.use.tool) || payloadOf(attempt).act?.tool === input.use.tool) && manifest.tools[input.use.tool]?.secrets.includes(input.name)
       : manifest.projects.some((project) => {
         const credential = credentialOf(manifest, project);
         return "project" in input.use && project.name === input.use.project && credential !== undefined && secretName(credential) === input.name;
@@ -331,7 +352,7 @@ export function registerAttempts(governor: Governor): void {
       // An `act` attempt ends with how its one call went, also when the call failed.
       const acted = payloadOf(attempt).act;
       const report = acted && output !== null && typeof output === "object" && !Array.isArray(output) ? (output as { outcome?: unknown; output?: JsonValue }) : undefined;
-      if (acted && (report?.outcome === "succeeded" || report?.outcome === "failed" || report?.outcome === "rejected")) finishCall(gov, acted.callId, report.outcome, report.output ?? null);
+      if (acted && (report?.outcome === "succeeded" || report?.outcome === "failed" || report?.outcome === "rejected" || report?.outcome === "unknown")) runnerResult(gov, acted.callId, report.outcome, report.output ?? null);
       // A call still waiting for a person stays open only when the attempt ended `held` for it; anything else unfinished did not happen.
       if (input.outcome === "held") db.prepare("UPDATE tool_calls SET outcome='held' WHERE attempt_id=? AND outcome='pending' AND approval_id IN (SELECT id FROM approvals WHERE state IN ('pending','approved'))").run(attempt.id);
       else expireApprovals(gov, { attemptId: attempt.id }, "The attempt ended before a person decided");
@@ -339,7 +360,8 @@ export function registerAttempts(governor: Governor): void {
       for (const held of db.prepare("SELECT c.id, c.tool, c.input_json, c.approval_id FROM tool_calls c JOIN approvals p ON p.id = c.approval_id WHERE c.attempt_id=? AND c.outcome='held' AND p.state='approved'").all(attempt.id) as Array<{ id: string; tool: string; input_json: string; approval_id: string }>) {
         queueAttempt(gov, { task, kind: "act", agent: attempt.agent, payload: { act: { callId: held.id, approvalId: held.approval_id, tool: held.tool, input: JSON.parse(held.input_json) as JsonValue } } });
       }
-      db.prepare("UPDATE tool_calls SET outcome='failed', output_json=?, finished_at_ms=? WHERE attempt_id=? AND outcome='pending'").run(JSON.stringify({ error: "The attempt ended before the call finished" }), now, attempt.id);
+      // What is still unfinished is unknown when it may have happened (a lost report), and did not happen otherwise.
+      endCalls(gov, attempt, "The attempt ended before the call finished", "completed");
       append(db, {
         type: ATTEMPT_COMPLETED_EVENT, workspaceId: attempt.workspace_id, subject: `attempt:${attempt.id}`,
         payload: { taskId: task.id, outcome: input.outcome, runnerId, receipt: signed as unknown as JsonValue, signature, usage: input.usage }, actor: { kind: "runner", id: runnerId },

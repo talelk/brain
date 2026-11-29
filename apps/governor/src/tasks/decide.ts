@@ -1,4 +1,4 @@
-import { MAX_ATTEMPTS, parseRef, RETRY_DELAYS_MS, parseWhen, renderTemplate, type AttemptFailure, type JsonValue, type Ref, type TaskNeed, type TaskState } from "@brain/contracts";
+import { MAX_ATTEMPTS, MAX_SLICES, parseRef, RETRY_DELAYS_MS, parseWhen, renderTemplate, type FailureCause, type JsonValue, type Ref, type TaskNeed, type TaskState } from "@brain/contracts";
 
 /**
  * The decisions of orchestration (docs/architecture.md section 5) as pure functions over plain data: what a waiting task becomes, what
@@ -89,14 +89,70 @@ export function missingMemory(requires: readonly string[], names: readonly strin
   });
 }
 
-// --- attempts that fail ---
+// --- attempts that fail (docs/model.md, "Recovering from a failure") ---
 
 /** How long a retry waits (`RETRY_DELAYS_MS`: 5 s, 20 s, 80 s, then minutes, then an hour). */
 export const backoffMs = (tries: number): number => RETRY_DELAYS_MS[Math.min(Math.max(0, tries - 1), RETRY_DELAYS_MS.length - 1)] as number;
-/** An attempt that failed for an infrastructure reason is tried again until it has been tried `MAX_ATTEMPTS` times in all; `tries` counts the retries already made. */
-export function retryOf(failure: Pick<AttemptFailure, "infrastructure"> | null, tries: number): { readonly retry: true; readonly tries: number; readonly delayMs: number } | { readonly retry: false } {
-  if (!failure?.infrastructure || tries + 1 >= MAX_ATTEMPTS) return { retry: false };
-  return { retry: true, tries: tries + 1, delayMs: backoffMs(tries + 1) };
+/** The most times the work is asked for an answer in the JSON Brain asks for before a person looks. */
+export const ANSWER_TRIES = 3;
+/** The longest wait a provider's Retry-After is taken at its word. */
+const LONGEST_WAIT_MS = 86_400_000;
+
+/** What the record says of an attempt that failed, beyond its cause. */
+export interface RecoveryHistory {
+  /** Whether nothing about the task or the agent caused it. */
+  readonly infrastructure: boolean;
+  /** For `rate-limit`: the wait the model's provider asked for. */
+  readonly retryAfterMs?: number | undefined;
+  /** For a lost runner: whether the work was saved again since the failure before, and how often a runner has been lost under it. */
+  readonly savedSince?: boolean;
+  readonly losses?: number;
+  /** How many tries of this work ended in an answer that was not the JSON asked for, before this one. */
+  readonly badAnswers?: number;
+  /** Whether this work was already sent on once with its conversation compacted. */
+  readonly compacted?: boolean;
+}
+
+/**
+ * How work recovers from a failed attempt. `retry`: it is tried again after `delayMs` (with the conversation compacted when `compact`).
+ * `wait`: it is queued at once and held by the queue until it may go on; no try is used. `person`: another run would not help, a person looks.
+ * `fail`: the task fails (`spent`: because it was tried as many times as allowed). `tries` is the count the next attempt carries.
+ */
+export type Recovery =
+  | { readonly action: "retry"; readonly delayMs: number; readonly countsAsTry: true; readonly tries: number; readonly compact?: true }
+  | { readonly action: "wait"; readonly delayMs: 0; readonly countsAsTry: false; readonly tries: number }
+  | { readonly action: "person"; readonly delayMs: 0; readonly countsAsTry: false; readonly tries: number; readonly why: "bad-answer" | "conflict" }
+  | { readonly action: "fail"; readonly delayMs: 0; readonly countsAsTry: false; readonly tries: number; readonly spent?: true };
+
+const stop = (tries: number, spent?: true): Recovery => ({ action: "fail", delayMs: 0, countsAsTry: false, tries, ...(spent ? { spent } : {}) });
+/** Tries the work again, unless it has been tried `MAX_ATTEMPTS` times in all; `tries` counts the retries already made. */
+const again = (tries: number, delayMs: (next: number) => number, compact?: true): Recovery =>
+  tries + 1 >= MAX_ATTEMPTS ? stop(tries, true) : { action: "retry", delayMs: delayMs(tries + 1), countsAsTry: true, tries: tries + 1, ...(compact ? { compact } : {}) };
+
+/**
+ * The one table of recovery: each kind of failure its own way. A cause nobody named is tried again when it was the infrastructure's and
+ * fails otherwise (an agent that used up its limit, a refused setup, an engine's own failure). Calls whose outcome is unknown are settled
+ * apart, before any of this goes on (tasks/reconcile.ts).
+ */
+export function recoveryOf(cause: FailureCause | undefined, attempt: { readonly tries: number }, history: RecoveryHistory): Recovery {
+  const { tries } = attempt;
+  switch (cause) {
+    // A daily cap or a limit of the goal: nothing went wrong, so it waits for room and is no new try.
+    case "budget": return { action: "wait", delayMs: 0, countsAsTry: false, tries };
+    // The first retry is at once, and work that was saved again since the last loss starts counting afresh: it moves, however often it is cut.
+    case "runner-lost": {
+      if ((history.losses ?? 0) + 1 >= MAX_SLICES) return stop(tries, true);
+      return again(history.savedSince ? 0 : tries, (next) => (next === 1 ? 0 : backoffMs(next - 1)));
+    }
+    case "rate-limit": return again(tries, (next) => Math.max(Math.min(history.retryAfterMs ?? 0, LONGEST_WAIT_MS), backoffMs(next)));
+    case "overflow": return history.compacted ? stop(tries) : again(tries, () => 0, true);
+    case "bad-answer": {
+      const tried = (history.badAnswers ?? 0) + 1;
+      return tried < ANSWER_TRIES ? again(tries, () => backoffMs(tried)) : { action: "person", delayMs: 0, countsAsTry: false, tries, why: "bad-answer" };
+    }
+    case "conflict": return { action: "person", delayMs: 0, countsAsTry: false, tries, why: "conflict" };
+    default: return history.infrastructure ? again(tries, backoffMs) : stop(tries);
+  }
 }
 
 // --- after the work ---
@@ -207,12 +263,17 @@ export function afterCheck(task: Pick<StepSettings, "maxRounds" | "targetScore" 
   return task.round < task.maxRounds ? { next: "again", round: task.round + 1 } : { next: "needs", need: { kind: "check", findings: verdict.findings } };
 }
 
-/** What follows a person's `task.check`. A person's pass is final; their findings start another round, whatever the round count. */
+/**
+ * What follows a person's `task.check`. A person's pass is final; their findings start another round, whatever the round count. About an
+ * unknown call, `pass` says that it happened.
+ */
 export function afterPersonCheck(task: { readonly round: number; readonly needs: TaskNeed | null }, input: { readonly pass: boolean; readonly keep?: string | undefined }):
   | { readonly next: "done"; readonly attemptId?: string }
   | { readonly next: "again"; readonly round: number }
+  | { readonly next: "reconciled"; readonly callId: string; readonly happened: boolean }
   | { readonly refused: string } {
   const need = task.needs;
+  if (need?.kind === "reconcile") return { next: "reconciled", callId: need.callId, happened: input.pass };
   if (need?.kind !== "check" && need?.kind !== "sign-off" && need?.kind !== "judge") return { refused: "This task is not waiting for a check" };
   if (!input.pass) return { next: "again", round: task.round + 1 };
   if (need.kind !== "judge") return { next: "done" };

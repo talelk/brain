@@ -300,6 +300,29 @@ describe("a Pi session that is compacted", () => {
     expect(next.gov.brainCalls).toEqual([]);
   });
 
+  it("is compacted when it is reopened because it outgrew the model's window, and goes on", async () => {
+    const lost = await runnerWorld({ engines: ["pi"] });
+    // Long enough to compact, and never past the share of the window that makes Pi compact by itself.
+    const refused = await compactingGateway([steps[0]!, steps[1]!, { fail: async () => undefined }], "never asked");
+    const offer = lost.gov.offer({ agent: { engines: ["pi"] }, tools: [lost.gov.tool("task.note", tool)], model: model(refused.baseUrl), task: { goal: "FIRST-TASK-TEXT" } });
+    await lost.runner.runOnce();
+    expect(refused.summaries()).toBe(0);
+    const point = lost.gov.eventsOf(offer.attemptId, "savepoint").at(-1)!;
+    const second = await compactingGateway([{ say: "Finished after compacting." }], "SUMMARY-ON-RESUME");
+    const next = await runnerWorld({ engines: ["pi"] });
+    for (const [digest, bytes] of lost.gov.blobs) next.gov.blobs.set(digest, bytes);
+    const again = next.gov.offer({
+      agent: { engines: ["pi"] }, tools: [next.gov.tool("task.note", tool)], model: model(second.baseUrl), task: { goal: "FIRST-TASK-TEXT" },
+      resume: { from: offer.attemptId, seq: 1, at: 0, engine: "pi", engineVersion: point.engineVersion!, session: point.session!, outputs: point.outputs!, usage: point.usage, handoff: "two notes were written", calls: [], compact: true },
+    });
+    await next.runner.runOnce();
+    expect(second.summaries()).toBeGreaterThan(0);
+    expect(next.gov.completions.get(again.attemptId)).toMatchObject({ outcome: "succeeded", result: "Finished after compacting." });
+    expect(next.gov.eventsOf(again.attemptId, "text").map((event) => event.text).join("\n")).not.toContain("could not be compacted");
+    const compacted = next.gov.eventsOf(again.attemptId, "savepoint").at(-1)?.session;
+    expect(new TextDecoder().decode(next.gov.blobs.get(compacted!.digest))).toContain("SUMMARY-ON-RESUME");
+  });
+
   it("reports no compaction when the summary could not be written", async () => {
     const failing = await compactingGateway(steps, undefined);
     const dir = tempDir("pi-state");

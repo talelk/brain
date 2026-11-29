@@ -23,10 +23,12 @@ import { registerGithub } from "./integrations/github";
 import { registerOutbox } from "./integrations/outbox";
 import { registerMemory } from "./memory/memory";
 import { registerTasks } from "./tasks/handlers";
+import { reconcileAtStart } from "./tasks/startup";
 import { registerInsights } from "./tasks/insights";
 import { registerOverview } from "./tasks/overview";
 import { registerTriggers } from "./tasks/triggers";
 import { registerApprovals } from "./trust/approvals";
+import { registerLookups } from "./tools/lookup";
 import { registerRetention } from "./trust/retention";
 import { fileResponse, readableLink, readArtifact } from "./trust/artifacts";
 import { readCapped } from "./body-limit";
@@ -238,7 +240,7 @@ export async function createGovernor(options: GovernorOptions): Promise<Governor
   });
 
   // Each module registers its commands, queries, routes and timers here, before the web app's catch-all route below.
-  for (const register of [registerAuth, registerUsers, registerTokens, registerWorkspace, registerPacks, registerTrust, registerUsage, registerApprovals, registerRetention, registerMemory, registerTriggers, registerTasks, registerOverview, registerInsights, registerRunners, registerAttempts, registerGateway, registerGithub, registerOutbox, registerHealth]) register(governor);
+  for (const register of [registerAuth, registerUsers, registerTokens, registerWorkspace, registerPacks, registerTrust, registerUsage, registerApprovals, registerRetention, registerMemory, registerTriggers, registerTasks, registerOverview, registerInsights, registerRunners, registerAttempts, registerGateway, registerGithub, registerOutbox, registerHealth, registerLookups]) register(governor);
   governor.every(15 * 60_000, () => void checkpoint(gov));
 
   ensureAuditKey(gov);
@@ -248,6 +250,8 @@ export async function createGovernor(options: GovernorOptions): Promise<Governor
   await reconcile(gov);
   // Runners kept their attempts while the Governor was away: each gets a fresh lease before anything is taken back.
   renewLeases(gov);
+  // Calls Brain was carrying out when it stopped are unknown now, and what is unknown goes on being settled.
+  reconcileAtStart(gov);
   log("info", "governor.ready", { dataDir, baseUrl });
 
   // The built web app, when it is there; any other path is a page of it.

@@ -18,7 +18,7 @@ const workOf = "task_id=? AND kind='work' AND candidate IS ? AND round=?";
 function slices(db: Db, attempt: AttemptRow): { before: AttemptRow | undefined; count: number } {
   const rows = db.prepare(`SELECT * FROM attempts WHERE ${workOf} AND rowid <= (SELECT rowid FROM attempts WHERE id=?) ORDER BY rowid DESC`)
     .all(attempt.task_id, attempt.candidate, attempt.round, attempt.id) as AttemptRow[];
-  const given = rows.findIndex((row) => gaveUp(failureOf(row)));
+  const given = rows.findIndex((row) => gaveUp(failureOf(row), payloadOf(row).retried === true));
   const cut = (given < 0 ? rows : rows.slice(0, given)).filter((row) => payloadOf(row).yield?.reason === "slice");
   return { before: cut[1], count: cut.length };
 }

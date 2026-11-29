@@ -1,5 +1,7 @@
 description = "Adds and removes labels on one GitHub issue or pull request, as the workspace's `github` credential. The call stops until a person approves exactly this change, which can take minutes: wait for the answer and do not send it again. If the answer says the call is held, declined or refused, nothing changed. A label to add must already exist in the repository. Removing a label the issue does not carry is not an error. Returns {\"labels\": [\"<the issue's labels now>\"]}, or {\"error\": \"<why>\"}."
 effect = "write"
+# Adding a label an issue has, or removing one it has not, changes nothing, so an unsettled call may be made again.
+idempotent = true
 timeout_seconds = 40
 needs = ["bash", "python3", "curl"]
 network = ["api.github.com"]

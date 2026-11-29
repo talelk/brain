@@ -3,12 +3,10 @@ import type { Task, ToolCall } from "@brain/contracts";
 import { t, tn } from "../i18n";
 import { dateTime } from "../lib/format";
 
-/** Whether a call was started and its end is not known: its runner was lost while it ran. */
-export const isUnknown = (call: ToolCall): boolean => call.outcome === "failed" && call.output !== null && typeof call.output === "object" && !Array.isArray(call.output) && (call.output as { unknown?: unknown }).unknown === true;
-
-/** Says on the Task page that a call may or may not have happened, so that a person looks before anyone makes it again. */
+/** Says on the Task page that calls may or may not have happened and Brain is settling them; the one asked of a person has its own card. */
 export function UnknownCalls(props: { task: Task }): JSX.Element {
-  const calls = (): ToolCall[] => props.task.toolCalls.filter(isUnknown);
+  const asked = (): string | undefined => (props.task.needs?.kind === "reconcile" ? props.task.needs.callId : undefined);
+  const calls = (): ToolCall[] => props.task.toolCalls.filter((call) => call.unknown === true && call.id !== asked());
   return (
     <Show when={calls().length > 0}>
       <div class="mb-6 rounded-xl border border-[var(--needs-line)] bg-needs-soft px-4 py-3" role="note" data-testid="unknown-calls">

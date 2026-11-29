@@ -18,7 +18,7 @@ const PI_NATIVE: NativeToolNames = { none: [], read: ["read", "grep", "find", "l
 const PROVIDER = "brain";
 
 type PiSession = {
-  dispose: () => void; abort: () => Promise<void>; abortRetry: () => void; prompt: (text: string) => Promise<void>; steer: (text: string) => Promise<unknown>;
+  dispose: () => void; abort: () => Promise<void>; abortRetry: () => void; compact: () => Promise<unknown>; prompt: (text: string) => Promise<void>; steer: (text: string) => Promise<unknown>;
   getSessionStats: () => { assistantMessages: number; tokens: { input: number; output: number; cacheRead: number; total: number }; cost: number };
   subscribe: (listener: (event: SessionEvent) => void) => void;
   agent: { onPayload?: (payload: unknown, model: unknown) => Promise<unknown> | unknown; prepareNextTurnWithContext?: (turn: unknown, signal?: AbortSignal) => Promise<unknown> | unknown };
@@ -124,6 +124,21 @@ export class PiEngine implements EngineAdapter {
   }
 
   private push(event: EngineEvent): void { this.stream.push(event); }
+
+  /** Compacts a reopened conversation that outgrew the model's window; one that cannot be compacted gives way to a new session from the record. */
+  private async compactOrStartAnew(spec: EngineSessionSpec): Promise<void> {
+    try {
+      await this.session!.compact();
+    } catch (error) {
+      this.push({ kind: "text", channel: "diagnostic", text: `The saved session could not be compacted (${error instanceof Error ? error.message.slice(0, 200) : "unknown error"}): a new one starts from the record.` });
+      this.session!.dispose();
+      const { resume: _resume, ...anew } = spec;
+      this.reopened = false;
+      this.session = await this.openSession(anew);
+      // The new session counts on from what the attempt had used.
+      this.countFrom(spec.resume!.used);
+    }
+  }
 
   /** The saved conversation with its open calls answered, or undefined, said in the events, when Pi cannot go on from it. */
   private reopen(spec: EngineSessionSpec, open: () => PiSessionFile): PiSessionFile | undefined {
@@ -315,8 +330,9 @@ export class PiEngine implements EngineAdapter {
       if (spec.resume) this.countFrom(spec.resume.used);
       // What a reopened conversation holds already is no turn of this run: the first look at the limits counts on from it.
       this.tokensAtLastCheck = this.usage().total;
+      if (this.reopened && spec.resume!.compact) await this.compactOrStartAnew(spec);
       // The instructions are the session's system prompt already; sending them again as the first message would send them every turn.
-      await this.session.prompt(this.reopened ? spec.resume!.note : spec.task);
+      await this.session!.prompt(this.reopened ? spec.resume!.note : spec.task);
       // What was used is reported whether or not the attempt succeeded: a stopped attempt spent its tokens too.
       this.reportUsage();
       if (this.failure) throw new Error(this.failure.detail);

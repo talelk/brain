@@ -5,13 +5,15 @@ import { openPullRequest, pullRequestChange } from "../integrations/pull-request
 import { postTeams } from "../integrations/teams";
 import { proposeMemory, searchMemory } from "../memory/memory";
 import { capProblem } from "../tasks/budget";
-import { settle } from "../tasks/orchestrator";
+import { continueAfter, settle } from "../tasks/orchestrator";
+import { callOf, isExecuting, markUnknown } from "../tasks/reconcile";
+import { running } from "./running";
 import { insertTask, taskOf, type AttemptRow, type TaskRow } from "../tasks/store";
 import { assertSameCall, authorizeCall, callRowId, finishCall, openCall, type PullRequestChange } from "../trust/approvals";
-import { getWorkspace, manifestOf } from "../workspace/store";
+import { getWorkspace, manifestOf, type Committed } from "../workspace/store";
 import { applyFix, commitFix, planFix, WorkspaceChanged, type FixPlan } from "./fix";
 import { runPlatform } from "./platform";
-import { ToolRefusal } from "./schema";
+import { ToolRefusal, UnknownOutcome } from "./schema";
 import { errorFields, log } from "../log";
 import { schemaProblem } from "@brain/contracts/validate";
 
@@ -88,8 +90,10 @@ export function runBrainTool(gov: Gov, attempt: AttemptRow, request: Omit<BrainT
   const same = (): void => assertSameCall(gov, rowId, request);
   tx(db, same);
   const answered = (outcome: ToolOutcome, output: JsonValue): BrainToolResponse => {
-    const error = (output as { error?: unknown } | null)?.error;
+    const { error, unknown, replayed, refused } = (output ?? {}) as { error?: unknown; unknown?: unknown; replayed?: unknown; refused?: unknown };
+    if (replayed !== undefined || refused !== undefined) return { state: "answered", outcome, output };
     if (outcome === "succeeded") return { state: "done", output };
+    if (outcome === "failed" && unknown === true) return { state: "unknown", error: typeof error === "string" ? error : "Whether this call happened is not known" };
     return outcome === "failed" ? { state: "failed", error: typeof error === "string" ? error : "The call failed" } : { state: "rejected", reason: typeof error === "string" ? error : "The call did not happen" };
   };
   const finish = (outcome: "succeeded" | "failed", output: JsonValue): BrainToolResponse => {
@@ -116,9 +120,14 @@ export function runBrainTool(gov: Gov, attempt: AttemptRow, request: Omit<BrainT
     const first = tx(db, (): BrainToolResponse | { change: PullRequestChange } => {
       // Looked at again: another request under this id may have been recorded while the fix was planned.
       same();
-      const known = db.prepare("SELECT outcome, output_json, approval_id FROM tool_calls WHERE id=?").get(rowId) as { outcome: ToolOutcome | "pending"; output_json: string | null; approval_id: string | null } | undefined;
+      const known = callOf(db, rowId);
       // A call the Governor already carried out is answered as it was; a runner that reported the call as held has not been answered yet.
       if (known && known.outcome !== "pending" && known.outcome !== "held") return answered(known.outcome, JSON.parse(known.output_json ?? "null") as JsonValue);
+      // Recorded as being carried out, and not by this Governor any more: it was cut off, and it is never made again unasked.
+      if (known && isExecuting(known) && !running.has(db, rowId)) {
+        markUnknown(gov, rowId, "Brain stopped while it carried it out.");
+        return { state: "unknown", error: "Whether this call happened is not known: Brain stopped while it carried it out." };
+      }
       // Asked before: the approval stands for the input and the state it was asked with.
       const asked = known !== undefined && known.approval_id !== null;
       try {
@@ -126,10 +135,16 @@ export function runBrainTool(gov: Gov, attempt: AttemptRow, request: Omit<BrainT
         if (problem) throw new ToolRefusal(`The input of ${request.tool} is not valid: ${problem}`);
         const change = !asked && request.tool === "git.open-pr" ? pullRequestChange(gov, attempt, task, input["project"] as string, request.baseCommits, request.stateCommits) : fix ?? {};
         const decision = authorizeCall(gov, attempt, { callId: request.callId, tool: request.tool, effect: tool.effect, input: request.input, ...change });
+        if (decision.answered) return { state: "answered", ...decision.answered };
         if (decision.state === "pending") return { state: "pending", approvalId: decision.approvalId as string };
         if (decision.state !== "approved") return { state: "rejected", reason: decision.reason ?? "The call was not approved" };
         // What is opened is what was approved: the state and the commit of the subject, whoever asks again and whenever.
-        if (request.tool === "git.open-pr" || request.tool === "message.send" || request.tool === "workspace.fix") return { change: { patchDigest: decision.subject?.patchDigest, stateCommit: decision.subject?.stateCommit, baseCommit: decision.subject?.baseCommit } };
+        if (request.tool === "git.open-pr" || request.tool === "message.send" || request.tool === "workspace.fix") {
+          // Said before it is carried out: should Brain stop now, the record knows the call may have happened.
+          db.prepare("UPDATE tool_calls SET output_json=? WHERE id=? AND outcome IN ('pending','held')").run(JSON.stringify({ executing: gov.clock.nowMs() }), rowId);
+          running.add(db, rowId);
+          return { change: { patchDigest: decision.subject?.patchDigest, stateCommit: decision.subject?.stateCommit, baseCommit: decision.subject?.baseCommit } };
+        }
         // In a transaction of its own inside this one: a tool that fails half-way leaves nothing behind.
         return finish("succeeded", tx(db, () => runNow(gov, attempt, task, request.tool, input)));
       } catch (e) {
@@ -138,24 +153,37 @@ export function runBrainTool(gov: Gov, attempt: AttemptRow, request: Omit<BrainT
       }
     });
     if (!("change" in first)) return first;
+    /** Records the end of a call Brain carried out. The attempt may have ended meanwhile: its task then goes on from here. */
+    const ended = (work: () => BrainToolResponse): BrainToolResponse => tx(db, () => {
+      running.delete(db, rowId);
+      const response = work();
+      if (!db.prepare("SELECT 1 FROM attempts WHERE id=? AND state IN ('offered','running')").get(attempt.id)) continueAfter(gov, task.id);
+      return response;
+    });
+    let committed: Committed | undefined;
     try {
       if (request.tool === "workspace.fix") {
-        const committed = await commitFix(gov, task, request.input, first.change.baseCommit);
-        return tx(db, () => finish("succeeded", applyFix(gov, attempt, task, committed)));
+        committed = await commitFix(gov, task, request.input, first.change.baseCommit);
+        const applied = committed;
+        return ended(() => finish("succeeded", applyFix(gov, attempt, task, applied)));
       }
       const output = await runOutside(gov, attempt, task, request.tool, input, first.change);
-      return tx(db, () => finish("succeeded", output));
+      return ended(() => finish("succeeded", output));
     } catch (e) {
-      return tx(db, () => {
+      return ended(() => {
         // The agent that runs next reads the files as they are now, and is told to propose its fix again from them.
         if (e instanceof WorkspaceChanged) db.prepare("UPDATE tasks SET snapshot_digest=? WHERE id=?").run(getWorkspace(db, task.workspace_id).snapshotDigest, task.id);
-        return finish("failed", { error: words(e) });
+        // A fix whose commit is made is not undone by a failure to record it: whether it holds is looked up.
+        const uncertain = e instanceof UnknownOutcome || committed !== undefined;
+        return finish("failed", uncertain ? { unknown: true, error: `Whether this call happened is not known: ${words(e)}` } : { error: words(e) });
       });
+    } finally {
+      running.delete(db, rowId);
     }
   };
   // The same call asked twice at once is carried out once.
   const key = `${rowId}\n${request.tool}\n${domainDigest("brain:tool-input:v1", request.input)}`;
-  const running = inFlight.get(key) ?? run().finally(() => inFlight.delete(key));
-  inFlight.set(key, running);
-  return running;
+  const shared = inFlight.get(key) ?? run().finally(() => inFlight.delete(key));
+  inFlight.set(key, shared);
+  return shared;
 }

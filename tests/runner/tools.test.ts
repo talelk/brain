@@ -13,7 +13,7 @@ const SCHEMA = { type: "object", properties: { container: { type: "string" }, li
 
 describe("tool input validation", () => {
   const tool = { name: "host.logs", inputSchema: SCHEMA } as unknown as OfferTool;
-  const calls = new ToolCalls({ offer: {} as JobOffer, client: {} as never, launcher: undefined, attemptDir: "", emit: () => undefined, syncState: async () => undefined, saved: async () => undefined, leased: () => undefined, baseCommits: () => ({}), stateCommits: () => ({}), leaseLost: () => undefined, unsandboxedForTests: false, signal: new AbortController().signal });
+  const calls = new ToolCalls({ offer: {} as JobOffer, client: {} as never, launcher: undefined, attemptDir: "", emit: () => undefined, syncState: async () => undefined, saved: async () => undefined, delivered: async () => undefined, leased: () => undefined, baseCommits: () => ({}), stateCommits: () => ({}), leaseLost: () => undefined, unsandboxedForTests: false, signal: new AbortController().signal });
 
   it("accepts an input that fits the tool's inputs", () => {
     expect(calls.inputProblem(tool, { container: "web", lines: 100, mode: "fast", tags: ["a"] })).toBeUndefined();
@@ -77,7 +77,12 @@ describe("script tools", () => {
     // A value with a newline and a quote reads differently inside a JSON string: it is removed there too.
     const multiline = scriptResult({ exitCode: 0, stdout: JSON.stringify({ key: "line one\n\"two\"" }), stderr: "", timedOut: false }, ['line one\n"two"']);
     expect(multiline).toEqual({ ok: true, output: { key: "[redacted]" } });
-    expect(run(-1, "", "", true)).toEqual({ ok: false, output: { error: "the tool ran longer than its timeout and was stopped" } });
+    // A run cut short, killed, or whose tool says it cannot tell, is unknown; one that never ran, or failed, is not.
+    expect(run(-1, "", "", true)).toEqual({ ok: false, unknown: true, output: { error: "the tool ran longer than its timeout and was stopped" } });
+    expect(run(137, "")).toMatchObject({ ok: false, unknown: true });
+    expect(run(-1, "")).toMatchObject({ ok: false, unknown: true });
+    expect(run(2, '{"error": "no answer", "unknown": true}')).toEqual({ ok: false, unknown: true, output: { error: "no answer" } });
+    expect(run(127, "")).not.toHaveProperty("unknown");
   });
 
   it("leases a tool's declared secrets for the call, passes them as environment variables and keeps them out of the record", async () => {

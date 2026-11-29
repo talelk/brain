@@ -39,6 +39,8 @@ export class FakeGovernor {
   /** The digest of every blob the runner asked for, in order. */
   readonly blobFetches: string[] = [];
   readonly secrets: Record<string, string> = {};
+  /** While set, no event can be delivered. */
+  eventsDown = false;
   /** Attempts the next heartbeat tells the runner to stop. */
   stop: string[] = [];
   /** Attempts whose fence has moved: every request about them answers LEASE_LOST. */
@@ -153,6 +155,7 @@ export class FakeGovernor {
       case "ack": this.acks.set(attemptId, json<{ engine: string }>().engine); return answer(200, { ...lease, lastSeq: Math.max(0, ...(this.events.get(attemptId) ?? []).map((event) => event.seq)) });
       case "renew": return answer(200, lease);
       case "events": {
+        if (this.eventsDown) return answer(500, { error: { code: "INTERNAL", message: "no" } });
         const { events } = json<{ events: AttemptEvent[] }>();
         const stored = this.events.get(attemptId) ?? [];
         this.events.set(attemptId, [...stored, ...events.filter((event) => !stored.some((known) => known.seq === event.seq))]);

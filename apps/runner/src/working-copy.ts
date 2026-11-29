@@ -12,8 +12,9 @@ import { touchMirror } from "./cache";
  * file or an argv. An attempt gets its own clone of each project at the base commit (`work/<project>`).
  *
  * The state commits the attempt starts from (the tasks it waits for, and its own earlier attempt: docs/architecture.md, section 8) are fetched
- * from the git store into the mirror and merged into the working copy, in the order the offer gives them; a conflict fails the attempt with the
- * paths. What the agent then changes is the attempt's. Its **state commit** is the tree of the whole working copy with the base commit and the
+ * from the git store into the mirror and merged into the working copy, in the order the offer gives them (one that a later one already holds
+ * is left to it). A conflict is left in the files, markers and all, for an agent that edits them to resolve first; for any other it fails the
+ * attempt with the paths. What the agent then changes is the attempt's. Its **state commit** is the tree of the whole working copy with the base commit and the
  * inherited commits as parents, pushed to the store so the next attempt, on any runner, starts from it; there is one only for a project whose
  * tree differs from its base commit's. Beside it goes a **diff** of the tree against the base commit, for people to read; it never rebuilds work.
  *
@@ -24,7 +25,8 @@ import { touchMirror } from "./cache";
 
 /** A failure of an attempt's setup. `infrastructure` is true when nothing about the task caused it (the repository could not be reached). */
 export class SetupError extends Error {
-  constructor(message: string, readonly infrastructure = false) { super(message); this.name = "SetupError"; }
+  /** `conflict`: the changes the attempt starts from do not merge. */
+  constructor(message: string, readonly infrastructure = false, readonly conflict = false) { super(message); this.name = "SetupError"; }
 }
 
 const MAX_DIFF_BYTES = 8 * 1024 * 1024;
@@ -81,6 +83,8 @@ export interface WorkingCopy {
   trees(signal?: AbortSignal): Promise<string>;
   /** What differs from each project's base commit, one `<status> <project>/<path>` line each (`git diff --name-status`). */
   changed(signal?: AbortSignal): Promise<string[]>;
+  /** The files, as `<project>/<path>`, left with conflict markers by merging what the attempt starts from. */
+  readonly conflicts: readonly string[];
 }
 
 export interface WorkingCopyRequest {
@@ -96,6 +100,8 @@ export interface WorkingCopyRequest {
   readonly store: { readonly url: string; readonly token: string; readonly goalId: string } | undefined;
   /** The state commits the attempt starts from, in the order to merge them: those of the tasks it waits for, then its own earlier attempt's. */
   readonly inherited: ReadonlyArray<{ readonly label: string; readonly attemptId: string; readonly commits: Readonly<Record<string, string>> }>;
+  /** Whether a conflict is left in the files for the agent to resolve; otherwise it fails the attempt. */
+  readonly resolve?: boolean;
   readonly signal?: AbortSignal;
 }
 
@@ -160,15 +166,37 @@ async function fetchStates(request: WorkingCopyRequest, project: OfferProject, m
   });
 }
 
-/** Merges the inherited state commits of a project into its working copy, in order; throws with the conflicting paths when one does not fit. */
-async function mergeStates(request: WorkingCopyRequest, copy: Checkout, commits: readonly string[]): Promise<void> {
+/** The commits that no later one of the list already holds: a state commit holds the ones it was made on, resolved as it resolved them. */
+async function newest(copy: Checkout, commits: readonly string[], signal: AbortSignal | undefined): Promise<string[]> {
+  const kept: string[] = [];
+  for (const [at, commit] of commits.entries()) {
+    let held = false;
+    for (const later of commits.slice(at + 1)) held ||= (await git(["-C", copy.dir, "merge-base", "--is-ancestor", commit, later], { signal })).ok;
+    if (!held) kept.push(commit);
+  }
+  return kept;
+}
+
+/**
+ * Merges the inherited state commits of a project into its working copy, in order. A conflict is committed with its markers, and its files
+ * named, when the agent is to resolve it; otherwise it throws with the conflicting paths.
+ */
+async function mergeStates(request: WorkingCopyRequest, copy: Checkout, commits: readonly string[]): Promise<string[]> {
   const { signal } = request;
-  for (const commit of commits) {
+  const conflicts = new Set<string>();
+  for (const commit of await newest(copy, commits, signal)) {
     const merged = await git(["-C", copy.dir, ...IDENTITY, "merge", "--quiet", "--no-edit", "--no-verify", commit], { signal });
     if (merged.ok) continue;
     const unmerged = pathsOf((await git(["-C", copy.dir, "diff", "--name-only", "--diff-filter=U"], { signal })).text);
-    throw new SetupError(`the changes of the tasks this one waits for do not merge in project ${copy.name}: ${unmerged.length > 0 ? `conflict in ${unmerged.slice(0, 20).join(", ")}` : merged.stderr.slice(-300)}`);
+    const failed = (): SetupError => new SetupError(`the changes of the tasks this one waits for do not merge in project ${copy.name}: ${unmerged.length > 0 ? `conflict in ${unmerged.slice(0, 20).join(", ")}` : merged.stderr.slice(-300)}`, false, unmerged.length > 0);
+    if (!request.resolve || unmerged.length === 0) throw failed();
+    // The merge is concluded with its markers in the files, so that the changes after it merge too and every save point holds them.
+    const staged = await git(["-C", copy.dir, "add", "--all"], { signal });
+    const made = staged.ok ? await git(["-C", copy.dir, ...IDENTITY, "commit", "--quiet", "--no-edit", "--no-verify"], { signal }) : staged;
+    if (!made.ok) throw failed();
+    for (const path of unmerged) conflicts.add(`${copy.name}/${path}`);
   }
+  return [...conflicts];
 }
 
 async function checkout(request: WorkingCopyRequest, project: OfferProject, mirror: string, base: string): Promise<Checkout> {
@@ -225,11 +253,13 @@ export async function prepareWorkingCopy(request: WorkingCopyRequest): Promise<W
     inherited.set(project.name, await fetchStates(request, project, mirror));
     copies.push(await checkout(request, project, mirror, base));
   }
-  for (const copy of copies) await mergeStates(request, copy, inherited.get(copy.name) ?? []);
+  const conflicts: string[] = [];
+  for (const copy of copies) conflicts.push(...await mergeStates(request, copy, inherited.get(copy.name) ?? []));
   /** The state commit of each project at the tree last pushed: asking again for an unchanged tree makes no new commit. */
   const pushedAt = new Map<string, { tree: string; commit: string }>();
   return {
     root,
+    conflicts,
     baseCommits: Object.fromEntries(copies.map((copy) => [copy.name, copy.base])),
     diff: async (signal) => {
       const parts: Buffer[] = [];

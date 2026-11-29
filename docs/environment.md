@@ -119,6 +119,7 @@ Brain sets these for the processes it starts; an operator never does.
 | Variable | Default | What it does |
 |---|---|---|
 | `BRAIN_SECRET_<NAME>` |  | a leased secret, in the environment of one tool run |
+| `BRAIN_OPERATION_ID` |  | the logical operation of a tool run with an effect: the same when the same call is made again, so the other side can do it once |
 | `BRAIN_MODEL_URL` |  | the model gateway, for the commands of an agent with `model_in_commands` |
 | `BRAIN_MODEL_TOKEN` |  | the attempt's token, with it |
 | `BRAIN_MODEL_NAME` |  | the model route to ask for, with it |

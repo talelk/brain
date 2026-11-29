@@ -3,14 +3,21 @@ import { dirname, join, normalize, sep } from "node:path";
 import type { BlobRef, JsonValue, OfferTool, JsonSchema } from "@brain/contracts";
 import { execa } from "execa";
 import { isJsonObject } from "../engines/json-reply";
-import type { Launcher } from "../launcher-client";
+import { LauncherRefusal, type Launcher } from "../launcher-client";
 import { isToolName, scrubText, scrubValue, type CommandResult } from "@brain/contracts";
 import { schemaProblem } from "@brain/contracts/validate";
 
-/** What running a tool came to: the output the agent and the record get, and whether it worked. */
-export interface ToolRunResult { readonly ok: boolean; readonly output: JsonValue }
+/**
+ * What running a tool came to: the output the agent and the record get, and whether it worked. `unknown`: the call was started and nothing
+ * tells whether what it does was done (it ran out of time, was killed, or its tool said it cannot tell); for a call with an effect, the
+ * record then holds it as unknown.
+ */
+export interface ToolRunResult { readonly ok: boolean; readonly output: JsonValue; readonly unknown?: true }
 
 const fail = (error: string, extra: Record<string, JsonValue> = {}): ToolRunResult => ({ ok: false, output: { error, ...extra } });
+const unsure = (error: string, extra: Record<string, JsonValue> = {}): ToolRunResult => ({ ok: false, output: { error, ...extra }, unknown: true });
+/** Exit codes docker and the shell give when a command could not be run at all; any other of 128 or more, or none, means it was killed. */
+const NEVER_RAN: ReadonlySet<number> = new Set([125, 126, 127]);
 
 /** The environment variable a tool reads a secret from: `BRAIN_SECRET_` and the secret's name in capitals, dashes as underscores. */
 export const secretEnvName = (secret: string): string => `BRAIN_SECRET_${secret.toUpperCase().replace(/-/gu, "_")}`;
@@ -53,12 +60,13 @@ async function materializeTool(attemptDir: string, tool: OfferTool, blob: (ref: 
 /**
  * What a script's exit means (docs/model.md, "A tool"): exit 0 with one JSON value on standard output is the result, checked against the
  * tool's outputs when it declares them; any other exit is a failure, said as the script's `{"error": "<why>"}` or with the end of what
- * it printed.
+ * it printed. A script that cannot tell whether what it asked for was done says `"unknown": true` beside its error; one that ran out of
+ * time or was killed cannot tell either.
  */
 export function scriptResult(run: CommandResult, secrets: readonly string[], outputSchema?: JsonSchema): ToolRunResult {
   const stdout = scrubSecrets(run.stdout, secrets).trim();
   const stderr = scrubSecrets(run.stderr, secrets).trim().slice(-2000);
-  if (run.timedOut) return fail("the tool ran longer than its timeout and was stopped", stderr ? { stderr } : {});
+  if (run.timedOut) return unsure("the tool ran longer than its timeout and was stopped", stderr ? { stderr } : {});
   let parsed: JsonValue | undefined;
   try { parsed = stdout ? JSON.parse(stdout) as JsonValue : undefined; } catch { parsed = undefined; }
   if (parsed !== undefined) parsed = redacted(parsed, secrets);
@@ -68,7 +76,8 @@ export function scriptResult(run: CommandResult, secrets: readonly string[], out
     return problem ? fail(`the tool's result does not fit its outputs: ${problem}`, { result: JSON.stringify(parsed).slice(0, 2000) }) : { ok: true, output: parsed };
   }
   const why = isJsonObject(parsed) && typeof parsed["error"] === "string" ? parsed["error"] : undefined;
-  return fail(why ?? `the tool ended with exit code ${run.exitCode}`, stderr ? { stderr } : {});
+  const failed = (run.exitCode < 0 || run.exitCode >= 128) && !NEVER_RAN.has(run.exitCode) || (isJsonObject(parsed) && parsed["unknown"] === true) ? unsure : fail;
+  return failed(why ?? `the tool ended with exit code ${run.exitCode}`, stderr ? { stderr } : {});
 }
 
 export interface ScriptRun {
@@ -78,6 +87,8 @@ export interface ScriptRun {
   readonly callId: string;
   readonly input: JsonValue;
   readonly launcher: Launcher | undefined;
+  /** The logical operation of a call with an effect, given to the script as `BRAIN_OPERATION_ID`. */
+  readonly operationId?: string | undefined;
   readonly blob: (ref: BlobRef) => Promise<Uint8Array>;
   /** Leases one of the tool's declared secrets for this call. */
   readonly secret: (name: string) => Promise<string>;
@@ -108,11 +119,14 @@ export async function runScriptTool(run: ScriptRun): Promise<ToolRunResult> {
   try { for (const name of tool.secrets) secretEnv[secretEnvName(name)] = await run.secret(name); } catch (error) { return fail(`a secret of the tool could not be leased: ${error instanceof Error ? error.message.slice(0, 200) : "refused"}`); }
   const values = Object.values(secretEnv);
   const timeoutMs = tool.timeoutSeconds * 1000;
+  const operationId = run.operationId;
   try {
-    if (run.launcher) return scriptResult(await run.launcher.runTool({ attemptId: run.attemptId, tool: tool.name, requestId: run.callId, egressHosts: tool.network, input, timeoutMs, secretEnv }, run.signal), values, tool.outputSchema);
-    return scriptResult(await runDirectlyForTests(dir, join(run.attemptDir, "work"), input, timeoutMs, secretEnv, run.signal), values, tool.outputSchema);
+    if (run.launcher) return scriptResult(await run.launcher.runTool({ attemptId: run.attemptId, tool: tool.name, requestId: run.callId, egressHosts: tool.network, input, timeoutMs, secretEnv, ...(operationId ? { operationId } : {}) }, run.signal), values, tool.outputSchema);
+    return scriptResult(await runDirectlyForTests(dir, join(run.attemptDir, "work"), input, timeoutMs, { ...secretEnv, ...(operationId ? { BRAIN_OPERATION_ID: operationId } : {}) }, run.signal), values, tool.outputSchema);
   } catch (error) {
-    return fail(scrubSecrets(error instanceof Error ? error.message : "the tool could not be run", values).slice(0, 500));
+    const said = scrubSecrets(error instanceof Error ? error.message : "the tool could not be run", values).slice(0, 500);
+    // A request the launcher refused ran nothing; one that failed on the way may have run.
+    return error instanceof LauncherRefusal ? fail(said) : unsure(said);
   }
 }
 
@@ -122,5 +136,5 @@ async function runDirectlyForTests(dir: string, workDir: string, input: string, 
     input, timeout: timeoutMs, maxBuffer: 1024 * 1024, extendEnv: false, shell: false, reject: false, cwd: existsSync(workDir) ? workDir : dir,
     env: { PATH: "/usr/local/bin:/usr/bin:/bin", HOME: "/tmp", LANG: "C.UTF-8", ...secretEnv }, ...(signal ? { cancelSignal: signal } : {}),
   });
-  return { exitCode: result.exitCode ?? 1, stdout: String(result.stdout), stderr: String(result.stderr), timedOut: result.timedOut === true };
+  return { exitCode: result.exitCode ?? -1, stdout: String(result.stdout), stderr: String(result.stderr), timedOut: result.timedOut === true };
 }

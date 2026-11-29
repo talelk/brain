@@ -1,5 +1,5 @@
 import {
-  BrainError, GOAL_LIMITS, type ArtifactLink, type Attempt, type AttemptEvent, type AttemptFailure, type Check, type JsonValue, type Note, type PullRequest, type PlayFile, type SubtaskSummary, type Task, type TaskSummary, type ToolCall, fieldSchema } from "@brain/contracts";
+  BrainError, GOAL_LIMITS, type Reconciled, type ArtifactLink, type Attempt, type AttemptEvent, type AttemptFailure, type Check, type JsonValue, type Note, type PullRequest, type PlayFile, type SubtaskSummary, type Task, type TaskSummary, type ToolCall, fieldSchema } from "@brain/contracts";
 import type { Governor } from "../app";
 import { tx, type Db } from "../db";
 import { log } from "../log";
@@ -223,7 +223,7 @@ export function registerTasks(governor: Governor): void {
   });
 
   registry.command("task.check", (ctx, input) => {
-    personCheck(ctx.gov, taskIn(ctx.db, input.workspaceId, input.taskId), input, ctx.actor);
+    personCheck(ctx.gov, taskIn(ctx.db, input.workspaceId, input.taskId), input, ctx.actor, ctx.user?.name);
     settle(ctx.gov, input.workspaceId);
     return {};
   });
@@ -279,15 +279,27 @@ export function registerTasks(governor: Governor): void {
       Array<{ id: number; task_id: string; round: number; by_kind: "agent" | "person"; by_id: string; name: string | null; pass: number; score: number | null; findings: string; created_at_ms: number }>)
       .map((c): Check => ({ id: c.id, taskId: c.task_id, round: c.round, by: { kind: c.by_kind, id: c.by_id, name: c.name ?? c.by_id }, pass: c.pass === 1, score: c.score, findings: c.findings, at: c.created_at_ms }));
     const toolCalls = (db.prepare(`SELECT * FROM tool_calls WHERE task_id ${inTree} ORDER BY rowid`).all(row.id) as
-      Array<{ id: string; attempt_id: string; tool: string; effect: ToolCall["effect"]; input_json: string; output_json: string | null; outcome: ToolCall["outcome"]; approval_id: string | null; created_at_ms: number }>)
-      .map((c): ToolCall => ({ id: c.id, attemptId: c.attempt_id, tool: c.tool, effect: c.effect, input: JSON.parse(c.input_json) as JsonValue, output: json<JsonValue>(c.output_json), outcome: c.outcome, approvalId: c.approval_id, at: c.created_at_ms }));
+      Array<{ id: string; attempt_id: string; tool: string; effect: ToolCall["effect"]; input_json: string; output_json: string | null; outcome: ToolCall["outcome"]; approval_id: string | null; created_at_ms: number; finished_at_ms: number | null }>);
+    /** The calls an `act` made again to settle them: their result says how it went. */
+    const repeated = new Set((db.prepare(`SELECT json_extract(payload_json, '$.act.reconciles') AS id FROM attempts WHERE task_id ${inTree} AND kind='act' AND json_extract(payload_json, '$.act.how')='repeat'`).all(row.id) as Array<{ id: string }>).map((one) => one.id));
+    const { tools } = manifestOf(ctx.gov, row.snapshot_digest);
+    const shown = toolCalls.map((c): ToolCall => {
+      const output = c.outcome === "pending" ? null : json<{ unknown?: unknown; reconciled?: Reconciled; replayed?: unknown }>(c.output_json);
+      const unknown = c.outcome === "failed" && output?.unknown === true;
+      const reconciled = output?.reconciled ?? (repeated.has(c.id) && !unknown && c.outcome !== "pending" ? { happened: c.outcome === "succeeded", by: "repeat" as const, at: c.finished_at_ms ?? c.created_at_ms } : undefined);
+      const compensate = tools[c.tool]?.compensate;
+      return {
+        id: c.id, attemptId: c.attempt_id, tool: c.tool, effect: c.effect, input: JSON.parse(c.input_json) as JsonValue, output: output as JsonValue, outcome: c.outcome, approvalId: c.approval_id, at: c.created_at_ms,
+        ...(unknown ? { unknown: true as const } : {}), ...(output?.replayed === undefined ? {} : { replayed: true as const }), ...(reconciled ? { reconciled } : {}), ...(compensate === undefined ? {} : { compensate }),
+      };
+    });
     return {
       ...summary(row), goal: row.goal, result: row.result, output: json<JsonValue>(row.output_json), snapshotDigest: row.snapshot_digest, createdBy: row.created_by,
       waitsFor: waitsFor(db, row.id),
       steer: (({ priority, paused }) => ({ priority, paused }))(steerOf(db, row)), queued: queuedOf(ctx.gov, row.id),
       settings: { reviewBy: row.review_by, maxRounds: row.max_rounds, targetScore: row.target_score, approve: row.approve === 1, when: row.when_expr, candidates: json<number | string[]>(row.candidates_json), judge: row.judge },
       subtasks: (db.prepare(`${SUMMARY} WHERE t.id ${inTree} AND t.id != ? ORDER BY t.rowid`).all(row.id, row.id) as SummaryRow[]).map((sub): SubtaskSummary => ({ ...summary(sub), goal: sub.goal, waitsFor: waitsFor(db, sub.id) })),
-      attempts, checks, toolCalls,
+      attempts, checks, toolCalls: shown,
       approvals: approvalsWhere(db, `a.task_id ${inTree} ORDER BY a.rowid`, row.id),
       notes: db.prepare("SELECT n.id, COALESCE((SELECT task_id FROM attempts WHERE id = n.attempt_id), n.root_id) AS taskId, n.author, n.text, n.created_at_ms AS at FROM notes n WHERE n.root_id=? ORDER BY n.id").all(row.root_id) as Note[],
       artifacts: db.prepare(`SELECT l.digest, l.name, l.kind, l.media_type AS mediaType, a.bytes, l.attempt_id AS attemptId FROM artifact_links l JOIN artifacts a ON a.digest = l.digest WHERE l.task_id ${inTree} AND l.kind != 'session' ORDER BY l.id`).all(row.id) as ArtifactLink[],

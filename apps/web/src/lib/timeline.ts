@@ -136,7 +136,7 @@ export function buildTimeline(record: Task, now: number): Timeline {
     for (const wait of shown) { span(wait.from); span(wait.to); }
     const agent = task.agent ?? placed[0]?.agent ?? "";
     rows.push({
-      row: { taskId: task.id, title: task.title, state: task.state, agent, lanes: Math.max(1, ...lanes.map((lane) => lane + 1)), bars: placed, waits: shown, ticks: tickOf.map((call) => ({ at: call.at, attemptId: call.attemptId, tool: call.tool, failed: call.outcome === "failed" || call.outcome === "rejected" })) },
+      row: { taskId: task.id, title: task.title, state: task.state, agent, lanes: Math.max(1, ...lanes.map((lane) => lane + 1)), bars: placed, waits: shown, ticks: tickOf.map((call) => ({ at: call.at, attemptId: call.attemptId, tool: call.tool, failed: !call.replayed && (call.outcome === "failed" || call.outcome === "rejected") })) },
       first: Math.min(...placed.map((bar) => bar.queuedAt), ...shown.map((wait) => wait.from)), end: placed.length > 0 ? Math.max(...placed.map((bar) => bar.end)) : null,
     });
   }

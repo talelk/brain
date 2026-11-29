@@ -8,7 +8,8 @@ import type { Gov } from "../dispatch";
 import { capOf, COST, microUsd, overCap, spentToday } from "../trust/usage";
 import { activeManifest, manifestOf } from "../workspace/store";
 import { exhausted, goalOf, type Goal } from "./budget";
-import { ACTIVE_ATTEMPT, needOf, taskOf, type AttemptRow, type TaskRow } from "./store";
+import { reconcileWait } from "./reconcile";
+import { ACTIVE_ATTEMPT, needOf, payloadOf, taskOf, type AttemptRow, type TaskRow } from "./store";
 
 /**
  * The queue (docs/model.md, "The queue"): the one order in which queued attempts start, the reasons they have not, and what a person sees of it.
@@ -91,14 +92,22 @@ function runningTasks(gov: Gov): Map<string, Set<string>> {
 export interface Standing { readonly now: number; readonly running: Map<string, Set<string>>; readonly goals: Map<string, Goal | null> }
 export const standing = (gov: Gov): Standing => ({ now: gov.clock.nowMs(), running: runningTasks(gov), goals: new Map() });
 
-/** Why an attempt may not start whatever the runner: a pause, its retry backoff, something that keeps it from working (`unready`), a limit of its goal, its workspace's `running_tasks` or daily cap. Null when it may. */
+/** When the next UTC day begins: the daily cap counts from nothing again. */
+const nextUtcDay = (ms: number): number => (Math.floor(ms / 86_400_000) + 1) * 86_400_000;
+
+/** Why an attempt may not start whatever the runner: a pause, a call of its task that is unknown, its retry backoff, something that keeps it from working (`unready`), a limit of its goal, its workspace's `running_tasks` or daily cap. Null when it may. */
 export function blockOf(gov: Gov, entry: Entry, at: Standing): Wait | null {
   const { attempt, task, steer } = entry;
   const manifest = activeManifest(gov, attempt.workspace_id);
   // A snapshot made before `paused` existed has none.
   if ((manifest.limits as { paused?: boolean }).paused === true) return { kind: "paused-workspace" };
   if (steer.paused) return { kind: "paused-task" };
-  if (attempt.available_at_ms > at.now) return { kind: "backoff", until: attempt.available_at_ms, tries: attempt.tries };
+  const unknown = reconcileWait(gov, attempt, task);
+  if (unknown) return unknown;
+  if (attempt.available_at_ms > at.now) {
+    const cause = payloadOf(attempt).recovery?.cause;
+    return { kind: "backoff", until: attempt.available_at_ms, tries: attempt.tries, ...(cause ? { cause } : {}) };
+  }
   const cannot = unready(gov, attempt, task.snapshot_digest);
   if (cannot) return cannot;
   // An approved call uses no model: the person who approved it has decided that it happens.
@@ -111,8 +120,8 @@ export function blockOf(gov: Gov, entry: Entry, at: Standing): Wait | null {
   const agent = manifestOf(gov, task.snapshot_digest).agents[attempt.agent];
   // What it would hold of the day: what its agent may spend, and for one with no spend limit the least it is given to hold.
   const reserve = microUsd(agent?.limits.spend_usd ?? 0) || Math.min(GOAL_FLOORS.microUsd, capOf(manifest));
-  if (overCap(gov, attempt.workspace_id, manifest, reserve)) {
-    return { kind: "daily-cap", spentMicroUsd: spentToday(gov, attempt.workspace_id), capMicroUsd: microUsd(manifest.limits.daily_spend_usd) };
+  if (attempt.kind !== "act" && overCap(gov, attempt.workspace_id, manifest, reserve)) {
+    return { kind: "daily-cap", spentMicroUsd: spentToday(gov, attempt.workspace_id), capMicroUsd: microUsd(manifest.limits.daily_spend_usd), until: nextUtcDay(at.now) };
   }
   return null;
 }
@@ -158,7 +167,7 @@ function placed(gov: Gov, later: readonly AttemptRow[] = []): { readonly items: 
   const held: Placed[] = [];
   for (const entry of [...dispatchOrder(gov, at.now), ...entriesOf(db, later)]) {
     const blocked = blockOf(gov, entry, at);
-    if (blocked?.kind === "paused-workspace" || blocked?.kind === "paused-task" || blocked?.kind === "backoff" || blocked?.kind === "unready" || blocked?.kind === "goal-budget") { held.push({ entry, wait: blocked, rank: null, startsAt: null }); continue; }
+    if (blocked?.kind === "paused-workspace" || blocked?.kind === "paused-task" || blocked?.kind === "reconcile" || blocked?.kind === "backoff" || blocked?.kind === "unready" || blocked?.kind === "goal-budget") { held.push({ entry, wait: blocked, rank: null, startsAt: null }); continue; }
     const manifest = manifestOf(gov, entry.task.snapshot_digest);
     const current = activeManifest(gov, entry.attempt.workspace_id);
     const pool = poolOf(current.runner_domain);

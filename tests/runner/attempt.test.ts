@@ -361,7 +361,7 @@ describe("plan, check and judge attempts", () => {
 describe("an act attempt", () => {
   const act = (gov: Awaited<ReturnType<typeof runnerWorld>>["gov"], stateDir: string) => gov.offer({
     kind: "act", tools: [gov.tool("deploy.restart", { effect: "privileged", script: markerScript(stateDir, "restarted"), inputSchema: { type: "object", properties: { container: { type: "string" } }, required: ["container"] } })],
-    act: { callId: "attempt-0-call-1", approvalId: "approval-1", tool: "deploy.restart", input: { container: "web" } },
+    act: { callId: "attempt-0-call-1", approvalId: "approval-1", tool: "deploy.restart", input: { container: "web" }, operationId: `op_${"0".repeat(32)}` },
   });
 
   it("runs exactly the approved call, with no engine, and reports its outcome", async () => {

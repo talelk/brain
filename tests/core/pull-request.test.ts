@@ -1,6 +1,7 @@
 import { dirname } from "node:path";
 import type { Approval, BrainToolResponse } from "@brain/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { lookupsSettled } from "../../apps/governor/src/tools/lookup";
 import type { Store } from "../../apps/store/src/store";
 import { bareRepository, git, writeFiles } from "../runner/git-repo";
 import { enrolRunner, type Driver, type Turn } from "./driver";
@@ -184,5 +185,29 @@ describe("git.open-pr", () => {
     await driver.drain();
     expect(server.requests.filter((request) => request.path.endsWith("/git-receive-pack")).length).toBe(pushes);
     expect(server.opened).toHaveLength(3);
+  });
+
+  it("whose answer is lost is looked up on GitHub: recorded when the pull request is there, else not made", async () => {
+    for (const [breaks, happened] of [["lost-answer", true], ["lost-request", false]] as const) {
+      driver.script({
+        developer: async (turn) => {
+          await turn.upload("working-copy.patch", patchOf({ "src/cart.js": `export const total = () => ${happened ? 1 : 2};\n` }), "patch");
+          const state = await stateOf(turn, { "src/cart.js": `export const total = () => ${happened ? 1 : 2};\n` });
+          server.breaks = breaks;
+          expect(await openPr(turn, { project: "shop", title: `Lost ${breaks}`, body: "x" }, { shop: state })).toMatchObject({ state: "unknown" });
+          server.breaks = undefined;
+          return "Opened, I think.";
+        },
+      });
+      const goal = (await member.command("task.create", { workspaceId, play: "solo" })).taskId;
+      const taskId = step(await getTask(member, workspaceId, goal), "change").id;
+      await driver.step();
+      await lookupsSettled(harness.governor.gov);
+      const task = await getTask(member, workspaceId, taskId);
+      expect(task.toolCalls[0]).toMatchObject({ tool: "git.open-pr", outcome: happened ? "succeeded" : "failed", reconciled: { happened, by: "brain" } });
+      expect(task.pullRequests.map((pull) => pull.branch)).toEqual(happened ? [`brain/${taskId}`] : []);
+      await driver.drain();
+      expect((await getTask(member, workspaceId, taskId)).state).toBe("done");
+    }
   });
 });

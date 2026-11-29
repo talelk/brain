@@ -57,6 +57,7 @@ ROUTES = {
     "POST /issues/7/labels": [200, [{"name": "needs-info"}]],
     "GET /issues/7/labels?per_page=100": [200, [{"name": "needs-info"}]],
     "POST /issues/9/labels": [422, {"message": "Validation Failed"}],
+    "POST /issues/8/labels": [500, {"message": "Server Error"}],
     "GET /issues/9/labels?per_page=100": [200, []],
 }
 code, out, calls = run({"repo": "o/r", "number": 7, "add": ["needs-info"], "remove": ["needs-triage", "ready x"]}, ROUTES)
@@ -64,7 +65,9 @@ assert code == 0 and out == {"labels": ["needs-info"]}, out
 assert [c["method"] for c in calls] == ["DELETE", "DELETE", "POST", "GET"], calls
 assert calls[2]["stdin"] == json.dumps({"labels": ["needs-info"]}), calls
 code, out, _ = run({"repo": "o/r", "number": 9, "add": ["nope"]}, ROUTES)
-assert code == 2 and "422" in out["error"], out
+assert code == 2 and "422" in out["error"] and "unknown" not in out, out
+code, out, _ = run({"repo": "o/r", "number": 8, "add": ["x"]}, ROUTES)
+assert code == 2 and out["unknown"] is True, out
 for bad in [{"repo": "o/r", "number": 7}, {"repo": "o/r", "number": 7, "add": "x"}, {"repo": "o/r", "number": 7, "add": ["a"], "remove": ["a"]}, {"repo": "o/r", "number": 7, "add": ["a/b"]}]:
     code, out, calls = run(bad, ROUTES)
     assert code == 2 and calls == [], (bad, out)

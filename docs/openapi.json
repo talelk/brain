@@ -1412,7 +1412,7 @@
                 "type": "string"
               },
               "outcome": {
-                "$ref": "#/components/schemas/ToolOutcome"
+                "$ref": "#/components/schemas/ReportedOutcome"
               },
               "output": {},
               "seq": {
@@ -1565,6 +1565,22 @@
           },
           "limit": {
             "$ref": "#/components/schemas/LimitHit"
+          },
+          "cause": {
+            "type": "string",
+            "enum": [
+              "bad-answer",
+              "budget",
+              "conflict",
+              "endpoint",
+              "overflow",
+              "rate-limit",
+              "runner-lost",
+              "setup"
+            ]
+          },
+          "retryAfterMs": {
+            "type": "number"
           }
         },
         "required": [
@@ -2431,6 +2447,9 @@
           "failed": {
             "type": "number"
           },
+          "unknown": {
+            "type": "number"
+          },
           "ms": {
             "type": "number"
           },
@@ -2446,7 +2465,8 @@
           "failed",
           "ms",
           "perDay",
-          "tool"
+          "tool",
+          "unknown"
         ]
       },
       "LimitHit": {
@@ -2712,6 +2732,7 @@
                   "confirm-plan",
                   "failed-subtask",
                   "judge",
+                  "reconcile",
                   "sign-off"
                 ]
               },
@@ -2903,11 +2924,41 @@
                   },
                   "repeated": {
                     "type": "boolean"
+                  },
+                  "cause": {
+                    "type": "string",
+                    "enum": [
+                      "bad-answer",
+                      "conflict"
+                    ]
                   }
                 },
                 "required": [
                   "findings",
                   "kind"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "reconcile"
+                  },
+                  "callId": {
+                    "type": "string"
+                  },
+                  "tool": {
+                    "type": "string"
+                  },
+                  "since": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "callId",
+                  "kind",
+                  "since",
+                  "tool"
                 ]
               },
               {
@@ -3969,6 +4020,37 @@
           "slots"
         ]
       },
+      "Reconciled": {
+        "type": "object",
+        "properties": {
+          "happened": {
+            "type": "boolean"
+          },
+          "by": {
+            "type": "string",
+            "enum": [
+              "brain",
+              "check",
+              "person",
+              "repeat"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "findings": {
+            "type": "string"
+          },
+          "at": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "at",
+          "by",
+          "happened"
+        ]
+      },
       "Refusal": {
         "type": "object",
         "required": [
@@ -4009,6 +4091,16 @@
             }
           }
         }
+      },
+      "ReportedOutcome": {
+        "type": "string",
+        "enum": [
+          "failed",
+          "held",
+          "rejected",
+          "succeeded",
+          "unknown"
+        ]
       },
       "ScheduleItem": {
         "type": "object",
@@ -4356,11 +4448,41 @@
                   },
                   "repeated": {
                     "type": "boolean"
+                  },
+                  "cause": {
+                    "type": "string",
+                    "enum": [
+                      "bad-answer",
+                      "conflict"
+                    ]
                   }
                 },
                 "required": [
                   "findings",
                   "kind"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "reconcile"
+                  },
+                  "callId": {
+                    "type": "string"
+                  },
+                  "tool": {
+                    "type": "string"
+                  },
+                  "since": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "callId",
+                  "kind",
+                  "since",
+                  "tool"
                 ]
               },
               {
@@ -4962,11 +5084,41 @@
                   },
                   "repeated": {
                     "type": "boolean"
+                  },
+                  "cause": {
+                    "type": "string",
+                    "enum": [
+                      "bad-answer",
+                      "conflict"
+                    ]
                   }
                 },
                 "required": [
                   "findings",
                   "kind"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "reconcile"
+                  },
+                  "callId": {
+                    "type": "string"
+                  },
+                  "tool": {
+                    "type": "string"
+                  },
+                  "since": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "callId",
+                  "kind",
+                  "since",
+                  "tool"
                 ]
               },
               {
@@ -5760,11 +5912,41 @@
                   },
                   "repeated": {
                     "type": "boolean"
+                  },
+                  "cause": {
+                    "type": "string",
+                    "enum": [
+                      "bad-answer",
+                      "conflict"
+                    ]
                   }
                 },
                 "required": [
                   "findings",
                   "kind"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "reconcile"
+                  },
+                  "callId": {
+                    "type": "string"
+                  },
+                  "tool": {
+                    "type": "string"
+                  },
+                  "since": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "callId",
+                  "kind",
+                  "since",
+                  "tool"
                 ]
               },
               {
@@ -6031,6 +6213,18 @@
           },
           "at": {
             "type": "number"
+          },
+          "unknown": {
+            "const": true
+          },
+          "reconciled": {
+            "$ref": "#/components/schemas/Reconciled"
+          },
+          "compensate": {
+            "type": "string"
+          },
+          "replayed": {
+            "const": true
           }
         },
         "required": [
@@ -6043,15 +6237,6 @@
           "outcome",
           "output",
           "tool"
-        ]
-      },
-      "ToolOutcome": {
-        "type": "string",
-        "enum": [
-          "failed",
-          "held",
-          "rejected",
-          "succeeded"
         ]
       },
       "Usage": {
@@ -6151,12 +6336,31 @@
               },
               "capMicroUsd": {
                 "type": "number"
+              },
+              "until": {
+                "type": "number"
               }
             },
             "required": [
               "capMicroUsd",
               "kind",
-              "spentMicroUsd"
+              "spentMicroUsd",
+              "until"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "reconcile"
+              },
+              "tool": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "tool"
             ]
           },
           {
@@ -6204,6 +6408,7 @@
                   "confirm-plan",
                   "failed-subtask",
                   "judge",
+                  "reconcile",
                   "sign-off"
                 ]
               }
@@ -6348,6 +6553,19 @@
               },
               "tries": {
                 "type": "number"
+              },
+              "cause": {
+                "type": "string",
+                "enum": [
+                  "bad-answer",
+                  "budget",
+                  "conflict",
+                  "endpoint",
+                  "overflow",
+                  "rate-limit",
+                  "runner-lost",
+                  "setup"
+                ]
               }
             },
             "required": [

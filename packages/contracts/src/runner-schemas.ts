@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isDigest } from "./hash";
 import { LIMIT_NAMES } from "./limits";
-import { MAX_SESSION_BYTES, YIELD_REASONS } from "./protocol";
+import { FAILURE_CAUSES, MAX_SESSION_BYTES, YIELD_REASONS } from "./protocol";
 import type {
   AckRequest, ArtifactUpload, AttemptEvent, BlobRef, CallRequest, ChallengeRequest, ClaimRequest, CompleteRequest, EnrollRequest, EventsRequest, Fenced, HeartbeatRequest, HelloRequest, SecretRequest,
   JsonValue,
@@ -37,7 +37,7 @@ const event = z.discriminatedUnion("kind", [
   z.object({ ...seen, kind: z.literal("native.call"), callId: z.string().max(200), name: z.string().max(200), input: z.json() }),
   z.object({ ...seen, kind: z.literal("native.result"), callId: z.string().max(200), ok: z.boolean(), output: text }),
   z.object({ ...seen, kind: z.literal("tool.call"), callId: z.string().max(100), tool: z.string().max(100), effect: z.enum(["read", "write", "privileged"]), input: z.json(), engineCallId: z.string().max(500).optional() }),
-  z.object({ ...seen, kind: z.literal("tool.result"), callId: z.string().max(100), outcome: z.enum(["succeeded", "failed", "held", "rejected"]), output: z.json() }),
+  z.object({ ...seen, kind: z.literal("tool.result"), callId: z.string().max(100), outcome: z.enum(["succeeded", "failed", "held", "rejected", "unknown"]), output: z.json() }),
   z.object({ ...seen, kind: z.literal("usage"), inputTokens: count, outputTokens: count, cachedInputTokens: count, microUsd: count }),
   z.object({
     ...seen, kind: z.literal("savepoint"), engine: z.string().min(1).max(100), engineVersion: z.string().max(100).optional(),
@@ -47,7 +47,7 @@ const event = z.discriminatedUnion("kind", [
 ]);
 const blobRef = wire<BlobRef>()(z.strictObject({ digest, bytes: count }));
 const limit = z.strictObject({ name: z.enum(LIMIT_NAMES), value: z.number(), used: z.number().nullable(), agent: z.string().max(100).optional() });
-const failure = z.strictObject({ reason: z.enum(["engine", "model-refused", "setup", "timeout", "limit", "stopped", "runner"]), detail: text, infrastructure: z.boolean(), limit: limit.optional() });
+const failure = z.strictObject({ reason: z.enum(["engine", "model-refused", "setup", "timeout", "limit", "stopped", "runner"]), detail: text, infrastructure: z.boolean(), limit: limit.optional(), cause: z.enum(FAILURE_CAUSES).optional(), retryAfterMs: count.optional() });
 
 export const RUNNER_REQUESTS = {
   enroll: wire<EnrollRequest>()(z.strictObject({ token: z.string().min(1).max(200), name: z.string().trim().min(1).max(100), publicKeyPem: z.string().min(1).max(2000) })),

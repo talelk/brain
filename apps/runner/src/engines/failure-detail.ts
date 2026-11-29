@@ -33,7 +33,7 @@ const unitMs = (unit: string): number | undefined => {
  * The wait a provider asked for, in milliseconds, from its own words: "Server requested 30s retry delay" (the Retry-After header, as Pi
  * reports it), "retry after 20 seconds", "try again in 1m30s", "retry in 24.5s". Undefined when it named none.
  */
-function quotaRetryAfterMs(raw: string): number | undefined {
+export function quotaRetryAfterMs(raw: string): number | undefined {
   const named = /server requested (\d+)s retry delay/iu.exec(raw);
   if (named) return Number(named[1]) * 1000;
   const lead = /(?:retry[- ]after|retry in|try again (?:in|after))[:= ]+/iu.exec(raw);
@@ -55,7 +55,7 @@ export function engineFailureDetail(raw: string): string {
   const message = raw.replace(/\s+/gu, " ").trim() || "no detail reported";
   const cause = CAUSES.find(([pattern]) => pattern.test(message))?.[1];
   if (cause === QUOTA_CAUSE) {
-    // The wait the provider named leads in one fixed phrase the Governor reads: the stored reason is cut from its end.
+    // The wait the provider named leads in one fixed phrase, which a person reads and `quotaRetryAfterMs` reads back: the stored reason is cut from its end.
     const wait = quotaRetryAfterMs(message);
     return `${QUOTA_CAUSE}${wait === undefined ? "" : ` (retry after ${Math.max(1, Math.ceil(wait / 1000))}s)`}: ${message}`;
   }

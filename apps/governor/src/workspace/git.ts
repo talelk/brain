@@ -67,6 +67,12 @@ export async function readBlobAt(dir: string, commit: string, filepath: string):
   }
 }
 
+/** The commit with this message made on `parent`, among the last 300 up to `head`; undefined when there is none. */
+export async function findCommit(dir: string, head: string, parent: string, message: string): Promise<string | undefined> {
+  const found = (await git.log({ fs, dir, ref: head, depth: 300 })).find((entry) => entry.commit.parent[0] === parent && entry.commit.message.trim() === message.trim());
+  return found?.oid;
+}
+
 export interface LastCommit { readonly message: string; readonly atMs: number }
 const history = new Map<string, Map<string, LastCommit>>();
 /** For each file of a commit, the last commit that changed it: one pass over the last 300 commits, kept per head commit. A file older than that has none. */

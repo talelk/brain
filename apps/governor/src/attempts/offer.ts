@@ -1,11 +1,12 @@
 import { modelsOf } from "../workspace/platform";
-import { effectOf, hostCapability, MODEL_DEFAULTS, secretName, signStoreGrant, type BlobRef, type Digest, type JobOffer, type JsonValue, type OfferProject, type OfferTool, type OfferToolCall, type SnapshotManifest, type ToolOutcome, type ModelRoute, speaks, fieldSchema } from "@brain/contracts";
+import { effectOf, hostCapability, MODEL_DEFAULTS, secretName, signStoreGrant, type BlobRef, type Digest, type JobOffer, type JsonValue, type OfferProject, type OfferTool, type OfferToolCall, type SnapshotManifest, type ToolOutcome, type ModelRoute, speaks, fieldSchema, type Reconciled } from "@brain/contracts";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { repoPath } from "../integrations/github";
 import { attemptOf, json, payloadOf, taskOf, type AttemptRow, type TaskRow, stepOf } from "../tasks/store";
 import { manifestOf } from "../workspace/store";
 import { resumeOf, runStart } from "./savepoint";
+import { operationIdOf } from "../tasks/reconcile";
 
 /** What a claimed attempt is handed (docs/architecture.md section 6): the JobOffer, built from the task, its snapshot and the record so far. */
 /** The secret that fetches and pushes a project: its own `credential`, or the workspace's `[github]` one when it names none (docs/model.md). */
@@ -138,14 +139,21 @@ function callsOf(db: Db, attemptId: string): OfferToolCall[] {
   return calls.sort((a, b) => a.at - b.at).slice(-200).map(({ at: _at, ...call }) => call);
 }
 
-/** What happened before on this task, for the agent that works on it next: the findings of failed checks, and what became of the calls an earlier attempt left for a person. */
+/** What happened before on this task, for the agent that works on it next: the findings of failed checks, and what became of the calls an earlier attempt left for a person or left unknown. */
 function findingsOf(db: Db, task: TaskRow): string[] {
   const checks = (db.prepare(`SELECT c.round, c.by_kind, c.by_id, c.findings, u.name FROM checks c LEFT JOIN "user" u ON u.id = c.by_id AND c.by_kind='person' WHERE c.task_id=? AND c.pass=0 ORDER BY c.id`).all(task.id) as
     Array<{ round: number; by_kind: string; by_id: string; findings: string; name: string | null }>).map((row) => `Round ${row.round}, check by ${row.by_kind === "person" ? (row.name ?? "a person") : row.by_id}: ${row.findings || "not accepted"}`);
-  const calls = (db.prepare(`SELECT c.tool, c.input_json, c.output_json, c.outcome, p.state, json_extract(c.output_json, '$.unknown') AS unknown FROM tool_calls c JOIN approvals p ON p.id = c.approval_id JOIN attempts a ON a.id = c.attempt_id
-    WHERE c.task_id=? AND a.state='held' AND p.state != 'pending' ORDER BY c.rowid`).all(task.id) as Array<{ tool: string; input_json: string; output_json: string | null; outcome: string; state: string; unknown: number | null }>).map((row) => {
+  const calls = (db.prepare(`SELECT c.tool, c.input_json, c.output_json, c.outcome, p.state, a.state AS attempt FROM tool_calls c JOIN attempts a ON a.id = c.attempt_id LEFT JOIN approvals p ON p.id = c.approval_id
+    WHERE c.task_id=? AND c.effect != 'read' AND ((a.state='held' AND p.state != 'pending') OR json_extract(c.output_json, '$.unknown')=1 OR json_type(c.output_json, '$.reconciled') IS NOT NULL) ORDER BY c.rowid`).all(task.id) as
+    Array<{ tool: string; input_json: string; output_json: string | null; outcome: string; state: string | null; attempt: string }>).map((row) => {
     const call = `Your earlier call to ${row.tool} with ${clip(row.input_json)}`;
-    if (row.unknown === 1) return `${call} was approved after you stopped and was started, but whether it happened is not known. Find out what it left before you do anything like it again, and say what you found.`;
+    const output = json<{ unknown?: boolean; reconciled?: Reconciled; result?: JsonValue; error?: string }>(row.output_json);
+    if (output?.unknown === true) return `${call} may or may not have happened: it is not known. Do not repeat it. Say in your answer that its outcome is unknown.`;
+    if (output?.reconciled) {
+      const by = output.reconciled.by === "person" ? (output.reconciled.name ?? "a person") : output.reconciled.by === "check" ? "its check" : "Brain";
+      return output.reconciled.happened ? `${call} was cut off, and ${by} found that it happened. Do not make it again.${output.result === undefined ? "" : ` What it left: ${clip(JSON.stringify(output.result))}`}${output.reconciled.findings ? ` ${output.reconciled.findings}` : ""}`
+        : `${call} was cut off, and ${by} found that it did not happen. It is safe to ask for it again.${output.reconciled.findings ? ` ${output.reconciled.findings}` : ""}`;
+    }
     if (row.state === "approved") return row.outcome === "succeeded" ? `${call} was approved after you stopped, and it ran. Its answer: ${clip(row.output_json ?? "null")}` : `${call} was approved after you stopped, but it did not succeed: ${clip(row.output_json ?? "no answer")}${row.tool === "workspace.fix" && /workspace changed after/u.test(row.output_json ?? "") ? ". The files you read are now the current ones: read them again and call workspace.fix again with the change made on them, without asking anyone" : ""}`;
     return `${call} did not happen (${row.state === "rejected" ? "a person declined it" : "nobody decided in time"}): ${clip(row.output_json ?? "")}. Do not repeat it.`;
   });
@@ -191,7 +199,8 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
   const own = attempt.kind === "work" || attempt.kind === "act" ? earlierState(db, task, attempt) : undefined;
   if (own) inherited.push(own);
   const commits = baseCommits(db, taskOf(db, task.root_id), manifest);
-  const tools: OfferTool[] = agent.tools.map((name) => {
+  // An `act` that settles a call may run its tool's check, which the agent itself may not have.
+  const tools: OfferTool[] = [...new Set([...agent.tools, ...(payload.act ? [payload.act.tool] : [])])].filter((name) => manifest.tools[name]).map((name) => {
     const tool = manifest.tools[name] as SnapshotManifest["tools"][string];
     return {
       name, description: tool.description, effect: effectOf(name, tool.effect), inputSchema: tool.input_schema, ...(tool.output_schema ? { outputSchema: tool.output_schema } : {}), files: tool.files.map((file) => ({ path: file.path, digest: file.digest, bytes: file.bytes })),
@@ -224,7 +233,7 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
     tools, projects, inheritedStates: inherited,
     ...(gov.store && manifest.projects.length > 0 ? { store: { url: gov.store.url, goalId: task.root_id, token: signStoreGrant({ workspaceId: attempt.workspace_id, goalId: task.root_id, attemptId: attempt.id, expiresAt: Math.floor(gov.clock.nowMs() / 1000) + STORE_TOKEN_SECONDS }, gov.store.privateKeyPem) } } : {}),
     model: { gatewayUrl: `${gov.gatewayUrl}/model/v1`, routes: routesOf(gov, attempt.workspace_id, manifest, agent.model) },
-    ...(payload.act ? { act: payload.act } : {}),
-    ...(saved ? { resume: saved.resume } : {}),
+    ...(payload.act ? { act: { callId: payload.act.callId, ...(payload.act.approvalId ? { approvalId: payload.act.approvalId } : {}), tool: payload.act.tool, input: payload.act.input, operationId: payload.act.operationId ?? operationIdOf(db, payload.act.callId) } } : {}),
+    ...(saved ? { resume: payload.recovery?.compact ? { ...saved.resume, compact: true as const } : saved.resume } : {}),
   };
 }

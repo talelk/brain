@@ -8,8 +8,8 @@ exec python3 -I -c '
 
 import json, os, re, subprocess, sys, tempfile
 
-def fail(why):
-    print(json.dumps({"error": why}))
+def fail(why, unsure=False):
+    print(json.dumps({"error": why, **({"unknown": True} if unsure else {})}))
     sys.exit(2)
 
 try:
@@ -47,8 +47,9 @@ def api(method, path, body=None):
             data = json.dumps(body)
         cmd += ["--", "https://api.github.com/repos/" + repo + path]
         r = subprocess.run(cmd, input=data, capture_output=True, text=True)
+        # Exit codes 5 to 7: the name did not resolve or nothing answered, so nothing was sent. A change sent with no answer back may have been made.
         if r.returncode != 0:
-            fail("the request failed (curl exit %d): %s" % (r.returncode, r.stderr[:200].replace("\n", " ").strip() or "no detail"))
+            fail("the request failed (curl exit %d): %s" % (r.returncode, r.stderr[:200].replace("\n", " ").strip() or "no detail"), method != "GET" and r.returncode not in (5, 6, 7))
         status = int(r.stdout.strip() or 0)
         try:
             with open(out) as handle:
@@ -57,10 +58,10 @@ def api(method, path, body=None):
             parsed = None
         return status, parsed
 
-def need(status, parsed, ok=(200, 201)):
+def need(status, parsed, ok=(200, 201), changes=False):
     if status not in ok:
         message = parsed.get("message") if isinstance(parsed, dict) else None
-        fail("GitHub answered %d%s" % (status, ": " + str(message)[:200] if message else ""))
+        fail("GitHub answered %d%s" % (status, ": " + str(message)[:200] if message else ""), changes and (status == 408 or status >= 500))
     return parsed
 
 def cut(text, n=8000):
@@ -73,6 +74,6 @@ def who(user):
 text = v.get("body")
 if not isinstance(text, str) or not text.strip() or len(text) > 20000:
     fail("body must be text of 1 to 20000 characters")
-c = need(*api("POST", "/issues/%d/comments" % number, {"body": text}))
+c = need(*api("POST", "/issues/%d/comments" % number, {"body": text}), changes=True)
 print(json.dumps({"id": c["id"], "url": c["html_url"]}))
 '

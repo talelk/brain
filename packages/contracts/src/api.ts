@@ -3,7 +3,7 @@ import type { AuditVerifyResult } from "./audit-chain";
 import { isSlug, MAX_FILE_BYTES, networkHost, PLATFORM_KINDS, type PlatformKind, type Language, type PlayFile, type Problem, type SnapshotManifest, packRef, isRemoteAddress } from "./files";
 import type { PackExtension } from "./plugin";
 import { PRIORITIES, type GoalLimitName, type LimitName, type Priority } from "./limits";
-import type { ApprovalState, AttemptEvent, AttemptFailure, AttemptKind, Digest, Effect, JsonValue, RunnerCapability, ToolOutcome, YieldReason } from "./protocol";
+import type { ApprovalState, AttemptEvent, AttemptFailure, AttemptKind, Digest, Effect, FailureCause, JsonValue, RunnerCapability, ToolOutcome, YieldReason } from "./protocol";
 import type { ConceptFacts } from "./okf";
 
 /**
@@ -114,7 +114,7 @@ export interface PackImport {
   /** The files of packs it requires that its own replace. */
   readonly replaces: ReadonlyArray<{ readonly path: string; readonly pack: string }>;
   /** `effect` is the one Brain applies; `raisedFrom` is the lower one the file declares, when Brain does not take it. */
-  readonly tools: ReadonlyArray<{ readonly name: string; readonly effect: Effect; readonly network: readonly string[]; readonly secrets: readonly string[]; readonly raisedFrom?: Effect }>;
+  readonly tools: ReadonlyArray<{ readonly name: string; readonly effect: Effect; readonly network: readonly string[]; readonly secrets: readonly string[]; readonly raisedFrom?: Effect; /** What the file says of a call whose outcome is unknown. */ readonly idempotent?: boolean; readonly check?: string; readonly compensate?: string }>;
   readonly agents: readonly string[];
   readonly plays: readonly string[];
   /** Its skills: files agents read, whose scripts run inside the sandbox of whoever lists them. */
@@ -185,7 +185,11 @@ export type TaskNeed =
   | { readonly kind: "confirm-plan" }
   | { readonly kind: "approval"; readonly approvalId: string }
   | { readonly kind: "answer"; readonly question: string }
-  | { readonly kind: "check"; readonly findings: string; /** The reviewer asked for the same thing as the round before, so no further round was started. */ readonly repeated?: boolean }
+  | { readonly kind: "check"; readonly findings: string; /** The reviewer asked for the same thing as the round before, so no further round was started. */ readonly repeated?: boolean;
+      /** The work failed in a way another run would not mend: its answer was not the JSON asked for three times, or what it starts from does not merge. */
+      readonly cause?: "bad-answer" | "conflict" }
+  /** Whether a call with an effect happened is not known, and neither its tool nor a check can tell: a person says (`task.check`, pass = it happened). */
+  | { readonly kind: "reconcile"; readonly callId: string; readonly tool: string; readonly since: number }
   | { readonly kind: "sign-off" }
   | { readonly kind: "judge"; readonly attemptIds: readonly string[] }
   | { readonly kind: "failed-subtask"; readonly taskId: string }
@@ -306,7 +310,17 @@ export interface ToolCall {
   readonly outcome: ToolOutcome | "pending";
   readonly approvalId: string | null;
   readonly at: number;
+  /** It was started and whether it happened is not known: its outcome is `failed` until Brain or a person finds out. */
+  readonly unknown?: true;
+  /** For a call that was unknown: whether it happened, and who found out. */
+  readonly reconciled?: Reconciled;
+  /** The tool that undoes this call, as its tool file names it; Brain never runs it. */
+  readonly compensate?: string;
+  /** Not made again: an earlier run of the work had done it, and this one was answered from the record. */
+  readonly replayed?: true;
 }
+/** How an unknown call was settled: by making it again (`repeat`), by the tool's `check`, by looking at the other side (`brain`) or by a person. */
+export interface Reconciled { readonly happened: boolean; readonly by: "repeat" | "check" | "brain" | "person"; readonly name?: string; readonly findings?: string; readonly at: number }
 export interface Note { readonly id: number; readonly taskId: string; readonly author: string; readonly text: string; readonly at: number }
 export interface ArtifactLink { readonly digest: Digest; readonly name: string; readonly kind: string; readonly mediaType: string; readonly bytes: number; readonly attemptId: string | null }
 export interface PullRequest { readonly taskId: string; readonly project: string; readonly branch: string; readonly url: string; readonly number: number; readonly state: string; readonly at: number }
@@ -363,7 +377,10 @@ export interface UsageSummary {
 export type Wait =
   | { readonly kind: "slot"; readonly ahead: number }
   | { readonly kind: "running-tasks"; readonly used: number; readonly limit: number }
-  | { readonly kind: "daily-cap"; readonly spentMicroUsd: number; readonly capMicroUsd: number }
+  /** `until` is the start of the next UTC day, when the cap's count starts again. */
+  | { readonly kind: "daily-cap"; readonly spentMicroUsd: number; readonly capMicroUsd: number; readonly until: number }
+  /** A call of the task has an effect whose outcome is not known yet: nothing more of it runs until it is. */
+  | { readonly kind: "reconcile"; readonly tool: string }
   /** A limit of its goal leaves nothing for another attempt: used up, or held by the attempts that run. */
   | { readonly kind: "goal-budget"; readonly limit: GoalLimitName; readonly value: number; readonly used: number }
   /** It waits for a person, with no runner in use. */
@@ -376,7 +393,7 @@ export type Wait =
   | { readonly kind: "paused-workspace" }
   | { readonly kind: "paused-task" }
   | { readonly kind: "unready"; readonly problem: "no-model" | "model-key" | "engine-model" | "credential" | "prompt"; readonly name: string }
-  | { readonly kind: "backoff"; readonly until: number; readonly tries: number };
+  | { readonly kind: "backoff"; readonly until: number; readonly tries: number; readonly cause?: FailureCause };
 /** One task waiting to start. `rank` is its place in dispatch order (from 1); null for one that waits for another task or is held. */
 export interface QueueItem {
   readonly taskId: string;
@@ -462,7 +479,8 @@ export interface InsightRank {
   readonly msPerDay: readonly number[];
   readonly microPerDay: readonly number[];
 }
-export interface InsightTool { readonly tool: string; readonly calls: number; readonly failed: number; readonly ms: number; readonly perDay: readonly number[] }
+/** `failed` counts calls that failed or were refused; `unknown`, those of them whose outcome is not known yet. */
+export interface InsightTool { readonly tool: string; readonly calls: number; readonly failed: number; readonly unknown: number; readonly ms: number; readonly perDay: readonly number[] }
 /** p50 and p90 by nearest rank (the value at place ceil(p x n) of the n sorted values), in ms. */
 export interface InsightPercentiles { readonly key: string; readonly label: string; readonly n: number; readonly p50: number; readonly p90: number }
 export type FailureBucket = "limits" | "setup" | "engine" | "checks" | "other";

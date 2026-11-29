@@ -98,9 +98,14 @@ function callsOf(db: Db, attemptId: string): ResumeCall[] {
   });
 }
 
-/** A call that was started and has no end, or whose end is recorded as not known, is `unknown`; one that still waits for a person did not happen. */
+/**
+ * A call that was started and has no end, or whose end is recorded as not known, is `unknown`; one that still waits for a person did not
+ * happen. One answered from the record was done, by an earlier run.
+ */
 export function stateOfCall(outcome: ToolOutcome | "pending", output: JsonValue | null): ResumeCall["state"] {
-  if (outcome === "pending" || (outcome === "failed" && output !== null && typeof output === "object" && !Array.isArray(output) && (output as { unknown?: unknown }).unknown === true)) return "unknown";
+  const said = output !== null && typeof output === "object" && !Array.isArray(output) ? (output as { unknown?: unknown; replayed?: unknown }) : {};
+  if (outcome === "pending" || (outcome === "failed" && said.unknown === true)) return "unknown";
+  if (outcome === "rejected" && said.replayed !== undefined) return "succeeded";
   return outcome === "held" ? "rejected" : outcome;
 }
 

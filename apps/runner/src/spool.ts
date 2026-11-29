@@ -1,8 +1,10 @@
 import { boundedEventValue, MAX_EVENT_CHARS, type AttemptEvent, type AttemptEventBody, type EventsResponse } from "@brain/contracts";
+import { isRefusal } from "./governor-client";
 
 /**
  * The events of one attempt on their way to the Governor: numbered in order, sent in batches, sent again after a failed delivery, and
- * bounded. A slow or unreachable Governor can never grow the runner's memory without limit: when the spool is full the oldest text is
+ * bounded. A batch the Governor refuses is sent again one event at a time and the event it will not take is given up, so that one never
+ * holds back those after it. A slow or unreachable Governor can never grow the runner's memory without limit: when the spool is full the oldest text is
  * given up first, and tool calls, native calls, usage and status are kept. The spool lives in memory only: an attempt whose runner dies
  * is given a new fence, and events of the old fence would be refused.
  */
@@ -26,6 +28,10 @@ export class EventSpool {
   private dead = false;
   /** Text events given up because the spool was full. */
   dropped = 0;
+  /** Events given up because the Governor refused them. */
+  refused = 0;
+  /** Whether a call's result has not reached the Governor. */
+  get undelivered(): boolean { return this.pending.some((entry) => entry.event.kind === "tool.result"); }
 
   /** `after`: the number of the last event of the attempt the Governor already holds (0 for a first run). */
   constructor(private readonly send: (events: readonly AttemptEvent[]) => Promise<EventsResponse>, after = 0, private readonly now: () => number = Date.now) { this.sequence = after; }
@@ -49,17 +55,27 @@ export class EventSpool {
   /** Sends what is pending, one batch at a time and in order. A batch that fails stays first in line. */
   flush(): Promise<void> {
     this.sending ??= (async () => {
+      /** How many of the next events are sent one by one, after a batch of them was refused. */
+      let alone = 0;
       try {
         while (this.pending.length > 0 && !this.dead) {
           const batch: AttemptEvent[] = [];
           let size = 0;
           for (const entry of this.pending) {
-            if (batch.length >= BATCH_EVENTS || (batch.length > 0 && size + entry.bytes > BATCH_BYTES)) break;
+            if (batch.length >= (alone > 0 ? 1 : BATCH_EVENTS) || (batch.length > 0 && size + entry.bytes > BATCH_BYTES)) break;
             batch.push(entry.event);
             size += entry.bytes;
           }
-          const { through } = await this.send(batch);
-          const acknowledged = Math.max(through, batch[batch.length - 1]!.seq);
+          let acknowledged: number;
+          try {
+            acknowledged = Math.max((await this.send(batch)).through, batch[batch.length - 1]!.seq);
+          } catch (error) {
+            if (this.dead || !isRefusal(error)) throw error;
+            if (batch.length > 1) { alone = batch.length; continue; }
+            this.refused += 1;
+            acknowledged = batch[0]!.seq;
+          }
+          alone = Math.max(0, alone - 1);
           const kept = this.pending.filter((entry) => entry.event.seq > acknowledged);
           this.bytes = kept.reduce((sum, entry) => sum + entry.bytes, 0);
           this.pending = kept;

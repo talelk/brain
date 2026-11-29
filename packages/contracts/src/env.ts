@@ -106,6 +106,7 @@ export const ENVIRONMENT: readonly EnvGroup[] = [
     title: "Set by Brain", about: "Brain sets these for the processes it starts; an operator never does.",
     vars: [
       { name: "BRAIN_SECRET_<NAME>", about: "a leased secret, in the environment of one tool run" },
+      { name: "BRAIN_OPERATION_ID", about: "the logical operation of a tool run with an effect: the same when the same call is made again, so the other side can do it once" },
       { name: "BRAIN_MODEL_URL", about: "the model gateway, for the commands of an agent with `model_in_commands`" },
       { name: "BRAIN_MODEL_TOKEN", about: "the attempt's token, with it" },
       { name: "BRAIN_MODEL_NAME", about: "the model route to ask for, with it" },

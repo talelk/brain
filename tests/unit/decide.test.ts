@@ -1,7 +1,7 @@
-import { MAX_ATTEMPTS, type TaskNeed } from "@brain/contracts";
+import { MAX_ATTEMPTS, MAX_SLICES, type TaskNeed } from "@brain/contracts";
 import { describe, expect, it } from "vitest";
 import {
-  afterCheck, afterPersonCheck, afterWork, repeats, backoffMs, checkerOf, doers, forEachItems, groupOutcome, promote, readJudgement, readPlan, readVerdict, blockedReason, claimedFiles, missingMemory, unkeptClaim, renderGoal, resultObject, retryOf, whenHolds,
+  afterCheck, afterPersonCheck, afterWork, repeats, backoffMs, checkerOf, doers, forEachItems, groupOutcome, promote, readJudgement, readPlan, readVerdict, blockedReason, claimedFiles, missingMemory, unkeptClaim, renderGoal, resultObject, recoveryOf, whenHolds,
   type Scope, type StepSettings, type WorkFacts,
 } from "../../apps/governor/src/tasks/decide";
 
@@ -203,17 +203,51 @@ describe("a task with sub-tasks", () => {
   });
 });
 
-describe("an attempt that fails", () => {
-  it("is tried again for about six hours with a growing wait when the reason is the infrastructure, and never otherwise", () => {
-    expect(retryOf({ infrastructure: true }, 0)).toEqual({ retry: true, tries: 1, delayMs: 5_000 });
-    expect(retryOf({ infrastructure: true }, 2)).toEqual({ retry: true, tries: 3, delayMs: 80_000 });
-    expect(retryOf({ infrastructure: true }, 3)).toEqual({ retry: true, tries: 4, delayMs: 300_000 });
-    expect(retryOf({ infrastructure: true }, MAX_ATTEMPTS - 2)).toEqual({ retry: true, tries: MAX_ATTEMPTS - 1, delayMs: 3_600_000 });
-    expect(retryOf({ infrastructure: true }, MAX_ATTEMPTS - 1)).toEqual({ retry: false });
-    expect(retryOf({ infrastructure: false }, 0)).toEqual({ retry: false });
-    expect(retryOf(null, 0)).toEqual({ retry: false });
+describe("an attempt that fails, recovered by its cause", () => {
+  const infra = { infrastructure: true };
+  const retry = (tries: number, delayMs: number) => ({ action: "retry", tries, delayMs, countsAsTry: true });
+
+  it("tries an infrastructure failure again for about seven hours with a growing wait, and nothing else", () => {
+    expect(recoveryOf("endpoint", { tries: 0 }, infra)).toEqual(retry(1, 5_000));
+    expect(recoveryOf("setup", { tries: 2 }, infra)).toEqual(retry(3, 80_000));
+    expect(recoveryOf(undefined, { tries: 3 }, infra)).toEqual(retry(4, 300_000));
+    expect(recoveryOf("endpoint", { tries: MAX_ATTEMPTS - 2 }, infra)).toEqual(retry(MAX_ATTEMPTS - 1, 3_600_000));
+    expect(recoveryOf("endpoint", { tries: MAX_ATTEMPTS - 1 }, infra)).toMatchObject({ action: "fail", spent: true });
+    // An agent that used up its limit, or a failure of its own, fails.
+    expect(recoveryOf(undefined, { tries: 0 }, { infrastructure: false })).toEqual({ action: "fail", tries: 0, delayMs: 0, countsAsTry: false });
     expect([1, 2, 3, 4, 5, 6, 7, 12, 40].map(backoffMs)).toEqual([5_000, 20_000, 80_000, 300_000, 900_000, 1_800_000, 3_600_000, 3_600_000, 3_600_000]);
-    // About six hours in all, 13 tries.
     expect([MAX_ATTEMPTS, Array.from({ length: MAX_ATTEMPTS - 1 }, (_, i) => backoffMs(i + 1)).reduce((a, b) => a + b, 0) / 3_600_000]).toEqual([13, expect.closeTo(6.9, 0)]);
+  });
+
+  it("goes on at once after a lost runner, and counts afresh when the work was saved since the loss before", () => {
+    expect(recoveryOf("runner-lost", { tries: 0 }, infra)).toEqual(retry(1, 0));
+    expect(recoveryOf("runner-lost", { tries: 1 }, infra)).toEqual(retry(2, 5_000));
+    expect(recoveryOf("runner-lost", { tries: MAX_ATTEMPTS - 1 }, { ...infra, savedSince: true })).toEqual(retry(1, 0));
+    expect(recoveryOf("runner-lost", { tries: MAX_ATTEMPTS - 1 }, infra)).toMatchObject({ action: "fail", spent: true });
+    // Work that moves and loses its runner for ever still ends.
+    expect(recoveryOf("runner-lost", { tries: 0 }, { ...infra, savedSince: true, losses: MAX_SLICES - 1 })).toMatchObject({ action: "fail", spent: true });
+  });
+
+  it("waits at least as long as a rate limit asks", () => {
+    expect(recoveryOf("rate-limit", { tries: 0 }, { ...infra, retryAfterMs: 600_000 })).toEqual(retry(1, 600_000));
+    expect(recoveryOf("rate-limit", { tries: 3 }, { ...infra, retryAfterMs: 1_000 })).toEqual(retry(4, 300_000));
+    expect(recoveryOf("rate-limit", { tries: 0 }, { ...infra, retryAfterMs: 90 * 86_400_000 })).toEqual(retry(1, 86_400_000));
+    expect(recoveryOf("rate-limit", { tries: MAX_ATTEMPTS - 1 }, infra)).toMatchObject({ action: "fail", spent: true });
+  });
+
+  it("goes on once with the conversation compacted after an overflow", () => {
+    expect(recoveryOf("overflow", { tries: 0 }, { infrastructure: false })).toEqual({ ...retry(1, 0), compact: true });
+    expect(recoveryOf("overflow", { tries: 1 }, { infrastructure: false, compacted: true })).toMatchObject({ action: "fail" });
+  });
+
+  it("asks for a bad answer three times in all, then a person", () => {
+    expect(recoveryOf("bad-answer", { tries: 0 }, infra)).toEqual(retry(1, 5_000));
+    expect(recoveryOf("bad-answer", { tries: 1 }, { ...infra, badAnswers: 1 })).toEqual(retry(2, 20_000));
+    expect(recoveryOf("bad-answer", { tries: 2 }, { ...infra, badAnswers: 2 })).toMatchObject({ action: "person", why: "bad-answer" });
+  });
+
+  it("waits for a budget without using a try, and asks a person about a merge conflict", () => {
+    expect(recoveryOf("budget", { tries: 4 }, { infrastructure: false })).toEqual({ action: "wait", tries: 4, delayMs: 0, countsAsTry: false });
+    expect(recoveryOf("conflict", { tries: 0 }, { infrastructure: false })).toMatchObject({ action: "person", why: "conflict" });
   });
 });

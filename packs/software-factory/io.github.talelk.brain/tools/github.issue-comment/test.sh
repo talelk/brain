@@ -54,12 +54,16 @@ def run(payload, routes, token="tok-123"):
 ROUTES = {
     "POST /issues/7/comments": [201, {"id": 55, "html_url": "https://github.com/o/r/issues/7#issuecomment-55"}],
     "POST /issues/9/comments": [403, {"message": "Forbidden"}],
+    "POST /issues/8/comments": [502, {"message": "Bad Gateway"}],
 }
 code, out, calls = run({"repo": "o/r", "number": 7, "body": "Thanks, looking."}, ROUTES)
 assert code == 0 and out == {"id": 55, "url": "https://github.com/o/r/issues/7#issuecomment-55"}, out
 assert calls[0]["stdin"] == json.dumps({"body": "Thanks, looking."}), calls
 code, out, _ = run({"repo": "o/r", "number": 9, "body": "x"}, ROUTES)
-assert code == 2 and "403" in out["error"], out
+assert code == 2 and "403" in out["error"] and "unknown" not in out, out
+# A change the server failed on may have been made: the tool says it cannot tell.
+code, out, _ = run({"repo": "o/r", "number": 8, "body": "x"}, ROUTES)
+assert code == 2 and out["unknown"] is True, out
 for bad in [{"repo": "o/r", "number": 7}, {"repo": "o/r", "number": 7, "body": "  "}, {"repo": "o/r", "number": 7, "body": "x" * 20001}]:
     code, out, calls = run(bad, ROUTES)
     assert code == 2 and calls == [], (bad, out)

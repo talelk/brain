@@ -8,7 +8,7 @@ import { taskOf, type AttemptRow, type TaskRow } from "../tasks/store";
 import { linkArtifact, putArtifact } from "../trust/artifacts";
 import { classifyPath, readPack, releasedDirOf } from "../workspace/files";
 import { platformOf } from "../workspace/platform";
-import { activate, checkFolder, commitFolder, commitOf, getWorkspace, manifestOf, workspaceDir, type Committed } from "../workspace/store";
+import { activate, checkFolder, commitFolder, committedWith, commitOf, getWorkspace, manifestOf, workspaceDir, type Committed } from "../workspace/store";
 import { ToolRefusal } from "./schema";
 import { schemaProblem } from "@brain/contracts/validate";
 
@@ -167,18 +167,28 @@ export async function planFix(gov: Gov, attempt: AttemptRow, task: TaskRow, rowI
 /** The refusal of a proposal whose workspace moved on after it was made. */
 export class WorkspaceChanged extends ToolRefusal {}
 
+/** The message of a proposal's commit, by which Brain finds it again. */
+const messageOf = (task: TaskRow, input: FixInput): string => {
+  const healed = healedBy(task);
+  return `${input.message.slice(0, 160)}\n\n${healed !== undefined ? `Heals task ${healed}` : `Proposed by platform task ${task.id}`}`;
+};
+
+/** The folder with the commit of a proposal in it, when that was made: how a `workspace.fix` call whose end is unknown is settled. */
+export function findFix(gov: Gov, task: TaskRow, rawInput: JsonValue, baseCommit: string): Promise<Committed | undefined> {
+  return committedWith(gov, getWorkspace(gov.db, task.workspace_id).slug, baseCommit, messageOf(task, inputOf(rawInput)));
+}
+
 /** Commits an approved proposal, as `file.write` does. Refused when the workspace changed since the proposal was made. */
 export async function commitFix(gov: Gov, task: TaskRow, rawInput: JsonValue, baseCommit: string | undefined): Promise<Committed> {
   const input = inputOf(rawInput);
   const workspace = getWorkspace(gov.db, task.workspace_id);
   const changed = new WorkspaceChanged("The workspace changed after this fix was proposed, so the approval no longer fits it. Propose the fix again from the new files");
   if (baseCommit !== commitOf(gov.db, workspace.id, workspace.snapshotDigest)) throw changed;
-  const healed = healedBy(task);
   return commitFolder(gov, workspace.slug, {
     write: new Map(input.files.map((file) => [file.path, bytes(file.content)] as const)), remove: [], instanceAdmin: false,
     // Checked again when the folder's turn comes, so a change made between the check above and the commit is not overwritten.
     onlyAtCommit: { commit: baseCommit, refusal: changed },
-    message: `${input.message.slice(0, 160)}\n\n${healed !== undefined ? `Heals task ${healed}` : `Proposed by platform task ${task.id}`}`,
+    message: messageOf(task, input),
     author: { name: task.agent ?? "workspace-healer", email: "brain@localhost" },
   });
 }

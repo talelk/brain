@@ -7,11 +7,11 @@ import { baseCommitOf, credentialOf } from "../attempts/offer";
 import { tx } from "../db";
 import type { Gov } from "../dispatch";
 import { append } from "../events";
-import type { AttemptRow, TaskRow } from "../tasks/store";
+import { attemptOf, type AttemptRow, type TaskRow } from "../tasks/store";
 import type { PullRequestChange } from "../trust/approvals";
 import { linkArtifact, putArtifact, readArtifact } from "../trust/artifacts";
 import { readSecret } from "../trust/secrets";
-import { ToolRefusal } from "../tools/schema";
+import { mayHaveHappened, ToolRefusal, UnknownOutcome } from "../tools/schema";
 import { manifestOf } from "../workspace/store";
 import { repoPath } from "./github";
 
@@ -75,6 +75,47 @@ export const httpOver = (send: typeof fetch): HttpClient => ({
 });
 
 interface OpenedPullRequest { readonly url: string; readonly number: number; readonly branch: string }
+interface GithubPull { readonly number?: unknown; readonly html_url?: unknown; readonly state?: unknown }
+
+const knownPullRequest = (gov: Gov, task: TaskRow, project: string): { url: string; number: number } | undefined =>
+  gov.db.prepare("SELECT url, number FROM pull_requests WHERE task_id=? AND project=? ORDER BY id DESC LIMIT 1").get(task.id, project) as { url: string; number: number } | undefined;
+
+/** The GitHub API of a project's repository, signed with its credential. */
+function github(project: SnapshotManifest["projects"][number], token: string): { api: string; headers: Record<string, string> } {
+  const origin = new URL(project.repo).origin;
+  const root = origin === "https://github.com" ? "https://api.github.com" : `${origin}/api/v3`;
+  return { api: `${root}/repos/${repoPath(project.repo)}`, headers: { accept: "application/vnd.github+json", "user-agent": "Brain", authorization: `Bearer ${token.slice(token.indexOf(":") + 1)}` } };
+}
+
+/** Keeps a pull request GitHub says is open for the task, inside the caller's transaction. */
+function recordPullRequest(gov: Gov, attempt: AttemptRow, task: TaskRow, project: string, answer: GithubPull, change: { readonly commit?: string; readonly stateCommit?: string | undefined; readonly patchDigest?: Digest | undefined }): OpenedPullRequest {
+  const opened = { url: answer.html_url as string, number: answer.number as number, branch: `brain/${task.id}` };
+  gov.db.prepare("INSERT INTO pull_requests(workspace_id, task_id, attempt_id, project, branch, url, number, state, created_at_ms) VALUES (?,?,?,?,?,?,?,?,?)")
+    .run(task.workspace_id, task.id, attempt.id, project, opened.branch, opened.url, opened.number, typeof answer.state === "string" ? answer.state : "open", gov.clock.nowMs());
+  append(gov.db, { type: "pullRequest.opened", workspaceId: task.workspace_id, subject: `task:${task.id}`, payload: { ...opened, project, ...change } as unknown as JsonValue, actor: { kind: "agent", id: attempt.agent, attemptId: attempt.id } });
+  return opened;
+}
+
+/**
+ * Whether the pull request of an unknown `git.open-pr` call was opened: GitHub is asked for the one of the task's branch. The pull request
+ * is kept when there is one. One the task already had says nothing of whether the branch was moved, which opening again does without harm.
+ * Throws when GitHub does not answer.
+ */
+export async function findPullRequest(gov: Gov, task: TaskRow, projectName: string): Promise<{ happened: true; pull: () => OpenedPullRequest } | { happened: false; why: string }> {
+  const project = manifestOf(gov, task.snapshot_digest).projects.find((candidate) => candidate.name === projectName);
+  const credential = project && credentialOf(manifestOf(gov, task.snapshot_digest), project);
+  const token = credential ? readSecret(gov, task.workspace_id, secretName(credential)) : undefined;
+  if (!project || !token) throw new ToolRefusal(`The project ${projectName} or its credential is gone, so GitHub cannot be asked`);
+  if (knownPullRequest(gov, task, projectName)) return { happened: false, why: "The task already had its pull request; opening it again only moves its branch." };
+  const { api, headers } = github(project, token);
+  const branch = `brain/${task.id}`;
+  const response = await gov.fetch(`${api}/pulls?state=all&head=${encodeURIComponent(`${repoPath(project.repo)?.split("/")[0]}:${branch}`)}`, { headers, signal: AbortSignal.timeout(20_000), redirect: "error" });
+  if (!response.ok) throw new ToolRefusal(`GitHub answered ${response.status} when asked for the pull request of ${branch}`);
+  const [found] = (await response.json()) as GithubPull[];
+  if (typeof found?.number !== "number" || typeof found.html_url !== "string") return { happened: false, why: `GitHub has no pull request of the branch ${branch}.` };
+  const attempt = attemptOf(gov.db, (gov.db.prepare("SELECT attempt_id AS id FROM tool_calls WHERE task_id=? AND tool='git.open-pr' ORDER BY rowid DESC LIMIT 1").get(task.id) as { id: string }).id);
+  return { happened: true, pull: () => knownPullRequest(gov, task, projectName) ? { ...(knownPullRequest(gov, task, projectName) as { url: string; number: number }), branch } : recordPullRequest(gov, attempt, task, projectName, found, {}) };
+}
 
 /** Opens the pull request an approval was given for: `change` is the diff that was shown, the state commit and the commit of the approved subject. */
 export async function openPullRequest(gov: Gov, attempt: AttemptRow, task: TaskRow, input: { project: string; title: string; body: string }, change: PullRequestChange & { patchDigest: Digest; stateCommit: string }): Promise<OpenedPullRequest> {
@@ -119,23 +160,18 @@ export async function openPullRequest(gov: Gov, attempt: AttemptRow, task: TaskR
     if (!pushed.ok) throw new ToolRefusal(`The branch ${branch} could not be pushed to ${project.name}: ${pushed.error ?? "the server refused it"}`);
 
     // A task that opens its pull request again (after findings) has moved the branch; the pull request it already has follows the branch.
-    const known = gov.db.prepare("SELECT url, number FROM pull_requests WHERE task_id=? AND project=? ORDER BY id DESC LIMIT 1").get(task.id, project.name) as { url: string; number: number } | undefined;
+    const known = knownPullRequest(gov, task, project.name);
     if (known) return { ...known, branch };
-    const origin = new URL(project.repo).origin;
-    const api = origin === "https://github.com" ? "https://api.github.com" : `${origin}/api/v3`;
-    const response = await gov.fetch(`${api}/repos/${repoPath(project.repo)}/pulls`, {
-      method: "POST", signal: AbortSignal.timeout(20_000), headers: { "content-type": "application/json", accept: "application/vnd.github+json", "user-agent": "Brain", authorization: `Bearer ${token.slice(token.indexOf(":") + 1)}` },
+    const { api, headers: signed } = github(project, token);
+    const response = await gov.fetch(`${api}/pulls`, {
+      method: "POST", signal: AbortSignal.timeout(20_000), headers: { "content-type": "application/json", ...signed },
       body: JSON.stringify({ title: input.title, head: branch, base: project.branch, body: input.body }),
-    });
-    const answer = (response.ok ? await response.json() : {}) as { number?: unknown; html_url?: unknown; state?: unknown };
+    }).catch((e: unknown) => { throw new UnknownOutcome(`GitHub did not answer (${e instanceof Error ? e.message : "no answer"}), so whether the pull request was opened is not known; the branch ${branch} was pushed`); });
+    if (mayHaveHappened(response.status)) throw new UnknownOutcome(`GitHub answered ${response.status}, so whether the pull request was opened is not known; the branch ${branch} was pushed`);
+    const answer = (response.ok ? await response.json().catch(() => ({})) : {}) as GithubPull;
+    if (response.ok && (typeof answer.number !== "number" || typeof answer.html_url !== "string")) throw new UnknownOutcome(`GitHub answered ${response.status} without naming the pull request; the branch ${branch} was pushed`);
     if (typeof answer.number !== "number" || typeof answer.html_url !== "string") throw new ToolRefusal(`GitHub did not open the pull request (it answered ${response.status}); the branch ${branch} was pushed`);
-    const opened = { url: answer.html_url, number: answer.number, branch };
-    tx(gov.db, () => {
-      gov.db.prepare("INSERT INTO pull_requests(workspace_id, task_id, attempt_id, project, branch, url, number, state, created_at_ms) VALUES (?,?,?,?,?,?,?,?,?)")
-        .run(task.workspace_id, task.id, attempt.id, project.name, branch, opened.url, opened.number, typeof answer.state === "string" ? answer.state : "open", gov.clock.nowMs());
-      append(gov.db, { type: "pullRequest.opened", workspaceId: task.workspace_id, subject: `task:${task.id}`, payload: { ...opened, project: project.name, commit, stateCommit, patchDigest } as JsonValue, actor: { kind: "agent", id: attempt.agent, attemptId: attempt.id } });
-    });
-    return opened;
+    return tx(gov.db, () => recordPullRequest(gov, attempt, task, project.name, answer, { commit, stateCommit, patchDigest }));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

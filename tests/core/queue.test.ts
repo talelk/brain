@@ -101,7 +101,7 @@ describe("the queue", () => {
     const brain = (await harness.admin.query("file.read", { workspaceId: beta.workspaceId, path: "brain.toml" })).content;
     await harness.admin.command("file.write", { workspaceId: beta.workspaceId, files: [{ path: "brain.toml", content: `${brain}\n[limits]\ndaily_spend_usd = 0.5\nrunning_tasks = 1\n` }] });
     const costly = await goal(bob, beta.workspaceId, "costly");
-    expect(await waitOf(bob, costly)).toEqual({ kind: "daily-cap", spentMicroUsd: 0, capMicroUsd: 500_000 });
+    expect(await waitOf(bob, costly)).toEqual({ kind: "daily-cap", spentMicroUsd: 0, capMicroUsd: 500_000, until: expect.any(Number) as number });
     await bob.command("task.stop", { workspaceId: beta.workspaceId, taskId: costly });
     const first = await goal(bob, beta.workspaceId);
     const second = await goal(bob, beta.workspaceId);

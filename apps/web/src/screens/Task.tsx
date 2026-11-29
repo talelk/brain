@@ -19,6 +19,7 @@ import { PlanEditor } from "../components/PlanEditor";
 import { ConfirmButton, Details, Failure, Icon, Keyed, Loading, needText, NeedsMark, Ready, StateWord } from "../components/bits";
 import { LimitNotice, QueuedNotice } from "../components/Limits";
 import { UnknownCalls } from "../components/UnknownCalls";
+import { Reconcile } from "../components/Reconcile";
 import { SavedProgress } from "../components/SavedProgress";
 import { Checkpoint } from "../components/Checkpoint";
 import { GoalLimits } from "../components/GoalLimits";
@@ -80,9 +81,10 @@ function Needs(props: { task: Task; need: TaskNeed; onSelect: (id: string) => vo
               </form>
             )}
           </Match>
+          <Match when={props.need.kind === "reconcile" && props.need}>{(asked) => <Reconcile task={props.task} need={asked()} />}</Match>
           <Match when={props.need.kind === "check" && props.need}>
             {(failed) => (<>
-              <p class="mb-2 t-text text-ink-2">{t("need.check.text")}</p>
+              <p class="mb-2 t-text text-ink-2">{t(failed().cause ? `need.check.${failed().cause!}.text` : "need.check.text")}</p>
               <Show when={"repeated" in failed() && failed().repeated}><p class="mb-2 t-text text-ink-2" data-testid="check-repeated">{t("need.check.repeated")}</p></Show>
               <Show when={failed().findings}><div class="mb-4 rounded-xl bg-paper px-4 py-3"><Markdown text={failed().findings} /></div></Show>
               <Verdict task={props.task} passLabel={t("verdict.pass")} />

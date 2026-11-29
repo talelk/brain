@@ -80,7 +80,7 @@ export function checkImported(gov: Gov, files: Files): Omit<PackImport, "commit"
     name, requires: needed, replaces,
     tools: own(manifest.tools).map(([tool, entry]) => {
       const raised = declared(tool) !== entry.effect;
-      return { name: tool, effect: entry.effect, network: [...entry.network], secrets: [...entry.secrets], ...(raised ? { raisedFrom: declared(tool) } : {}) };
+      return { name: tool, effect: entry.effect, network: [...entry.network], secrets: [...entry.secrets], ...(raised ? { raisedFrom: declared(tool) } : {}), ...(entry.idempotent ? { idempotent: true } : {}), ...(entry.check ? { check: entry.check } : {}), ...(entry.compensate ? { compensate: entry.compensate } : {}) };
     }),
     agents: own(manifest.agents).map(([agent]) => agent), plays: own(manifest.plays).map(([play]) => play), skills: own(manifest.skills ?? {}).map(([skill]) => skill),
   };

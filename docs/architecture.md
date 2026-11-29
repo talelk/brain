@@ -426,11 +426,19 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   `tasks.list` takes `rootsOnly` and `search` (title or goal text, case-insensitive), both applied before `limit`, so a
   page holds the newest matches. Its `state` filter counts a goal with a waiting sub-task as `needs_you`, not `running`. A goal started from a Play is titled by the Play and the start of its first text input
   (`Fix an issue: The login page shows…`); a goal a person typed is titled by its first line.
-- An attempt that fails for an infrastructure reason (runner lost, lease expired, model refusal, a model endpoint or a
-  connection that did not answer) is retried after 5, 20 and 80 seconds, 5, 15 and 30 minutes, then every hour, 13 tries in
-  all (about seven hours: `RETRY_DELAYS_MS` in `limits.ts`), before the task fails. The retry is an attempt of its own that
-  carries the payload of the failed one, without what its run left (what it pushed and saved is found on the failed one,
-  and its offer, allowance and yield are its own). An `act` attempt is never retried on its own.
+- **Recovery** (`recoveryOf` in `tasks/decide.ts`, the one table; docs/model.md, "Recovering from a failure"). A runner
+  names why an attempt failed (`failure.cause`: `runner-lost`, `rate-limit`, `endpoint`, `setup`, `overflow`,
+  `bad-answer`, `conflict`; `retryAfterMs` for a rate limit); the Governor names `budget` (`withLimit`: the daily cap or a
+  goal's limit explains the refusal). The table answers `retry` (after `delayMs`, counting a try), `wait` (queued again at
+  once, no try; `blockOf` holds it), `person` (a `check` need with `cause` for work, else the check or judge goes to a
+  person as before; a plan fails) or `fail`. Waits grow from 5 seconds to an hour, 13 tries in all (about seven hours:
+  `RETRY_DELAYS_MS`); a rate limit waits at least the provider's `retry-after` (at most a day), which the gateway notes on
+  the attempt (`payload.limited`) when every route refuses; a bad answer is tried 3 times in all (`ANSWER_TRIES`); an
+  overflow once more with `payload.recovery.compact`, which the offer carries as `resume.compact`. The retry is an attempt
+  of its own that carries the payload of the failed one, without what its run left (what it pushed and saved is found on
+  the failed one, and its offer, allowance and yield are its own), with `payload.recovery` saying why and what was tried;
+  the failed one is marked `retried`, so what it used still counts in its round. `blockOf` answers `backoff` with that
+  cause. An `act` attempt is never retried on its own.
 - A check whose findings repeat the previous agent check's (the same words by at least 0.6, Jaccard on word sets; findings under eight words must have the same words) does not
   start another round: the task needs a person, with `repeated` set on the need so the screen says so.
 - A task that fails (a work or plan attempt ended and no retry is left) is healed (`tasks/heal.ts`), in the transaction
@@ -494,11 +502,12 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   offer not acknowledged in 30 s is taken back; a Governor that starts gives every offered and running attempt a fresh
   offer or lease (`renewLeases`); `ack` starts a 60 s lease that `renew` extends (`renew` answers `stop`
   for an attempt whose task was stopped); an expired lease (or the removal of the runner) requeues the attempt, and its next
-  offer moves the fence (after `MAX_ATTEMPTS` tries in all it fails instead). One exception (`releaseAttempt`): an `act`
-  attempt that is `running` and whose call is not `read` is failed, and its call recorded as `failed` with the output
-  `{"unknown": true, "error": "..."}`: it is never offered again, the task goes back to its agent, which is told, and a call
-  of the same tool and input in that task is not covered by a standing approval. An `act` offer never acknowledged ran
-  nothing and is offered again.
+  offer moves the fence. A lost runner is retried at once the first time, then after the growing waits; a save point newer
+  than the one noted at the last loss starts the count of tries afresh, and the 100th loss (`MAX_SLICES`) or the 13th try
+  without progress fails it. One exception (`releaseAttempt`): an `act` attempt that is `running` and whose call is not
+  `read` and not carried out by Brain is failed and its call recorded as unknown (section 7); it is never offered again as
+  it was. An `act` whose call Brain carries out is offered again, since Brain carries each call out once however often it
+  is asked. An `act` offer never acknowledged ran nothing and is offered again.
 - **Offered again.** `ack` answers `lastSeq`, the number of the last event the Governor holds of the attempt (0 for none),
   and the runner numbers its events on from it. A call id is `<attempt>-f<fence>-call-<n>` and names one call: `tool-call`,
   `brain-tool` and the call's approval refuse (`CONFLICT`) a known id with another tool or input digest (a call its event
@@ -522,8 +531,9 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   newer work than any saved session, so nothing is resumed then). The state commits the offer names come from the same
   attempt. `resume` is `{from, seq, at, engine, engineVersion?, session?, outputs?, usage, handoff, calls}`: `calls` are the
   workspace and Brain-run tool calls of that attempt, each with the id the engine's session holds it under (`engineCallId`
-  of the `tool.call` event) and its state: `succeeded`, `failed`, `rejected` (a person declined it, or it still waits for
-  one) or `unknown` (an effect call with no end on record, or recorded as unknown). Its digests, and those of the files the
+  of the `tool.call` event) and its state: `succeeded` (one answered from the record included), `failed`, `rejected` (a
+  person declined it, or it still waits for one) or `unknown` (an effect call with no end on record, or recorded as
+  unknown); after an overflow it carries `compact`. Its digests, and those of the files the
   list names, are added to what the runner may fetch. `handoff` (`tasks/handoff.ts`) is at most 12,000 characters made from
   the record of this round's work, with no model and the same for the same record: unknown calls, what is still required
   (goal, outputs, findings), tool calls and outcomes, files in `/out`, notes, the agent's last words, the last 40 native
@@ -597,10 +607,42 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   note: that it was reopened from where it was last saved, what the working copy holds, the findings, the results it waited for, the
   shared notes, the answers and the handoff. A session that cannot
   be opened or holds no conversation starts a new one from the whole task, and says so (a compacted session reopens as its
-  summary and the turns Pi kept; a compaction that failed is not reported as one). Pi's totals count the whole
+  summary and the turns Pi kept; a compaction that failed is not reported as one). A resume with `compact` compacts the
+  reopened session before it prompts, and starts a new one from the record when it cannot. Pi's totals count the whole
   conversation, so a resumed session counts on from `used` (what the same attempt had used by its save point; nothing for
   another attempt) and leaves out whatever else the file holds. The empty reply Pi writes where a session was ended to
   yield is no turn. The fixture's session file lists the commands it finished, and it runs none of them again.
+- **Unknown calls** (`tasks/reconcile.ts`; docs/model.md, "A tool"). A call is **open** while its end is not known: an
+  effect call recorded `failed` with `{"unknown": true, "error"}`, or one Brain is carrying out (`pending` with
+  `{"executing": <time>}`, written before the outside request). It becomes unknown when a runner reports `unknown` (the
+  event and the `act` report take it; the Governor stores it as above), when its attempt is taken back, stopped or
+  completed with it unfinished and it may have started (approved, or the call of a running `act`; one that could not have
+  started is recorded as not made), when an outside request of Brain gets no telling answer (a network failure, 408 or
+  5xx: `UnknownOutcome`), and at start for what was executing (`tasks/startup.ts`). While a task has an open call, its
+  attempts other than the settling act wait (`reconcile`), an approved identical call waits too, `tool-call` answers an
+  identical call of a non-idempotent tool from the record (`answered`), and the task goes to no check and not to `done`.
+  `advanceReconcile` settles the oldest, once nothing of the task runs: an `idempotent` tool's call is set back to
+  `pending` and made again by an `act` (`act.how = "repeat"`, twice at most; a success settles every identical open call);
+  else its `check` by an `act` of the check call (no approval; `act.how = "check"`; the offer carries the check tool and
+  may lease its secrets; `{"done": true|false}` settles it, anything else asks a person); `git.open-pr` and `workspace.fix`
+  by `tools/lookup.ts` (GitHub's pull requests of `brain/<task>`; the workspace folder's commit on the proposal's base
+  commit, then taken up; five failed lookups ask a person); else the task is `needs_you` with `reconcile {callId, tool,
+  since}`, answered by `task.check` (pass = it happened), which tokens may not call. A settled call keeps `reconciled
+  {happened, by, name?, findings?, at}` in its output, which `task.get` returns beside `unknown`, `replayed` and the tool's
+  `compensate`.
+- **Operations and replays.** `operationIdOf` digests the task, candidate, tool, input and the number of identical calls
+  that had succeeded before this one: derived, never stored. `tool-call` answers it (`operationId`) for an effect, the
+  runner gives it to scripts as `BRAIN_OPERATION_ID` (`ToolRun.operationId`, so runner and launcher deploy together) and
+  to MCP servers as `_meta["io.github.talelk.brain/operationId"]`; an `act` offer carries it. Before asking for approval,
+  `authorizeCall` answers from the record an identical effect that succeeded in a run of the round that was cut short (a
+  later offer of its attempt moved the fence, its attempt failed or stopped, or it was settled as done), once for each; a
+  further identical call needs a person even where a standing approval covers it.
+- **The runner's report.** A call with an effect that ran out of time, was killed (exit 128 or more, or none), was lost on
+  the way to the launcher, whose host command already ran (409), whose script said `"unknown": true`, or whose Brain-run
+  request got no answer is reported `unknown`; a refusal of the launcher (4xx) or the tool's own failure is `failed`. The
+  report of an effect is delivered before the agent reads the answer; an attempt with a result undelivered does not
+  complete (its lease runs out, and the call is unknown). A batch of events the Governor refuses is sent one by one, and
+  the one it will not take is dropped.
 - **Workspace tools** with `run.sh`: the runner fetches the files by digest, validates
   the input against the schema, and runs the script in a tool sandbox with the task's
   working copy mounted read-only at `/work`, the attempt's `/out` writable (a tool that builds a deliverable saves it there), the declared hosts on the egress proxy and
@@ -628,8 +670,7 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   snapshot digest, and for a pull request the digest of the diff the approver reads, the state commit whose tree is opened and the commit it is made on). If a standing approval in
   the snapshot covers it (the call names at least one target among its string inputs and every
   string input is a listed target, under `per_day` for the UTC day, up to and including `until`)
-  it is approved at once and counted (never when the task holds a call of the same tool and input whose outcome is
-  unknown, section 6). Otherwise an approval is pending and the task shows in
+  it is approved at once and counted (never for a second time of an effect answered from the record, above). Otherwise an approval is pending and the task shows in
   `needs_you`; the runner waits one minute (`APPROVAL_WAIT_MS`). Approved in time: the call runs and
   the attempt continues. Otherwise, for `work` on an engine that yields, the runner takes a save point, sends the
   model nothing more and completes `held` (`yield: approval`; the call stays open); any other agent is told the call is held
@@ -721,8 +762,9 @@ still runs ends that run first.
 
 - On `ack` the runner fetches each project mirror and creates the working copy at the recorded commit (the branch head
   when none is recorded yet). It then merges, in order, the **state commits** the offer names (fetched from the git store,
-  below). A commit that does not merge fails the attempt with the conflicting paths and the task fails; a goal with a
-  failed sub-task needs a person. For an agent with `native = "all"` it then runs each project's `setup` inside the
+  below), leaving out one that a later one of them holds. For the work of an agent with `native = "all"`, a conflict is
+  committed with its markers and the task text says which files to resolve first; for any other attempt it fails with the
+  conflicting paths (`cause: conflict`), and a person checks. For an agent with `native = "all"` it then runs each project's `setup` inside the
   sandbox. A setup that fails does not fail the attempt: the agent is told, with the end of the output. Without a sandbox
   no setup runs, and the attempt says so.
 - Inside a sandbox the paths are `/work/<project>`, `/out` and `/state`.
@@ -768,8 +810,8 @@ still runs ends that run first.
 - Every task of one goal works on the commit the goal's first attempt found (or the head of the pull request that started it).
   An offer names the state commit of the accepted result of every task the task waits for, directly or through another,
   oldest first; then, for a `check`, the state of the result it checks, and for a `work` or `act` attempt, what the
-  task's own work last pushed (a commit holds the ones before it, so naming them all costs nothing: a merge of a commit
-  already there changes nothing). That is the attempt's own `stateCommits` when it is offered again, else those of the
+  task's own work last pushed (a commit holds the ones before it, so naming them all costs nothing: the runner merges only
+  the ones no later one holds, so a resolved conflict is not met again). That is the attempt's own `stateCommits` when it is offered again, else those of the
   newest earlier `work` attempt of the task (same candidate) that has the key: one that pushed, or one whose work came to
   its end, where an empty map says there was no change.
 - **The git store** (`apps/store`) is where work passes from one runner to the next, and where a pull request is read from. The
@@ -869,8 +911,9 @@ still runs ends that run first.
 
 SolidJS, Vite, the `@talelk/newui-*` design system, English, French and Arabic (RTL).
 Text a pack or a workspace wrote for people (`[translations.<lang>]`, `memory/<name>.<lang>.md`; docs/model.md, Translations) is shown through `human()` of `src/i18n`: the page language's text when the file has it, the English otherwise, at every place that shows an agent, tool or Play description, a Play title or input description, a pack description or a memory title (the Schedules list, the Today Play chips, the Team graph and the New workspace packs included). The forms edit the English text and write the translations back untouched, dropping only a translated input the form removed.
-The Task page says in a card when a call's outcome is unknown (`components/UnknownCalls.tsx`, and "Unknown" in the
-Evidence), and Health shows per notification channel what waits, the last error and the next try (`components/Deliveries.tsx`).
+The Task page says in a card when calls are unknown and being settled (`components/UnknownCalls.tsx`, "Unknown" and how
+each was settled in the Evidence), asks "Did this happen?" for a `reconcile` need with the call's inputs and the undo hint
+(`components/Reconcile.tsx`), and Health shows per notification channel what waits, the last error and the next try (`components/Deliveries.tsx`).
 The platform workspace is shown with a "Platform" badge in the sidebar and in the Overview table; the New workspace wizard offers the three kinds (ordinary, `read`, `admin`), and the Settings form the same choice, only to a platform administrator (`me.instanceAdmin`); the wizard then adds the `platform` pack. The admin workspace's Workspace screen has a Packs tab (`packs.list` and `pack.files`: each pack's working version, releases, the workspaces using each, the difference between two versions, and Release; Import from a git repository, showing what the pack may do before its release (`pack.import`); and Update all workspaces (`packs.updateAll`)), for its admins. Any workspace with `updates` shows an "Update available" badge (sidebar, Settings, Overview) and, to its admin, the difference (`pack.files`), the workspace's own copies that the new release changes, and "Update to vN", which writes the pin through `file.write`.
 First paint: the Governor serves the built files compressed (Brotli or gzip) and caches `/assets` for a year; the page's own chunk downloads beside the questions of who is signed in; a reload paints from the tab's last `me` and asks again behind it; a page that waits shows grey blocks in the shape of its content. On a wide screen a Workspace list opens with its first item selected; a phone keeps the list first (Memory opens none while proposals wait).
 Frame: `AppShell` with a left sidebar (collapsible to icons, a drawer on phones): Overview, Live, Village, Queue,
@@ -929,13 +972,19 @@ the handoffs between them, read from the Plays' steps and the recent tasks the w
   or the test kills; the Governor stopped and started; a clock moved forward by hand; no fault switch in the product, and
   every wait on a message, an exit, a request or a change of the record. One `test()` per case: the runner killed five
   times, on one call and along the work; another runner with an empty state folder; an engine that cannot reopen the
-  session; a corrupted save point; a Brain-run tool, an approved call and a held call across a kill; recovery from the pushed state and past
-  a lock git left; the Governor restarted during an attempt; a receiver down across a restart; a flipped byte in the store;
-  an approval answered the next day; a runner drained by SIGTERM; a goal's limit used up.
+  session; a corrupted save point; a Brain-run tool, an approved call and a held call across a kill; a kill during an
+  effect of a script, an MCP tool and a host command (through the real launcher, with no Docker) and a Governor stop during
+  a call Brain carries out, each done once and settled by a repeat, a check or a person; a model connection dropped in the
+  middle of a reply (real Pi against a scripted model); recovery from the pushed state and past a lock git left; the
+  Governor restarted during an attempt; a receiver down across a restart; a flipped byte in the store; an approval
+  answered the next day; a runner drained by SIGTERM; a goal's limit used up.
   It prints per case the runs interrupted, the attempts that recovered, the model tokens the lost runs had used and the
   calls made again. `tests/core/integrity.test.ts` holds the same record rules against the scripted runner,
   `tests/core/savepoint.test.ts` those of save points and of what a run is offered to go on from, `tests/unit/handoff.test.ts`
   the handoff, and `tests/runner/savepoint.test.ts` and `pi.test.ts` the runner's save points and the reopened Pi session.
+- `tests/core/effects.test.ts` holds unknown calls, their settling, operation ids, replays and the tool keys against the
+  scripted runner, `tests/core/causes.test.ts` each recovery through the Governor, `tests/runner/effects.test.ts` what the
+  runner reports, the refused events and merge conflicts.
 - `tests/core/boundaries.test.ts`: no network unless granted, the effect floor (a lower copy waits for approval, on an
   older snapshot too), trust-domain placement and its guard, and what a fix never changes.
 - `tests/runner`: the runner on its own (engines, working copies and the git store, tool calls and approval waits, the MCP
