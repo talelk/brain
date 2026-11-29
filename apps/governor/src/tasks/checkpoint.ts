@@ -7,7 +7,7 @@ import { amount, budgetNeed, budgetRootOf, exhausted, GOAL_SCOPE, goalOf, type G
 import { progressOf, progressWords, stagnationOf, startCountAgain } from "./progress";
 import { advanceReconcile } from "./reconcile";
 import { storageHeld, storageNeed } from "./storage";
-import { ACTIVE_ATTEMPT, MODEL_ATTEMPT, needOf, setState, taskOf, type AttemptRow, type TaskRow } from "./store";
+import { ACTIVE_ATTEMPT, NOTE_FROM_BRAIN, directionAuthor, MODEL_ATTEMPT, needOf, setState, taskOf, writeNote, type AttemptRow, type TaskRow } from "./store";
 
 /**
  * A goal pauses for a person (docs/model.md, "Checkpoints"): as its Play or `[limits]` says, when one of its limits or its storage is used up,
@@ -100,7 +100,8 @@ const spentIn = (gov: Gov, rootId: string): TaskRow[] =>
 export function continueCheckpoint(gov: Gov, task: TaskRow, by: string, goal: string | undefined): void {
   const { db } = gov;
   const root = taskOf(db, task.root_id);
-  if (goal !== undefined) db.prepare("INSERT INTO notes(workspace_id, root_id, author, attempt_id, text, created_at_ms) VALUES (?,?,?,?,?,?)").run(root.workspace_id, root.id, by, null, `Checkpoint: the goal is now: ${goal}`, gov.clock.nowMs());
+  // A changed goal is a direction: every later run of the goal reads it.
+  if (goal !== undefined) writeNote(gov, root, directionAuthor(by), null, `Checkpoint: the goal is now: ${goal}`);
   append(db, { type: "task.checkpointed", workspaceId: root.workspace_id, subject: `task:${root.id}`, payload: { changed: goal !== undefined, title: root.title, attempts: attemptsOf(gov, root) }, actor: SYSTEM });
   startCountAgain(gov, root);
   const waiting = spentNeed(needOf(task)) ? spentIn(gov, budgetRootOf(db, task).id) : db.prepare(`SELECT * FROM tasks WHERE root_id=? AND ${WAITING}`).all(root.id) as TaskRow[];
@@ -117,7 +118,7 @@ export function expireCheckpoints(gov: Gov, workspaceId: string, stop: (root: Ta
     const root = taskOf(gov.db, task.root_id);
     if (root.state === "stopped") continue;
     const reason = `Stopped: nobody answered the checkpoint within ${manifestOf(gov, root.snapshot_digest).limits.checkpoint_timeout}.`;
-    gov.db.prepare("INSERT INTO notes(workspace_id, root_id, author, attempt_id, text, created_at_ms) VALUES (?,?,?,?,?,?)").run(root.workspace_id, root.id, "Brain", null, reason, now);
+    writeNote(gov, root, NOTE_FROM_BRAIN, null, reason);
     append(gov.db, { type: "task.checkpoint_expired", workspaceId, subject: `task:${root.id}`, payload: { title: root.title, reason }, actor: SYSTEM });
     stop(root);
     setState(gov, taskOf(gov.db, root.id), "stopped", { result: reason });

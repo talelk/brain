@@ -181,7 +181,7 @@ describe("the task text", () => {
       kind: "check", task: { title: "Fix the bug", goal: "Make the test pass.", round: 2, findings: ["The test still fails."] },
       projects: [{ name: "app", repo: "unused", branch: "main", access: "write", network: [] }],
       context: {
-        results: [{ taskId: "t0", title: "Investigate", result: "The cause is a typo." }], notes: [{ author: "analyst", text: "Look at line 3.", at: 1 }],
+        results: [{ taskId: "t0", title: "Investigate", result: "The cause is a typo." }], notes: [{ author: "analyst", text: "Look at line 3.", at: 1 }], directions: [],
         answers: [{ question: "Which branch?", answer: "main", by: "talel", at: 2 }],
         catalog: { agents: [{ name: "worker", description: "Does the work." }], tools: [{ name: "task.note", description: "Writes a note." }], plays: [{ name: "fix-issue", description: "Fixes an issue." }] },
         review: [{ attemptId: "attempt-9", agent: "developer", result: "Fixed it.", toolCalls: [{ tool: "task.note", effect: "read", input: { text: "done" }, output: { id: "n1" }, outcome: "succeeded" }], files: [], diff: { digest: "sha256:x", bytes: 1 } }],

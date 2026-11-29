@@ -1,0 +1,351 @@
+import { createMemo, createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
+import { A } from "@solidjs/router";
+import { Button } from "@talelk/newui-atoms";
+import type { Note, SubtaskSummary, Task } from "@brain/contracts";
+import { artifactUrl, command, useAction } from "../data/api";
+import { offline } from "../data/live";
+import { usePlace } from "../data/session";
+import { t, tn } from "../i18n";
+import { useNow } from "../lib/clock";
+import { ago, bytes, dateTime, duration, money, shortHash, titleOf } from "../lib/format";
+import { activeMs, hasEnded, headlineOf, leafSteps, needsOf, resultFiles, segmentOf, stepsOf, tally, underWay, type Segment, type Step } from "../lib/progress";
+import { said } from "../lib/said";
+import { mayDecide, TaskDecision } from "./Decision";
+import { GoalLimits } from "./GoalLimits";
+import { GoalText } from "./GoalText";
+import { LimitNotice, QueuedNotice } from "./Limits";
+import { OutcomePanel } from "./Outcome";
+import { Outputs } from "./Outputs";
+import { ProgressNote } from "./Progress";
+import { ProofCard } from "./Proof";
+import { hasResult, PullList, ResultText, resultTitle, RunsTable, Superseded } from "./Records";
+import { SavedProgress } from "./SavedProgress";
+import { UnknownCalls } from "./UnknownCalls";
+import { Waiting } from "./Waiting";
+import { actionText, askedText, Keyed } from "./bits";
+import { Disclosure } from "./ui/Disclosure";
+import { Failure } from "./ui/states";
+import { Icon } from "./ui/Icon";
+import { done } from "./ui/toast";
+
+/**
+ * The summary of a goal (docs/model.md, "The page of a goal"): how it stands, what waits for a person, what came of it, what Brain
+ * understood, its steps, what was said on the way and the details, with what it costs and holds beside them.
+ */
+
+/** A part of the reading column, under its own heading. */
+const Part = (props: { title: string; aside?: JSX.Element; children: JSX.Element; testid?: string }): JSX.Element => (
+  <section aria-label={props.title} data-testid={props.testid}>
+    <div class="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1"><h2 class="t-head text-ink">{props.title}</h2><Show when={props.aside}><span class="t-meta text-ink-3">{props.aside}</span></Show></div>
+    {props.children}
+  </section>
+);
+
+/** Whether the person can take one of the decisions that wait anywhere in the goal. */
+function useMine(record: () => Task): () => boolean {
+  const place = usePlace();
+  return () => needsOf(record()).some((task) => task.needs && mayDecide(place.summary().role, task.needs, record()));
+}
+
+// --- the head: how the goal stands ---
+
+const SEGMENTS: readonly Segment[] = ["verified", "done", "working", "needs", "failed", "waiting"];
+
+/** One segment for each step, in the order they run; the words say the same. */
+function Bar(props: { steps: readonly Step[] }): JSX.Element {
+  const words = (): string => SEGMENTS.flatMap((segment) => { const n = props.steps.filter((step) => segmentOf(step.state) === segment).length; return n > 0 ? [t(`goal.segment.${segment}`, { n })] : []; }).join(", ");
+  return (
+    <div class="segments" role="img" aria-label={t("goal.bar", { steps: words() })} title={words()} data-testid="goal-bar">
+      <For each={props.steps}>{(step) => <i data-segment={segmentOf(step.state)} class={segmentOf(step.state) === "working" ? "working" : undefined} />}</For>
+    </div>
+  );
+}
+
+/** One sentence on how the goal stands, the bar of its steps, and what holds it. */
+export function GoalStatus(props: { record: Task }): JSX.Element {
+  const now = useNow(30_000);
+  const mine = useMine(() => props.record);
+  const steps = createMemo(() => leafSteps(props.record));
+  const headline = () => headlineOf(props.record, mine());
+  const sentence = (): string => {
+    const count = tally(steps());
+    const first = headline() === "finishing" ? tn("goal.status.finishing", underWay(props.record).length) : t(`goal.status.${headline() as Exclude<ReturnType<typeof headline>, "finishing">}`);
+    const active = activeMs(props.record, now());
+    return [
+      first,
+      ...(count.total > 0 ? [tn("goal.checked", count.total, { verified: count.verified })] : []),
+      ...(active >= 1000 ? [t("goal.spent", { cost: money(props.record.usage.microUsd), time: duration(active) })] : props.record.usage.microUsd > 0 ? [t("goal.spent.cost", { cost: money(props.record.usage.microUsd) })] : []),
+    ].join(" ");
+  };
+  const tone = (): string => ({ needs: "text-needs-text", failed: "text-bad", verified: "text-ok" } as Partial<Record<ReturnType<typeof headline>, string>>)[headline()] ?? "text-ink";
+  return (
+    <div class="flex flex-col gap-3">
+      <p class={`t-read font-medium ${tone()}`} role="status" data-testid="goal-status" data-headline={headline()}>{sentence()}</p>
+      <Show when={steps().length > 0}><Bar steps={steps()} /></Show>
+      <Waiting task={props.record} />
+      <Superseded task={props.record} />
+    </div>
+  );
+}
+
+// --- the side: what it costs and holds ---
+
+const Cell = (props: { label: string; value: string; note?: string | undefined }): JSX.Element => (
+  <div class="min-w-0 rounded-card border border-rule bg-sheet px-4 py-3">
+    <p class="t-meta font-medium text-ink-3">{props.label}</p>
+    <p class="t-head tabular-nums text-ink">{props.value}</p>
+    <Show when={props.note}><p class="t-meta text-ink-3">{props.note}</p></Show>
+  </div>
+);
+
+/** Cost and time, the goal's limits, what it leaves behind and when its progress was last saved. */
+export function GoalRail(props: { record: Task }): JSX.Element {
+  const now = useNow(30_000);
+  const files = () => resultFiles(props.record);
+  const elapsed = (): string => (props.record.finishedAt === null ? t("goal.time.elapsed", { time: duration(now() - props.record.createdAt) }) : t("goal.time.took", { time: duration(props.record.finishedAt - props.record.createdAt) }));
+  return (
+    <div class="flex flex-col gap-4" data-testid="goal-rail">
+      <div class="grid grid-cols-2 gap-3">
+        <Cell label={t("task.cost")} value={money(props.record.usage.microUsd)} note={props.record.attempts.some((attempt) => !attempt.priced) ? t("goal.cost.unpriced") : undefined} />
+        <Cell label={t("goal.time")} value={duration(activeMs(props.record, now()))} note={elapsed()} />
+      </div>
+      <GoalLimits task={props.record} />
+      <Show when={files().length > 0 || props.record.pullRequests.length > 0}>
+        <section aria-label={t("goal.deliverables")} class="rounded-card border border-rule bg-sheet px-4 py-3" data-testid="goal-deliverables">
+          <h2 class="mb-1.5 t-text font-semibold text-ink-2">{t("goal.deliverables")}</h2>
+          <ul class="flex flex-col gap-1">
+            <For each={files().slice(0, 8)}>
+              {(file) => (
+                <li class="flex items-center gap-2 t-text">
+                  <Icon name="lucide-file-down" class="size-4 shrink-0 text-ink-3" />
+                  <a class="link t-code code-ltr min-w-0 truncate" dir="ltr" href={artifactUrl(file.digest)} download={file.name.split("/").at(-1)}>{file.name}</a>
+                  <span class="ms-auto whitespace-nowrap t-meta text-ink-3">{bytes(file.bytes)}</span>
+                </li>
+              )}
+            </For>
+          </ul>
+          <Show when={files().length > 8}><p class="mt-1 t-meta text-ink-3">{tn("goal.deliverables.more", files().length - 8)}</p></Show>
+          <Show when={props.record.pullRequests.length > 0}><div class={files().length > 0 ? "mt-2" : ""}><PullList pulls={props.record.pullRequests} /></div></Show>
+        </section>
+      </Show>
+      <Show when={!hasEnded(props.record)}><SavedProgress task={props.record} /></Show>
+    </div>
+  );
+}
+
+// --- the reading column ---
+
+/** What waits for a person anywhere in the goal, the longest waiting first, each decided here. */
+function Needs(props: { record: Task; onSelect: (id: string) => void }): JSX.Element {
+  const place = usePlace();
+  const mine = useMine(() => props.record);
+  const needs = () => needsOf(props.record);
+  return (
+    <Show when={needs().length > 0}>
+      <Part title={t(mine() ? "goal.needs" : "goal.needs.others")} testid="goal-needs">
+        <ul class="flex flex-col gap-4">
+          <Keyed each={needs()} by={(task) => task.id}>
+            {(task) => (
+              <li>
+                <TaskDecision workspaceId={place.id()} role={place.summary().role} task={task()} onSelect={props.onSelect}
+                  where={<Show when={task().id !== props.record.id}><button type="button" class="link min-w-0 truncate t-text" dir="auto" onClick={() => props.onSelect(task().id)}>{titleOf(task() as SubtaskSummary)}</button></Show>} />
+              </li>
+            )}
+          </Keyed>
+        </ul>
+      </Part>
+    </Show>
+  );
+}
+
+/** What came of a goal that has something to say of it: the result, then what it leaves. */
+function Result(props: { record: Task }): JSX.Element {
+  const files = () => resultFiles(props.record);
+  return (
+    <Show when={hasResult(props.record)}>
+      <Part title={resultTitle(props.record)} testid="goal-result">
+        <div class="flex flex-col gap-4 rounded-card border border-rule bg-sheet p-4 sm:p-5">
+          <ResultText task={props.record} />
+          <Show when={files().length > 0}><Outputs files={files().map((file) => ({ name: file.name, bytes: file.bytes, url: artifactUrl(file.digest) }))} /></Show>
+        </div>
+      </Part>
+    </Show>
+  );
+}
+
+/** The goal in the words it was given, what the planner made of it, and what must be true when it is done. */
+function Understood(props: { record: Task }): JSX.Element {
+  const place = usePlace();
+  const record = (): Task => props.record;
+  /** A plan that waits to be confirmed is read, with what done means, where it is confirmed. */
+  const waiting = (): boolean => record().needs?.kind === "confirm-plan";
+  /** What done means is said of a goal whose work is that of its sub-tasks. */
+  const editable = (): boolean => !hasEnded(record()) && record().agent === null && place.can("member");
+  const outcomeShown = (): boolean => !waiting() && (record().outcome !== null || (editable() && record().heals === undefined));
+  return (
+    <Part title={t("goal.understood")} testid="goal-understood">
+      <div class="flex flex-col gap-4 rounded-card border border-rule bg-sheet p-4 sm:p-5">
+        <Show when={record().heals}>{(failed) => <p class="t-text text-ink-2">{t("heal.for")} <A href={`${place.to(`/tasks/${failed().rootId}`)}?link=${failed().id}`} class="link"><bdi>{failed().title}</bdi></A></p>}</Show>
+        <GoalText text={record().goal} />
+        <Show when={record().settings.when}><p class="t-meta text-ink-3">{t("task.when", { when: record().settings.when ?? "" })}</p></Show>
+        <Show when={!waiting() && record().plan?.summary}>
+          <div data-testid="goal-plan">
+            <h3 class="mb-1 t-meta font-semibold text-ink-3">{t("goal.plan")}</h3>
+            <p class="t-read text-ink" dir="auto">{record().plan?.summary}</p>
+          </div>
+        </Show>
+        <Show when={(record().plan?.moved.length ?? 0) > 0}>
+          <div class="flex gap-2 t-text text-ink-2" data-testid="goal-moved">
+            <Icon name="lucide-replace" class="mt-0.5 size-4 shrink-0 text-ink-3" />
+            <div><p>{t("goal.plan.moved")}</p><ul class="list-disc ps-5"><For each={record().plan?.moved ?? []}>{(line) => <li><bdi>{line}</bdi></li>}</For></ul></div>
+          </div>
+        </Show>
+        <Show when={outcomeShown()}>
+          <section aria-label={t("outcome.title")} class="border-t border-rule pt-4">
+            <h3 class="mb-2 t-text font-semibold text-ink">{t("outcome.title")}</h3>
+            <Show when={record().outcome} fallback={<Disclosure summary={t("outcome.open")}><OutcomePanel task={record()} editable={editable()} /></Disclosure>}><OutcomePanel task={record()} editable={editable()} /></Show>
+          </section>
+        </Show>
+      </div>
+    </Part>
+  );
+}
+
+const STEP_ICON: Record<Step["state"], { icon: string; tone: string }> = {
+  verified: { icon: "lucide-badge-check", tone: "text-ok" }, done: { icon: "lucide-circle-check", tone: "text-ink" }, skipped: { icon: "lucide-circle-slash-2", tone: "text-ink-3" },
+  working: { icon: "lucide-circle-dot", tone: "text-accent-text" }, queued: { icon: "lucide-circle-dot-dashed", tone: "text-ink-2" }, waiting: { icon: "lucide-circle-dashed", tone: "text-ink-3" },
+  paused: { icon: "lucide-circle-pause", tone: "text-ink-3" }, needs: { icon: "lucide-circle-alert", tone: "text-needs-text" }, failed: { icon: "lucide-circle-x", tone: "text-bad" }, stopped: { icon: "lucide-circle-stop", tone: "text-ink-3" },
+};
+
+/** The word of a step's state and what says more of it: who checked it, who works on it and at what, what it waits for or why it failed. */
+function stepWords(step: Step, now: number, mine: boolean): { word: string; more: string } {
+  const task = step.task;
+  const agent = task.agent ?? "";
+  if (step.state === "verified") return { word: t("step.verified"), more: t("step.checkedBy", { name: step.checkedBy?.name ?? "" }) };
+  if (step.state === "working") {
+    const working = step.working;
+    if (!working) return { word: t("step.working"), more: agent };
+    const word = t(working.kind === "check" ? "step.checking" : "step.working");
+    return { word, more: [working.verify ? t("attempt.kind.verify") : working.agent, ...(working.doing ? [actionText(working.doing)] : []), duration(now - working.since)].join(" · ") };
+  }
+  if (step.state === "waiting") return { word: t("step.waiting"), more: step.after.length > 0 ? t("step.waitingFor", { names: step.after.map((other) => titleOf(other as SubtaskSummary)).join(", ") }) : agent };
+  if (step.state === "needs") return { word: t(mine ? "step.needs" : "state.others"), more: askedText(task) };
+  if (step.state === "failed") return { word: t("step.failed"), more: step.reason ? said(step.reason.split("\n")[0] ?? "") : agent };
+  return { word: t(`step.${step.state}`), more: agent };
+}
+
+function Row(props: { step: Step; now: number; onSelect: (id: string) => void }): JSX.Element {
+  const place = usePlace();
+  const step = (): Step => props.step;
+  const words = () => stepWords(step(), props.now, place.can("member"));
+  const look = () => (step().state === "needs" && !place.can("member") ? { icon: "lucide-hourglass", tone: "text-ink-2" } : STEP_ICON[step().state]);
+  const retry = useAction(async () => { await command("task.retry", { workspaceId: place.id(), taskId: step().task.id }); done(t("toast.retried")); });
+  return (
+    <li class="border-b border-rule last:border-b-0" data-testid="step" data-state={step().state}>
+      <div class="flex items-center gap-2" style={{ "padding-inline-start": `${Math.min(step().depth, 3) * 1.25}rem` }}>
+        <button type="button" class="flex min-h-14 min-w-0 flex-1 items-start gap-3 rounded-control px-2 py-2.5 text-start hover:bg-wash" onClick={() => props.onSelect(step().task.id)}>
+          <Icon name={look().icon} class={`mt-0.5 size-[1.125rem] shrink-0 ${look().tone} ${step().state === "working" ? "working" : ""}`} />
+          <span class="min-w-0 flex-1">
+            <span class="page-start block t-read font-medium text-ink [overflow-wrap:anywhere]" dir="auto">{titleOf(step().task as SubtaskSummary)}</span>
+            <span class="flex min-w-0 flex-wrap items-baseline gap-x-2 t-meta">
+              <span class={`font-semibold ${look().tone}`}>{words().word}</span>
+              <Show when={words().more}><span class={`min-w-0 ${step().state === "failed" ? "line-clamp-2 text-ink-2" : "truncate text-ink-3"}`}><bdi>{words().more}</bdi></span></Show>
+              <Show when={step().task.round > 1}><span class="text-ink-3">{t("graph.round", { round: step().task.round })}</span></Show>
+            </span>
+          </span>
+          <Show when={step().task.microUsd > 0}><span class="mt-0.5 shrink-0 t-meta tabular-nums text-ink-3">{money(step().task.microUsd)}</span></Show>
+        </button>
+        <Show when={step().state === "failed" && place.can("member")}><Button variant="outline" size="sm" iconLeft="lucide-rotate-cw" loading={retry.busy()} disabled={offline()} onClick={() => void retry.run()}>{t("task.retry")}</Button></Show>
+      </div>
+      <Failure error={retry.error()} class="mb-2" />
+    </li>
+  );
+}
+
+/** Where the steps stand, with what holds work back above them. */
+function Progress(props: { record: Task; onSelect: (id: string) => void }): JSX.Element {
+  const now = useNow(5000);
+  const steps = createMemo(() => stepsOf(props.record));
+  const planning = () => (props.record.subtasks.length === 0 && props.record.agent === null && !hasEnded(props.record) ? props.record.attempts.filter((attempt) => attempt.kind === "plan").at(-1) : undefined);
+  return (
+    <Part title={t("goal.progress")} testid="goal-progress">
+      <div class="flex flex-col gap-3">
+        <Show when={!hasEnded(props.record)}><ProgressNote task={props.record} /></Show>
+        <QueuedNotice task={props.record} />
+        <LimitNotice task={props.record} />
+        <UnknownCalls task={props.record} />
+        <Switch>
+          <Match when={planning()}>
+            {(plan) => (
+              <p class="flex items-start gap-2 rounded-card border border-rule bg-sheet px-4 py-3 t-text text-ink-2">
+                <Icon name="lucide-map" class={`mt-0.5 size-4 shrink-0 text-accent-text ${plan().state === "running" ? "working" : ""}`} />
+                <span>{t("task.planning")}<Show when={plan().doing?.at(-1)}>{(action) => <span class="block t-meta text-ink-3"><bdi>{actionText(action())}</bdi></span>}</Show></span>
+              </p>
+            )}
+          </Match>
+          <Match when={steps().length > 0}>
+            <ol class="rounded-card border border-rule bg-sheet px-2" aria-label={t("goal.steps")}>
+              <Keyed each={steps()} by={(step) => step.task.id}>{(step) => <Row step={step()} now={now()} onSelect={props.onSelect} />}</Keyed>
+            </ol>
+          </Match>
+          <Match when={true}><p class="t-text text-ink-3">{t("goal.steps.none")}</p></Match>
+        </Switch>
+      </div>
+    </Part>
+  );
+}
+
+const SHOWN = 5;
+
+/** What people told the goal and what its agents noted on the way, the newest first. */
+function Activity(props: { notes: readonly Note[] }): JSX.Element {
+  const [all, setAll] = createSignal(false);
+  const newest = () => [...props.notes].reverse();
+  return (
+    <Show when={props.notes.length > 0}>
+      <Part title={t("goal.activity")} aside={t("goal.activity.help")} testid="goal-activity">
+        <ul class="flex flex-col gap-3">
+          <Keyed each={all() ? newest() : newest().slice(0, SHOWN)} by={(note) => note.id}>
+            {(note) => (
+              <li class={`t-text ${note().direction ? "rounded-card border border-accent bg-accent-soft px-3 py-2" : "px-3"}`}>
+                <p class="flex flex-wrap items-center gap-x-2 t-meta text-ink-3">
+                  <span class="font-semibold text-ink-2"><bdi>{note().author}</bdi></span>
+                  <Show when={note().direction}><span class="inline-flex items-center gap-1 font-semibold text-accent-text"><Icon name="lucide-navigation" class="size-3" />{t("goal.activity.direction")}</span></Show>
+                  <time datetime={new Date(note().at).toISOString()} title={dateTime(note().at)}>{ago(note().at)}</time>
+                </p>
+                <p class="whitespace-pre-wrap break-words text-ink" dir="auto">{said(note().text)}</p>
+              </li>
+            )}
+          </Keyed>
+        </ul>
+        <Show when={props.notes.length > SHOWN}><Button variant="ghost" size="sm" class="mt-2" onClick={() => setAll(!all())}>{all() ? t("goal.activity.fewer") : t("goal.activity.all", { n: props.notes.length })}</Button></Show>
+      </Part>
+    </Show>
+  );
+}
+
+/** The second level of a goal: what it ran on, each attempt, and its plan drawn as a graph. */
+function Details(props: { record: Task; onPlan: () => void }): JSX.Element {
+  return (
+    <Disclosure id="goal-details" class="border-t border-rule pt-3">
+      <p class="t-meta text-ink-3">{t("task.files", { hash: shortHash(props.record.snapshotDigest) })}</p>
+      <Show when={props.record.attempts.length > 0}><RunsTable attempts={props.record.attempts} /></Show>
+      <Show when={props.record.subtasks.length > 0}><div><Button variant="outline" size="md" iconLeft="lucide-workflow" onClick={props.onPlan}>{t("goal.openPlan")}</Button></div></Show>
+    </Disclosure>
+  );
+}
+
+/** The reading column of a goal, in the order a person asks: the proof of one that ended, what needs them, the result, and the rest. */
+export function GoalReading(props: { record: Task; onSelect: (id: string) => void; onPlan: () => void }): JSX.Element {
+  return (
+    <div class="flex min-w-0 flex-col gap-8">
+      <Show when={props.record.proof}>{(proof) => <ProofCard task={props.record} proof={proof()} />}</Show>
+      <Needs record={props.record} onSelect={props.onSelect} />
+      <Result record={props.record} />
+      <Understood record={props.record} />
+      <Progress record={props.record} onSelect={props.onSelect} />
+      <Activity notes={props.record.notes} />
+      <Details record={props.record} onPlan={props.onPlan} />
+    </div>
+  );
+}

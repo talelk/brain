@@ -2,7 +2,7 @@ import { createSignal, For, Show, type JSX } from "solid-js";
 import { A, useSearchParams } from "@solidjs/router";
 import { Button, TextInput } from "@talelk/newui-atoms";
 import { DURATION, durationMs, LIMIT_DEFAULTS, MAX_ATTEMPTS, MAX_REPLY_TOKENS, MAX_SLICES, MEGABYTE, REPEAT_STOP } from "@brain/contracts/limits";
-import type { AgentFile, LimitName, SnapshotManifest, Task } from "@brain/contracts";
+import type { AgentFile, LimitName, OverviewWorkspace, SnapshotManifest, Task } from "@brain/contracts";
 import { command, query, useAction, useQuery } from "../data/api";
 import { usePlace, useSession } from "../data/session";
 import { t, tKey, tn } from "../i18n";
@@ -44,10 +44,9 @@ export function LimitsPanel(props: { snapshot: SnapshotManifest; agent?: string;
   const session = useSession();
   const [search] = useSearchParams<{ limit?: string }>();
   const queue = useQuery("queue", () => (props.agent === undefined ? {} : undefined));
-  const today = useQuery("today", () => (props.agent === undefined ? { workspaceId: place.id() } : undefined));
   const [editing, setEditing] = createSignal<string | undefined>(search.limit);
   const [draft, setDraft] = createSignal<string>();
-  const mine = (): { attemptsRunning: number } | undefined => session.overview.data()?.workspaces.find((workspace) => workspace.id === place.id());
+  const mine = (): OverviewWorkspace | undefined => session.overview.data()?.workspaces.find((workspace) => workspace.id === place.id());
   const brainFrom = (value: number | string, standard: number | string): { from: string; changed: boolean } => ({ from: value === standard ? t("limits.in.default") : t("limits.in.workspace"), changed: value !== standard });
   /** What a whole goal may use, and how many sub-tasks it may have. */
   const goalRows = (limits: SnapshotManifest["limits"]): Row[] => {
@@ -93,7 +92,7 @@ export function LimitsPanel(props: { snapshot: SnapshotManifest; agent?: string;
     const total = slots.reduce((sum, runner) => sum + runner.slots, 0);
     const used = slots.reduce((sum, runner) => sum + (runner.slots - runner.freeSlots), 0);
     return [
-      { id: "workspace.daily_spend_usd", label: t("limit.workspace.daily_spend_usd"), value: limits.daily_spend_usd, shown: limits.daily_spend_usd === 0 ? t("limits.noCap") : money(limits.daily_spend_usd * 1_000_000), used: t("limit.used.today", { spent: money(today.data()?.spend.todayMicroUsd ?? 0) }), ...brainFrom(limits.daily_spend_usd, LIMIT_DEFAULTS.daily_spend_usd), where: { kind: "brain", field: "daily_spend_usd" } },
+      { id: "workspace.daily_spend_usd", label: t("limit.workspace.daily_spend_usd"), value: limits.daily_spend_usd, shown: limits.daily_spend_usd === 0 ? t("limits.noCap") : money(limits.daily_spend_usd * 1_000_000), used: t("limit.used.today", { spent: money(mine()?.spend.todayMicroUsd ?? 0) }), ...brainFrom(limits.daily_spend_usd, LIMIT_DEFAULTS.daily_spend_usd), where: { kind: "brain", field: "daily_spend_usd" } },
       { id: "workspace.running_tasks", label: t("limit.workspace.running_tasks"), value: limits.running_tasks, shown: count(limits.running_tasks), used: String(mine()?.attemptsRunning ?? 0), ...brainFrom(limits.running_tasks, LIMIT_DEFAULTS.running_tasks), where: { kind: "brain", field: "running_tasks" } },
       ...goalRows(limits),
       ...holdRows(limits),
@@ -185,7 +184,7 @@ export function LimitNotice(props: { task: Task }): JSX.Element {
   return (
     <Show when={hit()}>
       {(h) => (
-        <div class="mb-6 rounded-card border border-rule-2 bg-wash px-4 py-3" role="note" data-testid="limit-notice">
+        <div class="rounded-card border border-rule-2 bg-wash px-4 py-3" role="note" data-testid="limit-notice">
           <p class="flex items-center gap-2 t-text font-medium text-ink"><Icon name="lucide-gauge" class="size-4 text-bad" />{t("limit.hit.title")}</p>
           <p class="mt-1 t-text text-ink-2" dir="auto">{t(h().name === "step.max_rounds" ? "limit.hit.rounds" : "limit.hit.text", { limit: tKey(`limit.${h().name}`, h().name), value: shown(h().value, h().name), used: shown(h().used, h().name), where: where(h()) })}</p>
           <Show when={raise(h())}>{(to) => <Button class="mt-2" variant="solid" theme="blue" size="md" route={to()}>{t("queue.raise")}</Button>}</Show>
@@ -204,7 +203,7 @@ export function QueuedNotice(props: { task: Task }): JSX.Element {
   return (
     <Show when={!atCheckpoint() && props.task.queued}>
       {(queued) => (
-        <div class="mb-6 rounded-card border border-dashed border-rule-2 bg-wash px-4 py-3" role="note" data-testid="queued-notice">
+        <div class="rounded-card border border-dashed border-rule-2 bg-wash px-4 py-3" role="note" data-testid="queued-notice">
           <p class="t-text font-medium text-ink">{queued().taskId !== props.task.id ? <><bdi>{queued().title}</bdi> · </> : ""}{t("queue.task.waiting")}{queued().rank !== null ? ` · ${t("queue.rank", { n: queued().rank as number })}` : ""}</p>
           <p class="mt-1 t-text text-ink-2">{waitText(queued().wait)}</p>
           <div class="mt-2 flex flex-wrap gap-2">

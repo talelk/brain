@@ -1,9 +1,9 @@
 import { createSignal, Show, type JSX } from "solid-js";
-import { A, useNavigate, useSearchParams } from "@solidjs/router";
+import { useNavigate, useSearchParams } from "@solidjs/router";
 import { Badge, Button } from "@talelk/newui-atoms";
 import type { ConceptFacts, FileEntry, Language, MemoryItem, MemoryProposal, Workspace } from "@brain/contracts";
 import { conceptText, isReserved, isStale, readConcept } from "@brain/contracts/okf";
-import { command, query, useAction, useQuery } from "../../data/api";
+import { query, useQuery } from "../../data/api";
 import { usePlace } from "../../data/session";
 import { locale, t, tn } from "../../i18n";
 import { ago } from "../../lib/format";
@@ -12,10 +12,10 @@ import { isSlug, slugify } from "../../lib/model";
 import { bodyWithout } from "../../lib/documents";
 import { MarkdownEditor, problemsOf, SaveBar, useWrite } from "../forms";
 import { Markdown } from "../Markdown";
+import { MemoryDecision } from "../Decision";
 import { Keyed } from "../bits";
 import { Failure, Ready, Loading } from "../ui/states";
 import { Icon } from "../ui/Icon";
-import { done } from "../ui/toast";
 import { Things, ThingPane, type Creation, type Thing } from "../things/Things";
 
 const creation: Creation = { name: slugify, valid: isSlug, path: (name) => paths.memory(name), reserved: isReserved, rule: "workspace.new.name.slug" };
@@ -32,28 +32,6 @@ function Facts(props: { facts: ConceptFacts }): JSX.Element {
       <Show when={props.facts.status}>{(status) => <Badge theme="gray" size="md" label={status() === "draft" || status() === "deprecated" ? t(`memory.status.${status() as "draft" | "deprecated"}`) : status()} />}</Show>
       <Show when={isStale(props.facts, Date.now())}><Badge theme="gray" size="md" label={t("memory.stale")} /></Show>
     </p>
-  );
-}
-
-/** A change an agent proposes to the memory, read as the text it will be, for an admin to accept or reject. */
-function Proposal(props: { proposal: MemoryProposal }): JSX.Element {
-  const place = usePlace();
-  const decide = useAction(async (decision: "accept" | "reject") => { await command("memory.decide", { workspaceId: place.id(), proposalId: props.proposal.id, decision }); done(t(decision === "accept" ? "memory.accepted" : "memory.rejected")); });
-  return (
-    <li class="rounded-card border border-(--needs-line) bg-sheet p-4">
-      <p class="t-text font-semibold text-needs-text">{t("memory.proposal", { by: props.proposal.proposedBy, when: ago(props.proposal.at) })}</p>
-      <h3 class="mt-1 t-head text-ink" dir="auto">{props.proposal.title}</h3>
-      <p class="t-meta text-ink-3" dir="auto">{props.proposal.type}</p>
-      <div class="mt-3 max-h-64 overflow-auto rounded-card bg-paper px-4 py-3" tabindex="0" role="region" aria-label={props.proposal.title}><Markdown page text={props.proposal.body} /></div>
-      <Failure error={decide.error()} class="mt-3" />
-      <Show when={place.can("admin")} fallback={<p class="mt-3 t-text text-ink-2">{t("memory.proposal.admin")}</p>}>
-        <div class="mt-4 flex flex-wrap items-center gap-2">
-          <Button variant="solid" theme="blue" size="md" loading={decide.busy()} onClick={() => void decide.run("accept")}>{t("memory.accept")}</Button>
-          <Button variant="outline" size="md" disabled={decide.busy()} onClick={() => void decide.run("reject")}>{t("memory.reject")}</Button>
-          <Show when={props.proposal.taskId}>{(taskId) => <A class="link ms-auto t-text" href={place.to(`/tasks/${taskId()}`)}>{t("memory.proposal.task")}</A>}</Show>
-        </div>
-      </Show>
-    </li>
   );
 }
 
@@ -129,7 +107,16 @@ export function Memory(props: { name: string; workspace: Workspace; files: reado
           <Show when={proposals().length > 0}>
             <section aria-labelledby="proposals" class="flex flex-col gap-3">
               <h2 id="proposals" class="t-head text-ink">{tn("memory.proposals", proposals().length)}</h2>
-              <ul class="flex flex-col gap-3"><Keyed each={proposals()} by={(proposal) => proposal.id}>{(proposal) => <Proposal proposal={proposal()} />}</Keyed></ul>
+              <ul class="flex flex-col gap-3">
+                <Keyed each={proposals()} by={(proposal) => proposal.id}>
+                  {(proposal) => (
+                    <li class="rounded-card border border-(--needs-line) bg-sheet p-4">
+                      <p class="mb-1 t-text font-semibold text-needs-text">{t("memory.proposal", { by: proposal().proposedBy, when: ago(proposal().at) })}</p>
+                      <MemoryDecision workspaceId={place.id()} role={place.summary().role} proposal={proposal()} taskHref={proposal().taskId ? place.to(`/tasks/${proposal().taskId}`) : undefined} />
+                    </li>
+                  )}
+                </Keyed>
+              </ul>
             </section>
           </Show>
           <Things kind="memory" items={items(loaded().entries)} name={props.name} href={props.href} creation={place.can("admin") ? creation : undefined}>

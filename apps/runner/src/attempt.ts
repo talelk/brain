@@ -129,9 +129,15 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
   const picked = offer.kind === "act" || offer.verify ? undefined : pickEngine(offer, cfg.engines, context.sandboxAvailable, cfg.fixtureFor);
   const engineName = picked?.id ?? "none";
   const stop = (cause: AbortCause): void => { if (!abort.signal.aborted) abort.abort(cause); };
+  /** A person's steering asks the work to end where it stands: at its next turn boundary, or at once in an engine that has none. */
+  const steered = (reason: "steer" | "pause" | undefined): void => {
+    if (!reason || offer.kind !== "work") return;
+    if (picked && !capabilitiesOf(picked.standsFor ?? picked.id).yields) yields.force(reason); else yields.ask(reason);
+  };
 
   const lease = await client.ack(attemptId, { fence, engine: engineName });
   if (lease.stop) stop("stopped");
+  steered(lease.yield);
   let deadline = performance.now() + (lease.leaseExpiresAt - Date.now()) - LEASE_MARGIN_MS;
   // An attempt offered again numbers its events on from the last one the Governor holds, so none of this run is taken for one of the old.
   const spool = new EventSpool((events) => client.events(attemptId, { fence, events }).catch((error: unknown) => { if (isLeaseLost(error)) { spool.discard(); stop("lease"); } throw error; }), lease.lastSeq);
@@ -142,8 +148,9 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
     void client.renew(attemptId, { fence }).then((renewed) => {
       deadline = performance.now() + (renewed.leaseExpiresAt - Date.now()) - LEASE_MARGIN_MS;
       if (renewed.stop) stop("stopped");
+      steered(renewed.yield);
     }, (error: unknown) => { if (isLeaseLost(error)) { spool.discard(); stop("lease"); } });
-  }, RENEW_MS);
+  }, cfg.renewEveryMs ?? RENEW_MS);
   // The lease is the attempt's right to run: when no renewal got through before it ends, the attempt stops instead of running on unowned.
   const watchdog = setInterval(() => { if (performance.now() >= deadline) stop("lease"); }, 250);
 

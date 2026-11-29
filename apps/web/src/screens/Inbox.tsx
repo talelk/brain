@@ -1,134 +1,257 @@
-import { createMemo, createSignal, Show, type JSX } from "solid-js";
-import { A, useParams } from "@solidjs/router";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { A, useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import { Button } from "@talelk/newui-atoms";
-import { Collapsible } from "@talelk/newui-molecules";
-import type { Approval, Role, TaskSummary } from "@brain/contracts";
-import { useQuery } from "../data/api";
-import { usePlace, useSession } from "../data/session";
+import type { Inbox, InboxItem } from "@brain/contracts";
+import { query, useLive } from "../data/api";
+import { PlaceProvider, useSession } from "../data/session";
 import { t, tn } from "../i18n";
 import { hrefOf } from "../lib/destinations";
-import { ago, show, titleOf } from "../lib/format";
-import { Decision } from "../components/Decision";
-import { Keyed, needText } from "../components/bits";
+import { ago, dateTime, titleOf } from "../lib/format";
+import { filterOf, FILTERS, itemTitle, kindsOf, stepOfItem, type Filter } from "../lib/inbox";
+import { DecisionFrame, MemoryDecision, TaskDecision } from "../components/Decision";
+import { ItemLabel, ItemSummary } from "../components/InboxItems";
+import { Keyed } from "../components/bits";
 import { Page } from "../components/ui/Page";
-import { Empty, Ready } from "../components/ui/states";
+import { Empty, Failure, Loading } from "../components/ui/states";
 import { Icon } from "../components/ui/Icon";
-import { NeedsMark } from "../components/ui/StateWord";
 
-/** A task that waits for the person, in the workspace it is in. `approval` is the call to decide, for a task that waits on one. */
-interface Item {
-  readonly task: TaskSummary;
-  readonly approval: Approval | null;
-  readonly workspaceId: string;
-  readonly slug: string;
-  readonly workspaceName: string;
-  /** What the person is in this workspace: members act, and only an admin decides a change of its files. */
-  readonly role: Role;
+/** Where the list and the decision stand side by side: the page's own place is this wide. */
+const SIDE_BY_SIDE = 1000;
+const PAGE_SIZE = 50;
+
+/** The decisions of the filter, as many pages as were asked for, read again together when anything changes. */
+function useDecisions(workspaceId: () => string | undefined, filter: () => Filter, pages: () => number) {
+  const key = (): string => `${workspaceId() ?? "*"}:${filter()}:${pages()}`;
+  const loaded = useLive(key, async (): Promise<Inbox & { readonly of: string }> => {
+    const kind = kindsOf(filter());
+    const ask = (cursor: string | undefined) => query("inbox", { ...(workspaceId() ? { workspaceId: workspaceId() as string } : {}), ...(kind ? { kind: [...kind] } : {}), ...(cursor ? { cursor } : {}), limit: PAGE_SIZE });
+    const of = `${workspaceId() ?? "*"}:${filter()}`;
+    let answer = await ask(undefined);
+    const items = [...answer.items];
+    for (let page = 1; page < pages() && answer.next !== null; page += 1) {
+      answer = await ask(answer.next);
+      items.push(...answer.items);
+    }
+    return { ...answer, items, of };
+  });
+  /** While more of the same list is on its way, what is shown stays. */
+  const kept = createMemo<(Inbox & { readonly of: string }) | undefined>((before) => loaded.data() ?? (before?.of === `${workspaceId() ?? "*"}:${filter()}` ? before : undefined), undefined);
+  return { data: kept, error: loaded.error, refetch: loaded.refetch };
 }
 
-/** How many decisions are listed before the person asks for the rest. */
-const SHOWN = 20;
-
-/** A one-line reading of what a call would do: its inputs, as the approver will see them in full below. */
-const summaryOf = (approval: Approval): string => {
-  const input = approval.subject.input;
-  const entries = input !== null && typeof input === "object" && !Array.isArray(input) ? Object.entries(input) : [["input", input] as const];
-  return entries.map(([name, value]) => `${name}: ${show(value).replace(/\s+/gu, " ")}`).join(", ");
-};
-
-function Row(props: { item: Item; showWorkspace: boolean; open: boolean }): JSX.Element {
-  const task = (): TaskSummary => props.item.task;
-  const href = (): string => `/w/${props.item.slug}/tasks/${task().rootId}?link=${task().id}`;
-  const need = () => task().needs;
-  const kind = (): string => { const asked = need(); return task().heals ? t(asked?.kind === "approval" ? "need.heal.fix" : "need.heal.ask", { task: task().heals?.title ?? "" }) : asked ? needText(asked) : t("link.needsYou"); };
-  const step = (): string | undefined => (task().id === task().rootId ? undefined : titleOf(task()));
+function Row(props: { item: InboxItem; chosen: boolean; where: boolean; onChoose: (keyboard: boolean) => void }): JSX.Element {
+  const item = (): InboxItem => props.item;
   return (
-    <li class="border-b border-rule last:border-b-0">
-      <Collapsible.Root defaultOpen={props.open}>
-        <div class="flex items-stretch gap-2 pe-2">
-          <Collapsible.Trigger class="min-h-11 min-w-0 flex-1 !rounded-none !bg-transparent px-4 py-3 text-start hover:!bg-wash" hideIndicator>
-            <span class="flex min-w-0 flex-col gap-1">
-              <span class="inline-flex items-center gap-2 t-text font-semibold text-needs-text"><NeedsMark />{kind()}</span>
-              <span class="page-start min-w-0 truncate t-read font-medium text-ink" dir="auto">{task().goalTitle}</span>
-              <span class="flex min-w-0 flex-wrap gap-x-2 t-meta text-ink-3">
-                <Show when={props.showWorkspace}><span>{props.item.workspaceName}</span></Show>
-                <Show when={step()}><span>{step()}</span></Show>
-                <time datetime={new Date(task().updatedAt).toISOString()}>{ago(task().updatedAt)}</time>
-              </span>
-              <Show when={props.item.approval}>{(approval) => <span class="block truncate t-meta text-ink-2"><code class="t-code code-ltr">{approval().tool}</code> <code class="t-code code-ltr text-ink-3">{summaryOf(approval())}</code></span>}</Show>
-            </span>
-          </Collapsible.Trigger>
-          <A href={href()} class="my-auto grid size-11 shrink-0 place-items-center rounded-control text-ink-2 hover:bg-wash" aria-label={t("needs.open", { goal: task().goalTitle })}><Icon name="lucide-arrow-up-right" class="size-4 rtl:-scale-x-100" /></A>
-        </div>
-        <Collapsible.Content>
-          <div class="px-4 pb-4 sm:ps-8">
-            <Show when={need()} keyed>
-              {(asked) => <Decision workspaceId={props.item.workspaceId} role={props.item.role} task={task()} need={asked} approval={props.item.approval} href={href()} />}
-            </Show>
-          </div>
-        </Collapsible.Content>
-      </Collapsible.Root>
+    <li>
+      <button type="button" class="inbox-row" aria-current={props.chosen ? "true" : undefined} data-key={item().key} data-kind={item().kind} onClick={(event) => props.onChoose(event.detail === 0)}>
+        <ItemLabel item={item()} />
+        <span class="page-start line-clamp-2 t-read font-medium text-ink" dir="auto">{itemTitle(item())}</span>
+        <ItemSummary item={item()} />
+        <span class="flex min-w-0 flex-wrap gap-x-2 t-meta text-ink-3">
+          <Show when={props.where}><span class="truncate"><bdi>{item().workspace.name}</bdi></span></Show>
+          <Show when={stepOfItem(item())}>{(step) => <span class="truncate"><bdi>{titleOf(step())}</bdi></span>}</Show>
+          <Show when={item().dueAt} fallback={<time datetime={new Date(item().since).toISOString()}>{ago(item().since)}</time>}>{(due) => <time datetime={new Date(due()).toISOString()}>{t("inbox.due", { when: dateTime(due()) })}</time>}</Show>
+        </span>
+      </button>
     </li>
   );
 }
 
-/** What waits for the person, as one list: each row names its goal and the action asked, and opens to decide it where it is shown. */
-function NeedsList(props: { items: readonly Item[]; total: number; showWorkspace: boolean; workHref: string }): JSX.Element {
-  const [all, setAll] = createSignal(false);
-  const shown = (): readonly Item[] => (all() ? props.items : props.items.slice(0, SHOWN));
+/** One decision in full: the goal and the step it is asked in, how long it has waited, the decision itself and the way to the goal. */
+function Detail(props: { item: InboxItem; onBack: (() => void) | undefined }): JSX.Element {
+  const session = useSession();
+  const navigate = useNavigate();
+  const item = (): InboxItem => props.item;
+  const workspace = () => session.workspaces().find((one) => one.id === item().workspace.id);
+  const base = (): string => `/w/${item().workspace.slug}`;
+  const goalHref = (): string | undefined => { const task = item().task; return task ? `${base()}/tasks/${task.rootId}${task.id === task.rootId || item().kind === "memory" ? "" : `?link=${task.id}`}` : undefined; };
   return (
-    <Show when={props.items.length > 0} fallback={<Empty bordered icon="lucide-inbox" title={t("inbox.empty")} description={t("inbox.empty.text")} action={<Button variant="outline" size="md" route={props.workHref}>{t("inbox.empty.action")}</Button>} />}>
-      <p class="mb-2 t-meta text-ink-3" role="status">{tn("today.needs.count", props.total)}</p>
-      <ul class="overflow-hidden rounded-card border border-(--needs-line) bg-sheet" aria-label={t("today.needs")}>
-        <Keyed each={shown()} by={(item) => item.task.id}>
-          {(item) => <Row item={item()} showWorkspace={props.showWorkspace} open={props.items.length <= 3 && (item().approval !== null || item().task.needs?.kind === "answer")} />}
-        </Keyed>
-      </ul>
-      <Show when={props.items.length > SHOWN}><Button variant="ghost" size="md" class="mt-2" onClick={() => setAll(!all())}>{all() ? t("overview.needs.fewer") : t("overview.needs.all", { n: props.items.length })}</Button></Show>
-      <Show when={(all() || props.items.length <= SHOWN) && props.total > props.items.length}><p class="mt-2 t-meta text-ink-3">{t("overview.needs.more", { shown: props.items.length, total: props.total })}</p></Show>
+    <article class="flex min-w-0 flex-col gap-4" aria-labelledby="inbox-goal" data-testid="inbox-detail">
+      <Show when={props.onBack}>{(back) => <div><Button variant="ghost" size="md" iconLeft="lucide-arrow-left" class="rtl:[&>span:first-child]:rotate-180" onClick={back()}>{t("inbox.back")}</Button></div>}</Show>
+      <header class="flex flex-col gap-1">
+        <h2 id="inbox-goal" tabindex="-1" class="page-start t-title text-ink outline-none [overflow-wrap:anywhere]" dir="auto">{itemTitle(item())}</h2>
+        <p class="flex flex-wrap items-center gap-x-3 gap-y-1 t-meta text-ink-3">
+          <span><bdi>{item().workspace.name}</bdi></span>
+          <Show when={stepOfItem(item())}>{(step) => <span><bdi>{titleOf(step())}</bdi></span>}</Show>
+          <span>{t("inbox.since", { when: ago(item().since) })}</span>
+          <Show when={item().dueAt}>{(due) => <span class="font-semibold text-ink-2">{t("inbox.due", { when: dateTime(due()) })}</span>}</Show>
+          <Show when={goalHref()}>{(href) => <A class="link ms-auto t-text font-medium" href={href()}>{t(item().kind === "memory" ? "memory.proposal.task" : "inbox.openGoal")}</A>}</Show>
+        </p>
+      </header>
+      <Show when={workspace()}>
+        {(summary) => (
+          <PlaceProvider summary={() => workspace() ?? summary()}>
+            <Show when={item().kind === "memory" && item().proposal} fallback={
+              <Show when={item().task}>{(task) => <TaskDecision workspaceId={item().workspace.id} role={item().workspace.role} task={task()} onSelect={(id) => navigate(`${base()}/tasks/${task().rootId}?link=${id}`)} />}</Show>
+            }>
+              {(proposal) => (
+                <DecisionFrame title={t("need.memory")} mine>
+                  <MemoryDecision workspaceId={item().workspace.id} role={item().workspace.role} proposal={proposal()} />
+                </DecisionFrame>
+              )}
+            </Show>
+          </PlaceProvider>
+        )}
+      </Show>
+    </article>
+  );
+}
+
+/** What is said where nothing waits: what is under way meanwhile, and what waits for someone else. */
+function Nothing(props: { forOthers: number; slug: string | undefined; filtered: boolean; onAll: () => void }): JSX.Element {
+  const session = useSession();
+  const running = (): number => (session.overview.data()?.workspaces ?? []).filter((workspace) => props.slug === undefined || workspace.slug === props.slug).reduce((sum, workspace) => sum + workspace.running, 0);
+  return (
+    <div class="flex flex-col gap-3">
+      <Show when={!props.filtered} fallback={<Empty bordered icon="lucide-filter-x" title={t("inbox.empty.filtered")} action={<Button variant="outline" size="md" onClick={props.onAll}>{t("inbox.filter.all.show")}</Button>} />}>
+        <Empty bordered icon="lucide-inbox" title={t("inbox.empty")} description={running() > 0 ? tn("inbox.running", running()) : t("inbox.empty.text")} action={<Button variant="outline" size="md" route={hrefOf("work", props.slug)}>{t("inbox.empty.action")}</Button>} />
+      </Show>
+      <Show when={props.forOthers > 0}><p class="text-center t-text text-ink-3" data-testid="inbox-others">{tn("inbox.others", props.forOthers)}</p></Show>
+    </div>
+  );
+}
+
+function Decisions(props: { workspaceId: string | undefined; slug: string | undefined; name: string | undefined }): JSX.Element {
+  const [search, setSearch] = useSearchParams<{ item?: string; show?: string }>();
+  const filter = (): Filter => filterOf(search.show);
+  const [pages, setPages] = createSignal(1);
+  createEffect(on(filter, () => setPages(1), { defer: true }));
+  const inbox = useDecisions(() => props.workspaceId, filter, pages);
+  const items = (): readonly InboxItem[] => inbox.data()?.items ?? [];
+  const [width, setWidth] = createSignal(0);
+  const wide = (): boolean => width() >= SIDE_BY_SIDE;
+  let frame: HTMLDivElement | undefined;
+  onMount(() => {
+    const watch = new ResizeObserver((entries) => { const now = Math.round(entries[0]?.contentRect.width ?? 0); if (now > 0) setWidth(now); });
+    if (frame) watch.observe(frame);
+    onCleanup(() => watch.disconnect());
+  });
+  const choose = (key: string | undefined, replace = true): void => setSearch({ item: key }, { replace, scroll: false });
+  const chosen = createMemo((): InboxItem | undefined => items().find((item) => item.key === search.item));
+  /** Where the chosen item stood, so that the next one takes its place once it is decided. */
+  let stood: { key: string; at: number } | undefined;
+  createEffect(() => {
+    const list = inbox.data()?.items;
+    if (!list) return;
+    const key = search.item;
+    const at = list.findIndex((item) => item.key === key);
+    if (key !== undefined && at >= 0) { stood = { key, at }; return; }
+    // Decided: on to the one that now stands where it stood.
+    if (key !== undefined && stood?.key === key) { choose(list[Math.min(stood.at, list.length - 1)]?.key); return; }
+    // A link to an item further down the list brings the pages up to it.
+    if (key !== undefined && inbox.data()?.next) { setPages(pages() + 1); return; }
+    // Side by side there is always one to read: the first, kept in the address so that a newer one does not take its place.
+    if (key === undefined && wide() && list.length > 0) choose(list[0]?.key);
+  });
+  /** A link to something that waits no more. */
+  const gone = (): boolean => search.item !== undefined && inbox.data() !== undefined && !inbox.data()?.next && !chosen() && stood?.key !== search.item;
+  const focusDetail = (): void => { queueMicrotask(() => requestAnimationFrame(() => frame?.querySelector<HTMLElement>("#inbox-goal")?.focus())); };
+  const focusRow = (key: string): void => { const row = frame?.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`); row?.focus(); row?.scrollIntoView({ block: "nearest" }); };
+
+  /** J and K (and the arrows, within the list) move from one decision to the next; Enter opens it. Nothing decides with one key. */
+  const keys = (event: KeyboardEvent): void => {
+    const target = event.target as HTMLElement;
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || target.closest("input,textarea,select,[contenteditable],[role=dialog],[role=menu],[role=listbox]")) return;
+    const inList = target.closest("[data-inbox-list]") !== null;
+    const step = event.key === "j" || (event.key === "ArrowDown" && inList) ? 1 : event.key === "k" || (event.key === "ArrowUp" && inList) ? -1 : 0;
+    if (step !== 0 && items().length > 0) {
+      event.preventDefault();
+      const from = items().findIndex((item) => item.key === (inList ? target.closest<HTMLElement>("[data-key]")?.dataset["key"] : search.item));
+      const next = items()[from < 0 ? 0 : Math.max(0, Math.min(items().length - 1, from + step))];
+      if (!next) return;
+      if (wide() || search.item !== undefined) choose(next.key);
+      if (wide() || search.item === undefined) focusRow(next.key);
+    } else if (event.key === "Enter" && (target === document.body || target.id === "app-shell-content") && (search.item ?? items()[0]?.key)) {
+      event.preventDefault();
+      if (search.item === undefined) choose(items()[0]?.key, false);
+      focusDetail();
+    }
+  };
+  onMount(() => { document.addEventListener("keydown", keys); onCleanup(() => document.removeEventListener("keydown", keys)); });
+
+  const groups = (): ReadonlyArray<{ label: "inbox.group.due" | "inbox.group.waiting"; list: readonly InboxItem[] }> => {
+    const soon = Date.now() + 86_400_000;
+    const due = items().filter((item) => item.dueAt !== null && item.dueAt <= soon);
+    const rest = items().filter((item) => !due.includes(item));
+    return [{ label: "inbox.group.due" as const, list: due }, { label: "inbox.group.waiting" as const, list: rest }].filter((group) => group.list.length > 0);
+  };
+  const count = (one: Filter): number => { const kinds = kindsOf(one); const counts = inbox.data()?.counts ?? {}; return kinds ? kinds.reduce((sum, kind) => sum + (counts[kind] ?? 0), 0) : (inbox.data()?.total ?? 0); };
+  const total = (): number => inbox.data()?.total ?? 0;
+  const list = (): JSX.Element => (
+    <div class="flex min-w-0 flex-col gap-4" data-inbox-list data-testid="inbox-list">
+      <For each={groups().map((group) => group.label)}>
+        {(label) => (
+          <section aria-labelledby={label.replaceAll(".", "-")}>
+            <h2 id={label.replaceAll(".", "-")} class="mb-1.5 t-meta font-semibold text-ink-3">{t(label)}</h2>
+            <ul class="overflow-hidden rounded-card border border-rule bg-sheet">
+              <Keyed each={groups().find((group) => group.label === label)?.list ?? []} by={(item) => item.key}>
+                {(item) => <Row item={item()} chosen={wide() && search.item === item().key} where={props.workspaceId === undefined} onChoose={(keyboard) => { choose(item().key, wide()); if (keyboard || !wide()) focusDetail(); }} />}
+              </Keyed>
+            </ul>
+          </section>
+        )}
+      </For>
+      <Show when={inbox.data()?.next}><div><Button variant="outline" size="md" onClick={() => setPages(pages() + 1)}>{t("inbox.more")}</Button></div></Show>
+    </div>
+  );
+  const detail = (back: (() => void) | undefined): JSX.Element => (
+    <Show when={chosen()?.key} keyed fallback={
+      <Show when={gone()}>
+        <div class="flex flex-col items-start gap-3 rounded-card border border-dashed border-rule-2 p-5" role="status">
+          <p class="t-text text-ink-2">{t("inbox.gone")}</p>
+          <Button variant="outline" size="md" onClick={() => choose(wide() ? items()[0]?.key : undefined)}>{t("inbox.back")}</Button>
+        </div>
+      </Show>
+    }>
+      {(key) => {
+        let last = chosen() as InboxItem;
+        return <Detail item={items().find((item) => item.key === key) ? (last = items().find((item) => item.key === key) as InboxItem) : last} onBack={back} />;
+      }}
     </Show>
   );
-}
-
-function Everywhere(): JSX.Element {
-  const session = useSession();
-  const overview = session.overview;
-  const items = createMemo((): Item[] => (overview.data()?.needsYou ?? []).map((need) => ({
-    task: need, approval: need.approval, workspaceId: need.workspaceId, slug: need.workspaceSlug, workspaceName: need.workspaceName,
-    role: overview.data()?.workspaces.find((workspace) => workspace.id === need.workspaceId)?.role ?? "viewer",
-  })));
-  const total = (): number => (overview.data()?.workspaces ?? []).reduce((sum, workspace) => sum + workspace.needsYou, 0);
   return (
-    <Page width="reading" title={t("nav.inbox")} description={t("inbox.text")}>
-      <Ready shape="table" data={overview.data()} error={overview.error()} retry={overview.refetch}>
-        {() => <NeedsList items={items()} total={Math.max(total(), items().length)} showWorkspace workHref={hrefOf("work")} />}
-      </Ready>
+    <Page width="list" title={t("nav.inbox")} text={`${total() > 0 ? `(${total()}) ` : ""}${t("nav.inbox")}${props.name ? ` · ${props.name}` : ""}`}
+      description={props.name ? t("inbox.text.workspace", { name: props.name }) : t("inbox.text")}>
+      <div ref={frame} class="min-w-0">
+        <Show when={inbox.data()} fallback={<Show when={inbox.error()} fallback={<Loading shape="table" />}><Failure error={inbox.error()} retry={inbox.refetch} /></Show>}>
+          <Show when={total() > 0 || filter() !== "all"}>
+            <div class="mb-4 flex flex-wrap items-center gap-2" role="group" aria-label={t("inbox.filter")}>
+              <For each={FILTERS}>
+                {(one) => (
+                  <Show when={one === "all" || one === filter() || count(one) > 0}>
+                    <button type="button" class="chip" aria-pressed={filter() === one} onClick={() => { stood = undefined; setSearch({ show: one === "all" ? undefined : one, item: undefined }, { replace: true, scroll: false }); }}>
+                      {t(`inbox.filter.${one}`)}<span class="tabular-nums text-ink-3">{count(one)}</span>
+                    </button>
+                  </Show>
+                )}
+              </For>
+              <p class="sr-only" role="status">{tn("today.needs.count", total())}</p>
+              <Show when={wide() && items().length > 1}><p class="ms-auto t-meta text-ink-3" aria-hidden="true"><Icon name="lucide-keyboard" class="me-1.5 inline size-3.5 align-[-2px]" />{t("inbox.keys")}</p></Show>
+            </div>
+          </Show>
+          <Show when={items().length > 0 || (search.item !== undefined && !wide())} fallback={<Nothing forOthers={inbox.data()?.forOthers ?? 0} slug={props.slug} filtered={filter() !== "all"} onAll={() => setSearch({ show: undefined }, { replace: true })} />}>
+            <Show when={wide()} fallback={<Show when={search.item !== undefined} fallback={list()}>{detail(() => { stood = undefined; choose(undefined); })}</Show>}>
+              <div class="grid grid-cols-[22.5rem_minmax(0,1fr)] items-start gap-6">
+                {list()}
+                <div class="min-w-0">{detail(undefined)}</div>
+              </div>
+            </Show>
+          </Show>
+          <Show when={items().length > 0 && (inbox.data()?.forOthers ?? 0) > 0 && search.item === undefined}><p class="mt-4 t-meta text-ink-3" data-testid="inbox-others">{tn("inbox.others", inbox.data()?.forOthers ?? 0)}</p></Show>
+        </Show>
+      </div>
     </Page>
   );
 }
 
-function InWorkspace(): JSX.Element {
-  const place = usePlace();
-  const waiting = useQuery("today", () => ({ workspaceId: place.id() }));
-  const items = createMemo((): Item[] => {
-    const today = waiting.data();
-    if (!today) return [];
-    const pending = today.approvals.filter((approval) => approval.state === "pending");
-    const shared = { workspaceId: place.id(), slug: place.summary().slug, workspaceName: place.summary().name, role: place.summary().role };
-    // A call whose task is not listed (it is still being asked) is shown by its own task row.
-    return today.needsYou.map((task): Item => ({ ...shared, task, approval: task.needs?.kind === "approval" ? (pending.find((approval) => task.needs?.kind === "approval" && approval.id === task.needs.approvalId) ?? null) : null }));
-  });
-  return (
-    <Page width="reading" title={t("nav.inbox")} text={`${t("nav.inbox")} · ${place.summary().name}`} description={t("inbox.text.workspace", { name: place.summary().name })}>
-      <Ready shape="table" data={waiting.data()} error={waiting.error()} retry={waiting.refetch}>
-        {() => <NeedsList items={items()} total={items().length} showWorkspace={false} workHref={hrefOf("work", place.summary().slug)} />}
-      </Ready>
-    </Page>
-  );
-}
-
-/** Inbox: the decisions that wait for the person, of every workspace they see or of one. */
+/** Inbox: every decision that waits for the person, of every workspace they see or of one (docs/model.md, "The inbox"). */
 export default function InboxScreen(): JSX.Element {
   const params = useParams<{ slug?: string }>();
-  return <Show when={params.slug} fallback={<Everywhere />}><InWorkspace /></Show>;
+  const session = useSession();
+  const workspace = () => session.workspaces().find((one) => one.slug === params.slug);
+  return (
+    <Show when={params.slug ?? "*"} keyed>
+      {(_scope) => <Decisions workspaceId={workspace()?.id} slug={workspace()?.slug} name={workspace()?.name} />}
+    </Show>
+  );
 }

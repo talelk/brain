@@ -67,7 +67,7 @@ describe("a goal waiting for a person and a newer identical one", () => {
     expect(newer).toMatchObject({ state: "needs_you", needs: { kind: "check" } });
     expect(closed.supersededBy).toMatchObject({ taskId: newer.id, rootId: fresh.id, state: "check", hours: 25 });
     expect((await member.query("tasks.list", { workspaceId, rootsOnly: true, limit: 10 })).tasks.find((task) => task.id === old.id)?.supersededBy).toMatchObject({ taskId: newer.id });
-    expect((await member.query("today", { workspaceId })).needsYou.some((task) => task.rootId === old.id)).toBe(false);
+    expect((await member.query("inbox", { workspaceId })).items.some((item) => item.task?.rootId === old.id)).toBe(false);
     expect(events("task.superseded").filter((event) => event.subject === `task:${old.id}`)).toEqual([{ subject: `task:${old.id}`, payload: { title: closed.title, by: newer.id, byRoot: fresh.id, byState: "check", hours: 25 } }]);
     // The newer goal and the one with other inputs keep waiting for their person.
     expect(await state(workspaceId, fresh)).toBe("running");

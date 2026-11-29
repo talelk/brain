@@ -12,14 +12,14 @@ import { StateWord } from "../ui/StateWord";
 import { said } from "../../lib/said";
 
 const open = (goal: OverviewGoal): boolean => goal.state === "waiting" || goal.state === "ready" || goal.state === "running";
-const working = (goal: OverviewGoal): boolean => goal.doing?.kind === "running";
 
 /** One line: what the goal needs from a person, what it is doing now, or what came of it. */
 function line(goal: OverviewGoal, needs: readonly OverviewNeed[]): string {
   const doing = goal.doing;
   if (doing?.kind === "needs") {
     const need = doing.need;
-    const asked = need.kind === "answer" ? need.question : need.kind === "approval" ? needs.find((one) => one.id === doing.taskId)?.approval?.tool : need.kind === "checkpoint" ? need.summary : need.kind === "reconcile" ? need.tool : undefined;
+    // Brain's own words about a checkpoint are said in the page's language; an agent's question stays as asked.
+    const asked = need.kind === "answer" ? need.question : need.kind === "approval" ? needs.find((one) => one.id === doing.taskId)?.approval?.tool : need.kind === "checkpoint" ? t(`need.checkpoint.${need.reason}.short`) : need.kind === "reconcile" ? need.tool : undefined;
     return asked ? t("home.goal.needs", { need: needText(need), what: asked.split("\n")[0] ?? "" }) : needText(need);
   }
   if (doing?.kind === "running") {
@@ -38,14 +38,15 @@ function Card(props: { goal: OverviewGoal; workspace: WorkspaceSummary | undefin
   const goal = (): OverviewGoal => props.goal;
   const href = (): string => `/w/${props.workspace?.slug ?? ""}/tasks/${goal().taskId}`;
   const asked = () => { const doing = goal().doing; return doing?.kind === "needs" ? doing : undefined; };
-  const acts = (): boolean => asked() !== undefined && props.workspace !== undefined && roleAtLeast(props.workspace.role, "member") && !props.workspace.viaPublic;
-  /** Paused is shown while nothing of the goal runs. */
-  const paused = (): boolean => goal().paused && !working(goal());
+  /** Whether the person can take the decision the card names: a viewer none, a member not every one. */
+  const acts = (): boolean => { const need = asked(); return need !== undefined && props.needs.some((one) => one.id === need.taskId); };
+  /** What waits is for someone else. */
+  const others = (): boolean => props.workspace !== undefined && (!roleAtLeast(props.workspace.role, "member") || (asked() !== undefined && !props.needs.some((one) => one.rootId === goal().taskId)));
   const checked = (): string => tn("home.checked", goal().steps.total, { verified: goal().steps.verified });
   return (
-    <li class={`relative flex flex-col gap-2 rounded-card border bg-sheet p-4 transition-colors hover:border-accent ${goal().state === "needs_you" ? "border-(--needs-line)" : "border-rule"}`} data-testid="goal-card">
+    <li class={`relative flex flex-col gap-2 rounded-card border bg-sheet p-4 transition-colors hover:border-accent ${goal().state === "needs_you" && !others() ? "border-(--needs-line)" : "border-rule"}`} data-testid="goal-card">
       <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <StateWord state={paused() ? "waiting" : goal().state} paused={paused()} verified={allVerified(goal())} />
+        <StateWord state={goal().state} paused={goal().paused} others={others()} verified={allVerified(goal())} />
         <span class="t-meta tabular-nums text-ink-3"><Show when={props.where && props.workspace}><bdi>{props.workspace?.name}</bdi> · </Show><span class="text-ink-2">{money(goal().microUsd)}</span></span>
       </div>
       <h3 class="t-head text-ink">

@@ -1,10 +1,14 @@
 import type { YieldReason } from "@brain/contracts";
 
+/** Why a session is asked to end from outside: the time of its slice, a stopping runner, a person's direction or pause. */
+type Asked = "slice" | "drain" | "steer" | "pause";
+
 /**
  * How an attempt is brought to end on purpose, its work unfinished (docs/architecture.md section 8). `ask`: the session ends at its next turn
  * boundary, in an engine that has them. `now`: it ends where it is and nothing more is sent to the model, because it waits for a person.
- * `force`: the time for asking is over, and it ends where it is. A drain does not end a session over a call with an effect that is being
- * made (`during`): cut off, its end would be unknown. The session ends as soon as the call is over.
+ * `force`: the time for asking is over, or the engine has no boundary to wait for, and it ends where it is. Only the end of a slice ends a
+ * session over a call with an effect that is being made (`during`): cut off, its end would be unknown. Otherwise it ends as soon as the call
+ * is over.
  */
 export class Yields {
   private why: YieldReason | undefined;
@@ -36,10 +40,10 @@ export class Yields {
     }
   }
 
-  /** A stopping runner's reason stands over the end of a slice: it is what the work goes on after. */
-  ask(reason: "slice" | "drain"): void {
+  /** Any other reason stands over the end of a slice, and a stopping runner's over all of them: it is what the work goes on after. */
+  ask(reason: Asked): void {
     if (this.immediate) return;
-    if (this.why === undefined || reason === "drain") this.why = reason;
+    if (this.why === undefined || this.why === "slice" || reason === "drain") this.why = reason;
     this.asking.abort();
   }
 
@@ -49,9 +53,9 @@ export class Yields {
     this.asking.abort();
   }
 
-  force(reason: "slice" | "drain"): void {
+  force(reason: Asked): void {
     this.ask(reason);
-    if (reason === "drain" && this.making.size > 0) this.owed = true;
+    if (reason !== "slice" && this.making.size > 0) this.owed = true;
     else this.forcing.abort();
   }
 }

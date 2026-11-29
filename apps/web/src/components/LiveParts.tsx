@@ -5,7 +5,7 @@ import type { OverviewWorkspace, QueueAction, QueueRun, QueueRunner } from "@bra
 import { intlLocale, t, tn } from "../i18n";
 import { ago, count, duration, money } from "../lib/format";
 import { areaPath, flowLinks, ribbonWidth, STAGES, successRate, type FeedGroup, type Stage, type StageCounts } from "../lib/live";
-import { Keyed } from "./bits";
+import { Keyed, actionText } from "./bits";
 import { Icon } from "./ui/Icon";
 
 /** The drawings of the Live screen. Motion is CSS (`.live-*` in index.css) and one counter on `requestAnimationFrame`; all of it stops while the tab is hidden and under `prefers-reduced-motion`. */
@@ -158,7 +158,6 @@ const KIND_ICON: Record<QueueRun["kind"], string> = { work: "lucide-hammer", che
 const kindIcon = (kind: string): string => (kind === "check" ? "lucide-shield-check" : kind === "plan" ? "lucide-map" : kind === "summary" ? "lucide-file-text" : (KIND_ICON[kind as QueueRun["kind"]] ?? "lucide-hammer"));
 
 /** The words of an action: a tool as its last name part ("git.open-pr" reads "open pr"), a line of speech as it is. */
-const actionText = (action: QueueAction): string => (action.kind === "text" || action.kind === "status" ? action.label : action.label.split(".").slice(-1)[0]?.replaceAll(/[-_]/gu, " ") ?? action.label);
 
 /** An attempt in a slot, as a member of the team at work: the agent with the kind of work as a badge, a speech bubble with what it is doing now, the trail of its last actions and the token stream. */
 function Pill(props: { run: QueueRun; samples: readonly number[]; now: number; ending?: Ending; ambient?: boolean }): JSX.Element {

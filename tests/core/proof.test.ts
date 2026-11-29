@@ -62,7 +62,7 @@ describe("a goal that ends", () => {
     works();
     const taskId = await start();
     await driver.drain();
-    const approval = (await member.query("today", { workspaceId })).approvals[0]!;
+    const approval = (await member.query("inbox", { workspaceId, kind: ["approval"] })).items[0]!.approval!;
     expect((await task(taskId)).proof).toBeNull();
     await member.command("approval.decide", { workspaceId, approvalId: approval.id, subjectDigest: approval.subjectDigest, decision: "approve" });
     await driver.step();

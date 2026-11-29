@@ -53,6 +53,6 @@ describe("a goal with a checkpoint", () => {
 
 describe("a model with no price", () => {
   it("is said on Today: a spend cap cannot count it", async () => {
-    expect((await member.query("today", { workspaceId })).spend.unpriced).toBe(true);
+    expect((await member.query("overview", { workspaceId })).workspaces[0]!.spend.unpriced).toBe(true);
   });
 });

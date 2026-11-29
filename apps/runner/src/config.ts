@@ -30,6 +30,8 @@ export interface RunnerConfig {
   readonly transport?: typeof fetch;
   /** The least time between two save points taken at turn boundaries; a minute when unset. Tests shorten it. */
   readonly savepointEveryMs?: number;
+  /** How often a running attempt renews its lease; a test setting. */
+  readonly renewEveryMs?: number;
   /** The clock and length of the approval wait; tests shorten it or move the clock by hand. */
   readonly approval?: ApprovalWait;
   /** TEST ONLY: with no launcher, run tool scripts and project setup commands directly on this host. `configFromEnv` never sets it. */

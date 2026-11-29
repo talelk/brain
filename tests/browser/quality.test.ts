@@ -58,8 +58,9 @@ test("in Arabic the page reads right to left and nothing runs off its edge", asy
   expect(bar && main && bar.x > main.x).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await page.getByTestId("goal-card").getByRole("link", { name: /Say hello|قل مرحبا/u }).click();
-  await expect(page.getByRole("article")).toBeVisible();
+  await expect(page.getByTestId("goal-status")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await page.getByRole("tab", { name: "الخطة" }).click();
   // The graphs are mirrored: the first step stands on the right of the one that waits for it, and the Team graph fits the page too.
   const first = await page.getByRole("group", { name: "سجل هذا الهدف" }).getByRole("button").first().boundingBox();
   const last = await page.getByRole("group", { name: "سجل هذا الهدف" }).getByRole("button").last().boundingBox();

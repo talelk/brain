@@ -63,7 +63,7 @@ export function settleUsage(gov: Gov, attemptId: string, reported?: AttemptUsage
 /** True when a model the workspace calls has no price: a cap cannot count what it costs unless its server reports cost (docs/model.md, "Cost"). */
 export const hasUnpricedModel = (gov: Gov, workspaceId: string, manifest: SnapshotManifest): boolean =>
   modelsOf(gov, workspaceId, manifest).models.some((model) => model.input_usd_per_mtok === undefined && model.output_usd_per_mtok === undefined);
-export const spendOf = (gov: Gov, workspaceId: string): Spend => {
+const spendOf = (gov: Gov, workspaceId: string): Spend => {
   const manifest = activeManifest(gov, workspaceId);
   return { todayMicroUsd: spentToday(gov, workspaceId), capMicroUsd: capOf(manifest), unpriced: hasUnpricedModel(gov, workspaceId, manifest) };
 };

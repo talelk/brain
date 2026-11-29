@@ -81,7 +81,7 @@ export function ProofCard(props: { task: Task; proof: TaskProof }): JSX.Element 
   const keep = useAction(async (value: boolean) => { await command("task.steer", { workspaceId: place.id(), taskId: props.task.id, keep: value }); done(t(value ? "toast.kept" : "toast.unkept")); });
   const file = (name: string): string => `${name}-${props.task.id}`;
   return (
-    <section class="proof mb-5 rounded-card border border-rule bg-sheet p-4 sm:p-6" aria-labelledby="proof-title" data-testid="proof" data-proof>
+    <section class="proof rounded-card border border-rule bg-sheet p-4 sm:p-6" aria-labelledby="proof-title" data-testid="proof" data-proof>
       <div class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <div class="min-w-0">
           <h2 id="proof-title" class="t-head text-ink">{t("proof.title")}</h2>

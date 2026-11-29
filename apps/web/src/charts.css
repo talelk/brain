@@ -21,10 +21,12 @@
 .tl-flag { display: inline-flex; margin-inline-start: auto; color: var(--accent-text); }
 .tl-plot { position: relative; overflow: hidden; touch-action: pan-y; cursor: grab; }
 .tl-grid-line { position: absolute; inset-block: 0; inline-size: 1px; background: var(--rule); opacity: 0.7; pointer-events: none; }
-.tl-bar { position: absolute; z-index: 1; block-size: 22px; min-inline-size: 4px; padding-inline: 5px; border-radius: 5px; overflow: hidden; text-align: start; color: var(--on-bar); background-color: var(--bar, var(--accent)); font-size: 0.6875rem; font-weight: 600; line-height: 16px; padding-block-start: 1px; white-space: nowrap; cursor: pointer; }
+.tl-bar { position: absolute; z-index: 1; block-size: 22px; min-inline-size: 8px; container-type: inline-size; padding: 0; border-radius: 5px; overflow: hidden; text-align: start; color: var(--on-bar); background-color: var(--bar, var(--accent)); font-size: 0.6875rem; font-weight: 600; line-height: 16px; padding-block-start: 1px; white-space: nowrap; cursor: pointer; }
 .tl-bar:hover { filter: brightness(1.08); }
 .tl-bar:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; z-index: 3; }
-.tl-bar-text { pointer-events: none; }
+.tl-bar-text { display: block; pointer-events: none; padding-inline: 5px; }
+/* A bar too narrow for a word has none: its name is read out and shown under the chart. */
+@container (max-width: 39px) { .tl-bar-text { display: none; } }
 .tl-bar[data-kind="plan"], .tl-swatch[data-kind="plan"] { --bar: var(--ink-gray-7); }
 .tl-bar[data-kind="check"], .tl-swatch[data-kind="check"] { --bar: color-mix(in oklab, var(--accent) 45%, var(--ink-gray-9)); }
 .tl-bar[data-kind="judge"], .tl-swatch[data-kind="judge"] { --bar: color-mix(in oklab, var(--accent) 50%, var(--ink-gray-7)); }

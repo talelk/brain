@@ -171,7 +171,7 @@ describe("a runner", () => {
     expect(await member.command("workspace.stopAll", { workspaceId })).toEqual({ stopped: 2 });
     expect(await state(waiting)).toBe("stopped");
     expect(await driver.claim()).toBeNull();
-    expect((await member.query("today", { workspaceId })).running).toEqual([]);
+    expect((await member.query("tasks.list", { workspaceId, rootsOnly: true, state: "running" })).tasks).toEqual([]);
   });
 
   it("completes only with a receipt signed by its own key over this attempt and this result", async () => {
@@ -450,7 +450,7 @@ describe("a workspace's limits", () => {
 
   it("daily_spend_usd: nothing more is claimed once the day's spend plus what a new attempt may spend would pass the cap", async () => {
     const capped = await makeWorkspace(harness, "Capped", { brain: "[limits]\ndaily_spend_usd = 1\n", agents: { dev: { spend: 0.4 }, checker: { spend: 0.1 } }, plays: { one: one("dev") } });
-    const spend = () => harness.admin.query("today", { workspaceId: capped.workspaceId }).then((today) => today.spend);
+    const spend = () => harness.admin.query("overview", { workspaceId: capped.workspaceId }).then((answer) => answer.workspaces[0]!.spend);
     driver.script({ dev: () => ({ result: "Done.", usage: { inputTokens: 1000, outputTokens: 200, microUsd: 700_000 } }) });
     const first = await start("one", capped.workspaceId);
     const offer = (await driver.claim()) as JobOffer;

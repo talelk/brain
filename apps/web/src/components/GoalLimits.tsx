@@ -26,7 +26,7 @@ export function GoalLimits(props: { task: Task }): JSX.Element {
   return (
     <Show when={props.task.budget}>
       {(budget) => (
-        <section class="mb-6 rounded-card border border-rule px-4 py-3" aria-label={t("goal.limits.title")} data-testid="goal-limits">
+        <section class="rounded-card border border-rule bg-sheet px-4 py-3" aria-label={t("goal.limits.title")} data-testid="goal-limits">
           <p class="mb-2 t-text font-semibold text-ink-2">{t("goal.limits.title")}</p>
           <ul class="grid gap-3"><For each={budget().limits}>{(limit) => <Meter limit={limit} />}</For></ul>
         </section>

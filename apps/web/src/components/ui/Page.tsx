@@ -19,7 +19,7 @@ export interface PageHeaderProps {
 }
 
 /** Title, one sentence, actions: the head of every page. */
-function PageHeader(props: PageHeaderProps): JSX.Element {
+export function PageHeader(props: PageHeaderProps): JSX.Element {
   const title = createMemo(() => props.title);
   const description = createMemo(() => props.description);
   createEffect(() => { const text = props.text ?? (typeof title() === "string" ? (title() as string) : undefined); document.title = text ? `${text} · Brain` : "Brain"; });

@@ -114,8 +114,10 @@ export interface JobOffer {
   readonly context: {
     /** Results of the tasks this one waits for. */
     readonly results: ReadonlyArray<{ readonly taskId: string; readonly title: string; readonly result: string; readonly output?: JsonValue }>;
-    /** The shared board of the root task. */
+    /** The shared board of the root task, directions apart. */
     readonly notes: ReadonlyArray<{ readonly author: string; readonly text: string; readonly at: number }>;
+    /** What people said to the goal while it ran, oldest first: the newest wins over the older ones and over the goal's own words. */
+    readonly directions: ReadonlyArray<{ readonly author: string; readonly text: string; readonly at: number }>;
     /** Answers people gave to this task's `task.ask` questions, oldest first. */
     readonly answers: ReadonlyArray<{ readonly question: string; readonly answer: string; readonly by: string; readonly at: number }>;
     /** What the workspace holds, by name and description. A planner assigns sub-tasks to `catalog.agents`. */
@@ -232,7 +234,8 @@ export interface ModelRoute { readonly provider: ModelProvider; readonly route: 
 /** Every attempt-scoped request names the fence it was offered; a moved fence answers LEASE_LOST. */
 export interface Fenced { readonly fence: number }
 export interface AckRequest extends Fenced { readonly engine: string }
-export interface LeaseResponse { readonly leaseExpiresAt: number; readonly stop: boolean }
+/** `yield`: a person asked the work to end where it stands, so that it goes on later (docs/model.md, "The queue"). Only a `work` attempt is asked. */
+export interface LeaseResponse { readonly leaseExpiresAt: number; readonly stop: boolean; readonly yield?: "steer" | "pause" }
 /**
  * `lastSeq` is the number of the last event of the attempt the Governor holds, 0 for none: an attempt that is offered again numbers its
  * events on from it, so none of the new run is taken for one of the old.
@@ -342,9 +345,10 @@ export type FailureCause = (typeof FAILURE_CAUSES)[number];
 /**
  * Why an attempt ended on purpose before its work did: it completes `held` with this. A yield is no failure: it uses no try, heals nothing and
  * counts as no failure. `slice`: the time one session may run is nearly over. `drain`: its runner is stopping. `approval` and `question`: it
- * waits for a person. `subtasks`: it waits for the sub-tasks it made.
+ * waits for a person. `subtasks`: it waits for the sub-tasks it made. `steer`: a person gave the goal a direction, and the work goes on
+ * with it. `pause`: a person paused it, and the work goes on when it is resumed.
  */
-export const YIELD_REASONS = ["slice", "drain", "approval", "question", "subtasks"] as const;
+export const YIELD_REASONS = ["slice", "drain", "approval", "question", "subtasks", "steer", "pause"] as const;
 export type YieldReason = (typeof YIELD_REASONS)[number];
 export interface Yield {
   readonly reason: YieldReason;

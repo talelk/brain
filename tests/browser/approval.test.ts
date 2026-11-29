@@ -20,35 +20,40 @@ test.beforeEach(async ({ page, stack }) => {
 
 test("a call with an effect waits in the Inbox until a person approves exactly it, then runs", async ({ page }) => {
   await goTo(page, "Inbox");
-  const card = page.getByRole("listitem").filter({ hasText: "operator wants to run" });
-  await expect(card.getByText("Approve a call")).toBeVisible();
-  await expect(card.getByText("deploy.restart", { exact: true }).first()).toBeVisible();
+  // The list names the call from its tool's name; beside it the decision shows exactly what is approved.
+  const row = page.getByTestId("inbox-list").getByRole("button", { name: /Approve a call/u });
+  await expect(row.getByTestId("call-line")).toContainText("deploy.restart container: web-1");
+  const card = page.getByTestId("inbox-detail");
+  await expect(card.getByText("operator wants to run")).toBeVisible();
   await expect(card.getByText("web-1").first()).toBeVisible();
   await card.getByRole("button", { name: "Approve this call" }).click();
-  await expect(card).toBeHidden();
   await expect(page.getByText("Approved", { exact: true })).toBeVisible();
+  await expect(page.getByText("Nothing waits for you")).toBeVisible();
 
   await goTo(page, "Home");
   await page.getByRole("link", { name: /Restart a container/u }).first().click();
-  await expect(page.getByText("Done, checked by checker").first()).toBeVisible();
-  await expect(page.getByText('The tool answered: {"container":"web-1"}').first()).toBeVisible();
+  await expect(page.getByTestId("goal-status")).toContainText("Done and checked.");
+  await expect(page.getByTestId("goal-result")).toContainText('The tool answered: {"container":"web-1"}');
+  await page.getByRole("tab", { name: "Plan" }).click();
   await expect(page.getByText("deploy.restart approved by Maya Haddad")).toBeVisible();
 });
 
 test("a rejection says why, and the agent is told", async ({ page }) => {
   // Home says a decision waits and leads to the Inbox.
   await goTo(page, "Home");
-  await page.getByTestId("needs-banner").click();
-  const card = page.getByRole("listitem").filter({ hasText: "operator wants to run" });
+  await page.getByTestId("needs-banner").getByRole("link", { name: /1 decision is waiting/u }).click();
+  const card = page.getByTestId("inbox-detail");
+  await expect(card.getByText("operator wants to run")).toBeVisible();
   await card.getByRole("button", { name: "Reject", exact: true }).click();
   await card.getByLabel("Why you reject it").fill("Wait for the release window.");
   await card.getByRole("button", { name: "Reject this call" }).click();
-  await expect(card).toBeHidden();
+  await expect(page.getByText("Nothing waits for you")).toBeVisible();
 
   await goTo(page, "Home");
   await page.getByRole("link", { name: /Restart a container/u }).first().click();
-  await expect(page.getByText("Done, checked by checker").first()).toBeVisible();
+  await expect(page.getByTestId("goal-status")).toContainText("Done and checked.");
   // What the agent was told is in its result: the call did not happen, and why.
-  await expect(page.getByText("Wait for the release window.").first()).toBeVisible();
+  await expect(page.getByTestId("goal-result")).toContainText("Wait for the release window.");
+  await page.getByRole("tab", { name: "Plan" }).click();
   await expect(page.getByText("deploy.restart rejected by Maya Haddad")).toBeVisible();
 });

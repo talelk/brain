@@ -3,7 +3,7 @@ import { effectOf, hostCapability, MODEL_DEFAULTS, secretName, signStoreGrant, t
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { repoPath } from "../integrations/github";
-import { attemptOf, json, payloadOf, taskOf, type AttemptRow, type TaskRow, stepOf } from "../tasks/store";
+import { attemptOf, json, payloadOf, taskOf, type AttemptRow, type TaskRow, stepOf, IS_DIRECTION } from "../tasks/store";
 import { outcomeOfGoal } from "../tasks/outcome";
 import { manifestOf } from "../workspace/store";
 import { resumeOf, runStart } from "./savepoint";
@@ -204,7 +204,8 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
     OR t.parent_id IN (SELECT d.waits_for FROM task_deps d JOIN tasks g ON g.id = d.waits_for WHERE d.task_id=? AND g.for_each IS NOT NULL) OR (? AND t.parent_id=? AND t.state='done')) ORDER BY t.rowid`).all(task.id, task.id, payload.followUp ? 1 : 0, task.id) as
     Array<{ id: string; title: string; result: string | null; output_json: string | null }>)
     .map((row) => ({ taskId: row.id, title: row.title, result: row.result ?? "", ...(row.output_json !== null ? { output: JSON.parse(row.output_json) as JsonValue } : {}) }));
-  const notes = db.prepare("SELECT author, text, created_at_ms AS at FROM notes WHERE root_id=? ORDER BY id").all(task.root_id) as Array<{ author: string; text: string; at: number }>;
+  const board = db.prepare(`SELECT n.author, n.text, n.created_at_ms AS at, ${IS_DIRECTION} AS direction FROM notes n WHERE n.root_id=? ORDER BY n.id`).all(task.root_id) as Array<{ author: string; text: string; at: number; direction: number }>;
+  const said = (direction: number): Array<{ author: string; text: string; at: number }> => board.filter((note) => note.direction === direction).map(({ author, text, at }) => ({ author, text, at }));
   const answers = (db.prepare("SELECT input_json, output_json FROM tool_calls WHERE task_id=? AND tool='task.ask' AND json_extract(output_json, '$.status')='answered' ORDER BY rowid").all(task.id) as Array<{ input_json: string; output_json: string }>)
     .map((row) => ({ question: (JSON.parse(row.input_json) as { question: string }).question, ...(JSON.parse(row.output_json) as { answer: string; by: string; at: number }) }))
     .map(({ question, answer, by, at }) => ({ question, answer, by, at }));
@@ -250,7 +251,7 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
   return {
     attemptId: attempt.id, fence: attempt.fence, kind: attempt.kind, workspaceId: attempt.workspace_id, offerExpiresAt: attempt.offer_expires_at_ms ?? 0,
     task: { id: task.id, title: task.title, goal: task.goal, round: task.round, findings: findingsOf(db, task), ...(attempt.kind === "work" && declared ? { outputSchema: fieldSchema(declared, "outputs") } : {}), ...(whole ? { goalCheck: true as const } : {}), ...(payload.followUp ? { followUp: true as const } : {}) },
-    context: { results, notes, answers, catalog: { agents: describe(manifest.agents), tools: describe(manifest.tools), plays: describe(manifest.plays) }, ...(outcome ? { outcome } : {}), ...(payload.verification ? { verification: payload.verification } : {}), ...(review.length > 0 ? { review } : {}) },
+    context: { results, notes: said(0), directions: said(1), answers, catalog: { agents: describe(manifest.agents), tools: describe(manifest.tools), plays: describe(manifest.plays) }, ...(outcome ? { outcome } : {}), ...(payload.verification ? { verification: payload.verification } : {}), ...(review.length > 0 ? { review } : {}) },
     snapshotDigest: task.snapshot_digest,
     agent: {
       name: attempt.agent, promptDigest: agent.prompt.digest, engines: agent.engine, native: agent.native, modelInCommands: agent.model_in_commands,

@@ -1,4 +1,5 @@
-import type { ChainLink } from "@brain/contracts";
+import type { Attempt, AttemptKind, ChainLink, QueueAction, SubtaskSummary, Task, TaskState } from "@brain/contracts";
+import { isVerified, recordVerified } from "./verified";
 
 /** What the links of a goal's chain add up to, for the words beside them (ChainProgress). */
 export interface Progress {
@@ -21,3 +22,155 @@ export const allVerified = (goal: { readonly links?: readonly ChainLink[] | unde
 
 /** More steps than this are drawn as thin segments of one bar. */
 export const DENSE_FROM = 11;
+
+// --- the page of a goal ---
+
+/** A running attempt of a step: who is on it, at what, since when, and the last thing it did. */
+interface Working { readonly agent: string; readonly kind: AttemptKind; readonly verify: boolean; readonly since: number; readonly doing: QueueAction | null }
+/**
+ * Where a step stands, as the page of a goal says it. `verified` only for work a check of its current round passed; `done` for work with
+ * nothing to check (a grouping task, or one nobody checked); `queued` for work that waits for a runner.
+ */
+export type StepState = "verified" | "done" | "skipped" | "working" | "queued" | "waiting" | "paused" | "needs" | "failed" | "stopped";
+export interface Step {
+  readonly task: SubtaskSummary | Task;
+  readonly state: StepState;
+  /** 0 for a step of the goal; one more for each task it is under (a copy of a for-each step, a sub-task an agent made). */
+  readonly depth: number;
+  /** For a verified step: who passed it. */
+  readonly checkedBy: { readonly id: string; readonly name: string } | null;
+  /** For a waiting step: the steps it waits for that have not ended well. */
+  readonly after: readonly (SubtaskSummary | Task)[];
+  readonly working: Working | null;
+  /** For a failed or stopped step: why, as its last attempt said it. */
+  readonly reason: string | null;
+}
+
+const ENDED: readonly TaskState[] = ["done", "failed", "stopped"];
+export const hasEnded = (task: { readonly state: TaskState }): boolean => ENDED.includes(task.state);
+const UNDER_WAY: readonly Attempt["state"][] = ["offered", "running"];
+
+/** Tasks in the order they will run: each after the ones of the list it waits for, otherwise as listed. */
+export function inOrder<T extends { readonly id: string; readonly waitsFor: readonly string[] }>(tasks: readonly T[]): T[] {
+  const named = new Set(tasks.map((task) => task.id));
+  const placed = new Set<string>();
+  const order: T[] = [];
+  const rest = [...tasks];
+  while (rest.length > 0) {
+    const next = rest.findIndex((task) => task.waitsFor.every((id) => placed.has(id) || !named.has(id)));
+    const [task] = rest.splice(Math.max(next, 0), 1);
+    if (task) { placed.add(task.id); order.push(task); }
+  }
+  return order;
+}
+
+function stepOf(record: Task, task: SubtaskSummary | Task, depth: number): Step {
+  const mine = record.attempts.filter((attempt) => attempt.taskId === task.id);
+  const running = mine.filter((attempt) => attempt.state === "running").at(-1);
+  const children = record.subtasks.filter((sub) => sub.parentId === task.id);
+  const state = ((): StepState => {
+    if (task.state === "needs_you") return "needs";
+    if (task.state === "failed") return "failed";
+    if (task.state === "stopped") return "stopped";
+    if (task.state === "done") {
+      if (isVerified(record.checks, task)) return "verified";
+      return task.agent !== null && mine.length === 0 && children.length === 0 ? "skipped" : "done";
+    }
+    if (running) return "working";
+    if (task.paused) return "paused";
+    // A task that groups others works while they do.
+    if (children.length > 0 && children.some((sub) => record.attempts.some((attempt) => attempt.taskId === sub.id && attempt.state === "running"))) return "working";
+    return task.state === "waiting" ? "waiting" : "queued";
+  })();
+  const check = state === "verified" ? record.checks.filter((one) => one.taskId === task.id && one.round === task.round).at(-1) : undefined;
+  const last = mine.filter((attempt) => attempt.failure).at(-1);
+  const others = new Map([record, ...record.subtasks].map((one) => [one.id, one]));
+  return {
+    task, state, depth,
+    checkedBy: check ? check.by : null,
+    after: state === "waiting" ? task.waitsFor.flatMap((id) => { const other = others.get(id); return other && other.state !== "done" ? [other] : []; }) : [],
+    working: running ? { agent: running.agent, kind: running.kind, verify: running.verify === true, since: running.startedAt ?? running.createdAt, doing: running.doing?.at(-1) ?? null } : null,
+    reason: state === "failed" ? (last?.failure?.detail ?? null) : null,
+  };
+}
+
+/** The steps of a task as its page lists them: what is under it, each in dependency order with what is under it after it. */
+export function stepsOf(record: Task): Step[] {
+  const walk = (parent: string, depth: number): Step[] => inOrder(record.subtasks.filter((sub) => sub.parentId === parent)).flatMap((sub) => [stepOf(record, sub, depth), ...walk(sub.id, depth + 1)]);
+  const under = walk(record.id, 0);
+  // A goal that is the work of one agent is its own only step.
+  return under.length === 0 && record.agent !== null ? [stepOf(record, record, 0)] : under;
+}
+
+/** The steps that do work of their own, as the chain of a goal counts them: those with nothing under them. */
+export const leafSteps = (record: Task): Step[] => stepsOf(record).filter((step) => !record.subtasks.some((sub) => sub.parentId === step.task.id));
+
+/** One segment of the progress bar for each leaf step. */
+export type Segment = "verified" | "done" | "working" | "needs" | "failed" | "waiting";
+const SEGMENT: Record<StepState, Segment> = { verified: "verified", done: "done", skipped: "done", working: "working", queued: "waiting", waiting: "waiting", paused: "waiting", needs: "needs", failed: "failed", stopped: "failed" };
+export const segmentOf = (state: StepState): Segment => SEGMENT[state];
+
+export interface Tally { readonly total: number; readonly verified: number; readonly done: number }
+export function tally(steps: readonly Step[]): Tally {
+  return { total: steps.length, verified: steps.filter((step) => step.state === "verified").length, done: steps.filter((step) => step.state === "verified" || step.state === "done" || step.state === "skipped").length };
+}
+
+/** The steps that were verified: what a direction or a pause keeps. */
+export const keptVerified = (record: Task): number => tally(leafSteps(record)).verified;
+/** The attempts of a goal that a runner holds now. */
+export const underWay = (record: Pick<Task, "attempts">): Attempt[] => record.attempts.filter((attempt) => UNDER_WAY.includes(attempt.state));
+/** The running attempts that a direction or a pause ends where they stand: the work of a task. */
+export const workUnderWay = (record: Pick<Task, "attempts">): Attempt[] => underWay(record).filter((attempt) => attempt.kind === "work");
+
+/**
+ * The one thing a goal's status says first. `finishing`: paused, with work still saving. `others`: a decision waits that the reader cannot
+ * take.
+ */
+export type Headline = "planning" | "running" | "queued" | "finishing" | "paused" | "needs" | "others" | "done" | "verified" | "waived" | "failed" | "stopped";
+export function headlineOf(record: Task, canDecide: boolean): Headline {
+  if (record.state === "done") return record.waived ? "waived" : recordVerified(record) ? "verified" : "done";
+  if (record.state === "failed" || record.state === "stopped") return record.state;
+  if (record.state === "needs_you" || record.waitingForYou > 0) return canDecide ? "needs" : "others";
+  if (record.paused) return underWay(record).length > 0 ? "finishing" : "paused";
+  if (underWay(record).length === 0) return "queued";
+  return record.subtasks.length === 0 && record.agent === null ? "planning" : "running";
+}
+
+/** The time agents and checks ran for a goal, runs that are under way counted until now. */
+export const activeMs = (record: Pick<Task, "attempts">, now: number): number =>
+  record.attempts.reduce((sum, attempt) => sum + (attempt.startedAt === null ? 0 : Math.max(0, (attempt.finishedAt ?? (attempt.state === "running" ? now : attempt.startedAt)) - attempt.startedAt)), 0);
+
+/** Everything under a task, itself included, that waits for a person, the longest waiting first. */
+export const needsOf = (record: Task): (SubtaskSummary | Task)[] =>
+  [record, ...record.subtasks].filter((task) => task.needs !== null).sort((a, b) => a.updatedAt - b.updatedAt);
+
+/**
+ * When the work under way anywhere in a goal (queued, offered or running, in its round) was last saved, the oldest of those savings: what a
+ * lost runner would cost is what came after it. Undefined when none was.
+ */
+export function savedAt(record: Pick<Task, "attempts">): number | undefined {
+  const work = record.attempts.filter((attempt) => attempt.kind === "work");
+  const open = new Set(work.filter((attempt) => attempt.state === "queued" || attempt.state === "offered" || attempt.state === "running").map((attempt) => `${attempt.taskId}:${attempt.round}`));
+  const latest = new Map<string, number>();
+  for (const attempt of work) {
+    const key = `${attempt.taskId}:${attempt.round}`;
+    if (open.has(key) && attempt.savepointAt !== null) latest.set(key, Math.max(latest.get(key) ?? 0, attempt.savepointAt));
+  }
+  return latest.size === 0 ? undefined : Math.min(...latest.values());
+}
+
+/** The files a goal and what is under it kept as results: a name saved by several attempts once, as the last left it. */
+export const resultFiles = (record: Pick<Task, "artifacts">): Task["artifacts"][number][] =>
+  [...new Map(record.artifacts.filter((artifact) => artifact.kind === "output").map((artifact) => [artifact.name, artifact])).values()];
+
+/** A record narrowed to what one task of it did itself: its attempts, and what they and their checks left. */
+export function partOf(record: Task, taskId: string): Task {
+  const attempts = record.attempts.filter((attempt) => attempt.taskId === taskId);
+  const mine = new Set(attempts.map((attempt) => attempt.id));
+  return {
+    ...record, id: taskId, subtasks: [], attempts,
+    checks: record.checks.filter((check) => check.taskId === taskId), approvals: record.approvals.filter((approval) => approval.taskId === taskId),
+    toolCalls: record.toolCalls.filter((call) => mine.has(call.attemptId)), unknownCalls: record.unknownCalls.filter((call) => mine.has(call.attemptId)),
+    artifacts: record.artifacts.filter((artifact) => artifact.attemptId !== null && mine.has(artifact.attemptId)), pullRequests: record.pullRequests.filter((pull) => pull.taskId === taskId),
+  };
+}

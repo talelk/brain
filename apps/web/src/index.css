@@ -687,3 +687,39 @@ details[open] > summary > .details-mark { transform: rotate(90deg); }
   [data-proof] .proof-print { display: block !important; }
   [data-proof] .line-clamp-5 { display: block !important; -webkit-line-clamp: none; overflow: visible !important; }
 }
+
+/*
+ * The page of a goal: one reading column of at most 760 px. Where the page is at least 1100 px wide (its place, not the window), what it
+ * costs and holds stands in a rail beside the column; else the rail follows the head.
+ */
+.goal-frame { container: goal / inline-size; }
+.goal { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "rail" "main"; gap: 1.25rem; margin-inline: auto; max-width: 47.5rem; }
+/* Only the summary has a rail. */
+.goal:not([data-view="summary"]) { grid-template-areas: "head" "main"; }
+.goal[data-view="plan"], .goal[data-view="timeline"] { max-width: none; }
+.goal-head { grid-area: head; }
+.goal-rail { grid-area: rail; min-width: 0; }
+.goal-main { grid-area: main; }
+@container goal (min-width: 68.75rem) {
+  .goal[data-view="summary"] { grid-template-columns: minmax(0, 47.5rem) 17.5rem; grid-template-rows: auto 1fr; grid-template-areas: "head rail" "main rail"; column-gap: 2rem; max-width: 67rem; }
+  .goal[data-view="summary"] > .goal-rail { position: sticky; top: 0.75rem; align-self: start; }
+}
+
+/* The progress of a goal as segments of one bar: green only when verified, and a shape besides the colour for what is not done. */
+.segments { display: flex; gap: 3px; width: 100%; }
+.segments > [data-segment] { flex: 1 1 0; min-width: 3px; height: 0.5rem; border-radius: 3px; background: var(--wash-2); }
+.segments > [data-segment="verified"] { background: var(--ok-mark); }
+.segments > [data-segment="done"] { background: var(--ink-2); }
+.segments > [data-segment="working"] { background: var(--accent); }
+.segments > [data-segment="needs"] { background: var(--needs-mark); }
+.segments > [data-segment="failed"] { background: var(--bad); }
+.segments > [data-segment="waiting"] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--rule-2); }
+
+/* One decision in the list of the Inbox: a whole row is the way to it, and the chosen one carries a bar at its start. */
+.inbox-row { position: relative; display: flex; width: 100%; flex-direction: column; align-items: flex-start; gap: 0.25rem; padding: 0.75rem 1rem; border-block-end: 1px solid var(--rule); text-align: start; cursor: pointer; transition: background-color var(--quick) ease; }
+li:last-child > .inbox-row { border-block-end: 0; }
+.inbox-row > * { max-width: 100%; }
+.inbox-row:hover { background: var(--wash); }
+.inbox-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.inbox-row[aria-current="true"] { background: var(--wash); }
+.inbox-row[aria-current="true"]::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 0; inline-size: 3px; background: var(--accent); }

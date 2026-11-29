@@ -1,11 +1,11 @@
 import { createMemo, createSignal, For, onCleanup, Show, type JSX } from "solid-js";
 import { Keyed } from "./bits";
-import { Button } from "@talelk/newui-atoms";
+import { Button, createMediaQuery } from "@talelk/newui-atoms";
 import type { Task, TaskSummary } from "@brain/contracts";
 import { direction, intlLocale, t } from "../i18n";
 import { useNow } from "../lib/clock";
 import { dateTime, duration, isolate, money, titleOf } from "../lib/format";
-import { buildTimeline, fractionOf, pan, ticks, zoom, type Timeline as Model, type TimelineBar, type TimelineRow, type TimelineWait, type View } from "../lib/timeline";
+import { buildTimeline, elapsedLabel, fractionOf, pan, SHORT_SPAN_MS, ticks, zoom, type Timeline as Model, type TimelineBar, type TimelineRow, type TimelineWait, type View } from "../lib/timeline";
 
 /**
  * The Timeline of a goal: a Gantt of its attempts (lib/timeline.ts has the data and the arithmetic). Bars, marks and ticks are drawn as elements positioned by
@@ -15,12 +15,17 @@ const KINDS = ["work", "plan", "check", "judge", "act"] as const;
 const LANE = 28;
 /** The strip above a row's bars that holds the waits for a person: as tall as the least a finger or a pointer can hit. */
 const STRIP = 24;
+/** Below this width the attempts are read as a table first: bars of a few pixels say nothing on a phone. */
+const NARROW = "(max-width: 639px)";
 
 const tickLabel = (at: number, span: number): string =>
   new Intl.DateTimeFormat(intlLocale(), span > 2 * 86_400_000 ? { day: "numeric", month: "short" } : span > 600_000 ? { hour: "2-digit", minute: "2-digit" } : { minute: "2-digit", second: "2-digit" }).format(at);
 
 export function Timeline(props: { record: Task; selected: string; onSelect: (id: string) => void }): JSX.Element {
   const now = useNow(3000);
+  const narrow = createMediaQuery(NARROW);
+  const [asked, setAsked] = createSignal<"chart" | "table">();
+  const drawn = (): boolean => (asked() ?? (narrow() ? "table" : "chart")) === "chart";
   /** The clock only moves while the goal can still change: a finished goal's model is built once, so its rows and bars keep their identity (and a keyboard user's focus). */
   const settled = (): boolean => ["done", "failed", "stopped"].includes(props.record.state) && props.record.subtasks.every((task) => ["done", "failed", "stopped"].includes(task.state));
   const clock = createMemo((previous: number): number => (settled() ? previous : now()), Date.now());
@@ -82,6 +87,31 @@ export function Timeline(props: { record: Task; selected: string; onSelect: (id:
   const height = (row: TimelineRow): number => row.lanes * LANE + (row.waits.length > 0 ? STRIP : 0) + 8;
   const top = (row: TimelineRow, lane: number): number => (row.waits.length > 0 ? STRIP : 0) + lane * LANE + 4;
 
+  const table = (): JSX.Element => (
+    <div class="overflow-x-auto" tabindex="0" role="region" aria-label={t("timeline.table")}>
+      <table class="w-full t-text sm:min-w-[34rem]">
+        <thead><tr class="text-start text-ink-3">
+          <For each={["timeline.col.task", "timeline.col.attempt", "timeline.col.state", "timeline.col.start", "timeline.col.duration", "timeline.col.waited", "timeline.col.cost"] as const}>{(key) => <th scope="col" class={`py-1 pe-3 text-start font-medium ${key === "timeline.col.start" || key === "timeline.col.waited" ? "max-sm:hidden" : ""}`}>{t(key)}</th>}</For>
+        </tr></thead>
+        <tbody>
+          <Keyed each={bars()} by={(bar) => bar.id}>
+            {(bar) => (
+              <tr class="border-t border-rule">
+                <td class="py-1.5 pe-3"><bdi>{label(bar().taskId)}</bdi></td>
+                <td class="py-1.5 pe-3 sm:whitespace-nowrap">{kindOf(bar())}, <bdi>{bar().agent}</bdi>{bar().round > 1 ? `, ${t("graph.round", { round: bar().round })}` : ""}</td>
+                <td class="py-1.5 pe-3 whitespace-nowrap">{stateOf(bar())}</td>
+                <td class="py-1.5 pe-3 whitespace-nowrap max-sm:hidden">{dateTime(bar().start)}</td>
+                <td class="py-1.5 pe-3 whitespace-nowrap tabular-nums">{duration(bar().end - bar().start)}</td>
+                <td class="py-1.5 pe-3 whitespace-nowrap tabular-nums max-sm:hidden">{duration(bar().start - bar().queuedAt)}</td>
+                <td class="py-1.5 whitespace-nowrap tabular-nums">{bar().microUsd > 0 ? money(bar().microUsd) : "–"}</td>
+              </tr>
+            )}
+          </Keyed>
+        </tbody>
+      </table>
+    </div>
+  );
+
   return (
     <section class="tl" data-critical={critical()} aria-label={t("timeline.label")} data-testid="timeline" onKeyDown={(event) => {
       if (event.target instanceof HTMLInputElement) return;
@@ -89,6 +119,13 @@ export function Timeline(props: { record: Task; selected: string; onSelect: (id:
       else if (event.key === "-") zoomBy(1 / 1.5);
       else if (event.key === "0") setCustom(undefined);
     }}>
+      <Show when={narrow()}>
+        <div class="segmented mb-3" role="group" aria-label={t("timeline.shown")}>
+          <button type="button" aria-pressed={!drawn()} onClick={() => setAsked("table")}>{t("timeline.shown.table")}</button>
+          <button type="button" aria-pressed={drawn()} onClick={() => setAsked("chart")}>{t("timeline.shown.chart")}</button>
+        </div>
+      </Show>
+      <Show when={drawn()}>
       <div class="mb-3 flex flex-wrap items-center gap-2">
         <div class="flex items-center gap-1" role="group" aria-label={t("timeline.zoom")}>
           <Button variant="outline" size="sm" icon="lucide-zoom-in" aria-label={t("timeline.zoomIn")} onClick={() => zoomBy(1.5)} />
@@ -105,7 +142,8 @@ export function Timeline(props: { record: Task; selected: string; onSelect: (id:
 
       <div class="tl-grid" ref={wire}>
         <div class="tl-axis" aria-hidden="true" ref={setPlot}>
-          <For each={ticks(view(), 7, offset())}>{(tick) => <span class="tl-tick-label" style={{ "inset-inline-start": at(tick) }}>{tickLabel(tick, view().to - view().from)}</span>}</For>
+          {/* A short goal's axis counts from its start: clock times of a few seconds apart say nothing. */}
+          <For each={ticks(view(), narrow() ? 4 : 7, view().to - view().from <= SHORT_SPAN_MS ? -model().start : offset())}>{(tick) => <span class="tl-tick-label" style={{ "inset-inline-start": at(tick) }}>{view().to - view().from <= SHORT_SPAN_MS ? elapsedLabel(tick - model().start) : tickLabel(tick, view().to - view().from)}</span>}</For>
         </div>
         {/* Groups, rows, waits, bars and ticks are kept by their ids: an answer every few seconds changes the bars that changed and nothing else. */}
         <Keyed each={model().groups} by={(group) => group.agent}>
@@ -160,39 +198,23 @@ export function Timeline(props: { record: Task; selected: string; onSelect: (id:
 
       <Show when={model().groups.length === 0}><p class="py-6 text-center t-text text-ink-3">{t("timeline.empty")}</p></Show>
       <p class="mt-3 min-h-[2.5rem] t-text text-ink-2" aria-live="polite" data-testid="timeline-readout">{readout()}</p>
+      {/* The legend names what the chart shows, and nothing else. */}
       <ul class="mt-2 flex flex-wrap gap-x-4 gap-y-1.5 t-meta text-ink-3" aria-label={t("timeline.legend")}>
-        <For each={KINDS}>{(kind) => <li class="flex items-center gap-1.5"><span class="tl-swatch" data-kind={kind} aria-hidden="true" />{t(`attempt.kind.${kind}`)}</li>}</For>
-        <li class="flex items-center gap-1.5"><span class="tl-swatch" data-kind="work" data-state="failed" aria-hidden="true" />{t("attempt.state.failed")}</li>
-        <li class="flex items-center gap-1.5"><span class="tl-swatch tl-swatch-wait" aria-hidden="true" />{t("timeline.legend.person")}</li>
-        <li class="flex items-center gap-1.5"><span class="tl-swatch tl-swatch-queued" aria-hidden="true" />{t("timeline.legend.queued")}</li>
+        <For each={KINDS.filter((kind) => bars().some((bar) => bar.kind === kind))}>{(kind) => <li class="flex items-center gap-1.5"><span class="tl-swatch" data-kind={kind} aria-hidden="true" />{t(`attempt.kind.${kind}`)}</li>}</For>
+        <Show when={bars().some((bar) => bar.state === "failed")}><li class="flex items-center gap-1.5"><span class="tl-swatch" data-kind="work" data-state="failed" aria-hidden="true" />{t("attempt.state.failed")}</li></Show>
+        <Show when={model().groups.some((group) => group.rows.some((row) => row.waits.length > 0))}><li class="flex items-center gap-1.5"><span class="tl-swatch tl-swatch-wait" aria-hidden="true" />{t("timeline.legend.person")}</li></Show>
+        <Show when={bars().some((bar) => bar.start > bar.queuedAt)}><li class="flex items-center gap-1.5"><span class="tl-swatch tl-swatch-queued" aria-hidden="true" />{t("timeline.legend.queued")}</li></Show>
       </ul>
+      </Show>
       <Show when={model().notStarted > 0}><p class="mt-2 t-meta text-ink-3">{t("timeline.notStarted", { n: model().notStarted })}</p></Show>
 
-      <details class="mt-4">
-        <summary class="cursor-pointer t-text font-medium text-ink-2">{t("timeline.table")}</summary>
-        <div class="mt-2 overflow-x-auto" tabindex="0" role="region" aria-label={t("timeline.table")}>
-          <table class="w-full min-w-[34rem] t-text">
-            <thead><tr class="text-start text-ink-3">
-              <For each={["timeline.col.task", "timeline.col.attempt", "timeline.col.state", "timeline.col.start", "timeline.col.duration", "timeline.col.waited", "timeline.col.cost"] as const}>{(key) => <th scope="col" class="py-1 pe-3 text-start font-medium">{t(key)}</th>}</For>
-            </tr></thead>
-            <tbody>
-              <Keyed each={bars()} by={(bar) => bar.id}>
-                {(bar) => (
-                  <tr class="border-t border-rule">
-                    <td class="py-1.5 pe-3"><bdi>{label(bar().taskId)}</bdi></td>
-                    <td class="py-1.5 pe-3 whitespace-nowrap">{kindOf(bar())}, <bdi>{bar().agent}</bdi>{bar().round > 1 ? `, ${t("graph.round", { round: bar().round })}` : ""}</td>
-                    <td class="py-1.5 pe-3 whitespace-nowrap">{stateOf(bar())}</td>
-                    <td class="py-1.5 pe-3 whitespace-nowrap">{dateTime(bar().start)}</td>
-                    <td class="py-1.5 pe-3 whitespace-nowrap tabular-nums">{duration(bar().end - bar().start)}</td>
-                    <td class="py-1.5 pe-3 whitespace-nowrap tabular-nums">{duration(bar().start - bar().queuedAt)}</td>
-                    <td class="py-1.5 whitespace-nowrap tabular-nums">{bar().microUsd > 0 ? money(bar().microUsd) : "–"}</td>
-                  </tr>
-                )}
-              </Keyed>
-            </tbody>
-          </table>
-        </div>
-      </details>
+      {/* Under the chart, closed until asked for; where there is no chart, the table is what is shown. */}
+      <Show when={drawn()} fallback={table()}>
+        <details class="mt-4">
+          <summary class="cursor-pointer t-text font-medium text-ink-2">{t("timeline.table")}</summary>
+          <div class="mt-2">{table()}</div>
+        </details>
+      </Show>
     </section>
   );
 }

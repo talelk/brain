@@ -77,7 +77,6 @@ function Frame(props: RouteSectionProps): JSX.Element {
   /** Which grey shape stands in for the page while its code and first answer come: by the address. */
   const shape = (): LoadingShape => {
     const { destination, rest, slug } = whereabouts(location.pathname);
-    if (rest.startsWith("/tasks/")) return "split";
     if (rest.startsWith("/live") || rest.startsWith("/insights")) return "cards";
     if (destination === "work" || destination === "inbox") return "table";
     if (destination === "knowledge" || destination === "settings") return slug === undefined ? "cards" : "split";

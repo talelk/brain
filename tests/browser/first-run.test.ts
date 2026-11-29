@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { EMAIL, expect, goTo, home, onPhone, NAME, PASSWORD, test } from "./stack";
+import { EMAIL, expect, goTo, home, NAME, PASSWORD, test } from "./stack";
 
 test("from the setup link to a checked result @phone", async ({ page, stack }) => {
   await page.goto(stack.setupLink);
@@ -36,16 +36,17 @@ test("from the setup link to a checked result @phone", async ({ page, stack }) =
   await expect(page.getByText(`Started by ${NAME}`)).toBeVisible();
   await expect(page.getByRole("heading", { name: "Result" }).first()).toBeVisible();
 
-  // The step: what it produced, who checked it, what it cost.
-  // On a phone the chain and the record take turns: go back to the chain first.
-  const chain = page.getByRole("button", { name: "The record of this goal", exact: true });
-  if (onPhone(page)) await chain.click();
-  await expect(page.getByText("Done, checked by checker")).toBeVisible();
-  await page.getByRole("button", { name: /Describe/u }).click();
-  await expect(page.getByRole("heading", { name: "Result" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Check", exact: true })).toBeVisible();
-  await expect(page.getByText("Passed", { exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Cost" })).toBeVisible();
+  await expect(page.getByTestId("goal-status")).toContainText("Done and checked. 1 of 1 step checked.");
+  // The step: who checked it in the list, and beside the page what it produced, its check and its cost.
+  const step = page.getByTestId("step").filter({ hasText: /Describe/iu });
+  await expect(step).toContainText("by checker");
+  await step.getByRole("button", { name: /Describe/iu }).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByRole("heading", { name: "Result" })).toBeVisible();
+  await expect(sheet.getByRole("heading", { name: "Check", exact: true })).toBeVisible();
+  await expect(sheet.getByText("Passed", { exact: true })).toBeVisible();
+  await expect(sheet.getByText(/Each attempt \(\d\)/u)).toBeVisible();
+  await sheet.getByRole("button", { name: "Close" }).click();
 
   // Home shows the goal as a card with its one step checked; the first run is over. Insights counts it as done today.
   await goTo(page, "Home");

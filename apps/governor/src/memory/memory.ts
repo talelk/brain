@@ -64,14 +64,19 @@ export function proposeMemory(gov: Gov, attempt: AttemptRow, input: { name: stri
   return id;
 }
 
+/** Proposals as people read them; `where` may end with an order and a limit. */
+export function proposalsWhere(db: Db, where: string, ...values: unknown[]): MemoryProposal[] {
+  return (db.prepare(`SELECT id, name, title, body, proposed_by AS proposedBy, task_id AS taskId, state, created_at_ms AS at FROM memory_proposals WHERE ${where}`).all(...values) as Array<Omit<MemoryProposal, "type">>)
+    .map((row) => ({ ...row, ...proposed(row.body) }));
+}
+
 export function registerMemory({ gov }: Governor): void {
   const { registry } = gov;
   gov.onActivate.push((workspaceId, manifest) => indexMemory(gov, workspaceId, manifest));
 
   registry.query("memory.list", (ctx, input) => ({
     entries: activeManifest(ctx.gov, input.workspaceId).memory.map((entry) => ({ name: entry.name, title: entry.title, titles: entry.titles, ...(entry.concept ? { concept: entry.concept } : {}), source: entry.source })),
-    proposals: (ctx.db.prepare(`SELECT id, name, title, body, proposed_by AS proposedBy, task_id AS taskId, state, created_at_ms AS at FROM memory_proposals WHERE workspace_id=?
-      ORDER BY state='pending' DESC, created_at_ms DESC LIMIT 200`).all(input.workspaceId) as Array<Omit<MemoryProposal, "type">>).map((row) => ({ ...row, ...proposed(row.body) })),
+    proposals: proposalsWhere(ctx.db, "workspace_id=? ORDER BY state='pending' DESC, created_at_ms DESC LIMIT 200", input.workspaceId),
   }));
 
   interface ProposalRow { name: string; title: string; body: string; state: string; proposedBy: string; at: number; snapshot: string | null }

@@ -100,6 +100,6 @@ describe("first-run setup", () => {
     const { workspaceId } = await harness.createWorkspace();
     await expect(harness.admin.command("no.such" as never, {} as never)).rejects.toMatchObject({ code: "INVALID_INPUT" });
     await expect(harness.admin.query("no.such" as never, {} as never)).rejects.toMatchObject({ code: "INVALID_INPUT" });
-    await expect(harness.anonymous.query("today", { workspaceId })).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
+    await expect(harness.anonymous.query("inbox", { workspaceId })).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
   });
 });

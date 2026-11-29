@@ -12,7 +12,7 @@ import { EMAIL, expect, onPhone, PASSWORD, signIn, starter, test, type Api, type
 /**
  * Every screen in every language, theme and width, and a 1180×760 laptop: nothing runs off the page or scrolls past the frame, axe finds
  * nothing, French and Arabic show no English that the UI owns, Arabic tabs start on the right with their mark on the row's rule, and a
- * goal's record is wide enough to read beside its graph. `MATRIX_SHOTS=<dir>` also saves a 1:1 screenshot of each cell, to look at.
+ * goal's page keeps one reading column of a readable width. `MATRIX_SHOTS=<dir>` also saves a 1:1 screenshot of each cell, to look at.
  */
 const editor = 'description = "Polishes what the others wrote."\nengine = ["pi"]\nnative = "none"\ntools = []\n[limits]\nturns = 5\ntokens = 20000\nspend_usd = 0\n';
 const operator = 'description = "Restarts containers."\nengine = ["pi"]\nnative = "none"\ntools = ["deploy.restart"]\n[limits]\nturns = 5\ntokens = 20000\nspend_usd = 0\n';
@@ -130,19 +130,19 @@ test("every screen reads right in every language, theme and width", async ({ pag
   const w = `/w/${slug}`;
   const screens: [string, string][] = [
     ["home", "/"], ["wshome", w], ["work", "/work"], ["wswork", `${w}/work`], ["queue", `${w}/work/queue`], ["scheduled", "/work/scheduled"], ["wsscheduled", `${w}/work/scheduled`],
-    ["inbox", "/inbox"], ["wsinbox", `${w}/inbox`], ["task", `${w}/tasks/${wide}`], ["timeline", `${w}/tasks/${wide}?view=timeline`],
+    ["inbox", "/inbox"], ["wsinbox", `${w}/inbox`], ["task", `${w}/tasks/${wide}`], ["evidence", `${w}/tasks/${wide}?view=evidence`], ["plan", `${w}/tasks/${wide}?view=plan`], ["timeline", `${w}/tasks/${wide}?view=timeline`],
     ["knowledge", "/knowledge"], ["memory", `${w}/knowledge/memory`], ["skills", `${w}/knowledge/skills`], ["plays", `${w}/knowledge/plays`],
     ["settingsall", "/settings"], ["general", `${w}/settings/general`], ["limits", `${w}/settings/general?limit=workspace.daily_spend_usd`], ["agents", `${w}/settings/agents`], ["team", `${w}/settings/team`], ["tools", `${w}/settings/tools`],
     ["projects", `${w}/settings/projects`], ["people", `${w}/settings/people`], ["health", `${w}/settings/health`], ["files", `${w}/settings/files`],
     ["live", `${w}/live`], ["liveall", "/live"], ["village", "/live?view=village"], ["insights", `${w}/insights`], ["new", "/new"], ["users", "/users"], ["profile", "/profile"], ["missing", "/w/nowhere"],
   ];
   // Without MATRIX_SHOTS (a normal run) the screens that between them carry every kind of component; with it, every screen.
-  const kinds = new Set(["home", "wshome", "work", "queue", "scheduled", "inbox", "task", "knowledge", "memory", "skills", "plays", "projects", "people", "health", "settingsall", "limits", "agents", "team", "tools", "health", "files", "live", "insights", "new", "users", "profile"]);
+  const kinds = new Set(["home", "wshome", "work", "queue", "scheduled", "inbox", "task", "evidence", "plan", "timeline", "knowledge", "memory", "skills", "plays", "projects", "people", "health", "settingsall", "limits", "agents", "team", "tools", "health", "files", "live", "insights", "new", "users", "profile"]);
   const only = process.env["MATRIX_ONLY"]?.split(",");
   const problems: string[] = [];
   const authored = packEnglish();
   /** A task's title is a record of the goal as it was started, so the screens that list tasks may show a Play's title in the language it was started in. */
-  const recordsTitles = new Set(["home", "wshome", "work", "wswork", "queue", "inbox", "wsinbox", "task", "timeline", "graph", "live", "liveall", "village", "insights"]);
+  const recordsTitles = new Set(["home", "wshome", "work", "wswork", "queue", "inbox", "wsinbox", "task", "evidence", "plan", "timeline", "step", "live", "liveall", "village", "insights"]);
   for (const lang of LANGS) for (const scheme of ["light", "dark"] as const) for (const size of SIZES) {
     // The laptop is looked at in one theme: its widths are what it adds.
     if (size.name === "laptop" && scheme === "dark") continue;
@@ -172,15 +172,17 @@ test("every screen reads right in every language, theme and width", async ({ pag
       if (!shots && !kinds.has(name)) continue;
       await page.goto(`${stack.url}${path}`);
       await look(name);
-      if (name === "task" && !onPhone(page)) {
-        // The record keeps the width it needs to be read, beside the graph or under it (a laptop stacks them).
-        const record = await page.getByTestId("task-record").boundingBox();
-        if ((record?.width ?? 0) < 515) problems.push(`${cell} ${name}: the record is ${Math.round(record?.width ?? 0)}px wide`);
-      }
       if (name === "task") {
-        // On a phone the goal opens on its record; its graph is behind a button.
-        const open = page.getByRole("button", { name: { en, fr, ar }[lang]["graph.label"], exact: true });
-        if (onPhone(page)) { await open.click(); await look("graph"); }
+        // The reading column stays readable, and what the goal costs stands beside it only where there is room for both.
+        const column = await page.getByTestId("goal-progress").boundingBox();
+        const rail = await page.getByTestId("goal-rail").boundingBox();
+        if (!onPhone(page) && ((column?.width ?? 0) < 515 || (column?.width ?? 0) > 761)) problems.push(`${cell} ${name}: the reading column is ${Math.round(column?.width ?? 0)}px wide`);
+        const beside = column !== null && rail !== null && (lang === "ar" ? rail.x + rail.width <= column.x : rail.x >= column.x + column.width);
+        if (beside !== (size.name === "wide")) problems.push(`${cell} ${name}: the cost is ${beside ? "" : "not "}beside the column`);
+        await page.getByTestId("step").first().getByRole("button").first().click();
+        await page.getByTestId("step-record").waitFor();
+        await look("step");
+        await page.keyboard.press("Escape");
       }
       if (name === "users") {
         const words = { en, fr, ar }[lang];

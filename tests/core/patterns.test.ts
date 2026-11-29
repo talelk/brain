@@ -359,7 +359,7 @@ describe("patterns", () => {
     await driver.drain();
     const release = step(await getTask(member, workspaceId, taskId), "release");
     expect(release).toMatchObject({ state: "needs_you", needs: { kind: "sign-off" } });
-    expect((await member.query("today", { workspaceId })).needsYou.map((task) => task.id)).toContain(release.id);
+    expect((await member.query("inbox", { workspaceId })).items.map((item) => item.task?.id)).toContain(release.id);
     // A viewer may not sign off; a member's "no" sends it back with their findings.
     const viewer = await harness.member(workspaceId, "vera@example.com", "viewer");
     await expect(viewer.command("task.check", { workspaceId, taskId: release.id, pass: true })).rejects.toMatchObject({ code: "FORBIDDEN" });

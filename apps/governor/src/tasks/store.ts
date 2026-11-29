@@ -1,6 +1,6 @@
 import {
   BrainError, LIMIT_DEFAULTS, type Actor, type AttemptFailure, type AttemptKind, type AttemptState, type Digest, type FailureCause, type JsonValue, type SavePoint, type SnapshotManifest, type StepSpec, type TaskNeed, type TaskState,
-  type Yield, type Criterion, type VerificationRow, type VerifyItem, type Outcome, type OutcomeInput, isEmptyOutcome, outcomeOf, OUTCOME_LINE_CHARS,
+  type Yield, type Criterion, type VerificationRow, type VerifyItem, type Outcome, type OutcomeInput, type QueueAction, isEmptyOutcome, outcomeOf, OUTCOME_LINE_CHARS,
 } from "@brain/contracts";
 import { randomBytes } from "node:crypto";
 import { beforeCommit, type Db } from "../db";
@@ -63,6 +63,8 @@ export interface AttemptPayload {
   readonly lost?: { readonly tokens: number; readonly microUsd: number; readonly ms: number };
   /** What this attempt may use, fixed when it is claimed (`tasks/budget.ts`). */
   readonly allowance?: Allowance;
+  /** A person's steering asks it to yield (`tasks/steer.ts`): its runner is told when it renews its lease. */
+  readonly asked?: "steer" | "pause";
   /** Why it ended on purpose before its work did, and the replies it counted. */
   readonly yield?: Yield;
   readonly turns?: number;
@@ -78,7 +80,7 @@ export interface AttemptPayload {
 interface Recovering { readonly cause?: FailureCause; readonly badAnswers?: number; readonly compacted?: boolean; readonly compact?: boolean; readonly savepoint?: number; readonly losses?: number }
 /** What an attempt that does the same work again is given of the one before: what it is to do, and nothing its run left. */
 export function carried(payload: AttemptPayload): AttemptPayload {
-  const { stateCommits: _pushed, changed: _changed, offered: _offered, savepoint: _saved, run: _run, lost: _lost, allowance: _allowed, yield: _yielded, turns: _turns, moved: _moved, progress: _found, recovery: _tried, limited: _limited, retried: _retried, ...rest } = payload;
+  const { stateCommits: _pushed, changed: _changed, offered: _offered, savepoint: _saved, run: _run, lost: _lost, allowance: _allowed, asked: _asked, yield: _yielded, turns: _turns, moved: _moved, progress: _found, recovery: _tried, limited: _limited, retried: _retried, ...rest } = payload;
   return rest;
 }
 /** A save point as the Governor keeps it: its number within the attempt, when it was recorded and the last event before it. */
@@ -116,6 +118,32 @@ export function attemptOf(db: Db, attemptId: string): AttemptRow {
 export const payloadOf = (attempt: AttemptRow): AttemptPayload => JSON.parse(attempt.payload_json) as AttemptPayload;
 export const failureOf = (attempt: AttemptRow): AttemptFailure | null => json<AttemptFailure>(attempt.failure_json);
 export const needOf = (task: TaskRow): TaskNeed | null => json<TaskNeed>(task.needs_json);
+
+/** Brain writes on a goal's shared board under this name; every other note with no attempt is a person's direction. */
+export const NOTE_FROM_BRAIN = "Brain";
+/** A person's name as the author of a note: never Brain's own. */
+export const directionAuthor = (name: string): string => (name === NOTE_FROM_BRAIN ? `${name} (person)` : name);
+/** Whether a row of `notes` (as `n`) is a person's direction to its goal. */
+export const IS_DIRECTION = `(n.attempt_id IS NULL AND n.author != '${NOTE_FROM_BRAIN}')`;
+/** Writes a note on the shared board of the goal a task belongs to. */
+export function writeNote(gov: Gov, task: Pick<TaskRow, "workspace_id" | "root_id">, author: string, attemptId: string | null, text: string): number {
+  return Number(gov.db.prepare("INSERT INTO notes(workspace_id, root_id, author, attempt_id, text, created_at_ms) VALUES (?,?,?,?,?,?)").run(task.workspace_id, task.root_id, author, attemptId, text, gov.clock.nowMs()).lastInsertRowid);
+}
+
+/** The last few things an attempt did, oldest first, as short labels (a tool or call named, the first words it said). */
+export function doingOf(db: Db, attemptId: string): QueueAction[] {
+  const rows = db.prepare("SELECT kind, body_json AS body, at_ms AS at FROM attempt_events WHERE attempt_id = ? AND kind IN ('tool.call','native.call','text','status') ORDER BY seq DESC LIMIT 12").all(attemptId) as Array<{ kind: string; body: string; at: number }>;
+  const out: QueueAction[] = [];
+  for (const row of rows) {
+    const body = JSON.parse(row.body) as { tool?: string; name?: string; text?: string; channel?: string; detail?: string };
+    if (row.kind === "tool.call" && body.tool) out.push({ kind: "tool", label: body.tool, at: row.at });
+    else if (row.kind === "native.call" && body.name) out.push({ kind: "native", label: body.name, at: row.at });
+    else if (row.kind === "text" && body.channel === "assistant" && body.text?.trim()) out.push({ kind: "text", label: body.text.trim().replace(/\s+/gu, " ").slice(0, 140), at: row.at });
+    else if (row.kind === "status" && body.detail) out.push({ kind: "status", label: body.detail.slice(0, 80), at: row.at });
+    if (out.length === 5) break;
+  }
+  return out.reverse();
+}
 
 export function settingsOf(task: TaskRow): StepSettings {
   return {

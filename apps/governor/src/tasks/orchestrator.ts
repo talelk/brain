@@ -1,4 +1,4 @@
-import { ATTEMPT_COMPLETED_EVENT, BrainError, hasGoalCheck, MAX_ATTEMPTS, type Actor, type AttemptFailure, type JsonValue, type LimitHit, type Outcome, type TaskNeed, type VerificationRow } from "@brain/contracts";
+import { ATTEMPT_COMPLETED_EVENT, BrainError, hasGoalCheck, MAX_ATTEMPTS, type Actor, type AttemptFailure, type JsonValue, type LimitHit, type Outcome, type TaskNeed, type VerificationRow, type YieldReason } from "@brain/contracts";
 import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { expireApprovals } from "../trust/approvals";
@@ -15,7 +15,7 @@ import { afterCheck, missingMemory, blockedReason, claimedFiles, unkeptClaim, af
 import { advanceReconcile, endCalls, openCalls, resolveUnknown, settledBy } from "./reconcile";
 import {
   ACTIVE_ATTEMPT, agentCapsOf, agentsOf, attemptOf, carried, createPlanned, failureOf, insertTask, json, needOf, payloadOf, queueAttempt, scopeOf, setState, settingsOf, stepOf, taskOf, TERMINAL, writeOutcome,
-  type AttemptRow, type TaskRow,
+  type AttemptRow, type TaskRow, NOTE_FROM_BRAIN, writeNote,
 } from "./store";
 import { acceptedOfGoal, deliverableRows, deliverablesOf, lastCheck, outcomeOfGoal, outcomeView } from "./outcome";
 import { verificationOf } from "./verify";
@@ -54,7 +54,7 @@ function advanceWaiting(gov: Gov, task: TaskRow): boolean {
   const step = stepOf(gov, task);
   const absent = missingMemory(step?.requires ?? [], manifestOf(gov, task.snapshot_digest).memory.map((entry) => entry.name));
   if (absent !== undefined) {
-    gov.db.prepare("INSERT INTO notes(workspace_id, root_id, author, attempt_id, text, created_at_ms) VALUES (?,?,?,NULL,?,?)").run(task.workspace_id, task.root_id, "brain", `Skipped ${step?.id}: the workspace has no memory entry "${absent}", which this step requires.`, gov.clock.nowMs());
+    writeNote(gov, task, NOTE_FROM_BRAIN, null, `Skipped ${step?.id}: the workspace has no memory entry "${absent}", which this step requires.`);
     setState(gov, task, "done", { result: SKIPPED });
     return true;
   }
@@ -160,6 +160,9 @@ function followUp(gov: Gov, goal: TaskRow, round: number, actor?: Actor): boolea
   return true;
 }
 
+/** A yield that hands the work back as it is: it goes on from its save point, as no new try. */
+const givenBack = (reason: YieldReason | undefined): boolean => reason === "drain" || reason === "steer" || reason === "pause";
+
 /** Queues the work of every ready task that has none queued. How many run at once, and in which order, is decided when a runner claims (tasks/queue.ts). */
 function startReady(gov: Gov, ready: readonly TaskRow[]): void {
   const latest = gov.db.prepare("SELECT * FROM attempts WHERE task_id=? AND kind='work' AND round=? AND candidate IS ? ORDER BY rowid DESC LIMIT 1");
@@ -174,8 +177,8 @@ function startReady(gov: Gov, ready: readonly TaskRow[]): void {
     const goingOn = settings.candidates !== null && doing.some((one) => one.last?.state === "held");
     for (const { agent, candidate, last } of doing) {
       if (goingOn && last?.state !== "held") continue;
-      // Work a stopping runner gave back, or a budget held, is no new try: it keeps the count of the one it goes on from, and what was tried.
-      const on = last && ((last.state === "held" && payloadOf(last).yield?.reason === "drain") || (last.state !== "succeeded" && waitsForBudget(failureOf(last)))) ? last : undefined;
+      // Work given back (a stopping runner, a direction, a pause), or held by a budget, is no new try: it keeps the count of the one it goes on from, and what was tried.
+      const on = last && ((last.state === "held" && givenBack(payloadOf(last).yield?.reason)) || (last.state !== "succeeded" && waitsForBudget(failureOf(last)))) ? last : undefined;
       const recovery = on && payloadOf(on).recovery;
       queueAttempt(gov, { task, kind: "work", agent, candidate, tries: on?.tries ?? 0, ...(recovery ? { payload: { recovery } } : {}) });
     }
@@ -472,7 +475,7 @@ function afterPlanEnded(gov: Gov, task: TaskRow, attempt: AttemptRow): void {
   if (!more && plan.outcome && !outcomeOfGoal(gov.db, task.id)) writeOutcome(gov, planner, task, plan.outcome);
   const since = more ? (gov.db.prepare("SELECT id FROM tasks WHERE parent_id=? ORDER BY position").all(task.id) as Array<{ id: string }>).map((row) => row.id) : [];
   createPlanned(gov, planner, task, plan.tasks, since);
-  if (plan.summary !== "" || plan.moved.length > 0) gov.db.prepare("INSERT INTO notes(workspace_id, root_id, author, attempt_id, text, created_at_ms) VALUES (?,?,?,?,?,?)").run(task.workspace_id, task.root_id, attempt.agent, attempt.id, `Plan: ${plan.summary}${plan.moved.length > 0 ? ` Agents changed to fit what they can do: ${plan.moved.join("; ")}.` : ""}`, gov.clock.nowMs());
+  if (plan.summary !== "" || plan.moved.length > 0) writeNote(gov, task, attempt.agent, attempt.id, `Plan: ${plan.summary}${plan.moved.length > 0 ? ` Agents changed to fit what they can do: ${plan.moved.join("; ")}.` : ""}`);
   if (manifest.limits.confirm_plans === "auto") setState(gov, task, "running");
   else needsPerson(gov, task, { kind: "confirm-plan" });
 }
@@ -525,7 +528,8 @@ export function attemptEnded(gov: Gov, attemptId: string): void {
     continueAfter(gov, task.id);
   } else if (!TERMINAL.includes(task.state)) {
     const failure = attempt.state === "failed" && attempt.kind !== "act" ? failureOf(attempt) : null;
-    if (yielded === "drain" && attempt.kind !== "work") goOn(gov, task, attempt);
+    // Work that ran to its end after a direction was given never read it: it goes on with it, and only then is its result taken.
+    if ((yielded === "drain" && attempt.kind !== "work") || (attempt.kind === "work" && attempt.state === "succeeded" && payloadOf(attempt).asked === "steer")) goOn(gov, task, attempt);
     else {
       const slice = yielded === "slice" ? judgeSlice(gov, task, attempt) : null;
       // An approved call is never repeated on its own: whether it happened is settled apart (tasks/reconcile.ts).

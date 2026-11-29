@@ -235,10 +235,12 @@ export interface TaskSummary {
   readonly supersededBy?: { readonly taskId: string; readonly rootId: string; readonly state: "done" | "check"; readonly hours: number; readonly at: number };
   /** For a heal task: the failed task it looks into. */
   readonly heals?: { readonly id: string; readonly rootId: string; readonly title: string };
-  /** For a goal listed by `tasks.list` or `today`: one link per task of it that does the work (a goal with no sub-task is one link), in the order they were made. */
+  /** For a goal listed by `tasks.list`: one link per task of it that does the work (a goal with no sub-task is one link), in the order they were made. */
   readonly links?: readonly ChainLink[];
   /** A goal that is done because a person accepted it although its check had not passed: it is never shown as verified. */
   readonly waived?: true;
+  /** A person paused it, or a task it is under, and it has not ended: nothing more of it starts until it is resumed. */
+  readonly paused: boolean;
 }
 /** A sub-task as the plan lists it: what it was asked and what it waits for. */
 export interface SubtaskSummary extends TaskSummary { readonly goal: string; readonly waitsFor: readonly string[] }
@@ -268,6 +270,8 @@ export interface Attempt {
   readonly verify?: true;
   /** Why it ended on purpose before its work did, when it did: the work went on, or waits to, in a later attempt. */
   readonly yield: YieldReason | null;
+  /** While it runs: the last few things it did, oldest first (at most five). */
+  readonly doing?: readonly QueueAction[];
 }
 export interface Check {
   readonly id: number;
@@ -339,10 +343,13 @@ export interface ToolCall {
 }
 /** How an unknown call was settled: by making it again (`repeat`), by the tool's `check`, by looking at the other side (`brain`) or by a person. */
 export interface Reconciled { readonly happened: boolean; readonly by: "repeat" | "check" | "brain" | "person"; readonly name?: string; readonly findings?: string; readonly at: number }
-export interface Note { readonly id: number; readonly taskId: string; readonly author: string; readonly text: string; readonly at: number }
+export interface Note { readonly id: number; readonly taskId: string; readonly author: string; readonly text: string; readonly at: number; /** A person said it to the goal: every later run reads it as a direction. */ readonly direction?: true }
 export interface ArtifactLink { readonly digest: Digest; readonly name: string; readonly kind: string; readonly mediaType: string; readonly bytes: number; readonly attemptId: string | null }
 export interface PullRequest { readonly taskId: string; readonly project: string; readonly branch: string; readonly url: string; readonly number: number; readonly state: string; readonly at: number }
-/** Everything the Task page shows. */
+/**
+ * Everything a goal's page shows of a task and of what is under it. `task.get` with `view: "summary"` leaves out the tool calls, whose
+ * inputs and outputs grow with the work, and answers `toolCalls` empty; `toolCallCount` and `unknownCalls` are the same in both views.
+ */
 export interface Task extends TaskSummary {
   readonly goal: string;
   readonly result: string | null;
@@ -359,6 +366,12 @@ export interface Task extends TaskSummary {
   readonly checks: readonly Check[];
   readonly approvals: readonly Approval[];
   readonly toolCalls: readonly ToolCall[];
+  /** How many calls were recorded for the task and what is under it. */
+  readonly toolCallCount: number;
+  /** The calls of them whose outcome is not known yet. */
+  readonly unknownCalls: readonly ToolCall[];
+  /** What the planner made of the goal, from its latest plan that was used; null for a task nothing planned. */
+  readonly plan: TaskPlan | null;
   readonly notes: readonly Note[];
   readonly artifacts: readonly ArtifactLink[];
   readonly pullRequests: readonly PullRequest[];
@@ -375,6 +388,8 @@ export interface Task extends TaskSummary {
   readonly heal: { readonly taskId: string; readonly state: TaskState } | null;
   readonly version: number;
 }
+/** What the planner said it understood and will do (`summary`), and the agents it was given other than it asked for. */
+export interface TaskPlan { readonly summary: string; readonly moved: readonly string[] }
 /**
  * One limit of a goal: its `value` (the file's and what was added to it) and what its tasks have `used`, heals included. Dollars, tokens or
  * milliseconds.
@@ -396,13 +411,6 @@ export interface GoalProgress {
 }
 /** `unpriced`: a model of the workspace has no price, so a cap cannot count what it costs (docs/model.md, "Cost"). */
 export interface Spend { readonly todayMicroUsd: number; readonly capMicroUsd: number; readonly unpriced: boolean }
-export interface Today {
-  readonly needsYou: readonly TaskSummary[];
-  readonly running: readonly TaskSummary[];
-  readonly recent: readonly TaskSummary[];
-  readonly approvals: readonly Approval[];
-  readonly spend: Spend;
-}
 export interface UsageSummary {
   readonly spend: Spend;
   readonly total: Usage;
@@ -587,7 +595,7 @@ export interface OverviewWorkspace {
   readonly updates: number;
   readonly viaPublic: boolean;
   readonly projects: readonly string[];
-  /** Tasks waiting for a person. */
+  /** The decisions the caller can take there, as `inbox` counts them. */
   readonly needsYou: number;
   /** Goals started or running that wait for nothing from a person. */
   readonly running: number;
@@ -602,6 +610,39 @@ export interface OverviewWorkspace {
   readonly lastActivityAt: number | null;
   /** The last 14 days, oldest first, every day present; the last one is today. */
   readonly days: readonly OverviewDay[];
+}
+/**
+ * What a decision that waits for a person is: a call to approve, a question to answer, a plan to confirm, a result to check, to sign off or
+ * to choose, a checkpoint, a call whose outcome only a person can tell, a sub-task that failed, or a memory entry an agent proposes.
+ */
+export const INBOX_KINDS = ["approval", "answer", "plan", "check", "sign-off", "judge", "checkpoint", "reconcile", "failed", "memory"] as const;
+export type InboxKind = (typeof INBOX_KINDS)[number];
+/** One thing that waits for the caller (docs/model.md, "The inbox"). `key` names it as long as it waits. */
+export interface InboxItem {
+  readonly key: string;
+  readonly kind: InboxKind;
+  readonly workspace: { readonly id: string; readonly slug: string; readonly name: string; readonly role: Role };
+  /** The task that waits; for a memory entry the task that proposed it, when it is still kept. */
+  readonly task?: TaskSummary;
+  /** For `approval`: the call, as the approver is shown it. */
+  readonly approval?: Approval;
+  /** For `memory`: the entry. */
+  readonly proposal?: MemoryProposal;
+  readonly since: number;
+  /** When it ends by itself with no answer (an approval expires, a scheduled checkpoint stops the goal); null when it never does. */
+  readonly dueAt: number | null;
+}
+export interface Inbox {
+  /** One page: what ends within a day first, then by priority, then what has waited longest. */
+  readonly items: readonly InboxItem[];
+  /** Everything the caller can decide, whatever `kind` and `cursor` ask for. */
+  readonly total: number;
+  /** How many of them there are of each kind that has any. */
+  readonly counts: Readonly<Partial<Record<InboxKind, number>>>;
+  /** Decisions that wait in the workspaces the caller sees for someone else: a member, or an admin. */
+  readonly forOthers: number;
+  /** Send it as `cursor` for the next page; null when this one is the last. */
+  readonly next: string | null;
 }
 /** A task that waits for a person, with the workspace it is in and, for a call to approve, the approval itself. */
 export interface OverviewNeed extends TaskSummary { readonly workspaceName: string; readonly workspaceSlug: string; readonly approval: Approval | null }
@@ -659,7 +700,7 @@ export interface OverviewGoal {
 /** Everything the caller's workspaces are doing. */
 export interface Overview {
   readonly workspaces: readonly OverviewWorkspace[];
-  /** The 50 most recent tasks waiting for a person, across the workspaces; the counts above are not limited. */
+  /** The tasks the caller can decide, the first 50 in the order of `inbox`; the counts above are not limited. */
   readonly needsYou: readonly OverviewNeed[];
   /** The 30 attempts that started last and still run. */
   readonly running: readonly OverviewRun[];
@@ -816,11 +857,13 @@ export const commands = table({
     z.strictObject({ op: z.literal("outcome"), outcome: OutcomeInput }),
   ])).min(1).max(100) })],
   "task.stop": ["member", z.strictObject({ ...inWorkspace, taskId: id })],
-  /** A task's priority and whether it is paused (docs/model.md, The queue); what is not given stays as it is. */
   "task.checkpoint": ["member", z.strictObject({ ...inWorkspace, taskId: id, goal: z.string().min(1).max(20000).optional(),
     /** Added to the limits of the goal, at a checkpoint a used-up limit opened. Only an admin adds money. */
     raise: z.strictObject({ spendUsd: z.number().positive().max(1_000_000).optional(), tokens: z.int().min(1).max(1e12).optional(), activeMinutes: z.int().min(1).max(525_600).optional(), elapsedHours: z.int().min(1).max(87_600).optional(), storageMb: z.int().min(1).max(10_000_000).optional() }).optional() })],
-  "task.steer": ["member", z.strictObject({ ...inWorkspace, taskId: id, priority: z.enum(PRIORITIES).optional(), paused: z.boolean().optional(), keep: z.boolean().optional() }).refine((input) => input.priority !== undefined || input.paused !== undefined || input.keep !== undefined, "give a priority, paused or keep")],
+  /** A task's priority, whether it is paused, a direction for its goal and whether its proof is kept (docs/model.md, "The queue"); what is not given stays as it is. */
+  "task.steer": ["member", z.strictObject({ ...inWorkspace, taskId: id, priority: z.enum(PRIORITIES).optional(), paused: z.boolean().optional(),
+    /** A direction for a goal that has not ended: every later run of it reads it, and the work that runs now goes on with it. */
+    instruction: z.string().trim().min(1).max(4000).optional(), keep: z.boolean().optional() }).refine((input) => input.priority !== undefined || input.paused !== undefined || input.instruction !== undefined || input.keep !== undefined, "give a priority, paused, an instruction or keep")],
   "task.retry": ["member", z.strictObject({ ...inWorkspace, taskId: id })],
   /** A person's check or sign-off. `keep` names the candidate attempt a person judging keeps. */
   "task.check": ["member", z.strictObject({ ...inWorkspace, taskId: id, pass: z.boolean(), findings: z.string().trim().max(20_000).default(""), keep: id.optional() })],
@@ -859,9 +902,14 @@ export const queries = table({
   /** Every file of the workspace folder and of its packs, a workspace file hiding the pack file it replaces. */
   "workspace.files": ["viewer", z.strictObject(inWorkspace)],
   "file.read": ["viewer", z.strictObject({ ...inWorkspace, path: filePath })],
-  today: ["viewer", z.strictObject(inWorkspace)],
   /** What all the caller's workspaces are doing, or one of them. It answers UNAUTHENTICATED without a session, never shows a workspace the caller does not see, and says the instance's health only when none is named. */
   overview: ["public", z.strictObject({ workspaceId: id.optional() })],
+  /**
+   * The decisions that wait for the caller, in every workspace they see or in one: a member's are the tasks that need a person (a change of
+   * the workspace's files excepted), an admin's also those changes and the memory entries proposed; a viewer has none. Like `overview` it
+   * answers UNAUTHENTICATED without a session. `kind` narrows the list, `cursor` goes on from `next` of the answer before.
+   */
+  inbox: ["public", z.strictObject({ workspaceId: id.optional(), kind: z.array(z.enum(INBOX_KINDS)).min(1).max(INBOX_KINDS.length).optional(), cursor: z.string().min(1).max(200).optional(), limit: z.int().min(1).max(100).default(50) })],
   /** Runners and the waiting list, for every workspace the caller sees, or for one; like `overview` it answers UNAUTHENTICATED without a session. */
   queue: ["public", z.strictObject({ workspaceId: id.optional() })],
   /** What happened over the last `days` days, for every workspace the caller sees or for one, in the caller's own days; like `queue` it answers UNAUTHENTICATED without a session. */
@@ -874,7 +922,8 @@ export const queries = table({
    * title or the goal text; `rootsOnly` leaves out sub-tasks. Both are applied before `limit`.
    */
   "tasks.list": ["public", z.strictObject({ workspaceId: id.optional(), state: z.enum(TASK_STATES).optional(), parentId: id.optional(), rootsOnly: z.boolean().optional(), search: z.string().trim().min(1).max(200).optional(), before: z.int().optional(), limit: z.int().min(1).max(200).default(50) })],
-  "task.get": ["viewer", z.strictObject({ ...inWorkspace, taskId: id })],
+  /** A task and what is under it. `view: "summary"` leaves out the tool calls (see `Task`). */
+  "task.get": ["viewer", z.strictObject({ ...inWorkspace, taskId: id, view: z.enum(["summary", "full"]).default("full") })],
   /** The events of one attempt after `after`. */
   "task.events": ["viewer", z.strictObject({ ...inWorkspace, taskId: id, attemptId: id, after: z.int().min(0).default(0), limit: z.int().min(1).max(1000).default(200) })],
   "approvals.list": ["viewer", z.strictObject({ ...inWorkspace, state: z.enum(["pending", "approved", "rejected", "expired"]).optional(), limit: z.int().min(1).max(200).default(50) })],
@@ -945,7 +994,7 @@ export interface QueryOutputs {
   "workspace.get": Workspace;
   "workspace.files": { readonly files: readonly FileEntry[] };
   "file.read": FileContent;
-  today: Today;
+  inbox: Inbox;
   overview: Overview;
   queue: Queue;
   insights: Insights;

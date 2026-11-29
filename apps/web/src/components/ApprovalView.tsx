@@ -1,5 +1,4 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
-import { A } from "@solidjs/router";
 import { Button, Textarea } from "@talelk/newui-atoms";
 import type { Approval, JsonValue } from "@brain/contracts";
 import { command, useAction } from "../data/api";
@@ -17,7 +16,7 @@ const fields = (input: JsonValue): Array<[string, JsonValue]> => (input !== null
  * One approval, showing exactly what the API says the approver is shown: the tool, its inputs, the task it is for and, for a pull request,
  * the diff that would be opened. The decision is sent with the digest of that subject, so a changed call cannot be approved by mistake.
  */
-export function ApprovalView(props: { approval: Approval; workspaceId: string; canDecide: boolean; diff?: "show" | "link"; href?: string }): JSX.Element {
+export function ApprovalView(props: { approval: Approval; workspaceId: string; canDecide: boolean }): JSX.Element {
   const [rejecting, setRejecting] = createSignal(false);
   const [reason, setReason] = createSignal("");
   const decide = useAction(async (decision: "approve" | "reject") => {
@@ -47,11 +46,7 @@ export function ApprovalView(props: { approval: Approval; workspaceId: string; c
         </For>
       </dl>
       <Show when={approval().subject.patchDigest}>
-        {(digest) => (
-          <Show when={props.diff === "show"} fallback={<p class="t-text text-ink-2">{t(fix() ? "approval.diff.link.fix" : "approval.diff.link")} <A href={props.href ?? "#"} class="link">{t("approval.diff.open")}</A></p>}>
-            <div><p class="mb-2 t-text font-medium text-ink-2">{t(fix() ? "approval.diff.title.fix" : "approval.diff.title")}</p><ArtifactDiff digest={digest()} /></div>
-          </Show>
-        )}
+        {(digest) => <div><p class="mb-2 t-text font-medium text-ink-2">{t(fix() ? "approval.diff.title.fix" : "approval.diff.title")}</p><ArtifactDiff digest={digest()} /></div>}
       </Show>
       <Show when={approval().state === "pending"} fallback={
         <p class="t-text text-ink-2">
@@ -76,7 +71,6 @@ export function ApprovalView(props: { approval: Approval; workspaceId: string; c
           </div>
         </Show>
       </Show>
-      <Show when={props.diff !== "link"}>
       <Disclosure id="approval">
         <p class="t-meta text-ink-3">{t("approval.bound")}</p>
         <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 t-meta text-ink-2">
@@ -88,7 +82,6 @@ export function ApprovalView(props: { approval: Approval; workspaceId: string; c
           <Show when={approval().subject.stateCommit}>{(commit) => <><dt>{t("approval.bound.state")}</dt><dd class="t-code code-ltr">{commit().slice(0, 12)}</dd></>}</Show>
         </dl>
       </Disclosure>
-      </Show>
     </div>
   );
 }

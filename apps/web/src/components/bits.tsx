@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Show, type Accessor, type JSX } from "solid-js";
 import { Button } from "@talelk/newui-atoms";
 import { Dialog } from "@talelk/newui-molecules";
-import type { FolderPush, TaskNeed } from "@brain/contracts";
+import type { FolderPush, QueueAction, TaskNeed, TaskSummary } from "@brain/contracts";
 import { offline } from "../data/live";
 import { t } from "../i18n";
 import { ago } from "../lib/format";
@@ -28,6 +28,16 @@ export function Keyed<T>(props: { each: readonly T[]; by: (item: T) => string | 
 
 /** Why a task needs a person, as the action it asks for. */
 export const needText = (need: TaskNeed): string => t(need.kind === "checkpoint" ? `need.checkpoint.${need.reason}` : `need.${need.kind}`);
+
+/** What a task asks of a person, said of the task it looks into when it is a heal task. */
+export function askedText(task: Pick<TaskSummary, "needs" | "heals">): string {
+  const need = task.needs;
+  if (!need) return t("link.needsYou");
+  return task.heals ? t(need.kind === "approval" ? "need.heal.fix" : "need.heal.ask", { task: task.heals.title }) : needText(need);
+}
+
+/** One thing a running attempt did, in a few words: the tool or call named without its family, else what it said. */
+export const actionText = (action: QueueAction): string => (action.kind === "text" || action.kind === "status" ? action.label : action.label.split(".").slice(-1)[0]?.replaceAll(/[-_]/gu, " ") ?? action.label);
 
 /** A block of real code or file content. */
 export const Code = (props: { text: string; class?: string }): JSX.Element => <pre class={`t-code code-ltr max-h-80 overflow-auto rounded-card bg-wash px-3.5 py-3 text-ink ${props.class ?? ""}`} tabindex="0">{props.text}</pre>;

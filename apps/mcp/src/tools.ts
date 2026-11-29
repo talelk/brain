@@ -46,7 +46,7 @@ const READ_TOOLS: readonly ToolSpec[] = [
   read("brain_workspace_files", "workspace.files", "Every file of a workspace folder and its packs (path, size, source, last commit), without content."),
   read("brain_file_read", "file.read", "The text of one file of a workspace (agent.toml, a prompt, a Play, brain.toml, memory). Long files are truncated.", { format: fileText }),
   read("brain_tasks_list", "tasks.list", "Tasks newest first, of one workspace or (without workspaceId) of every workspace you can see, filtered by state, parent, text search or rootsOnly; goals carry their chain of step states. Use state=failed or needs_you to find trouble."),
-  read("brain_task_get", "task.get", "One task in full: goal, plan with sub-tasks, attempts (agent, model, result, failure, cost), checks and what it waits for."),
+  read("brain_task_get", "task.get", "One task: goal, plan with sub-tasks, attempts (agent, model, result, failure, cost), checks and what it waits for. view=summary leaves out the tool calls."),
   read("brain_task_events", "task.events", "The events of one attempt (messages, tool calls, results) after a position; use it to see why an attempt failed or was slow."),
   read("brain_packs_list", "packs.list", "The packs of the platform workspace with their released versions (instance admin)."),
   read("brain_audit_verify", "audit.verify", "Checks the audit chain end to end and says whether it is intact (instance admin)."),
@@ -55,7 +55,7 @@ const READ_TOOLS: readonly ToolSpec[] = [
 
 const WRITE_TOOLS: readonly ToolSpec[] = [
   write("brain_task_create", "task.create", "Starts work: a goal in words, or a Play with its inputs. Returns the task id; follow it with brain_task_get."),
-  write("brain_task_steer", "task.steer", "Sets a task's priority and/or whether it is paused, and with keep whether a goal's proof is kept past its retention."),
+  write("brain_task_steer", "task.steer", "Sets a task's priority and/or whether it is paused (work under way saves and waits), with instruction gives a goal that has not ended a direction that every later run reads and the running work goes on with (the newest wins), and with keep whether a goal's proof is kept past its retention."),
   write("brain_task_stop", "task.stop", "Stops a task and what is running for it."),
   write("brain_task_retry", "task.retry", "Runs a failed or stopped task again."),
   write("brain_task_check", "task.check", "Records a person's check: pass or fail with findings (a fail sends the work back for another round)."),

@@ -43,25 +43,29 @@ test("a goal's timeline selects the attempt a bar shows, and Insights counts goa
   await expect(page).toHaveURL(/view=timeline/u);
   const timeline = page.getByTestId("timeline");
   await expect(timeline).toBeVisible();
+  // A phone reads the attempts as a table first; the chart is one touch away.
+  if (onPhone(page)) {
+    await expect(timeline.getByRole("table")).toBeVisible();
+    await timeline.getByRole("button", { name: "Chart" }).click();
+  }
   await expect(timeline.getByRole("button", { name: /^Draft: Work, editor/u })).toBeVisible();
   await expect(timeline.getByRole("button", { name: /^Draft: Check, checker/u })).toBeVisible();
-  // A click on a bar selects its task, as a node of the graph does.
+  // A click on a bar opens its step beside the chart, as a node of the graph does.
   await timeline.getByRole("button", { name: /^Draft: Work, editor/u }).click();
   await expect(page).toHaveURL(/link=t_/u);
-  await expect(timeline.locator('.tl-row[data-selected="true"]')).toContainText("Draft");
-  await expect(page.getByTestId("timeline-readout")).toContainText("Draft: Work, editor");
+  await expect(page.getByRole("dialog", { name: "Draft" })).toBeVisible();
+  await expect(page.locator('.tl-row[data-selected="true"]')).toContainText("Draft");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await timeline.getByLabel("Highlight the critical path").check();
   await timeline.getByRole("button", { name: "Zoom in" }).click();
   await expect(timeline.getByRole("button", { name: "Show everything" })).toBeEnabled();
   await timeline.getByText("Show the attempts as a table").click();
   await expect(timeline.getByRole("table").getByRole("row")).toHaveCount(7);
   expect(await serious(page)).toEqual([]);
-  // Back on the graph, the same task stays selected.
-  await page.getByRole("tab", { name: "Graph" }).click();
+  await page.getByRole("tab", { name: "Plan" }).click();
   await expect(page).not.toHaveURL(/view=timeline/u);
-  const back = page.getByRole("button", { name: "The record of this goal", exact: true });
-  if (onPhone(page)) await back.click();
-  await expect(page.getByRole("group", { name: "The record of this goal" }).getByRole("button", { name: /^Draft/u })).toHaveAttribute("aria-current", "true");
+  await expect(page.getByRole("group", { name: "The record of this goal" }).getByRole("button", { name: /^Draft/u })).toBeVisible();
 
   // Insights: the range changes what is counted; the grids can be walked with the keys.
   await page.goto(`${stack.url}/insights`);

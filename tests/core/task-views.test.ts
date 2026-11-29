@@ -37,17 +37,15 @@ describe("task views", () => {
     expect((await member.query("tasks.list", { workspaceId, rootsOnly: true, limit: 1 })).tasks[0]?.createdByName).toBe("max");
   });
 
-  it("a goal counts the tasks under it that wait for a person; Today lists it as waiting, not as running", async () => {
+  it("a goal counts the tasks under it that wait for a person; the inbox lists it, and Work shows it as waiting, not as running", async () => {
     driver.script({ writer: () => "A draft." });
     const { taskId } = await member.command("task.create", { workspaceId, play: "signed" });
     await driver.drain();
     const task = await getTask(member, workspaceId, taskId);
     expect(task).toMatchObject({ state: "running", waitingForYou: 1 });
     expect(step(task, "write")).toMatchObject({ state: "needs_you", waitingForYou: 1, goalTitle: "Signed" });
-    const today = await member.query("today", { workspaceId });
-    expect(today.running.map((goal) => goal.id)).not.toContain(taskId);
-    expect(today.needsYou.filter((entry) => entry.rootId === taskId)).toMatchObject([{ goalTitle: "Signed", needs: { kind: "sign-off" } }]);
-    // The Tasks filters agree with Today: such a goal is found under "needs you", not under "running".
+    expect((await member.query("inbox", { workspaceId })).items.filter((item) => item.task?.rootId === taskId)).toMatchObject([{ kind: "sign-off", task: { goalTitle: "Signed", needs: { kind: "sign-off" } } }]);
+    // The filters of Work agree: such a goal is found under "needs you", not under "running".
     expect((await member.query("tasks.list", { workspaceId, rootsOnly: true, state: "needs_you" })).tasks.map((goal) => goal.id)).toContain(taskId);
     expect((await member.query("tasks.list", { workspaceId, rootsOnly: true, state: "running" })).tasks.map((goal) => goal.id)).not.toContain(taskId);
     await member.command("task.check", { workspaceId, taskId: step(task, "write").id, pass: true });

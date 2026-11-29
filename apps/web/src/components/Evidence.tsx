@@ -1,9 +1,11 @@
 import { createMemo, createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
+import { Button } from "@talelk/newui-atoms";
 import type { Attempt, AttemptEvent, Task, ToolCall } from "@brain/contracts";
 import { artifactUrl, useQuery } from "../data/api";
 import { usePlace } from "../data/session";
 import { t, tn } from "../i18n";
 import { dateTime, show } from "../lib/format";
+import { resultFiles } from "../lib/progress";
 import { ArtifactDiff } from "./Diff";
 import { tableOf, viewOf, type View } from "../lib/toolview";
 import { Code, Grid, Keyed } from "./bits";
@@ -112,40 +114,27 @@ function Activity(props: { attempt: Attempt }): JSX.Element {
   );
 }
 
-/** The evidence of a task: every tool call with its input and output, what the native tools did, the files produced and the diff. */
+/** How many calls and runs are listed before the person asks for the rest: a long task has thousands. */
+const CALLS_SHOWN = 40;
+const ACTIVITY_SHOWN = 10;
+
+const Heading = (props: { children: JSX.Element }): JSX.Element => <h4 class="mb-1 t-meta font-semibold text-ink-3">{props.children}</h4>;
+
+/** What a record holds of what was done: every tool call with its input and output, what the agents' own tools did, the files kept and the diff. */
 export function Evidence(props: { task: Task }): JSX.Element {
   const [opened, setOpened] = createSignal<readonly string[]>([]);
+  const [calls, setCalls] = createSignal(CALLS_SHOWN);
+  const [activity, setActivity] = createSignal(ACTIVITY_SHOWN);
   const runs = (): Attempt[] => props.task.attempts.filter((attempt) => attempt.kind === "work" || attempt.kind === "plan");
-  // A name saved by several attempts is shown once, as the last attempt left it.
-  const files = () => [...new Map(props.task.artifacts.filter((artifact) => artifact.kind === "output").map((artifact) => [artifact.name, artifact])).values()];
+  const files = () => resultFiles(props.task);
   const patch = () => props.task.artifacts.filter((artifact) => artifact.kind === "patch").at(-1);
   const empty = (): boolean => props.task.toolCalls.length === 0 && runs().length === 0 && files().length === 0 && !patch();
   return (
     <Show when={!empty()} fallback={<p class="t-meta text-ink-3">{t("evidence.none")}</p>}>
       <div class="flex flex-col gap-5">
-        <Show when={props.task.toolCalls.length > 0}>
-          <div>
-            <h4 class="mb-1 t-text font-semibold text-ink-2">{tn("evidence.calls", props.task.toolCalls.length)}</h4>
-            <Keyed each={props.task.toolCalls} by={(call) => call.id}>
-              {(call) => <Call name={call().tool} meta={`${t(`effect.${call().effect}`)}, ${dateTime(call().at)}`} outcome={outcomeOf(call()).label} tone={outcomeOf(call()).tone} note={settled(call())} input={show(call().input)} output={outputOf(call()) === null ? null : show(outputOf(call()))} />}
-            </Keyed>
-          </div>
-        </Show>
-        <Show when={runs().length > 0}>
-          <div>
-            <h4 class="mb-1 t-text font-semibold text-ink-2">{t("evidence.native")}</h4>
-            <Keyed each={runs()} by={(attempt) => attempt.id}>
-              {(attempt) => (
-                <Disclosure class="border-b border-rule py-2 last:border-b-0" open={attempt().state === "running"} onOpen={() => setOpened([...opened(), attempt().id])} summary={<span class="font-normal text-ink">{t("evidence.native.run", { n: runs().indexOf(attempt()) + 1, agent: attempt().agent })}</span>}>
-                  <Show when={opened().includes(attempt().id)}><Activity attempt={attempt()} /></Show>
-                </Disclosure>
-              )}
-            </Keyed>
-          </div>
-        </Show>
         <Show when={files().length > 0}>
           <div>
-            <h4 class="mb-1 t-text font-semibold text-ink-2">{t("evidence.files")}</h4>
+            <Heading>{t("evidence.files")}</Heading>
             <Outputs files={files().map((file) => ({ name: file.name, bytes: file.bytes, url: artifactUrl(file.digest) }))} />
           </div>
         </Show>
@@ -153,7 +142,29 @@ export function Evidence(props: { task: Task }): JSX.Element {
           <p class="t-meta text-ink-3">{t("evidence.nothingKept")}</p>
         </Show>
         <Show when={patch()}>
-          {(artifact) => <div><h4 class="mb-2 t-text font-semibold text-ink-2">{t("evidence.diff")}</h4><ArtifactDiff digest={artifact().digest} /></div>}
+          {(artifact) => <div><Heading>{t("evidence.diff")}</Heading><ArtifactDiff digest={artifact().digest} /></div>}
+        </Show>
+        <Show when={props.task.toolCalls.length > 0}>
+          <div>
+            <Heading>{tn("evidence.calls", props.task.toolCalls.length)}</Heading>
+            <Keyed each={props.task.toolCalls.slice(0, calls())} by={(call) => call.id}>
+              {(call) => <Call name={call().tool} meta={`${t(`effect.${call().effect}`)}, ${dateTime(call().at)}`} outcome={outcomeOf(call()).label} tone={outcomeOf(call()).tone} note={settled(call())} input={show(call().input)} output={outputOf(call()) === null ? null : show(outputOf(call()))} />}
+            </Keyed>
+            <Show when={props.task.toolCalls.length > calls()}><Button variant="ghost" size="sm" class="mt-1" onClick={() => setCalls(calls() + CALLS_SHOWN * 5)}>{t("evidence.more", { n: props.task.toolCalls.length - calls() })}</Button></Show>
+          </div>
+        </Show>
+        <Show when={runs().length > 0}>
+          <div>
+            <Heading>{t("evidence.native")}</Heading>
+            <Show when={runs().length > activity()}><Button variant="ghost" size="sm" class="mb-1" onClick={() => setActivity(runs().length)}>{t("evidence.earlier", { n: runs().length - activity() })}</Button></Show>
+            <Keyed each={runs().slice(-activity())} by={(attempt) => attempt.id}>
+              {(attempt) => (
+                <Disclosure class="border-b border-rule py-2 last:border-b-0" open={attempt().state === "running"} onOpen={() => setOpened([...opened(), attempt().id])} summary={<span class="font-normal text-ink">{t("evidence.native.run", { n: runs().findIndex((run) => run.id === attempt().id) + 1, agent: attempt().agent })}</span>}>
+                  <Show when={opened().includes(attempt().id)}><Activity attempt={attempt()} /></Show>
+                </Disclosure>
+              )}
+            </Keyed>
+          </div>
         </Show>
       </div>
     </Show>

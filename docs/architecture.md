@@ -251,17 +251,27 @@ Commands: `setup.create`, `workspace.create` (its input may carry `platform: "ad
 `file.write`, `file.delete`, `secret.set`, `secret.delete`, `member.set`,
 `member.remove`, `task.create` (a goal, optionally a Play and inputs, and an `outcome`), `task.confirm`
 (accept a proposed plan), `task.edit` (change, add or remove sub-tasks not yet started; `{op: "outcome"}` says anew what done means for a goal),
-`task.stop`, `task.steer` (a task's priority and pause, and `keep` for a goal's proof), `task.checkpoint` (continue a goal paused at its checkpoint, with an optional new goal written as a note; events `task.checkpointed` and `task.checkpoint_expired`; docs/model.md, "Checkpoints"), `task.retry`, `task.check` (a person's check or sign-off), `task.answer`,
+`task.stop`, `task.steer` (a task's priority and pause, a goal's `instruction` and `keep` for its proof), `task.checkpoint` (continue a goal paused at its checkpoint, with an optional new goal written as a note; events `task.checkpointed` and `task.checkpoint_expired`; docs/model.md, "Checkpoints"), `task.retry`, `task.check` (a person's check or sign-off), `task.answer`,
 `approval.decide`, `memory.decide`, `token.create`, `token.revoke`, `runner.token` (a name and the trust `domains`), `runner.remove`; and for users (docs/model.md, Users, invitations and groups) `user.invite`, `invitation.revoke`, `invitation.accept` (public: it redeems an invitation or a reset link), `user.set` (instance role, active), `user.resetLink`, `session.revoke` (the caller's own, or any person's for an instance admin), `profile.set` (name, password), `group.set`, `group.delete`.
 
 Queries: `setup.status`, `me`, `packs.list`, `workspace.get`, `workspace.files`,
-`file.read`, `pack.files`, `today`, `overview`, `schedules.list`, `tasks.list`, `task.get`, `task.events`, `approvals.list`,
+`file.read`, `pack.files`, `inbox`, `overview`, `schedules.list`, `tasks.list`, `task.get`, `task.events`, `approvals.list`,
 `approval.get`, `queue`, `insights`, `usage.summary`, `memory.list`, `members.list`, `secrets.list` (names
-only), `tokens.list` (never the tokens), `runners.list`, `health`, `audit.verify`, `users.list` (instance admin: one page of people and pending invitations, searched and filtered on the server, with the counts, and the groups), `user.get` (oneself, or any person for an instance admin: sessions, sign-in log, access matrix). `overview` answers for the active
+only), `tokens.list` (never the tokens), `runners.list`, `health`, `audit.verify`, `users.list` (instance admin: one page of people and pending invitations, searched and filtered on the server, with the counts, and the groups), `user.get` (oneself, or any person for an instance admin: sessions, sign-in log, access matrix). `inbox` (`tasks/inbox.ts`; declared `public`: UNAUTHENTICATED without a session, closed to tokens)
+answers what the caller can decide in the active workspaces they see, or in the one named: `items`, each with its `key`
+(`task:<id>` or `memory:<id>`), `kind`, workspace with the caller's role, the task's summary, and for a call the approval,
+for a memory the proposal, `since` and `dueAt` (an approval's expiry, a scheduled checkpoint's end); `total` and `counts`
+by kind of all of it; `forOthers`, what waits there that someone else decides; and `next`, the cursor of the page after
+(`limit` 50, at most 100; `kind` narrows the items). One function, `waitingIn`, says who decides what (a viewer, and one
+who sees a workspace only because it is public, nothing; a member the tasks in `needs_you`, an approval of `workspace.fix`
+excepted; an admin those and the pending memory proposals) and orders it (due within 24 hours, then priority, then
+`since`). It reads along `tasks_workspace_state` and `memory_proposals_workspace` and sums up only the page it answers.
+`overview` counts and lists with the same function, so every count in the app is the inbox's.
+`overview` answers for the active
 workspaces the caller sees, or for the one it names (NOT_FOUND for one they do not see): per-workspace counts (needs you, running, done and
 failed today), spend against the cap, projects, last activity and a dense 14-day series (UTC days, oldest
 first) of goals done and spend; the task events of the last six hours (up to 80) and the goals done in the last hour
-(up to 50), which Live shows; one list of up to 50 tasks waiting for a person (each with its workspace
+(up to 50), which Live shows; one list of the first 50 tasks the caller can decide, in the inbox's order (each with its workspace
 and, for a call, the approval itself) and one of the 30 attempts running now; `goals`, at most 12 goals for
 Home; and, for an instance admin only and when no workspace is named, runners online, models reachable and the audit
 chain. A goal of `goals` carries its workspace, title, state (`needs_you` while any task of it waits for a person),
@@ -272,7 +282,7 @@ and when it changed. They are chosen from three bounded reads (the roots of task
 ended in the last 48 hours: along `tasks_workspace_state` and `tasks_workspace_finished`, never every goal ever started),
 in that order, and only the 12 chosen are read further, along `tasks_root`, `checks_task` and the attempts' indexes; a public workspace's goals are among them only when it is the one named. It is declared `public` like `me` and answers
 UNAUTHENTICATED without a session; a person never sees a workspace they may not see, and one they see only because it is public adds nothing that waits
-for a person. A client refetches it on
+for them. A client refetches it on
 any `changed` frame, since the stream already carries every workspace of the caller.
 
 `insights` (declared `public` like `queue`: UNAUTHENTICATED without a session, only workspaces the caller sees, or the one named) takes
@@ -317,7 +327,7 @@ produced a result never checks it.
 
 An answer is `{output}`, or `{error: {code, message, problems?}}` with the matching HTTP
 status. Besides the three workspace roles an entry is `public` (`setup.status`,
-`setup.create`, `me`, `overview`, `queue`, `insights`, `schedules.list`, `tasks.list`) or needs an instance admin (`workspace.create`, `packs.list`,
+`setup.create`, `me`, `overview`, `inbox`, `queue`, `insights`, `schedules.list`, `tasks.list`) or needs an instance admin (`workspace.create`, `packs.list`,
 `runner.token`, `runner.remove`, `runners.list`, `audit.verify`, and the user entries above except `invitation.accept`, `session.revoke`, `profile.set` and `user.get`, which are `public` and check the caller themselves). Every other entry takes
 `workspaceId`; a person who may not see the workspace is told it does not exist.
 `file.write` (up to 200 files, 500 removals) and `file.delete` (up to 500 paths) take several paths and make one commit; a copy or a move of files and folders in the Files tab is one such commit. A `file.write` file is text, or
@@ -406,13 +416,23 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   a goal's limits, pauses and priorities are not applied here but at `claim` (section 6), so every
   attempt that waits is a `queued` row and the queue is one list. A task is `running` from the moment a runner claims its work.
 - A **priority** (`low`, `normal`, `high`) and a **pause** of a task are the audit event `task.steered` (`{priority, paused}`, the latest of the task wins; the schema has no column for them).
-  A task's priority is its own, else that of the nearest ancestor that has one; it is paused when it or any ancestor is. `tasks/queue.ts` reads them and holds the one function that orders the queue.
+  A task's priority is its own, else that of the nearest ancestor that has one; it is paused when it or any ancestor is. `tasks/queue.ts` reads them and holds the one function that orders the queue; a task summary's `paused` reads the same events in SQL.
+- **Directions** (`tasks/steer.ts`). `task.steer {instruction}` on a goal that has not ended (INVALID_INPUT for a sub-task)
+  writes a note with no attempt under the person's or token's name and the audit event `task.instructed`; it never writes
+  `task.steered`, whose latest row orders Run next. A note with no attempt and not Brain's own is a direction (the changed
+  goal of a checkpoint included): offers carry them apart (`context.directions`), `task.get` marks them, and the task text
+  and a reopened session's note give them under "Directions from people (newest wins)", above the shared notes.
+- **Asking work to yield.** A direction asks every `work` attempt offered or running in the goal, a pause those of the
+  task and under it (`payload.asked`, `steer` over `pause`; a resume takes a pause back). `ack` and `renew` answer `yield`
+  until the attempt ends; a claim clears it, since its offer already holds every direction. Attempts of other kinds are
+  never asked, so an approved call (`act`) is never ended or repeated. Work that completes `succeeded` although a
+  direction was asked of it never read it: its task is `ready` again and only the run that follows is checked.
 - **Yields** (`afterWork`, `attemptEnded`). An attempt completes `held` with `yield {reason, changed?}` when it ends on
-  purpose: `slice`, `drain`, `approval`, `question` or `subtasks`; the reason and the replies it counted (`turns`) are kept
+  purpose: `slice`, `drain`, `approval`, `question`, `subtasks`, `steer` or `pause`; the reason and the replies it counted (`turns`) are kept
   on its payload. A held work attempt is followed by what holds it (a pending approval, a running `act`, a question, open
   sub-tasks) and otherwise the task is `ready` again, the round unchanged; of several candidates only the held ones are
   queued again. A yield is no failure: no try, no heal. A `plan`, `check` or `judge` attempt given back by a drain is
-  queued again at once, the same payload and tries; work a drain gave back keeps its tries too.
+  queued again at once, the same payload and tries; work a drain, a direction or a pause gave back keeps its tries too.
 - **Slices** (`tasks/slices.ts`). When a slice ends, `judgeSlice` notes `moved` on its payload: true when the runner
   says the working copy or `/out` changed, or when a call succeeded in it (a tool call by name and input digest, or an engine
   call by name and input) that the slice before had not made. Two slices that moved nothing since the goal last continued put
@@ -502,13 +522,16 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
 - What the screens read is answered by the Governor, not worked out by the web app. A task summary carries
   `createdByName` (the person or API token that started it; absent for a goal a trigger or Brain started), `goalTitle` (the goal it belongs to) and `waitingForYou` (the
   tasks of its tree, itself included, in `needs_you`); a goal with `waitingForYou` above zero is shown as needing a
-  person, and `today.running` leaves such goals out. A sub-task of `task.get` also carries its `goal` and `waitsFor`.
+  person; and `paused` (it or a task it is under is paused, and it has not ended). A sub-task of `task.get` also carries its
+  `goal` and `waitsFor`. `task.get` also answers `plan` (the summary and the changed agents of the latest plan used), each
+  note's `direction`, the last actions of each running attempt (`attempts[].doing`), `toolCallCount` and `unknownCalls`;
+  with `view: "summary"` it leaves `toolCalls` empty, whose inputs and outputs grow with the work (`full`, the default,
+  is what tokens and the MCP server read).
   An approval carries `rootTaskId` and `goalTitle`; a note and a pull request carry the `taskId` they belong to.
   `tasks.list` takes `rootsOnly` and `search` (title or goal text, case-insensitive), both applied before `limit`, so a
   page holds the newest matches. With no `workspaceId` it lists every active workspace the caller sees (a token: its own),
   reading the newest of each along `tasks_workspace_created` and summing up only the rows it answers; it checks the caller
-  itself (no session: UNAUTHENTICATED; a workspace they do not see: NOT_FOUND). Each goal it lists, and each of
-  `today.running` and `today.recent`, carries `links`, its chain: one per task of it with no sub-task, the task's state or
+  itself (no session: UNAUTHENTICATED; a workspace they do not see: NOT_FOUND). Each goal it lists carries `links`, its chain: one per task of it with no sub-task, the task's state or
   `verified` (done, and the last check of its round passed). A task summary and an overview goal carry `waived` for a
   done goal with a `task.waived` event (read along `events_subject`): the web app shows it done, never verified
   (`lib/progress.ts`, `lib/verified.ts`). Its `state` filter counts a goal with a waiting sub-task as `needs_you`, not `running`. A goal started from a Play is titled by the Play and the start of its first text input
@@ -588,7 +611,7 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   one that `blockOf` finds over a limit of its goal, one whose spend of the day plus what the attempt would hold would pass the daily cap. A runner fits when `missing` (below, Placement) names nothing it lacks. `claim` returns a **JobOffer** whose `agent.limits` are the attempt's allowance (above, Goal limits; `activeMs` when the goal limits active time): what is left of the agent's limits for the round, never 0 for a cap that is set, and 0 for no cap. A model with no price that may answer the attempt bounds an agent's `tokens = 0` at 2,000,000. An
   offer not acknowledged in 30 s is taken back; a Governor that starts gives every offered and running attempt a fresh
   offer or lease (`renewLeases`); `ack` starts a 60 s lease that `renew` extends (`renew` answers `stop`
-  for an attempt whose task was stopped); an expired lease (or the removal of the runner) requeues the attempt, and its next
+  for an attempt whose task was stopped, and `yield` for one a person's direction or pause asks to end); an expired lease (or the removal of the runner) requeues the attempt, and its next
   offer moves the fence. A lost runner is retried at once the first time, then after the growing waits; a save point newer
   than the one noted at the last loss starts the count of tries afresh, and the 100th loss (`MAX_SLICES`) or the 13th try
   without progress fails it. One exception (`releaseAttempt`): an `act` attempt that is `running` and whose call is not
@@ -856,7 +879,9 @@ and `blobs/:digest` (snapshot manifest and the files it names).
 ```
 
 **Ending on purpose** (`engines/yields.ts`, `engines/run.ts`). An attempt is asked to end at the next turn boundary (a
-slice at 90% of its time, a drain), at once (a wait for a person) or where it is (the drain time or the slice is over). At
+slice at 90% of its time, a drain, a person's direction or pause heard on `ack` or `renew`, every 15 s), at once (a wait
+for a person) or where it is (the drain time or the slice is over; a direction or a pause in an engine with no turn
+boundary). At
 once and where it is, the runner takes a save point first and reads the session no more (`SavePoints.seal`), so nothing the
 cancelling writes there is saved; then it ends the session. A session that ended on purpose saves its work, its diff and its
 state commits (not the files of `/out` as results, which go on with the save point) and completes `held` with the `yield`.
@@ -866,7 +891,8 @@ a call that succeeded or changed the working copy or `/out` (`SavePoints.fingerp
 other kind does. A runner told to stop (`signals.ts`) claims nothing, reports `freeSlots: 0`, asks every attempt to yield,
 ends where it is what has not by `BRAIN_RUNNER_DRAIN_SECONDS` less a margin of 15 s (at most a quarter), and exits within
 that time; one asked during setup ends at once, saving nothing it did not. A script or host command with an effect that
-is being made is not cut: a session is ended only once it is over and reported (`Yields.during`), an `act` is not asked,
+is being made is not cut by a drain, a direction or a pause: a session is ended only once it is over and reported
+(`Yields.during`), an `act` is not asked,
 and the runner waits past the drain time for it, within the tool's timeout (ten minutes for a host command) and 90 s
 for the report (`callWithinMs`). A second signal aborts every attempt, saying nothing more of it. `pnpm brain stop` signals the runner alone
 and waits for it (the drain time and 62 minutes at most); the demo's unit has `KillMode=mixed` and
@@ -1059,9 +1085,9 @@ light and dark (`data-theme`; dark lifts surfaces by lightness):
   when verified (`lib/progress.ts`); `Disclosure`, the "Details" a browser remembers by its `id`; `Tabs` and `LinkTabs`
   (the page's direction, the chosen one's mark on the row's rule); `toast.ts` (`done`, said once when something was
   done, beside the item moving to its new state). `components/Decision.tsx` is the one control that answers what a task
-  waits for (plan, approval, question, check, sign-off, candidates, failed sub-task, checkpoint, "Did this happen?"),
-  with the whole record on the Task page and in place for an approval or a question in the Inbox. Menus and dialogs are
-  drawn into one named region of the page (`main.tsx`).
+  waits for (plan, approval, question, check, sign-off, candidates, failed sub-task, checkpoint, "Did this happen?", a
+  memory entry), on a goal's page, in a step's sheet and in the Inbox alike: it reads the waiting task's own record.
+  Menus and dialogs are drawn into one named region of the page (`main.tsx`).
 
 ### Frame
 
@@ -1096,7 +1122,7 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   `overview` with its id. `components/home/`: `ConnectModel` in the goal box's place while there is no model, and
   `SampleGoal` before the first goal; `GoalBox` (a chosen Play, also `?play=`, turns it into the Play's inputs; the draft
   kept per workspace); chips for the workspace picker and each project's access; `Suggested` (`orderedPlays`, four and an
-  "All Plays" sheet searched with `lib/commands.ts`); `NeedsBanner`; `Ongoing` (six cards of `overview.goals` with
+  "All Plays" sheet searched with `lib/commands.ts`); `NeedsBanner` (`inbox` with `limit: 2`); `Ongoing` (six cards of `overview.goals` with
   `ChainProgress`, the queue line and "See all work"). The warning strip reads `health` of the workspace (`troublesOf`).
   A person who may not start work gets no box. Plays are ordered from `tasks.list` of the workspace's last 50 goals.
 - **Work** (`components/work/`): one header (Live, Insights, New goal), tabs Goals, Queue and Scheduled, one search field
@@ -1109,8 +1135,12 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   or webhook Play in words (`lib/schedule.ts`: presets, every n minutes or hours, days and times; the cron expression
   only in the editor and under Details), next and last run, what it does under Details, and the form to schedule, pause
   or remove one.
-- **Inbox**: the needs list, across workspaces (`overview.needsYou`) or of one (`today`), each row opening its
-  `Decision` in place.
+- **Inbox** (`inbox`, `lib/inbox.ts`, `components/InboxItems.tsx`): filter chips with their counts (`?show=`), the
+  items grouped as due soon and waiting, and the chosen one (`?item=`) beside the list where the page is at least 1000 px
+  wide, else on a page of its own with a way back. The detail wraps the item's workspace (`PlaceProvider`) around its
+  `Decision`. Once the chosen item is gone the one that stands in its place is chosen; a link to one that no longer waits
+  says so. `J`, `K` and the arrows in the list move, Enter opens and focuses it. The tab's title carries the total, which
+  is what the navigation's counts add up to (`overview`).
 - **Knowledge** (across all workspaces, cards to choose one): tabs **Memory**, **Skills**, **Plays** and, for the admin
   workspace's admins, **Packs** (`lib/sections.ts`). Memory, Skills and Plays are a list beside a page
   (`components/things/Things.tsx`: on a wide screen the first item is open, a phone shows one of the two; a new thing is
@@ -1141,10 +1171,18 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   files, read only until a copy is edited) as a tree with sizes and last commits, a list or grid, multi-select with copy,
   move, bulk download and delete, and browse, edit, rename, delete and upload, one commit per change. The settings form
   offers the platform kinds only to a platform administrator, as does New workspace.
-- **Task**: the goal drawn as a graph of its sub-tasks, in columns by what each waits for, or as a **Timeline**, a Gantt
-  of its attempts built by `lib/timeline.ts` (pure: time scale with zoom and pan, row and lane packing, critical path),
-  and the record of the selected task. Graph and record sit side by side only where the whole graph (shrunk to no less
-  than 85%) fits beside a record of 520 px; otherwise the graph stands above the record, and a phone shows one at a time.
+- **Task** (`/w/<slug>/tasks/<goal>`; a sub-task's address redirects to its goal with `?link=`): `PageHeader` with the
+  title (two lines until asked), `GoalStatus` (one sentence and a segment for each step, `lib/progress.ts`: pure, the
+  steps in dependency order with their state, what is verified, what a direction keeps), `Controls` (Steer with what is
+  kept said first, Pause or Resume, Evidence, Stop or Retry) and four tabs (`?view=`). The summary (`Cockpit.tsx`) is one
+  column of at most 760 px, with a 280 px rail of cost, time, limits, deliverables and "Progress saved" beside it where the
+  page's content box is at least 1100 px (a container query), else under the head. It and the plan read
+  `task.get` with `view: "summary"`; the evidence (`Steps.tsx`, grouped by step) and the timeline read it whole. A step
+  (`?link=`) opens in a side sheet (`StepSheet`, 560 px at most, the whole screen on a phone) with its own record. The
+  plan is `TaskGraph.tsx` (columns by what each waits for, read from the top in a pane narrower than 560 px) with
+  `PlanEditor` under it while sub-tasks have not started. The **Timeline** is a Gantt of the attempts built by
+  `lib/timeline.ts` (pure: time scale with zoom and pan, row and lane packing, critical path), with bars at least 8 px
+  wide, no word in one under 40 px, an axis that counts from the start for a short goal, and under 640 px its table first.
 - **Insights** (`/insights`, `/w/<slug>/insights`, a view of Work): first today and the last 14 days from `overview`
   (running, needs, done today, spend against the caps, the unpriced note, goals and spend per day, and a table of
   workspaces with their 14-day lines), then 7, 30 or 90 days from `insights`; hand-built SVG with the design tokens, no
@@ -1183,22 +1221,22 @@ by code shows its rows (`components/Verifications.tsx`: file, command or tool, p
 output closed unless it failed). The Play form writes `[outcome]` and each step's `verify` (`VerifyRows.tsx`), the
 project form its `verify` commands, and a pack import lists the commands its Plays run.
 
-Wave 1's pieces: while a task's work is queued, offered or running, the Task page says when it was last saved
-(`components/SavedProgress.tsx`, from `attempts[].savepointAt`); a task that holds no runner says "Waiting, no runner in
+While a goal's or a step's work is queued, offered or running, its page or sheet says when it was last saved
+(`components/SavedProgress.tsx`, from `attempts[].savepointAt`: of everything under way, the oldest of the latest); a task that holds no runner says "Waiting, no runner in
 use" and what lets it go on (`components/Waiting.tsx`); a goal with limits shows each with what is used
 (`components/GoalLimits.tsx`, from `task.get.budget`); unknown calls being settled are said in a card
-(`components/UnknownCalls.tsx`, "Unknown" and how each was settled in the Evidence); a checkpoint
+(`components/UnknownCalls.tsx`, from `task.get.unknownCalls`; how each was settled in the Evidence); a checkpoint
 (`components/Checkpoint.tsx`) says why the goal paused and, at a used-up limit, takes what a person adds (money only from
 an admin), and "Did this happen?" (`components/Reconcile.tsx`) shows the call's inputs and the undo hint; the Timeline and
 the attempt table say why an attempt yielded (`attempts[].yield`).
 
 **Proof, progress and retention** (`components/Proof.tsx`, from `task.get.proof`; `Progress.tsx`, from
-`task.get.progress`): above a goal's graph and timeline, whatever is selected, an open goal says where it stands once a run
-has ended, and an ended one shows its proof first: what happened, why trust it and what is open, **Read the whole proof**
+`task.get.progress`): under Progress and in the evidence an open goal says where it stands once a run has ended, and an
+ended one shows its proof first in both: what happened, why trust it and what is open, **Read the whole proof**
 (the Markdown), both files to download, **Print** (the print styles leave the proof alone on the page, light), until when
 it is kept and **Keep the proof** for members. Settings, General holds `[retention]` (`settings/Retention.tsx`) and asks
 before a change that deletes sooner; Health says what the proofs hold; the checkpoint of a full storage takes the MB an
-admin adds. The record shown stays until the newly selected one is read, so the page does not jump.
+admin adds.
 
 **Limits** (`components/Limits.tsx`), under Settings, General and under each agent's form, are closed behind "Limits:
 defaults" (or how many are set) unless a link names one (`?limit=`); each says its value, what is used, where it is set
@@ -1207,7 +1245,7 @@ and, where a file sets it, takes a new one (the defaults and the retry count are
 browser). An attempt's failure may carry `limit` (`{name, value, used, agent?}`), set by the Governor when an engine
 reports `reason = "limit"`, when a retry count stopped it, when a round used all its agent may or all its slices, or when
 the daily cap, the agent's token or spend limit, or a limit of the goal explains a refusal or a timeout; for a failed task
-the Task page shows it with **Raise the limit**, a link to the form. Where a project or a tool may reach any public host a
+its page shows it with **Raise the limit**, a link to the form. Where a project or a tool may reach any public host a
 badge says so; the project and tool forms write `network` with one switch for it (`components/Trust.tsx`), the New
 workspace page takes the first project's hosts (one click for the npm registry), General holds the trust domain for a
 platform administrator, and Health's Add a runner takes the domains of the token and lists each runner's host commands.
@@ -1283,7 +1321,7 @@ platform administrator, and Health's Add a runner takes the domains of the token
   and the real runner on the fixture engine, in the test process (`stack.ts`). It acts as a first-time user: setup link to
   a checked result with its cost; a typed goal, its plan changed and confirmed; an approval approved and one rejected with
   a reason; an agent's prompt edited (pack file to workspace file) and a broken file refused on its line; a workspace made
-  from a pack with its first goal; Files (browse, edit and save a document, a broken `brain.toml` refused, upload with an overwrite confirmation and a size refusal, download, delete; a pack's file listed and a copy edited; selection by box, range and key, copy, move, bulk download and delete, and a dropped file; axe light and dark at 390; Arabic); Work's Scheduled tab (the list in words, the form with its live check and preview, pause and remove); users (invite, accept, sign in, deactivate); sharing (adding a person by email, the private and public switch, the invited person's grouped switcher and a public workspace read only); Home and the Inbox across several workspaces (the five destinations, goals as cards, a call decided in the Inbox, a jump into a task, global goals and search, Insights' workspace table); Home's goal box, project chips, suggested Plays and a card with what is checked, and a viewer's Home without a member's controls; Settings on all workspaces, no jargon before details, and no Compare for a member; the Live view (the runner lane and its slots, the numbers of the flow, a need that pulses, the Village toggle, axe in light, dark and reduced motion); axe on Home, Knowledge and Task (light and dark) and an Arabic right-to-left check; a goal's graph and Team; a failed goal healed; the Timeline and Insights; the Queue tab; saved files shown by type; a pack released and a workspace updated; a superseded goal; every screen in every language, theme and width, 1180×760 included (no sideways or document scroll, no axe violation (contrast in dark), French and Arabic with no English of the interface, Arabic tabs on the right, the record of a task at least 520 px wide or full width). It is not
+  from a pack with its first goal; Files (browse, edit and save a document, a broken `brain.toml` refused, upload with an overwrite confirmation and a size refusal, download, delete; a pack's file listed and a copy edited; selection by box, range and key, copy, move, bulk download and delete, and a dropped file; axe light and dark at 390; Arabic); Work's Scheduled tab (the list in words, the form with its live check and preview, pause and remove); users (invite, accept, sign in, deactivate); sharing (adding a person by email, the private and public switch, the invited person's grouped switcher and a public workspace read only); Home and the Inbox across several workspaces (the five destinations, goals as cards, a call decided in the Inbox, a jump into a task, global goals and search, Insights' workspace table); every decision taken in the Inbox by keyboard and pointer, on a phone as a list and a page, and a viewer told what waits for others; a goal steered, paused, resumed and stopped while it runs; Home's goal box, project chips, suggested Plays and a card with what is checked, and a viewer's Home without a member's controls; Settings on all workspaces, no jargon before details, and no Compare for a member; the Live view (the runner lane and its slots, the numbers of the flow, a need that pulses, the Village toggle, axe in light, dark and reduced motion); axe on Home, Knowledge and Task (light and dark) and an Arabic right-to-left check; a goal's plan, a step's sheet and Team; a failed goal healed; the Timeline and Insights; the Queue tab; saved files shown by type; a pack released and a workspace updated; a superseded goal; every screen in every language, theme and width, 1180×760 included (no sideways or document scroll, no axe violation (contrast in dark), French and Arabic with no English of the interface, Arabic tabs on the right, a goal's reading column between 515 and 760 px with its rail beside it only on the wide screen, and a step's sheet). It is not
   part of `pnpm verify`.
 
 - `tests/unit/mcp.test.ts`: the MCP server against a stub Brain (the tool list and read-only mode with no human gate offered, the request each tool sends, sign-in again when the session ends, a refusal reported with its problems).

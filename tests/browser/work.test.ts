@@ -25,7 +25,7 @@ test("a typed goal gets a plan that the person changes, confirms and sees finish
   await expect(page.getByText("Research", { exact: true }).first()).toBeVisible();
 
   // Change one sub-task: hand "Write" to the editor and say what it is asked.
-  const write = page.getByRole("listitem").filter({ hasText: "After: Research" });
+  const write = page.getByRole("region", { name: "Confirm the plan" }).getByRole("listitem").filter({ hasText: "After: Research" });
   await write.getByRole("combobox", { name: "Agent" }).click();
   await page.getByRole("option", { name: "editor" }).click();
   await expect(write.getByText("editor")).toBeVisible();
@@ -34,14 +34,18 @@ test("a typed goal gets a plan that the person changes, confirms and sees finish
   await write.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Polish", { exact: true }).first()).toBeVisible();
 
+  // What the planner made of the goal stands with it.
+  await expect(page.getByTestId("goal-plan")).toContainText("Research, then write.");
   await page.getByRole("button", { name: "Confirm plan" }).click();
-  await expect(page.getByText("Done, checked by checker").first()).toBeVisible();
+  await expect(page.getByTestId("goal-status")).toContainText("Done and checked. 2 of 2 steps checked.");
   await expect(page.getByRole("heading", { name: "Result" }).first()).toBeVisible();
-  await expect(page.getByText("Written from the facts.").first()).toBeVisible();
+  await expect(page.getByTestId("goal-result")).toContainText("Written from the facts.");
   // It ran as the person changed it: under the new title, by the editor.
-  await expect(page.getByRole("button", { name: /^Polish/u })).toBeVisible();
-  await page.getByRole("button", { name: /^Polish/u }).click();
-  await expect(page.getByText("Agent: editor")).toBeVisible();
+  const polish = page.getByTestId("step").filter({ hasText: "Polish" });
+  await expect(polish).toContainText("by checker");
+  await polish.getByRole("button", { name: /^Polish/u }).click();
+  await expect(page.getByRole("dialog", { name: "Polish" }).getByText("Agent: editor")).toBeVisible();
+  await page.keyboard.press("Escape");
 
   // The goal has ended: its proof stands first on the page, can be read whole and downloaded, and is kept for as long as a person asks.
   const proof = page.getByTestId("proof");
@@ -81,9 +85,64 @@ test("a person reads what done means with the plan, changes it, and sees what th
 
   await page.getByRole("button", { name: "Confirm plan" }).click();
   // The goal is checked as a whole once its task is done: each criterion with what was found, and the file it had to leave.
-  await expect(page.getByText("Done, checked by checker").first()).toBeVisible();
+  await expect(page.getByTestId("goal-status")).toContainText("Done and checked.");
   await expect(page.getByTestId("criterion").getByText("Met", { exact: true })).toHaveCount(3);
   await expect(page.getByTestId("deliverable").getByRole("link", { name: "diagnosis.md" })).toBeVisible();
+  await expect(page.getByTestId("goal-deliverables").getByRole("link", { name: "diagnosis.md" })).toBeVisible();
+  expect(await new AxeBuilder({ page }).analyze().then((result) => result.violations.map((violation) => violation.id))).toEqual([]);
+  // The evidence is grouped by step, the goal's own check among them.
+  await page.getByRole("button", { name: "Evidence" }).click();
+  await expect(page).toHaveURL(/view=evidence/u);
+  await page.getByRole("region", { name: "The goal" }).locator("summary").first().click();
   await expect(page.getByText("Whole goal")).toBeVisible();
   expect(await new AxeBuilder({ page }).analyze().then((result) => result.violations.map((violation) => violation.id))).toEqual([]);
+});
+
+const slow = `title = "Investigate"\n[[step]]\nid = "baseline"\nagent = "worker"\nreview_by = "checker"\ngoal = """Measure.\nFIXTURE @work reply Measured."""\n[[step]]\nid = "database"\nagent = "worker"\nafter = ["baseline"]\ngoal = """Read the queries.\n${"FIXTURE @work sleep 500\n".repeat(90)}FIXTURE @work reply Read."""\n`;
+
+test("a person steers, pauses, resumes and stops a goal that runs: verified work is kept, and the direction reaches the work @phone", async ({ page, stack }) => {
+  test.setTimeout(120_000);
+  const api = await stack.setUp();
+  const workspace = await starter(api);
+  await workspace.connectModel();
+  await workspace.write({ "plays/investigate.toml": slow });
+  const { taskId } = await api.command("task.create", { workspaceId: workspace.id, play: "investigate", inputs: {} });
+  const read = () => api.query("task.get", { workspaceId: workspace.id, taskId });
+  await expect.poll(async () => { const task = await read(); const database = task.subtasks.find((sub) => sub.stepId === "database"); return task.attempts.some((attempt) => attempt.taskId === database?.id && attempt.state === "running"); }, { timeout: 45_000 }).toBe(true);
+  await signIn(page, stack);
+  await openWorkspace(page, "Starter");
+  await page.goto(`${page.url().replace(/\/$/u, "")}/tasks/${taskId}`);
+  const status = page.getByTestId("goal-status");
+  await expect(status).toContainText("Running. 1 of 2 steps checked.");
+  const database = page.getByTestId("step").filter({ hasText: "Database" });
+  await expect(database).toContainText("Working");
+
+  // Steer: what is kept is said before anything is sent.
+  await page.getByRole("button", { name: "Steer" }).click();
+  const steer = page.getByRole("dialog", { name: "Steer this goal" });
+  await expect(steer.getByTestId("steer-preview")).toContainText("1 verified step is kept.");
+  await expect(steer.getByTestId("steer-preview")).toContainText("1 running step saves where it is");
+  expect((await new AxeBuilder({ page }).analyze()).violations.map((violation) => violation.id)).toEqual([]);
+  await steer.getByLabel("Your direction").fill("The network changed yesterday. Concentrate on that.");
+  await steer.getByRole("button", { name: "Send the direction" }).click();
+  await expect(page.getByTestId("goal-activity")).toContainText("The network changed yesterday. Concentrate on that.");
+  await expect(page.getByTestId("goal-activity").getByText("Direction", { exact: true })).toBeVisible();
+  // The running work yields and goes on with it; what was verified is not done again.
+  await expect.poll(async () => (await read()).attempts.filter((attempt) => attempt.yield === "steer").length, { timeout: 30_000 }).toBe(1);
+  await expect.poll(async () => (await read()).attempts.some((attempt) => attempt.state === "running"), { timeout: 30_000 }).toBe(true);
+  expect((await read()).attempts.filter((attempt) => attempt.kind === "work")).toHaveLength(3);
+
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect(status).toContainText("Paused.");
+  await expect(status).toHaveAttribute("data-headline", "paused", { timeout: 30_000 });
+  await expect(database).toContainText("Paused");
+  await page.getByRole("button", { name: "Resume" }).click();
+  await expect(status).toContainText("Running.", { timeout: 30_000 });
+  expect((await new AxeBuilder({ page }).analyze()).violations.map((violation) => violation.id)).toEqual([]);
+
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  const confirm = page.getByRole("dialog");
+  await expect(confirm).toContainText("Finished steps and files are kept.");
+  await confirm.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(status).toContainText("Stopped. 1 of 2 steps checked.");
 });

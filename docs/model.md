@@ -628,7 +628,7 @@ you), `done`, `failed`, `stopped`. A member can try a failed or stopped task aga
 the working copy changed so far, the files in `/out`, and the engine's own session. One is taken
 as turns end (at most once a minute), before and after every call with an effect, after the engine
 compacts its conversation, and once when a session fails or runs out of time; nothing is saved when
-nothing changed. Only the latest save point of an attempt is kept, and the Task page says when
+nothing changed. Only the latest save point of an attempt is kept, and the goal's page says when
 progress was last saved. A saved session holds no model token and no leased secret, is at most
 16 MiB (a longer one is left out) and is never shown or served to anyone. When a task ends, its
 saved sessions and copies of `/out` are dropped.
@@ -774,8 +774,10 @@ evidence arriving first takes the question away.
 
 A task may take days. It holds a runner only while it computes, and its work is cut into pieces that
 follow one another. An attempt may end on purpose, its work unfinished: it **yields**, saving where
-it stands, and the work goes on in a later attempt from that save point. A yield is not a failure:
-it uses no try, heals nothing and is checked by nobody; the Task page says why each one ended.
+it stands, and the work goes on in a later attempt from that save point. Work yields at the end of its
+slice, while it waits for a person or its sub-tasks, when its runner stops, and when a person pauses it
+or gives its goal a direction (see The queue). A yield is not a failure: it uses no try, heals nothing
+and is checked by nobody; the goal's page says why each one ended.
 
 **Waiting holds no runner.** An attempt that asks a person a question (`task.ask`) ends right after
 asking; one that waits for an approval ends after a minute; one that added sub-tasks ends once its
@@ -853,10 +855,10 @@ long, or made that many work attempts, since it started or since its last checkp
 to start is not started: it is `needs you` with the need `checkpoint`, carrying a progress summary
 (work attempts, each slice one of them, hours, money so far, its progress and the latest note). One such checkpoint is open per goal. The
 person chooses **Continue** (the clock restarts), **Change the goal** (the new text is written as a
-note of the goal, and continues) or **Stop** (the goal is stopped). A checkpoint nobody answers in
+direction of the goal, and it continues) or **Stop** (the goal is stopped). A checkpoint nobody answers in
 `checkpoint_timeout` stops the goal, with the reason recorded as a note and on the goal's result.
-The notes of a goal (`task.note`, and Brain's own) are given to every attempt when it starts, so
-they are the progress the agent re-reads after a pause. Every task that comes to need a person, a
+The notes of a goal (`task.note`, and Brain's own) and the directions people gave it are given to every
+attempt when it starts, so they are the progress the agent re-reads after a pause. Every task that comes to need a person, a
 checkpoint included, and every goal that is done or failed is sent to the workspace's `[teams]`
 webhook: one short message with the task's link.
 
@@ -912,7 +914,7 @@ attempts run; waiting, in the queue or for a person, is none of it) and `goal_el
 it started), in `[limits]` of `brain.toml` or in a Play's `[budget]`; where both name one, the
 stricter holds. 0, the default, is no limit. Everything done for the goal counts against it:
 planning, work, retries, sub-tasks, checks, judgements, and the goals that heal one of its tasks.
-A retry, a heal or a changed goal never starts the count again. The Task page shows each limit and
+A retry, a heal or a changed goal never starts the count again. The goal's page shows each limit and
 what is used.
 
 When an attempt is claimed it is given its share: of what is left of each limit, divided over the
@@ -961,7 +963,7 @@ waits in the queue, and the switcher shows when something waits elsewhere.
 |---|---|---|
 | **Home** | `/`, `/w/<address>` | what the person wants to accomplish, Plays worth starting, what waits for them, the goals under way |
 | **Work** | `/work`, `/w/<address>/work` | tabs **Goals**, **Queue** and **Scheduled** |
-| **Inbox** | `/inbox`, `/w/<address>/inbox` | the decisions that wait for the person |
+| **Inbox** | `/inbox`, `/w/<address>/inbox` | the decisions that wait for the person (see The inbox) |
 | **Knowledge** | `/knowledge`, `/w/<address>/knowledge` | tabs **Memory**, **Skills**, **Plays** and, in the admin workspace, **Packs** |
 | **Settings** | `/settings`, `/w/<address>/settings` | parts **General**, **Agents**, **Team**, **Tools**, **Projects**, **People and secrets** (admins), **Health** and **Files** |
 
@@ -972,8 +974,8 @@ requests** as `brain.toml` says. While the workspace has no model, a card that c
 stands in the box's place, and before the first goal the sample goal of the `base` pack is
 offered. Under the box are at most four **suggested** Plays (the ones a person started there
 last, then the workspace's own, then each pack's in the order the workspace lists them, `base`
-last) and **All Plays**, searched. Then, when decisions wait, how many and the way to the
-Inbox, and **ongoing work**: up to six goals as cards, those that wait for a person first, then
+last) and **All Plays**, searched. Then, when decisions wait for the person, how many, the two most
+urgent and the way to the Inbox, and **ongoing work**: up to six goals as cards, those that wait for a person first, then
 those under way, then those that ended in the last two days, each with its state, its chain and
 how many of its steps are checked, its cost, one line (what it is doing, what it needs or what
 came of it) and, when it needs the person, one button. One warning strip appears only when no
@@ -1001,17 +1003,63 @@ the last 14 days: what runs and waits, spend against the daily caps, and each wo
 Inbox, goes to any page or workspace, and finds goals of every workspace by the words of their
 title or text.
 
-A goal's page says **what done means** for it, with what its checks found of each criterion and
-the files it must leave, and takes a change while the goal has not ended; the plan waiting to be
-confirmed shows it with the plan. A check Brain made by code lists what it looked up and ran. While
-the goal runs, its page says where it stands (see Progress); once it has ended, its **proof**
-stands first, with how long it is kept.
-
 A state is always said with an icon and a word. Orange means that something needs the person and
 nothing else; green means verified and nothing else. A screen shows plain words and one main action
 first; how things are done underneath (expressions, file names, digests, engines) is behind
 **Details**, which the browser remembers. When Brain cannot be reached, the app says so, keeps
 showing what it last read and sends nothing; a goal being typed is kept.
+
+### The page of a goal
+
+A goal's page leads with how it stands, not with its drawing. At its head: the title, one sentence
+(its state, how many steps are checked, its cost and time at work), a bar with one segment for each
+step and, for members, **Steer**, **Pause** or **Resume**, **Evidence** and **Stop** (which keeps
+finished steps and files); a goal that failed or was stopped offers **Retry**, and one that is done
+only its evidence. It has four views (`?view=`):
+
+- the **summary**, one reading column: the **proof** first once the goal has ended; **Needs you**,
+  every decision that waits anywhere in the goal, the longest waiting first, taken there (a person
+  who cannot take one reads that it waits for someone else); the **result** and the files it leaves,
+  or why it failed and what looks into that; **What Brain understood**: the goal's words, the
+  planner's summary and the agents it changed to fit their tasks, and **what done means** with what
+  its checks found of each criterion and the files it must leave, changeable while the goal has not
+  ended (a plan waiting to be confirmed shows it with the plan); **Progress**: where it stands (see
+  Progress), what holds it back (the queue's reason, a limit, a call whose outcome is unknown) and
+  the steps in the order they run, each **Checked** (by whom), **Done**, **Skipped**, **Working**
+  (who, at what, since when), **Next**, **Waiting** (for which), **Paused**, **Needs you** or
+  **Failed** (why, with Retry); **Activity**: directions and shared notes, newest first; and
+  **Details**: the version of the files, every attempt and the way to the plan's graph. Beside the
+  column, where the page is wide enough, else under its head: cost, time at work and since the
+  start, the goal's limits, the files and pull requests it leaves, and "Progress saved 2 minutes
+  ago" while work runs;
+- **Evidence**: the proof, then step by step its verdicts, approvals, pull requests, files, calls
+  and runs; a check Brain made by code lists what it looked up and ran;
+- **Plan**: the graph of what waits for what (read from the top on a narrow screen) and, while
+  sub-tasks have not started, the plan to change;
+- **Timeline** (see The timeline and Insights).
+
+A step opens beside the page (`?link=<task>`, the whole screen on a phone) with its decision, its
+result, what it was asked and its evidence; the address of a step opens its goal there.
+
+### The inbox
+
+The **Inbox** is the one list of the decisions that wait for a person: a call to approve, a question
+to answer, a plan to confirm, a result to check, to sign off or to choose among candidates, a
+checkpoint, a call whose outcome only a person can tell ("Did this happen?"), a sub-task that failed,
+and a memory entry an agent proposes. Each person is listed only what they can decide: a viewer, and
+anyone who sees a workspace only because it is public, nothing; a member what tasks need, except a
+change of the workspace's files (`workspace.fix`); an admin that too, and the proposed memory
+entries. What waits for someone else is counted, not listed. What ends within a day comes first (an
+approval that expires, a scheduled checkpoint that stops its goal), then by priority, then what has
+waited longest.
+
+Every decision is taken where it is listed, with everything it needs: the call as it will run, the
+result under check with its files, the plan to change, the candidates, the checkpoint's figures, the
+entry as it will read. A wide screen shows the list and the chosen decision side by side, a phone the
+list and then a page; **J** and **K** move, **Enter** opens, and no single key decides; the address
+names the item (`?item=`), so a link opens it. Once something is decided, the next takes its place.
+The counts of the navigation and the switcher, the Inbox's own title and Home's banner count exactly
+what the Inbox lists.
 
 ## The queue
 
@@ -1058,11 +1106,29 @@ not running yet.
   it is tried again (the soonest 100, and how many more there are).
 - **An estimated start** when at least three attempts of that kind finished recently: the
   median of their durations, spread over the runners' slots. Otherwise none; it is never invented.
-- **Steering**, for members: set a task's priority (`low`, `normal`, `high`), **Run next**, pause
-  and resume a task (a paused task and its sub-tasks are not started; what already runs goes
-  on), stop. For admins: pause and resume the workspace's queue (`[limits] paused` in `brain.toml`:
-  nothing of it starts, what runs goes on). A priority and a pause are recorded as the audit
-  event `task.steered`, not in a table.
+- **Steering**, for members (and member tokens): set a task's priority (`low`, `normal`, `high`),
+  **Run next**, **pause** and resume a task, give a goal a **direction**, stop. For admins: pause and
+  resume the workspace's queue (`[limits] paused` in `brain.toml`: nothing of it starts, what runs
+  goes on). A priority and a pause are recorded as the audit event `task.steered`, a direction as
+  `task.instructed`; neither has a table.
+
+**Pause** holds a task and its sub-tasks: nothing of them starts, and the work that runs is asked to
+yield: it saves where it stands and goes on from there once resumed, with no try used. A paused goal
+is said to be **Paused** wherever it is listed.
+
+**A direction** is words (1 to 4000 characters) a person gives a goal that has not ended, such as
+"the network changed yesterday: concentrate on that". It is written on the goal's shared notes, and
+every later attempt of the goal reads it under "Directions from people (newest wins)", above the
+other notes: where it differs from the goal or an earlier direction, the newest wins. The work that
+runs when it is given is asked to yield and goes on with it, in the same round, from its save point;
+an engine that cannot stop in the middle of a session is ended where it is and its work given back;
+work that ran to its end without having heard it is followed by one more run that has it, and only
+that result is checked. Steps already verified stay done, and the app says how many are kept before
+anything is sent.
+
+The runner hears of a pause or a direction when it next renews its lease, within a quarter of a
+minute. A call that carries out an approval is never ended or repeated for either, nor is a call with
+an effect that is being made cut short; plans, checks and judgements run to their end.
 
 The queue is also shown as a short line on Home, beside its ongoing work ("3 running, 5 waiting"), and as a count beside
 Work in the navigation, for all workspaces or the one chosen. The runners and their slots are a
@@ -1140,7 +1206,7 @@ the two values and asks before a change that forgets sooner; Health shows how mu
 Two pages show work over time. Neither adds a thing to the model: both read what is already
 recorded for every task (attempts, tool calls, approvals, checks, usage).
 
-- **The timeline of a goal**, on the Task page beside the graph (`?view=timeline`). A Gantt of
+- **The timeline of a goal**, the Timeline view of its page (`?view=timeline`). A Gantt of
   every attempt of the goal and its sub-tasks: one row per task, grouped by agent, time across.
   A bar is one attempt, coloured by kind (work, check, judge, plan, act) and marked by state;
   attempts of a later check round or a retry sit after the first on the same row, and
@@ -1149,9 +1215,10 @@ recorded for every task (attempts, tool calls, approvals, checks, usage).
   then decided), a question (asked, then answered) and a check, sign-off, choice or plan
   confirmation; the stretch between is **waiting for a person**. Each tool call is a tick on its attempt. The **critical path**, the chain of tasks
   that sets when the goal can finish (the longest by duration through what each waits for), can be
-  highlighted. Zoom and pan with the buttons, the keyboard or the wheel. Selecting a bar selects
-  its task, exactly as selecting a node of the graph does; hovering or focusing one shows its
-  duration, wait, tokens and cost. A table behind the chart lists the same attempts.
+  highlighted. Zoom and pan with the buttons, the keyboard or the wheel. Selecting a bar opens
+  its step beside the chart, exactly as selecting a node of the graph does; hovering or focusing one shows its
+  duration, wait, tokens and cost. A short goal's axis counts from its start, and the legend names
+  only what is drawn. A table behind the chart lists the same attempts; a phone shows the table first.
 - **Insights**, at `/insights` (every workspace the person sees) and `/w/<address>/insights`,
   over the last 7, 30 or 90 days (days are the person's own days):
   goals started per day (calendar heatmap) and attempts started by weekday and hour (load);

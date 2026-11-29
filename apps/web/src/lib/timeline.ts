@@ -154,6 +154,11 @@ export function buildTimeline(record: Task, now: number): Timeline {
 
 // --- the time axis ---
 
+/** A view no longer than this counts its axis from the goal's start. */
+export const SHORT_SPAN_MS = 600_000;
+/** A time since the start as minutes and seconds, `1:05`; nothing before it. */
+export const elapsedLabel = (ms: number): string => { const seconds = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`; };
+
 /** The part of the time axis in view. */
 export interface View { readonly from: number; readonly to: number }
 const MIN_SPAN_MS = 1000;

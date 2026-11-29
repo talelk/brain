@@ -5,13 +5,16 @@ import { stateLabel } from "../../lib/format";
 import { Icon } from "./Icon";
 
 /** A state is always an icon and a word. Orange means "needs you" and nothing else; green means verified and nothing else. */
-type Shown = TaskState | "verified" | "paused";
-const ICON: Record<Shown, string> = { waiting: "lucide-circle-dashed", ready: "lucide-circle-dot-dashed", running: "lucide-circle-dot", needs_you: "lucide-circle-alert", done: "lucide-circle-check", verified: "lucide-badge-check", failed: "lucide-circle-x", stopped: "lucide-circle-stop", paused: "lucide-circle-pause" };
-const TONE: Record<Shown, string> = { waiting: "text-ink-3", ready: "text-ink-2", running: "text-accent-text", needs_you: "text-needs-text", done: "text-ink", verified: "text-ok", failed: "text-bad", stopped: "text-ink-3", paused: "text-ink-3" };
+type Shown = TaskState | "verified" | "paused" | "others";
+const ICON: Record<Shown, string> = { waiting: "lucide-circle-dashed", ready: "lucide-circle-dot-dashed", running: "lucide-circle-dot", needs_you: "lucide-circle-alert", done: "lucide-circle-check", verified: "lucide-badge-check", failed: "lucide-circle-x", stopped: "lucide-circle-stop", paused: "lucide-circle-pause", others: "lucide-hourglass" };
+const TONE: Record<Shown, string> = { waiting: "text-ink-3", ready: "text-ink-2", running: "text-accent-text", needs_you: "text-needs-text", done: "text-ink", verified: "text-ok", failed: "text-bad", stopped: "text-ink-3", paused: "text-ink-3", others: "text-ink-2" };
 
-export function StateWord(props: { state: TaskState; /** The work passed a check. */ verified?: boolean; /** A person paused it. */ paused?: boolean; class?: string; iconOnlyOnPhone?: boolean }): JSX.Element {
-  const shown = (): Shown => (props.paused && (props.state === "waiting" || props.state === "ready") ? "paused" : props.state === "done" && props.verified ? "verified" : props.state);
-  const word = (): string => { const now = shown(); return now === "verified" || now === "paused" ? t(`state.${now}`) : stateLabel(now); };
+export function StateWord(props: { state: TaskState; /** The work passed a check. */ verified?: boolean; /** A person paused it: said of anything open that does not wait for a person. */ paused?: boolean; /** What waits is not for this person to decide. */ others?: boolean; class?: string; iconOnlyOnPhone?: boolean }): JSX.Element {
+  const shown = (): Shown =>
+    props.state === "needs_you" ? (props.others ? "others" : "needs_you")
+    : props.paused && (props.state === "waiting" || props.state === "ready" || props.state === "running") ? "paused"
+    : props.state === "done" && props.verified ? "verified" : props.state;
+  const word = (): string => { const now = shown(); return now === "verified" || now === "paused" || now === "others" ? t(`state.${now}`) : stateLabel(now); };
   return (
     <span class={`inline-flex items-center gap-1.5 whitespace-nowrap t-text font-medium ${TONE[shown()]} ${props.class ?? ""}`}>
       <Icon name={ICON[shown()]} class={`size-4 ${shown() === "running" ? "working" : ""}`} />

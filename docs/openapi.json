@@ -1212,8 +1212,10 @@
                 "enum": [
                   "approval",
                   "drain",
+                  "pause",
                   "question",
                   "slice",
+                  "steer",
                   "subtasks"
                 ]
               },
@@ -1221,6 +1223,12 @@
                 "type": "null"
               }
             ]
+          },
+          "doing": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QueueAction"
+            }
           }
         },
         "required": [
@@ -2678,6 +2686,9 @@
           },
           "at": {
             "type": "number"
+          },
+          "direction": {
+            "const": true
           }
         },
         "required": [
@@ -3461,6 +3472,9 @@
           },
           "waived": {
             "const": true
+          },
+          "paused": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -3473,6 +3487,7 @@
           "microUsd",
           "needs",
           "parentId",
+          "paused",
           "play",
           "rootId",
           "round",
@@ -5140,6 +5155,9 @@
           },
           "waived": {
             "const": true
+          },
+          "paused": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -5152,6 +5170,7 @@
           "microUsd",
           "needs",
           "parentId",
+          "paused",
           "play",
           "rootId",
           "round",
@@ -5366,6 +5385,25 @@
             "items": {
               "$ref": "#/components/schemas/ToolCall"
             }
+          },
+          "toolCallCount": {
+            "type": "number"
+          },
+          "unknownCalls": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ToolCall"
+            }
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TaskPlan"
+              }
+            ]
           },
           "notes": {
             "type": "array",
@@ -5816,6 +5854,9 @@
           },
           "waived": {
             "const": true
+          },
+          "paused": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -5838,6 +5879,8 @@
           "outcome",
           "output",
           "parentId",
+          "paused",
+          "plan",
           "play",
           "progress",
           "proof",
@@ -5853,7 +5896,9 @@
           "stepId",
           "subtasks",
           "title",
+          "toolCallCount",
           "toolCalls",
+          "unknownCalls",
           "updatedAt",
           "usage",
           "version",
@@ -6177,6 +6222,14 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 100
+          },
+          "view": {
+            "default": "full",
+            "type": "string",
+            "enum": [
+              "summary",
+              "full"
+            ]
           }
         },
         "required": [
@@ -6237,6 +6290,11 @@
           },
           "paused": {
             "type": "boolean"
+          },
+          "instruction": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
           },
           "keep": {
             "type": "boolean"
@@ -6578,6 +6636,24 @@
           "deliverables",
           "uncertainty",
           "waived"
+        ]
+      },
+      "TaskPlan": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string"
+          },
+          "moved": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "moved",
+          "summary"
         ]
       },
       "TaskProof": {
@@ -7066,6 +7142,9 @@
           },
           "waived": {
             "const": true
+          },
+          "paused": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -7077,6 +7156,7 @@
           "microUsd",
           "needs",
           "parentId",
+          "paused",
           "play",
           "rootId",
           "round",

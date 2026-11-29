@@ -25,12 +25,12 @@ const OPEN: readonly TaskState[] = ["waiting", "ready", "running", "needs_you"];
 const SETTLE_MS = 250;
 
 /** One goal: its state, its title with what it needs, its chain of steps, when and what it cost. The row opens it; its checkbox selects it. */
-function Row(props: { task: TaskSummary; slug: string; where: string | undefined; selectable: boolean; selected: boolean; onSelect: (on: boolean) => void }): JSX.Element {
+function Row(props: { task: TaskSummary; slug: string; where: string | undefined; /** The person only reads this workspace: what waits is not theirs to decide. */ others: boolean; selectable: boolean; selected: boolean; onSelect: (on: boolean) => void }): JSX.Element {
   const task = (): TaskSummary => props.task;
   const note = (): JSX.Element | undefined => {
     const need = task().needs;
-    if (need) return <span class="text-needs-text">{needText(need)}</span>;
-    if (task().waitingForYou > 0) return <span class="text-needs-text">{t("link.needsYou")}</span>;
+    if (need) return <span class={props.others ? "" : "text-needs-text"}>{needText(need)}</span>;
+    if (task().waitingForYou > 0) return props.others ? t("state.others") : <span class="text-needs-text">{t("link.needsYou")}</span>;
     if (task().supersededBy) return t("tasks.superseded");
     return task().createdByName ? t("tasks.by", { name: task().createdByName ?? "" }) : (task().play ?? undefined);
   };
@@ -39,11 +39,11 @@ function Row(props: { task: TaskSummary; slug: string; where: string | undefined
       <span class="relative z-10 flex w-5 shrink-0 justify-center">
         <Show when={props.selectable}><Checkbox checked={props.selected} onCheckedChange={(on) => props.onSelect(on === true)} aria-label={t("work.goals.select", { goal: task().title })} /></Show>
       </span>
-      <span class="w-30 shrink-0 max-md:hidden"><StateWord state={shownState(task())} verified={allVerified(task())} /></span>
+      <span class="w-30 shrink-0 max-md:hidden"><StateWord state={shownState(task())} paused={task().paused} others={props.others} verified={allVerified(task())} /></span>
       <span class="min-w-0 flex-1">
         <A href={`/w/${props.slug}/tasks/${task().id}`} class="page-start block truncate t-text font-medium text-ink after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent" dir="auto">{task().title}</A>
         <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 t-meta text-ink-3">
-          <span class="md:hidden"><StateWord state={shownState(task())} verified={allVerified(task())} class="!text-xs" /></span>
+          <span class="md:hidden"><StateWord state={shownState(task())} paused={task().paused} others={props.others} verified={allVerified(task())} class="!text-xs" /></span>
           <Show when={props.where}><span class="truncate">{props.where}</span></Show>
           <Show when={note()}><span class="min-w-0 truncate">{note()}</span></Show>
           <span class="whitespace-nowrap sm:hidden">{ago(task().createdAt)}</span>
@@ -116,7 +116,7 @@ export function Goals(props: { scope: WorkScope }): JSX.Element {
               </div>
               <ul class="divide-y divide-rule" aria-label={t("work.tab.goals")}>
                 <Keyed each={loaded().tasks} by={(task) => task.id}>
-                  {(task) => <Row task={task()} slug={place(task().workspaceId)?.slug ?? ""} where={workspaceId() ? undefined : place(task().workspaceId)?.name} selectable={canStop(task())} selected={selected().has(task().id)} onSelect={(on) => select(task().id, on)} />}
+                  {(task) => <Row task={task()} slug={place(task().workspaceId)?.slug ?? ""} where={workspaceId() ? undefined : place(task().workspaceId)?.name} others={!roleAtLeast(place(task().workspaceId)?.role ?? "viewer", "member")} selectable={canStop(task())} selected={selected().has(task().id)} onSelect={(on) => select(task().id, on)} />}
                 </Keyed>
               </ul>
             </div>

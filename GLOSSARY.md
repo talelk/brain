@@ -116,7 +116,8 @@ _Avoid_: auto-approve, allow-list, autonomy
 a check, a question or a sign-off.
 _Avoid_: attention item, blocked, parked
 
-**Shared notes**: The board of one goal that every agent working on it reads and writes.
+**Shared notes**: The board of one goal that every agent working on it reads and writes, and where a
+person's directions to the goal are written.
 _Avoid_: blackboard (in the product), brief, chat
 
 **Snapshot**: The exact content of a workspace at one commit, addressed by its digest;

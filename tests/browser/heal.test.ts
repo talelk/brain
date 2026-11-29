@@ -19,6 +19,7 @@ test("a failed goal gets an analysis and a proposed fix; the admin approves it a
 
   // The goal failed: the page says why, and a heal task already looks into it. Its fix is shown where the person decides.
   await expect(page.getByRole("heading", { level: 1, name: "Summarise the release notes" })).toBeVisible();
+  const address = page.url();
   const why = page.getByLabel("Looking into it");
   await expect(why.getByText("The planner prompt made every plan crash.")).toBeVisible();
   await expect(why.getByText("The change to the workspace's files")).toBeVisible();
@@ -28,8 +29,10 @@ test("a failed goal gets an analysis and a proposed fix; the admin approves it a
   await goTo(page, "Inbox");
   await expect(page.getByText("A fix is proposed for Summarise the release notes").first()).toBeVisible();
 
-  await page.getByRole("button", { name: "Approve this change and run the task again" }).click();
-  await page.getByRole("link", { name: "Open Summarise the release notes" }).click();
+  await page.getByTestId("inbox-detail").getByRole("button", { name: "Approve this change and run the task again" }).click();
+  // The plan the goal now waits on takes its place in the Inbox.
+  await expect(page.getByTestId("inbox-list").getByRole("button", { name: /Confirm the plan/u })).toBeVisible();
+  await page.goto(address);
 
   // The same goal ran again on the new files and its plan now waits to be confirmed; the analysis stays beside the failure.
   await expect(page.getByText("Confirm the plan").first()).toBeVisible();

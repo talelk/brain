@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { composeTask, resumeNote } from "../../apps/runner/src/task-text";
 import { ECHO_SCRIPT, markerScript, runnerWorld } from "./world";
 
 /** An attempt that ends on purpose, its work unfinished (docs/architecture.md section 8): it saves where it stands and completes `held` with the reason. */
@@ -165,5 +166,56 @@ describe("a runner that is stopping", () => {
     now.abort();
     await running;
     expect(world.gov.completions.has(offer.attemptId)).toBe(false);
+  });
+});
+
+describe("a person's steering", () => {
+  const steps = Array.from({ length: 40 }, (_unused, index) => `FIXTURE sleep 100\nFIXTURE out step-${index}.txt ${index}`).join("\n");
+
+  it("is heard when the lease is renewed: the session ends at its next turn boundary, saved, and says why", async () => {
+    const { gov, runner } = await runnerWorld({ renewEveryMs: 50, savepointEveryMs: 0 });
+    const offer = gov.offer({ task: { goal: `${steps}\nFIXTURE reply done` } });
+    setTimeout(() => { gov.asked = "steer"; }, 400);
+    await runner.runOnce();
+    const done = gov.completions.get(offer.attemptId)!;
+    expect(done).toMatchObject({ outcome: "held", yield: { reason: "steer" } });
+    expect(done.failure).toBeUndefined();
+    expect(done.result).not.toContain("done");
+    expect(sessionOf(gov, offer.attemptId)).not.toContain('"text":"done"');
+    expect(gov.artifacts.some((artifact) => artifact.name === "out/step-0.txt")).toBe(true);
+    expect(gov.artifacts.some((artifact) => artifact.name === "out/step-39.txt")).toBe(false);
+  });
+
+  it("ends the session of an engine with no turn boundary where it is, and lets a call with an effect finish first", async () => {
+    const { gov, runner, stateDir } = await runnerWorld({ renewEveryMs: 50, savepointEveryMs: 0, fixtureFor: ["opencode"] });
+    const offer = gov.offer({ agent: { engines: ["opencode"] }, tools: [gov.tool("deploy.restart", { effect: "privileged", script: `${markerScript(stateDir, "restarted")}`, inputSchema: { type: "object" } })], task: { goal: "FIXTURE tool deploy.restart {}\nFIXTURE sleep 30000\nFIXTURE reply never" } });
+    setTimeout(() => { gov.asked = "pause"; }, 400);
+    const began = Date.now();
+    await runner.runOnce();
+    expect(Date.now() - began).toBeLessThan(10_000);
+    expect(gov.completions.get(offer.attemptId)).toMatchObject({ outcome: "held", yield: { reason: "pause" } });
+    expect(existsSync(join(stateDir, "restarted"))).toBe(true);
+  });
+
+  it("tells the next run what was said, above the shared notes, in a new session and in a reopened one", async () => {
+    const { gov } = await runnerWorld();
+    const said = { directions: [{ author: "kim", text: "Stop at the database.", at: 1 }, { author: "kim", text: "Look at the network.", at: 2 }], notes: [{ author: "dev", text: "The database is fine.", at: 1 }] };
+    const offer = gov.offer({ context: said });
+    for (const text of [composeTask(offer, { out: "/out" }), resumeNote(offer, { out: "/out" }, { changed: [], missing: [] })]) {
+      expect(text).toContain("# Directions from people (newest wins)");
+      expect(text).toContain("- kim: Stop at the database.\n- kim: Look at the network.");
+      expect(text.indexOf("# Directions from people")).toBeLessThan(text.indexOf("# Shared notes"));
+    }
+    expect(composeTask(gov.offer({}), { out: "/out" })).not.toContain("# Directions");
+  });
+
+  it("is never asked of an approved call, which runs to its end", async () => {
+    const { gov, runner, stateDir } = await runnerWorld({ renewEveryMs: 20 });
+    gov.asked = "steer";
+    const offer = gov.offer({ kind: "act", tools: [gov.tool("deploy.restart", { effect: "privileged", script: markerScript(stateDir, "restarted"), inputSchema: { type: "object" } })], act: { callId: "call-1", approvalId: "approval-1", tool: "deploy.restart", input: {}, operationId: `op_${"0".repeat(32)}` } });
+    gov.approvals.set("approval-1", { state: "approved" });
+    await runner.runOnce();
+    expect(gov.completions.get(offer.attemptId)).toMatchObject({ outcome: "succeeded" });
+    expect(existsSync(join(stateDir, "restarted"))).toBe(true);
   });
 });

@@ -112,11 +112,13 @@ function Ongoing(props: { overview: Loaded<Overview>; slug: string | undefined; 
   const workspaces = () => props.overview.data()?.workspaces ?? [];
   const sum = (pick: (workspace: Overview["workspaces"][number]) => number): number => workspaces().reduce((total, workspace) => total + pick(workspace), 0);
   const base = (): string => (props.slug === undefined ? "" : `/w/${props.slug}`);
+  /** The two decisions the Inbox would show first. */
+  const waiting = useQuery("inbox", () => { const here = props.slug === undefined ? undefined : session.workspaces().find((workspace) => workspace.slug === props.slug)?.id; return { ...(here ? { workspaceId: here } : {}), limit: 2 }; });
   return (
     <Ready shape="lines" data={props.overview.data()} error={props.overview.error()} retry={props.overview.refetch}>
       {(loaded) => (
         <div class="flex flex-col gap-4">
-          <NeedsBanner total={sum((workspace) => workspace.needsYou)} tasks={loaded().needsYou} href={hrefOf("inbox", props.slug)} />
+          <NeedsBanner total={sum((workspace) => workspace.needsYou)} items={waiting.data()?.items ?? []} href={hrefOf("inbox", props.slug)} />
           <Show when={loaded().goals.length > 0} fallback={
             // Beside the goal box an empty list says nothing more than the box does.
             <Show when={!props.startsHere}><Empty bordered icon="lucide-list-checks" title={t("home.empty")} description={t("home.empty.text")} action={<Button variant="outline" size="md" route={`${base()}/work`}>{t("home.all")}</Button>} /></Show>

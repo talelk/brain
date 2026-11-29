@@ -8,7 +8,7 @@ import { capProblem } from "../tasks/budget";
 import { continueAfter, settle } from "../tasks/orchestrator";
 import { callOf, isExecuting, markUnknown } from "../tasks/reconcile";
 import { running } from "./running";
-import { insertTask, taskOf, type AttemptRow, type TaskRow } from "../tasks/store";
+import { insertTask, taskOf, type AttemptRow, type TaskRow, writeNote } from "../tasks/store";
 import { assertSameCall, authorizeCall, callRowId, finishCall, openCall, type PullRequestChange } from "../trust/approvals";
 import { getWorkspace, manifestOf, type Committed } from "../workspace/store";
 import { applyFix, commitFix, planFix, WorkspaceChanged, type FixPlan } from "./fix";
@@ -28,7 +28,7 @@ function runNow(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: string, inpu
   const { db } = gov;
   const actor = { kind: "agent" as const, id: attempt.agent, attemptId: attempt.id };
   if (tool === "task.note") {
-    const id = db.prepare("INSERT INTO notes(workspace_id, root_id, author, attempt_id, text, created_at_ms) VALUES (?,?,?,?,?,?)").run(task.workspace_id, task.root_id, attempt.agent, attempt.id, input["text"] as string, gov.clock.nowMs()).lastInsertRowid;
+    const id = writeNote(gov, task, attempt.agent, attempt.id, input["text"] as string);
     return { id: String(id) };
   }
   if (tool === "memory.search") return { results: searchMemory(gov, task.workspace_id, input["query"] as string, (input["limit"] as number | undefined) ?? 5) };

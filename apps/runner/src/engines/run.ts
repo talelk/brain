@@ -129,6 +129,8 @@ async function runSession(request: SessionRequest): Promise<SessionResult> {
     yields?.asked.addEventListener("abort", asked, { once: true });
     if (yields?.asked.aborted) asked();
     yields?.forced.addEventListener("abort", forced, { once: true });
+    // Forced while the session was starting.
+    if (yields?.forced.aborted) forced();
     for await (const event of engine.events(session.signal)) {
       switch (event.kind) {
         case "text": if (event.channel === "assistant") text += event.text; emit(event); break;

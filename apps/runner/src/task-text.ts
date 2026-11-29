@@ -139,7 +139,8 @@ export function resumeNote(offer: JobOffer, paths: AttemptPaths, restored: Resto
     "This session was reopened from where it was last saved: it was interrupted, or something happened since. Go on with the same task.",
     `${paths.work && offer.projects.length > 0 ? `The working copy (${paths.work}) and ${paths.out}` : paths.out} hold what was saved. The files may be ahead of what you remember (look at \`git status\` in a project before you edit it), and the last things you did may be missing from this session: check the record below before you repeat anything. ${DO_NOT_REPEAT}`,
     ...(findings.length > 0 ? [`# Findings so far\n${findings.map((finding, index) => `${index + 1}. ${finding}`).join("\n")}`] : []),
-    // What may be new since the session was saved: what done means, results of the tasks this one waits for, the shared board and the answers.
+    // What may be new since the session was saved: directions, what done means, results of the tasks this one waits for, the shared board and the answers.
+    ...(offer.context.directions.length > 0 ? [directed(offer.context.directions)] : []),
     ...(means ? [means] : []),
     ...(offer.context.results.length > 0 ? [waitedFor(offer.context.results)] : []),
     ...(offer.context.notes.length > 0 ? [board(offer.context.notes)] : []),
@@ -151,6 +152,9 @@ export function resumeNote(offer: JobOffer, paths: AttemptPaths, restored: Resto
 
 const waitedFor = (results: JobOffer["context"]["results"]): string => `# Results of the tasks this one waits for\n${results.map((entry) => `## ${entry.title} (task ${entry.taskId})\n${cut(entry.result, RESULT_CHARS)}`).join("\n\n")}`;
 const board = (notes: JobOffer["context"]["notes"]): string => `# Shared notes\n${notes.map((note) => `- ${note.author}: ${note.text}`).join("\n")}`;
+/** What people said to the goal after it started (docs/model.md, "The queue"): it stands over the goal's own words, the newest over all. */
+const directed = (directions: JobOffer["context"]["directions"]): string =>
+  `# Directions from people (newest wins)\nPeople said this to the goal after it started, oldest first. Follow it: where it differs from the goal or from an earlier direction, the newer one wins. Keep what is done and still holds, and stop doing what they say to stop.\n${directions.map((entry) => `- ${entry.author}: ${entry.text.replace(/\n/gu, "\n  ")}`).join("\n")}`;
 const answered = (answers: JobOffer["context"]["answers"]): string => `# Answers to earlier questions\n${answers.map((entry) => `- Question: ${entry.question}\n  Answer (${entry.by}): ${entry.answer}`).join("\n")}`;
 
 export function composeTask(offer: JobOffer, paths: AttemptPaths, patches: ReadonlyMap<string, ReviewPatch> = new Map(), files?: ReadonlyMap<string, ReviewPatch>, restored?: Restored): string {
@@ -158,6 +162,7 @@ export function composeTask(offer: JobOffer, paths: AttemptPaths, patches: Reado
   const parts: string[] = [`[${kind} attempt, round ${task.round}]`, `# Goal\n${task.title}\n\n${task.goal}`];
   const means = context.outcome ? doneMeans(offer, context.outcome) : undefined;
   if (means) parts.push(means);
+  if (context.directions.length > 0) parts.push(directed(context.directions));
   if (task.findings.length > 0) parts.push(`# Findings of earlier rounds\nThis is round ${task.round}. Earlier checks of this task found the following; each point must be dealt with.\n${task.findings.map((finding, index) => `${index + 1}. ${finding}`).join("\n")}`);
   if (context.results.length > 0) parts.push(waitedFor(context.results));
   if (context.notes.length > 0) parts.push(board(context.notes));

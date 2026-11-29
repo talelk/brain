@@ -66,7 +66,7 @@ describe("roles", () => {
         checked += 1;
       }
     }
-    expect(checked).toBe(Object.keys(commands).length + Object.keys(queries).length - 25);
+    expect(checked).toBe(Object.keys(commands).length + Object.keys(queries).length - 26);
   });
 
   it("a viewer reads the workspace and cannot write a file", async () => {
@@ -105,7 +105,7 @@ describe("roles", () => {
     expect((await outsider.query("me", {})).workspaces.map((workspace) => workspace.id)).toEqual([otherWorkspaceId]);
     const reads: Array<[QueryType, object]> = [
       ["workspace.get", { workspaceId }], ["workspace.files", { workspaceId }], ["file.read", { workspaceId, path: "brain.toml" }], ["secrets.list", { workspaceId }], ["members.list", { workspaceId }],
-      ["today", { workspaceId }], ["tasks.list", { workspaceId }], ["approvals.list", { workspaceId }], ["usage.summary", { workspaceId }], ["memory.list", { workspaceId }], ["health", { workspaceId }],
+      ["inbox", { workspaceId }], ["tasks.list", { workspaceId }], ["approvals.list", { workspaceId }], ["usage.summary", { workspaceId }], ["memory.list", { workspaceId }], ["health", { workspaceId }],
     ];
     for (const [type, input] of reads) await expect(outsider.query(type, input as never), type).rejects.toMatchObject({ code: "NOT_FOUND", message: "Workspace not found" });
     // The same answer as for a workspace that does not exist.

@@ -24,7 +24,7 @@ export function ProgressNote(props: { task: Task }): JSX.Element {
   return (
     <Show when={ran() && props.task.progress}>
       {(progress) => (
-        <section class="mb-4 rounded-card border border-rule bg-sheet px-4 py-3" aria-label={t("progress.title")} data-testid="progress">
+        <section class="rounded-card border border-rule bg-sheet px-4 py-3" aria-label={t("progress.title")} data-testid="progress">
           <p class="mb-1 t-text font-semibold text-ink-2" title={t("progress.help")}>{t("progress.title")}</p>
           <ul class="flex flex-wrap gap-x-5 gap-y-1"><For each={lines(progress())}>{(line) => <li class="t-text text-ink tabular-nums">{line}</li>}</For></ul>
         </section>

@@ -5,11 +5,14 @@ export interface Placed { readonly id: string; readonly col: number; readonly x:
 export interface Layout { readonly placed: ReadonlyMap<string, Placed>; readonly order: readonly Placed[]; readonly width: number; readonly height: number }
 
 export const NODE_W = 216;
-export const COL_GAP = 44;
+const COL_GAP = 44;
 const ROW_GAP = 14;
 
-/** Columns by the longest way in (a link that would close a loop is ignored), rows by the average row of what feeds a box, boxes centred in their column. */
-export function layout(boxes: readonly Box[], links: readonly Link[]): Layout {
+/**
+ * Columns by the longest way in (a link that would close a loop is ignored), rows by the average row of what feeds a box, boxes centred in
+ * their column. `down` turns the drawing for a narrow place: each column is a row, read from the top.
+ */
+export function layout(boxes: readonly Box[], links: readonly Link[], down = false): Layout {
   const ids = new Set(boxes.map((box) => box.id));
   const into = new Map<string, string[]>();
   for (const link of links) if (ids.has(link.from) && ids.has(link.to) && link.from !== link.to) into.set(link.to, [...(into.get(link.to) ?? []), link.from]);
@@ -38,6 +41,7 @@ export function layout(boxes: readonly Box[], links: readonly Link[]): Layout {
     }
     column.forEach((box, row) => { rows.set(box.id, row); });
   });
+  if (down) return topDown(sorted);
   const heights = sorted.map((column) => column.reduce((sum, box) => sum + box.h, 0) + Math.max(0, column.length - 1) * ROW_GAP);
   const height = Math.max(0, ...heights);
   const placed = new Map<string, Placed>();
@@ -54,8 +58,33 @@ export function layout(boxes: readonly Box[], links: readonly Link[]): Layout {
   return { placed, order, width: Math.max(1, sorted.length) * NODE_W + Math.max(0, sorted.length - 1) * COL_GAP, height };
 }
 
-/** The curve from one box to a box in another column: out of the side facing it, into the side facing this one. */
-export function curve(from: Placed, to: Placed): string {
+/** The columns as rows from the top, each centred: the same order, a width a phone can hold. */
+function topDown(columns: readonly (readonly Box[])[]): Layout {
+  const across = (count: number): number => count * NODE_W + Math.max(0, count - 1) * ROW_GAP;
+  const width = across(Math.max(1, ...columns.map((column) => column.length)));
+  const placed = new Map<string, Placed>();
+  const order: Placed[] = [];
+  let y = 0;
+  columns.forEach((column, col) => {
+    column.forEach((box, at) => {
+      const spot: Placed = { id: box.id, col, x: (width - across(column.length)) / 2 + at * (NODE_W + ROW_GAP), y, h: box.h };
+      placed.set(box.id, spot);
+      order.push(spot);
+    });
+    y += Math.max(0, ...column.map((box) => box.h)) + (col < columns.length - 1 ? COL_GAP : 0);
+  });
+  return { placed, order, width, height: y };
+}
+
+/** The curve from one box to a box in another column: out of the side facing it, into the side facing this one. Drawn `down`, out of its foot into the other's head. */
+export function curve(from: Placed, to: Placed, down = false): string {
+  if (down) {
+    const x1 = from.x + NODE_W / 2;
+    const x2 = to.x + NODE_W / 2;
+    const y1 = from.y + from.h;
+    const pull = Math.max(16, (to.y - y1) / 2);
+    return `M${x1},${y1} C${x1},${y1 + pull} ${x2},${to.y - pull} ${x2},${to.y}`;
+  }
   const y1 = from.y + from.h / 2;
   const y2 = to.y + to.h / 2;
   const sign = to.col >= from.col ? 1 : -1;

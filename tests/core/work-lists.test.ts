@@ -66,7 +66,7 @@ describe("tasks.list", () => {
     const chain = (await member.query("tasks.list", { workspaceId: mine, rootsOnly: true, limit: 1 })).tasks[0];
     expect(chain).toMatchObject({ id: taskId, links: ["verified", "done", "needs_you", "waiting"] });
     // Home's lists carry the same chains, and a sub-task has none.
-    expect((await member.query("today", { workspaceId: mine })).recent.find((task) => task.title === "Third")?.links).toEqual(["verified"]);
+    expect((await member.query("tasks.list", { workspaceId: mine, rootsOnly: true })).tasks.find((task) => task.title === "Third")?.links).toEqual(["verified"]);
     expect((await member.query("tasks.list", { workspaceId: mine, parentId: taskId })).tasks.every((task) => task.links === undefined)).toBe(true);
   });
 

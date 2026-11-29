@@ -45,6 +45,7 @@ function hangs(checks: readonly Check[], approvals: readonly Approval[]): Hang[]
 function phrase(task: TaskSummary, record: Task, shown: TaskState): string {
   const agent = task.agent ?? "";
   if (task.state === "needs_you" && task.needs) return needText(task.needs);
+  if (task.paused && (task.state === "waiting" || task.state === "ready" || task.state === "running")) return t("state.paused");
   if (shown === "needs_you") return t("link.needsYou");
   if (task.state === "done") {
     const last = record.checks.filter((check) => check.taskId === task.id).at(-1);
@@ -57,6 +58,8 @@ function phrase(task: TaskSummary, record: Task, shown: TaskState): string {
 }
 
 
+/** A pane narrower than this holds two boxes at most beside each other: the plan is drawn from the top. */
+const NARROW = 560;
 const HANG_H = 17;
 /** A check or approval line takes a second line when its words are long: the box is as tall as what hangs under it. */
 const hangHeight = (hang: Hang): number => (hang.text.length > 27 ? 2 * HANG_H - 2 : HANG_H);
@@ -80,16 +83,18 @@ export function TaskGraph(props: { record: Task; order?: readonly string[]; sele
     const from = sub.parentId === props.record.id && waits.length > 0 ? waits : [...parent, ...waits];
     return [...new Set(from)].map((id) => ({ from: id, to: sub.id }));
   }));
-  const shape = createMemo(() => layout(tasks().map((task) => ({ id: task.id, h: nodeHeight(mine(task.id)) })), links()));
+  /** A graph wider than its pane scrolls sideways, with a fade where more lies beyond; "fit" shrinks it to the pane instead. */
+  const [pane, setPane] = createSignal(0);
+  /** In a narrow place the plan is read from the top, so that it fits the width. */
+  const down = (): boolean => pane() > 0 && pane() < NARROW;
+  const shape = createMemo(() => layout(tasks().map((task) => ({ id: task.id, h: nodeHeight(mine(task.id)) })), links(), down()));
   const byId = (id: string): TaskSummary => tasks().find((task) => task.id === id) as TaskSummary;
   let scroller: HTMLDivElement | undefined;
   /** The selected node is brought into view inside the graph, which scrolls sideways when it is wider than its pane. */
   createEffect(on(() => [props.selected, shape().width], () => queueMicrotask(() => scroller?.querySelector<HTMLElement>('[data-selected="true"]')?.scrollIntoView({ inline: "center", block: "nearest" }))));
-  /** A graph wider than its pane scrolls sideways, with a fade where more lies beyond; "fit" shrinks it to the pane instead. */
-  const [pane, setPane] = createSignal(0);
   // A graph only a little wider than its pane is fitted at first, so a person never meets a half-cut card; the button still decides after that.
   const [chosen, setFit] = createSignal<boolean | undefined>(undefined);
-  const fit = (): boolean => chosen() ?? (pane() > 0 && shape().width + 8 > pane() && (pane() - 8) / shape().width >= 0.7);
+  const fit = (): boolean => chosen() ?? (pane() > 0 && shape().width + 8 > pane() && (pane() - 8) / shape().width >= (down() ? 0.6 : 0.7));
   const [more, setMore] = createSignal({ start: false, end: false });
   const wider = (): boolean => pane() > 0 && shape().width + 8 > pane();
   const scale = (): number => (fit() && wider() ? Math.max(0.2, (pane() - 8) / shape().width) : 1);
@@ -121,7 +126,7 @@ export function TaskGraph(props: { record: Task; order?: readonly string[]; sele
               const from = (): Placed | undefined => shape().placed.get(link.from);
               const to = (): Placed | undefined => shape().placed.get(link.to);
               const kind = (): string => (touches(link) ? "active" : byId(link.from).state === "done" ? "solid" : "quiet");
-              return <Show when={from() && to()}><path class={`edge edge-${kind()}`} d={curve(from() as Placed, to() as Placed)} marker-end={`url(#graph-arrow-${kind()})`} /></Show>;
+              return <Show when={from() && to()}><path class={`edge edge-${kind()}`} d={curve(from() as Placed, to() as Placed, down())} marker-end={`url(#graph-arrow-${kind()})`} /></Show>;
             }}
           </For>
         </svg>
@@ -136,7 +141,7 @@ export function TaskGraph(props: { record: Task; order?: readonly string[]; sele
               return (
                 <li class="gnode" data-state={state()} data-selected={selected()} style={{ "inset-inline-start": `${spot.x}px`, top: `${spot.y}px`, width: `${NODE_W}px`, height: `${spot.h}px` }}>
                   <button type="button" class="gnode-main" aria-current={selected() ? "true" : undefined} onClick={() => props.onSelect(task().id)}>
-                    <span class="gnode-top"><Mark state={state()} verified={isGoal() ? recordVerified(props.record) : isVerified(props.record.checks, task())} /><span class="gnode-title"><bdi>{isGoal() ? t("graph.goal") : titleOf(task())}</bdi></span></span>
+                    <span class="gnode-top"><Mark state={state()} verified={isGoal() ? recordVerified(props.record) : isVerified(props.record.checks, task())} /><span class="gnode-title" dir="auto">{isGoal() ? t("graph.goal") : titleOf(task())}</span></span>
                     <span class="gnode-line t-meta text-ink-2">
                       <Show when={task().agent}><span class="gnode-agent"><bdi>{task().agent}</bdi></span></Show>
                       <Show when={task().round > 1}><span class="gnode-round"><span class="lucide-repeat" aria-hidden="true" />{t("graph.round", { round: task().round })}</span></Show>

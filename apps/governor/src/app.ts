@@ -23,6 +23,7 @@ import { registerGithub } from "./integrations/github";
 import { registerOutbox } from "./integrations/outbox";
 import { registerMemory } from "./memory/memory";
 import { registerTasks } from "./tasks/handlers";
+import { registerInbox } from "./tasks/inbox";
 import { reconcileAtStart } from "./tasks/startup";
 import { registerInsights } from "./tasks/insights";
 import { registerOverview } from "./tasks/overview";
@@ -242,7 +243,7 @@ export async function createGovernor(options: GovernorOptions): Promise<Governor
   });
 
   // Each module registers its commands, queries, routes and timers here, before the web app's catch-all route below.
-  for (const register of [registerAuth, registerUsers, registerTokens, registerWorkspace, registerPacks, registerTrust, registerUsage, registerApprovals, registerRetention, registerMemory, registerTriggers, registerTasks, registerOverview, registerInsights, registerRunners, registerAttempts, registerGateway, registerGithub, registerOutbox, registerHealth, registerLookups]) register(governor);
+  for (const register of [registerAuth, registerUsers, registerTokens, registerWorkspace, registerPacks, registerTrust, registerUsage, registerApprovals, registerRetention, registerMemory, registerTriggers, registerTasks, registerInbox, registerOverview, registerInsights, registerRunners, registerAttempts, registerGateway, registerGithub, registerOutbox, registerHealth, registerLookups]) register(governor);
   governor.every(15 * 60_000, () => void checkpoint(gov));
 
   ensureAuditKey(gov);

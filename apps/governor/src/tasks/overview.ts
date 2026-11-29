@@ -7,10 +7,10 @@ import { auditProblem, modelHealth } from "../health/health";
 import { listRunners } from "../attempts/runners";
 import { updatesOf } from "../workspace/packs";
 import { approvalsWhere } from "../trust/approvals";
+import { waitingIn } from "./inbox";
 import { COST, capOf, hasUnpricedModel, spentToday } from "../trust/usage";
 import { activeManifest } from "../workspace/store";
 import { linksOf, summaries } from "./handlers";
-import { steerOf } from "./queue";
 import { json, utcDay } from "./store";
 
 /** The Overview (docs/architecture.md section 10): what every workspace the caller belongs to is doing, in one answer. */
@@ -84,7 +84,6 @@ function homeGoals(db: Db, ids: readonly string[], now: number): OverviewGoal[] 
   // What came back: the goal's own result, else that of the task of it that finished last.
   const results = first(rows<{ root: string; result: string }>(db, `SELECT root_id AS root, result FROM tasks WHERE root_id ${inChosen} AND result IS NOT NULL AND result != '' ORDER BY id = root_id DESC, finished_at_ms DESC, rowid DESC`, done));
   const failures = first(rows<{ root: string; failure_json: string }>(db, `SELECT t.root_id AS root, a.failure_json FROM tasks t JOIN attempts a ON a.task_id = t.id WHERE t.root_id ${inChosen} AND t.state='failed' AND a.failure_json IS NOT NULL ORDER BY a.finished_at_ms DESC, a.rowid DESC`, failed));
-  const steer = new Map();
   return chosen.flatMap((id): OverviewGoal[] => {
     const task = summary.get(id);
     if (!task) return [];
@@ -101,7 +100,7 @@ function homeGoals(db: Db, ids: readonly string[], now: number): OverviewGoal[] 
       why ? { kind: "failure", text: firstLine((json<AttemptFailure>(why.failure_json) as AttemptFailure).detail) } : null;
     return [{
       taskId: id, workspaceId: task.workspaceId, title: task.title, state,
-      paused: (state === "waiting" || state === "ready" || state === "running") && steerOf(db, { id, parent_id: null }, steer).paused,
+      paused: task.paused,
       steps: { total: chain.length, done: chain.filter((link) => link === "done" || link === "verified").length, verified: chain.filter((link) => link === "verified").length },
       links: chain, ...(task.waived ? { waived: true as const } : {}), doing, microUsd: task.microUsd, updatedAt: task.updatedAt,
     }];
@@ -130,7 +129,10 @@ export function registerOverview({ gov }: Governor): void {
       return out;
     };
 
-    const waiting = new Map(rows<{ workspace_id: string; n: number }>(db, `SELECT workspace_id, COUNT(*) AS n FROM tasks WHERE workspace_id ${inMine} AND state='needs_you' GROUP BY workspace_id`, ...ids).map((row) => [row.workspace_id, row.n]));
+    // What the caller can decide, as the inbox counts it.
+    const { mine: waiting } = waitingIn(gov, mine, now);
+    const decisions = new Map<string, number>();
+    for (const one of waiting) decisions.set(one.workspaceId, (decisions.get(one.workspaceId) ?? 0) + 1);
     // The goals Today lists as running: started, and no task under them waits for a person.
     const running = new Map(rows<{ workspace_id: string; n: number }>(db, `SELECT t.workspace_id, COUNT(*) AS n FROM tasks t WHERE t.workspace_id ${inMine} AND t.parent_id IS NULL AND t.state IN ('waiting','ready','running')
       AND NOT EXISTS (SELECT 1 FROM tasks x WHERE x.root_id = t.id AND x.state='needs_you') GROUP BY t.workspace_id`, ...ids).map((row) => [row.workspace_id, row.n]));
@@ -153,7 +155,7 @@ export function registerOverview({ gov }: Governor): void {
       const series = days.map((day): OverviewDay => ({ day, done: done.get(day) ?? 0, microUsd: cost.get(day) ?? 0 }));
       const manifest = activeManifest(gov, workspace.id);
       return {
-        id: workspace.id, slug: workspace.slug, name: workspace.name, role: workspace.role, visibility: workspace.visibility, platform: workspace.platform, updates: updatesOf(gov, manifest).length, viaPublic: workspace.viaPublic, projects: manifest.projects.map((project) => project.name), needsYou: workspace.viaPublic ? 0 : (waiting.get(workspace.id) ?? 0), running: running.get(workspace.id) ?? 0,
+        id: workspace.id, slug: workspace.slug, name: workspace.name, role: workspace.role, visibility: workspace.visibility, platform: workspace.platform, updates: updatesOf(gov, manifest).length, viaPublic: workspace.viaPublic, projects: manifest.projects.map((project) => project.name), needsYou: decisions.get(workspace.id) ?? 0, running: running.get(workspace.id) ?? 0,
         doneToday: done.get(today) ?? 0, failedToday,
         lastHour: { done: (hour.get(workspace.id) ?? []).find((row) => row.state === "done")?.n ?? 0, failed: (hour.get(workspace.id) ?? []).find((row) => row.state === "failed")?.n ?? 0 },
         attemptsRunning: (attemptCounts.get(workspace.id) ?? []).filter((row) => row.state !== "queued").reduce((sum, row) => sum + row.n, 0), attemptsWaiting: (attemptCounts.get(workspace.id) ?? []).find((row) => row.state === "queued")?.n ?? 0, spend: { todayMicroUsd: spentToday(gov, workspace.id), capMicroUsd: capOf(manifest), unpriced: hasUnpricedModel(gov, workspace.id, manifest) }, lastActivityAt: last.get(workspace.id) ?? null, days: series,
@@ -164,7 +166,9 @@ export function registerOverview({ gov }: Governor): void {
 
     // A call waits for an approval only while its task is `needs_you`, so the waiting tasks are the whole list.
     const actionable = ids.filter((id) => !named.get(id)?.viaPublic);
-    const waitingTasks = summaries(db, `t.workspace_id IN (${marks(actionable)}) AND t.state='needs_you' ORDER BY t.updated_at_ms DESC, t.rowid DESC LIMIT ?`, ...actionable, NEEDS_LIMIT);
+    const first = waiting.filter((one) => one.kind !== "memory").slice(0, NEEDS_LIMIT).map((one) => one.taskId as string);
+    const found = new Map(summaries(db, "t.id IN (SELECT value FROM json_each(?))", JSON.stringify(first)).map((task) => [task.id, task]));
+    const waitingTasks = first.flatMap((id) => found.get(id) ?? []);
     const approvals = new Map<string, Approval>(approvalsWhere(db, `a.state='pending' AND a.task_id IN (${marks(waitingTasks)})`, ...waitingTasks.map((task) => task.id)).map((approval) => [approval.id, approval]));
     const needsYou = waitingTasks.map((task): OverviewNeed => ({ ...task, ...place(task), approval: task.needs?.kind === "approval" ? (approvals.get(task.needs.approvalId) ?? null) : null }));
 

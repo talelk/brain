@@ -43,6 +43,8 @@ export class FakeGovernor {
   readonly secrets: Record<string, string> = {};
   /** While set, no event can be delivered. */
   eventsDown = false;
+  /** What a person's steering asks of the attempts that renew. */
+  asked: "steer" | "pause" | undefined;
   /** Attempts the next heartbeat tells the runner to stop. */
   stop: string[] = [];
   /** Attempts whose fence has moved: every request about them answers LEASE_LOST. */
@@ -80,7 +82,7 @@ export class FakeGovernor {
     const offer: JobOffer = {
       attemptId: `attempt-${++this.attempts}`, fence: 1, kind: "work", workspaceId: "ws1", offerExpiresAt: Date.now() + 60_000, snapshotDigest: sha256Digest(new Uint8Array(Buffer.from("snapshot"))),
       task: { id: "task-1", title: "The task", goal: "Do the thing.", round: 1, findings: [], ...task },
-      context: { results: [], notes: [], answers: [], catalog: { agents: [], tools: [], plays: [] }, ...context },
+      context: { results: [], notes: [], directions: [], answers: [], catalog: { agents: [], tools: [], plays: [] }, ...context },
       agent: { name: "worker", promptDigest: this.blob(prompt).digest, engines: ["fixture"], native: "none", modelInCommands: false, limits: { turns: 20, tokens: 200_000, spendMicroUsd: 0 }, tools: tools.map((tool) => tool.name), ...agent },
       skills: [], tools, projects: [], inheritedStates: [], model: { gatewayUrl: `${this.url}/model/v1`, routes: [{ provider: "openai-compatible", route: "main", contextTokens: 200_000, compactAt: 0.7 }] },
       ...rest,
@@ -155,7 +157,7 @@ export class FakeGovernor {
     const lease = { leaseExpiresAt: Date.now() + 60_000, stop: false };
     switch (action) {
       case "ack": this.acks.set(attemptId, json<{ engine: string }>().engine); return answer(200, { ...lease, lastSeq: Math.max(0, ...(this.events.get(attemptId) ?? []).map((event) => event.seq)) });
-      case "renew": return answer(200, lease);
+      case "renew": return answer(200, { ...lease, ...(this.asked ? { yield: this.asked } : {}) });
       case "events": {
         if (this.eventsDown) return answer(500, { error: { code: "INTERNAL", message: "no" } });
         const { events } = json<{ events: AttemptEvent[] }>();

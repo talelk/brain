@@ -68,21 +68,24 @@ test("Home, Work and the Inbox span several workspaces: five destinations, globa
   await expect(page.getByRole("heading", { level: 1, name: "Inbox" })).toBeVisible();
 
   // One list for every workspace, each row naming its workspace and the action asked.
-  const needs = page.getByRole("list", { name: "Needs you" });
+  const needs = page.getByTestId("inbox-list");
   await expect(needs.getByRole("listitem")).toHaveCount(2);
   await expect(needs.getByRole("listitem").filter({ hasText: "Shop" })).toContainText("Approve a call");
   await expect(needs.getByRole("listitem").filter({ hasText: "Billing" })).toContainText("deploy.restart");
 
-  // Decide one in place: the row is open, shows exactly the call, and approving it removes it from the list.
-  const shop = needs.getByRole("listitem").filter({ hasText: "Shop" });
-  await expect(shop.getByText("web-1").first()).toBeVisible();
-  await shop.getByRole("button", { name: "Approve this call" }).click();
+  // Decide one beside the list: it shows exactly the call, and approving it moves on to the next.
+  await needs.getByRole("button", { name: /Shop/u }).click();
+  const detail = page.getByTestId("inbox-detail");
+  await expect(detail.getByText("web-1").first()).toBeVisible();
+  await detail.getByRole("button", { name: "Approve this call" }).click();
   await expect(needs.getByRole("listitem")).toHaveCount(1);
+  await expect(needs.getByRole("button", { name: /Billing/u })).toHaveAttribute("aria-current", "true");
 
-  // Jump into the other one's task.
-  await needs.getByRole("link", { name: /^Open Restart a container/u }).click();
+  // Jump into the other one's goal, where the step that asks is open beside it.
+  await detail.getByRole("link", { name: "Open the objective" }).click();
   await expect(page).toHaveURL(/\/w\/billing\/tasks\//u);
-  await expect(page.getByText("Approve a call").first()).toBeVisible();
+  await expect(page.getByRole("dialog").getByText("Approve a call").first()).toBeVisible();
+  await page.keyboard.press("Escape");
 
   // Stop it from Work, now of Billing alone: selected, confirmed, and it is stopped.
   await goTo(page, "Work");

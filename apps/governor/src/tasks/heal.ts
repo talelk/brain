@@ -4,7 +4,7 @@ import { append, SYSTEM } from "../events";
 import { currentText } from "../tools/fix";
 import { outcomeSaid } from "../tools/schema";
 import { activeManifest, getWorkspace } from "../workspace/store";
-import { insertTask, taskOf, utcDay, type TaskRow } from "./store";
+import { insertTask, taskOf, utcDay, type TaskRow, NOTE_FROM_BRAIN, writeNote } from "./store";
 
 /**
  * Healing (docs/model.md, "When a task fails"): a task that failed all its attempts gets one goal, run by `workspace-healer`, that finds why and proposes a fix.
@@ -22,8 +22,8 @@ const TOTAL_MAX = 40_000;
 /** What is written on the failed task's goal when no heal task is started, so a person knows why. */
 function note(gov: Gov, failed: TaskRow, text: string): void {
   // The same words once: a task that fails again for the same reason does not write them again.
-  if (gov.db.prepare("SELECT 1 FROM notes WHERE root_id=? AND author='Brain' AND text=?").get(failed.root_id, text)) return;
-  gov.db.prepare("INSERT INTO notes(workspace_id, root_id, author, attempt_id, text, created_at_ms) VALUES (?,?,?,?,?,?)").run(failed.workspace_id, failed.root_id, "Brain", null, text, gov.clock.nowMs());
+  if (gov.db.prepare("SELECT 1 FROM notes WHERE root_id=? AND author=? AND text=?").get(failed.root_id, NOTE_FROM_BRAIN, text)) return;
+  writeNote(gov, failed, NOTE_FROM_BRAIN, null, text);
   append(gov.db, { type: "task.noted", workspaceId: failed.workspace_id, subject: `task:${failed.id}`, payload: { rootId: failed.root_id, author: "Brain" }, actor: SYSTEM });
 }
 

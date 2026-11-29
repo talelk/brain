@@ -153,6 +153,9 @@ export function sweepAttempts(gov: Gov): void {
   }
 }
 
+/** What a person's steering asks of an attempt, for the answer that gives or keeps its lease. */
+const askedOf = (attempt: AttemptRow): { yield?: "steer" | "pause" } => { const asked = payloadOf(attempt).asked; return asked ? { yield: asked } : {}; };
+
 /** The first queued attempt, in the order of `dispatchOrder` (tasks/queue.ts), that nothing holds back (`blockOf`) and the runner has what it needs for. */
 function claim(gov: Gov, runnerId: string): AttemptRow | undefined {
   const { db } = gov;
@@ -167,7 +170,8 @@ function claim(gov: Gov, runnerId: string): AttemptRow | undefined {
     if (!agent || missing(gov, activeManifest(gov, attempt.workspace_id), manifest, attempt, runner) !== null || blockOf(gov, entry, at) !== null) continue;
     // What it may use is fixed here, in the transaction that gives it away: two claims never give away the same remainder.
     const { allowance, reserveMicroUsd } = allowanceFor(gov, attempt, manifest, goalOf(gov, task, at.now, at.goals));
-    db.prepare("UPDATE attempts SET state='offered', runner_id=?, fence=fence+1, offer_expires_at_ms=?, payload_json=json_set(payload_json, '$.allowance', json(?)) WHERE id=?").run(runnerId, now + OFFER_FOR_MS, JSON.stringify(allowance), attempt.id);
+    // What was asked of an earlier offer is moot: this one is built with every direction given until now.
+    db.prepare("UPDATE attempts SET state='offered', runner_id=?, fence=fence+1, offer_expires_at_ms=?, payload_json=json_remove(json_set(payload_json, '$.allowance', json(?)), '$.asked') WHERE id=?").run(runnerId, now + OFFER_FOR_MS, JSON.stringify(allowance), attempt.id);
     reserveUsage(gov, attempt, agent.model ?? modelsOf(gov, attempt.workspace_id, manifest).models[0]?.name ?? null, reserveMicroUsd);
     db.prepare("UPDATE tasks SET started_at_ms=COALESCE(started_at_ms, ?) WHERE id=?").run(now, task.id);
     if (attempt.kind === "work" && task.state === "ready") setState(gov, task, "running");
@@ -209,7 +213,7 @@ export function registerAttempts(governor: Governor): void {
     const leaseExpiresAt = gov.clock.nowMs() + LEASE_MS;
     db.prepare("UPDATE attempts SET state='running', engine=?, lease_expires_at_ms=?, offer_expires_at_ms=NULL, started_at_ms=COALESCE(started_at_ms, ?), payload_json=CASE WHEN json_type(payload_json, '$.run') IS NULL OR json_type(payload_json, '$.run.startedAt') IS NOT NULL THEN payload_json ELSE json_set(payload_json, '$.run.startedAt', ?) END WHERE id=?").run(input.engine, leaseExpiresAt, gov.clock.nowMs(), gov.clock.nowMs(), attempt.id);
     markChanged(db, attempt.workspace_id);
-    return c.json({ leaseExpiresAt, stop: false, lastSeq: lastSeq(gov, attempt.id) } satisfies AckResponse);
+    return c.json({ leaseExpiresAt, stop: false, ...askedOf(attempt), lastSeq: lastSeq(gov, attempt.id) } satisfies AckResponse);
   });
 
   app.post(RUNNER_ROUTES.renew, async (c) => {
@@ -220,7 +224,7 @@ export function registerAttempts(governor: Governor): void {
     if (attempt.state !== "running") throw new BrainError("CONFLICT", "Acknowledge the offer first");
     const leaseExpiresAt = gov.clock.nowMs() + LEASE_MS;
     db.prepare("UPDATE attempts SET lease_expires_at_ms=? WHERE id=?").run(leaseExpiresAt, attempt.id);
-    return c.json({ leaseExpiresAt, stop: false } satisfies LeaseResponse);
+    return c.json({ leaseExpiresAt, stop: false, ...askedOf(attempt) } satisfies LeaseResponse);
   });
 
   app.post(RUNNER_ROUTES.events, async (c) => {
