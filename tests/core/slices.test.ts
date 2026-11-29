@@ -257,12 +257,23 @@ describe("slices", () => {
     await member.command("task.stop", { workspaceId, taskId });
   });
 
-  it(`are at most ${MAX_SLICES} in a round`, async () => {
-    const unbounded = (await makeWorkspace(harness, "Endless", { agents: { dev: { uncapped: true } }, plays: { dev: play("dev", "dev") }, brain: '[[model]]\nname = "main"\nprovider = "openai-compatible"\nurl = "https://model.example/v1"\nmodel = "fixture"\ninput_usd_per_mtok = 1\noutput_usd_per_mtok = 1\n' })).workspaceId;
+  it(`are at most ${MAX_SLICES} in a round, also when the last one left a call unknown`, async () => {
+    const unbounded = (await makeWorkspace(harness, "Endless", { agents: { dev: { uncapped: true, tools: ["deploy.restart"] } }, tools: { "deploy.restart": restart }, plays: { dev: play("dev", "dev") }, brain: '[[model]]\nname = "main"\nprovider = "openai-compatible"\nurl = "https://model.example/v1"\nmodel = "fixture"\ninput_usd_per_mtok = 1\noutput_usd_per_mtok = 1\n' })).workspaceId;
     const taskId = (await harness.admin.command("task.create", { workspaceId: unbounded, play: "dev" })).taskId;
-    for (let n = 0; n < MAX_SLICES; n += 1) await slice(await claim(), true);
-    const task = await getTask(harness.admin, unbounded, step(await getTask(harness.admin, unbounded, taskId), "work").id);
+    for (let n = 1; n < MAX_SLICES; n += 1) await slice(await claim(), true);
+    const last = await claim();
+    const callId = `${last.attemptId}-f${last.fence}-call-1`;
+    await driver.fetch(`/runner/v1/attempts/${last.attemptId}/events`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fence: last.fence, events: [
+      { kind: "tool.call", callId, tool: "deploy.restart", effect: "privileged", input: { container: "web" }, seq: 1, at: 1 }, { kind: "tool.result", callId, outcome: "unknown", output: { error: "no answer" }, seq: 2, at: 2 },
+    ] }) });
+    await slice(last, true);
+    const current = async (): Promise<Task> => getTask(harness.admin, unbounded, step(await getTask(harness.admin, unbounded, taskId), "work").id);
+    const asked = await current();
+    expect(asked).toMatchObject({ state: "needs_you", needs: { kind: "reconcile" } });
+    await harness.admin.command("task.check", { workspaceId: unbounded, taskId: asked.id, pass: true, findings: "" });
+    const task = await current();
     expect(task.state).toBe("failed");
+    expect(task.attempts.filter((attempt) => attempt.kind === "work")).toHaveLength(MAX_SLICES);
     expect(task.attempts.at(-1)?.failure?.limit).toEqual({ name: "slices", value: MAX_SLICES, used: MAX_SLICES });
     expect(await driver.claim().then((offer) => offer?.agent.name ?? null)).not.toBe("dev");
   }, 30_000);

@@ -8,7 +8,7 @@ import { manifestOf } from "../workspace/store";
 import { budgetNeed, capProblem, waitsForBudget, type Hit } from "./budget";
 import { expireCheckpoints, holdBudgets, holdForCheckpoint } from "./checkpoint";
 import { closeHealed, healFailed } from "./heal";
-import { judgeSlice, roundSpent } from "./slices";
+import { judgeSlice, roundSpent, slicesSpent } from "./slices";
 import { closeSuperseded } from "./superseded";
 import { afterCheck, missingMemory, blockedReason, claimedFiles, unkeptClaim, afterPersonCheck, afterWork, checkerOf, doers, groupOutcome, promote, readJudgement, readPlan, readVerdict, passes, renderGoal, recoveryOf, ANSWER_TRIES, SKIPPED, type RecoveryHistory, type WorkFacts, type WorkState } from "./decide";
 import { advanceReconcile, endCalls, openCalls, resolveUnknown, settledBy } from "./reconcile";
@@ -168,8 +168,9 @@ function cutByGoal(gov: Gov, attempt: AttemptRow, hit: Hit): void {
  * Fails a task because a limit of its agent, or of its slices, is used up before its work came to an end; the limit is kept on the attempt.
  * A call left unknown is settled first.
  */
-function spend(gov: Gov, task: TaskRow, attempt: AttemptRow, limit: LimitHit, detail: string): void {
+function spend(gov: Gov, task: TaskRow, attempt: AttemptRow, limit: LimitHit): void {
   if (advanceReconcile(gov, task)) return;
+  const detail = limit.name === "slices" ? `The work was cut into ${limit.value} slices and had not come to an end.` : `The agent ${attempt.agent} used all it may use in this round before its work was done.`;
   const failure: AttemptFailure = { reason: "limit", detail, infrastructure: false, limit };
   gov.db.prepare("UPDATE attempts SET failure_json=? WHERE id=?").run(JSON.stringify(failure), attempt.id);
   setState(gov, task, "failed", { result: detail });
@@ -257,8 +258,8 @@ function afterWorkEnded(gov: Gov, task: TaskRow): void {
   else if (decision.next === "subtasks") setState(gov, task, "waiting");
   else if (decision.next === "again") {
     // Work that goes on has what is left of its agent's limits for the round; with nothing left it ends here.
-    const spent = latest.filter((attempt) => attempt.state === "held").map((attempt) => ({ attempt, limit: roundSpent(gov, task, attempt) })).find((one) => one.limit !== null);
-    if (spent) spend(gov, task, spent.attempt, spent.limit!, `The agent ${spent.attempt.agent} used all it may use in this round before its work was done.`);
+    const spent = latest.filter((attempt) => attempt.state === "held").map((attempt) => ({ attempt, limit: roundSpent(gov, task, attempt) ?? slicesSpent(gov, attempt) })).find((one) => one.limit !== null);
+    if (spent) spend(gov, task, spent.attempt, spent.limit!);
     else setState(gov, task, "ready");
   }
   else if (decision.next === "failed") giveUp(gov, task, latest.find((attempt) => attempt.state === "failed") as AttemptRow | undefined, decision.detail);
@@ -394,7 +395,7 @@ export function attemptEnded(gov: Gov, attemptId: string): void {
       const slice = yielded === "slice" ? judgeSlice(gov, task, attempt) : null;
       // An approved call is never repeated on its own: whether it happened is settled apart (tasks/reconcile.ts).
       if (slice?.next === "stalled") needsPerson(gov, task, { kind: "checkpoint", reason: "stalled", summary: slice.summary, until: null });
-      else if (slice?.next === "capped") spend(gov, task, attempt, slice.limit, `The work was cut into ${slice.limit.value} slices and had not come to an end.`);
+      else if (slice?.next === "capped") spend(gov, task, attempt, slice.limit);
       else if (failure && recover(gov, task, attempt, failure)) { /* it goes on */ }
       else if (attempt.kind === "work" || attempt.kind === "act") afterWorkEnded(gov, task);
       else if (attempt.kind === "check") afterCheckEnded(gov, task, attempt);

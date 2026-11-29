@@ -35,6 +35,14 @@ function callsOf(db: Db, attemptId: string): Set<string> {
   return calls;
 }
 
+const sliceLimit = (used: number): LimitHit => ({ name: "slices", value: MAX_SLICES, used });
+/** The cap on the slices of a round, when the one that has just ended was the last it allows; null for any other attempt. */
+export function slicesSpent(gov: Gov, attempt: AttemptRow): LimitHit | null {
+  if (payloadOf(attempt).yield?.reason !== "slice") return null;
+  const { count } = slices(gov.db, attempt);
+  return count >= MAX_SLICES ? sliceLimit(count) : null;
+}
+
 /**
  * What follows a slice that has just ended, noting on it whether it moved the work on: `stalled` when neither it nor the slice before did
  * (since a person last let the goal continue), `capped` when the round has been cut as often as it may; null when the work goes on.
@@ -45,7 +53,7 @@ export function judgeSlice(gov: Gov, task: TaskRow, attempt: AttemptRow): { next
   const earlier = before ? callsOf(db, before.id) : new Set<string>();
   const progress = payloadOf(attempt).yield?.changed === true || [...callsOf(db, attempt.id)].some((call) => !earlier.has(call));
   db.prepare("UPDATE attempts SET payload_json=json_set(payload_json, '$.progress', json(?)) WHERE id=?").run(String(progress), attempt.id);
-  if (count >= MAX_SLICES) return { next: "capped", limit: { name: "slices", value: MAX_SLICES, used: count } };
+  if (count >= MAX_SLICES) return { next: "capped", limit: sliceLimit(count) };
   if (progress || !before || payloadOf(before).progress !== false) return null;
   const root = taskOf(db, task.root_id);
   if (before.created_at_ms < sinceOf(gov, root).at) return null;
