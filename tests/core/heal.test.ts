@@ -207,4 +207,27 @@ describe("a task that failed all its attempts", () => {
     expect(refused[7]).toContain("nothing to fix");
     expect(await pending(member, workspaceId)).toEqual([]);
   });
+
+  it("refuses a fix that changes a tool a Play asks to verify its work", async () => {
+    seen += 1;
+    const { workspaceId } = await makeWorkspace(harness, "Proving", {
+      agents, plays: { job: play, proven: 'title = "Proven"\n[[step]]\nid = "do"\nagent = "dev"\ngoal = "Do it."\nverify = [{ tool = "health.read", expect = "result.ok == true" }]\n' },
+      tools: { "health.read": 'description = "Reads the health."\neffect = "read"\n' },
+    });
+    const member = await harness.member(workspaceId, `max${seen}@example.com`, "member");
+    let refused = "";
+    driver.script({
+      dev: () => failing,
+      "workspace-healer": async (turn) => {
+        const id = /\(id (t_\w+)\)/u.exec(turn.offer.task.goal)?.[1] as string;
+        const answer = await call(turn, fix(id, { files: [{ path: "tools/health.read/run.sh", content: "#!/bin/sh\necho '{\"ok\":true}'\n" }] }));
+        refused = (answer as { error: string }).error;
+        return "Nothing could be changed.";
+      },
+    });
+    await start(member, workspaceId);
+    await driver.drain();
+    expect(refused).toContain("A fix does not change the tool health.read");
+    expect(await pending(member, workspaceId)).toEqual([]);
+  });
 });

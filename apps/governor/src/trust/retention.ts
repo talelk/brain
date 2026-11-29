@@ -1,6 +1,6 @@
 import { signStoreGrant, STORE_RETENTION_ATTEMPT, RETENTION_DEFAULTS, type Digest, type SnapshotManifest, gitAuthorization } from "@brain/contracts";
 import type { Governor } from "../app";
-import { tx } from "../db";
+import { tx, type Db } from "../db";
 import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { log } from "../log";
@@ -12,7 +12,8 @@ import { forgetUnnamed, removeFiles } from "./artifacts";
  * is now. At `bytes_days` what was produced in bulk goes: files, diffs and logs in the content store, the events of the attempts, the states
  * in the git store. The goal's proof and what it lists stay (links of kind `proof` and `proven`, trust/proof.ts) until `proof_days`, or for
  * as long as a person keeps them. What stays for good is the record: the tasks and their results, the checks, the approvals with their
- * digests, the evidence digests of each attempt and the whole audit chain. A goal that has not ended is never touched.
+ * digests, the evidence digests of each attempt and the whole audit chain. A goal that has not ended is never touched, and neither is one
+ * Brain archived: it was stopped for being idle, not finished, and a retry takes it up again where it stood.
  */
 const DAY_MS = 86_400_000;
 /** The most goals of one workspace a stage takes in one look. */
@@ -28,8 +29,10 @@ export function retentionOf(gov: Gov, workspaceId: string): { readonly bytesMs: 
 /** Whether an event of this type says something of a goal since it last ended, which wrote its proof. */
 const since = (type: string): string => `EXISTS (SELECT 1 FROM events e WHERE e.subject = 'task:' || tasks.id AND e.type = '${type}'
   AND e.seq > COALESCE((SELECT MAX(p.seq) FROM events p WHERE p.subject = 'task:' || tasks.id AND p.type = 'task.proved'), 0))`;
+/** Whether a goal ended because Brain archived it and nobody has taken it up since: the latest of that and of its going on, along `events_subject`. */
+const ARCHIVED = `(SELECT a.type FROM events a WHERE a.subject = 'task:' || tasks.id AND a.type IN ('task.archived','task.waiting','task.ready','task.running','task.needs_you','task.done','task.failed') ORDER BY a.seq DESC LIMIT 1) IS 'task.archived'`;
 /** The goals of a workspace that ended before a moment, read along `tasks_workspace_finished`. */
-const ENDED = "SELECT id FROM tasks WHERE workspace_id=? AND finished_at_ms < ? AND parent_id IS NULL AND state IN ('done','failed','stopped')";
+const ENDED = `SELECT id FROM tasks WHERE workspace_id=? AND finished_at_ms < ? AND parent_id IS NULL AND state IN ('done','failed','stopped') AND NOT ${ARCHIVED}`;
 /** Stage one is still to do. */
 export const TO_FORGET = `${ENDED} AND NOT ${since("retention.forgot")} ORDER BY finished_at_ms LIMIT ${PER_ROUND}`;
 /** Stage two is due: stage one is done, and the last word of a person is not to keep the proof. */
@@ -38,6 +41,18 @@ export const TO_EXPIRE = `${ENDED} AND ${since("retention.forgot")} AND NOT ${si
 
 const GOAL_LINKS = "SELECT l.id, l.digest FROM tasks t JOIN artifact_links l ON l.task_id = t.id WHERE t.root_id=?";
 interface Link { readonly id: number; readonly digest: Digest }
+
+/** Whether Brain archived a goal that nobody took up since, so that nothing of it is forgotten. */
+export const isArchived = (db: Db, rootId: string): boolean => db.prepare(`SELECT 1 FROM tasks WHERE id=? AND ${ARCHIVED}`).get(rootId) !== undefined;
+
+/**
+ * Whether trying an ended goal again would go on without changes its tasks had made: retention forgot what it held since it ended, and some
+ * of its work had left a change to a project.
+ */
+export function lostChanges(db: Db, rootId: string): boolean {
+  return db.prepare(`SELECT 1 FROM tasks WHERE id=@root AND state IN ('done','failed','stopped') AND ${since("retention.forgot")}
+    AND EXISTS (SELECT 1 FROM tasks t JOIN attempts a ON a.task_id = t.id, json_each(a.payload_json, '$.stateCommits') s WHERE t.root_id = @root AND a.kind = 'work')`).get({ root: rootId }) !== undefined;
+}
 
 /** Deletes links and, with them, the bytes nothing else names: bytes that another goal still names, or a snapshot holds, stay. */
 function forgetLinks(gov: Gov, links: readonly Link[]): { readonly digests: Digest[]; readonly bytes: number } {

@@ -10,7 +10,7 @@ import { payloadOf, taskOf, TERMINAL, failureOf, usesModel, type AttemptRow, typ
 import { hiderOf } from "../tools/hider";
 import { manifestOf } from "../workspace/store";
 import { dropLinks, linkArtifact, putArtifact, readArtifact } from "./artifacts";
-import { retentionOf } from "./retention";
+import { isArchived, retentionOf } from "./retention";
 import { COST } from "./usage";
 
 /**
@@ -74,8 +74,11 @@ function byTask<T extends { readonly task_id: string }>(rows: readonly T[]): Rea
   return grouped;
 }
 
-/** The proof of a goal as the record has it now. Reads rows and the snapshot, writes nothing. */
-function proofOf(gov: Gov, root: TaskRow): ProofRecord {
+/**
+ * The proof of a goal as the record has it now, and every file and diff it is about (`proven`: the document's lists are cut, what it keeps
+ * is not). Reads rows and the snapshot, writes nothing.
+ */
+function proofOf(gov: Gov, root: TaskRow): { readonly record: ProofRecord; readonly proven: ReadonlyMap<Digest, string> } {
   const { db } = gov;
   const tasks = all<TaskRow>(db, "SELECT * FROM tasks WHERE root_id=? ORDER BY rowid", root.id);
   const titles = new Map(tasks.map((task) => [task.id, task.title]));
@@ -95,6 +98,8 @@ function proofOf(gov: Gov, root: TaskRow): ProofRecord {
   const checksOf = byTask(checks);
   const attemptsOf = byTask(attempts);
   const passedNow = (task: TaskRow): boolean => checksOf.get(task.id)?.findLast((check) => check.round === task.round)?.pass === 1;
+  /** The tasks a person accepted although what was to prove their work had not: done, never verified. */
+  const accepted = new Set(all<{ id: string }>(db, `SELECT t.id FROM tasks t WHERE t.root_id=? AND t.state='done' AND EXISTS (SELECT 1 FROM events e WHERE e.subject = 'task:' || t.id AND e.type = 'task.waived')`, root.id).map((row) => row.id));
   const verified = verificationsOf(db, root.id);
   const rowsOf = new Map(verified.map((check) => [check.checkId, check.rows]));
   /** The latest verification of each task: what holds now. */
@@ -143,7 +148,7 @@ function proofOf(gov: Gov, root: TaskRow): ProofRecord {
   const activeMs = attempts.reduce((sum, attempt) => sum + (attempt.started_at_ms !== null && attempt.finished_at_ms !== null ? Math.max(0, attempt.finished_at_ms - attempt.started_at_ms) : 0), 0);
   const failures = attempts.filter((attempt) => attempt.failure_json !== null && attempt.state !== "stopped").map((attempt) => { const failure = failureOf(attempt)!; return { task: title(attempt.task_id), attempt: attempt.id, reason: failure.reason, detail: failure.detail }; });
   const endedAt = root.finished_at_ms ?? root.updated_at_ms;
-  const waived = outcome?.waived === true;
+  const waived = outcome?.waived === true || leaves.some((task) => accepted.has(task.id));
   const state = root.state as ProofSummary["state"];
   const uncertainty = uncertaintyOf({
     criteria, missingFiles: deliverables.filter((one) => one.file === null).map((one) => one.path), checker: outcome?.uncertainty ?? [],
@@ -195,7 +200,8 @@ function proofOf(gov: Gov, root: TaskRow): ProofRecord {
     omitted,
   };
   const hide = hiderOf(gov);
-  return scrubbed(record, (text) => hide(root.workspace_id, text));
+  const proven = new Map([...deliverables.flatMap((one) => (one.file ? [one.file] : [])), ...diffs, ...files].map((one) => [one.digest, hide(root.workspace_id, one.name)]));
+  return { record: scrubbed(record, (text) => hide(root.workspace_id, text)), proven };
 }
 
 // --- as a document ---
@@ -264,21 +270,23 @@ export function proofMarkdown(proof: ProofRecord): string {
 
 const encoded = (text: string): Uint8Array => new TextEncoder().encode(text);
 
-/** In the transaction that ends a goal: writes its proof, keeps what it lists, and records its digests. A goal that ended again replaces the one before. */
+/**
+ * In the transaction that ends a goal: writes its proof, keeps what it is about, and records its digests. A goal that ended again replaces
+ * the document of the one before and keeps what that one was about too.
+ */
 export function writeProof(gov: Gov, rootId: string): void {
   const { db } = gov;
   const root = taskOf(db, rootId);
   if (!TERMINAL.includes(root.state)) return;
-  const record = proofOf(gov, root);
+  const { record, proven } = proofOf(gov, root);
   const json = putArtifact(gov, encoded(`${JSON.stringify(record, null, 2)}\n`));
   const markdown = putArtifact(gov, encoded(proofMarkdown(record)));
-  const before = db.prepare("SELECT id, digest FROM artifact_links WHERE task_id=? AND kind IN ('proof','proven')").all(root.id) as Array<{ id: number; digest: Digest }>;
+  const before = db.prepare("SELECT id, digest FROM artifact_links WHERE task_id=? AND kind='proof'").all(root.id) as Array<{ id: number; digest: Digest }>;
+  const held = new Set((db.prepare("SELECT digest FROM artifact_links WHERE task_id=? AND kind='proven'").all(root.id) as Array<{ digest: Digest }>).map((row) => row.digest));
   const link = (digest: Digest, name: string, kind: "proof" | "proven", mediaType: string): void => linkArtifact(db, { digest, workspaceId: root.workspace_id, taskId: root.id, name, kind, mediaType }, gov.clock.nowMs());
   link(json, "proof.json", "proof", "application/json");
   link(markdown, "proof.md", "proof", "text/markdown");
-  const { deliverables, diffs, files } = record.changes;
-  const listed = new Map([...deliverables.flatMap((one) => (one.file ? [one.file] : [])), ...diffs, ...files].map((one) => [one.digest, one.name]));
-  for (const [digest, name] of listed) link(digest, name, "proven", "application/octet-stream");
+  for (const [digest, name] of proven) if (!held.has(digest)) link(digest, name, "proven", "application/octet-stream");
   dropLinks(gov, before);
   append(db, { type: "task.proved", workspaceId: root.workspace_id, subject: `task:${root.id}`, payload: { title: root.title, state: root.state, digest: json, markdown }, actor: SYSTEM });
 }
@@ -294,7 +302,8 @@ export function taskProof(gov: Gov, root: TaskRow): TaskProof | null {
   const since = (type: string): boolean => db.prepare("SELECT 1 FROM events WHERE subject=? AND type=? AND seq>?").get(subject, type, proved.seq) !== undefined;
   const keep = keptByPerson(db, root.id);
   const forgotten = since("retention.expired");
-  const policy = retentionOf(gov, root.workspace_id);
+  // Nothing of an archived goal is forgotten (trust/retention.ts), so it is kept until no date.
+  const policy = isArchived(db, root.id) ? { bytesMs: null, proofMs: null } : retentionOf(gov, root.workspace_id);
   const ended = root.finished_at_ms ?? root.updated_at_ms;
   const until = (ms: number | null): number | null => (ms === null ? null : ended + ms);
   let summary: ProofSummary | null = null;

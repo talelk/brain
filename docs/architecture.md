@@ -388,8 +388,10 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   reported failing, and records one check by `brain` (`by_kind agent`, `attempt_id` the checked work attempt) with the
   rows named in the `task.checked` event (`checkId`, `verification`, `verifyAttempt`); what each printed stays in the
   verifying attempt's output, from which `task.get` fills `checks[].verification`. A failure ends the round without a
-  reviewer (the same findings twice, compared exactly, ask a person); a pass is the check unless the step names
-  `review_by`, whose `check` attempt is given the rows (`payload.verification`). Such an attempt calls no model
+  reviewer (the same findings twice, compared exactly, ask a person); a pass is the check only of a step with its own
+  `verify` and no `review_by` (or of a judged candidate with no `review_by`), else the reviewer's `check` attempt is
+  given the rows (`payload.verification`). A person's pass over a round whose latest Brain check failed, or whose
+  verification did not run, appends `task.waived` on that task (`unverified`, `orchestrator.ts`). Such an attempt calls no model
   (`usesModel`, `tasks/store.ts`): the queue holds it for no budget and no cap, `unready` asks only for the projects'
   credentials, and `missing` for an engine of the agent and `native-tools` when it runs a command, and what its tools need.
 - **The check of a goal** (`checkGoal`). When every sub-task of a goal is done and its outcome has criteria or
@@ -402,7 +404,8 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   on the goal with `payload.followUp`, given the done sub-tasks' results and the findings, whose tasks also wait for
   every sub-task there is; `confirm_plans` applies. A follow-up that fails or cannot be used, a goal out of rounds, the
   same findings twice, no planner or no checker leave the goal `needs_you` (`check`), never `failed`. A person's pass
-  is final and, where a check of the round had failed, appends `task.waived {checkId, criteria, deliverables}`; their
+  is final and, where the latest check had failed, or a goal check was queued and none passed, appends
+  `task.waived {checkId, criteria, deliverables}`; their
   findings queue another follow-up plan.
 - The orchestrator runs after every change and on a timer. For each workspace it makes `ready` every `waiting` task
   whose prerequisites are `done` and whose `when` holds (a task whose `when` is false is `done` with result `skipped`),
@@ -483,8 +486,9 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   when the bulk and the proof are kept; the file listing shows them as `out/<goal>/proof.{json,md}`.
 - **Storage** (`tasks/storage.ts`). Before an upload is stored, the goal's bytes (the sizes of the distinct digests linked
   to its tasks) plus a new one are compared with `goal_storage_mb` plus the `task.budget_raised {storageMb}` of the goal.
-  An upload past it appends `task.storage_refused {used, bytes, limit}` once and answers `STORAGE_LIMIT`; the refusal holds
-  until a later raise or Continue, or a larger limit in the file. `holdStorage` and `holdForCheckpoint` put a task of a
+  An upload past it answers `STORAGE_LIMIT` and, when it is larger than any file refused and not yet answered, appends
+  `task.storage_refused {used, bytes, limit}`; the goal is held until there is room for the largest of them, a later raise
+  or Continue, and one let go for want of nothing any more appends `task.storage_freed`. `holdStorage` and `holdForCheckpoint` put a task of a
   held goal into `needs_you` (`budget`, `storage`), and `blockOf` answers `goal-budget` with `limit: "storage"`.
   `task.checkpoint` with `raise.storageMb` (admin) must make room for what was refused.
 - **Archiving** (`tasks/archive.ts`, hourly). The open roots of each active workspace older than `archive_after_days`
@@ -532,8 +536,8 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   page holds the newest matches. With no `workspaceId` it lists every active workspace the caller sees (a token: its own),
   reading the newest of each along `tasks_workspace_created` and summing up only the rows it answers; it checks the caller
   itself (no session: UNAUTHENTICATED; a workspace they do not see: NOT_FOUND). Each goal it lists carries `links`, its chain: one per task of it with no sub-task, the task's state or
-  `verified` (done, and the last check of its round passed). A task summary and an overview goal carry `waived` for a
-  done goal with a `task.waived` event (read along `events_subject`): the web app shows it done, never verified
+  `verified` (done, the last check of its round passed, and nothing of it waived). A task summary and an overview goal
+  carry `waived` for a done task or goal with a `task.waived` event (read along `events_subject`): the web app shows it done, never verified
   (`lib/progress.ts`, `lib/verified.ts`). Its `state` filter counts a goal with a waiting sub-task as `needs_you`, not `running`. A goal started from a Play is titled by the Play and the start of its first text input
   (`Fix an issue: The login page shows…`); a goal a person typed is titled by its first line.
 - **Recovery** (`recoveryOf` in `tasks/decide.ts`, the one table; docs/model.md, "Recovering from a failure"). A runner
@@ -821,7 +825,8 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   checks the paths (`brain.toml`, `agents/`, `tools/`, `plays/`, `memory/`, `docs/`), that the folder would still be valid
   and that nothing of `FIX_LOCKED` (`contracts/src/files.ts`: `approvals`, `github`, `git`, `teams`, `webhook`,
   `platform`, `models`, `projects`, `visibility`, `runner_domain`, and under `limits` the goal limits, `max_subtasks` and
-  `max_depth`) changed, nor the `[budget]`, `[outcome]` or steps' `verify` of any Play; the tool's description names each. It stores the change as a unified diff whose
+  `max_depth`) changed, nor the `[budget]`, `[outcome]` or steps' `verify` of any Play, nor the definition or a file of a tool such a `verify`
+  asks; the tool's description names each. It stores the change as a unified diff whose
   digest is the approval's `patchDigest`; the subject's `baseCommit` is the workspace's commit. A standing approval never
   covers it, only an admin decides it, and it is refused when the workspace's commit is no longer `baseCommit`. When it is
   approved the Governor commits (as `file.write` does, the message ending with the failed task's id), activates the
@@ -988,10 +993,13 @@ still runs ends that run first.
   stage one, `bytes_days` after a goal ended, asks the store to forget the goal's refs (`DELETE /<workspace>/_goals/<goal>`
   with a token made for `retention`; the store then collects what nothing holds), and then, in one transaction, deletes the
   events of the goal's attempts and the links and stored bytes (those nothing else names) that its proof does not hold
-  (kinds `proof` and `proven` and the `proven` digests stay), clears the attempts' diff and appends `retention.forgot`. If
+  (kinds `proof` and `proven` and the `proven` digests stay; `proven` links every file and diff, those the document's lists
+  leave out too, and a goal proved again keeps the earlier ones), clears the attempts' diff and appends `retention.forgot`. If
   the store cannot be reached the goal is left whole and tried again. Stage two, `proof_days` after (never before stage
   one), unless the latest `task.kept` says keep, drops the rest and appends `retention.expired`. A goal that ends again is
-  due again. A runner forgets its cached blobs and project mirrors not used for a week (`cache.ts`), only while it runs no
+  due again. A goal whose latest `task.archived` nothing took up is due for neither stage, and `task.retry` is refused
+  (CONFLICT) on an ended goal that was forgotten since and whose work attempts had state commits (`lostChanges`).
+  A runner forgets its cached blobs and project mirrors not used for a week (`cache.ts`), only while it runs no
   attempt. Nothing of a goal that has not ended is ever forgotten.
 
 ## 9. Triggers and integrations

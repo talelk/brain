@@ -7,8 +7,9 @@ import { taskOf, type TaskRow } from "./store";
 
 /**
  * The storage of a goal (docs/model.md, "The limits of a goal"): the bytes its tasks hold, each stored thing once, may not pass
- * `goal_storage_mb`. An upload there is no room for is refused, and the goal then waits for a person at its next step, until the limit is
- * raised. The refusal is the audit event `task.storage_refused`; what ends it is a later raise or answer at a checkpoint.
+ * `goal_storage_mb`. An upload there is no room for is refused, and the goal then waits for a person at its next step, until it has room for
+ * the largest file refused. A refusal is the audit event `task.storage_refused`; what ends it is a raise or an answer at a checkpoint, or
+ * Brain letting the goal go on because it has the room again (`task.storage_freed`).
  */
 
 /** What a goal's tasks hold: each digest linked to one of them, once. Reads along `tasks_root` and `artifact_links_task`. */
@@ -27,10 +28,12 @@ export const storageOf = (gov: Gov, root: TaskRow): { readonly bytes: number; re
 
 export const megabytes = (bytes: number): string => `${(bytes / MEGABYTE).toLocaleString("en-US", { maximumFractionDigits: bytes < 10 * MEGABYTE ? 1 : 0 })} MB`;
 
-/** The latest refusal that nothing answered since; undefined when there is none. */
+/** Of the refusals nothing answered yet, the one of the largest file: room for it is room for each of them. Undefined when there is none. */
 function refusalOf(db: Db, rootId: string): { readonly used: number; readonly bytes: number } | undefined {
-  const row = db.prepare("SELECT type, payload_json AS payload FROM events WHERE subject=? AND type IN ('task.storage_refused','task.budget_raised','task.checkpointed') ORDER BY seq DESC LIMIT 1").get(`task:${rootId}`) as { type: string; payload: string } | undefined;
-  return row?.type === "task.storage_refused" ? (JSON.parse(row.payload) as { used: number; bytes: number }) : undefined;
+  const row = db.prepare(`SELECT payload_json AS payload FROM events WHERE subject=@subject AND type='task.storage_refused'
+    AND seq > COALESCE((SELECT MAX(seq) FROM events WHERE subject=@subject AND type IN ('task.storage_freed','task.budget_raised','task.checkpointed')), 0)
+    ORDER BY json_extract(payload_json, '$.bytes') DESC, seq DESC LIMIT 1`).get({ subject: `task:${rootId}` }) as { payload: string } | undefined;
+  return row ? (JSON.parse(row.payload) as { used: number; bytes: number }) : undefined;
 }
 
 /** Whether a goal waits for room: an upload was refused and the limit still has none for it. With what it holds, the file and the limit. */
@@ -43,6 +46,16 @@ export function storageHeld(gov: Gov, root: TaskRow): { readonly used: number; r
   return { ...refused, limit };
 }
 
+/**
+ * `storageHeld` where a goal's work moves on, in its transaction: a goal that has the room again is let go, which ends what was refused, so
+ * that a later upload is judged afresh.
+ */
+export function storageStop(gov: Gov, root: TaskRow): ReturnType<typeof storageHeld> {
+  const held = storageHeld(gov, root);
+  if (!held && refusalOf(gov.db, root.id)) append(gov.db, { type: "task.storage_freed", workspaceId: root.workspace_id, subject: `task:${root.id}`, payload: { title: root.title }, actor: SYSTEM });
+  return held;
+}
+
 /** The checkpoint a goal with no room opens. */
 export function storageNeed(held: { readonly used: number; readonly bytes: number; readonly limit: number }): TaskNeed {
   return {
@@ -52,8 +65,8 @@ export function storageNeed(held: { readonly used: number; readonly bytes: numbe
 }
 
 /**
- * Whether an upload of a goal has room; the words of the refusal when it has none. A refusal is recorded in the caller's transaction, once
- * while it stands. Bytes the goal already holds cost it nothing.
+ * Whether an upload of a goal has room; the words of the refusal when it has none. A refusal of a file larger than any that stands refused is
+ * recorded in the caller's transaction. Bytes the goal already holds cost it nothing.
  */
 export function refuseUpload(gov: Gov, taskId: string, digest: Digest, size: number): string | null {
   const { db } = gov;
@@ -63,6 +76,6 @@ export function refuseUpload(gov: Gov, taskId: string, digest: Digest, size: num
   if (db.prepare("SELECT 1 FROM artifact_links l JOIN tasks t ON t.id = l.task_id WHERE l.digest=? AND t.root_id=? LIMIT 1").get(digest, root.id)) return null;
   const used = bytesOf(db, root.id);
   if (used + size <= limit) return null;
-  if (!refusalOf(db, root.id)) append(db, { type: "task.storage_refused", workspaceId: root.workspace_id, subject: `task:${root.id}`, payload: { used, bytes: size, limit, title: root.title }, actor: SYSTEM });
+  if (size > (refusalOf(db, root.id)?.bytes ?? -1)) append(db, { type: "task.storage_refused", workspaceId: root.workspace_id, subject: `task:${root.id}`, payload: { used, bytes: size, limit, title: root.title }, actor: SYSTEM });
   return `The goal has no storage left for this file: its files take ${megabytes(used)} of ${megabytes(limit)} (goal_storage_mb in brain.toml), and this one is ${megabytes(size)}.`;
 }

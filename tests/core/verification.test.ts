@@ -137,7 +137,21 @@ describe("a step's verify", () => {
     const stuck = step(await task(taskId), "do");
     expect(stuck).toMatchObject({ state: "needs_you", needs: { kind: "check", repeated: true } });
     await member.command("task.check", { workspaceId, taskId: stuck.id, pass: true });
-    expect((await task(taskId)).state).toBe("done");
+    // A person's pass over what code could not prove: done, never verified, on the step, the goal, its chain and its proof.
+    const done = await task(taskId);
+    expect([done.state, step(done, "do").waived, (await task(stuck.id)).waived]).toEqual(["done", true, true]);
+    expect((await member.query("tasks.list", { workspaceId, rootsOnly: true })).tasks.find((one) => one.id === taskId)?.links).toEqual(["done"]);
+    expect(done.proof?.summary).toMatchObject({ waived: true, verified: false, verifications: { passing: 0, total: 1 } });
+  });
+
+  it("says as much of work a person accepts when its verification never ran", async () => {
+    driver.script({ dev: () => kept, "@verify": () => ({ outcome: "failed", result: "", failure: { reason: "engine", detail: "no sandbox", infrastructure: false } }) });
+    const taskId = await start("reviewed");
+    await driver.drain();
+    const stuck = step(await task(taskId), "do");
+    expect(stuck).toMatchObject({ state: "needs_you", needs: { kind: "check", findings: expect.stringContaining("did not run") as string } });
+    await member.command("task.check", { workspaceId, taskId: stuck.id, pass: true });
+    expect([(await task(taskId)).state, step(await task(taskId), "do").waived, (await task(taskId)).proof?.summary?.verified]).toEqual(["done", true, false]);
   });
 
   it("verifies the candidate the judge kept, and signs off only after it", async () => {
@@ -153,7 +167,7 @@ describe("a step's verify", () => {
 });
 
 describe("a project's verify", () => {
-  it("runs after work that changed that project, planned work too, and only then", async () => {
+  it("runs after work that changed that project, planned work too, and only then, and leaves the check to a reviewer", async () => {
     driver.script({
       planner: () => ({ output: { summary: "two", tasks: [{ title: "Change", goal: "Change the shop.", agent: "dev", after: [] }, { title: "Describe", goal: "Describe it.", agent: "dev", after: ["Change"] }] } }),
       // The second task starts from the first one's change and pushes it on, having changed nothing itself.
@@ -164,17 +178,20 @@ describe("a project's verify", () => {
     await driver.drain();
     await member.command("task.confirm", { workspaceId, taskId });
     const offers = await driver.drain();
-    expect(offers.map((offer) => [offer.verify ? "verify" : offer.kind, offer.task.title])).toEqual([["work", "Change"], ["verify", "Change"], ["work", "Describe"], ["check", "Describe"]]);
+    // The agent's own tree answers a project's command: what passes it is still judged, by a reviewer who is told so.
+    expect(offers.map((offer) => [offer.verify ? "verify" : offer.kind, offer.task.title])).toEqual([["work", "Change"], ["verify", "Change"], ["check", "Change"], ["work", "Describe"], ["check", "Describe"]]);
     expect(offers[1]?.verify).toEqual([{ kind: "command", name: "shop: pnpm lint", command: "pnpm lint", project: "shop" }]);
-    expect((await task(taskId)).state).toBe("done");
+    expect(offers[2]).toMatchObject({ agent: { name: "checker" }, context: { verification: [{ kind: "command", name: "shop: pnpm lint", pass: true }] } });
+    const done = await task(taskId);
+    expect([done.state, done.checks.filter((check) => check.taskId === done.subtasks.find((sub) => sub.title === "Change")?.id).map((check) => check.by.id)]).toEqual(["done", ["brain", "checker"]]);
   });
 
   it("still runs when a later attempt of the same task changed nothing more, and not for a change that was undone", async () => {
     let tries = 0;
-    driver.script({ dev: () => ((tries += 1) === 1 ? { result: "Half.", patch: "diff", stateCommits: { site: "c".repeat(40) } } : { result: "Done.", patch: "diff", stateCommits: { site: "d".repeat(40) }, changed: [] }), "@verify": (turn) => ran(turn, tries === 1 ? ["site: pnpm build"] : []), checker: () => fail("no") });
+    driver.script({ dev: () => ((tries += 1) === 1 ? { result: "Half.", patch: "diff", stateCommits: { site: "c".repeat(40) } } : { result: "Done.", patch: "diff", stateCommits: { site: "d".repeat(40) }, changed: [] }), "@verify": (turn) => ran(turn, tries === 1 ? ["site: pnpm build"] : []), checker: () => pass() });
     const taskId = await start("plain");
     const offers = await driver.drain();
-    expect(kinds(offers)).toEqual(["work", "verify", "work", "verify"]);
+    expect(kinds(offers)).toEqual(["work", "verify", "work", "verify", "check"]);
     expect((await task(taskId)).state).toBe("done");
 
     driver.script({ dev: () => ({ result: "Undone.", stateCommits: {}, changed: ["site"] }), checker: () => pass() });

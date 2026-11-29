@@ -1,5 +1,6 @@
 import type { AckResponse, JobOffer, LeaseResponse, Task } from "@brain/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { directionAuthor } from "../../apps/governor/src/tasks/store";
 import { enrolRunner, type Driver, type Turn } from "./driver";
 import { createHarness, type Client, type Harness } from "./harness";
 import { getTask, makeWorkspace, pass, step } from "./work";
@@ -182,6 +183,16 @@ describe("a pause", () => {
     expect(await renew(running)).toMatchObject({ yield: "steer" });
     await steer(taskId, { paused: false });
     expect(await renew(running)).toMatchObject({ yield: "steer" });
+    await stopOpen();
+  });
+});
+
+describe("a note that is Brain's own", () => {
+  it("is never given as a person's direction, however its author is written, and no person writes under its name", async () => {
+    const taskId = await start("one");
+    harness.governor.gov.db.prepare("INSERT INTO notes(workspace_id, root_id, author, attempt_id, text, created_at_ms) VALUES (?,?,'brain',NULL,'Skipped a step.',0)").run(workspaceId, taskId);
+    expect((await goal(taskId)).notes.filter((note) => note.direction)).toEqual([]);
+    expect([directionAuthor("brain"), directionAuthor(" BRAIN "), directionAuthor("Brian")]).toEqual(["brain (person)", " BRAIN  (person)", "Brian"]);
     await stopOpen();
   });
 });

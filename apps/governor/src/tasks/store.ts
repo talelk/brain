@@ -119,12 +119,12 @@ export const payloadOf = (attempt: AttemptRow): AttemptPayload => JSON.parse(att
 export const failureOf = (attempt: AttemptRow): AttemptFailure | null => json<AttemptFailure>(attempt.failure_json);
 export const needOf = (task: TaskRow): TaskNeed | null => json<TaskNeed>(task.needs_json);
 
-/** Brain writes on a goal's shared board under this name; every other note with no attempt is a person's direction. */
+/** Brain writes on a goal's shared board under this name, in any casing; every other note with no attempt is a person's direction. */
 export const NOTE_FROM_BRAIN = "Brain";
-/** A person's name as the author of a note: never Brain's own. */
-export const directionAuthor = (name: string): string => (name === NOTE_FROM_BRAIN ? `${name} (person)` : name);
+/** A person's name as the author of a note: never Brain's own, however it is written. */
+export const directionAuthor = (name: string): string => (name.trim().toLowerCase() === NOTE_FROM_BRAIN.toLowerCase() ? `${name} (person)` : name);
 /** Whether a row of `notes` (as `n`) is a person's direction to its goal. */
-export const IS_DIRECTION = `(n.attempt_id IS NULL AND n.author != '${NOTE_FROM_BRAIN}')`;
+export const IS_DIRECTION = `(n.attempt_id IS NULL AND lower(n.author) != '${NOTE_FROM_BRAIN.toLowerCase()}')`;
 /** Writes a note on the shared board of the goal a task belongs to. */
 export function writeNote(gov: Gov, task: Pick<TaskRow, "workspace_id" | "root_id">, author: string, attemptId: string | null, text: string): number {
   return Number(gov.db.prepare("INSERT INTO notes(workspace_id, root_id, author, attempt_id, text, created_at_ms) VALUES (?,?,?,?,?,?)").run(task.workspace_id, task.root_id, author, attemptId, text, gov.clock.nowMs()).lastInsertRowid);

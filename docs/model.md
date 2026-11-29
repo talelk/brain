@@ -685,7 +685,8 @@ A goal that fails this check is not sent back as a whole: the planner adds the t
 the gap, which start from what the done tasks changed and are confirmed as any plan is, and the
 goal is checked again. This goes on for 3 rounds, and stops at once when the check finds the same
 thing twice; then, or where no planner can add a task, a person decides: **accept** the goal as it
-is, which records what was waived (the criteria not shown to hold and the files missing) and leaves
+is, which records what was waived (the criteria not shown to hold and the files missing; the same
+holds when the check never gave an answer) and leaves
 the goal done but not verified; say what is missing for the planner to add; or stop it. Changing
 what done means while a person is asked checks the goal again. With no agent that can check (no
 `checker`, or only one that did the work itself), a person judges.
@@ -716,9 +717,13 @@ verified.
 
 A missing file, a failed command or a failed tool sends the task back as a failed round, with
 what failed and the end of what it printed, and no reviewer is asked; the same output twice asks
-a person at once. When all of it passes and the step names no `review_by`, that is the task's
-check: no model checks it. With `review_by`, the reviewer is told what was verified and judges
-the rest. Every such check is recorded as Brain's, never as the agent whose work or sandbox it
+a person at once. When all of it passes and the step says its own `verify` and names no
+`review_by`, that is the task's check: no model checks it. A project's commands run on the tree
+the agent itself left, so work that only they verified (a planned task, a step with no `verify`)
+still goes to the reviewer; for several candidates the judge's choice stays the check. A reviewer
+is told what was verified and judges the rest. A person who accepts work although what was to
+prove it did not pass, or never ran, makes it done and **not verified**, and the record says it
+was waived. Every such check is recorded as Brain's, never as the agent whose work or sandbox it
 was. A verification calls no model, so it waits for no budget; its time counts as a goal's active
 time. Commands wait for a runner that offers `native-tools` and one of the agent's engines, and a
 tool for a runner that has what it needs; commands never run outside a sandbox.
@@ -749,7 +754,8 @@ A receipt shows which enrolled runner signed what it sent, **not that the conclu
 that is what the verification and the open points are for. Once the goal has ended its page shows
 the proof first, in plain words (what happened, why trust it, what is open), with both files to
 download and a print view. The proof and the files it lists are kept longer than the rest (see How
-long Brain keeps what is large).
+long Brain keeps what is large). Whatever the document leaves out of its long lists is kept as
+long as what it names.
 
 ## Progress
 
@@ -838,7 +844,9 @@ save point; the queue says why a task waits and until when.
 **Trying again.** A person may try again a goal or task that failed or was stopped: it runs again,
 with those of its sub-tasks that failed or stopped with it. Its old result is cleared (the record and
 the proof of that end keep it), a goal's count towards a stall starts again, and a plan stopped
-before anyone confirmed it waits to be confirmed again.
+before anyone confirmed it waits to be confirmed again. A goal whose changes to a project were
+forgotten since it ended (see How long Brain keeps what is large) cannot be tried again, and Brain
+says so: it would go on without the work of its done steps.
 
 ## Checkpoints
 
@@ -937,7 +945,8 @@ that would make more holds its task for a person (raise the cap in `brain.toml`,
 and neither a Play nor an edit of a plan may add past them. A healer's fix changes none of these,
 nor `stagnation_tokens`, `goal_storage_mb`, `archive_after_days`, `[retention]`, a Play's
 `[budget]`, `[outcome]` or a step's `verify`: what a goal may use, how long its work is kept and
-what proves it done are an admin's.
+what proves it done are an admin's. Nor does it change a tool that a Play's `verify` asks, its
+definition or its files.
 
 **Storage.** A goal's files (what its attempts upload: diffs, saved files, logs and engine
 sessions, each stored thing once) may take `goal_storage_mb` (2048; 0 is no limit). An upload there
@@ -949,8 +958,9 @@ checkpoint, "budget", "storage") until an admin adds storage there (`task.checkp
 
 **Archiving.** An unfinished goal in which nothing happened for `archive_after_days` (90; 0
 never) days, with nothing running, nothing waiting for a set time and no call whose outcome is not
-known, is stopped: "Archived: nothing happened for 90 days. Retry to continue". A retry takes it up
-again where it stood (see Recovering from a failure). Brain looks once an hour.
+known, is stopped: "Archived: nothing happened for 90 days. Retry to continue". It has not finished
+its work, so nothing it holds is forgotten, however long it stays, and a retry takes it up again
+where it stood (see Recovering from a failure). Brain looks once an hour.
 
 ## Where things are in the app
 
@@ -996,8 +1006,9 @@ as it is. **New workspace** is one page: a name, what it is for, its packs and, 
 repository and a model. **Goals** lists the goals newest first, of one
 workspace or all, filtered by state and words; each shows its **chain**, one link per task of it
 that does the work, and several can be stopped at once. A link is green only when its task is
-**verified**: done, and the last check of its round passed. A goal a person accepted although its
-own check had not passed (waived) is done, never verified, whatever its links. **Live** and
+**verified**: done, and the last check of its round passed. A task or goal a person accepted
+although what was to prove it had not (its check, or its verification) is waived: done, never
+verified, and a goal with such a task is not verified either. **Live** and
 **Insights** are views of Work, reached from it and from search; **Insights** also shows today and
 the last 14 days: what runs and waits, spend against the daily caps, and each workspace. Search (Cmd-K or Ctrl-K) starts a goal, opens the
 Inbox, goes to any page or workspace, and finds goals of every workspace by the words of their
@@ -1196,7 +1207,8 @@ when Brain looks (once an hour):
 0 keeps for good. What stays for good in any case is the record: the goal and its tasks with their
 results, the checks, the approvals (with the digests of what was shown, though not the bytes), the
 pull requests, each attempt's evidence digests, and the whole audit chain, which also says what was
-forgotten and when. A goal that has not ended is never touched, however old. A runner keeps copies
+forgotten and when. A goal that has not ended is never touched, however old, and neither is an
+archived one until it is taken up and ends again. A runner keeps copies
 of snapshots and repositories only as a cache, forgotten after a week. The engine sessions of a
 task's save points do not wait: they are dropped when the task ends. Settings, under General, holds
 the two values and asks before a change that forgets sooner; Health shows how much the proofs take.

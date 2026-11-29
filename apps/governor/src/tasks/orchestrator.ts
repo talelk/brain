@@ -317,15 +317,16 @@ function review(gov: Gov, task: TaskRow, work: AttemptRow, verification?: readon
 }
 
 /**
- * What follows once a work attempt was verified. Brain's check fails the round with no reviewer asked. When it passes it is the check of a
- * step that names no reviewer; a step that names one has the reviewer, given what was verified, judge the rest.
+ * What follows once a work attempt was verified. Brain's check fails the round with no reviewer asked. When it passes it is the check only of
+ * a step that says its own `verify` and names no reviewer (or of the candidate a judge kept): a project's commands are what the agent's own
+ * tree answers, so work they alone verified still goes to a reviewer, who is given what was verified.
  */
 function afterVerification(gov: Gov, task: TaskRow, work: AttemptRow, rows: readonly VerificationRow[], ranBy?: string): void {
   const pass = rows.every((row) => row.pass);
   const findings = verificationFindings(rows);
   recordBrainCheck(gov, task, { attemptId: work.id, pass, findings, rows, ...(ranBy ? { ranBy } : {}) });
   if (!pass) decideAfterCheck(gov, task, { pass: false, score: 0, findings }, unchanged);
-  else if (settingsOf(task).reviewBy === null) passed(gov, task);
+  else if (settingsOf(task).reviewBy === null && (Boolean(stepOf(gov, task)?.verify?.length) || settingsOf(task).candidates !== null)) passed(gov, task);
   else review(gov, task, work, rows);
 }
 
@@ -642,7 +643,10 @@ export function personCheck(gov: Gov, task: TaskRow, input: { pass: boolean; fin
   const kept = decision.next === "done" && decision.attemptId !== undefined ? attemptOf(gov.db, decision.attemptId) : undefined;
   const checked = kept?.id ?? (gov.db.prepare("SELECT attempt_id AS id FROM checks WHERE task_id=? AND round=? ORDER BY id DESC LIMIT 1").get(task.id, task.round) as { id: string | null } | undefined)?.id
     ?? workFacts(gov, task).latest.find((attempt) => attempt.state === "succeeded")?.id ?? null;
-  recordCheck(gov, task, { by: { kind: "person", id: actor.id }, attemptId: checked, pass: input.pass, score: null, findings: input.findings }, actor);
+  const unproven = input.pass && unverified(gov, task);
+  const checkId = recordCheck(gov, task, { by: { kind: "person", id: actor.id }, attemptId: checked, pass: input.pass, score: null, findings: input.findings }, actor);
+  // Accepted over what code could not prove: done, never verified, and the record says so.
+  if (unproven) append(gov.db, { type: "task.waived", workspaceId: task.workspace_id, subject: `task:${task.id}`, payload: { checkId, title: task.title, criteria: [], deliverables: [] }, actor });
   if (decision.next === "again") return void setState(gov, task, "ready", { round: decision.round }, actor);
   // A failed answer a person accepts is the result; a call still unknown is settled first, and the result then checked again.
   const accepted = kept ?? (need?.kind === "check" && need.cause !== undefined ? gov.db.prepare("SELECT * FROM attempts WHERE task_id=? AND kind='work' AND round=? ORDER BY rowid DESC LIMIT 1").get(task.id, task.round) as AttemptRow | undefined : undefined);
@@ -653,13 +657,23 @@ export function personCheck(gov: Gov, task: TaskRow, input: { pass: boolean; fin
   setState(gov, task, "done", accepted ? { result: accepted.result ?? "", output: json<JsonValue>(accepted.output_json) } : {}, actor);
 }
 
+/** Whether what code was to prove of this round's work did not pass, or its verification never ran. */
+function unverified(gov: Gov, task: TaskRow): boolean {
+  const brain = gov.db.prepare("SELECT pass FROM checks WHERE task_id=? AND round=? AND by_kind='agent' AND by_id='brain' ORDER BY id DESC LIMIT 1").get(task.id, task.round) as { pass: number } | undefined;
+  if (brain?.pass === 0) return true;
+  const ran = gov.db.prepare("SELECT state FROM attempts WHERE task_id=? AND round=? AND kind='check' AND json_type(payload_json, '$.verify') IS NOT NULL ORDER BY rowid DESC LIMIT 1").get(task.id, task.round) as { state: string } | undefined;
+  return ran !== undefined && ran.state !== "succeeded";
+}
+
 /**
- * A person's word on a goal that was checked as a whole. Accepting it is final; accepting one a check had not passed waives what was not
- * shown to hold, and the record says which. Sending it back has the planner add tasks for their findings.
+ * A person's word on a goal that was checked as a whole. Accepting it is final; accepting one a check had not passed, or whose check never
+ * gave an answer, waives what was not shown to hold, and the record says which. A goal nothing could check is judged by the person. Sending
+ * it back has the planner add tasks for their findings.
  */
 function personCheckedGoal(gov: Gov, goal: TaskRow, input: { pass: boolean; findings: string }, actor: Actor): void {
   // The latest check, of whatever round: a plan that could add nothing leaves the failed one a round behind.
-  const failed = (gov.db.prepare("SELECT pass FROM checks WHERE task_id=? ORDER BY id DESC LIMIT 1").get(goal.id) as { pass: number } | undefined)?.pass === 0;
+  const last = (gov.db.prepare("SELECT pass FROM checks WHERE task_id=? ORDER BY id DESC LIMIT 1").get(goal.id) as { pass: number } | undefined)?.pass;
+  const failed = last === 0 || (last !== 1 && gov.db.prepare("SELECT 1 FROM attempts WHERE task_id=? AND kind='check' AND json_type(payload_json, '$.goal') IS NOT NULL LIMIT 1").get(goal.id) !== undefined);
   const view = outcomeView(gov.db, goal);
   const checkId = recordCheck(gov, goal, { by: { kind: "person", id: actor.id }, attemptId: null, pass: input.pass, score: null, findings: input.findings }, actor);
   if (!input.pass) {

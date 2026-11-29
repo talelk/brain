@@ -153,6 +153,11 @@ export async function planFix(gov: Gov, attempt: AttemptRow, task: TaskRow, rowI
     if (differs(manifest.plays[name]?.budget, active.plays[name]?.budget)) throw new ToolRefusal(`A fix does not change what a goal may use: the [budget] of the Play ${name} is decided by an admin`);
     if (differs(proofOf(manifest.plays[name]), proofOf(active.plays[name]))) throw new ToolRefusal(`A fix does not change what proves a goal done: the [outcome] and the verify of the steps of the Play ${name} are decided by an admin`);
   }
+  // A tool a Play asks to verify its work is part of what proves it: neither its definition nor its files, whoever wrote them.
+  const verifying = new Set(Object.values(active.plays).flatMap((play) => play.step.flatMap((step) => (step.verify ?? []).flatMap((entry) => (entry.tool === undefined ? [] : [entry.tool])))));
+  for (const name of verifying) {
+    if (differs(manifest.tools[name], active.tools[name]) || [...write.keys()].some((path) => path.startsWith(`tools/${name}/`))) throw new ToolRefusal(`A fix does not change the tool ${name}: Plays ask it to verify their work, so an admin decides what it does`);
+  }
   if (failed?.agent && !manifest.agents[failed.agent]) throw new ToolRefusal(`The change removes the agent ${failed.agent}, which the failed task needs`);
   const parts: string[] = [];
   for (const [path, content] of write) {

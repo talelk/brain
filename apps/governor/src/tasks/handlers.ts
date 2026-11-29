@@ -21,6 +21,7 @@ import { progressOf } from "./progress";
 import { direct, pauseWork } from "./steer";
 import { megabytes, storageHeld } from "./storage";
 import { taskProof } from "../trust/proof";
+import { lostChanges } from "../trust/retention";
 import { UNKNOWN_CALL } from "./reconcile";
 import { ACTIVE_ATTEMPT, agentCapsOf, createFromPlay, doingOf, insertTask, IS_DIRECTION, json, needOf, scopeOf, setState, taskIn, taskOf, TERMINAL, writeOutcome, type AttemptRow, type TaskRow } from "./store";
 import { schemaProblem } from "@brain/contracts/validate";
@@ -42,6 +43,8 @@ export const NEWEST = `SELECT t.id, t.created_at_ms AS at, t.rowid AS seq FROM t
   AND (@before IS NULL OR t.created_at_ms < @before) AND (@search IS NULL OR t.title LIKE @search ESCAPE '\\' OR t.goal LIKE @search ESCAPE '\\') ORDER BY t.created_at_ms DESC, t.rowid DESC LIMIT @limit`;
 /** Whether a task, or one it is under, is paused: the latest \`task.steered\` of each, read along \`events_subject\` (as \`steerOf\` reads it). */
 const PAUSED = "EXISTS (WITH RECURSIVE up(id, parent) AS (SELECT t.id, t.parent_id UNION ALL SELECT p.id, p.parent_id FROM tasks p JOIN up ON p.id = up.parent) SELECT 1 FROM up WHERE (SELECT json_extract(e.payload_json, '$.paused') FROM events e WHERE e.subject = 'task:' || up.id AND e.type = 'task.steered' ORDER BY e.seq DESC LIMIT 1) = 1)";
+/** Whether a person accepted a task although its check had not passed: done, never verified. Read along `events_subject`. */
+const waivedOf = (task: string): string => `EXISTS (SELECT 1 FROM events e WHERE e.subject = 'task:' || ${task}.id AND e.type = 'task.waived')`;
 const SUMMARY = `SELECT t.*, r.title AS goal_title, r.play AS root_play, COALESCE(u.name, k.name) AS created_by_name,
   (SELECT f.title FROM tasks f WHERE t.created_by LIKE 'heal:%' AND f.id = substr(t.created_by, 6)) AS heals_title,
   (SELECT f.root_id FROM tasks f WHERE t.created_by LIKE 'heal:%' AND f.id = substr(t.created_by, 6)) AS heals_root,
@@ -49,7 +52,7 @@ const SUMMARY = `SELECT t.*, r.title AS goal_title, r.play AS root_play, COALESC
   CASE WHEN t.parent_id IS NULL THEN (SELECT COALESCE(SUM(${COST}), 0) FROM usage u JOIN tasks x ON x.id = u.task_id WHERE x.root_id = t.id)
   ELSE (SELECT COALESCE(SUM(${COST}), 0) FROM usage u WHERE u.task_id = t.id) END AS micro_usd,
   ${WAITING_FOR_YOU} AS waiting_for_you,
-  (t.state = 'done' AND t.parent_id IS NULL AND EXISTS (SELECT 1 FROM events e WHERE e.subject = 'task:' || t.id AND e.type = 'task.waived')) AS waived,
+  (t.state = 'done' AND ${waivedOf("t")}) AS waived,
   (t.state NOT IN ('done','failed','stopped') AND ${PAUSED}) AS paused
   FROM tasks t JOIN tasks r ON r.id = t.root_id LEFT JOIN "user" u ON u.id = t.created_by LEFT JOIN api_tokens k ON t.created_by = 'token:' || k.id`;
 type SummaryRow = TaskRow & { readonly micro_usd: number; readonly goal_title: string; readonly root_play: string | null; readonly created_by_name: string | null; readonly waiting_for_you: number; readonly superseded: string | null; readonly heals_title: string | null; readonly heals_root: string | null; readonly waived: number; readonly paused: number };
@@ -86,9 +89,9 @@ function playTitle(play: PlayFile, inputs: Readonly<Record<string, JsonValue>>):
 }
 const like = (text: string): string => `%${text.replace(/[\\%_]/gu, "\\$&")}%`;
 
-/** The chain of each goal: one link per task of it that does work of its own (no sub-task), verified when its round's last check passed. */
+/** The chain of each goal: one link per task of it that does work of its own (no sub-task), verified when its round's last check passed and nothing of it was waived. */
 export function linksOf(db: Db, rootIds: readonly string[]): ReadonlyMap<string, ChainLink[]> {
-  const rows = db.prepare(`SELECT s.root_id AS root, s.state, CASE WHEN s.state = 'done' THEN (SELECT c.pass FROM checks c WHERE c.task_id = s.id AND c.round = s.round ORDER BY c.id DESC LIMIT 1) END AS passed
+  const rows = db.prepare(`SELECT s.root_id AS root, s.state, CASE WHEN s.state = 'done' AND NOT ${waivedOf("s")} THEN (SELECT c.pass FROM checks c WHERE c.task_id = s.id AND c.round = s.round ORDER BY c.id DESC LIMIT 1) END AS passed
     FROM tasks s WHERE s.root_id IN (SELECT value FROM json_each(?)) AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id = s.id) ORDER BY s.rowid`).all(JSON.stringify(rootIds)) as Array<{ root: string; state: TaskState; passed: number | null }>;
   const links = new Map<string, ChainLink[]>();
   for (const row of rows) links.set(row.root, [...(links.get(row.root) ?? []), row.passed === 1 ? "verified" : row.state]);
@@ -342,6 +345,8 @@ export function registerTasks(governor: Governor): void {
   registry.command("task.retry", (ctx, input) => {
     const task = taskIn(ctx.db, input.workspaceId, input.taskId);
     if (task.state !== "failed" && task.state !== "stopped" && needOf(task)?.kind !== "failed-subtask") throw new BrainError("CONFLICT", "Only a task that failed or was stopped, or whose sub-task did, can be tried again");
+    // Done steps stay done, so a goal whose saved changes are gone would go on without them.
+    if (lostChanges(ctx.db, task.root_id)) throw new BrainError("CONFLICT", "This goal cannot be tried again: its saved changes to the projects were forgotten, as the workspace's retention says. Start it again as a new goal");
     reviveTask(ctx.gov, task, ctx.actor);
     settle(ctx.gov, input.workspaceId);
     return {};

@@ -1,6 +1,7 @@
 import type { JobOffer } from "@brain/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { archiveIdle, OPEN_GOALS } from "../../apps/governor/src/tasks/archive";
+import { forgetEnded } from "../../apps/governor/src/trust/retention";
 import { enrolRunner, type Driver } from "./driver";
 import { createHarness, type Client, type Harness } from "./harness";
 import { getTask, makeWorkspace, pass, step, testClock } from "./work";
@@ -46,6 +47,9 @@ describe("an unfinished goal nothing happens to", () => {
     expect([stopped.state, stopped.result]).toEqual(["stopped", "Archived: nothing happened for 3 days. Retry to continue"]);
     expect([archived(taskId).length, stopped.proof?.summary?.state, stopped.proof?.summary?.result]).toEqual([1, "stopped", "Archived: nothing happened for 3 days. Retry to continue"]);
     expect(archive()).toBe(0);
+    // It has not finished its work: nothing it holds is forgotten, long past what an ended goal keeps, and no date says otherwise.
+    await later(400);
+    expect([await forgetEnded(harness.governor.gov), (await task(taskId)).proof?.bytesUntil, (await task(taskId)).proof?.proofUntil, (await task(taskId)).proof?.forgotten]).toEqual([0, null, null, false]);
     await admin.command("task.retry", { workspaceId, taskId });
     expect([(await task(taskId)).state, (await task(taskId)).result]).toEqual(["running", null]);
     await driver.drain();

@@ -84,6 +84,36 @@ describe("a goal with no room left", () => {
     expect([(await task(taskId)).state, (await task(taskId)).progress?.storage.limitBytes]).toEqual(["done", null]);
   });
 
+  it("waits again when the room it was given has none for the next file, and never runs again by itself for that", async () => {
+    const limit = async (mb: number): Promise<void> => {
+      const { content } = await harness.admin.query("file.read", { workspaceId, path: "brain.toml" });
+      await harness.admin.command("file.write", { workspaceId, files: [{ path: "brain.toml", content: content.replace(/goal_storage_mb = \d+/u, `goal_storage_mb = ${mb}`) }] });
+      tx(harness.governor.gov.db, () => settle(harness.governor.gov, workspaceId));
+    };
+    await limit(1);
+    const taskId = (await member.command("task.create", { workspaceId, play: "collect" })).taskId;
+    let size = 0.5;
+    driver.script({
+      dev: async (turn) => {
+        await turn.upload("a.bin", file("e"));
+        // The large file is refused first, then a small one: room for the small one alone is not room to go on.
+        const said = await refused(turn, "big.bin", "f".repeat(Math.round(size * MEGABYTE)));
+        await refused(turn, "small.bin", "g".repeat(Math.round(0.45 * MEGABYTE)));
+        return { outcome: "failed", result: "", failure: { reason: "limit", cause: "budget", detail: said, infrastructure: false, limit: { name: "storage", value: 0, used: null } } };
+      },
+    });
+    await driver.step();
+    expect((await named(taskId, "one")).needs).toMatchObject({ kind: "checkpoint", limit: "storage" });
+    // More room in the file lets the goal go on; the next run keeps a file the new room has no place for.
+    size = 1.6;
+    await limit(2);
+    await driver.step();
+    const held = await named(taskId, "one");
+    expect([held.needs, held.attempts.length]).toEqual([expect.objectContaining({ kind: "checkpoint", limit: "storage", value: 2 * MEGABYTE }) as unknown, 2]);
+    expect(await driver.claim()).toBeNull();
+    await member.command("task.stop", { workspaceId, taskId });
+  });
+
   it("is counted along the tasks of one goal and their links", () => {
     const plan = (harness.governor.gov.db.prepare(`EXPLAIN QUERY PLAN ${GOAL_BYTES}`).all("t_x") as Array<{ detail: string }>).map((row) => row.detail).join("\n");
     expect(plan).toContain("tasks_root");

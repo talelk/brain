@@ -156,6 +156,38 @@ describe("retention", () => {
     expect([said("task.proved", again), said("retention.forgot", again)]).toEqual([2, 2]);
   });
 
+  it("refuses to try again a goal whose changes it forgot, which would go on without them", async () => {
+    await later(0);
+    driver.script({ dev: () => ({ result: "Changed the shop.", patch: "diff --git a/y b/y\n+y\n", stateCommits: { shop: "a".repeat(40) } }) });
+    const taskId = (await member.command("task.create", { workspaceId, play: "one" })).taskId;
+    await driver.step();
+    await member.command("task.stop", { workspaceId, taskId });
+    // While nothing is forgotten, it is taken up again; stopped once more, it is forgotten a week later.
+    await member.command("task.retry", { workspaceId, taskId });
+    await member.command("task.stop", { workspaceId, taskId });
+    await later(8 * DAY);
+    await forget();
+    expect(said("retention.forgot", taskId)).toBe(1);
+    await expect(member.command("task.retry", { workspaceId, taskId })).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("changes to the projects were forgotten") as string });
+    expect((await task(taskId)).state).toBe("stopped");
+  });
+
+  it("keeps every file a proof is about, those its document leaves out too, also after the goal ends again", async () => {
+    await later(0);
+    const files = Object.fromEntries(Array.from({ length: 203 }, (_, at) => [`f${at}.txt`, `file ${at}`]));
+    driver.script({ dev: () => ({ result: "Saved them all.", files }) });
+    const taskId = await run();
+    const outputs = () => links(taskId).filter((link) => link.kind === "output").length;
+    expect([outputs(), new Set(links(taskId).filter((link) => link.kind === "proven").map((link) => link.digest)).size]).toEqual([203, 203]);
+    // Brought back and ended again with the same record: what was proven before stays proven.
+    db().prepare("UPDATE tasks SET state='failed' WHERE id=?").run(taskId);
+    await member.command("task.retry", { workspaceId, taskId });
+    expect(said("task.proved", taskId)).toBe(2);
+    await later(8 * DAY);
+    await forget();
+    expect([outputs(), links(taskId).filter((link) => link.kind === "proven").every((link) => on(link.digest))]).toEqual([203, true]);
+  });
+
   it("finds what is due along the finished tasks of one workspace and the events of one task", () => {
     for (const query of [TO_FORGET, TO_EXPIRE]) {
       const plan = (db().prepare(`EXPLAIN QUERY PLAN ${query}`).all(workspaceId, clock.nowMs()) as Array<{ detail: string }>).map((row) => row.detail).join("\n");

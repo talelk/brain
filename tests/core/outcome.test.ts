@@ -28,7 +28,7 @@ const agents = { planner: {}, analyst: { native: "all" as const } };
 
 beforeAll(async () => {
   harness = await createHarness();
-  ({ workspaceId } = await makeWorkspace(harness, "Outcomes", { agents, plays: { diagnose: play, plain: 'title = "Plain"\n[[step]]\nid = "do"\nagent = "analyst"\ngoal = "Do it."\n' } }));
+  ({ workspaceId } = await makeWorkspace(harness, "Outcomes", { agents, plays: { diagnose: play, plain: 'title = "Plain"\n[[step]]\nid = "do"\nagent = "analyst"\ngoal = "Do it."\n', capped: 'title = "Capped"\n[budget]\ngoal_tokens = 20000\n[outcome]\nacceptance = ["It is named"]\n[[step]]\nid = "do"\nagent = "analyst"\ngoal = "Do it."\n' } }));
   ({ workspaceId: planOnly } = await makeWorkspace(harness, "Unplanned", { packs: [], agents: { analyst: {}, checker: {} }, plays: { diagnose: play } }));
   member = await harness.member(workspaceId, "max@example.com", "member");
   driver = await enrolRunner(harness);
@@ -199,6 +199,28 @@ describe("the check of a whole goal", () => {
     expect(await task(taskId)).toMatchObject({ round: 2, needs: { kind: "check" } });
     await member.command("task.check", { workspaceId, taskId, pass: true });
     expect(await task(taskId)).toMatchObject({ state: "done", waived: true, outcome: { waived: true, acceptance: [{ state: "met" }, { state: "waived" }] } });
+  });
+
+  it("is waived when a person accepts a goal whose check never gave an answer", async () => {
+    driver.script({ analyst: () => report, checker: checker({ result: "I could not tell." }) });
+    const taskId = await start();
+    await driver.drain();
+    expect(await task(taskId)).toMatchObject({ state: "needs_you", needs: { kind: "check", findings: expect.stringContaining("could not be read") as string } });
+    await member.command("task.check", { workspaceId, taskId, pass: true });
+    const done = await task(taskId);
+    expect(done).toMatchObject({ state: "done", waived: true, outcome: { waived: true, acceptance: [{ state: "waived" }, { state: "waived" }] } });
+    expect(done.proof?.summary).toMatchObject({ verified: false, waived: true, criteria: { met: 0, total: 2 } });
+  });
+
+  it("goes on when what done means is changed while its check is held at a checkpoint", async () => {
+    driver.script({ analyst: () => report, checker: (turn) => (turn.offer.task.goalCheck ? answer({ c1: "met" }) : { ...(pass() as { output: JsonValue }), usage: { inputTokens: 30_000 } }) });
+    const taskId = await start("capped");
+    await driver.drain();
+    expect(await task(taskId)).toMatchObject({ state: "needs_you", needs: { kind: "checkpoint", reason: "budget" } });
+    await member.command("task.edit", { workspaceId, taskId, changes: [{ op: "outcome", outcome: { acceptance: ["The cause is named"] } }] });
+    await member.command("task.checkpoint", { workspaceId, taskId, raise: { tokens: 100_000 } });
+    expect(shape(await driver.drain())).toEqual(["goal-check"]);
+    expect(await task(taskId)).toMatchObject({ state: "done", outcome: { acceptance: [{ text: "The cause is named", state: "met" }] } });
   });
 
   it("is stopped and made again when what done means changes while it runs", async () => {

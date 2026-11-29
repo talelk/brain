@@ -6,7 +6,7 @@ import { manifestOf } from "../workspace/store";
 import { amount, budgetNeed, budgetRootOf, exhausted, GOAL_SCOPE, goalOf, type Goal, type Hit } from "./budget";
 import { progressOf, progressWords, stagnationOf, startCountAgain } from "./progress";
 import { advanceReconcile } from "./reconcile";
-import { storageHeld, storageNeed } from "./storage";
+import { storageNeed, storageStop } from "./storage";
 import { ACTIVE_ATTEMPT, NOTE_FROM_BRAIN, directionAuthor, MODEL_ATTEMPT, needOf, setState, taskOf, writeNote, type AttemptRow, type TaskRow } from "./store";
 
 /**
@@ -50,7 +50,7 @@ export function sinceOf(gov: Gov, root: TaskRow): { at: number; attempts: number
 export function holdForCheckpoint(gov: Gov, task: TaskRow): boolean {
   const root = taskOf(gov.db, task.root_id);
   if (gov.db.prepare(`SELECT 1 FROM tasks WHERE root_id=? AND ${WAITING} AND ${HOLDS_GOAL}`).get(root.id)) return true;
-  const full = storageHeld(gov, root);
+  const full = storageStop(gov, root);
   if (full) {
     setState(gov, task, "needs_you", { need: storageNeed(full) });
     return true;
@@ -84,6 +84,8 @@ export const latestNote = (gov: Gov, root: TaskRow): string => {
 function resume(gov: Gov, task: TaskRow): void {
   if (gov.db.prepare(`SELECT 1 FROM attempts WHERE task_id=? AND state IN ${ACTIVE_ATTEMPT} AND kind != 'act'`).get(task.id)) setState(gov, task, "running");
   else if (task.for_each !== null && !gov.db.prepare("SELECT 1 FROM tasks WHERE parent_id=? LIMIT 1").get(task.id)) setState(gov, task, "waiting");
+  // A goal that groups its tasks has no work of its own: it goes on by following them, which queues its check again.
+  else if (task.agent === null && gov.db.prepare("SELECT 1 FROM tasks WHERE parent_id=? LIMIT 1").get(task.id)) setState(gov, task, "running");
   else setState(gov, task, "ready");
   // A call that became unknown while the checkpoint was open is asked about, or settled, now.
   advanceReconcile(gov, taskOf(gov.db, task.id));
@@ -135,13 +137,13 @@ export function holdStorage(gov: Gov, workspaceId: string): boolean {
   const { db } = gov;
   let changed = false;
   for (const task of db.prepare(`SELECT * FROM tasks WHERE workspace_id=? AND state='needs_you' AND ${FULL}`).all(workspaceId) as TaskRow[]) {
-    if (storageHeld(gov, taskOf(db, task.root_id))) continue;
+    if (storageStop(gov, taskOf(db, task.root_id))) continue;
     resume(gov, taskOf(db, task.id));
     changed = true;
   }
   const queued = db.prepare(`SELECT t.root_id AS root, MIN(t.id) AS task FROM attempts a JOIN tasks t ON t.id = a.task_id WHERE a.workspace_id=? AND a.state='queued' AND ${MODEL_ATTEMPT} AND t.state IN ('ready','running') GROUP BY t.root_id`).all(workspaceId) as Array<{ root: string; task: string }>;
   for (const one of queued) {
-    const full = storageHeld(gov, taskOf(db, one.root));
+    const full = storageStop(gov, taskOf(db, one.root));
     if (!full || db.prepare(`SELECT 1 FROM tasks WHERE root_id=? AND ${WAITING} AND ${HOLDS_GOAL}`).get(one.root)) continue;
     setState(gov, taskOf(db, one.task), "needs_you", { need: storageNeed(full) });
     changed = true;
