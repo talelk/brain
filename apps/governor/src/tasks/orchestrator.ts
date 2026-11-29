@@ -145,7 +145,8 @@ export function settle(gov: Gov, workspaceId: string): void {
  * `startReady`, so that a checkpoint can hold it; anything else, and one of several candidates, is queued at once.
  */
 function goOn(gov: Gov, task: TaskRow, attempt: AttemptRow): void {
-  if (attempt.kind === "work" && attempt.candidate === null) { if (task.state === "running") setState(gov, task, "ready"); return; }
+  // One that was waiting for a person to approve a call waits no more: the approval expired with the attempt.
+  if (attempt.kind === "work" && attempt.candidate === null) { if (task.state === "running" || needOf(task)?.kind === "approval") setState(gov, task, "ready"); return; }
   queueAttempt(gov, { task, kind: attempt.kind, agent: attempt.agent, candidate: attempt.candidate, payload: carried(payloadOf(attempt)), tries: attempt.tries });
 }
 

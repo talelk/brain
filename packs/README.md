@@ -84,7 +84,7 @@ English; it has no translation.
 - `agent.toml`: `description`, `engine` (left out: `pi` and `claude`), `native`, `tools`, `skills` (only with
   `native` `read` or `all`), `model_in_commands` (only a
   producer whose commands must call a model, as `ai-factory`'s do), `[limits]` with `turns`,
-  `tokens`, `spend_usd` (a pack agent sets only the spend, so the defaults of docs/model.md, Limits, apply to turns and tokens). No pack agent sets `model`.
+  `tokens`, `spend_usd` (a pack agent sets only the spend, so the defaults of docs/model.md, Limits, apply to turns and tokens; each is what the work of one round may use, across all its attempts). No pack agent sets `model`.
 - `tool.toml`, four shapes:
   - Brain-run: `description`, `runs = "brain"`, `effect`, `[inputs.*]`, `[outputs.*]`. No script.
   - Host command: `description`, `effect`, `host_command`, `timeout_seconds`,
@@ -99,7 +99,8 @@ English; it has no translation.
   them in `enum`.
 - A Play: `title`, `description`, `[inputs.<name>]` with `type`, `required` and an optional `description`,
   `[trigger]` with `schedule` or `webhook`, and `[[step]]` with `id` plus the step fields
-  of model.md. Every step in the packs has a `goal`.
+  of model.md. Every step in the packs has a `goal`. No pack Play sets a `[budget]`: what a goal may use is the
+  workspace's choice (docs/model.md, "The limits of a goal").
 - A memory entry: an Open Knowledge Format concept, frontmatter with `type` (`Template` for a `template-<what>` entry) and `title`, then
   Markdown. It carries no `generated` or `verified`: nobody of a workspace has checked it. Its translations start with `# <title>`
   and have no frontmatter.

@@ -1,7 +1,7 @@
-import { t, tn } from "../i18n";
+import { intlLocale, tn } from "../i18n";
 import { money } from "./format";
 
-/** The amounts of a goal's limits as a person reads them: money in dollars, tokens as a count, times in milliseconds. */
+/** The amounts of a goal's limits as a person reads them beside the limit's name: money in dollars, times in milliseconds, anything else as a count. */
 
 /** A time in the whole units a limit is written in: "2 days", "1 hour 30 minutes". */
 export function span(ms: number): string {
@@ -16,5 +16,5 @@ export function span(ms: number): string {
 export function amount(limit: string, value: number): string {
   if (limit.endsWith("spend_usd")) return money(value * 1_000_000);
   if (limit.endsWith("_time")) return span(value);
-  return limit.endsWith("tokens") ? t("queue.run.tokens", { n: value.toLocaleString() }) : value.toLocaleString();
+  return new Intl.NumberFormat(intlLocale()).format(value);
 }

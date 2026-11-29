@@ -39,12 +39,15 @@ export function Checkpoint(props: { task: Task; need: Point }): JSX.Element {
       <Switch>
         <Match when={props.need.reason === "scheduled"}><p class="t-text text-ink-2">{t("need.checkpoint.text", { until: dateTime(props.need.until ?? 0) })}</p></Match>
         <Match when={props.need.reason === "stalled"}><p class="t-text text-ink-2">{t("need.checkpoint.stalled.text")}</p></Match>
-        <Match when={capped()}><p class="t-text text-ink-2">{t("need.checkpoint.caps.text")} <A class="link" href={limitPlace(place.summary().slug, props.need.limit ?? "", undefined)}>{t("need.checkpoint.caps.open")}</A></p></Match>
+        <Match when={capped()}>
+          <p class="t-text text-ink-2">{t("need.checkpoint.caps.text", { limit: t(`limit.${props.need.limit ?? "goal.max_subtasks"}`), used: amount(props.need.limit ?? "", props.need.used ?? 0), value: amount(props.need.limit ?? "", props.need.value ?? 0) })} <A class="link" href={limitPlace(place.summary().slug, props.need.limit ?? "", undefined)}>{t("need.checkpoint.caps.open")}</A></p>
+        </Match>
         <Match when={props.need.reason === "budget"}>
           <p class="t-text text-ink-2">{t("need.checkpoint.budget.text", { limit: t(`goal.limit.${limits()[0] as GoalLimitName}`), used: amount(props.need.limit ?? "", props.need.used ?? 0), value: amount(props.need.limit ?? "", props.need.value ?? 0) })}</p>
         </Match>
       </Switch>
-      <Show when={props.need.reason !== "budget" || capped()}><p class="t-text text-ink" dir="auto">{props.need.summary}</p></Show>
+      {/* What a scheduled checkpoint sums up of the progress; the others say all they know above. */}
+      <Show when={props.need.reason === "scheduled"}><p class="t-text text-ink" dir="auto">{props.need.summary}</p></Show>
       <Show when={limits().length > 0}>
         <fieldset class="rounded-xl bg-paper px-4 py-3">
           <legend class="sr-only">{t("need.checkpoint.raise.title")}</legend>

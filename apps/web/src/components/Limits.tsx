@@ -115,10 +115,11 @@ export function LimitsPanel(props: { snapshot: SnapshotManifest; agent?: string;
                   <th scope="row" class="px-3 py-2 text-start font-medium text-ink">{row.label}</th>
                   <td class="px-3 py-2 tabular-nums text-ink" dir="ltr">
                     <Show when={editing() === row.id} fallback={row.shown}>
-                      <form class="flex items-end gap-2" onSubmit={(event) => { event.preventDefault(); void save.run(row); }}>
-                        <TextInput size="md" type={timed(row) ? "text" : "number"} min={0} step={priced(row) ? "any" : 1} pattern={timed(row) ? "0|[1-9]\\d{0,4}[mhd]" : undefined} label={row.label} description={timed(row) ? t("limits.duration.help") : undefined} value={draft() ?? String(row.value ?? 0)} onInput={(event) => setDraft(event.currentTarget.value)} autofocus />
+                      <form class="flex min-w-56 flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); void save.run(row); }}>
+                        <TextInput size="md" type={timed(row) ? "text" : "number"} min={0} step={priced(row) ? "any" : 1} pattern={timed(row) ? "0|[1-9]\\d{0,4}[mhd]" : undefined} aria-describedby={timed(row) ? "limit-duration-help" : undefined} label={row.label} value={draft() ?? String(row.value ?? 0)} onInput={(event) => setDraft(event.currentTarget.value)} autofocus />
                         <Button type="submit" variant="solid" theme="blue" size="md" loading={save.busy()}>{t("limits.save")}</Button>
                         <Button variant="ghost" size="md" onClick={() => setEditing(undefined)}>{t("limits.cancel")}</Button>
+                        <Show when={timed(row)}><p id="limit-duration-help" class="max-w-56 basis-full whitespace-normal t-small text-ink-3">{t("limits.duration.help")}</p></Show>
                       </form>
                     </Show>
                   </td>
@@ -174,8 +175,11 @@ export function LimitNotice(props: { task: Task }): JSX.Element {
 /** A task that is queued says why it is not running: its place and the reason, with a button to the limit when a limit holds it. */
 export function QueuedNotice(props: { task: Task }): JSX.Element {
   const place = usePlace();
+  /** A checkpoint that a used-up limit opened says why its task waits, and holds the way on. */
+  const atCheckpoint = (): boolean => props.task.needs?.kind === "checkpoint" && props.task.queued?.wait.kind === "goal-budget";
+  const held = (): string | undefined => (props.task.queued?.wait.kind === "goal-budget" ? props.task.subtasks.find((sub) => sub.needs?.kind === "checkpoint")?.id : undefined);
   return (
-    <Show when={props.task.queued}>
+    <Show when={!atCheckpoint() && props.task.queued}>
       {(queued) => (
         <div class="mb-6 rounded-xl bg-paper px-4 py-3" role="note" data-testid="queued-notice">
           <p class="t-text font-medium text-ink">{queued().taskId !== props.task.id ? <><bdi>{queued().title}</bdi> · </> : ""}{t("queue.task.waiting")}{queued().rank !== null ? ` · ${t("queue.rank", { n: queued().rank as number })}` : ""}</p>
@@ -184,6 +188,7 @@ export function QueuedNotice(props: { task: Task }): JSX.Element {
             <Show when={queued().wait.kind === "running-tasks" || queued().wait.kind === "daily-cap"}>
               <Button variant="solid" theme="blue" size="md" route={limitPlace(place.summary().slug, queued().wait.kind === "daily-cap" ? "workspace.daily_spend_usd" : "workspace.running_tasks", undefined)}>{t("queue.raise")}</Button>
             </Show>
+            <Show when={held()}>{(id) => <Button variant="solid" theme="blue" size="md" route={`${place.to(`/tasks/${props.task.rootId}`)}?link=${id()}`}>{t("need.checkpoint.open")}</Button>}</Show>
             <Button variant="outline" size="md" route={place.to("/queue")}>{t("nav.queue")}</Button>
           </div>
         </div>

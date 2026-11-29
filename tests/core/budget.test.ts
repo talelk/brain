@@ -22,9 +22,9 @@ const scripts = { checker: () => pass(), dev: (): string => "Done.", planner: ()
 
 interface Made { readonly id: string; readonly member: Client; start(name?: string): Promise<string>; goal(taskId: string): Promise<Task>; work(taskId: string, stepId?: string): Promise<Task>; brain(limits: string, priced?: boolean): Promise<void> }
 let counter = 0;
-async function workspace(limits: string, options: { priced?: boolean; agents?: NonNullable<Parameters<typeof makeWorkspace>[2]>["agents"] } = {}): Promise<Made> {
+async function workspace(limits: string, options: { priced?: boolean; agents?: NonNullable<Parameters<typeof makeWorkspace>[2]>["agents"]; tools?: Record<string, string> } = {}): Promise<Made> {
   const name = `Budget ${++counter}`;
-  const files = { agents: { dev: {}, planner: {}, "workspace-healer": {}, lead: { tools: ["task.create"] }, ...options.agents }, plays: { one: play("one", "dev"), two, many, lead: play("lead", "lead") }, brain: `[limits]\n${limits}\n${model(options.priced ?? true)}` };
+  const files = { agents: { dev: {}, planner: {}, "workspace-healer": {}, lead: { tools: ["task.create"] }, ...options.agents }, plays: { one: play("one", "dev"), two, many, lead: play("lead", "lead") }, brain: `[limits]\n${limits}\n${model(options.priced ?? true)}`, ...(options.tools ? { tools: options.tools } : {}) };
   const id = (await makeWorkspace(harness, name, files)).workspaceId;
   const member = await harness.member(id, `m${counter}@example.com`, "member");
   return {
@@ -194,6 +194,19 @@ describe("a goal's time limits", () => {
     await harness.admin.command("task.checkpoint", { workspaceId: made.id, taskId: work.id, raise: { activeMinutes: 60 } });
     await driver.drain();
     expect((await made.goal(taskId)).state).toBe("done");
+  });
+
+  it("an attempt cut while it waited for an approval leaves no task waiting on a call that expired with it", async () => {
+    const made = await workspace('goal_active_time = "1h"', { agents: { dev: { tools: ["deploy.restart"] } }, tools: { "deploy.restart": 'description = "Restarts."\neffect = "privileged"\n' } });
+    const taskId = await made.start();
+    const offer = await claim();
+    driver.script({ dev: async (turn) => { await turn.tool("deploy.restart", {}); clock.advance(2 * HOUR); await driver.heartbeat([turn.offer.attemptId]); tx(harness.governor.gov.db, () => settle(harness.governor.gov, made.id)); return "never taken"; } });
+    await expect(driver.finish(offer)).rejects.toThrow("409");
+    driver.script({ dev: () => "Done." });
+    const work = await made.work(taskId);
+    expect(work).toMatchObject({ state: "needs_you", needs: { reason: "budget" } });
+    expect(work.approvals.map((approval) => approval.state)).toEqual(["expired"]);
+    await stopAll(made);
   });
 
   it("an elapsed limit holds the goal whatever it is doing", async () => {
