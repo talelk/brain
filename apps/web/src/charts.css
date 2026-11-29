@@ -106,6 +106,7 @@
 /* Why tasks fail: one bar cut by reason, in greys with the red kept for the checks that did not pass and a darker grey for a limit. */
 .fail-seg, .fail-dot { --c: var(--ink-gray-5); background: var(--c); }
 .fail-seg[data-bucket="limits"], .fail-dot[data-bucket="limits"] { --c: var(--ink-gray-8); }
+.fail-seg[data-bucket="stalled"], .fail-dot[data-bucket="stalled"] { --c: color-mix(in oklab, var(--bad) 55%, var(--ink-gray-6)); }
 .fail-seg[data-bucket="setup"], .fail-dot[data-bucket="setup"] { --c: var(--ink-gray-6); }
 .fail-seg[data-bucket="engine"], .fail-dot[data-bucket="engine"] { --c: color-mix(in oklab, var(--accent) 70%, var(--sheet)); }
 .fail-seg[data-bucket="checks"], .fail-dot[data-bucket="checks"] { --c: var(--bad); }

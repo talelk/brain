@@ -6,7 +6,7 @@ import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { HEAL } from "../tasks/heal";
 import { outcomeView, verificationsOf } from "../tasks/outcome";
-import { payloadOf, taskOf, TERMINAL, failureOf, type AttemptRow, type TaskRow } from "../tasks/store";
+import { payloadOf, taskOf, TERMINAL, failureOf, usesModel, type AttemptRow, type TaskRow } from "../tasks/store";
 import { hiderOf } from "../tools/hider";
 import { manifestOf } from "../workspace/store";
 import { dropLinks, linkArtifact, putArtifact, readArtifact } from "./artifacts";
@@ -68,6 +68,11 @@ export function uncertaintyOf(facts: OpenFacts): Uncertainty[] {
 }
 
 const all = <T>(db: Db, sql: string, ...values: unknown[]): T[] => db.prepare(sql).all(...values) as T[];
+function byTask<T extends { readonly task_id: string }>(rows: readonly T[]): ReadonlyMap<string, T[]> {
+  const grouped = new Map<string, T[]>();
+  for (const row of rows) { const own = grouped.get(row.task_id); if (own) own.push(row); else grouped.set(row.task_id, [row]); }
+  return grouped;
+}
 
 /** The proof of a goal as the record has it now. Reads rows and the snapshot, writes nothing. */
 function proofOf(gov: Gov, root: TaskRow): ProofRecord {
@@ -86,7 +91,10 @@ function proofOf(gov: Gov, root: TaskRow): ProofRecord {
   const attempts = all<AttemptRow & { runner: string | null; model: string | null }>(db, `SELECT a.*, r.name AS runner, u.model FROM attempts a LEFT JOIN runners r ON r.id = a.runner_id LEFT JOIN usage u ON u.attempt_id = a.id WHERE a.task_id IN (${marks}) ORDER BY a.rowid`, ...ids);
   const checks = all<{ id: number; task_id: string; round: number; by_kind: "agent" | "person"; by_id: string; name: string | null; attempt_id: string | null; pass: number; findings: string }>(db,
     `SELECT c.*, u.name FROM checks c LEFT JOIN "user" u ON u.id = c.by_id AND c.by_kind='person' WHERE c.task_id IN (${marks}) ORDER BY c.id`, ...ids);
-  const passedNow = (task: TaskRow): boolean => checks.findLast((check) => check.task_id === task.id && check.round === task.round)?.pass === 1;
+  // Each task's rows, gathered once: a goal of many tasks is not read over for each.
+  const checksOf = byTask(checks);
+  const attemptsOf = byTask(attempts);
+  const passedNow = (task: TaskRow): boolean => checksOf.get(task.id)?.findLast((check) => check.round === task.round)?.pass === 1;
   const verified = verificationsOf(db, root.id);
   const rowsOf = new Map(verified.map((check) => [check.checkId, check.rows]));
   /** The latest verification of each task: what holds now. */
@@ -100,8 +108,8 @@ function proofOf(gov: Gov, root: TaskRow): ProofRecord {
   const diffs: ProofFile[] = [];
   const diffSeen = new Set<string>();
   for (const task of tasks) {
-    const accepted = checks.findLast((check) => check.task_id === task.id && check.pass === 1 && check.attempt_id !== null)?.attempt_id;
-    const work = attempts.filter((attempt) => attempt.task_id === task.id && attempt.kind === "work");
+    const accepted = checksOf.get(task.id)?.findLast((check) => check.pass === 1 && check.attempt_id !== null)?.attempt_id;
+    const work = (attemptsOf.get(task.id) ?? []).filter((attempt) => attempt.kind === "work");
     const chosen = work.find((attempt) => attempt.id === accepted) ?? work.findLast((attempt) => attempt.working_copy !== null || keptBy.get(attempt.id) !== undefined);
     if (!chosen) continue;
     const outputs = new Map((keptBy.all(chosen.id) as Array<{ name: string; digest: Digest; bytes: number }>).map((file) => [file.name, file]));
@@ -172,7 +180,8 @@ function proofOf(gov: Gov, root: TaskRow): ProofRecord {
     changes: { deliverables, diffs: kept("diffs", diffs), files: kept("files", files), pullRequests: kept("pullRequests", pulls), effects: kept("effects", effects) },
     configuration: { snapshot: root.snapshot_digest, commit, play: root.play, packs: manifest.packs.map((name) => ({ name, release: manifest.pins?.[name] ?? null })) },
     execution: kept("execution", attempts.map((attempt) => ({
-      attempt: attempt.id, task: title(attempt.task_id), kind: payloadOf(attempt).verify ? "verify" : attempt.kind, agent: attempt.agent, state: attempt.state, engine: attempt.engine, model: attempt.model, runner: attempt.runner,
+      // An approved call and a check that runs verifications call no model, whatever their row of usage names.
+      attempt: attempt.id, task: title(attempt.task_id), kind: payloadOf(attempt).verify ? "verify" : attempt.kind, agent: attempt.agent, state: attempt.state, engine: attempt.engine, model: usesModel(attempt) ? attempt.model : null, runner: attempt.runner,
       receipt: attempt.receipt_json === null || attempt.receipt_signature === null ? null : domainDigest("brain:run-receipt-record:v1", { receipt: JSON.parse(attempt.receipt_json) as JsonValue, signature: attempt.receipt_signature }),
     }))),
     approvals: kept("approvals", approvals.map((one) => ({
@@ -193,8 +202,8 @@ function proofOf(gov: Gov, root: TaskRow): ProofRecord {
 
 const at = (ms: number): string => `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 const time = (ms: number): string => (ms < 60_000 ? `${Math.round(ms / 1000)} s` : ms < 3_600_000 ? `${Math.round(ms / 60_000)} min` : `${(ms / 3_600_000).toFixed(1)} h`);
-/** A text of the record on one line of the document. */
-const line = (text: string): string => text.replace(/\s+/gu, " ").trim();
+/** A text of the record on one line of the document; a fence of code in it would swallow what follows. */
+const line = (text: string): string => text.replace(/`{3,}/gu, " ").replace(/\s+/gu, " ").trim();
 /** A longer text of the record, set apart so nothing in it reads as part of the document. */
 const quoted = (text: string): string => text.trim().split("\n").map((part) => `> ${part}`).join("\n");
 const OPEN_SAID: Record<Uncertainty["kind"], string> = {
@@ -218,7 +227,8 @@ export function proofMarkdown(proof: ProofRecord): string {
     ["Verification", [
       ...(proof.criteria.length > 0 ? ["Acceptance criteria:", ...proof.criteria.map((one) => `- ${MEANT[one.state]}: ${line(one.text)}${one.evidence ? ` (${line(one.evidence)})` : ""}`), ""] : []),
       ...list(proof.verification.flatMap((check) => [
-        `- ${check.pass ? "passed" : "sent back"}: ${line(check.task)}, round ${check.round}, by ${line(check.by.name)}${check.findings ? `: ${line(check.findings).slice(0, 400)}` : ""}`,
+        // What a check that ran something found is what its rows say.
+        `- ${check.pass ? "passed" : "sent back"}: ${line(check.task)}, round ${check.round}, by ${line(check.by.name)}${check.findings && check.rows.length === 0 ? `: ${line(check.findings).slice(0, 400)}` : ""}`,
         ...check.rows.map((row) => `  - ${row.pass ? "pass" : "fail"} ${row.kind} \`${line(row.name)}\`${row.exit === undefined ? "" : `, exit code ${row.exit}`}${row.tail ? `: ${line(row.tail).slice(-200)}` : ""}`),
       ]), "Nothing was checked.", "verification"),
     ]],
@@ -232,7 +242,7 @@ export function proofMarkdown(proof: ProofRecord): string {
       `- Snapshot ${proof.configuration.snapshot}`, `- Commit ${proof.configuration.commit || "not recorded"}`, `- Play ${proof.configuration.play ?? "none"}`,
       `- Packs ${proof.configuration.packs.map((pack) => `${pack.name}${pack.release === null ? " (as Brain ships it)" : `@${pack.release}`}`).join(", ") || "none"}`,
     ]],
-    ["Execution", list(proof.execution.map((one) => `- ${one.kind} of ${line(one.task)} by ${one.agent}, ${one.state}; engine ${one.engine ?? "none"}, model ${one.model ?? "none"}, runner ${one.runner ?? "none"}; receipt ${one.receipt ?? "none"}`), "No run was made.", "execution")],
+    ["Execution", list(proof.execution.map((one) => `- ${one.kind} of ${line(one.task)} by ${one.agent}, ${one.state}; ${one.engine && one.engine !== "none" ? `engine ${one.engine}, ` : ""}${one.model ? `model ${one.model}` : "no model"}, runner ${one.runner ?? "none"}; receipt ${one.receipt ?? "none"}`), "No run was made.", "execution")],
     ["Approvals", list(proof.approvals.map((one) => `- ${one.state}: ${one.tool} (${one.effect}) for ${line(one.task)}, ${one.standing ? "by a standing approval" : one.by ? `by ${line(one.by)}` : "by nobody"}${one.at === null ? "" : `, ${at(one.at)}`}${one.reason ? `: ${line(one.reason)}` : ""}; shown: ${line(one.input)}; ${one.subject}`), "No call needed an approval.", "approvals")],
     ["Remaining uncertainty", list(proof.uncertainty.map((one) => `- ${OPEN_SAID[one.kind]}: ${line(one.text)}`), "Nothing is recorded as open. That is not proof that nothing is.", "uncertainty")],
     ["Cost", [

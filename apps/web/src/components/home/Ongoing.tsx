@@ -9,6 +9,7 @@ import { allVerified } from "../../lib/progress";
 import { Keyed, needText } from "../bits";
 import { ChainProgress } from "../ui/ChainProgress";
 import { StateWord } from "../ui/StateWord";
+import { said } from "../../lib/said";
 
 const open = (goal: OverviewGoal): boolean => goal.state === "waiting" || goal.state === "ready" || goal.state === "running";
 const working = (goal: OverviewGoal): boolean => goal.doing?.kind === "running";
@@ -26,7 +27,8 @@ function line(goal: OverviewGoal, needs: readonly OverviewNeed[]): string {
     const kind = doing.verify ? "verify" : doing.attempt;
     return t(step === goal.title ? `home.doing.${kind}` : `home.doing.${kind}.step`, { agent: doing.agent, step });
   }
-  if (doing) return doing.text;
+  // A result Brain itself wrote (an archived goal) is said in the page's language.
+  if (doing) return said(doing.text);
   if (goal.paused) return t("home.goal.paused");
   return open(goal) ? t("home.goal.waiting") : goal.state === "stopped" ? t("home.goal.stopped") : "";
 }

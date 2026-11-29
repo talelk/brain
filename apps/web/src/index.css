@@ -674,3 +674,16 @@ details[open] > summary > .details-mark { transform: rotate(90deg); }
 .bottom-link[aria-current="page"] { color: var(--ink); }
 .bottom-link[aria-current="page"]::before { content: ""; position: absolute; inset-block-start: 0; inline-size: 2rem; block-size: 2px; border-radius: 999px; background: var(--accent); }
 .bottom-link[aria-current="page"] > .nav-icon { color: var(--accent-text); }
+
+/*
+ * Printing a page that holds a proof prints the proof alone, whole: the frame of the app, its scroller and the rest of the page step aside.
+ */
+.proof-print { display: none; }
+@media print {
+  body:has([data-proof]) :has([data-proof]) { display: block !important; position: static !important; overflow: visible !important; block-size: auto !important; min-block-size: 0 !important; max-block-size: none !important; inline-size: auto !important; max-inline-size: none !important; margin: 0 !important; padding: 0 !important; transform: none !important; }
+  body:has([data-proof]) :not(:has([data-proof])):not([data-proof]):not([data-proof] *) { display: none !important; }
+  [data-proof] { border: 0 !important; margin: 0 !important; padding: 0 !important; }
+  [data-proof] .proof-actions { display: none !important; }
+  [data-proof] .proof-print { display: block !important; }
+  [data-proof] .line-clamp-5 { display: block !important; -webkit-line-clamp: none; overflow: visible !important; }
+}

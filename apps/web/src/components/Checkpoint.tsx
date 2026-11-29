@@ -30,18 +30,28 @@ export function Checkpoint(props: { workspaceId: string; role: Role; task: Task;
     if (!used || !(used in RAISES)) return [];
     return [used as GoalLimitName, ...(props.task.budget?.limits ?? []).map((limit) => limit.name).filter((name) => name !== used)];
   };
-  const capped = (): boolean => props.need.reason === "budget" && limits().length === 0;
-  const raise = (): Record<string, number> => Object.fromEntries(limits().flatMap((name) => { const value = Number(raises()[name] ?? ""); return value > 0 ? [[RAISES[name].field, value]] : []; }));
+  /** The goal found no room for a file: an admin adds storage. */
+  const full = (): boolean => props.need.reason === "budget" && props.need.limit === "storage";
+  const capped = (): boolean => props.need.reason === "budget" && limits().length === 0 && !full();
+  const [storage, setStorage] = createSignal("");
+  const raise = (): Record<string, number> => {
+    if (full()) return Number(storage()) > 0 ? { storageMb: Math.ceil(Number(storage())) } : {};
+    return Object.fromEntries(limits().flatMap((name) => { const value = Number(raises()[name] ?? ""); return value > 0 ? [[RAISES[name].field, value]] : []; }));
+  };
   const proceed = useAction(async (changed: boolean) => { await command("task.checkpoint", { workspaceId: props.workspaceId, taskId: props.task.id, ...(changed ? { goal: goal() } : {}), ...(Object.keys(raise()).length > 0 ? { raise: raise() } : {}) }); done(t("toast.continued")); });
   const stop = useAction(async () => { await command("task.stop", { workspaceId: props.workspaceId, taskId: props.task.rootId }); done(t("toast.stopped")); });
   const admin = (): boolean => props.role === "admin";
   /** The used-up limit must be added to before the goal can go on. */
-  const short = (): boolean => limits().length > 0 && !(Number(raises()[limits()[0] as string] ?? "") > 0);
+  const short = (): boolean => (full() ? !(Number(storage()) > 0) : limits().length > 0 && !(Number(raises()[limits()[0] as string] ?? "") > 0));
+  /** A stall of the goal as a whole says how many tokens went by with nothing new. */
+  const stagnant = (): boolean => props.need.reason === "stalled" && props.need.used !== undefined;
   return (
     <form class="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); void proceed.run(goal().trim() !== ""); }}>
       <Switch>
         <Match when={props.need.reason === "scheduled"}><p class="t-text text-ink-2">{t("need.checkpoint.text", { until: dateTime(props.need.until ?? 0) })}</p></Match>
+        <Match when={stagnant()}><p class="t-text text-ink-2">{t("need.checkpoint.stagnant.text", { used: amount("", props.need.used ?? 0), value: amount("", props.need.value ?? 0) })}</p></Match>
         <Match when={props.need.reason === "stalled"}><p class="t-text text-ink-2">{t("need.checkpoint.stalled.text")}</p></Match>
+        <Match when={full()}><p class="t-text text-ink-2">{t("need.checkpoint.storage.text", { used: amount("storage", props.need.used ?? 0), value: amount("storage", props.need.value ?? 0) })}</p></Match>
         <Match when={capped()}>
           <p class="t-text text-ink-2">{t("need.checkpoint.caps.text", { limit: t(`limit.${props.need.limit ?? "goal.max_subtasks"}`), used: amount(props.need.limit ?? "", props.need.used ?? 0), value: amount(props.need.limit ?? "", props.need.value ?? 0) })} <A class="link" href={limitPlace(slug(), props.need.limit ?? "", undefined)}>{t("need.checkpoint.caps.open")}</A></p>
         </Match>
@@ -65,10 +75,13 @@ export function Checkpoint(props: { workspaceId: string; role: Role; task: Task;
           </div>
         </fieldset>
       </Show>
+      <Show when={full()}>
+        <div class="max-w-xs"><TextInput size="md" type="number" min={1} step={1} label={t("need.checkpoint.raise.storageMb")} disabled={!admin()} description={admin() ? undefined : t("need.checkpoint.raise.storage.admin")} value={storage()} onInput={(event) => setStorage(event.currentTarget.value)} /></div>
+      </Show>
       <Textarea size="md" aria-label={t("need.checkpoint.goal")} placeholder={t("need.checkpoint.goal")} rows={3} value={goal()} onInput={(event) => setGoal(event.currentTarget.value)} />
       <Failure error={proceed.error() ?? stop.error()} />
       <div class="flex flex-wrap gap-2">
-        <Button type="submit" variant="solid" theme="blue" size="md" loading={proceed.busy()} disabled={offline() || short()}>{t(limits().length > 0 ? "need.checkpoint.raise.go" : goal().trim() !== "" ? "need.checkpoint.change" : "need.checkpoint.continue")}</Button>
+        <Button type="submit" variant="solid" theme="blue" size="md" loading={proceed.busy()} disabled={offline() || short()}>{t(limits().length > 0 || full() ? "need.checkpoint.raise.go" : goal().trim() !== "" ? "need.checkpoint.change" : "need.checkpoint.continue")}</Button>
         <Button variant="outline" size="md" loading={stop.busy()} disabled={offline()} onClick={() => void stop.run()}>{t("need.checkpoint.stop")}</Button>
       </div>
     </form>

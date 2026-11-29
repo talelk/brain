@@ -1,5 +1,6 @@
 import { Icon } from "../ui/Icon";
 import { createSignal, Show, type JSX } from "solid-js";
+import { A } from "@solidjs/router";
 import { Button, TextInput } from "@talelk/newui-atoms";
 import { Section, StatGrid } from "@talelk/newui-organisms";
 import type { AuditVerifyResult, Health as Answer, Runner } from "@brain/contracts";
@@ -7,7 +8,7 @@ import { HOST_CAPABILITY } from "@brain/contracts/launcher";
 import { command, query, useAction, useQuery } from "../../data/api";
 import { usePlace, useSession } from "../../data/session";
 import { t, tn } from "../../i18n";
-import { ago, count, dateTime } from "../../lib/format";
+import { ago, bytes, count, dateTime } from "../../lib/format";
 import { Code, ConfirmButton, Keyed, PushStatus, Sign } from "../bits";
 import { Failure, Ready, Empty } from "../ui/states";
 import { Deliveries } from "../Deliveries";
@@ -149,6 +150,7 @@ export function Health(): JSX.Element {
                   <Section title={t("health.folderPush")} description={t("health.folderPush.aside")} headingLevel={2}><div class="rounded-card border border-rule bg-sheet p-4"><PushStatus push={loaded().folderPush} /></div></Section>
                 </Show>
                 <Section title={t("health.audit")} description={t("health.audit.aside")} headingLevel={2}><div class="rounded-card border border-rule bg-sheet p-4"><Audit audit={loaded().audit} admin={admin()} /></div></Section>
+                <p class="flex items-start gap-2 t-text text-ink-2" data-testid="proof-bytes"><Icon name="lucide-file-check" class="mt-0.5 size-4 shrink-0 text-ink-3" />{t("health.proofs", { size: bytes(loaded().proofBytes) })} <A class="link" href={place.to("/settings/general")}>{t("health.proofs.keep")}</A></p>
               </div>
             </div>
             <p class="t-meta text-ink-3">{t("health.version", { version: loaded().version })}</p>

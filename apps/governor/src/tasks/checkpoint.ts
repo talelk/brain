@@ -56,6 +56,7 @@ export function holdForCheckpoint(gov: Gov, task: TaskRow): boolean {
     return true;
   }
   const stalled = stagnationOf(gov, root);
+  // The one place a stalled goal is stopped before more of it runs: what could change its course without a person goes here, before the need.
   if (stalled) {
     const summary = `The goal has used ${stalled.tokens.toLocaleString("en-US")} tokens since it last found anything new: no file changed, no call answered with anything new and no check passed. ${progressWords(progressOf(gov, root))} Continue, change the goal or stop it.${latestNote(gov, root)}`;
     setState(gov, task, "needs_you", { need: { kind: "checkpoint", reason: "stalled", summary, until: null, value: stalled.threshold, used: stalled.tokens } });

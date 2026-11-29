@@ -27,7 +27,7 @@ function CriterionMark(props: { state: CriterionState }): JSX.Element {
 const Heading = (props: { children: JSX.Element }): JSX.Element => <h4 class="mb-1.5 t-meta font-semibold text-ink-3">{props.children}</h4>;
 const Lines = (props: { items: readonly string[] }): JSX.Element => <ul class="flex list-disc flex-col gap-1 ps-5 t-text text-ink marker:text-ink-3"><For each={props.items}>{(line) => <li><bdi>{line}</bdi></li>}</For></ul>;
 
-function OutcomeView(props: { outcome: TaskOutcome; /** The goal came to its end, so what is not there will not be. */ ended: boolean }): JSX.Element {
+function OutcomeView(props: { outcome: TaskOutcome; /** The goal came to its end, so what is not there will not be. */ ended: boolean; /** Retention has deleted what the goal kept. */ forgotten: boolean }): JSX.Element {
   const outcome = (): TaskOutcome => props.outcome;
   return (
     <div class="flex flex-col gap-4" data-testid="outcome">
@@ -58,7 +58,7 @@ function OutcomeView(props: { outcome: TaskOutcome; /** The goal came to its end
                   <Show when={entry.file} fallback={<code class="t-code code-ltr min-w-0 truncate text-ink" dir="ltr">{entry.path}</code>}>
                     {(file) => <a class="link t-code code-ltr min-w-0 truncate" dir="ltr" href={artifactUrl(file().digest)} download={file().name.split("/").at(-1)}>{entry.path}</a>}
                   </Show>
-                  <span class="ms-auto whitespace-nowrap t-meta text-ink-3">{t(entry.file ? "outcome.file.kept" : props.ended ? "outcome.file.missing" : "outcome.file.pending")}</span>
+                  <span class="ms-auto whitespace-nowrap t-meta text-ink-3">{t(entry.file ? "outcome.file.kept" : props.forgotten ? "outcome.file.deleted" : props.ended ? "outcome.file.missing" : "outcome.file.pending")}</span>
                 </li>
               )}
             </For>
@@ -116,7 +116,7 @@ export function OutcomePanel(props: { task: Task; editable: boolean }): JSX.Elem
   return (
     <Show when={!open()} fallback={<Editor task={props.task} onClose={() => setEditing(undefined)} />}>
       <div class="flex flex-col gap-3">
-        <Show when={props.task.outcome} fallback={<p class="t-text text-ink-2">{t("outcome.none")}</p>}>{(outcome) => <OutcomeView outcome={outcome()} ended={ended()} />}</Show>
+        <Show when={props.task.outcome} fallback={<p class="t-text text-ink-2">{t("outcome.none")}</p>}>{(outcome) => <OutcomeView outcome={outcome()} ended={ended()} forgotten={props.task.proof?.forgotten === true} />}</Show>
         <Show when={props.editable}>
           <div><Button variant="ghost" size="md" iconLeft={props.task.outcome ? "lucide-pencil" : "lucide-list-checks"} onClick={() => setEditing(props.task.id)}>{t(props.task.outcome ? "outcome.change" : "outcome.say")}</Button></div>
         </Show>

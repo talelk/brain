@@ -1191,6 +1191,14 @@ use" and what lets it go on (`components/Waiting.tsx`); a goal with limits shows
 an admin), and "Did this happen?" (`components/Reconcile.tsx`) shows the call's inputs and the undo hint; the Timeline and
 the attempt table say why an attempt yielded (`attempts[].yield`).
 
+**Proof, progress and retention** (`components/Proof.tsx`, from `task.get.proof`; `Progress.tsx`, from
+`task.get.progress`): above a goal's graph and timeline, whatever is selected, an open goal says where it stands once a run
+has ended, and an ended one shows its proof first: what happened, why trust it and what is open, **Read the whole proof**
+(the Markdown), both files to download, **Print** (the print styles leave the proof alone on the page, light), until when
+it is kept and **Keep the proof** for members. Settings, General holds `[retention]` (`settings/Retention.tsx`) and asks
+before a change that deletes sooner; Health says what the proofs hold; the checkpoint of a full storage takes the MB an
+admin adds. The record shown stays until the newly selected one is read, so the page does not jump.
+
 **Limits** (`components/Limits.tsx`), under Settings, General and under each agent's form, are closed behind "Limits:
 defaults" (or how many are set) unless a link names one (`?limit=`); each says its value, what is used, where it is set
 and, where a file sets it, takes a new one (the defaults and the retry count are `LIMIT_DEFAULTS` and `MAX_ATTEMPTS` of

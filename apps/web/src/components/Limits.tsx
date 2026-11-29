@@ -1,7 +1,7 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
 import { A, useSearchParams } from "@solidjs/router";
 import { Button, TextInput } from "@talelk/newui-atoms";
-import { DURATION, durationMs, LIMIT_DEFAULTS, MAX_ATTEMPTS, MAX_REPLY_TOKENS, MAX_SLICES } from "@brain/contracts/limits";
+import { DURATION, durationMs, LIMIT_DEFAULTS, MAX_ATTEMPTS, MAX_REPLY_TOKENS, MAX_SLICES, MEGABYTE, REPEAT_STOP } from "@brain/contracts/limits";
 import type { AgentFile, LimitName, SnapshotManifest, Task } from "@brain/contracts";
 import { command, query, useAction, useQuery } from "../data/api";
 import { usePlace, useSession } from "../data/session";
@@ -16,7 +16,7 @@ import { Icon } from "./ui/Icon";
 import { done } from "./ui/toast";
 import { offline } from "../data/live";
 
-type BrainField = "daily_spend_usd" | "running_tasks" | "per_day" | "goal_spend_usd" | "goal_tokens" | "goal_active_time" | "goal_elapsed_time" | "max_subtasks" | "max_depth";
+type BrainField = "daily_spend_usd" | "running_tasks" | "per_day" | "goal_spend_usd" | "goal_tokens" | "goal_active_time" | "goal_elapsed_time" | "max_subtasks" | "max_depth" | "goal_storage_mb" | "stagnation_tokens" | "archive_after_days";
 type Where = { kind: "brain"; field: BrainField } | { kind: "agent"; field: "turns" | "tokens" | "spend_usd" };
 /** The limits written as a time (`90m`, `4h`, `7d`); every other one is a number. */
 const timed = (row: Row): boolean => row.where?.field.endsWith("_time") === true;
@@ -24,6 +24,8 @@ const priced = (row: Row): boolean => row.where?.field.endsWith("spend_usd") ===
 interface Row {
   readonly id: string;
   readonly label: string;
+  /** The label of the field that changes it, where it names a unit the value alone does not. */
+  readonly field?: string;
   /** What a person may change, 0 meaning no cap; absent for a limit that is not edited here. */
   readonly value?: number | string;
   readonly shown: string;
@@ -61,6 +63,19 @@ export function LimitsPanel(props: { snapshot: SnapshotManifest; agent?: string;
       row("max_subtasks", "goal.max_subtasks", count), row("max_depth", "goal.max_depth", count),
     ];
   };
+  /** What holds an idle, a circling or a large goal: 0 turns each off. */
+  const holdRows = (limits: SnapshotManifest["limits"]): Row[] => {
+    const row = (field: "goal_storage_mb" | "stagnation_tokens" | "archive_after_days", id: string, label: string, shown: (value: number) => string, unit?: string): Row => {
+      const value = (limits as Partial<SnapshotManifest["limits"]>)[field] ?? LIMIT_DEFAULTS[field];
+      return { id, label, ...(unit ? { field: unit } : {}), value, shown: value === 0 ? t("limits.off") : shown(value), ...brainFrom(value, LIMIT_DEFAULTS[field]), where: { kind: "brain", field } };
+    };
+    return [
+      row("goal_storage_mb", "storage", t("limit.storage"), (value) => amount("storage", value * MEGABYTE), t("limit.storage.mb")),
+      row("stagnation_tokens", "stagnation", t("limit.stagnation"), (value) => value.toLocaleString()),
+      row("archive_after_days", "archive", t("limit.archive"), (value) => tn("time.days", value), t("limit.archive.days")),
+      { id: "repeats", label: t("limit.repeats"), shown: String(REPEAT_STOP), from: t("limits.in.fixed") },
+    ];
+  };
   const rows = (): Row[] => {
     const { limits, healing } = props.snapshot;
     if (props.agent !== undefined) {
@@ -81,6 +96,7 @@ export function LimitsPanel(props: { snapshot: SnapshotManifest; agent?: string;
       { id: "workspace.daily_spend_usd", label: t("limit.workspace.daily_spend_usd"), value: limits.daily_spend_usd, shown: limits.daily_spend_usd === 0 ? t("limits.noCap") : money(limits.daily_spend_usd * 1_000_000), used: t("limit.used.today", { spent: money(today.data()?.spend.todayMicroUsd ?? 0) }), ...brainFrom(limits.daily_spend_usd, LIMIT_DEFAULTS.daily_spend_usd), where: { kind: "brain", field: "daily_spend_usd" } },
       { id: "workspace.running_tasks", label: t("limit.workspace.running_tasks"), value: limits.running_tasks, shown: count(limits.running_tasks), used: String(mine()?.attemptsRunning ?? 0), ...brainFrom(limits.running_tasks, LIMIT_DEFAULTS.running_tasks), where: { kind: "brain", field: "running_tasks" } },
       ...goalRows(limits),
+      ...holdRows(limits),
       { id: "healing", label: t("limit.healing"), value: healing.per_day, shown: count(healing.per_day), ...brainFrom(healing.per_day, LIMIT_DEFAULTS.healing_per_day), where: { kind: "brain", field: "per_day" } },
       { id: "slots", label: t("limit.slots"), shown: String(total), ...(total > 0 ? { used: t("limit.used.slots", { used, total }) } : {}), from: t("limits.in.runner") },
       { id: "step.max_rounds", label: t("limit.step.max_rounds"), shown: String(LIMIT_DEFAULTS.max_rounds), from: t("limits.in.play") },
@@ -130,7 +146,7 @@ export function LimitsPanel(props: { snapshot: SnapshotManifest; agent?: string;
                 </div>
                 <Show when={editing() === row.id}>
                   <form class="mt-2 flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); void save.run(row); }}>
-                    <div class="min-w-0 flex-1 basis-48 sm:max-w-64"><TextInput size="md" type={timed(row) ? "text" : "number"} min={0} step={priced(row) ? "any" : 1} pattern={timed(row) ? "0|[1-9]\\d{0,4}[mhd]" : undefined} aria-describedby={timed(row) ? "limit-duration-help" : undefined} label={row.label} value={draft() ?? String(row.value ?? 0)} onInput={(event) => setDraft(event.currentTarget.value)} autofocus /></div>
+                    <div class="min-w-0 flex-1 basis-48 sm:max-w-64"><TextInput size="md" type={timed(row) ? "text" : "number"} min={0} step={priced(row) ? "any" : 1} pattern={timed(row) ? "0|[1-9]\\d{0,4}[mhd]" : undefined} aria-describedby={timed(row) ? "limit-duration-help" : undefined} label={row.field ?? row.label} value={draft() ?? String(row.value ?? 0)} onInput={(event) => setDraft(event.currentTarget.value)} autofocus /></div>
                     <Button type="submit" variant="solid" theme="blue" size="md" loading={save.busy()} disabled={offline()}>{t("limits.save")}</Button>
                     <Button variant="ghost" size="md" onClick={() => setEditing(undefined)}>{t("limits.cancel")}</Button>
                     <Show when={timed(row)}><p id="limit-duration-help" class="basis-full t-meta text-ink-3">{t("limits.duration.help")}</p></Show>
@@ -147,7 +163,7 @@ export function LimitsPanel(props: { snapshot: SnapshotManifest; agent?: string;
 }
 
 /** A limit's amount where a stop names it: money, time and tokens in their units. */
-const hitAmount = (name: string, value: number): string => (name.startsWith("goal.") ? amount(name, value) : name.endsWith("spend_usd") ? money(value * 1_000_000) : value.toLocaleString());
+const hitAmount = (name: string, value: number): string => (name.startsWith("goal.") || name === "storage" ? amount(name, value) : name.endsWith("spend_usd") ? money(value * 1_000_000) : value.toLocaleString());
 /** What stopped a task or holds it back: the limit, its value, what was used, where it is set, and a button to the form that holds it. Nothing when no limit did. */
 export function LimitNotice(props: { task: Task }): JSX.Element {
   const place = usePlace();
@@ -155,7 +171,8 @@ export function LimitNotice(props: { task: Task }): JSX.Element {
     // A goal answers for its sub-tasks: the last limit that stopped an attempt anywhere under it, while it is failed or waits for a person because a sub-task failed.
     const broken = props.task.state === "failed" || props.task.needs?.kind === "failed-subtask";
     // The limit of an agent or of the slices is kept on the last attempt of the work it ended, whatever that attempt's own end was.
-    const failed = broken ? props.task.attempts.findLast((attempt) => attempt.failure?.limit !== undefined && !attempt.failure.limit.name.startsWith("goal."))?.failure?.limit : undefined;
+    // A goal's own limits, storage included, hold work back and are answered at their checkpoint.
+    const failed = broken ? props.task.attempts.findLast((attempt) => attempt.failure?.limit !== undefined && !attempt.failure.limit.name.startsWith("goal.") && attempt.failure.limit.name !== "storage")?.failure?.limit : undefined;
     if (failed) return failed;
     const need = props.task.needs;
     return need?.kind === "check" && props.task.round >= props.task.settings.maxRounds ? { name: "step.max_rounds", value: props.task.settings.maxRounds, used: props.task.round } : undefined;

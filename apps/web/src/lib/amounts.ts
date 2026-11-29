@@ -1,7 +1,8 @@
+import { MEGABYTE } from "@brain/contracts/limits";
 import { intlLocale, tn } from "../i18n";
 import { money } from "./format";
 
-/** The amounts of a goal's limits as a person reads them beside the limit's name: money in dollars, times in milliseconds, anything else as a count. */
+/** The amounts of a goal's limits as a person reads them beside the limit's name: money in dollars, times in milliseconds, storage in bytes, anything else as a count. */
 
 /** A time in the whole units a limit is written in: "2 days", "1 hour 30 minutes". */
 export function span(ms: number): string {
@@ -16,5 +17,6 @@ export function span(ms: number): string {
 export function amount(limit: string, value: number): string {
   if (limit.endsWith("spend_usd")) return money(value * 1_000_000);
   if (limit.endsWith("_time")) return span(value);
+  if (limit === "storage") return new Intl.NumberFormat(intlLocale(), { style: "unit", unit: "megabyte", maximumFractionDigits: value < 10 * MEGABYTE ? 1 : 0 }).format(value / MEGABYTE);
   return new Intl.NumberFormat(intlLocale()).format(value);
 }

@@ -34,6 +34,8 @@ import { GoalLimits } from "../components/GoalLimits";
 import { Waiting } from "../components/Waiting";
 import { said } from "../lib/said";
 import { Disclosure } from "../components/ui/Disclosure";
+import { ProofCard } from "../components/Proof";
+import { ProgressNote } from "../components/Progress";
 
 const Part = (props: { title: string; aside?: JSX.Element; children: JSX.Element }): JSX.Element => <Section title={props.title} headingLevel={3} actions={props.aside ? <span class="t-meta text-ink-3">{props.aside}</span> : undefined} class="border-t border-rule py-5 first:border-t-0 first:pt-0">{props.children}</Section>;
 
@@ -145,9 +147,9 @@ function Detail(props: { task: Task; isGoal: boolean; onSelect: (id: string) => 
       <QueuedNotice task={task()} />
       <LimitNotice task={task()} />
       <Show when={task().result !== null || task().state === "failed"}>
-        <Part title={task().state === "failed" ? t("task.failed") : t("task.result")}>
+        <Part title={task().state === "failed" ? t("task.failed") : task().state === "stopped" ? t("task.stopped.why") : t("task.result")}>
           <Show when={!skipped()} fallback={<p class="t-text text-ink-2">{t("task.skipped")}</p>}>
-            <Show when={task().state === "failed"} fallback={<Markdown text={task().result ?? ""} />}><p class="whitespace-pre-wrap rounded-card bg-bad-soft px-4 py-3 t-text text-bad" dir="auto">{said(task().result ?? runs().at(-1)?.failure?.detail ?? t("task.failed.unknown"))}</p><Show when={task().heal}>{(heal) => <Healing heal={heal()} />}</Show></Show>
+            <Show when={task().state === "failed"} fallback={<Markdown text={task().state === "stopped" ? said(task().result ?? "") : task().result ?? ""} />}><p class="whitespace-pre-wrap rounded-card bg-bad-soft px-4 py-3 t-text text-bad" dir="auto">{said(task().result ?? runs().at(-1)?.failure?.detail ?? t("task.failed.unknown"))}</p><Show when={task().heal}>{(heal) => <Healing heal={heal()} />}</Show></Show>
           </Show>
         </Part>
       </Show>
@@ -298,7 +300,12 @@ export default function TaskScreen(): JSX.Element {
     return (task.needs ? task : task.subtasks.find((sub) => sub.state === "needs_you" && leaf(sub)) ?? task.subtasks.find((sub) => sub.state === "running" && leaf(sub)) ?? task).id;
   });
   const sub = useQuery("task.get", () => (selectedId() === params.taskId ? undefined : { workspaceId: place.id(), taskId: selectedId() }));
-  const selected = (): Task | undefined => (selectedId() === params.taskId ? record.data() : sub.data());
+  /** What was shown stays until the newly selected record is read: a page that collapsed for a moment would jump under a finger. */
+  const selected = createMemo((before: Task | undefined): Task | undefined => {
+    if (selectedId() === params.taskId) return record.data();
+    const read = sub.data();
+    return read ?? (sub.error() === undefined && before?.rootId === record.data()?.rootId ? before : undefined);
+  }, undefined);
   /** The goal as a graph (the default) or as a timeline, kept in the address as `?view=timeline`. */
   const timeline = (): boolean => search.view === "timeline";
   /** What is recorded for the selected link, beside the graph and under the timeline. */
@@ -318,6 +325,9 @@ export default function TaskScreen(): JSX.Element {
             <Show when={task().play}> {t("task.started.play", { play: place.workspace.data()?.snapshot.plays[task().play ?? ""]?.title ?? task().play ?? "" })}</Show>
             <Show when={task().usage.microUsd > 0}> {t(task().finishedAt ? "task.cost.total" : "task.cost.soFar", { cost: money(task().usage.microUsd) })}</Show>
           </>}>
+          {/* Of the goal as a whole, whatever is selected below: its proof once it has ended, and before that where it stands. */}
+          <Show when={task().parentId === null && task().proof}>{(proof) => <ProofCard task={task()} proof={proof()} />}</Show>
+          <Show when={task().parentId === null && task().finishedAt === null}><ProgressNote task={task()} /></Show>
           <Tabs id="task-view" label={t("task.view")} value={timeline() ? "timeline" : "graph"} onChange={(value) => setSearch({ view: value === "timeline" ? "timeline" : undefined }, { replace: true })} panelClass="pt-4"
             items={[{ value: "graph", label: t("task.view.graph") }, { value: "timeline", label: t("task.view.timeline") }]}>
             <Show when={timeline()} fallback={<GraphAndRecord task={task()} order={order()} selected={selectedId()} pane={pane()} onPane={setPane} onSelect={select} record={detail()} />}>

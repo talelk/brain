@@ -158,7 +158,9 @@ export function stagnationOf(gov: Gov, root: TaskRow): { readonly tokens: number
   const found = markOf(gov.db, root.id);
   if (!found?.stalled) return null;
   const threshold = thresholdOf(gov, root.workspace_id);
-  return threshold > 0 && (found.tokens ?? 0) >= threshold ? { tokens: found.tokens as number, threshold } : null;
+  if (threshold === 0 || (found.tokens ?? 0) < threshold) return null;
+  // What it has used by now: more may have ended since the goal was marked.
+  return { tokens: latestOf(gov.db, root.id)?.counted ?? (found.tokens as number), threshold };
 }
 
 /** A person let the goal go on (a checkpoint, a retry): the count of tokens without new evidence starts again. */

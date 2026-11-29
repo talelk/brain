@@ -110,6 +110,7 @@ const SAID: readonly (readonly [string, RegExp])[] = [
   ["teamsStatus", /^Teams answered (?<status>\d+); the message was not posted$/u],
   ["workspaceInvalid", /^The workspace would not be valid, so nothing was changed$/u],
   ["auditUnverifiedDetail", /^The audit log does not verify$/u],
+  ["idle", /^Archived: nothing happened for (?<days>\d+) days?\. Retry to continue$/u],
 ];
 
 /** A state word inside a sentence, translated: a task state, or an approval or proposal state. */

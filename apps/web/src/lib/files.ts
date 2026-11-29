@@ -1,4 +1,4 @@
-import { LIMIT_DEFAULTS } from "@brain/contracts/limits";
+import { LIMIT_DEFAULTS, RETENTION_DEFAULTS } from "@brain/contracts/limits";
 import type { AgentFile, PlatformKind, PlayFile, SnapshotManifest, StepSpec, ToolFile } from "@brain/contracts";
 import { BUNDLED_ENGINES } from "@brain/contracts/engines";
 import { compact, toToml, type TomlTable, type TomlValue } from "./toml";
@@ -25,6 +25,7 @@ export interface Brain {
   limits: SnapshotManifest["limits"];
   healing: SnapshotManifest["healing"];
   cleanup: SnapshotManifest["cleanup"];
+  retention: SnapshotManifest["retention"];
   models: readonly Model[];
   projects: readonly Project[];
   github: SnapshotManifest["github"];
@@ -37,8 +38,10 @@ export interface Brain {
 
 export function brainOf(snapshot: SnapshotManifest): Brain {
   const { name, description, packs, limits, healing, cleanup, models, projects, github, git, teams, webhook, approvals } = snapshot;
+  // A snapshot made before `[retention]` existed has none.
+  const retention = (snapshot as Partial<SnapshotManifest>).retention ?? { ...RETENTION_DEFAULTS };
   const pins = snapshot.pins ?? {};
-  return { name, description, timezone: snapshot.timezone, visibility: snapshot.visibility, ...(snapshot.platform ? { platform: snapshot.platform } : {}), ...(snapshot.runner_domain ? { runner_domain: snapshot.runner_domain } : {}), packs: packs.map((pack) => (pins[pack] ? `${pack}@${pins[pack]}` : pack)), limits, healing, cleanup, models, projects, github, git, teams, ...(webhook ? { webhook } : {}), approvals };
+  return { name, description, timezone: snapshot.timezone, visibility: snapshot.visibility, ...(snapshot.platform ? { platform: snapshot.platform } : {}), ...(snapshot.runner_domain ? { runner_domain: snapshot.runner_domain } : {}), packs: packs.map((pack) => (pins[pack] ? `${pack}@${pins[pack]}` : pack)), limits, healing, cleanup, retention, models, projects, github, git, teams, ...(webhook ? { webhook } : {}), approvals };
 }
 
 const differs = <T>(value: T, standard: T): T | undefined => (value === standard ? undefined : value);
@@ -57,9 +60,11 @@ export function brainToml(brain: Brain): string {
       // A snapshot made before the goal limits existed has none of them: `differs` writes nothing for what is absent.
       goal_spend_usd: differs(brain.limits.goal_spend_usd, LIMIT_DEFAULTS.goal_spend_usd), goal_tokens: differs(brain.limits.goal_tokens, LIMIT_DEFAULTS.goal_tokens), goal_active_time: differs<string>(brain.limits.goal_active_time, LIMIT_DEFAULTS.goal_active_time), goal_elapsed_time: differs<string>(brain.limits.goal_elapsed_time, LIMIT_DEFAULTS.goal_elapsed_time),
       max_subtasks: differs(brain.limits.max_subtasks, LIMIT_DEFAULTS.max_subtasks), max_depth: differs(brain.limits.max_depth, LIMIT_DEFAULTS.max_depth),
+      stagnation_tokens: differs(brain.limits.stagnation_tokens, LIMIT_DEFAULTS.stagnation_tokens), goal_storage_mb: differs(brain.limits.goal_storage_mb, LIMIT_DEFAULTS.goal_storage_mb), archive_after_days: differs(brain.limits.archive_after_days, LIMIT_DEFAULTS.archive_after_days),
     },
     healing: { mode: differs(brain.healing.mode, "auto"), per_day: differs(brain.healing.per_day, LIMIT_DEFAULTS.healing_per_day) },
     cleanup: { superseded_after_hours: differs(brain.cleanup.superseded_after_hours, 24) },
+    retention: { bytes_days: differs(brain.retention.bytes_days, RETENTION_DEFAULTS.bytes_days), proof_days: differs(brain.retention.proof_days, RETENTION_DEFAULTS.proof_days) },
     model: brain.models.map((model) => ({ ...model })),
     github: brain.github ? { ...brain.github } : undefined,
     git: brain.git ? { ...brain.git } : undefined,

@@ -76,6 +76,31 @@ test("Settings of all workspaces ask which one, a section is one choice on a pho
   await expect(page.getByTestId("host-commands")).toBeVisible();
 });
 
+test("Settings shows how long results are kept, and asks before anything is deleted sooner", async ({ page, stack }) => {
+  const api = await stack.setUp();
+  const workspace = await starter(api);
+  await signIn(page, stack);
+  await openWorkspace(page, "Starter");
+  await goTo(page, "Settings");
+  const retention = page.getByTestId("retention");
+  const kept = async (): Promise<string> => (await api.query("file.read", { workspaceId: workspace.id, path: "brain.toml" })).content;
+  await expect(retention.getByLabel("Keep logs and files (days)")).toHaveValue("7");
+  await expect(retention.getByLabel("Keep proofs and their files (days)")).toHaveValue("365");
+  // Longer is saved at once.
+  await retention.getByLabel("Keep logs and files (days)").fill("30");
+  await retention.getByRole("button", { name: "Save" }).click();
+  await expect.poll(kept).toContain("bytes_days = 30");
+  // Shorter is asked about first: saying no leaves the file as it is.
+  await retention.getByLabel("Keep proofs and their files (days)").fill("90");
+  await retention.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Proofs of goals that ended more than 90 days ago");
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  expect(await kept()).not.toContain("proof_days");
+  await retention.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Keep for less time" }).click();
+  await expect.poll(kept).toContain("proof_days = 90");
+});
+
 test("a person who may not change a workspace is offered no way to, and no comparison of its packs", async ({ page, stack }) => {
   const api = await stack.setUp();
   const workspace = await starter(api);

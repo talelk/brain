@@ -42,6 +42,19 @@ test("a typed goal gets a plan that the person changes, confirms and sees finish
   await expect(page.getByRole("button", { name: /^Polish/u })).toBeVisible();
   await page.getByRole("button", { name: /^Polish/u }).click();
   await expect(page.getByText("Agent: editor")).toBeVisible();
+
+  // The goal has ended: its proof stands first on the page, can be read whole and downloaded, and is kept for as long as a person asks.
+  const proof = page.getByTestId("proof");
+  await expect(proof.getByRole("heading", { name: "Why you can trust it" })).toBeVisible();
+  await expect(proof).toContainText("A signature shows which runner sent a result, not that the conclusion is right.");
+  await proof.getByRole("button", { name: "Read the whole proof" }).click();
+  await expect(page.getByTestId("proof-document")).toContainText("Remaining uncertainty");
+  const file = page.waitForEvent("download");
+  await proof.getByRole("link", { name: "Download" }).click();
+  expect((await file).suggestedFilename()).toBe("proof.md");
+  await proof.getByRole("button", { name: "Keep the proof" }).click();
+  await expect(page.getByTestId("proof-kept")).toContainText("kept as long as you ask");
+  expect((await new AxeBuilder({ page }).analyze()).violations.map((violation) => violation.id)).toEqual([]);
 });
 
 const diagnosing = `You are the planner.
