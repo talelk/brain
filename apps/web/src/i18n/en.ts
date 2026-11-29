@@ -1996,4 +1996,5 @@ export const en = {
   "need.goal.title": "Check the goal",
   "play.step.reviewBy.verified": "No one: what Brain verifies is the check",
   "play.step.reviewBy.verified.help": "Choose an agent to have it judge what code cannot show.",
+  "link.done.waived": "Done, accepted by {by}",
 } as const;

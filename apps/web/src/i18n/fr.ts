@@ -1998,4 +1998,5 @@ export const fr: Catalog = {
   "need.goal.title": "Vérifier l’objectif",
   "play.step.reviewBy.verified": "Personne : le contrôle de Brain fait foi",
   "play.step.reviewBy.verified.help": "Choisissez un agent pour juger ce que le code ne montre pas.",
+  "link.done.waived": "Terminée, acceptée par {by}",
 };

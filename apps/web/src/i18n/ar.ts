@@ -2162,4 +2162,5 @@ export const ar: Catalog = {
   "need.goal.title": "تحقق من الهدف",
   "play.step.reviewBy.verified": "لا أحد: ما يتحقق منه Brain هو الفحص",
   "play.step.reviewBy.verified.help": "اختر وكيلًا ليحكم على ما لا يُظهره الكود.",
+  "link.done.waived": "مكتملة، قبلها {by}",
 };

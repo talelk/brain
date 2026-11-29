@@ -677,10 +677,10 @@ A goal that fails this check is not sent back as a whole: the planner adds the t
 the gap, which start from what the done tasks changed and are confirmed as any plan is, and the
 goal is checked again. This goes on for 3 rounds, and stops at once when the check finds the same
 thing twice; then, or where no planner can add a task, a person decides: **accept** the goal as it
-is, which records what was waived (the criteria not shown to hold and the files missing), say
-what is missing for the planner to add, or stop it. Changing what done means while a person is
-asked checks the goal again. With no agent that can check (no `checker`, or only one that did the
-work itself), a person judges.
+is, which records what was waived (the criteria not shown to hold and the files missing) and leaves
+the goal done but not verified; say what is missing for the planner to add; or stop it. Changing
+what done means while a person is asked checks the goal again. With no agent that can check (no
+`checker`, or only one that did the work itself), a person judges.
 
 ## Verification
 
@@ -910,9 +910,10 @@ as it is. **New workspace** is one page: a name, what it is for, its packs and, 
 repository and a model. **Goals** lists the goals newest first, of one
 workspace or all, filtered by state and words; each shows its **chain**, one link per task of it
 that does the work, and several can be stopped at once. A link is green only when its task is
-**verified**: done, and the last check of its round passed. **Live** and **Insights** are views
-of Work, reached from it and from search; **Insights** also shows today and the last 14 days:
-what runs and waits, spend against the daily caps, and each workspace. Search (Cmd-K or Ctrl-K) starts a goal, opens the
+**verified**: done, and the last check of its round passed. A goal a person accepted although its
+own check had not passed (waived) is done, never verified, whatever its links. **Live** and
+**Insights** are views of Work, reached from it and from search; **Insights** also shows today and
+the last 14 days: what runs and waits, spend against the daily caps, and each workspace. Search (Cmd-K or Ctrl-K) starts a goal, opens the
 Inbox, goes to any page or workspace, and finds goals of every workspace by the words of their
 title or text.
 

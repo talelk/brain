@@ -48,7 +48,7 @@ function phrase(task: TaskSummary, record: Task, shown: TaskState): string {
   if (shown === "needs_you") return t("link.needsYou");
   if (task.state === "done") {
     const last = record.checks.filter((check) => check.taskId === task.id).at(-1);
-    if (last) return t("link.done.checked", { by: isolate(last.by.name) });
+    if (last) return t(task.waived ? "link.done.waived" : "link.done.checked", { by: isolate(last.by.name) });
     return task.agent !== null && !record.attempts.some((attempt) => attempt.taskId === task.id) ? t("link.skipped") : t("link.done");
   }
   if (task.state === "running") return agent ? (task.round > 1 ? t("link.running.round", { agent: isolate(agent), round: task.round }) : t("link.running", { agent: isolate(agent) })) : t("state.running");

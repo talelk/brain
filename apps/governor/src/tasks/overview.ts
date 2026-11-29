@@ -103,7 +103,7 @@ function homeGoals(db: Db, ids: readonly string[], now: number): OverviewGoal[] 
       taskId: id, workspaceId: task.workspaceId, title: task.title, state,
       paused: (state === "waiting" || state === "ready" || state === "running") && steerOf(db, { id, parent_id: null }, steer).paused,
       steps: { total: chain.length, done: chain.filter((link) => link === "done" || link === "verified").length, verified: chain.filter((link) => link === "verified").length },
-      links: chain, doing, microUsd: task.microUsd, updatedAt: task.updatedAt,
+      links: chain, ...(task.waived ? { waived: true as const } : {}), doing, microUsd: task.microUsd, updatedAt: task.updatedAt,
     }];
   });
 }

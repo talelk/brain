@@ -39,11 +39,11 @@ function Row(props: { task: TaskSummary; slug: string; where: string | undefined
       <span class="relative z-10 flex w-5 shrink-0 justify-center">
         <Show when={props.selectable}><Checkbox checked={props.selected} onCheckedChange={(on) => props.onSelect(on === true)} aria-label={t("work.goals.select", { goal: task().title })} /></Show>
       </span>
-      <span class="w-30 shrink-0 max-md:hidden"><StateWord state={shownState(task())} verified={allVerified(task().links)} /></span>
+      <span class="w-30 shrink-0 max-md:hidden"><StateWord state={shownState(task())} verified={allVerified(task())} /></span>
       <span class="min-w-0 flex-1">
         <A href={`/w/${props.slug}/tasks/${task().id}`} class="page-start block truncate t-text font-medium text-ink after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent" dir="auto">{task().title}</A>
         <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 t-meta text-ink-3">
-          <span class="md:hidden"><StateWord state={shownState(task())} verified={allVerified(task().links)} class="!text-xs" /></span>
+          <span class="md:hidden"><StateWord state={shownState(task())} verified={allVerified(task())} class="!text-xs" /></span>
           <Show when={props.where}><span class="truncate">{props.where}</span></Show>
           <Show when={note()}><span class="min-w-0 truncate">{note()}</span></Show>
           <span class="whitespace-nowrap sm:hidden">{ago(task().createdAt)}</span>

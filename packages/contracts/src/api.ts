@@ -232,6 +232,8 @@ export interface TaskSummary {
   readonly heals?: { readonly id: string; readonly rootId: string; readonly title: string };
   /** For a goal listed by `tasks.list` or `today`: one link per task of it that does the work (a goal with no sub-task is one link), in the order they were made. */
   readonly links?: readonly ChainLink[];
+  /** A goal that is done because a person accepted it although its check had not passed: it is never shown as verified. */
+  readonly waived?: true;
 }
 /** A sub-task as the plan lists it: what it was asked and what it waits for. */
 export interface SubtaskSummary extends TaskSummary { readonly goal: string; readonly waitsFor: readonly string[] }
@@ -626,6 +628,8 @@ export interface OverviewGoal {
   readonly steps: { readonly total: number; readonly done: number; readonly verified: number };
   /** One link per step, as its chain is drawn (`TaskSummary.links`). */
   readonly links: readonly ChainLink[];
+  /** A person accepted the goal although its check had not passed (`TaskSummary.waived`). */
+  readonly waived?: true;
   readonly doing: OverviewDoing | null;
   readonly microUsd: number;
   readonly updatedAt: number;

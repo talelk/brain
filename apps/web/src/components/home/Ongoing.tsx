@@ -43,7 +43,7 @@ function Card(props: { goal: OverviewGoal; workspace: WorkspaceSummary | undefin
   return (
     <li class={`relative flex flex-col gap-2 rounded-card border bg-sheet p-4 transition-colors hover:border-accent ${goal().state === "needs_you" ? "border-(--needs-line)" : "border-rule"}`} data-testid="goal-card">
       <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <StateWord state={paused() ? "waiting" : goal().state} paused={paused()} verified={allVerified(goal().links)} />
+        <StateWord state={paused() ? "waiting" : goal().state} paused={paused()} verified={allVerified(goal())} />
         <span class="t-meta tabular-nums text-ink-3"><Show when={props.where && props.workspace}><bdi>{props.workspace?.name}</bdi> · </Show><span class="text-ink-2">{money(goal().microUsd)}</span></span>
       </div>
       <h3 class="t-head text-ink">

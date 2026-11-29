@@ -8,10 +8,10 @@ export function isVerified(checks: readonly Check[], task: Pick<TaskSummary, "id
 
 /**
  * A task's record is verified when its own last check passed, or, for one that groups sub-tasks, when every sub-task that does work of
- * its own is verified.
+ * its own is verified. A goal a person accepted although its check had not passed is done, not verified.
  */
-export function recordVerified(record: Pick<Task, "id" | "state" | "round" | "checks" | "subtasks">): boolean {
-  if (record.state !== "done") return false;
+export function recordVerified(record: Pick<Task, "id" | "state" | "round" | "checks" | "subtasks" | "waived">): boolean {
+  if (record.state !== "done" || record.waived) return false;
   if (isVerified(record.checks, record)) return true;
   const leaves = record.subtasks.filter((sub) => !record.subtasks.some((other) => other.parentId === sub.id));
   return leaves.length > 0 && leaves.every((sub) => isVerified(record.checks, sub));

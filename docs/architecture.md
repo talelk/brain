@@ -475,7 +475,9 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   reading the newest of each along `tasks_workspace_created` and summing up only the rows it answers; it checks the caller
   itself (no session: UNAUTHENTICATED; a workspace they do not see: NOT_FOUND). Each goal it lists, and each of
   `today.running` and `today.recent`, carries `links`, its chain: one per task of it with no sub-task, the task's state or
-  `verified` (done, and the last check of its round passed). Its `state` filter counts a goal with a waiting sub-task as `needs_you`, not `running`. A goal started from a Play is titled by the Play and the start of its first text input
+  `verified` (done, and the last check of its round passed). A task summary and an overview goal carry `waived` for a
+  done goal with a `task.waived` event (read along `events_subject`): the web app shows it done, never verified
+  (`lib/progress.ts`, `lib/verified.ts`). Its `state` filter counts a goal with a waiting sub-task as `needs_you`, not `running`. A goal started from a Play is titled by the Play and the start of its first text input
   (`Fix an issue: The login page shows…`); a goal a person typed is titled by its first line.
 - **Recovery** (`recoveryOf` in `tasks/decide.ts`, the one table; docs/model.md, "Recovering from a failure"). A runner
   names why an attempt failed (`failure.cause`: `runner-lost`, `rate-limit`, `endpoint`, `setup`, `overflow`,

@@ -62,6 +62,7 @@ describe("who says what done means", () => {
     expect(goalCheck.context.review?.map((entry) => [entry.agent, entry.files.map((file) => file.name)])).toEqual([["analyst", ["diagnosis.md"]]]);
     const done = await task(taskId);
     expect(done).toMatchObject({ state: "done", result: "Wrote the diagnosis." });
+    expect(done.waived).toBeUndefined();
     expect(done.outcome).toMatchObject({ acceptance: [{ state: "met", evidence: "evidence for c1" }, { state: "na" }], deliverables: [{ path: "diagnosis.md", file: { name: "diagnosis.md" } }], uncertainty: ["The sample is small"] });
     expect(done.checks.filter((check) => check.taskId === taskId).map((check) => [check.by.id, check.pass])).toEqual([["checker", true]]);
   });
@@ -156,6 +157,10 @@ describe("the check of a whole goal", () => {
     const done = await task(taskId);
     expect(done.state).toBe("done");
     expect(done.outcome).toMatchObject({ waived: true, acceptance: [{ state: "met" }, { state: "waived" }] });
+    // Done, not verified: the record says so on the goal's page and wherever goals are listed.
+    expect(done.waived).toBe(true);
+    expect((await member.query("tasks.list", { workspaceId, rootsOnly: true })).tasks.find((one) => one.id === taskId)).toMatchObject({ state: "done", waived: true });
+    expect((await member.query("overview", { workspaceId })).goals.find((one) => one.taskId === taskId)).toMatchObject({ state: "done", waived: true });
     const events = await harness.admin.query("task.get", { workspaceId, taskId });
     expect(events.checks.at(-1)).toMatchObject({ by: { kind: "person" }, pass: true });
     expect(await harness.admin.query("audit.verify", {})).toMatchObject({ ok: true });

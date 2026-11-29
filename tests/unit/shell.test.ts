@@ -71,10 +71,12 @@ describe("a refusal", () => {
 describe("a goal's chain", () => {
   it("counts its steps done and checked, and is verified only when every step is", () => {
     expect(progressOf(["verified", "done", "running", "waiting"])).toEqual({ total: 4, done: 2, verified: 1 });
-    expect(allVerified(["verified", "verified"])).toBe(true);
-    expect(allVerified(["verified", "done"])).toBe(false);
-    expect(allVerified([])).toBe(false);
-    expect(allVerified(undefined)).toBe(false);
+    expect(allVerified({ links: ["verified", "verified"] })).toBe(true);
+    expect(allVerified({ links: ["verified", "done"] })).toBe(false);
+    expect(allVerified({ links: [] })).toBe(false);
+    expect(allVerified({})).toBe(false);
+    // Every step checked, and a person waived what the goal's own check did not find: done, not verified.
+    expect(allVerified({ links: ["verified"], waived: true })).toBe(false);
   });
 });
 

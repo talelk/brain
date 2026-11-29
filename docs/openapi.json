@@ -2871,6 +2871,9 @@
               "$ref": "#/components/schemas/ChainLink"
             }
           },
+          "waived": {
+            "const": true
+          },
           "doing": {
             "anyOf": [
               {
@@ -3376,6 +3379,9 @@
             "items": {
               "$ref": "#/components/schemas/ChainLink"
             }
+          },
+          "waived": {
+            "const": true
           }
         },
         "required": [
@@ -4912,6 +4918,9 @@
             "items": {
               "$ref": "#/components/schemas/ChainLink"
             }
+          },
+          "waived": {
+            "const": true
           }
         },
         "required": [
@@ -5564,6 +5573,9 @@
             "items": {
               "$ref": "#/components/schemas/ChainLink"
             }
+          },
+          "waived": {
+            "const": true
           }
         },
         "required": [
@@ -6731,6 +6743,9 @@
             "items": {
               "$ref": "#/components/schemas/ChainLink"
             }
+          },
+          "waived": {
+            "const": true
           }
         },
         "required": [
