@@ -420,7 +420,9 @@ export function continueAfter(gov: Gov, taskId: string): void {
   if (needOf(task)?.kind === "reconcile") task = setState(gov, task, queued?.kind === "work" ? "ready" : "running");
   if (!queued && task.state === "running" && task.agent !== null) {
     const last = gov.db.prepare("SELECT * FROM attempts WHERE task_id=? AND kind != 'act' ORDER BY rowid DESC LIMIT 1").get(task.id) as AttemptRow | undefined;
-    if (last?.kind === "plan") afterPlanEnded(gov, task, last);
+    // Work a budget ended while a call of it was unknown goes on as any ready work: a checkpoint or the daily cap holds it until there is room.
+    if (last?.kind === "work" && last.state !== "succeeded" && waitsForBudget(failureOf(last))) setState(gov, task, "ready");
+    else if (last?.kind === "plan") afterPlanEnded(gov, task, last);
     else if (last) afterWorkEnded(gov, task);
     const ended = taskOf(gov.db, task.id);
     if (ended.state === "failed") healFailed(gov, ended);
@@ -432,6 +434,8 @@ export function continueAfter(gov: Gov, taskId: string): void {
 export function closeAttempt(gov: Gov, attempt: AttemptRow, state: "failed" | "stopped", failure: AttemptFailure): void {
   const now = gov.clock.nowMs();
   gov.db.prepare("UPDATE attempts SET state=?, failure_json=?, finished_at_ms=?, lease_expires_at_ms=NULL, offer_expires_at_ms=NULL WHERE id=?").run(state, JSON.stringify(failure), now, attempt.id);
+  // Its runner reports the turns when it completes it, which it cannot any more: its latest save point says what it had taken.
+  gov.db.prepare("UPDATE attempts SET payload_json=json_set(payload_json, '$.turns', json_extract(payload_json, '$.savepoint.usage.turns')) WHERE id=? AND json_type(payload_json, '$.savepoint.usage.turns') IS NOT NULL").run(attempt.id);
   settleUsage(gov, attempt.id);
   expireApprovals(gov, { attemptId: attempt.id }, failure.detail);
   endCalls(gov, attempt, failure.detail, "closed");

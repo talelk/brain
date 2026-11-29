@@ -1,9 +1,9 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join, relative, sep } from "node:path";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse, stringify, TomlDate } from "smol-toml";
-import { PACK_MANIFEST } from "../packages/contracts/src/packs";
-import { readPackManifest, writePackManifest } from "../packages/contracts/src/plugin";
+import { signIn } from "./brain-client";
+import { deliverPacks } from "./deliver-packs";
 
 /**
  * `pnpm playground`: creates (or brings up to date) the playground workspaces on a running Brain. Safe to repeat: a workspace that exists keeps its
@@ -62,27 +62,9 @@ const PLAYGROUND: readonly Workspace[] = [
   { slug: "brain-admin", name: "Brain admin", description: "Optimizing the platform: its configuration, its workspaces and what they keep repeating. Reads every workspace; each change it proposes waits for an admin.", packs: ["base", "platform"], platform: "admin" },
 ];
 
-let cookie = "";
-async function call(path: string, body: unknown): Promise<unknown> {
-  const response = await fetch(URL_ + path, { method: "POST", headers: { "content-type": "application/json", origin: URL_, cookie }, body: JSON.stringify(body) });
-  const set = response.headers.getSetCookie();
-  if (set.length > 0) cookie = set.map((entry) => entry.split(";")[0]).join("; ");
-  const text = await response.text();
-  try { return JSON.parse(text) as unknown; } catch { return text; }
-}
-type Answer = { output?: unknown; error?: { code: string; message: string; problems?: unknown } };
-const command = async (type: string, input: unknown): Promise<unknown> => {
-  const answer = (await call("/v1/command", { type, input, idempotencyKey: crypto.randomUUID() })) as Answer;
-  if (answer.error) throw new Error(`${type}: ${answer.error.message} ${JSON.stringify(answer.error.problems ?? "")}`);
-  return answer.output;
-};
-const query = async (type: string, input: unknown = {}): Promise<unknown> => {
-  const answer = (await call("/v1/query", { type, input })) as Answer;
-  if (answer.error) throw new Error(`${type}: ${answer.error.message}`);
-  return answer.output;
-};
+const brain = await signIn(URL_, env("BRAIN_ADMIN_EMAIL"), env("BRAIN_ADMIN_PASSWORD"));
+const { command, query } = brain;
 
-await call("/api/auth/sign-in/email", { email: env("BRAIN_ADMIN_EMAIL"), password: env("BRAIN_ADMIN_PASSWORD") });
 const token = env("BRAIN_GITHUB_TOKEN");
 const model = { name: "main", provider: "openai-compatible" as const, url: env("BRAIN_MODEL_URL"), model: env("BRAIN_MODEL_NAME"), ...(process.env["BRAIN_MODEL_KEY"] ? { key: process.env["BRAIN_MODEL_KEY"] } : {}) };
 const prices = { in: process.env["BRAIN_MODEL_INPUT_USD_PER_MTOK"], out: process.env["BRAIN_MODEL_OUTPUT_USD_PER_MTOK"] };
@@ -140,30 +122,5 @@ for (const entry of WITH_STARTER) {
   console.log(`${known ? "updated" : "created"}  ${entry.slug}  ${id}`);
 }
 
-// Deliver the packs shipped with this Brain: the admin workspace keeps an editable copy of each under packs/<name>/ and releases come from
-// it, so a change to a shipped pack reaches the workspaces only through the copy. Each shipped pack is written into the copy (a file the pack
-// no longer has is removed, and the copy's `version` stays), a pack whose copy changed is released, and every workspace is moved to the
-// latest release. Skipped when there is no admin workspace.
-const admin = PLAYGROUND.find((entry) => entry.platform === "admin");
-const adminId = admin ? ((await query("me")) as { workspaces: Array<{ id: string; slug: string }> }).workspaces.find((one) => one.slug === admin.slug)?.id : undefined;
-if (adminId) {
-  const root = join(HERE, "..", "packs");
-  const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)]));
-  const existing = ((await query("workspace.files", { workspaceId: adminId })) as { files: Array<{ path: string }> }).files.map((file) => file.path);
-  const changed: string[] = [];
-  for (const pack of readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name)) {
-    const shipped = new Map<string, string>(walk(join(root, pack)).map((path) => [`packs/${pack}/${relative(join(root, pack), path).split(sep).join("/")}`, readFileSync(path, "utf8")]));
-    const before = ((await query("pack.files", { workspaceId: adminId, name: pack, version: "working" }).catch(() => ({ files: [] }))) as { files: Array<{ path: string; content: string }> }).files;
-    const version = readPackManifest(before.find((file) => file.path === PACK_MANIFEST)?.content ?? "").pack?.version ?? 0;
-    const manifest = `packs/${pack}/${PACK_MANIFEST}`;
-    if (version > 0 && shipped.has(manifest)) shipped.set(manifest, writePackManifest(shipped.get(manifest)!, { version }));
-    const writes = [...shipped].filter(([path, content]) => before.find((file) => `packs/${pack}/${file.path}` === path)?.content !== content);
-    const removes = existing.filter((path) => path.startsWith(`packs/${pack}/`) && !shipped.has(path));
-    if (writes.length === 0 && removes.length === 0) continue;
-    await command("file.write", { workspaceId: adminId, files: writes.map(([path, content]) => ({ path, content })), remove: removes, message: `Deliver the shipped ${pack} pack` });
-    changed.push(pack);
-  }
-  for (const pack of changed) console.log(`released  ${pack}  v${((await command("pack.release", { workspaceId: adminId, name: pack })) as { version: number }).version}`);
-  const moved = (await command("packs.updateAll", { workspaceId: adminId })) as { updated: unknown[]; failed: Array<{ slug: string; message: string }> };
-  console.log(`updated   ${moved.updated.length} workspaces${moved.failed.length > 0 ? `, failed: ${moved.failed.map((one) => one.slug).join(", ")}` : ""}`);
-}
+// Deliver the packs shipped with this Brain (scripts/deliver-packs.ts). Skipped when there is no admin workspace.
+if (((await query("me")) as { workspaces: Array<{ platform: string | null }> }).workspaces.some((one) => one.platform === "admin")) await deliverPacks(brain, join(HERE, "..", "packs"));

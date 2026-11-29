@@ -8,6 +8,7 @@ import { errorFields, log } from "../log";
 import { payloadOf, taskOf } from "../tasks/store";
 import { readSecret } from "../trust/secrets";
 import { modelsOf } from "../workspace/platform";
+import { candidatesOf } from "./offer";
 import { capOf, meterUsage, spentBesides } from "../trust/usage";
 import { activeManifest, manifestOf } from "../workspace/store";
 import { attemptOfModelToken } from "./routes";
@@ -76,7 +77,7 @@ async function forward(gov: Gov, c: Context, provider: Provider, fromCommand = f
   }
   const preferred = agent?.model;
   const { models: available, from } = modelsOf(gov, attempt.workspace_id, manifest);
-  const models = available.filter((model) => model.provider === provider).sort((a, b) => Number(b.name === preferred) - Number(a.name === preferred));
+  const models = candidatesOf(available, provider, preferred);
   if (models.length === 0) return refusal(404, `This workspace has no ${provider} model`);
   const raw = await readCapped(request, MAX_REQUEST_BYTES);
   let call: Record<string, unknown>;

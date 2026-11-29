@@ -12,7 +12,7 @@ import type { Gov } from "../dispatch";
 import { log } from "../log";
 import { append, markChanged, SYSTEM } from "../events";
 import { recoveryOf } from "../tasks/decide";
-import { advanceReconcile, callOf, endCalls, isExecuting, isIdempotent, openTwin, operationIdOf, reported, type CallRow } from "../tasks/reconcile";
+import { advanceReconcile, callOf, endCalls, isExecuting, isIdempotent, markUnknown, openTwin, operationIdOf, reported, type CallRow } from "../tasks/reconcile";
 import { withLimit } from "./limits";
 import { attemptEnded, closeAttempt, settle } from "../tasks/orchestrator";
 import { attemptOf, payloadOf, queueAttempt, setState, taskOf, type AttemptRow } from "../tasks/store";
@@ -75,10 +75,18 @@ export function attemptOfModelToken(gov: Gov, token: string): AttemptRow | undef
   return attempt?.state === "running" && attempt.fence === Number(attemptFence) ? attempt : undefined;
 }
 
-/** Records how a runner says a call ended. The Governor knows better of a call it is carrying out itself. */
-function runnerResult(gov: Gov, callId: string, outcome: ReportedOutcome, output: JsonValue): void {
+/**
+ * Records how a runner says a call ended. The Governor knows better of a call it is carrying out itself. Of a call made again to settle it,
+ * only a success says anything: whatever else the repeat came to, the first call may have happened, so it stays unknown.
+ */
+function runnerResult(gov: Gov, attempt: AttemptRow, callId: string, outcome: ReportedOutcome, output: JsonValue): void {
   const call = callOf(gov.db, callId);
   if (!call || isExecuting(call)) return;
+  const act = payloadOf(attempt).act;
+  if (act?.how === "repeat" && act.callId === callId && outcome !== "succeeded") {
+    const error = output !== null && typeof output === "object" && !Array.isArray(output) ? (output as { error?: unknown }).error : output;
+    return markUnknown(gov, callId, `it was made again and that did not succeed${typeof error === "string" && error !== "" ? ` (${error})` : ""}.`);
+  }
   const said = reported(call.effect, outcome, output);
   finishCall(gov, callId, said.outcome, said.output);
 }
@@ -228,7 +236,7 @@ export function registerAttempts(governor: Governor): void {
         }
         // A call the runner ran itself (a `read` tool, or one approved at once) is recorded from what it reports.
         if (event.kind === "tool.call") openCall(gov, attempt, event.callId, event);
-        else if (event.kind === "tool.result") runnerResult(gov, callRowId(attempt, event.callId), event.outcome, event.output);
+        else if (event.kind === "tool.result") runnerResult(gov, attempt, callRowId(attempt, event.callId), event.outcome, event.output);
         else if (event.kind === "savepoint") { const { kind: _kind, ...point } = event; noteSavepoint(gov, attempt, seq, point as SavePoint); }
       }
       markChanged(db, attempt.workspace_id);
@@ -352,16 +360,18 @@ export function registerAttempts(governor: Governor): void {
       // An `act` attempt ends with how its one call went, also when the call failed.
       const acted = payloadOf(attempt).act;
       const report = acted && output !== null && typeof output === "object" && !Array.isArray(output) ? (output as { outcome?: unknown; output?: JsonValue }) : undefined;
-      if (acted && (report?.outcome === "succeeded" || report?.outcome === "failed" || report?.outcome === "rejected" || report?.outcome === "unknown")) runnerResult(gov, acted.callId, report.outcome, report.output ?? null);
+      if (acted && (report?.outcome === "succeeded" || report?.outcome === "failed" || report?.outcome === "rejected" || report?.outcome === "unknown")) runnerResult(gov, attempt, acted.callId, report.outcome, report.output ?? null);
       // A call still waiting for a person stays open only when the attempt ended `held` for it; anything else unfinished did not happen.
-      if (input.outcome === "held") db.prepare("UPDATE tool_calls SET outcome='held' WHERE attempt_id=? AND outcome='pending' AND approval_id IN (SELECT id FROM approvals WHERE state IN ('pending','approved'))").run(attempt.id);
-      else expireApprovals(gov, { attemptId: attempt.id }, "The attempt ended before a person decided");
-      // Approved in the moment the runner gave up waiting: the call is still carried out, as for an approval that comes later.
-      for (const held of db.prepare("SELECT c.id, c.tool, c.input_json, c.approval_id FROM tool_calls c JOIN approvals p ON p.id = c.approval_id WHERE c.attempt_id=? AND c.outcome='held' AND p.state='approved'").all(attempt.id) as Array<{ id: string; tool: string; input_json: string; approval_id: string }>) {
-        queueAttempt(gov, { task, kind: "act", agent: attempt.agent, payload: { act: { callId: held.id, approvalId: held.approval_id, tool: held.tool, input: JSON.parse(held.input_json) as JsonValue } } });
-      }
+      const suspended = input.outcome === "held";
+      if (suspended) {
+        db.prepare("UPDATE tool_calls SET outcome='held' WHERE attempt_id=? AND outcome='pending' AND approval_id IN (SELECT id FROM approvals WHERE state IN ('pending','approved'))").run(attempt.id);
+        // Approved in the moment the runner gave up waiting: the call is still carried out, as for an approval that comes later.
+        for (const held of db.prepare("SELECT c.id, c.tool, c.input_json, c.approval_id FROM tool_calls c JOIN approvals p ON p.id = c.approval_id WHERE c.attempt_id=? AND c.outcome='held' AND p.state='approved'").all(attempt.id) as Array<{ id: string; tool: string; input_json: string; approval_id: string }>) {
+          queueAttempt(gov, { task, kind: "act", agent: attempt.agent, payload: { act: { callId: held.id, approvalId: held.approval_id, tool: held.tool, input: JSON.parse(held.input_json) as JsonValue } } });
+        }
+      } else expireApprovals(gov, { attemptId: attempt.id }, "The attempt ended before a person decided");
       // What is still unfinished is unknown when it may have happened (a lost report), and did not happen otherwise.
-      endCalls(gov, attempt, "The attempt ended before the call finished", "completed");
+      endCalls(gov, attempt, "The attempt ended before the call finished", suspended ? "suspended" : "completed");
       append(db, {
         type: ATTEMPT_COMPLETED_EVENT, workspaceId: attempt.workspace_id, subject: `attempt:${attempt.id}`,
         payload: { taskId: task.id, outcome: input.outcome, runnerId, receipt: signed as unknown as JsonValue, signature, usage: input.usage }, actor: { kind: "runner", id: runnerId },

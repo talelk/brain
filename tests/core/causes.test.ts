@@ -85,6 +85,27 @@ describe("a daily cap used up in the middle of an attempt", () => {
   });
 });
 
+describe("a daily cap used up by an attempt that left a call unknown", () => {
+  it("still waits for the next day once a person has said whether the call happened", async () => {
+    await start();
+    await start();
+    const spender = await claim();
+    const offer = await claim();
+    const taskId = offer.task.id;
+    await done(spender, { result: "Spent the day.", usage: { inputTokens: 2_000_000, microUsd: 2_000_000 } });
+    const callId = `${offer.attemptId}-f${offer.fence}-call-1`;
+    const events = [{ kind: "tool.call", callId, tool: "mail.send", effect: "write", input: { target: "a" }, seq: 1, at: 1 }, { kind: "tool.result", callId, outcome: "unknown", output: { error: "no answer" }, seq: 2, at: 2 }];
+    expect((await driver.fetch(`/runner/v1/attempts/${offer.attemptId}/events`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fence: offer.fence, events }) })).status).toBe(200);
+    await done(offer, failed(undefined, "the model refused: the workspace's daily spend cap is used up", false));
+    expect(await task(taskId)).toMatchObject({ state: "needs_you", needs: { kind: "reconcile" } });
+    await member.command("task.check", { workspaceId, taskId, pass: true, findings: "" });
+    expect(await task(taskId)).toMatchObject({ state: "ready", queued: { wait: { kind: "daily-cap" } } });
+    clock.advance(86_400_000);
+    await driver.drain();
+    expect((await task(taskId)).attempts.map((attempt) => [attempt.kind, attempt.state])).toEqual([["work", "failed"], ["work", "succeeded"], ["check", "succeeded"]]);
+  });
+});
+
 describe("an answer that is not the JSON asked for", () => {
   it("is asked for three times in all, then a person looks: passing accepts it as it is", async () => {
     const before = await heals();

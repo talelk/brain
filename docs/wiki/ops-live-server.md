@@ -63,14 +63,25 @@ A deploy restarts the Governor, the git store, the launcher, the runner and the 
 It first stops the runner, before the code is synced: stopping it **drains** it. The runner claims nothing more,
 asks what runs to save its progress and yield, ends where it is what has not within
 `BRAIN_RUNNER_DRAIN_SECONDS` (90), and exits; the Governor queues that work again at once, with no try used, and
-the new runner goes on from the save point. An approved call already running finishes within the same time. A
-command longer than that is cut and goes on from what was last saved. No work starts from this step until the new
-runner is up, which includes the image builds. The Governor gives every attempt a fresh lease when it starts, so
-its own restart takes nothing back.
+the new runner goes on from the save point. An approved call already running is waited for, however long its tool
+lets it take (an hour at most; ten minutes for a host command). A command of an agent longer than the drain time is
+cut and goes on from what was last saved. No work starts from this step until the new runner is up, which includes
+the image builds. The Governor gives every attempt a fresh lease when it starts, so its own restart takes nothing
+back.
 
-`systemctl stop brain-runner` can therefore take up to two minutes (`TimeoutStopSec=120`, `KillMode=mixed`: the
-signal goes to the runner alone). To stop it at once, signal it again (`sudo systemctl kill --kill-whom=main
-brain-runner`); what ran is then taken back when its lease runs out.
+`systemctl stop brain-runner` can therefore take about two minutes, and longer while an approved call runs
+(`TimeoutStopSec=3900`, `KillMode=mixed`: the signal goes to the runner alone). To stop it at once, signal it again
+(`sudo systemctl kill --kill-whom=main brain-runner`); what ran is then taken back when its lease runs out, and a
+call that was cut is settled as an unknown one.
+
+## Shipped packs
+
+A workspace reads a pack from a release of the admin workspace's own copy, so syncing the source changes nothing
+there. The deploy delivers the packs of the commit (`pnpm packs:deliver`: written into the copies, the changed ones
+released, every workspace moved to them) when `BRAIN_ADMIN_EMAIL` and `BRAIN_ADMIN_PASSWORD` of a platform
+administrator are in its environment (the private credentials file may hold them); otherwise it prints the command to
+run from a checkout of that commit. An edit made in the admin workspace's copy of a shipped pack is replaced by the
+delivery and stays in that folder's history. Releasing a pack in the app without a delivery re-releases the old copy.
 
 The first deploy of a version with draining cannot drain: the runner then running is older, and its unit has
 neither setting, so what runs at that moment is taken back and run again.
@@ -151,9 +162,8 @@ mkdir -p "$BRAIN_HOME/archive" && mv "$BRAIN_HOME/data" "$BRAIN_HOME/archive/dat
 
 On the demo the deploy makes `data/`, restarts the store and enrols the runner with the new Governor. Both print the
 setup link. Open it, create the admin, then `pnpm playground` (environment listed at the top of `scripts/playground.ts`)
-creates or updates the playground workspaces, writes the shipped packs of this checkout into the admin workspace,
-releases those that changed and moves every workspace to the latest releases. Run it again after a deploy that changes a
-shipped pack: that is how a pinned workspace gets the change, short of a release in the app. Restoring the old Brain is `pnpm brain restore` of the backup, or moving the two
+creates or updates the playground workspaces and delivers the shipped packs of this checkout (see Shipped packs). To
+deliver the packs alone, `pnpm packs:deliver`. Restoring the old Brain is `pnpm brain restore` of the backup, or moving the two
 archived folders back while the Governor is stopped.
 
 - A second runner: create a token on the Health screen, then in a checkout on the other host run
@@ -169,7 +179,10 @@ archived folders back while the Governor is stopped.
   what a runner offers. `host.logs` and `host.restart` take a container's name, never one of Brain's own. The launcher
   runs them as `brain-launcher`: `host.redeploy` (a folder under `/srv/demos` other than `brain`) needs that user to read
   the stack's compose file and `.env`, and `host.cert-expiry` the certificates; the deploy prints the `setfacl` line for
-  each it cannot read.
+  each it cannot read. `host.redeploy` pulls with that user's own registry logins, not the deploy user's: for a stack
+  with a private image run `sudo -u brain-launcher env HOME=/var/lib/brain-launcher docker login <registry>` once (the
+  deploy says so when the deploy user has logins and the launcher none). A container's name of hexadecimal digits alone
+  is refused, since Docker would take it as the start of an id.
 - Engines in sandboxes reach the model gateway at `host.docker.internal:3100`, the Governor's port on
   Docker's bridge address. The last step of the deploy checks that path.
 - The egress proxy asks `1.1.1.1` and `8.8.8.8` (`BRAIN_DEPLOY_PROXY_DNS`), not the host's resolver

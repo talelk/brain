@@ -134,8 +134,10 @@ prices records no cost, and the task says it was not priced. Such a model is **u
 spend cap cannot count what is not priced, so while a workspace's model has neither price, Today
 and Health say "A model has no price: spend caps do not apply", even if its server reports cost.
 Money cannot bound an unpriced model, so tokens always do: an agent with `tokens = 0` that may
-call one is bounded at 2,000,000, and a goal that limits money and not tokens is limited to
-5,000,000 tokens. The fix is the two prices. `timezone` is an IANA
+call one is bounded at 2,000,000, and a goal that limits money and not tokens, any of whose agents
+may call one, is limited to 5,000,000 tokens. An agent may call the model it names (else the first
+of each API) and every other model of that API, which are tried when one refuses. The fix is the two
+prices. `timezone` is an IANA
 name such as `Europe/Paris`; a Play's `schedule` means that clock.
 
 ### An agent
@@ -198,8 +200,11 @@ on the runner's host. A host command is `read` or `privileged`, never `write`. T
 commands that exist are those the host's **operator** lists in the launcher's host-command file
 (`BRAIN_LAUNCHER_HOST_COMMANDS`; `pnpm brain start` reads `host-commands.json` of `BRAIN_HOME`):
 each is a fixed command line whose arguments must match the operator's patterns, and a value is
-never read as shell text (a file that puts one inside a shell's command line is refused). With no
-file there is no host command. Health shows what each runner offers, and an approved call waits
+only ever an argument: a file is refused when a value of it would be the program (also one run by a
+wrapper such as `sudo`, `timeout`, `find -exec` or `docker exec`), part of a shell's command line,
+code or a script given to an interpreter, or anything handed to `ssh`. The check knows the common
+wrappers and interpreters, not every program that can run another: what the file lists stays the
+operator's to judge. With no file there is no host command. Health shows what each runner offers, and an approved call waits
 for a runner that offers its command.
 
 ```toml
@@ -245,7 +250,10 @@ does not happen.
 
 An approval is for exactly one call: the tool, its input, the task and its snapshot. It never
 carries out another call, and an attempt that is run again asks anew. A call whose runner had not
-yet started it is carried out as approved.
+yet started it is carried out as approved. That runner is the one that waits for it: where an engine
+was told the call is held and went on, and its attempt is then lost, stopped or fails instead of
+ending to wait, a call approved meanwhile is **not made**. It is recorded so, and the work that goes
+on is told to ask for it again if it still needs it.
 
 **An effect is never silently made twice, nor silently lost.** Brain does not promise that an
 effect happens exactly once: only the other side can promise that, so Brain keeps track of what it
@@ -258,13 +266,14 @@ same input) is not made again, and nothing more of its task runs, is checked or 
 settles it, one call at a time, in this order:
 
 1. A tool that says `idempotent = true` is called again by Brain with the same input, approval and
-   **operation id**, twice at most.
+   **operation id**, twice at most. Only a repeat that succeeds settles the call: one that fails
+   says nothing of the first, which stays unknown.
 2. Else a tool that names a `check` has it asked: a `read` tool with the same inputs that answers
    `{"done": true}` (it happened; `result` holds what it left), `{"done": false}` (it did not; it is
    safe to ask for it again) or `{"done": null}` (it cannot tell).
 3. A pull request and a change of the workspace's files Brain looks up itself: it asks GitHub for
-   the pull request of the task's branch, and looks for its commit in the workspace's folder, which
-   it then takes up.
+   the pull request of the task's branch (for a task that already has one, whether the branch holds
+   the change), and looks for its commit in the workspace's folder, which it then takes up.
 4. Otherwise a person is asked **"Did this happen?"**, with the call's input, when it was made and,
    if the tool names one, the tool that undoes it (`compensate`, which Brain never runs). Their
    answer (`task.check`; findings are kept for the agent) settles it. An API token cannot answer.
@@ -624,7 +633,9 @@ The record keeps every run: each run's calls have ids of their own, its events f
 run before, and no approval or answer of an earlier call is used for a later one. While Brain
 itself restarts, a runner keeps its attempt and sends again what did not arrive, for as long as a
 lease lasts, and every running attempt is given a fresh lease when Brain starts, so a restart
-shorter than a lease takes nothing back. Stored files are checked each time they are read: content
+shorter than a lease takes nothing back. The report of an attempt that has ended is sent again for
+half an hour, so a Brain that was away longer still takes it, unless it has given the attempt to
+another run. Stored files are checked each time they are read: content
 that no longer matches its fingerprint is refused.
 
 ## Long work
@@ -656,10 +667,11 @@ continue, change the goal or stop. A round is cut at most 100 times; then the ta
 
 **A runner that stops drains.** On the first SIGTERM or SIGINT it claims nothing more, asks each
 session to yield, and ends where it is any that has not within the drain time
-(`BRAIN_RUNNER_DRAIN_SECONDS`, 90 seconds); an approved call already running finishes. Each
-attempt is saved and given back, and Brain queues its work again at once with no try used. A second
-signal stops the runner at once. `pnpm brain stop` and the deploy of a server stop the runner first,
-so a new version loses no work.
+(`BRAIN_RUNNER_DRAIN_SECONDS`, 90 seconds); an approved call already running finishes, however long
+its tool lets it take (an hour at most), and the runner exits after it. Each other attempt is saved
+and given back, and Brain queues its work again at once with no try used. A second signal stops the
+runner at once. `pnpm brain stop` and the deploy of a server stop the runner first, so a new version
+loses no work.
 
 ## Recovering from a failure
 

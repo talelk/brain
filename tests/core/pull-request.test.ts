@@ -210,4 +210,32 @@ describe("git.open-pr", () => {
       expect((await getTask(member, workspaceId, taskId)).state).toBe("done");
     }
   });
+
+  it("whose push is cut off is unknown, and a task that has its pull request is asked whether the branch holds the change", async () => {
+    for (const [breaks, happened] of [["lost-answer", true], ["lost-request", false]] as const) {
+      driver.script({
+        developer: async (turn) => {
+          const change = async (value: number): Promise<string> => {
+            await turn.upload("working-copy.patch", patchOf({ "src/cart.js": `export const total = () => ${value};\n` }), "patch");
+            return stateOf(turn, { "src/cart.js": `export const total = () => ${value};\n` });
+          };
+          expect(await openPr(turn, { project: "shop", title: `First ${breaks}`, body: "x" }, { shop: await change(happened ? 10 : 20) })).toMatchObject({ state: "done" });
+          const second = await change(happened ? 11 : 21);
+          server.pushBreaks = breaks;
+          expect(await openPr(turn, { project: "shop", title: `Again ${breaks}`, body: "x" }, { shop: second })).toMatchObject({ state: "unknown" });
+          server.pushBreaks = undefined;
+          return "Moved the branch, I think.";
+        },
+      });
+      const goal = (await member.command("task.create", { workspaceId, play: "solo" })).taskId;
+      const taskId = step(await getTask(member, workspaceId, goal), "change").id;
+      await driver.step();
+      await lookupsSettled(harness.governor.gov);
+      const task = await getTask(member, workspaceId, taskId);
+      expect(task.toolCalls.map((call) => [call.outcome, call.reconciled?.happened])).toEqual([["succeeded", undefined], [happened ? "succeeded" : "failed", happened]]);
+      expect(git(origin.repo, "show", `brain/${taskId}:src/cart.js`)).toContain(`() => ${happened ? 11 : 20}`);
+      expect(task.pullRequests).toHaveLength(1);
+      await driver.drain();
+    }
+  });
 });

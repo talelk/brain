@@ -286,7 +286,7 @@ export function registerTasks(governor: Governor): void {
     const shown = toolCalls.map((c): ToolCall => {
       const output = c.outcome === "pending" ? null : json<{ unknown?: unknown; reconciled?: Reconciled; replayed?: unknown }>(c.output_json);
       const unknown = c.outcome === "failed" && output?.unknown === true;
-      const reconciled = output?.reconciled ?? (repeated.has(c.id) && !unknown && c.outcome !== "pending" ? { happened: c.outcome === "succeeded", by: "repeat" as const, at: c.finished_at_ms ?? c.created_at_ms } : undefined);
+      const reconciled = output?.reconciled ?? (repeated.has(c.id) && c.outcome === "succeeded" ? { happened: true, by: "repeat" as const, at: c.finished_at_ms ?? c.created_at_ms } : undefined);
       const compensate = tools[c.tool]?.compensate;
       return {
         id: c.id, attemptId: c.attempt_id, tool: c.tool, effect: c.effect, input: JSON.parse(c.input_json) as JsonValue, output: output as JsonValue, outcome: c.outcome, approvalId: c.approval_id, at: c.created_at_ms,

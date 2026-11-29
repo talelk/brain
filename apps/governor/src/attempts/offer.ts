@@ -49,12 +49,21 @@ export function missing(gov: Gov, now: SnapshotManifest, manifest: SnapshotManif
   if (!usable.some((engine) => runner.engines.has(engine))) return { what: "engine", name: usable.join(" or ") };
   return capability(agent.tools.map((tool) => lacks(manifest.tools[tool]?.needs)).find((name) => name !== undefined) ?? (agent.native !== "none" && !runner.capabilities.has("native-tools") ? "native-tools" : undefined));
 }
-/** The model routes an agent may call: the model it names, or else the workspace's first model of each API, in the order of `brain.toml`. */
-export function routesOf(gov: Gov, workspaceId: string, manifest: SnapshotManifest, named: string | undefined): ModelRoute[] {
-  const all = modelsOf(gov, workspaceId, manifest).models;
+type Model = SnapshotManifest["models"][number];
+/** The models an agent is offered: the one it names, or else the workspace's first model of each API, in the order of `brain.toml`. */
+function offeredModels(all: readonly Model[], named: string | undefined): readonly Model[] {
   const own = all.find((model) => model.name === named);
-  const chosen = own ? [own] : all.filter((model, index) => all.findIndex((other) => other.provider === model.provider) === index);
-  return chosen.map((model) => ({ provider: model.provider, route: model.name, contextTokens: model.context_tokens ?? MODEL_DEFAULTS.context_tokens, compactAt: model.compact_at ?? MODEL_DEFAULTS.compact_at }));
+  return own ? [own] : all.filter((model, index) => all.findIndex((other) => other.provider === model.provider) === index);
+}
+/** The models the gateway tries for a call of one API: the agent's own first, then every other of that API, as one that refuses is followed by the next. */
+export const candidatesOf = (all: readonly Model[], provider: Model["provider"], named: string | undefined): Model[] =>
+  all.filter((model) => model.provider === provider).sort((a, b) => Number(b.name === named) - Number(a.name === named));
+/** Every model that may answer an agent: the candidates of each API it is offered a route of. */
+export const reachableModels = (all: readonly Model[], named: string | undefined): Model[] => offeredModels(all, named).flatMap((model) => candidatesOf(all, model.provider, named));
+
+/** The model routes an agent may call. */
+export function routesOf(gov: Gov, workspaceId: string, manifest: SnapshotManifest, named: string | undefined): ModelRoute[] {
+  return offeredModels(modelsOf(gov, workspaceId, manifest).models, named).map((model) => ({ provider: model.provider, route: model.name, contextTokens: model.context_tokens ?? MODEL_DEFAULTS.context_tokens, compactAt: model.compact_at ?? MODEL_DEFAULTS.compact_at }));
 }
 
 const capability = (name: string | undefined): { what: "capability"; name: string } | null => (name === undefined ? null : { what: "capability", name });
@@ -144,10 +153,12 @@ function findingsOf(db: Db, task: TaskRow): string[] {
   const checks = (db.prepare(`SELECT c.round, c.by_kind, c.by_id, c.findings, u.name FROM checks c LEFT JOIN "user" u ON u.id = c.by_id AND c.by_kind='person' WHERE c.task_id=? AND c.pass=0 ORDER BY c.id`).all(task.id) as
     Array<{ round: number; by_kind: string; by_id: string; findings: string; name: string | null }>).map((row) => `Round ${row.round}, check by ${row.by_kind === "person" ? (row.name ?? "a person") : row.by_id}: ${row.findings || "not accepted"}`);
   const calls = (db.prepare(`SELECT c.tool, c.input_json, c.output_json, c.outcome, p.state, a.state AS attempt FROM tool_calls c JOIN attempts a ON a.id = c.attempt_id LEFT JOIN approvals p ON p.id = c.approval_id
-    WHERE c.task_id=? AND c.effect != 'read' AND ((a.state='held' AND p.state != 'pending') OR json_extract(c.output_json, '$.unknown')=1 OR json_type(c.output_json, '$.reconciled') IS NOT NULL) ORDER BY c.rowid`).all(task.id) as
+    WHERE c.task_id=? AND c.effect != 'read' AND ((a.state='held' AND p.state != 'pending') OR json_extract(c.output_json, '$.unknown')=1 OR json_extract(c.output_json, '$.lapsed')=1 OR json_type(c.output_json, '$.reconciled') IS NOT NULL) ORDER BY c.rowid`).all(task.id) as
     Array<{ tool: string; input_json: string; output_json: string | null; outcome: string; state: string | null; attempt: string }>).map((row) => {
     const call = `Your earlier call to ${row.tool} with ${clip(row.input_json)}`;
-    const output = json<{ unknown?: boolean; reconciled?: Reconciled; result?: JsonValue; error?: string }>(row.output_json);
+    const output = json<{ unknown?: boolean; lapsed?: boolean; reconciled?: Reconciled; result?: JsonValue; error?: string }>(row.output_json);
+    // The engine's own session may still say that the call is held and not to repeat it: this is newer.
+    if (output?.lapsed === true) return `${call} was approved, but the run that asked for it ended before it was made: it did not happen. Ask for it again if the work still needs it.`;
     if (output?.unknown === true) return `${call} may or may not have happened: it is not known. Do not repeat it. Say in your answer that its outcome is unknown.`;
     if (output?.reconciled) {
       const by = output.reconciled.by === "person" ? (output.reconciled.name ?? "a person") : output.reconciled.by === "check" ? "its check" : "Brain";

@@ -96,25 +96,61 @@ function recordPullRequest(gov: Gov, attempt: AttemptRow, task: TaskRow, project
   return opened;
 }
 
+/** The tree of the state commit an approval was given for, fetched into `dir` from the git store with a token of this Governor's own: it is the change. */
+async function stateTree(gov: Gov, task: TaskRow, attemptId: string, project: string, dir: string, stateCommit: string): Promise<string> {
+  if (!gov.store) throw new ToolRefusal("This Governor has no git store (BRAIN_STORE_URL), so the state of the change cannot be read");
+  const at = `refs/brain/${task.root_id}/${stateCommit}`;
+  const grant = signStoreGrant({ workspaceId: task.workspace_id, goalId: task.root_id, attemptId, expiresAt: Math.floor(gov.clock.nowMs() / 1000) + 600 }, gov.store.privateKeyPem);
+  const url = `${gov.store.url}/${task.workspace_id}/${project}.git`;
+  await git.addRemote({ fs, dir, remote: "store", url, force: true });
+  await git.fetch({ fs, http: httpOver(gov.fetch), dir, remote: "store", url, ref: at, remoteRef: at, singleBranch: true, tags: false, headers: { authorization: gitAuthorization(grant) } })
+    .catch((e: unknown) => { throw new ToolRefusal(`The state ${stateCommit.slice(0, 12)} of the change could not be read from the git store: ${e instanceof Error ? e.message : "it did not answer"}`); });
+  // A commit is named by its content: the one that arrived under that name is the state the approval was given for.
+  const { commit } = await git.readCommit({ fs, dir, oid: stateCommit }).catch(() => { throw new ToolRefusal(`The git store does not hold the state ${stateCommit.slice(0, 12)} the approval was given for`); });
+  return commit.tree;
+}
+
+/** Whether the head of the task's branch holds the change of a state commit: what a push of it leaves. */
+async function branchHolds(gov: Gov, task: TaskRow, attemptId: string, project: SnapshotManifest["projects"][number], token: string, stateCommit: string): Promise<boolean> {
+  const dir = fs.mkdtempSync(join(tmpdir(), "brain-pr-"));
+  try {
+    await git.init({ fs, dir });
+    const ref = `refs/heads/brain/${task.id}`;
+    await git.addRemote({ fs, dir, remote: "origin", url: project.repo });
+    const { fetchHead } = await git.fetch({ fs, http: httpOver(gov.fetch), dir, remote: "origin", url: project.repo, ref, remoteRef: ref, singleBranch: true, depth: 1, tags: false, headers: { authorization: gitAuthorization(token) } });
+    if (fetchHead === null) return false;
+    const { commit: head } = await git.readCommit({ fs, dir, oid: fetchHead });
+    return head.tree === await stateTree(gov, task, attemptId, project.name, dir, stateCommit);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /**
- * Whether the pull request of an unknown `git.open-pr` call was opened: GitHub is asked for the one of the task's branch. The pull request
- * is kept when there is one. One the task already had says nothing of whether the branch was moved, which opening again does without harm.
- * Throws when GitHub does not answer.
+ * Whether an unknown `git.open-pr` call happened. A task that has no pull request yet: GitHub is asked for the one of the task's branch, and
+ * it is kept when there is one. A task that already had its own: the call only moves the branch, so the branch is asked whether it holds the
+ * change of `stateCommit`. Throws when the other side does not answer.
  */
-export async function findPullRequest(gov: Gov, task: TaskRow, projectName: string): Promise<{ happened: true; pull: () => OpenedPullRequest } | { happened: false; why: string }> {
+export async function findPullRequest(gov: Gov, task: TaskRow, projectName: string, stateCommit: string | undefined): Promise<{ happened: true; pull: () => OpenedPullRequest } | { happened: false; why: string }> {
   const project = manifestOf(gov, task.snapshot_digest).projects.find((candidate) => candidate.name === projectName);
   const credential = project && credentialOf(manifestOf(gov, task.snapshot_digest), project);
   const token = credential ? readSecret(gov, task.workspace_id, secretName(credential)) : undefined;
   if (!project || !token) throw new ToolRefusal(`The project ${projectName} or its credential is gone, so GitHub cannot be asked`);
-  if (knownPullRequest(gov, task, projectName)) return { happened: false, why: "The task already had its pull request; opening it again only moves its branch." };
-  const { api, headers } = github(project, token);
   const branch = `brain/${task.id}`;
+  const attemptId = (gov.db.prepare("SELECT attempt_id AS id FROM tool_calls WHERE task_id=? AND tool='git.open-pr' ORDER BY rowid DESC LIMIT 1").get(task.id) as { id: string }).id;
+  const had = knownPullRequest(gov, task, projectName);
+  if (had) {
+    if (stateCommit === undefined) throw new ToolRefusal(`The approval of the call names no state, so the branch ${branch} cannot be compared with it`);
+    return await branchHolds(gov, task, attemptId, project, token, stateCommit)
+      ? { happened: true, pull: () => ({ ...had, branch }) }
+      : { happened: false, why: `The branch ${branch} of the pull request does not hold this change.` };
+  }
+  const { api, headers } = github(project, token);
   const response = await gov.fetch(`${api}/pulls?state=all&head=${encodeURIComponent(`${repoPath(project.repo)?.split("/")[0]}:${branch}`)}`, { headers, signal: AbortSignal.timeout(20_000), redirect: "error" });
   if (!response.ok) throw new ToolRefusal(`GitHub answered ${response.status} when asked for the pull request of ${branch}`);
   const [found] = (await response.json()) as GithubPull[];
   if (typeof found?.number !== "number" || typeof found.html_url !== "string") return { happened: false, why: `GitHub has no pull request of the branch ${branch}.` };
-  const attempt = attemptOf(gov.db, (gov.db.prepare("SELECT attempt_id AS id FROM tool_calls WHERE task_id=? AND tool='git.open-pr' ORDER BY rowid DESC LIMIT 1").get(task.id) as { id: string }).id);
-  return { happened: true, pull: () => knownPullRequest(gov, task, projectName) ? { ...(knownPullRequest(gov, task, projectName) as { url: string; number: number }), branch } : recordPullRequest(gov, attempt, task, projectName, found, {}) };
+  return { happened: true, pull: () => { const kept = knownPullRequest(gov, task, projectName); return kept ? { ...kept, branch } : recordPullRequest(gov, attemptOf(gov.db, attemptId), task, projectName, found, {}); } };
 }
 
 /** Opens the pull request an approval was given for: `change` is the diff that was shown, the state commit and the commit of the approved subject. */
@@ -143,20 +179,19 @@ export async function openPullRequest(gov: Gov, attempt: AttemptRow, task: TaskR
     if (base !== undefined && !(await present())) throw new ToolRefusal(`The commit ${base} this task worked on is not on the branch ${project.branch} of ${project.name}`);
     const parent = base ?? await git.resolveRef({ fs, dir, ref: project.branch });
 
-    // The state the approval was given for, read from the git store with a token of this Governor's own: its tree is the change.
-    const at = `refs/brain/${task.root_id}/${stateCommit}`;
-    const grant = signStoreGrant({ workspaceId: task.workspace_id, goalId: task.root_id, attemptId: attempt.id, expiresAt: Math.floor(gov.clock.nowMs() / 1000) + 600 }, gov.store.privateKeyPem);
-    const url = `${gov.store.url}/${task.workspace_id}/${project.name}.git`;
-    await git.addRemote({ fs, dir, remote: "store", url, force: true });
-    await git.fetch({ fs, http, dir, remote: "store", url, ref: at, remoteRef: at, singleBranch: true, tags: false, headers: { authorization: gitAuthorization(grant) } })
-      .catch((e: unknown) => { throw new ToolRefusal(`The state ${stateCommit.slice(0, 12)} of the change could not be read from the git store: ${e instanceof Error ? e.message : "it did not answer"}`); });
-    // A commit is named by its content: the one that arrived under that name is the state the approval was given for.
-    const { commit: state } = await git.readCommit({ fs, dir, oid: stateCommit }).catch(() => { throw new ToolRefusal(`The git store does not hold the state ${stateCommit.slice(0, 12)} the approval was given for`); });
+    const tree = await stateTree(gov, task, attempt.id, project.name, dir, stateCommit);
     const now = Math.floor(gov.clock.nowMs() / 1000);
     const who = { name: "Brain", email: "brain@localhost", timestamp: now, timezoneOffset: 0 };
-    const commit = await git.writeCommit({ fs, dir, commit: { message: `${input.title}\n\n${input.body}\n`, tree: state.tree, parent: [parent], author: who, committer: who } });
+    const commit = await git.writeCommit({ fs, dir, commit: { message: `${input.title}\n\n${input.body}\n`, tree, parent: [parent], author: who, committer: who } });
     await git.writeRef({ fs, dir, ref: `refs/heads/${branch}`, value: commit, force: true });
-    const pushed = await git.push({ fs, http, dir, url: project.repo, ref: branch, remoteRef: `refs/heads/${branch}`, force: true, headers });
+    // Once the push itself is on its way, a failure that is no refusal may have come after the server moved the branch.
+    let sent = false;
+    const pushing = httpOver((url, init) => { sent ||= String(url).endsWith("/git-receive-pack"); return gov.fetch(url, init); });
+    const pushed = await git.push({ fs, http: pushing, dir, url: project.repo, ref: branch, remoteRef: `refs/heads/${branch}`, force: true, headers }).catch((e: unknown) => {
+      const status = (e as { data?: { statusCode?: number } }).data?.statusCode;
+      if (!sent || e instanceof git.Errors.GitPushError || (status !== undefined && !mayHaveHappened(status))) throw new ToolRefusal(`The branch ${branch} could not be pushed to ${project.name}: ${e instanceof Error ? e.message : "no answer"}`);
+      throw new UnknownOutcome(`The push of the branch ${branch} to ${project.name} had no answer (${e instanceof Error ? e.message : "no answer"}), so whether it moved is not known`);
+    });
     if (!pushed.ok) throw new ToolRefusal(`The branch ${branch} could not be pushed to ${project.name}: ${pushed.error ?? "the server refused it"}`);
 
     // A task that opens its pull request again (after findings) has moved the branch; the pull request it already has follows the branch.

@@ -16,6 +16,8 @@ export interface GitServer {
   readonly opened: Array<{ repo: string; title: string; head: string; base: string; body: string }>;
   /** How the next calls that open one fail without an answer: after GitHub took it (`lost-answer`) or before (`lost-request`). */
   breaks: "lost-answer" | "lost-request" | undefined;
+  /** How the next pushes fail without an answer: after the branch moved (`lost-answer`) or before (`lost-request`). */
+  pushBreaks: "lost-answer" | "lost-request" | undefined;
   close(): Promise<void>;
 }
 
@@ -46,6 +48,8 @@ export async function startGitServer(root: string): Promise<GitServer> {
         response.writeHead(201, { "content-type": "application/json" }).end(JSON.stringify({ number: 40 + opened.length, html_url: `https://github.example/${api[1]}/pull/${40 + opened.length}`, state: "open" }));
         return;
       }
+      const push = url.pathname.endsWith("/git-receive-pack");
+      if (push && state.pushBreaks === "lost-request") return void response.destroy();
       // The CGI that git itself ships: it reads the request from its environment and standard input and writes headers, a blank line and the body.
       const cgi = spawn("git", ["http-backend"], {
         env: {
@@ -57,6 +61,7 @@ export async function startGitServer(root: string): Promise<GitServer> {
       const out: Buffer[] = [];
       cgi.stdout.on("data", (chunk: Buffer) => out.push(chunk));
       cgi.on("close", () => {
+        if (push && state.pushBreaks === "lost-answer") return void response.destroy();
         const all = Buffer.concat(out);
         const split = all.indexOf("\r\n\r\n");
         const headers = Object.fromEntries(all.subarray(0, Math.max(split, 0)).toString("latin1").split("\r\n").filter(Boolean).map((line) => [line.slice(0, line.indexOf(":")).toLowerCase(), line.slice(line.indexOf(":") + 1).trim()]));

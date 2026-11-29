@@ -12,8 +12,9 @@ import type {
  * the request and response types of protocol.ts. A request is JSON and is answered with the response type as JSON; a refusal is any other
  * status with `{error: {code, message}}`. Everything after `hello` carries the session token as a bearer credential; a 401 asks the
  * runner to say hello again, once, and repeats the request. A request of an attempt that does not get through (the Governor is restarting)
- * is sent again until a lease would have run out: each of them may arrive twice and counts once. Blobs are checked against their digest and
- * size and kept on disk.
+ * is sent again until a lease would have run out: each of them may arrive twice and counts once. The report of an attempt that ended (its
+ * completion) is sent again for much longer: a Governor that starts again gives what runs a fresh lease, and takes the report then; one that
+ * had given the attempt away refuses it at once. Blobs are checked against their digest and size and kept on disk.
  */
 export interface GovernorClientConfig {
   readonly governorUrl: string;
@@ -21,13 +22,15 @@ export interface GovernorClientConfig {
   readonly blobDir: string;
   /** Transport seam: the platform's fetch by default; tests hand in a Governor that runs in the same process. */
   readonly transport?: typeof fetch;
-  /** How long a request of an attempt is sent again while the Governor cannot be reached; the length of a lease by default. */
+  /** How long a request of an attempt is sent again while the Governor cannot be reached; the length of a lease by default, and `REPORT_MS` for a completion. */
   readonly repeatForMs?: number;
 }
 
 /** What a proxy answers while the Governor behind it is away. */
 const AWAY: ReadonlySet<number> = new Set([502, 503, 504]);
 const LEASE_MS = 60_000;
+/** How long the completion of an attempt is sent again while the Governor cannot be reached. */
+const REPORT_MS = 30 * 60_000;
 
 /** A refusal from the Governor. `code` is the error code of its body when it has one. */
 export class GovernorError extends Error {
@@ -62,7 +65,7 @@ export class GovernorClient {
 
   /** Sends a request, and one of an attempt again while the Governor cannot be reached. */
   private async send(path: string, init: { method: "GET" | "POST"; body?: string | Uint8Array; contentType?: string; timeoutMs?: number }): Promise<Response> {
-    const deadline = performance.now() + (/\/(?:attempts|blobs)\//u.test(path) && !path.endsWith("/renew") ? this.cfg.repeatForMs ?? LEASE_MS : 0);
+    const deadline = performance.now() + (/\/(?:attempts|blobs)\//u.test(path) && !path.endsWith("/renew") ? this.cfg.repeatForMs ?? (path.endsWith("/complete") ? REPORT_MS : LEASE_MS) : 0);
     for (let wait = 250; ; wait = Math.min(5000, wait * 2)) {
       let failure: unknown;
       const response = await this.sendOnce(path, init).catch((error: unknown) => { failure = error; return undefined; });

@@ -63,7 +63,7 @@ const actor = (gov: Gov, call: CallRow) => ({ kind: "agent" as const, id: attemp
 
 /** What GitHub says of the pull request, recorded inside the caller's transaction; true when the call was settled by it. */
 async function pullRequest(gov: Gov, task: TaskRow, call: CallRow): Promise<() => boolean> {
-  const found = await findPullRequest(gov, task, (JSON.parse(call.input_json) as { project: string }).project);
+  const found = await findPullRequest(gov, task, (JSON.parse(call.input_json) as { project: string }).project, subjectOf(gov, call)?.stateCommit);
   return () => {
     const still = callOf(gov.db, call.id);
     if (!still || !isUnknownCall(still)) return false;
@@ -73,9 +73,14 @@ async function pullRequest(gov: Gov, task: TaskRow, call: CallRow): Promise<() =
   };
 }
 
+/** What the approval of a call was given for. */
+function subjectOf(gov: Gov, call: CallRow): ApprovalSubject | undefined {
+  const row = gov.db.prepare("SELECT subject_json AS subject FROM approvals WHERE id=?").get(call.approval_id) as { subject: string } | undefined;
+  return row ? (JSON.parse(row.subject) as ApprovalSubject) : undefined;
+}
+
 async function fix(gov: Gov, task: TaskRow, call: CallRow): Promise<() => boolean> {
-  const subject = gov.db.prepare("SELECT subject_json AS subject FROM approvals WHERE id=?").get(call.approval_id) as { subject: string } | undefined;
-  const base = subject ? (JSON.parse(subject.subject) as ApprovalSubject).baseCommit : undefined;
+  const base = subjectOf(gov, call)?.baseCommit;
   const committed = base === undefined ? undefined : await findFix(gov, task, JSON.parse(call.input_json) as JsonValue, base);
   return () => {
     const still = callOf(gov.db, call.id);

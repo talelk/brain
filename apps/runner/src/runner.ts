@@ -5,6 +5,7 @@ import { clearStaleLocks, sweepCaches } from "./cache";
 import type { RunnerConfig } from "./config";
 import type { AbortCause } from "./engines/run";
 import { Yields } from "./engines/yields";
+import { callWithinMs } from "./tools/calls";
 import { ENGINE_SANDBOX_IMAGE } from "./engines/sandboxed";
 import { createEngine, engineHosting, nativeToolsAllowed } from "./engines/select";
 import { GovernorClient, GovernorError } from "./governor-client";
@@ -57,7 +58,8 @@ const STOP_GRACE_MS = 5_000;
  * test drives a runner step by step. A runner that is stopping drains first: it claims nothing more and asks what runs to save and yield.
  */
 export class Runner {
-  private readonly running = new Map<string, { readonly abort: AbortController; readonly yields: Yields; readonly ended: Promise<unknown> }>();
+  /** `callMs`, of an `act` attempt: how long its one call and the report of it may take. */
+  private readonly running = new Map<string, { readonly abort: AbortController; readonly yields: Yields; readonly ended: Promise<unknown>; readonly callMs?: number }>();
   private draining = false;
   private sessionExpiresAt = 0;
   private heartbeatMs = 15_000;
@@ -147,7 +149,9 @@ export class Runner {
     // Claimed while the runner began to drain: it is given back at once.
     if (this.draining) yields.ask("drain");
     const run = runAttempt(context, offer, abort, yields);
-    const entry = { abort, yields, ended: run.catch(() => undefined) };
+    const tool = offer.act && offer.tools.find((one) => one.name === offer.act?.tool);
+    const callMs = tool ? callWithinMs(tool) : undefined;
+    const entry = { abort, yields, ended: run.catch(() => undefined), ...(callMs === undefined ? {} : { callMs }) };
     this.running.set(offer.attemptId, entry);
     try { await run; }
     catch (error) { if (typeof error === "object" && error !== null) this.failedAttempts.set(error, offer.attemptId); throw error; }
@@ -163,9 +167,17 @@ export class Runner {
     setTimeout(() => { for (const { yields } of this.running.values()) yields.force("drain"); }, wait).unref();
   }
 
+  /** Resolves once no approved call is being carried out: a stop does not cut one off, which would leave it unknown, while it is within its own time. */
+  private async callsOver(): Promise<void> {
+    const calls = [...this.running.values()].flatMap(({ callMs, yields, ended }) => { const within = callMs ?? yields.busyForMs; return within === undefined ? [] : [{ within, ended }]; });
+    if (calls.length === 0) return;
+    await Promise.race([Promise.all(calls.map((call) => call.ended)), new Promise<void>((resolve) => setTimeout(resolve, Math.max(...calls.map((call) => call.within))).unref())]);
+  }
+
   /**
    * Heartbeats and claims until it is told to stop. `drain` stops claiming and lets what runs save and yield; `run` returns once it has, or
-   * after the drain time. `now` stops what runs at once and says nothing more about it: the Governor takes it back when its lease runs out.
+   * after the drain time and the end of any approved call then running. `now` stops what runs at once and says nothing more about it: the
+   * Governor takes it back when its lease runs out.
    */
   async run(drain: AbortSignal, now: AbortSignal = new AbortController().signal): Promise<void> {
     const claiming = AbortSignal.any([drain, now]);
@@ -193,7 +205,7 @@ export class Runner {
       }
     };
     const gone = new Promise<void>((resolve) => {
-      const drains = (): void => { this.drain(); setTimeout(resolve, this.cfg.drainMs).unref(); };
+      const drains = (): void => { this.drain(); setTimeout(() => void this.callsOver().then(resolve), this.cfg.drainMs).unref(); };
       const stops = (): void => {
         this.draining = true;
         for (const attempt of this.running.values()) attempt.abort.abort("lease" satisfies AbortCause);

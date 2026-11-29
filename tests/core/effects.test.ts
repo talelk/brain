@@ -209,6 +209,82 @@ describe("a call reported unknown", () => {
   });
 });
 
+describe("a call held for a person and approved while its attempt still runs", () => {
+  /** An engine that cannot yield asks, is told the call is held, and goes on; a person approves meanwhile. */
+  const held = async (): Promise<{ taskId: string; offer: JobOffer }> => {
+    const taskId = await start();
+    const offer = await claim();
+    expect(await call(offer, 1, "mail.send", "c")).toMatchObject({ state: "pending" });
+    await send(offer, { kind: "tool.result", callId: callId(offer, 1), outcome: "held", output: { status: "held" } });
+    const [approval] = (await member.query("approvals.list", { workspaceId, state: "pending" })).approvals;
+    await member.command("approval.decide", { workspaceId, approvalId: approval?.id as string, decision: "approve", subjectDigest: approval?.subjectDigest as `sha256:${string}` });
+    return { taskId, offer };
+  };
+  const lapsed = { outcome: "failed", output: { error: expect.stringContaining("approved but not made") as string } };
+
+  it("was not made when the attempt is lost, is never made later without being asked again, and the next run is told so", async () => {
+    const { taskId, offer } = await held();
+    lose();
+    expect((await task(taskId)).toolCalls).toMatchObject([lapsed]);
+    expect((await task(taskId)).toolCalls[0]).not.toHaveProperty("unknown");
+    const again = await claim();
+    expect([again.attemptId, again.kind]).toEqual([offer.attemptId, "work"]);
+    expect(again.task.findings.join("\n")).toContain("was approved, but the run that asked for it ended before it was made");
+    // Asked again it is a new call, and a person's to allow.
+    expect(await call(again, 1, "mail.send", "c")).toMatchObject({ state: "pending" });
+    await send(again, { kind: "tool.result", callId: callId(again, 1), outcome: "held", output: { status: "held" } });
+    await done(again, { outcome: "held" });
+    // Only the call of the run that ended to wait stays open: no act is queued for the old one.
+    expect((await task(taskId)).attempts.map((one) => one.kind)).toEqual(["work"]);
+    await idle();
+  });
+
+  it("was not made when the attempt is stopped, or ends any other way than waiting for it", async () => {
+    const stopped = await held();
+    await member.command("task.stop", { workspaceId, taskId: stopped.taskId });
+    expect((await task(stopped.taskId)).toolCalls).toMatchObject([lapsed]);
+    await harness.admin.command("workspace.stopAll", { workspaceId });
+    const failed = await held();
+    await done(failed.offer, { outcome: "failed", failure: { reason: "runner", cause: "endpoint", detail: "the model did not answer", infrastructure: true } });
+    expect((await task(failed.taskId)).toolCalls).toMatchObject([lapsed]);
+    clock.advance(3600_000);
+    expect((await claim()).kind).toBe("work");
+    await idle();
+  });
+
+  it("is carried out once when the attempt ends to wait", async () => {
+    const { taskId, offer } = await held();
+    await done(offer, { outcome: "held" });
+    const run = await claim();
+    expect(run.act).toMatchObject({ tool: "mail.send", input: { target: "c" } });
+    await act(run, "succeeded");
+    expect((await task(taskId)).toolCalls).toMatchObject([{ outcome: "succeeded" }]);
+    expect((await claim()).kind).toBe("work");
+  });
+});
+
+describe("a repeat that does not succeed", () => {
+  it("leaves the call unknown whatever it came to, so that the next way of settling it is tried", async () => {
+    const taskId = await start();
+    const work = await claim();
+    await call(work, 1, "label.set", "x", "unknown");
+    await done(work);
+    for (const [outcome, error] of [["failed", "a secret of the tool could not be leased"], ["rejected", "the approval could not be read"]] as const) {
+      const repeat = await claim();
+      expect(repeat.act).toMatchObject({ tool: "label.set" });
+      await send(repeat, { kind: "tool.call", callId: repeat.act?.callId, tool: "label.set", effect: "write", input: { target: "x" } });
+      await send(repeat, { kind: "tool.result", callId: repeat.act?.callId, outcome, output: { error } });
+      expect((await driver.complete(repeat, { output: { tool: "label.set", outcome, output: { error } } })).status).toBe(200);
+      expect((await task(taskId)).toolCalls[0]).not.toHaveProperty("reconciled");
+    }
+    // Both repeats used up, it is a person's to say: the failures settled nothing.
+    await idle();
+    const asked = await task(taskId);
+    expect(asked).toMatchObject({ state: "needs_you", needs: { kind: "reconcile", tool: "label.set" }, toolCalls: [{ outcome: "failed", unknown: true }] });
+    expect(asked.toolCalls[0]).not.toHaveProperty("reconciled");
+  });
+});
+
 describe("a call whose executor is gone", () => {
   it("is unknown when it was approved, and not made when it could not have started", async () => {
     // Its runner is lost, or its task stopped, or its attempt ends without saying how it went.

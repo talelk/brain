@@ -91,17 +91,19 @@ export const markUnknown = (gov: Gov, callId: string, why: string): void =>
   finishCall(gov, callId, "failed", { unknown: true, error: `Whether this call happened is not known: ${why}` } satisfies UnknownCallOutput as unknown as JsonValue);
 
 /**
- * Ends the calls an attempt leaves unfinished: when its runner completes it (`completed`), when the Governor ends it (`closed`), or when it
- * is taken back from a lost runner to be offered again (`released`). A call the runner may have started (a call with an effect that was
- * approved, or the call of an `act` that ran) is unknown; one that could not have started did not happen. The Governor knows of the calls
- * it carries out itself. A read call has no effect: it is only closed once its attempt ends. The call of an `act` put back in the queue
- * waits for it.
+ * Ends the calls an attempt leaves unfinished: when its runner completes it (`completed`, or `suspended` when it ends to wait), when the
+ * Governor ends it (`closed`), or when it is taken back from a lost runner to be offered again (`released`). A call the runner may have
+ * started (a call with an effect that was approved, or the call of an `act` that ran) is unknown; one that could not have started did not
+ * happen. A call the runner said it holds for a person stays held only while its attempt is suspended: approved and then left by an attempt
+ * that ends any other way, it was not made, and it is asked for again. The Governor knows of the calls it carries out itself. A read call
+ * has no effect: it is only closed once its attempt ends. The call of an `act` put back in the queue waits for it.
  */
-export function endCalls(gov: Gov, attempt: AttemptRow, why: string, how: "completed" | "closed" | "released"): void {
+export function endCalls(gov: Gov, attempt: AttemptRow, why: string, how: "completed" | "suspended" | "closed" | "released"): void {
   const { db } = gov;
   const act = payloadOf(attempt).act;
-  const rows = db.prepare("SELECT c.*, p.state AS approval FROM tool_calls c LEFT JOIN approvals p ON p.id = c.approval_id WHERE (c.attempt_id=? AND c.outcome='pending') OR (c.id=? AND c.outcome IN ('pending','held')) ORDER BY c.rowid")
-    .all(attempt.id, act?.callId ?? "") as Array<CallRow & { approval: string | null }>;
+  // Pending approvals have expired by now, so a call still held is one a person approved.
+  const rows = db.prepare("SELECT c.*, p.state AS approval FROM tool_calls c LEFT JOIN approvals p ON p.id = c.approval_id WHERE (c.attempt_id=? AND (c.outcome='pending' OR (c.outcome='held' AND ?))) OR (c.id=? AND c.outcome IN ('pending','held')) ORDER BY c.rowid")
+    .all(attempt.id, how === "suspended" ? 0 : 1, act?.callId ?? "") as Array<CallRow & { approval: string | null }>;
   if (rows.length === 0) return;
   const manifest = manifestOf(gov, taskOf(db, attempt.task_id).snapshot_digest);
   for (const call of rows) {
@@ -112,7 +114,9 @@ export function endCalls(gov: Gov, attempt: AttemptRow, why: string, how: "compl
       continue;
     }
     const notMade = (): void => finishCall(gov, call.id, "failed", { error: `The call was not made: ${why}.` });
-    if (manifest.tools[call.tool]?.runs === "brain") {
+    if (call.outcome === "held" && !mine && !isExecuting(call)) {
+      finishCall(gov, call.id, "failed", { lapsed: true, error: `The call was approved but not made: ${why}. Ask for it again if the work still needs it.` });
+    } else if (manifest.tools[call.tool]?.runs === "brain") {
       // The Governor carries it out: one it is still carrying out ends by itself.
       if (running.has(db, call.id)) continue;
       if (isExecuting(call)) markUnknown(gov, call.id, `Brain stopped while it carried it out. ${why}.`);

@@ -30,7 +30,7 @@
       "effect": "read",
       "args": {
         "lines": "^([1-9][0-9]?|[1-4][0-9]{2}|500)$",
-        "container": "^(?!brain)(?![0-9a-f]{12,64}$)[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$"
+        "container": "^(?!brain)(?![0-9A-Fa-f]+$)[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$"
       },
       "timeoutMs": 30000
     },
@@ -65,7 +65,7 @@
       ],
       "effect": "privileged",
       "args": {
-        "container": "^(?!brain)(?![0-9a-f]{12,64}$)[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$"
+        "container": "^(?!brain)(?![0-9A-Fa-f]+$)[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$"
       },
       "timeoutMs": 90000
     },

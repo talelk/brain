@@ -51,6 +51,13 @@ export interface ToolCallsDeps {
   readonly signal: AbortSignal;
 }
 
+/** The longest a host command may be given to run (the launcher's own bound on the operator's `timeoutMs`). */
+const HOST_COMMAND_MAX_MS = 600_000;
+/** What a call is given beyond its own time to report how it ended. */
+const REPORT_GRACE_MS = 90_000;
+/** The longest a script or host command may take with the report of its end: what a stopping runner waits for one with an effect. */
+export const callWithinMs = (tool: Pick<OfferTool, "hostCommand" | "timeoutSeconds">): number => (tool.hostCommand === undefined ? tool.timeoutSeconds * 1000 : HOST_COMMAND_MAX_MS) + REPORT_GRACE_MS;
+
 const failed = (error: string): CallResult => ({ outcome: "failed", output: { error } });
 const UNKNOWN_NOTE = "Whether this happened is not known. Do not make it again and do not look for another way: Brain finds out. Say in your answer that its outcome is unknown.";
 const unknownResult = (output: JsonValue): CallResult => ({ outcome: "unknown", output: { ...(isJsonObject(output) ? output : { error: output }), unknown: true, note: UNKNOWN_NOTE } });
@@ -77,10 +84,17 @@ export class ToolCalls {
   /** One call the model made. Returns the text the model is shown. `session` is the model session's own signal: it ends with the attempt, and with the session's time. */
   async call(toolName: string, input: JsonValue, session?: AbortSignal, engineCallId?: string): Promise<string> {
     const signal = session ? AbortSignal.any([this.deps.signal, session]) : this.deps.signal;
-    const { offer, emit } = this.deps;
+    const { offer } = this.deps;
     const tool = offer.agent.tools.includes(toolName) ? offer.tools.find((candidate) => candidate.name === toolName) : undefined;
     if (!tool) return JSON.stringify({ refused: true, error: `There is no tool ${toolName} in this task.` });
     if (this.waitingForPerson) return JSON.stringify({ refused: true, error: "This task now waits for a person's answer. Make no more calls: end your turn and say what you are waiting for." });
+    // A stopping runner lets a script or host command with an effect come to its end and its report.
+    const { yields } = this.deps;
+    return tool.effect !== "read" && tool.runs !== "brain" && yields ? yields.during(callWithinMs(tool), () => this.make(tool, input, signal, engineCallId)) : this.make(tool, input, signal, engineCallId);
+  }
+
+  private async make(tool: OfferTool, input: JsonValue, signal: AbortSignal, engineCallId: string | undefined): Promise<string> {
+    const { offer, emit } = this.deps;
     // The fence is part of the id: an attempt offered again never reuses the id, and so never the approval or the answer, of an earlier call.
     const callId = `${offer.attemptId}-f${offer.fence}-call-${++this.sequence}`;
     emit({ kind: "tool.call", callId, tool: tool.name, effect: tool.effect, input, ...(engineCallId ? { engineCallId } : {}) });

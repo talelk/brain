@@ -42,8 +42,11 @@
 #      Governor leaves while it has no runner.
 #  10. The backup timers, when /srv/demos/brain/backup.env exists.
 #  11. Checks, and on a fresh install the setup link.
-# The runner is stopped first and drains: what it runs saves its progress and is given back, to go on once it is started again. Nothing of
-# the work is lost; an approved call or a command longer than the drain time resumes from what was last saved.
+#  12. The shipped packs of the commit, delivered into the admin workspace and released (pnpm packs:deliver), when
+#      BRAIN_ADMIN_EMAIL and BRAIN_ADMIN_PASSWORD are set; otherwise it says what to run.
+# The runner is stopped first and drains: what it runs saves its progress and is given back, to go on once it is started again. An approved
+# call that is running finishes first, however long its tool lets it take (an hour at most); a command of an agent longer than the drain time
+# is cut, and its work goes on from what was last saved.
 #
 # Environment:
 #   BRAIN_DEPLOY_REF (HEAD)   the commit to deploy
@@ -205,7 +208,7 @@ chmod 700 "$REMOTE_DIR/data" "$REMOTE_DIR/run/governor"
 SCRIPT
 
 # ---- 1b. drain the runner, while the code it runs is still the one it started with and the Governor answers ----
-on_host "Drain the runner: what it runs saves its progress and is given back (up to two minutes), while the Governor still answers" <<'SCRIPT'
+on_host "Drain the runner: what it runs saves its progress and is given back (about two minutes; longer while an approved call runs), while the Governor still answers" <<'SCRIPT'
 if as_root systemctl is-active --quiet brain-runner.service; then
   as_root systemctl stop brain-runner.service
   echo "    the runner drained and stopped"
@@ -379,6 +382,10 @@ for stack in /srv/demos/*/; do
     as_root runuser -u brain-launcher -- test -r "$file" || echo "!! host.redeploy cannot read $file: sudo setfacl -R -m u:brain-launcher:rX $stack"
   done
 done
+# host.redeploy pulls as brain-launcher, which has none of the deploy user's registry logins.
+if grep -qs '"auths"' "$HOME/.docker/config.json" && ! as_root test -s /var/lib/brain-launcher/.docker/config.json; then
+  echo "!! host.redeploy cannot pull a private image: for each registry, sudo -u brain-launcher env HOME=/var/lib/brain-launcher docker login <registry>"
+fi
 if as_root test -d /etc/letsencrypt/live && ! as_root runuser -u brain-launcher -- ls /etc/letsencrypt/live >/dev/null 2>&1; then
   echo "!! host.cert-expiry cannot read the certificates: sudo setfacl -R -m u:brain-launcher:rX /etc/letsencrypt/live /etc/letsencrypt/archive"
 fi
@@ -480,9 +487,10 @@ WorkingDirectory=$REMOTE_DIR/src
 StateDirectory=brain-runner
 Environment=HOME=/var/lib/brain-runner
 EnvironmentFile=$REMOTE_DIR/runner.env
-# Stopping it drains it: the signal goes to the runner alone, which saves what runs within BRAIN_RUNNER_DRAIN_SECONDS (90) before it exits.
+# Stopping it drains it: the signal goes to the runner alone, which saves what runs within BRAIN_RUNNER_DRAIN_SECONDS (90), lets an
+# approved call that is running finish within its own time (an hour at most), and exits.
 KillMode=mixed
-TimeoutStopSec=120
+TimeoutStopSec=3900
 $HARDENING
 ReadWritePaths=$REMOTE_DIR/run/runner
 ExecStart=$NODE --import tsx apps/runner/src/main.ts
@@ -577,5 +585,15 @@ if [ -s "$REMOTE_DIR/data/setup.token" ]; then
   echo "      https://$DOMAIN/#token=$(cat "$REMOTE_DIR/data/setup.token")"
 fi
 SCRIPT
+
+# ---- 12. the packs shipped with the commit ----
+# A workspace reads a pack from a release of the admin workspace's copy, which the sync above does not touch.
+DELIVER="BRAIN_URL=https://$DOMAIN BRAIN_ADMIN_EMAIL=... BRAIN_ADMIN_PASSWORD=... pnpm packs:deliver   (from a checkout of ${COMMIT:0:12})"
+if [ "$DRY" = 1 ] || { [ -n "${BRAIN_ADMIN_EMAIL:-}" ] && [ -n "${BRAIN_ADMIN_PASSWORD:-}" ]; }; then
+  locally "Deliver the shipped packs: write them into the admin workspace's copies, release those that changed, move every workspace to them" \
+    env BRAIN_URL="https://$DOMAIN" node_modules/.bin/tsx scripts/deliver-packs.ts "$STAGE/packs" || echo "!! the packs were not delivered; run: $DELIVER" >&2
+else
+  echo "!! the shipped packs were not delivered (no BRAIN_ADMIN_EMAIL and BRAIN_ADMIN_PASSWORD): workspaces keep the releases they have. Run: $DELIVER"
+fi
 
 echo "==> Done. https://$DOMAIN"

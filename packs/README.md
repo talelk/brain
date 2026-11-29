@@ -304,8 +304,11 @@ host-command file (`BRAIN_LAUNCHER_HOST_COMMANDS`; `pnpm brain start` reads `hos
 The privileged ones (`host.restart`, `host.redeploy`) wait for a person's approval, call by call. A
 runner offers only the commands its launcher's file lists: Health shows them, and a call to another
 is refused. Give every argument an anchored pattern that names what it may be (a container's name,
-never an arbitrary string), and never put an argument inside the command line of a shell: the
-launcher refuses such a file. The agents treat the output as text.
+never an arbitrary string), and let a value only be an argument: the launcher refuses a file where one
+would be the program (also behind `sudo`, `timeout`, `docker exec` and their like), part of a shell's
+command line, code or a script for an interpreter, or anything given to `ssh`. The shipped files refuse
+a container's name of hexadecimal digits alone, which Docker would take as the start of an id. The
+agents treat the output as text.
 
 ## What the content expects from the engine
 

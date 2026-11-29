@@ -3,13 +3,17 @@ import type { YieldReason } from "@brain/contracts";
 /**
  * How an attempt is brought to end on purpose, its work unfinished (docs/architecture.md section 8). `ask`: the session ends at its next turn
  * boundary, in an engine that has them. `now`: it ends where it is and nothing more is sent to the model, because it waits for a person.
- * `force`: the time for asking is over, and it ends where it is.
+ * `force`: the time for asking is over, and it ends where it is. A drain does not end a session over a call with an effect that is being
+ * made (`during`): cut off, its end would be unknown. The session ends as soon as the call is over.
  */
 export class Yields {
   private why: YieldReason | undefined;
   private immediate = false;
   private readonly asking = new AbortController();
   private readonly forcing = new AbortController();
+  private readonly making = new Set<{ readonly withinMs: number }>();
+  /** The session is to end where it is once no call is being made. */
+  private owed = false;
 
   /** Why the attempt is to end, once something asked it to. */
   get reason(): YieldReason | undefined { return this.why; }
@@ -19,6 +23,18 @@ export class Yields {
   get asked(): AbortSignal { return this.asking.signal; }
   /** Aborted once the session is to end where it is. */
   get forced(): AbortSignal { return this.forcing.signal; }
+  /** The longest a call being made may take, with the report of its end; undefined when none is being made. */
+  get busyForMs(): number | undefined { return this.making.size === 0 ? undefined : Math.max(...[...this.making].map((call) => call.withinMs)); }
+
+  /** Makes a call with an effect, which takes `withinMs` at the most. */
+  async during<T>(withinMs: number, make: () => Promise<T>): Promise<T> {
+    const call = { withinMs };
+    this.making.add(call);
+    try { return await make(); } finally {
+      this.making.delete(call);
+      if (this.owed && this.making.size === 0) this.forcing.abort();
+    }
+  }
 
   /** A stopping runner's reason stands over the end of a slice: it is what the work goes on after. */
   ask(reason: "slice" | "drain"): void {
@@ -35,6 +51,7 @@ export class Yields {
 
   force(reason: "slice" | "drain"): void {
     this.ask(reason);
-    this.forcing.abort();
+    if (reason === "drain" && this.making.size > 0) this.owed = true;
+    else this.forcing.abort();
   }
 }

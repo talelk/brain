@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ECHO_SCRIPT, markerScript, runnerWorld } from "./world";
 
@@ -116,6 +118,39 @@ describe("a runner that is stopping", () => {
       const { gov, offer } = await drainOf("FIXTURE out a.txt a\nFIXTURE sleep 30000\nFIXTURE reply never", options);
       expect(gov.completions.get(offer.attemptId)).toMatchObject({ outcome: "held", yield: { reason: "drain" } });
       expect(gov.artifacts.some((artifact) => artifact.name === "out/a.txt")).toBe(true);
+    }
+  });
+
+  it("lets an approved call that is running finish, however long the drain time is, unless it is signalled again", async () => {
+    for (const again of [false, true]) {
+      const { gov, runner, stateDir } = await runnerWorld({ drainMs: 200 });
+      const script = `#!/bin/sh\ncat > /dev/null\ntouch ${join(stateDir, "started")}\nsleep ${again ? 30 : 1}\nprintf '{"done": true}'\n`;
+      gov.approvals.set("approval-1", { state: "approved" });
+      const offer = gov.offer({ kind: "act", tools: [gov.tool("deploy.restart", { effect: "privileged", script })], act: { callId: "x", approvalId: "approval-1", tool: "deploy.restart", input: {}, operationId: `op_${"0".repeat(32)}` } });
+      const drain = new AbortController();
+      const now = new AbortController();
+      const running = runner.run(drain.signal, now.signal);
+      await expect.poll(() => existsSync(join(stateDir, "started"))).toBe(true);
+      drain.abort();
+      if (again) setTimeout(() => now.abort(), 400);
+      await running;
+      if (again) expect(gov.completions.has(offer.attemptId)).toBe(false);
+      else expect(gov.completions.get(offer.attemptId)).toMatchObject({ outcome: "succeeded", output: { outcome: "succeeded" } });
+    }
+  });
+
+  it("does not cut a call with an effect a session is making: the call ends and is reported, and then the session yields", async () => {
+    for (const fixtureFor of [[], ["opencode"]]) {
+      const { gov, runner, stateDir } = await runnerWorld({ drainMs: 200, fixtureFor });
+      const script = `#!/bin/sh\ncat > /dev/null\ntouch ${join(stateDir, "started")}\nsleep 1\nprintf '{"done": true}'\n`;
+      const offer = gov.offer({ ...(fixtureFor.length > 0 ? { agent: { engines: fixtureFor } } : {}), tools: [gov.tool("deploy.restart", { effect: "privileged", script })], task: { goal: "FIXTURE tool deploy.restart {}\nFIXTURE sleep 30000\nFIXTURE reply never" } });
+      const drain = new AbortController();
+      const running = runner.run(drain.signal);
+      await expect.poll(() => existsSync(join(stateDir, "started"))).toBe(true);
+      drain.abort();
+      await running;
+      expect(gov.eventsOf(offer.attemptId, "tool.result")).toMatchObject([{ outcome: "succeeded", output: { done: true } }]);
+      expect(gov.completions.get(offer.attemptId)).toMatchObject({ outcome: "held", yield: { reason: "drain" } });
     }
   });
 

@@ -26,7 +26,8 @@
     "build": "pnpm --filter @brain/web build",
     "brain": "tsx scripts/brain.ts",
     "docs:gen": "tsx scripts/gen-docs.ts",
-    "playground": "tsx scripts/playground.ts"
+    "playground": "tsx scripts/playground.ts",
+    "packs:deliver": "tsx scripts/deliver-packs.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.11.0",

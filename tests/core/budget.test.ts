@@ -209,6 +209,63 @@ describe("a goal's time limits", () => {
     await stopAll(made);
   });
 
+  it("an attempt cut during an effect goes on to the limit's checkpoint once a person has said whether it happened", async () => {
+    const made = await workspace('goal_active_time = "1h"', { agents: { dev: { tools: ["deploy.restart"] } }, tools: { "deploy.restart": 'description = "Restarts."\neffect = "privileged"\n' } });
+    await harness.admin.command("file.write", { workspaceId: made.id, files: [{ path: "brain.toml", content: `name = "Budget ${counter}"\npacks = ["core"]\n[limits]\ngoal_active_time = "1h"\n[approvals."deploy.restart"]\ntargets = ["web"]\nper_day = 10\nuntil = "2099-01-01"\n${model(true)}` }] });
+    driver.script({ dev: () => "Done." });
+    // The tool takes no input, so no standing approval covers it: a person approves while the attempt runs.
+    const taskId = await made.start();
+    const offer = await claim();
+    const asked = await driver.fetch(`/runner/v1/attempts/${offer.attemptId}/tool-call`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fence: offer.fence, callId: "call-1", tool: "deploy.restart", input: {} }) });
+    expect(asked.status).toBe(200);
+    const [approval] = (await made.member.query("approvals.list", { workspaceId: made.id, state: "pending" })).approvals;
+    await made.member.command("approval.decide", { workspaceId: made.id, approvalId: approval!.id, decision: "approve", subjectDigest: approval!.subjectDigest });
+    clock.advance(2 * HOUR);
+    await driver.heartbeat([offer.attemptId]);
+    tx(harness.governor.gov.db, () => settle(harness.governor.gov, made.id));
+    const cut = await made.work(taskId);
+    expect(cut).toMatchObject({ state: "needs_you", needs: { kind: "reconcile" } });
+    await made.member.command("task.check", { workspaceId: made.id, taskId: cut.id, pass: true, findings: "" });
+    const held = await made.work(taskId);
+    expect(held).toMatchObject({ state: "needs_you", needs: { kind: "checkpoint", reason: "budget", limit: "goal.active_time" } });
+    await made.member.command("task.checkpoint", { workspaceId: made.id, taskId: held.id, raise: { activeMinutes: 120 } });
+    await driver.drain();
+    expect((await made.goal(taskId)).state).toBe("done");
+  });
+
+  it("counts the turns an attempt it cut had taken, as its latest save point says", async () => {
+    const made = await workspace('goal_active_time = "1h"', { agents: { dev: {} } });
+    await harness.admin.command("file.write", { workspaceId: made.id, files: [{ path: "agents/dev/agent.toml", content: 'description = "The dev."\nengine = ["fixture"]\nnative = "none"\ntools = []\n[limits]\nturns = 100\n' }] });
+    const taskId = await made.start();
+    const offer = await claim();
+    const point = { kind: "savepoint", engine: "fixture", baseCommits: {}, stateCommits: {}, usage: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, microUsd: 0, turns: 90 }, seq: 1, at: 1 };
+    const saved = await driver.fetch(`/runner/v1/attempts/${offer.attemptId}/events`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fence: offer.fence, events: [point] }) });
+    expect(saved.status).toBe(200);
+    clock.advance(2 * HOUR);
+    await driver.heartbeat([offer.attemptId]);
+    tx(harness.governor.gov.db, () => settle(harness.governor.gov, made.id));
+    const held = await made.work(taskId);
+    await made.member.command("task.checkpoint", { workspaceId: made.id, taskId: held.id, raise: { activeMinutes: 120 } });
+    expect((await claim()).agent.limits.turns).toBe(10);
+    await stopAll(made);
+  });
+
+  it("bounds the tokens of a goal limited in money when any model that may answer one of its agents has no price", async () => {
+    const local = '[[model]]\nname = "local"\nprovider = "openai-compatible"\nurl = "https://local.example/v1"\nmodel = "local"\n';
+    for (const named of ['model = "local"\n', ""]) {
+      const made = await workspace("goal_spend_usd = 1");
+      await harness.admin.command("file.write", { workspaceId: made.id, files: [
+        { path: "brain.toml", content: `name = "Budget ${counter}"\npacks = ["core"]\n[limits]\ngoal_spend_usd = 1\n${model(true)}${local}` },
+        { path: "agents/dev/agent.toml", content: `description = "The dev."\nengine = ["fixture"]\nnative = "none"\ntools = []\n${named}[limits]\ntokens = 0\n` },
+      ] });
+      const taskId = await made.start();
+      // Named, or only tried when the priced one refuses: the agent and the goal are both bounded in tokens.
+      expect((await claim()).agent.limits.tokens).toBe(2_000_000);
+      expect((await made.goal(taskId)).budget?.limits.map((limit) => limit.name)).toEqual(["goal.spend_usd", "goal.tokens"]);
+      await stopAll(made);
+    }
+  });
+
   it("an elapsed limit holds the goal whatever it is doing", async () => {
     const made = await workspace('goal_elapsed_time = "1d"');
     const taskId = await made.start();
