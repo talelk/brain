@@ -70,7 +70,7 @@ function ImportPack(props: { onImported: () => void; onRelease: (name: string) =
                     <span class="code-ltr text-ink">{tool.name}</span>
                     <Badge theme={tool.effect === "read" ? "gray" : "amber"} size="md" label={t(`effect.${tool.effect}`)} />
                     <span>{t("packs.import.reach", { hosts: hosts(tool.network), secrets: tool.secrets.join(", ") || t("packs.import.noSecret") })}</span>
-                    <Show when={tool.shippedEffect}>{(standard) => <Badge theme="red" size="md" label={t("packs.import.differs", { effect: t(`effect.${standard()}`) })} />}</Show>
+                    <Show when={tool.raisedFrom}>{(declared) => <Badge theme="red" size="md" label={t("packs.import.raised", { declared: t(`effect.${declared()}`), effect: t(`effect.${tool.effect}`) })} />}</Show>
                   </li>
                 )}
               </For>

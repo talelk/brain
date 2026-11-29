@@ -115,7 +115,9 @@ describe("a work attempt", () => {
     // The record: every native call and every workspace or Brain-run call, in order, with one sequence.
     const events = gov.eventsOf(offer.attemptId);
     expect(events.map((event) => event.seq)).toEqual(events.map((_event, index) => index + 1));
-    expect(gov.eventsOf(offer.attemptId, "status").map((event) => event.phase)).toEqual(["setup", "setup", "engine", "upload"]);
+    // A setup command with no host to reach says so before it runs.
+    expect(gov.eventsOf(offer.attemptId, "status").map((event) => event.phase)).toEqual(["setup", "setup", "setup", "engine", "upload"]);
+    expect(gov.eventsOf(offer.attemptId, "status").map((event) => event.detail)).toContain("no project of this workspace names a network host, so the setup command of app reaches none: name the hosts it needs under the project's network");
     expect(gov.eventsOf(offer.attemptId, "native.call").map((event) => event.name)).toEqual(["read", "write", "delete"]);
     expect(gov.eventsOf(offer.attemptId, "native.result")[0]).toMatchObject({ ok: true, output: "installed\n" });
     expect(gov.eventsOf(offer.attemptId, "tool.call").map((event) => [event.tool, event.effect, event.input])).toEqual([["echo.back", "read", { n: 1 }], ["task.note", "read", { text: "added the feature" }]]);

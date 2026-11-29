@@ -3,9 +3,10 @@ Proposes one change of this workspace's files that heals the failed task your ow
 about, and re-runs that task once the change is made. You send the whole new content of \
 each file, not a patch. Brain checks that the workspace stays valid, then an admin reads \
 the change as a diff with your reason and approves exactly it, which can take minutes: \
-wait for the answer and do not call it again. Only brain.toml (but not its approvals, \
-github or teams) and files under agents/, tools/, plays/, memory/ and docs/ can be \
-changed; never project code, never a secret. If the answer says the call is held, \
+wait for the answer and do not call it again. Only brain.toml and files under agents/, \
+tools/, plays/, memory/ and docs/ can be changed, never project code and never a secret. \
+Of brain.toml a fix never changes what an admin decides: `approvals`, `github`, `git`, \
+`teams`, `webhook`, `platform`, `models`, `projects`, `visibility` and `runner_domain`. If the answer says the call is held, \
 declined or refused, nothing changed. One proposal per task. Returns \
 {"commit": "<commit>", "requeued": true or false}. In the platform workspace, a task \
 that heals nothing may call it too, for files under packs/<pack>/ only, up to ten times \
@@ -45,7 +46,7 @@ description = "Whether the healed task runs again."
 required = true
 
 [translations.fr]
-description = "Propose une modification des fichiers de cet espace de travail qui guérit la tâche en échec dont votre propre tâche s'occupe, puis relance cette tâche une fois la modification faite. Vous envoyez le nouveau contenu complet de chaque fichier, pas un patch. Brain vérifie que l'espace de travail reste valide, puis un admin lit la modification sous forme de diff avec votre raison et approuve exactement celle-ci, ce qui peut prendre plusieurs minutes : attendez la réponse et ne rappelez pas l'appel. Seuls brain.toml (hors approvals, github et teams) et les fichiers sous agents/, tools/, plays/, memory/ et docs/ peuvent être modifiés ; jamais le code d'un projet, jamais un secret. Si la réponse indique que l'appel est retenu, refusé ou rejeté, rien n'a changé. Une seule proposition par tâche. Renvoie {\"commit\": \"<commit>\", \"requeued\": true ou false}. Dans l'espace de travail de plateforme, une tâche qui ne guérit rien peut aussi l'appeler, pour des fichiers sous packs/<pack>/ uniquement, jusqu'à dix fois (chacune approuvée séparément) ; la réponse est alors {\"commit\": \"<commit>\", \"requeued\": false}."
+description = "Propose une modification des fichiers de cet espace de travail qui guérit la tâche en échec dont votre propre tâche s'occupe, puis relance cette tâche une fois la modification faite. Vous envoyez le nouveau contenu complet de chaque fichier, pas un patch. Brain vérifie que l'espace de travail reste valide, puis un admin lit la modification sous forme de diff avec votre raison et approuve exactement celle-ci, ce qui peut prendre plusieurs minutes : attendez la réponse et ne rappelez pas l'appel. Seuls brain.toml et les fichiers sous agents/, tools/, plays/, memory/ et docs/ peuvent être modifiés, jamais le code d'un projet ni un secret. De brain.toml, une correction ne change jamais ce qu'un admin décide : `approvals`, `github`, `git`, `teams`, `webhook`, `platform`, `models`, `projects`, `visibility` et `runner_domain`. Si la réponse indique que l'appel est retenu, refusé ou rejeté, rien n'a changé. Une seule proposition par tâche. Renvoie {\"commit\": \"<commit>\", \"requeued\": true ou false}. Dans l'espace de travail de plateforme, une tâche qui ne guérit rien peut aussi l'appeler, pour des fichiers sous packs/<pack>/ uniquement, jusqu'à dix fois (chacune approuvée séparément) ; la réponse est alors {\"commit\": \"<commit>\", \"requeued\": false}."
 
 [translations.fr.inputs.task]
 description = "L'identifiant de la tâche en échec dont s'occupe votre tâche, tel que votre objectif le donne. Omis, c'est cette tâche."
@@ -60,7 +61,7 @@ description = "Le message du commit : ce qui change, en une ligne."
 description = "La cause de l'échec répété et pourquoi cette modification la supprime, pour la personne qui approuve. Dites ce que vous avez écarté."
 
 [translations.ar]
-description = "يقترح تعديلًا واحدًا لملفات مساحة العمل هذه يعالج المهمة الفاشلة التي تخصها مهمتك، ثم يعيد تشغيل تلك المهمة بعد إجراء التعديل. ترسل المحتوى الجديد الكامل لكل ملف، لا رقعة (patch). يتحقق Brain من أن مساحة العمل تبقى صالحة، ثم يقرأ مشرف التعديل على شكل diff مع سببك ويوافق على هذا التعديل بالضبط، وقد يستغرق ذلك دقائق: انتظر الإجابة ولا تكرر الاستدعاء. لا يمكن تعديل إلا brain.toml (دون approvals وgithub وteams) والملفات الموجودة تحت agents/ وtools/ وplays/ وmemory/ وdocs/؛ ولا يُعدَّل أبدًا كود مشروع ولا سرّ. إذا أفادت الإجابة بأن الاستدعاء معلّق أو مرفوض فلم يتغير شيء. اقتراح واحد لكل مهمة. يعيد {\"commit\": \"<commit>\", \"requeued\": true أو false}. في مساحة عمل المنصّة يمكن لمهمة لا تعالج شيئًا أن تستدعيه أيضًا، لملفات تحت packs/<pack>/ فقط، حتى عشر مرات (يُوافَق على كل منها على حدة)؛ وتكون الإجابة حينئذٍ {\"commit\": \"<commit>\", \"requeued\": false}."
+description = "يقترح تعديلًا واحدًا لملفات مساحة العمل هذه يعالج المهمة الفاشلة التي تخصها مهمتك، ثم يعيد تشغيل تلك المهمة بعد إجراء التعديل. ترسل المحتوى الجديد الكامل لكل ملف، لا رقعة (patch). يتحقق Brain من أن مساحة العمل تبقى صالحة، ثم يقرأ مشرف التعديل على شكل diff مع سببك ويوافق على هذا التعديل بالضبط، وقد يستغرق ذلك دقائق: انتظر الإجابة ولا تكرر الاستدعاء. لا يمكن تعديل إلا brain.toml والملفات الموجودة تحت agents/ وtools/ وplays/ وmemory/ وdocs/، ولا يُعدَّل أبدًا كود مشروع ولا سرّ. ومن brain.toml لا يغيّر التصحيح أبدًا ما يقرّره المشرف: `approvals` و`github` و`git` و`teams` و`webhook` و`platform` و`models` و`projects` و`visibility` و`runner_domain`. إذا أفادت الإجابة بأن الاستدعاء معلّق أو مرفوض فلم يتغير شيء. اقتراح واحد لكل مهمة. يعيد {\"commit\": \"<commit>\", \"requeued\": true أو false}. في مساحة عمل المنصّة يمكن لمهمة لا تعالج شيئًا أن تستدعيه أيضًا، لملفات تحت packs/<pack>/ فقط، حتى عشر مرات (يُوافَق على كل منها على حدة)؛ وتكون الإجابة حينئذٍ {\"commit\": \"<commit>\", \"requeued\": false}."
 
 [translations.ar.inputs.task]
 description = "معرّف المهمة الفاشلة التي تعالجها مهمتك، كما يذكره هدفك. إن حُذف فهو تلك المهمة."

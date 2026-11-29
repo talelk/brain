@@ -11,7 +11,7 @@ conventions the pack files rely on, so the code that loads and runs them matches
 |---|---|---|---|---|
 | `base` | | planner, checker, worker, workspace-healer, grill-partner, translator-fr-ar | doc.extract, doc.build, chart.make, sheet.build, task.create, task.note, task.ask, memory.search, memory.propose, git.open-pr, message.send, workspace.fix, web.fetch, web.render | hello |
 | `software-factory` | base | analyst, developer, reviewer, release-manager, triager, doc-writer, security-reviewer | github.issue-read, github.issue-comment, github.label, github.pr-status | fix-issue, build-feature, review-pull-request, dependency-check, triage-new-issues |
-| `sre` | base | sre-operator, incident-analyst, evaluator | host.status, host.logs, host.disk, host.cert-expiry, host.backup-status, http.check, host.restart, host.redeploy, host.run | keep-healthy, incident-triage, weekly-report |
+| `sre` | base | sre-operator, incident-analyst, evaluator | host.status, host.logs, host.disk, host.cert-expiry, host.backup-status, http.check, host.restart, host.redeploy | keep-healthy, incident-triage, weekly-report |
 | `platform` | base | capitalizer, syncer | platform.workspaces, platform.tasks, platform.task, platform.file, platform.repeats, platform.tool-drift | capitalize, sync-tools |
 | `customer-operations` | base | router, billing-agent, technical-agent, generalist, quality-reviewer | | handle-request, improve-answers |
 | `presales` | base | rfp-analyst, response-writer, solution-architect | | analyze-rfp, draft-response, weekly-tender-watch |
@@ -269,34 +269,34 @@ they read only under /work and /out and write only under /out, which the tool sa
 skipped with a message where `pandoc`, `soffice`, matplotlib or openpyxl is missing.
 
 `web.fetch`, `web.render`, `http.check` and `doc.extract` declare `needs = ["bash", "python3"]`. `web.fetch` and
-`http.check` also call `curl`, which the tool sandbox must provide. `doc.extract` has no network. The other three
-reach any public host (`network` left out is `["*"]`): a workspace that wants fewer
-places its own `tools/<name>/tool.toml` that lists the hosts it allows (`network = []` is no
-network). Only that file is replaced; `run.sh` and `test.sh` still come from the pack.
+`http.check` also call `curl`, which the tool sandbox must provide. `doc.extract` has no network. A tool reaches only
+the hosts its `network` names, and none when it is left out. These three declare `network = ["*"]`, any public host,
+because reading arbitrary public addresses is what they are for: a workspace that wants fewer places its own
+`tools/<name>/tool.toml` that lists the hosts it allows. Only that file is replaced; `run.sh` and `test.sh` still
+come from the pack.
 
 ## Host commands of the `sre` pack
 
 Each host tool names a command with the same name as the tool. The tool's inputs are the
-command's named arguments. With no operator file the launcher has these built in:
+command's named arguments. No command exists until the operator of the runner host lists it in the
+host-command file (`BRAIN_LAUNCHER_HOST_COMMANDS`; `pnpm brain start` reads `host-commands.json` of
+`BRAIN_HOME`). The demo's file, `deploy/demo/host-commands.json`, lists these:
 
 | `host_command` | Effect | Arguments | Command line |
 |---|---|---|---|
 | `host.status` | read | | `docker ps -a --format '{{.Names}}\t{{.Image}}\t{{.Status}}'` |
-| `host.logs` | read | `container`, `lines` (1 to 500) | `docker logs --tail {lines} {container}` |
+| `host.logs` | read | `container` (not Brain's own), `lines` (1 to 500) | `docker logs --tail {lines} {container}` |
 | `host.disk` | read | | `df -h` |
 | `host.cert-expiry` | read | | the expiry date of each certificate under `/etc/letsencrypt/live` |
 | `host.backup-status` | read | | `systemctl show` of Brain's backup and restore-test timers and services |
-| `host.restart` | privileged | `container` | `docker restart {container}` |
+| `host.restart` | privileged | `container` (not Brain's own) | `docker restart {container}` |
 | `host.redeploy` | privileged | `stack` (any but `brain`) | `docker compose --project-directory /srv/demos/{stack} up -d --pull always` |
-| `host.run` | privileged | `command` | `sh -c {command}` |
 
-**Open by default.** With no operator file, the launcher offers all of these; the privileged
-ones (`host.restart`, `host.redeploy`, `host.run`) wait for a person's approval, call by
-call. Writing the file (`BRAIN_LAUNCHER_HOST_COMMANDS`) is the option to limit: it then
-lists the only commands that exist (a named file that is missing means none).
-
-The operator who limits should restrict `container` and `stack` to a pattern such as
-`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$`. The agents treat the output as text.
+The privileged ones (`host.restart`, `host.redeploy`) wait for a person's approval, call by call. A
+runner offers only the commands its launcher's file lists: Health shows them, and a call to another
+is refused. Give every argument an anchored pattern that names what it may be (a container's name,
+never an arbitrary string), and never put an argument inside the command line of a shell: the
+launcher refuses such a file. The agents treat the output as text.
 
 ## What the content expects from the engine
 

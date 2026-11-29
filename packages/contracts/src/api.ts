@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { AuditVerifyResult } from "./audit-chain";
-import { isSlug, MAX_FILE_BYTES, PLATFORM_KINDS, type PlatformKind, type Language, type PlayFile, type Problem, type SnapshotManifest, packRef, isRemoteAddress } from "./files";
+import { isSlug, MAX_FILE_BYTES, networkHost, PLATFORM_KINDS, type PlatformKind, type Language, type PlayFile, type Problem, type SnapshotManifest, packRef, isRemoteAddress } from "./files";
 import type { PackExtension } from "./plugin";
 import { PRIORITIES, type Priority } from "./limits";
 import type { ApprovalState, AttemptEvent, AttemptFailure, AttemptKind, Digest, Effect, JsonValue, RunnerCapability, ToolOutcome } from "./protocol";
@@ -113,8 +113,8 @@ export interface PackImport {
   readonly requires: readonly string[];
   /** The files of packs it requires that its own replace. */
   readonly replaces: ReadonlyArray<{ readonly path: string; readonly pack: string }>;
-  /** `shippedEffect` is set for a tool Brain runs whose effect is not the one Brain ships. */
-  readonly tools: ReadonlyArray<{ readonly name: string; readonly effect: Effect; readonly network: readonly string[]; readonly secrets: readonly string[]; readonly shippedEffect?: Effect }>;
+  /** `effect` is the one Brain applies; `raisedFrom` is the lower one the file declares, when Brain does not take it. */
+  readonly tools: ReadonlyArray<{ readonly name: string; readonly effect: Effect; readonly network: readonly string[]; readonly secrets: readonly string[]; readonly raisedFrom?: Effect }>;
   readonly agents: readonly string[];
   readonly plays: readonly string[];
   /** Its skills: files agents read, whose scripts run inside the sandbox of whoever lists them. */
@@ -350,6 +350,8 @@ export type Wait =
   | { readonly kind: "daily-cap"; readonly spentMicroUsd: number; readonly capMicroUsd: number }
   | { readonly kind: "capability"; readonly what: "agent" | "engine" | "capability"; readonly missing: string }
   | { readonly kind: "no-runner" }
+  /** No online runner serves the workspace's trust domain; `domain` is null when the workspace names none and every online runner is kept for one. */
+  | { readonly kind: "domain"; readonly domain: string | null }
   | { readonly kind: "task"; readonly taskId: string; readonly title: string }
   | { readonly kind: "paused-workspace" }
   | { readonly kind: "paused-task" }
@@ -399,6 +401,7 @@ export interface QueueRunner {
   readonly id: string;
   readonly name: string;
   readonly online: boolean;
+  readonly domains: readonly string[];
   readonly slots: number;
   readonly freeSlots: number;
   /** Only for an instance admin; empty for anyone else. */
@@ -604,6 +607,8 @@ export interface Runner {
   readonly id: string;
   readonly name: string;
   readonly online: boolean;
+  /** The trust domains it was enrolled for; none: it takes the work of workspaces that name none. */
+  readonly domains: readonly string[];
   readonly capabilities: readonly RunnerCapability[];
   readonly engines: readonly string[];
   readonly slots: number;
@@ -666,8 +671,8 @@ export const commands = table({
     platform: z.enum(PLATFORM_KINDS).optional(),
     /** A first model; `key` is stored as the secret `model-<name>`. */
     model: z.strictObject({ name: name("a model name").default("main"), provider: z.enum(["openai-compatible", "anthropic"]), url: z.string().min(1).max(500), model: z.string().min(1).max(200), key: z.string().min(1).max(10_000).optional() }).optional(),
-    /** A first project; `credential` is stored as the secret `github`. The name is inferred from the address and the branch from the repository's own default (else `main`). */
-    project: z.strictObject({ name: name("a project name").optional(), repo: z.string().min(1).max(500), branch: z.string().min(1).max(200).optional(), access: z.enum(["read", "write"]).default("write"), credential: z.string().min(1).max(10_000).optional() }).optional(),
+    /** A first project; `credential` is stored as the secret `github`. The name is inferred from the address and the branch from the repository's own default (else `main`). `network` is what its sandbox may reach; none when left out. */
+    project: z.strictObject({ name: name("a project name").optional(), repo: z.string().min(1).max(500), branch: z.string().min(1).max(200).optional(), access: z.enum(["read", "write"]).default("write"), credential: z.string().min(1).max(10_000).optional(), network: z.array(networkHost).max(50).default([]) }).optional(),
     /** A git remote the workspace folder is pushed to after every commit (`[git]` of brain.toml). */
     folderRemote: z.string().trim().min(1).max(500).optional(),
   })],
@@ -711,7 +716,8 @@ export const commands = table({
   /** `subjectDigest` is the digest of the subject the approver was shown; a decision on a changed subject is refused. */
   "approval.decide": ["member", z.strictObject({ ...inWorkspace, approvalId: id, decision: z.enum(["approve", "reject"]), subjectDigest: z.string().min(1).max(100), reason: z.string().trim().max(2000).default("") })],
   "memory.decide": ["admin", z.strictObject({ ...inWorkspace, proposalId: id, decision: z.enum(["accept", "reject"]) })],
-  "runner.token": ["instance-admin", z.strictObject({ name: z.string().trim().min(1).max(100).optional() })],
+  /** A one-use enrolment token. `domains` are the trust domains the runner that uses it serves; they are set here and never reported by the runner. */
+  "runner.token": ["instance-admin", z.strictObject({ name: z.string().trim().min(1).max(100).optional(), domains: z.array(name("a trust domain")).max(20).default([]) })],
   "runner.remove": ["instance-admin", z.strictObject({ runnerId: id })],
   /** Invites an address; one already invited gets a new link and the earlier one stops working. An address with an account is refused. */
   "user.invite": ["instance-admin", z.strictObject({ email, instanceAdmin: z.boolean().default(false), workspaces: z.array(z.strictObject({ workspaceId, role })).max(50).default([]), groups: z.array(id).max(50).default([]) })],

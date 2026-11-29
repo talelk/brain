@@ -221,6 +221,8 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
       for (const project of offer.projects) {
         if (!project.setup || offer.agent.native !== "all") continue;
         emit({ kind: "status", phase: "setup", detail: `running the setup command of ${project.name}` });
+        // Said before it fails: a setup that downloads has nowhere to download from.
+        if (offer.projects.every((other) => other.network.length === 0)) emit({ kind: "status", phase: "setup", detail: `no project of this workspace names a network host, so the setup command of ${project.name} reaches none: name the hosts it needs under the project's network` });
         const ran = engine instanceof SandboxedEngine ? await engine.exec(project.setup, `${SANDBOX_PATHS.work}/${project.name}`, SETUP_TIMEOUT_MS, abort.signal)
           : cfg.unsandboxedForTests === true ? await setupDirectlyForTests(project.setup, join(attemptDir, "work", project.name), abort.signal) : undefined;
         if (!ran) emit({ kind: "status", phase: "setup", detail: `the setup command of ${project.name} was not run: the ${picked.id} engine runs outside a sandbox` });

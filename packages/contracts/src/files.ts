@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isCron } from "./cron";
+import { EFFECTS } from "./effects";
 import { BUNDLED_ENGINES, MODEL_PROVIDERS } from "./engines";
 import { LIMIT_DEFAULTS } from "./limits";
 import type { Digest, JsonValue } from "./protocol";
@@ -22,7 +23,8 @@ export const isSkillName = (name: string): boolean => name.length <= 64 && /^[a-
 const SECRET_REF = /^secret:[a-z][a-z0-9-]{0,62}$/u;
 const secretRef = z.string().regex(SECRET_REF, "must be a reference written secret:<name>; the secret itself is set in the app");
 export const secretName = (ref: string): string => ref.slice("secret:".length);
-const host = z.string().refine((value) => {
+/** A host of a `network` list: a name, optionally with a port, or `"*"` for any public host. */
+export const networkHost = z.string().refine((value) => {
   const [name = "", port, ...more] = value.split(":");
   return /^[A-Za-z0-9*.-]{1,253}$/u.test(name) && more.length === 0 && (port === undefined || /^\d{1,5}$/u.test(port));
 }, "must be a host name, optionally with a port");
@@ -41,7 +43,6 @@ export const isRemoteAddress = (value: string): boolean => {
 };
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u, "must be a date written YYYY-MM-DD");
 
-export const EFFECTS = ["read", "write", "privileged"] as const;
 export const NATIVE_LEVELS = ["none", "read", "all"] as const;
 /** The tools the Governor runs itself (`runs = "brain"`). */
 export const BRAIN_TOOLS = ["task.create", "task.note", "task.ask", "memory.search", "memory.propose", "git.open-pr", "message.send", "workspace.fix", "platform.workspaces", "platform.tasks", "platform.task", "platform.file", "platform.repeats", "platform.tool-drift"] as const;
@@ -118,6 +119,8 @@ export const BrainFile = z.strictObject({
   visibility: z.enum(["private", "public"]).default("private"),
   /** A platform workspace (docs/model.md, "The platform workspace"): `admin` is the one that keeps the packs, `read` only reads the others. Only a platform administrator may set it. */
   platform: z.enum(PLATFORM_KINDS).optional(),
+  /** The trust domain its work runs in (docs/model.md, "Trust domains"): only a runner enrolled for it takes it. Only a platform administrator may set it. */
+  runner_domain: slug("a trust domain").optional(),
   /** `<name>` is the shipped pack, `<name>@<n>` release `n` of it (docs/model.md, "The platform workspace"). */
   packs: z.array(packRef).default([]),
   limits: z.strictObject({
@@ -155,8 +158,8 @@ export const BrainFile = z.strictObject({
     access: z.enum(["read", "write"]).default("write"),
     credential: secretRef.optional(),
     setup: z.string().min(1).optional(),
-    /** Hosts the project's sandbox may reach. Left out, any public host (`"*"`); `[]` is no network at all. */
-    network: z.array(host).default(["*"]),
+    /** Hosts the project's sandbox may reach. Left out or `[]`, no network; `["*"]` is any public host. */
+    network: z.array(networkHost).default([]),
   })).default([]),
   github: z.strictObject({ credential: secretRef, webhook_secret: secretRef.optional() }).optional(),
   /** A git remote that receives the workspace folder after every commit (docs/model.md, "A workspace folder"). `credential` defaults to the GitHub one. */
@@ -167,6 +170,13 @@ export const BrainFile = z.strictObject({
   approvals: z.record(toolName, z.strictObject({ targets: z.array(z.string().min(1)).min(1), per_day: z.int().min(1), until: day })).default({}),
 });
 export type BrainFile = z.infer<typeof BrainFile>;
+
+/**
+ * What a fix of a failed task never changes of the workspace (docs/model.md, "When a task fails"): who may do what, where its files, projects
+ * and models are, and where its work runs. The names are those of the manifest; an admin changes them in Settings. `workspace.fix`'s
+ * description names each.
+ */
+export const FIX_LOCKED = ["approvals", "github", "git", "teams", "webhook", "platform", "models", "projects", "visibility", "runner_domain"] as const satisfies readonly (keyof SnapshotManifest)[];
 
 // --- agents/<name>/agent.toml ---
 
@@ -202,8 +212,8 @@ export const ToolFile = z.strictObject({
   effect: z.enum(EFFECTS),
   timeout_seconds: z.int().min(1).max(3600).default(60),
   needs: z.array(slug("a runner capability")).default([]),
-  /** Hosts the tool may reach. Left out, any public host (`"*"`); `[]` is no network at all. */
-  network: z.array(host).default(["*"]),
+  /** Hosts the tool may reach. Left out or `[]`, no network; `["*"]` is any public host. */
+  network: z.array(networkHost).default([]),
   secrets: z.array(slug("a secret name")).default([]),
   runs: z.literal("brain").optional(),
   host_command: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/u, "must be the name of a command declared on the runner host").optional(),
@@ -367,6 +377,8 @@ export interface SnapshotManifest {
   readonly visibility: "private" | "public";
   /** Present only for a platform workspace. */
   readonly platform?: PlatformKind;
+  /** Left out when the workspace names no trust domain: any runner enrolled without one may take its work. */
+  readonly runner_domain?: string;
   /** Every pack in use, required packs first. */
   readonly packs: readonly string[];
   /** The release each pinned pack is used at; left out when none is pinned. */

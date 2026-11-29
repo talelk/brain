@@ -1,4 +1,4 @@
-import type { RunnerState } from "@brain/contracts";
+import { HOST_CAPABILITY, hostCapability, type RunnerState } from "@brain/contracts";
 import { join } from "node:path";
 import { type AttemptContext, runAttempt } from "./attempt";
 import { clearStaleLocks, sweepCaches } from "./cache";
@@ -78,18 +78,21 @@ export class Runner {
     return runner;
   }
 
-  /** Whether engines can run in sandboxes right now: a launcher that answers, with Docker up and the engine image built. */
-  private async probeSandbox(): Promise<boolean> {
-    if (!this.cfg.launcher) return false;
-    try { const health = await this.cfg.launcher.health(); return health.docker && !health.missingImages.includes(ENGINE_SANDBOX_IMAGE); } catch { return false; }
+  /** What the launcher offers right now: engine sandboxes (it answers, with Docker up and the engine image built) and the host commands its operator declared. */
+  private async probeLauncher(): Promise<{ sandbox: boolean; hostCommands: readonly string[] }> {
+    const none = { sandbox: false, hostCommands: [] };
+    if (!this.cfg.launcher) return none;
+    try { const health = await this.cfg.launcher.health(); return { sandbox: health.docker && !health.missingImages.includes(ENGINE_SANDBOX_IMAGE), hostCommands: health.hostCommands ?? [] }; } catch { return none; }
   }
 
   /**
-   * What the runner tells the Governor it is: the engines that can start here, the operator's capabilities, and `native-tools` when at
-   * least one of those engines can be given its own tools (it runs sandboxed, or it is the fixture).
+   * What the runner tells the Governor it is: the engines that can start here, the operator's capabilities, `native-tools` when at
+   * least one of those engines can be given its own tools (it runs sandboxed, or it is the fixture), and one `host:<name>` for each host
+   * command the launcher offers.
    */
   private async state(): Promise<RunnerState> {
-    this.sandboxAvailable = await this.probeSandbox();
+    const launcher = await this.probeLauncher();
+    this.sandboxAvailable = launcher.sandbox;
     const engines: string[] = [];
     for (const id of this.cfg.engines) {
       const hosting = engineHosting(id, this.sandboxAvailable);
@@ -99,7 +102,9 @@ export class Runner {
     const native = engines.some((id) => nativeToolsAllowed(engineHosting(id, this.sandboxAvailable)));
     // The fixture answers for the engines it stands in for: the Governor offers this runner the agents written for them.
     if (engines.includes("fixture")) engines.push(...(this.cfg.fixtureFor ?? []).filter((id) => !engines.includes(id)));
-    const capabilities = [...new Set([...this.cfg.capabilities.filter((name) => name !== NATIVE_TOOLS), ...(native ? [NATIVE_TOOLS] : [])])];
+    const declared = this.cfg.capabilities.filter((name) => name !== NATIVE_TOOLS && !name.startsWith(HOST_CAPABILITY));
+    // The Governor takes at most a hundred capabilities: a longer list of host commands is cut rather than refused with the whole heartbeat.
+    const capabilities = [...new Set([...declared, ...(native ? [NATIVE_TOOLS] : []), ...launcher.hostCommands.map(hostCapability)])].slice(0, 100);
     return { capabilities, engines, slots: this.cfg.slots, freeSlots: Math.max(0, this.cfg.slots - this.running.size), version: RUNNER_VERSION };
   }
 

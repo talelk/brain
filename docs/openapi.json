@@ -3714,6 +3714,12 @@
           "online": {
             "type": "boolean"
           },
+          "domains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "slots": {
             "type": "number"
           },
@@ -3744,6 +3750,7 @@
         },
         "required": [
           "capabilities",
+          "domains",
           "engines",
           "freeSlots",
           "hiddenOccupied",
@@ -5823,6 +5830,28 @@
             "type": "object",
             "properties": {
               "kind": {
+                "const": "domain"
+              },
+              "domain": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "domain",
+              "kind"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
                 "const": "task"
               },
               "taskId": {
@@ -6025,6 +6054,14 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 10000
+              },
+              "network": {
+                "default": [],
+                "maxItems": 50,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               }
             },
             "required": [

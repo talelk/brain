@@ -59,7 +59,7 @@ export interface Driver {
   fetch(path: string, init?: RequestInit): Promise<Response>;
 }
 
-export async function enrolRunner(harness: Harness, script: Script = {}, options: { capabilities?: string[]; engines?: string[]; name?: string } = {}): Promise<Driver> {
+export async function enrolRunner(harness: Harness, script: Script = {}, options: { capabilities?: string[]; engines?: string[]; name?: string; domains?: string[] } = {}): Promise<Driver> {
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
   const privateKeyPem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
   const state = { capabilities: options.capabilities ?? ["bash", "python3", "curl", "native-tools"], engines: options.engines ?? ["fixture", "pi", "claude"], slots: 4, freeSlots: 4, version: "test" };
@@ -84,7 +84,7 @@ export async function enrolRunner(harness: Harness, script: Script = {}, options
     return (await response.json()) as T;
   };
 
-  const { token } = await harness.admin.command("runner.token", { name: options.name ?? "test runner" });
+  const { token } = await harness.admin.command("runner.token", { name: options.name ?? "test runner", ...(options.domains ? { domains: options.domains } : {}) });
   const enrolled = await post<{ runnerId: string }>("/runner/v1/enroll", { token, name: options.name ?? "test runner", publicKeyPem: publicKey.export({ type: "spki", format: "pem" }).toString() });
   runnerId = enrolled.runnerId;
   await hello();

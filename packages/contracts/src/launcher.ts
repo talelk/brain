@@ -1,4 +1,8 @@
-/** Wire types between a runner and the launcher beside it, over the launcher's Unix socket (docs/architecture.md section 6). */
+/** Wire types between a runner and the launcher beside it, over the launcher's Unix socket (docs/architecture.md section 6). This file runs in a browser: it takes nothing. */
+
+/** How a runner says which host commands its launcher offers: one capability per command. The operator's file decides them, never the runner's own settings. */
+export const HOST_CAPABILITY = "host:";
+export const hostCapability = (command: string): string => `${HOST_CAPABILITY}${command}`;
 
 export interface CommandResult { readonly exitCode: number; readonly stdout: string; readonly stderr: string; readonly timedOut: boolean }
 

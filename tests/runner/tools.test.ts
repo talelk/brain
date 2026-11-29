@@ -159,6 +159,17 @@ describe("choosing an engine and naming tools", () => {
 });
 
 describe("the task text", () => {
+  it("tells an agent that runs commands which hosts they reach", async () => {
+    const { gov } = await runnerWorld();
+    const projects = (...networks: string[][]) => networks.map((network, at) => ({ name: `app${at}`, repo: "unused", branch: "main", access: "write" as const, network }));
+    const told = (native: "all" | "read", ...networks: string[][]) => composeTask(gov.offer({ agent: { native }, projects: projects(...networks) }), { work: "/work", out: "/out" });
+    expect(told("all", [])).toContain("Your commands have no network: only Brain's model gateway answers.");
+    expect(told("all")).toContain("Your commands have no network");
+    expect(told("all", ["registry.npmjs.org", "*.example.test"], ["pypi.org", "registry.npmjs.org"])).toContain("Your commands can reach only these hosts, and Brain's model gateway: registry.npmjs.org, pypi.org. Anything else is refused");
+    expect(told("all", ["*"])).toContain("Your commands can reach any public host on the web ports (80 and 443).");
+    expect(told("read", ["registry.npmjs.org"])).not.toContain("Your commands");
+  });
+
   it("holds everything of the offer the agent is to know, under the same headings every time", async () => {
     const { gov } = await runnerWorld();
     const offer = gov.offer({

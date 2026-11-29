@@ -1,5 +1,5 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { createHash, timingSafeEqual } from "node:crypto";
+import { appendFileSync, existsSync, readFileSync, unlinkSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { dirname, resolve } from "node:path";
 import { execa } from "execa";
@@ -7,11 +7,12 @@ import { pruneEgressGrants } from "./egress-proxy";
 import { ENGINE_IMAGE, ENGINE_LABEL, EngineSandboxes } from "./engine-sandbox";
 import { type HostCommandEffect, loadHostCommands, resolveHostCommand } from "./host-commands";
 import { removeLeftovers, type SandboxOptions } from "./sandbox-common";
+import { launcherToken, listenOn, socketFolder, socketGroup } from "./socket";
 import { runTool, TOOL_IMAGE, TOOL_LABEL } from "./tool-sandbox";
 
 /**
- * The trusted launcher: the one process that may start containers and run host commands for a runner. It listens on a Unix socket in an
- * owner-only folder and takes a scoped token. A request never carries an argv, a mount or an image: it names an attempt, a tool or an
+ * The trusted launcher: the one process that may start containers and run host commands for a runner. It listens on a Unix socket that
+ * only its own user, and the group the operator names, can reach (socket.ts), and takes a scoped token. A request never carries an argv, a mount or an image: it names an attempt, a tool or an
  * operator-declared command, and the launcher decides the rest.
  *
  *   GET  /v1/health                         Docker up, sandbox images present, declared host commands
@@ -43,34 +44,17 @@ function json(res: ServerResponse, status: number, value: unknown): void {
   res.end(JSON.stringify(value));
 }
 
-/** The folder of the socket and the token: owner-only, and this process's own. A folder that already existed is tightened, not trusted, and one that belongs to someone else is refused. */
-function ownerOnlyFolder(folder: string): void {
-  mkdirSync(folder, { recursive: true, mode: 0o700 });
-  const owner = process.getuid?.();
-  if (owner !== undefined && statSync(folder).uid !== owner) throw new Error(`${folder} is not owned by the user the launcher runs as`);
-  chmodSync(folder, 0o700);
-}
-
 /** Whether the Authorization header carries the token: compared in constant time (as digests, so the lengths never differ). */
 function tokenMatches(header: string | undefined, token: string): boolean {
   const digest = (text: string): Buffer => createHash("sha256").update(text).digest();
   return timingSafeEqual(digest(header ?? ""), digest(`Bearer ${token}`));
 }
 
-/** The socket lives in an owner-only folder and carries a scoped token, so a runner in a container (whose Unix peer identity does not survive that) still authenticates. */
-function loadOrCreateToken(socket: string, configured?: string): string {
-  if (configured) return configured;
-  const tokenPath = `${socket}.token`;
-  if (existsSync(tokenPath)) return readFileSync(tokenPath, "utf8").trim();
-  const token = randomBytes(32).toString("base64url");
-  writeFileSync(tokenPath, token, { mode: 0o600 });
-  return token;
-}
-
 export async function startLauncher(env: NodeJS.ProcessEnv = process.env): Promise<void> {
   const socket = env["BRAIN_LAUNCHER_SOCKET"] ?? "/tmp/brain-launcher/launcher.sock";
-  ownerOnlyFolder(dirname(socket));
-  const expectedToken = loadOrCreateToken(socket, env["BRAIN_LAUNCHER_TOKEN"]);
+  const group = socketGroup(env["BRAIN_LAUNCHER_SOCKET_GROUP"]);
+  socketFolder(dirname(socket), group);
+  const expectedToken = launcherToken(socket, group, env["BRAIN_LAUNCHER_TOKEN"]);
   // Image pins: when one is configured for a sandbox image, the local image must carry exactly that digest before any container is
   // created from it, so a tag that silently points at other bytes never runs.
   const imagePins = new Map<string, string>();
@@ -162,7 +146,7 @@ export async function startLauncher(env: NodeJS.ProcessEnv = process.env): Promi
       json(res, 500, { error: error instanceof Error ? error.message : "launcher error" });
     }
   });
-  await new Promise<void>((listening) => server.listen(socket, listening));
+  await listenOn(server, socket, group);
   // Nothing of an earlier launcher can be reattached: its containers go, and with them every grant at the proxy.
   await removeLeftovers(ENGINE_LABEL);
   await removeLeftovers(TOOL_LABEL);

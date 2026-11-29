@@ -3,6 +3,7 @@ import { Button, TextInput } from "@talelk/newui-atoms";
 import { EmptyState } from "@talelk/newui-molecules";
 import { Section, StatGrid } from "@talelk/newui-organisms";
 import type { AuditVerifyResult, Health, Runner } from "@brain/contracts";
+import { HOST_CAPABILITY } from "@brain/contracts/launcher";
 import { command, query, useAction, useQuery } from "../data/api";
 import { usePlace, useSession } from "../data/session";
 import { t, tn } from "../i18n";
@@ -11,21 +12,26 @@ import { Code, ConfirmButton, Failure, Keyed, PushStatus, Ready, Sign } from "..
 import { Deliveries } from "../components/Deliveries";
 import { Head } from "../components/Shell";
 import { auditBreak, said } from "../lib/said";
+import { DomainBadges } from "../components/Trust";
 
 function RunnerRow(props: { runner: Runner; admin: boolean }): JSX.Element {
   const remove = useAction(() => command("runner.remove", { runnerId: props.runner.id }));
+  const capabilities = (): string => props.runner.capabilities.filter((name) => !name.startsWith(HOST_CAPABILITY)).join(", ") || t("fields.none");
+  const hostCommands = (): string => props.runner.capabilities.filter((name) => name.startsWith(HOST_CAPABILITY)).map((name) => name.slice(HOST_CAPABILITY.length)).sort().join(", ");
   return (
     <li class="border-b border-outline-gray-1 py-3 last:border-b-0">
       <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <p class="min-w-0 flex-1 basis-40 truncate t-text font-semibold text-ink">{props.runner.name}</p>
+        <div class="flex min-w-0 flex-1 basis-40 flex-wrap items-center gap-2"><p class="min-w-0 truncate t-text font-semibold text-ink">{props.runner.name}</p><DomainBadges domains={props.runner.domains} /></div>
         <Sign ok={props.runner.online} yes={t("health.runner.online")} no={t("health.runner.offline")} />
         <span class="t-small text-ink-2">{t("health.runner.slots", { free: props.runner.freeSlots, all: props.runner.slots })}</span>
         <Show when={props.admin}><ConfirmButton label={t("action.remove")} confirm={t("health.runner.remove.confirm", { name: props.runner.name })} busy={remove.busy()} onConfirm={() => void remove.run()} /></Show>
       </div>
+      {/* What a runner has is told to an instance admin only. */}
       <p class="mt-0.5 t-small text-ink-3">
-        {t("health.runner.engines", { engines: props.runner.engines.join(", ") || t("fields.none") })} {t("health.runner.has", { capabilities: props.runner.capabilities.join(", ") || t("fields.none") })}
+        <Show when={props.admin}>{t("health.runner.engines", { engines: props.runner.engines.join(", ") || t("fields.none") })} {t("health.runner.has", { capabilities: capabilities() })}</Show>
         <Show when={!props.runner.online && props.runner.lastSeenAt}> {t("health.runner.seen", { when: ago(props.runner.lastSeenAt ?? 0) })}</Show>
       </p>
+      <Show when={props.admin}><p class="mt-0.5 t-small text-ink-3" data-testid="host-commands">{hostCommands() ? t("health.runner.hostCommands", { names: hostCommands() }) : t("health.runner.hostCommands.none")}</p></Show>
       <Failure error={remove.error()} class="mt-2" />
     </li>
   );
@@ -34,9 +40,11 @@ function RunnerRow(props: { runner: Runner; admin: boolean }): JSX.Element {
 /** A one-time token and the command that starts a runner with it. */
 function AddRunner(): JSX.Element {
   const [name, setName] = createSignal("");
+  const [domains, setDomains] = createSignal("");
   const [made, setMade] = createSignal<{ token: string; expiresAt: number }>();
   const [copied, setCopied] = createSignal(false);
-  const make = useAction(async () => { setCopied(false); setMade(await command("runner.token", name().trim() ? { name: name().trim() } : {})); });
+  const named = (): string[] => domains().split(/[\s,]+/u).filter((domain) => domain !== "");
+  const make = useAction(async () => { setCopied(false); setMade(await command("runner.token", { ...(name().trim() ? { name: name().trim() } : {}), domains: named() })); });
   const line = (): string => `pnpm brain runner --governor ${location.origin} --token ${made()?.token ?? ""}`;
   return (
     <div class="mt-4 rounded-card border border-outline-gray-1 bg-surface-elevation-1 p-5">
@@ -45,11 +53,14 @@ function AddRunner(): JSX.Element {
       <Show when={made()} fallback={
         <form class="mt-4 flex flex-wrap items-end gap-3" onSubmit={(event) => { event.preventDefault(); void make.run(); }}>
           <div class="w-64 max-w-full"><TextInput size="md" label={t("health.runner.name")} placeholder={t("health.runner.name.help")} value={name()} onInput={(event) => setName(event.currentTarget.value)} maxlength={100} /></div>
+          <div class="w-64 max-w-full"><TextInput size="md" class="t-code" label={t("health.runner.domains")} placeholder={t("health.runner.name.help")} aria-describedby="runner-domains-help" value={domains()} onInput={(event) => setDomains(event.currentTarget.value)} maxlength={500} /></div>
           <Button type="submit" variant="solid" theme="blue" size="md" loading={make.busy()}>{t("health.runner.token")}</Button>
+          <p id="runner-domains-help" class="w-full max-w-[62ch] t-small text-ink-3">{t("health.runner.domains.help")}</p>
         </form>
       }>
         {(token) => (
           <div class="mt-4 flex flex-col gap-3">
+            <Show when={named().length > 0}><p class="flex flex-wrap items-center gap-2 t-small text-ink-2">{t("health.runner.domains.token")} <DomainBadges domains={named()} /></p></Show>
             <p class="t-text text-ink">{t("health.runner.run")}</p>
             <Code text={line()} />
             <div class="flex flex-wrap items-center gap-3">

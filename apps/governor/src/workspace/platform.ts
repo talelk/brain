@@ -34,14 +34,21 @@ export function modelsOf(gov: Gov, workspaceId: string, own: SnapshotManifest): 
   return row ? { models: manifestOf(gov, row.snapshot as never).models, from: { id: admin.id, slug: admin.slug } } : { models: [], from: null };
 }
 
-/** What a folder's own `brain.toml` says about `platform`. */
-function platformOfFiles(files: Files): PlatformKind | undefined {
+/** What a folder's own `brain.toml` says of one key. */
+function settingOf(files: Files, key: "platform" | "runner_domain"): string | undefined {
   const bytes = files.get("brain.toml");
   if (!bytes) return undefined;
   try {
-    const value = (parseToml(new TextDecoder().decode(bytes)) as { platform?: unknown }).platform;
-    return value === "admin" || value === "read" ? value : undefined;
+    const value = (parseToml(new TextDecoder().decode(bytes)) as Record<string, unknown>)[key];
+    return typeof value === "string" ? value : undefined;
   } catch { return undefined; }
+}
+
+/** Refuses a change of a folder that adds, changes or removes `runner_domain` unless a platform administrator makes it: where work may run is theirs to say. */
+export function guardRunnerDomain(before: Files | undefined, after: SnapshotManifest, instanceAdmin: boolean): void {
+  if (!instanceAdmin && (before ? settingOf(before, "runner_domain") : undefined) !== after.runner_domain) {
+    throw new BrainError("FORBIDDEN", "Only a platform administrator can set, change or remove a workspace's trust domain (runner_domain in brain.toml)");
+  }
 }
 
 /**
@@ -50,7 +57,7 @@ function platformOfFiles(files: Files): PlatformKind | undefined {
  * True when the change makes the workspace the admin workspace (it is then given the pack sources).
  */
 export function guardPlatform(gov: Gov, slug: string, before: Files | undefined, after: SnapshotManifest, instanceAdmin: boolean): boolean {
-  const was = before ? platformOfFiles(before) : undefined;
+  const was = before ? settingOf(before, "platform") : undefined;
   const will = after.platform;
   if (was === will) return false;
   if (!instanceAdmin) throw new BrainError("FORBIDDEN", "Only a platform administrator can make a workspace a platform workspace, change its kind, or stop it being one");

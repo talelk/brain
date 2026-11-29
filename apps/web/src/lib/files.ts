@@ -19,6 +19,8 @@ export interface Brain {
   visibility?: "private" | "public";
   /** A platform workspace: kept as it is read, set only by a platform administrator. */
   platform?: PlatformKind;
+  /** The trust domain its work runs in: kept as it is read, set only by a platform administrator. */
+  runner_domain?: string | undefined;
   packs: readonly string[];
   limits: SnapshotManifest["limits"];
   healing: SnapshotManifest["healing"];
@@ -36,13 +38,10 @@ export interface Brain {
 export function brainOf(snapshot: SnapshotManifest): Brain {
   const { name, description, packs, limits, healing, cleanup, models, projects, github, git, teams, webhook, approvals } = snapshot;
   const pins = snapshot.pins ?? {};
-  return { name, description, timezone: snapshot.timezone, visibility: snapshot.visibility, ...(snapshot.platform ? { platform: snapshot.platform } : {}), packs: packs.map((pack) => (pins[pack] ? `${pack}@${pins[pack]}` : pack)), limits, healing, cleanup, models, projects, github, git, teams, ...(webhook ? { webhook } : {}), approvals };
+  return { name, description, timezone: snapshot.timezone, visibility: snapshot.visibility, ...(snapshot.platform ? { platform: snapshot.platform } : {}), ...(snapshot.runner_domain ? { runner_domain: snapshot.runner_domain } : {}), packs: packs.map((pack) => (pins[pack] ? `${pack}@${pins[pack]}` : pack)), limits, healing, cleanup, models, projects, github, git, teams, ...(webhook ? { webhook } : {}), approvals };
 }
 
 const differs = <T>(value: T, standard: T): T | undefined => (value === standard ? undefined : value);
-/** The hosts a file names: left out when they are the default, any public host; an empty list, which is no network, is written. */
-const hosts = (network: readonly string[]): readonly string[] | undefined => (network.length === 1 && network[0] === "*" ? undefined : network);
-
 export function brainToml(brain: Brain): string {
   const file = compact({
     name: brain.name,
@@ -50,6 +49,7 @@ export function brainToml(brain: Brain): string {
     timezone: brain.timezone,
     visibility: brain.visibility === "public" ? "public" : undefined,
     platform: brain.platform,
+    runner_domain: brain.runner_domain,
     packs: brain.packs,
     // A value that is the default is not written: the file says only what was chosen.
     limits: { daily_spend_usd: differs(brain.limits.daily_spend_usd, LIMIT_DEFAULTS.daily_spend_usd), running_tasks: differs(brain.limits.running_tasks, LIMIT_DEFAULTS.running_tasks), confirm_plans: differs(brain.limits.confirm_plans, "person"), paused: differs(brain.limits.paused, false), checkpoint: brain.limits.checkpoint, checkpoint_timeout: differs(brain.limits.checkpoint_timeout, "24h") },
@@ -62,8 +62,8 @@ export function brainToml(brain: Brain): string {
     webhook: brain.webhook ? { ...brain.webhook } : undefined,
     approvals: Object.fromEntries(Object.entries(brain.approvals).map(([tool, rule]) => [tool, { ...rule }])),
   });
-  // The projects are added after `compact`, which would drop the empty list that means no network.
-  const project = brain.projects.map(({ network, ...rest }) => ({ ...compact({ ...rest, branch: differs(rest.branch, "main"), access: differs(rest.access, "write") }), network: hosts(network) }));
+  // An empty network is the default, no network, so `compact` leaves it out; a grant (`["*"]` included) is written.
+  const project = brain.projects.map((entry) => compact({ ...entry, branch: differs(entry.branch, "main"), access: differs(entry.access, "write") }));
   return toToml({ ...file, ...(project.length > 0 ? { project } : {}) });
 }
 
@@ -89,7 +89,7 @@ function keepInputs(translations: ToolFile["translations"] | PlayFile["translati
 export function toolToml(tool: ToolFile): string {
   const { description, effect, timeout_seconds, needs, network, secrets, runs, host_command, mcp, inputs, outputs, translations } = tool;
   // `inputs` is filled after `compact`, which would drop a `required = false` it must keep.
-  return toToml({ ...compact({ description, runs, host_command, effect, timeout_seconds: differs(timeout_seconds, 60), needs, secrets, mcp: mcp ? { ...mcp } : undefined }), network: hosts(network), inputs: inputsTable(inputs), ...(outputs ? { outputs: inputsTable(outputs) } : {}), ...compact({ translations: keepInputs(translations, inputs) }) });
+  return toToml({ ...compact({ description, runs, host_command, effect, timeout_seconds: differs(timeout_seconds, 60), needs, secrets, mcp: mcp ? { ...mcp } : undefined, network }), inputs: inputsTable(inputs), ...(outputs ? { outputs: inputsTable(outputs) } : {}), ...compact({ translations: keepInputs(translations, inputs) }) });
 }
 
 function stepTable(step: StepSpec): TomlTable {

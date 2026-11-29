@@ -1,5 +1,5 @@
 import {
-  AgentFile, BRAIN_TOOLS, BrainFile, fieldSchema, isIndexedDocument, MAX_INDEXED_BYTES, MemoryTranslation, isReserved, readConcept, PACK_MANIFEST, packContents, packPath, readPackManifest, parseRef, parseWhen, PLATFORM_PACK, PlayFile, splitPackRef, secretName, sha256Digest, splitTitle, templateRefs, ToolFile,
+  AgentFile, BRAIN_TOOLS, BrainFile, effectOf, fieldSchema, isIndexedDocument, MAX_INDEXED_BYTES, MemoryTranslation, isReserved, readConcept, PACK_MANIFEST, packContents, packPath, readPackManifest, parseRef, parseWhen, PLATFORM_PACK, PlayFile, splitPackRef, secretName, sha256Digest, splitTitle, templateRefs, ToolFile,
   type Digest, type JsonSchema, type Language, type Problem, type Ref, type SnapshotManifest, type StepSpec,
 } from "@brain/contracts";
 import { parse as parseToml } from "smol-toml";
@@ -265,6 +265,8 @@ export function loadWorkspace(workspace: Files, packsDir: string, releasedDir?: 
     }
     const tool = readToml(ToolFile, file.bytes, shown(path), problems);
     if (!tool) continue;
+    // A tool that changes something outside the task keeps that effect whatever its file says: raised, never refused, so that no folder is left on an older, freer snapshot.
+    tool.effect = effectOf(name, tool.effect);
     const others = beside.filter((entry) => entry !== "tool.toml");
     const hasScript = others.includes("run.sh");
     /** A schema file of an MCP tool: a JSON Schema of an object, as the server gave it. */
@@ -378,7 +380,7 @@ export function loadWorkspace(workspace: Files, packsDir: string, releasedDir?: 
   for (const tool of Object.keys(brain.approvals)) if (!toolFiles.has(tool)) problems.push({ path: "brain.toml", message: `approvals names tool "${tool}", which does not exist` });
 
   return done(JSON.parse(JSON.stringify({
-    name: brain.name, description: brain.description, timezone: brain.timezone, visibility: brain.visibility, ...(brain.platform ? { platform: brain.platform } : {}), packs: packs.map((pack) => pack.name), ...(Object.keys(pins).length > 0 ? { pins } : {}), limits: brain.limits, healing: brain.healing, cleanup: brain.cleanup, models: brain.model, projects: brain.project,
+    name: brain.name, description: brain.description, timezone: brain.timezone, visibility: brain.visibility, ...(brain.platform ? { platform: brain.platform } : {}), ...(brain.runner_domain ? { runner_domain: brain.runner_domain } : {}), packs: packs.map((pack) => pack.name), ...(Object.keys(pins).length > 0 ? { pins } : {}), limits: brain.limits, healing: brain.healing, cleanup: brain.cleanup, models: brain.model, projects: brain.project,
     github: brain.github ?? null, ...(brain.git ? { git: brain.git } : {}), teams: brain.teams ?? null, ...(brain.webhook ? { webhook: brain.webhook } : {}), approvals: brain.approvals, agents, tools, plays, ...(Object.keys(skills).length > 0 ? { skills } : {}), memory, documents,
   } satisfies SnapshotManifest)) as SnapshotManifest);
 }

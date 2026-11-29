@@ -8,6 +8,7 @@ Take the addresses to check from the runbook in memory."""
 effect = "read"
 timeout_seconds = 30
 needs = ["bash", "python3"]
+network = ["*"]
 secrets = []
 
 [inputs.url]

@@ -36,7 +36,9 @@ Open the printed link, create your account, and connect a model. Brain has made 
 workspace named Starter; start its "Say hello" Play to see a goal become a checked result.
 
 `pnpm brain stop | status | logs | backup [file] | restore <file> | audit-verify` do the
-rest. Data is in `~/.local/share/brain` (`BRAIN_HOME`); the port is 3100 (`BRAIN_PORT`).
+rest. Data is in `~/.local/share/brain` (`BRAIN_HOME`); the port is 3100 (`BRAIN_PORT`). Agents reach only the hosts a
+workspace names, and no command runs on your machine unless you list it in `<BRAIN_HOME>/host-commands.json`
+(`deploy/host-commands.example.json` shows the form).
 Agents run on the `pi` engine unless `BRAIN_ENGINES` names others. Every environment
 variable is in [docs/environment.md](docs/environment.md).
 `pnpm brain runner --governor <address> --token-file <file>` lends this machine to another

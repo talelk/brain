@@ -35,12 +35,27 @@ function toolCalls(calls: readonly OfferToolCall[]): string {
  * Where the agent is, and what is kept: only the project folders under `/work` (as changes) and the files in `/out` (as results) outlive the attempt,
  * and a reviewer sees nothing else. A file written anywhere else, `/work` itself included, is lost with the attempt's sandbox.
  */
-function environment(paths: AttemptPaths, projects: number): string {
+function environment(paths: AttemptPaths, projects: number, network: string): string {
   const work = paths.work
     ? projects > 0 ? `${paths.work}/<project> are the project folders; changes to them are kept and shown to the reviewer.` : `${paths.work} is empty: this task has no project folder, and a file written there is lost when the attempt ends.`
     : "There is no working copy for this task.";
   const own = paths.workspace ? ` ${paths.workspace} is a read-only copy of this workspace's own definition (manifest.json with every agent, tool, Play, limit and project; agents/<name>/prompt.md; tools/<name>/; memory/; docs); read it for questions about the workspace's files; nothing written there is kept.` : "";
-  return `# Where you are\n${work}${own} ${paths.out} is where every file to keep as a result goes (a report, a plan, a list); the reviewer and the person read it from there. The task text above and your tools hold everything else you need. Do not search or list the rest of the file system (\`/\`, \`/state\`, \`/app\`): it holds nothing of this task and only fills your context. Brain checks the files your answer says you saved: never claim work you did not do. If you cannot do this task with the tools and folders you have, start your answer with \`BLOCKED:\` and the reason; that is a valid answer, and it goes back to be fixed.`;
+  return `# Where you are\n${work}${own}${network} ${paths.out} is where every file to keep as a result goes (a report, a plan, a list); the reviewer and the person read it from there. The task text above and your tools hold everything else you need. Do not search or list the rest of the file system (\`/\`, \`/state\`, \`/app\`): it holds nothing of this task and only fills your context. Brain checks the files your answer says you saved: never claim work you did not do. If you cannot do this task with the tools and folders you have, start your answer with \`BLOCKED:\` and the reason; that is a valid answer, and it goes back to be fixed.`;
+}
+
+/**
+ * What the commands of an agent that runs them can reach: only the hosts the workspace's projects name, so it is told, and does not spend its
+ * turns fighting the proxy. A pattern is never granted, so it is not listed.
+ */
+function reachable(offer: JobOffer): string {
+  if (offer.agent.native !== "all") return "";
+  const named = [...new Set(offer.projects.flatMap((project) => project.network))];
+  const exact = named.filter((host) => !host.includes("*"));
+  if (named.includes("*")) return " Your commands can reach any public host on the web ports (80 and 443).";
+  const closed = "Anything else is refused: do not try to work around it, and say in your answer what a missing host kept you from doing.";
+  return exact.length === 0
+    ? ` Your commands have no network: only Brain's model gateway answers. ${closed}`
+    : ` Your commands can reach only these hosts, and Brain's model gateway: ${exact.join(", ")}. ${closed}`;
 }
 
 /** The words before a step's schema; the fixture engine reads the schema after them. */
@@ -80,7 +95,7 @@ export function composeTask(offer: JobOffer, paths: AttemptPaths, patches: Reado
       return `## ${candidate ? "Candidate" : "Result"} ${entry.attemptId} (by agent ${entry.agent})\n### Result\n${cut(entry.result, RESULT_CHARS)}\n### Recorded tool calls\n${toolCalls(entry.toolCalls)}\n### Changes\n${diff}${kept}`;
     }).join("\n\n")}`);
   }
-  parts.push(environment(paths, offer.projects.length));
+  parts.push(environment(paths, offer.projects.length, reachable(offer)));
   if (paths.skills) parts.push(`# Skills\nProcedures for this work. Before you do what one is for, read its SKILL.md and follow it; its other files are beside it.\n${offer.skills.map((skill) => `- ${skill.name} (${paths.skills}/${skill.name}/SKILL.md): ${skill.description.replace(/\s+/gu, " ")}`).join("\n")}`);
   if (modelCommands(offer)) parts.push(MODEL_IN_COMMANDS);
   if (offer.projects.length > 0 && paths.work) parts.push(`# Working copy\n${offer.projects.map((project) => `- ${project.name}: ${paths.work}/${project.name} (branch ${project.branch})`).join("\n")}\nFiles to keep as results go in ${paths.out}.`);

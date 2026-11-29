@@ -131,7 +131,9 @@ CREATE TABLE runners (
   version TEXT NOT NULL DEFAULT '',
   last_seen_at_ms INTEGER,
   created_at_ms INTEGER NOT NULL,
-  removed_at_ms INTEGER
+  removed_at_ms INTEGER,
+  -- The trust domains it serves, from the token it enrolled with; nothing the runner reports changes them.
+  domains_json TEXT NOT NULL DEFAULT '[]'
 ) STRICT;
 
 -- API tokens of a workspace, for other systems; only a keyed digest of a token is kept.
@@ -157,7 +159,8 @@ CREATE TABLE runner_tokens (
   created_by TEXT,
   created_at_ms INTEGER NOT NULL,
   expires_at_ms INTEGER NOT NULL,
-  used_at_ms INTEGER
+  used_at_ms INTEGER,
+  domains_json TEXT NOT NULL DEFAULT '[]'
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX runner_tokens_runner ON runner_tokens(runner_id);
 

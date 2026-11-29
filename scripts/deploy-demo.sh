@@ -9,9 +9,19 @@
 # Layout on the host, under /srv/demos/brain:
 #   src/                 the files of the deployed commit (rsync; nothing else is ever synced)
 #   data/                the Governor's data, mounted into its container; `pnpm brain backup` reads it from the host
-#   run/                 launcher socket, the runner's folder, egress grants, the Governor's runner token
+#   store/               the git store's repositories: brain-store writes them, the deploy user reads them (backups)
+#   run/launcher/        the launcher's socket, its token and its record of privileged commands (brain-launcher; read by group brain)
+#   run/runner/          the runner's folder (brain-runner); group brain reads attempts/, which the launcher mounts into sandboxes
+#   run/egress-grants/   what each sandbox may reach (brain-launcher; the egress proxy runs as that user)
+#   run/governor/        the Governor's one-use runner token (the deploy user)
 #   archive/             what earlier versions left: data-<time>/, config-<time>/. Never deleted by any deploy.
 #   docker-compose.yml, .env, runner.env, metrics.token          written by this script
+#   /etc/brain/          root's: host-commands.json (the only host commands that exist) and the store's copy of the public key
+#
+# Who may do what: the deploy user deploys and so uses Docker. Of Brain's services only brain-launcher is in the docker group, which is
+# as good as root on the host; brain-runner and brain-store are not, and all three are system users with no login, confined by systemd
+# (no new privileges, a read-only system, a private /tmp, writing only to their own folders). Rootless Docker would confine the launcher
+# further and is not set up here (docs/wiki/ops-live-server.md).
 #
 # Steps, in order:
 #   1. Once, before the first deploy of this version (no /srv/demos/brain/.simplified-model yet): stop and disable the units
@@ -19,16 +29,18 @@
 #      in the earlier stack's Docker volume is copied there instead, and the volume is left as it is), move the earlier
 #      run/ and configuration to archive/config-<time>/, and make an empty data/. Nothing is deleted.
 #   2. Take the commit out of git and sync it. To go back, deploy the earlier commit: BRAIN_DEPLOY_REF=<commit>.
-#   3. Install docker-compose.yml and .env (the launcher offers the host commands open; to limit them, write a host-commands file and set BRAIN_LAUNCHER_HOST_COMMANDS).
+#   3. Install docker-compose.yml, .env and /etc/brain/host-commands.json (deploy/demo/host-commands.json of the commit).
 #   4. Build the Governor image and the sandbox images.
 #   5. Start the Governor and wait for /health/ready. (The metrics token is made in step 3 and handed to it; a vmagent job for /metrics
 #      is added to the host's /srv/demos/victoria/vmagent.yml between marker lines, only when that stack is there.)
-#   6. Start the egress proxy, the only way a sandbox reaches a network.
-#   7. Node and the dependencies of the launcher and the runner on the host.
-#   8. The systemd units brain-launcher, brain-store (the git store, port 3110 on this host only) and brain-runner; the runner enrols by itself the first time, with the token the
+#   6. Node and the dependencies of the launcher and the runner on the host.
+#   7. The users brain-launcher, brain-runner and brain-store and the group brain, and the ownership of their folders (a host of an
+#      earlier version, where all three ran as the deploy user, changes hands here: ownership only, nothing is moved or deleted).
+#   8. Start the egress proxy, the only way a sandbox reaches a network.
+#   9. The systemd units brain-launcher, brain-store (the git store, port 3110 on this host only) and brain-runner; the runner enrols by itself the first time, with the token the
 #      Governor leaves while it has no runner.
-#   9. The backup timers, when /srv/demos/brain/backup.env exists.
-#  10. Checks, and on a fresh install the setup link.
+#  10. The backup timers, when /srv/demos/brain/backup.env exists.
+#  11. Checks, and on a fresh install the setup link.
 # Attempts that are running when the Governor or the runner restarts are taken back and run again.
 #
 # Environment:
@@ -185,8 +197,9 @@ else
   echo "$TS" > "$MARK"
   echo "    archive:"; ls -la "$ARCHIVE" | sed 's/^/      /'
 fi
-mkdir -p "$REMOTE_DIR/src" "$REMOTE_DIR/data" "$REMOTE_DIR/run/governor" "$REMOTE_DIR/run/runner/attempts" "$REMOTE_DIR/run/egress-grants"
-chmod 700 "$REMOTE_DIR/data" "$REMOTE_DIR/run" "$REMOTE_DIR/run/governor" "$REMOTE_DIR/run/runner" "$REMOTE_DIR/run/egress-grants"
+# What the deploy user owns; the folders of the launcher, the runner and the store are made in step 7, which owns them.
+mkdir -p "$REMOTE_DIR/src" "$REMOTE_DIR/data" "$REMOTE_DIR/run/governor"
+chmod 700 "$REMOTE_DIR/data" "$REMOTE_DIR/run/governor"
 SCRIPT
 
 # ---- 2. the source: the files of the commit, never the working tree ----
@@ -210,9 +223,11 @@ locally "Sync commit ${COMMIT:0:12} to $TARGET:$REMOTE_DIR/src (nothing else is 
 on_host "Install docker-compose.yml, .env and the host commands of the sre pack" <<'SCRIPT'
 cd "$REMOTE_DIR"
 install -m 0644 src/deploy/demo/docker-compose.yml docker-compose.yml
-# host.status, host.logs, host.disk, host.restart and host.redeploy: the launcher runs exactly these command lines, as the
-# deploy user. They use Docker, so that user must be in the docker group.
+# Deploying builds images and runs the Governor and the egress proxy with Docker, so the deploy user is in the docker group.
 if ! id -nG "$DEPLOY_USER" | tr ' ' '\n' | grep -qx docker; then as_root usermod -aG docker "$DEPLOY_USER"; fi
+# The only host commands that exist (host.status, host.logs, host.restart, ...): root's file, which no service of Brain can change.
+as_root install -d -o root -g root -m 0755 /etc/brain
+as_root install -o root -g root -m 0644 src/deploy/demo/host-commands.json /etc/brain/host-commands.json
 BRIDGE_IP="$(docker network inspect bridge --format '{{range .IPAM.Config}}{{.Gateway}} {{end}}' | tr ' ' '\n' | grep -E '^[0-9]+(\.[0-9]+){3}$' | head -n 1)"
 [ -n "$BRIDGE_IP" ] || { echo "Docker's bridge network has no IPv4 gateway address" >&2; exit 1; }
 umask 077
@@ -282,21 +297,7 @@ docker kill --signal=HUP victoria-vmagent >/dev/null
 echo "    vmagent reloaded its configuration with the brain-governor job"
 SCRIPT
 
-# ---- 6. the egress proxy ----
-on_host "Start the egress proxy" <<'SCRIPT'
-# Sandboxes are on a network with no way out but this proxy. It may reach the Governor's model gateway on Docker's bridge
-# address (host.docker.internal:3100) because that is granted here; every other private address is refused.
-docker network inspect brain-internal >/dev/null 2>&1 || docker network create --internal brain-internal >/dev/null
-docker rm -f brain-egress-proxy >/dev/null 2>&1 || true
-DNS=()
-for resolver in ${PROXY_DNS//,/ }; do DNS+=(--dns "$resolver"); done
-docker run -d ${DNS[@]+"${DNS[@]}"} --restart unless-stopped --name brain-egress-proxy --user "$(id -u):$(id -g)" --read-only --cap-drop ALL \
-  --security-opt no-new-privileges:true --memory 256m --pids-limit 128 --add-host host.docker.internal:host-gateway \
-  -e BRAIN_EGRESS_ALLOW_INTERNAL=host.docker.internal:3100 -v "$REMOTE_DIR/run/egress-grants:/grants:ro" brain-egress-proxy >/dev/null
-docker network connect --alias brain-egress-proxy brain-internal brain-egress-proxy
-SCRIPT
-
-# ---- 7. Node and the dependencies of the launcher and the runner ----
+# ---- 6. Node and the dependencies of the launcher and the runner ----
 on_host "Node 24, pnpm and the dependencies of the launcher and the runner on the host" <<'SCRIPT'
 # A private folder: a predictable name in /tmp, written as root, could be a link someone else planted.
 WORK="$(mktemp -d)"
@@ -313,24 +314,117 @@ if ! sha256sum --status -c node_modules/.brain-lock.sha256 2>/dev/null; then
   pnpm install --frozen-lockfile > "$WORK/install.log" 2>&1 || { tail -n 30 "$WORK/install.log" >&2; exit 1; }
   sha256sum pnpm-lock.yaml > node_modules/.brain-lock.sha256
 fi
+# The code and its dependencies hold no secret; the users of the services read them.
+chmod -R a+rX "$REMOTE_DIR/src"
 SCRIPT
 
-# ---- 8. the launcher and the runner ----
-on_host "Install and start brain-launcher and brain-runner (one runner, engines $ENGINES)" <<'SCRIPT'
+# ---- 7. the users of the services and their folders ----
+on_host "The users brain-launcher, brain-runner and brain-store, and who may open what (ownership changes only: nothing is moved or deleted)" <<'SCRIPT'
+cd "$REMOTE_DIR"
+# The services are stopped while their folders change hands: the launcher takes its containers with it, and what ran is run again.
+for unit in brain-runner brain-launcher brain-store; do as_root systemctl stop "$unit.service" >/dev/null 2>&1 || true; done
+getent group brain >/dev/null || as_root groupadd --system brain
+for user in brain-launcher brain-runner brain-store; do
+  id -u "$user" >/dev/null 2>&1 || as_root useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$user"
+  # None of them is a member of the docker group: the launcher's service alone is given it, in its unit.
+  if id -nG "$user" | tr ' ' '\n' | grep -qx docker; then as_root gpasswd -d "$user" docker >/dev/null; fi
+done
+as_root usermod -aG brain brain-launcher
+as_root usermod -aG brain brain-runner
+# Search only: the services reach src/ and their own folders, and list nothing else here. data/, archive/ and the configuration files
+# stay the deploy user's alone.
+chmod o+x "$REMOTE_DIR"
+as_root install -d -o "$DEPLOY_USER" -g brain -m 0710 run
+as_root install -d -o brain-launcher -g brain -m 0750 run/launcher
+as_root install -d -o brain-launcher -g brain-launcher -m 0700 run/egress-grants
+as_root chown -R brain-launcher:brain-launcher run/egress-grants
+# The record of the privileged commands that already ran goes on in the socket's new folder.
+if as_root test -f run/launcher.sock.effects && ! as_root test -e run/launcher/launcher.sock.effects; then
+  as_root install -o brain-launcher -g brain-launcher -m 0600 run/launcher.sock.effects run/launcher/launcher.sock.effects
+fi
+as_root install -d -o brain-runner -g brain -m 0750 run/runner run/runner/attempts
+as_root chown -R brain-runner:brain-runner run/runner
+as_root chgrp brain run/runner
+as_root chgrp -R brain run/runner/attempts
+# Set-group-id: what the runner makes in an attempt stays readable by the launcher's group.
+as_root chmod 0750 run/runner
+as_root chmod 2750 run/runner/attempts
+# The store's repositories: its own to write, the deploy user's group to read (pnpm brain backup).
+as_root install -d -o brain-store -g "$(id -gn)" -m 2750 store
+as_root chown -R "brain-store:$(id -gn)" store
+as_root chmod -R g+rX,g-w,o-rwx store
+as_root find store -type d -exec chmod g+s {} +
+# Each user must be able to run Brain from src/, or its service would only restart for ever.
+NODE="$(command -v node)"
+for user in brain-launcher brain-runner brain-store; do
+  as_root runuser -u "$user" -- sh -c 'cd "$1" && "$2" --import tsx -e 0' sh "$REMOTE_DIR/src" "$NODE" || { echo "!! $user cannot run Brain from $REMOTE_DIR/src: every folder above it must be searchable by that user, and Node installed for the whole host" >&2; exit 1; }
+done
+# What the host commands read beyond Docker. The launcher is given nothing here by itself: the operator decides, and the line says how.
+for stack in /srv/demos/*/; do
+  [ "$stack" = "$REMOTE_DIR/" ] && continue
+  for file in "$stack"docker-compose.yml "$stack"compose.yaml "$stack".env; do
+    [ -e "$file" ] || continue
+    as_root runuser -u brain-launcher -- test -r "$file" || echo "!! host.redeploy cannot read $file: sudo setfacl -R -m u:brain-launcher:rX $stack"
+  done
+done
+if as_root test -d /etc/letsencrypt/live && ! as_root runuser -u brain-launcher -- ls /etc/letsencrypt/live >/dev/null 2>&1; then
+  echo "!! host.cert-expiry cannot read the certificates: sudo setfacl -R -m u:brain-launcher:rX /etc/letsencrypt/live /etc/letsencrypt/archive"
+fi
+SCRIPT
+
+# ---- 8. the egress proxy ----
+on_host "Start the egress proxy" <<'SCRIPT'
+# Sandboxes are on a network with no way out but this proxy. It may reach the Governor's model gateway on Docker's bridge
+# address (host.docker.internal:3100) because that is granted here; every other private address is refused.
+docker network inspect brain-internal >/dev/null 2>&1 || docker network create --internal brain-internal >/dev/null
+docker rm -f brain-egress-proxy >/dev/null 2>&1 || true
+DNS=()
+for resolver in ${PROXY_DNS//,/ }; do DNS+=(--dns "$resolver"); done
+# It runs as the launcher's user, which alone may open the folder of the grants.
+docker run -d ${DNS[@]+"${DNS[@]}"} --restart unless-stopped --name brain-egress-proxy --user "$(id -u brain-launcher):$(id -g brain-launcher)" --read-only --cap-drop ALL \
+  --security-opt no-new-privileges:true --memory 256m --pids-limit 128 --add-host host.docker.internal:host-gateway \
+  -e BRAIN_EGRESS_ALLOW_INTERNAL=host.docker.internal:3100 -v "$REMOTE_DIR/run/egress-grants:/grants:ro" brain-egress-proxy >/dev/null
+docker network connect --alias brain-egress-proxy brain-internal brain-egress-proxy
+SCRIPT
+
+# ---- 9. the launcher, the store and the runner ----
+on_host "Install and start brain-launcher, brain-store and brain-runner (one runner, engines $ENGINES)" <<'SCRIPT'
 NODE="$(command -v node)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
+BRAIN_GID="$(getent group brain | cut -d: -f3)"
+SANDBOX_USER="$(id -u brain-runner):$(id -g brain-runner)"
+# Home folders are hidden from the services, unless Brain itself was deployed into one.
+case "$REMOTE_DIR" in /home/*|/root/*|/run/user/*) PROTECT_HOME=read-only ;; *) PROTECT_HOME=true ;; esac
+# What systemd holds each of the three to; each then names the folders it may write.
+HARDENING="UMask=0027
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=$PROTECT_HOME
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true"
 cat > "$WORK/brain-launcher.service" <<UNIT
 [Unit]
 Description=Brain launcher (starts sandboxes and runs the operator's host commands)
 After=docker.service network-online.target
 Wants=docker.service
 [Service]
-User=$DEPLOY_USER
+User=brain-launcher
+Group=brain-launcher
+SupplementaryGroups=docker brain
 WorkingDirectory=$REMOTE_DIR/src
-Environment=BRAIN_LAUNCHER_SOCKET=$REMOTE_DIR/run/launcher.sock
+StateDirectory=brain-launcher
+Environment=HOME=/var/lib/brain-launcher
+Environment=BRAIN_LAUNCHER_SOCKET=$REMOTE_DIR/run/launcher/launcher.sock
+Environment=BRAIN_LAUNCHER_SOCKET_GROUP=$BRAIN_GID
+Environment=BRAIN_LAUNCHER_SANDBOX_USER=$SANDBOX_USER
 Environment=BRAIN_LAUNCHER_ATTEMPTS_ROOT=$REMOTE_DIR/run/runner/attempts
 Environment=BRAIN_LAUNCHER_EGRESS_GRANTS_DIR=$REMOTE_DIR/run/egress-grants
+Environment=BRAIN_LAUNCHER_HOST_COMMANDS=/etc/brain/host-commands.json
+$HARDENING
+ReadWritePaths=$REMOTE_DIR/run/launcher $REMOTE_DIR/run/egress-grants
 ExecStart=$NODE --import tsx apps/launcher/src/main.ts
 Restart=always
 RestartSec=3
@@ -342,14 +436,19 @@ cat > "$WORK/brain-store.service" <<UNIT
 Description=Brain git store (where an attempt leaves the state the next one starts from)
 After=network-online.target
 [Service]
-User=$DEPLOY_USER
+User=brain-store
+Group=brain-store
 WorkingDirectory=$REMOTE_DIR/src
+StateDirectory=brain-store
+Environment=HOME=/var/lib/brain-store
 Environment=BRAIN_STORE_DIR=$REMOTE_DIR/store
-Environment=BRAIN_STORE_PUBLIC_KEY_FILE=$REMOTE_DIR/data/store.pub
+Environment=BRAIN_STORE_PUBLIC_KEY_FILE=/etc/brain/store.pub
 Environment=PORT=3110
-# The Governor writes its public key when it starts.
+# The Governor writes its public key when it starts. The store cannot open data/: root hands it that one file, read as the deploy user.
 TimeoutStartSec=90
-ExecStartPre=/bin/sh -c 'until [ -s "$REMOTE_DIR/data/store.pub" ]; do sleep 1; done'
+ExecStartPre=+/bin/sh -c 'until [ -s "$REMOTE_DIR/data/store.pub" ]; do sleep 1; done; umask 022; runuser -u $DEPLOY_USER -- cat "$REMOTE_DIR/data/store.pub" > /etc/brain/store.pub.new && mv -f /etc/brain/store.pub.new /etc/brain/store.pub'
+$HARDENING
+ReadWritePaths=$REMOTE_DIR/store
 ExecStart=$NODE --import tsx apps/store/src/main.ts
 Restart=always
 RestartSec=3
@@ -362,9 +461,15 @@ Description=Brain runner
 After=brain-launcher.service brain-store.service
 Wants=brain-launcher.service brain-store.service
 [Service]
-User=$DEPLOY_USER
+User=brain-runner
+Group=brain-runner
+SupplementaryGroups=brain
 WorkingDirectory=$REMOTE_DIR/src
+StateDirectory=brain-runner
+Environment=HOME=/var/lib/brain-runner
 EnvironmentFile=$REMOTE_DIR/runner.env
+$HARDENING
+ReadWritePaths=$REMOTE_DIR/run/runner
 ExecStart=$NODE --import tsx apps/runner/src/main.ts
 Restart=always
 RestartSec=5
@@ -380,7 +485,7 @@ TOKEN_FILE="$REMOTE_DIR/run/governor/runner.token"
 umask 077
 cat > "$ENV_FILE" <<ENV
 BRAIN_GOVERNOR_URL=http://127.0.0.1:3100
-BRAIN_LAUNCHER_SOCKET=$REMOTE_DIR/run/launcher.sock
+BRAIN_LAUNCHER_SOCKET=$REMOTE_DIR/run/launcher/launcher.sock
 BRAIN_RUNNER_STATE_DIR=$REMOTE_DIR/run/runner
 BRAIN_RUNNER_NAME=demo
 BRAIN_RUNNER_ENGINES=$ENGINES
@@ -396,7 +501,7 @@ if [ -s "$TOKEN_FILE" ]; then
     (cd "$REMOTE_DIR" && docker compose restart governor >/dev/null)
     for try in $(seq 1 60); do curl -fsS -o /dev/null --max-time 3 http://127.0.0.1:3100/health/ready && break; sleep 2; done
   fi
-  rm -f "$REMOTE_DIR/run/runner/credential"
+  as_root rm -f "$REMOTE_DIR/run/runner/credential"
   printf 'BRAIN_RUNNER_ENROLL_TOKEN=%s\n' "$(cat "$TOKEN_FILE")" >> "$ENV_FILE"
   ENROLLING=1
 else
@@ -405,20 +510,20 @@ fi
 as_root systemctl enable brain-launcher.service brain-store.service brain-runner.service >/dev/null 2>&1
 as_root systemctl restart brain-store.service
 as_root systemctl restart brain-launcher.service
-for try in $(seq 1 30); do [ -S "$REMOTE_DIR/run/launcher.sock" ] && break; sleep 1; done
-[ -S "$REMOTE_DIR/run/launcher.sock" ] || { echo "!! the launcher did not open its socket: journalctl -u brain-launcher -n 40" >&2; exit 1; }
+for try in $(seq 1 30); do as_root test -S "$REMOTE_DIR/run/launcher/launcher.sock" && break; sleep 1; done
+as_root test -S "$REMOTE_DIR/run/launcher/launcher.sock" || { echo "!! the launcher did not open its socket: journalctl -u brain-launcher -n 40" >&2; exit 1; }
 as_root systemctl start brain-runner.service
 if [ "$ENROLLING" = 1 ]; then
-  for try in $(seq 1 30); do [ -s "$REMOTE_DIR/run/runner/credential" ] && break; sleep 1; done
+  for try in $(seq 1 30); do as_root test -s "$REMOTE_DIR/run/runner/credential" && break; sleep 1; done
   # The token is used: it leaves the env file and the disk.
   sed -i '/^BRAIN_RUNNER_ENROLL_TOKEN=/d' "$ENV_FILE"
   rm -f "$TOKEN_FILE"
-  [ -s "$REMOTE_DIR/run/runner/credential" ] || { echo "!! the runner did not enrol: journalctl -u brain-runner -n 40" >&2; exit 1; }
+  as_root test -s "$REMOTE_DIR/run/runner/credential" || { echo "!! the runner did not enrol: journalctl -u brain-runner -n 40" >&2; exit 1; }
   echo "    the runner enrolled"
 fi
 SCRIPT
 
-# ---- 9. backups ----
+# ---- 10. backups ----
 on_host "The nightly backup and the monthly restore rehearsal (only with $REMOTE_DIR/backup.env)" <<'SCRIPT'
 if [ -r "$REMOTE_DIR/backup.env" ]; then
   chmod +x "$REMOTE_DIR/src/deploy/demo/backup/backup-live.sh" "$REMOTE_DIR/src/deploy/demo/backup/restore-test.sh"
@@ -432,7 +537,7 @@ else
 fi
 SCRIPT
 
-# ---- 10. checks ----
+# ---- 11. checks ----
 on_host "Checks" <<'SCRIPT'
 for unit in brain-launcher brain-store brain-runner; do echo "    $unit: $(systemctl is-active "$unit" || true)"; done
 echo "    governor: $(curl -fsS --max-time 5 http://127.0.0.1:3100/health/ready || echo 'NOT READY')"

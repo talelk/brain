@@ -9,7 +9,7 @@ import { classifyPath, releasedDirOf, type Files } from "./files";
 import { commitChange, readHead, type Author } from "./git";
 import { loadWorkspace, type Loaded } from "./load";
 import { seedPacks } from "./packs";
-import { guardPlatform } from "./platform";
+import { guardPlatform, guardRunnerDomain } from "./platform";
 import { log } from "../log";
 
 /** Workspace folders on disk and their snapshots in the database: validate, commit, activate. */
@@ -60,7 +60,7 @@ function inTurn<T>(dir: string, work: () => Promise<T>): Promise<T> {
 
 export interface FolderChange {
   readonly write: ReadonlyMap<string, Uint8Array>; readonly remove: readonly string[]; readonly message: string; readonly author: Author;
-  /** Whether an instance admin makes the change: only then may it add, change or remove `platform` (workspace/platform.ts). */
+  /** Whether an instance admin makes the change: only then may it add, change or remove `platform` or `runner_domain` (workspace/platform.ts). */
   readonly instanceAdmin: boolean;
   /** The commit the change was made against: when the folder has moved on by the time it is the change's turn, nothing is written and the error says so. */
   readonly onlyAtCommit?: { readonly commit: string; readonly refusal: Error };
@@ -115,6 +115,7 @@ export function commitFolder(gov: Gov, slug: string, change: FolderChange): Prom
     const packs = { shipped: gov.packsDir, released: releasedDirOf(gov.dataDir) };
     const recorded = honest(head, change, gov.clock.nowMs());
     let made = applied(head, recorded, packs);
+    guardRunnerDomain(head?.files, made.loaded.manifest, change.instanceAdmin);
     // The commit that makes a workspace the platform workspace also gives it an editable copy of every shipped pack.
     if (guardPlatform(gov, slug, head?.files, made.loaded.manifest, change.instanceAdmin)) {
       const seeds = [...seedPacks(gov)].filter(([path]) => !head?.files.has(path) && !change.write.has(path));

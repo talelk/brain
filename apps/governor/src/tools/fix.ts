@@ -1,4 +1,4 @@
-import { packContents, canonicalJsonBytes, MAX_FILE_BYTES, pathProblem, type Digest, type JsonSchema, type JsonValue, type SnapshotManifest } from "@brain/contracts";
+import { packContents, canonicalJsonBytes, FIX_LOCKED, MAX_FILE_BYTES, pathProblem, type Digest, type JsonSchema, type JsonValue, type SnapshotManifest } from "@brain/contracts";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Gov } from "../dispatch";
@@ -141,7 +141,7 @@ export async function planFix(gov: Gov, attempt: AttemptRow, task: TaskRow, rowI
     throw new ToolRefusal(`The workspace would not be valid with this change: ${(problems ?? []).map((one) => `${one.path}: ${one.message}`).join("; ") || (e as Error).message}`);
   }
   const { manifest } = checked;
-  for (const key of ["approvals", "github", "git", "teams", "webhook", "platform", "models", "projects"] as const) {
+  for (const key of FIX_LOCKED) {
     if (Buffer.compare(canonicalJsonBytes((manifest[key] ?? null) as JsonValue), canonicalJsonBytes((active[key] ?? null) as JsonValue)) !== 0) throw new ToolRefusal(`A fix does not change "${key}" of brain.toml: that is decided by an admin in the settings`);
   }
   if (failed?.agent && !manifest.agents[failed.agent]) throw new ToolRefusal(`The change removes the agent ${failed.agent}, which the failed task needs`);

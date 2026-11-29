@@ -16,16 +16,16 @@ export function NumberField(props: { label: string; description?: string; value:
 }
 
 /** One of a few named choices, each with a line saying what it means. */
-export function Choice<T extends string>(props: { label: string; value: T; options: readonly { value: T; label: string; help?: string }[]; onChange: (value: T) => void; disabled?: boolean }): JSX.Element {
+export function Choice<T extends string>(props: { label: string; value: T; options: readonly { value: T; label: string; help?: string; disabled?: boolean }[]; onChange: (value: T) => void; disabled?: boolean }): JSX.Element {
   return (
     <fieldset class="min-w-0" disabled={props.disabled}>
       <legend class="mb-1.5 t-small font-medium text-ink-2">{props.label}</legend>
       <div class="flex flex-wrap gap-2">
         <For each={props.options}>
           {(option) => (
-            <label class="flex min-w-36 flex-1 cursor-pointer flex-col rounded-xl border border-rule-2 bg-sheet px-3.5 py-2.5 has-checked:border-violet has-checked:bg-lilac has-focus-visible:focus-ring">
+            <label class="flex min-w-36 flex-1 cursor-pointer flex-col rounded-xl border border-rule-2 bg-sheet px-3.5 py-2.5 has-checked:border-violet has-checked:bg-lilac has-disabled:cursor-not-allowed has-disabled:border-dashed has-disabled:opacity-60 has-focus-visible:focus-ring">
               <span class="flex items-center gap-2 t-text font-medium text-ink">
-                <input type="radio" class="size-4 border-rule-2 text-(--violet) accent-(--violet)" name={props.label} checked={props.value === option.value} onChange={() => props.onChange(option.value)} />
+                <input type="radio" class="size-4 border-rule-2 text-(--violet) accent-(--violet)" name={props.label} checked={props.value === option.value} onChange={() => props.onChange(option.value)} disabled={option.disabled} />
                 {option.label}
               </span>
               <Show when={option.help}><span class="mt-0.5 t-small text-ink-2">{option.help}</span></Show>

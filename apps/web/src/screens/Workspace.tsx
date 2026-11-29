@@ -23,10 +23,11 @@ import { ConfirmButton, Failure, Icon, Keyed, Ready } from "../components/bits";
 import { WorkspaceActions } from "../components/Share";
 import { Head } from "../components/Shell";
 import { PacksTab, PackUpdates } from "../components/Packs";
+import { AnyHostBadge } from "../components/Trust";
 
 const TABS = ["agents", "team", "tools", "plays", "memory", "projects", "settings", "files", "packs"] as const;
 type Tab = (typeof TABS)[number];
-interface Item { readonly name: string; readonly title?: string; readonly lead?: string; readonly text: string; readonly source: string }
+interface Item { readonly name: string; readonly title?: string; readonly lead?: string; /** The hosts a tool may reach, to mark one that may reach any. */ readonly network?: readonly string[]; readonly text: string; readonly source: string }
 
 const isToolName = (name: string): boolean => name.length <= 80 && name.split(".").every(isSlug);
 /** The files that make one thing: an agent's folder, a tool's folder, a Play, a memory entry, or `brain.toml`. */
@@ -34,7 +35,7 @@ const owns = (tab: Tab, name: string) => (file: FileEntry): boolean =>
   tab === "agents" ? file.path.startsWith(`agents/${name}/`) : tab === "tools" ? file.path.startsWith(`tools/${name}/`) : tab === "plays" ? file.path === paths.play(name) : tab === "memory" ? file.path === paths.memory(name) || file.path === paths.memoryIn(name, "fr") || file.path === paths.memoryIn(name, "ar") : file.path === paths.brain;
 
 const NEW_AGENT: AgentFile = { description: "", engine: [...BUNDLED_ENGINES], native: "read", tools: [], model_in_commands: false, limits: { turns: LIMIT_DEFAULTS.turns, tokens: LIMIT_DEFAULTS.tokens, spend_usd: LIMIT_DEFAULTS.spend_usd } };
-const NEW_TOOL: ToolFile = { description: "", effect: "read", timeout_seconds: 60, needs: ["bash"], network: ["*"], secrets: [], inputs: {} };
+const NEW_TOOL: ToolFile = { description: "", effect: "read", timeout_seconds: 60, needs: ["bash"], network: [], secrets: [], inputs: {} };
 const newPlay = (title: string, agent: string): PlayFile => ({ title, description: "", inputs: {}, step: [{ id: slugify(agent) || "step", agent, goal: "", after: [], requires: [], max_rounds: LIMIT_DEFAULTS.max_rounds, approve: false }] });
 
 /** Where a file comes from, in words. */
@@ -155,7 +156,7 @@ export default function WorkspaceScreen(): JSX.Element {
   const titleOf = (entry: { title: string; titles?: Readonly<Partial<Record<Language, string>>> }): string => (locale() === "en" ? undefined : entry.titles?.[locale() as Language]) ?? entry.title;
   const items = (snapshot: SnapshotManifest): Item[] => {
     if (tab() === "agents") return Object.entries(snapshot.agents).map(([key, agent]) => ({ name: key, text: human(agent.translations, ["description"], agent.description), source: agent.source }));
-    if (tab() === "tools") return Object.entries(snapshot.tools).map(([key, tool]) => ({ name: key, lead: t(`effect.${tool.effect}`), text: human(tool.translations, ["description"], tool.description), source: tool.source }));
+    if (tab() === "tools") return Object.entries(snapshot.tools).map(([key, tool]) => ({ name: key, lead: t(`effect.${tool.effect}`), network: tool.network, text: human(tool.translations, ["description"], tool.description), source: tool.source }));
     if (tab() === "plays") return Object.entries(snapshot.plays).map(([key, play]) => ({ name: key, title: human(play.translations, ["title"], play.title), text: human(play.translations, ["description"], play.description), source: play.source }));
     if (tab() === "memory") return (memory.data()?.entries ?? snapshot.memory).map((entry) => ({ name: entry.name, title: titleOf(entry), text: "", source: entry.source }));
     return [];
@@ -196,7 +197,7 @@ export default function WorkspaceScreen(): JSX.Element {
             <li>
               <A href={href(tab(), item().name)} aria-current={name() === item().name ? "page" : undefined} class="block rounded-control px-3 py-2 hover:bg-surface-gray-2 aria-[current=page]:bg-surface-gray-3 focus-visible:focus-ring">
                 <span class="flex items-baseline justify-between gap-2"><span class={`min-w-0 truncate t-text font-semibold text-ink ${item().title ? "" : "t-code"}`}>{item().title ?? item().name}</span><span class="shrink-0 t-small text-ink-2">{item().source === "workspace" ? t("workspace.source.here") : item().source}</span></span>
-                <Show when={item().lead}><span class="block t-small text-ink-2">{item().lead}</span></Show>
+                <Show when={item().lead}><span class="flex flex-wrap items-center gap-2 t-small text-ink-2">{item().lead}<AnyHostBadge network={item().network ?? []} /></span></Show>
                 <Show when={item().text}><span class="line-clamp-2 t-small text-ink-2" dir="auto">{item().text}</span></Show>
               </A>
             </li>
@@ -262,7 +263,7 @@ export default function WorkspaceScreen(): JSX.Element {
                                 <header class="mb-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
                                   <div class="min-w-0">
                                     <h2 class="t-title break-words text-ink">{current}</h2>
-                                    <p class="mt-1 t-small text-ink-2">{isNew() ? t("workspace.source.new") : origin(mine(), items(snapshot()).find((item) => item.name === current)?.source ?? "")}</p>
+                                    <p class="mt-1 flex flex-wrap items-center gap-2 t-small text-ink-2">{isNew() ? t("workspace.source.new") : origin(mine(), items(snapshot()).find((item) => item.name === current)?.source ?? "")}<AnyHostBadge network={items(snapshot()).find((item) => item.name === current)?.network ?? []} /></p>
                                     <Show when={!isNew() && tab() !== "memory" && locale() !== "en" && items(snapshot()).find((item) => item.name === current)?.text}>{(text) => <p class="mt-2 t-text text-ink" dir="auto">{text()}</p>}</Show>
                                   </div>
                                   <div class="flex items-center gap-2">

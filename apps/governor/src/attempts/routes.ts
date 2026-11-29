@@ -21,7 +21,7 @@ import { linkArtifact, putArtifact, readArtifact } from "../trust/artifacts";
 import { readSecret } from "../trust/secrets";
 import { microUsd, reserveUsage, settleUsage } from "../trust/usage";
 import { manifestOf } from "../workspace/store";
-import { buildOffer, credentialOf, missing, OFFER_FOR_MS } from "./offer";
+import { buildOffer, credentialOf, missing, OFFER_FOR_MS, placeable } from "./offer";
 import { blockOf, dispatchOrder, standing } from "../tasks/queue";
 import { readCapped } from "../body-limit";
 import { body, runnerOf } from "./runners";
@@ -119,8 +119,8 @@ export function sweepAttempts(gov: Gov): void {
 function claim(gov: Gov, runnerId: string): AttemptRow | undefined {
   const { db } = gov;
   const now = gov.clock.nowMs();
-  const row = db.prepare("SELECT capabilities_json, engines_json FROM runners WHERE id=?").get(runnerId) as { capabilities_json: string; engines_json: string };
-  const runner = { capabilities: new Set(JSON.parse(row.capabilities_json) as string[]), engines: new Set(JSON.parse(row.engines_json) as string[]) };
+  const row = db.prepare("SELECT capabilities_json, engines_json, domains_json FROM runners WHERE id=?").get(runnerId) as { capabilities_json: string; engines_json: string; domains_json: string };
+  const runner = placeable({ capabilities: JSON.parse(row.capabilities_json) as string[], engines: JSON.parse(row.engines_json) as string[], domains: JSON.parse(row.domains_json) as string[] });
   const at = standing(gov);
   for (const entry of dispatchOrder(gov, now)) {
     const { attempt, task } = entry;

@@ -47,6 +47,8 @@ const LOCAL = `http://127.0.0.1:${PORT}`;
 const BASE_URL = process.env["BRAIN_BASE_URL"] ?? `http://localhost:${PORT}`;
 const FIXTURE = process.env["BRAIN_PROFILE"] === "fixture";
 const SOCKET = join(RUN, "launcher.sock");
+/** The host commands this machine offers, when its operator wrote the file; without it there is none. */
+const HOST_COMMANDS = join(HOME, "host-commands.json");
 const RUNNER_TOKEN = join(RUN, "runner.token");
 const STORE_PORT = process.env["BRAIN_STORE_PORT"] ?? "3110";
 const PARTS = { governor: "apps/governor/src/main.ts", store: "apps/store/src/main.ts", launcher: "apps/launcher/src/main.ts", runner: "apps/runner/src/main.ts" } as const;
@@ -194,7 +196,10 @@ async function start(): Promise<void> {
   startPart("store", { BRAIN_STORE_DIR: STORE, BRAIN_STORE_PUBLIC_KEY_FILE: join(DATA, "store.pub"), PORT: STORE_PORT });
 
   if (sandboxes) {
-    startPart("launcher", { BRAIN_LAUNCHER_SOCKET: SOCKET, BRAIN_LAUNCHER_ATTEMPTS_ROOT: join(RUN, "runner", "attempts"), BRAIN_LAUNCHER_EGRESS_GRANTS_DIR: join(RUN, "egress-grants") });
+    // The operator's list of host commands: the only ones that exist on this machine.
+    const hostCommands = process.env["BRAIN_LAUNCHER_HOST_COMMANDS"] ?? (existsSync(HOST_COMMANDS) ? HOST_COMMANDS : undefined);
+    say(hostCommands ? `host commands: those of ${hostCommands}` : `host commands: no host command is allowed (to allow some, write ${HOST_COMMANDS}; deploy/host-commands.example.json shows the form)`);
+    startPart("launcher", { BRAIN_LAUNCHER_SOCKET: SOCKET, BRAIN_LAUNCHER_ATTEMPTS_ROOT: join(RUN, "runner", "attempts"), BRAIN_LAUNCHER_EGRESS_GRANTS_DIR: join(RUN, "egress-grants"), ...(hostCommands ? { BRAIN_LAUNCHER_HOST_COMMANDS: hostCommands } : {}) });
     for (let waited = 0; waited < 15_000 && !existsSync(SOCKET); waited += 250) await pause(250);
     if (!existsSync(SOCKET)) throw new Error(`the launcher did not open its socket. Its last lines:\n${lastLines("launcher")}`);
   }

@@ -64,6 +64,10 @@ _Avoid_: knowledge base, context, scope
 **Pack**: A reusable bundle of agents, tools, Plays, memory and skills that a workspace lists, kept as an Agent Plugins folder.
 _Avoid_: template, starter kit, release
 
+**Trust domain**: A name that restricts where work runs: a workspace that names one
+(`runner_domain`) is served only by runners enrolled for it, and such a runner takes no other work.
+_Avoid_: runner group, pool, label, tag, zone
+
 **Task**: A goal and its result. A task can have sub-tasks; the top one is the goal a
 person typed.
 _Avoid_: mission, work item, card, ticket, bead

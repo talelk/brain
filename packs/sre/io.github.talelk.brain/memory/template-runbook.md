@@ -19,7 +19,7 @@ Copy this entry once for each service of the host, name the copy `runbook-<servi
 - Health address: `<https://... the address http.check should call>`; healthy means `<status 200>`
 - Depends on: `<other containers or outside services, each with its own health address>`
 
-The host of every health address must be listed under `network` in the workspace's own copy of the `http.check` tool, or the check cannot reach it.
+To limit what the check reaches, list the hosts in the workspace's own copy of the `http.check` tool.
 
 ## Normal state
 

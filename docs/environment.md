@@ -8,7 +8,7 @@ One Brain on one machine (`scripts/brain.ts`). Anything else in its environment 
 
 | Variable | Default | What it does |
 |---|---|---|
-| `BRAIN_HOME` | ~/.local/share/brain | where this Brain lives: data/, store/, run/ and backups/ |
+| `BRAIN_HOME` | ~/.local/share/brain | where this Brain lives: data/, store/, run/ and backups/, and `host-commands.json` when its operator allows host commands |
 | `BRAIN_DATA_DIR` | <home>/data | the directory Brain keeps its data in (the Governor requires it) |
 | `BRAIN_RUN_DIR` | <home>/run | pids, logs, the launcher's socket and the runner's folder |
 | `BRAIN_PORT` | 3100 | the Governor's port |
@@ -69,7 +69,8 @@ Starts sandboxes and runs the operator's host commands (`apps/launcher`).
 | `BRAIN_LAUNCHER_ATTEMPTS_ROOT` |  | the runner's `<state>/attempts` folder on this host; without it no sandbox starts |
 | `BRAIN_LAUNCHER_SANDBOX_USER` | the launcher's own | `uid:gid` sandboxes run as: the owner of the attempt folders |
 | `BRAIN_LAUNCHER_EGRESS_GRANTS_DIR` |  | where the egress proxy reads its grants; without it no sandbox gets a network |
-| `BRAIN_LAUNCHER_HOST_COMMANDS` |  | the operator's host-command file, which limits the host commands offered |
+| `BRAIN_LAUNCHER_HOST_COMMANDS` |  | the operator's host-command file: the only host commands that exist; without it there is none |
+| `BRAIN_LAUNCHER_SOCKET_GROUP` |  | a numeric group id that may use the socket and read its token, for a runner of another user; without it both are the launcher's own user's only |
 | `BRAIN_LAUNCHER_IMAGE_DIGESTS` |  | image pins, `name=sha256:...,name=sha256:...` |
 | `BRAIN_LAUNCHER_ENGINE_IDLE_MS` | 90000 | how long an engine sandbox may go unspoken to before it is stopped |
 

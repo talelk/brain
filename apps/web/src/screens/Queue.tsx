@@ -5,6 +5,7 @@ import { EmptyState } from "@talelk/newui-molecules";
 import { Section } from "@talelk/newui-organisms";
 import type { Priority, Queue, QueueItem, QueueRun, QueueRunner } from "@brain/contracts";
 import { PRIORITIES } from "@brain/contracts/limits";
+import { HOST_CAPABILITY } from "@brain/contracts/launcher";
 import { command, query, useAction, useQuery } from "../data/api";
 import { useSession } from "../data/session";
 import { t, tn } from "../i18n";
@@ -14,6 +15,7 @@ import { brainOf, brainToml, paths } from "../lib/files";
 import { waitText } from "../lib/queue";
 import { Head } from "../components/Shell";
 import { ConfirmButton, Failure, Icon, Keyed, Ready } from "../components/bits";
+import { DomainBadges } from "../components/Trust";
 
 const reduced = (): boolean => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -60,8 +62,9 @@ function Lane(props: { runner: QueueRunner }): JSX.Element {
       <div class="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
         <span class={`size-2 rounded-full ${r().online ? "bg-ok-mark" : "bg-ink-gray-4"}`} aria-hidden="true" />
         <h3 class="t-head text-ink">{r().name}</h3>
+        <DomainBadges domains={r().domains} />
         <span class="t-small text-ink-3">{r().online ? t("queue.runner.online") : t("queue.runner.offline")} · {t("queue.runner.slots", { used: shown(), total: r().slots })}</span>
-        <Show when={r().engines.length > 0}><span class="ms-auto t-small text-ink-3" dir="ltr">{r().engines.join(", ")} · {r().capabilities.join(", ")}</span></Show>
+        <Show when={r().engines.length > 0}><span class="ms-auto t-small text-ink-3" dir="ltr">{r().engines.join(", ")} · {r().capabilities.filter((name) => !name.startsWith(HOST_CAPABILITY)).join(", ")}</span></Show>
       </div>
       <ul class="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
         <For each={r().occupied}>{(run) => <Slot run={run} />}</For>

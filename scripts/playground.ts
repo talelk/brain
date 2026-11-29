@@ -25,7 +25,8 @@ interface Repo {
   readonly repo: string;
   readonly branch?: string;
   readonly setup?: string;
-  readonly network?: readonly string[];
+  /** What the project's sandbox may reach: nothing else. */
+  readonly network: readonly string[];
   readonly access?: "read" | "write";
 }
 interface Workspace {
@@ -42,17 +43,21 @@ interface Workspace {
   readonly platform?: "admin" | "read";
 }
 
-/** The containers the platform workspace may restart without waiting for a person: the web containers of the host, never Brain, the model or memory. The host's commands are open (any container), so this list is only what a standing approval covers. */
+/** The containers the platform workspace may restart without waiting for a person: the web containers of the host, never Brain, the model or memory. Which commands exist at all is the host operator's file; this list is only what a standing approval covers. */
 const RESTARTABLE = ["cvinsights-web-1", "health360-web-1", "kios-rh-new-1", "of-vue360-ai-app-1", "omniflow-docus-docus-1", "zain-docus-docus-1", "teknova-nao", "ps-insights-rill-1", "synthetic-api", "newqlik-query-1", "newqlik-build-1"];
 const GH = (repo: string): string => `https://github.com/${repo}.git`;
+/** The package registries a project's setup and checks download from. */
+const NPM = ["registry.npmjs.org"];
+const PRISMA = [...NPM, "binaries.prisma.sh"];
+const PYTHON = [...NPM, "pypi.org", "files.pythonhosted.org"];
 const PLAYGROUND: readonly Workspace[] = [
-  { slug: "sandbox", name: "Sandbox", description: "Where to try agents, tools and Plays safely: a throwaway repository, low spend caps, no healing.", packs: ["base", "software-factory", "frontend-qa"], projects: [{ repo: GH("talelk/playground-scratch") }], limits: { daily_spend_usd: 2, running_tasks: 1 }, healing: "off" },
-  { slug: "brain-dev", name: "Brain development", description: "Brain on itself: issues triaged, ready-for-agent work built, changes reviewed.", packs: ["base", "software-factory"], projects: [{ repo: GH("talelk/brain"), setup: "pnpm install --frozen-lockfile" }] },
-  { slug: "telco-orange", name: "Telco Orange", description: "The Orange customer 360 and selfcare work.", packs: ["base", "software-factory", "customer-operations"], projects: [{ repo: GH("keyrustunisie/of-vue360-ai"), setup: "bun install" }, { repo: GH("keyrustunisie/selfcare-obf") }] },
+  { slug: "sandbox", name: "Sandbox", description: "Where to try agents, tools and Plays safely: a throwaway repository, low spend caps, no healing.", packs: ["base", "software-factory", "frontend-qa"], projects: [{ repo: GH("talelk/playground-scratch"), network: NPM }], limits: { daily_spend_usd: 2, running_tasks: 1 }, healing: "off" },
+  { slug: "brain-dev", name: "Brain development", description: "Brain on itself: issues triaged, ready-for-agent work built, changes reviewed.", packs: ["base", "software-factory"], projects: [{ repo: GH("talelk/brain"), setup: "pnpm install --frozen-lockfile", network: NPM }] },
+  { slug: "telco-orange", name: "Telco Orange", description: "The Orange customer 360 and selfcare work.", packs: ["base", "software-factory", "customer-operations"], projects: [{ repo: GH("keyrustunisie/of-vue360-ai"), setup: "bun install", network: NPM }, { repo: GH("keyrustunisie/selfcare-obf"), network: NPM }] },
   { slug: "presales-rfp", name: "Presales and RFP", description: "Tenders, terms of reference, responses and leads. Documents only: its memory holds what it has learned, and the tender sources to watch.", packs: ["base", "presales"], memory: ["tender-sources"] },
-  { slug: "data-bi", name: "Data and BI", description: "Associative BI, analytics and ETL lineage.", packs: ["base", "software-factory", "data-engineering"], projects: [{ repo: GH("talelk/newmoon") }, { repo: GH("talelk/kamaris") }, { repo: GH("keyrustunisie/mg-etl-intelligence") }] },
-  { slug: "bff-platform", name: "BFF platform", description: "The configuration-aware customer BFF: Studio and runtime.", packs: ["base", "software-factory"], projects: [{ repo: GH("keyrustunisie/360v3"), setup: "bun install" }] },
-  { slug: "kios-newrh", name: "Kios RH", description: "Workforce cost platform (Nuxt, Prisma).", packs: ["base", "software-factory"], projects: [{ repo: GH("keyrustunisie/kios-newrh"), branch: "master", setup: "pnpm install --frozen-lockfile" }] },
+  { slug: "data-bi", name: "Data and BI", description: "Associative BI, analytics and ETL lineage.", packs: ["base", "software-factory", "data-engineering"], projects: [{ repo: GH("talelk/newmoon"), network: PYTHON }, { repo: GH("talelk/kamaris"), network: PYTHON }, { repo: GH("keyrustunisie/mg-etl-intelligence"), network: PYTHON }] },
+  { slug: "bff-platform", name: "BFF platform", description: "The configuration-aware customer BFF: Studio and runtime.", packs: ["base", "software-factory"], projects: [{ repo: GH("keyrustunisie/360v3"), setup: "bun install", network: NPM }] },
+  { slug: "kios-newrh", name: "Kios RH", description: "Workforce cost platform (Nuxt, Prisma).", packs: ["base", "software-factory"], projects: [{ repo: GH("keyrustunisie/kios-newrh"), branch: "master", setup: "pnpm install --frozen-lockfile", network: PRISMA }] },
   { slug: "ops", name: "Ops", description: "The demos host: health, incidents, restarts.", packs: ["base", "sre"], memory: ["inventory", "monitoring", "runbook"] },
   { slug: "brain-admin", name: "Brain admin", description: "Optimizing the platform: its configuration, its workspaces and what they keep repeating. Reads every workspace; each change it proposes waits for an admin.", packs: ["base", "platform"], platform: "admin" },
 ];
@@ -120,8 +125,9 @@ for (const entry of WITH_STARTER) {
       projects.push(project);
     }
     if (one.setup) project["setup"] = one.setup;
-    // Open by default (docs/model.md): the network and write access are written only to limit them.
-    if (one.network) project["network"] = [...one.network]; else delete project["network"];
+    // Nothing is reached that is not named here (docs/model.md).
+    project["network"] = [...one.network];
+    // Write access is the default: it is written only to limit it.
     if (one.access === "read") project["access"] = "read"; else delete project["access"];
   }
   if (projects.length > 0) config.project = projects;

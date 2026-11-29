@@ -14,8 +14,11 @@ import { Choice } from "../components/fields";
 import { Head } from "../components/Shell";
 import { Details, Failure, Ready } from "../components/bits";
 
-interface Values { name: string; description: string; address: string; packs: string[]; repo: string; projectName: string; branch: string; write: boolean; credential: string; remote: string; platform: "" | "read" | "admin" }
-const BLANK: Values = { name: "", description: "", address: "", platform: "", packs: ["base"], repo: "", projectName: "", branch: "", write: true, credential: "", remote: "" };
+interface Values { name: string; description: string; address: string; packs: string[]; repo: string; projectName: string; branch: string; write: boolean; credential: string; hosts: string; remote: string; platform: "" | "read" | "admin" }
+const BLANK: Values = { name: "", description: "", address: "", platform: "", packs: ["base"], repo: "", projectName: "", branch: "", write: true, credential: "", hosts: "", remote: "" };
+/** The package registry most setup commands need: one click names it. */
+const REGISTRY = "registry.npmjs.org";
+const hostsOf = (text: string): string[] => [...new Set(text.split(/[\s,]+/u).filter((host) => host !== ""))];
 
 /** What a pack brings, in one line per kind. */
 function Brings(props: { pack: PackSummary }): JSX.Element {
@@ -62,7 +65,7 @@ export default function NewWorkspaceScreen(): JSX.Element {
   const refOf = (name: string): string => { const pack = packs.data()?.packs.find((entry) => entry.name === name); return pack && !pack.shipped ? `${name}@${pack.version}` : name; };
   const create = useAction(async (values: Values) => {
     const repo = values.repo.trim();
-    const project = repo === "" ? undefined : { repo, ...(values.projectName.trim() !== "" ? { name: values.projectName.trim() } : {}), ...(values.branch.trim() !== "" ? { branch: values.branch.trim() } : {}), access: values.write ? "write" as const : "read" as const, ...(values.credential ? { credential: values.credential } : {}) };
+    const project = repo === "" ? undefined : { repo, ...(values.projectName.trim() !== "" ? { name: values.projectName.trim() } : {}), ...(values.branch.trim() !== "" ? { branch: values.branch.trim() } : {}), access: values.write ? "write" as const : "read" as const, ...(values.credential ? { credential: values.credential } : {}), network: hostsOf(values.hosts) };
     const slug = slugOf(values);
     try {
       const made = await command("workspace.create", { name: values.name.trim(), description: values.description.trim(), ...(isSlug(slug) ? { slug } : {}), ...(values.platform ? { platform: values.platform } : {}), packs: [...new Set([...required(values.packs), ...values.packs, ...(values.platform ? ["platform"] : [])])].filter((pack) => values.platform !== "" || pack !== "platform").map(refOf), ...(project ? { project } : {}), ...(values.remote.trim() !== "" ? { folderRemote: values.remote.trim() } : {}) });
@@ -147,6 +150,14 @@ export default function NewWorkspaceScreen(): JSX.Element {
                       <Show when={values().repo.trim() !== ""}>
                         <form.Field name="write">{(field) => <Switch label={t("new.repo.write")} description={t("new.repo.write.help")} checked={field().state.value} onCheckedChange={(on) => field().handleChange(on)} />}</form.Field>
                         <p class="t-small text-ink-2" data-testid="inferred-project">{t("new.repo.inferred", { name: values().projectName.trim() || projectNameOf(values().repo), branch: values().branch.trim() || t("new.repo.branch.auto") })}</p>
+                        <form.Field name="hosts">
+                          {(field) => (
+                            <div class="flex flex-col items-start gap-2">
+                              <div class="w-full"><TextInput size="md" class="t-code" label={t("new.repo.hosts")} description={t("new.repo.hosts.help")} placeholder={REGISTRY} value={field().state.value} onInput={(event) => field().handleChange(event.currentTarget.value)} /></div>
+                              <Show when={!hostsOf(field().state.value).includes(REGISTRY)}><Button variant="outline" size="sm" iconLeft="lucide-plus" onClick={() => field().handleChange([...hostsOf(field().state.value), REGISTRY].join(", "))}>{t("new.repo.hosts.add", { host: REGISTRY })}</Button></Show>
+                            </div>
+                          )}
+                        </form.Field>
                         <Details summary={<span>{t("form.more")}</span>}>
                           <div class="grid gap-4 sm:grid-cols-2">
                             <form.Field name="projectName">{(field) => <TextInput size="md" class="t-code" label={t("field.name")} placeholder={projectNameOf(values().repo)} value={field().state.value} onInput={(event) => field().handleChange(event.currentTarget.value)} />}</form.Field>

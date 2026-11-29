@@ -1,5 +1,5 @@
 import {
-  approvalSubjectDigest, boundedEventValue, BrainError, domainDigest, type Approval, type ApprovalState, type ApprovalSubject, type BrainFile, type Digest, type Effect, type JsonValue, type SnapshotManifest, type ToolOutcome,
+  approvalSubjectDigest, boundedEventValue, BrainError, domainDigest, effectOf, type Approval, type ApprovalState, type ApprovalSubject, type BrainFile, type Digest, type Effect, type JsonValue, type SnapshotManifest, type ToolOutcome,
 } from "@brain/contracts";
 import type { Governor } from "../app";
 import { tx, type Db } from "../db";
@@ -69,8 +69,10 @@ export function assertSameCall(gov: Gov, id: string, call: { tool: string; input
 
 export function openCall(gov: Gov, attempt: AttemptRow, callId: string, call: { tool: string; effect: Effect; input: JsonValue }): string {
   const id = callRowId(attempt, callId);
+  // The record holds the effect the call has, whatever an older snapshot or a report says: recovery reads it.
+  const effect = effectOf(call.tool, call.effect);
   gov.db.prepare("INSERT OR IGNORE INTO tool_calls(id, workspace_id, task_id, attempt_id, tool, effect, input_json, input_digest, created_at_ms) VALUES (?,?,?,?,?,?,?,?,?)")
-    .run(id, attempt.workspace_id, attempt.task_id, attempt.id, call.tool, call.effect, JSON.stringify(call.input), inputDigestOf(call.input), gov.clock.nowMs());
+    .run(id, attempt.workspace_id, attempt.task_id, attempt.id, call.tool, effect, JSON.stringify(call.input), inputDigestOf(call.input), gov.clock.nowMs());
   return id;
 }
 /** Records how a call ended, once. A call that was held is finished later, by the attempt that carries it out. */
@@ -104,7 +106,8 @@ export function authorizeCall(gov: Gov, attempt: AttemptRow, call: { callId: str
     return { rowId, state: approval.state, approvalId: approval.id, subject: JSON.parse(approval.subject_json) as ApprovalSubject, ...(approval.reason ? { reason: approval.reason } : {}) };
   }
   openCall(gov, attempt, call.callId, call);
-  if (call.effect === "read") return { rowId, state: "approved" };
+  const effect = effectOf(call.tool, call.effect);
+  if (effect === "read") return { rowId, state: "approved" };
   const task = taskOf(db, attempt.task_id);
   const manifest = manifestOf(gov, task.snapshot_digest);
   const subject = approvalSubject(manifest, { tool: call.tool, input: call.input, taskId: task.id, snapshotDigest: task.snapshot_digest, patchDigest: call.patchDigest, stateCommit: call.stateCommit, baseCommit: call.baseCommit });
@@ -116,7 +119,7 @@ export function authorizeCall(gov: Gov, attempt: AttemptRow, call: { callId: str
   const standing = !unsure && standingCovers(manifest.approvals[call.tool], call.input, used, today);
   const id = newId("ap");
   db.prepare("INSERT INTO approvals(id, workspace_id, task_id, attempt_id, tool, effect, subject_json, subject_digest, state, standing, expires_at_ms, decided_at_ms, created_at_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
-    .run(id, task.workspace_id, task.id, attempt.id, call.tool, call.effect, JSON.stringify(subject), approvalSubjectDigest(subject as unknown as JsonValue), standing ? "approved" : "pending", standing ? 1 : 0, standing ? null : now + PENDING_FOR_MS, standing ? now : null, now);
+    .run(id, task.workspace_id, task.id, attempt.id, call.tool, effect, JSON.stringify(subject), approvalSubjectDigest(subject as unknown as JsonValue), standing ? "approved" : "pending", standing ? 1 : 0, standing ? null : now + PENDING_FOR_MS, standing ? now : null, now);
   db.prepare("UPDATE tool_calls SET approval_id=? WHERE id=?").run(id, rowId);
   const actor = { kind: "agent" as const, id: attempt.agent, attemptId: attempt.id };
   if (standing) {

@@ -36,6 +36,12 @@ describe("file schemas accept what docs/model.md shows", () => {
     expect(BrainFile.parse({ ...brain, model: [{ name: "main", provider: "anthropic", url: "https://api.anthropic.com", model: "opus" }] }).model[0]).not.toHaveProperty("input_usd_per_mtok");
   });
   it("agent.toml", () => expect(messages(AgentFile, agent)).toEqual([]));
+  it("a project and a tool reach nothing unless they name it; a trust domain is a slug", () => {
+    const { network: _named, ...project } = brain.project[0] as (typeof brain.project)[number];
+    expect([BrainFile.parse({ name: "W", project: [project] }).project[0]?.network, ToolFile.parse({ description: "x", effect: "read" }).network]).toEqual([[], []]);
+    expect(messages(BrainFile, { ...brain, runner_domain: "prod" })).toEqual([]);
+    expect(messages(BrainFile, { ...brain, runner_domain: "Prod EU" })).toHaveLength(1);
+  });
   it("tool.toml, with a script, run by Brain, or a host command", () => {
     expect(messages(ToolFile, tool)).toEqual([]);
     expect(messages(ToolFile, { description: "Adds a note.", effect: "read", runs: "brain" })).toEqual([]);

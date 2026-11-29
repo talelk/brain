@@ -32,6 +32,10 @@
         "read"
       ]
     },
+    "runner_domain": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,62}$"
+    },
     "packs": {
       "default": [],
       "type": "array",
@@ -205,9 +209,7 @@
             "minLength": 1
           },
           "network": {
-            "default": [
-              "*"
-            ],
+            "default": [],
             "type": "array",
             "items": {
               "type": "string"

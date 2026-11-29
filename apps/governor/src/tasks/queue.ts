@@ -1,7 +1,7 @@
-import { BrainError, PRIORITIES, roleAtLeast, type AttemptKind, type Priority, type Queue, type QueueItem, type QueueAction, type QueueRun, type QueueRunner, type Role, type User, type Wait } from "@brain/contracts";
+import { BrainError, PRIORITIES, roleAtLeast, type AttemptKind, type Priority, type Queue, type QueueItem, type QueueAction, type QueueRun, type QueueRunner, type Role, type SnapshotManifest, type User, type Wait } from "@brain/contracts";
 import { accessOf, visibleWorkspaces } from "../access";
 import { listRunners } from "../attempts/runners";
-import { missing } from "../attempts/offer";
+import { missing, placeable } from "../attempts/offer";
 import { unready } from "../attempts/preflight";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
@@ -116,6 +116,17 @@ const SAMPLES = 3;
 
 interface Placed { readonly entry: Entry; readonly wait: Wait; readonly rank: number | null; readonly startsAt: number | null }
 
+/** Why none of the runners that are online can take an attempt, or null when one can: none serves its trust domain, or none that does has what it needs. */
+function runnerWait(gov: Gov, manifest: SnapshotManifest, attempt: AttemptRow, online: ReturnType<typeof listRunners>): Wait | null {
+  if (online.length === 0) return { kind: "no-runner" };
+  const lacks = online.map((runner) => missing(gov, manifest, attempt, placeable(runner)));
+  // The runners of its domain are the ones whose lack is worth telling.
+  const inDomain = lacks.filter((lack) => lack?.what !== "domain");
+  if (inDomain.length === 0) return { kind: "domain", domain: activeManifest(gov, attempt.workspace_id).runner_domain ?? null };
+  const [first] = inDomain;
+  return first && first.what !== "domain" && inDomain.every((lack) => lack !== null) ? { kind: "capability", what: first.what, missing: first.name } : null;
+}
+
 /** The queue as the dispatcher sees it, whoever asks: every attempt that is due, then those given that wait for their next try, each with its wait, rank and estimated start; and the runners. */
 function placed(gov: Gov, later: readonly AttemptRow[] = []): { readonly items: Placed[]; readonly runners: ReturnType<typeof listRunners> } {
   const { db } = gov;
@@ -135,8 +146,7 @@ function placed(gov: Gov, later: readonly AttemptRow[] = []): { readonly items: 
     const blocked = blockOf(gov, entry, at);
     if (blocked?.kind === "paused-workspace" || blocked?.kind === "paused-task" || blocked?.kind === "backoff" || blocked?.kind === "unready") { held.push({ entry, wait: blocked, rank: null, startsAt: null }); continue; }
     const manifest = manifestOf(gov, entry.task.snapshot_digest);
-    const lacks = online.map((runner) => missing(gov, manifest, entry.attempt, { capabilities: new Set(runner.capabilities), engines: new Set(runner.engines) }));
-    const wait: Wait = blocked ?? (online.length === 0 ? { kind: "no-runner" } : lacks.every((what) => what !== null) ? { kind: "capability", what: (lacks[0] as NonNullable<(typeof lacks)[0]>).what, missing: (lacks[0] as NonNullable<(typeof lacks)[0]>).name } : { kind: "slot", ahead });
+    const wait: Wait = blocked ?? runnerWait(gov, manifest, entry.attempt, online) ?? { kind: "slot", ahead };
     let startsAt: number | null = null;
     if (wait.kind === "slot") {
       const sample = durations.get(entry.attempt.kind) ?? [];
@@ -242,7 +252,7 @@ export function queueOf(gov: Gov, user: User, only?: string): Queue {
   }
   const lane = (id: string) => lanes.get(id) ?? { runs: [] as QueueRun[], hidden: 0 };
   const shownRunners: QueueRunner[] = runners.map((runner) => ({
-    id: runner.id, name: runner.name, online: runner.online, slots: runner.slots, freeSlots: runner.freeSlots,
+    id: runner.id, name: runner.name, online: runner.online, domains: runner.domains, slots: runner.slots, freeSlots: runner.freeSlots,
     engines: user.instanceAdmin ? runner.engines : [], capabilities: user.instanceAdmin ? runner.capabilities : [], occupied: lane(runner.id).runs, hiddenOccupied: lane(runner.id).hidden,
   }));
   const paused = [...mine.values()].filter((workspace) => seen(workspace.id) && (activeManifest(gov, workspace.id).limits as { paused?: boolean }).paused === true).map(({ id, slug, name }) => ({ id, slug, name }));

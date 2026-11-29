@@ -9,7 +9,7 @@ export const ENVIRONMENT: readonly EnvGroup[] = [
   {
     title: "pnpm brain", about: "One Brain on one machine (`scripts/brain.ts`). Anything else in its environment reaches the processes it starts as it is.",
     vars: [
-      { name: "BRAIN_HOME", fallback: "~/.local/share/brain", about: "where this Brain lives: data/, store/, run/ and backups/" },
+      { name: "BRAIN_HOME", fallback: "~/.local/share/brain", about: "where this Brain lives: data/, store/, run/ and backups/, and `host-commands.json` when its operator allows host commands" },
       { name: "BRAIN_DATA_DIR", fallback: "<home>/data", about: "the directory Brain keeps its data in (the Governor requires it)" },
       { name: "BRAIN_RUN_DIR", fallback: "<home>/run", about: "pids, logs, the launcher's socket and the runner's folder" },
       { name: "BRAIN_PORT", fallback: "3100", about: "the Governor's port" },
@@ -64,7 +64,8 @@ export const ENVIRONMENT: readonly EnvGroup[] = [
       { name: "BRAIN_LAUNCHER_ATTEMPTS_ROOT", about: "the runner's `<state>/attempts` folder on this host; without it no sandbox starts" },
       { name: "BRAIN_LAUNCHER_SANDBOX_USER", fallback: "the launcher's own", about: "`uid:gid` sandboxes run as: the owner of the attempt folders" },
       { name: "BRAIN_LAUNCHER_EGRESS_GRANTS_DIR", about: "where the egress proxy reads its grants; without it no sandbox gets a network" },
-      { name: "BRAIN_LAUNCHER_HOST_COMMANDS", about: "the operator's host-command file, which limits the host commands offered" },
+      { name: "BRAIN_LAUNCHER_HOST_COMMANDS", about: "the operator's host-command file: the only host commands that exist; without it there is none" },
+      { name: "BRAIN_LAUNCHER_SOCKET_GROUP", about: "a numeric group id that may use the socket and read its token, for a runner of another user; without it both are the launcher's own user's only" },
       { name: "BRAIN_LAUNCHER_IMAGE_DIGESTS", about: "image pins, `name=sha256:...,name=sha256:...`" },
       { name: "BRAIN_LAUNCHER_ENGINE_IDLE_MS", fallback: "90000", about: "how long an engine sandbox may go unspoken to before it is stopped" },
     ],

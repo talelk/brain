@@ -7,7 +7,7 @@ import { parse as parseToml } from "smol-toml";
 import type { Gov } from "../dispatch";
 import { log } from "../log";
 import { httpOver } from "../integrations/pull-request";
-import { readPack, releasedDirOf, releasedVersions, type Files } from "./files";
+import { releasedDirOf, releasedVersions, type Files } from "./files";
 import { readFolderAt } from "./git";
 import { loadWorkspace } from "./load";
 import { packShapeProblems } from "./pack-shape";
@@ -74,15 +74,13 @@ export function checkImported(gov: Gov, files: Files): Omit<PackImport, "commit"
   const manifest = loaded.manifest;
   if (!manifest || problems.length > 0) throw new BrainError("INVALID_WORKSPACE", `${name} is not a valid pack, so nothing was imported`, problems.map((problem) => ({ path: `packs/${name}/${problem.path}`, message: problem.message })));
   const own = <T extends { readonly source: string }>(entries: Readonly<Record<string, T>>): Array<[string, T]> => Object.entries(entries).filter(([, entry]) => entry.source === "workspace");
-  const shipped = (tool: string): Effect | undefined => {
-    const file = ["base", PLATFORM_PACK].map((from) => readPack(gov.packsDir, from)?.get(packPath(`tools/${tool}/tool.toml`))).find((bytes) => bytes !== undefined);
-    return file ? (parseToml(decode(file)) as { effect?: Effect }).effect : undefined;
-  };
+  /** The effect the tool's own file declares, which the manifest may have raised. */
+  const declared = (tool: string): Effect => (parseToml(decode(folder.get(`tools/${tool}/tool.toml`) as Uint8Array)) as { effect: Effect }).effect;
   return {
     name, requires: needed, replaces,
     tools: own(manifest.tools).map(([tool, entry]) => {
-      const standard = entry.runs === "brain" ? shipped(tool) : undefined;
-      return { name: tool, effect: entry.effect, network: [...entry.network], secrets: [...entry.secrets], ...(standard !== undefined && standard !== entry.effect ? { shippedEffect: standard } : {}) };
+      const raised = declared(tool) !== entry.effect;
+      return { name: tool, effect: entry.effect, network: [...entry.network], secrets: [...entry.secrets], ...(raised ? { raisedFrom: declared(tool) } : {}) };
     }),
     agents: own(manifest.agents).map(([agent]) => agent), plays: own(manifest.plays).map(([play]) => play), skills: own(manifest.skills ?? {}).map(([skill]) => skill),
   };

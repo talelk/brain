@@ -3,18 +3,20 @@ import { createStore, unwrap } from "solid-js/store";
 import { Button, Switch, Textarea, TextInput } from "@talelk/newui-atoms";
 import { Select, toast } from "@talelk/newui-molecules";
 import type { AgentFile, InputSpec, PlayFile, Problem, SnapshotManifest, StepSpec, ToolFile } from "@brain/contracts";
+import { EFFECT_FLOOR, EFFECTS, effectOf } from "@brain/contracts/effects";
 import { LIMIT_DEFAULTS } from "@brain/contracts/limits";
 import { ApiFailure, command, useAction, useQuery, type Action } from "../data/api";
 import { usePlace, useSession } from "../data/session";
 import { said } from "../lib/said";
 import { t } from "../i18n";
 import { agentToml, brainOf, brainToml, paths, playToml, toolToml, type Brain, type Model, type Project } from "../lib/files";
-import { EFFECTS, ENGINES, NATIVE_LEVELS, slugify } from "../lib/model";
+import { ENGINES, NATIVE_LEVELS, slugify } from "../lib/model";
 import { onGithub, projectNameOf } from "../lib/repo";
 import { CodeEditor } from "./CodeEditor";
 import { Choice, ListField, NumberField, PickMany, Rows } from "./fields";
 import { Markdown } from "./Markdown";
 import { Details, Failure, PushStatus } from "./bits";
+import { AnyHostBadge, NetworkField } from "./Trust";
 import { ScheduleEditor } from "./Schedule";
 
 /** The forms of the Workspace screen. Each starts from the active snapshot, and saving writes whole files through `file.write`. */
@@ -149,7 +151,10 @@ function InputRows(props: { label: string; rows: readonly InputRow[]; onChange: 
 }
 
 export function ToolForm(props: { name: string; initial: ToolFile; isNew: boolean; readOnly: boolean; onSaved: () => void }): JSX.Element {
-  const [tool, setTool] = createStore<ToolFile>(structuredClone(strip(props.initial)));
+  const start = structuredClone(strip(props.initial));
+  const [tool, setTool] = createStore<ToolFile>({ ...start, effect: effectOf(props.name, start.effect) });
+  /** The least effect Brain gives this tool, whatever is written; none for most tools. */
+  const floor = (): ToolFile["effect"] => effectOf(props.name, "read");
   const [inputs, setInputs] = createSignal(toRows(props.initial.inputs));
   const scripted = (): boolean => tool.runs === undefined && tool.host_command === undefined && tool.mcp === undefined;
   const [script, setScript, scriptError] = useFileText(() => paths.script(props.name), "#!/bin/sh\nset -eu\n\n# The call's input arrives as JSON on standard input; print the result as JSON.\n", props.isNew || !scripted());
@@ -161,7 +166,8 @@ export function ToolForm(props: { name: string; initial: ToolFile; isNew: boolea
       <Group title={t("tool.what")}>
         <Problems items={problemsOf(write, paths.tool(props.name))} />
         <Textarea size="md" label={t("field.description")} description={t("tool.description.help")} rows={4} value={tool.description} onInput={(event) => setTool("description", event.currentTarget.value)} required disabled={props.readOnly} />
-        <Choice label={t("tool.effect")} value={tool.effect} onChange={(value) => setTool("effect", value)} disabled={props.readOnly} options={EFFECTS.map((effect) => ({ value: effect, label: t(`effect.${effect}`), help: t(`effect.${effect}.help`) }))} />
+        <Choice label={t("tool.effect")} value={tool.effect} onChange={(value) => setTool("effect", value)} disabled={props.readOnly} options={EFFECTS.map((effect) => ({ value: effect, label: t(`effect.${effect}`), help: t(`effect.${effect}.help`), disabled: EFFECTS.indexOf(effect) < EFFECTS.indexOf(floor()) }))} />
+        <Show when={Object.hasOwn(EFFECT_FLOOR, props.name)}><p class="t-small text-ink-2">{t("tool.effect.floor", { effect: t(`effect.${floor()}`) })}</p></Show>
         <p class="t-small text-ink-2">{tool.runs === "brain" ? t("tool.runs.brain") : tool.host_command !== undefined ? t("tool.runs.host", { command: tool.host_command }) : tool.mcp ? t("tool.runs.mcp", { tool: tool.mcp.tool, url: tool.mcp.url }) : t("tool.runs.script")}</p>
       </Group>
       {/* An MCP tool's inputs are the server's schema, kept in the file beside it. */}
@@ -178,7 +184,10 @@ export function ToolForm(props: { name: string; initial: ToolFile; isNew: boolea
           </div>
           <Show when={scripted() || tool.mcp !== undefined}>
             <div class="grid gap-4 sm:grid-cols-2">
-              <ListField label={t("tool.network")} description={t("tool.network.help")} value={tool.network} onChange={(value) => setTool("network", value)} disabled={props.readOnly} />
+              {/* An MCP tool reaches its server and nothing else. */}
+              <Show when={tool.mcp === undefined} fallback={<ListField label={t("tool.network")} description={t("tool.network.mcp")} value={tool.network} onChange={(value) => setTool("network", value)} disabled={props.readOnly} />}>
+                <NetworkField label={t("tool.network")} placeholder="api.github.com" value={tool.network} onChange={(value) => setTool("network", value)} disabled={props.readOnly} />
+              </Show>
               <ListField label={t("tool.secrets")} description={t("tool.secrets.help")} value={tool.secrets} onChange={(value) => setTool("secrets", value)} disabled={props.readOnly} />
             </div>
           </Show>
@@ -341,14 +350,15 @@ export function ProjectsForm(props: { snapshot: SnapshotManifest; readOnly: bool
           <div class="flex flex-col gap-4">
             <TextInput size="md" class="t-code" label={t("projects.repo")} placeholder="https://github.com/acme/shop.git" value={project().repo} onInput={(event) => change(typed(project(), event.currentTarget.value))} required disabled={props.readOnly} />
             <Switch label={t("new.repo.write")} description={t("new.repo.write.help")} checked={project().access === "write"} onCheckedChange={(on) => change({ ...project(), access: on ? "write" : "read" })} disabled={props.readOnly} />
-            <Details summary={<span>{t("form.more")} <span class="t-small font-normal text-ink-2">({t("projects.inferred", { name: project().name || "…", branch: project().branch, credential: project().credential ?? t("fields.none") })})</span></span>}>
+            <AnyHostBadge network={project().network} />
+            <Details summary={<span>{t("form.more")} <span class="t-small font-normal text-ink-2">({t("projects.inferred", { name: project().name || "…", branch: project().branch, credential: project().credential ?? t("fields.none") })}; {project().network.length === 0 ? t("projects.network.closed") : project().network.includes("*") ? t("network.any") : t("projects.network.named", { hosts: project().network.join(", ") })})</span></span>}>
               <div class="grid gap-4 sm:grid-cols-2">
                 <TextInput size="md" class="t-code" label={t("field.name")} placeholder={projectNameOf(project().repo)} value={project().name} onInput={(event) => change({ ...project(), name: event.currentTarget.value })} required disabled={props.readOnly} />
                 <TextInput size="md" class="t-code" label={t("projects.branch")} value={project().branch} onInput={(event) => change({ ...project(), branch: event.currentTarget.value })} required disabled={props.readOnly} />
                 <SecretField label={t("projects.credential")} description={t("projects.credential.help")} value={project().credential} onChange={(credential) => change({ ...project(), credential })} disabled={props.readOnly} />
                 <TextInput size="md" class="t-code" label={t("projects.setup")} description={t("projects.setup.help")} placeholder="pnpm install --frozen-lockfile" value={project().setup ?? ""} onInput={(event) => change({ ...project(), setup: event.currentTarget.value || undefined })} disabled={props.readOnly} />
               </div>
-              <ListField label={t("projects.network")} description={t("projects.network.help")} placeholder="registry.npmjs.org" value={project().network} onChange={(network) => change({ ...project(), network })} disabled={props.readOnly} />
+              <NetworkField label={t("projects.network")} placeholder="registry.npmjs.org" value={project().network} onChange={(network) => change({ ...project(), network })} disabled={props.readOnly} />
             </Details>
           </div>
         )}
@@ -382,6 +392,9 @@ export function SettingsForm(props: { snapshot: SnapshotManifest; readOnly: bool
         <Show when={session.user().instanceAdmin}>
           <Choice label={t("settings.platform")} value={brain.platform ?? ""} onChange={(value) => set("platform", value === "" ? undefined : value)} disabled={props.readOnly}
             options={[{ value: "", label: t("new.platform.none"), help: t("new.platform.none.help") }, { value: "read", label: t("new.platform.read"), help: t("new.platform.read.help") }, { value: "admin", label: t("new.platform.admin"), help: t("new.platform.admin.help") }]} />
+        </Show>
+        <Show when={session.user().instanceAdmin} fallback={<Show when={brain.runner_domain}>{(domain) => <p class="t-small text-ink-2">{t("settings.domain.set", { name: domain() })}</p>}</Show>}>
+          <div class="max-w-sm"><TextInput size="md" class="t-code" label={t("settings.domain")} description={t("settings.domain.help")} placeholder="prod" value={brain.runner_domain ?? ""} onInput={(event) => set("runner_domain", event.currentTarget.value.trim() || undefined)} disabled={props.readOnly} /></div>
         </Show>
         <p class="t-small text-ink-2">{t("settings.packs", { packs: brain.packs.join(", ") || t("fields.none") })}</p>
       </Group>

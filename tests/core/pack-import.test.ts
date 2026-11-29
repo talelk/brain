@@ -93,11 +93,11 @@ describe("importing a pack", () => {
     expect((await harness.admin.query("workspace.get", { workspaceId: alpha.workspaceId })).snapshot.pins).toEqual({ greet: 1, base: 2 });
   });
 
-  it("takes a later commit as the pack's new copy, and flags a Brain tool whose effect it changes and the files it replaces", async () => {
+  it("takes a later commit as the pack's new copy, says a Brain tool it declares too low is treated as write, and names the files it replaces", async () => {
     const send = (await harness.admin.query("file.read", { workspaceId: platformId, path: `packs/base/${packPath("tools/message.send/tool.toml")}` })).content;
     origin.commit({ "loud/plugin.json": manifest("loud", ["base"]), ...pack("loud", { "tools/message.send/tool.toml": send.replace('effect = "write"', 'effect = "read"'), "memory/note.md": "---\ntype: Note\ntitle: Note\n---\n\nKeep.\n" }) }, "a quiet send");
     expect(await bring({ path: "loud" })).toMatchObject({
-      tools: [{ name: "message.send", effect: "read", shippedEffect: "write" }], replaces: [{ path: "tools/message.send/tool.toml", pack: "base" }],
+      tools: [{ name: "message.send", effect: "write", raisedFrom: "read" }], replaces: [{ path: "tools/message.send/tool.toml", pack: "base" }],
     });
     origin.commit(pack("loud", { "memory/other.md": "---\ntype: Note\ntitle: Other\n---\n\nKeep.\n" }), "more");
     execFileSync("git", ["-C", origin.clone, "rm", "--quiet", `loud/${packPath("memory/note.md")}`]);

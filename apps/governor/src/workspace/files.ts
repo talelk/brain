@@ -1,4 +1,4 @@
-import { isReserved, isSkillName, isSlug, isToolName, PACK_MANIFEST, packContents, readPackManifest, splitPackRef, PlayFile, parseMemoryTranslationName, pathProblem, type Language, type PackSummary } from "@brain/contracts";
+import { effectOf, isReserved, isSkillName, isSlug, isToolName, PACK_MANIFEST, packContents, readPackManifest, splitPackRef, PlayFile, parseMemoryTranslationName, pathProblem, type Language, type PackSummary } from "@brain/contracts";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { parse as parseToml } from "smol-toml";
@@ -73,7 +73,7 @@ export function summaryOf(name: string, files: Files, shipped: boolean): PackSum
     const kind = classifyPath(path);
     const read = toml(held.get(path));
     if (kind?.kind === "agent" && kind.file === "agent.toml") summary.agents.push({ name: kind.name, description: words(read["description"]) });
-    else if (kind?.kind === "tool" && kind.file === "tool.toml") summary.tools.push({ name: kind.name, description: words(read["description"]), effect: read["effect"] === "write" || read["effect"] === "privileged" ? read["effect"] : "read" });
+    else if (kind?.kind === "tool" && kind.file === "tool.toml") summary.tools.push({ name: kind.name, description: words(read["description"]), effect: effectOf(kind.name, read["effect"] === "write" || read["effect"] === "privileged" ? read["effect"] : "read") });
     else if (kind?.kind === "play") summary.plays.push({ name: kind.name, title: words(read["title"]), description: words(read["description"]), translations: PlayFile.shape.translations.safeParse(read["translations"]).data });
   }
   return summary;

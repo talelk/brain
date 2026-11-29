@@ -16,7 +16,7 @@ Copiez cette entrée une fois pour chaque service de l'hôte, nommez la copie `r
 - Adresse de santé : `<https://... l'adresse que http.check doit appeler>` ; en bonne santé signifie `<statut 200>`
 - Dépend de : `<autres conteneurs ou services externes, chacun avec son adresse de santé>`
 
-L'hôte de chaque adresse de santé doit figurer sous `network` dans la copie de l'outil `http.check` propre à l'espace de travail, sinon la vérification ne peut pas l'atteindre.
+Pour limiter ce que la vérification atteint, inscrivez les hôtes dans la copie de l'outil `http.check` propre à l'espace de travail.
 
 ## État normal
 

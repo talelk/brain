@@ -8,6 +8,8 @@
     "./cron": "./src/cron.ts",
     "./slug": "./src/slug.ts",
     "./limits": "./src/limits.ts",
+    "./effects": "./src/effects.ts",
+    "./launcher": "./src/launcher.ts",
     "./packs": "./src/packs.ts",
     "./engines": "./src/engines.ts",
     "./validate": "./src/validate.ts",

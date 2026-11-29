@@ -5,7 +5,8 @@ import type { EngineChannel } from "./engines/sandboxed";
 
 /** What the runner asks of the trusted launcher. Tests hand in their own. */
 export interface Launcher {
-  health(): Promise<{ docker: boolean; missingImages: string[] }>;
+  /** `hostCommands` are the names the operator's file declares; none when there is no file. */
+  health(): Promise<{ docker: boolean; missingImages: string[]; hostCommands?: readonly string[] }>;
   /** An aborted `signal` makes the launcher stop and remove the run's container. */
   runTool(run: ToolRun, signal?: AbortSignal): Promise<CommandResult>;
   /** Runs one operator-declared host command by name; the launcher alone decides the argv. */
@@ -62,10 +63,11 @@ export class LauncherClient implements Launcher {
     return { exitCode: Number(json["exitCode"]), stdout: String(json["stdout"] ?? ""), stderr: String(json["stderr"] ?? ""), timedOut: json["timedOut"] === true };
   }
 
-  async health(): Promise<{ docker: boolean; missingImages: string[] }> {
+  async health(): Promise<{ docker: boolean; missingImages: string[]; hostCommands: string[] }> {
     const answer = await this.call("GET", "/v1/health", undefined, 10_000);
     if (answer.status !== 200) throw new Error(`launcher health failed ${answer.status}`);
-    return { docker: answer.json["docker"] === true, missingImages: Array.isArray(answer.json["missingImages"]) ? answer.json["missingImages"].map(String) : [] };
+    const commands = Array.isArray(answer.json["hostCommands"]) ? answer.json["hostCommands"] as Array<{ name?: unknown }> : [];
+    return { docker: answer.json["docker"] === true, missingImages: Array.isArray(answer.json["missingImages"]) ? answer.json["missingImages"].map(String) : [], hostCommands: commands.flatMap((command) => (typeof command.name === "string" ? [command.name] : [])) };
   }
 
   async runTool(run: ToolRun, signal?: AbortSignal): Promise<CommandResult> {

@@ -48,6 +48,7 @@ description = "Workforce cost platform"
 timezone = "Africa/Tunis"   # schedules are read in it; UTC when not given
 visibility = "private"      # or "public": see People
 # platform = "admin"      # or "read": only a platform workspace; see The platform workspace
+# runner_domain = "prod"  # optional: only runners enrolled for this trust domain do its work; see Trust domains
 packs = ["base", "software-factory"]   # "base@2" uses release 2 of a pack (see The platform workspace)
 
 [limits]
@@ -84,7 +85,7 @@ branch = "master"
 access = "read"             # "write" (the default) allows pull requests; "read" limits to reading
 credential = "secret:github"
 setup = "pnpm install --frozen-lockfile"
-network = ["registry.npmjs.org"]
+network = ["registry.npmjs.org"]  # the only hosts its sandbox reaches; left out: no network
 
 [github]
 credential = "secret:github"
@@ -160,7 +161,8 @@ An agent has two kinds of tools:
 - **Native tools** are the engine's own: read, search, edit, shell. They run inside the
   task's sandbox, on its working copy. `native = "read"` allows reading and searching only;
   `"none"` turns them off. The sandbox's network is Brain's model gateway and what the
-  workspace's projects name in `network` (any public host when a project leaves it out).
+  workspace's projects name in `network`, and nothing else: with no host named, only the gateway.
+  An agent that runs commands is told in its task which hosts they reach.
 - **Workspace tools** are the files under `tools/` and in packs. An effect that needs a secret
   or an approval (a pull request, a restart, a message) is a workspace tool.
 
@@ -182,9 +184,13 @@ limits.
 
 A tool is one of four kinds: a script (`run.sh`), a tool Brain runs itself (`runs = "brain"`),
 a tool of an MCP server (`[mcp]`) or a **host command** (`host_command = "<name>"`), which runs
-on the runner's host. A host command is `read` or `privileged`, never `write`. Without an
-operator's list of commands the host is open, and `host.run` runs any shell line a person
-approves; with a list, only the commands it names exist.
+on the runner's host. A host command is `read` or `privileged`, never `write`. The only host
+commands that exist are those the host's **operator** lists in the launcher's host-command file
+(`BRAIN_LAUNCHER_HOST_COMMANDS`; `pnpm brain start` reads `host-commands.json` of `BRAIN_HOME`):
+each is a fixed command line whose arguments must match the operator's patterns, and a value is
+never read as shell text (a file that puts one inside a shell's command line is refused). With no
+file there is no host command. Health shows what each runner offers, and an approved call waits
+for a runner that offers its command.
 
 ```toml
 # tools/deploy.restart/tool.toml
@@ -192,7 +198,7 @@ description = "Restarts one named container of this workspace's stack."
 effect = "privileged"       # "read", "write" or "privileged"
 timeout_seconds = 90        # 60 when not written
 needs = ["bash"]            # what the runner must have
-network = ["api.github.com"]  # hosts the sandbox may reach. Left out: any public host ("*"); [] is none
+network = ["api.github.com"]  # the only hosts the sandbox may reach. Left out or []: no network
 secrets = []                # secret names the tool receives
 
 [inputs.container]
@@ -228,10 +234,11 @@ task page says so, the agent that works on the task next is told, and the same c
 needs a person, even where a standing approval would cover it. A call whose runner had not yet
 started it is carried out as approved.
 
-The file's `effect` is what decides, for a tool Brain runs too: a workspace or pack copy of
-`message.send` that says `effect = "read"` sends without an approval. `git.open-pr` and
-`workspace.fix` carry out only what an approval shows, so a copy that says `read` does
-nothing. Who may write that file decides it: an admin, or a pack an admin chose.
+The file's `effect` decides, except below the **floor** of the tools that change something
+outside the task: `git.open-pr`, `message.send` and `workspace.fix` are `write` at least. A file
+that declares one `read` is not refused; Brain treats it as `write`, for tasks already created on
+an older snapshot too, and an import of a pack says so. A file may raise any tool's effect. Who
+may write the file decides the rest: an admin, or a pack an admin chose.
 
 A tool can also be **one tool of an external MCP server**. Its folder names the server and
 the tool, and holds the server's schemas beside it:
@@ -258,9 +265,14 @@ server itself. The tool's structured result is the result; one that only answers
 from a server's list of tools, each `privileged` until an admin lowers it: what a server says
 of its own tools is not trusted.
 
-In a tool's `network` and a project's, `"*"` opens any public host. A pattern such as
-`*.example.com` is accepted in the file but is never granted: a project's pattern is left out,
-and the attempt says which hosts it cannot reach; a tool that names one has its call refused.
+**Nothing is reached that is not named.** A project or a tool with no `network` reaches no host
+(an agent's sandbox still reaches Brain's model gateway). A host is a name, or `name:port`;
+a bare name opens ports 80 and 443. `"*"` is an explicit grant of any public host on those
+ports, which the app marks wherever it shows the project or tool; private and cloud-metadata
+addresses stay closed whatever is granted. A pattern such as `*.example.com` is accepted in the
+file but is never granted: a project's pattern is left out, and the attempt says which hosts it
+cannot reach; a tool that names one has its call refused. The `web.fetch`, `web.render` and
+`http.check` tools Brain ships declare `["*"]`, because reading public addresses is their job.
 
 ### A Play
 
@@ -584,6 +596,22 @@ shows, for each of the two, how many events wait and why the last try failed. A 
 delays only its own workspace. Only an admin writes the webhook, and a healer's fix cannot change
 it.
 
+## Trust domains
+
+A **trust domain** says which runners may do a workspace's work. `runner_domain = "prod"` at the
+top of `brain.toml` names it; only a platform administrator may set, change or remove that line
+(any other write is refused, a fix included). A runner's domains are given when it is enrolled:
+the administrator names them on the token (Health, Add a runner). The runner never reports them,
+nothing it says changes them, and changing them means enrolling it again.
+
+A runner takes a workspace's work only when the two match. A workspace that names a domain is
+served by the runners enrolled for it; a workspace that names none by the runners enrolled with
+none. So a restricted runner takes no other work, and no other runner takes restricted work: work,
+plans, checks, judgements and approved calls alike. The domain is read from the workspace as it is
+now, so a tightening holds for work already queued, while what runs goes on. A held task says why
+in the queue. This decides where work runs; it proves nothing about what a runner did (a receipt
+says that this enrolled runner signed what it sent).
+
 ## The queue
 
 A task that is ready waits in the **queue** until a runner has a free slot. The queue is a
@@ -591,7 +619,7 @@ screen, `/queue` (everything the person sees; an instance admin sees everything)
 `/w/<address>/queue` (one workspace), and it answers three questions at once: what is running
 and on which runner, what waits and in which order, and why each waiting task is not running yet.
 
-- **Runners as lanes.** Each runner shows its slots (used and free), whether it is online, and
+- **Runners as lanes.** Each runner shows its trust domains, its slots (used and free), whether it is online, and
   the attempts that occupy its slots: task, agent, workspace, how long, tokens so far, cost. An
   instance admin also sees its engines and capabilities, here and in Health. A slot held by a workspace the person cannot see is
   shown as busy, without a name.
@@ -603,7 +631,8 @@ and on which runner, what waits and in which order, and why each waiting task is
   can steer sets it; its sub-tasks follow their goal. **Run next** sets `high`, and of two
   `high` tasks the one promoted last goes first.
 - **Why it waits**, in words, one of: a free slot (and how many are ahead); the workspace's
-  `running_tasks` (4 of 4); no runner online; no runner has the engine or capability it needs
+  `running_tasks` (4 of 4); no runner online; no online runner serves its trust domain (see Trust
+  domains); no runner has the engine, capability or host command it needs
   (the missing one is named); the workspace's daily spend cap has no room for the agent's
   `spend_usd`; another task it
   waits for (named); the workspace's queue is paused; the task is paused; the time of the
@@ -730,9 +759,11 @@ when that is not enough. A heal task that waits for a person is stopped when the
 admin workspace's) and does not ask a person about them. The
 healer never edits project code and never retries by itself. `[healing]` in `brain.toml`
 turns this off or caps the heal tasks a workspace starts in a UTC day. `workspace.fix`
-changes only `brain.toml` (not its approvals, GitHub, git remote, Teams, webhook, platform line,
-models or projects),
-`agents/`, `tools/`, `plays/`, `memory/` and `docs/`, and only an admin may approve it.
+changes only `brain.toml`, `agents/`, `tools/`, `plays/`, `memory/` and `docs/`, and only an
+admin may approve it. Of `brain.toml` it never changes what an admin decides in Settings:
+`approvals`, `github`, `git`, `teams`, `webhook`, `platform`, `models`, `projects` (the
+`[[model]]` and `[[project]]` entries), `visibility` and `runner_domain`. So a project's missing
+network host or a broken setup command is a question to a person.
 
 ## When a newer identical task made a waiting one useless
 
@@ -808,8 +839,8 @@ and any workspace may use it.
 **Import** in the admin workspace's Packs tab (the repository's address, the folder, and
 a branch, tag or commit; a secret for a private one). Brain reads it at one commit, holds it to
 what every pack is held to, writes it into `packs/<name>/` and shows what it may do: each tool's
-effect, hosts and secrets, with a Brain tool whose effect differs from the shipped one marked,
-and which files of the packs it requires it replaces.
+effect, hosts (any public host marked) and secrets, with a tool declared lower than Brain
+treats it marked, and which files of the packs it requires it replaces.
 Nothing uses it until it is released like any other pack; where it came from is in the audit
 log. Sharing a pack is pushing the admin workspace's folder to its `[git] remote`. A pack
 moves only between Brains that read the same format: another is refused, not adapted.
@@ -868,7 +899,11 @@ adopted tool includes its `run.sh` and a `test.sh` that proves it. Then the pack
 
 One Governor process (API and web app) with SQLite, a git store that carries work between
 attempts, and one or more runners, each with a launcher that starts its sandboxes. A runner
-executes attempts and runs tools in sandboxes whose only network path is the egress proxy.
+executes attempts and runs tools in sandboxes whose only network path is the egress proxy. Only
+the launcher starts containers and runs host commands. On one person's machine
+(`pnpm brain start`) all of them run as that person and the launcher's socket is theirs alone. On a
+server each may have a user of its own, and then only the launcher is given Docker (the demo is
+deployed so).
 `pnpm brain backup` saves the data while Brain runs, `restore` puts it back, and Health shows the
 last backup. A person's own Claude can drive Brain through its MCP server (`apps/mcp`), signed in
 as that person; approvals, memory decisions, users and secrets are not offered there.

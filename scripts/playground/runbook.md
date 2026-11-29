@@ -3,7 +3,7 @@ type: Runbook
 title: SRE runbook for the demos server
 ---
 
-Rule zero: Brain agents here look at the real server through the `host.*` tools and `http.check`, and reason. They never hold SSH access. A call that changes something (`host.restart`, `host.redeploy`, `host.run`) waits for a person's approval of that exact call; only a restart of a container named in this workspace's standing approval (`brain.toml`) goes without one. A fix no tool can make is run by a person: the agent proposes it with the evidence, the risk and the undo.
+Rule zero: Brain agents here look at the real server through the `host.*` tools and `http.check`, and reason. They never hold SSH access, and only the commands the host's operator listed exist. A call that changes something (`host.restart`, `host.redeploy`) waits for a person's approval of that exact call; only a restart of a container named in this workspace's standing approval (`brain.toml`) goes without one. A fix no tool can make is run by a person: the agent proposes it with the evidence, the risk and the undo.
 
 To make an agent do the looking, start the Play "Triage an incident" with a description of what is wrong; its `sre-operator` agent observes the host.
 

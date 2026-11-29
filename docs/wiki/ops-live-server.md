@@ -9,8 +9,8 @@ The demo is `https://brain.mykeyrus.tn`, on the demos host under `/srv/demos/bra
 |---|---|
 | `src/` | the files of the deployed commit, synced by the deploy (never the working tree) |
 | `data/` | the Governor's data (`brain.db`, `cas/`, `workspaces/`, `released/`, `instance.key`, `audit/`, `store.key`, `store.pub`) |
-| `store/` | the git store's repositories |
-| `run/` | launcher socket, the runner's folder (`run/runner`), its enrolment token (`run/governor`), egress grants |
+| `store/` | the git store's repositories (written by `brain-store`, read by the deploy user) |
+| `run/` | the launcher's socket and token (`run/launcher`), the runner's folder (`run/runner`), its enrolment token (`run/governor`), egress grants |
 | `archive/` | what earlier versions left (`data-<time>/`, `config-<time>/`). Never delete it. |
 | `docker-compose.yml`, `.env`, `runner.env`, `metrics.token` | written by the deploy |
 
@@ -18,6 +18,30 @@ What runs: the container `brain-governor-1` on `127.0.0.1:3100` behind the host'
 `brain-egress-proxy`, and the systemd units `brain-launcher`, `brain-store` (the git store,
 `127.0.0.1:3110`) and `brain-runner` (one runner, engines `pi,claude`, in sandboxes). With `backup.env` on the host: `brain-backup.timer` (nightly, encrypted, to a
 second host) and `brain-restore-test.timer` (monthly).
+
+## Who may do what
+
+Each service is a system user of its own with no login, made by the deploy:
+
+| User | Groups it runs with | Writes | Reads of the others |
+|---|---|---|---|
+| `brain-launcher` | `docker`, `brain` | `run/launcher`, `run/egress-grants` | `run/runner/attempts`; the stacks and certificates the operator lets it read |
+| `brain-runner` | `brain` | `run/runner` | the launcher's socket and token |
+| `brain-store` | none | `store/` | `/etc/brain/store.pub`, the public key root copies there at its start |
+
+Only `brain-launcher` is in the `docker` group, which is as good as root on the host: neither the runner, the git store
+nor anything that breaks into them has Docker. systemd holds all three to no new privileges, a read-only system, hidden
+home folders, a private `/tmp` and writing to the folders above only. The deploy user stays in the `docker` group, to
+deploy. `data/` is open to the deploy user alone, and the Governor's container runs as that user. The egress proxy runs
+as `brain-launcher`'s user. `/etc/brain/host-commands.json` is root's, so no service of Brain can add a command.
+
+Stronger still would be **rootless Docker** for the launcher, which turns the `docker` group from root into one more
+unprivileged user. It is not the default: a sandbox's bind mounts then need user-namespace id mapping, and the host
+commands, which manage the containers of the host's root daemon, would need their own way in. Neither is designed.
+
+To go back to a version where the three ran as the deploy user: deploy that commit, then
+`sudo chown -R <deploy user> /srv/demos/brain/run /srv/demos/brain/store` and restart the three units. Nothing was moved
+(the launcher's record of privileged commands was copied into `run/launcher/`).
 
 ## Deploy
 
@@ -49,7 +73,8 @@ ssh <host> 'cd /srv/demos/brain/src && BRAIN_HOME=/srv/demos/brain pnpm brain au
 Restore on the host: `docker compose stop governor`, then `BRAIN_HOME=/srv/demos/brain pnpm brain restore <file>`
 (it refuses while the Governor answers; the data and the store that were in place are moved to
 `data.before-restore-<time>` and `store.before-restore-<time>`),
-then `docker compose start governor`.
+then `docker compose start governor` and deploy again: the restored `store/` belongs to whoever ran the restore until the
+deploy hands it to `brain-store`.
 
 ## Brain's own metrics
 
@@ -106,7 +131,7 @@ SRC=$BRAIN_HOME/src                            # locally: your checkout
 (cd "$BRAIN_HOME" && docker compose stop governor)   # locally instead: (cd "$SRC" && pnpm brain stop)
 stamp=$(date +%Y%m%d-%H%M%S)
 mkdir -p "$BRAIN_HOME/archive" && mv "$BRAIN_HOME/data" "$BRAIN_HOME/archive/data-$stamp"
-[ -d "$BRAIN_HOME/store" ] && mv "$BRAIN_HOME/store" "$BRAIN_HOME/archive/store-$stamp"
+[ -d "$BRAIN_HOME/store" ] && mv "$BRAIN_HOME/store" "$BRAIN_HOME/archive/store-$stamp"   # on the demo with sudo: brain-store owns it
 # on the demo: run scripts/deploy-demo.sh again from your machine; locally: pnpm brain start
 ```
 
@@ -119,14 +144,18 @@ archived folders back while the Governor is stopped.
 
 - A second runner: create a token on the Health screen, then in a checkout on the other host run
   `pnpm brain runner --governor <address> --token-file <file>`. It keeps its key under `BRAIN_HOME`, so only the
-  first start needs the token. A launcher beside it (`apps/launcher/src/main.ts`, named by `BRAIN_LAUNCHER_SOCKET`)
-  gives it sandboxes. The variables are in [docs/environment.md](../environment.md). On the demo the git store is
+  first start needs the token, and the trust domains given with it on the Health screen. A launcher beside it
+  (`apps/launcher/src/main.ts`, named by `BRAIN_LAUNCHER_SOCKET`) gives it sandboxes. The launcher's socket and token are
+  its own user's only, unless `BRAIN_LAUNCHER_SOCKET_GROUP` names a group for a runner of another user. The variables are in [docs/environment.md](../environment.md). On the demo the git store is
   offered as `127.0.0.1:3110`, which another host cannot reach: a second host can run no attempt on a project until
   `BRAIN_STORE_URL` names an address it can reach.
-- Host commands of the `sre` pack (`host.status`, `host.logs`, `host.disk`, `host.cert-expiry`,
-  `host.backup-status`, `host.restart`, `host.redeploy`, and `host.run`, which runs one shell line) are built into
-  the launcher (`apps/launcher/src/host-commands.ts`) and open. Privileged ones wait for approval. To limit them, write a host-commands file and set `BRAIN_LAUNCHER_HOST_COMMANDS`. The launcher runs them as the deploy user, who
-  is in the `docker` group. `host.redeploy` takes the name of a folder under `/srv/demos` other than `brain`.
+- Host commands: only those of `/etc/brain/host-commands.json` exist, installed by each deploy from
+  `deploy/demo/host-commands.json` (`host.status`, `host.logs`, `host.disk`, `host.cert-expiry`, `host.backup-status`,
+  `host.restart`, `host.redeploy`; a change of the list is a commit). Privileged ones wait for approval, and Health shows
+  what a runner offers. `host.logs` and `host.restart` take a container's name, never one of Brain's own. The launcher
+  runs them as `brain-launcher`: `host.redeploy` (a folder under `/srv/demos` other than `brain`) needs that user to read
+  the stack's compose file and `.env`, and `host.cert-expiry` the certificates; the deploy prints the `setfacl` line for
+  each it cannot read.
 - Engines in sandboxes reach the model gateway at `host.docker.internal:3100`, the Governor's port on
   Docker's bridge address. The last step of the deploy checks that path.
 - The egress proxy asks `1.1.1.1` and `8.8.8.8` (`BRAIN_DEPLOY_PROXY_DNS`), not the host's resolver
@@ -138,7 +167,8 @@ archived folders back while the Governor is stopped.
 ## Locally
 
 `pnpm brain start | stop | status | logs | backup | restore <file> | audit-verify` runs the same stack
-without containers for the Governor; `pnpm brain runner` joins another Brain, `check <folder>` checks a workspace
+without containers for the Governor, all as the one user who started it (the launcher's socket is that user's alone, and
+host commands exist only when `<BRAIN_HOME>/host-commands.json` lists them); `pnpm brain runner` joins another Brain, `check <folder>` checks a workspace
 or pack folder and `mcp-tools <url> --system <name>` writes the tool folders of an MCP server. The environment
 variables are in [docs/environment.md](../environment.md). Tests: `pnpm verify`,
 `pnpm test:browser`. Use `export TMPDIR=$HOME/.cache/tmp` when `/tmp` is full.

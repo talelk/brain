@@ -5,18 +5,22 @@ import { agentToml, brainOf, brainToml, playToml, toolToml } from "../../apps/we
 
 /** Editing in the app writes the file (docs/model.md): what a form saves reads back as what it was given, left alone settings included. */
 describe("a file saved by a form says what the file said", () => {
-  it("brain.toml keeps a project read only and without network, and the checkpoint", () => {
+  it("brain.toml keeps a project read only, what each may reach, the trust domain and the checkpoint", () => {
     const brain = BrainFile.parse({
-      name: "W", limits: { checkpoint: "6h", checkpoint_timeout: "2h" },
-      project: [{ name: "closed", repo: "https://x.test/a.git", access: "read", network: [] }, { name: "open", repo: "https://x.test/b.git" }, { name: "listed", repo: "https://x.test/c.git", network: ["registry.npmjs.org"] }],
+      name: "W", runner_domain: "prod", limits: { checkpoint: "6h", checkpoint_timeout: "2h" },
+      project: [{ name: "closed", repo: "https://x.test/a.git", access: "read" }, { name: "open", repo: "https://x.test/b.git", network: ["*"] }, { name: "listed", repo: "https://x.test/c.git", network: ["registry.npmjs.org"] }],
     });
     const saved = brainToml(brainOf({ ...brain, models: brain.model, projects: brain.project, github: null, teams: null, packs: [] } as never));
     expect(BrainFile.parse(parse(saved))).toEqual(brain);
+    // No network is the default and is not written; a grant of any public host is.
+    expect((parse(saved) as { project: Array<{ network?: string[] }> }).project.map((project) => project.network)).toEqual([undefined, ["*"], ["registry.npmjs.org"]]);
   });
-  it("a tool keeps no network", () => {
+  it("a tool keeps its network: none is left out, a grant is written", () => {
     for (const network of [[], ["*"], ["api.github.com"]]) {
       const tool = ToolFile.parse({ description: "x", effect: "read", network });
-      expect(ToolFile.parse(parse(toolToml(tool)))).toEqual(tool);
+      const saved = toolToml(tool);
+      expect(ToolFile.parse(parse(saved))).toEqual(tool);
+      expect(saved.includes("network")).toBe(network.length > 0);
     }
   });
   it("a Play keeps its checkpoint, what a step requires and its rounds", () => {

@@ -37,6 +37,7 @@ const SAID: readonly (readonly [string, RegExp])[] = [
   ["fromProfile", /^This is done from the Profile page\.?$/u],
   ["needsRole", /^This needs the (?<role>.+) role in the workspace\.?$/u],
   ["needsAdmin", /^This needs an administrator of this Brain\.?$/u],
+  ["trustDomain", /^Only a platform administrator can set, change or remove a workspace's trust domain \(runner_domain in brain\.toml\)\.?$/u],
   ["setupToken", /^The setup token is wrong\.?$/u],
   ["askAdmin", /^Ask an admin of a workspace to add you\.?$/u],
   ["enrol", /^The enrolment token is wrong, used or expired\.?$/u],

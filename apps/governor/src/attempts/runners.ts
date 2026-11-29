@@ -39,12 +39,12 @@ export function runnerOf(gov: Gov, c: Context): string {
   return row.id;
 }
 
-interface RunnerRow { id: string; name: string; state: string; capabilities_json: string; engines_json: string; slots: number; free_slots: number; version: string; last_seen_at_ms: number | null }
+interface RunnerRow { id: string; name: string; state: string; capabilities_json: string; engines_json: string; domains_json: string; slots: number; free_slots: number; version: string; last_seen_at_ms: number | null }
 export function listRunners(gov: Pick<Gov, "db" | "clock">): Runner[] {
   const now = gov.clock.nowMs();
   return (gov.db.prepare("SELECT * FROM runners WHERE state='active' ORDER BY name, id").all() as RunnerRow[]).map((row) => ({
     id: row.id, name: row.name, online: row.last_seen_at_ms !== null && now - row.last_seen_at_ms < ONLINE_FOR_MS, capabilities: JSON.parse(row.capabilities_json) as string[],
-    engines: JSON.parse(row.engines_json) as string[], slots: row.slots, freeSlots: row.free_slots, version: row.version, lastSeenAt: row.last_seen_at_ms,
+    engines: JSON.parse(row.engines_json) as string[], domains: JSON.parse(row.domains_json) as string[], slots: row.slots, freeSlots: row.free_slots, version: row.version, lastSeenAt: row.last_seen_at_ms,
   }));
 }
 
@@ -53,13 +53,14 @@ function report(db: Db, runnerId: string, now: number, reported: { capabilities:
     .run(JSON.stringify(reported.capabilities), JSON.stringify(reported.engines), reported.slots, reported.freeSlots, reported.version, now, runnerId);
 }
 
-/** A new one-use enrolment token; only its keyed digest is kept. */
-function issueToken(gov: Gov, name: string | null, actor: Actor): { token: string; expiresAt: number } {
+/** A new one-use enrolment token; only its keyed digest is kept. The runner that enrols with it serves `domains`, and nothing it reports changes them. */
+function issueToken(gov: Gov, name: string | null, domains: readonly string[], actor: Actor): { token: string; expiresAt: number } {
   const now = gov.clock.nowMs();
   const token = `brt_${randomBytes(32).toString("base64url")}`;
   const expiresAt = now + ENROLL_FOR_MS;
-  gov.db.prepare("INSERT INTO runner_tokens(token_digest, kind, name, created_by, created_at_ms, expires_at_ms) VALUES (?, 'enroll', ?, ?, ?, ?)").run(digestOf(gov, "enroll", token), name, actor.id, now, expiresAt);
-  append(gov.db, { type: "runner.tokenIssued", subject: "runner:new", payload: { name, expiresAt }, actor });
+  const served = [...new Set(domains)].sort();
+  gov.db.prepare("INSERT INTO runner_tokens(token_digest, kind, name, domains_json, created_by, created_at_ms, expires_at_ms) VALUES (?, 'enroll', ?, ?, ?, ?, ?)").run(digestOf(gov, "enroll", token), name, JSON.stringify(served), actor.id, now, expiresAt);
+  append(gov.db, { type: "runner.tokenIssued", subject: "runner:new", payload: { name, expiresAt, domains: served }, actor });
   return { token, expiresAt };
 }
 
@@ -69,7 +70,7 @@ function issueToken(gov: Gov, name: string | null, actor: Actor): { token: strin
  */
 export function offerLocalRunnerToken(gov: Gov, path: string): void {
   if (gov.db.prepare("SELECT 1 FROM runners WHERE state='active'").get()) return;
-  const { token } = tx(gov.db, () => issueToken(gov, "local", SYSTEM));
+  const { token } = tx(gov.db, () => issueToken(gov, "local", [], SYSTEM));
   rmSync(path, { force: true });
   writeFileSync(path, `${token}\n`, { mode: 0o600, flag: "wx" });
 }
@@ -78,7 +79,7 @@ export function registerRunners({ gov, app }: Governor): void {
   const { db, registry } = gov;
 
   // The token is shown once: a repeated command is refused instead of answered from a stored copy.
-  registry.command("runner.token", { secretOutput: true, run: (ctx, input) => issueToken(gov, input.name ?? null, ctx.actor) });
+  registry.command("runner.token", { secretOutput: true, run: (ctx, input) => issueToken(gov, input.name ?? null, input.domains, ctx.actor) });
   registry.command("runner.remove", (ctx, input) => {
     if (db.prepare("UPDATE runners SET state='removed', removed_at_ms=? WHERE id=? AND state='active'").run(ctx.now(), input.runnerId).changes === 0) throw new BrainError("NOT_FOUND", "Runner not found");
     db.prepare("DELETE FROM runner_tokens WHERE runner_id=? AND kind='session'").run(input.runnerId);
@@ -96,12 +97,12 @@ export function registerRunners({ gov, app }: Governor): void {
     if (!ed25519) throw new BrainError("INVALID_INPUT", "The runner's public key must be an ed25519 key in PEM");
     return c.json(tx(db, (): EnrollResponse => {
       const now = gov.clock.nowMs();
-      const used = db.prepare("UPDATE runner_tokens SET used_at_ms=? WHERE token_digest=? AND kind='enroll' AND used_at_ms IS NULL AND expires_at_ms>?").run(now, digestOf(gov, "enroll", input.token), now);
-      if (used.changes === 0) throw new BrainError("FORBIDDEN", "The enrolment token is wrong, used or expired");
+      const used = db.prepare("UPDATE runner_tokens SET used_at_ms=? WHERE token_digest=? AND kind='enroll' AND used_at_ms IS NULL AND expires_at_ms>? RETURNING domains_json AS domains").get(now, digestOf(gov, "enroll", input.token), now) as { domains: string } | undefined;
+      if (!used) throw new BrainError("FORBIDDEN", "The enrolment token is wrong, used or expired");
       const runnerId = newId("r");
-      db.prepare("INSERT INTO runners(id, name, public_key_pem, created_at_ms) VALUES (?,?,?,?)").run(runnerId, input.name, input.publicKeyPem, now);
+      db.prepare("INSERT INTO runners(id, name, public_key_pem, domains_json, created_at_ms) VALUES (?,?,?,?,?)").run(runnerId, input.name, input.publicKeyPem, used.domains, now);
       db.prepare("UPDATE runner_tokens SET runner_id=? WHERE token_digest=?").run(runnerId, digestOf(gov, "enroll", input.token));
-      append(db, { type: RUNNER_ENROLLED_EVENT, subject: `runner:${runnerId}`, payload: { runnerId, name: input.name, publicKeyPem: input.publicKeyPem }, actor: { kind: "runner", id: runnerId } });
+      append(db, { type: RUNNER_ENROLLED_EVENT, subject: `runner:${runnerId}`, payload: { runnerId, name: input.name, publicKeyPem: input.publicKeyPem, domains: JSON.parse(used.domains) as string[] }, actor: { kind: "runner", id: runnerId } });
       return { runnerId };
     }));
   });
