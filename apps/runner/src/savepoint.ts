@@ -76,7 +76,7 @@ export class SavePoints {
     return turn;
   }
 
-  /** The engine said where its session is; after a compaction the new, shorter conversation is saved at once. */
+  /** The engine said where its session is; after a compaction the conversation as compacted is saved at once. */
   session(file: string, compacted: boolean): void {
     this.sessionFile = file;
     if (compacted) void this.keep();

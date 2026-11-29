@@ -26,6 +26,7 @@ type PiSession = {
 
 type SessionEvent = {
   type: string; errorMessage?: string; toolCallId?: string; toolName?: string; args?: unknown; isError?: boolean; aborted?: boolean;
+  /** What a tool answered, or what a compaction made: a compaction that failed has none. */
   result?: { content?: Array<{ type: string; text?: string }> } | string;
   message?: { role?: string; stopReason?: string; errorMessage?: string; content?: Array<{ type: string; text?: string }> };
 };
@@ -123,7 +124,8 @@ export class PiEngine implements EngineAdapter {
   private reopen(spec: EngineSessionSpec, open: () => PiSessionFile): PiSessionFile | undefined {
     try {
       const session = open();
-      if (!(session.buildSessionContext().messages as Array<{ role?: string }>).some((message) => message.role === "user")) throw new Error("it holds no conversation");
+      // A compacted conversation may hold its task only in the summary, which Pi keeps under a role of its own.
+      if (!(session.buildSessionContext().messages as Array<{ role?: string }>).some((message) => message.role === "user" || message.role === "compactionSummary")) throw new Error("it holds no conversation");
       answerOpenCalls(session, spec.resume?.calls ?? []);
       return session;
     } catch (error) {
@@ -190,7 +192,7 @@ export class PiEngine implements EngineAdapter {
     const named = file ? relative(spec.stateDir, file) : undefined;
     if (named) this.push({ kind: "session", file: named });
     opened.subscribe((event) => {
-      if (event.type === "compaction_end" && event.aborted !== true && named) this.push({ kind: "session", file: named, compacted: true });
+      if (event.type === "compaction_end" && event.result !== undefined && named) this.push({ kind: "session", file: named, compacted: true });
       this.observe(event, spec);
     });
     return opened;

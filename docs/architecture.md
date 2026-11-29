@@ -555,7 +555,8 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   `calls`; one with no record is an interrupted command to check, or a call that never reached Brain), and prompts with the
   note: that it was reopened from where it was last saved, what the working copy holds, the findings, the results it waited for, the
   shared notes, the answers and the handoff. A session that cannot
-  be opened or holds no conversation starts a new one from the whole task, and says so. Pi's totals count the whole
+  be opened or holds no conversation starts a new one from the whole task, and says so (a compacted session reopens as its
+  summary and the turns Pi kept; a compaction that failed is not reported as one). Pi's totals count the whole
   conversation, so the same attempt reports its total, and another attempt (`subtractUsage`) subtracts what the session
   held when it was opened. The fixture's session file lists the commands it finished, and it runs none of them again.
 - **Workspace tools** with `run.sh`: the runner fetches the files by digest, validates
@@ -873,6 +874,10 @@ the handoffs between them, read from the Plays' steps and the recent tasks the w
   older snapshot too), trust-domain placement and its guard, and what a fix never changes.
 - `tests/runner`: the runner on its own (engines, working copies and the git store, tool calls and approval waits, the MCP
   tool client, outage and caches, the launcher's host-command file and socket permissions), and `brain check` with every shipped pack tool's `test.sh`.
+  `engine-container.test.ts` resumes a Pi session across two real engine containers of the launcher's shape (on the host's
+  network instead of the egress proxy). It needs Docker and the engine image, so it is skipped unless
+  `BRAIN_TEST_ENGINE_IMAGE` names one, built under a test tag: `docker build -f deploy/engine-sandbox.Dockerfile -t
+  brain-sandbox-engine-test .`; run it when the engine image, Pi or the container's shape changes.
 - `tests/unit/live.test.ts`: the shaping of Live (stage counts, flow widths, the feed built from tasks and grouped so equal events become one line with a count, activity buckets, token samples, goals that just finished).
 - `tests/browser/new-workspace.test.ts`: a workspace with no model, its own or the admin workspace's, says so beside the goal box (a link scrolls to Connect a model) until one is connected.
 - `tests/unit/village.test.ts`: the village of Live (a lot per workspace and one plaza, a castle for a platform workspace, a walk from the plaza to every door, a running attempt placed at its door on the first read and walked in afterwards, positions kept across reads, an ending played before leaving, wanderers kept in their yard).

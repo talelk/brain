@@ -34,7 +34,7 @@ interface EngineSandboxShape {
 }
 
 /** The `docker run` argv of an engine sandbox: nothing in it comes from the caller except the values named in the shape. */
-function engineSandboxArgs(shape: EngineSandboxShape): string[] {
+export function engineSandboxArgs(shape: EngineSandboxShape): string[] {
   const work = shape.work === "none" ? [] : ["-v", `${join(shape.attemptDirectory, "work")}:/work:${shape.work}`];
   return ["run", "-i", "--rm", "--name", shape.name, ...shape.network,
     ...hardening(shape.cpuMillicores, shape.memoryMb, ENGINE_PIDS_LIMIT, shape.user, 256),

@@ -1,47 +1,16 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import type { NativeLevel, ResumeCall } from "@brain/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { PiEngine } from "../../apps/runner/src/engines/pi";
 import type { EngineEvent, EngineSessionSpec } from "../../apps/runner/src/engines/port";
 import { bareRepository, tempDir } from "./git-repo";
+import { gateway, type Seen, servers, type Step, textOf } from "./model-gateway";
 import { runnerWorld } from "./world";
 
-/**
- * The Pi adapter against the real Pi library and a scripted model gateway on loopback (OpenAI-compatible chat completions, streamed).
- * No model is involved: the gateway answers each request with the next step of the script, a tool call or the final text.
- */
-type Step = { tool: string; args: Record<string, unknown> } | { text: string };
-interface Message { role: string; content?: unknown; tool_call_id?: string }
-interface Seen { authorization: string | undefined; model: unknown; tools: string[]; path: string; messages: Message[] }
-
-const servers: Server[] = [];
-afterEach(() => { for (const server of servers.splice(0)) server.close(); });
-
-async function gateway(steps: Step[]): Promise<{ baseUrl: string; seen: Seen[] }> {
-  const seen: Seen[] = [];
-  const server = createServer((request, response) => {
-    let raw = "";
-    request.on("data", (chunk: Buffer) => { raw += chunk.toString("utf8"); });
-    request.on("end", () => {
-      const body = JSON.parse(raw || "{}") as { model?: unknown; tools?: Array<{ function?: { name?: string } }>; messages?: Message[] };
-      const step = steps[seen.length] ?? { text: "nothing left in the script" };
-      seen.push({ authorization: request.headers.authorization, model: body.model, tools: (body.tools ?? []).map((tool) => tool.function?.name ?? ""), path: request.url ?? "", messages: body.messages ?? [] });
-      const chunk = (choices: unknown[], extra: Record<string, unknown> = {}) => `data: ${JSON.stringify({ id: `c${seen.length}`, object: "chat.completion.chunk", created: 1, model: "main", choices, ...extra })}\n\n`;
-      const delta = "tool" in step
-        ? { role: "assistant", content: null, tool_calls: [{ index: 0, id: `call_${seen.length}`, type: "function", function: { name: step.tool, arguments: JSON.stringify(step.args) } }] }
-        : { role: "assistant", content: step.text };
-      response.writeHead(200, { "content-type": "text/event-stream" });
-      response.end(chunk([{ index: 0, delta, finish_reason: null }]) + chunk([{ index: 0, delta: {}, finish_reason: "tool" in step ? "tool_calls" : "stop" }]) + chunk([], { usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 } }) + "data: [DONE]\n\n");
-    });
-  });
-  servers.push(server);
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  return { baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, seen };
-}
-
+/** The Pi adapter against the real Pi library and a scripted model gateway on loopback. */
 async function run(native: NativeLevel, steps: Step[], limits: Partial<EngineSessionSpec["limits"]> = {}, commandEnv?: Record<string, string>): Promise<{ events: EngineEvent[]; seen: Seen[]; workDir: string; requests: Array<[string, unknown]> }> {
   const { baseUrl, seen } = await gateway(steps);
   const workDir = tempDir("pi-work");
@@ -123,8 +92,6 @@ describe("the Pi adapter", () => {
     expect(ran.seen.length).toBeLessThanOrEqual(5);
   });
 });
-
-const textOf = (message: Message | undefined): string => (typeof message?.content === "string" ? message.content : ((message?.content ?? []) as Array<{ text?: string }>).map((part) => part.text ?? "").join(""));
 
 describe("a Pi session that is reopened", () => {
   const note = { name: "task.note", description: "Writes a note on the shared board.", inputSchema: { type: "object", properties: { text: { type: "string" } } }, effect: "write" as const };
@@ -215,23 +182,13 @@ describe("a Pi session that is reopened", () => {
 
 describe("a Pi attempt that is lost", () => {
   it("goes on in the same conversation on another runner, from the save point the first one reported", async () => {
-    const first = await gateway([{ tool: "task_note", args: { text: "looked" } }]);
+    // The second request to the model is refused, with nothing left to try: the attempt ends there.
+    const first = await gateway([{ tool: "task_note", args: { text: "looked" } }, { fail: "the model went away" }]);
     const tool = { name: "task.note", description: "Writes a note.", effect: "write" as const, runs: "brain" as const, inputSchema: { type: "object", properties: { text: { type: "string" } } } };
     const model = (gatewayUrl: string) => ({ gatewayUrl, routes: [{ provider: "openai-compatible" as const, route: "main", contextTokens: 200_000, compactAt: 0.7 }] });
     const offered = (world: Awaited<ReturnType<typeof runnerWorld>>, baseUrl: string) => ({ agent: { engines: ["pi"] }, tools: [world.gov.tool("task.note", tool)], model: model(baseUrl) });
     const lost = await runnerWorld({ engines: ["pi"] });
-    // The second request to the model fails, with nothing left to try: the attempt ends there.
-    const failing = createServer((request, response) => {
-      let raw = "";
-      request.on("data", (chunk: Buffer) => { raw += chunk.toString("utf8"); });
-      request.on("end", () => {
-        if (raw.includes('"role":"tool"')) { response.writeHead(400, { "content-type": "application/json" }); response.end('{"error":{"message":"the model went away"}}'); return; }
-        void fetch(`${first.baseUrl}/chat/completions`, { method: "POST", body: raw }).then(async (answer) => { response.writeHead(200, { "content-type": "text/event-stream" }); response.end(await answer.text()); });
-      });
-    });
-    servers.push(failing);
-    await new Promise<void>((resolve) => failing.listen(0, "127.0.0.1", resolve));
-    const offer = lost.gov.offer(offered(lost, `http://127.0.0.1:${(failing.address() as AddressInfo).port}/v1`));
+    const offer = lost.gov.offer(offered(lost, first.baseUrl));
     await lost.runner.runOnce();
     expect(lost.gov.completions.get(offer.attemptId)).toMatchObject({ outcome: "failed" });
     const point = lost.gov.eventsOf(offer.attemptId, "savepoint").at(-1)!;
@@ -257,6 +214,101 @@ describe("a Pi attempt that is lost", () => {
     expect(next.gov.brainCalls).toEqual([]);
   });
 });
+/**
+ * A gateway for a session long enough to be compacted: Pi's own requests for a summary are told apart and answered, every other request
+ * takes the next step. A step's `context` is how many tokens the gateway says the conversation holds.
+ */
+async function compactingGateway(steps: Array<{ say?: string; note?: string; context?: number; fail?: () => Promise<void> }>, summary: string | undefined): Promise<{ baseUrl: string; summaries: () => number }> {
+  let taken = 0;
+  let summaries = 0;
+  const server = createServer((request, response) => {
+    let raw = "";
+    request.on("data", (chunk: Buffer) => { raw += chunk.toString("utf8"); });
+    request.on("end", () => {
+      const refuse = (): void => { response.writeHead(400, { "content-type": "application/json" }); response.end('{"error":{"message":"the model went away"}}'); };
+      const reply = (delta: object, reason: string, context: number): void => {
+        const chunk = (choices: unknown[], extra: Record<string, unknown> = {}) => `data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: "main", choices, ...extra })}\n\n`;
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.end(chunk([{ index: 0, delta, finish_reason: null }]) + chunk([{ index: 0, delta: {}, finish_reason: reason }]) + chunk([], { usage: { prompt_tokens: context, completion_tokens: 20, total_tokens: context + 20 } }) + "data: [DONE]\n\n");
+      };
+      if (raw.includes("You are a context summarization assistant")) {
+        summaries += 1;
+        if (summary === undefined) refuse(); else reply({ role: "assistant", content: summary }, "stop", 100);
+        return;
+      }
+      const step = steps[taken++] ?? { say: "Done." };
+      if (step.fail) { void step.fail().then(refuse); return; }
+      if (step.note === undefined) { reply({ role: "assistant", content: step.say }, "stop", step.context ?? 100); return; }
+      reply({ role: "assistant", content: step.say ?? null, tool_calls: [{ index: 0, id: `call_${taken}`, type: "function", function: { name: "task_note", arguments: JSON.stringify({ text: step.note }) } }] }, "tool_calls", step.context ?? 100);
+    });
+  });
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return { baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, summaries: () => summaries };
+}
+
+describe("a Pi session that is compacted", () => {
+  const tool = { name: "task.note", description: "Writes a note.", effect: "read" as const, runs: "brain" as const, inputSchema: { type: "object", properties: { text: { type: "string" } } } };
+  // A window of 20,000 tokens: Pi compacts once the conversation passes 14,000 and keeps about the last 2,000.
+  const model = (gatewayUrl: string) => ({ gatewayUrl, routes: [{ provider: "openai-compatible" as const, route: "main", contextTokens: 20_000, compactAt: 0.7 }] });
+  const long = (marker: string, chars: number): string => `${marker} ${"word ".repeat(chars / 5)}`;
+  const steps = [{ say: long("EARLY-NARRATION", 4_000), note: "one" }, { say: long("LATER-NARRATION", 10_000), note: "two" }, { note: "three", context: 15_000 }];
+
+  it("is saved at once, and reopens on another runner with the summary in place of what it dropped", async () => {
+    const lost = await runnerWorld({ engines: ["pi"] });
+    const compactions = (): Array<{ session: { digest: string; bytes: number } }> => lost.gov.eventsOf("attempt-1", "savepoint")
+      .filter((point) => point.session !== undefined && new TextDecoder().decode(lost.gov.blobs.get(point.session.digest)).includes('"type":"compaction"')) as never;
+    // The request after the compaction is held until the save point it caused has arrived, and then fails: no turn has ended since,
+    // no call had an effect and the session has not failed yet, so nothing else could have taken it.
+    let savedWhileRunning = 0;
+    const waitThenFail = async (): Promise<void> => {
+      for (let tries = 0; tries < 200 && compactions().length === 0; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 25); });
+      savedWhileRunning = compactions().length;
+    };
+    const first = await compactingGateway([...steps, { fail: waitThenFail }], "SUMMARY-MARKER: two notes were written.");
+    const offer = lost.gov.offer({ agent: { engines: ["pi"] }, tools: [lost.gov.tool("task.note", tool)], model: model(first.baseUrl), task: { goal: "FIRST-TASK-TEXT" } });
+    expect(offer.attemptId).toBe("attempt-1");
+    await lost.runner.runOnce();
+    expect(first.summaries()).toBeGreaterThan(0);
+    expect(savedWhileRunning).toBe(1);
+    expect(lost.gov.brainCalls).toHaveLength(3);
+    const point = lost.gov.eventsOf(offer.attemptId, "savepoint").at(-1)!;
+
+    const second = await gateway([{ text: "Finished." }]);
+    const next = await runnerWorld({ engines: ["pi"] });
+    for (const [digest, bytes] of lost.gov.blobs) next.gov.blobs.set(digest, bytes);
+    const again = next.gov.offer({
+      agent: { engines: ["pi"] }, tools: [next.gov.tool("task.note", tool)], model: model(second.baseUrl), task: { goal: "FIRST-TASK-TEXT" },
+      resume: { from: offer.attemptId, seq: 1, at: 0, engine: "pi", engineVersion: point.engineVersion!, session: point.session!, outputs: point.outputs!, usage: point.usage, handoff: "three notes were written", calls: [] },
+    });
+    await next.runner.runOnce();
+    expect(next.gov.completions.get(again.attemptId)).toMatchObject({ outcome: "succeeded", result: "Finished." });
+    expect(next.gov.eventsOf(again.attemptId, "text").map((event) => event.text).join("\n")).not.toContain("could not be reopened");
+    const sent = second.seen[0]!.messages.map(textOf);
+    expect(sent[1]).toContain("SUMMARY-MARKER");
+    expect(sent.join("\n")).toContain("LATER-NARRATION");
+    expect(sent.join("\n")).not.toContain("EARLY-NARRATION");
+    expect(sent.at(-1)).toContain("This session was reopened from where it was last saved");
+    expect(next.gov.brainCalls).toEqual([]);
+  });
+
+  it("reports no compaction when the summary could not be written", async () => {
+    const failing = await compactingGateway(steps, undefined);
+    const dir = tempDir("pi-state");
+    const engine = new PiEngine();
+    const signal = new AbortController().signal;
+    const events: EngineEvent[] = [];
+    await engine.start({
+      attemptId: "a1", instructions: "You are a test agent.", task: "Do the scripted work.", model: { baseUrl: failing.baseUrl, token: "attempt-token", name: "main", contextTokens: 20_000, compactAt: 0.7 }, native: "none", outDir: dir, stateDir: dir,
+      tools: [tool], limits: { timeoutMs: 60_000, maxTokens: 100_000, maxMicroUsd: 0, maxTurns: 20 },
+    }, signal);
+    for await (const event of engine.events(signal)) { events.push(event); if (event.kind === "tool.request") await engine.toolResult(event.callId, '{"id":"note-1"}'); }
+    await engine.dispose();
+    expect(failing.summaries()).toBeGreaterThan(0);
+    expect(events.filter((event) => event.kind === "session")).toEqual([{ kind: "session", file: expect.any(String) as string }]);
+  });
+});
+
 describe("a Pi attempt that goes on in a new session", () => {
   it("is sent the task, what the working copy already changed and the record, on the files another engine left", async () => {
     const origin = bareRepository({ "a.txt": "a\n" });
