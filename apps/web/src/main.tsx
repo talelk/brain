@@ -9,10 +9,9 @@ import "./index.css";
 
 /** A page's code that is gone (the app was deployed again while this tab was open): load the new app once. */
 window.addEventListener("vite:preloadError", () => { try { if (sessionStorage.getItem("brain.reloaded") === "1") return; sessionStorage.setItem("brain.reloaded", "1"); } catch { /* reload anyway */ } location.reload(); });
-/** Where menus and dialogs are drawn: a named region of the page, so a screen reader finds what opened. */
+/** Where menus and dialogs are drawn: a named section of the page, so a screen reader finds what opened, and a dialog's header stays its own. */
 function layers(): HTMLElement {
-  const element = document.body.appendChild(document.createElement("div"));
-  element.setAttribute("role", "region");
+  const element = document.body.appendChild(document.createElement("section"));
   createRoot(() => createRenderEffect(() => element.setAttribute("aria-label", t("shell.layers"))));
   return element;
 }
