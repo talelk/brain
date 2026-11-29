@@ -2,6 +2,7 @@ import { appendFileSync, linkSync, mkdirSync, symlinkSync, writeFileSync } from 
 import { join } from "node:path";
 import { MAX_SESSION_BYTES, sha256Digest, type AttemptEventBody, type Resume, type SavedOutputs } from "@brain/contracts";
 import { describe, expect, it } from "vitest";
+import { GovernorError } from "../../apps/runner/src/governor-client";
 import { SavePoints, type SavePointDeps } from "../../apps/runner/src/savepoint";
 import { collectOutputs } from "../../apps/runner/src/working-copy";
 import { bareRepository, tempDir } from "./git-repo";
@@ -131,6 +132,26 @@ describe("a save point", () => {
     w.save.session("pi/sessions/s.jsonl", true);
     await w.save.settled();
     expect(w.points()).toHaveLength(3);
+  });
+
+  it("leaves the session out when the goal has no storage left for it, saying so once, and fails when the files of /out find none", async () => {
+    let full: (name: string) => boolean = (name) => name === "session.jsonl";
+    const refusal = new GovernorError("upload", 409, "STORAGE_LIMIT", "The goal has no storage left for this file");
+    const uploads: string[] = [];
+    const w = world({ client: { uploadArtifact: (_attempt, upload, bytes) => { uploads.push(upload.name); return full(upload.name) ? Promise.reject(refusal) : Promise.resolve({ digest: sha256Digest(bytes), bytes: bytes.length }); } } });
+    writeFileSync(w.session, header);
+    w.save.session("pi/sessions/s.jsonl", false);
+    await w.save.take();
+    writeFileSync(join(w.outDir, "a.txt"), "a");
+    await w.save.take();
+    expect(w.points().map((point) => [point.session, point.outputs !== undefined])).toEqual([[undefined, true], [undefined, true]]);
+    // The session is not offered again, and the agent's record says why once.
+    expect(uploads.filter((name) => name === "session.jsonl")).toHaveLength(1);
+    expect(w.events.filter((event) => event.kind === "text" && event.text.includes("goes on from the record"))).toHaveLength(1);
+    full = (name) => name.startsWith("out/");
+    writeFileSync(join(w.outDir, "b.txt"), "b");
+    await expect(w.save.take()).rejects.toBe(refusal);
+    expect(w.points()).toHaveLength(2);
   });
 
   it("leaves out a session larger than 16 MiB, and says so once", async () => {

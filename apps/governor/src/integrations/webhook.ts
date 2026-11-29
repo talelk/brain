@@ -1,4 +1,4 @@
-import { hmacSha256Hex, secretName } from "@brain/contracts";
+import { hmacSha256Hex, secretName, type GoalProgress } from "@brain/contracts";
 import type { Gov } from "../dispatch";
 import { readSecret } from "../trust/secrets";
 
@@ -14,7 +14,7 @@ export interface Happened {
   readonly workspaceId: string;
   readonly workspaceSlug: string;
   readonly taskId: string;
-  readonly data: { readonly title: string; readonly goal: boolean; readonly need?: string; readonly url: string };
+  readonly data: { readonly title: string; readonly goal: boolean; readonly need?: string; readonly progress?: GoalProgress; readonly url: string };
 }
 
 /** Sends one event once; the reason when the receiver did not take it. */

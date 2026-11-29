@@ -1,6 +1,7 @@
 import type { AttemptFailure, AttemptUsage, LimitHit } from "@brain/contracts";
 import type { Gov } from "../dispatch";
 import { agentRemainder, goalOf, roundUse } from "../tasks/budget";
+import { storageOf } from "../tasks/storage";
 import { payloadOf, taskOf, type AttemptRow } from "../tasks/store";
 import { capOf, COST, spentBesides } from "../trust/usage";
 import { activeManifest, manifestOf } from "../workspace/store";
@@ -11,6 +12,11 @@ const NEAR = { tokens: 0.9, microUsd: 0.98, activeMs: 0.9 } as const;
 /** What stopped an attempt that failed: the limit, its value and what was used (docs/model.md, Limits), with the cause `budget` for one that waits for room. A failure no limit explains is returned as it came. */
 export function withLimit(gov: Gov, attempt: AttemptRow, failure: AttemptFailure, reported: AttemptUsage): AttemptFailure {
   if (failure.reason === "stopped") return failure;
+  // A file the goal had no storage for ended it: the limit is the goal's storage, said in bytes.
+  if (failure.limit?.name === "storage") {
+    const { bytes, limitBytes } = storageOf(gov, taskOf(gov.db, taskOf(gov.db, attempt.task_id).root_id));
+    return { ...failure, limit: { name: "storage", value: limitBytes ?? 0, used: bytes } };
+  }
   // A daily cap that is used up explains a refused call however the engine took the refusal: the work waits for room (docs/model.md, "Recovering from a failure").
   const active = activeManifest(gov, attempt.workspace_id);
   const cap = capOf(active);

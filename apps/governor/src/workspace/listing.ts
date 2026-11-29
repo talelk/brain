@@ -10,17 +10,18 @@ const RESULTS = "results";
 interface Kept { readonly path: string; readonly digest: string; readonly bytes: number; readonly title: string; readonly atMs: number }
 
 /**
- * What tasks kept (docs/model.md, "A workspace folder"): the files an attempt saved in `/out` as `out/<task>/<name>`, and the diff of the changes
- * it made to a project as `work/<task>/changes.patch`. The newest of two with the same path wins.
+ * What tasks kept (docs/model.md, "A workspace folder"): the files an attempt saved in `/out` as `out/<task>/<name>`, the proof of a goal that
+ * ended as `out/<goal>/proof.md` and `proof.json`, and the diff of the changes it made to a project as `work/<task>/changes.patch`. The newest
+ * of two with the same path wins.
  */
 function keptBy(gov: Gov, workspaceId: string): Kept[] {
   const rows = gov.db.prepare(
     `SELECT l.digest, l.name, l.kind, l.task_id AS taskId, l.created_at_ms AS atMs, a.bytes, t.title FROM artifact_links l JOIN artifacts a ON a.digest=l.digest JOIN tasks t ON t.id=l.task_id
-     WHERE l.workspace_id=? AND l.kind IN ('output','patch') ORDER BY l.created_at_ms DESC, l.id DESC LIMIT 1000`,
+     WHERE l.workspace_id=? AND l.kind IN ('output','patch','proof') ORDER BY l.created_at_ms DESC, l.id DESC LIMIT 1000`,
   ).all(workspaceId) as Array<{ digest: string; name: string; kind: string; taskId: string; atMs: number; bytes: number; title: string }>;
   const seen = new Map<string, Kept>();
   for (const row of rows) {
-    const path = row.kind === "output" ? `out/${row.taskId}/${row.name}` : `work/${row.taskId}/changes.patch`;
+    const path = row.kind === "patch" ? `work/${row.taskId}/changes.patch` : `out/${row.taskId}/${row.name}`;
     if (!seen.has(path)) seen.set(path, { path, digest: row.digest, bytes: row.bytes, title: row.title, atMs: row.atMs });
   }
   return [...seen.values()];

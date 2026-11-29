@@ -23,7 +23,7 @@ const PERCENTILES = (inner: string): string => `WITH x AS (SELECT g, v, ROW_NUMB
   SELECT g, MAX(n) AS n, MAX(CASE WHEN rn = (n * 50 + 99) / 100 THEN v END) AS p50, MAX(CASE WHEN rn = (n * 90 + 99) / 100 THEN v END) AS p90 FROM x GROUP BY g`;
 
 // A limit that ended a task's work is kept on its last attempt, one that ended held included.
-const BUCKET = `CASE WHEN la.id IS NULL THEN 'other' WHEN json_extract(la.failure_json, '$.reason') = 'limit' THEN 'limits' WHEN la.state = 'succeeded' THEN 'checks' WHEN la.state != 'failed' THEN 'other' ELSE CASE json_extract(la.failure_json, '$.reason')
+const BUCKET = `CASE WHEN la.id IS NULL THEN 'other' WHEN json_extract(la.failure_json, '$.reason') = 'stalled' THEN 'stalled' WHEN json_extract(la.failure_json, '$.reason') = 'limit' THEN 'limits' WHEN la.state = 'succeeded' THEN 'checks' WHEN la.state != 'failed' THEN 'other' ELSE CASE json_extract(la.failure_json, '$.reason')
   WHEN 'setup' THEN 'setup' WHEN 'engine' THEN 'engine' WHEN 'model-refused' THEN 'engine' WHEN 'timeout' THEN 'engine' WHEN 'runner' THEN 'engine' ELSE 'other' END END`;
 
 function compute(gov: Gov, ids: readonly string[], names: ReadonlyMap<string, { name: string; slug: string }>, days: number, zone: string, now: number): Insights {

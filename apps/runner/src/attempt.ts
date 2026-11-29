@@ -10,7 +10,7 @@ import { SANDBOX_PATHS, SandboxedEngine } from "./engines/sandboxed";
 import { capabilitiesOf, createEngine, type EngineHosting, engineHosting, nativeToolsAllowed } from "./engines/select";
 import { boundedToolText, toolNameNote } from "./engines/tool-calls";
 import { Yields } from "./engines/yields";
-import { type GovernorClient, isLeaseLost } from "./governor-client";
+import { type GovernorClient, isLeaseLost, isStorageFull } from "./governor-client";
 import { EventSpool } from "./spool";
 import { asksOutcome, CHECK_SHAPE, composeTask, GOAL_CHECK_SHAPE, JUDGE_SHAPE, PLAN_OUTCOME_SHAPE, PLAN_SHAPE, type Restored, resumeNote, type ReviewPatch, modelCommands } from "./task-text";
 import { runDirectlyForTests, runVerification, SETUP_TIMEOUT_MS } from "./verify";
@@ -353,6 +353,8 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
     const asked = !cause && !session && offer.kind !== "act" ? yields.reason : undefined;
     if (!asked) await save?.keep();
     const failure: AttemptFailure = cause === "stopped" ? { reason: "stopped", detail: "the attempt was stopped", infrastructure: false }
+      // What it produced finds no room: nothing of the agent's doing, so the work waits for room like for budget.
+      : isStorageFull(error) ? { reason: "limit", cause: "budget", detail: error.message.slice(0, 1000), infrastructure: false, limit: { name: "storage", value: 0, used: null } }
       : error instanceof SetupError ? { reason: "setup", detail: error.message.slice(0, 1000), infrastructure: error.infrastructure, ...(error.conflict ? { cause: "conflict" as const } : error.infrastructure ? { cause: "setup" as const } : {}) }
       : isLeaseLost(error) || cause === "lease" ? { reason: "runner", cause: "runner-lost", detail: "the lease on the attempt was lost", infrastructure: true }
       : engineFailure(error instanceof Error ? error.message : "the runner failed");

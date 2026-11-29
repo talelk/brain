@@ -60,9 +60,30 @@ export function openDb(dataDir: string): Db {
   }
 }
 
+/** Work left for the end of the transaction that is open, by key. */
+const pending = new WeakMap<Db, Map<string, () => void>>();
+
+/** Runs `work` as the last thing of the open transaction, once for a key however often it is asked: it sees everything the transaction wrote. */
+export function beforeCommit(db: Db, key: string, work: () => void): void {
+  const queued = pending.get(db);
+  if (!queued) throw new Error(`${key} was left for the end of no transaction`);
+  queued.set(key, work);
+}
+
 /** Runs `fn` in one immediate transaction (a savepoint when one is already open). */
 export function tx<T>(db: Db, fn: () => T): T {
-  return db.transaction(fn).immediate();
+  if (pending.has(db)) return db.transaction(fn).immediate();
+  const queued = new Map<string, () => void>();
+  pending.set(db, queued);
+  try {
+    return db.transaction(() => {
+      const result = fn();
+      for (const work of queued.values()) work();
+      return result;
+    }).immediate();
+  } finally {
+    pending.delete(db);
+  }
 }
 
 export function getInstance(db: Db, key: string): string | undefined {

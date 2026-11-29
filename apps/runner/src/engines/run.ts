@@ -2,6 +2,7 @@ import { type AttemptEventBody, type AttemptFailure, type AttemptUsage, type Fai
 import { failureKind, quotaRetryAfterMs } from "./failure-detail";
 import { decodeModelJson, wholeJsonObject } from "./json-reply";
 import { overAllowanceReason } from "./limits";
+import { repeatedNote, Repeats, warns } from "./repeats";
 import type { EngineAdapter, EngineSessionSpec } from "./port";
 import { SANDBOX_REFUSAL } from "./sandboxed";
 import type { Yields } from "./yields";
@@ -37,6 +38,8 @@ export interface SessionRequest {
   readonly slice?: { readonly progressed: () => Promise<boolean> };
   /** True when the session left the task waiting (a question, sub-tasks): what it wrote last is not the task's answer. */
   readonly unfinished?: () => boolean;
+  /** The calls of the attempt that repeat themselves; one count for all its sessions. */
+  readonly repeats?: Repeats;
 }
 
 export interface SessionResult {
@@ -112,6 +115,15 @@ async function runSession(request: SessionRequest): Promise<SessionResult> {
     if (over && !failure) { failure = failed("limit", over); void engine.cancel().catch(() => undefined); }
     return over !== undefined;
   };
+  const repeats = request.repeats ?? new Repeats();
+  /** The engine's own calls that have no result yet. */
+  const open = new Map<string, { name: string; input: JsonValue }>();
+  /** Counts a call that was answered, and ends a session that goes round in circles. */
+  const answered = (tool: string, input: JsonValue, answer: string): number => {
+    const count = repeats.note(tool, input, answer);
+    if (repeats.stalled && !failure) { failure = failed("stalled", repeats.stalled, false, "stalled"); void engine.cancel().catch(() => undefined); }
+    return count;
+  };
   try {
     await engine.start(spec, session.signal);
     yields?.asked.addEventListener("abort", asked, { once: true });
@@ -120,10 +132,17 @@ async function runSession(request: SessionRequest): Promise<SessionResult> {
     for await (const event of engine.events(session.signal)) {
       switch (event.kind) {
         case "text": if (event.channel === "assistant") text += event.text; emit(event); break;
-        case "native.call": emit(event); overLimit(); break;
-        case "native.result": emit(event); break;
+        case "native.call": emit(event); open.set(event.callId, event); overLimit(); break;
+        case "native.result": {
+          emit(event);
+          const call = open.get(event.callId);
+          // What an engine's own tool answers cannot be added to: the record says that it repeats, and the limit still holds.
+          if (call && !failure) { const count = answered(call.name, call.input, event.output); if (warns(count)) emit({ kind: "text", channel: "diagnostic", text: `${call.name}:${repeatedNote(count)}` }); }
+          break;
+        }
         case "tool.request": {
-          const answer = overLimit() ? JSON.stringify({ refused: true, error: "This attempt's allowance is used up." }) : await request.executeTool(event.tool, event.input, session.signal, event.engineCallId);
+          let answer = overLimit() || failure ? JSON.stringify({ refused: true, error: "This attempt's allowance is used up." }) : await request.executeTool(event.tool, event.input, session.signal, event.engineCallId);
+          if (!failure) { const count = answered(event.tool, event.input, answer); if (warns(count)) answer += repeatedNote(count); }
           // A session that now waits for a person ends here: the call's answer is not sent, and the work that goes on is given it.
           if (yields?.atOnce) { await request.seal?.(); stopped = { reason: "yielded" }; }
           else await engine.toolResult(event.callId, answer);
@@ -196,7 +215,7 @@ function problemsOf(text: string, format: AnswerFormat): { value?: JsonValue; pr
  * and says so. Both sessions count: usage is the attempt's total.
  */
 export async function runEngine(request: SessionRequest, format?: AnswerFormat): Promise<SessionResult> {
-  const first = await runSession(request);
+  const first = await runSession({ ...request, repeats: request.repeats ?? new Repeats() });
   if (!first.ok || first.yielded || request.unfinished?.()) return first;
   if (!format) { const output = wholeJsonObject(first.text); return output === undefined ? first : { ...first, output }; }
   if (format.blocked && first.text.trimStart().startsWith("BLOCKED:")) return first;

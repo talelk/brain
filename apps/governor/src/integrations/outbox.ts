@@ -4,6 +4,8 @@ import { getInstance, setInstance, tx } from "../db";
 import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { errorFields, log } from "../log";
+import { progressOf, progressWords } from "../tasks/progress";
+import type { TaskRow } from "../tasks/store";
 import { activeManifest } from "../workspace/store";
 import { sendCard } from "./teams";
 import { sendEvent } from "./webhook";
@@ -86,8 +88,11 @@ async function send(gov: Gov, workspaceId: string, channel: Channel, row: Row): 
   const taskId = row.subject.slice("task:".length);
   const url = `${gov.baseUrl}/w/${slug}/tasks/${taskId}`;
   const { webhook } = activeManifest(gov, workspaceId);
-  if (channel === "teams" || !webhook) return sendCard(gov, workspaceId, { type: row.type, title: payload.title, ...(payload.need ? { need: payload.need } : {}), url });
-  return sendEvent(gov, webhook, { id: row.seq, type: row.type, atMs: row.at, workspaceId, workspaceSlug: slug, taskId, data: { title: payload.title, goal: payload.root, ...(payload.need ? { need: payload.need.kind } : {}), url } });
+  // What the goal has achieved by now, as the record counts it: said of a goal's end and of a goal that paused for a person.
+  const root = payload.root || payload.need?.kind === "checkpoint" ? gov.db.prepare("SELECT r.* FROM tasks t JOIN tasks r ON r.id = t.root_id WHERE t.id=?").get(taskId) as TaskRow | undefined : undefined;
+  const progress = root ? progressOf(gov, root) : undefined;
+  if (channel === "teams" || !webhook) return sendCard(gov, workspaceId, { type: row.type, title: payload.title, ...(payload.need ? { need: payload.need } : {}), ...(progress ? { progress: progressWords(progress) } : {}), url });
+  return sendEvent(gov, webhook, { id: row.seq, type: row.type, atMs: row.at, workspaceId, workspaceSlug: slug, taskId, data: { title: payload.title, goal: payload.root, ...(payload.need ? { need: payload.need.kind } : {}), ...(progress ? { progress } : {}), url } });
 }
 
 /** How far each channel was looked through without finding an event to send, so that nothing is read twice. Kept in memory: it only saves reading. */

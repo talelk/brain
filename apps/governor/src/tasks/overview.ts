@@ -177,9 +177,9 @@ export function registerOverview({ gov }: Governor): void {
       goalTitle: attempt.goal_title, title: attempt.title, stepId: attempt.step_id, startedAt: attempt.started_at_ms, microUsd: attempt.micro,
     }));
 
-    // The Live feed: what happened to tasks lately, from the audit events (stamped by the wall clock); and every goal that finished in the last hour.
+    // The Live feed: what happened to tasks lately, from the audit events; and every goal that finished in the last hour.
     // The floor is found by walking back from the end of the chain through the window only, so the read never touches older history.
-    const floor = (db.prepare("SELECT seq FROM events WHERE created_at_ms < ? ORDER BY seq DESC LIMIT 1").get(Date.now() - EVENT_WINDOW_MS) as { seq: number } | undefined)?.seq ?? 0;
+    const floor = (db.prepare("SELECT seq FROM events WHERE created_at_ms < ? ORDER BY seq DESC LIMIT 1").get(gov.clock.nowMs() - EVENT_WINDOW_MS) as { seq: number } | undefined)?.seq ?? 0;
     const happened = rows<{ seq: number; type: OverviewEvent["type"]; workspace_id: string; subject: string; at: number; payload: string }>(db,
       `SELECT seq, type, workspace_id, subject, created_at_ms AS at, payload_json AS payload FROM events WHERE seq > ? AND workspace_id ${inMine} AND type IN (${marks(EVENT_TYPES)}) ORDER BY seq DESC LIMIT ?`, floor, ...ids, ...EVENT_TYPES, EVENT_LIMIT);
     const taskOf = (row: { subject: string; payload: string }): string => (row.subject.startsWith("task:") ? row.subject.slice(5) : (JSON.parse(row.payload) as { taskId?: string }).taskId ?? "");

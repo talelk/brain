@@ -1,58 +1,101 @@
-import { signStoreGrant, STORE_RETENTION_ATTEMPT, type Digest, gitAuthorization } from "@brain/contracts";
+import { signStoreGrant, STORE_RETENTION_ATTEMPT, RETENTION_DEFAULTS, type Digest, type SnapshotManifest, gitAuthorization } from "@brain/contracts";
+import type { Governor } from "../app";
 import { tx } from "../db";
 import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { log } from "../log";
-import type { Governor } from "../app";
+import { activeManifest } from "../workspace/store";
 import { forgetUnnamed, removeFiles } from "./artifacts";
 
 /**
- * Retention (docs/model.md, "How long Brain keeps what is large"): the bytes of a goal that ended more than a week ago are forgotten: its files, diffs
- * and logs in the content store, the events of its attempts, and its states in the git store. What stays is the record: the tasks and their results,
- * the checks, the approvals with their digests, and the whole audit chain. A goal that has not ended is never touched.
+ * Retention (docs/model.md, "How long Brain keeps what is large"), in two stages after a goal ended, by the workspace's `[retention]` as it
+ * is now. At `bytes_days` what was produced in bulk goes: files, diffs and logs in the content store, the events of the attempts, the states
+ * in the git store. The goal's proof and what it lists stay (links of kind `proof` and `proven`, trust/proof.ts) until `proof_days`, or for
+ * as long as a person keeps them. What stays for good is the record: the tasks and their results, the checks, the approvals with their
+ * digests, the evidence digests of each attempt and the whole audit chain. A goal that has not ended is never touched.
  */
-export const RETENTION_MS = 7 * 86_400_000;
+const DAY_MS = 86_400_000;
+/** The most goals of one workspace a stage takes in one look. */
 const PER_ROUND = 20;
 
-/** Forgets what the goals that ended before the cutoff hold; returns how many goals it forgot. */
-export async function forgetEnded(gov: Gov): Promise<number> {
+/** How long after a goal ended its bulk, and then its proof, are kept; null keeps for good. The proof is never forgotten before the rest. */
+export function retentionOf(gov: Gov, workspaceId: string): { readonly bytesMs: number | null; readonly proofMs: number | null } {
+  // A snapshot made before `[retention]` existed has none.
+  const { bytes_days: bytes, proof_days: proof } = (activeManifest(gov, workspaceId) as Partial<SnapshotManifest>).retention ?? RETENTION_DEFAULTS;
+  return { bytesMs: bytes === 0 ? null : bytes * DAY_MS, proofMs: bytes === 0 || proof === 0 ? null : Math.max(bytes, proof) * DAY_MS };
+}
+
+/** Whether an event of this type says something of a goal since it last ended, which wrote its proof. */
+const since = (type: string): string => `EXISTS (SELECT 1 FROM events e WHERE e.subject = 'task:' || tasks.id AND e.type = '${type}'
+  AND e.seq > COALESCE((SELECT MAX(p.seq) FROM events p WHERE p.subject = 'task:' || tasks.id AND p.type = 'task.proved'), 0))`;
+/** The goals of a workspace that ended before a moment, read along `tasks_workspace_finished`. */
+const ENDED = "SELECT id FROM tasks WHERE workspace_id=? AND finished_at_ms < ? AND parent_id IS NULL AND state IN ('done','failed','stopped')";
+/** Stage one is still to do. */
+export const TO_FORGET = `${ENDED} AND NOT ${since("retention.forgot")} ORDER BY finished_at_ms LIMIT ${PER_ROUND}`;
+/** Stage two is due: stage one is done, and the last word of a person is not to keep the proof. */
+export const TO_EXPIRE = `${ENDED} AND ${since("retention.forgot")} AND NOT ${since("retention.expired")}
+  AND COALESCE((SELECT json_extract(k.payload_json, '$.keep') FROM events k WHERE k.subject = 'task:' || tasks.id AND k.type = 'task.kept' ORDER BY k.seq DESC LIMIT 1), 0) = 0 ORDER BY finished_at_ms LIMIT ${PER_ROUND}`;
+
+const GOAL_LINKS = "SELECT l.id, l.digest FROM tasks t JOIN artifact_links l ON l.task_id = t.id WHERE t.root_id=?";
+interface Link { readonly id: number; readonly digest: Digest }
+
+/** Deletes links and, with them, the bytes nothing else names: bytes that another goal still names, or a snapshot holds, stay. */
+function forgetLinks(gov: Gov, links: readonly Link[]): { readonly digests: Digest[]; readonly bytes: number } {
+  for (const link of links) gov.db.prepare("DELETE FROM artifact_links WHERE id=?").run(link.id);
+  return forgetUnnamed(gov.db, links.map((link) => link.digest));
+}
+
+/** Stage one of a goal: everything but its record, its proof and what the proof lists. */
+async function forgetBulk(gov: Gov, workspaceId: string, goal: string): Promise<void> {
   const { db } = gov;
-  const cutoff = gov.clock.nowMs() - RETENTION_MS;
-  const goals = db.prepare(`SELECT id, workspace_id AS workspaceId FROM tasks WHERE id = root_id AND state IN ('done','failed','stopped') AND COALESCE(finished_at_ms, updated_at_ms) < ?
-    AND NOT EXISTS (SELECT 1 FROM events e WHERE e.type='retention.forgot' AND e.subject = 'task:' || tasks.id) ORDER BY updated_at_ms LIMIT ?`).all(cutoff, PER_ROUND) as Array<{ id: string; workspaceId: string }>;
+  // The git store first: if it cannot be reached the goal is tried again at the next round, and nothing of it is half forgotten.
+  if (gov.store) {
+    const token = signStoreGrant({ workspaceId, goalId: goal, attemptId: STORE_RETENTION_ATTEMPT, expiresAt: Math.floor(gov.clock.nowMs() / 1000) + 300 }, gov.store.privateKeyPem);
+    const answer = await gov.fetch(`${gov.store.url}/${workspaceId}/_goals/${goal}`, { method: "DELETE", signal: AbortSignal.timeout(120_000), headers: { authorization: gitAuthorization(token) } });
+    if (!answer.ok) throw new Error(`the git store answered ${answer.status}`);
+  }
+  const gone = tx(db, () => {
+    const events = db.prepare("DELETE FROM attempt_events WHERE attempt_id IN (SELECT a.id FROM tasks t JOIN attempts a ON a.task_id = t.id WHERE t.root_id=?)").run(goal).changes;
+    db.prepare("UPDATE attempts SET working_copy=NULL WHERE task_id IN (SELECT id FROM tasks WHERE root_id=?)").run(goal);
+    const links = db.prepare(`${GOAL_LINKS} AND l.kind NOT IN ('proof','proven') AND l.digest NOT IN (SELECT p.digest FROM artifact_links p WHERE p.task_id=? AND p.kind='proven')`).all(goal, goal) as Link[];
+    const { digests, bytes } = forgetLinks(gov, links);
+    append(db, { type: "retention.forgot", workspaceId, subject: `task:${goal}`, payload: { events, artifacts: digests.length, bytes }, actor: SYSTEM });
+    return digests;
+  });
+  removeFiles(gov, gone);
+}
+
+/** Stage two of a goal: its proof and what it lists. */
+function forgetProof(gov: Gov, workspaceId: string, goal: string): void {
+  const gone = tx(gov.db, () => {
+    const { digests, bytes } = forgetLinks(gov, gov.db.prepare(GOAL_LINKS).all(goal) as Link[]);
+    append(gov.db, { type: "retention.expired", workspaceId, subject: `task:${goal}`, payload: { artifacts: digests.length, bytes }, actor: SYSTEM });
+    return digests;
+  });
+  removeFiles(gov, gone);
+}
+
+/** Carries out what each workspace's retention says is due; returns how many stages of goals it carried out. */
+export async function forgetEnded(gov: Gov): Promise<number> {
   let forgot = 0;
-  for (const goal of goals) {
-    try {
-      // The git store first: if it cannot be reached the goal is tried again at the next round, and nothing of it is half forgotten.
-      if (gov.store) {
-        const token = signStoreGrant({ workspaceId: goal.workspaceId, goalId: goal.id, attemptId: STORE_RETENTION_ATTEMPT, expiresAt: Math.floor(gov.clock.nowMs() / 1000) + 300 }, gov.store.privateKeyPem);
-        const answer = await gov.fetch(`${gov.store.url}/${goal.workspaceId}/_goals/${goal.id}`, { method: "DELETE", signal: AbortSignal.timeout(120_000), headers: { authorization: gitAuthorization(token) } });
-        if (!answer.ok) throw new Error(`the git store answered ${answer.status}`);
+  for (const { id: workspace } of gov.db.prepare("SELECT id FROM workspaces ORDER BY id").all() as Array<{ id: string }>) {
+    const keptFor = retentionOf(gov, workspace);
+    for (const [limit, due, forget] of [[keptFor.bytesMs, TO_FORGET, forgetBulk], [keptFor.proofMs, TO_EXPIRE, forgetProof]] as const) {
+      if (limit === null) continue;
+      for (const { id: goal } of gov.db.prepare(due).all(workspace, gov.clock.nowMs() - limit) as Array<{ id: string }>) {
+        try {
+          await forget(gov, workspace, goal);
+          forgot += 1;
+        } catch (e) {
+          log("warn", "retention.failed", { goal, reason: e instanceof Error ? e.message : "unknown" });
+        }
       }
-      const gone = tx(db, () => {
-        const tasks = (db.prepare("SELECT id FROM tasks WHERE root_id=?").all(goal.id) as Array<{ id: string }>).map((row) => row.id);
-        const marks = tasks.map(() => "?").join(",");
-        const attempts = (db.prepare(`SELECT id FROM attempts WHERE task_id IN (${marks})`).all(...tasks) as Array<{ id: string }>).map((row) => row.id);
-        const attemptMarks = attempts.map(() => "?").join(",");
-        const events = attempts.length === 0 ? 0 : db.prepare(`DELETE FROM attempt_events WHERE attempt_id IN (${attemptMarks})`).run(...attempts).changes;
-        const digests = (db.prepare(`SELECT DISTINCT digest FROM artifact_links WHERE task_id IN (${marks})`).all(...tasks) as Array<{ digest: Digest }>).map((row) => row.digest);
-        db.prepare(`DELETE FROM artifact_links WHERE task_id IN (${marks})`).run(...tasks);
-        if (attempts.length > 0) db.prepare(`UPDATE attempts SET working_copy=NULL WHERE id IN (${attemptMarks})`).run(...attempts);
-        // Bytes that another goal still names, or a snapshot holds, stay.
-        const { digests: unnamed, bytes } = forgetUnnamed(db, digests);
-        append(db, { type: "retention.forgot", workspaceId: goal.workspaceId, subject: `task:${goal.id}`, payload: { events, artifacts: unnamed.length, bytes }, actor: SYSTEM });
-        return unnamed;
-      });
-      removeFiles(gov, gone);
-      forgot += 1;
-    } catch (e) {
-      log("warn", "retention.failed", { goal: goal.id, reason: e instanceof Error ? e.message : "unknown" });
     }
   }
   return forgot;
 }
 
-/** An hourly look at what ended more than a week ago. */
+/** An hourly look at what is due. */
 export function registerRetention(governor: Governor): void {
   governor.every(3_600_000, () => void forgetEnded(governor.gov));
 }

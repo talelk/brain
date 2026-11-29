@@ -8,6 +8,7 @@ export * from "./env";
 export * from "./runner-schemas";
 export * from "./files";
 export * from "./outcome";
+export * from "./proof";
 export * from "./plugin";
 export * from "./api";
 export * from "./protocol";

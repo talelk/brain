@@ -16,7 +16,7 @@ import { registerUsers } from "./auth/users";
 import { openDb } from "./db";
 import { errorFields, log } from "./log";
 import { Registry, runCommand, runQuery, type Gov } from "./dispatch";
-import { onChanged } from "./events";
+import { dateEventsBy, onChanged } from "./events";
 import { registerHealth } from "./health/health";
 import { observe } from "./health/metrics";
 import { registerGithub } from "./integrations/github";
@@ -128,6 +128,7 @@ export async function createGovernor(options: GovernorOptions): Promise<Governor
     db, dataDir, baseUrl, gatewayUrl: (options.gatewayUrl ?? baseUrl).replace(/\/+$/u, ""), keys, ...(options.storeUrl ? { store: { url: options.storeUrl.replace(/\/+$/u, ""), privateKeyPem: storeKey(dataDir) } } : {}), packsDir: resolve(options.packsDir ?? repo("packs")), clock: options.clock ?? systemClock, fetch: options.fetch ?? ((input, init) => fetch(input, init)),
     auth: createAuth(db, { secret: hmacSha256Hex(keys.digests, Buffer.from("better-auth")), baseUrl }), registry: new Registry(), onActivate: [], onSignedOut: [],
   };
+  dateEventsBy(db, gov.clock);
   const app = new Hono();
   const timers: Array<{ ms: number; work: () => void | Promise<void> }> = [];
   const running = new Set<NodeJS.Timeout>();

@@ -39,7 +39,7 @@ apps/governor/src/
   tasks/       tasks, Plays to tasks, orchestrator, checks, notes, queue order, triggers, checkpoints,
                healing, superseded goals, Home's overview, Insights
   attempts/    claim, offer, lease, completion, runner registry, placement, model gateway
-  trust/       approvals, standing approvals, usage ledger, audit service, artifacts (CAS), secrets, retention
+  trust/       approvals, standing approvals, usage ledger, audit service, artifacts (CAS), secrets, retention, proofs
   tools/       Brain-run tools (task.*, memory.*, git.open-pr, message.send, workspace.fix, platform.*)
   integrations/ git + pull requests, GitHub webhooks, Teams, the outgoing webhook
   memory/      search index, proposals
@@ -218,7 +218,7 @@ Everything else:
 | `standing_uses` | workspace, tool, day, count |
 | `checks` | task, round, by (agent or person), the attempt whose result was checked, pass (after the target score), score, findings |
 | `usage` | one row per attempt: reserved, metered (by the model gateway) and settled cost, tokens, model, agent, day |
-| `artifacts`, `artifact_links` | CAS entries and what they belong to (task, attempt) with a name |
+| `artifacts`, `artifact_links` | CAS entries and what they belong to (task, attempt) with a name and a kind: `output`, `patch`, `log`, `session` (a save point's, never served), `proof` (a goal's `proof.json` and `proof.md`) and `proven` (what its proof lists) |
 | `events` | the audit chain: sequence, type, subject, payload and its digest, actor, previous and chain digest |
 | `audit_keys`, `audit_checkpoints` | signing keys and signed checkpoints |
 | `runners`, `runner_tokens`, `runner_challenges` | enrolled runners, their key, trust domains (from the enrolment token), capabilities, engines, slots, last seen |
@@ -251,7 +251,7 @@ Commands: `setup.create`, `workspace.create` (its input may carry `platform: "ad
 `file.write`, `file.delete`, `secret.set`, `secret.delete`, `member.set`,
 `member.remove`, `task.create` (a goal, optionally a Play and inputs, and an `outcome`), `task.confirm`
 (accept a proposed plan), `task.edit` (change, add or remove sub-tasks not yet started; `{op: "outcome"}` says anew what done means for a goal),
-`task.stop`, `task.steer` (a task's priority and pause), `task.checkpoint` (continue a goal paused at its checkpoint, with an optional new goal written as a note; events `task.checkpointed` and `task.checkpoint_expired`; docs/model.md, "Checkpoints"), `task.retry`, `task.check` (a person's check or sign-off), `task.answer`,
+`task.stop`, `task.steer` (a task's priority and pause, and `keep` for a goal's proof), `task.checkpoint` (continue a goal paused at its checkpoint, with an optional new goal written as a note; events `task.checkpointed` and `task.checkpoint_expired`; docs/model.md, "Checkpoints"), `task.retry`, `task.check` (a person's check or sign-off), `task.answer`,
 `approval.decide`, `memory.decide`, `token.create`, `token.revoke`, `runner.token` (a name and the trust `domains`), `runner.remove`; and for users (docs/model.md, Users, invitations and groups) `user.invite`, `invitation.revoke`, `invitation.accept` (public: it redeems an invitation or a reset link), `user.set` (instance role, active), `user.resetLink`, `session.revoke` (the caller's own, or any person's for an instance admin), `profile.set` (name, password), `group.set`, `group.delete`.
 
 Queries: `setup.status`, `me`, `packs.list`, `workspace.get`, `workspace.files`,
@@ -400,7 +400,9 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   `done` with result `skipped`, with a note. A goal due a **checkpoint** (its Play's `checkpoint`, or `[limits] checkpoint`
   for a goal with no Play) queues nothing: a ready task needs a person (`checkpoint` with `reason: "scheduled"` and
   `until`), and the goal is stopped when nobody answers within `checkpoint_timeout`. The other checkpoints (`budget`, with
-  `limit`, `value` and `used`, and `stalled`) have `until: null` and never stop the goal. `running_tasks`, the daily cap,
+  `limit`, `value` and `used`, `limit: "storage"` in bytes, and `stalled`, whose goal-wide form carries `value` (the
+  threshold) and `used` (the tokens)) have `until: null` and never stop the goal. `holdForCheckpoint` holds every task of a
+  goal while a checkpoint of its schedule, of a used-up limit or its storage, or of a goal-wide stall is open. `running_tasks`, the daily cap,
   a goal's limits, pauses and priorities are not applied here but at `claim` (section 6), so every
   attempt that waits is a `queued` row and the queue is one list. A task is `running` from the moment a runner claims its work.
 - A **priority** (`low`, `normal`, `high`) and a **pause** of a task are the audit event `task.steered` (`{priority, paused}`, the latest of the task wins; the schema has no column for them).
@@ -411,9 +413,9 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   sub-tasks) and otherwise the task is `ready` again, the round unchanged; of several candidates only the held ones are
   queued again. A yield is no failure: no try, no heal. A `plan`, `check` or `judge` attempt given back by a drain is
   queued again at once, the same payload and tries; work a drain gave back keeps its tries too.
-- **Slices** (`tasks/slices.ts`). When a slice ends, `judgeSlice` notes `progress` on its payload: true when the runner
+- **Slices** (`tasks/slices.ts`). When a slice ends, `judgeSlice` notes `moved` on its payload: true when the runner
   says the working copy or `/out` changed, or when a call succeeded in it (a tool call by name and input digest, or an engine
-  call by name and input) that the slice before had not made. Two slices without progress since the goal last continued put
+  call by name and input) that the slice before had not made. Two slices that moved nothing since the goal last continued put
   the task in `needs_you` with a `stalled` checkpoint; the 100th slice of a round (`MAX_SLICES`, counted since the work was
   last given up) fails it with the limit `slices`. Before work goes on, `roundSpent` fails the task with the agent's limit
   when the round has used it up: the sum over the round's work attempts back to the last one that gave the work up (a
@@ -439,6 +441,37 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   the `goal.*` limit and the work goes on instead of failing; work a budget ended while a call of it was unknown goes
   back to `ready` once that is settled (`continueAfter`), where a checkpoint or the daily cap holds it. `max_subtasks` and `max_depth` are checked (`capProblem`)
   by `readPlan`, the `task.create` tool, `for_each` (the group needs a person), `task.edit` and `task.create` of a Play.
+- **Progress** (`tasks/progress.ts`). In the transaction that ends an attempt (`attemptEnded`, and `closeAttempt` for
+  one the Governor ends), `noteProgress` writes `payload.progress {set, new, result?, since, counted}`: digests of the
+  working-copy diff, of `/out` files (kept artifacts and the files of its save point), of each finished call (tool, input,
+  `ok` and the answer with digits and spacing normalised; `task.note` and `task.ask` left out), of passed verifications, of
+  criteria a goal check found met, of results a check passed and of a plan's tasks; at most 200, new ones first. State
+  commits are not counted: their ids differ for the same tree, and the diff says what they hold. `new` counts those no
+  attempt of the goal had; `since` and `counted` are the tokens since the last new evidence, read from the latest record
+  before it, `counted` started again by a checkpoint's Continue and by a retry. A work attempt that leaves `new` 0 with
+  `counted` at or past `stagnation_tokens` appends `task.stagnation {stalled: true, tokens, threshold}` on the goal; new
+  evidence or Continue appends `stalled: false`. `startReady` reads only that event (`holdForCheckpoint`), never the
+  attempts. A replan before asking a person belongs where that branch raises the need. `task.get.progress` counts criteria,
+  the latest verification of each task, distinct digests, the latest record and the storage; `progressWords` is the
+  sentence of checkpoint summaries, Teams cards and webhook `data.progress`.
+- **Proof** (`trust/proof.ts`). `setState` of a root to `done`, `failed` or `stopped` leaves `writeProof` for the end of
+  the transaction (`beforeCommit`, `db.ts`), so it sees the whole tree as it ended and any later change of the result.
+  `proofOf` reads rows and the snapshot, hides the workspace's secrets (`tools/hider.ts`) in every text before cutting it,
+  and keeps at most 200 rows of each list. It stores `proof.json` and `proof.md`, links them with kind `proof` and each
+  file it lists with kind `proven` (replacing the goal's earlier ones) and appends `task.proved {title, state, digest,
+  markdown}`. `task.get.proof` gives a goal that ended the summary of the stored JSON, whether a person keeps it, and until
+  when the bulk and the proof are kept; the file listing shows them as `out/<goal>/proof.{json,md}`.
+- **Storage** (`tasks/storage.ts`). Before an upload is stored, the goal's bytes (the sizes of the distinct digests linked
+  to its tasks) plus a new one are compared with `goal_storage_mb` plus the `task.budget_raised {storageMb}` of the goal.
+  An upload past it appends `task.storage_refused {used, bytes, limit}` once and answers `STORAGE_LIMIT`; the refusal holds
+  until a later raise or Continue, or a larger limit in the file. `holdStorage` and `holdForCheckpoint` put a task of a
+  held goal into `needs_you` (`budget`, `storage`), and `blockOf` answers `goal-budget` with `limit: "storage"`.
+  `task.checkpoint` with `raise.storageMb` (admin) must make room for what was refused.
+- **Archiving** (`tasks/archive.ts`, hourly). The open roots of each active workspace older than `archive_after_days`
+  (along `tasks_workspace_state`) are stopped when no task of them was updated, no attempt created or finished, no event or
+  note written since, nothing runs or is queued for later and no call is unknown: result "Archived: nothing happened for N
+  days. Retry to continue", event `task.archived`. `task.retry` clears the old result, and a plan that was never confirmed
+  waits to be confirmed again. Events are dated by the Governor's clock (`dateEventsBy`).
 - A `work` attempt's result moves the task to checking (after the verifications above): a `check` attempt for `review_by` (or the base pack's `checker`
   when the step names none) receives the goal, the result, the tool calls and the working-copy diff, and returns
   `{pass, score?, findings}`. Pass (and `score >= target_score` when set) continues; otherwise the task is queued again
@@ -574,7 +607,9 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   `{engine, engineVersion?, session?, outputs?, stateCommits, baseCommits, usage}`. `session` and `outputs` are blobs the
   runner uploaded first as artifacts of kind `session`: the engine's session (at most 16 MiB) and a list
   `{files: [{name, digest, bytes}]}` of the files in `/out`, each uploaded the same way. The Governor refuses a save point
-  that names anything its attempt did not upload so, or that is not of a `work` attempt; it keeps it on the attempt's payload
+  that names anything its attempt did not upload so, or that is not of a `work` attempt (a runner leaves out a session the
+  goal has no storage for, says so once and does not offer it again; files of `/out` or a diff with no room fail the save
+  point, and at the end the attempt fails with `cause: "budget"` and the limit `storage`, to wait for room); it keeps it on the attempt's payload
   as `savepoint` (with its number, time and the last event before it), sets `stateCommits` to exactly those it names, and
   drops the `session` artifacts of the save point it replaces, with their bytes when nothing else names them (the bytes of a
   snapshot are stored for good and never dropped). A `session` artifact is in no `task.get`, no file listing and no
@@ -616,7 +651,7 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   `savepoint` records a save point. An event
   whose number is held is kept once when it is the same, and refused (`CONFLICT`) when it is another.
   `artifacts` stores bytes in the CAS, linked to the attempt and its task (an upload repeated right after itself adds no
-  second link). `blobs/:digest` serves only what the
+  second link; one the goal has no storage for is refused `STORAGE_LIMIT`). `blobs/:digest` serves only what the
   snapshots of the attempts the runner holds name (manifest, prompts, tool and skill files, memory entries, documents)
   and what their offers named.
   `secret` leases only a secret a tool of the attempt's agent declares, or the credential of a project.
@@ -653,6 +688,11 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   an agent with `model_in_commands` are given `/model/v1/commands` as their address, the same two endpoints under it, which
   refuse from `WRAP_UP_SHARE` (80%) of either. At `complete` the larger of the gateway's cost and the runner's is
   settled; the gateway's token counts stand when it measured any.
+- **The repeat guard** (`engines/repeats.ts`). A session counts each call with its answer, the engine's own tools and the
+  workspace's: a pair not seen before starts every count again (but for `task.note` and `task.ask`). At `REPEAT_WARN` (4)
+  the answer of a workspace tool carries a warning (for an engine's own call the record says it); at `REPEAT_STOP` (8)
+  the session is cancelled and the attempt fails `{reason: "stalled", cause: "stalled", infrastructure: false}`, which
+  `recoveryOf` fails and healing looks into; Insights counts it in the bucket `stalled`.
 
 ## 7. Tools
 
@@ -916,13 +956,16 @@ still runs ends that run first.
   records it. A task that opens its pull request again moves the branch; the pull request it already has follows. A push
   or a request to open one that was sent and brought no answer leaves the call unknown; a refusal is a failure. Nothing
   merges.
-- **Retention.** A goal that ended more than a week ago (`done`, `failed` or `stopped`; `trust/retention.ts`, looked at every
-  hour) forgets its bytes: the Governor asks the store to forget the goal's refs (`DELETE /<workspace>/_goals/<goal>` with a token
-  made for `retention`; the store then collects what nothing holds), and then, in one transaction, deletes the events of the
-  goal's attempts, the links and stored bytes of its files, diffs and logs (those no other goal names), clears the attempts'
-  diff, and appends `retention.forgot` to the audit chain. If the store cannot be reached the goal is left whole and tried again
-  at the next look. A runner forgets its cached blobs and project mirrors not used for a week (`cache.ts`), only while it runs
-  no attempt. Nothing of a goal that has not ended is ever forgotten.
+- **Retention** (`trust/retention.ts`, looked at every hour). For each workspace, with `[retention]` of its active
+  snapshot (read along `tasks_workspace_finished`; what was done since the goal last ended is read from its events):
+  stage one, `bytes_days` after a goal ended, asks the store to forget the goal's refs (`DELETE /<workspace>/_goals/<goal>`
+  with a token made for `retention`; the store then collects what nothing holds), and then, in one transaction, deletes the
+  events of the goal's attempts and the links and stored bytes (those nothing else names) that its proof does not hold
+  (kinds `proof` and `proven` and the `proven` digests stay), clears the attempts' diff and appends `retention.forgot`. If
+  the store cannot be reached the goal is left whole and tried again. Stage two, `proof_days` after (never before stage
+  one), unless the latest `task.kept` says keep, drops the rest and appends `retention.expired`. A goal that ends again is
+  due again. A runner forgets its cached blobs and project mirrors not used for a week (`cache.ts`), only while it runs no
+  attempt. Nothing of a goal that has not ended is ever forgotten.
 
 ## 9. Triggers and integrations
 
@@ -960,7 +1003,8 @@ still runs ends that run first.
   itself. Receivers de-duplicate by the CloudEvent `id`.
 - Health: `GET /health/ready` answers when the process and its database do. The `health` query reports runners, whether
   each model's server answers (asked at most once a minute), the audit log's verification, and the time of the last
-  backup: the modification time of `<data>/backup.marker`, which the backup command leaves; also the version and, for a
+  backup: the modification time of `<data>/backup.marker`, which the backup command leaves; also `proofBytes` (what the
+  workspace's proofs hold, read at most once a minute), the version and, for a
   workspace with `[git]`, the last push of its folder (`folderPush`); and `deliveries`, one entry per channel the workspace
   names, with the events waiting (counted up to 1000), the last error, since when it fails and the next try.
 - Metrics (`health/metrics.ts`): `GET /metrics`, Prometheus text, for a scraper beside the Governor (the demo host's vmagent); it is an
@@ -1208,6 +1252,10 @@ platform administrator, and Health's Add a runner takes the domains of the token
   `tests/core/verification.test.ts` a step's and a project's verification against the scripted runner,
   `tests/runner/verify.test.ts` what a runner runs for it, and a case of `tests/e2e/runner.test.ts` real commands through
   the runner.
+- `tests/core/progress.test.ts` holds progress, stagnation and the stalled bucket, `tests/core/proof.test.ts` the proof
+  of a goal, `tests/core/retention.test.ts` both stages of retention and keeping a proof, `tests/core/storage.test.ts` and
+  `tests/core/archive.test.ts` a goal's storage and archiving, `tests/unit/progress.test.ts` and `proof.test.ts` the pure
+  parts, and `tests/runner/repeats.test.ts` the repeat guard.
 - `tests/core/boundaries.test.ts`: no network unless granted, the effect floor (a lower copy waits for approval, on an
   older snapshot too), trust-domain placement and its guard, and what a fix never changes.
 - `tests/runner`: the runner on its own (engines, working copies and the git store, tool calls and approval waits, the MCP

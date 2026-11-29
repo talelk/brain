@@ -4,7 +4,7 @@ import { MAX_SESSION_BYTES, mediaTypeOf, scrubText, scrubValue, sha256Digest } f
 import type { AttemptEventBody, AttemptUsage, BlobRef, Digest, JsonValue, Resume, SavedOutputs } from "@brain/contracts";
 import { isJsonObject } from "./engines/json-reply";
 import type { EngineCapabilities } from "./engines/port";
-import { type GovernorClient, isDamaged } from "./governor-client";
+import { type GovernorClient, isDamaged, isStorageFull } from "./governor-client";
 import { listOutputs, openedInside, outputStamp, readOutput, type WorkingCopy } from "./working-copy";
 
 /**
@@ -67,6 +67,8 @@ export class SavePoints {
   private readonly outputs = new Map<string, { readonly stamp: string; readonly ref: BlobRef }>();
   private patch: BlobRef | undefined;
   private toldTooLarge = false;
+  /** The goal had no storage left for the session: it is not offered again. */
+  private noRoom = false;
   private read: Taken | undefined;
   private sealed = false;
 
@@ -161,15 +163,24 @@ export class SavePoints {
     const list = refOf(new Uint8Array(Buffer.from(JSON.stringify({ files: files.map(({ name, digest, bytes }) => ({ name, digest, bytes })) } satisfies SavedOutputs))));
     const key = keyOf(this.states, session?.digest, list.digest);
     if (key === this.last) return;
+    // Files of `/out` that find no room fail the save point: work never goes on without them. A session that finds none is left out, and
+    // a later run goes on from the record.
     for (const file of files) await this.upload(`out/${file.name}`, mediaTypeOf(file.name), file);
     await this.upload("outputs.json", "application/json", list);
-    if (session) await this.upload("session.jsonl", SESSION_MEDIA, session);
+    if (session && !this.noRoom) {
+      await this.upload("session.jsonl", SESSION_MEDIA, session).catch((error: unknown) => {
+        if (!isStorageFull(error)) throw error;
+        this.noRoom = true;
+        deps.emit({ kind: "text", channel: "diagnostic", text: `The engine's session was not kept, so a later run goes on from the record: ${error.message.slice(0, 600)}` });
+      });
+    }
+    const saved = session && !this.noRoom ? session : undefined;
     const ref = ({ digest, bytes }: Taken): BlobRef => ({ digest, bytes });
     deps.emit({
-      kind: "savepoint", engine: deps.engine, ...(deps.engineVersion ? { engineVersion: deps.engineVersion } : {}), ...(session ? { session: ref(session) } : {}), outputs: ref(list),
+      kind: "savepoint", engine: deps.engine, ...(deps.engineVersion ? { engineVersion: deps.engineVersion } : {}), ...(saved ? { session: ref(saved) } : {}), outputs: ref(list),
       stateCommits: this.states, baseCommits: deps.copy?.baseCommits ?? {}, changed: deps.copy?.touched() ?? [], usage: this.used,
     });
-    this.held = new Set([list.digest, ...files.map((file) => file.digest), ...(session ? [session.digest] : [])]);
+    this.held = new Set([list.digest, ...files.map((file) => file.digest), ...(saved ? [saved.digest] : [])]);
     this.last = key;
     // The event that cannot be delivered now stays first in line and goes with the next ones.
     await deps.flush().catch(() => undefined);

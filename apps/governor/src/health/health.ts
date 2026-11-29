@@ -20,6 +20,19 @@ const FRESH_FOR_MS = 60_000;
 type ModelHealth = Omit<Health["models"][number], "priced">;
 const probes = new WeakMap<Gov, Map<string, { at: number; answer: ModelHealth }>>();
 const audits = new WeakMap<Gov, { at: number; problem: string | null }>();
+const proofs = new WeakMap<Gov, Map<string, { at: number; bytes: number }>>();
+
+/** The bytes the proofs of a workspace's goals hold, each stored thing once. */
+const PROOF_BYTES = `SELECT COALESCE(SUM(a.bytes), 0) AS n FROM artifacts a WHERE a.digest IN (SELECT l.digest FROM tasks t JOIN artifact_links l ON l.task_id = t.id
+  WHERE t.workspace_id=? AND t.parent_id IS NULL AND l.kind IN ('proof','proven'))`;
+/** Read at most once a minute: the app asks for Health whenever something changes. */
+function proofBytes(gov: Gov, workspaceId: string, now: number): number {
+  const known = proofs.get(gov) ?? new Map<string, { at: number; bytes: number }>();
+  proofs.set(gov, known);
+  let found = known.get(workspaceId);
+  if (!found || now - found.at >= FRESH_FOR_MS) known.set(workspaceId, (found = { at: now, bytes: (gov.db.prepare(PROOF_BYTES).get(workspaceId) as { n: number }).n }));
+  return found.bytes;
+}
 
 /** Asks a model server for its list of models: any answer but a refusal of the key or a server error means it is reachable. */
 async function probe(gov: Gov, workspaceId: string, model: ReturnType<typeof activeManifest>["models"][number]): Promise<ModelHealth> {
@@ -81,6 +94,7 @@ export function registerHealth({ gov, app }: Governor): void {
       },
       // The backup command leaves this file; its time is when the last backup finished.
       backup: { lastAt: existsSync(marker) ? Math.round(statSync(marker).mtimeMs) : null },
+      proofBytes: proofBytes(gov, input.workspaceId, now),
       deliveries: deliveryHealth(gov, input.workspaceId),
       ...(manifest.git ? { folderPush: lastPush(gov, input.workspaceId) } : {}),
     };

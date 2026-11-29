@@ -3,6 +3,7 @@ import type { AuditVerifyResult } from "./audit-chain";
 import { isSlug, MAX_FILE_BYTES, networkHost, PLATFORM_KINDS, type PlatformKind, type Language, type PlayFile, type Problem, type SnapshotManifest, packRef, isRemoteAddress, OutcomeInput } from "./files";
 import type { TaskOutcome, VerificationRow } from "./outcome";
 import type { PackExtension } from "./plugin";
+import type { TaskProof } from "./proof";
 import { PRIORITIES, type GoalLimitName, type LimitName, type Priority } from "./limits";
 import type { ApprovalState, AttemptEvent, AttemptFailure, AttemptKind, Digest, Effect, FailureCause, JsonValue, RunnerCapability, ToolOutcome, YieldReason } from "./protocol";
 import type { ConceptFacts } from "./okf";
@@ -43,6 +44,8 @@ export const ERROR_STATUS = {
   STALE_VERSION: 409,
   IDEMPOTENCY_CONFLICT: 409,
   LEASE_LOST: 409,
+  /** An upload a goal's storage limit has no room for. */
+  STORAGE_LIMIT: 409,
   INVALID_WORKSPACE: 422,
   NOT_IMPLEMENTED: 501,
   INTERNAL: 500,
@@ -201,7 +204,9 @@ export type TaskNeed =
   /**
    * The goal paused for a person to continue it, change it or stop it. `scheduled`: it ran as long as its checkpoint says, and is stopped at
    * `until` when nobody answers. `budget`: one of its limits is used up (`limit`, its `value` and what is `used`; dollars, tokens,
-   * milliseconds or tasks). `stalled`: the work moved nothing on for two slices. Neither of the last two ever stops by itself (`until` null).
+   * milliseconds, tasks or, for `storage`, bytes). `stalled`: the work of a task moved nothing on for two slices, or (with `value`, the
+   * workspace's `stagnation_tokens`, and `used`, the tokens) the goal found nothing new for that many tokens. Neither of the last two ever
+   * stops by itself (`until` null).
    */
   | { readonly kind: "checkpoint"; readonly reason: "scheduled" | "budget" | "stalled"; readonly summary: string; readonly until: number | null; readonly limit?: LimitName | undefined; readonly value?: number | undefined; readonly used?: number | undefined };
 export interface TaskSummary {
@@ -362,6 +367,10 @@ export interface Task extends TaskSummary {
   readonly budget: GoalBudget | null;
   /** For a goal: what must be true when it is done, with what its checks found. Null when it has none. */
   readonly outcome: TaskOutcome | null;
+  /** For a goal: what the record shows it has achieved, counted from facts. Null for a sub-task. */
+  readonly progress: GoalProgress | null;
+  /** For a goal that ended: its proof of work, as long as it is kept, and until when. Null for a sub-task and for a goal that has not ended. */
+  readonly proof: TaskProof | null;
   /** For a failed task: the heal task that looks into it, once there is one. */
   readonly heal: { readonly taskId: string; readonly state: TaskState } | null;
   readonly version: number;
@@ -372,6 +381,19 @@ export interface Task extends TaskSummary {
  */
 export interface GoalLimit { readonly name: GoalLimitName; readonly value: number; readonly used: number }
 export interface GoalBudget { readonly limits: readonly GoalLimit[] }
+/**
+ * The progress of a goal (docs/model.md, "Progress"), counted from the record and never asked of a model: criteria met, verifications that
+ * pass, pieces of evidence, how many of them the latest run added, the tokens used since the last one, and the bytes its files take of its
+ * storage limit (null: no limit).
+ */
+export interface GoalProgress {
+  readonly criteria: { readonly met: number; readonly total: number };
+  readonly verifications: { readonly passing: number; readonly total: number };
+  readonly evidence: number;
+  readonly fresh: number;
+  readonly tokensSinceEvidence: number;
+  readonly storage: { readonly bytes: number; readonly limitBytes: number | null };
+}
 /** `unpriced`: a model of the workspace has no price, so a cap cannot count what it costs (docs/model.md, "Cost"). */
 export interface Spend { readonly todayMicroUsd: number; readonly capMicroUsd: number; readonly unpriced: boolean }
 export interface Today {
@@ -397,7 +419,7 @@ export type Wait =
   /** A call of the task has an effect whose outcome is not known yet: nothing more of it runs until it is. */
   | { readonly kind: "reconcile"; readonly tool: string }
   /** A limit of its goal leaves nothing for another attempt: used up, or held by the attempts that run. */
-  | { readonly kind: "goal-budget"; readonly limit: GoalLimitName; readonly value: number; readonly used: number }
+  | { readonly kind: "goal-budget"; readonly limit: GoalLimitName | "storage"; readonly value: number; readonly used: number }
   /** It waits for a person, with no runner in use. */
   | { readonly kind: "person"; readonly need: TaskNeed["kind"] }
   | { readonly kind: "capability"; readonly what: "agent" | "engine" | "capability"; readonly missing: string }
@@ -501,7 +523,7 @@ export interface InsightRank {
 export interface InsightTool { readonly tool: string; readonly calls: number; readonly failed: number; readonly unknown: number; readonly ms: number; readonly perDay: readonly number[] }
 /** p50 and p90 by nearest rank (the value at place ceil(p x n) of the n sorted values), in ms. */
 export interface InsightPercentiles { readonly key: string; readonly label: string; readonly n: number; readonly p50: number; readonly p90: number }
-export type FailureBucket = "limits" | "setup" | "engine" | "checks" | "other";
+export type FailureBucket = "limits" | "stalled" | "setup" | "engine" | "checks" | "other";
 export interface InsightFailure {
   readonly bucket: FailureBucket;
   readonly count: number;
@@ -718,6 +740,8 @@ export interface Health {
   readonly models: ReadonlyArray<{ readonly name: string; readonly reachable: boolean; readonly detail: string; readonly priced: boolean }>;
   readonly audit: { readonly events: number; readonly lastCheckpointAt: number | null; readonly problem: string | null };
   readonly backup: { readonly lastAt: number | null };
+  /** The bytes the proofs of the workspace's goals hold: the proof files and what they list (docs/model.md, "The proof of a goal"). */
+  readonly proofBytes: number;
   /** One entry per channel the workspace names in `brain.toml`; empty when it names none. */
   readonly deliveries: readonly DeliveryHealth[];
   /** Present when the workspace folder has a git remote. */
@@ -795,8 +819,8 @@ export const commands = table({
   /** A task's priority and whether it is paused (docs/model.md, The queue); what is not given stays as it is. */
   "task.checkpoint": ["member", z.strictObject({ ...inWorkspace, taskId: id, goal: z.string().min(1).max(20000).optional(),
     /** Added to the limits of the goal, at a checkpoint a used-up limit opened. Only an admin adds money. */
-    raise: z.strictObject({ spendUsd: z.number().positive().max(1_000_000).optional(), tokens: z.int().min(1).max(1e12).optional(), activeMinutes: z.int().min(1).max(525_600).optional(), elapsedHours: z.int().min(1).max(87_600).optional() }).optional() })],
-  "task.steer": ["member", z.strictObject({ ...inWorkspace, taskId: id, priority: z.enum(PRIORITIES).optional(), paused: z.boolean().optional() }).refine((input) => input.priority !== undefined || input.paused !== undefined, "give a priority or paused")],
+    raise: z.strictObject({ spendUsd: z.number().positive().max(1_000_000).optional(), tokens: z.int().min(1).max(1e12).optional(), activeMinutes: z.int().min(1).max(525_600).optional(), elapsedHours: z.int().min(1).max(87_600).optional(), storageMb: z.int().min(1).max(10_000_000).optional() }).optional() })],
+  "task.steer": ["member", z.strictObject({ ...inWorkspace, taskId: id, priority: z.enum(PRIORITIES).optional(), paused: z.boolean().optional(), keep: z.boolean().optional() }).refine((input) => input.priority !== undefined || input.paused !== undefined || input.keep !== undefined, "give a priority, paused or keep")],
   "task.retry": ["member", z.strictObject({ ...inWorkspace, taskId: id })],
   /** A person's check or sign-off. `keep` names the candidate attempt a person judging keeps. */
   "task.check": ["member", z.strictObject({ ...inWorkspace, taskId: id, pass: z.boolean(), findings: z.string().trim().max(20_000).default(""), keep: id.optional() })],

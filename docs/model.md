@@ -64,6 +64,13 @@ goal_active_time = "4h"     # "90m", "4h" or "7d"
 goal_elapsed_time = "7d"
 max_subtasks = 50           # the sub-tasks a goal may have in all (the default); 0 means no cap
 max_depth = 4               # how deep they go under it (the default); 0 means no cap
+stagnation_tokens = 300000  # tokens without new evidence before a person is asked (the default); 0 never asks
+goal_storage_mb = 2048      # what a goal's files may take (the default); 0 is no limit
+archive_after_days = 90     # an unfinished goal nothing happens to is archived (the default); 0 never
+
+[retention]                 # how long what is large of an ended goal is kept; 0 keeps for good
+bytes_days = 7              # files, diffs and logs (the default)
+proof_days = 365            # the proof and what it lists (the default)
 
 [healing]                   # what happens when a task has failed all its attempts
 mode = "auto"              # or "off"
@@ -499,9 +506,10 @@ tab shows them as they are. The packs shipped with Brain are translated.
 ### Documents
 
 The workspace's Files tab also lists, read only and apart from the folder, what tasks kept: a file an attempt
-saved in `/out` as `out/<task>/<name>`, and the diff of its changes to a project as
+saved in `/out` as `out/<task>/<name>`, the proof of a goal that ended as `out/<goal>/proof.md` and
+`proof.json` (see The proof of a goal), and the diff of its changes to a project as
 `work/<task>/changes.patch` (the files of a task as its Evidence tab shows them). They are not part
-of the folder, are never committed, and go with the retention of the task's results.
+of the folder, are never committed, and go with the retention of the goal.
 
 A workspace folder may also hold documents: any other file, usually under `docs/`
 (handbooks, specifications, reference sheets, images, PDFs, office files). A document is a
@@ -715,6 +723,53 @@ was. A verification calls no model, so it waits for no budget; its time counts a
 time. Commands wait for a runner that offers `native-tools` and one of the agent's engines, and a
 tool for a runner that has what it needs; commands never run outside a sandbox.
 
+## The proof of a goal
+
+A goal that ends, `done`, `failed` or `stopped`, leaves a **proof**: what happened, why it can be
+trusted and what is open, assembled from the record by code. No model is asked and nothing is
+made up. It is written in the same change that ends the goal, as `proof.json` and `proof.md`, with
+the workspace's secrets taken out, and the audit log records their digests (`task.proved`), so the
+signed checkpoints cover them. A goal brought back and ended again writes a new one; the latest
+counts. It holds:
+
+| Row | What it says |
+|---|---|
+| Objective | the goal's words and its constraints |
+| Baseline | what was measured before the work; nothing in the record measures it, and the proof says "not recorded" |
+| Result | the goal's result |
+| Verification | each criterion with its state and the checker's evidence, and every check with what it verified |
+| Changes | the files it was to leave, the diffs and saved files of the accepted work, pull requests and every call with an effect |
+| Configuration | the exact snapshot and its commit, the Play and the packs with their releases |
+| Execution | every run: kind, agent, engine, model, runner and the digest of the receipt the runner signed |
+| Approval | each call that needed one, what was shown, and the person or standing approval that decided it |
+| Remaining uncertainty | calls whose outcome is not known, work not finished, criteria not shown to hold or waived, files missing, failed verifications, work done with no independent check, steps skipped, what the checker was not sure of and cost that could not be priced |
+| Cost | tokens, money, running and elapsed time, and the failures and retries |
+
+A receipt shows which enrolled runner signed what it sent, **not that the conclusion is right**:
+that is what the verification and the open points are for. Once the goal has ended its page shows
+the proof first, in plain words (what happened, why trust it, what is open), with both files to
+download and a print view. The proof and the files it lists are kept longer than the rest (see How
+long Brain keeps what is large).
+
+## Progress
+
+Brain measures progress from the record and never asks an agent whether it is getting anywhere.
+When an attempt ends it keeps the digests of its **evidence**: the diff of its changes, the files
+it saved, each different call with its answer (the engine's own tools and the workspace's, with
+digits and spacing in the answer made equal, so a new time of day is not news; a note or a question
+is a message, not a finding), each verification that passed, each criterion a check found met, a
+result a check passed and the tasks a plan proposed. What an agent merely says is not evidence. A
+goal's page shows, counted from that: criteria met, verifications passing, pieces of evidence, how
+many the latest run added, the tokens used since the last new one, and the room its files take.
+The same sentence goes into a checkpoint's summary and into the messages sent to Teams and the
+webhook. The digests stay with the attempts when the files are forgotten.
+
+**A goal that goes on without finding anything new asks a person.** When a work attempt adds no
+new evidence and the goal has used `stagnation_tokens` (300,000; 0 never asks) since it last did,
+its next task that would start is `needs you` with the checkpoint "stalled", saying how many tokens
+and where the goal stands: continue (the count starts again), change the goal, or stop. New
+evidence arriving first takes the question away.
+
 ## Long work
 
 A task may take days. It holds a runner only while it computes, and its work is cut into pieces that
@@ -740,7 +795,15 @@ the task fails, naming it. Plans, checks and judgements are not cut: out of time
 **Work that stops moving asks a person.** A slice moved the work on when it changed a file of the
 working copy or of `/out`, or made a call that succeeded and that the slice before had not made.
 After two slices in a row that did neither, the task needs a person (a checkpoint, "stalled"):
-continue, change the goal or stop. A round is cut at most 100 times; then the task fails.
+continue, change the goal or stop. A round is cut at most 100 times; then the task fails. A goal as
+a whole that finds nothing new asks too (see Progress).
+
+**An attempt that goes round in circles ends.** One attempt that makes the same call and gets the
+same answer with nothing new in between (no call or answer it had not seen; a note is nothing new,
+so running the same tests after each change is no loop) is told so with the fourth such answer of a
+workspace tool, and at the eighth, of any tool, it ends as failed, "stalled": the task fails and is
+healed. What an engine's own tool answers cannot be added to, so the attempt's record says it
+instead.
 
 **A runner that stops drains.** On the first SIGTERM or SIGINT it claims nothing more, asks each
 session to yield, and ends where it is any that has not within the drain time
@@ -765,23 +828,25 @@ save point; the queue says why a task waits and until when.
 | The daily cap or a goal's limit was reached mid-attempt | The work waits for room (tomorrow's budget, or a raised limit); no try is used |
 | The changes a task starts from do not merge | An agent that edits files starts with the conflict markers and resolves them first; otherwise a person checks |
 | A call with an effect timed out or its end was lost | It is unknown and settled first (see A tool) |
-| The work stopped moving | A person decides (a checkpoint, see Long work) |
+| The work stopped moving, or the goal found nothing new | A person decides (a checkpoint, see Long work and Progress) |
+| The attempt repeated one call with one answer | The task fails, and is healed (see Long work) |
 | A check found the same thing again | A person decides |
 | Anything else, such as an agent past its limit | The task fails, and is healed |
 
 ## Checkpoints
 
 A goal pauses for a person in three cases, each a task that `needs you` with the need
-`checkpoint`: its schedule says so, one of its limits is used up (see The limits of a goal), or its
-work has stopped moving (see Long work). The last two never stop the goal by themselves: it waits
-until a person decides.
+`checkpoint`: its schedule says so, one of its limits or its storage is used up (see The limits of a
+goal), or its work has stopped moving (see Long work and Progress). The last two never stop the goal
+by themselves: it waits until a person decides, however long (a goal nothing happens to is archived
+in the end, see The limits of a goal).
 
 On a schedule, a long goal pauses on its own so a person can look. `checkpoint = "6h"` (hours) or
 `checkpoint = "5 rounds"` (work attempts), in a Play (beside `title`) or, for a goal with no Play,
 in `[limits]`; `checkpoint_timeout = "24h"` (the default) is in `[limits]` only. When the goal has run that
 long, or made that many work attempts, since it started or since its last checkpoint, the next task
 to start is not started: it is `needs you` with the need `checkpoint`, carrying a progress summary
-(work attempts, each slice one of them, hours, money so far, and the latest note). One such checkpoint is open per goal. The
+(work attempts, each slice one of them, hours, money so far, its progress and the latest note). One such checkpoint is open per goal. The
 person chooses **Continue** (the clock restarts), **Change the goal** (the new text is written as a
 note of the goal, and continues) or **Stop** (the goal is stopped). A checkpoint nobody answers in
 `checkpoint_timeout` stops the goal, with the reason recorded as a note and on the goal's result.
@@ -803,8 +868,8 @@ secret = "secret:brain-webhook"
 
 It is sent what Teams is sent: every task that comes to need a person, and every goal that is
 done or failed. Each is a [CloudEvent](https://cloudevents.io) (JSON, `type` such as
-`brain.task.done`, `subject` the task, `data` its title, whether it is a goal, what it needs
-and its address), with `x-brain-signature-256: sha256=<HMAC-SHA256 of the body>` made with
+`brain.task.done`, `subject` the task, `data` its title, whether it is a goal, what it needs,
+its address and, for a goal that ended or paused at a checkpoint, its progress), with `x-brain-signature-256: sha256=<HMAC-SHA256 of the body>` made with
 the secret. The `id` is the event's place in the audit log, so a receiver can tell a repeat.
 **Nothing is lost on the way.** The audit log is what there is to send: for each workspace Brain
 keeps, for the webhook and for Teams each, the last event the other side took, and moves on only
@@ -863,8 +928,23 @@ goal go on by itself.
 it: a plan with more is refused and made again, `task.create` is refused in words, a `for_each`
 that would make more holds its task for a person (raise the cap in `brain.toml`, then continue),
 and neither a Play nor an edit of a plan may add past them. A healer's fix changes none of these,
-nor a Play's `[budget]`, `[outcome]` or a step's `verify`: what a goal may use and what proves it
-done are an admin's.
+nor `stagnation_tokens`, `goal_storage_mb`, `archive_after_days`, `[retention]`, a Play's
+`[budget]`, `[outcome]` or a step's `verify`: what a goal may use, how long its work is kept and
+what proves it done are an admin's.
+
+**Storage.** A goal's files (what its attempts upload: diffs, saved files, logs and engine
+sessions, each stored thing once) may take `goal_storage_mb` (2048; 0 is no limit). An upload there
+is no room for is refused in words and not stored. An engine session that finds none is left out
+and a later run goes on from the record; saved files or a diff that find none end the attempt,
+which waits for room and uses no try. The goal then pauses before anything more of it runs (a
+checkpoint, "budget", "storage") until an admin adds storage there (`task.checkpoint` with
+`raise.storageMb`) or raises the limit in the file.
+
+**Archiving.** An unfinished goal in which nothing happened for `archive_after_days` (90; 0
+never) days, with nothing running, nothing waiting for a set time and no call whose outcome is not
+known, is stopped: "Archived: nothing happened for 90 days. Retry to continue". A retry takes it up
+again where it stood; a plan nobody had confirmed waits to be confirmed again. Brain looks once an
+hour.
 
 ## Where things are in the app
 
@@ -919,7 +999,9 @@ title or text.
 
 A goal's page says **what done means** for it, with what its checks found of each criterion and
 the files it must leave, and takes a change while the goal has not ended; the plan waiting to be
-confirmed shows it with the plan. A check Brain made by code lists what it looked up and ran.
+confirmed shows it with the plan. A check Brain made by code lists what it looked up and ran. While
+the goal runs, its page says where it stands (see Progress); once it has ended, its **proof**
+stands first, with how long it is kept.
 
 A state is always said with an icon and a word. Orange means that something needs the person and
 nothing else; green means verified and nothing else. A screen shows plain words and one main action
@@ -949,7 +1031,7 @@ not running yet.
 - **Why it waits**, in words, one of: a free slot (and how many are ahead); the workspace's
   `running_tasks` (4 of 4); no runner online; no online runner serves its trust domain (see Trust
   domains); no runner has the engine, capability or host command it needs
-  (the missing one is named); a limit of its goal leaves nothing for it; the workspace's daily
+  (the missing one is named); a limit or the storage of its goal leaves nothing for it; the workspace's daily
   spend cap has no room for what the attempt would hold (the agent's `spend_usd`, or 5 cents for an
   agent with no spend limit, which holds a share of what is left of the day, at most a tenth of the
   cap, so that attempts started together cannot pass it; it waits for the next day's budget);
@@ -1006,6 +1088,11 @@ and no money cap is set unless a person sets one.
 | `goal_spend_usd`, `goal_tokens` | a goal, everything done for it | 0 (no limit) | `brain.toml [limits]` or a Play's `[budget]` |
 | `goal_active_time`, `goal_elapsed_time` | a goal | 0 (no limit) | `brain.toml [limits]` or a Play's `[budget]` |
 | `max_subtasks`, `max_depth` | a goal's sub-tasks | 50, 4 (0: no cap) | `brain.toml [limits]` |
+| `stagnation_tokens` | a goal, tokens without new evidence | 300,000 (0: never asks) | `brain.toml [limits]` |
+| `goal_storage_mb` | a goal's files | 2048 MB (0: no limit) | `brain.toml [limits]`, raised by an admin at a checkpoint |
+| `archive_after_days` | an unfinished goal with nothing happening | 90 days (0: never) | `brain.toml [limits]` |
+| `bytes_days`, `proof_days` | what an ended goal produced, and its proof | 7, 365 days (0: for good) | `brain.toml [retention]` |
+| repeats | the same call and answer in one attempt | 8 | Brain |
 | `turns` | one round of an agent's work, all its attempts | 100 | `agent.toml [limits]` |
 | `tokens` | one round of an agent's work | 2,000,000 (always bounded with an unpriced model) | `agent.toml [limits]` |
 | `spend_usd` | one round of an agent's work | 0 (no cap) | `agent.toml [limits]` |
@@ -1027,11 +1114,22 @@ the form that holds it. It is never shown as a generic failure.
 
 ## How long Brain keeps what is large
 
-What a goal produced in bulk is kept for a week after it ended, and then forgotten: its files and diffs, the log of what each attempt did, and the
-work that passed between runners. What stays for good is the record: the goal and its tasks with their results, the checks, the approvals (with the
-digests of what was shown, though not the bytes), the pull requests, and the whole audit chain, which also says what was forgotten and when. A goal
-that has not ended is never touched, however old. A runner keeps copies of snapshots and repositories only as a cache, forgotten after a week. The engine sessions of a task's save points do not wait the week: they are dropped when
-the task ends.
+What an ended goal produced is forgotten in two steps, as the `[retention]` of its workspace says
+when Brain looks (once an hour):
+
+- after `bytes_days` (7): its files and diffs, the log of what each attempt did and the work that
+  passed between runners, **except** its proof and the files the proof lists;
+- after `proof_days` (365, never before `bytes_days`): the proof and those files too, unless a
+  person asked to **keep the proof** (a member or a member token, on the goal's page, `task.steer`
+  with `keep`, recorded as `task.kept`; it holds until someone takes it back).
+
+0 keeps for good. What stays for good in any case is the record: the goal and its tasks with their
+results, the checks, the approvals (with the digests of what was shown, though not the bytes), the
+pull requests, each attempt's evidence digests, and the whole audit chain, which also says what was
+forgotten and when. A goal that has not ended is never touched, however old. A runner keeps copies
+of snapshots and repositories only as a cache, forgotten after a week. The engine sessions of a
+task's save points do not wait: they are dropped when the task ends. Settings, under General, holds
+the two values and asks before a change that forgets sooner; Health shows how much the proofs take.
 
 ## The timeline and Insights
 
@@ -1094,7 +1192,9 @@ admin may approve it. Of `brain.toml` it never changes what an admin decides in 
 `approvals`, `github`, `git`, `teams`, `webhook`, `platform`, `models`, `projects` (the
 `[[model]]` and `[[project]]` entries), `visibility`, `runner_domain` and what a goal may use
 (`limits.goal_spend_usd`, `limits.goal_tokens`, `limits.goal_active_time`,
-`limits.goal_elapsed_time`, `limits.max_subtasks`, `limits.max_depth`, and a Play's `[budget]`). Nor does it
+`limits.goal_elapsed_time`, `limits.max_subtasks`, `limits.max_depth`, and a Play's `[budget]`), how
+long work is kept (`retention`), when idle or circling work stops and what its files may take
+(`limits.stagnation_tokens`, `limits.archive_after_days`, `limits.goal_storage_mb`). Nor does it
 change what proves a Play's work, its `[outcome]` and its steps' `verify`: a fix that could would make any
 failure pass, or run a command of its own. So a project's missing network host, a broken setup command or
 a wrong verification is a question to a person.
@@ -1228,6 +1328,7 @@ adopted tool includes its `run.sh` and a `test.sh` that proves it. Then the pack
 - **Approvals**: who approved which exact call, and what they were shown. A call whose end is not
   known says so, and how it was settled and by whom.
 - **Cost**: tokens and money per attempt, against the workspace's daily cap.
+- **Progress and proof**: the evidence digests of each attempt, and the proof of each goal that ended.
 - **Audit**: one append-only, hash-chained log of every change and decision.
 
 ## What runs

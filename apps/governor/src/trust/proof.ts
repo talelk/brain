@@ -1,0 +1,299 @@
+import {
+  domainDigest, UNCERTAINTY_KINDS, type CriterionState, type Digest, type JsonValue, type ProofFile, type ProofRecord, type ProofSummary, type TaskProof, type Uncertainty, type VerificationRow,
+} from "@brain/contracts";
+import type { Db } from "../db";
+import type { Gov } from "../dispatch";
+import { append, SYSTEM } from "../events";
+import { HEAL } from "../tasks/heal";
+import { outcomeView, verificationsOf } from "../tasks/outcome";
+import { payloadOf, taskOf, TERMINAL, failureOf, type AttemptRow, type TaskRow } from "../tasks/store";
+import { hiderOf } from "../tools/hider";
+import { manifestOf } from "../workspace/store";
+import { dropLinks, linkArtifact, putArtifact, readArtifact } from "./artifacts";
+import { retentionOf } from "./retention";
+import { COST } from "./usage";
+
+/**
+ * The proof of a goal (docs/model.md, "The proof of a goal"): what happened, why it can be trusted and what is open, assembled from the
+ * record when a goal ends and written as `proof.json` and `proof.md`. It asks no model and says only what rows say. Links of kind `proof`
+ * are its two files and links of kind `proven` what it lists: retention keeps both as long as the proof (trust/retention.ts). The audit event
+ * `task.proved` names the digests, so the signed checkpoints cover them.
+ */
+
+/** The most rows of each list a proof keeps; `omitted` says how many it left out. */
+const KEPT = 200;
+/** The most open points the summary names. */
+const OPEN_SHOWN = 20;
+/** The longest each text of a proof is, by the key that holds it; every other one is a line. */
+const LONG: Readonly<Record<string, number>> = { objective: 8000, result: 8000, findings: 2000, evidence: 1000, tail: 1000, input: 600, detail: 600, reason: 600, text: 1000 };
+const LINE = 1000;
+
+const cut = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max)} [cut: ${text.length - max} more characters]`);
+
+/** Every text of a value with the secrets taken out of it whole, and only then cut. */
+export function scrubbed<T>(value: T, hide: (text: string) => string, key = ""): T {
+  if (typeof value === "string") return cut(hide(value), LONG[key] ?? LINE) as T;
+  if (Array.isArray(value)) return value.map((item) => scrubbed(item, hide, key)) as T;
+  if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, scrubbed(item, hide, name)])) as T;
+  return value;
+}
+
+/** What open points are read from. */
+export interface OpenFacts {
+  readonly criteria: ReadonlyArray<{ readonly text: string; readonly state: CriterionState }>;
+  readonly missingFiles: readonly string[];
+  readonly checker: readonly string[];
+  /** Every task that does work (one with no sub-task); `passed`: the latest check of its round passed. */
+  readonly tasks: ReadonlyArray<{ readonly title: string; readonly state: string; readonly skipped: boolean; readonly passed: boolean }>;
+  readonly failedVerifications: readonly string[];
+  readonly unknownCalls: readonly string[];
+  readonly unpriced: readonly string[];
+}
+
+/** What a goal that ended leaves open, the gravest first. */
+export function uncertaintyOf(facts: OpenFacts): Uncertainty[] {
+  const open: Uncertainty[] = [
+    ...facts.criteria.filter((one) => one.state === "waived").map((one) => ({ kind: "waived" as const, text: one.text })),
+    ...facts.criteria.filter((one) => one.state === "unmet" || one.state === "unknown" || one.state === "unchecked").map((one) => ({ kind: "criterion" as const, text: one.text })),
+    ...facts.missingFiles.map((text) => ({ kind: "missing-file" as const, text })),
+    ...facts.unknownCalls.map((text) => ({ kind: "unknown-call" as const, text })),
+    ...facts.failedVerifications.map((text) => ({ kind: "verification" as const, text })),
+    ...facts.tasks.filter((task) => task.state !== "done").map((task) => ({ kind: "unfinished" as const, text: task.title })),
+    ...facts.tasks.filter((task) => task.state === "done" && !task.skipped && !task.passed).map((task) => ({ kind: "unchecked" as const, text: task.title })),
+    ...facts.tasks.filter((task) => task.skipped).map((task) => ({ kind: "skipped" as const, text: task.title })),
+    ...facts.checker.map((text) => ({ kind: "checker" as const, text })),
+    ...facts.unpriced.map((text) => ({ kind: "unpriced" as const, text })),
+  ];
+  return open.sort((a, b) => UNCERTAINTY_KINDS.indexOf(a.kind) - UNCERTAINTY_KINDS.indexOf(b.kind));
+}
+
+const all = <T>(db: Db, sql: string, ...values: unknown[]): T[] => db.prepare(sql).all(...values) as T[];
+
+/** The proof of a goal as the record has it now. Reads rows and the snapshot, writes nothing. */
+function proofOf(gov: Gov, root: TaskRow): ProofRecord {
+  const { db } = gov;
+  const tasks = all<TaskRow>(db, "SELECT * FROM tasks WHERE root_id=? ORDER BY rowid", root.id);
+  const titles = new Map(tasks.map((task) => [task.id, task.title]));
+  const parents = new Set(tasks.map((task) => task.parent_id));
+  /** The tasks that do work: those with no sub-task. */
+  const leaves = tasks.filter((task) => !parents.has(task.id));
+  const marks = tasks.map(() => "?").join(",");
+  const ids = tasks.map((task) => task.id);
+  const title = (id: string): string => titles.get(id) ?? id;
+  const omitted: Record<string, number> = {};
+  const kept = <T>(list: string, rows: readonly T[]): T[] => { if (rows.length > KEPT) omitted[list] = rows.length - KEPT; return rows.slice(0, KEPT); };
+
+  const attempts = all<AttemptRow & { runner: string | null; model: string | null }>(db, `SELECT a.*, r.name AS runner, u.model FROM attempts a LEFT JOIN runners r ON r.id = a.runner_id LEFT JOIN usage u ON u.attempt_id = a.id WHERE a.task_id IN (${marks}) ORDER BY a.rowid`, ...ids);
+  const checks = all<{ id: number; task_id: string; round: number; by_kind: "agent" | "person"; by_id: string; name: string | null; attempt_id: string | null; pass: number; findings: string }>(db,
+    `SELECT c.*, u.name FROM checks c LEFT JOIN "user" u ON u.id = c.by_id AND c.by_kind='person' WHERE c.task_id IN (${marks}) ORDER BY c.id`, ...ids);
+  const passedNow = (task: TaskRow): boolean => checks.findLast((check) => check.task_id === task.id && check.round === task.round)?.pass === 1;
+  const verified = verificationsOf(db, root.id);
+  const rowsOf = new Map(verified.map((check) => [check.checkId, check.rows]));
+  /** The latest verification of each task: what holds now. */
+  const latest = new Map<string, readonly VerificationRow[]>(verified.map((check) => [check.taskId, check.rows]));
+  const latestRows = [...latest].flatMap(([task, rows]) => rows.map((row) => ({ task, row })));
+
+  // What each task's work left: of the attempt its last passing check looked at, else of its latest work that left anything.
+  const keptBy = db.prepare("SELECT l.name, l.digest, a.bytes FROM artifact_links l JOIN artifacts a ON a.digest = l.digest WHERE l.attempt_id=? AND l.kind='output' ORDER BY l.id");
+  const sizeOf = db.prepare("SELECT bytes FROM artifacts WHERE digest=?");
+  const files: ProofFile[] = [];
+  const diffs: ProofFile[] = [];
+  const diffSeen = new Set<string>();
+  for (const task of tasks) {
+    const accepted = checks.findLast((check) => check.task_id === task.id && check.pass === 1 && check.attempt_id !== null)?.attempt_id;
+    const work = attempts.filter((attempt) => attempt.task_id === task.id && attempt.kind === "work");
+    const chosen = work.find((attempt) => attempt.id === accepted) ?? work.findLast((attempt) => attempt.working_copy !== null || keptBy.get(attempt.id) !== undefined);
+    if (!chosen) continue;
+    const outputs = new Map((keptBy.all(chosen.id) as Array<{ name: string; digest: Digest; bytes: number }>).map((file) => [file.name, file]));
+    for (const file of outputs.values()) files.push({ task: task.title, name: file.name, digest: file.digest, bytes: file.bytes });
+    const size = chosen.working_copy === null ? undefined : sizeOf.get(chosen.working_copy) as { bytes: number } | undefined;
+    // An empty diff changed nothing, and a task that started from another's changes may leave the same one.
+    if (size && size.bytes > 0 && !diffSeen.has(chosen.working_copy as string)) {
+      diffSeen.add(chosen.working_copy as string);
+      diffs.push({ task: task.title, name: "changes.patch", digest: chosen.working_copy as Digest, bytes: size.bytes });
+    }
+  }
+
+  const outcome = outcomeView(db, root);
+  const criteria = (outcome?.acceptance ?? []).map((one) => ({ text: one.text, state: one.state, evidence: one.evidence }));
+  const deliverables = (outcome?.deliverables ?? []).map((one) => ({ path: one.path, file: one.file ? { task: root.title, name: one.file.name, digest: one.file.digest, bytes: one.file.bytes } : null }));
+
+  const approvals = all<{ task_id: string; tool: string; effect: string; subject_json: string; subject_digest: Digest; state: string; standing: number; decided_by: string | null; name: string | null; decided_at_ms: number | null; reason: string | null }>(db,
+    `SELECT p.*, u.name FROM approvals p LEFT JOIN "user" u ON u.id = p.decided_by WHERE p.task_id IN (${marks}) ORDER BY p.rowid`, ...ids);
+  const effects = all<{ task_id: string; tool: string; effect: "write" | "privileged"; outcome: string; unknown: number | null; replayed: number | null }>(db,
+    `SELECT task_id, tool, effect, outcome, json_extract(output_json, '$.unknown') AS unknown, json_type(output_json, '$.replayed') IS NOT NULL AS replayed FROM tool_calls WHERE task_id IN (${marks}) AND effect != 'read' ORDER BY rowid`, ...ids)
+    .filter((call) => call.replayed !== 1)
+    .map((call) => ({ task: title(call.task_id), tool: call.tool, effect: call.effect, outcome: call.outcome === "succeeded" ? "done" as const : call.unknown === 1 ? "unknown" as const : call.outcome === "rejected" ? "rejected" as const : call.outcome === "held" ? "held" as const : "failed" as const }));
+  const pulls = all<{ project: string; number: number; url: string; state: string }>(db, `SELECT project, number, url, state FROM pull_requests WHERE task_id IN (${marks}) ORDER BY id`, ...ids);
+
+  const manifest = manifestOf(gov, root.snapshot_digest);
+  const commit = (db.prepare("SELECT commit_sha AS commit_sha FROM snapshots WHERE workspace_id=? AND digest=?").get(root.workspace_id, root.snapshot_digest) as { commit_sha: string } | undefined)?.commit_sha ?? "";
+  const usage = db.prepare(`SELECT COALESCE(SUM(${COST}), 0) AS micro, COALESCE(SUM(u.input_tokens), 0) AS input, COALESCE(SUM(u.output_tokens), 0) AS output, COALESCE(SUM(u.cached_input_tokens), 0) AS cached FROM usage u WHERE u.task_id IN (${marks})`).get(...ids) as { micro: number; input: number; output: number; cached: number };
+  // Priced by neither the model server nor `brain.toml`: the money does not say what it cost.
+  const unpriced = all<{ model: string | null }>(db, `SELECT DISTINCT u.model FROM usage u WHERE u.task_id IN (${marks}) AND u.input_tokens + u.output_tokens > 0 AND COALESCE(${COST}, 0) = 0`, ...ids)
+    .map((row) => row.model ?? "").filter((model) => !manifest.models.some((one) => one.name === model && (one.input_usd_per_mtok ?? one.output_usd_per_mtok) !== undefined));
+  const activeMs = attempts.reduce((sum, attempt) => sum + (attempt.started_at_ms !== null && attempt.finished_at_ms !== null ? Math.max(0, attempt.finished_at_ms - attempt.started_at_ms) : 0), 0);
+  const failures = attempts.filter((attempt) => attempt.failure_json !== null && attempt.state !== "stopped").map((attempt) => { const failure = failureOf(attempt)!; return { task: title(attempt.task_id), attempt: attempt.id, reason: failure.reason, detail: failure.detail }; });
+  const endedAt = root.finished_at_ms ?? root.updated_at_ms;
+  const waived = outcome?.waived === true;
+  const state = root.state as ProofSummary["state"];
+  const uncertainty = uncertaintyOf({
+    criteria, missingFiles: deliverables.filter((one) => one.file === null).map((one) => one.path), checker: outcome?.uncertainty ?? [],
+    tasks: leaves.map((task) => ({ title: task.title, state: task.state, skipped: task.state === "done" && task.result === "skipped", passed: passedNow(task) })),
+    failedVerifications: latestRows.filter((one) => !one.row.pass).map((one) => `${title(one.task)}: ${one.row.name}`),
+    unknownCalls: effects.filter((call) => call.outcome === "unknown").map((call) => `${call.task}: ${call.tool}`), unpriced,
+  });
+  const ran = attempts.filter((attempt) => attempt.started_at_ms !== null);
+  const passed = checks.filter((check) => check.pass === 1);
+  const summary: ProofSummary = {
+    state, waived, verified: state === "done" && !waived && leaves.every(passedNow), result: cut(root.result ?? "", 600),
+    criteria: { met: criteria.filter((one) => one.state === "met").length, total: criteria.filter((one) => one.state !== "na").length },
+    verifications: { passing: latestRows.filter((one) => one.row.pass).length, total: latestRows.length },
+    checks: { brain: passed.filter((check) => check.by_id === "brain").length, agent: passed.filter((check) => check.by_kind === "agent" && check.by_id !== "brain").length, person: passed.filter((check) => check.by_kind === "person").length },
+    approvals: { person: approvals.filter((one) => one.state === "approved" && one.standing === 0).length, standing: approvals.filter((one) => one.state === "approved" && one.standing === 1).length },
+    receipts: { signed: ran.filter((attempt) => attempt.receipt_signature !== null).length, runs: ran.length },
+    files: files.length, changes: diffs.length, pullRequests: pulls.length, open: uncertainty.slice(0, OPEN_SHOWN), openCount: uncertainty.length, unpriced: unpriced.length > 0,
+  };
+  const startedBy = (db.prepare('SELECT name FROM "user" WHERE id=?').get(root.created_by) as { name: string } | undefined)?.name
+    ?? (db.prepare("SELECT name FROM api_tokens WHERE 'token:' || id = ?").get(root.created_by) as { name: string } | undefined)?.name
+    ?? (root.created_by.startsWith(HEAL) ? "Brain, to look into a failed task" : root.created_by);
+  const record: ProofRecord = {
+    version: 1, summary,
+    goal: { taskId: root.id, title: root.title, state, startedBy, startedAt: root.created_at_ms, endedAt },
+    objective: { text: root.goal, constraints: outcome?.constraints ?? [] },
+    criteria,
+    // Nothing Brain records measures the state before the work, so the proof does not make a baseline up.
+    baseline: null,
+    result: root.result,
+    verification: kept("verification", checks.map((check) => ({
+      task: title(check.task_id), round: check.round, by: check.by_id === "brain" ? { kind: "brain" as const, name: "Brain" } : { kind: check.by_kind, name: check.name ?? check.by_id },
+      pass: check.pass === 1, findings: check.findings, rows: rowsOf.get(check.id) ?? [],
+    }))),
+    changes: { deliverables, diffs: kept("diffs", diffs), files: kept("files", files), pullRequests: kept("pullRequests", pulls), effects: kept("effects", effects) },
+    configuration: { snapshot: root.snapshot_digest, commit, play: root.play, packs: manifest.packs.map((name) => ({ name, release: manifest.pins?.[name] ?? null })) },
+    execution: kept("execution", attempts.map((attempt) => ({
+      attempt: attempt.id, task: title(attempt.task_id), kind: payloadOf(attempt).verify ? "verify" : attempt.kind, agent: attempt.agent, state: attempt.state, engine: attempt.engine, model: attempt.model, runner: attempt.runner,
+      receipt: attempt.receipt_json === null || attempt.receipt_signature === null ? null : domainDigest("brain:run-receipt-record:v1", { receipt: JSON.parse(attempt.receipt_json) as JsonValue, signature: attempt.receipt_signature }),
+    }))),
+    approvals: kept("approvals", approvals.map((one) => ({
+      task: title(one.task_id), tool: one.tool, effect: one.effect, input: JSON.stringify((JSON.parse(one.subject_json) as { input: JsonValue }).input), state: one.state, standing: one.standing === 1,
+      by: one.name ?? (one.standing === 1 ? null : one.decided_by), at: one.decided_at_ms, reason: one.reason, subject: one.subject_digest,
+    }))),
+    uncertainty: kept("uncertainty", uncertainty),
+    cost: { microUsd: usage.micro, inputTokens: usage.input, outputTokens: usage.output, cachedInputTokens: usage.cached, unpriced: unpriced.length > 0, activeMs, elapsedMs: Math.max(0, endedAt - root.created_at_ms) },
+    failures: kept("failures", failures),
+    retries: attempts.filter((attempt) => attempt.tries > 0 || payloadOf(attempt).retried === true).length,
+    omitted,
+  };
+  const hide = hiderOf(gov);
+  return scrubbed(record, (text) => hide(root.workspace_id, text));
+}
+
+// --- as a document ---
+
+const at = (ms: number): string => `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+const time = (ms: number): string => (ms < 60_000 ? `${Math.round(ms / 1000)} s` : ms < 3_600_000 ? `${Math.round(ms / 60_000)} min` : `${(ms / 3_600_000).toFixed(1)} h`);
+/** A text of the record on one line of the document. */
+const line = (text: string): string => text.replace(/\s+/gu, " ").trim();
+/** A longer text of the record, set apart so nothing in it reads as part of the document. */
+const quoted = (text: string): string => text.trim().split("\n").map((part) => `> ${part}`).join("\n");
+const OPEN_SAID: Record<Uncertainty["kind"], string> = {
+  criterion: "Not shown to hold", waived: "Accepted without being shown to hold", "missing-file": "File not left", checker: "The check was not sure", unchecked: "Done with no independent check",
+  skipped: "Step skipped", verification: "Verification did not pass", "unknown-call": "Not known whether it happened", unfinished: "Not finished", unpriced: "Cost not priced for the model",
+};
+const MEANT: Record<CriterionState, string> = { met: "met", unmet: "not met", unknown: "not settled", na: "does not apply", unchecked: "not checked", waived: "accepted without being shown" };
+
+/** The proof as a document a person reads. Each part answers one question; a part with nothing to say says that. */
+export function proofMarkdown(proof: ProofRecord): string {
+  const { summary, goal, changes, cost } = proof;
+  const list = (rows: readonly string[], none: string, name?: string): string[] => [
+    ...(rows.length > 0 ? rows : [none]),
+    ...(name && proof.omitted[name] ? [`- and ${proof.omitted[name]} more, in the audit log`] : []),
+  ];
+  const file = (one: ProofFile): string => `- ${line(one.name)} (${line(one.task)}), ${one.bytes} bytes, ${one.digest}`;
+  const parts: Array<[string, string[]]> = [
+    ["Objective", [quoted(proof.objective.text), ...(proof.objective.constraints.length > 0 ? ["", "Constraints:", ...proof.objective.constraints.map((one) => `- ${line(one)}`)] : [])]],
+    ["Baseline", [proof.baseline ?? "Not recorded: nothing measured the state before the work began."]],
+    ["Result", [proof.result ? quoted(proof.result) : "No result was written."]],
+    ["Verification", [
+      ...(proof.criteria.length > 0 ? ["Acceptance criteria:", ...proof.criteria.map((one) => `- ${MEANT[one.state]}: ${line(one.text)}${one.evidence ? ` (${line(one.evidence)})` : ""}`), ""] : []),
+      ...list(proof.verification.flatMap((check) => [
+        `- ${check.pass ? "passed" : "sent back"}: ${line(check.task)}, round ${check.round}, by ${line(check.by.name)}${check.findings ? `: ${line(check.findings).slice(0, 400)}` : ""}`,
+        ...check.rows.map((row) => `  - ${row.pass ? "pass" : "fail"} ${row.kind} \`${line(row.name)}\`${row.exit === undefined ? "" : `, exit code ${row.exit}`}${row.tail ? `: ${line(row.tail).slice(-200)}` : ""}`),
+      ]), "Nothing was checked.", "verification"),
+    ]],
+    ["Changes", [
+      ...(changes.deliverables.length > 0 ? ["Files the goal was to leave:", ...changes.deliverables.map((one) => (one.file ? `- ${line(one.path)}: ${one.file.digest}` : `- ${line(one.path)}: not left`)), ""] : []),
+      "Diffs:", ...list(changes.diffs.map(file), "- none", "diffs"), "", "Files saved:", ...list(changes.files.map(file), "- none", "files"), "",
+      "Pull requests:", ...list(changes.pullRequests.map((one) => `- ${line(one.project)} #${one.number} (${line(one.state)}) ${one.url}`), "- none", "pullRequests"), "",
+      "Calls with an effect:", ...list(changes.effects.map((one) => `- ${one.tool} (${one.effect}) for ${line(one.task)}: ${one.outcome}`), "- none", "effects"),
+    ]],
+    ["Configuration", [
+      `- Snapshot ${proof.configuration.snapshot}`, `- Commit ${proof.configuration.commit || "not recorded"}`, `- Play ${proof.configuration.play ?? "none"}`,
+      `- Packs ${proof.configuration.packs.map((pack) => `${pack.name}${pack.release === null ? " (as Brain ships it)" : `@${pack.release}`}`).join(", ") || "none"}`,
+    ]],
+    ["Execution", list(proof.execution.map((one) => `- ${one.kind} of ${line(one.task)} by ${one.agent}, ${one.state}; engine ${one.engine ?? "none"}, model ${one.model ?? "none"}, runner ${one.runner ?? "none"}; receipt ${one.receipt ?? "none"}`), "No run was made.", "execution")],
+    ["Approvals", list(proof.approvals.map((one) => `- ${one.state}: ${one.tool} (${one.effect}) for ${line(one.task)}, ${one.standing ? "by a standing approval" : one.by ? `by ${line(one.by)}` : "by nobody"}${one.at === null ? "" : `, ${at(one.at)}`}${one.reason ? `: ${line(one.reason)}` : ""}; shown: ${line(one.input)}; ${one.subject}`), "No call needed an approval.", "approvals")],
+    ["Remaining uncertainty", list(proof.uncertainty.map((one) => `- ${OPEN_SAID[one.kind]}: ${line(one.text)}`), "Nothing is recorded as open. That is not proof that nothing is.", "uncertainty")],
+    ["Cost", [
+      `- $${(cost.microUsd / 1_000_000).toFixed(4)}${cost.unpriced ? " (some of the work used a model with no price: the real cost is higher)" : ""}`,
+      `- ${cost.inputTokens} tokens in, ${cost.outputTokens} out, ${cost.cachedInputTokens} read from a cache`, `- ${time(cost.activeMs)} of running, ${time(cost.elapsedMs)} from start to end`,
+    ]],
+    ["Failures and retries", [`${proof.retries} run${proof.retries === 1 ? " was" : "s were"} a retry.`, ...list(proof.failures.map((one) => `- ${line(one.task)}: ${one.reason}: ${line(one.detail)}`), "No run failed.", "failures")]],
+  ];
+  const stated = goal.state === "done" ? (summary.verified ? "Done and checked" : summary.waived ? "Done: accepted by a person although its check had not passed" : "Done, not every part checked") : goal.state === "failed" ? "Failed" : "Stopped";
+  return [
+    `# Proof of work: ${line(goal.title)}`, "",
+    `${stated}. Started ${at(goal.startedAt)} by ${line(goal.startedBy)}, ended ${at(goal.endedAt)}. Task ${goal.taskId}.`, "",
+    "A receipt shows which enrolled runner signed what it sent, not that the conclusion is right. Read the verification and what remains open.", "",
+    ...parts.flatMap(([heading, body]) => [`## ${heading}`, "", ...body, ""]),
+  ].join("\n");
+}
+
+// --- writing and reading it ---
+
+const encoded = (text: string): Uint8Array => new TextEncoder().encode(text);
+
+/** In the transaction that ends a goal: writes its proof, keeps what it lists, and records its digests. A goal that ended again replaces the one before. */
+export function writeProof(gov: Gov, rootId: string): void {
+  const { db } = gov;
+  const root = taskOf(db, rootId);
+  if (!TERMINAL.includes(root.state)) return;
+  const record = proofOf(gov, root);
+  const json = putArtifact(gov, encoded(`${JSON.stringify(record, null, 2)}\n`));
+  const markdown = putArtifact(gov, encoded(proofMarkdown(record)));
+  const before = db.prepare("SELECT id, digest FROM artifact_links WHERE task_id=? AND kind IN ('proof','proven')").all(root.id) as Array<{ id: number; digest: Digest }>;
+  const link = (digest: Digest, name: string, kind: "proof" | "proven", mediaType: string): void => linkArtifact(db, { digest, workspaceId: root.workspace_id, taskId: root.id, name, kind, mediaType }, gov.clock.nowMs());
+  link(json, "proof.json", "proof", "application/json");
+  link(markdown, "proof.md", "proof", "text/markdown");
+  const { deliverables, diffs, files } = record.changes;
+  const listed = new Map([...deliverables.flatMap((one) => (one.file ? [one.file] : [])), ...diffs, ...files].map((one) => [one.digest, one.name]));
+  for (const [digest, name] of listed) link(digest, name, "proven", "application/octet-stream");
+  dropLinks(gov, before);
+  append(db, { type: "task.proved", workspaceId: root.workspace_id, subject: `task:${root.id}`, payload: { title: root.title, state: root.state, digest: json, markdown }, actor: SYSTEM });
+}
+
+/** The proof of a goal that ended, with until when it is kept; null for one that has not ended, or that has none. */
+export function taskProof(gov: Gov, root: TaskRow): TaskProof | null {
+  const { db } = gov;
+  if (root.parent_id !== null || !TERMINAL.includes(root.state)) return null;
+  const subject = `task:${root.id}`;
+  const proved = db.prepare("SELECT seq, created_at_ms AS at, payload_json AS payload FROM events WHERE subject=? AND type='task.proved' ORDER BY seq DESC LIMIT 1").get(subject) as { seq: number; at: number; payload: string } | undefined;
+  if (!proved) return null;
+  const { digest, markdown } = JSON.parse(proved.payload) as { digest: Digest; markdown: Digest };
+  const since = (type: string): boolean => db.prepare("SELECT 1 FROM events WHERE subject=? AND type=? AND seq>?").get(subject, type, proved.seq) !== undefined;
+  const keep = keptByPerson(db, root.id);
+  const forgotten = since("retention.expired");
+  const policy = retentionOf(gov, root.workspace_id);
+  const ended = root.finished_at_ms ?? root.updated_at_ms;
+  const until = (ms: number | null): number | null => (ms === null ? null : ended + ms);
+  let summary: ProofSummary | null = null;
+  if (!forgotten) {
+    try { summary = (JSON.parse(new TextDecoder().decode(readArtifact(gov, digest))) as ProofRecord).summary; } catch { /* bytes that are gone or damaged are not shown as a proof */ }
+  }
+  return { at: ended, keep, bytesUntil: until(policy.bytesMs), proofUntil: keep ? null : until(policy.proofMs), forgotten, files: { json: digest, markdown }, summary };
+}
+
+/** Whether a person last said to keep the proof of a goal however old it grows. */
+const keptByPerson = (db: Db, rootId: string): boolean =>
+  (db.prepare("SELECT json_extract(payload_json, '$.keep') AS keep FROM events WHERE subject=? AND type='task.kept' ORDER BY seq DESC LIMIT 1").get(`task:${rootId}`) as { keep: number } | undefined)?.keep === 1;

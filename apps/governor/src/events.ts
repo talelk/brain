@@ -1,4 +1,4 @@
-import { AUDIT_GENESIS, auditChainDigest, payloadDigest, type Actor, type AuditEvent, type JsonValue } from "@brain/contracts";
+import { AUDIT_GENESIS, auditChainDigest, payloadDigest, type Actor, type AuditEvent, type Clock, type JsonValue } from "@brain/contracts";
 import type { Db } from "./db";
 
 /** The one actor of work the Governor does on its own (startup, timers). */
@@ -13,6 +13,10 @@ export interface EventInput {
   readonly actor: Actor;
 }
 
+const clocks = new WeakMap<Db, Clock>();
+/** The clock the events of a database are dated by: the Governor's own, so that what reads their times compares like with like. */
+export const dateEventsBy = (db: Db, clock: Clock): void => void clocks.set(db, clock);
+
 /**
  * Records one event at the end of the audit chain. Every state change calls this inside the transaction that makes the change, so the
  * head is read and extended atomically: two events never share a position and a rolled-back change leaves no event.
@@ -24,7 +28,7 @@ export function append(tx: Db, input: EventInput): number {
   const event: Omit<AuditEvent, "chainDigest"> = {
     seq: (head?.seq ?? 0) + 1, type: input.type, workspaceId: input.workspaceId ?? null, subject: input.subject,
     payloadJson: JSON.stringify(input.payload), payloadDigest: payloadDigest(input.payload),
-    actorKind: input.actor.kind, actorId: input.actor.id, actorAttemptId: input.actor.attemptId ?? null, createdAtMs: Date.now(), prevDigest,
+    actorKind: input.actor.kind, actorId: input.actor.id, actorAttemptId: input.actor.attemptId ?? null, createdAtMs: clocks.get(tx)?.nowMs() ?? Date.now(), prevDigest,
   };
   tx.prepare("INSERT INTO events(seq, type, workspace_id, subject, payload_json, payload_digest, actor_kind, actor_id, actor_attempt_id, created_at_ms, prev_digest, chain_digest) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
     .run(event.seq, event.type, event.workspaceId, event.subject, event.payloadJson, event.payloadDigest, event.actorKind, event.actorId, event.actorAttemptId, event.createdAtMs, prevDigest, auditChainDigest(prevDigest, event));

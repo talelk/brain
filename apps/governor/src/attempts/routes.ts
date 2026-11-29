@@ -2,7 +2,7 @@ import { modelsOf } from "../workspace/platform";
 import {
   ATTEMPT_COMPLETED_EVENT, BrainError, hmacSha256Hex, isDigest, MAX_ATTEMPTS, receiptShapeProblem, receiptSignatureOk, resultDigest, RUNNER_REQUESTS, RUNNER_ROUTES, secretName,
   type AckResponse, type ApprovalPollResponse, type ArtifactUploadResponse, type AttemptFailure, type ClaimResponse, type CompleteResponse, type EventsResponse, type JsonValue, type LeaseResponse, type ModelTokenResponse,
-  type ReportedOutcome, type RunReceipt, type SavePoint, type SecretResponse, type ToolCallResponse,
+  type ReportedOutcome, type RunReceipt, type SavePoint, type SecretResponse, type ToolCallResponse, sha256Digest,
 } from "@brain/contracts";
 import type { Context } from "hono";
 import { timingSafeEqual } from "node:crypto";
@@ -15,6 +15,7 @@ import { recoveryOf } from "../tasks/decide";
 import { advanceReconcile, callOf, endCalls, isExecuting, isIdempotent, markUnknown, openTwin, operationIdOf, reported, type CallRow } from "../tasks/reconcile";
 import { withLimit } from "./limits";
 import { attemptEnded, closeAttempt, settle } from "../tasks/orchestrator";
+import { refuseUpload } from "../tasks/storage";
 import { attemptOf, payloadOf, queueAttempt, setState, taskOf, type AttemptRow } from "../tasks/store";
 import { runBrainTool } from "../tools/brain";
 import { authorizeCall, callRowId, expireApprovals, finishCall, openCall } from "../trust/approvals";
@@ -250,7 +251,10 @@ export function registerAttempts(governor: Governor): void {
     const attempt = heldAttempt(gov, c, query.data.fence);
     const bytes = await readCapped(c.req.raw, MAX_ARTIFACT_BYTES);
     if (!bytes) throw new BrainError("INVALID_INPUT", "The file is too large to keep");
-    return c.json(tx(db, (): ArtifactUploadResponse => {
+    const answer = tx(db, (): ArtifactUploadResponse | { refused: string } => {
+      // A file the goal has no room for is not stored: the refusal is recorded here, and the goal waits for a person at its next step.
+      const refused = refuseUpload(gov, attempt.task_id, sha256Digest(bytes), bytes.length);
+      if (refused !== null) { markChanged(db, attempt.workspace_id); return { refused }; }
       const digest = putArtifact(gov, bytes);
       // An upload sent again, because its answer was lost, is linked once.
       const last = db.prepare("SELECT digest, name, kind FROM artifact_links WHERE attempt_id=? ORDER BY id DESC LIMIT 1").get(attempt.id) as { digest: string; name: string; kind: string } | undefined;
@@ -258,7 +262,9 @@ export function registerAttempts(governor: Governor): void {
       if (!again) linkArtifact(db, { digest, workspaceId: attempt.workspace_id, taskId: attempt.task_id, attemptId: attempt.id, name: query.data.name, kind: query.data.kind, mediaType: query.data.mediaType }, gov.clock.nowMs());
       markChanged(db, attempt.workspace_id);
       return { digest, bytes: bytes.length };
-    }));
+    });
+    if ("refused" in answer) throw new BrainError("STORAGE_LIMIT", answer.refused);
+    return c.json(answer);
   });
 
   app.post(RUNNER_ROUTES.toolCall, async (c) => {

@@ -4,15 +4,24 @@ import { append, SYSTEM } from "../events";
 import { COST } from "../trust/usage";
 import { manifestOf } from "../workspace/store";
 import { amount, budgetNeed, budgetRootOf, exhausted, GOAL_SCOPE, goalOf, type Goal, type Hit } from "./budget";
+import { progressOf, progressWords, stagnationOf, startCountAgain } from "./progress";
 import { advanceReconcile } from "./reconcile";
+import { storageHeld, storageNeed } from "./storage";
 import { ACTIVE_ATTEMPT, MODEL_ATTEMPT, needOf, setState, taskOf, type AttemptRow, type TaskRow } from "./store";
 
-/** A goal pauses for a person (docs/model.md, "Checkpoints"): as its Play or `[limits]` says, and when one of its limits is used up. */
+/**
+ * A goal pauses for a person (docs/model.md, "Checkpoints"): as its Play or `[limits]` says, when one of its limits or its storage is used up,
+ * and when it has used many tokens without finding anything new.
+ */
 const HOUR_MS = 3_600_000;
 const WAITING = "state='needs_you' AND json_extract(needs_json, '$.kind')='checkpoint'";
 /** A checkpoint a used-up limit of the goal opened. One that a cap on sub-tasks opened holds only the task that met it. */
 const SPENT = `json_extract(needs_json, '$.reason')='budget' AND json_extract(needs_json, '$.limit') IN (${GOAL_LIMITS.map((name) => `'${name}'`).join(",")})`;
 const spentNeed = (need: TaskNeed | null): boolean => need?.kind === "checkpoint" && need.reason === "budget" && (GOAL_LIMITS as readonly string[]).includes(need.limit ?? "");
+/** A checkpoint for want of room for the goal's files. */
+const FULL = "json_extract(needs_json, '$.limit')='storage'";
+/** The checkpoints that hold a whole goal: its schedule's, a used-up limit's or storage's, and the one of a goal that found nothing new. */
+const HOLDS_GOAL = `(json_extract(needs_json, '$.reason')='scheduled' OR (${SPENT}) OR ${FULL} OR (json_extract(needs_json, '$.reason')='stalled' AND json_type(needs_json, '$.used') IS NOT NULL))`;
 
 /** How the goal is set to pause: hours or work attempts; null when it is not. */
 function settingOf(gov: Gov, root: TaskRow): { hours: number | null; rounds: number | null; timeoutHours: number } | null {
@@ -35,12 +44,23 @@ export function sinceOf(gov: Gov, root: TaskRow): { at: number; attempts: number
 }
 
 /**
- * Called before a ready task is started. True when it must not start: its goal has a checkpoint of its schedule or of a used-up limit open, or
- * is due one, in which case this task becomes the one that needs a person (the others of the goal wait, ready, until it is answered).
+ * Called before a ready task is started. True when it must not start: its goal has a checkpoint open that holds all of it, or is due one, in
+ * which case this task becomes the one that needs a person (the others of the goal wait, ready, until it is answered).
  */
 export function holdForCheckpoint(gov: Gov, task: TaskRow): boolean {
   const root = taskOf(gov.db, task.root_id);
-  if (gov.db.prepare(`SELECT 1 FROM tasks WHERE root_id=? AND ${WAITING} AND (json_extract(needs_json, '$.reason')='scheduled' OR ${SPENT})`).get(root.id)) return true;
+  if (gov.db.prepare(`SELECT 1 FROM tasks WHERE root_id=? AND ${WAITING} AND ${HOLDS_GOAL}`).get(root.id)) return true;
+  const full = storageHeld(gov, root);
+  if (full) {
+    setState(gov, task, "needs_you", { need: storageNeed(full) });
+    return true;
+  }
+  const stalled = stagnationOf(gov, root);
+  if (stalled) {
+    const summary = `The goal has used ${stalled.tokens.toLocaleString("en-US")} tokens since it last found anything new: no file changed, no call answered with anything new and no check passed. ${progressWords(progressOf(gov, root))} Continue, change the goal or stop it.${latestNote(gov, root)}`;
+    setState(gov, task, "needs_you", { need: { kind: "checkpoint", reason: "stalled", summary, until: null, value: stalled.threshold, used: stalled.tokens } });
+    return true;
+  }
   const setting = settingOf(gov, root);
   if (!setting) return false;
   const now = gov.clock.nowMs();
@@ -48,7 +68,7 @@ export function holdForCheckpoint(gov: Gov, task: TaskRow): boolean {
   const attempts = attemptsOf(gov, root) - since.attempts;
   const hours = (now - since.at) / HOUR_MS;
   if (!((setting.hours !== null && hours >= setting.hours) || (setting.rounds !== null && attempts >= setting.rounds))) return false;
-  const summary = `Since ${new Date(since.at).toISOString().slice(0, 16).replace("T", " ")} UTC: ${attempts} work attempt${attempts === 1 ? "" : "s"}, ${hours.toFixed(1)} hours, $${(spentOn(gov, root) / 1_000_000).toFixed(2)} spent on the goal in all.${latestNote(gov, root)}`;
+  const summary = `Since ${new Date(since.at).toISOString().slice(0, 16).replace("T", " ")} UTC: ${attempts} work attempt${attempts === 1 ? "" : "s"}, ${hours.toFixed(1)} hours, $${(spentOn(gov, root) / 1_000_000).toFixed(2)} spent on the goal in all. ${progressWords(progressOf(gov, root))}${latestNote(gov, root)}`;
   setState(gov, task, "needs_you", { need: { kind: "checkpoint", reason: "scheduled", summary, until: now + setting.timeoutHours * HOUR_MS } });
   return true;
 }
@@ -81,6 +101,7 @@ export function continueCheckpoint(gov: Gov, task: TaskRow, by: string, goal: st
   const root = taskOf(db, task.root_id);
   if (goal !== undefined) db.prepare("INSERT INTO notes(workspace_id, root_id, author, attempt_id, text, created_at_ms) VALUES (?,?,?,?,?,?)").run(root.workspace_id, root.id, by, null, `Checkpoint: the goal is now: ${goal}`, gov.clock.nowMs());
   append(db, { type: "task.checkpointed", workspaceId: root.workspace_id, subject: `task:${root.id}`, payload: { changed: goal !== undefined, title: root.title, attempts: attemptsOf(gov, root) }, actor: SYSTEM });
+  startCountAgain(gov, root);
   const waiting = spentNeed(needOf(task)) ? spentIn(gov, budgetRootOf(db, task).id) : db.prepare(`SELECT * FROM tasks WHERE root_id=? AND ${WAITING}`).all(root.id) as TaskRow[];
   for (const held of waiting) resume(gov, held);
 }
@@ -102,6 +123,28 @@ export function expireCheckpoints(gov: Gov, workspaceId: string, stop: (root: Ta
     n += 1;
   }
   return n;
+}
+
+/**
+ * Holds the goals of a workspace that an upload found no room in and that still have work queued, and lets go those that have room again (an
+ * admin raised the limit in the file). True when something changed.
+ */
+export function holdStorage(gov: Gov, workspaceId: string): boolean {
+  const { db } = gov;
+  let changed = false;
+  for (const task of db.prepare(`SELECT * FROM tasks WHERE workspace_id=? AND state='needs_you' AND ${FULL}`).all(workspaceId) as TaskRow[]) {
+    if (storageHeld(gov, taskOf(db, task.root_id))) continue;
+    resume(gov, taskOf(db, task.id));
+    changed = true;
+  }
+  const queued = db.prepare(`SELECT t.root_id AS root, MIN(t.id) AS task FROM attempts a JOIN tasks t ON t.id = a.task_id WHERE a.workspace_id=? AND a.state='queued' AND ${MODEL_ATTEMPT} AND t.state IN ('ready','running') GROUP BY t.root_id`).all(workspaceId) as Array<{ root: string; task: string }>;
+  for (const one of queued) {
+    const full = storageHeld(gov, taskOf(db, one.root));
+    if (!full || db.prepare(`SELECT 1 FROM tasks WHERE root_id=? AND ${WAITING} AND ${HOLDS_GOAL}`).get(one.root)) continue;
+    setState(gov, taskOf(db, one.task), "needs_you", { need: storageNeed(full) });
+    changed = true;
+  }
+  return changed;
 }
 
 /** The words of a checkpoint a used-up limit opens. */

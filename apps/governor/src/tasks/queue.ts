@@ -8,6 +8,7 @@ import type { Gov } from "../dispatch";
 import { capOf, COST, microUsd, overCap, spentToday } from "../trust/usage";
 import { activeManifest, manifestOf } from "../workspace/store";
 import { exhausted, goalOf, type Goal } from "./budget";
+import { storageHeld } from "./storage";
 import { reconcileWait } from "./reconcile";
 import { ACTIVE_ATTEMPT, needOf, payloadOf, taskOf, usesModel, type AttemptRow, type TaskRow } from "./store";
 
@@ -89,8 +90,14 @@ function runningTasks(gov: Gov): Map<string, Set<string>> {
 }
 
 /** What `blockOf` keeps while it looks down the order: the tasks running per workspace (those that would start count too), and each goal with a limit, read once. */
-export interface Standing { readonly now: number; readonly running: Map<string, Set<string>>; readonly goals: Map<string, Goal | null> }
-export const standing = (gov: Gov): Standing => ({ now: gov.clock.nowMs(), running: runningTasks(gov), goals: new Map() });
+export interface Standing { readonly now: number; readonly running: Map<string, Set<string>>; readonly goals: Map<string, Goal | null>; readonly full: Map<string, ReturnType<typeof storageHeld>> }
+export const standing = (gov: Gov): Standing => ({ now: gov.clock.nowMs(), running: runningTasks(gov), goals: new Map(), full: new Map() });
+/** Whether a goal has no room for its files, read once per goal. */
+function fullOf(gov: Gov, rootId: string, at: Standing): ReturnType<typeof storageHeld> {
+  let found = at.full.get(rootId);
+  if (found === undefined) at.full.set(rootId, (found = storageHeld(gov, taskOf(gov.db, rootId))));
+  return found;
+}
 
 /** When the next UTC day begins: the daily cap counts from nothing again. */
 const nextUtcDay = (ms: number): number => (Math.floor(ms / 86_400_000) + 1) * 86_400_000;
@@ -114,6 +121,8 @@ export function blockOf(gov: Gov, entry: Entry, at: Standing): Wait | null {
   const goal = usesModel(attempt) ? goalOf(gov, task, at.now, at.goals) : null;
   const spent = goal && exhausted(goal, goal.held);
   if (spent) return { kind: "goal-budget", limit: spent.name, value: spent.value, used: spent.used };
+  const full = usesModel(attempt) ? fullOf(gov, task.root_id, at) : null;
+  if (full) return { kind: "goal-budget", limit: "storage", value: full.limit, used: full.used };
   const held = at.running.get(attempt.workspace_id) ?? new Set<string>();
   const limit = manifest.limits.running_tasks;
   if (limit > 0 && !held.has(task.id) && held.size >= limit) return { kind: "running-tasks", used: held.size, limit };

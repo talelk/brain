@@ -42,6 +42,8 @@ beforeAll(async () => {
   harness = await createHarness({ clock });
   driver = await enrolRunner(harness, { checker: () => pass(), dev: () => "Done.", asker: () => "Done.", lead: () => "Done." });
   workspaceId = (await makeWorkspace(harness, "Slices", {
+    // These slices report tokens by the hundred thousand with nothing to show for them: stagnation is tested in `progress.test.ts`.
+    brain: "[limits]\nstagnation_tokens = 0\n",
     agents: { dev: { tools: ["deploy.restart"] }, asker: { tools: ["task.ask"] }, lead: { tools: ["task.create"] } },
     tools: { "deploy.restart": restart },
     plays: { dev: play("dev", "dev"), asker: play("asker", "asker"), lead: play("lead", "lead") },

@@ -51,10 +51,10 @@ export function judgeSlice(gov: Gov, task: TaskRow, attempt: AttemptRow): { next
   const { db } = gov;
   const { before, count } = slices(db, attempt);
   const earlier = before ? callsOf(db, before.id) : new Set<string>();
-  const progress = payloadOf(attempt).yield?.changed === true || [...callsOf(db, attempt.id)].some((call) => !earlier.has(call));
-  db.prepare("UPDATE attempts SET payload_json=json_set(payload_json, '$.progress', json(?)) WHERE id=?").run(String(progress), attempt.id);
+  const moved = payloadOf(attempt).yield?.changed === true || [...callsOf(db, attempt.id)].some((call) => !earlier.has(call));
+  db.prepare("UPDATE attempts SET payload_json=json_set(payload_json, '$.moved', json(?)) WHERE id=?").run(String(moved), attempt.id);
   if (count >= MAX_SLICES) return { next: "capped", limit: sliceLimit(count) };
-  if (progress || !before || payloadOf(before).progress !== false) return null;
+  if (moved || !before || payloadOf(before).moved !== false) return null;
   const root = taskOf(db, task.root_id);
   if (before.created_at_ms < sinceOf(gov, root).at) return null;
   return { next: "stalled", summary: `The last two slices of "${task.title}" left no file changed and made no call that had not been made: the work does not seem to move on. Continue to give it more time, change the goal, or stop it.${latestNote(gov, root)}` };

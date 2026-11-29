@@ -48,6 +48,9 @@ export const isDamaged = (error: unknown): boolean => error instanceof DamagedBl
 /** The Governor will not take this request, however often it is sent: not a lost lease, an old session or a Governor that is away. */
 export const isRefusal = (error: unknown): boolean => error instanceof GovernorError && error.status >= 400 && error.status < 500 && error.status !== 401 && error.status !== 429 && error.code !== "LEASE_LOST";
 
+/** An upload the goal has no storage left for (docs/model.md, "The limits of a goal"). */
+export const isStorageFull = (error: unknown): error is GovernorError => error instanceof GovernorError && error.code === "STORAGE_LIMIT";
+
 /** The fence moved: the attempt belongs to another lease now, and nothing more may be said about it. */
 export const isLeaseLost = (error: unknown): boolean => error instanceof GovernorError && error.code === "LEASE_LOST";
 

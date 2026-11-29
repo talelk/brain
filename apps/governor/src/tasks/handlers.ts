@@ -1,5 +1,5 @@
 import {
-  BrainError, GOAL_LIMITS, isEmptyOutcome, outcomeOf, type VerificationRow, type ChainLink, type TaskState, type Reconciled, type ArtifactLink, type Attempt, type AttemptEvent, type AttemptFailure, type Check, type JsonValue, type Note, type PullRequest, type PlayFile, type SubtaskSummary, type Task, type TaskSummary, type ToolCall, fieldSchema } from "@brain/contracts";
+  BrainError, GOAL_LIMITS, MEGABYTE, isEmptyOutcome, outcomeOf, type ChainLink, type TaskState, type Reconciled, type ArtifactLink, type Attempt, type AttemptEvent, type AttemptFailure, type Check, type JsonValue, type Note, type PullRequest, type PlayFile, type SubtaskSummary, type Task, type TaskSummary, type ToolCall, fieldSchema } from "@brain/contracts";
 import type { Governor } from "../app";
 import { tx, type Db } from "../db";
 import { log } from "../log";
@@ -12,11 +12,15 @@ import { accessOf, visibleWorkspaces } from "../access";
 import { HEAL } from "./heal";
 import { queueOf, queuedOf, steerOf } from "./queue";
 import { budgetRootOf, budgetView, capProblem, exhausted, goalOf, limitsOf, type Goal } from "./budget";
+import { archiveIdle } from "./archive";
 import { continueCheckpoint, spentSummary } from "./checkpoint";
 import { forEachItems } from "./decide";
 import { closeAttempt, personCheck, reviveTask, settle, startPlan, stopTask } from "./orchestrator";
-import { outcomeView } from "./outcome";
-import { ACTIVE_ATTEMPT, createFromPlay, insertTask, json, needOf, scopeOf, setState, taskIn, TERMINAL, writeOutcome, type AttemptRow, type TaskRow } from "./store";
+import { outcomeView, verificationsOf } from "./outcome";
+import { progressOf } from "./progress";
+import { megabytes, storageHeld } from "./storage";
+import { taskProof } from "../trust/proof";
+import { ACTIVE_ATTEMPT, createFromPlay, insertTask, json, needOf, scopeOf, setState, taskIn, taskOf, TERMINAL, writeOutcome, type AttemptRow, type TaskRow } from "./store";
 import { schemaProblem } from "@brain/contracts/validate";
 
 /** The commands a person steers work with and the queries of the Today, Tasks and Task screens (docs/architecture.md sections 4 and 10). */
@@ -125,19 +129,19 @@ function assertAcyclic(db: Db, parent: TaskRow): void {
 }
 
 /**
- * What the checks Brain made by code verified, by check: the rows its `task.checked` event keeps, each with the end of what was printed,
- * which the attempt that ran it holds.
+ * Answers a checkpoint for want of storage: an admin adds enough for what was refused, or the limit was raised in the file already. A raise
+ * too small is refused whole.
  */
-function verificationsOf(db: Db, taskId: string): ReadonlyMap<number, readonly VerificationRow[]> {
-  const events = db.prepare(`${TREE} SELECT e.payload_json AS payload FROM events e WHERE e.subject IN (SELECT 'task:' || id FROM tree) AND e.type = 'task.checked' AND json_type(e.payload_json, '$.verification') IS NOT NULL ORDER BY e.seq`).all(taskId) as Array<{ payload: string }>;
-  return new Map(events.map(({ payload }) => {
-    const { checkId, verification, verifyAttempt } = JSON.parse(payload) as { checkId: number; verification: VerificationRow[]; verifyAttempt?: string };
-    const ran = verifyAttempt === undefined ? undefined : db.prepare("SELECT output_json AS output FROM attempts WHERE id=?").get(verifyAttempt) as { output: string | null } | undefined;
-    const printed = (json<{ verification?: VerificationRow[] }>(ran?.output ?? null)?.verification ?? []);
-    // The runner's rows are those of what it ran, which follow the files the Governor looked up itself.
-    let at = 0;
-    return [checkId, verification.map((row) => { if (row.kind === "file") return row; const tail = printed[at++]?.tail; return typeof tail === "string" ? { ...row, tail } : row; })] as const;
-  }));
+function raiseStorage(ctx: Ctx, root: TaskRow, raise: Readonly<Record<string, unknown>>): void {
+  const mb = raise["storageMb"] as number | undefined;
+  if (Object.keys(raise).some((key) => key !== "storageMb")) throw new BrainError("INVALID_INPUT", "Only storage is raised at this checkpoint");
+  if (mb !== undefined && ctx.role !== "admin") throw new BrainError("FORBIDDEN", "Only an admin can raise what a goal may keep");
+  const full = storageHeld(ctx.gov, root);
+  if (full) {
+    const short = full.used + full.bytes - full.limit - (mb ?? 0) * MEGABYTE;
+    if (short > 0) throw new BrainError("CONFLICT", `The goal has no room yet for a file of ${megabytes(full.bytes)}: add at least ${Math.ceil((full.used + full.bytes - full.limit) / MEGABYTE)} MB, or raise goal_storage_mb in brain.toml`);
+  }
+  if (mb !== undefined) append(ctx.db, { type: "task.budget_raised", workspaceId: root.workspace_id, subject: `task:${root.id}`, payload: { storageMb: mb, title: root.title }, actor: ctx.actor });
 }
 
 export function registerTasks(governor: Governor): void {
@@ -151,6 +155,9 @@ export function registerTasks(governor: Governor): void {
       catch (error) { log("error", "task.settle_failed", { workspaceId: id, error: String(error) }); }
     }
   });
+
+  // Once an hour, the goals nothing happened to for too long are archived (tasks/archive.ts).
+  governor.every(3_600_000, () => void archiveIdle(gov));
 
   registry.command("task.create", (ctx, input) => {
     const workspace = getWorkspace(ctx.db, input.workspaceId);
@@ -245,16 +252,18 @@ export function registerTasks(governor: Governor): void {
     if (need?.kind !== "checkpoint") throw new BrainError("CONFLICT", "This task has no checkpoint waiting");
     const raise = Object.fromEntries(Object.entries(input.raise ?? {}).filter(([, value]) => value !== undefined));
     const root = budgetRootOf(ctx.db, task);
-    if (Object.keys(raise).length > 0) {
+    if (need.reason === "budget" && need.limit === "storage") raiseStorage(ctx, taskOf(ctx.db, task.root_id), raise);
+    else if (Object.keys(raise).length > 0) {
       if (need.reason !== "budget" || !(GOAL_LIMITS as readonly string[]).includes(need.limit ?? "")) throw new BrainError("INVALID_INPUT", "Limits are raised at a checkpoint that a used-up limit of the goal opened");
       if ("spendUsd" in raise && ctx.role !== "admin") throw new BrainError("FORBIDDEN", "Only an admin can raise what a goal may spend");
+      if ("storageMb" in raise) throw new BrainError("INVALID_INPUT", "Storage is raised at a checkpoint that a full storage opened", [{ path: "raise.storageMb", message: "this checkpoint is not for storage" }]);
       const limits = limitsOf(ctx.gov, root);
-      const none = (Object.keys(raise) as Array<keyof NonNullable<typeof input.raise>>).find((key) => (limits?.[RAISED[key]] ?? 0) === 0);
+      const none = (Object.keys(raise) as Array<keyof typeof RAISED>).find((key) => (limits?.[RAISED[key]] ?? 0) === 0);
       if (none) throw new BrainError("INVALID_INPUT", "This goal has no such limit to raise", [{ path: `raise.${none}`, message: "the goal has no limit of this kind" }]);
       append(ctx.db, { type: "task.budget_raised", workspaceId: root.workspace_id, subject: `task:${root.id}`, payload: { ...raise, title: root.title }, actor: ctx.actor });
     }
     // Continuing with the limit still used up would hold the goal again at once: it is said instead.
-    if (need.reason === "budget") {
+    if (need.reason === "budget" && need.limit !== "storage") {
       const goal = goalOf(ctx.gov, task, ctx.now(), new Map());
       const hit = goal && (GOAL_LIMITS as readonly string[]).includes(need.limit ?? "") ? exhausted(goal, goal.used) : null;
       if (hit) throw new BrainError("CONFLICT", `${spentSummary(ctx.gov, goal as Goal, hit)}`);
@@ -267,7 +276,15 @@ export function registerTasks(governor: Governor): void {
   });
   registry.command("task.steer", (ctx, input) => {
     const task = taskIn(ctx.db, input.workspaceId, input.taskId);
-    if (TERMINAL.includes(task.state)) throw new BrainError("CONFLICT", `This task is already ${task.state}`);
+    const steers = input.priority !== undefined || input.paused !== undefined;
+    if (steers && TERMINAL.includes(task.state)) throw new BrainError("CONFLICT", `This task is already ${task.state}`);
+    // Keeping its proof is said of a goal, ended or not.
+    if (input.keep !== undefined) {
+      if (task.parent_id !== null) throw new BrainError("INVALID_INPUT", "A proof is kept of a goal, not of a sub-task", [{ path: "keep", message: "name the goal" }]);
+      if (input.keep && taskProof(ctx.gov, task)?.forgotten) throw new BrainError("CONFLICT", "The proof of this goal was forgotten already: the audit log keeps its digest");
+      append(ctx.db, { type: "task.kept", workspaceId: task.workspace_id, subject: `task:${task.id}`, payload: { keep: input.keep, title: task.title }, actor: ctx.actor });
+    }
+    if (!steers) return {};
     const now = steerOf(ctx.db, task);
     // The task's own record: the priority it is to have and whether it waits; what the call leaves out stays as it is.
     append(ctx.db, { type: "task.steered", workspaceId: task.workspace_id, subject: `task:${task.id}`, payload: { priority: input.priority ?? now.priority, paused: input.paused ?? now.paused, title: task.title }, actor: ctx.actor });
@@ -346,7 +363,7 @@ export function registerTasks(governor: Governor): void {
     const checks = (db.prepare(`SELECT c.*, u.name FROM checks c LEFT JOIN "user" u ON u.id = c.by_id AND c.by_kind='person' WHERE c.task_id ${inTree} ORDER BY c.id`).all(row.id) as
       Array<{ id: number; task_id: string; round: number; by_kind: "agent" | "person"; by_id: string; name: string | null; pass: number; score: number | null; findings: string; created_at_ms: number }>)
       .map((c): Check => ({ id: c.id, taskId: c.task_id, round: c.round, by: { kind: c.by_kind, id: c.by_id, name: c.name ?? (c.by_kind === "agent" && c.by_id === "brain" ? "Brain" : c.by_id) }, pass: c.pass === 1, score: c.score, findings: c.findings, at: c.created_at_ms }));
-    const verified = checks.some((check) => check.by.id === "brain") ? verificationsOf(db, row.id) : new Map<number, readonly VerificationRow[]>();
+    const verified = new Map(checks.some((check) => check.by.id === "brain") ? verificationsOf(db, row.id).map((one) => [one.checkId, one.rows] as const) : []);
     const toolCalls = (db.prepare(`SELECT * FROM tool_calls WHERE task_id ${inTree} ORDER BY rowid`).all(row.id) as
       Array<{ id: string; attempt_id: string; tool: string; effect: ToolCall["effect"]; input_json: string; output_json: string | null; outcome: ToolCall["outcome"]; approval_id: string | null; created_at_ms: number; finished_at_ms: number | null }>);
     /** The calls an `act` made again to settle them: their result says how it went. */
@@ -371,11 +388,13 @@ export function registerTasks(governor: Governor): void {
       attempts, checks: checks.map((check) => { const verification = verified.get(check.id); return verification ? { ...check, verification } : check; }), toolCalls: shown,
       approvals: approvalsWhere(db, `a.task_id ${inTree} ORDER BY a.rowid`, row.id),
       notes: db.prepare("SELECT n.id, COALESCE((SELECT task_id FROM attempts WHERE id = n.attempt_id), n.root_id) AS taskId, n.author, n.text, n.created_at_ms AS at FROM notes n WHERE n.root_id=? ORDER BY n.id").all(row.root_id) as Note[],
-      artifacts: db.prepare(`SELECT l.digest, l.name, l.kind, l.media_type AS mediaType, a.bytes, l.attempt_id AS attemptId FROM artifact_links l JOIN artifacts a ON a.digest = l.digest WHERE l.task_id ${inTree} AND l.kind != 'session' ORDER BY l.id`).all(row.id) as ArtifactLink[],
+      artifacts: db.prepare(`SELECT l.digest, l.name, l.kind, l.media_type AS mediaType, a.bytes, l.attempt_id AS attemptId FROM artifact_links l JOIN artifacts a ON a.digest = l.digest WHERE l.task_id ${inTree} AND l.kind NOT IN ('session','proof','proven') ORDER BY l.id`).all(row.id) as ArtifactLink[],
       pullRequests: db.prepare(`SELECT task_id AS taskId, project, branch, url, number, state, created_at_ms AS at FROM pull_requests WHERE task_id ${inTree} ORDER BY id`).all(row.id) as PullRequest[],
       usage: usageWhere(db, `u.task_id ${inTree}`, row.id), version: row.version,
       budget: budgetView(goalOf(ctx.gov, row, ctx.now(), new Map())),
       outcome: row.parent_id === null ? outcomeView(db, row) : null,
+      progress: row.parent_id === null ? progressOf(ctx.gov, row) : null,
+      proof: taskProof(ctx.gov, row),
       heal: (db.prepare("SELECT id AS taskId, state FROM tasks INDEXED BY tasks_created_by WHERE created_by=? AND parent_id IS NULL").get(`${HEAL}${row.id}`) as { taskId: string; state: Task["state"] } | undefined) ?? null,
     };
   });

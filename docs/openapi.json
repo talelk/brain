@@ -1562,6 +1562,7 @@
               "model-refused",
               "runner",
               "setup",
+              "stalled",
               "stopped",
               "timeout"
             ]
@@ -1585,7 +1586,8 @@
               "overflow",
               "rate-limit",
               "runner-lost",
-              "setup"
+              "setup",
+              "stalled"
             ]
           },
           "retryAfterMs": {
@@ -1840,7 +1842,8 @@
           "engine",
           "limits",
           "other",
-          "setup"
+          "setup",
+          "stalled"
         ]
       },
       "file.delete.input": {
@@ -2097,6 +2100,80 @@
           "name",
           "used",
           "value"
+        ]
+      },
+      "GoalProgress": {
+        "type": "object",
+        "properties": {
+          "criteria": {
+            "type": "object",
+            "properties": {
+              "met": {
+                "type": "number"
+              },
+              "total": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "met",
+              "total"
+            ]
+          },
+          "verifications": {
+            "type": "object",
+            "properties": {
+              "passing": {
+                "type": "number"
+              },
+              "total": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "passing",
+              "total"
+            ]
+          },
+          "evidence": {
+            "type": "number"
+          },
+          "fresh": {
+            "type": "number"
+          },
+          "tokensSinceEvidence": {
+            "type": "number"
+          },
+          "storage": {
+            "type": "object",
+            "properties": {
+              "bytes": {
+                "type": "number"
+              },
+              "limitBytes": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "bytes",
+              "limitBytes"
+            ]
+          }
+        },
+        "required": [
+          "criteria",
+          "evidence",
+          "fresh",
+          "storage",
+          "tokensSinceEvidence",
+          "verifications"
         ]
       },
       "InsightFailure": {
@@ -2526,6 +2603,7 @@
               "goal.tokens",
               "slices",
               "step.max_rounds",
+              "storage",
               "workspace.daily_spend_usd",
               "workspace.running_tasks"
             ]
@@ -3256,6 +3334,7 @@
                       "goal.tokens",
                       "slices",
                       "step.max_rounds",
+                      "storage",
                       "workspace.daily_spend_usd",
                       "workspace.running_tasks"
                     ]
@@ -3866,6 +3945,145 @@
         },
         "required": [
           "packs"
+        ]
+      },
+      "ProofSummary": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "done",
+              "failed",
+              "stopped"
+            ]
+          },
+          "verified": {
+            "type": "boolean"
+          },
+          "waived": {
+            "type": "boolean"
+          },
+          "result": {
+            "type": "string"
+          },
+          "criteria": {
+            "type": "object",
+            "properties": {
+              "met": {
+                "type": "number"
+              },
+              "total": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "met",
+              "total"
+            ]
+          },
+          "verifications": {
+            "type": "object",
+            "properties": {
+              "passing": {
+                "type": "number"
+              },
+              "total": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "passing",
+              "total"
+            ]
+          },
+          "checks": {
+            "type": "object",
+            "properties": {
+              "brain": {
+                "type": "number"
+              },
+              "agent": {
+                "type": "number"
+              },
+              "person": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "agent",
+              "brain",
+              "person"
+            ]
+          },
+          "approvals": {
+            "type": "object",
+            "properties": {
+              "person": {
+                "type": "number"
+              },
+              "standing": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "person",
+              "standing"
+            ]
+          },
+          "receipts": {
+            "type": "object",
+            "properties": {
+              "signed": {
+                "type": "number"
+              },
+              "runs": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "runs",
+              "signed"
+            ]
+          },
+          "files": {
+            "type": "number"
+          },
+          "changes": {
+            "type": "number"
+          },
+          "pullRequests": {
+            "type": "number"
+          },
+          "open": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Uncertainty"
+            }
+          },
+          "openCount": {
+            "type": "number"
+          },
+          "unpriced": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "approvals",
+          "changes",
+          "checks",
+          "criteria",
+          "files",
+          "open",
+          "openCount",
+          "pullRequests",
+          "receipts",
+          "result",
+          "state",
+          "unpriced",
+          "verifications",
+          "verified",
+          "waived"
         ]
       },
       "PullRequest": {
@@ -4795,6 +5013,7 @@
                       "goal.tokens",
                       "slices",
                       "step.max_rounds",
+                      "storage",
                       "workspace.daily_spend_usd",
                       "workspace.running_tasks"
                     ]
@@ -5189,6 +5408,26 @@
               }
             ]
           },
+          "progress": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/GoalProgress"
+              }
+            ]
+          },
+          "proof": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TaskProof"
+              }
+            ]
+          },
           "heal": {
             "anyOf": [
               {
@@ -5450,6 +5689,7 @@
                       "goal.tokens",
                       "slices",
                       "step.max_rounds",
+                      "storage",
                       "workspace.daily_spend_usd",
                       "workspace.running_tasks"
                     ]
@@ -5599,6 +5839,8 @@
           "output",
           "parentId",
           "play",
+          "progress",
+          "proof",
           "pullRequests",
           "queued",
           "result",
@@ -5732,6 +5974,11 @@
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 87600
+              },
+              "storageMb": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000000
               }
             },
             "additionalProperties": false
@@ -5990,6 +6237,9 @@
           },
           "paused": {
             "type": "boolean"
+          },
+          "keep": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -6207,6 +6457,7 @@
                   "goal.tokens",
                   "slices",
                   "step.max_rounds",
+                  "storage",
                   "workspace.daily_spend_usd",
                   "workspace.running_tasks"
                 ]
@@ -6327,6 +6578,74 @@
           "deliverables",
           "uncertainty",
           "waived"
+        ]
+      },
+      "TaskProof": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "number"
+          },
+          "keep": {
+            "type": "boolean"
+          },
+          "bytesUntil": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "proofUntil": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "forgotten": {
+            "type": "boolean"
+          },
+          "files": {
+            "type": "object",
+            "properties": {
+              "json": {
+                "type": "string"
+              },
+              "markdown": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "json",
+              "markdown"
+            ]
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProofSummary"
+              }
+            ]
+          }
+        },
+        "required": [
+          "at",
+          "bytesUntil",
+          "files",
+          "forgotten",
+          "keep",
+          "proofUntil",
+          "summary"
         ]
       },
       "tasks.list.input": {
@@ -6620,6 +6939,7 @@
                       "goal.tokens",
                       "slices",
                       "step.max_rounds",
+                      "storage",
                       "workspace.daily_spend_usd",
                       "workspace.running_tasks"
                     ]
@@ -6833,6 +7153,33 @@
           "tool"
         ]
       },
+      "Uncertainty": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "checker",
+              "criterion",
+              "missing-file",
+              "skipped",
+              "unchecked",
+              "unfinished",
+              "unknown-call",
+              "unpriced",
+              "verification",
+              "waived"
+            ]
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "text"
+        ]
+      },
       "Usage": {
         "type": "object",
         "properties": {
@@ -6999,7 +7346,8 @@
                   "goal.active_time",
                   "goal.elapsed_time",
                   "goal.spend_usd",
-                  "goal.tokens"
+                  "goal.tokens",
+                  "storage"
                 ]
               },
               "value": {
@@ -7188,7 +7536,8 @@
                   "overflow",
                   "rate-limit",
                   "runner-lost",
-                  "setup"
+                  "setup",
+                  "stalled"
                 ]
               }
             },

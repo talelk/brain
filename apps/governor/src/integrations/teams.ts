@@ -31,13 +31,14 @@ const NEEDS: Record<Exclude<TaskNeed["kind"], "checkpoint">, string> = {
   judge: "has candidates to choose from", "failed-subtask": "has a sub-task that failed", reconcile: "needs to know whether a call happened",
 };
 const CHECKPOINTS: Record<Extract<TaskNeed, { kind: "checkpoint" }>["reason"], string> = {
-  scheduled: "reached its checkpoint: continue, change the goal or stop it", budget: "used up a limit of its goal: raise it, or stop the goal", stalled: "does not seem to move on: continue, change the goal or stop it",
+  scheduled: "reached its checkpoint: continue, change the goal or stop it", budget: "used up a limit of its goal or its storage: raise it, or stop the goal", stalled: "does not seem to move on: continue, change the goal or stop it",
 };
 const said = (need: TaskNeed): string => (need.kind === "checkpoint" ? CHECKPOINTS[need.reason] : NEEDS[need.kind]);
 
 /** Sends the card of one event once; the reason when Teams did not take it. The channel's address is a secret, so no reason holds it. */
-export async function sendCard(gov: Gov, workspaceId: string, event: { readonly type: string; readonly title: string; readonly need?: TaskNeed; readonly url: string }): Promise<string | null> {
-  const text = event.type === "task.needs_you" ? `"${event.title}" ${event.need ? said(event.need) : "needs you"}.` : `"${event.title}" ${event.type === "task.done" ? "is done." : "failed."}`;
+export async function sendCard(gov: Gov, workspaceId: string, event: { readonly type: string; readonly title: string; readonly need?: TaskNeed; readonly progress?: string; readonly url: string }): Promise<string | null> {
+  const happened = event.type === "task.needs_you" ? `"${event.title}" ${event.need ? said(event.need) : "needs you"}.` : `"${event.title}" ${event.type === "task.done" ? "is done." : "failed."}`;
+  const text = event.progress ? `${happened}\n\n${event.progress}` : happened;
   try {
     await postTeams(gov, workspaceId, text, event.url);
     return null;

@@ -319,7 +319,8 @@ export interface ModelTokenResponse { readonly token: string }
 
 export interface AttemptUsage { readonly inputTokens: number; readonly outputTokens: number; readonly cachedInputTokens: number; readonly microUsd: number }
 export interface AttemptFailure {
-  readonly reason: "engine" | "model-refused" | "setup" | "timeout" | "limit" | "stopped" | "runner";
+  /** `stalled`: the attempt made the same call with the same result over and over (docs/model.md, "Long work"). */
+  readonly reason: "engine" | "model-refused" | "setup" | "timeout" | "limit" | "stalled" | "stopped" | "runner";
   readonly detail: string;
   /** True when the attempt may be retried as it is (nothing about the task or the agent caused it). */
   readonly infrastructure: boolean;
@@ -334,9 +335,9 @@ export interface AttemptFailure {
  * `runner-lost`: the runner went away. `rate-limit`: the model's provider refused for quota or rate. `endpoint`: it did not answer.
  * `setup`: the attempt could not be set up for a reason outside the task. `overflow`: the conversation outgrew the model's window.
  * `bad-answer`: the final answer was not the JSON asked for. `budget`: the daily cap or a limit of the goal. `conflict`: the changes the task
- * starts from do not merge.
+ * starts from do not merge. `stalled`: it repeated one call with one result until it was ended.
  */
-export const FAILURE_CAUSES = ["runner-lost", "rate-limit", "endpoint", "setup", "overflow", "bad-answer", "budget", "conflict"] as const;
+export const FAILURE_CAUSES = ["runner-lost", "rate-limit", "endpoint", "setup", "overflow", "bad-answer", "budget", "conflict", "stalled"] as const;
 export type FailureCause = (typeof FAILURE_CAUSES)[number];
 /**
  * Why an attempt ended on purpose before its work did: it completes `held` with this. A yield is no failure: it uses no try, heals nothing and

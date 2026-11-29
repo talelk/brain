@@ -228,6 +228,10 @@ describe("an attempt that fails, recovered by its cause", () => {
     expect(recoveryOf("runner-lost", { tries: 0 }, { ...infra, savedSince: true, losses: MAX_SLICES - 1 })).toMatchObject({ action: "fail", spent: true });
   });
 
+  it("fails an attempt that went round in circles: another run would too, and it is looked into", () => {
+    expect(recoveryOf("stalled", { tries: 0 }, { infrastructure: false })).toEqual({ action: "fail", tries: 0, delayMs: 0, countsAsTry: false });
+  });
+
   it("waits at least as long as a rate limit asks", () => {
     expect(recoveryOf("rate-limit", { tries: 0 }, { ...infra, retryAfterMs: 600_000 })).toEqual(retry(1, 600_000));
     expect(recoveryOf("rate-limit", { tries: 3 }, { ...infra, retryAfterMs: 1_000 })).toEqual(retry(4, 300_000));

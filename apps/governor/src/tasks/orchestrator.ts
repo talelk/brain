@@ -6,8 +6,9 @@ import { linkArtifact, putArtifact } from "../trust/artifacts";
 import { settleUsage } from "../trust/usage";
 import { manifestOf } from "../workspace/store";
 import { budgetNeed, capProblem, waitsForBudget, type Hit } from "./budget";
-import { expireCheckpoints, holdBudgets, holdForCheckpoint } from "./checkpoint";
+import { expireCheckpoints, holdBudgets, holdForCheckpoint, holdStorage } from "./checkpoint";
 import { closeHealed, healFailed } from "./heal";
+import { noteProgress, startCountAgain } from "./progress";
 import { judgeSlice, roundSpent, slicesSpent } from "./slices";
 import { closeSuperseded } from "./superseded";
 import { afterCheck, missingMemory, blockedReason, claimedFiles, unkeptClaim, afterPersonCheck, afterWork, checkerOf, doers, groupOutcome, promote, readJudgement, readPlan, readVerdict, passes, renderGoal, recoveryOf, judgeGoal, readRows, repeats, unchanged, verificationFindings, ANSWER_TRIES, SKIPPED, type RecoveryHistory, type Verdict, type WorkFacts, type WorkState } from "./decide";
@@ -203,7 +204,8 @@ export function settle(gov: Gov, workspaceId: string): void {
   rest(gov, workspaceId);
   const expired = expireCheckpoints(gov, workspaceId, (root) => void stopTask(gov, root, SYSTEM));
   if (closeSuperseded(gov, workspaceId, stopTask) + closeHealed(gov, workspaceId, stopTask) + expired > 0) rest(gov, workspaceId);
-  if (holdBudgets(gov, workspaceId, (attempt, hit) => cutByGoal(gov, attempt, hit))) rest(gov, workspaceId);
+  const held = holdBudgets(gov, workspaceId, (attempt, hit) => cutByGoal(gov, attempt, hit));
+  if (holdStorage(gov, workspaceId) || held) rest(gov, workspaceId);
 }
 
 /**
@@ -514,6 +516,7 @@ function recover(gov: Gov, task: TaskRow, attempt: AttemptRow, failure: AttemptF
 
 /** Called in the transaction that gave an attempt its final state: recovers a failure, lets work that yielded go on, or moves the task on. */
 export function attemptEnded(gov: Gov, attemptId: string): void {
+  noteProgress(gov, attemptId);
   const attempt = attemptOf(gov.db, attemptId);
   const task = taskOf(gov.db, attempt.task_id);
   const yielded = attempt.state === "held" ? payloadOf(attempt).yield?.reason : undefined;
@@ -572,6 +575,7 @@ export function closeAttempt(gov: Gov, attempt: AttemptRow, state: "failed" | "s
   settleUsage(gov, attempt.id);
   expireApprovals(gov, { attemptId: attempt.id }, failure.detail);
   endCalls(gov, attempt, failure.detail, "closed");
+  noteProgress(gov, attempt.id);
   append(gov.db, { type: ATTEMPT_COMPLETED_EVENT, workspaceId: attempt.workspace_id, subject: `attempt:${attempt.id}`, payload: { taskId: attempt.task_id, outcome: state, failure: failure as unknown as JsonValue }, actor: SYSTEM });
 }
 
@@ -597,9 +601,21 @@ export function reviveTask(gov: Gov, task: TaskRow, actor: Actor): void {
   const children = gov.db.prepare("SELECT * FROM tasks WHERE parent_id=? ORDER BY position").all(task.id) as TaskRow[];
   for (const child of children) if (child.state === "failed" || child.state === "stopped") reviveTask(gov, child, actor);
   if (task.state !== "failed" && task.state !== "stopped") return;
+  // What it ended with is not what it has now: the record keeps it, with the proof of that end.
+  gov.db.prepare("UPDATE tasks SET result=NULL, output_json=NULL WHERE id=?").run(task.id);
+  if (task.parent_id === null) startCountAgain(gov, task);
   if (task.agent !== null || (task.for_each !== null && children.length === 0)) setState(gov, task, "waiting", {}, actor);
+  // A plan stopped before anyone confirmed it waits to be confirmed again: bringing a goal back approves nothing.
+  else if (children.length > 0 && unconfirmed(gov, task)) setState(gov, task, "needs_you", { need: { kind: "confirm-plan" } }, actor);
   else if (children.length > 0) setState(gov, task, "running", {}, actor);
   else startPlan(gov, setState(gov, task, "running", {}, actor));
+}
+
+/** Whether the last thing a goal did before it ended was to wait for its plan to be confirmed. */
+function unconfirmed(gov: Gov, task: TaskRow): boolean {
+  const last = gov.db.prepare("SELECT type, json_extract(payload_json, '$.need.kind') AS need FROM events WHERE subject=? AND type IN ('task.running','task.needs_you','task.done','task.failed') ORDER BY seq DESC LIMIT 1")
+    .get(`task:${task.id}`) as { type: string; need: string | null } | undefined;
+  return last?.need === "confirm-plan" && manifestOf(gov, task.snapshot_digest).limits.confirm_plans !== "auto";
 }
 
 /** Queues the planner for a goal given without a Play. */

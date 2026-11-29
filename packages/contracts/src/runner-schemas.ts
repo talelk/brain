@@ -47,7 +47,7 @@ const event = z.discriminatedUnion("kind", [
 ]);
 const blobRef = wire<BlobRef>()(z.strictObject({ digest, bytes: count }));
 const limit = z.strictObject({ name: z.enum(LIMIT_NAMES), value: z.number(), used: z.number().nullable(), agent: z.string().max(100).optional() });
-const failure = z.strictObject({ reason: z.enum(["engine", "model-refused", "setup", "timeout", "limit", "stopped", "runner"]), detail: text, infrastructure: z.boolean(), limit: limit.optional(), cause: z.enum(FAILURE_CAUSES).optional(), retryAfterMs: count.optional() });
+const failure = z.strictObject({ reason: z.enum(["engine", "model-refused", "setup", "timeout", "limit", "stalled", "stopped", "runner"]), detail: text, infrastructure: z.boolean(), limit: limit.optional(), cause: z.enum(FAILURE_CAUSES).optional(), retryAfterMs: count.optional() });
 
 export const RUNNER_REQUESTS = {
   enroll: wire<EnrollRequest>()(z.strictObject({ token: z.string().min(1).max(200), name: z.string().trim().min(1).max(100), publicKeyPem: z.string().min(1).max(2000) })),

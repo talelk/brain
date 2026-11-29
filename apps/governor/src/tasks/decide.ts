@@ -162,6 +162,8 @@ export function recoveryOf(cause: FailureCause | undefined, attempt: { readonly 
       return tried < ANSWER_TRIES ? again(tries, () => backoffMs(tried)) : { action: "person", delayMs: 0, countsAsTry: false, tries, why: "bad-answer" };
     }
     case "conflict": return { action: "person", delayMs: 0, countsAsTry: false, tries, why: "conflict" };
+    // It went round in circles: another run of the same would too. The task fails and is looked into.
+    case "stalled": return stop(tries);
     default: return history.infrastructure ? again(tries, backoffMs) : stop(tries);
   }
 }

@@ -3,7 +3,7 @@ import { sha256Digest, type AttemptEventBody, type BlobRef, type JobOffer, type 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { sweepAttempts } from "../../apps/governor/src/attempts/routes";
 import { casPath, readArtifact } from "../../apps/governor/src/trust/artifacts";
-import { forgetEnded, RETENTION_MS } from "../../apps/governor/src/trust/retention";
+import { forgetEnded } from "../../apps/governor/src/trust/retention";
 import { enrolRunner, type Driver } from "./driver";
 import { createHarness, type Client, type Harness } from "./harness";
 import { getTask, makeWorkspace, pass, step, testClock } from "./work";
@@ -141,7 +141,7 @@ describe("a save point", () => {
     expect(payload(offer.attemptId)["savepoint"]).not.toHaveProperty("session");
     expect((await getTask(member, workspaceId, taskId)).attempts[0]?.savepointAt).toEqual(expect.any(Number));
     // Retention, a week on, leaves the prompt too.
-    clock.advance(RETENTION_MS + 1000);
+    clock.advance(7 * 86_400_000 + 1000);
     await forgetEnded(harness.governor.gov);
     expect(stored(offer.agent.promptDigest)).toBe(true);
   });

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { isCron } from "./cron";
 import { EFFECTS } from "./effects";
 import { BUNDLED_ENGINES, MODEL_PROVIDERS } from "./engines";
-import { DURATION, LIMIT_DEFAULTS } from "./limits";
+import { DURATION, LIMIT_DEFAULTS, RETENTION_DEFAULTS } from "./limits";
 import { MAX_CRITERIA, MAX_OUTCOME_LINES, OUTCOME_LINE_CHARS } from "./outcome";
 import type { Digest, JsonValue } from "./protocol";
 import { isSlug, SLUG } from "./slug";
@@ -180,7 +180,15 @@ export const BrainFile = z.strictObject({
     /** The sub-tasks a goal may have in all, and how deep they go under it. 0 is no limit. */
     max_subtasks: z.int().min(0).max(1000).default(LIMIT_DEFAULTS.max_subtasks),
     max_depth: z.int().min(0).max(20).default(LIMIT_DEFAULTS.max_depth),
+    /** Tokens a goal may use without new evidence before a person is asked (docs/model.md, "Progress"). 0 never asks. */
+    stagnation_tokens: z.int().min(0).default(LIMIT_DEFAULTS.stagnation_tokens),
+    /** What the files of one goal may take, in MB (docs/model.md, "The limits of a goal"). 0 is no limit. */
+    goal_storage_mb: z.int().min(0).max(10_000_000).default(LIMIT_DEFAULTS.goal_storage_mb),
+    /** An unfinished goal with nothing happening for this many days is archived: stopped, to be retried. 0 never. */
+    archive_after_days: z.int().min(0).max(36_500).default(LIMIT_DEFAULTS.archive_after_days),
   }).prefault({}),
+  /** How long what is large of an ended goal is kept, then how long its proof is (docs/model.md, "How long Brain keeps what is large"). 0 keeps for good. */
+  retention: z.strictObject({ bytes_days: z.int().min(0).max(36_500).default(RETENTION_DEFAULTS.bytes_days), proof_days: z.int().min(0).max(36_500).default(RETENTION_DEFAULTS.proof_days) }).prefault({}),
   /** What happens when a task has failed all its attempts: a heal task analyses it. `per_day` is the heal tasks of a UTC day; 0 is no cap. */
   healing: z.strictObject({ mode: z.enum(["auto", "off"]).default("auto"), per_day: z.int().min(0).default(LIMIT_DEFAULTS.healing_per_day) }).prefault({}),
   /** A goal waiting for a person is closed when a newer identical one has a result and it has waited this many hours; 0 is never. */
@@ -230,6 +238,7 @@ export type BrainFile = z.infer<typeof BrainFile>;
 export const FIX_LOCKED = [
   "approvals", "github", "git", "teams", "webhook", "platform", "models", "projects", "visibility", "runner_domain",
   "limits.goal_spend_usd", "limits.goal_tokens", "limits.goal_active_time", "limits.goal_elapsed_time", "limits.max_subtasks", "limits.max_depth",
+  "retention", "limits.stagnation_tokens", "limits.goal_storage_mb", "limits.archive_after_days",
 ] as const satisfies ReadonlyArray<keyof SnapshotManifest | `limits.${keyof BrainFile["limits"] & string}`>;
 
 // --- agents/<name>/agent.toml ---
@@ -469,6 +478,7 @@ export interface SnapshotManifest {
   readonly limits: BrainFile["limits"];
   readonly healing: BrainFile["healing"];
   readonly cleanup: BrainFile["cleanup"];
+  readonly retention: BrainFile["retention"];
   readonly models: BrainFile["model"];
   readonly projects: BrainFile["project"];
   readonly github: BrainFile["github"] | null;

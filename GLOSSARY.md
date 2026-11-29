@@ -77,6 +77,11 @@ it is worked on, and the files it leaves in `/out`. Part of the goal, said by a 
 planner; the goal is checked against it.
 _Avoid_: contract, objective, definition of done, success criteria, target
 
+**Proof**: What a goal that ended leaves as evidence: what happened, why it can be trusted and
+what is open, assembled from the record, kept longer than the rest. A receipt in it shows who
+signed, not that the conclusion is right.
+_Avoid_: report, certificate, audit report, summary
+
 **Attempt**: One run of a task on a runner. A long task's work is a chain of attempts: a
 **slice** is one that ran its time and handed on, and an attempt that ends on purpose, its work
 unfinished (a wait, a slice, a stopping runner), **yields**.

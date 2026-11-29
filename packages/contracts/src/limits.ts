@@ -16,7 +16,19 @@ export const LIMIT_DEFAULTS = {
   goal_elapsed_time: "0",
   max_subtasks: 50,
   max_depth: 4,
+  /** Tokens a goal may use without finding anything new before a person is asked; 0 never asks. */
+  stagnation_tokens: 300_000,
+  /** The bytes a goal's files may take, in MB; 0 is no limit. */
+  goal_storage_mb: 2048,
+  /** Days with nothing happening after which an unfinished goal is archived; 0 never. */
+  archive_after_days: 90,
 } as const;
+/** How many days Brain keeps what is large of an ended goal, and then its proof (`brain.toml [retention]`); 0 keeps for good. */
+export const RETENTION_DEFAULTS = { bytes_days: 7, proof_days: 365 } as const;
+export const MEGABYTE = 1_048_576;
+/** One attempt that gets the same answer to the same call this often is told so, and at the second number it ends as stalled. */
+export const REPEAT_WARN = 4;
+export const REPEAT_STOP = 8;
 /** A time a limit holds: minutes, hours or days (`90m`, `4h`, `7d`), or `0` for none. */
 export const DURATION = /^(?:0|[1-9]\d{0,4}[mhd])$/u;
 const UNIT_MS = { m: 60_000, h: 3_600_000, d: 86_400_000 } as const;
@@ -41,9 +53,9 @@ export const MAX_REPLY_TOKENS = 32_768;
 /** The limits of a whole goal that its work consumes. */
 export const GOAL_LIMITS = ["goal.spend_usd", "goal.tokens", "goal.active_time", "goal.elapsed_time"] as const;
 export type GoalLimitName = (typeof GOAL_LIMITS)[number];
-export const LIMIT_NAMES = ["agent.turns", "agent.tokens", "agent.spend_usd", "workspace.daily_spend_usd", "workspace.running_tasks", ...GOAL_LIMITS, "goal.max_subtasks", "goal.max_depth", "step.max_rounds", "slices", "attempts"] as const;
+export const LIMIT_NAMES = ["agent.turns", "agent.tokens", "agent.spend_usd", "workspace.daily_spend_usd", "workspace.running_tasks", ...GOAL_LIMITS, "goal.max_subtasks", "goal.max_depth", "storage", "step.max_rounds", "slices", "attempts"] as const;
 export type LimitName = (typeof LIMIT_NAMES)[number];
-/** What stopped an attempt: the limit, its value, what was used (null when not known) and, for an agent's limit, the agent. Money is in dollars and time in milliseconds. */
+/** What stopped an attempt: the limit, its value, what was used (null when not known) and, for an agent's limit, the agent. Money is in dollars, time in milliseconds and storage in bytes. */
 export interface LimitHit { readonly name: LimitName; readonly value: number; readonly used: number | null; readonly agent?: string | undefined }
 
 export const PRIORITIES = ["low", "normal", "high"] as const;

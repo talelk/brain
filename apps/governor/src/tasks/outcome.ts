@@ -34,6 +34,23 @@ export function deliverablesOf(db: Db, outcome: Outcome, attemptIds: readonly st
 }
 export const deliverableRows = (deliverables: TaskOutcome["deliverables"]): VerificationRow[] => deliverables.map((entry) => ({ kind: "file", name: entry.path, pass: entry.file !== null }));
 
+/**
+ * What the checks Brain made by code verified, oldest first, of a task and everything under it: the rows each `task.checked` event keeps, with
+ * the end of what each printed, which the attempt that ran it holds.
+ */
+export function verificationsOf(db: Db, taskId: string): ReadonlyArray<{ readonly checkId: number; readonly taskId: string; readonly rows: readonly VerificationRow[] }> {
+  const events = db.prepare(`WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id = tree.id)
+    SELECT e.subject, e.payload_json AS payload FROM events e WHERE e.subject IN (SELECT 'task:' || id FROM tree) AND e.type = 'task.checked' AND json_type(e.payload_json, '$.verification') IS NOT NULL ORDER BY e.seq`).all(taskId) as Array<{ subject: string; payload: string }>;
+  return events.map(({ subject, payload }) => {
+    const { checkId, verification, verifyAttempt } = JSON.parse(payload) as { checkId: number; verification: VerificationRow[]; verifyAttempt?: string };
+    const ran = verifyAttempt === undefined ? undefined : db.prepare("SELECT output_json AS output FROM attempts WHERE id=?").get(verifyAttempt) as { output: string | null } | undefined;
+    const printed = (json<{ verification?: VerificationRow[] }>(ran?.output ?? null)?.verification ?? []);
+    // The runner's rows are those of what it ran, which follow the files the Governor looked up itself.
+    let at = 0;
+    return { checkId, taskId: subject.slice("task:".length), rows: verification.map((row) => { if (row.kind === "file") return row; const tail = printed[at++]?.tail; return typeof tail === "string" ? { ...row, tail } : row; }) };
+  });
+}
+
 /** The latest check of a task's round. */
 export const lastCheck = (db: Db, taskId: string, round: number): { id: number; by_kind: "agent" | "person"; pass: number } | undefined =>
   db.prepare("SELECT id, by_kind, pass FROM checks WHERE task_id=? AND round=? ORDER BY id DESC LIMIT 1").get(taskId, round) as { id: number; by_kind: "agent" | "person"; pass: number } | undefined;
