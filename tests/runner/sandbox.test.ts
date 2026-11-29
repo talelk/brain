@@ -71,6 +71,21 @@ describe("an engine in its sandbox", () => {
     expect(JSON.stringify(gov.events.get(offer.attemptId))).not.toContain("model-token-attempt-1");
   });
 
+  it("is asked to yield over the sandbox channel, and ends there at its next turn boundary", async () => {
+    let root = "";
+    // A drain time far longer than the script: only the frame that asks the engine can end the session early.
+    const { gov, runner, stateDir } = await runnerWorld({ engines: ["pi"], launcher: inProcessLauncher(() => root), unsandboxedForTests: false, drainMs: 60_000 });
+    root = join(stateDir, "attempts");
+    const offer = gov.offer({ agent: { engines: ["pi"] }, task: { goal: `${"FIXTURE usage 1 1\nFIXTURE sleep 50\n".repeat(40)}FIXTURE reply never` } });
+    const drain = new AbortController();
+    const running = runner.run(drain.signal);
+    // The session is running: it has reported what it used.
+    await expect.poll(() => gov.eventsOf(offer.attemptId, "usage").length, { timeout: 5000 }).toBeGreaterThan(0);
+    drain.abort();
+    await running;
+    expect(gov.completions.get(offer.attemptId)).toMatchObject({ outcome: "held", yield: { reason: "drain" } });
+  });
+
   it("runs setup and the session over the sandbox channel, with the working copy mounted for the agent's native level", async () => {
     let root = "";
     const launcher = inProcessLauncher(() => root);
