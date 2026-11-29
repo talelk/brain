@@ -6,12 +6,12 @@ import { engineSandboxArgs } from "../../apps/launcher/src/engine-sandbox";
 import type { EngineChannel } from "../../apps/runner/src/engines/sandboxed";
 import type { Launcher } from "../../apps/runner/src/launcher-client";
 import { bareRepository } from "./git-repo";
-import { gateway, textOf } from "./model-gateway";
+import { compactingGateway, gateway, LONG_STEPS, NOTE_TOOL, smallWindow, textOf } from "./model-gateway";
 import { runnerWorld } from "./world";
 
 /**
- * Native resume and yields inside a real engine sandbox: real Pi in a container of the engine image, with the launcher's own container
- * shape and a scripted model gateway. It needs Docker and the image, so it runs only when the image is named:
+ * Native resume, compaction after an overflow and yields inside a real engine sandbox: real Pi in a container of the engine image, with the
+ * launcher's own container shape and a scripted model gateway. It needs Docker and the image, so it runs only when the image is named:
  *
  *   docker build -f deploy/engine-sandbox.Dockerfile -t brain-sandbox-engine-test .
  *   BRAIN_TEST_ENGINE_IMAGE=brain-sandbox-engine-test pnpm exec vitest run tests/runner/engine-container.test.ts
@@ -103,6 +103,46 @@ describe.skipIf(!IMAGE)("a Pi attempt in an engine sandbox", () => {
     const saved = new TextDecoder().decode(next.gov.blobs.get(next.gov.eventsOf(again.attemptId, "savepoint").at(-1)!.session!.digest));
     expect(saved).toContain("ran in /work");
     expect(saved).toContain("This session was reopened from where it was last saved");
+
+    expect(execFileSync("docker", ["ps", "-aq", "--filter", `name=brain-test-${process.pid}-`], { encoding: "utf8" })).toBe("");
+    expect([...lost.launcher.names, ...next.launcher.names]).toHaveLength(2);
+  });
+
+  it("that overflowed the model's window is compacted when it reopens in another container, and goes on", { timeout: 180_000 }, async () => {
+    // The model says the window was passed when the conversation was near it, and the summary Pi then asks for fails: the attempt cannot recover by itself.
+    const overflowing = await compactingGateway([LONG_STEPS[0]!, { ...LONG_STEPS[1]!, context: 12_000 }, { fail: async () => undefined, error: "context_length_exceeded: maximum context length is 20000 tokens" }], undefined);
+    const lost = await sandboxedRunner();
+    const offer = lost.gov.offer({ agent: { engines: ["pi"] }, tools: [lost.gov.tool("task.note", NOTE_TOOL)], model: smallWindow(overflowing.baseUrl), task: { goal: "FIRST-TASK-TEXT" } });
+    await lost.runner.runOnce();
+    expect(lost.gov.completions.get(offer.attemptId)).toMatchObject({ outcome: "failed", failure: { cause: "overflow", infrastructure: false } });
+    expect(lost.gov.brainCalls).toHaveLength(2);
+    const point = lost.gov.eventsOf(offer.attemptId, "savepoint").at(-1)!;
+    expect(new TextDecoder().decode(lost.gov.blobs.get(point.session!.digest))).not.toContain('"type":"compaction"');
+
+    // The Governor sends such work on once, marked to be compacted.
+    const model = await compactingGateway([{ say: "Finished after compacting." }], "SUMMARY-ON-RESUME");
+    const next = await sandboxedRunner();
+    for (const [digest, bytes] of lost.gov.blobs) next.gov.blobs.set(digest, bytes);
+    const again = next.gov.offer({
+      agent: { engines: ["pi"] }, tools: [next.gov.tool("task.note", NOTE_TOOL)], model: smallWindow(model.baseUrl), task: { goal: "FIRST-TASK-TEXT" },
+      resume: { from: offer.attemptId, seq: 1, at: 0, engine: "pi", engineVersion: point.engineVersion!, session: point.session!, outputs: point.outputs!, usage: point.usage, handoff: "two notes were written", calls: [], compact: true },
+    });
+    await next.runner.runOnce();
+    expect(next.gov.completions.get(again.attemptId)).toMatchObject({ outcome: "succeeded", result: "Finished after compacting." });
+    expect(next.gov.eventsOf(again.attemptId, "status").map((event) => event.detail)).toContainEqual(expect.stringMatching(/the pi session is reopened$/u) as string);
+    const said = next.gov.eventsOf(again.attemptId, "text").map((event) => event.text).join("\n");
+    expect(said).not.toContain("could not be reopened");
+    expect(said).not.toContain("could not be compacted");
+    // The summary was asked for before the model was, and stands in place of what it dropped.
+    expect(model.summaries()).toBeGreaterThan(0);
+    expect(model.seen).toHaveLength(1);
+    const sent = model.seen[0]!.map(textOf).join("\n");
+    expect(sent).toContain("SUMMARY-ON-RESUME");
+    expect(sent).toContain("LATER-NARRATION");
+    expect(sent).not.toContain("EARLY-NARRATION");
+    expect(textOf(model.seen[0]!.at(-1))).toContain("This session was reopened from where it was last saved");
+    expect(next.gov.brainCalls).toEqual([]);
+    expect(new TextDecoder().decode(next.gov.blobs.get(next.gov.eventsOf(again.attemptId, "savepoint").at(-1)!.session!.digest))).toContain("SUMMARY-ON-RESUME");
 
     expect(execFileSync("docker", ["ps", "-aq", "--filter", `name=brain-test-${process.pid}-`], { encoding: "utf8" })).toBe("");
     expect([...lost.launcher.names, ...next.launcher.names]).toHaveLength(2);
