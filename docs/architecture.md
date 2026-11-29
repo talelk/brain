@@ -493,7 +493,8 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   (every `after` names a sub-task of the same task, none waits for itself), so the order of the list does not matter.
   `task.stop` stops a task and everything under it (attempts end, pending approvals expire); `task.retry` brings back a
   task that failed or was stopped, and with it its sub-tasks that did; it also takes a task that needs a person because a
-  sub-task failed or was stopped.
+  sub-task failed or was stopped. A revived task loses its old result, a revived goal starts its stall count again, and a
+  goal whose last state before it ended was waiting for its plan to be confirmed waits for that again.
 - Each task receives as context: its goal, the results of the tasks it waits for (the copies of a `for_each` step each
   on their own), the shared notes of its root, the answers to its questions, what happened to it before (findings of
   failed checks, the outcome of calls a person decided after an attempt ended), the names and descriptions of the

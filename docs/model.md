@@ -833,6 +833,11 @@ save point; the queue says why a task waits and until when.
 | A check found the same thing again | A person decides |
 | Anything else, such as an agent past its limit | The task fails, and is healed |
 
+**Trying again.** A person may try again a goal or task that failed or was stopped: it runs again,
+with those of its sub-tasks that failed or stopped with it. Its old result is cleared (the record and
+the proof of that end keep it), a goal's count towards a stall starts again, and a plan stopped
+before anyone confirmed it waits to be confirmed again.
+
 ## Checkpoints
 
 A goal pauses for a person in three cases, each a task that `needs you` with the need
@@ -943,8 +948,7 @@ checkpoint, "budget", "storage") until an admin adds storage there (`task.checkp
 **Archiving.** An unfinished goal in which nothing happened for `archive_after_days` (90; 0
 never) days, with nothing running, nothing waiting for a set time and no call whose outcome is not
 known, is stopped: "Archived: nothing happened for 90 days. Retry to continue". A retry takes it up
-again where it stood; a plan nobody had confirmed waits to be confirmed again. Brain looks once an
-hour.
+again where it stood (see Recovering from a failure). Brain looks once an hour.
 
 ## Where things are in the app
 

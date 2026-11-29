@@ -63,6 +63,19 @@ describe("the runner's session", () => {
     expect(gov.eventsOf(offer.attemptId).map((event) => event.seq)).toEqual(gov.eventsOf(offer.attemptId).map((_event, index) => 7 + index));
   });
 
+  it("ends an attempt whose files the goal has no storage for as one that waits for room, and finishes one that only loses its session", async () => {
+    const { gov, runner } = await runnerWorld();
+    gov.noRoomFor = new Set(["output"]);
+    const offer = gov.offer({ agent: { native: "all" }, task: { goal: "FIXTURE out report.md Done.\nFIXTURE reply saved" } });
+    await runner.runOnce();
+    expect(gov.completions.get(offer.attemptId)).toMatchObject({ outcome: "failed", failure: { reason: "limit", cause: "budget", infrastructure: false, limit: { name: "storage" }, detail: expect.stringContaining("no storage left") as string } });
+    // A session that finds no room is left out of the save points: the work comes to its end.
+    gov.noRoomFor = new Set(["session"]);
+    const next = gov.offer({ attemptId: "attempt-without-session", task: { goal: "FIXTURE reply done" } });
+    await runner.runOnce();
+    expect(gov.completions.get(next.attemptId)).toMatchObject({ outcome: "succeeded", result: "done" });
+  });
+
   it("keeps verified blobs on disk and refuses bytes that do not match their digest", async () => {
     const { gov, runner, stateDir } = await runnerWorld();
     const prompt = "# Agent\nFIXTURE reply cached";

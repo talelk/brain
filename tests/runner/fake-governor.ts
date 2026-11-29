@@ -28,6 +28,8 @@ export class FakeGovernor {
   readonly queue: JobOffer[] = [];
   readonly events = new Map<string, AttemptEvent[]>();
   readonly artifacts: StoredArtifact[] = [];
+  /** The kinds of upload the goal has no storage for. */
+  noRoomFor: ReadonlySet<string> = new Set();
   readonly completions = new Map<string, CompleteRequest>();
   readonly acks = new Map<string, string>();
   readonly approvals = new Map<string, ApprovalPollResponse>();
@@ -162,6 +164,7 @@ export class FakeGovernor {
         return answer(200, { through: events.at(-1)?.seq ?? 0 });
       }
       case "artifacts": {
+        if (this.noRoomFor.has(url.searchParams.get("kind") ?? "")) throw new Refusal("STORAGE_LIMIT", "The goal has no storage left for this file");
         const bytes = new Uint8Array(init.body as Uint8Array);
         const digest = sha256Digest(bytes);
         this.blobs.set(digest, bytes);
