@@ -1864,4 +1864,5 @@ export const fr: Catalog = {
   "toast.queuePaused": "File mise en pause",
   "toast.queueResumed": "File reprise",
   "table.actions": "Actions",
+  "shell.layers": "Menus et boîtes de dialogue",
 };

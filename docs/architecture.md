@@ -962,7 +962,8 @@ light and dark (`data-theme`; dark lifts surfaces by lightness):
   (the page's direction, the chosen one's mark on the row's rule); `toast.ts` (`done`, said once when something was
   done, beside the item moving to its new state). `components/Decision.tsx` is the one control that answers what a task
   waits for (plan, approval, question, check, sign-off, candidates, failed sub-task, checkpoint, "Did this happen?"),
-  with the whole record on the Task page and in place for an approval or a question in the Inbox.
+  with the whole record on the Task page and in place for an approval or a question in the Inbox. Menus and dialogs are
+  drawn into one named region of the page (`main.tsx`).
 
 ### Frame
 
@@ -1025,8 +1026,8 @@ Fourteen files in `src/screens`:
   or public switch), the groups with a role, secrets, and API tokens (which a platform workspace does not have).
 - **Task**: the goal drawn as a graph of its sub-tasks, in columns by what each waits for, or as a **Timeline**, a Gantt
   of its attempts built by `lib/timeline.ts` (pure: time scale with zoom and pan, row and lane packing, critical path),
-  and the record of the selected task. Graph and record sit side by side only where the record keeps 520 px (a wide
-  screen); a narrower page stacks them and a phone shows one at a time.
+  and the record of the selected task. Graph and record sit side by side only where the whole graph (shrunk to no less
+  than 85%) fits beside a record of 520 px; otherwise the graph stands above the record, and a phone shows one at a time.
 - **Insights** (`/insights`, `/w/<slug>/insights`, a view of Work): 7, 30 or 90 days; hand-built SVG with the design
   tokens, no chart library: calendar and weekday-by-hour heatmaps, small multiples of outcomes per day, ranked bars with
   sparklines, percentiles, queue wait, failure reasons with links, repeated work; every chart has its table and heatmap

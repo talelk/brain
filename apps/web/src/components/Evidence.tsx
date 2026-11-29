@@ -43,7 +43,7 @@ function Value(props: { value: unknown }): JSX.Element {
   return (
     <Show when={grid()} fallback={
       <Show when={text().length > 120 || text().includes("\n") || typeof props.value === "object"} fallback={<span class="break-words">{text()}</span>}>
-        <pre class="t-code code-ltr max-h-60 overflow-auto whitespace-pre-wrap rounded-control bg-wash px-2.5 py-2 text-ink">{text()}</pre>
+        <pre class="t-code code-ltr max-h-60 overflow-auto whitespace-pre-wrap rounded-control bg-wash px-2.5 py-2 text-ink" tabindex="0">{text()}</pre>
       </Show>}>
       {(view) => <Grid header={view().header} rows={view().rows} />}
     </Show>

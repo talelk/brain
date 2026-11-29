@@ -1862,4 +1862,5 @@ export const en = {
   "toast.queuePaused": "Queue paused",
   "toast.queueResumed": "Queue resumed",
   "table.actions": "Actions",
+  "shell.layers": "Menus and dialogs",
 } as const;

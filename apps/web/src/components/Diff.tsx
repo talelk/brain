@@ -18,7 +18,8 @@ export function Diff(props: { text: string; open?: boolean }): JSX.Element {
           {(file) => (
             <Disclosure open={props.open ?? files().length <= 3} class="rounded-card border border-rule bg-sheet px-3 py-2.5"
               summary={<><span class="t-code code-ltr min-w-0 truncate text-ink">{file.path}</span><span class="ms-auto whitespace-nowrap ps-3 t-text font-normal" dir="ltr"><span class="text-ok">+{file.added}</span> <span class="text-bad">-{file.removed}</span><span class="sr-only"> {tn("diff.lines", file.added + file.removed)}</span></span></>}>
-              <pre class="t-code code-ltr -mx-3 -mb-2.5 max-h-[28rem] overflow-auto border-t border-rule">
+              {/* A block that scrolls is reached by the keyboard, to be scrolled. */}
+              <pre class="t-code code-ltr -mx-3 -mb-2.5 max-h-[28rem] overflow-auto border-t border-rule" tabindex="0">
                 <For each={file.lines}>{(line) => <span class={`block min-w-max px-3 ${TONE[line.kind]}`}><span class="inline-block w-4 select-none text-ink-3">{SIGN[line.kind]}</span>{line.text || " "}</span>}</For>
               </pre>
             </Disclosure>

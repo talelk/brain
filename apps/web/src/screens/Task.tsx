@@ -197,9 +197,12 @@ function Detail(props: { task: Task; isGoal: boolean; onSelect: (id: string) => 
   );
 }
 
-/** The record's pane needs this many pixels to be read beside the graph (a 520 px card and the gutter before it); narrower pages stack the graph above it. */
+/** The record's pane needs this many pixels to be read beside the graph (a 520 px card and the gutter before it). */
 const RECORD_MIN = 546;
 const GRAPH_MIN = 420;
+/** The graph may be drawn a little smaller to stand beside the record, never cut: its own gutter, and the share of its width it keeps. */
+const GRAPH_GUTTER = 24;
+const SHRINK = 0.85;
 /** A phone shows one of the two at a time. */
 const PHONE = "(max-width: 639px)";
 
@@ -221,7 +224,7 @@ function graphWidth(task: Task): number {
   return columns * NODE_W + (columns - 1) * COL_GAP + 56;
 }
 
-/** The graph of a goal and the record of the selected task: side by side where both have room, stacked where not, one at a time on a phone. */
+/** The graph of a goal and the record of the selected task: side by side where the whole graph fits beside the record, stacked where not, one at a time on a phone. */
 function GraphAndRecord(props: { task: Task; order: readonly string[] | undefined; selected: string; pane: "start" | "end"; onPane: (pane: "start" | "end") => void; onSelect: (id: string) => void; record: JSX.Element }): JSX.Element {
   const [width, setWidth] = createSignal(0);
   const phone = createMediaQuery(PHONE);
@@ -229,7 +232,7 @@ function GraphAndRecord(props: { task: Task; order: readonly string[] | undefine
   /** Zero is the page set aside while code it needs arrives: the layout stays, and with it what a person had opened in it. */
   const measure = (element: HTMLDivElement): void => { watched = new ResizeObserver((entries) => { const now = Math.round(entries[0]?.contentRect.width ?? 0); if (now > 0) setWidth(now); }); watched.observe(element); };
   onCleanup(() => watched?.disconnect());
-  const beside = (): boolean => width() >= RECORD_MIN + GRAPH_MIN;
+  const beside = (): boolean => width() - RECORD_MIN >= Math.max(GRAPH_MIN, graphWidth(props.task) * SHRINK + GRAPH_GUTTER);
   /** A share of the page no larger than leaves the record its room. */
   const share = (): number => Math.max((GRAPH_MIN / width()) * 100, Math.min(((width() - RECORD_MIN) / width()) * 100, (graphWidth(props.task) / width()) * 100));
   const graph = (): JSX.Element => (

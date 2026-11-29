@@ -33,7 +33,7 @@ function block(item: Block): JSX.Element {
     case "heading": return <Dynamic component={HEADINGS[Math.min(item.level, 6) - 1] ?? "h6"}><Inline text={item.text} /></Dynamic>;
     case "paragraph": return <p><Inline text={item.text} /></p>;
     case "quote": return <blockquote><Inline text={item.text} /></blockquote>;
-    case "code": return <pre><code>{item.text}</code></pre>;
+    case "code": return <pre tabindex="0"><code>{item.text}</code></pre>;
     case "list": return <List list={item.list} />;
     case "hr": return <hr />;
     case "table":

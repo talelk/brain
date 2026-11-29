@@ -2000,4 +2000,5 @@ export const ar: Catalog = {
   "toast.queuePaused": "أوقفت قائمة الانتظار مؤقتًا",
   "toast.queueResumed": "استؤنفت قائمة الانتظار",
   "table.actions": "الإجراءات",
+  "shell.layers": "القوائم ومربعات الحوار",
 };

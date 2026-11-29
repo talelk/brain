@@ -48,7 +48,7 @@ export function TaskRow(props: { task: TaskSummary; href: string; where?: string
 }
 
 /** A block of real code or file content. */
-export const Code = (props: { text: string; class?: string }): JSX.Element => <pre class={`t-code code-ltr max-h-80 overflow-auto rounded-card bg-wash px-3.5 py-3 text-ink ${props.class ?? ""}`}>{props.text}</pre>;
+export const Code = (props: { text: string; class?: string }): JSX.Element => <pre class={`t-code code-ltr max-h-80 overflow-auto rounded-card bg-wash px-3.5 py-3 text-ink ${props.class ?? ""}`} tabindex="0">{props.text}</pre>;
 
 const clip = (text: string): string => (text.length > 140 ? `${text.slice(0, 140)}…` : text);
 /** Rows of text as a table that scrolls inside its own box. */
