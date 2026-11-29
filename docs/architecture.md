@@ -1234,7 +1234,8 @@ a link to each file saved, the constraints and what the check could not settle; 
 edits it as three lists, one entry on a line (`task.edit`). A goal that needs a person for its check lists what accepting
 would waive, with **Accept as it is** and **Plan what is missing** (`GoalVerdict` in `Decision.tsx`). A check Brain made
 by code shows its rows (`components/Verifications.tsx`: file, command or tool, passed or failed, the exit code and the
-output closed unless it failed). The Play form writes `[outcome]` and each step's `verify` (`VerifyRows.tsx`), the
+output closed unless it failed), in the decision it left to a person too, which also says that passing it is recorded as
+waived. The Play form writes `[outcome]` and each step's `verify` (`VerifyRows.tsx`), the
 project form its `verify` commands, and a pack import lists the commands its Plays run.
 
 While a goal's or a step's work is queued, offered or running, its page or sheet says when it was last saved

@@ -165,3 +165,23 @@ test("a person steers, pauses, resumes and stops a goal that runs: verified work
   await confirm.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(status).toContainText("Stopped. 1 of 2 steps checked.");
 });
+
+const unproven = `title = "Nightly backup"\n[[step]]\nid = "validate"\nagent = "worker"\nverify = [{ file = "missing.md" }]\nmax_rounds = 1\ngoal = """Validate.\nFIXTURE @work reply Looked."""\n`;
+
+test("a result that code could not prove is judged from what was verified, in the page's language, and passing it is said to be no check", async ({ page, stack }) => {
+  const api = await stack.setUp();
+  const workspace = await starter(api);
+  await workspace.connectModel();
+  await workspace.write({ "plays/backup.toml": unproven });
+  const { taskId } = await api.command("task.create", { workspaceId: workspace.id, play: "backup", inputs: {} });
+  await expect.poll(async () => (await api.query("task.get", { workspaceId: workspace.id, taskId })).waitingForYou, { timeout: 45_000 }).toBe(1);
+  await signIn(page, stack);
+  await page.goto(`${stack.url}/w/starter/tasks/${taskId}?lang=fr`);
+  const needs = page.getByTestId("goal-needs");
+  await expect(needs.getByTestId("verification")).toContainText("missing.md");
+  await expect(needs.getByTestId("check-waives")).toBeVisible();
+  await expect(needs).not.toContainText("Verification failed");
+  await needs.getByRole("button", { name: "Accepter" }).click();
+  // Done, never verified.
+  await expect(page.getByTestId("goal-status")).toHaveAttribute("data-headline", "waived");
+});

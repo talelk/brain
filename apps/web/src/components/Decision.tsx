@@ -16,6 +16,7 @@ import { OutcomePanel } from "./Outcome";
 import { Outputs } from "./Outputs";
 import { PlanEditor } from "./PlanEditor";
 import { Reconcile } from "./Reconcile";
+import { Verifications } from "./Verifications";
 import { askedText } from "./bits";
 import { Failure, Loading } from "./ui/states";
 import { Disclosure } from "./ui/Disclosure";
@@ -63,6 +64,18 @@ function Judged(props: { result: string | null; files: Task["artifacts"] }): JSX
   );
 }
 
+/**
+ * What the check that left a task to a person found. A check Brain made by code is said from its rows, in the page's language; any other in
+ * its own words.
+ */
+function Found(props: { record: Task; findings: string }): JSX.Element {
+  const rows = () => {
+    const last = props.record.checks.filter((check) => check.taskId === props.record.id && check.round === props.record.round).at(-1);
+    return last?.by.id === "brain" && !last.pass && last.verification?.length ? last.verification : undefined;
+  };
+  return <Show when={rows()} fallback={<div class="rounded-card bg-paper px-4 py-3"><Markdown text={props.findings} /></div>}>{(found) => <Verifications rows={found()} />}</Show>;
+}
+
 /** A person's own check or sign-off: pass it, or send it back with what to fix. */
 function Verdict(props: { workspaceId: string; taskId: string; passLabel: string; /** What sending it back does, where that is not "the agent fixes this". */ back?: { readonly label: string; readonly help: string } }): JSX.Element {
   const [findings, setFindings] = createSignal("");
@@ -101,7 +114,7 @@ function GoalVerdict(props: { workspaceId: string; record: Task; findings: strin
         <p class="mb-1.5 t-meta font-semibold text-ink-3">{t(failed() ? "need.goal.open.list" : "need.goal.judge.list")}</p>
         <ul class="mb-4 flex list-disc flex-col gap-1 ps-5 t-text text-ink marker:text-ink-3" data-testid="goal-open"><For each={waives()}>{(line) => <li><bdi>{line}</bdi></li>}</For></ul>
       </Show>
-      <Show when={props.findings}><Disclosure class="mb-4" summary={t("need.goal.findings")}><div class="rounded-card bg-paper px-4 py-3"><Markdown text={props.findings} /></div></Disclosure></Show>
+      <Show when={props.findings}><Disclosure class="mb-4" summary={t("need.goal.findings")}><Found record={props.record} findings={props.findings} /></Disclosure></Show>
       <Judged result={props.record.result} files={resultFiles(props.record)} />
       <Verdict workspaceId={props.workspaceId} taskId={props.record.id} passLabel={t(failed() ? "need.goal.accept" : "verdict.pass")} back={{ label: t("need.goal.more"), help: t("need.goal.more.help") }} />
     </>
@@ -202,7 +215,7 @@ function Body(props: Deciding): JSX.Element {
           <p class="mb-2 t-text text-ink-2">{t(failed().cause ? `need.check.${failed().cause!}.text` : "need.check.text")}</p>
           <Show when={failed().repeated}><p class="mb-2 t-text text-ink-2" data-testid="check-repeated">{t("need.check.repeated")}</p></Show>
           <Show when={unproven(props.record)}><p class="mb-2 t-text text-ink-2" data-testid="check-waives">{t("need.check.waives")}</p></Show>
-          <Show when={failed().findings}><div class="mb-4 rounded-card bg-paper px-4 py-3"><Markdown text={failed().findings} /></div></Show>
+          <Show when={failed().findings}><div class="mb-4"><Found record={props.record} findings={failed().findings} /></div></Show>
           {/* A bad answer or a conflict says all there is in its findings. */}
           <Show when={!failed().cause}><Judged result={props.record.result} files={resultFiles(props.record)} /></Show>
           <Verdict workspaceId={props.workspaceId} taskId={props.record.id} passLabel={t("verdict.pass")} />
