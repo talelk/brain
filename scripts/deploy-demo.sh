@@ -394,8 +394,8 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 BRAIN_GID="$(getent group brain | cut -d: -f3)"
 SANDBOX_USER="$(id -u brain-runner):$(id -g brain-runner)"
-# Home folders are hidden from the services, unless Brain itself was deployed into one.
-case "$REMOTE_DIR" in /home/*|/root/*|/run/user/*) PROTECT_HOME=read-only ;; *) PROTECT_HOME=true ;; esac
+# Home folders are hidden from the services, unless Brain or the Node that runs it is in one: then they are read-only.
+case "$REMOTE_DIR $NODE" in /home/*|/root/*|/run/user/*|*" /home/"*|*" /root/"*|*" /run/user/"*) PROTECT_HOME=read-only ;; *) PROTECT_HOME=true ;; esac
 # What systemd holds each of the three to; each then names the folders it may write.
 HARDENING="UMask=0027
 NoNewPrivileges=true
