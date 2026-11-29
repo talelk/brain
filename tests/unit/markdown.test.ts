@@ -33,4 +33,10 @@ describe("an excerpt of a result", () => {
     expect(plainText("# Done")).toBe("Done.");
     expect(plainText("")).toBe("");
   });
+
+  it("says the figures of a measurement, in a table or a code block too", () => {
+    const measured = "## Before\n\n| Screen | p95 |\n|---|---|\n| Stock | **1,850 ms** |\n\n```\n500 requests\n```";
+    expect(plainText(measured, true)).toBe("Stock, 1,850 ms. 500 requests.");
+    expect(plainText(measured)).toBe("Before.");
+  });
 });

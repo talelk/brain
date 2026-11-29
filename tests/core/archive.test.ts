@@ -74,6 +74,8 @@ describe("an unfinished goal nothing happens to", () => {
     const refused = await harness.anonymous.fetch("/v1/command", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify({ type: "task.stop", idempotencyKey: "close-by-token", input: { workspaceId, taskId } }) });
     expect([refused.status, (await refused.text()).includes("Only a person closes an archived goal for good")]).toEqual([403, true]);
     await later(30);
+    // Health reads the archived goals at most once a minute, but a goal closed is named no longer.
+    expect((await health()).count).toBe(1);
     await admin.command("task.stop", { workspaceId, taskId });
     const closed = await task(taskId);
     expect([closed.state, closed.result, closed.proof?.archived, closed.proof!.bytesUntil! - closed.proof!.at, (await health()).count]).toEqual(["stopped", "Closed for good after it was archived", undefined, 7 * DAY, 0]);

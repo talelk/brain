@@ -115,7 +115,7 @@ export function ProofCard(props: { task: Task; proof: TaskProof }): JSX.Element 
                 {(baseline) => (
                   <div class="mt-2" data-testid="proof-baseline">
                     <p class="t-meta font-medium text-ink-3">{t("proof.baseline")}</p>
-                    <p class="line-clamp-3 break-words t-text text-ink-2" dir="auto">{plainText(baseline().measured)}</p>
+                    <p class="line-clamp-3 break-words t-text text-ink-2" dir="auto">{plainText(baseline().measured, true)}</p>
                     <p class="mt-2 t-meta font-medium text-ink-3">{t("proof.after")}</p>
                   </div>
                 )}

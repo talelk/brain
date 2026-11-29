@@ -65,7 +65,7 @@ test("a typed goal gets a plan that the person changes, confirms and sees finish
 });
 
 const diagnosing = `You are the planner.
-FIXTURE @plan json {"summary": "Measure.", "outcome": {"acceptance": ["The slow screen is named", "Its duration is measured"], "deliverables": ["diagnosis.md"]}, "tasks": [{"title": "Measure", "goal": "Measure it.\\\\nFIXTURE @work out baseline.md The stock screen takes 4 s before any change.\\\\nFIXTURE @work out diagnosis.md The stock screen takes 4 s.\\\\nFIXTURE @work reply Saved /out/diagnosis.md", "agent": "worker", "after": []}]}
+FIXTURE @plan json {"summary": "Measure.", "outcome": {"acceptance": ["The slow screen is named", "Its duration is measured"], "deliverables": ["diagnosis.md"]}, "tasks": [{"title": "Measure", "goal": "Measure it.\\\\nFIXTURE @work out baseline.md ## Before\\\\\\\\n\\\\\\\\n- The stock screen takes **4 s** before any change.\\\\nFIXTURE @work out diagnosis.md The stock screen takes 4 s.\\\\nFIXTURE @work reply Saved /out/diagnosis.md", "agent": "worker", "after": []}]}
 `;
 
 test("a person reads what done means with the plan, changes it, and sees what the check of the goal found", async ({ page, stack, browser }) => {
@@ -109,6 +109,7 @@ test("a person reads what done means with the plan, changes it, and sees what th
   await expect(page.getByTestId("goal-deliverables").getByRole("link", { name: "diagnosis.md" })).toBeVisible();
   // What was measured before the work stands in the proof.
   await expect(page.getByTestId("proof-baseline")).toContainText("The stock screen takes 4 s before any change.");
+  await expect(page.getByTestId("proof-baseline")).not.toContainText("**");
   expect(await new AxeBuilder({ page }).analyze().then((result) => result.violations.map((violation) => violation.id))).toEqual([]);
   // The evidence is grouped by step, the goal's own check among them.
   await page.getByRole("button", { name: "Evidence" }).click();

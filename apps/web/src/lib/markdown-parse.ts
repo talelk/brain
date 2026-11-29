@@ -38,10 +38,18 @@ export function parseInline(text: string): Inline[] {
 /** The words of a line without their marks. */
 const plainInline = (text: string): string => parseInline(text).map((part) => (part.kind === "strong" || part.kind === "em" ? plainInline(part.text) : part.text)).join("");
 
-/** A text as a short excerpt reads: what it says, without headings, code blocks, tables or any mark. */
-export function plainText(text: string): string {
+/**
+ * A text as a short excerpt reads: what it says, without headings, code blocks, tables or any mark. With `figures`, for a measurement, the
+ * rows of its tables and the lines of its code blocks are said too, since that is where numbers stand.
+ */
+export function plainText(text: string, figures = false): string {
   const items = (list: ListNode): string[] => list.items.flatMap((item) => [plainInline(item.text), ...item.children.flatMap(items)]);
-  const said = markdownBlocks(text).flatMap((block): string[] => (block.kind === "paragraph" || block.kind === "quote" ? [plainInline(block.text)] : block.kind === "list" ? items(block.list) : []));
+  const said = markdownBlocks(text).flatMap((block): string[] => {
+    if (block.kind === "paragraph" || block.kind === "quote") return [plainInline(block.text)];
+    if (block.kind === "list") return items(block.list);
+    if (figures && block.kind === "table") return block.rows.map((row) => row.map(plainInline).join(", "));
+    return figures && block.kind === "code" ? block.text.split("\n") : [];
+  });
   // A text of headings alone says its headings.
   const words = said.length > 0 ? said : markdownBlocks(text).flatMap((block) => (block.kind === "heading" ? [plainInline(block.text)] : []));
   return words.map((line) => line.trim()).filter((line) => line !== "").map((line) => (/[.!?:;،؟。]$/u.test(line) ? line : `${line}.`)).join(" ");

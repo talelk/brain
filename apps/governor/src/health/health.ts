@@ -8,7 +8,7 @@ import type { Gov } from "../dispatch";
 import { deliveryHealth } from "../integrations/outbox";
 import { UNKNOWN_CALL } from "../tasks/reconcile";
 import { verify } from "../trust/audit";
-import { archivedGoals } from "../trust/retention";
+import { archivedGoals, isArchived } from "../trust/retention";
 import { readSecret } from "../trust/secrets";
 import { lastPush } from "../workspace/push";
 import { activeManifest } from "../workspace/store";
@@ -23,6 +23,7 @@ type ModelHealth = Omit<Health["models"][number], "priced">;
 const probes = new WeakMap<Gov, Map<string, { at: number; answer: ModelHealth }>>();
 const audits = new WeakMap<Gov, { at: number; problem: string | null }>();
 const proofs = new WeakMap<Gov, Map<string, { at: number; bytes: number }>>();
+const archives = new WeakMap<Gov, Map<string, { at: number; archived: Health["archived"] }>>();
 
 /** The bytes the proofs of a workspace's goals hold, each stored thing once. */
 const PROOF_BYTES = `SELECT COALESCE(SUM(a.bytes), 0) AS n FROM artifacts a WHERE a.digest IN (SELECT l.digest FROM tasks t JOIN artifact_links l ON l.task_id = t.id
@@ -34,6 +35,14 @@ function proofBytes(gov: Gov, workspaceId: string, now: number): number {
   let found = known.get(workspaceId);
   if (!found || now - found.at >= FRESH_FOR_MS) known.set(workspaceId, (found = { at: now, bytes: (gov.db.prepare(PROOF_BYTES).get(workspaceId) as { n: number }).n }));
   return found.bytes;
+}
+/** The archived goals, read at most once a minute too, and again once one of them was taken up or closed, so a goal let go is no longer named. */
+function archived(gov: Gov, workspaceId: string, now: number): Health["archived"] {
+  const known = archives.get(gov) ?? new Map<string, { at: number; archived: Health["archived"] }>();
+  archives.set(gov, known);
+  let found = known.get(workspaceId);
+  if (!found || now - found.at >= FRESH_FOR_MS || !found.archived.goals.every((goal) => isArchived(gov.db, goal.taskId))) known.set(workspaceId, (found = { at: now, archived: archivedGoals(gov.db, workspaceId) }));
+  return found.archived;
 }
 
 /** The unknown calls of a workspace's tasks that have not ended: those of an ended task are only on its record. */
@@ -101,7 +110,7 @@ export function registerHealth({ gov, app }: Governor): void {
       // The backup command leaves this file; its time is when the last backup finished.
       backup: { lastAt: existsSync(marker) ? Math.round(statSync(marker).mtimeMs) : null },
       proofBytes: proofBytes(gov, input.workspaceId, now),
-      archived: archivedGoals(ctx.db, input.workspaceId),
+      archived: archived(gov, input.workspaceId, now),
       unknownCalls: (ctx.db.prepare(UNSETTLED).get(input.workspaceId) as { n: number }).n,
       deliveries: deliveryHealth(gov, input.workspaceId),
       ...(manifest.git ? { folderPush: lastPush(gov, input.workspaceId) } : {}),
