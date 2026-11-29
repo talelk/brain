@@ -159,6 +159,17 @@ describe("a goal's money limit", () => {
     expect((await made.goal(taskId)).state).toBe("done");
   });
 
+  it("holds a whole share of the day for each attempt of an agent with no spend limit, when the day does not divide by what waits", async () => {
+    // 20 dollars over 11 attempts that wait is not a whole number of millionths, and a cap of 1.000003 has no whole tenth.
+    for (const [cap, share] of [[20, 1_818_181], [1.000003, 90_909]] as const) {
+      const made = await workspace(`daily_spend_usd = ${cap}`, { agents: { dev: { uncapped: true } } });
+      for (let at = 0; at < 11; at += 1) await made.start();
+      const offer = await claim();
+      expect(harness.governor.gov.db.prepare("SELECT reserved_micro_usd AS held FROM usage WHERE attempt_id=?").get(offer.attemptId)).toEqual({ held: share });
+      await stopAll(made);
+    }
+  });
+
   it("takes the stricter of brain.toml and the Play's [budget]", async () => {
     const made = await workspace("goal_tokens = 500000");
     await harness.admin.command("file.write", { workspaceId: made.id, files: [{ path: "plays/strict.toml", content: play("strict", "dev", '[budget]\ngoal_tokens = 70000\ngoal_active_time = "2h"\n') }] });

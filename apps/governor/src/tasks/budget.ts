@@ -238,7 +238,8 @@ export function allowanceFor(gov: Gov, attempt: AttemptRow, manifest: SnapshotMa
   const queued = (gov.db.prepare(`SELECT COUNT(*) AS n FROM attempts a WHERE a.workspace_id=? AND a.state='queued' AND ${MODEL_ATTEMPT}`).get(attempt.workspace_id) as { n: number }).n;
   const left = Math.max(0, cap - spentToday(gov, attempt.workspace_id));
   const floor = Math.min(GOAL_FLOORS.microUsd, cap);
-  return { allowance, reserveMicroUsd: own.micro + Math.min(left, Math.max(floor, Math.min(left / Math.max(1, queued), cap * DAILY_SHARE))) };
+  // Whole millionths, as the ledger keeps them: a share rounded down never passes what is left.
+  return { allowance, reserveMicroUsd: own.micro + Math.floor(Math.min(left, Math.max(floor, Math.min(left / Math.max(1, queued), cap * DAILY_SHARE)))) };
 }
 
 // --- how many sub-tasks, how deep ---
