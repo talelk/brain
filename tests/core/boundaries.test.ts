@@ -140,6 +140,9 @@ describe("trust domains", () => {
     await getTask(harness.admin, plain, there.goal);
 
     prod = await enrolRunner(harness, { checker: () => pass() }, { name: "prod", domains: ["prod", "prod"], capabilities: ["bash", "native-tools"] });
+    // The places ahead are counted among the slots that can take the work: open work in line does not put restricted work behind it.
+    const open2 = await start(harness.admin, plain);
+    expect([await queued(plain, open2.step), await queued(restricted, here.step)]).toEqual([{ kind: "slot", ahead: 0 }, { kind: "slot", ahead: 0 }]);
     expect((await harness.admin.query("runners.list", {})).runners.map((runner) => [runner.name, runner.domains])).toEqual([["open", []], ["prod", ["prod"]]]);
     const event = harness.governor.gov.db.prepare("SELECT payload_json AS payload FROM events WHERE type='runner.enrolled' ORDER BY seq DESC LIMIT 1").get() as { payload: string };
     expect(JSON.parse(event.payload)).toMatchObject({ domains: ["prod"] });

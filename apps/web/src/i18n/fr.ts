@@ -557,8 +557,8 @@ export const fr: Catalog = {
   "projects.setup": "Commande de préparation",
   "projects.setup.help": "Exécutée dans le bac à sable avant que l'agent démarre.",
   "projects.network": "Hôtes que le bac à sable peut joindre",
-  "projects.network.closed": "aucun réseau",
-  "projects.network.named": "accès à {hosts}",
+  "projects.network.closed": " ; aucun réseau",
+  "projects.network.named": " ; accès à {hosts}",
 
   "settings.about": "À propos",
   "settings.description.help": "Les agents lisent ce texte pour comprendre à quoi sert l'espace de travail.",

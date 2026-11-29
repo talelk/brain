@@ -183,13 +183,11 @@ export function ToolForm(props: { name: string; initial: ToolFile; isNew: boolea
             <Show when={scripted()}><ListField label={t("tool.needs")} description={t("tool.needs.help")} value={tool.needs} onChange={(value) => setTool("needs", value)} disabled={props.readOnly} /></Show>
           </div>
           <Show when={scripted() || tool.mcp !== undefined}>
-            <div class="grid gap-4 sm:grid-cols-2">
-              {/* An MCP tool reaches its server and nothing else. */}
-              <Show when={tool.mcp === undefined} fallback={<ListField label={t("tool.network")} description={t("tool.network.mcp")} value={tool.network} onChange={(value) => setTool("network", value)} disabled={props.readOnly} />}>
-                <NetworkField label={t("tool.network")} placeholder="api.github.com" value={tool.network} onChange={(value) => setTool("network", value)} disabled={props.readOnly} />
-              </Show>
-              <ListField label={t("tool.secrets")} description={t("tool.secrets.help")} value={tool.secrets} onChange={(value) => setTool("secrets", value)} disabled={props.readOnly} />
-            </div>
+            {/* An MCP tool reaches its server and nothing else. */}
+            <Show when={tool.mcp === undefined} fallback={<ListField label={t("tool.network")} description={t("tool.network.mcp")} value={tool.network} onChange={(value) => setTool("network", value)} disabled={props.readOnly} />}>
+              <NetworkField label={t("tool.network")} placeholder="api.github.com" value={tool.network} onChange={(value) => setTool("network", value)} disabled={props.readOnly} />
+            </Show>
+            <ListField label={t("tool.secrets")} description={t("tool.secrets.help")} value={tool.secrets} onChange={(value) => setTool("secrets", value)} disabled={props.readOnly} />
           </Show>
         </Group>
       </Show>
@@ -350,8 +348,7 @@ export function ProjectsForm(props: { snapshot: SnapshotManifest; readOnly: bool
           <div class="flex flex-col gap-4">
             <TextInput size="md" class="t-code" label={t("projects.repo")} placeholder="https://github.com/acme/shop.git" value={project().repo} onInput={(event) => change(typed(project(), event.currentTarget.value))} required disabled={props.readOnly} />
             <Switch label={t("new.repo.write")} description={t("new.repo.write.help")} checked={project().access === "write"} onCheckedChange={(on) => change({ ...project(), access: on ? "write" : "read" })} disabled={props.readOnly} />
-            <AnyHostBadge network={project().network} />
-            <Details summary={<span>{t("form.more")} <span class="t-small font-normal text-ink-2">({t("projects.inferred", { name: project().name || "…", branch: project().branch, credential: project().credential ?? t("fields.none") })}; {project().network.length === 0 ? t("projects.network.closed") : project().network.includes("*") ? t("network.any") : t("projects.network.named", { hosts: project().network.join(", ") })})</span></span>}>
+            <Details summary={<span>{t("form.more")} <span class="t-small font-normal text-ink-2">({t("projects.inferred", { name: project().name || "…", branch: project().branch, credential: project().credential ?? t("fields.none") })}<Show when={!project().network.includes("*")}>{project().network.length === 0 ? t("projects.network.closed") : t("projects.network.named", { hosts: project().network.join(", ") })}</Show>)</span> <AnyHostBadge network={project().network} /></span>}>
               <div class="grid gap-4 sm:grid-cols-2">
                 <TextInput size="md" class="t-code" label={t("field.name")} placeholder={projectNameOf(project().repo)} value={project().name} onInput={(event) => change({ ...project(), name: event.currentTarget.value })} required disabled={props.readOnly} />
                 <TextInput size="md" class="t-code" label={t("projects.branch")} value={project().branch} onInput={(event) => change({ ...project(), branch: event.currentTarget.value })} required disabled={props.readOnly} />

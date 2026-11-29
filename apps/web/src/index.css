@@ -382,6 +382,9 @@ details[open] > summary > .details-mark { transform: rotate(90deg); }
   user-select: none;
   overflow: hidden;
   white-space: pre;
+  /* The editor is as tall as its text area, which stops at most of the screen: the numbers never stretch it, they scroll with it. */
+  height: 0;
+  min-height: 100%;
 }
 .editor .gutter [data-problem="true"] { color: var(--bad); font-weight: 500; }
 .editor textarea {

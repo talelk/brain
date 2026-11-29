@@ -448,7 +448,7 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   no `runner_domain` and the runner has no domain, or names one of the runner's. Then an engine of the agent, the tools'
   `needs`, and `native-tools` for an agent with `native` other than `none`; an `act` attempt needs what its tool needs
   and, for a host command, `host:<name>`. The queue says `domain` when no online runner serves the domain, else what the
-  runners of the domain lack.
+  runners of the domain lack; `ahead` and the estimated start count the slots of the runners that serve the domain.
 - `claim` takes the first queued attempt that is due (`available_at_ms` is not later than now: `dispatchOrder` reads no
   other, so any number of attempts waiting for a retry starve none; the `queue` query reads those apart, the soonest 100
   with the count of the rest in `later`, and they are left out of `attemptsWaiting` and of `oldest_queued_seconds`) and this runner fits in the order of `dispatchOrder` (`tasks/queue.ts`, the same function the `queue` query uses, so the

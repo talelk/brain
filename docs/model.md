@@ -109,7 +109,8 @@ created: accents dropped, anything that is not a letter or a digit becomes one d
 is `kios-rh`. An address is never numbered: a name that makes the address of an existing
 workspace (archived ones included, whatever the case or accents) is refused, and the person
 changes the name. A person may also type the address when creating the workspace. A new workspace's first project takes its name from the repository's address
-and its branch from the repository's own default (`main` when that cannot be asked). Values that
+and its branch from the repository's own default (`main` when that cannot be asked); the person
+may name the hosts its setup command reaches there, with one click for the npm registry. Values that
 are the default (`access = "write"`, `branch = "main"`, the limits above) are not written to a file.
 
 The folder is pushed to `[git] remote` after every change, in the background (an `http` or
@@ -609,7 +610,8 @@ served by the runners enrolled for it; a workspace that names none by the runner
 none. So a restricted runner takes no other work, and no other runner takes restricted work: work,
 plans, checks, judgements and approved calls alike. The domain is read from the workspace as it is
 now, so a tightening holds for work already queued, while what runs goes on. A held task says why
-in the queue. This decides where work runs; it proves nothing about what a runner did (a receipt
+in the queue, and tasks ahead of one and its estimated start are counted among the slots that can
+take it. This decides where work runs; it proves nothing about what a runner did (a receipt
 says that this enrolled runner signed what it sent).
 
 ## The queue

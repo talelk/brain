@@ -153,7 +153,7 @@ export default function NewWorkspaceScreen(): JSX.Element {
                         <form.Field name="hosts">
                           {(field) => (
                             <div class="flex flex-col items-start gap-2">
-                              <div class="w-full"><TextInput size="md" class="t-code" label={t("new.repo.hosts")} description={t("new.repo.hosts.help")} placeholder={REGISTRY} value={field().state.value} onInput={(event) => field().handleChange(event.currentTarget.value)} /></div>
+                              <div class="w-full"><TextInput size="md" class="t-code" label={t("new.repo.hosts")} description={t("new.repo.hosts.help")} placeholder="pypi.org, files.pythonhosted.org" value={field().state.value} onInput={(event) => field().handleChange(event.currentTarget.value)} /></div>
                               <Show when={!hostsOf(field().state.value).includes(REGISTRY)}><Button variant="outline" size="sm" iconLeft="lucide-plus" onClick={() => field().handleChange([...hostsOf(field().state.value), REGISTRY].join(", "))}>{t("new.repo.hosts.add", { host: REGISTRY })}</Button></Show>
                             </div>
                           )}

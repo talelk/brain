@@ -1,7 +1,7 @@
 import { BrainError, PRIORITIES, roleAtLeast, type AttemptKind, type Priority, type Queue, type QueueItem, type QueueAction, type QueueRun, type QueueRunner, type Role, type SnapshotManifest, type User, type Wait } from "@brain/contracts";
 import { accessOf, visibleWorkspaces } from "../access";
 import { listRunners } from "../attempts/runners";
-import { missing, placeable } from "../attempts/offer";
+import { missing, placeable, serves } from "../attempts/offer";
 import { unready } from "../attempts/preflight";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
@@ -117,14 +117,13 @@ const SAMPLES = 3;
 interface Placed { readonly entry: Entry; readonly wait: Wait; readonly rank: number | null; readonly startsAt: number | null }
 
 /** Why none of the runners that are online can take an attempt, or null when one can: none serves its trust domain, or none that does has what it needs. */
-function runnerWait(gov: Gov, manifest: SnapshotManifest, attempt: AttemptRow, online: ReturnType<typeof listRunners>): Wait | null {
+function runnerWait(gov: Gov, now: SnapshotManifest, manifest: SnapshotManifest, attempt: AttemptRow, online: ReturnType<typeof listRunners>): Wait | null {
   if (online.length === 0) return { kind: "no-runner" };
-  const lacks = online.map((runner) => missing(gov, manifest, attempt, placeable(runner)));
   // The runners of its domain are the ones whose lack is worth telling.
-  const inDomain = lacks.filter((lack) => lack?.what !== "domain");
-  if (inDomain.length === 0) return { kind: "domain", domain: activeManifest(gov, attempt.workspace_id).runner_domain ?? null };
-  const [first] = inDomain;
-  return first && first.what !== "domain" && inDomain.every((lack) => lack !== null) ? { kind: "capability", what: first.what, missing: first.name } : null;
+  const lacks = online.map((runner) => missing(gov, now, manifest, attempt, placeable(runner))).filter((lack) => lack?.what !== "domain");
+  if (lacks.length === 0) return { kind: "domain", domain: now.runner_domain ?? null };
+  const [first] = lacks;
+  return first && first.what !== "domain" && lacks.every((lack) => lack !== null) ? { kind: "capability", what: first.what, missing: first.name } : null;
 }
 
 /** The queue as the dispatcher sees it, whoever asks: every attempt that is due, then those given that wait for their next try, each with its wait, rank and estimated start; and the runners. */
@@ -133,27 +132,36 @@ function placed(gov: Gov, later: readonly AttemptRow[] = []): { readonly items: 
   const at = standing(gov);
   const runners = listRunners(gov);
   const online = runners.filter((runner) => runner.online);
-  const free = online.reduce((sum, runner) => sum + runner.freeSlots, 0);
-  const slots = online.reduce((sum, runner) => sum + runner.slots, 0);
+  /** The slots a workspace of each trust domain (or of none) can be given, and the attempts ranked for them so far. */
+  const pools = new Map<string, { readonly free: number; readonly slots: number; ahead: number }>();
+  const poolOf = (domain: string | undefined): { readonly free: number; readonly slots: number; ahead: number } => {
+    let pool = pools.get(domain ?? "");
+    if (!pool) {
+      const its = online.filter((runner) => serves(new Set(runner.domains), domain));
+      pools.set(domain ?? "", (pool = { free: its.reduce((sum, runner) => sum + runner.freeSlots, 0), slots: its.reduce((sum, runner) => sum + runner.slots, 0), ahead: 0 }));
+    }
+    return pool;
+  };
   const durations = new Map<AttemptKind, number[]>();
   for (const row of db.prepare("SELECT kind, finished_at_ms - started_at_ms AS ms FROM attempts WHERE state='succeeded' AND started_at_ms IS NOT NULL AND finished_at_ms IS NOT NULL ORDER BY finished_at_ms DESC LIMIT 200").all() as Array<{ kind: AttemptKind; ms: number }>) {
     durations.set(row.kind, [...(durations.get(row.kind) ?? []), row.ms]);
   }
   const ranked: Placed[] = [];
   const held: Placed[] = [];
-  let ahead = 0;
   for (const entry of [...dispatchOrder(gov, at.now), ...entriesOf(db, later)]) {
     const blocked = blockOf(gov, entry, at);
     if (blocked?.kind === "paused-workspace" || blocked?.kind === "paused-task" || blocked?.kind === "backoff" || blocked?.kind === "unready") { held.push({ entry, wait: blocked, rank: null, startsAt: null }); continue; }
     const manifest = manifestOf(gov, entry.task.snapshot_digest);
-    const wait: Wait = blocked ?? runnerWait(gov, manifest, entry.attempt, online) ?? { kind: "slot", ahead };
+    const current = activeManifest(gov, entry.attempt.workspace_id);
+    const pool = poolOf(current.runner_domain);
+    const wait: Wait = blocked ?? runnerWait(gov, current, manifest, entry.attempt, online) ?? { kind: "slot", ahead: pool.ahead };
     let startsAt: number | null = null;
     if (wait.kind === "slot") {
       const sample = durations.get(entry.attempt.kind) ?? [];
-      if (ahead >= free && sample.length >= SAMPLES && slots > 0) startsAt = at.now + Math.ceil((ahead + 1 - free) / slots) * median(sample);
+      if (pool.ahead >= pool.free && sample.length >= SAMPLES && pool.slots > 0) startsAt = at.now + Math.ceil((pool.ahead + 1 - pool.free) / pool.slots) * median(sample);
       // It will start; it takes a place in its workspace's running tasks, and a slot, for those behind it.
       at.running.set(entry.attempt.workspace_id, (at.running.get(entry.attempt.workspace_id) ?? new Set<string>()).add(entry.task.id));
-      ahead += 1;
+      pool.ahead += 1;
     }
     ranked.push({ entry, wait, rank: ranked.length + 1, startsAt });
   }

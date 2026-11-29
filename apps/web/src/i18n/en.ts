@@ -555,8 +555,8 @@ export const en = {
   "projects.setup": "Setup command",
   "projects.setup.help": "Run in the sandbox before the agent starts.",
   "projects.network": "Hosts the sandbox may reach",
-  "projects.network.closed": "no network",
-  "projects.network.named": "reaches {hosts}",
+  "projects.network.closed": "; no network",
+  "projects.network.named": "; reaches {hosts}",
 
   "settings.about": "About",
   "settings.description.help": "Agents read this to understand what the workspace is for.",

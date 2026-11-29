@@ -5,7 +5,7 @@ import type { Gov } from "../dispatch";
 import { repoPath } from "../integrations/github";
 import { attemptOf, json, payloadOf, taskOf, type AttemptRow, type TaskRow, stepOf } from "../tasks/store";
 import { microUsd } from "../trust/usage";
-import { activeManifest, manifestOf } from "../workspace/store";
+import { manifestOf } from "../workspace/store";
 
 /** What a claimed attempt is handed (docs/architecture.md section 6): the JobOffer, built from the task, its snapshot and the record so far. */
 /** The secret that fetches and pushes a project: its own `credential`, or the workspace's `[github]` one when it names none (docs/model.md). */
@@ -21,16 +21,18 @@ const clip = (text: string): string => (text.length > MAX_SHOWN ? `${text.slice(
 export interface Placeable { readonly capabilities: ReadonlySet<string>; readonly engines: ReadonlySet<string>; readonly domains: ReadonlySet<string> }
 export const placeable = (runner: { capabilities: readonly string[]; engines: readonly string[]; domains: readonly string[] }): Placeable => ({ capabilities: new Set(runner.capabilities), engines: new Set(runner.engines), domains: new Set(runner.domains) });
 
+/** Whether a runner of these trust domains takes the work of a workspace that names `domain`, or none. */
+export const serves = (domains: ReadonlySet<string>, domain: string | undefined): boolean => (domain === undefined ? domains.size === 0 : domains.has(domain));
+
 /**
- * What a runner lacks to take an attempt, or null when it can. First its trust domain (docs/model.md, "Trust domains"), read from the
- * workspace as it is now, so a tightening holds for queued work at once: a workspace that names one is served by the runners enrolled for it,
+ * What a runner lacks to take an attempt, or null when it can. First its trust domain (docs/model.md, "Trust domains"), read from `now`,
+ * the workspace as it is now, so a tightening holds for queued work at once: a workspace that names one is served by the runners enrolled for it,
  * one that names none by the runners enrolled without any. Then one of the agent's engines, everything the agent's tools need, and
  * `native-tools` when the agent uses the engine's own. An `act` attempt runs one tool and no engine; a host command must be one the
  * runner's host offers.
  */
-export function missing(gov: Gov, manifest: SnapshotManifest, attempt: AttemptRow, runner: Placeable): { what: "domain" | "agent" | "engine" | "capability"; name: string } | null {
-  const domain = activeManifest(gov, attempt.workspace_id).runner_domain;
-  if (domain === undefined ? runner.domains.size > 0 : !runner.domains.has(domain)) return { what: "domain", name: domain ?? "" };
+export function missing(gov: Gov, now: SnapshotManifest, manifest: SnapshotManifest, attempt: AttemptRow, runner: Placeable): { what: "domain" | "agent" | "engine" | "capability"; name: string } | null {
+  if (!serves(runner.domains, now.runner_domain)) return { what: "domain", name: now.runner_domain ?? "" };
   const agent = manifest.agents[attempt.agent];
   if (!agent) return { what: "agent", name: attempt.agent };
   const lacks = (needs: readonly string[] | undefined): string | undefined => (needs ?? []).find((capability) => !runner.capabilities.has(capability));
