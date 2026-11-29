@@ -471,7 +471,8 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   gives it only to a runner with one that does, and the runner picks the first such engine and calls that route.
 - `events` appends to `attempt_events`; a `tool.call` and its `tool.result` also record the call in `tool_calls`. An event
   whose number is held is kept once when it is the same, and refused (`CONFLICT`) when it is another.
-  `artifacts` stores bytes in the CAS, linked to the attempt and its task. `blobs/:digest` serves only what the
+  `artifacts` stores bytes in the CAS, linked to the attempt and its task (an upload repeated right after itself adds no
+  second link). `blobs/:digest` serves only what the
   snapshots of the attempts the runner holds name (manifest, prompts, tool and skill files, memory entries, documents)
   and what their offers named.
   `secret` leases only a secret a tool of the attempt's agent declares, or the credential of a project.
@@ -693,8 +694,10 @@ still runs ends that run first.
   history, and one no longer named loses its cursor), and writes the cursors and `cards_through` once per page, in one
   transaction. Then, per workspace and channel, one delivery at a time takes the next such event after the cursor
   (`events_workspace`), sends it and moves the cursor only when it was taken: at least once, in order, across any stop.
-  A try that fails keeps the cursor and waits as `RETRY_DELAYS_MS` says (the last wait repeating); a try that fails 24
-  hours or more after the event first failed appends `webhook.failed` (channel, event, type, task, reason) and moves on.
+  A try that fails keeps the cursor and waits as `RETRY_DELAYS_MS` says (the last wait repeating). When the channel has
+  been failing for 24 hours and the event tried is 24 hours old, `webhook.failed` (channel, event, type, task, reason) is
+  appended and the cursor moves on, keeping since when the channel fails, so events queued behind it that are as old go
+  the same way after one try each and younger ones are kept.
   A change of the workspace's files, or `secret.set`, sets what waits to be tried at once. A channel that is slow or silent holds up only
   itself. Receivers de-duplicate by the CloudEvent `id`.
 - Health: `GET /health/ready` answers when the process and its database do. The `health` query reports runners, whether

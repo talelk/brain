@@ -618,7 +618,7 @@ export interface DeliveryHealth {
   readonly waiting: number;
   /** Why the last try that failed did; null when the last try got through. */
   readonly lastError: string | null;
-  /** When the event being tried first failed; null while deliveries get through. */
+  /** When the channel began to fail; null while deliveries get through. */
   readonly failingSince: number | null;
   readonly nextTryAt: number | null;
 }

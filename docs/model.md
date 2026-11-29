@@ -576,8 +576,9 @@ the secret. The `id` is the event's place in the audit log, so a receiver can te
 keeps, for the webhook and for Teams each, the last event the other side took, and moves on only
 when it takes the next. Events go one at a time, in order, at least once (the same `id` twice is
 the same event). A receiver that does not take one is tried again, after waits growing from 5
-seconds to an hour; after a day of failing that event is given up, recorded in the audit log as
-`webhook.failed`, and the next one goes. Stopping or restarting Brain loses nothing, and a change
+seconds to an hour. An event that is a day old, on a channel that has been failing for a day, is
+given up and recorded in the audit log as `webhook.failed`, and the next one goes: a receiver that
+is down never holds an event back for much more than a day. Stopping or restarting Brain loses nothing, and a change
 of the workspace's files or the setting of a secret tries at once what waits. A channel that is newly named is sent no history. Health
 shows, for each of the two, how many events wait and why the last try failed. A slow receiver
 delays only its own workspace. Only an admin writes the webhook, and a healer's fix cannot change

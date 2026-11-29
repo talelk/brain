@@ -1261,7 +1261,7 @@ export const ar: Catalog = {
   "health.delivery.waiting_many": "{n} رسالة في الانتظار",
   "health.delivery.waiting_other": "{n} رسالة في الانتظار",
   "health.delivery.error": "آخر خطأ: {error}",
-  "health.delivery.retry": "أول فشل {since}. المحاولة التالية {next}؛ وبعد يوم من الفشل يُتخلّى عن الرسالة.",
+  "health.delivery.retry": "بدأ الفشل {since}. المحاولة التالية {next}. ويُتخلّى عن الرسالة التي انتظرت يومًا كاملًا.",
   "workspace.new.name.help": "اكتبه بكلماتك: يُستخرج اسم الملف منه.",
   "workspace.new.preview": "الملف:",
   "workspace.new.replaces": "يحلّ محل نسخة الحزمة التي تحمل الاسم نفسه.",

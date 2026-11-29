@@ -101,6 +101,14 @@ describe("an attempt that is offered again", () => {
     expect((await getTask(member, workspaceId, taskId)).notes.map((note) => note.text)).toEqual(["Written once."]);
   });
 
+  it("links a file once however often its upload is sent", async () => {
+    const taskId = await start();
+    const offer = await claim();
+    const upload = async (content: string) => driver.fetch(`/runner/v1/attempts/${offer.attemptId}/artifacts?${new URLSearchParams({ fence: String(offer.fence), name: "report.md", kind: "output", mediaType: "text/markdown" })}`, { method: "POST", body: content });
+    for (const content of ["one", "one", "two", "one"]) expect((await upload(content)).status).toBe(200);
+    expect((await getTask(member, workspaceId, taskId)).artifacts.map((artifact) => artifact.bytes)).toEqual([3, 3, 3]);
+  });
+
   it("takes the whole input of a call whose event, cut to size, came first", async () => {
     const taskId = await start();
     const offer = await claim();

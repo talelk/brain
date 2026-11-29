@@ -1177,7 +1177,7 @@ export const fr: Catalog = {
   "health.delivery.waiting_one": "{n} en attente",
   "health.delivery.waiting_other": "{n} en attente",
   "health.delivery.error": "Dernière erreur\u00a0: {error}",
-  "health.delivery.retry": "Premier échec {since}. Prochain essai {next}\u00a0; après un jour d'échecs, un message est abandonné.",
+  "health.delivery.retry": "En échec depuis\u00a0: {since}. Prochain essai {next}. Un message qui attend depuis un jour entier est abandonné.",
   "workspace.new.name.help": "Écrivez-le avec vos mots : le nom du fichier en est déduit.",
   "workspace.new.preview": "Fichier :",
   "workspace.new.replaces": "Il remplace la version du pack du même nom.",

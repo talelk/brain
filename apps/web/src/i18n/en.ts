@@ -1175,7 +1175,7 @@ export const en = {
   "health.delivery.waiting_one": "{n} waiting",
   "health.delivery.waiting_other": "{n} waiting",
   "health.delivery.error": "Last error: {error}",
-  "health.delivery.retry": "First failed {since}. Next try {next}; after a day of failing a message is given up.",
+  "health.delivery.retry": "Failing since {since}. Next try {next}. A message that has waited a whole day is given up.",
   "workspace.new.name.help": "Write it in your own words: the file name is made from it.",
   "workspace.new.preview": "File:",
   "workspace.new.replaces": "It replaces the pack's version of the same name.",

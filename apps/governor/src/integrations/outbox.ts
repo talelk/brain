@@ -13,8 +13,9 @@ import { sendEvent } from "./webhook";
  * done or failed. The audit log is what is to be sent. Each workspace keeps, for each channel, the number of the last event it delivered
  * (`instance` keys `teams_cursor:<workspace>` and `webhook_cursor:<workspace>`), and moves it only once the other side has taken the event: a stop, a crash
  * or a receiver that is down loses nothing, and an event is delivered at least once, in order. One delivery is under way for each workspace and channel, so a
- * receiver that is slow or silent holds up its own events alone. A delivery that fails is tried again with growing waits; after 24 hours of failing it is
- * recorded as `webhook.failed` and given up, and the next one goes.
+ * receiver that is slow or silent holds up its own events alone. A delivery that fails is tried again with growing waits. An event that is a day old, on a
+ * channel that has been failing for a day, is recorded as `webhook.failed` and given up, and the next one goes: a receiver that is down never holds an event
+ * back for more than about a day.
  */
 type Channel = DeliveryHealth["channel"];
 const CHANNELS: readonly Channel[] = ["teams", "webhook"];
@@ -30,12 +31,12 @@ interface Cursor {
   /** Failed tries of the event after it. */
   readonly tries: number;
   readonly nextAt: number;
-  /** When the event being tried first failed. */
+  /** When the channel last began to fail; null once a delivery gets through. */
   readonly since: number | null;
   /** Why the last try that failed did, until one gets through. */
   readonly error: string | null;
 }
-const fresh = (seq: number, error: string | null = null): Cursor => ({ seq, tries: 0, nextAt: 0, since: null, error });
+const fresh = (seq: number): Cursor => ({ seq, tries: 0, nextAt: 0, since: null, error: null });
 const keyOf = (channel: Channel, workspaceId: string): string => `${channel}_cursor:${workspaceId}`;
 const cursorOf = (gov: Gov, key: string): Cursor | undefined => { const value = getInstance(gov.db, key); return value === undefined ? undefined : JSON.parse(value) as Cursor; };
 const save = (gov: Gov, key: string, cursor: Cursor): void => setInstance(gov.db, key, JSON.stringify(cursor));
@@ -114,14 +115,15 @@ async function deliver(gov: Gov, workspaceId: string, channel: Channel): Promise
     if (problem === null) { save(gov, key, fresh(row.seq)); continue; }
     const now = gov.clock.nowMs();
     const since = latest.since ?? now;
-    if (now - since < GIVE_UP_AFTER_MS) {
+    if (now - since < GIVE_UP_AFTER_MS || now - row.at < GIVE_UP_AFTER_MS) {
       const wait = RETRY_DELAYS_MS[Math.min(latest.tries, RETRY_DELAYS_MS.length - 1)] as number;
       return save(gov, key, { seq: latest.seq, tries: latest.tries + 1, nextAt: now + wait, since, error: problem });
     }
     const failed: JsonValue = { channel, event: row.seq, type: row.type, taskId: row.subject.slice("task:".length), message: problem };
     tx(gov.db, () => {
       append(gov.db, { type: "webhook.failed", workspaceId, subject: `workspace:${workspaceId}`, payload: failed, actor: SYSTEM });
-      save(gov, key, fresh(row.seq, problem));
+      // The channel is failing still: the next one is tried at once, and given up at once only if it too has waited a day.
+      save(gov, key, { seq: row.seq, tries: latest.tries, nextAt: 0, since, error: problem });
     });
   }
 }
@@ -155,7 +157,7 @@ export function deliveryHealth(gov: Gov, workspaceId: string): DeliveryHealth[] 
   return CHANNELS.filter((channel) => named(gov, workspaceId, channel)).map((channel) => {
     const cursor = cursorOf(gov, keyOf(channel, workspaceId));
     const waiting = cursor ? (gov.db.prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM events WHERE workspace_id=? AND seq > ? AND ${SENT} LIMIT ${PAGE})`).get(workspaceId, cursor.seq) as { n: number }).n : 0;
-    return { channel, waiting, lastError: cursor?.error ?? null, failingSince: cursor?.since ?? null, nextTryAt: cursor && cursor.since !== null ? cursor.nextAt : null };
+    return { channel, waiting, lastError: cursor?.error ?? null, failingSince: cursor?.since ?? null, nextTryAt: cursor && cursor.nextAt > 0 ? cursor.nextAt : null };
   });
 }
 

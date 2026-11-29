@@ -26,7 +26,7 @@ export function Deliveries(props: { deliveries: readonly DeliveryHealth[] }): JS
                 <Show when={delivery.lastError}>
                   <p class="mt-1 t-small text-ink-2">{t("health.delivery.error", { error: said(delivery.lastError ?? "") })}</p>
                 </Show>
-                <Show when={delivery.failingSince}>
+                <Show when={delivery.nextTryAt}>
                   <p class="t-small text-ink-3">{t("health.delivery.retry", { since: ago(delivery.failingSince ?? 0), next: dateTime(delivery.nextTryAt ?? 0) })}</p>
                 </Show>
               </li>

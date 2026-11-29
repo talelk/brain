@@ -212,7 +212,10 @@ export function registerAttempts(governor: Governor): void {
     if (!bytes) throw new BrainError("INVALID_INPUT", "The file is too large to keep");
     return c.json(tx(db, (): ArtifactUploadResponse => {
       const digest = putArtifact(gov, bytes);
-      linkArtifact(db, { digest, workspaceId: attempt.workspace_id, taskId: attempt.task_id, attemptId: attempt.id, name: query.data.name, kind: query.data.kind, mediaType: query.data.mediaType }, gov.clock.nowMs());
+      // An upload sent again, because its answer was lost, is linked once.
+      const last = db.prepare("SELECT digest, name, kind FROM artifact_links WHERE attempt_id=? ORDER BY id DESC LIMIT 1").get(attempt.id) as { digest: string; name: string; kind: string } | undefined;
+      const again = last?.digest === digest && last.name === query.data.name && last.kind === query.data.kind;
+      if (!again) linkArtifact(db, { digest, workspaceId: attempt.workspace_id, taskId: attempt.task_id, attemptId: attempt.id, name: query.data.name, kind: query.data.kind, mediaType: query.data.mediaType }, gov.clock.nowMs());
       markChanged(db, attempt.workspace_id);
       return { digest, bytes: bytes.length };
     }));
