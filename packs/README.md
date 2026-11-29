@@ -9,9 +9,9 @@ conventions the pack files rely on, so the code that loads and runs them matches
 
 | Pack | Requires | Agents | Tools | Plays |
 |---|---|---|---|---|
-| `base` | | planner, checker, worker, workspace-healer, grill-partner, translator-fr-ar | doc.extract, doc.build, chart.make, sheet.build, task.create, task.note, task.ask, memory.search, memory.propose, git.open-pr, message.send, workspace.fix, web.fetch | hello |
+| `base` | | planner, checker, worker, workspace-healer, grill-partner, translator-fr-ar | doc.extract, doc.build, chart.make, sheet.build, task.create, task.note, task.ask, memory.search, memory.propose, git.open-pr, message.send, workspace.fix, web.fetch, web.render | hello |
 | `software-factory` | base | analyst, developer, reviewer, release-manager, triager, doc-writer, security-reviewer | github.issue-read, github.issue-comment, github.label, github.pr-status | fix-issue, build-feature, review-pull-request, dependency-check, triage-new-issues |
-| `sre` | base | sre-operator, incident-analyst, evaluator | host.status, host.logs, host.disk, host.cert-expiry, host.backup-status, http.check, host.restart, host.redeploy | keep-healthy, incident-triage, weekly-report |
+| `sre` | base | sre-operator, incident-analyst, evaluator | host.status, host.logs, host.disk, host.cert-expiry, host.backup-status, http.check, host.restart, host.redeploy, host.run | keep-healthy, incident-triage, weekly-report |
 | `platform` | base | capitalizer, syncer | platform.workspaces, platform.tasks, platform.task, platform.file, platform.repeats, platform.tool-drift | capitalize, sync-tools |
 | `customer-operations` | base | router, billing-agent, technical-agent, generalist, quality-reviewer | | handle-request, improve-answers |
 | `presales` | base | rfp-analyst, response-writer, solution-architect | | analyze-rfp, draft-response, weekly-tender-watch |
@@ -31,8 +31,10 @@ requires.
 
 A new domain (security, modernization, an AI factory) is a pack built from these parts and
 nothing else. If a domain cannot be written this way, that is what the model lacks: change
-`docs/model.md` first. `apps/governor/src/workspace/pack-shape.ts` holds these rules: the
-repository's tests, `pack.release` and `pnpm brain check <folder>` apply them.
+`docs/model.md` first. `apps/governor/src/workspace/pack-shape.ts` holds the rules a
+program can check (spend limits, no model, the limits of critics and operators, tool names
+and proofs, template names, `requires` and schedules): the repository's tests, a pack
+import, `pack.release` and `pnpm brain check <folder>` apply them.
 
 **Four roles.** Every agent of a pack is one of these; the name says the domain
 (`rfp-analyst`, `incident-analyst`), the role fixes what it may do.
@@ -64,8 +66,9 @@ script tool with at most one secret, named for the system, and one host in `netw
 - *Sweep*: a `[trigger] schedule`, a collecting step and a reporting step (one step may do
   both). `requires` names only entries the workspace writes itself (`regression-sweep`,
   `weekly-tender-watch`), so the sweep is skipped, not failed, until they exist; no pack ships
-  an entry that matches it. No two scheduled Plays share a start time; the Monday morning
-  slots are 06:00 to 09:00 in steps of 15 minutes.
+  an entry that matches it. No two scheduled Plays have the same schedule (`keep-healthy`
+  runs every 15 minutes); the Monday morning slots are 06:00 to 09:00 in steps of 15
+  minutes.
 - *Reaction*: a `[trigger] webhook` and as few steps as the job needs (`triage-new-issues`,
   `review-pull-request`).
 
@@ -78,20 +81,23 @@ English; it has no translation.
 
 ## Fields used
 
-- `agent.toml`: `description`, `engine` (left out: `pi` and `claude`), `native`, `tools`, `model_in_commands` (only a
+- `agent.toml`: `description`, `engine` (left out: `pi` and `claude`), `native`, `tools`, `skills` (only with
+  `native` `read` or `all`), `model_in_commands` (only a
   producer whose commands must call a model, as `ai-factory`'s do), `[limits]` with `turns`,
   `tokens`, `spend_usd` (a pack agent sets only the spend, so the defaults of docs/model.md, Limits, apply to turns and tokens). No pack agent sets `model`.
 - `tool.toml`, four shapes:
-  - Brain-run: `description`, `runs = "brain"`, `effect`, `[inputs.*]`. No script.
+  - Brain-run: `description`, `runs = "brain"`, `effect`, `[inputs.*]`, `[outputs.*]`. No script.
   - Host command: `description`, `effect`, `host_command`, `timeout_seconds`,
-    `[inputs.*]`. No script.
+    `[inputs.*]`. No script, no outputs.
   - MCP: `description`, `effect`, `network` (the server's host), at most one of `secrets`, `[mcp]`, with `input.schema.json`
     (and `output.schema.json`) beside it.
   - Script: `description`, `effect`, `timeout_seconds`, `needs`, `network`, `secrets`,
-    `[inputs.*]`, with `run.sh` and `test.sh` beside it.
+    `[inputs.*]`, `[outputs.*]`, with `run.sh` and `test.sh` beside it.
 - A tool input: `type` (`string`, `integer` or `array` here), `description`, `required`
-  (always written, `true` or `false`), and for an array `items = { type = "string" }`.
-- A Play: `title`, `description`, `[inputs.<name>]` with `type` and `required` only,
+  (always written, `true` or `false`), and for an array `items` with the type of one item
+  (`string`; `object` for the `files` of `workspace.fix`). An input with fixed values lists
+  them in `enum`.
+- A Play: `title`, `description`, `[inputs.<name>]` with `type`, `required` and an optional `description`,
   `[trigger]` with `schedule` or `webhook`, and `[[step]]` with `id` plus the step fields
   of model.md. Every step in the packs has a `goal`.
 - A memory entry: an Open Knowledge Format concept, frontmatter with `type` (`Template` for a `template-<what>` entry) and `title`, then
@@ -100,9 +106,10 @@ English; it has no translation.
 - Translations: every pack file that people read carries `[translations.fr]` and
   `[translations.ar]` (`agent.toml`, and `plugin.json` in Brain's entry: `description`; `tool.toml`:
   `description` and `[translations.<lang>.inputs.<name>] description`; a Play: `title`,
-  `description`), and every memory entry has `memory/<name>.fr.md` and `.ar.md`. Product
-  words (Brain, Play, pack, agent and tool names, code, cron) stay as they are. A test
-  fails when a shipped pack lacks one.
+  `description` and `[translations.<lang>] inputs.<name>.description`), and every memory
+  entry has `memory/<name>.fr.md` and `.ar.md`. Product words (Brain, Play, pack, agent and
+  tool names, code, cron) stay as they are. A test fails when a shipped pack's agent, tool,
+  Play or memory entry lacks one.
 
 ## Goal templates
 
@@ -120,8 +127,9 @@ created. Nothing else in a Play is a template.
 Rules:
 
 - `steps` and `item` are reserved; a Play input cannot have those names.
-- A step that a placeholder, a `when` or a `for_each` refers to is always listed in the
-  step's `after`.
+- A step that a placeholder, a `when` or a `for_each` refers to is one the step waits for:
+  listed in its `after`, or reached through those.
+- Of a step that declares `outputs`, only those fields can be read.
 - A result "is a JSON object" when the agent's whole final answer parses as one. A code
   fence around it is tolerated and removed.
 - A string is inserted as it is; a number or boolean as its JSON text; an object or a
@@ -155,15 +163,16 @@ Used as: `steps.route.result.category == "billing"` and
 for_each = "steps.<id>.result.<field>"
 ```
 
-The path must resolve to a JSON list in the result of a step listed in `after`. One
+The path must resolve to a JSON list in the result of a step this one waits for. One
 sub-task is created per item, in list order, and they run in parallel. Each copy has its
 own check rounds (`review_by`, `max_rounds`). A step that lists a `for_each` step in its
 `after` waits for every copy and receives every copy's result in its context. An empty
 or missing list creates no copies and the step is `done` with result `skipped`.
 
-Used once: `for_each = "steps.plan.result.tasks"` in `build-feature`, with
-`{{item.title}}` and `{{item.goal}}`. The items are the planner's tasks; their `agent`
-and `after` fields are ignored there because the step fixes the agent.
+Used twice, both as `for_each = "steps.plan.result.tasks"` with `{{item.title}}` and
+`{{item.goal}}`: in `build-feature` the items are the planner's tasks (their `agent` and
+`after` fields are ignored because the step fixes the agent), in `migrate-modules` the
+modules `legacy-analyst` lists.
 
 ## Final-answer formats
 
@@ -179,8 +188,9 @@ repeats it**:
 
 A step whose result another step reads by field declares it (`outputs`), as `keep-healthy`
 (`check`), `handle-request` (`route`) and `build-feature` (`plan`) do. A prompt says what the
-fields mean; the step says their types. The `workspace-healer` answers in free text, ending
-with one of two calls: `workspace.fix`, or `task.ask`. The drafting agents of
+fields mean; the step says their types. The `workspace-healer` answers in free text and
+ends with one of three: a `workspace.fix` call, a `task.ask` call, or a final text saying
+there is no configuration cause, with the evidence. The drafting agents of
 `customer-operations` return Markdown with two headings, `## Reply` and `## Notes for the
 team`; only the Reply section is sent.
 
@@ -196,29 +206,31 @@ Implemented by the Governor. Each declares its inputs and outputs in its `tool.t
   entry. A text document of the workspace under `docs/` is found too, with its path as
   `name` and `source` `document` (a memory entry's is `memory`). A concept also has `type`,
   `trust`, and `status` and `stale` when they apply.
-- `workspace.fix` is for `workspace-healer` only. `files` hold the whole new content of each file, not a patch; `message`
+- `workspace.fix` is for a heal task (`workspace-healer`) and for the admin workspace. `files` hold the whole new content of each file, not a patch; `message`
   becomes the commit message and `why` is shown to the approver. The healer's context holds, in its goal, the current
   text of the files involved (a file cut short is marked, and must not be rewritten).
-- In the platform workspace a task that is not a heal task may also call `workspace.fix`, for files under `packs/` only; see the `platform` pack below.
-- For a `write` call that is not approved in time, the agent is told the call is held.
-  Every prompt says: held, declined or refused means it did not happen; do not repeat it.
+- In the admin workspace a task that is not a heal task may also call `workspace.fix`, for files under `packs/` only,
+  at most 10 times; see the `platform` pack below.
+- For a `write` call that is not approved in time, the agent is told the call is held, has
+  not happened and must not be repeated. Some prompts say the same of held, declined and
+  refused calls.
 
 ## The `platform` pack
 
 Only a platform workspace (`platform = "admin"` or `"read"`) may list it. Its tools are read-only Brain-run tools; each is refused for a task of any other
-workspace, and each call is audited. Texts are cut (a cut text ends with `[cut: N more characters]`); a secret value is shown as `[secret]`.
+workspace, and each call is audited. `platform.tool-drift` works in the admin workspace only. Texts are cut (a cut text ends with `[cut: N more characters]`); a secret value is shown as `[secret]`.
 
 | Tool | Inputs (`*` required) | Output |
 |---|---|---|
-| `platform.workspaces` | `days` (integer, 30 by default, at most 90) | `{"workspaces": [{"slug", "name", "packs", "platform", "agents", "tools", "plays", "tasks": {"done", "failed", "needs_you", "running"}, "spend_usd"}]}`, tasks created and spend within `days` |
+| `platform.workspaces` | `days` (integer, 30 by default, at most 90) | `{"workspaces": [{"slug", "name", "packs", "platform", "agents", "tools", "plays", "tasks": {"done", "failed", "needs_you", "running"}, "spend_usd"}]}`, goals created (by state) and spend within `days` |
 | `platform.tasks` | `workspace`, `state`, `agent`, `query` (words of the title or goal), `days` (30), `limit` (20, at most 50) | `{"tasks": [{"id", "workspace", "title", "agent", "state", "goal", "result", "created", "cost_usd", "heals"}]}`, newest first; `heals` is the failed task a heal task analyses |
-| `platform.task` | `workspace`*, `id`* | the task with its `attempts`, `toolCalls` (input and output), `checks`, `cost_usd`, `tokens` |
+| `platform.task` | `workspace`*, `id`* | the task (with its `play` and `step`) with its sub-tasks `tasks`, `attempts`, `toolCalls` (input and output), `checks`, `cost_usd`, `tokens` |
 | `platform.file` | `workspace`*, `path`* | `{"path", "content", "truncated"}` (text files only) |
 | `platform.repeats` | `days` (30, at most 90) | `{"days", "min": 4, "candidates": [{"agent", "tools", "count", "workspaces": [{"slug", "count"}], "goals", "tasks": [{"workspace", "id"}], "first", "last"}]}` |
 | `platform.tool-drift` | (none) | `{"drift": [{"kind": "tool" or "agent" or "play", "name", "status": "differs" or "new", "pack", "workspaces", "files": [{"path", "workspace"}], "hasTest"}]}`; `pack` is the platform pack holding the same name (none for `new`) |
 
 `capitalizer` and `syncer` (free text, ending with their proposals): the platform workspace changes only itself. Each proposal is a
-`workspace.fix` call (no `workspace` input) for files under `packs/<pack>/` of the platform workspace (agents, tools, Plays and
+`workspace.fix` call (no `task` input) for files under `packs/<pack>/` of the platform workspace (agents, tools, Plays and
 memory in its `io.github.talelk.brain/`), each approved on its own; the
 packs are then released and workspaces update. `capitalizer` calls `platform.repeats`, reads the evidence with `platform.tasks`,
 `platform.task` and `platform.file` (including the analyses of `workspace-healer`), and for each candidate worth it proposes a new
@@ -245,6 +257,8 @@ printed to the declared outputs.
 | `doc.build` (base) | `source`* (Markdown under /work or /out), `format`* (docx, pptx, pdf, html), `name` (path in /out), `title` | `{"path", "format", "bytes"}`; a deck has one slide per H2; needs `pandoc` and `soffice` |
 | `chart.make` (base) | `data`* (CSV or JSON), `type` (bar, barh, line, pie, scatter), `name`, `title`, `x`, `y`, `xlabel`, `ylabel` | `{"png", "svg", "rows", "series"}` in /out; needs matplotlib, Arabic labels use arabic-reshaper and python-bidi |
 | `sheet.build` (base) | `data`* (CSV or JSON), `name` (path in /out), `sheet` | `{"path", "rows", "columns"}`; a styled, frozen, filtered header; needs openpyxl |
+| `web.render` (base) | `url`* (https only), `max_chars` (1 to 20000, default 8000), `wait_ms` (0 to 15000, default 3000) | `{"url", "final_url", "status", "title", "text", "links": [{"text", "href"}], "truncated"}`; needs chromium and playwright in the sandbox image |
+| `osv.query` (security) | `ecosystem`*, `name`*, `version`* | `{"vulnerabilities": [{"id", "summary", "severity", "fixed_in"}]}`, the last two when OSV gives them; host `api.osv.dev` |
 | `github.issue-read`, `github.pr-status` (software-factory) | repository and number | issue or pull request state; token from secret `github`, host `api.github.com` |
 | `github.issue-comment`, `github.label` (software-factory, write) | repository, number, text or `add`/`remove` | the comment or the labels afterwards |
 | `http.check` (sre) | `url`* (http or https) | `{"url", "ok", "status", "time_ms"}`, plus `"redirect"` or `"error"`. No answer at all is a finding: `ok` false, `status` 0, exit 0. |
@@ -254,29 +268,32 @@ they read only under /work and /out and write only under /out, which the tool sa
 (the task keeps what is there as artifacts). Their `test.sh` builds real files in a temporary folder and is
 skipped with a message where `pandoc`, `soffice`, matplotlib or openpyxl is missing.
 
-`web.fetch` and `doc.extract` declare `needs = ["bash", "python3"]` and also call `curl`, which the tool sandbox
-must provide. Both reach any public host (`network` left out is `["*"]`): a workspace that wants fewer
+`web.fetch`, `web.render`, `http.check` and `doc.extract` declare `needs = ["bash", "python3"]`. `web.fetch` and
+`http.check` also call `curl`, which the tool sandbox must provide. `doc.extract` has no network. The other three
+reach any public host (`network` left out is `["*"]`): a workspace that wants fewer
 places its own `tools/<name>/tool.toml` that lists the hosts it allows (`network = []` is no
 network). Only that file is replaced; `run.sh` and `test.sh` still come from the pack.
 
 ## Host commands of the `sre` pack
 
-Each host tool names a command with the same name as the tool. The operator of the
-runner host declares the real command line; the tool's inputs are its named arguments.
-For a host that runs its services with Docker, the declarations would be:
+Each host tool names a command with the same name as the tool. The tool's inputs are the
+command's named arguments. With no operator file the launcher has these built in:
 
-| `host_command` | Effect | Arguments | Example command line |
+| `host_command` | Effect | Arguments | Command line |
 |---|---|---|---|
 | `host.status` | read | | `docker ps -a --format '{{.Names}}\t{{.Image}}\t{{.Status}}'` |
 | `host.logs` | read | `container`, `lines` (1 to 500) | `docker logs --tail {lines} {container}` |
 | `host.disk` | read | | `df -h` |
+| `host.cert-expiry` | read | | the expiry date of each certificate under `/etc/letsencrypt/live` |
+| `host.backup-status` | read | | `systemctl show` of Brain's backup and restore-test timers and services |
 | `host.restart` | privileged | `container` | `docker restart {container}` |
-| `host.redeploy` | privileged | `stack` | `docker compose -f /srv/{stack}/compose.yaml up -d --pull always` |
+| `host.redeploy` | privileged | `stack` (any but `brain`) | `docker compose --project-directory /srv/demos/{stack} up -d --pull always` |
+| `host.run` | privileged | `command` | `sh -c {command}` |
 
-**Open by default.** With no operator file, the launcher offers `host.status`, `host.logs`, `host.disk`,
-`host.restart` (any container) and `host.run` (one shell line): the privileged ones wait for a person's
-approval, call by call. Writing the file (`BRAIN_LAUNCHER_HOST_COMMANDS`) is the option to limit: it then
-lists the only commands that exist.
+**Open by default.** With no operator file, the launcher offers all of these; the privileged
+ones (`host.restart`, `host.redeploy`, `host.run`) wait for a person's approval, call by
+call. Writing the file (`BRAIN_LAUNCHER_HOST_COMMANDS`) is the option to limit: it then
+lists the only commands that exist (a named file that is missing means none).
 
 The operator who limits should restrict `container` and `stack` to a pattern such as
 `^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$`. The agents treat the output as text.
@@ -298,7 +315,7 @@ sentence in the prompt, not only the code.
   declared as `[inputs.delivery]` with `type = "object"`. `review-pull-request` reads
   `delivery.repository.full_name` and `delivery.pull_request.{number, title, html_url,
   diff_url, body, head.ref, base.ref}`. Its working copy is at the project's branch, so
-  the reviewer fetches the diff with `web.fetch`; the workspace must allow the diff's
-  hosts in its own `web.fetch`.
+  the reviewer fetches the diff with `web.fetch`; a workspace that limits `web.fetch`
+  must allow the diff's hosts.
 - `improve-answers` can only see memory and its own board, because no tool reads the
   results of other goals. It says so in its result when its context holds none.

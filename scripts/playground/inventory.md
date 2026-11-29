@@ -7,7 +7,7 @@ One Ubuntu host (Tailscale name `ns390729`, SSH port 42242), 1.8 TB disk (about 
 
 | Public name | Upstream | Folder / container | What it is |
 |---|---|---|---|
-| brain.mykeyrus.tn | 127.0.0.1:3100 | `brain` / `brain-governor-1` | Keyrus Brain Governor (plus systemd units brain-launcher, brain-runner-agents, brain-runner-evaluators) |
+| brain.mykeyrus.tn | 127.0.0.1:3100 | `brain` / `brain-governor-1` | Keyrus Brain Governor (plus systemd units brain-launcher, brain-store, brain-runner) |
 | cvinsights.mykeyrus.tn | 8730 (the web app; the Rill dashboards it embeds are on 3070, shared with ps-insights) | `cvinsights` / `cvinsights-web-1` | CV Insights dashboards |
 | ps-insights.mykeyrus.tn | 3070 | `ps-insights` / `ps-insights-rill-1` | PS Insights (Rill) |
 | health360.mykeyrus.tn | 3602 | `health360` / `health360-web-1` | Health 360 |

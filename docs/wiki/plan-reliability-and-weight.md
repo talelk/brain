@@ -1,6 +1,6 @@
 # Plan: reliable tasks, a lighter web, a gateway of its own
 
-Decided with the owner after the architecture critique. Nothing here is built yet.
+Decided with the owner after the architecture critique. Steps 1 and 2 are built; step 3 is not.
 
 ## 1. Preflight: a task never fails for a reason Brain could have seen first
 
@@ -13,11 +13,11 @@ returns a list of problems, each with a plain sentence and the file or setting t
 
 | Check | Problem it names |
 |---|---|
-| `modelsOf` is empty (own and admin's) | "No model: add a `[[model]]` to `models.toml` or ask the admin." |
+| `modelsOf` is empty (own and admin's) | "No model: add a `[[model]]` to `brain.toml`, or ask the admin for one." |
 | the project's credential (`credentialOf`) is missing from the keys | "Project `p` needs credential `c`, which is not set." |
 | `context_tokens` of the routed model is under the agent's prompt size | "The prompt alone fills the model's window." |
 
-**Built (step 1):** the checks above that need nothing outside the Governor (no model, model key not set, credential not set, prompt larger than the window), as a new wait `unready` in the queue (`attempts/preflight.ts`, called by `blockOf`). Dropped: the agent's model (the folder's validation already refuses an unknown one) and the repository probe (a network call has no place in the claim loop; left for later, as its own check when a task is created).
+**Built (step 1):** the checks above that need nothing outside the Governor (no model, model key not set, credential not set, prompt larger than the window), as a new wait `unready` in the queue (`attempts/preflight.ts`, called by `blockOf`). Added since: no engine of the agent speaks the API of a model it can call (`engine-model`). Dropped: the agent's model (the folder's validation already refuses an unknown one) and the repository probe (a network call has no place in the claim loop; left for later, as its own check when a task is created).
 
 **Where it shows.** Wherever the queue shows why a task waits (the queue, the task, Today). It is
 looked at again on every claim, so a secret set later starts the task at once. Not done: a "Ready to
@@ -37,7 +37,9 @@ map, sprites and music too.
 (gzip 37 to 11); the village is its own 75 kB chunk (gzip 26), fetched only on `/village`.
 The browser test of Live and the village passes.
 
-## 3. The model gateway in its own process
+## 3. The model gateway in its own process (not built)
+
+`BRAIN_GATEWAY_URL` already exists, but only names the address engines reach the gateway at; the Governor still mounts the gateway itself.
 
 **Why.** `/model/v1` streams long responses. In one process, a burst of model calls competes
 with the API, the timers and the audit chain.

@@ -7,15 +7,16 @@ The demo is `https://brain.mykeyrus.tn`, on the demos host under `/srv/demos/bra
 
 | Path | What |
 |---|---|
-| `src/` | this repository, synced by the deploy |
-| `data/` | the Governor's data (`brain.db`, `cas/`, `workspaces/`, `instance.key`, `audit/`) |
-| `run/` | launcher socket, the runner's folder (`run/runner`), egress grants |
+| `src/` | the files of the deployed commit, synced by the deploy (never the working tree) |
+| `data/` | the Governor's data (`brain.db`, `cas/`, `workspaces/`, `released/`, `instance.key`, `audit/`, `store.key`, `store.pub`) |
+| `store/` | the git store's repositories |
+| `run/` | launcher socket, the runner's folder (`run/runner`), its enrolment token (`run/governor`), egress grants |
 | `archive/` | what earlier versions left (`data-<time>/`, `config-<time>/`). Never delete it. |
-| `docker-compose.yml`, `.env`, `runner.env` | written by the deploy |
+| `docker-compose.yml`, `.env`, `runner.env`, `metrics.token` | written by the deploy |
 
 What runs: the container `brain-governor-1` on `127.0.0.1:3100` behind the host's nginx, the container
-`brain-egress-proxy`, and the systemd units `brain-launcher` and `brain-runner` (one runner, engines
-`pi,claude`, in sandboxes). With `backup.env` on the host: `brain-backup.timer` (nightly, encrypted, to a
+`brain-egress-proxy`, and the systemd units `brain-launcher`, `brain-store` (the git store,
+`127.0.0.1:3110`) and `brain-runner` (one runner, engines `pi,claude`, in sandboxes). With `backup.env` on the host: `brain-backup.timer` (nightly, encrypted, to a
 second host) and `brain-restore-test.timer` (monthly).
 
 ## Deploy
@@ -28,23 +29,26 @@ scripts/deploy-demo.sh             # needs BRAIN_DEPLOY_SUDO_PASSWORD
 The host, port and sudo password come from the environment (`BRAIN_DEPLOY_HOST`, `BRAIN_DEPLOY_PORT`,
 `BRAIN_DEPLOY_SUDO_PASSWORD`); a dev machine keeps them in `~/.config/brain-dev/credentials.env`, which the
 script reads by itself. Never copy the values anywhere else. The steps are listed at the top of the script.
+It deploys one commit, `HEAD` unless `BRAIN_DEPLOY_REF` names another; to go back, deploy the earlier commit.
 
 The first deploy of the simplified model (no `/srv/demos/brain/.simplified-model` yet) moves the earlier
 `data/` to `archive/data-<time>/`, retires the earlier units, and starts on an empty `data/`; it prints the
-setup link with the setup token. Later deploys keep `data/` as it is. A deploy restarts the Governor and
-the runner: attempts that were running are taken back and run again.
+setup link with the setup token. Later deploys keep `data/` as it is. A deploy restarts the Governor, the
+git store, the launcher, the runner and the egress proxy: attempts that were running are taken back and run
+again.
 
 ## Day to day
 
 ```bash
 ssh <host> 'cd /srv/demos/brain && docker compose logs --tail=100 governor'
-ssh <host> 'journalctl -u brain-runner -n 100'      # or brain-launcher
+ssh <host> 'journalctl -u brain-runner -n 100'      # or brain-launcher, brain-store
 ssh <host> 'cd /srv/demos/brain/src && BRAIN_HOME=/srv/demos/brain pnpm brain backup /tmp/brain.tar.gz'
 ssh <host> 'cd /srv/demos/brain/src && BRAIN_HOME=/srv/demos/brain pnpm brain audit-verify'
 ```
 
 Restore on the host: `docker compose stop governor`, then `BRAIN_HOME=/srv/demos/brain pnpm brain restore <file>`
-(it refuses while the Governor answers; the data that was in place is moved to `data.before-restore-<time>`),
+(it refuses while the Governor answers; the data and the store that were in place are moved to
+`data.before-restore-<time>` and `store.before-restore-<time>`),
 then `docker compose start governor`.
 
 ## Brain's own metrics
@@ -65,7 +69,7 @@ under `scrape_configs:` (the token is `cat /srv/demos/brain/metrics.token`), the
       - targets: ["127.0.0.1:3100"]
 ```
 
-The public name cannot reach it: nginx adds `X-Forwarded-For`, and the Governor answers 404 to any request that has it. The scrape goes to
+The public name cannot reach it: nginx adds `X-Forwarded-For`, and the Governor answers 404 to any request that has it or `X-Real-IP`. The scrape goes to
 `127.0.0.1:3100` directly. Series are labelled `env="demos"`, `host="demos.mykeyrus.tn"`, `job="brain-governor"`; VictoriaMetrics keeps one day.
 
 Look without Grafana (`https://victoria.mykeyrus.tn/vm/` is behind the host's basic auth; the API path is `/vm/api/v1/query`):
@@ -93,27 +97,35 @@ Counters of the histogram reset when the Governor restarts (`resets()` and `rate
 ## Starting over (the playground reset)
 
 To start a Brain from empty without losing the old one, move the data aside; never delete it. `data/` and the git
-store hold keys that belong together (`data/store.pub` signs what `store/` keeps), so they move together.
+store belong together (the store checks its tokens with `data/store.pub`), so they move together.
 
 ```bash
 export BRAIN_HOME=/srv/demos/brain            # locally: ~/.local/share/brain
-pnpm brain backup /tmp/brain-before-reset.tar.gz       # skip when data/ holds no brain.db
-docker compose stop governor                    # locally: pnpm brain stop
+SRC=$BRAIN_HOME/src                            # locally: your checkout
+(cd "$SRC" && pnpm brain backup /tmp/brain-before-reset.tar.gz)   # skip when data/ holds no brain.db
+(cd "$BRAIN_HOME" && docker compose stop governor)   # locally instead: (cd "$SRC" && pnpm brain stop)
 stamp=$(date +%Y%m%d-%H%M%S)
 mkdir -p "$BRAIN_HOME/archive" && mv "$BRAIN_HOME/data" "$BRAIN_HOME/archive/data-$stamp"
 [ -d "$BRAIN_HOME/store" ] && mv "$BRAIN_HOME/store" "$BRAIN_HOME/archive/store-$stamp"
-docker compose start governor                   # locally: pnpm brain start; it prints the setup link
+# on the demo: run scripts/deploy-demo.sh again from your machine; locally: pnpm brain start
 ```
 
-Open the setup link, create the admin, then `pnpm playground` (environment listed at the top of `scripts/playground.ts`)
-creates the playground workspaces. Restoring the old Brain is `pnpm brain restore` of the backup, or moving the two
+On the demo the deploy makes `data/`, restarts the store and enrols the runner with the new Governor. Both print the
+setup link. Open it, create the admin, then `pnpm playground` (environment listed at the top of `scripts/playground.ts`)
+creates or updates the playground workspaces, writes the shipped packs of this checkout into the admin workspace,
+releases those that changed and moves every workspace to the latest releases. Run it again after a deploy that changes a
+shipped pack: that is how a pinned workspace gets the change, short of a release in the app. Restoring the old Brain is `pnpm brain restore` of the backup, or moving the two
 archived folders back while the Governor is stopped.
 
-- A second runner: create a token on the Health screen, then start `apps/runner/src/main.ts` on the other
-  host with `BRAIN_GOVERNOR_URL`, `BRAIN_RUNNER_ENROLL_TOKEN` and the variables listed in
-  `apps/runner/src/config.ts`; a launcher beside it gives it sandboxes (`apps/launcher/src/server.ts`).
-- Host commands of the `sre` pack (`host.status`, `host.logs`, `host.disk`, `host.restart`, `host.redeploy`)
-  are built into the launcher (`apps/launcher/src/host-commands.ts`) and open; `host.run` runs one shell line. Privileged ones wait for approval. To limit them, write a host-commands file and set `BRAIN_LAUNCHER_HOST_COMMANDS`. The launcher runs them as the deploy user, who
+- A second runner: create a token on the Health screen, then in a checkout on the other host run
+  `pnpm brain runner --governor <address> --token-file <file>`. It keeps its key under `BRAIN_HOME`, so only the
+  first start needs the token. A launcher beside it (`apps/launcher/src/main.ts`, named by `BRAIN_LAUNCHER_SOCKET`)
+  gives it sandboxes. The variables are in [docs/environment.md](../environment.md). On the demo the git store is
+  offered as `127.0.0.1:3110`, which another host cannot reach: a second host can run no attempt on a project until
+  `BRAIN_STORE_URL` names an address it can reach.
+- Host commands of the `sre` pack (`host.status`, `host.logs`, `host.disk`, `host.cert-expiry`,
+  `host.backup-status`, `host.restart`, `host.redeploy`, and `host.run`, which runs one shell line) are built into
+  the launcher (`apps/launcher/src/host-commands.ts`) and open. Privileged ones wait for approval. To limit them, write a host-commands file and set `BRAIN_LAUNCHER_HOST_COMMANDS`. The launcher runs them as the deploy user, who
   is in the `docker` group. `host.redeploy` takes the name of a folder under `/srv/demos` other than `brain`.
 - Engines in sandboxes reach the model gateway at `host.docker.internal:3100`, the Governor's port on
   Docker's bridge address. The last step of the deploy checks that path.
@@ -126,5 +138,7 @@ archived folders back while the Governor is stopped.
 ## Locally
 
 `pnpm brain start | stop | status | logs | backup | restore <file> | audit-verify` runs the same stack
-without containers for the Governor (`scripts/brain.ts` lists the environment variables). Tests: `pnpm verify`,
+without containers for the Governor; `pnpm brain runner` joins another Brain, `check <folder>` checks a workspace
+or pack folder and `mcp-tools <url> --system <name>` writes the tool folders of an MCP server. The environment
+variables are in [docs/environment.md](../environment.md). Tests: `pnpm verify`,
 `pnpm test:browser`. Use `export TMPDIR=$HOME/.cache/tmp` when `/tmp` is full.

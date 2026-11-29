@@ -8,17 +8,17 @@ not named here, Brain does not have it.
 
 | Thing | What it is | Where it lives |
 |---|---|---|
-| **Workspace** | One area of work: its projects, agents, tools, Plays and memory. | A folder that is a git repository. |
+| **Workspace** | One area of work: its projects, agents, tools, Plays, skills and memory. | A folder that is a git repository. |
 | **Project** | A code repository the workspace works on. | An entry in `brain.toml`. |
 | **Agent** | A prompt, the tools it may use, and its limits. | `agents/<name>/` |
 | **Tool** | One governed action that reaches outside the task's sandbox. | `tools/<name>/` |
 | **Play** | A saved way to do a job: steps, who does each, and what starts it. | `plays/<name>.toml` |
-| **Memory** | What the workspace has learned, read by its agents only, as an Open Knowledge Format bundle. | `memory/<name>.md` |
+| **Memory** | What the workspace has learned, as an Open Knowledge Format bundle. | `memory/<name>.md` |
 | **Skill** | A procedure an agent reads when its work calls for it, with any scripts it needs. | `skills/<name>/` |
-| **Pack** | A reusable bundle of agents, tools, Plays and memory. | `packs/<name>/` shipped with Brain |
+| **Pack** | A reusable bundle of agents, tools, Plays, memory and skills. | `packs/<name>/` shipped with Brain |
 | **Task** | A goal and its result. A task can have sub-tasks. | The database. |
 
-Everything except tasks is a file. The form of every file is published as JSON Schema in
+Everything except tasks is a file. The form of every definition file is published as JSON Schema in
 `docs/schemas/`, made from the same definitions Brain checks files with (rules that tie one
 field or file to another are Brain's alone). Editing in the app writes the file and commits it.
 Every task records the commit it ran on, so a result can always be traced to the exact
@@ -36,6 +36,7 @@ kios-newrh/
   tools/deploy.restart/run.sh
   tools/deploy.restart/test.sh
   plays/fix-issue.toml
+  skills/verify-before-review/SKILL.md
   memory/release-checklist.md
 ```
 
@@ -87,6 +88,7 @@ network = ["registry.npmjs.org"]
 
 [github]
 credential = "secret:github"
+webhook_secret = "secret:github-webhook"   # signs GitHub's deliveries; webhook Plays need it
 
 [git]                           # optional: where the folder itself is backed up or shared
 remote = "https://github.com/keyrustunisie/kios-newrh-workspace.git"
@@ -105,7 +107,7 @@ A workspace's folder name is its **address** (`/w/kios-rh`), made from its name 
 created: accents dropped, anything that is not a letter or a digit becomes one dash, so `Kios RH`
 is `kios-rh`. An address is never numbered: a name that makes the address of an existing
 workspace (archived ones included, whatever the case or accents) is refused, and the person
-changes the name. A new workspace's first project takes its name from the repository's address
+changes the name. A person may also type the address when creating the workspace. A new workspace's first project takes its name from the repository's address
 and its branch from the repository's own default (`main` when that cannot be asked). Values that
 are the default (`access = "write"`, `branch = "main"`, the limits above) are not written to a file.
 
@@ -121,9 +123,10 @@ never appears in a file, a log or a result.
 Cost is what the model server reports for each call. Where it reports none, Brain
 prices the call from its token counts and the model's two prices; a model with no
 prices records no cost, and the task says it was not priced. Such a model is **unpriced**: a
-spend cap cannot count what is not priced, so while a workspace's model has no price (and its
-server reports no cost) Today and Health say "model has no price: spend caps do not apply". Brain
-has no token cap in place of it; the warning is the whole answer, and the fix is the two prices. `timezone` is an IANA
+spend cap cannot count what is not priced, so while a workspace's model has neither price, Today
+and Health say "A model has no price: spend caps do not apply", even if its server reports cost.
+The workspace has no token cap in place of it; the warning is the whole answer, and the fix is the
+two prices. `timezone` is an IANA
 name such as `Europe/Paris`; a Play's `schedule` means that clock.
 
 ### An agent
@@ -132,7 +135,7 @@ name such as `Europe/Paris`; a Play's `schedule` means that clock.
 # agents/reviewer/agent.toml
 description = "Checks a change against the project's conventions and tests."
 engine = ["pi", "claude"]   # these two when not written
-native = "all"              # the engine's own tools: "none", "read" or "all"
+native = "all"              # the engine's own tools: "none" (when not written), "read" or "all"
 tools = ["git.open-pr", "task.note"]    # workspace and pack tools, by name
 model = "main"              # optional; the workspace's first model otherwise
 model_in_commands = false   # true: the commands it runs may call the model (see below)
@@ -144,7 +147,8 @@ spend_usd = 0.50            # 0 means no cap, and is when not written
 ```
 
 `prompt.md` beside it holds the instructions. The agents in a workspace are its team;
-there is no separate team object.
+there is no separate team object. The workspace's **Team** tab draws them, and who hands work to
+or checks whom.
 
 `engine` lists the engines that may run the agent, the preferred one first. Each speaks one
 model API: `pi`, `opencode` and `codex` the OpenAI one, `claude` the Anthropic one. An
@@ -154,10 +158,11 @@ the workspace: the agent's own `model` when it names one, any of them otherwise.
 An agent has two kinds of tools:
 
 - **Native tools** are the engine's own: read, search, edit, shell. They run inside the
-  task's sandbox, on its working copy, and can reach nothing else. `native = "read"`
-  allows reading and searching only; `"none"` turns them off.
-- **Workspace tools** are the files under `tools/` and in packs. Anything that leaves the
-  sandbox (a pull request, a restart, a message) is a workspace tool.
+  task's sandbox, on its working copy. `native = "read"` allows reading and searching only;
+  `"none"` turns them off. The sandbox's network is Brain's model gateway and what the
+  workspace's projects name in `network` (any public host when a project leaves it out).
+- **Workspace tools** are the files under `tools/` and in packs. An effect that needs a secret
+  or an approval (a pull request, a restart, a message) is a workspace tool.
 
 A command the agent runs cannot call a model through Brain unless the agent says
 `model_in_commands = true`, for code that needs one, such as an agent of a project run on its
@@ -175,11 +180,17 @@ limits.
 
 ### A tool
 
+A tool is one of four kinds: a script (`run.sh`), a tool Brain runs itself (`runs = "brain"`),
+a tool of an MCP server (`[mcp]`) or a **host command** (`host_command = "<name>"`), which runs
+on the runner's host. A host command is `read` or `privileged`, never `write`. Without an
+operator's list of commands the host is open, and `host.run` runs any shell line a person
+approves; with a list, only the commands it names exist.
+
 ```toml
 # tools/deploy.restart/tool.toml
 description = "Restarts one named container of this workspace's stack."
 effect = "privileged"       # "read", "write" or "privileged"
-timeout_seconds = 90
+timeout_seconds = 90        # 60 when not written
 needs = ["bash"]            # what the runner must have
 network = ["api.github.com"]  # hosts the sandbox may reach. Left out: any public host ("*"); [] is none
 secrets = []                # secret names the tool receives
@@ -204,7 +215,10 @@ that is not declared is allowed). A host command answers with text, so it declar
 outputs. Inputs and outputs are what other systems read as the tool's JSON Schema
 (`inputSchema`, `outputSchema`, as in the Model Context Protocol). A `read` tool
 runs freely. A `write` or `privileged` call stops until a person approves exactly that
-call, unless `brain.toml` holds a standing approval that covers it.
+call, unless `brain.toml` holds a standing approval that covers it (every text input of the call
+is one of its targets). The attempt waits ten minutes, then ends and the task needs the person;
+an approval given later runs that call in an attempt of its own (`act`). A call nobody decides in
+seven days expires and does not happen.
 
 The file's `effect` is what decides, for a tool Brain runs too: a workspace or pack copy of
 `message.send` that says `effect = "read"` sends without an approval. `git.open-pr` and
@@ -254,7 +268,7 @@ required = true
 
 [trigger]                   # optional; a Play can always be started by hand
 schedule = "0 8 * * 1"      # or: webhook = "github.issues.opened"
-paused = false              # true keeps the trigger in the file but never fires it
+paused = false              # schedules only: true keeps the schedule in the file but never fires it
 
 [[step]]
 id = "investigate"
@@ -280,17 +294,25 @@ lists, ranges and steps) read on the workspace's clock. The Schedules screen lis
 scheduled and webhook Play of the workspaces a person can see, with its next time (when
 the Governor will start it), its last start and that task's state. Scheduling, pausing and
 removing is an edit of the Play's `[trigger]` by an admin; scheduling a pack's Play writes
-a workspace copy of it that replaces the pack's.
+a workspace copy of it that replaces the pack's. A time is skipped while the run before it still
+runs (one held for a person does not count), and the screen says so. A time missed by more than
+five minutes, as when Brain was down, is not made up.
+
+GitHub sends its deliveries to `/hooks/github/<address>`, signed with `[github] webhook_secret`.
+A delivery about a project's repository starts the Plays whose `webhook` names its event, with
+the delivery as the input `delivery`. A delivery sent twice starts nothing twice. A pull
+request's delivery makes the goal work on its head commit.
 
 Step fields, and nothing else:
 
 | Field | Meaning |
 |---|---|
+| `id` | The step's name, which `after` and `{{steps.<id>.result}}` refer to. |
 | `agent`, `goal` | Who does the step and what it is asked. |
 | `after` | Steps this one waits for. |
 | `for_each` | One copy per item of an earlier result, run in parallel. |
 | `review_by`, `max_rounds`, `target_score` | A second agent checks the result and sends it back until it passes. |
-| `candidates`, `judge` | Several agents attempt the step; a judge agent, or a person, keeps one. |
+| `candidates`, `judge` | Several attempts at the step, by that many copies of its agent (`candidates = 3`) or by listed agents; a judge agent, or a person, keeps one. |
 | `when` | Run only if a condition on an earlier result holds. |
 | `outputs` | What the step's result holds, in the form of a tool's inputs: `outputs = { healthy = { type = "boolean", required = true } }`. The agent is told to answer with that JSON object and its answer is checked. A `{{steps.<id>.result.<field>}}`, `when` or `for_each` that names a field the step does not declare, or compares it with a value of another type, is refused when the Play is saved. |
 | `requires` | Memory entry names the step needs (`*` for any run of characters, as in `app-screens-*`). When one has no entry, the step is skipped with a note that says which, instead of running and failing. |
@@ -338,8 +360,9 @@ other key is kept and ignored. `index.md` and `log.md` are the format's names fo
 listing and history: Brain keeps them and reads neither. Memory is flat: no folders under it.
 
 Agents read memory through the `memory.search` tool and add to it with `memory.propose`, saying
-the entry's kind; a person accepts a proposal, which commits the file. A workspace never reads
-another workspace's memory.
+the entry's kind (`Note` when they do not); an admin accepts a proposal, which commits the file.
+`memory.search` finds only the workspace's own entries and documents. Only a platform workspace
+reads another workspace's files, memory included (see The platform workspace).
 
 Accepting a proposal is written down as the format's trust record: `generated` names the agent and
 the commit it ran on, `verified` the person who accepted it. From these a reader derives
@@ -385,7 +408,7 @@ tab shows them as they are. The packs shipped with Brain are translated.
 
 ### Documents
 
-The Files screen also lists, read only and apart from the folder, what tasks kept: a file an attempt
+The workspace's Files tab also lists, read only and apart from the folder, what tasks kept: a file an attempt
 saved in `/out` as `out/<task>/<name>`, and the diff of its changes to a project as
 `work/<task>/changes.patch` (the files of a task as its Evidence tab shows them). They are not part
 of the folder, are never committed, and go with the retention of the task's results.
@@ -428,23 +451,26 @@ are and reads none of them; a field the format does not know is ignored and said
 `brain check`; an agent, tool, Play or memory entry outside Brain's directory is refused.
 
 A pack keeps one written shape (`packs/README.md`), which is checked wherever a pack is
-accepted: by the repository's tests, when a pack is released and by
+accepted: by the repository's tests, when a pack is imported or released and by
 `pnpm brain check <folder>`, which also loads a workspace or pack folder as Brain would and
 runs each tool's `test.sh`, offline, for whoever writes a pack.
 
 A workspace lists the packs it uses, each as its shipped baseline (`base`) or as a release the
 admin workspace made (`base@2`). A file in the workspace with the same name as a
 pack's file replaces it, as a pack's file replaces that of a pack it requires; two packs that hold
-the same file, neither requiring the other, cannot be used together. `base` holds the task, memory and pull request tools plus a
-planner and a checker; the other packs build on it.
-A pack has a fixed shape (four agent roles, tools named `<system>.<verb>`, three Play shapes, `template-*` memory), kept in `packs/README.md` and checked by a test, so a new domain is written from the same parts.
+the same file, neither requiring the other, cannot be used together. `base` holds the task,
+memory, pull request, message, fix, web and office-file tools, the agents `planner`, `checker`,
+`worker`, `workspace-healer`, `grill-partner` and `translator-fr-ar`, and the Play `hello`; the
+other packs build on it. The shape (four agent roles, tools named `<system>.<verb>`, three Play
+shapes, `template-*` memory) lets a new domain be written from the same parts.
 
 ## How work runs
 
 1. A person types a goal, or starts a Play, or a trigger starts one.
 2. The goal becomes a **task**. With a Play, its steps become sub-tasks. Without one, the
    `planner` agent proposes sub-tasks and a person confirms them (or the workspace
-   confirms automatically).
+   confirms automatically). Until a sub-task starts, a person who can steer may change its words
+   or agent, reorder it, remove it, or add one.
 3. The Governor starts every task whose prerequisites are done, on a **runner**, in the order
    of **the queue** (below). Each run of a task is an **attempt**. Agents never start each other; an agent that needs help
    adds a sub-task through the `task.create` tool.
@@ -455,8 +481,10 @@ A pack has a fixed shape (four agent roles, tools named `<system>.<verb>`, three
    A plan is checked before anyone sees it. Each task has `needs`: the workspace tools it calls and
    `files.write` when it saves a file; what its goal only names is not a need (a goal may review a tool). The catalog the planner reads lists what each agent can do (its tools, and whether it writes
    files: its `native` level is `all`). A task whose agent lacks a need goes, by itself, to the agent
-   that has all of them (the fewest capabilities, then the name), and the plan's note says so; the
-   plan is refused with the reason, and made again twice at most, only when no agent has them all.
+   that has all of them (the fewest capabilities, then the name), and the plan's note says so. A
+   plan that cannot be used (no one agent has all a task's needs, an unknown agent or need, a
+   broken list of tasks) is refused with the reason and made again, twice at most; then the goal
+   fails.
    An agent that can read files is also given, under `/work/.workspace`, a read-only copy of its
    workspace as the task's snapshot holds it (`manifest.json`, the agents' prompts, the tools'
    files, the memory entries and the documents; bounded in size, never kept, no secret in it), so
@@ -464,8 +492,8 @@ A pack has a fixed shape (four agent roles, tools named `<system>.<verb>`, three
    The task text tells every agent what is kept (the project folders under `/work`, and the files in `/out`;
    a file written anywhere else is lost when the attempt ends) and not to search the rest of the
    file system, and what the model is sent of one tool's answer is bounded, Pi's own tools included.
-   What is kept in `/out` (any folders, up to 200 files and 32 MB) is shown by its type, where the task's
-   Evidence and the Files screen list it, grouped by folder with each file's size, and with all of it as one
+   What is kept in `/out` (any folders, up to 200 files of at most 32 MB each) is shown by its type, where the task's
+   Evidence and the Files tab list it, grouped by folder with each file's size, and with all of it as one
    zip. The type comes from the file's name, in one table shared by runner, Governor and web app. Markdown
    is drawn, CSV and XLSX are a table, JSON a collapsible tree, images, PDF and video play in the page, and a
    page (`.html`) runs in an iframe with `sandbox="allow-scripts"` and no `allow-same-origin`, from a route
@@ -477,7 +505,8 @@ A pack has a fixed shape (four agent roles, tools named `<system>.<verb>`, three
    Where Brain reads an answer (a plan, a check, a judgement, a step with `outputs`) it tells
    the agent the JSON it must answer with; a prompt does not repeat it.
 5. The result is **checked** by something other than the agent that produced it: the
-   step's reviewer, the base pack's `checker`, or a person. Only a checked task is done. When a
+   step's reviewer, the base pack's `checker`, or a person. Only a checked task is done (a skipped
+   step, and a task that only groups others, have nothing to check). When a
    reviewer's verdict repeats almost word for word the one before, the rounds stop there and a
    person is asked at once, with that said: another round would change nothing.
    Brain also checks, in code and before any reviewer is asked, what a report says it did: a
@@ -491,8 +520,8 @@ A pack has a fixed shape (four agent roles, tools named `<system>.<verb>`, three
    its result says it saved `/out/<name>` Brain keeps the result itself as that file.
 6. Code changes leave only as a pull request opened from the working copy's diff.
 
-A task is in one of these states: `waiting`, `ready`, `running`, `needs you`, `done`,
-`failed`, `stopped`.
+A task is in one of these states: `waiting`, `ready`, `running`, `needs_you` (shown as Needs
+you), `done`, `failed`, `stopped`. A member can try a failed or stopped task again.
 
 ## Checkpoints
 
@@ -506,8 +535,9 @@ person chooses **Continue** (the clock restarts), **Change the goal** (the new t
 note of the goal, and continues) or **Stop** (the goal is stopped). A checkpoint nobody answers in
 `checkpoint_timeout` stops the goal, with the reason recorded as a note and on the goal's result.
 The notes of a goal (`task.note`, and Brain's own) are given to every attempt when it starts, so
-they are the progress the agent re-reads after a pause. A task that comes to need a person is sent to
-the workspace's `[teams]` webhook, a checkpoint included: one short message with the task's link.
+they are the progress the agent re-reads after a pause. Every task that comes to need a person, a
+checkpoint included, and every goal that is done or failed is sent to the workspace's `[teams]`
+webhook: one short message with the task's link.
 
 ## Systems that follow work
 
@@ -536,9 +566,9 @@ screen, `/queue` (everything the person sees; an instance admin sees everything)
 `/w/<address>/queue` (one workspace), and it answers three questions at once: what is running
 and on which runner, what waits and in which order, and why each waiting task is not running yet.
 
-- **Runners as lanes.** Each runner shows its slots (used and free), its engines and
-  capabilities, whether it is online, and the attempts that occupy its slots: task, agent,
-  workspace, how long, tokens so far, cost. A slot held by a workspace the person cannot see is
+- **Runners as lanes.** Each runner shows its slots (used and free), whether it is online, and
+  the attempts that occupy its slots: task, agent, workspace, how long, tokens so far, cost. An
+  instance admin also sees its engines and capabilities, here and in Health. A slot held by a workspace the person cannot see is
   shown as busy, without a name.
 - **The waiting list, in the order the Governor will start it.** The order is: **priority**
   first (`high`, then `normal`, then `low`); within a priority the workspaces take turns (a
@@ -549,7 +579,8 @@ and on which runner, what waits and in which order, and why each waiting task is
   `high` tasks the one promoted last goes first.
 - **Why it waits**, in words, one of: a free slot (and how many are ahead); the workspace's
   `running_tasks` (4 of 4); no runner online; no runner has the engine or capability it needs
-  (the missing one is named); the workspace's daily spend cap is reached; another task it
+  (the missing one is named); the workspace's daily spend cap has no room for the agent's
+  `spend_usd`; another task it
   waits for (named); the workspace's queue is paused; the task is paused; the time of the
   retry after an infrastructure failure; or **it cannot work yet** (below).
 - **A task that cannot work is not started, and does not fail later.** Before an attempt is
@@ -569,19 +600,21 @@ and on which runner, what waits and in which order, and why each waiting task is
   event `task.steered`, not in a table.
 
 The Queue is also shown as a short line on Today and the Overview ("3 running, 5 waiting")
-and as the count of waiting tasks beside each workspace in the sidebar.
+and as a count beside Queue in the sidebar, for all workspaces and for the open one.
 
 **Live** is the same facts drawn as they happen, with nothing added to the model: the runners as lanes
 with their attempts, the counts of Queued, Running, Checking, Needs you, Done and Failed as one flow,
-a feed of what just happened and today's spend. It reads the Overview, the Queue and the tasks; it
-stores nothing and starts nothing.
+a feed of what just happened and today's spend. It reads the Overview and the Queue; it stores
+nothing and starts nothing. **Village** draws the same answers as a small role-playing game, with a
+hero for each running attempt. **Ambient** fills the screen with either, for a wall display.
 
 ## Limits
 
-A limit stops or delays work so a mistake cannot cost without end. Each one is shown, with its
-current use and where its value comes from (the agent's file, the workspace's `brain.toml`, or
-Brain's default), in **Limits** of the workspace's Settings and of each agent's form, with a
-button to change it. Defaults are generous and no money cap is set unless a person sets one.
+A limit stops or delays work so a mistake cannot cost without end. They are shown, with their
+current use and where each value comes from (a file of the workspace or of a pack, the runner, or
+Brain's default), in **Limits** of the workspace's Settings and of each agent's form; those a
+form writes have a button to change them. `paused` is changed on the Queue. Defaults are generous
+and no money cap is set unless a person sets one.
 
 | Limit | Applies to | Default | Set in |
 |---|---|---|---|
@@ -593,10 +626,14 @@ button to change it. Defaults are generous and no money cap is set unless a pers
 | `tokens` | one attempt of an agent | 2,000,000 | `agent.toml [limits]` |
 | `spend_usd` | one attempt of an agent | 0 (no cap) | `agent.toml [limits]` |
 | `max_rounds` | check rounds of one step | 3 | the step in the Play |
-| attempts | one attempt is retried after an infrastructure failure, with waits growing from 5 seconds to an hour, for about six hours (13 tries in all) | 13 (not editable) | Brain |
-| slots | one runner | 1 | `BRAIN_RUNNER_SLOTS` of the runner, then restart it; another runner is `pnpm brain runner --governor <address> --token <token>` |
+| attempts | one attempt is retried after an infrastructure failure, with waits growing from 5 seconds to an hour, for about seven hours (13 tries in all) | 13 (not editable) | Brain |
+| time | one attempt | 1 hour | `BRAIN_RUNNER_ATTEMPT_TIMEOUT_SECONDS` of the runner |
+| sandbox | one attempt | 2 CPUs, 4 GB | `BRAIN_RUNNER_SANDBOX_*` of the runner |
+| slots | one runner | 1 | `BRAIN_RUNNER_SLOTS` of the runner, then restart it; another runner is `pnpm brain runner --governor <address> --token-file <file>` |
 | uploads | a document | 5 MB each, 20 MB per upload | Brain |
 
+Near the end of its allowance (80% of its tokens or spend, or its last turn) an agent's tool calls
+are refused and it writes its answer; one still calling tools past a limit is stopped.
 A reply the model writes may be as long as 32,768 tokens (a thinking model needs room; the
 checks and judgements get the same), unless the agent's `tokens` is smaller.
 When a limit stops or delays a task, the attempt's failure or the task's page says so: the
@@ -621,21 +658,21 @@ recorded for every task (attempts, tool calls, approvals, checks, usage).
   attempts of a later check round or a retry sit after the first on the same row, and
   candidates that ran at once sit in their own lanes. A faint stretch before a bar is the time
   the attempt waited in the queue. Marks show what a person was asked: an approval (requested,
-  then decided) and a question (asked, then answered); the stretch between is **waiting for a
-  person**. Each tool call is a tick on its attempt. The **critical path**, the chain of tasks
+  then decided), a question (asked, then answered) and a check, sign-off, choice or plan
+  confirmation; the stretch between is **waiting for a person**. Each tool call is a tick on its attempt. The **critical path**, the chain of tasks
   that sets when the goal can finish (the longest by duration through what each waits for), can be
   highlighted. Zoom and pan with the buttons, the keyboard or the wheel. Selecting a bar selects
   its task, exactly as selecting a node of the graph does; hovering or focusing one shows its
   duration, wait, tokens and cost. A table behind the chart lists the same attempts.
-- **Insights**, at `/insights` (every workspace the person sees) and `/w/<address>/insights`, for
-  people who steer, over the last 7, 30 or 90 days (days are the person's own days):
+- **Insights**, at `/insights` (every workspace the person sees) and `/w/<address>/insights`,
+  over the last 7, 30 or 90 days (days are the person's own days):
   goals started per day (calendar heatmap) and attempts started by weekday and hour (load);
   per day, goals finished and failed and the times a person was asked (approvals and
   questions); where time and money go, ranked by workspace, agent and Play with a small
   trend each, and time and calls by tool (money is recorded per attempt, so it is not split by
   tool); how long goals of each Play take and attempts of each agent run (p50 and p90, the
   nearest rank); how long attempts waited in the queue, by day; why tasks failed (limits,
-  setup, engine, checks) with the failing tasks one click away; and work started again with
+  setup, engine, checks, other) with the failing tasks one click away; and work started again with
   the same Play and inputs or the same words. Everything is computed from the existing rows when
   asked and kept for a minute; nothing new is stored.
 
@@ -647,8 +684,8 @@ is given the evidence (the goal, the sub-task chain, every attempt's failure, th
 calls with their inputs and outputs, the checks) and the workspace files involved, and
 finds the cause of the repeated failure. It then does one of two things:
 
-- The cause is in the configuration (a prompt too vague, a wrong limit, a missing network
-  host, a setup command, a tool script): it calls the tool `workspace.fix` with the
+- The cause is in the configuration (a prompt too vague, a wrong limit, a tool's missing
+  network host, a tool script): it calls the tool `workspace.fix` with the
   minimal change to the workspace's files. That call is a `write`: an admin sees the
   files as a diff with the reason, and approves exactly that change. The change is
   committed like any edit of the folder, and the failed task, and only it, runs again on
@@ -660,12 +697,13 @@ finds the cause of the repeated failure. It then does one of two things:
   answer comes back to the healer, which may then call `workspace.fix`.
 
 A task is healed once, a heal task is never healed, and a failure that only infrastructure
-caused (model unreachable, runner lost, a connection that dropped, a model that says its window overflowed when no turn of the conversation came near it) is not healed: it is tried again by itself for about six hours (see the limit `attempts`), and the failed task says so
+caused (model unreachable or refusing for quota, runner lost, a connection that dropped, a model that says its window overflowed when no turn of the conversation came near it, a reply that spent its whole output limit, an answer that is not the JSON Brain asked for even after one correction) is not healed: it is tried again by itself for about seven hours (see the limit `attempts`), and the failed task says so
 when that is not enough. A heal task that waits for a person is stopped when the task it heals is done, whoever made it so. The healer knows Brain's own rules (a workspace with no model of its own uses the
 admin workspace's) and does not ask a person about them. The
 healer never edits project code and never retries by itself. `[healing]` in `brain.toml`
 turns this off or caps the heal tasks a workspace starts in a UTC day. `workspace.fix`
-changes only `brain.toml` (not its approvals, GitHub, git remote, Teams or secret references),
+changes only `brain.toml` (not its approvals, GitHub, git remote, Teams, webhook, platform line,
+models or projects),
 `agents/`, `tools/`, `plays/`, `memory/` and `docs/`, and only an admin may approve it.
 
 ## When a newer identical task made a waiting one useless
@@ -675,7 +713,7 @@ failed sub-task) and nobody comes. When the same work has been started again sin
 wait no longer helps anyone. A goal is **closed automatically** (it becomes `stopped`, is
 never deleted, and the audit chain says why) when all of this holds:
 
-- one of its tasks has waited for a person at least `superseded_after_hours` (`[cleanup]` in
+- every task of it that waits for a person has waited at least `superseded_after_hours` (`[cleanup]` in
   `brain.toml`, 24 by default, 0 turns it off);
 - a newer goal in the workspace is exactly the same: the same Play with equal inputs, or,
   without a Play, the same goal text; and its task that corresponds to the waiting one (the
@@ -797,15 +835,22 @@ adopted tool includes its `run.sh` and a `test.sh` that proves it. Then the pack
 
 ## What runs
 
-One Governor process (API and web app) with SQLite, and one or more runners. A runner
-executes attempts and runs tools in sandboxes whose only network path is the egress
-proxy.
+One Governor process (API and web app) with SQLite, a git store that carries work between
+attempts, and one or more runners, each with a launcher that starts its sandboxes. A runner
+executes attempts and runs tools in sandboxes whose only network path is the egress proxy.
+`pnpm brain backup` saves the data while Brain runs, `restore` puts it back, and Health shows the
+last backup. A person's own Claude can drive Brain through its MCP server (`apps/mcp`), signed in
+as that person; approvals, memory decisions, users and secrets are not offered there.
 
 ## People
 
-A person signs in and is a member of workspaces as `viewer`, `member` or `admin`.
-Members start and steer work and approve calls. Admins also edit the workspace's files,
-secrets and members. An admin shares a workspace by adding people by email with a role.
+The first person signs up with the setup link, is an instance admin and gets a `Starter`
+workspace. An instance admin creates workspaces. A person signs in and is a member of workspaces
+as `viewer`, `member` or `admin`. Members start and steer work and approve calls. Admins also edit
+the workspace's files, secrets and members, decide memory proposals, approve a change of the
+workspace's files (`workspace.fix`) and archive the workspace: an archived one takes no more
+changes. An admin shares a workspace by adding people by email with a role; an address with no
+account gets one, with the name and first password the admin gives.
 
 A person's workspaces are grouped as **My workspaces** (those they admin), **Shared with
 me** (those they are a viewer or member of) and **Public workspaces**. A workspace is
@@ -852,7 +897,8 @@ Brain at `/users`; everyone else is an instance **member**. A person is `active`
   workspace is the highest of their own role and the roles of their groups. A workspace's
   People tab and Share dialog list the groups with a role there, and each person's access says
   whether it is direct or through which group. Groups are made and changed by instance admins.
-  A workspace still keeps at least one admin of its own: a role a group gives does not count.
+  Removing or demoting a member is refused when it would leave the workspace with no admin; an
+  admin through a group counts.
 - **Deactivation.** A deactivated person cannot sign in, and their sessions end at once. Their
   history, tasks, approvals waiting for them and audit trail stay; the workspace roles stay and
   work again when the person is reactivated. At least one active instance admin always exists:

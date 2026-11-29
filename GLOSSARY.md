@@ -4,7 +4,7 @@ The words Brain uses, and the ones to avoid. The model is in
 [docs/model.md](docs/model.md); this file only fixes the vocabulary.
 
 **Workspace**: One area of work: a folder that is a git repository holding its agents,
-tools, Plays and memory, plus the projects it works on.
+tools, Plays, skills and memory, plus the projects it works on.
 _Avoid_: organization, tenant, space, team
 
 **Project**: A code repository a workspace works on, listed in `brain.toml`.
@@ -14,7 +14,7 @@ _Avoid_: repo binding, rig
 _Avoid_: bot, team member, role (a role is just an agent's name)
 
 **Tool**: One governed action that reaches outside a task's sandbox, in `tools/<name>/`.
-_Avoid_: plugin, skill, connector
+_Avoid_: plugin, connector, skill (a skill is its own thing)
 
 **Native tool**: An engine's own tool (read, search, edit, shell), usable only inside the
 task's sandbox.
@@ -52,13 +52,13 @@ person who has no account chooses a name and password and joins with the roles i
 _Avoid_: invite code, magic link, sign-up
 
 **Platform workspace**: A workspace with `platform` set in its `brain.toml` (only by an instance
-admin, shown as a platform administrator), whose agents read every workspace and propose
-changes to them, each change approved by that workspace's admin or an instance admin. Of kind
-`admin` (the one that also keeps and releases the packs) or `read` (any number, no packs).
+admin, shown as a platform administrator), whose agents read every workspace and change only
+their own, each change approved by an admin. Of kind `admin` (the one that also keeps and
+releases the packs) or `read` (any number, no packs).
 _Avoid_: super workspace, root workspace
 
-**Memory**: What a workspace has learned, as Open Knowledge Format concepts in `memory/`, read only by
-that workspace's agents.
+**Memory**: What a workspace has learned, as Open Knowledge Format concepts in `memory/`; only
+its own agents and a platform workspace's read it.
 _Avoid_: knowledge base, context, scope
 
 **Pack**: A reusable bundle of agents, tools, Plays, memory and skills that a workspace lists, kept as an Agent Plugins folder.
