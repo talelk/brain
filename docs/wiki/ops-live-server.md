@@ -57,9 +57,23 @@ It deploys one commit, `HEAD` unless `BRAIN_DEPLOY_REF` names another; to go bac
 
 The first deploy of the simplified model (no `/srv/demos/brain/.simplified-model` yet) moves the earlier
 `data/` to `archive/data-<time>/`, retires the earlier units, and starts on an empty `data/`; it prints the
-setup link with the setup token. Later deploys keep `data/` as it is. A deploy restarts the Governor, the
-git store, the launcher, the runner and the egress proxy: attempts that were running are taken back and run
-again.
+setup link with the setup token. Later deploys keep `data/` as it is.
+
+A deploy restarts the Governor, the git store, the launcher, the runner and the egress proxy, and loses no work.
+It first stops the runner, before the code is synced: stopping it **drains** it. The runner claims nothing more,
+asks what runs to save its progress and yield, ends where it is what has not within
+`BRAIN_RUNNER_DRAIN_SECONDS` (90), and exits; the Governor queues that work again at once, with no try used, and
+the new runner goes on from the save point. An approved call already running finishes within the same time. A
+command longer than that is cut and goes on from what was last saved. No work starts from this step until the new
+runner is up, which includes the image builds. The Governor gives every attempt a fresh lease when it starts, so
+its own restart takes nothing back.
+
+`systemctl stop brain-runner` can therefore take up to two minutes (`TimeoutStopSec=120`, `KillMode=mixed`: the
+signal goes to the runner alone). To stop it at once, signal it again (`sudo systemctl kill --kill-whom=main
+brain-runner`); what ran is then taken back when its lease runs out.
+
+The first deploy of a version with draining cannot drain: the runner then running is older, and its unit has
+neither setting, so what runs at that moment is taken back and run again.
 
 ## Day to day
 

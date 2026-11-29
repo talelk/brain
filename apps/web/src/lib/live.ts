@@ -25,7 +25,7 @@ export function stageCounts(queue: Queue | undefined, overview: Overview | undef
   const running = Math.max(0, (queue?.running ?? runs.length) - checking);
   const ended = (state: "done" | "failed"): number => (overview?.workspaces ?? []).reduce((sum, workspace) => sum + workspace.lastHour[state], 0);
   return {
-    queued: dueOf(queue).length + (queue?.blocked.length ?? 0),
+    queued: dueOf(queue).length + (queue?.blocked.filter((item) => item.wait.kind === "task").length ?? 0),
     running,
     checking,
     needs: (overview?.workspaces ?? []).reduce((sum, workspace) => sum + workspace.needsYou, 0),

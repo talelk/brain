@@ -28,6 +28,7 @@
 #      of the earlier stack that no longer exist, stop the earlier Governor, MOVE data/ to archive/data-<time>/ (data kept
 #      in the earlier stack's Docker volume is copied there instead, and the volume is left as it is), move the earlier
 #      run/ and configuration to archive/config-<time>/, and make an empty data/. Nothing is deleted.
+#   1b. Stop the runner, which drains (below), before anything it runs from changes.
 #   2. Take the commit out of git and sync it. To go back, deploy the earlier commit: BRAIN_DEPLOY_REF=<commit>.
 #   3. Install docker-compose.yml, .env and /etc/brain/host-commands.json (deploy/demo/host-commands.json of the commit).
 #   4. Build the Governor image and the sandbox images.
@@ -203,6 +204,16 @@ mkdir -p "$REMOTE_DIR/src" "$REMOTE_DIR/data" "$REMOTE_DIR/run/governor"
 chmod 700 "$REMOTE_DIR/data" "$REMOTE_DIR/run/governor"
 SCRIPT
 
+# ---- 1b. drain the runner, while the code it runs is still the one it started with and the Governor answers ----
+on_host "Drain the runner: what it runs saves its progress and is given back (up to two minutes), while the Governor still answers" <<'SCRIPT'
+if as_root systemctl is-active --quiet brain-runner.service; then
+  as_root systemctl stop brain-runner.service
+  echo "    the runner drained and stopped"
+else
+  echo "    no runner is running"
+fi
+SCRIPT
+
 # ---- 2. the source: the files of the commit, never the working tree ----
 if [ "$DRY" = 1 ]; then
   STAGE="<a temporary folder>"
@@ -242,16 +253,6 @@ on_host "Build the Governor image and the sandbox images (cached layers make a r
 cd "$REMOTE_DIR"
 docker compose build governor
 bash src/scripts/build-sandbox-images.sh >/dev/null
-SCRIPT
-
-# ---- 4b. drain the runner ----
-on_host "Drain the runner: what it runs saves its progress and is given back (up to two minutes), while the Governor still answers" <<'SCRIPT'
-if as_root systemctl is-active --quiet brain-runner.service; then
-  as_root systemctl stop brain-runner.service
-  echo "    the runner drained and stopped"
-else
-  echo "    no runner is running"
-fi
 SCRIPT
 
 # ---- 5. the Governor ----

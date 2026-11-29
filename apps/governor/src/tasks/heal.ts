@@ -81,7 +81,8 @@ export function healFailed(gov: Gov, failed: TaskRow): void {
   const workspace = getWorkspace(db, failed.workspace_id);
   const active = activeManifest(gov, workspace.id);
   if (active.healing.mode === "off" || !active.agents[HEALER]) return;
-  const failures = (db.prepare("SELECT failure_json FROM attempts WHERE task_id=? AND state='failed'").all(failed.id) as Array<{ failure_json: string | null }>).map((row) => (row.failure_json ? (JSON.parse(row.failure_json) as AttemptFailure) : undefined));
+  // An attempt that ended held may carry the limit that ended its task's work.
+  const failures = (db.prepare("SELECT failure_json FROM attempts WHERE task_id=? AND (state='failed' OR (state='held' AND failure_json IS NOT NULL))").all(failed.id) as Array<{ failure_json: string | null }>).map((row) => (row.failure_json ? (JSON.parse(row.failure_json) as AttemptFailure) : undefined));
   if (failures.length > 0 && failures.every((failure) => failure?.infrastructure === true)) return note(gov, failed, `"${failed.title}" failed only for infrastructure reasons (${failures.at(-1)?.reason ?? "runner"}: ${cut(failures.at(-1)?.detail ?? "", 300)}); no change of the workspace would help, so it was not analysed. Try it again once the cause is gone.`);
   const today = db.prepare("SELECT COUNT(*) AS n FROM tasks WHERE workspace_id=? AND parent_id IS NULL AND created_by LIKE 'heal:%' AND created_at_ms>=?").get(workspace.id, Date.parse(utcDay(gov.clock.nowMs()))) as { n: number };
   if (active.healing.per_day > 0 && today.n >= active.healing.per_day) return note(gov, failed, `"${failed.title}" was not analysed: the workspace already started ${active.healing.per_day} heal tasks today (healing.per_day in brain.toml).`);

@@ -88,7 +88,7 @@ _Avoid_: backlog, pipeline, line
 **Limit**: A value that stops or delays work (a cap on spend, turns, tokens, time, tasks at once,
 sub-tasks, rounds or retries), of an agent's round, a whole goal or a workspace; each says where it
 is set and what is used.
-_Avoid_: quota, budget (a budget is the complexity budget)
+_Avoid_: quota, budget (a budget is the complexity budget; `[budget]` is only the key a Play writes its goal limits under)
 
 **Check**: The judgement of a task's result by something other than the agent that
 produced it: another agent, or a person.

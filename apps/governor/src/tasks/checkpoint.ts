@@ -115,12 +115,12 @@ interface Open { readonly goal: Goal; readonly queued: AttemptRow[]; readonly ru
 export function holdBudgets(gov: Gov, workspaceId: string, cut: (attempt: AttemptRow, hit: Hit) => void): boolean {
   const { db } = gov;
   const now = gov.clock.nowMs();
-  const attempts = db.prepare("SELECT * FROM attempts WHERE workspace_id=? AND state IN ('queued','offered','running') AND kind != 'act' ORDER BY created_at_ms, rowid").all(workspaceId) as AttemptRow[];
+  const attempts = db.prepare("SELECT a.*, t.root_id FROM attempts a JOIN tasks t ON t.id = a.task_id WHERE a.workspace_id=? AND a.state IN ('queued','offered','running') AND a.kind != 'act' ORDER BY a.created_at_ms, a.rowid").all(workspaceId) as Array<AttemptRow & { root_id: string }>;
   const held = db.prepare(`SELECT * FROM tasks WHERE workspace_id=? AND state='needs_you' AND ${SPENT}`).all(workspaceId) as TaskRow[];
   const known = new Map<string, Goal | null>();
   const open = new Map<string, Open>();
   for (const attempt of attempts) {
-    const goal = goalOf(gov, taskOf(db, attempt.task_id), now, known);
+    const goal = goalOf(gov, attempt, now, known);
     if (!goal) continue;
     const entry = open.get(goal.root.id) ?? { goal, queued: [], running: [] };
     open.set(goal.root.id, entry);

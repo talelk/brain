@@ -210,6 +210,9 @@ describe("slices", () => {
     const failed = await work(taskId);
     expect(failed).toMatchObject({ state: "failed" });
     expect(failed.attempts.at(-1)?.failure?.limit).toMatchObject({ name: "agent.turns", value: first.agent.limits.turns, agent: "dev" });
+    // It counts with the limits in Insights.
+    const insights = await member.query("insights", { workspaceId, days: 7, timeZone: "UTC" });
+    expect(insights.failures.map((failure) => failure.bucket)).toEqual(["limits"]);
     // A person who tries it again starts the round's count afresh.
     await member.command("task.retry", { workspaceId, taskId: failed.id });
     expect((await claim()).agent.limits.turns).toBe(first.agent.limits.turns);

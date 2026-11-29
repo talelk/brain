@@ -49,7 +49,7 @@ test("the queue shows the runner's slots, the waiting tasks in order with the re
   db.prepare("UPDATE tasks SET state='failed', result='Stopped.' WHERE id IN (?,?)").run(sub, failing.id);
   await page.goto(`${page.url().split("/tasks/")[0]}/tasks/${failing.id}`);
   const notice = page.getByTestId("limit-notice");
-  await expect(notice).toContainText("Tokens per attempt: 2,000,000. Used: 2,013,442. It is set in agents/needy/agent.toml.");
+  await expect(notice).toContainText("Tokens per round: 2,000,000. Used: 2,013,442. It is set in agents/needy/agent.toml.");
   await notice.getByRole("link", { name: "Raise the limit" }).click();
   await expect(page.locator('[data-limit="agent.tokens"] input')).toHaveValue("2000000");
 });

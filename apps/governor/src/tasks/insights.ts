@@ -22,8 +22,9 @@ const all = <T>(db: Db, sql: string, ...values: unknown[]): T[] => db.prepare(sq
 const PERCENTILES = (inner: string): string => `WITH x AS (SELECT g, v, ROW_NUMBER() OVER (PARTITION BY g ORDER BY v) AS rn, COUNT(*) OVER (PARTITION BY g) AS n FROM (${inner}))
   SELECT g, MAX(n) AS n, MAX(CASE WHEN rn = (n * 50 + 99) / 100 THEN v END) AS p50, MAX(CASE WHEN rn = (n * 90 + 99) / 100 THEN v END) AS p90 FROM x GROUP BY g`;
 
-const BUCKET = `CASE WHEN la.id IS NULL THEN 'other' WHEN la.state = 'succeeded' THEN 'checks' WHEN la.state != 'failed' THEN 'other' ELSE CASE json_extract(la.failure_json, '$.reason')
-  WHEN 'limit' THEN 'limits' WHEN 'setup' THEN 'setup' WHEN 'engine' THEN 'engine' WHEN 'model-refused' THEN 'engine' WHEN 'timeout' THEN 'engine' WHEN 'runner' THEN 'engine' ELSE 'other' END END`;
+// A limit that ended a task's work is kept on its last attempt, one that ended held included.
+const BUCKET = `CASE WHEN la.id IS NULL THEN 'other' WHEN json_extract(la.failure_json, '$.reason') = 'limit' THEN 'limits' WHEN la.state = 'succeeded' THEN 'checks' WHEN la.state != 'failed' THEN 'other' ELSE CASE json_extract(la.failure_json, '$.reason')
+  WHEN 'setup' THEN 'setup' WHEN 'engine' THEN 'engine' WHEN 'model-refused' THEN 'engine' WHEN 'timeout' THEN 'engine' WHEN 'runner' THEN 'engine' ELSE 'other' END END`;
 
 function compute(gov: Gov, ids: readonly string[], names: ReadonlyMap<string, { name: string; slug: string }>, days: number, zone: string, now: number): Insights {
   const { db } = gov;
@@ -92,7 +93,7 @@ function compute(gov: Gov, ids: readonly string[], names: ReadonlyMap<string, { 
   for (const row of all<{ bucket: FailureBucket; total: number; id: string; root_id: string; title: string; goal_title: string; workspace_id: string; at: number }>(db, `SELECT bucket, total, id, root_id, title, goal_title, workspace_id, at FROM (
       SELECT x.*, COUNT(*) OVER (PARTITION BY bucket) AS total, ROW_NUMBER() OVER (PARTITION BY bucket ORDER BY at DESC, id) AS rn FROM (
         SELECT t.id, t.root_id, t.title, r.title AS goal_title, t.workspace_id, t.finished_at_ms AS at, ${BUCKET} AS bucket FROM tasks t JOIN tasks r ON r.id = t.root_id
-        LEFT JOIN attempts la ON la.id = (SELECT id FROM attempts WHERE task_id = t.id ORDER BY rowid DESC LIMIT 1)
+        LEFT JOIN attempts la ON la.id = (SELECT id FROM attempts WHERE task_id = t.id AND kind != 'act' ORDER BY rowid DESC LIMIT 1)
         WHERE ${inWs("t.workspace_id")} AND t.state = 'failed' AND t.finished_at_ms >= ? AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id = t.id AND c.state = 'failed')) x) WHERE rn <= 5 ORDER BY total DESC, at DESC`, ...ids, since)) {
     const bucket = buckets.get(row.bucket) ?? { bucket: row.bucket, count: row.total, tasks: [] };
     bucket.tasks.push({ id: row.id, rootId: row.root_id, title: row.title, goalTitle: row.goal_title, workspaceSlug: names.get(row.workspace_id)?.slug ?? "", at: row.at });
