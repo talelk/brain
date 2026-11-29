@@ -553,7 +553,7 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   and go on from the handoff. A fixture standing in for an engine has that engine's capabilities. Pi opens the saved file
   with `SessionManager.open` on this run's folders, answers each tool call the conversation holds without a result (from
   `calls`; one with no record is an interrupted command to check, or a call that never reached Brain), and prompts with the
-  note: that it was interrupted, what the working copy holds, the findings, the results it waited for, the
+  note: that it was reopened from where it was last saved, what the working copy holds, the findings, the results it waited for, the
   shared notes, the answers and the handoff. A session that cannot
   be opened or holds no conversation starts a new one from the whole task, and says so. Pi's totals count the whole
   conversation, so the same attempt reports its total, and another attempt (`subtractUsage`) subtracts what the session
@@ -863,7 +863,7 @@ the handoffs between them, read from the Plays' steps and the recent tasks the w
   or the test kills; the Governor stopped and started; a clock moved forward by hand; no fault switch in the product, and
   every wait on a message, an exit, a request or a change of the record. One `test()` per case: the runner killed five
   times, on one call and along the work; another runner with an empty state folder; an engine that cannot reopen the
-  session; a corrupted save point; an approved call and a held call across a kill; recovery from the pushed state and past
+  session; a corrupted save point; a Brain-run tool, an approved call and a held call across a kill; recovery from the pushed state and past
   a lock git left; the Governor restarted during an attempt; a receiver down across a restart; a flipped byte in the store.
   It prints per case the runs interrupted, the attempts that recovered, the model tokens the lost runs had used and the
   calls made again. `tests/core/integrity.test.ts` holds the same record rules against the scripted runner,

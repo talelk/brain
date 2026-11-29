@@ -190,12 +190,13 @@ beforeAll(async () => {
   const tool = (effect: string, input?: string): string => `description = "A tool of the crash cases."\neffect = "${effect}"\nneeds = ["bash"]\n${input ? `[inputs.${input}]\ntype = "string"\nrequired = true\n` : ""}`;
   const steps = ["one", "two", "three", "four", "five"].map((word) => `step.${word}`);
   const tools = {
-    "crash.five": tool("read"), "crash.after": tool("read"), "crash.other": tool("read"), "crash.portable": tool("read"), "crash.corrupt": tool("read"), "state.look": tool("read"), "gate.wait": tool("read"),
+    "crash.five": tool("read"), "crash.once": tool("read"), "crash.after": tool("read"), "crash.other": tool("read"), "crash.portable": tool("read"), "crash.corrupt": tool("read"), "state.look": tool("read"), "gate.wait": tool("read"),
     "deploy.restart": tool("privileged", "container"), "deploy.ping": tool("write", "target"), ...Object.fromEntries(steps.map((name) => [name, tool("write", "target")])),
   };
   const standing = (name: string): string => `[approvals."${name}"]\ntargets = ["ping"]\nper_day = 100\nuntil = "2099-01-01"\n`;
   const plays = {
     five: play("five", "dev", "usage 1000 100", "tool task.note {\"text\": \"Looked.\"}", "tool crash.five {}", "reply Survived: %last%"),
+    note: play("note", "dev", "tool task.note {\"text\": \"Seen once.\"}", "tool crash.once {}", "reply Noted."),
     asked: play("asked", "dev", "tool deploy.restart {\"container\": \"staging\"}", "tool deploy.restart {\"container\": \"staging\"}", "reply Restart handled."),
     held: play("held", "dev", "tool deploy.restart {\"container\": \"db\"}", "reply Restart handled."),
     state: play("state", "author", "tool state.look {}", "write shop/notes.txt written before the crash", "tool deploy.ping {\"target\": \"ping\"}", "tool crash.after {}", "tool state.look {}", "reply Done."),
@@ -213,7 +214,7 @@ beforeAll(async () => {
     tools,
   }));
   const scripts: Record<string, string> = {
-    "crash.five": crashes(gate, "crash.five", 5), "crash.after": crashes(gate, "crash.after", 1),
+    "crash.five": crashes(gate, "crash.five", 5), "crash.once": crashes(gate, "crash.once", 1), "crash.after": crashes(gate, "crash.after", 1),
     ...Object.fromEntries(["crash.other", "crash.portable", "crash.corrupt", ...steps].map((name) => [name, crashes(gate, name, 1)])),
     "state.look": `#!/bin/bash\ncat > /dev/null\n{ cat shop/notes.txt 2>/dev/null || echo absent; echo; } | head -n 1 >> ${join(marks, "state")}\necho '{"ran": true}'\n`,
     "gate.wait": `#!/bin/bash\ncat > /dev/null\necho ran >> ${join(marks, "gate")}\ncurl -s --max-time 40 ${gate}/hold > /dev/null\necho '{"ran": true}'\n`,
@@ -333,6 +334,16 @@ describe("crash injection", () => {
     expect(resumed(lost)).toMatchObject([expect.stringContaining("with a new session built from the record: the saved session is damaged") as string]);
     const patch = task.artifacts.filter((artifact) => artifact.kind === "patch").at(-1);
     expect(new TextDecoder().decode(readArtifact(harness.governor.gov, patch?.digest as `sha256:${string}`))).toContain("b/shop/notes.txt");
+  });
+
+  test("a Brain-run tool called before a crash is not called again by the resumed session: its work is done once", async () => {
+    const taskId = await start("note");
+    expect(await toRest("brain tool")).toBe(1);
+    const task = await record(taskId);
+    expect(task.state).toBe("done");
+    expect(runs("crash.once")).toHaveLength(2);
+    expect(task.notes.map((note) => note.text)).toEqual(["Seen once."]);
+    expect(task.toolCalls.filter((call) => call.tool === "task.note")).toHaveLength(1);
   });
 
   test("a runner killed during a call a person approved: the resumed agent does not repeat it by itself, and a call again waits for a new decision", async () => {

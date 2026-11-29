@@ -6,7 +6,7 @@ import type { NativeLevel, ResumeCall } from "@brain/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { PiEngine } from "../../apps/runner/src/engines/pi";
 import type { EngineEvent, EngineSessionSpec } from "../../apps/runner/src/engines/port";
-import { tempDir } from "./git-repo";
+import { bareRepository, tempDir } from "./git-repo";
 import { runnerWorld } from "./world";
 
 /**
@@ -252,8 +252,37 @@ describe("a Pi attempt that is lost", () => {
     expect(next.gov.eventsOf(again.attemptId, "status").some((event) => event.detail.endsWith("the pi session is reopened"))).toBe(true);
     const messages = second.seen[0]!.messages;
     expect(messages.filter((message) => message.role === "assistant").length).toBeGreaterThanOrEqual(1);
-    expect(textOf(messages.at(-1))).toContain("You were interrupted, and this session was reopened from where it was saved.");
+    expect(textOf(messages.at(-1))).toContain("This session was reopened from where it was last saved");
     expect(textOf(messages.at(-1))).toContain("task.note was made");
     expect(next.gov.brainCalls).toEqual([]);
+  });
+});
+describe("a Pi attempt that goes on in a new session", () => {
+  it("is sent the task, what the working copy already changed and the record, on the files another engine left", async () => {
+    const origin = bareRepository({ "a.txt": "a\n" });
+    const projects = [{ name: "app", repo: origin.repo, branch: "main", access: "write" as const, network: [] }];
+    const lost = await runnerWorld();
+    const first = lost.gov.offer({ agent: { native: "all" }, projects, task: { goal: "FIXTURE write app/a.txt changed\nFIXTURE write app/b.txt new\nFIXTURE fail lost" } });
+    await lost.runner.runOnce();
+    const point = lost.gov.eventsOf(first.attemptId, "savepoint").at(-1)!;
+    const model = await gateway([{ text: "Finished." }]);
+    const next = await runnerWorld({ engines: ["pi"] });
+    for (const [digest, bytes] of lost.gov.blobs) next.gov.blobs.set(digest, bytes);
+    const again = next.gov.offer({
+      agent: { engines: ["pi"] }, projects, inheritedStates: [{ attemptId: first.attemptId, commits: point.stateCommits }], store: first.store!,
+      model: { gatewayUrl: model.baseUrl, routes: [{ provider: "openai-compatible", route: "main", contextTokens: 200_000, compactAt: 0.7 }] },
+      task: { goal: "Finish the change." },
+      resume: { from: first.attemptId, seq: 1, at: 0, engine: point.engine, session: point.session!, outputs: point.outputs!, usage: point.usage, handoff: "## Still required\n| Goal: Finish the change.", calls: [] },
+    });
+    await next.runner.runOnce();
+    expect(next.gov.completions.get(again.attemptId)).toMatchObject({ outcome: "succeeded", result: "Finished." });
+    expect(next.gov.eventsOf(again.attemptId, "status").map((event) => event.detail)).toContainEqual(expect.stringContaining("with a new session built from the record: the session was saved by fixture, and pi runs now") as string);
+    const messages = model.seen[0]!.messages;
+    expect(messages.map((message) => message.role)).toEqual(["developer", "user"]);
+    const task = textOf(messages[1]);
+    expect(task).toContain("Finish the change.");
+    expect(task).toContain("# Earlier work on this task");
+    expect(task).toContain("## Already changed in the working copy\nM app/a.txt\nA app/b.txt");
+    expect(task).toContain("## The record\n## Still required\n| Goal: Finish the change.");
   });
 });

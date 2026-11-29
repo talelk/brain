@@ -100,7 +100,7 @@ export function resumeNote(offer: JobOffer, paths: AttemptPaths, restored: Resto
   const { findings } = offer.task;
   const { answers } = offer.context;
   return [
-    "You were interrupted, and this session was reopened from where it was saved. Go on with the same task.",
+    "This session was reopened from where it was last saved: it was interrupted, or something happened since. Go on with the same task.",
     `${paths.work && offer.projects.length > 0 ? `The working copy (${paths.work}) and ${paths.out}` : paths.out} hold what was saved. The files may be ahead of what you remember (look at \`git status\` in a project before you edit it), and the last things you did may be missing from this session: check the record below before you repeat anything. ${DO_NOT_REPEAT}`,
     ...(findings.length > 0 ? [`# Findings so far\n${findings.map((finding, index) => `${index + 1}. ${finding}`).join("\n")}`] : []),
     // What may be new since the session was saved: results of the tasks this one waits for, the shared board and the answers.
