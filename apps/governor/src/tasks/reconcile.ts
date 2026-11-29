@@ -30,6 +30,8 @@ const outputOf = (call: Pick<CallRow, "output_json">): Record<string, JsonValue>
   return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, JsonValue>) : {};
 };
 export const isUnknownCall = (call: Pick<CallRow, "outcome" | "output_json">): boolean => call.outcome === "failed" && outputOf(call)["unknown"] === true;
+/** `isUnknownCall` said of the row `tool_calls` in SQL. */
+export const UNKNOWN_CALL = "outcome = 'failed' AND json_extract(output_json, '$.unknown') = 1";
 export const isExecuting = (call: Pick<CallRow, "outcome" | "output_json">): boolean => (call.outcome === "pending" || call.outcome === "held") && outputOf(call)["executing"] !== undefined;
 
 /** The open calls of a task, oldest first. Read through the index on the task, so it costs what the task has called. */

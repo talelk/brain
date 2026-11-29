@@ -783,6 +783,8 @@ export interface Health {
   readonly backup: { readonly lastAt: number | null };
   /** The bytes the proofs of the workspace's goals hold: the proof files and what they list (docs/model.md, "The proof of a goal"). */
   readonly proofBytes: number;
+  /** The calls of the workspace's tasks that have not ended whose outcome is unknown: Brain is settling them, or they wait for a person. */
+  readonly unknownCalls: number;
   /** One entry per channel the workspace names in `brain.toml`; empty when it names none. */
   readonly deliveries: readonly DeliveryHealth[];
   /** Present when the workspace folder has a git remote. */

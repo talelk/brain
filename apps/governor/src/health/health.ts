@@ -6,6 +6,7 @@ import type { Governor } from "../app";
 import { listRunners } from "../attempts/runners";
 import type { Gov } from "../dispatch";
 import { deliveryHealth } from "../integrations/outbox";
+import { UNKNOWN_CALL } from "../tasks/reconcile";
 import { verify } from "../trust/audit";
 import { readSecret } from "../trust/secrets";
 import { lastPush } from "../workspace/push";
@@ -33,6 +34,10 @@ function proofBytes(gov: Gov, workspaceId: string, now: number): number {
   if (!found || now - found.at >= FRESH_FOR_MS) known.set(workspaceId, (found = { at: now, bytes: (gov.db.prepare(PROOF_BYTES).get(workspaceId) as { n: number }).n }));
   return found.bytes;
 }
+
+/** The unknown calls of a workspace's tasks that have not ended: those of an ended task are only on its record. */
+const UNSETTLED = `SELECT COUNT(*) AS n FROM tool_calls
+  WHERE task_id IN (SELECT id FROM tasks WHERE workspace_id=? AND state IN ('waiting','ready','running','needs_you')) AND ${UNKNOWN_CALL}`;
 
 /** Asks a model server for its list of models: any answer but a refusal of the key or a server error means it is reachable. */
 async function probe(gov: Gov, workspaceId: string, model: ReturnType<typeof activeManifest>["models"][number]): Promise<ModelHealth> {
@@ -95,6 +100,7 @@ export function registerHealth({ gov, app }: Governor): void {
       // The backup command leaves this file; its time is when the last backup finished.
       backup: { lastAt: existsSync(marker) ? Math.round(statSync(marker).mtimeMs) : null },
       proofBytes: proofBytes(gov, input.workspaceId, now),
+      unknownCalls: (ctx.db.prepare(UNSETTLED).get(input.workspaceId) as { n: number }).n,
       deliveries: deliveryHealth(gov, input.workspaceId),
       ...(manifest.git ? { folderPush: lastPush(gov, input.workspaceId) } : {}),
     };

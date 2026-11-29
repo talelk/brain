@@ -1031,7 +1031,8 @@ still runs ends that run first.
 - Health: `GET /health/ready` answers when the process and its database do. The `health` query reports runners, whether
   each model's server answers (asked at most once a minute), the audit log's verification, and the time of the last
   backup: the modification time of `<data>/backup.marker`, which the backup command leaves; also `proofBytes` (what the
-  workspace's proofs hold, read at most once a minute), the version and, for a
+  workspace's proofs hold, read at most once a minute), `unknownCalls` (the calls of tasks that have not ended whose
+  outcome is unknown; Health shows the count when there are any), the version and, for a
   workspace with `[git]`, the last push of its folder (`folderPush`); and `deliveries`, one entry per channel the workspace
   names, with the events waiting (counted up to 1000), the last error, since when it fails and the next try.
 - Metrics (`health/metrics.ts`): `GET /metrics`, Prometheus text, for a scraper beside the Governor (the demo host's vmagent); it is an

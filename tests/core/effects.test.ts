@@ -296,15 +296,22 @@ describe("a call whose executor is gone", () => {
     lose();
     expect((await task(lost)).toolCalls.map((one) => [one.unknown ?? false, (one.output as { error: string }).error.startsWith("The call was not made")])).toEqual([[true, false], [false, true]]);
     await harness.admin.command("workspace.stopAll", { workspaceId });
+    const unsettled = async (): Promise<number> => (await member.query("health", { workspaceId })).unknownCalls;
+    const before = await unsettled();
     const stopped = await start();
     await call(await claim(), 1, "mail.send", "a");
     await member.command("task.stop", { workspaceId, taskId: stopped });
     expect((await task(stopped)).toolCalls).toMatchObject([{ outcome: "failed", unknown: true }]);
+    // Health counts what is still to be settled: the call of a task that ended is only on its record.
+    expect(await unsettled()).toBe(before);
     const ended = await start();
     const offer = await claim();
     await call(offer, 1, "mail.send", "a");
     await done(offer);
     expect(await task(ended)).toMatchObject({ state: "needs_you", needs: { kind: "reconcile" }, toolCalls: [{ unknown: true }] });
+    expect(await unsettled()).toBe(before + 1);
+    await answer(ended, true);
+    expect(await unsettled()).toBe(before);
   });
 
   it("of an act that was stopped while it ran is unknown; one never started was not made", async () => {

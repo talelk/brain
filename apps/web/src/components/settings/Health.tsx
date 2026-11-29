@@ -121,6 +121,12 @@ export function Health(): JSX.Element {
               { label: t("health.audit"), icon: "lucide-shield-check", value: loaded().audit.problem === null ? t("health.audit.ok") : t("health.audit.problem"), hint: tn("health.audit.events", loaded().audit.events, { n: count(loaded().audit.events) }) },
               { label: t("health.backup"), icon: "lucide-archive", value: loaded().backup.lastAt ? ago(loaded().backup.lastAt ?? 0) : "—", hint: loaded().backup.lastAt ? dateTime(loaded().backup.lastAt ?? 0) : t("health.backup.none") },
             ]} />
+            <Show when={loaded().unknownCalls > 0}>
+              <p class="flex items-start gap-2 rounded-card border border-(--needs-line) bg-sheet px-4 py-3 t-text text-ink" data-testid="unknown-calls">
+                <Icon name="lucide-circle-help" class="mt-0.5 size-4 shrink-0 text-needs-text" />
+                <span>{tn("health.unknownCalls", loaded().unknownCalls, { n: count(loaded().unknownCalls) })} <A class="link" href={`${place.to("/inbox")}?show=answer`}>{t("health.unknownCalls.inbox")}</A></span>
+              </p>
+            </Show>
             <div class="grid items-start gap-6 2xl:grid-cols-2">
               <Section title={t("health.runners")} description={t("health.runners.aside")} headingLevel={2}>
                 <Show when={loaded().runners.length > 0} fallback={<Empty bordered icon="lucide-server-off" title={t("health.runners.none")} description={t("health.runners.none.text")} />}>

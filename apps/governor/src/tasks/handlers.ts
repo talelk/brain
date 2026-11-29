@@ -21,6 +21,7 @@ import { progressOf } from "./progress";
 import { direct, pauseWork } from "./steer";
 import { megabytes, storageHeld } from "./storage";
 import { taskProof } from "../trust/proof";
+import { UNKNOWN_CALL } from "./reconcile";
 import { ACTIVE_ATTEMPT, agentCapsOf, createFromPlay, doingOf, insertTask, IS_DIRECTION, json, needOf, scopeOf, setState, taskIn, taskOf, TERMINAL, writeOutcome, type AttemptRow, type TaskRow } from "./store";
 import { schemaProblem } from "@brain/contracts/validate";
 
@@ -149,14 +150,12 @@ function raiseStorage(ctx: Ctx, root: TaskRow, raise: Readonly<Record<string, un
 }
 
 type CallRow = { id: string; attempt_id: string; tool: string; effect: ToolCall["effect"]; input_json: string; output_json: string | null; outcome: ToolCall["outcome"]; approval_id: string | null; created_at_ms: number; finished_at_ms: number | null };
-/** A call whose outcome is not known yet: recorded as failed, and marked so. */
-const UNKNOWN = "outcome = 'failed' AND json_extract(output_json, '$.unknown') = 1";
 
 /** The calls of a task and what is under it as a view asks for them: all of them, or only how many and those whose outcome is unknown. */
 function callsOf(gov: Gov, task: TaskRow, view: "summary" | "full"): { calls: ToolCall[]; count: number; unknown: ToolCall[] } {
   const { db } = gov;
   const inTree = `IN (${TREE} SELECT id FROM tree)`;
-  const rows = db.prepare(`SELECT * FROM tool_calls WHERE task_id ${inTree}${view === "summary" ? ` AND ${UNKNOWN}` : ""} ORDER BY rowid`).all(task.id) as CallRow[];
+  const rows = db.prepare(`SELECT * FROM tool_calls WHERE task_id ${inTree}${view === "summary" ? ` AND ${UNKNOWN_CALL}` : ""} ORDER BY rowid`).all(task.id) as CallRow[];
   /** The calls an `act` made again to settle them: their result says how it went. */
   const repeated = new Set((db.prepare(`SELECT json_extract(payload_json, '$.act.reconciles') AS id FROM attempts WHERE task_id ${inTree} AND kind='act' AND json_extract(payload_json, '$.act.how')='repeat'`).all(task.id) as Array<{ id: string }>).map((one) => one.id));
   const { tools } = manifestOf(gov, task.snapshot_digest);

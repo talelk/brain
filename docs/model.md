@@ -271,7 +271,7 @@ ended while it ran; it ran out of time or was killed; its sandbox or server did 
 the request left; or Brain stopped while it carried the call out itself. A call that cannot have
 started did not happen, and is recorded so. While a call is unknown the same call (same tool,
 same input) is not made again, and nothing more of its task runs, is checked or becomes done. Brain
-settles it, one call at a time, in this order:
+settles it, one call at a time; a workspace's Health counts the calls of its unended tasks that are still unknown. The order is:
 
 1. A tool that says `idempotent = true` is called again by Brain with the same input, approval and
    **operation id**, twice at most. Only a repeat that succeeds settles the call: one that fails
