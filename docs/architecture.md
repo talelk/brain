@@ -590,7 +590,7 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   `prepareNextTurnWithContext`, Claude once a reply's tools have answered, the fixture before its next command; one writing
   its answer finishes). ACP agents do not. It states `capabilities.nativeResume`: it names its session
   file (the event `session {file}`, relative to the state folder; again with `compacted` after a compaction) and reopens one
-  given as `resume {sessionFile, calls, note, subtractUsage}`. Pi and the fixture can; Claude, OpenCode and Codex cannot,
+  given as `resume {sessionFile, calls, note, used?}`. Pi and the fixture can; Claude, OpenCode and Codex cannot,
   and go on from the handoff. A fixture standing in for an engine has that engine's capabilities. Pi opens the saved file
   with `SessionManager.open` on this run's folders, answers each tool call the conversation holds without a result (from
   `calls`; one with no record is an interrupted command to check, or a call that never reached Brain), and prompts with the
@@ -598,8 +598,9 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   shared notes, the answers and the handoff. A session that cannot
   be opened or holds no conversation starts a new one from the whole task, and says so (a compacted session reopens as its
   summary and the turns Pi kept; a compaction that failed is not reported as one). Pi's totals count the whole
-  conversation, so the same attempt reports its total, and another attempt (`subtractUsage`) subtracts what the session
-  held when it was opened. The fixture's session file lists the commands it finished, and it runs none of them again.
+  conversation, so a resumed session counts on from `used` (what the same attempt had used by its save point; nothing for
+  another attempt) and leaves out whatever else the file holds. The empty reply Pi writes where a session was ended to
+  yield is no turn. The fixture's session file lists the commands it finished, and it runs none of them again.
 - **Workspace tools** with `run.sh`: the runner fetches the files by digest, validates
   the input against the schema, and runs the script in a tool sandbox with the task's
   working copy mounted read-only at `/work`, the attempt's `/out` writable (a tool that builds a deliverable saves it there), the declared hosts on the egress proxy and

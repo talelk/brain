@@ -10,8 +10,8 @@ import { gateway, textOf } from "./model-gateway";
 import { runnerWorld } from "./world";
 
 /**
- * Native resume inside a real engine sandbox: real Pi in a container of the engine image, with the launcher's own container shape and a
- * scripted model gateway. It needs Docker and the image, so it runs only when the image is named:
+ * Native resume and yields inside a real engine sandbox: real Pi in a container of the engine image, with the launcher's own container
+ * shape and a scripted model gateway. It needs Docker and the image, so it runs only when the image is named:
  *
  *   docker build -f deploy/engine-sandbox.Dockerfile -t brain-sandbox-engine-test .
  *   BRAIN_TEST_ENGINE_IMAGE=brain-sandbox-engine-test pnpm exec vitest run tests/runner/engine-container.test.ts
@@ -53,16 +53,16 @@ function containers(attemptsRoot: () => string): Launcher & { names: string[] } 
   return launcher;
 }
 
-async function sandboxedRunner() {
+async function sandboxedRunner(drainMs = 5000) {
   let root = "";
   const launcher = containers(() => root);
-  const world = await runnerWorld({ engines: ["pi"], launcher, unsandboxedForTests: false, attemptTimeoutMs: 120_000 });
+  const world = await runnerWorld({ engines: ["pi"], launcher, unsandboxedForTests: false, attemptTimeoutMs: 120_000, drainMs });
   root = join(world.stateDir, "attempts");
   return { ...world, launcher };
 }
 
-describe.skipIf(!IMAGE)("a Pi attempt that is lost in an engine sandbox", () => {
-  it("reopens its session in another container on another runner, with the same files, and runs no command again", { timeout: 180_000 }, async () => {
+describe.skipIf(!IMAGE)("a Pi attempt in an engine sandbox", () => {
+  it("that is lost reopens its session in another container on another runner, with the same files, and runs no command again", { timeout: 180_000 }, async () => {
     const origin = bareRepository({ "a.txt": "a\n" });
     const projects = [{ name: "app", repo: origin.repo, branch: "main", access: "write" as const, network: [] }];
     const model = (gatewayUrl: string) => ({ gatewayUrl, routes: [{ provider: "openai-compatible" as const, route: "main", contextTokens: 200_000, compactAt: 0.7 }] });
@@ -106,5 +106,50 @@ describe.skipIf(!IMAGE)("a Pi attempt that is lost in an engine sandbox", () => 
 
     expect(execFileSync("docker", ["ps", "-aq", "--filter", `name=brain-test-${process.pid}-`], { encoding: "utf8" })).toBe("");
     expect([...lost.launcher.names, ...next.launcher.names]).toHaveLength(2);
+  });
+
+  it("is asked over the sandbox channel to yield when its runner stops, ends at its next turn boundary and goes on in another container", { timeout: 180_000 }, async () => {
+    const origin = bareRepository({ "a.txt": "a\n" });
+    const projects = [{ name: "app", repo: origin.repo, branch: "main", access: "write" as const, network: [] }];
+    const model = (gatewayUrl: string) => ({ gatewayUrl, routes: [{ provider: "openai-compatible" as const, route: "main", contextTokens: 200_000, compactAt: 0.7 }] });
+    const steps = Array.from({ length: 20 }, (_unused, index) => ({ tool: "bash", args: { command: `echo step-${index} >> app/log.txt && sleep 1` } }));
+    const first = await gateway([...steps, { text: "never" }]);
+    // A drain time far longer than the script: only the frame that asks the engine can end the session before its answer.
+    const stopping = await sandboxedRunner(120_000);
+    const offer = stopping.gov.offer({ agent: { engines: ["pi"], native: "all" }, projects, model: model(first.baseUrl), task: { goal: "Keep a log." } });
+    const drain = new AbortController();
+    const running = stopping.runner.run(drain.signal);
+    await expect.poll(() => stopping.gov.eventsOf(offer.attemptId, "native.result").length, { timeout: 60_000 }).toBeGreaterThan(0);
+    drain.abort();
+    await running;
+    const done = stopping.gov.completions.get(offer.attemptId)!;
+    expect(done).toMatchObject({ outcome: "held", yield: { reason: "drain" } });
+    expect(done.failure).toBeUndefined();
+    // The turn that ran was finished, its command with it, and the model was not asked again.
+    const ran = stopping.gov.eventsOf(offer.attemptId, "native.result");
+    expect(ran.length).toBeLessThan(steps.length);
+    expect(ran.every((event) => event.ok)).toBe(true);
+    expect(first.seen).toHaveLength(ran.length);
+    expect(done.usage.turns).toBe(ran.length);
+    const point = stopping.gov.eventsOf(offer.attemptId, "savepoint").at(-1)!;
+    expect(point).toMatchObject({ engine: "pi" });
+
+    const second = await gateway([{ tool: "bash", args: { command: "cat app/log.txt" } }, { text: "Finished." }]);
+    const next = await sandboxedRunner();
+    for (const [digest, bytes] of stopping.gov.blobs) next.gov.blobs.set(digest, bytes);
+    const again = next.gov.offer({
+      agent: { engines: ["pi"], native: "all" }, projects, model: model(second.baseUrl), task: { goal: "Keep a log." },
+      inheritedStates: [{ attemptId: offer.attemptId, commits: point.stateCommits }], store: offer.store!,
+      resume: { from: offer.attemptId, seq: 1, at: 0, engine: "pi", engineVersion: point.engineVersion!, session: point.session!, outputs: point.outputs!, usage: point.usage, handoff: "a log was kept", calls: [] },
+    });
+    await next.runner.runOnce();
+    expect(next.gov.completions.get(again.attemptId)).toMatchObject({ outcome: "succeeded", result: "Finished." });
+    expect(next.gov.eventsOf(again.attemptId, "status").map((event) => event.detail)).toContainEqual(expect.stringMatching(/the pi session is reopened$/u) as string);
+    // Every turn of the first run, each call with its result, and nothing of a reply that was cut off.
+    expect(second.seen[0]!.messages.map((message) => message.role).slice(1)).toEqual(["user", ...ran.flatMap(() => ["assistant", "tool"]), "user"]);
+    // Each command of the first run ran once.
+    expect(next.gov.eventsOf(again.attemptId, "native.result").map((event) => event.output)).toEqual([ran.map((_event, index) => `step-${index}\n`).join("")]);
+
+    expect(execFileSync("docker", ["ps", "-aq", "--filter", `name=brain-test-${process.pid}-`], { encoding: "utf8" })).toBe("");
   });
 });

@@ -53,8 +53,11 @@ export interface EngineResume {
   readonly calls: readonly ResumeCall[];
   /** What the reopened session is told: that it was interrupted and what has happened since. */
   readonly note: string;
-  /** True for an attempt other than the session's own: what the session had used before is not this attempt's use. */
-  readonly subtractUsage: boolean;
+  /**
+   * What this attempt had used by the save point it is offered again with: its totals count on from that. Absent for another attempt, which
+   * starts from nothing. Whatever else the session holds is not this attempt's use.
+   */
+  readonly used?: EngineUsage;
 }
 
 /** What an engine can do beyond a session. */

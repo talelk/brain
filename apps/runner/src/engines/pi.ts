@@ -6,7 +6,7 @@ import { engineFailureDetail, QUOTA_TEXT } from "./failure-detail";
 import { holdsCompleteObject } from "./json-reply";
 import { finalTurnNotice, overAllowanceReason, wrapUpReason } from "./limits";
 import { installedVersion } from "./package-version";
-import type { EngineAdapter, EngineEvent, EngineSessionSpec, NativeToolNames } from "./port";
+import type { EngineAdapter, EngineEvent, EngineSessionSpec, EngineUsage, NativeToolNames } from "./port";
 import { answerFor, boundedToolText, engineToolDescription, ToolRequests } from "./tool-calls";
 
 const PACKAGE = "@earendil-works/pi-coding-agent";
@@ -99,9 +99,11 @@ export class PiEngine implements EngineAdapter {
   /** Asked to end before the model is next called, and whether it did. */
   private yielding = false;
   private yielded = false;
+  /** The empty replies Pi writes where a session was ended to yield: the model was not asked, so they are no turns. */
+  private unasked = 0;
   /** Whether the session that is open is a reopened one, which is told what happened rather than given its task again. */
   private reopened = false;
-  /** What a reopened session had used before this attempt, when that is not this attempt's use. */
+  /** What a resumed session counts that is not this attempt's use; less than nothing where a new session goes on from what the attempt had used. */
   private base = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, microUsd: 0, turns: 0, total: 0 };
   private session: PiSession | null = null;
   private stream = new EngineEventStream();
@@ -213,9 +215,10 @@ export class PiEngine implements EngineAdapter {
     if (event.type === "tool_execution_start" && native) this.push({ kind: "native.call", callId: event.toolCallId ?? "", name: event.toolName!, input: (event.args ?? {}) as JsonValue });
     if (event.type === "tool_execution_end" && native) this.push({ kind: "native.result", callId: event.toolCallId ?? "", ok: event.isError !== true, output: boundedToolText(resultText(event.result)) });
     if (event.type !== "message_end" || event.message?.role !== "assistant") return;
+    if (this.yielded) { this.unasked += 1; return; }
     const message = event.message;
     // The first cause stands: an attempt stopped for its allowance ends with an "aborted" message that must not hide that reason.
-    if (!this.keepAnswer && !this.yielded && (message.stopReason === "error" || message.stopReason === "aborted")) this.failure ??= { reason: "error", detail: message.errorMessage ?? `Pi stopped: ${message.stopReason}` };
+    if (!this.keepAnswer && (message.stopReason === "error" || message.stopReason === "aborted")) this.failure ??= { reason: "error", detail: message.errorMessage ?? `Pi stopped: ${message.stopReason}` };
     // The answer is the last message the model wrote: what it said while it was still calling tools is narration.
     const text = (message.content ?? []).filter((part) => part.type === "text").map((part) => part.text ?? "").join("");
     const narration = (message.content ?? []).some((part) => part.type === "toolCall");
@@ -226,13 +229,20 @@ export class PiEngine implements EngineAdapter {
   }
 
   /**
-   * The session's totals from the vendor session, which count every reply the conversation holds; for an attempt that goes on in another's
-   * session, less what it held when it was reopened. Money is 0: the gateway prices the calls, the runner does not know the prices.
+   * What the attempt has used: the vendor session's totals, which count every reply the conversation holds, less what a resumed one holds that
+   * the attempt did not use. Money is 0: the gateway prices the calls, the runner does not know the prices.
    */
   private usage() {
     const stats = this.session?.getSessionStats();
-    const all = { inputTokens: stats?.tokens.input ?? 0, outputTokens: stats?.tokens.output ?? 0, cachedInputTokens: stats?.tokens.cacheRead ?? 0, microUsd: Math.ceil((stats?.cost ?? 0) * 1_000_000), turns: stats?.assistantMessages ?? 0, total: stats?.tokens.total ?? 0 };
+    const all = { inputTokens: stats?.tokens.input ?? 0, outputTokens: stats?.tokens.output ?? 0, cachedInputTokens: stats?.tokens.cacheRead ?? 0, microUsd: Math.ceil((stats?.cost ?? 0) * 1_000_000), turns: (stats?.assistantMessages ?? 0) - this.unasked, total: stats?.tokens.total ?? 0 };
     return Object.fromEntries(Object.entries(all).map(([name, value]) => [name, Math.max(0, value - this.base[name as keyof typeof all])])) as typeof all;
+  }
+
+  /** Counts a resumed session on from `used`, what the attempt had used already: nothing, for a session another attempt wrote. */
+  private countFrom(used: EngineUsage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, microUsd: 0, turns: 0 }): void {
+    const held = this.usage();
+    const total = used.inputTokens + used.outputTokens + used.cachedInputTokens;
+    this.base = { inputTokens: held.inputTokens - used.inputTokens, outputTokens: held.outputTokens - used.outputTokens, cachedInputTokens: held.cachedInputTokens - used.cachedInputTokens, microUsd: held.microUsd - used.microUsd, turns: held.turns - used.turns, total: held.total - total };
   }
 
   private reportUsage(): void {
@@ -302,7 +312,7 @@ export class PiEngine implements EngineAdapter {
   private async complete(spec: EngineSessionSpec, stream: EngineEventStream): Promise<void> {
     try {
       this.session = await this.openSession(spec);
-      if (this.reopened && spec.resume?.subtractUsage === true) this.base = this.usage();
+      if (spec.resume) this.countFrom(spec.resume.used);
       // What a reopened conversation holds already is no turn of this run: the first look at the limits counts on from it.
       this.tokensAtLastCheck = this.usage().total;
       // The instructions are the session's system prompt already; sending them again as the first message would send them every turn.
@@ -333,6 +343,7 @@ export class PiEngine implements EngineAdapter {
     this.reopened = false;
     this.yielding = false;
     this.yielded = false;
+    this.unasked = 0;
     this.base = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, microUsd: 0, turns: 0, total: 0 };
     this.stream = new EngineEventStream();
     signal.addEventListener("abort", () => { void this.cancel(); }, { once: true });

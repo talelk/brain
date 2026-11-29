@@ -203,9 +203,9 @@ export class FixtureEngine implements EngineAdapter {
       let saved: ReturnType<typeof savedSession> | undefined;
       if (spec.resume) {
         saved = savedSession(sessionFile);
-        const used = [...saved.done.values()].at(-1)?.usage;
-        // An attempt that goes on in its own session counts what the session had used; another attempt starts from nothing.
-        if (used && !spec.resume.subtractUsage) { usage.inputTokens += used.inputTokens; usage.outputTokens += used.outputTokens; usage.cachedInputTokens += used.cachedInputTokens; usage.microUsd += used.microUsd; usage.turns += used.turns; }
+        const { used } = spec.resume;
+        // An attempt that goes on in its own session counts on from what it had used; another attempt starts from nothing.
+        if (used) { usage.inputTokens += used.inputTokens; usage.outputTokens += used.outputTokens; usage.cachedInputTokens += used.cachedInputTokens; usage.microUsd += used.microUsd; usage.turns += used.turns; }
       } else {
         mkdirSync(dirname(sessionFile), { recursive: true });
         writeFileSync(sessionFile, `${JSON.stringify({ type: "session", engine: "fixture", version: 1 })}\n`);

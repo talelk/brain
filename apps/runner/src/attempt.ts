@@ -266,7 +266,7 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
       const places = { ...(seesFiles ? { work: paths.work } : {}), ...(workspace ? { workspace } : {}), ...(seesFiles && offer.skills.length > 0 ? { skills: `${paths.work}/.workspace/skills` } : {}), out: paths.out };
       const setupFailed = setupNotes.length > 0 ? `\n\n# Setup did not finish\n${setupNotes.join("\n")}\nDependencies may be missing; run what you need yourself, or say so in your result if you cannot.` : "";
       const resumed: EngineResume | undefined = reopened && offer.resume && restored
-        ? { sessionFile: `${paths.state}/${reopened.file}`, calls: offer.resume.calls, note: resumeNote(offer, places, restored) + setupFailed, subtractUsage: offer.resume.from !== attemptId } : undefined;
+        ? { sessionFile: `${paths.state}/${reopened.file}`, calls: offer.resume.calls, note: resumeNote(offer, places, restored) + setupFailed, ...(offer.resume.from === attemptId ? { used: offer.resume.usage } : {}) } : undefined;
       const spec: EngineSessionSpec = {
         attemptId, instructions: prompt + toolNameNote(offered), model, native: offer.agent.native, outDir: paths.out, stateDir: paths.state, ...(commandEnv ? { commandEnv } : {}), ...(resumed ? { resume: resumed } : {}),
         task: composeTask(offer, places, reviewed, reviewedFiles, restored) + setupFailed,
@@ -284,7 +284,7 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
         yields, seal: async () => { await save?.seal(); }, unfinished: () => tools.waitingForPerson || tools.subtasks,
         ...(save ? { slice: { progressed: async () => succeeded > 0 || await changed() } } : {}),
         onSession: (file, compacted) => save?.session(file, compacted), onTurn: (used) => save?.turn(used),
-        // A reopened session counts what it had used; a new session of the same attempt is told it, so that the attempt's total stands.
+        // A reopened session was told what the attempt had used; a new session of the same attempt is told it here, so that its total stands.
         ...(offer.resume?.from === attemptId && !resumed ? { usedBefore: offer.resume.usage } : {}),
       }, answerFormat(offer));
       usage = { ...session.usage };

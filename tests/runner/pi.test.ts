@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { NativeLevel, ResumeCall } from "@brain/contracts";
 import { describe, expect, it } from "vitest";
 import { PiEngine } from "../../apps/runner/src/engines/pi";
-import type { EngineEvent, EngineSessionSpec } from "../../apps/runner/src/engines/port";
+import type { EngineEvent, EngineSessionSpec, EngineUsage } from "../../apps/runner/src/engines/port";
 import { bareRepository, tempDir } from "./git-repo";
 import { gateway, type Seen, servers, type Step, textOf } from "./model-gateway";
 import { runnerWorld } from "./world";
@@ -120,7 +120,7 @@ describe("a Pi session that is reopened", () => {
     return { saved, workDir };
   }
 
-  async function reopen(saved: string, workDir: string, calls: ResumeCall[], subtractUsage: boolean) {
+  async function reopen(saved: string, workDir: string, calls: ResumeCall[], used?: EngineUsage) {
     const { baseUrl, seen } = await gateway([{ text: "Done after the interruption." }]);
     const stateDir = tempDir("pi-other");
     mkdirSync(join(stateDir, "pi", "sessions"), { recursive: true });
@@ -129,13 +129,15 @@ describe("a Pi session that is reopened", () => {
     const engine = new PiEngine();
     const signal = new AbortController().signal;
     const events: EngineEvent[] = [];
-    await engine.start(spec(baseUrl, stateDir, workDir, { sessionFile, calls, note: "You were interrupted. Go on.", subtractUsage }), signal);
+    await engine.start(spec(baseUrl, stateDir, workDir, { sessionFile, calls, note: "You were interrupted. Go on.", ...(used ? { used } : {}) }), signal);
     for await (const event of engine.events(signal)) events.push(event);
     await engine.dispose();
     return { seen, events, sessionFile };
   }
 
   const callsNote = (event: EngineEvent): boolean => event.kind === "tool.request";
+  /** What an attempt had used by its save point: so many replies of the gateway above. */
+  const replies = (turns: number): EngineUsage => ({ inputTokens: 100 * turns, outputTokens: 20 * turns, cachedInputTokens: 0, microUsd: 0, turns });
   const written: Step[] = [{ tool: "bash", args: { command: "echo made > made.txt" } }, { tool: "task_note", args: { text: "made it" } }];
 
   it("goes on in the same conversation, answers the unfinished call from the record and runs no command again", async () => {
@@ -143,7 +145,7 @@ describe("a Pi session that is reopened", () => {
     const lost = await cutOff(written, (event) => { if (event.kind === "tool.request") engineCallId = event.engineCallId ?? ""; return callsNote(event); });
     expect(engineCallId).toBe("call_2");
     writeFileSync(join(lost.workDir, "made.txt"), "untouched");
-    const again = await reopen(lost.saved, lost.workDir, [{ engineCallId, tool: "task.note", input: { text: "made it" }, state: "unknown", output: null }], false);
+    const again = await reopen(lost.saved, lost.workDir, [{ engineCallId, tool: "task.note", input: { text: "made it" }, state: "unknown", output: null }], replies(2));
     expect(again.seen).toHaveLength(1);
     const messages = again.seen[0]!.messages;
     expect(messages.map((message) => message.role)).toEqual(["developer", "user", "assistant", "tool", "assistant", "tool", "user"]);
@@ -151,7 +153,7 @@ describe("a Pi session that is reopened", () => {
     expect(textOf(messages[5])).toContain("The outcome of this call is unknown: it was started, and whether it happened is not known. Do not call it again until that is resolved");
     expect(textOf(messages[6])).toBe("You were interrupted. Go on.");
     expect(readFileSync(join(lost.workDir, "made.txt"), "utf8")).toBe("untouched");
-    // The same attempt counts what its session had used, and the session goes on in the file it was given.
+    // The same attempt counts on from what it had used by its save point, and the session goes on in the file it was given.
     expect(again.events.filter((event) => event.kind === "usage").at(-1)).toMatchObject({ inputTokens: 300, outputTokens: 60, turns: 3 });
     expect(again.events.find((event) => event.kind === "session")).toEqual({ kind: "session", file: "pi/sessions/resume.jsonl" });
     expect(readFileSync(again.sessionFile, "utf8")).toContain("Done after the interruption.");
@@ -160,23 +162,29 @@ describe("a Pi session that is reopened", () => {
 
   it("tells the model what the record says of a finished call, and that a command of its own may have run", async () => {
     const finished = await cutOff(written, callsNote);
-    const answered = await reopen(finished.saved, finished.workDir, [{ engineCallId: "call_2", tool: "task.note", input: {}, state: "succeeded", output: { id: "note-7" } }], true);
+    const answered = await reopen(finished.saved, finished.workDir, [{ engineCallId: "call_2", tool: "task.note", input: {}, state: "succeeded", output: { id: "note-7" } }]);
     expect(textOf(answered.seen[0]!.messages[5])).toBe('{"id":"note-7"}');
     // Another attempt that goes on in this session starts its own count.
     expect(answered.events.filter((event) => event.kind === "usage").at(-1)).toMatchObject({ inputTokens: 100, outputTokens: 20, turns: 1 });
 
+    // The same attempt, in a session whose first reply another attempt made: that one is not counted again.
+    const continued = await reopen(finished.saved, finished.workDir, [], replies(1));
+    expect(continued.events.filter((event) => event.kind === "usage").at(-1)).toMatchObject({ inputTokens: 200, outputTokens: 40, turns: 2 });
+
     const running = await cutOff([{ tool: "bash", args: { command: "sleep 5" } }], (event) => event.kind === "native.call");
-    const interrupted = await reopen(running.saved, running.workDir, [], false);
+    const interrupted = await reopen(running.saved, running.workDir, [], replies(1));
     expect(textOf(interrupted.seen[0]!.messages[3])).toBe("Interrupted: whether this finished is not known. Check its effect before repeating it.");
   });
 
   it("starts a new session from the whole task, and says so, when the saved one holds no conversation", async () => {
     const header = `${JSON.stringify({ type: "session", version: 3, id: "x", timestamp: new Date().toISOString(), cwd: "/work" })}\n`;
-    const fresh = await reopen(header, tempDir("pi-work"), [], false);
+    const fresh = await reopen(header, tempDir("pi-work"), [], replies(2));
     expect(fresh.events.some((event) => event.kind === "text" && event.channel === "diagnostic" && event.text.includes("could not be reopened"))).toBe(true);
     expect(fresh.seen[0]!.messages.map((message) => message.role)).toEqual(["developer", "user"]);
     expect(textOf(fresh.seen[0]!.messages[1])).toBe("Do the scripted work.");
     expect(fresh.events.find((event) => event.kind === "session")).not.toEqual({ kind: "session", file: "pi/sessions/resume.jsonl" });
+    // The new session of the same attempt counts on from what the attempt had used.
+    expect(fresh.events.filter((event) => event.kind === "usage").at(-1)).toMatchObject({ inputTokens: 300, turns: 3 });
   });
 });
 
@@ -387,7 +395,8 @@ describe("a Pi attempt that yields", () => {
     await engine.dispose();
     expect(events.at(-1)).toEqual({ kind: "stopped", reason: "yielded" });
     expect(seen).toHaveLength(1);
-    expect(events.filter((event) => event.kind === "usage").at(-1)).toMatchObject({ inputTokens: 100, turns: expect.any(Number) as number });
+    // One reply was asked for and one is counted: where the session ends is no reply of the model.
+    expect(events.filter((event) => event.kind === "usage").at(-1)).toMatchObject({ inputTokens: 100, turns: 1 });
     // The answered call is in the session: the session that goes on sends it and does not make it again.
     const file = (events.find((event) => event.kind === "session") as { file: string }).file;
     const after = await gateway([{ text: "Done." }]);
@@ -397,7 +406,7 @@ describe("a Pi attempt that yields", () => {
     writeFileSync(join(stateDir, "pi", "sessions", "resume.jsonl"), readFileSync(join(dir, file)));
     await next.start({
       attemptId: "a2", instructions: "You are a test agent.", task: "Do the scripted work.", model: { baseUrl: after.baseUrl, token: "attempt-token", name: "main" }, native: "none", outDir: stateDir, stateDir,
-      tools: [], limits: { timeoutMs: 60_000, maxTokens: 100_000, maxMicroUsd: 0, maxTurns: 20 }, resume: { sessionFile: join(stateDir, "pi", "sessions", "resume.jsonl"), calls: [], note: "Go on.", subtractUsage: true },
+      tools: [], limits: { timeoutMs: 60_000, maxTokens: 100_000, maxMicroUsd: 0, maxTurns: 20 }, resume: { sessionFile: join(stateDir, "pi", "sessions", "resume.jsonl"), calls: [], note: "Go on." },
     }, signal);
     const more: EngineEvent[] = [];
     for await (const event of next.events(signal)) more.push(event);
