@@ -173,7 +173,11 @@ export class PiEngine implements EngineAdapter {
     this.requests = requests;
     const customTools = requests.entries().map(([name, tool]) => ({
       name, label: tool.name, description: engineToolDescription(tool), parameters: tool.inputSchema,
-      execute: async (toolCallId: string, params: unknown) => ({ content: [{ type: "text", text: await requests.execute(name, params as JsonValue, toolCallId) }] }),
+      execute: async (toolCallId: string, params: unknown) => {
+        // A call may end the session (it waits for a person): the reply that made it is reported first.
+        this.reportUsage();
+        return { content: [{ type: "text", text: await requests.execute(name, params as JsonValue, toolCallId) }] };
+      },
     }));
     const resourceLoader = new DefaultResourceLoader({ cwd, agentDir, noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true, systemPrompt: spec.instructions });
     await resourceLoader.reload();

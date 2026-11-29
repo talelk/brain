@@ -71,11 +71,19 @@ export class ClaudeEngine implements EngineAdapter {
     let output = "";
     // What each reply used, by its id: a session ended before its result message still reports what it spent.
     const replies = new Map<string, NonNullable<SdkMessage["usage"]>>();
+    const spent = (): void => {
+      const sum = (field: keyof NonNullable<SdkMessage["usage"]>): number => [...replies.values()].reduce((total, usage) => total + (usage[field] ?? 0), 0);
+      push({ kind: "usage", inputTokens: sum("input_tokens") + sum("cache_creation_input_tokens"), outputTokens: sum("output_tokens"), cachedInputTokens: sum("cache_read_input_tokens"), microUsd: 0, turns });
+    };
     try {
       const { query, tool, createSdkMcpServer } = (await import(PACKAGE)) as typeof import("@anthropic-ai/claude-agent-sdk");
       const requests = new ToolRequests(spec.tools, push, { ...(spec.limits.maxTurns > 0 ? { maxCalls: spec.limits.maxTurns } : {}) });
       this.requests = requests;
-      const tools = requests.entries().map(([name, entry]) => tool(name, engineToolDescription(entry), shapeOf(entry.inputSchema as Record<string, JsonValue>), async (args) => ({ content: [{ type: "text" as const, text: await requests.execute(name, args as JsonValue) }] })));
+      const tools = requests.entries().map(([name, entry]) => tool(name, engineToolDescription(entry), shapeOf(entry.inputSchema as Record<string, JsonValue>), async (args) => {
+        // A call may end the session (it waits for a person): the replies up to it are reported first.
+        spent();
+        return { content: [{ type: "text" as const, text: await requests.execute(name, args as JsonValue) }] };
+      }));
       const mcpServer = tools.length ? createSdkMcpServer({ name: "brain", version: "1", tools }) : undefined;
       const native = CLAUDE_NATIVE[spec.native];
       const calls = new Set<string>();
@@ -115,8 +123,7 @@ export class ClaudeEngine implements EngineAdapter {
           for (const block of blocks) if (block.type === "tool_result" && block.tool_use_id && calls.delete(block.tool_use_id)) push({ kind: "native.result", callId: block.tool_use_id, ok: block.is_error !== true, output: boundedToolText(blockText(block.content)) });
           // The tools of a reply have answered: the turn boundary, where a session asked to yield ends.
           if (this.yielding && calls.size === 0) {
-            const sum = (field: keyof NonNullable<SdkMessage["usage"]>): number => [...replies.values()].reduce((total, usage) => total + (usage[field] ?? 0), 0);
-            push({ kind: "usage", inputTokens: sum("input_tokens") + sum("cache_creation_input_tokens"), outputTokens: sum("output_tokens"), cachedInputTokens: sum("cache_read_input_tokens"), microUsd: 0, turns });
+            spent();
             push({ kind: "stopped", reason: "yielded" });
             abort.abort();
             return;

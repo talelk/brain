@@ -353,7 +353,8 @@ describe("a Pi attempt that yields", () => {
     const tool = world.gov.tool("deploy.restart", { runs: "brain", effect: "privileged", inputSchema: { type: "object", properties: { container: { type: "string" } } } });
     const offer = world.gov.offer({ agent: { engines: ["pi"] }, tools: [tool], model: model(first.baseUrl) });
     await world.runner.runOnce();
-    expect(world.gov.completions.get(offer.attemptId)).toMatchObject({ outcome: "held", yield: { reason: "approval" } });
+    expect(world.gov.completions.get(offer.attemptId)).toMatchObject({ outcome: "held", yield: { reason: "approval" }, usage: { turns: 1 } });
+    expect(world.gov.completions.get(offer.attemptId)!.usage.outputTokens).toBeGreaterThan(0);
     // The model was asked once: the session ended while the call waited, with no answer of any kind in what was saved.
     expect(first.seen).toHaveLength(1);
     const session = new TextDecoder().decode(world.gov.blobs.get(world.gov.eventsOf(offer.attemptId, "savepoint").at(-1)!.session!.digest));

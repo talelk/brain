@@ -16,6 +16,9 @@ describe("an attempt that waits", () => {
     const done = gov.completions.get(offer.attemptId)!;
     expect(done).toMatchObject({ outcome: "held", yield: { reason: "approval" } });
     expect(done.failure).toBeUndefined();
+    // The reply that made the waiting call was used: it counts, though the session ends before anything answers it.
+    expect(done.usage.turns).toBe(1);
+    expect(done.usage.inputTokens).toBeGreaterThan(0);
     expect(gov.eventsOf(offer.attemptId, "tool.call").map((event) => event.tool)).toEqual(["deploy.restart"]);
     expect(gov.eventsOf(offer.attemptId, "tool.result")).toEqual([]);
     const session = sessionOf(gov, offer.attemptId);

@@ -241,6 +241,8 @@ export class FixtureEngine implements EngineAdapter {
           case "tool": {
             push({ kind: "text", channel: "diagnostic", text: `calling ${first}` });
             keep({ type: "call", index });
+            // A call may end the session (it waits for a person): what was used up to it is reported first.
+            report();
             last = await requests.execute(engineToolName(first), (rest ? JSON.parse(text(rest)) : {}) as JsonValue, engineCallId);
             usage.turns += 1;
             finished();

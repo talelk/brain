@@ -130,6 +130,8 @@ describe("the Claude adapter", () => {
     await engine.dispose();
     expect(events.at(-1)).toEqual({ kind: "stopped", reason: "yielded" });
     expect(events.filter((event) => event.kind === "tool.request")).toHaveLength(1);
+    // The reply that calls a tool is reported before the call, which may end the session.
+    expect(events.slice(0, events.findIndex((event) => event.kind === "tool.request")).filter((event) => event.kind === "usage").at(-1)).toMatchObject({ turns: 1 });
     expect(events.filter((event) => event.kind === "usage").at(-1)).toMatchObject({ turns: 1, inputTokens: expect.any(Number) as number });
   }, 120_000);
 });
