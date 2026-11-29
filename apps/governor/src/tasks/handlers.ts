@@ -238,13 +238,13 @@ export function registerTasks(governor: Governor): void {
     if (!row) throw new BrainError("NOT_FOUND", "Task not found");
     const inTree = `IN (${TREE} SELECT id FROM tree)`;
     const { models } = manifestOf(ctx.gov, row.snapshot_digest);
-    const attempts = (db.prepare(`SELECT a.*, r.name AS runner, u.model, u.input_tokens, u.output_tokens, u.cached_input_tokens, ${COST} AS micro_usd FROM attempts a LEFT JOIN runners r ON r.id = a.runner_id LEFT JOIN usage u ON u.attempt_id = a.id
+    const attempts = (db.prepare(`SELECT a.*, json_extract(a.payload_json, '$.savepoint.at') AS saved_at_ms, r.name AS runner, u.model, u.input_tokens, u.output_tokens, u.cached_input_tokens, ${COST} AS micro_usd FROM attempts a LEFT JOIN runners r ON r.id = a.runner_id LEFT JOIN usage u ON u.attempt_id = a.id
       WHERE a.task_id ${inTree} ORDER BY a.rowid`).all(row.id) as Array<{ id: string; task_id: string; kind: Attempt["kind"]; agent: string; state: Attempt["state"]; round: number; runner: string | null; engine: string | null; model: string | null;
-      result: string | null; failure_json: string | null; input_tokens: number | null; output_tokens: number | null; cached_input_tokens: number | null; micro_usd: number | null; created_at_ms: number; started_at_ms: number | null; finished_at_ms: number | null }>)
+      result: string | null; failure_json: string | null; input_tokens: number | null; output_tokens: number | null; cached_input_tokens: number | null; micro_usd: number | null; created_at_ms: number; started_at_ms: number | null; finished_at_ms: number | null; saved_at_ms: number | null }>)
       .map((a): Attempt => ({
         priced: (a.micro_usd ?? 0) > 0 || (a.input_tokens ?? 0) + (a.output_tokens ?? 0) === 0 || models.some((model) => model.name === a.model && (model.input_usd_per_mtok ?? model.output_usd_per_mtok) !== undefined),
         id: a.id, taskId: a.task_id, kind: a.kind, agent: a.agent, state: a.state, round: a.round, runner: a.runner, engine: a.engine, model: a.model, result: a.result, failure: json<AttemptFailure>(a.failure_json),
-        usage: { microUsd: a.micro_usd ?? 0, inputTokens: a.input_tokens ?? 0, outputTokens: a.output_tokens ?? 0, cachedInputTokens: a.cached_input_tokens ?? 0 }, createdAt: a.created_at_ms, startedAt: a.started_at_ms, finishedAt: a.finished_at_ms,
+        usage: { microUsd: a.micro_usd ?? 0, inputTokens: a.input_tokens ?? 0, outputTokens: a.output_tokens ?? 0, cachedInputTokens: a.cached_input_tokens ?? 0 }, createdAt: a.created_at_ms, startedAt: a.started_at_ms, finishedAt: a.finished_at_ms, savepointAt: a.saved_at_ms,
       }));
     const checks = (db.prepare(`SELECT c.*, u.name FROM checks c LEFT JOIN "user" u ON u.id = c.by_id AND c.by_kind='person' WHERE c.task_id ${inTree} ORDER BY c.id`).all(row.id) as
       Array<{ id: number; task_id: string; round: number; by_kind: "agent" | "person"; by_id: string; name: string | null; pass: number; score: number | null; findings: string; created_at_ms: number }>)
@@ -261,7 +261,7 @@ export function registerTasks(governor: Governor): void {
       attempts, checks, toolCalls,
       approvals: approvalsWhere(db, `a.task_id ${inTree} ORDER BY a.rowid`, row.id),
       notes: db.prepare("SELECT n.id, COALESCE((SELECT task_id FROM attempts WHERE id = n.attempt_id), n.root_id) AS taskId, n.author, n.text, n.created_at_ms AS at FROM notes n WHERE n.root_id=? ORDER BY n.id").all(row.root_id) as Note[],
-      artifacts: db.prepare(`SELECT l.digest, l.name, l.kind, l.media_type AS mediaType, a.bytes, l.attempt_id AS attemptId FROM artifact_links l JOIN artifacts a ON a.digest = l.digest WHERE l.task_id ${inTree} ORDER BY l.id`).all(row.id) as ArtifactLink[],
+      artifacts: db.prepare(`SELECT l.digest, l.name, l.kind, l.media_type AS mediaType, a.bytes, l.attempt_id AS attemptId FROM artifact_links l JOIN artifacts a ON a.digest = l.digest WHERE l.task_id ${inTree} AND l.kind != 'session' ORDER BY l.id`).all(row.id) as ArtifactLink[],
       pullRequests: db.prepare(`SELECT task_id AS taskId, project, branch, url, number, state, created_at_ms AS at FROM pull_requests WHERE task_id ${inTree} ORDER BY id`).all(row.id) as PullRequest[],
       usage: usageWhere(db, `u.task_id ${inTree}`, row.id), version: row.version,
       heal: (db.prepare("SELECT id AS taskId, state FROM tasks WHERE created_by=?").get(`${HEAL}${row.id}`) as { taskId: string; state: Task["state"] } | undefined) ?? null,

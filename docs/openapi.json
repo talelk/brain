@@ -1191,6 +1191,16 @@
                 "type": "number"
               }
             ]
+          },
+          "savepointAt": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "number"
+              }
+            ]
           }
         },
         "required": [
@@ -1206,6 +1216,7 @@
           "result",
           "round",
           "runner",
+          "savepointAt",
           "startedAt",
           "state",
           "taskId",
@@ -1353,6 +1364,9 @@
                 "$ref": "#/components/schemas/Effect"
               },
               "input": {},
+              "engineCallId": {
+                "type": "string"
+              },
               "seq": {
                 "type": "number"
               },
@@ -1432,6 +1446,80 @@
               "microUsd",
               "outputTokens",
               "seq"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "savepoint"
+              },
+              "engine": {
+                "type": "string"
+              },
+              "engineVersion": {
+                "type": "string"
+              },
+              "session": {
+                "$ref": "#/components/schemas/BlobRef"
+              },
+              "outputs": {
+                "$ref": "#/components/schemas/BlobRef"
+              },
+              "stateCommits": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "baseCommits": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "usage": {
+                "type": "object",
+                "properties": {
+                  "inputTokens": {
+                    "type": "number"
+                  },
+                  "outputTokens": {
+                    "type": "number"
+                  },
+                  "cachedInputTokens": {
+                    "type": "number"
+                  },
+                  "microUsd": {
+                    "type": "number"
+                  },
+                  "turns": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "cachedInputTokens",
+                  "inputTokens",
+                  "microUsd",
+                  "outputTokens",
+                  "turns"
+                ]
+              },
+              "seq": {
+                "type": "number"
+              },
+              "at": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "at",
+              "baseCommits",
+              "engine",
+              "kind",
+              "seq",
+              "stateCommits",
+              "usage"
             ]
           }
         ]
@@ -1581,6 +1669,21 @@
           "events",
           "head",
           "ok"
+        ]
+      },
+      "BlobRef": {
+        "type": "object",
+        "properties": {
+          "digest": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "bytes",
+          "digest"
         ]
       },
       "Check": {

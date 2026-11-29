@@ -6,6 +6,7 @@ import { repoPath } from "../integrations/github";
 import { attemptOf, json, payloadOf, taskOf, type AttemptRow, type TaskRow, stepOf } from "../tasks/store";
 import { microUsd } from "../trust/usage";
 import { manifestOf } from "../workspace/store";
+import { resumeOf, runStart } from "./savepoint";
 
 /** What a claimed attempt is handed (docs/architecture.md section 6): the JobOffer, built from the task, its snapshot and the record so far. */
 /** The secret that fetches and pushes a project: its own `credential`, or the workspace's `[github]` one when it names none (docs/model.md). */
@@ -206,8 +207,9 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
   });
   const describe = (entries: Record<string, { description?: string; title?: string; tools?: readonly string[]; native?: string }>) => Object.entries(entries).map(([name, entry]) => ({ name, description: entry.description || entry.title || "", ...(entry.tools ? { tools: [...entry.tools] } : {}), ...(entry.native === "all" ? { writes: true } : {}) }));
 
-  const offered = [...review.flatMap((entry) => [...(entry.diff ? [entry.diff.digest] : []), ...entry.files.map((file) => file.digest)])];
-  db.prepare("UPDATE attempts SET payload_json=? WHERE id=?").run(JSON.stringify({ ...payload, offered }), attempt.id);
+  const saved = resumeOf(gov, task, attempt);
+  const offered = [...review.flatMap((entry) => [...(entry.diff ? [entry.diff.digest] : []), ...entry.files.map((file) => file.digest)]), ...(saved?.digests ?? [])];
+  db.prepare("UPDATE attempts SET payload_json=? WHERE id=?").run(JSON.stringify({ ...payload, offered, run: runStart(db, attempt, saved?.resume) }), attempt.id);
   return {
     attemptId: attempt.id, fence: attempt.fence, kind: attempt.kind, workspaceId: attempt.workspace_id, offerExpiresAt: attempt.offer_expires_at_ms ?? 0,
     task: { id: task.id, title: task.title, goal: task.goal, round: task.round, findings: findingsOf(db, task), ...(attempt.kind === "work" && declared ? { outputSchema: fieldSchema(declared, "outputs") } : {}) },
@@ -222,5 +224,6 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
     ...(gov.store && manifest.projects.length > 0 ? { store: { url: gov.store.url, goalId: task.root_id, token: signStoreGrant({ workspaceId: attempt.workspace_id, goalId: task.root_id, attemptId: attempt.id, expiresAt: Math.floor(gov.clock.nowMs() / 1000) + STORE_TOKEN_SECONDS }, gov.store.privateKeyPem) } } : {}),
     model: { gatewayUrl: `${gov.gatewayUrl}/model/v1`, routes: routesOf(gov, attempt.workspace_id, manifest, agent.model) },
     ...(payload.act ? { act: payload.act } : {}),
+    ...(saved ? { resume: saved.resume } : {}),
   };
 }

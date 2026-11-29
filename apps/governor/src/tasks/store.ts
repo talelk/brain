@@ -1,10 +1,11 @@
 import {
-  BrainError, LIMIT_DEFAULTS, type Actor, type AttemptFailure, type AttemptKind, type AttemptState, type Digest, type JsonValue, type SnapshotManifest, type StepSpec, type TaskNeed, type TaskState,
+  BrainError, LIMIT_DEFAULTS, type Actor, type AttemptFailure, type AttemptKind, type AttemptState, type Digest, type JsonValue, type SavePoint, type SnapshotManifest, type StepSpec, type TaskNeed, type TaskState,
 } from "@brain/contracts";
 import { randomBytes } from "node:crypto";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { append } from "../events";
+import { dropLinks } from "../trust/artifacts";
 import { manifestOf } from "../workspace/store";
 import { type AgentCaps, renderGoal, type PlannedTask, type Scope, type StepSettings } from "./decide";
 
@@ -33,7 +34,15 @@ export interface AttemptPayload {
   readonly offered?: readonly Digest[];
   /** The commit of each project the attempt pushed to the git store, as of its last push; empty when its work ended with no change. */
   readonly stateCommits?: Readonly<Record<string, string>>;
+  /** The latest save point of the attempt; its bytes are dropped (`session`, `outputs`) once the task ends. */
+  readonly savepoint?: SavedProgress;
+  /** Where the run that was last offered started: the last event held then, and what had been used by then (`attempts/savepoint.ts`). */
+  readonly run?: { readonly after: number; readonly tokens: number; readonly microUsd: number; readonly meteredTokens: number; readonly meteredMicroUsd: number };
+  /** What the runs whose lease was taken back had used, summed. */
+  readonly lost?: { readonly tokens: number; readonly microUsd: number };
 }
+/** A save point as the Governor keeps it: its number within the attempt, when it was recorded and the last event before it. */
+export type SavedProgress = SavePoint & { readonly seq: number; readonly at: number; readonly lastEvent: number };
 
 export const newId = (prefix: string): string => `${prefix}_${randomBytes(9).toString("base64url").replace(/[-_]/gu, "x")}`;
 /** The UTC day a moment falls on, `YYYY-MM-DD`: the day spend and standing approvals are counted by. */
@@ -123,6 +132,7 @@ export function setState(gov: Gov, task: TaskRow, state: TaskState, change: { re
     state, need ? JSON.stringify(need) : null, change.result ?? null, change.result !== undefined ? 1 : 0, change.output === undefined || change.output === null ? null : JSON.stringify(change.output),
     change.round ?? task.round, change.goal ?? task.goal, now, TERMINAL.includes(state) ? now : null, task.id,
   );
+  if (TERMINAL.includes(state)) dropSessions(gov, task.id);
   if (state !== task.state || (need !== null && JSON.stringify(need) !== task.needs_json)) {
     append(gov.db, {
       type: `task.${state}`, workspaceId: task.workspace_id, subject: `task:${task.id}`,
@@ -131,6 +141,12 @@ export function setState(gov: Gov, task: TaskRow, state: TaskState, change: { re
     });
   }
   return taskOf(gov.db, task.id);
+}
+
+/** A task that ended keeps no engine session and no saved copy of `/out`: only that its attempts had saved, and when. */
+function dropSessions(gov: Gov, taskId: string): void {
+  dropLinks(gov, gov.db.prepare("SELECT id, digest FROM artifact_links WHERE task_id=? AND kind='session'").all(taskId) as Array<{ id: number; digest: Digest }>);
+  gov.db.prepare("UPDATE attempts SET payload_json=json_remove(payload_json, '$.savepoint.session', '$.savepoint.outputs') WHERE task_id=? AND json_type(payload_json, '$.savepoint') IS NOT NULL").run(taskId);
 }
 
 export interface NewAttempt { readonly task: TaskRow; readonly kind: AttemptKind; readonly agent: string; readonly candidate?: number | null; readonly payload?: AttemptPayload; readonly tries?: number; readonly delayMs?: number }

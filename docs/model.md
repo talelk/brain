@@ -544,14 +544,33 @@ shapes, `template-*` memory) lets a new domain be written from the same parts.
 A task is in one of these states: `waiting`, `ready`, `running`, `needs_you` (shown as Needs
 you), `done`, `failed`, `stopped`. A member can try a failed or stopped task again.
 
-**Nothing recorded is lost when something stops.** A runner that stops answering loses its attempt
-after a minute, and the attempt is offered again, to any runner. It goes on from what the task's
-work had last pushed to the git store (before a call with an effect, or at its end), never from the
-project's own commit. The record keeps every run: each run's calls have ids of their own, its
-events follow those of the run before, and no approval or answer of an earlier call is used for a
-later one. While Brain itself restarts, a runner keeps its attempt and sends again what did not
-arrive, for as long as a lease lasts. Stored files are checked each time they are read: content that
-no longer matches its fingerprint is refused.
+**Progress is saved while work runs.** The runner of a task's work takes **save points**: what
+the working copy changed so far, the files in `/out`, and the engine's own session. One is taken
+as turns end (at most once a minute), before and after every call with an effect, after the engine
+compacts its conversation, and once when a session fails or runs out of time; nothing is saved when
+nothing changed. Only the latest save point of an attempt is kept, and the Task page says when
+progress was last saved. A saved session holds no model token and no leased secret, is at most
+16 MiB (a longer one is left out) and is never shown or served to anyone. When a task ends, its
+saved sessions and copies of `/out` are dropped.
+
+**Work goes on from where it was saved.** A runner that stops answering loses its attempt after a
+minute, and the attempt is offered again, to any runner. It gets the same changes and the same
+`/out` back. An engine that can reopen its session (Pi, at the same release) goes on in the same
+conversation: it is told it was interrupted and what happened since, a call that was started and
+whose end is not known is answered as unknown, not to be made again without checking, and what the
+session holds as done is not run again. Any other engine, a new release or a damaged session goes
+on in a new session from a **handoff** Brain writes from the record, without a model: the calls
+whose outcome is unknown, what is still required, the calls made, the files kept, the notes, the
+agent's last words and commands. The attempt says which of the two it did. A retry of failed work
+goes on the same way. A new check round starts a new session, on the work last pushed. Work never
+goes on from a guess: when the git store no longer holds the saved changes, the task fails and says
+so.
+
+The record keeps every run: each run's calls have ids of their own, its events follow those of the
+run before, and no approval or answer of an earlier call is used for a later one. While Brain
+itself restarts, a runner keeps its attempt and sends again what did not arrive, for as long as a
+lease lasts. Stored files are checked each time they are read: content that no longer matches its
+fingerprint is refused.
 
 ## Checkpoints
 
@@ -704,7 +723,8 @@ the form that holds it. It is never shown as a generic failure.
 What a goal produced in bulk is kept for a week after it ended, and then forgotten: its files and diffs, the log of what each attempt did, and the
 work that passed between runners. What stays for good is the record: the goal and its tasks with their results, the checks, the approvals (with the
 digests of what was shown, though not the bytes), the pull requests, and the whole audit chain, which also says what was forgotten and when. A goal
-that has not ended is never touched, however old. A runner keeps copies of snapshots and repositories only as a cache, forgotten after a week.
+that has not ended is never touched, however old. A runner keeps copies of snapshots and repositories only as a cache, forgotten after a week. The engine sessions of a task's save points do not wait the week: they are dropped when
+the task ends.
 
 ## The timeline and Insights
 

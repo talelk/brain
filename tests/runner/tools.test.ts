@@ -13,7 +13,7 @@ const SCHEMA = { type: "object", properties: { container: { type: "string" }, li
 
 describe("tool input validation", () => {
   const tool = { name: "host.logs", inputSchema: SCHEMA } as unknown as OfferTool;
-  const calls = new ToolCalls({ offer: {} as JobOffer, client: {} as never, launcher: undefined, attemptDir: "", emit: () => undefined, syncState: async () => undefined, baseCommits: () => ({}), stateCommits: () => ({}), leaseLost: () => undefined, unsandboxedForTests: false, signal: new AbortController().signal });
+  const calls = new ToolCalls({ offer: {} as JobOffer, client: {} as never, launcher: undefined, attemptDir: "", emit: () => undefined, syncState: async () => undefined, saved: async () => undefined, leased: () => undefined, baseCommits: () => ({}), stateCommits: () => ({}), leaseLost: () => undefined, unsandboxedForTests: false, signal: new AbortController().signal });
 
   it("accepts an input that fits the tool's inputs", () => {
     expect(calls.inputProblem(tool, { container: "web", lines: 100, mode: "fast", tags: ["a"] })).toBeUndefined();
@@ -124,7 +124,7 @@ describe("choosing an engine and naming tools", () => {
     expect(pickEngine(offer(["claude"], "none"), ["claude"], true)).toEqual({ id: "claude", hosting: "sandboxed", route: ANTHROPIC });
     expect(pickEngine(offer(["pi"], "none", [ANTHROPIC]), ["pi"], true)).toBeUndefined();
     // The fixture calls no model, whatever it stands in for.
-    expect(pickEngine(offer(["pi"], "none", [ANTHROPIC]), ["fixture"], false, ["pi"])).toEqual({ id: "fixture", hosting: "fixture", route: ANTHROPIC });
+    expect(pickEngine(offer(["pi"], "none", [ANTHROPIC]), ["fixture"], false, ["pi"])).toEqual({ id: "fixture", standsFor: "pi", hosting: "fixture", route: ANTHROPIC });
   });
 
 
@@ -140,7 +140,7 @@ describe("choosing an engine and naming tools", () => {
   });
 
   it("where the fixture stands in for an engine, an agent written for that engine runs on the fixture, with no model", async () => {
-    expect(pickEngine(offer(["pi", "claude"], "all"), ["fixture"], false, ["pi", "claude"])).toEqual({ id: "fixture", hosting: "fixture", route: OPENAI });
+    expect(pickEngine(offer(["pi", "claude"], "all"), ["fixture"], false, ["pi", "claude"])).toEqual({ id: "fixture", standsFor: "pi", hosting: "fixture", route: OPENAI });
     expect(pickEngine(offer(["opencode"], "none"), ["fixture"], false, ["pi", "claude"])).toBeUndefined();
     const { gov, runner } = await runnerWorld({ fixtureFor: ["pi", "claude"] });
     expect(gov.hellos.at(-1)).toMatchObject({ engines: ["fixture", "pi", "claude"], capabilities: ["bash", "native-tools"] });

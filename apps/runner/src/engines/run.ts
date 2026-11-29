@@ -13,7 +13,11 @@ export interface SessionRequest {
   readonly engine: EngineAdapter;
   readonly spec: EngineSessionSpec;
   /** Carries out a workspace or Brain-run tool call and returns the text the model is shown. */
-  readonly executeTool: (tool: string, input: JsonValue, signal: AbortSignal) => Promise<string>;
+  readonly executeTool: (tool: string, input: JsonValue, signal: AbortSignal, engineCallId?: string) => Promise<string>;
+  /** The session named its file, or compacted its conversation. */
+  readonly onSession?: (file: string, compacted: boolean) => void;
+  /** A turn ended: what the attempt has used by now. */
+  readonly onTurn?: (usage: AttemptUsage & { readonly turns: number }) => void;
   readonly emit: (event: AttemptEventBody) => void;
   /** The attempt's abort signal; its reason is an `AbortCause`. */
   readonly signal: AbortSignal;
@@ -78,13 +82,15 @@ async function runSession(request: SessionRequest): Promise<SessionResult> {
         case "native.call": emit(event); overLimit(); break;
         case "native.result": emit(event); break;
         case "tool.request":
-          await engine.toolResult(event.callId, overLimit() ? JSON.stringify({ refused: true, error: "This attempt's allowance is used up." }) : await request.executeTool(event.tool, event.input, session.signal));
+          await engine.toolResult(event.callId, overLimit() ? JSON.stringify({ refused: true, error: "This attempt's allowance is used up." }) : await request.executeTool(event.tool, event.input, session.signal, event.engineCallId));
           break;
+        case "session": request.onSession?.(event.file, event.compacted === true); break;
         case "usage":
           turnTokens = Math.max(turnTokens, event.inputTokens - totalSeen);
           totalSeen = event.inputTokens;
           usage = { inputTokens: before.inputTokens + event.inputTokens, outputTokens: before.outputTokens + event.outputTokens, cachedInputTokens: before.cachedInputTokens + event.cachedInputTokens, microUsd: before.microUsd + event.microUsd, turns: before.turns + event.turns };
           emit({ kind: "usage", inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, cachedInputTokens: usage.cachedInputTokens, microUsd: usage.microUsd });
+          request.onTurn?.(usage);
           break;
         case "stopped": stopped = event; break;
       }
@@ -152,9 +158,12 @@ export async function runEngine(request: SessionRequest, format?: AnswerFormat):
   const used = first.usage.inputTokens + first.usage.outputTokens + first.usage.cachedInputTokens;
   const allowance = request.spec.limits.maxTokens;
   if (request.signal.aborted || (allowance > 0 && used > allowance * 0.8)) return { ...first, ok: false, failure: wrong(judged.problems) };
+  // The correction is a session of its own, never resumed and never the one saved.
+  const { resume: _resume, ...spec } = request.spec;
+  const { onSession: _onSession, ...rest } = request;
   const second = await runSession({
-    ...request, usedBefore: first.usage,
-    spec: { ...request.spec, task: correctiveTask(first.text, format, judged.problems), tools: [], native: "none" },
+    ...rest, usedBefore: first.usage,
+    spec: { ...spec, task: correctiveTask(first.text, format, judged.problems), tools: [], native: "none" },
   });
   if (!second.ok) return second.failure?.reason === "engine" ? { ...second, text: first.text, failure: wrong(judged.problems) } : { ...second, text: first.text };
   const corrected = problemsOf(second.text, format);

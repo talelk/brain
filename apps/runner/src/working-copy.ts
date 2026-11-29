@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readdirSync, lstatSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, type BigIntStats } from "node:fs";
+import { basename, dirname, join, sep } from "node:path";
 import { mediaTypeOf, type OfferProject, gitAuthorization, isSlug } from "@brain/contracts";
 import { execa } from "execa";
 import { touchMirror } from "./cache";
@@ -77,6 +77,8 @@ export interface WorkingCopy {
   diff(signal?: AbortSignal): Promise<Uint8Array>;
   /** Pushes the state commit of every project whose tree differs from its base commit's to the store, and returns them by project. */
   push(signal?: AbortSignal): Promise<Record<string, string>>;
+  /** What differs from each project's base commit, one `<status> <project>/<path>` line each (`git diff --name-status`). */
+  changed(signal?: AbortSignal): Promise<string[]>;
 }
 
 export interface WorkingCopyRequest {
@@ -147,7 +149,10 @@ async function fetchStates(request: WorkingCopyRequest, project: OfferProject, m
     for (const { state, commit } of wanted) {
       if (!/^[0-9a-f]{40,64}$/u.test(commit)) throw new SetupError(`the state of ${state.label} is not a commit id`);
       const fetched = await git(["-C", mirror, "fetch", "--quiet", "--no-tags", "--", storeRepo(request, project), `+${stateRef(request, commit)}:refs/heads/state-${commit}`], { env, signal });
-      if (!fetched.ok) throw new SetupError(`the state of ${state.label} could not be fetched for project ${project.name} from the git store: ${scrub(fetched.stderr, store.token)}`, true);
+      if (fetched.ok) continue;
+      // The store answered that it has no such state: trying again would not find it, and nothing is built on a guess in its place.
+      if (/couldn't find remote ref|not our ref/iu.test(fetched.stderr)) throw new SetupError(`the git store no longer holds the state of ${state.label} for project ${project.name} (commit ${commit.slice(0, 12)}). The work does not go on from a guessed tree: start the task again.`);
+      throw new SetupError(`the state of ${state.label} could not be fetched for project ${project.name} from the git store: ${scrub(fetched.stderr, store.token)}`, true);
     }
     return wanted.map(({ commit }) => commit);
   });
@@ -234,6 +239,16 @@ export async function prepareWorkingCopy(request: WorkingCopyRequest): Promise<W
       // A diff is for reading: past a size nobody reads, it says so instead of filling the Governor.
       return new Uint8Array(whole.length <= MAX_DIFF_BYTES ? whole : Buffer.from(`The changes are too large to show here (${whole.length} bytes of diff); the state commit holds them.\n`));
     },
+    changed: async (signal) => {
+      const lines: string[] = [];
+      for (const copy of copies) {
+        const { env } = await snapshot(request.attemptDir, copy, signal);
+        const listed = await git(["diff", "--cached", "--no-renames", "--name-status", copy.base], { cwd: copy.dir, env, signal });
+        if (!listed.ok) throw new SetupError(`the changes of project ${copy.name} could not be read: ${listed.stderr.slice(-300)}`, true);
+        lines.push(...listed.text.split("\n").filter(Boolean).map((line) => line.replace("\t", ` ${copy.name}/`)));
+      }
+      return lines;
+    },
     push: async (signal) => {
       const pushed: Record<string, string> = {};
       for (const copy of copies) {
@@ -259,24 +274,66 @@ export async function prepareWorkingCopy(request: WorkingCopyRequest): Promise<W
 const MAX_OUTPUT_FILES = 200;
 const MAX_OUTPUT_BYTES = 32 * 1024 * 1024;
 
+/**
+ * Reads a file of a folder the agent writes, or gives undefined when it is not a plain file inside it. The agent may still be running and
+ * swap any part of the path for a link, so nothing is decided from the path: the file is opened without following a link and without
+ * waiting (a pipe would hang), and what was opened is then asked what it is and where it really lies.
+ */
+export function openedInside<T>(root: string, path: string, read: (descriptor: number, stat: BigIntStats) => T): T | undefined {
+  let descriptor: number;
+  let within: string;
+  try {
+    // The folder itself is the runner's: only its parent is resolved, so a folder replaced by a link leads nowhere.
+    within = join(realpathSync(dirname(root)), basename(root)) + sep;
+    descriptor = openSync(join(root, path), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch { return undefined; }
+  try {
+    const stat = fstatSync(descriptor, { bigint: true });
+    return stat.isFile() && readlinkSync(`/proc/self/fd/${descriptor}`).startsWith(within) ? read(descriptor, stat) : undefined;
+  } finally { closeSync(descriptor); }
+}
+
 export interface OutputFile { readonly name: string; readonly bytes: Uint8Array; readonly mediaType: string }
 
 /**
- * The files the agent left in `out/`, by their path in it. Only plain files are taken: a link could name anything on the runner's host.
- * `skipped` names what was left out (links, files that are too large, files past the count).
+ * The names of the files the agent left in `out/`, by their path in it, in a fixed order: plain files only, at most 200. `skipped` names
+ * what was left out (links, files past the count).
  */
-export function collectOutputs(outDir: string): { files: OutputFile[]; skipped: string[] } {
-  const files: OutputFile[] = [];
+export function listOutputs(outDir: string): { names: string[]; skipped: string[] } {
+  const names: string[] = [];
   const skipped: string[] = [];
-  const walk = (dir: string, prefix: string): void => {
-    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+  const walk = (prefix: string): void => {
+    let entries;
+    try { entries = readdirSync(join(outDir, prefix), { withFileTypes: true }); } catch { return; }
+    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
       const name = prefix ? `${prefix}/${entry.name}` : entry.name;
-      const path = join(dir, entry.name);
-      if (entry.isDirectory()) { walk(path, name); continue; }
-      if (!entry.isFile() || lstatSync(path).size > MAX_OUTPUT_BYTES || files.length >= MAX_OUTPUT_FILES) { skipped.push(name); continue; }
-      files.push({ name, bytes: new Uint8Array(readFileSync(path)), mediaType: mediaTypeOf(entry.name) });
+      if (entry.isDirectory()) walk(name);
+      else if (entry.isFile() && names.length < MAX_OUTPUT_FILES) names.push(name);
+      else skipped.push(name);
     }
   };
-  if (existsSync(outDir)) walk(outDir, "");
+  if (existsSync(outDir)) walk("");
+  return { names, skipped };
+}
+
+/** The bytes of one output, or undefined when it is no plain file inside the folder or is too large. */
+export const readOutput = (outDir: string, name: string): { bytes: Uint8Array; stamp: string } | undefined =>
+  openedInside(outDir, name, (descriptor, stat) => (stat.size > BigInt(MAX_OUTPUT_BYTES) ? undefined : { bytes: new Uint8Array(readFileSync(descriptor)), stamp: stampOf(stat) }));
+/** What changes when a file's content does, without reading it. */
+const stampOf = (stat: BigIntStats): string => `${stat.ino}.${stat.size}.${stat.mtimeNs}.${stat.ctimeNs}`;
+export const outputStamp = (outDir: string, name: string): string | undefined => openedInside(outDir, name, (_descriptor, stat) => stampOf(stat));
+
+/**
+ * The files the agent left in `out/`. Only plain files are taken: a link could name anything on the runner's host. `skipped` names what
+ * was left out (links, files that are too large, files past the count).
+ */
+export function collectOutputs(outDir: string): { files: OutputFile[]; skipped: string[] } {
+  const { names, skipped } = listOutputs(outDir);
+  const files: OutputFile[] = [];
+  for (const name of names) {
+    const read = readOutput(outDir, name);
+    if (read) files.push({ name, bytes: read.bytes, mediaType: mediaTypeOf(basename(name)) });
+    else skipped.push(name);
+  }
   return { files, skipped };
 }

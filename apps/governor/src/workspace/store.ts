@@ -44,8 +44,8 @@ async function loadFolder(gov: Gov, slug: string): Promise<Loaded & { commit: st
 
 /** Stores a valid folder's manifest and the bytes it names; the manifest's digest is the snapshot digest. */
 function storeSnapshot(gov: Gov, loaded: Loaded & { manifest: SnapshotManifest }): Digest {
-  for (const bytes of loaded.blobs.values()) putArtifact(gov, bytes);
-  return putArtifact(gov, canonicalJsonBytes(loaded.manifest as unknown as JsonValue));
+  for (const bytes of loaded.blobs.values()) putArtifact(gov, bytes, true);
+  return putArtifact(gov, canonicalJsonBytes(loaded.manifest as unknown as JsonValue), true);
 }
 
 const queues = new Map<string, Promise<unknown>>();

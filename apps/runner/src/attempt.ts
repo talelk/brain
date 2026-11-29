@@ -1,18 +1,19 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { isAttemptId, resultDigest, sha256Digest, signReceipt, routeOf, speaks } from "@brain/contracts";
+import { isAttemptId, resultDigest, signReceipt, routeOf, speaks } from "@brain/contracts";
 import type { AttemptEventBody, AttemptFailure, AttemptUsage, BlobRef, CompleteRequest, JobOffer, JsonValue, ModelRoute } from "@brain/contracts";
 import { execa } from "execa";
 import type { RunnerConfig } from "./config";
 import { isJsonObject } from "./engines/json-reply";
-import type { EngineAdapter, EngineSessionSpec } from "./engines/port";
+import type { EngineAdapter, EngineResume, EngineSessionSpec } from "./engines/port";
 import { type AbortCause, type AnswerFormat, engineFailure, runEngine } from "./engines/run";
 import { SANDBOX_PATHS, SandboxedEngine } from "./engines/sandboxed";
-import { createEngine, type EngineHosting, engineHosting, nativeToolsAllowed } from "./engines/select";
+import { capabilitiesOf, createEngine, type EngineHosting, engineHosting, nativeToolsAllowed } from "./engines/select";
 import { boundedToolText, toolNameNote } from "./engines/tool-calls";
 import { type GovernorClient, isLeaseLost } from "./governor-client";
 import { EventSpool } from "./spool";
-import { CHECK_SHAPE, composeTask, JUDGE_SHAPE, PLAN_SHAPE, type ReviewPatch, modelCommands } from "./task-text";
+import { CHECK_SHAPE, composeTask, JUDGE_SHAPE, PLAN_SHAPE, type Restored, resumeNote, type ReviewPatch, modelCommands } from "./task-text";
+import { restoreOutputs, restoreSession, SavePoints } from "./savepoint";
 import { ToolCalls } from "./tools/calls";
 import { redacted } from "./tools/script";
 import { placeSkills, placeWorkspaceFiles } from "./workspace-files";
@@ -34,7 +35,6 @@ const LEASE_MARGIN_MS = 5_000;
 /** A check or judge answers in one short JSON object, but a reasoning model may think at length first: its reply gets room for both. */
 const VERDICT_OUTPUT_TOKENS = 32_768;
 const SETUP_TIMEOUT_MS = 20 * 60_000;
-const PATCH_MEDIA_TYPE = "text/x-diff";
 const INLINE_PATCH_CHARS = 20_000;
 const NO_USAGE: AttemptUsage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, microUsd: 0 };
 
@@ -42,11 +42,11 @@ const NO_USAGE: AttemptUsage = { inputTokens: 0, outputTokens: 0, cachedInputTok
  * The first engine of the agent's list that this runner has, that speaks the API of one of the offered models and that can give the agent its native tools. Where the runner's fixture
  * stands in for an engine (`fixtureFor`), an agent that names that engine gets the fixture.
  */
-export function pickEngine(offer: JobOffer, engines: readonly string[], sandboxAvailable: boolean, fixtureFor: readonly string[] = []): { id: string; hosting: EngineHosting; route: ModelRoute | undefined } | undefined {
+export function pickEngine(offer: JobOffer, engines: readonly string[], sandboxAvailable: boolean, fixtureFor: readonly string[] = []): { id: string; standsFor?: string; hosting: EngineHosting; route: ModelRoute | undefined } | undefined {
   for (const named of offer.agent.engines) {
     const id = fixtureFor.includes(named) && engines.includes("fixture") ? "fixture" : named;
     const hosting = engineHosting(id, sandboxAvailable);
-    if (engines.includes(id) && speaks(id, offer.model.routes) && hosting !== "unavailable" && (offer.agent.native === "none" || nativeToolsAllowed(hosting))) return { id, hosting, route: routeOf(id, offer.model.routes) };
+    if (engines.includes(id) && speaks(id, offer.model.routes) && hosting !== "unavailable" && (offer.agent.native === "none" || nativeToolsAllowed(hosting))) return { id, ...(id === named ? {} : { standsFor: named }), hosting, route: routeOf(id, offer.model.routes) };
   }
   return undefined;
 }
@@ -109,8 +109,8 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
   let deadline = performance.now() + (lease.leaseExpiresAt - Date.now()) - LEASE_MARGIN_MS;
   // An attempt offered again numbers its events on from the last one the Governor holds, so none of this run is taken for one of the old.
   const spool = new EventSpool((events) => client.events(attemptId, { fence, events }).catch((error: unknown) => { if (isLeaseLost(error)) { spool.discard(); stop("lease"); } throw error; }), lease.lastSeq);
-  /** The attempt's model token: a command or the model may print it, and it still works while the attempt runs, so it leaves in no event and no result. */
-  const hidden: string[] = [];
+  /** The attempt's model token, its store token and every secret it leased: a command or the model may print one, so it leaves in no event, no result and no saved session. */
+  const hidden: string[] = offer.store ? [offer.store.token] : [];
   const emit = (event: AttemptEventBody): void => spool.push(redacted(event as unknown as JsonValue, hidden) as unknown as AttemptEventBody);
   const renewing = setInterval(() => {
     void client.renew(attemptId, { fence }).then((renewed) => {
@@ -124,6 +124,7 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
   let usage: AttemptUsage = NO_USAGE;
   let copy: WorkingCopy | undefined;
   let engine: EngineAdapter | undefined;
+  let save: SavePoints | undefined;
   let ended: Ended;
   try {
     // A runner that was stopped in the middle of this attempt left its folders behind; what it had done is in the git store and the record.
@@ -131,30 +132,19 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
     mkdirSync(join(attemptDir, "work"), { recursive: true });
     mkdirSync(join(attemptDir, "out"), { recursive: true });
     mkdirSync(join(attemptDir, "state"), { recursive: true });
-    let uploaded: (BlobRef & { readonly at: string }) | undefined;
-    /** The commit of each project the attempt has pushed to the git store so far. */
-    let states: Readonly<Record<string, string>> = {};
-    /** The working copy's diff as an artifact of the attempt, for people to read; uploaded again only when it changed. */
-    const uploadDiff = async (): Promise<BlobRef | undefined> => {
-      if (!copy || offer.kind !== "work") return undefined;
-      const bytes = await copy.diff(abort.signal);
-      const digest = sha256Digest(bytes);
-      if (uploaded?.at !== digest) uploaded = { ...(await client.uploadArtifact(attemptId, { fence, name: "working-copy.patch", kind: "patch", mediaType: PATCH_MEDIA_TYPE }, bytes)), at: digest };
-      return { digest: uploaded.digest, bytes: uploaded.bytes };
-    };
     const tools = new ToolCalls({
       offer, client, launcher: cfg.launcher, attemptDir, emit, signal: abort.signal, unsandboxedForTests: cfg.unsandboxedForTests === true,
-      // Before a call with an effect: what has changed is pushed to the store and its diff uploaded, so the Governor has both for the call.
-      syncState: async () => { await uploadDiff(); if (copy && offer.kind === "work") states = await copy.push(abort.signal); },
-      baseCommits: () => copy?.baseCommits ?? {}, stateCommits: () => states, leaseLost: () => { spool.discard(); stop("lease"); },
+      // Before a call with an effect: a save point, and the diff uploaded, so the Governor has both for the call. After it, another.
+      syncState: async () => { await save?.sync(); }, saved: async () => { await save?.keep(); }, leased: (value) => { hidden.push(value); },
+      baseCommits: () => copy?.baseCommits ?? {}, stateCommits: () => save?.states ?? {}, leaseLost: () => { spool.discard(); stop("lease"); },
       ...(cfg.approval ? { approval: cfg.approval } : {}),
     });
 
     emit({ kind: "status", phase: "setup", detail: offer.projects.length > 0 ? `preparing the working copy of ${offer.projects.map((project) => project.name).join(", ")}` : "preparing the attempt" });
-    const inherited = offer.inheritedStates.map((state, index) => ({ label: `the changes of prerequisite ${index + 1} of ${offer.inheritedStates.length}`, ...state }));
+    const inherited = offer.inheritedStates.map((state, index) => ({ label: state.attemptId === attemptId || state.attemptId === offer.resume?.from ? "the saved work of this task" : `the changes of prerequisite ${index + 1} of ${offer.inheritedStates.length}`, ...state }));
     copy = await prepareWorkingCopy({
       stateDir: cfg.stateDir, workspaceId: offer.workspaceId, attemptDir, projects: offer.projects, inherited, attemptId, store: offer.store, signal: abort.signal,
-      credential: async (project) => (await client.secret(attemptId, { fence, name: project.credential!, use: { project: project.name } })).value,
+      credential: async (project) => { const { value } = await client.secret(attemptId, { fence, name: project.credential!, use: { project: project.name } }); hidden.push(value); return value; },
     });
 
     if (offer.kind === "act") {
@@ -209,11 +199,33 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
         const sandbox = new SandboxedEngine(() => launcher.openEngine({
           engine: picked.id, attemptId, requestId: `engine-${attemptId}-${fence}`, cpuMillicores: cfg.sandbox.cpuMillicores, memoryMb: cfg.sandbox.memoryMb,
           work: offer.agent.native === "all" ? "rw" : offer.agent.native === "read" ? "ro" : "none", egressHosts: [...new Set(wanted.filter((host) => host === "*" || !host.includes("*")))],
-        }), picked.id);
+        }), picked.id, capabilitiesOf(picked.standsFor ?? picked.id));
         engine = sandbox;
       } else {
         engine = createEngine(picked.id);
         if (!engine) throw new SetupError(`engine ${picked.id} is not known to this runner`, true);
+      }
+      // The work goes on from the save point: its files are put back and, where the engine can, its session is reopened.
+      let restored: Restored | undefined;
+      let reopened: { readonly file: string } | undefined;
+      // Only an engine that reopens sessions is asked its version: it decides whether this release can read the session.
+      const capabilities = capabilitiesOf(picked.standsFor ?? picked.id);
+      const version = offer.kind === "work" && capabilities.nativeResume ? (await engine.probe()).version : undefined;
+      if (offer.resume) {
+        const { resume } = offer;
+        const outputs = resume.outputs ? await restoreOutputs(client, resume.outputs, join(attemptDir, "out")) : { restored: 0, missing: [] };
+        restored = { changed: (await copy?.changed(abort.signal)) ?? [], missing: outputs.missing };
+        const session = await restoreSession(client, resume, { id: picked.id, version, capabilities, standsFor: picked.standsFor }, join(attemptDir, "state"));
+        if ("file" in session) reopened = session;
+        const from = `going on from the save point of ${new Date(resume.at).toISOString()} (${restored.changed.length} changed files, ${outputs.restored} saved files)`;
+        emit({ kind: "status", phase: "setup", detail: reopened ? `${from}: the ${picked.id} session is reopened` : `${from} with a new session built from the record: ${"why" in session ? session.why : ""}` });
+        if (outputs.missing.length > 0) emit({ kind: "status", phase: "setup", detail: `not put back, because the stored bytes are gone or damaged: ${outputs.missing.slice(0, 20).join(", ")}` });
+      }
+      if (offer.kind === "work") {
+        save = new SavePoints({
+          attemptId, fence, client, copy, stateDir: join(attemptDir, "state"), outDir: join(attemptDir, "out"), engine: picked.id, engineVersion: version,
+          used: offer.resume?.from === attemptId ? offer.resume.usage : undefined, secrets: () => hidden, emit, flush: () => spool.flush(), signal: abort.signal, everyMs: cfg.savepointEveryMs,
+        });
       }
       // A project's setup command prepares the working copy for work on it, in the sandbox the agent will use; an agent that cannot write there has no use for it.
       // A setup command that fails does not fail the attempt: the agent is told what failed, with the end of the output, and may retry or work around it.
@@ -236,30 +248,44 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
       emit({ kind: "status", phase: "engine", detail: `${picked.id} runs agent ${offer.agent.name}` });
       const offered = offer.tools.filter((tool) => offer.agent.tools.includes(tool.name));
       const commandEnv = modelCommands(offer) ? { BRAIN_MODEL_URL: `${model.baseUrl}/commands`, BRAIN_MODEL_TOKEN: model.token, BRAIN_MODEL_NAME: model.name, BRAIN_MODEL_API: picked.route?.provider ?? "openai-compatible" } : undefined;
+      const places = { ...(seesFiles ? { work: paths.work } : {}), ...(workspace ? { workspace } : {}), ...(seesFiles && offer.skills.length > 0 ? { skills: `${paths.work}/.workspace/skills` } : {}), out: paths.out };
+      const setupFailed = setupNotes.length > 0 ? `\n\n# Setup did not finish\n${setupNotes.join("\n")}\nDependencies may be missing; run what you need yourself, or say so in your result if you cannot.` : "";
+      const resumed: EngineResume | undefined = reopened && offer.resume && restored
+        ? { sessionFile: `${paths.state}/${reopened.file}`, calls: offer.resume.calls, note: resumeNote(offer, places, restored) + setupFailed, subtractUsage: offer.resume.from !== attemptId } : undefined;
       const spec: EngineSessionSpec = {
-        attemptId, instructions: prompt + toolNameNote(offered), model, native: offer.agent.native, outDir: paths.out, stateDir: paths.state, ...(commandEnv ? { commandEnv } : {}),
-        task: composeTask(offer, { ...(seesFiles ? { work: paths.work } : {}), ...(workspace ? { workspace } : {}), ...(seesFiles && offer.skills.length > 0 ? { skills: `${paths.work}/.workspace/skills` } : {}), out: paths.out }, reviewed, reviewedFiles) + (setupNotes.length > 0 ? `\n\n# Setup did not finish\n${setupNotes.join("\n")}\nDependencies may be missing; run what you need yourself, or say so in your result if you cannot.` : ""),
+        attemptId, instructions: prompt + toolNameNote(offered), model, native: offer.agent.native, outDir: paths.out, stateDir: paths.state, ...(commandEnv ? { commandEnv } : {}), ...(resumed ? { resume: resumed } : {}),
+        task: composeTask(offer, places, reviewed, reviewedFiles, restored) + setupFailed,
         ...(seesFiles ? { workDir: paths.work } : {}),
         tools: offered.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema, effect: tool.effect })),
         limits: { timeoutMs: cfg.attemptTimeoutMs, maxTokens: offer.agent.limits.tokens, maxMicroUsd: offer.agent.limits.spendMicroUsd, maxTurns: offer.agent.limits.turns, ...(offer.kind === "check" || offer.kind === "judge" ? { maxOutputTokens: VERDICT_OUTPUT_TOKENS } : {}) },
       };
-      const session = await runEngine({ engine, spec, emit, signal: abort.signal, executeTool: (tool, input, signal) => tools.call(tool, input, signal) }, answerFormat(offer));
+      const session = await runEngine({
+        engine, spec, emit, signal: abort.signal, executeTool: (tool, input, signal, engineCallId) => tools.call(tool, input, signal, engineCallId),
+        onSession: (file, compacted) => save?.session(file, compacted), onTurn: (used) => save?.turn(used),
+        // A reopened session counts what it had used; a new session of the same attempt is told it, so that the attempt's total stands.
+        ...(offer.resume?.from === attemptId && !resumed ? { usedBefore: offer.resume.usage } : {}),
+      }, answerFormat(offer));
       usage = { inputTokens: session.usage.inputTokens, outputTokens: session.usage.outputTokens, cachedInputTokens: session.usage.cachedInputTokens, microUsd: session.usage.microUsd };
-      if (!session.ok) ended = { outcome: "failed", result: session.text, failure: session.failure! };
-      else {
+      if (!session.ok) {
+        // A failed or timed-out session is saved once more, so that a retry keeps what it did.
+        save?.total(session.usage);
+        await save?.keep();
+        ended = { outcome: "failed", result: session.text, failure: session.failure! };
+      } else {
         emit({ kind: "status", phase: "upload", detail: "uploading what the attempt produced" });
         const outputs = collectOutputs(join(attemptDir, "out"));
         for (const file of outputs.files) await client.uploadArtifact(attemptId, { fence, name: file.name, kind: "output", mediaType: file.mediaType }, file.bytes);
         if (outputs.skipped.length > 0) emit({ kind: "text", channel: "diagnostic", text: `Not kept from the output folder (links, files that are too large or too many): ${outputs.skipped.slice(0, 20).join(", ")}` });
-        const workingCopy = await uploadDiff();
+        const workingCopy = await save?.diff();
         // What the attempt changed is handed on through the git store: the next attempt starts from it, on any runner.
-        const stateCommits = copy && offer.kind === "work" ? await copy.push(abort.signal) : {};
+        const stateCommits = (await save?.push()) ?? {};
         // A call left waiting for a person ends the attempt held: the session finished, the call has not happened.
         ended = { outcome: tools.held > 0 ? "held" : "succeeded", result: session.text, ...(session.output !== undefined ? { output: session.output } : {}), ...(workingCopy ? { workingCopy } : {}), stateCommits };
       }
     }
   } catch (error) {
     const cause = abort.signal.aborted ? abort.signal.reason as AbortCause : undefined;
+    await save?.keep();
     const failure: AttemptFailure = cause === "stopped" ? { reason: "stopped", detail: "the attempt was stopped", infrastructure: false }
       : error instanceof SetupError ? { reason: "setup", detail: error.message.slice(0, 1000), infrastructure: error.infrastructure }
       : isLeaseLost(error) || cause === "lease" ? { reason: "runner", detail: "the lease on the attempt was lost", infrastructure: true }
@@ -267,6 +293,8 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
     ended = { outcome: "failed", result: "", failure: failure.reason === "engine" ? { reason: "runner", detail: failure.detail, infrastructure: true } : failure };
   } finally {
     if (engine instanceof SandboxedEngine) await engine.close();
+    // Nothing is still reading the attempt's folders when its end is reported and they are removed.
+    await save?.settled();
   }
 
   try {

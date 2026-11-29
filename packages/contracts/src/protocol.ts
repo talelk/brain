@@ -148,6 +148,58 @@ export interface JobOffer {
   readonly model: { readonly gatewayUrl: string; readonly routes: ReadonlyArray<ModelRoute> };
   /** For `act`: the approved call to run, and nothing else. */
   readonly act?: { readonly callId: string; readonly approvalId: string; readonly tool: string; readonly input: JsonValue };
+  /** For `work`: where the work stood when it was last saved, when there is a save point to go on from. */
+  readonly resume?: Resume;
+}
+
+// --- save points (docs/architecture.md section 6) ---
+
+/** The largest engine session a save point holds; a longer one is left out, and the work goes on from the record. */
+export const MAX_SESSION_BYTES = 16 * 1024 * 1024;
+
+/**
+ * Where a running `work` attempt stood. The runner uploads the blobs (artifacts of kind `session`) and pushes the state commits first,
+ * then reports this. The working copy and `/out` are taken after the session's length was noted: they may be ahead of the session, never behind.
+ */
+export interface SavePoint {
+  readonly engine: string;
+  readonly engineVersion?: string;
+  /** The engine's own session, cut at its last complete line, with the model token and leased secrets removed. Absent when it has none or it is too large. */
+  readonly session?: BlobRef;
+  /** The list of the files in `/out`: a blob holding `SavedOutputs` as JSON, whose files are uploaded the same way. */
+  readonly outputs?: BlobRef;
+  /** The commit of each project pushed to the git store, for the projects that differ from their base commit. */
+  readonly stateCommits: Readonly<Record<string, string>>;
+  readonly baseCommits: Readonly<Record<string, string>>;
+  /** What the attempt had used so far. */
+  readonly usage: AttemptUsage & { readonly turns: number };
+}
+export interface SavedOutputs { readonly files: ReadonlyArray<BlobRef & { readonly name: string }> }
+
+/** A call recorded for the work a resumed attempt goes on from. `unknown`: it was started and whether it happened is not known. */
+export interface ResumeCall {
+  /** The id the engine gave the call in its session, when it gave one. */
+  readonly engineCallId?: string;
+  readonly tool: string;
+  readonly input: JsonValue;
+  readonly state: "succeeded" | "failed" | "rejected" | "unknown";
+  readonly output: JsonValue;
+}
+export interface Resume {
+  /** The attempt whose save point this is: the offered one itself when it is offered again, else an earlier one of the same round. */
+  readonly from: string;
+  /** The number of the save point within that attempt, and when it was recorded. */
+  readonly seq: number;
+  readonly at: number;
+  readonly engine: string;
+  readonly engineVersion?: string;
+  readonly session?: BlobRef;
+  readonly outputs?: BlobRef;
+  readonly usage: AttemptUsage & { readonly turns: number };
+  /** What the record holds of the earlier work, as a text an agent can go on from. */
+  readonly handoff: string;
+  /** The workspace-tool calls of the earlier work, oldest first. */
+  readonly calls: ReadonlyArray<ResumeCall>;
 }
 
 /** One model of the workspace, with its context window and the share of it at which a long conversation is compacted. */
@@ -169,9 +221,11 @@ export type AttemptEventBody =
   | { readonly kind: "text"; readonly channel: "assistant" | "diagnostic"; readonly text: string }
   | { readonly kind: "native.call"; readonly callId: string; readonly name: string; readonly input: JsonValue }
   | { readonly kind: "native.result"; readonly callId: string; readonly ok: boolean; readonly output: string }
-  | { readonly kind: "tool.call"; readonly callId: string; readonly tool: string; readonly effect: Effect; readonly input: JsonValue }
+  /** `engineCallId` is the id the engine's session holds the call under, when the engine gives one. */
+  | { readonly kind: "tool.call"; readonly callId: string; readonly tool: string; readonly effect: Effect; readonly input: JsonValue; readonly engineCallId?: string }
   | { readonly kind: "tool.result"; readonly callId: string; readonly outcome: ToolOutcome; readonly output: JsonValue }
-  | { readonly kind: "usage"; readonly inputTokens: number; readonly outputTokens: number; readonly cachedInputTokens: number; readonly microUsd: number };
+  | { readonly kind: "usage"; readonly inputTokens: number; readonly outputTokens: number; readonly cachedInputTokens: number; readonly microUsd: number }
+  | ({ readonly kind: "savepoint" } & SavePoint);
 export type AttemptEvent = AttemptEventBody & { readonly seq: number; readonly at: number };
 
 /** A tool's input or output in an event never weighs more than this: a longer one is sent cut, and says so. */
@@ -184,8 +238,8 @@ export function boundedEventValue(value: JsonValue): JsonValue {
 export interface EventsRequest extends Fenced { readonly events: ReadonlyArray<AttemptEvent> }
 export interface EventsResponse { readonly through: number }
 
-/** `POST artifacts?fence=&name=&kind=&mediaType=` with the bytes as the body. */
-export interface ArtifactUpload extends Fenced { readonly name: string; readonly kind: "patch" | "output" | "log"; readonly mediaType: string }
+/** `POST artifacts?fence=&name=&kind=&mediaType=` with the bytes as the body. A `session` artifact belongs to a save point and is never served to people. */
+export interface ArtifactUpload extends Fenced { readonly name: string; readonly kind: "patch" | "output" | "log" | "session"; readonly mediaType: string }
 export type ArtifactUploadResponse = BlobRef;
 
 /**

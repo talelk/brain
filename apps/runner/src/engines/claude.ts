@@ -50,6 +50,7 @@ const blockText = (content: ContentBlock["content"]): string => (typeof content 
  */
 export class ClaudeEngine implements EngineAdapter {
   readonly id = "claude";
+  readonly capabilities = { nativeResume: false };
   private abort: AbortController | null = null;
   private stream = new EngineEventStream();
   private query: { close(): void } | undefined;

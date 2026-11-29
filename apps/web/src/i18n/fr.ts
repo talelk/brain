@@ -52,6 +52,8 @@ export const fr: Catalog = {
   "unknown.title_one": "Brain ne sait pas si un appel a eu lieu",
   "unknown.title_other": "Brain ne sait pas si {n} appels ont eu lieu",
   "unknown.text": "L'exécuteur a été perdu pendant un appel approuvé : Brain ne l'a pas refait. Vérifiez ce sur quoi il agit avant que quiconque le répète.",
+  "saved.progress": "Progression enregistrée {when}.",
+  "saved.help": "Le travail peut reprendre après un redémarrage du runner.",
   "role.viewer": "Lecteur",
   "role.member": "Membre",
   "role.admin": "Administrateur",

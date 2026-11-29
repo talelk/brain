@@ -54,7 +54,7 @@ describe("timeline axis", () => {
 describe("timeline of a goal", () => {
   const attempt = (id: string, taskId: string, over: Partial<Attempt>): Attempt => ({
     id, taskId, kind: "work", agent: "writer", state: "succeeded", round: 1, runner: null, engine: null, model: null, result: null, failure: null, usage: { microUsd: 100, inputTokens: 10, outputTokens: 5, cachedInputTokens: 0 }, priced: true,
-    createdAt: 0, startedAt: 0, finishedAt: 0, ...over,
+    createdAt: 0, startedAt: 0, finishedAt: 0, savepointAt: null, ...over,
   });
   const task = (id: string, extra: object = {}) => ({ id, parentId: "root", title: id, agent: "writer", state: "done", needs: null, waitsFor: [], ...extra });
   const record = {

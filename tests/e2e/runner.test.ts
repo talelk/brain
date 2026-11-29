@@ -115,15 +115,15 @@ describe("the runner and the Governor together", () => {
     expect(held.toolCalls).toMatchObject([{ tool: "deploy.restart", outcome: "held" }]);
     expect(await runner.runOnce()).toBe(false);
     await approveAll();
-    // The approved call runs alone; then the agent is run again, repeats its call, and this time a person approves while it waits.
+    // The approved call runs alone; then the agent goes on in its session, told how the call ended, and does not make it again.
     expect(await runner.runOnce()).toBe(true);
     expect((await getTask(member, workspaceId, taskId)).toolCalls).toMatchObject([{ tool: "deploy.restart", outcome: "succeeded", output: { container: "db" } }]);
-    whileWaiting = approveAll;
     expect(await runAll()).toBe(2);
     const task = await getTask(member, workspaceId, taskId);
     expect(task.attempts.map((attempt) => [attempt.kind, attempt.state])).toEqual([["work", "held"], ["act", "succeeded"], ["work", "succeeded"], ["check", "succeeded"]]);
     expect(task).toMatchObject({ state: "done", result: "The database was restarted." });
-    expect(task.approvals.map((approval) => approval.state)).toEqual(["approved", "approved"]);
+    expect(task.approvals.map((approval) => approval.state)).toEqual(["approved"]);
+    expect(task.toolCalls).toHaveLength(1);
   });
 
   it("an agent's skill reaches it from the workspace, through the Governor, to where it reads", async () => {

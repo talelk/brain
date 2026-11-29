@@ -1,4 +1,4 @@
-import type { Effect, JsonSchema, JsonValue, NativeLevel } from "@brain/contracts";
+import type { Effect, JsonSchema, JsonValue, NativeLevel, ResumeCall } from "@brain/contracts";
 
 /**
  * The engine port: what the runner asks of a model harness (pi, claude, an ACP agent, the fixture) for one attempt. It belongs to the
@@ -42,6 +42,25 @@ export interface EngineSessionSpec {
   readonly stateDir: string;
   readonly tools: readonly EngineTool[];
   readonly limits: EngineLimits;
+  /** Only for an engine with `nativeResume`: reopen this session and go on in it. `task` is still the whole task, for a session that cannot be reopened. */
+  readonly resume?: EngineResume;
+}
+
+export interface EngineResume {
+  /** The saved session, as the engine sees it. The engine goes on writing this file. */
+  readonly sessionFile: string;
+  /** The workspace-tool calls on record, to answer those the session left unanswered. */
+  readonly calls: readonly ResumeCall[];
+  /** What the reopened session is told: that it was interrupted and what has happened since. */
+  readonly note: string;
+  /** True for an attempt other than the session's own: what the session had used before is not this attempt's use. */
+  readonly subtractUsage: boolean;
+}
+
+/** What an engine can do beyond a session. */
+export interface EngineCapabilities {
+  /** It reports its session file (the `session` event) and reopens one given as `resume`. */
+  readonly nativeResume: boolean;
 }
 
 /** What a session has used so far: totals, never deltas. `turns` counts the model's replies. */
@@ -55,8 +74,10 @@ export type EngineEvent =
   /** The engine ran one of its own tools. */
   | { readonly kind: "native.call"; readonly callId: string; readonly name: string; readonly input: JsonValue }
   | { readonly kind: "native.result"; readonly callId: string; readonly ok: boolean; readonly output: string }
-  /** The model called a workspace or Brain-run tool: the runner carries it out and answers with `toolResult`. */
-  | { readonly kind: "tool.request"; readonly callId: string; readonly tool: string; readonly input: JsonValue }
+  /** The model called a workspace or Brain-run tool: the runner carries it out and answers with `toolResult`. `engineCallId` is the id the session holds the call under. */
+  | { readonly kind: "tool.request"; readonly callId: string; readonly tool: string; readonly input: JsonValue; readonly engineCallId?: string }
+  /** The file the session is kept in, relative to the state directory; again, with `compacted`, each time the conversation was compacted. */
+  | { readonly kind: "session"; readonly file: string; readonly compacted?: boolean }
   | ({ readonly kind: "usage" } & EngineUsage)
   /** The last event of a session. `detail` says why for anything but `completed`. */
   | { readonly kind: "stopped"; readonly reason: StopReason; readonly detail?: string };
@@ -66,6 +87,7 @@ export interface EngineProbe { readonly id: string; readonly version?: string; r
 /** One adapter serves one session at a time; `start` may be called again once a session has stopped (the corrective session of an attempt). */
 export interface EngineAdapter {
   readonly id: string;
+  readonly capabilities: EngineCapabilities;
   /** Whether the engine can start here: its library or binary is present. The model is not asked; it is reached per attempt through the gateway. */
   probe(): Promise<EngineProbe>;
   start(spec: EngineSessionSpec, signal: AbortSignal): Promise<void>;

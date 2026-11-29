@@ -3,7 +3,7 @@ import { CodexEngine } from "./codex";
 import { FixtureEngine } from "./fixture";
 import { OpenCodeEngine } from "./opencode";
 import { PiEngine } from "./pi";
-import type { EngineAdapter } from "./port";
+import type { EngineAdapter, EngineCapabilities } from "./port";
 
 /** The engines this runner knows: fixture (no model), pi, claude, and the ACP agents opencode and codex. */
 export function createEngine(id: string): EngineAdapter | undefined {
@@ -16,6 +16,9 @@ export function createEngine(id: string): EngineAdapter | undefined {
     default: return undefined;
   }
 }
+
+/** What an engine can do; a fixture that stands in for another engine can do what that one can. */
+export const capabilitiesOf = (id: string): EngineCapabilities => createEngine(id)?.capabilities ?? { nativeResume: false };
 
 /**
  * Engines that are whole programs of their own (ACP agents). The runner can judge their own tools only by what they report, and they

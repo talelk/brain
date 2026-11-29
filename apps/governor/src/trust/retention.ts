@@ -1,11 +1,10 @@
 import { signStoreGrant, STORE_RETENTION_ATTEMPT, type Digest, gitAuthorization } from "@brain/contracts";
-import { rmSync } from "node:fs";
 import { tx } from "../db";
 import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { log } from "../log";
 import type { Governor } from "../app";
-import { casPath } from "./artifacts";
+import { forgetUnnamed, removeFiles } from "./artifacts";
 
 /**
  * Retention (docs/model.md, "How long Brain keeps what is large"): the bytes of a goal that ended more than a week ago are forgotten: its files, diffs
@@ -39,17 +38,12 @@ export async function forgetEnded(gov: Gov): Promise<number> {
         const digests = (db.prepare(`SELECT DISTINCT digest FROM artifact_links WHERE task_id IN (${marks})`).all(...tasks) as Array<{ digest: Digest }>).map((row) => row.digest);
         db.prepare(`DELETE FROM artifact_links WHERE task_id IN (${marks})`).run(...tasks);
         if (attempts.length > 0) db.prepare(`UPDATE attempts SET working_copy=NULL WHERE id IN (${attemptMarks})`).run(...attempts);
-        // Bytes that another goal still names stay.
-        const unnamed = digests.filter((digest) => !db.prepare("SELECT 1 FROM artifact_links WHERE digest=?").get(digest) && !db.prepare("SELECT 1 FROM attempts WHERE working_copy=?").get(digest));
-        let bytes = 0;
-        for (const digest of unnamed) {
-          bytes += (db.prepare("SELECT bytes FROM artifacts WHERE digest=?").get(digest) as { bytes: number } | undefined)?.bytes ?? 0;
-          db.prepare("DELETE FROM artifacts WHERE digest=?").run(digest);
-        }
+        // Bytes that another goal still names, or a snapshot holds, stay.
+        const { digests: unnamed, bytes } = forgetUnnamed(db, digests);
         append(db, { type: "retention.forgot", workspaceId: goal.workspaceId, subject: `task:${goal.id}`, payload: { events, artifacts: unnamed.length, bytes }, actor: SYSTEM });
         return unnamed;
       });
-      for (const digest of gone) rmSync(casPath(gov.dataDir, digest), { force: true });
+      removeFiles(gov, gone);
       forgot += 1;
     } catch (e) {
       log("warn", "retention.failed", { goal: goal.id, reason: e instanceof Error ? e.message : "unknown" });

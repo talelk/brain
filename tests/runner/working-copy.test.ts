@@ -184,14 +184,16 @@ describe("working copy", () => {
     expect((failure as SetupError).message).toBe("the changes of the tasks this one waits for do not merge in project app: conflict in src/a.txt");
   });
 
-  it("pushes nothing for a project that did not change, and fails as an infrastructure problem for a state the store does not have", async () => {
+  it("pushes nothing for a project that did not change, and says in plain words that a state the store does not hold is not guessed", async () => {
     const w = world();
     const idle = (await w.prepare())!;
     expect(await idle.push()).toEqual({});
     await work(w, { "src/a.txt": "one\ntwo\nTHREE\n" });
     const absent = await w.prepare({ inherited: [{ attemptId: "never-pushed", commits: { app: w.origin.head() } }] }).then(() => undefined, (error: unknown) => error);
-    expect((absent as SetupError).infrastructure).toBe(true);
-    expect((absent as SetupError).message).toContain("could not be fetched for project app from the git store");
+    // Trying again would not find it: the failure is the task's, not the infrastructure's.
+    expect((absent as SetupError).infrastructure).toBe(false);
+    expect((absent as SetupError).message).toContain("the git store no longer holds the state of");
+    expect((absent as SetupError).message).toContain("The work does not go on from a guessed tree");
   });
 
   it("fails, saying why, when the offer has no git store", async () => {

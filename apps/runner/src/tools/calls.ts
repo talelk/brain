@@ -25,6 +25,10 @@ export interface ToolCallsDeps {
   readonly emit: (event: AttemptEventBody) => void;
   /** Pushes the working copy's state to the git store and uploads its diff, before a call with an effect is asked for: the Governor may need them (a pull request is opened from the state). */
   readonly syncState: () => Promise<void>;
+  /** After a call with an effect has its result on record: what it changed is saved. */
+  readonly saved: () => Promise<void>;
+  /** A secret was leased: it is removed from whatever leaves the attempt from here on. */
+  readonly leased: (value: string) => void;
   /** The commits the attempt's working copy stands on, by project: sent with every call, so the Governor knows them before the attempt ends. */
   readonly baseCommits: () => Readonly<Record<string, string>>;
   /** The state commits pushed so far, by project; read after `syncState`. */
@@ -56,7 +60,7 @@ export class ToolCalls {
   }
 
   /** One call the model made. Returns the text the model is shown. `session` is the model session's own signal: it ends with the attempt, and with the session's time. */
-  async call(toolName: string, input: JsonValue, session?: AbortSignal): Promise<string> {
+  async call(toolName: string, input: JsonValue, session?: AbortSignal, engineCallId?: string): Promise<string> {
     const signal = session ? AbortSignal.any([this.deps.signal, session]) : this.deps.signal;
     const { offer, emit } = this.deps;
     const tool = offer.agent.tools.includes(toolName) ? offer.tools.find((candidate) => candidate.name === toolName) : undefined;
@@ -64,7 +68,7 @@ export class ToolCalls {
     if (this.waitingForPerson) return JSON.stringify({ refused: true, error: "This task now waits for a person's answer. Make no more calls: end your turn and say what you are waiting for." });
     // The fence is part of the id: an attempt offered again never reuses the id, and so never the approval or the answer, of an earlier call.
     const callId = `${offer.attemptId}-f${offer.fence}-call-${++this.sequence}`;
-    emit({ kind: "tool.call", callId, tool: tool.name, effect: tool.effect, input });
+    emit({ kind: "tool.call", callId, tool: tool.name, effect: tool.effect, input, ...(engineCallId ? { engineCallId } : {}) });
     let result: CallResult;
     try {
       const problem = this.inputProblem(tool, input);
@@ -74,6 +78,7 @@ export class ToolCalls {
       result = failed(`The call could not be carried out: ${error instanceof Error ? error.message.slice(0, 300) : "unknown error"}`);
     }
     emit({ kind: "tool.result", callId, outcome: result.outcome, output: result.output });
+    if (tool.effect !== "read") await this.deps.saved();
     return boundedToolText(result.output);
   }
 
@@ -117,7 +122,7 @@ export class ToolCalls {
     return runScriptTool({
       attemptId: offer.attemptId, attemptDir: this.deps.attemptDir, tool, callId, input, launcher, unsandboxedForTests: this.deps.unsandboxedForTests, signal,
       blob: (ref) => client.blob(ref),
-      secret: async (name) => (await client.secret(offer.attemptId, { fence: offer.fence, name, use: { tool: tool.name } })).value,
+      secret: async (name) => { const { value } = await client.secret(offer.attemptId, { fence: offer.fence, name, use: { tool: tool.name } }); this.deps.leased(value); return value; },
     });
   }
 

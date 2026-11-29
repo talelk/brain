@@ -21,7 +21,7 @@ import { bareRepository, tempDir } from "../runner/git-repo";
  * Crash injection (docs/architecture.md section 11): the real Governor, git store and runner, the runner a process of its own that is
  * killed, the Governor stopped and started again, and no fault switch in the product. A tool script marks each time it runs and may kill
  * the runner that started it; the test learns what happened from messages, exits, requests and the record, never from a pause.
- * One case is one `test()`.
+ * What a killed runner had saved is gone on from: its save points. One case is one `test()`.
  */
 const origin = bareRepository({ "README.md": "# Shop\n" });
 /** Only ever moved forward, from now: the runner reads its lease against its own clock. */
@@ -53,11 +53,11 @@ interface RunnerProcess {
   kill(): void;
 }
 const processes = new Set<ChildProcess>();
-async function startRunner(options: { waitMs?: number; stateDir?: string } = {}): Promise<RunnerProcess> {
+async function startRunner(options: { waitMs?: number; stateDir?: string; fixtureFor?: readonly string[] } = {}): Promise<RunnerProcess> {
   const stateDir = options.stateDir ?? runnerState;
   const cfg = {
     governorUrl: `http://127.0.0.1:${(governorServer.address() as AddressInfo).port}`, stateDir, name: "crash runner", enrollToken: (await harness.admin.command("runner.token", {})).token, capabilities: ["bash"], engines: ["fixture"], slots: 1,
-    attemptTimeoutMs: 60_000, sandbox: { cpuMillicores: 1000, memoryMb: 1024 }, approval: { pollMs: 20, waitMs: options.waitMs ?? 100 },
+    attemptTimeoutMs: 60_000, sandbox: { cpuMillicores: 1000, memoryMb: 1024 }, approval: { pollMs: 20, waitMs: options.waitMs ?? 100 }, ...(options.fixtureFor ? { fixtureFor: options.fixtureFor } : {}),
   };
   const child = spawn(process.execPath, ["--import", "tsx", "tests/e2e/runner-process.ts"], { env: { ...process.env, BRAIN_TEST_RUNNER: JSON.stringify(cfg) }, stdio: ["ignore", "inherit", "inherit", "ipc"], detached: true });
   processes.add(child);
@@ -82,31 +82,36 @@ async function startRunner(options: { waitMs?: number; stateDir?: string } = {})
 // --- what a case does and reads ---
 
 const db = () => harness.governor.gov.db;
-/** What crashes cost, per case: the runs that were cut, the attempts they belonged to, and the model tokens those runs had spent, which are spent again. */
-const cost = new Map<string, { interrupted: number; attempts: Set<string>; repeatedTokens: number }>();
-const marked = new Map<string, number>();
+/** What crashes cost, per case: the runs that were cut and the attempts they belonged to. */
+const cost = new Map<string, { interrupted: number; attempts: Set<string> }>();
 /** The runner is gone: its lease runs out, the Governor takes the attempt back, and the wait before the next try passes. */
 function takeBack(name: string): void {
-  const entry = cost.get(name) ?? { interrupted: 0, attempts: new Set<string>(), repeatedTokens: 0 };
+  const entry = cost.get(name) ?? { interrupted: 0, attempts: new Set<string>() };
   cost.set(name, entry);
   for (const { id } of db().prepare("SELECT id FROM attempts WHERE state='running'").all() as Array<{ id: string }>) {
-    const spent = db().prepare("SELECT COALESCE(MAX(json_extract(body_json, '$.inputTokens') + json_extract(body_json, '$.outputTokens')), 0) AS tokens, MAX(seq) AS seq FROM attempt_events WHERE attempt_id=? AND kind='usage' AND seq > ?").get(id, marked.get(id) ?? 0) as { tokens: number; seq: number | null };
-    marked.set(id, spent.seq ?? marked.get(id) ?? 0);
     entry.interrupted += 1;
     entry.attempts.add(id);
-    entry.repeatedTokens += spent.tokens;
   }
   clock.advance(61_000);
   sweepAttempts(harness.governor.gov);
   clock.advance(2 * 3600_000);
 }
-/** One line per case that cut a run: how many were cut, how many of their attempts still came to an end of their own, and the tokens spent again. */
-const report = (): string => ["case: runs interrupted / attempts recovered / model tokens spent again", ...[...cost].map(([name, entry]) => {
-  const recovered = [...entry.attempts].filter((id) => db().prepare("SELECT 1 FROM attempts WHERE id=? AND state IN ('succeeded','held')").get(id)).length;
-  return `${name}: ${entry.interrupted} / ${recovered} of ${entry.attempts.size} / ${entry.repeatedTokens}`;
+/** The model tokens the lost runs of an attempt had used, as the Governor keeps them. */
+const lostTokens = (attemptId: string): number => (db().prepare("SELECT COALESCE(json_extract(payload_json, '$.lost.tokens'), 0) AS tokens FROM attempts WHERE id=?").get(attemptId) as { tokens: number }).tokens;
+/** The engine's own calls and the effect calls of an attempt that were made more than once: work a crash made it do again. */
+const repeated = (attemptId: string): number => (db().prepare(`SELECT COALESCE(SUM(n - 1), 0) AS n FROM (
+  SELECT COUNT(*) AS n FROM attempt_events WHERE attempt_id=? AND (kind='native.call' OR (kind='tool.call' AND json_extract(body_json, '$.effect') != 'read')) GROUP BY json_remove(body_json, '$.callId', '$.engineCallId'))`).get(attemptId) as { n: number }).n;
+/** The status lines of an attempt that say where a run went on from. */
+const resumed = (attemptId: string): string[] => (db().prepare("SELECT json_extract(body_json, '$.detail') AS detail FROM attempt_events WHERE attempt_id=? AND kind='status' AND detail LIKE 'going on from%' ORDER BY seq").all(attemptId) as Array<{ detail: string }>).map((row) => row.detail);
+const savepoint = (attemptId: string): { seq: number; session?: { digest: string } } => JSON.parse((db().prepare("SELECT json_extract(payload_json, '$.savepoint') AS point FROM attempts WHERE id=?").get(attemptId) as { point: string }).point) as { seq: number; session?: { digest: string } };
+/** One line per case that cut a run: how many were cut, how many of their attempts still came to an end of their own, and what was repeated. */
+const report = (): string => ["case: runs interrupted / attempts recovered / model tokens the lost runs had used / calls made again", ...[...cost].map(([name, entry]) => {
+  const attempts = [...entry.attempts];
+  const recovered = attempts.filter((id) => db().prepare("SELECT 1 FROM attempts WHERE id=? AND state IN ('succeeded','held')").get(id)).length;
+  return `${name}: ${entry.interrupted} / ${recovered} of ${attempts.length} / ${attempts.reduce((sum, id) => sum + lostTokens(id), 0)} / ${attempts.reduce((sum, id) => sum + repeated(id), 0)}`;
 })].join("\n");
 /** Runs attempts, each life of the runner after the one that died, until the queue gives nothing; how many lives ended in a crash. */
-async function toRest(name: string, options: { waitMs?: number } = {}): Promise<number> {
+async function toRest(name: string, options: { waitMs?: number; stateDir?: string; fixtureFor?: readonly string[] } = {}): Promise<number> {
   let crashes = 0;
   let runner = await startRunner(options);
   for (;;) {
@@ -146,7 +151,7 @@ const counting = (length: number): number[] => Array.from({ length }, (_unused, 
 const play = (id: string, agent: string, ...lines: string[]): string => `title = "${id}"\n[[step]]\nid = "work"\nagent = "${agent}"\ngoal = """The case ${id}.\n${lines.map((line) => `FIXTURE @work ${line}`).join("\n")}"""\n`;
 /**
  * A script that marks that it ran and, the first `kills` times, kills its runner: only once the Governor holds the report of this call
- * (and so every report before it), so that what is on record does not depend on which was faster.
+ * (and so every report before it) and a save point of the attempt, so that what is on record does not depend on which was faster.
  */
 const crashes = (gate: string, tool: string, kills: number): string => `#!/bin/bash\ncat > /dev/null\nfile=${join(marks, tool)}\necho ran >> $file\nn=$(wc -l < $file)\nif [ "$n" -le ${kills} ]; then curl -s --max-time 40 ${gate}/recorded/${tool}/$n > /dev/null; kill -9 $PPID; fi\necho '{"ran": true}'\n`;
 
@@ -176,34 +181,40 @@ beforeAll(async () => {
   gates = createServer((request, response) => {
     const [what = "", tool = "", times = ""] = (request.url ?? "").slice(1).split("/");
     if (what !== "recorded") return arrivals.get(what)?.(response);
-    const reported = (): true | undefined => ((db().prepare("SELECT COUNT(*) AS n FROM attempt_events WHERE kind='tool.call' AND json_extract(body_json, '$.tool')=?").get(tool) as { n: number }).n >= Number(times) ? true : undefined);
+    const reported = (): true | undefined => ((db().prepare(`SELECT COUNT(*) AS n FROM attempt_events e JOIN attempts a ON a.id = e.attempt_id WHERE e.kind='tool.call' AND json_extract(e.body_json, '$.tool')=? AND json_type(a.payload_json, '$.savepoint') IS NOT NULL`).get(tool) as { n: number }).n >= Number(times) ? true : undefined);
     void until(reported, `the report of call ${times} of ${tool}`).then(() => response.end("recorded"));
   });
   await new Promise<void>((done) => gates.listen(0, "127.0.0.1", done));
   const gate = `http://127.0.0.1:${(gates.address() as AddressInfo).port}`;
 
   const tool = (effect: string, input?: string): string => `description = "A tool of the crash cases."\neffect = "${effect}"\nneeds = ["bash"]\n${input ? `[inputs.${input}]\ntype = "string"\nrequired = true\n` : ""}`;
+  const steps = ["one", "two", "three", "four", "five"].map((word) => `step.${word}`);
   const tools = {
-    "crash.five": tool("read"), "crash.once": tool("read"), "crash.after": tool("read"), "state.look": tool("read"), "gate.wait": tool("read"),
-    "deploy.restart": tool("privileged", "container"), "deploy.ping": tool("write", "target"),
+    "crash.five": tool("read"), "crash.after": tool("read"), "crash.other": tool("read"), "crash.portable": tool("read"), "crash.corrupt": tool("read"), "state.look": tool("read"), "gate.wait": tool("read"),
+    "deploy.restart": tool("privileged", "container"), "deploy.ping": tool("write", "target"), ...Object.fromEntries(steps.map((name) => [name, tool("write", "target")])),
+  };
+  const standing = (name: string): string => `[approvals."${name}"]\ntargets = ["ping"]\nper_day = 100\nuntil = "2099-01-01"\n`;
+  const plays = {
+    five: play("five", "dev", "usage 1000 100", "tool task.note {\"text\": \"Looked.\"}", "tool crash.five {}", "reply Survived: %last%"),
+    asked: play("asked", "dev", "tool deploy.restart {\"container\": \"staging\"}", "tool deploy.restart {\"container\": \"staging\"}", "reply Restart handled."),
+    held: play("held", "dev", "tool deploy.restart {\"container\": \"db\"}", "reply Restart handled."),
+    state: play("state", "author", "tool state.look {}", "write shop/notes.txt written before the crash", "tool deploy.ping {\"target\": \"ping\"}", "tool crash.after {}", "tool state.look {}", "reply Done."),
+    steps: play("steps", "author", ...steps.flatMap((name, index) => [`write shop/step${index + 1}.txt done ${index + 1}`, `out step${index + 1}.md kept ${index + 1}`, `tool ${name} {"target": "ping"}`]), "reply All five."),
+    other: play("other", "author", "write shop/notes.txt kept across runners", "out notes.md the report", "tool deploy.ping {\"target\": \"ping\"}", "tool crash.other {}", "read shop/notes.txt", "reply %last%"),
+    portable: play("portable", "switcher", "tool state.look {}", "write shop/notes.txt written before the switch", "tool deploy.ping {\"target\": \"ping\"}", "tool crash.portable {}", "reply Done."),
+    corrupt: play("corrupt", "author", "write shop/notes.txt kept", "tool deploy.ping {\"target\": \"ping\"}", "tool crash.corrupt {}", "reply Done."),
+    gate: play("gate", "dev", "tool gate.wait {}", "reply Through."),
+    plain: play("plain", "plain", "reply Finished."),
+    report: play("report", "plain", "out report.md The report.", "reply Saved /out/report.md"),
   };
   ({ workspaceId } = await makeWorkspace(harness, "Crash", {
-    brain: `[[project]]\nname = "shop"\nrepo = "${git.origin}/origin.git"\nbranch = "main"\naccess = "write"\ncredential = "secret:github"\n[teams]\nwebhook = "secret:teams"\n[webhook]\nurl = "https://ci.example.test/brain"\nsecret = "secret:signing"\n[approvals."deploy.ping"]\ntargets = ["ping"]\nper_day = 100\nuntil = "2099-01-01"\n`,
-    agents: { dev: { tools: [...Object.keys(tools), "task.note"] }, author: { native: "all", tools: ["state.look", "deploy.ping", "crash.after"] }, plain: {} },
+    brain: `[[project]]\nname = "shop"\nrepo = "${git.origin}/origin.git"\nbranch = "main"\naccess = "write"\ncredential = "secret:github"\n[teams]\nwebhook = "secret:teams"\n[webhook]\nurl = "https://ci.example.test/brain"\nsecret = "secret:signing"\n${["deploy.ping", ...steps].map(standing).join("")}`,
+    agents: { dev: { tools: [...Object.keys(tools), "task.note"] }, author: { native: "all", tools: ["state.look", "deploy.ping", "crash.after", "crash.other", "crash.portable", "crash.corrupt", ...steps] }, plain: {} },
     tools,
-    plays: {
-      five: play("five", "dev", "usage 1000 100", "tool task.note {\"text\": \"Looked.\"}", "tool crash.five {}", "reply Survived: %last%"),
-      note: play("note", "dev", "tool task.note {\"text\": \"Seen once per run.\"}", "tool crash.once {}", "reply Noted."),
-      asked: play("asked", "dev", "tool deploy.restart {\"container\": \"staging\"}", "reply Restart handled."),
-      held: play("held", "dev", "tool deploy.restart {\"container\": \"db\"}", "reply Restart handled."),
-      state: play("state", "author", "tool state.look {}", "write shop/notes.txt written before the crash", "tool deploy.ping {\"target\": \"ping\"}", "tool crash.after {}", "reply Done."),
-      gate: play("gate", "dev", "tool gate.wait {}", "reply Through."),
-      plain: play("plain", "plain", "reply Finished."),
-      report: play("report", "plain", "out report.md The report.", "reply Saved /out/report.md"),
-    },
   }));
   const scripts: Record<string, string> = {
-    "crash.five": crashes(gate, "crash.five", 5), "crash.once": crashes(gate, "crash.once", 1), "crash.after": crashes(gate, "crash.after", 1),
+    "crash.five": crashes(gate, "crash.five", 5), "crash.after": crashes(gate, "crash.after", 1),
+    ...Object.fromEntries(["crash.other", "crash.portable", "crash.corrupt", ...steps].map((name) => [name, crashes(gate, name, 1)])),
     "state.look": `#!/bin/bash\ncat > /dev/null\n{ cat shop/notes.txt 2>/dev/null || echo absent; echo; } | head -n 1 >> ${join(marks, "state")}\necho '{"ran": true}'\n`,
     "gate.wait": `#!/bin/bash\ncat > /dev/null\necho ran >> ${join(marks, "gate")}\ncurl -s --max-time 40 ${gate}/hold > /dev/null\necho '{"ran": true}'\n`,
     // Marks each container it restarted, and kills its runner the first time.
@@ -211,6 +222,13 @@ beforeAll(async () => {
     "deploy.ping": "#!/bin/bash\ncat > /dev/null\necho '{\"pong\": true}'\n",
   };
   await harness.admin.command("file.write", { workspaceId, files: Object.entries(scripts).map(([name, content]) => ({ path: `tools/${name}/run.sh`, content })) });
+  // An agent a runner may run with either of two engines.
+  const author = ["state.look", "deploy.ping", "crash.portable"];
+  await harness.admin.command("file.write", { workspaceId, files: [
+    { path: "agents/switcher/agent.toml", content: `description = "Switches."\nengine = ["codex", "fixture"]\nnative = "all"\ntools = ${JSON.stringify(author)}\n` },
+    { path: "agents/switcher/prompt.md", content: "Switch.\n" },
+    ...Object.entries(plays).map(([name, content]) => ({ path: `plays/${name}.toml`, content })),
+  ] });
   for (const [name, value] of [["github", "ghp-test-token"], ["teams", "https://teams.example.test/hook"], ["signing", "shared-signing-secret"]] as const) await harness.admin.command("secret.set", { workspaceId, name, value });
   runnerState = tempDir("crash-runner");
 });
@@ -234,24 +252,90 @@ describe("crash injection", () => {
     expect(runs("crash.five")).toHaveLength(6);
     const [work, ...rest] = task.attempts;
     expect(rest.map((attempt) => attempt.kind)).toEqual(["check"]);
-    // Six runs of one attempt: each has call ids of its own, and its events follow those of the run before.
-    expect(task.toolCalls.filter((call) => call.tool === "crash.five").map((call) => call.id)).toEqual(counting(6).map((fence) => `${work?.id}:${work?.id}-f${fence}-call-2`));
+    // Six runs of one attempt: each has call ids of its own, and its events follow those of the run before. Each run after the first goes
+    // on after the note the first one wrote, so the call that kills is the first it makes.
+    expect(task.toolCalls.filter((call) => call.tool === "crash.five").map((call) => call.id)).toEqual(counting(6).map((fence) => `${work?.id}:${work?.id}-f${fence}-call-${fence === 1 ? 2 : 1}`));
+    expect(task.notes.map((note) => note.text)).toEqual(["Looked."]);
     const numbers = eventNumbers(work?.id ?? "");
     expect(numbers).toEqual(counting(numbers.length));
     expect((db().prepare("SELECT COUNT(*) AS n FROM attempt_events WHERE attempt_id=? AND kind='tool.call' AND json_extract(body_json, '$.tool')='crash.five'").get(work?.id) as { n: number }).n).toBe(6);
-    expect(cost.get("five kills")?.repeatedTokens).toBeGreaterThanOrEqual(5 * 1100);
+    // The tokens used before the first save were counted lost once, not once for every kill.
+    expect(lostTokens(work?.id ?? "")).toBeGreaterThanOrEqual(1100);
+    expect(lostTokens(work?.id ?? "")).toBeLessThan(2 * 1100);
+    expect(work?.savepointAt).toEqual(expect.any(Number));
   });
 
-  test("a Brain-run tool called again after a crash does its work again, and answers nothing of the call before", async () => {
-    const taskId = await start("note");
-    expect(await toRest("brain tool")).toBe(1);
+  test("killed five times along the work: every file, saved output and call is kept, and nothing done is done again", async () => {
+    const taskId = await start("steps");
+    expect(await toRest("five kills along the work")).toBe(5);
+    const task = await record(taskId);
+    expect(task).toMatchObject({ state: "done", result: "All five." });
+    const [work] = task.attempts;
+    expect(task.attempts.map((attempt) => attempt.kind)).toEqual(["work", "check"]);
+    for (const word of ["one", "two", "three", "four", "five"]) expect(runs(`step.${word}`)).toEqual(["ran"]);
+    expect(repeated(work?.id ?? "")).toBe(0);
+    expect(resumed(work?.id ?? "")).toHaveLength(5);
+    expect(resumed(work?.id ?? "").every((line) => line.endsWith("the fixture session is reopened"))).toBe(true);
+    const kept = task.artifacts.filter((artifact) => artifact.kind === "output").map((artifact) => artifact.name);
+    expect(kept).toEqual([1, 2, 3, 4, 5].map((number) => `step${number}.md`));
+    const patch = task.artifacts.filter((artifact) => artifact.kind === "patch").at(-1);
+    const diff = new TextDecoder().decode(readArtifact(harness.governor.gov, patch?.digest as `sha256:${string}`));
+    for (const number of [1, 2, 3, 4, 5]) expect(diff).toContain(`b/shop/step${number}.txt`);
+    // A finished task keeps no engine session and no saved copy of /out, and none was ever shown.
+    expect(db().prepare("SELECT 1 FROM artifact_links WHERE task_id=? AND kind='session'").get(work?.taskId)).toBeUndefined();
+    expect(task.artifacts.some((artifact) => artifact.kind === ("session" as string))).toBe(false);
+  });
+
+  test("another runner with an empty state folder goes on with the same files, /out and session", async () => {
+    const taskId = await start("other");
+    const first = await startRunner();
+    expect(await first.run()).toEqual({ died: true });
+    const lost = db().prepare("SELECT id, runner_id AS runner FROM attempts WHERE state='running'").get() as { id: string; runner: string };
+    takeBack("other runner");
+    expect(await toRest("other runner", { stateDir: tempDir("crash-other") })).toBe(0);
+    const task = await record(taskId);
+    expect(task).toMatchObject({ state: "done", result: "kept across runners" });
+    expect((db().prepare("SELECT runner_id AS runner FROM attempts WHERE id=?").get(lost.id) as { runner: string }).runner).not.toBe(lost.runner);
+    expect(resumed(lost.id)).toMatchObject([expect.stringContaining("1 changed files, 1 saved files): the fixture session is reopened") as string]);
+    expect(task.toolCalls.filter((call) => call.tool === "deploy.ping")).toHaveLength(1);
+    expect(repeated(lost.id)).toBe(0);
+    expect(task.artifacts.filter((artifact) => artifact.kind === "output").map((artifact) => artifact.name)).toEqual(["notes.md"]);
+  });
+
+  test("an engine that cannot reopen the session goes on from the record, on the saved files, and says so", async () => {
+    const taskId = await start("portable");
+    const first = await startRunner();
+    expect(await first.run()).toEqual({ died: true });
+    const lost = (db().prepare("SELECT id FROM attempts WHERE state='running'").get() as { id: string }).id;
+    takeBack("engine without resume");
+    // The next runner runs the agent on its other engine, which reopens no session.
+    expect(await toRest("engine without resume", { fixtureFor: ["codex"] })).toBe(0);
     const task = await record(taskId);
     expect(task.state).toBe("done");
-    expect(task.notes.map((note) => note.text)).toEqual(["Seen once per run.", "Seen once per run."]);
-    expect(new Set(task.toolCalls.filter((call) => call.tool === "task.note").map((call) => (call.output as { id: string }).id)).size).toBe(2);
+    expect(resumed(lost)).toMatchObject([expect.stringContaining("with a new session built from the record: codex cannot reopen a session") as string]);
+    // The new session starts the script over and finds what the lost run had written.
+    expect(runs("state").slice(-2)).toEqual(["absent", "written before the switch"]);
   });
 
-  test("a runner killed during a call a person approved: the next run asks again, and nothing runs without a new decision", async () => {
+  test("a corrupted save point is not used: the work goes on from the record and says so", async () => {
+    const taskId = await start("corrupt");
+    const first = await startRunner();
+    expect(await first.run()).toEqual({ died: true });
+    const lost = (db().prepare("SELECT id FROM attempts WHERE state='running'").get() as { id: string }).id;
+    takeBack("corrupted save point");
+    const path = casPath(harness.dataDir, savepoint(lost).session?.digest as `sha256:${string}`);
+    const bytes = readFileSync(path);
+    bytes[0] = (bytes[0] ?? 0) ^ 1;
+    writeFileSync(path, bytes);
+    expect(await toRest("corrupted save point", { stateDir: tempDir("crash-corrupt") })).toBe(0);
+    const task = await record(taskId);
+    expect(task.state).toBe("done");
+    expect(resumed(lost)).toMatchObject([expect.stringContaining("with a new session built from the record: the saved session is damaged") as string]);
+    const patch = task.artifacts.filter((artifact) => artifact.kind === "patch").at(-1);
+    expect(new TextDecoder().decode(readArtifact(harness.governor.gov, patch?.digest as `sha256:${string}`))).toContain("b/shop/notes.txt");
+  });
+
+  test("a runner killed during a call a person approved: the resumed agent does not repeat it by itself, and a call again waits for a new decision", async () => {
     const taskId = await start("asked");
     const first = await startRunner({ waitMs: 30_000 });
     const crashed = first.run();
@@ -265,22 +349,24 @@ describe("crash injection", () => {
     second.kill();
     await toRest("approved call");
     expect(runs("restart-staging")).toEqual(["ran"]);
-    expect((await record(taskId)).approvals.map((approval) => approval.state).sort()).toEqual(["approved", "rejected"]);
+    const task = await record(taskId);
+    expect(task.approvals.map((approval) => approval.state).sort()).toEqual(["approved", "rejected"]);
+    expect(db().prepare("SELECT 1 FROM attempt_events WHERE attempt_id=? AND kind='text' AND body_json LIKE '%not calling deploy.restart again%'").get(task.attempts[0]?.id)).toBeDefined();
   });
 
-  test("a runner killed while it carries out a held call: the call runs once, is recorded as unknown, and the agent is run again", async () => {
+  test("a runner killed while it carries out a held call: the call runs once, is recorded as unknown, and the agent goes on without repeating it", async () => {
     const taskId = await start("held");
     const waiting = await startRunner();
     expect(await waiting.run()).toEqual({ died: false, worked: true });
     waiting.kill();
     await decide(await pendingApproval(), "approve");
-    // The approved call kills its runner; the agent, run again, asks anew and its call waits for a person.
+    // The approved call kills its runner; the agent goes on in its session, told that the outcome is not known.
     expect(await toRest("held call")).toBe(1);
     expect(runs("restart-db")).toEqual(["ran"]);
     const task = await record(taskId);
-    expect(task.attempts.map((attempt) => [attempt.kind, attempt.state])).toEqual([["work", "held"], ["act", "failed"], ["work", "held"]]);
-    expect(task.toolCalls[0]).toMatchObject({ tool: "deploy.restart", outcome: "failed", output: { unknown: true } });
-    await harness.admin.command("task.stop", { workspaceId, taskId });
+    expect(task.attempts.map((attempt) => [attempt.kind, attempt.state])).toEqual([["work", "held"], ["act", "failed"], ["work", "succeeded"], ["check", "succeeded"]]);
+    expect(task.toolCalls).toMatchObject([{ tool: "deploy.restart", outcome: "failed", output: { unknown: true } }]);
+    expect(task.state).toBe("done");
   });
 
   test("a recovered attempt starts from what it had pushed to the git store, not from the base commit", async () => {
@@ -293,7 +379,8 @@ describe("crash injection", () => {
     await toRest("pushed state");
     const task = await record(taskId);
     expect(task.state).toBe("done");
-    expect(runs("state")).toEqual(["absent", "written before the crash"]);
+    // The first look was before the crash and is not made again; the second finds the file the lost run wrote.
+    expect(runs("state").slice(-2)).toEqual(["absent", "written before the crash"]);
   });
 
   test("the Governor stopped and started while an attempt runs: the attempt goes on and completes, run once", async () => {

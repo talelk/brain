@@ -52,6 +52,7 @@ type PermissionOutcome = { outcome: "selected"; optionId: string } | { outcome: 
 
 export class AcpEngine implements EngineAdapter {
   readonly id: string;
+  readonly capabilities = { nativeResume: false };
   private proc: ChildProcess | null = null;
   private buffer = "";
   private nextId = 1;

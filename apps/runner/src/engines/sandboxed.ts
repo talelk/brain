@@ -1,4 +1,4 @@
-import type { EngineAdapter, EngineEvent, EngineProbe, EngineSessionSpec } from "./port";
+import type { EngineAdapter, EngineCapabilities, EngineEvent, EngineProbe, EngineSessionSpec } from "./port";
 import { decodeFrame, encodeFrame, type ExecResult, type HostFrame, type HostRequest } from "./sandbox-protocol";
 
 /** The lines the container's engine host wrote, and the means to write to it and to end it. */
@@ -50,7 +50,7 @@ export class SandboxedEngine implements EngineAdapter {
   private readonly streams = new Map<number, FrameQueue>();
   private lost: Error | undefined;
 
-  constructor(private readonly open: () => Promise<EngineChannel>, engineId: string) { this.id = engineId; }
+  constructor(private readonly open: () => Promise<EngineChannel>, engineId: string, readonly capabilities: EngineCapabilities) { this.id = engineId; }
 
   private ready(): Promise<void> {
     this.opening ??= (async () => {

@@ -75,13 +75,50 @@ function finalAnswer(offer: JobOffer): string | undefined {
 export const modelCommands = (offer: JobOffer): boolean => offer.agent.modelInCommands && offer.agent.native === "all";
 const MODEL_IN_COMMANDS = "# The model, from a command\nA command you run may call the model itself, to run code that needs one (an agent of the project on its test cases). The environment holds `BRAIN_MODEL_URL`, `BRAIN_MODEL_TOKEN`, `BRAIN_MODEL_NAME` and `BRAIN_MODEL_API`. With `BRAIN_MODEL_API` equal to `openai-compatible`, POST to `$BRAIN_MODEL_URL/chat/completions`; with `anthropic`, POST to `$BRAIN_MODEL_URL/messages`. Send `Authorization: Bearer $BRAIN_MODEL_TOKEN` and the model `$BRAIN_MODEL_NAME`. These calls count against your token and spend limits, and are refused from 80% of either: what is left is for your answer, which says what could not run. The token ends with this attempt; never print it or write it to a file.";
 
-export function composeTask(offer: JobOffer, paths: AttemptPaths, patches: ReadonlyMap<string, ReviewPatch> = new Map(), files?: ReadonlyMap<string, ReviewPatch>): string {
+/** What a run that goes on from a save point was given back. */
+export interface Restored {
+  /** What the working copy holds beside each project's base commit, one `<status> <project>/<path>` line each. */
+  readonly changed: readonly string[];
+  /** Saved files of `/out` that could not be put back. */
+  readonly missing: readonly string[];
+}
+
+const CHANGED_SHOWN = 100;
+const DO_NOT_REPEAT = "Do not redo an effect listed as done, and never repeat a call whose outcome is unknown without first checking what it did.";
+
+function restoredParts(restored: Restored, handoff: string): string[] {
+  const { changed, missing } = restored;
+  return [
+    ...(changed.length > 0 ? [`## Already changed in the working copy\n${changed.slice(0, CHANGED_SHOWN).join("\n")}${changed.length > CHANGED_SHOWN ? `\n[${changed.length - CHANGED_SHOWN} more]` : ""}`] : []),
+    ...(missing.length > 0 ? [`## Saved files that could not be put back: make them again\n${missing.map((name) => `- ${name}`).join("\n")}`] : []),
+    `## The record\n${handoff}`,
+  ];
+}
+
+/** What a reopened session is told: that it was interrupted, what stands, and what has happened since. */
+export function resumeNote(offer: JobOffer, paths: AttemptPaths, restored: Restored): string {
+  const { findings } = offer.task;
+  const { answers } = offer.context;
+  return [
+    "You were interrupted, and this session was reopened from where it was saved. Go on with the same task.",
+    `${paths.work && offer.projects.length > 0 ? `The working copy (${paths.work}) and ${paths.out}` : paths.out} hold what was saved. The files may be ahead of what you remember (look at \`git status\` in a project before you edit it), and the last things you did may be missing from this session: check the record below before you repeat anything. ${DO_NOT_REPEAT}`,
+    ...(findings.length > 0 ? [`## Findings so far\n${findings.map((finding, index) => `${index + 1}. ${finding}`).join("\n")}`] : []),
+    ...(answers.length > 0 ? [answered(answers)] : []),
+    ...restoredParts(restored, offer.resume?.handoff ?? ""),
+    "End with the final answer in the form the task asks for.",
+  ].join("\n\n");
+}
+
+const answered = (answers: JobOffer["context"]["answers"]): string => `# Answers to earlier questions\n${answers.map((entry) => `- Question: ${entry.question}\n  Answer (${entry.by}): ${entry.answer}`).join("\n")}`;
+
+export function composeTask(offer: JobOffer, paths: AttemptPaths, patches: ReadonlyMap<string, ReviewPatch> = new Map(), files?: ReadonlyMap<string, ReviewPatch>, restored?: Restored): string {
   const { task, context, kind } = offer;
   const parts: string[] = [`[${kind} attempt, round ${task.round}]`, `# Goal\n${task.title}\n\n${task.goal}`];
   if (task.findings.length > 0) parts.push(`# Findings of earlier rounds\nThis is round ${task.round}. Earlier checks of this task found the following; each point must be dealt with.\n${task.findings.map((finding, index) => `${index + 1}. ${finding}`).join("\n")}`);
   if (context.results.length > 0) parts.push(`# Results of the tasks this one waits for\n${context.results.map((entry) => `## ${entry.title} (task ${entry.taskId})\n${cut(entry.result, RESULT_CHARS)}`).join("\n\n")}`);
   if (context.notes.length > 0) parts.push(`# Shared notes\n${context.notes.map((note) => `- ${note.author}: ${note.text}`).join("\n")}`);
-  if (context.answers.length > 0) parts.push(`# Answers to earlier questions\n${context.answers.map((entry) => `- Question: ${entry.question}\n  Answer (${entry.by}): ${entry.answer}`).join("\n")}`);
+  if (context.answers.length > 0) parts.push(answered(context.answers));
+  if (offer.resume && restored) parts.push([`# Earlier work on this task\nThis task was worked on before and did not finish; you go on from there in a new session. The working copy and ${paths.out} hold what was saved. Continue: do not start over, and verify what you rely on. ${DO_NOT_REPEAT}`, ...restoredParts(restored, offer.resume.handoff)].join("\n\n"));
   const { agents, tools, plays } = context.catalog;
   if (agents.length + tools.length + plays.length > 0) {
     parts.push(["# This workspace", agents.length > 0 ? `## Agents\n${listed(agents)}` : "", tools.length > 0 ? `## Tools\n${listed(tools)}` : "", plays.length > 0 ? `## Plays\n${listed(plays)}` : ""].filter(Boolean).join("\n"));

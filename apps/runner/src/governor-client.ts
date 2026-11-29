@@ -37,6 +37,11 @@ export class GovernorError extends Error {
   }
 }
 
+/** Stored bytes that came back other than their digest says: they are not used. */
+class DamagedBlob extends Error {}
+/** Stored bytes that cannot be had as they were: gone from the Governor's store, or damaged on the way. */
+export const isDamaged = (error: unknown): boolean => error instanceof DamagedBlob || (error instanceof GovernorError && error.status === 404);
+
 /** The fence moved: the attempt belongs to another lease now, and nothing more may be said about it. */
 export const isLeaseLost = (error: unknown): boolean => error instanceof GovernorError && error.code === "LEASE_LOST";
 
@@ -143,7 +148,7 @@ export class GovernorClient {
     const response = await this.send(route(RUNNER_ROUTES.blob, { digest: ref.digest }), { method: "GET", timeoutMs: 120_000 });
     if (!response.ok) return this.refuse("blob", response);
     const bytes = new Uint8Array(await response.arrayBuffer());
-    if (!matches(bytes)) throw new Error(`the bytes of blob ${ref.digest.slice(0, 19)} do not match its digest or size; they are not used`);
+    if (!matches(bytes)) throw new DamagedBlob(`the bytes of blob ${ref.digest.slice(0, 19)} do not match its digest or size; they are not used`);
     mkdirSync(this.cfg.blobDir, { recursive: true });
     // Slots fill the cache at the same time: write beside the file and rename, so nothing ever reads half a blob.
     const partial = `${cached}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;

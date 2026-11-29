@@ -208,8 +208,8 @@ Everything else:
 | `tasks` | id, workspace, parent, root, title, goal, agent, state, snapshot digest, origin (Play + step id, `for_each` item), step settings (review_by, max_rounds, target_score, approve, when, candidates, judge), round, result, needs (why it needs a person), timestamps, version |
 | `task_deps` | task, the task it waits for |
 | `notes` | the shared board of a root task: author, text |
-| `attempts` | id, task, kind (`work`, `plan`, `check`, `judge`, `act`), agent, state, round, candidate, runner, engine, fence, lease and offer expiry, retries, payload, result, failure, receipt, working-copy artifact, base commits |
-| `attempt_events` | ordered events of an attempt (engine text, native tool calls, usage) |
+| `attempts` | id, task, kind (`work`, `plan`, `check`, `judge`, `act`), agent, state, round, candidate, runner, engine, fence, lease and offer expiry, retries, payload (what the attempt reviews or carries out, the state commits pushed, the latest save point, what lost runs had used), result, failure, receipt, working-copy artifact, base commits |
+| `attempt_events` | ordered events of an attempt (engine text, native tool calls, usage, save points) |
 | `tool_calls` | every workspace-tool and Brain-tool call: attempt, tool, effect, input, input digest, output, outcome, approval. A `task.ask` call keeps the person's answer in its output |
 | `approvals` | task, attempt, tool, subject JSON and its digest, state, standing flag, expiry, who decided, reason, version |
 | `standing_uses` | workspace, tool, day, count |
@@ -394,8 +394,8 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
 - An attempt that fails for an infrastructure reason (runner lost, lease expired, model refusal, a model endpoint or a
   connection that did not answer) is retried after 5, 20 and 80 seconds, 5, 15 and 30 minutes, then every hour, 13 tries in
   all (about seven hours: `RETRY_DELAYS_MS` in `limits.ts`), before the task fails. The retry is an attempt of its own that
-  carries the payload of the failed one, without what it pushed (it is found on the failed one) and what its offer named. An
-  `act` attempt is never retried on its own.
+  carries the payload of the failed one, without what it pushed and saved (both are found on the failed one) and what its
+  offer named. An `act` attempt is never retried on its own.
 - A check whose findings repeat the previous agent check's (the same words by at least 0.6, Jaccard on word sets; findings under eight words must have the same words) does not
   start another round: the task needs a person, with `repeated` set on the need so the screen says so.
 - A task that fails (a work or plan attempt ended and no retry is left) is healed (`tasks/heal.ts`), in the transaction
@@ -470,6 +470,31 @@ and `blobs/:digest` (snapshot manifest and the files it names).
 - A runner sends a request of an attempt again (not `renew`) while the Governor cannot be reached or a proxy answers 502,
   503 or 504 for it, with waits growing from 250 ms to 5 s, until a lease's length has passed. Each may arrive twice and
   counts once: events by their number, calls by their id, a completion by its signature.
+- **Save points** (`attempts/savepoint.ts`). A `work` attempt reports where it stands with the event `savepoint`:
+  `{engine, engineVersion?, session?, outputs?, stateCommits, baseCommits, usage}`. `session` and `outputs` are blobs the
+  runner uploaded first as artifacts of kind `session`: the engine's session (at most 16 MiB) and a list
+  `{files: [{name, digest, bytes}]}` of the files in `/out`, each uploaded the same way. The Governor refuses a save point
+  that names anything its attempt did not upload so, or that is not of a `work` attempt; it keeps it on the attempt's payload
+  as `savepoint` (with its number, time and the last event before it), sets `stateCommits` to exactly those it names, and
+  drops the `session` artifacts of the save point it replaces, with their bytes when nothing else names them (the bytes of a
+  snapshot are stored for good and never dropped). A `session` artifact is in no `task.get`, no file listing and no
+  download. A task that reaches `done`, `failed` or `stopped` drops all of its own and keeps only that and when its attempts
+  saved. `task.get` gives each attempt `savepointAt`.
+- **Going on from a save point.** The offer of a `work` attempt carries `resume` when there is something to go on from: the
+  attempt's own save point when it is offered again, else that of the newest earlier work attempt of the same task,
+  candidate and round that left anything, when that one has a save point (one that came to its end without a save point did
+  newer work than any saved session, so nothing is resumed then). The state commits the offer names come from the same
+  attempt. `resume` is `{from, seq, at, engine, engineVersion?, session?, outputs?, usage, handoff, calls}`: `calls` are the
+  workspace and Brain-run tool calls of that attempt, each with the id the engine's session holds it under (`engineCallId`
+  of the `tool.call` event) and its state: `succeeded`, `failed`, `rejected` (a person declined it, or it still waits for
+  one) or `unknown` (an effect call with no end on record, or recorded as unknown). Its digests, and those of the files the
+  list names, are added to what the runner may fetch. `handoff` (`tasks/handoff.ts`) is at most 12,000 characters made from
+  the record of this round's work, with no model and the same for the same record: unknown calls, what is still required
+  (goal, outputs, findings), tool calls and outcomes, files in `/out`, notes, the agent's last words, the last 40 native
+  calls (those after the save point marked). Every line of it that an agent or a tool wrote is quoted behind `| `.
+- **What a lost run had used.** When the Governor takes an attempt back, it adds the tokens and cost of that run to the
+  payload's `lost {tokens, microUsd}`: the larger of what the run's usage events and the gateway measured, counted from
+  where the run started.
 - JobOffer: attempt id, fence, kind, workspace id, offer expiry, task (id, title, goal, round, prior findings), context
   (prerequisite results, notes, answers, catalog, and for `check` and `judge` the results under review with their tool
   calls, diffs and saved files), snapshot digest, agent (name, prompt digest, engine list, native level, `modelInCommands`,
@@ -484,7 +509,8 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   attempt must answer with, as it does for a plan, a check and a judgement, and the runner checks the answer, with one
   correction session (a first line `BLOCKED:` stands as it is). The queue holds an attempt none of whose engines speaks one of the routes (`unready`, `engine-model`), `claim`
   gives it only to a runner with one that does, and the runner picks the first such engine and calls that route.
-- `events` appends to `attempt_events`; a `tool.call` and its `tool.result` also record the call in `tool_calls`. An event
+- `events` appends to `attempt_events`; a `tool.call` and its `tool.result` also record the call in `tool_calls`, and a
+  `savepoint` records a save point. An event
   whose number is held is kept once when it is the same, and refused (`CONFLICT`) when it is another.
   `artifacts` stores bytes in the CAS, linked to the attempt and its task (an upload repeated right after itself adds no
   second link). `blobs/:digest` serves only what the
@@ -521,6 +547,16 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   lines in the texts it is given, or with a default. A runner may let it stand in for
   named engines (`BRAIN_RUNNER_FIXTURE_FOR`), which is how the fixture profile runs the
   packs' agents; such an attempt says its engine was `fixture`.
+- **Engine port** (`apps/runner/src/engines/port.ts`). An adapter states `capabilities.nativeResume`: it names its session
+  file (the event `session {file}`, relative to the state folder; again with `compacted` after a compaction) and reopens one
+  given as `resume {sessionFile, calls, note, subtractUsage}`. Pi and the fixture can; Claude, OpenCode and Codex cannot,
+  and go on from the handoff. A fixture standing in for an engine has that engine's capabilities. Pi opens the saved file
+  with `SessionManager.open` on this run's folders, answers each tool call the conversation holds without a result (from
+  `calls`; one with no record is an interrupted command to check, or a call that never reached Brain), and prompts with the
+  note: that it was interrupted, what the working copy holds, the findings, answers and the handoff. A session that cannot
+  be opened or holds no conversation starts a new one from the whole task, and says so. Pi's totals count the whole
+  conversation, so the same attempt reports its total, and another attempt (`subtractUsage`) subtracts what the session
+  held when it was opened. The fixture's session file lists the commands it finished, and it runs none of them again.
 - **Workspace tools** with `run.sh`: the runner fetches the files by digest, validates
   the input against the schema, and runs the script in a tool sandbox with the task's
   working copy mounted read-only at `/work`, the attempt's `/out` writable (a tool that builds a deliverable saves it there), the declared hosts on the egress proxy and
@@ -611,7 +647,7 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   blobs/<digest>                       cached snapshot files
   repos/<workspace>/<project>.git      bare mirror, fetched with a leased credential
   attempts/<attempt>/work/<project>/   working copy at the project's branch head
-  attempts/<attempt>/state/            engine state
+  attempts/<attempt>/state/            engine state; a reopened session is put at <engine>/sessions/resume.jsonl
   attempts/<attempt>/out/              files the agent wants kept as artifacts
   attempts/<attempt>/work/.workspace/  the workspace's files and the agent's skills, to read
   attempts/<attempt>/work/.brain/      diffs and files of the results under review
@@ -619,8 +655,8 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   attempts/<attempt>/tools/<tool>/     a tool's files, mounted at /tools
 ```
 
-The attempt's folder is removed when it ends, and one a stopped runner left is removed before the attempt runs again. A
-runner that starts removes the `*.lock` files a stopped git command left in its mirrors. A runner offered an attempt it
+The attempt's folder is removed when it ends, and one a stopped runner left is removed before the attempt runs again: what
+outlives a runner is in the git store and the Governor, as save points (below). A runner that starts removes the `*.lock` files a stopped git command left in its mirrors. A runner offered an attempt it
 still runs ends that run first.
 
 - On `ack` the runner fetches each project mirror and creates the working copy at the recorded commit (the branch head
@@ -630,6 +666,23 @@ still runs ends that run first.
   sandbox. A setup that fails does not fail the attempt: the agent is told, with the end of the output. Without a sandbox
   no setup runs, and the attempt says so.
 - Inside a sandbox the paths are `/work/<project>`, `/out` and `/state`.
+- **Taking a save point** (`savepoint.ts`; `work` attempts only). In this order: the engine's session file is read to its
+  last complete line; the working copy's state is pushed (below); the files in `/out` and their list, then the session, are
+  uploaded (only what changed since the last one); the `savepoint` event is sent and delivered. The engine may be working
+  meanwhile, so what is restored may be ahead of the session, never behind it. The model token, the store token and every
+  leased secret are removed from the session line by line; `models.json`, which holds the token, is never uploaded. A
+  session over 16 MiB is left out, said once. The state and `/out` folders are the agent's to write: a file is read only
+  when it was opened without following a link and is a plain file that really lies inside (the session also has one name,
+  and ends in `.jsonl`). Save points are taken at the end of a turn when 60 s passed since the last one taken so (no timer),
+  before and after every call with an effect (before it, with the diff), after a compaction, and once after a session that
+  failed or timed out; one at a time, as they share the working copy's git index, and none when nothing changed. One that
+  cannot be taken at a turn is said and the attempt goes on; before a call with an effect it fails the call.
+- **Going on.** For an offer with `resume`, after the state commits are merged the runner puts the saved files back in
+  `/out` (a file whose stored bytes are gone or damaged is left out, and the agent is told to make it again) and, when the
+  engine that runs is the one that saved, reopens sessions and has the same major and minor version, and the saved session
+  is there and reads as one, puts it in the state folder for the engine. Otherwise the session starts new, from the task,
+  `# Earlier work on this task` (what the working copy already changed, `git diff --name-status`, and the handoff). A status
+  event says which happened, and why.
 - The engine sandbox mounts `work/` (read-write for `native = "all"`, read-only for
   `"read"`, absent for `"none"`), `state/` and `out/`. Its network is the egress proxy
   with the model gateway, the project `network` hosts, and nothing else. `"*"` is any public host; a pattern such as
@@ -645,6 +698,8 @@ still runs ends that run first.
   fields of an imported pack, and background work that failed (tool calls, timers, schedules, sweeps, retention,
   deliveries; a receiver that does not take an event is Health's to show). A line never holds a secret, a prompt or a result. A runner whose Governor is unreachable logs one
   line with the cause code and attempt id, backs off, and logs one line when it reconnects.
+- A state commit the offer names that the store no longer holds fails the setup, saying that the work does not go on from
+  a guessed tree; it is not retried. A store that cannot be reached is retried as infrastructure.
 - At the end of a session that succeeded, the runner uploads the files in `out/` as artifacts (plain files, at most 200
   of at most 32 MB each; the attempt names what it left out) and, for a `work` attempt, uploads the **diff** of the
   working copy against each project's base commit (`git diff`, including new files; artifact `working-copy.patch`, for
@@ -659,8 +714,8 @@ still runs ends that run first.
   its end, where an empty map says there was no change.
 - **The git store** (`apps/store`) is where work passes from one runner to the next, and where a pull request is read from. The
   **state commit** of an attempt is the tree of its whole working copy, with the base commit and the inherited commits as
-  parents; there is one for every project whose tree differs from its base commit's. The runner pushes it to the store before a
-  call with an effect (so a pull request can be opened) and at the end, to the ref `refs/brain/<goal id>/<commit>` of the
+  parents; there is one for every project whose tree differs from its base commit's. The runner pushes it to the store with
+  every save point (so before a call with an effect, when a pull request can be opened from it) and at the end, to the ref `refs/brain/<goal id>/<commit>` of the
   repository `<workspace id>/<project>.git`; `complete` reports the commit of each project (`stateCommits`) and the Governor
   keeps them in the attempt's `payload`. The next offer names commits, never branches. A ref is named by the commit it points
   at, so what a runner fetches is the commit the offer names. The Governor takes `stateCommits` from every call that names
@@ -803,10 +858,13 @@ the handoffs between them, read from the Plays' steps and the recent tasks the w
   runner a process of its own (`runner-process.ts`, which alone may set the test-only unsandboxed mode) that a tool script
   or the test kills; the Governor stopped and started; a clock moved forward by hand; no fault switch in the product, and
   every wait on a message, an exit, a request or a change of the record. One `test()` per case: the runner killed five
-  times; a Brain-run tool, an approved call and a held call across a kill; recovery from the pushed state and past a lock
-  git left; the Governor restarted during an attempt; a receiver down across a restart; a flipped byte in the store. It
-  prints per case the runs interrupted, the attempts that recovered and the model tokens spent again.
-  `tests/core/integrity.test.ts` holds the same record rules against the scripted runner.
+  times, on one call and along the work; another runner with an empty state folder; an engine that cannot reopen the
+  session; a corrupted save point; an approved call and a held call across a kill; recovery from the pushed state and past
+  a lock git left; the Governor restarted during an attempt; a receiver down across a restart; a flipped byte in the store.
+  It prints per case the runs interrupted, the attempts that recovered, the model tokens the lost runs had used and the
+  calls made again. `tests/core/integrity.test.ts` holds the same record rules against the scripted runner,
+  `tests/core/savepoint.test.ts` those of save points and of what a run is offered to go on from, `tests/unit/handoff.test.ts`
+  the handoff, and `tests/runner/savepoint.test.ts` and `pi.test.ts` the runner's save points and the reopened Pi session.
 - `tests/core/boundaries.test.ts`: no network unless granted, the effect floor (a lower copy waits for approval, on an
   older snapshot too), trust-domain placement and its guard, and what a fix never changes.
 - `tests/runner`: the runner on its own (engines, working copies and the git store, tool calls and approval waits, the MCP

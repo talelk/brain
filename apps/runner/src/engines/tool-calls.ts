@@ -1,4 +1,4 @@
-import type { JsonValue } from "@brain/contracts";
+import type { JsonValue, ResumeCall } from "@brain/contracts";
 import type { EngineEvent, EngineTool } from "./port";
 
 /** Names an engine's own tools may have; a workspace tool that would be called the same gets a prefix. */
@@ -38,6 +38,21 @@ export function boundedToolText(output: JsonValue, limit: number = TOOL_RESULT_C
   return `${text.slice(0, limit)}\n[cut: the answer is ${text.length} characters long and only the first ${limit} are shown; ask for something narrower if the rest matters]`;
 }
 
+/**
+ * What a reopened session is told of a call it holds without a result: how the record says it ended. One of the engine's own tools has no
+ * record of its end here, and one of the others without a record never reached Brain.
+ */
+export function answerFor(calls: readonly ResumeCall[], engineCallId: string, native: boolean): { readonly ok: boolean; readonly text: string } {
+  const call = [...calls].reverse().find((entry) => entry.engineCallId === engineCallId);
+  if (!call) {
+    return { ok: false, text: native ? "Interrupted: whether this finished is not known. Check its effect before repeating it." : "Interrupted before this call reached Brain: it was not made. Make it again if you still need it." };
+  }
+  const output = boundedToolText(call.output);
+  if (call.state === "unknown") return { ok: false, text: `The outcome of this call is unknown: it was started, and whether it happened is not known. Do not call it again until that is resolved; check what it did.\n${output}` };
+  if (call.state === "succeeded") return { ok: true, text: output };
+  return { ok: false, text: call.state === "rejected" ? `This call was not made: ${output}` : `The call failed: ${output}` };
+}
+
 export interface ToolRequestPolicy {
   /** Calls a session may make; the next one is refused, not carried out. */
   readonly maxCalls?: number;
@@ -63,7 +78,7 @@ export class ToolRequests {
   names(): string[] { return [...this.tools.keys()]; }
   has(engineName: string): boolean { return this.tools.has(engineName); }
 
-  async execute(engineName: string, input: JsonValue): Promise<string> {
+  async execute(engineName: string, input: JsonValue, engineCallId?: string): Promise<string> {
     const tool = this.tools.get(engineName);
     if (!tool) return JSON.stringify({ refused: true, error: `There is no tool ${engineName} in this task.` });
     const stop = this.policy.refuse?.();
@@ -74,7 +89,7 @@ export class ToolRequests {
     }
     const callId = `request-${this.asked}`;
     const answered = new Promise<string>((resolve) => this.pending.set(callId, resolve));
-    this.push({ kind: "tool.request", callId, tool: tool.name, input });
+    this.push({ kind: "tool.request", callId, tool: tool.name, input, ...(engineCallId ? { engineCallId } : {}) });
     try { return await answered; } finally { this.pending.delete(callId); }
   }
 

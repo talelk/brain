@@ -75,6 +75,10 @@ _Avoid_: mission, work item, card, ticket, bead
 **Attempt**: One run of a task on a runner.
 _Avoid_: job, run, session, execution
 
+**Save point**: Where the work of a running attempt stood when its runner last saved it (the
+changes, `/out` and the engine's session), which the next run goes on from.
+_Avoid_: checkpoint (the pause for a person), snapshot (a workspace's files), backup
+
 **Queue**: The list of ready tasks waiting for a free runner slot, in the order the Governor
 will start them, each with the reason it is not running yet. Priority and pause steer it.
 _Avoid_: backlog, pipeline, line

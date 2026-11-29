@@ -1,19 +1,21 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import type { NativeLevel } from "@brain/contracts";
+import type { NativeLevel, ResumeCall } from "@brain/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { PiEngine } from "../../apps/runner/src/engines/pi";
 import type { EngineEvent, EngineSessionSpec } from "../../apps/runner/src/engines/port";
 import { tempDir } from "./git-repo";
+import { runnerWorld } from "./world";
 
 /**
  * The Pi adapter against the real Pi library and a scripted model gateway on loopback (OpenAI-compatible chat completions, streamed).
  * No model is involved: the gateway answers each request with the next step of the script, a tool call or the final text.
  */
 type Step = { tool: string; args: Record<string, unknown> } | { text: string };
-interface Seen { authorization: string | undefined; model: unknown; tools: string[]; path: string }
+interface Message { role: string; content?: unknown; tool_call_id?: string }
+interface Seen { authorization: string | undefined; model: unknown; tools: string[]; path: string; messages: Message[] }
 
 const servers: Server[] = [];
 afterEach(() => { for (const server of servers.splice(0)) server.close(); });
@@ -24,9 +26,9 @@ async function gateway(steps: Step[]): Promise<{ baseUrl: string; seen: Seen[] }
     let raw = "";
     request.on("data", (chunk: Buffer) => { raw += chunk.toString("utf8"); });
     request.on("end", () => {
-      const body = JSON.parse(raw || "{}") as { model?: unknown; tools?: Array<{ function?: { name?: string } }> };
+      const body = JSON.parse(raw || "{}") as { model?: unknown; tools?: Array<{ function?: { name?: string } }>; messages?: Message[] };
       const step = steps[seen.length] ?? { text: "nothing left in the script" };
-      seen.push({ authorization: request.headers.authorization, model: body.model, tools: (body.tools ?? []).map((tool) => tool.function?.name ?? ""), path: request.url ?? "" });
+      seen.push({ authorization: request.headers.authorization, model: body.model, tools: (body.tools ?? []).map((tool) => tool.function?.name ?? ""), path: request.url ?? "", messages: body.messages ?? [] });
       const chunk = (choices: unknown[], extra: Record<string, unknown> = {}) => `data: ${JSON.stringify({ id: `c${seen.length}`, object: "chat.completion.chunk", created: 1, model: "main", choices, ...extra })}\n\n`;
       const delta = "tool" in step
         ? { role: "assistant", content: null, tool_calls: [{ index: 0, id: `call_${seen.length}`, type: "function", function: { name: step.tool, arguments: JSON.stringify(step.args) } }] }
@@ -119,5 +121,139 @@ describe("the Pi adapter", () => {
     expect(ran.events.at(-1)).toMatchObject({ kind: "stopped", reason: "limit" });
     expect((ran.events.at(-1) as { detail: string }).detail).toMatch(/of 3 turns/u);
     expect(ran.seen.length).toBeLessThanOrEqual(5);
+  });
+});
+
+const textOf = (message: Message | undefined): string => (typeof message?.content === "string" ? message.content : ((message?.content ?? []) as Array<{ text?: string }>).map((part) => part.text ?? "").join(""));
+
+describe("a Pi session that is reopened", () => {
+  const note = { name: "task.note", description: "Writes a note on the shared board.", inputSchema: { type: "object", properties: { text: { type: "string" } } }, effect: "write" as const };
+  const spec = (baseUrl: string, stateDir: string, workDir: string, resume?: EngineSessionSpec["resume"]): EngineSessionSpec => ({
+    attemptId: "a1", instructions: "You are a test agent.", task: "Do the scripted work.", model: { baseUrl, token: "attempt-token", name: "main" }, native: "all", workDir, outDir: stateDir, stateDir,
+    tools: [note], limits: { timeoutMs: 60_000, maxTokens: 100_000, maxMicroUsd: 0, maxTurns: 20 }, ...(resume ? { resume } : {}),
+  });
+
+  /** A session cut off at the moment `at` says, as a runner that is lost leaves it: its file as it was then. */
+  async function cutOff(steps: Step[], at: (event: EngineEvent) => boolean): Promise<{ saved: string; workDir: string }> {
+    const { baseUrl } = await gateway(steps);
+    const workDir = tempDir("pi-work");
+    const stateDir = tempDir("pi-state");
+    const engine = new PiEngine();
+    const signal = new AbortController().signal;
+    let file = "";
+    let saved = "";
+    await engine.start(spec(baseUrl, stateDir, workDir), signal);
+    for await (const event of engine.events(signal)) {
+      if (event.kind === "session") file = event.file;
+      if (at(event)) { saved = readFileSync(join(stateDir, file), "utf8"); break; }
+      if (event.kind === "tool.request") await engine.toolResult(event.callId, '{"id":"note-1"}');
+    }
+    await engine.dispose();
+    expect(file).toMatch(/^pi\/sessions\/.+\.jsonl$/u);
+    return { saved, workDir };
+  }
+
+  async function reopen(saved: string, workDir: string, calls: ResumeCall[], subtractUsage: boolean) {
+    const { baseUrl, seen } = await gateway([{ text: "Done after the interruption." }]);
+    const stateDir = tempDir("pi-other");
+    mkdirSync(join(stateDir, "pi", "sessions"), { recursive: true });
+    const sessionFile = join(stateDir, "pi", "sessions", "resume.jsonl");
+    writeFileSync(sessionFile, saved);
+    const engine = new PiEngine();
+    const signal = new AbortController().signal;
+    const events: EngineEvent[] = [];
+    await engine.start(spec(baseUrl, stateDir, workDir, { sessionFile, calls, note: "You were interrupted. Go on.", subtractUsage }), signal);
+    for await (const event of engine.events(signal)) events.push(event);
+    await engine.dispose();
+    return { seen, events, sessionFile };
+  }
+
+  const callsNote = (event: EngineEvent): boolean => event.kind === "tool.request";
+  const written: Step[] = [{ tool: "bash", args: { command: "echo made > made.txt" } }, { tool: "task_note", args: { text: "made it" } }];
+
+  it("goes on in the same conversation, answers the unfinished call from the record and runs no command again", async () => {
+    let engineCallId = "";
+    const lost = await cutOff(written, (event) => { if (event.kind === "tool.request") engineCallId = event.engineCallId ?? ""; return callsNote(event); });
+    expect(engineCallId).toBe("call_2");
+    writeFileSync(join(lost.workDir, "made.txt"), "untouched");
+    const again = await reopen(lost.saved, lost.workDir, [{ engineCallId, tool: "task.note", input: { text: "made it" }, state: "unknown", output: null }], false);
+    expect(again.seen).toHaveLength(1);
+    const messages = again.seen[0]!.messages;
+    expect(messages.map((message) => message.role)).toEqual(["developer", "user", "assistant", "tool", "assistant", "tool", "user"]);
+    expect(textOf(messages[1])).toBe("Do the scripted work.");
+    expect(textOf(messages[5])).toContain("The outcome of this call is unknown: it was started, and whether it happened is not known. Do not call it again until that is resolved");
+    expect(textOf(messages[6])).toBe("You were interrupted. Go on.");
+    expect(readFileSync(join(lost.workDir, "made.txt"), "utf8")).toBe("untouched");
+    // The same attempt counts what its session had used, and the session goes on in the file it was given.
+    expect(again.events.filter((event) => event.kind === "usage").at(-1)).toMatchObject({ inputTokens: 300, outputTokens: 60, turns: 3 });
+    expect(again.events.find((event) => event.kind === "session")).toEqual({ kind: "session", file: "pi/sessions/resume.jsonl" });
+    expect(readFileSync(again.sessionFile, "utf8")).toContain("Done after the interruption.");
+    expect(again.events.at(-1)).toEqual({ kind: "stopped", reason: "completed" });
+  });
+
+  it("tells the model what the record says of a finished call, and that a command of its own may have run", async () => {
+    const finished = await cutOff(written, callsNote);
+    const answered = await reopen(finished.saved, finished.workDir, [{ engineCallId: "call_2", tool: "task.note", input: {}, state: "succeeded", output: { id: "note-7" } }], true);
+    expect(textOf(answered.seen[0]!.messages[5])).toBe('{"id":"note-7"}');
+    // Another attempt that goes on in this session starts its own count.
+    expect(answered.events.filter((event) => event.kind === "usage").at(-1)).toMatchObject({ inputTokens: 100, outputTokens: 20, turns: 1 });
+
+    const running = await cutOff([{ tool: "bash", args: { command: "sleep 5" } }], (event) => event.kind === "native.call");
+    const interrupted = await reopen(running.saved, running.workDir, [], false);
+    expect(textOf(interrupted.seen[0]!.messages[3])).toBe("Interrupted: whether this finished is not known. Check its effect before repeating it.");
+  });
+
+  it("starts a new session from the whole task, and says so, when the saved one holds no conversation", async () => {
+    const header = `${JSON.stringify({ type: "session", version: 3, id: "x", timestamp: new Date().toISOString(), cwd: "/work" })}\n`;
+    const fresh = await reopen(header, tempDir("pi-work"), [], false);
+    expect(fresh.events.some((event) => event.kind === "text" && event.channel === "diagnostic" && event.text.includes("could not be reopened"))).toBe(true);
+    expect(fresh.seen[0]!.messages.map((message) => message.role)).toEqual(["developer", "user"]);
+    expect(textOf(fresh.seen[0]!.messages[1])).toBe("Do the scripted work.");
+    expect(fresh.events.find((event) => event.kind === "session")).not.toEqual({ kind: "session", file: "pi/sessions/resume.jsonl" });
+  });
+});
+
+describe("a Pi attempt that is lost", () => {
+  it("goes on in the same conversation on another runner, from the save point the first one reported", async () => {
+    const first = await gateway([{ tool: "task_note", args: { text: "looked" } }]);
+    const tool = { name: "task.note", description: "Writes a note.", effect: "write" as const, runs: "brain" as const, inputSchema: { type: "object", properties: { text: { type: "string" } } } };
+    const model = (gatewayUrl: string) => ({ gatewayUrl, routes: [{ provider: "openai-compatible" as const, route: "main", contextTokens: 200_000, compactAt: 0.7 }] });
+    const offered = (world: Awaited<ReturnType<typeof runnerWorld>>, baseUrl: string) => ({ agent: { engines: ["pi"] }, tools: [world.gov.tool("task.note", tool)], model: model(baseUrl) });
+    const lost = await runnerWorld({ engines: ["pi"] });
+    // The second request to the model fails, with nothing left to try: the attempt ends there.
+    const failing = createServer((request, response) => {
+      let raw = "";
+      request.on("data", (chunk: Buffer) => { raw += chunk.toString("utf8"); });
+      request.on("end", () => {
+        if (raw.includes('"role":"tool"')) { response.writeHead(400, { "content-type": "application/json" }); response.end('{"error":{"message":"the model went away"}}'); return; }
+        void fetch(`${first.baseUrl}/chat/completions`, { method: "POST", body: raw }).then(async (answer) => { response.writeHead(200, { "content-type": "text/event-stream" }); response.end(await answer.text()); });
+      });
+    });
+    servers.push(failing);
+    await new Promise<void>((resolve) => failing.listen(0, "127.0.0.1", resolve));
+    const offer = lost.gov.offer(offered(lost, `http://127.0.0.1:${(failing.address() as AddressInfo).port}/v1`));
+    await lost.runner.runOnce();
+    expect(lost.gov.completions.get(offer.attemptId)).toMatchObject({ outcome: "failed" });
+    const point = lost.gov.eventsOf(offer.attemptId, "savepoint").at(-1)!;
+    expect(point).toMatchObject({ engine: "pi", engineVersion: expect.stringMatching(/^1\./u) as string });
+    const session = new TextDecoder().decode(lost.gov.blobs.get(point.session!.digest));
+    // The attempt's model token is not in what was saved.
+    expect(session).not.toContain(`model-token-${offer.attemptId}`);
+
+    const second = await gateway([{ text: "Finished." }]);
+    const next = await runnerWorld({ engines: ["pi"] });
+    for (const [digest, bytes] of lost.gov.blobs) next.gov.blobs.set(digest, bytes);
+    const again = next.gov.offer({
+      ...offered(next, second.baseUrl),
+      resume: { from: offer.attemptId, seq: 1, at: 0, engine: "pi", engineVersion: point.engineVersion!, session: point.session!, outputs: point.outputs!, usage: point.usage, handoff: "task.note was made", calls: [] },
+    });
+    await next.runner.runOnce();
+    expect(next.gov.completions.get(again.attemptId)).toMatchObject({ outcome: "succeeded", result: "Finished." });
+    expect(next.gov.eventsOf(again.attemptId, "status").some((event) => event.detail.endsWith("the pi session is reopened"))).toBe(true);
+    const messages = second.seen[0]!.messages;
+    expect(messages.filter((message) => message.role === "assistant").length).toBeGreaterThanOrEqual(1);
+    expect(textOf(messages.at(-1))).toContain("You were interrupted, and this session was reopened from where it was saved.");
+    expect(textOf(messages.at(-1))).toContain("task.note was made");
+    expect(next.gov.brainCalls).toEqual([]);
   });
 });

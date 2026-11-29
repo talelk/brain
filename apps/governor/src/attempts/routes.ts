@@ -2,7 +2,7 @@ import { modelsOf } from "../workspace/platform";
 import {
   ATTEMPT_COMPLETED_EVENT, BrainError, hmacSha256Hex, isDigest, MAX_ATTEMPTS, receiptShapeProblem, receiptSignatureOk, resultDigest, RUNNER_REQUESTS, RUNNER_ROUTES, secretName,
   type AckResponse, type ApprovalPollResponse, type ArtifactUploadResponse, type AttemptFailure, type ClaimResponse, type CompleteResponse, type EventsResponse, type JsonValue, type LeaseResponse, type ModelTokenResponse,
-  type Effect, type RunReceipt, type SecretResponse, type ToolCallResponse, type UnknownCallOutput,
+  type Effect, type RunReceipt, type SavePoint, type SecretResponse, type ToolCallResponse, type UnknownCallOutput,
 } from "@brain/contracts";
 import type { Context } from "hono";
 import { timingSafeEqual } from "node:crypto";
@@ -22,6 +22,7 @@ import { readSecret } from "../trust/secrets";
 import { microUsd, reserveUsage, settleUsage } from "../trust/usage";
 import { activeManifest, manifestOf } from "../workspace/store";
 import { buildOffer, credentialOf, missing, OFFER_FOR_MS, placeable } from "./offer";
+import { noteLost, noteSavepoint } from "./savepoint";
 import { blockOf, dispatchOrder, standing } from "../tasks/queue";
 import { readCapped } from "../body-limit";
 import { body, runnerOf } from "./runners";
@@ -85,6 +86,7 @@ export function releaseAttempt(gov: Gov, attemptId: string, why: string): void {
   const { db } = gov;
   const attempt = attemptOf(db, attemptId);
   const failure: AttemptFailure = { reason: "runner", detail: why, infrastructure: true };
+  noteLost(gov, attempt);
   const act = payloadOf(attempt).act;
   const call = act ? db.prepare("SELECT effect FROM tool_calls WHERE id=?").get(act.callId) as { effect: Effect } : undefined;
   const cut = attempt.state === "running" && call !== undefined && call.effect !== "read";
@@ -198,6 +200,7 @@ export function registerAttempts(governor: Governor): void {
         // A call the runner ran itself (a `read` tool, or one approved at once) is recorded from what it reports.
         if (event.kind === "tool.call") openCall(gov, attempt, event.callId, event);
         else if (event.kind === "tool.result") finishCall(gov, callRowId(attempt, event.callId), event.outcome, event.output);
+        else if (event.kind === "savepoint") { const { kind: _kind, ...point } = event; noteSavepoint(gov, attempt, seq, point as SavePoint); }
       }
       markChanged(db, attempt.workspace_id);
       return { through: lastSeq(gov, attempt.id) };

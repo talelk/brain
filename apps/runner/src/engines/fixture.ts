@@ -1,11 +1,11 @@
-import { lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import type { JsonValue } from "@brain/contracts";
 import { EngineEventStream } from "./event-stream";
 import type { EngineAdapter, EngineEvent, EngineSessionSpec, EngineUsage } from "./port";
 import { SCHEMA_LEAD } from "../task-text";
 import { CORRECTION_HEADER } from "./run";
-import { engineToolName, ToolRequests } from "./tool-calls";
+import { answerFor, engineToolName, ToolRequests } from "./tool-calls";
 
 /**
  * The fixture engine: an engine without a model, for tests and for trying a workspace out. It does what a script tells it, and the
@@ -36,6 +36,10 @@ import { engineToolName, ToolRequests } from "./tool-calls";
  * In `<text>`, `\n` is a line break and `\\` a backslash; `%last%` is the text the last `tool` or `read` returned and `%round%`
  * the round (written with `%` because `{{ }}` in a Play's goal belongs to the Play). `write`, `delete`, `read` and `tool` each count as
  * one turn.
+ *
+ * It keeps a session file as a real engine does (`<state>/fixture/sessions/`): a header, a line when it calls a tool and a line when a
+ * command is done. A resumed session (`resume`) runs no command it holds as done, and a tool call it holds without a result is answered
+ * from the record and not made again, unless it never reached Brain.
  *
  * Without a `reply` or `json` the answer depends on the kind: `fixture: done` for work, or the plainest JSON that fits when the step
  * declares outputs (and for a correction `fixture: done`, which therefore fails); a plan of one task for the workspace's
@@ -112,8 +116,27 @@ function sample(schema: Schema): JsonValue {
   return schema.type === "boolean" ? true : schema.type === "array" ? [] : schema.type === "string" ? "fixture" : 0;
 }
 
+/** A command a saved session holds as done, with what `%last%` was and what had been used after it. */
+interface Done { readonly last: string; readonly usage: EngineUsage }
+/** Where a new session of this kind is kept: the corrective session of an attempt has a file of its own. */
+const sessionName = (kind: string): string => `fixture/sessions/${kind === "correction" ? "correction" : "session"}.jsonl`;
+
+/** The commands a saved session holds as done, and the engine's call ids of the tools it was calling. */
+function savedSession(file: string): { done: Map<number, Done>; calling: Set<number> } {
+  const done = new Map<number, Done>();
+  const calling = new Set<number>();
+  for (const line of readFileSync(file, "utf8").split("\n")) {
+    if (line === "") continue;
+    const entry = JSON.parse(line) as { type: string; index: number } & Done;
+    if (entry.type === "call") calling.add(entry.index);
+    else if (entry.type === "done") done.set(entry.index, entry);
+  }
+  return { done, calling };
+}
+
 export class FixtureEngine implements EngineAdapter {
   readonly id = "fixture";
+  readonly capabilities = { nativeResume: true };
   private stream = new EngineEventStream();
   private requests: ToolRequests | undefined;
   private abort: AbortController | undefined;
@@ -135,8 +158,12 @@ export class FixtureEngine implements EngineAdapter {
     const { kind, round } = attemptHeader(spec.task);
     let answer: string | undefined;
     let last = "";
-    let native = 0;
-    const usage = { inputTokens: Math.ceil((spec.instructions.length + spec.task.length) / 4), outputTokens: 0, cachedInputTokens: 0, microUsd: 0, turns: 1 };
+    let index = 0;
+    const usage = { inputTokens: Math.ceil((spec.instructions.length + (spec.resume?.note ?? spec.task).length) / 4), outputTokens: 0, cachedInputTokens: 0, microUsd: 0, turns: 1 };
+    const sessionFile = spec.resume?.sessionFile ?? join(spec.stateDir, sessionName(kind));
+    const keep = (entry: object): void => appendFileSync(sessionFile, `${JSON.stringify(entry)}\n`);
+    // A command a cancelled session cut off is not done.
+    const finished = (): void => { if (!signal.aborted) keep({ type: "done", index, last, usage }); };
     const report = (): void => push({ kind: "usage", ...usage } satisfies EngineEvent & EngineUsage);
     const text = (raw: string): string => unescaped(raw).replaceAll("%last%", last).replaceAll("%round%", String(round));
     /** A path of the script, kept inside the directory it is relative to. */
@@ -156,7 +183,7 @@ export class FixtureEngine implements EngineAdapter {
     };
     const nativeCall = (name: string, input: JsonValue, needs: "read" | "all", run: () => string): void => {
       if (spec.native === "none" || (needs === "all" && spec.native !== "all")) throw new Error(`the script uses ${name} but the agent's native tools are "${spec.native}"`);
-      const callId = `native-${++native}`;
+      const callId = `native-${index}`;
       push({ kind: "native.call", callId, name, input });
       let ok = true;
       let output: string;
@@ -164,29 +191,59 @@ export class FixtureEngine implements EngineAdapter {
       push({ kind: "native.result", callId, ok, output });
       last = output;
       usage.turns += 1;
+      finished();
       report();
     };
     try {
+      let saved: ReturnType<typeof savedSession> | undefined;
+      if (spec.resume) {
+        saved = savedSession(sessionFile);
+        const used = [...saved.done.values()].at(-1)?.usage;
+        // An attempt that goes on in its own session counts what the session had used; another attempt starts from nothing.
+        if (used && !spec.resume.subtractUsage) { usage.inputTokens += used.inputTokens; usage.outputTokens += used.outputTokens; usage.cachedInputTokens += used.cachedInputTokens; usage.microUsd += used.microUsd; usage.turns += used.turns; }
+      } else {
+        mkdirSync(dirname(sessionFile), { recursive: true });
+        writeFileSync(sessionFile, `${JSON.stringify({ type: "session", engine: "fixture", version: 1 })}\n`);
+      }
+      push({ kind: "session", file: relative(spec.stateDir, sessionFile) });
       for (const command of [...fixtureCommands(spec.instructions, kind, round), ...fixtureCommands(spec.task, kind, round)]) {
         if (signal.aborted) break;
+        index += 1;
         const [first, rest] = splitFirst(command.args);
+        const done = saved?.done.get(index);
+        if (done) {
+          last = done.last;
+          if (command.name === "reply") answer = text(command.args);
+          if (command.name === "json") answer = JSON.stringify(JSON.parse(text(command.args)) as JsonValue);
+          continue;
+        }
+        const engineCallId = `fixture-${index}`;
+        if (saved?.calling.has(index) && spec.resume?.calls.some((call) => call.engineCallId === engineCallId)) {
+          last = answerFor(spec.resume.calls, engineCallId, false).text;
+          push({ kind: "text", channel: "diagnostic", text: `not calling ${first} again: the record says how it ended` });
+          finished();
+          continue;
+        }
         switch (command.name) {
           case "reply": answer = text(command.args); break;
           case "json": answer = JSON.stringify(JSON.parse(text(command.args)) as JsonValue); break;
           case "write": nativeCall("write", { path: first, content: text(rest) }, "all", () => { const file = inside(spec.workDir, first, "write"); mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text(rest)); return `wrote ${first}`; }); break;
           case "delete": nativeCall("delete", { path: first }, "all", () => { rmSync(inside(spec.workDir, first, "delete")); return `deleted ${first}`; }); break;
           case "read": nativeCall("read", { path: first }, "read", () => readFileSync(inside(spec.workDir, first, "read"), "utf8")); break;
-          case "out": { const file = inside(spec.outDir, first, "out"); mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text(rest)); break; }
+          case "out": { const file = inside(spec.outDir, first, "out"); mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text(rest)); finished(); break; }
           case "tool": {
             push({ kind: "text", channel: "diagnostic", text: `calling ${first}` });
-            last = await requests.execute(engineToolName(first), (rest ? JSON.parse(text(rest)) : {}) as JsonValue);
+            keep({ type: "call", index });
+            last = await requests.execute(engineToolName(first), (rest ? JSON.parse(text(rest)) : {}) as JsonValue, engineCallId);
             usage.turns += 1;
+            finished();
             report();
             break;
           }
           case "usage": {
             const [input = 0, output = 0, microUsd = 0] = command.args.split(/\s+/u).map(Number);
             usage.inputTokens += input; usage.outputTokens += output; usage.microUsd += microUsd;
+            finished();
             report();
             break;
           }
@@ -194,6 +251,7 @@ export class FixtureEngine implements EngineAdapter {
           case "fail": throw new Error(command.args || "the fixture script failed");
           default: throw new Error(`unknown fixture command ${command.name}`);
         }
+        if (command.name === "reply" || command.name === "json" || command.name === "sleep") finished();
       }
       if (signal.aborted) { push({ kind: "stopped", reason: "cancelled", detail: "the session was cancelled" }); return; }
       const final = answer ?? defaultAnswer(kind, spec.task);

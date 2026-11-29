@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isDigest } from "./hash";
 import { LIMIT_NAMES } from "./limits";
+import { MAX_SESSION_BYTES } from "./protocol";
 import type {
   AckRequest, ArtifactUpload, AttemptEvent, BlobRef, CallRequest, ChallengeRequest, ClaimRequest, CompleteRequest, EnrollRequest, EventsRequest, Fenced, HeartbeatRequest, HelloRequest, SecretRequest,
   JsonValue,
@@ -28,17 +29,24 @@ const commits = z.record(z.string(), z.string().max(100));
 const stateIds = z.record(z.string(), z.string().regex(/^[0-9a-f]{40,64}$/u));
 
 const seen = { seq: count, at: z.number() };
+const digest = z.string().refine(isDigest);
+const used = { inputTokens: count, outputTokens: count, cachedInputTokens: count, microUsd: count };
 const event = z.discriminatedUnion("kind", [
   z.object({ ...seen, kind: z.literal("status"), phase: z.enum(["setup", "engine", "upload"]), detail: text }),
   z.object({ ...seen, kind: z.literal("text"), channel: z.enum(["assistant", "diagnostic"]), text }),
   z.object({ ...seen, kind: z.literal("native.call"), callId: z.string().max(200), name: z.string().max(200), input: z.json() }),
   z.object({ ...seen, kind: z.literal("native.result"), callId: z.string().max(200), ok: z.boolean(), output: text }),
-  z.object({ ...seen, kind: z.literal("tool.call"), callId: z.string().max(100), tool: z.string().max(100), effect: z.enum(["read", "write", "privileged"]), input: z.json() }),
+  z.object({ ...seen, kind: z.literal("tool.call"), callId: z.string().max(100), tool: z.string().max(100), effect: z.enum(["read", "write", "privileged"]), input: z.json(), engineCallId: z.string().max(500).optional() }),
   z.object({ ...seen, kind: z.literal("tool.result"), callId: z.string().max(100), outcome: z.enum(["succeeded", "failed", "held", "rejected"]), output: z.json() }),
   z.object({ ...seen, kind: z.literal("usage"), inputTokens: count, outputTokens: count, cachedInputTokens: count, microUsd: count }),
+  z.object({
+    ...seen, kind: z.literal("savepoint"), engine: z.string().min(1).max(100), engineVersion: z.string().max(100).optional(),
+    session: z.strictObject({ digest, bytes: count.max(MAX_SESSION_BYTES) }).optional(), outputs: z.strictObject({ digest, bytes: count }).optional(),
+    stateCommits: stateIds, baseCommits: commits, usage: z.strictObject({ ...used, turns: count }),
+  }),
 ]);
-const usage = z.strictObject({ inputTokens: count, outputTokens: count, cachedInputTokens: count, microUsd: count });
-const blobRef = wire<BlobRef>()(z.strictObject({ digest: z.string().refine(isDigest), bytes: count }));
+const usage = z.strictObject(used);
+const blobRef = wire<BlobRef>()(z.strictObject({ digest, bytes: count }));
 const limit = z.strictObject({ name: z.enum(LIMIT_NAMES), value: z.number(), used: z.number().nullable(), agent: z.string().max(100).optional() });
 const failure = z.strictObject({ reason: z.enum(["engine", "model-refused", "setup", "timeout", "limit", "stopped", "runner"]), detail: text, infrastructure: z.boolean(), limit: limit.optional() });
 
@@ -53,7 +61,7 @@ export const RUNNER_REQUESTS = {
   fenced: wire<Fenced>()(z.strictObject({ fence })),
   events: wire<EventsRequest>()(z.strictObject({ fence, events: z.array(event satisfies z.ZodType<Given<AttemptEvent>>).max(1000) })),
   /** The query of `artifacts`; its body is the bytes. */
-  artifacts: wire<ArtifactUpload>()(z.object({ fence: z.coerce.number().int(), name: z.string().min(1).max(300), kind: z.enum(["patch", "output", "log"]), mediaType: z.string().min(1).max(200) })),
+  artifacts: wire<ArtifactUpload>()(z.object({ fence: z.coerce.number().int(), name: z.string().min(1).max(300), kind: z.enum(["patch", "output", "log", "session"]), mediaType: z.string().min(1).max(200) })),
   /** `tool-call` and `brain-tool`. */
   call: wire<CallRequest>()(z.strictObject({ fence, callId: z.string().min(1).max(100), tool: z.string().min(1).max(100), input: z.json(), baseCommits: commits.optional(), stateCommits: stateIds.optional() })),
   secret: wire<SecretRequest>()(z.strictObject({ fence, name: z.string().min(1).max(100), use: z.union([z.strictObject({ tool: z.string() }), z.strictObject({ project: z.string() })]) })),

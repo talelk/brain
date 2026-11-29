@@ -264,7 +264,7 @@ describe("calls with an effect", () => {
     expect(patchesAtCall).toBe(1);
     // The patch did not change after the call, so it was not uploaded a second time.
     expect(gov.artifacts.filter((artifact) => artifact.kind === "patch")).toHaveLength(1);
-    expect(gov.completions.get(offer.attemptId)!.workingCopy!.digest).toBe(gov.artifacts[0]!.digest);
+    expect(gov.completions.get(offer.attemptId)!.workingCopy!.digest).toBe(gov.artifacts.find((artifact) => artifact.kind === "patch")!.digest);
     // This is the goal's first attempt: the offer named no commit, so only the runner knows which one it found.
     expect(offer.projects[0]?.baseCommit).toBeUndefined();
     expect(gov.brainCalls).toMatchObject([{ tool: "git.open-pr", baseCommits: { app: origin.head() } }]);

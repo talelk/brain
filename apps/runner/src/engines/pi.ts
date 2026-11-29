@@ -1,13 +1,13 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { MAX_REPLY_TOKENS, MODEL_DEFAULTS, type JsonValue } from "@brain/contracts";
+import { join, relative } from "node:path";
+import { MAX_REPLY_TOKENS, MODEL_DEFAULTS, type JsonValue, type ResumeCall } from "@brain/contracts";
 import { EngineEventStream } from "./event-stream";
 import { engineFailureDetail, QUOTA_TEXT } from "./failure-detail";
 import { holdsCompleteObject } from "./json-reply";
 import { finalTurnNotice, overAllowanceReason, wrapUpReason } from "./limits";
 import { installedVersion } from "./package-version";
 import type { EngineAdapter, EngineEvent, EngineSessionSpec, NativeToolNames } from "./port";
-import { boundedToolText, engineToolDescription, ToolRequests } from "./tool-calls";
+import { answerFor, boundedToolText, engineToolDescription, ToolRequests } from "./tool-calls";
 
 const PACKAGE = "@earendil-works/pi-coding-agent";
 
@@ -25,7 +25,7 @@ type PiSession = {
 };
 
 type SessionEvent = {
-  type: string; errorMessage?: string; toolCallId?: string; toolName?: string; args?: unknown; isError?: boolean;
+  type: string; errorMessage?: string; toolCallId?: string; toolName?: string; args?: unknown; isError?: boolean; aborted?: boolean;
   result?: { content?: Array<{ type: string; text?: string }> } | string;
   message?: { role?: string; stopReason?: string; errorMessage?: string; content?: Array<{ type: string; text?: string }> };
 };
@@ -65,8 +65,40 @@ function boundToolMessages(payload: unknown): unknown {
   return payload;
 }
 
+/** The part of Pi's session manager a reopened session needs. */
+interface PiSessionFile {
+  buildSessionContext(): { messages: unknown[] };
+  getBranch(): Array<{ type: string; message?: { role?: string; stopReason?: string; toolCallId?: string; content?: unknown } }>;
+  appendMessage(message: unknown): string;
+  getSessionFile(): string | undefined;
+}
+
+/**
+ * Answers every tool call the saved conversation left without a result, from what is on record: Pi would otherwise tell the model that
+ * there was no result, and the model would make the call again. Calls of a reply that ended in an error or was cut off are not sent to the
+ * model at all, so they are not answered.
+ */
+function answerOpenCalls(session: PiSessionFile, calls: readonly ResumeCall[]): void {
+  const open = new Map<string, string>();
+  for (const { type, message } of session.getBranch()) {
+    if (type !== "message" || !message) continue;
+    if (message.role === "assistant" && message.stopReason !== "error" && message.stopReason !== "aborted" && Array.isArray(message.content)) {
+      for (const part of message.content as Array<{ type?: string; id?: string; name?: string }>) if (part.type === "toolCall" && part.id) open.set(part.id, part.name ?? "");
+    } else if (message.role === "toolResult" && message.toolCallId) open.delete(message.toolCallId);
+  }
+  for (const [id, name] of open) {
+    const answer = answerFor(calls, id, PI_NATIVE.all.includes(name));
+    session.appendMessage({ role: "toolResult", toolCallId: id, toolName: name, content: [{ type: "text", text: answer.text }], isError: !answer.ok, timestamp: Date.now() });
+  }
+}
+
 export class PiEngine implements EngineAdapter {
   readonly id = "pi";
+  readonly capabilities = { nativeResume: true };
+  /** Whether the session that is open is a reopened one, which is told what happened rather than given its task again. */
+  private reopened = false;
+  /** What a reopened session had used before this attempt, when that is not this attempt's use. */
+  private base = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, microUsd: 0, turns: 0, total: 0 };
   private session: PiSession | null = null;
   private stream = new EngineEventStream();
   private requests: ToolRequests | undefined;
@@ -86,6 +118,19 @@ export class PiEngine implements EngineAdapter {
   }
 
   private push(event: EngineEvent): void { this.stream.push(event); }
+
+  /** The saved conversation with its open calls answered, or undefined, said in the events, when Pi cannot go on from it. */
+  private reopen(spec: EngineSessionSpec, open: () => PiSessionFile): PiSessionFile | undefined {
+    try {
+      const session = open();
+      if (!(session.buildSessionContext().messages as Array<{ role?: string }>).some((message) => message.role === "user")) throw new Error("it holds no conversation");
+      answerOpenCalls(session, spec.resume?.calls ?? []);
+      return session;
+    } catch (error) {
+      this.push({ kind: "text", channel: "diagnostic", text: `The saved session could not be reopened (${error instanceof Error ? error.message.slice(0, 200) : "unknown error"}): a new one starts from the record.` });
+      return undefined;
+    }
+  }
 
   private async openSession(spec: EngineSessionSpec): Promise<PiSession> {
     const agentDir = join(spec.stateDir, "pi");
@@ -123,20 +168,31 @@ export class PiEngine implements EngineAdapter {
     this.requests = requests;
     const customTools = requests.entries().map(([name, tool]) => ({
       name, label: tool.name, description: engineToolDescription(tool), parameters: tool.inputSchema,
-      execute: async (_toolCallId: string, params: unknown) => ({ content: [{ type: "text", text: await requests.execute(name, params as JsonValue) }] }),
+      execute: async (toolCallId: string, params: unknown) => ({ content: [{ type: "text", text: await requests.execute(name, params as JsonValue, toolCallId) }] }),
     }));
     const resourceLoader = new DefaultResourceLoader({ cwd, agentDir, noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true, systemPrompt: spec.instructions });
     await resourceLoader.reload();
     // The allowlist is the whole tool set: Pi's own tools at the agent's level and the workspace tools, nothing else.
     const enabled = [...PI_NATIVE[spec.native], ...requests.names()];
+    const resume = spec.resume;
+    // The saved session names the folders of the run that wrote it: this run's are given.
+    const saved = resume ? this.reopen(spec, () => SessionManager.open(resume.sessionFile, sessionsDir, cwd) as unknown as PiSessionFile) : undefined;
+    this.reopened = saved !== undefined;
+    const sessionManager = saved ?? (SessionManager.create(cwd, sessionsDir) as unknown as PiSessionFile);
     const { session } = await createAgentSession({
-      model, thinkingLevel: "low", modelRuntime: runtime, cwd, agentDir, sessionManager: SessionManager.create(cwd, sessionsDir), settingsManager: settings, resourceLoader,
+      model, thinkingLevel: "low", modelRuntime: runtime, cwd, agentDir, sessionManager, settingsManager: settings, resourceLoader,
       ...(enabled.length > 0 ? { tools: enabled } : { noTools: "all" }), ...(customTools.length > 0 ? { customTools } : {}),
     } as never);
     const opened = session as unknown as PiSession;
     this.guardRequests(opened);
     this.guardTurnBoundary(opened, spec);
-    opened.subscribe((event) => this.observe(event, spec));
+    const file = sessionManager.getSessionFile();
+    const named = file ? relative(spec.stateDir, file) : undefined;
+    if (named) this.push({ kind: "session", file: named });
+    opened.subscribe((event) => {
+      if (event.type === "compaction_end" && event.aborted !== true && named) this.push({ kind: "session", file: named, compacted: true });
+      this.observe(event, spec);
+    });
     return opened;
   }
 
@@ -160,10 +216,14 @@ export class PiEngine implements EngineAdapter {
     if (message.stopReason === "length" && !this.output.trim()) this.failure = { reason: "error", detail: "the model used its whole output limit before writing an answer" };
   }
 
-  /** The session's totals from the vendor session. Money is 0: the gateway prices the calls, the runner does not know the prices. */
+  /**
+   * The session's totals from the vendor session, which count every reply the conversation holds; for an attempt that goes on in another's
+   * session, less what it held when it was reopened. Money is 0: the gateway prices the calls, the runner does not know the prices.
+   */
   private usage() {
     const stats = this.session?.getSessionStats();
-    return { inputTokens: stats?.tokens.input ?? 0, outputTokens: stats?.tokens.output ?? 0, cachedInputTokens: stats?.tokens.cacheRead ?? 0, microUsd: Math.ceil((stats?.cost ?? 0) * 1_000_000), turns: stats?.assistantMessages ?? 0, total: stats?.tokens.total ?? 0 };
+    const all = { inputTokens: stats?.tokens.input ?? 0, outputTokens: stats?.tokens.output ?? 0, cachedInputTokens: stats?.tokens.cacheRead ?? 0, microUsd: Math.ceil((stats?.cost ?? 0) * 1_000_000), turns: stats?.assistantMessages ?? 0, total: stats?.tokens.total ?? 0 };
+    return Object.fromEntries(Object.entries(all).map(([name, value]) => [name, Math.max(0, value - this.base[name as keyof typeof all])])) as typeof all;
   }
 
   private reportUsage(): void {
@@ -227,8 +287,11 @@ export class PiEngine implements EngineAdapter {
   private async complete(spec: EngineSessionSpec, stream: EngineEventStream): Promise<void> {
     try {
       this.session = await this.openSession(spec);
+      if (this.reopened && spec.resume?.subtractUsage === true) this.base = this.usage();
+      // What a reopened conversation holds already is no turn of this run: the first look at the limits counts on from it.
+      this.tokensAtLastCheck = this.usage().total;
       // The instructions are the session's system prompt already; sending them again as the first message would send them every turn.
-      await this.session.prompt(spec.task);
+      await this.session.prompt(this.reopened ? spec.resume!.note : spec.task);
       // What was used is reported whether or not the attempt succeeded: a stopped attempt spent its tokens too.
       this.reportUsage();
       if (this.failure) throw new Error(this.failure.detail);
@@ -251,6 +314,8 @@ export class PiEngine implements EngineAdapter {
     this.tokensAtLastCheck = 0;
     this.toolsEnded = false;
     this.keepAnswer = false;
+    this.reopened = false;
+    this.base = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, microUsd: 0, turns: 0, total: 0 };
     this.stream = new EngineEventStream();
     signal.addEventListener("abort", () => { void this.cancel(); }, { once: true });
     void this.complete(spec, this.stream);

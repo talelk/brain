@@ -68,6 +68,8 @@ export const ar: Catalog = {
   "unknown.title_many": "لا يعرف Brain هل تمّ {n} استدعاءً",
   "unknown.title_other": "لا يعرف Brain هل تمّ {n} استدعاء",
   "unknown.text": "فُقد المشغّل أثناء تنفيذ استدعاء موافَق عليه، لذلك لم يكرّره Brain. تحقّق ممّا يعمل عليه قبل أن يكرّره أحد.",
+  "saved.progress": "حُفظ التقدّم {when}.",
+  "saved.help": "يمكن للعمل أن يستمر بعد إعادة تشغيل المشغّل.",
   "role.viewer": "مُشاهد",
   "role.member": "عضو",
   "role.admin": "مسؤول",

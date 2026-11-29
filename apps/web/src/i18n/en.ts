@@ -50,6 +50,8 @@ export const en = {
   "unknown.title_one": "Brain does not know whether a call happened",
   "unknown.title_other": "Brain does not know whether {n} calls happened",
   "unknown.text": "The runner was lost while an approved call ran, so Brain has not made it again. Check what it acts on before anyone repeats it.",
+  "saved.progress": "Progress saved {when}.",
+  "saved.help": "Work can continue after a runner restart.",
   "role.viewer": "Viewer",
   "role.member": "Member",
   "role.admin": "Admin",

@@ -240,6 +240,8 @@ export interface Attempt {
   readonly createdAt: number;
   readonly startedAt: number | null;
   readonly finishedAt: number | null;
+  /** When its latest save point was recorded: a lost runner loses nothing saved by then. */
+  readonly savepointAt: number | null;
 }
 export interface Check {
   readonly id: number;
