@@ -638,7 +638,8 @@ export function personCheck(gov: Gov, task: TaskRow, input: { pass: boolean; fin
  * shown to hold, and the record says which. Sending it back has the planner add tasks for their findings.
  */
 function personCheckedGoal(gov: Gov, goal: TaskRow, input: { pass: boolean; findings: string }, actor: Actor): void {
-  const failed = gov.db.prepare("SELECT 1 FROM checks WHERE task_id=? AND round=? AND pass=0").get(goal.id, goal.round) !== undefined;
+  // The latest check, of whatever round: a plan that could add nothing leaves the failed one a round behind.
+  const failed = (gov.db.prepare("SELECT pass FROM checks WHERE task_id=? ORDER BY id DESC LIMIT 1").get(goal.id) as { pass: number } | undefined)?.pass === 0;
   const view = outcomeView(gov.db, goal);
   const checkId = recordCheck(gov, goal, { by: { kind: "person", id: actor.id }, attemptId: null, pass: input.pass, score: null, findings: input.findings }, actor);
   if (!input.pass) {

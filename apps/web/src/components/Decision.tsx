@@ -84,7 +84,8 @@ function Elsewhere(props: Deciding): JSX.Element {
  * keeps as waived), or saying what is missing for the planner.
  */
 function GoalVerdict(props: { workspaceId: string; record: Task; findings: string; repeated: boolean }): JSX.Element {
-  const failed = (): boolean => props.record.checks.some((check) => check.taskId === props.record.id && check.round === props.record.round && !check.pass);
+  /** Its latest check did not pass, so accepting it waives what was not shown to hold. */
+  const failed = (): boolean => props.record.checks.filter((check) => check.taskId === props.record.id).at(-1)?.pass === false;
   const waives = (): string[] => [
     ...(props.record.outcome?.acceptance.filter((criterion) => criterion.state !== "met" && criterion.state !== "na").map((criterion) => criterion.text) ?? []),
     ...(props.record.outcome?.deliverables.filter((entry) => !entry.file).map((entry) => t("need.goal.file", { name: entry.path })) ?? []),

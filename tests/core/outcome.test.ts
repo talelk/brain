@@ -192,6 +192,15 @@ describe("the check of a whole goal", () => {
     expect(await task(taskId)).toMatchObject({ state: "done", outcome: { waived: false, acceptance: [{ state: "met" }] } });
   });
 
+  it("records what a person waives also where the round after the failed check planned nothing", async () => {
+    driver.script({ analyst: () => report, planner: () => ({ outcome: "failed", result: "", failure: { reason: "engine", detail: "no plan", infrastructure: false } }), checker: checker(answer({ c1: "met", c2: "unmet" }, false)) });
+    const taskId = await start();
+    await driver.drain();
+    expect(await task(taskId)).toMatchObject({ round: 2, needs: { kind: "check" } });
+    await member.command("task.check", { workspaceId, taskId, pass: true });
+    expect(await task(taskId)).toMatchObject({ state: "done", waived: true, outcome: { waived: true, acceptance: [{ state: "met" }, { state: "waived" }] } });
+  });
+
   it("is stopped and made again when what done means changes while it runs", async () => {
     driver.script({ analyst: () => report, checker: checker(answer({ c1: "met" })) });
     const taskId = await start();
