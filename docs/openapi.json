@@ -2605,6 +2605,12 @@
               "$ref": "#/components/schemas/OverviewRun"
             }
           },
+          "goals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OverviewGoal"
+            }
+          },
           "events": {
             "type": "array",
             "items": {
@@ -2650,6 +2656,7 @@
         },
         "required": [
           "events",
+          "goals",
           "goalsDone",
           "health",
           "needsYou",
@@ -2659,7 +2666,13 @@
       },
       "overview.input": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        },
         "additionalProperties": false
       },
       "overview.output": {
@@ -2777,6 +2790,157 @@
           "taskId",
           "title",
           "type",
+          "workspaceId"
+        ]
+      },
+      "OverviewGoal": {
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "done",
+              "failed",
+              "needs_you",
+              "ready",
+              "running",
+              "stopped",
+              "waiting"
+            ]
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "steps": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "number"
+              },
+              "done": {
+                "type": "number"
+              },
+              "verified": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "done",
+              "total",
+              "verified"
+            ]
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChainLink"
+            }
+          },
+          "doing": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "needs"
+                  },
+                  "taskId": {
+                    "type": "string"
+                  },
+                  "need": {
+                    "$ref": "#/components/schemas/TaskNeed"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "need",
+                  "taskId"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "running"
+                  },
+                  "agent": {
+                    "type": "string"
+                  },
+                  "attempt": {
+                    "$ref": "#/components/schemas/AttemptKind"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "stepId": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "agent",
+                  "attempt",
+                  "kind",
+                  "stepId",
+                  "title"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "failure",
+                      "result"
+                    ]
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text"
+                ]
+              }
+            ]
+          },
+          "microUsd": {
+            "type": "number"
+          },
+          "updatedAt": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "doing",
+          "links",
+          "microUsd",
+          "paused",
+          "state",
+          "steps",
+          "taskId",
+          "title",
+          "updatedAt",
           "workspaceId"
         ]
       },
@@ -5771,6 +5935,203 @@
         "additionalProperties": {
           "type": "object"
         }
+      },
+      "TaskNeed": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "confirm-plan"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "approval"
+              },
+              "approvalId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "approvalId",
+              "kind"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "answer"
+              },
+              "question": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "question"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "check"
+              },
+              "findings": {
+                "type": "string"
+              },
+              "repeated": {
+                "type": "boolean"
+              },
+              "cause": {
+                "type": "string",
+                "enum": [
+                  "bad-answer",
+                  "conflict"
+                ]
+              }
+            },
+            "required": [
+              "findings",
+              "kind"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "reconcile"
+              },
+              "callId": {
+                "type": "string"
+              },
+              "tool": {
+                "type": "string"
+              },
+              "since": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "callId",
+              "kind",
+              "since",
+              "tool"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "sign-off"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "judge"
+              },
+              "attemptIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "attemptIds",
+              "kind"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "failed-subtask"
+              },
+              "taskId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "taskId"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "checkpoint"
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "budget",
+                  "scheduled",
+                  "stalled"
+                ]
+              },
+              "summary": {
+                "type": "string"
+              },
+              "until": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ]
+              },
+              "limit": {
+                "type": "string",
+                "enum": [
+                  "agent.spend_usd",
+                  "agent.tokens",
+                  "agent.turns",
+                  "attempts",
+                  "goal.active_time",
+                  "goal.elapsed_time",
+                  "goal.max_depth",
+                  "goal.max_subtasks",
+                  "goal.spend_usd",
+                  "goal.tokens",
+                  "slices",
+                  "step.max_rounds",
+                  "workspace.daily_spend_usd",
+                  "workspace.running_tasks"
+                ]
+              },
+              "value": {
+                "type": "number"
+              },
+              "used": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind",
+              "reason",
+              "summary",
+              "until"
+            ]
+          }
+        ]
       },
       "tasks.list.input": {
         "type": "object",

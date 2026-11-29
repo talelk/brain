@@ -21,8 +21,10 @@ test("the platform workspace is badged; a tool it proposes is approved, released
   await api.command("file.write", { workspaceId: admin.workspaceId, files: [{ path: "agents/capitalizer/prompt.md", content: capitalizer }] });
   await signIn(page, stack);
 
-  // Home and the switcher mark it.
+  // Insights and the switcher mark it.
+  await page.goto(`${stack.url}/insights`);
   await expect(page.getByRole("row", { name: /Brain admin/u }).getByText("Platform")).toBeVisible();
+  await goTo(page, "Home");
   await expect((await switcher(page)).getByRole("menuitem", { name: /^Brain admin/u }).getByText("Platform")).toBeVisible();
   await page.keyboard.press("Escape");
   await openWorkspace(page, "Brain admin");

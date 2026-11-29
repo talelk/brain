@@ -593,13 +593,40 @@ export interface OverviewHealth {
   readonly modelsTotal: number;
   readonly auditProblem: string | null;
 }
-/** Everything the caller's workspaces are doing, on one screen. */
+/** What a goal on Home is doing, needs or came to; null when it only waits (for a runner, or for what comes before) or was stopped. */
+export type OverviewDoing =
+  /** The task of it that has waited longest for a person, and what it waits for. */
+  | { readonly kind: "needs"; readonly taskId: string; readonly need: TaskNeed }
+  /** The attempt of it that started last and still runs. */
+  | { readonly kind: "running"; readonly agent: string; readonly attempt: AttemptKind; readonly title: string; readonly stepId: string | null }
+  /** The first line of what came back, or of why it failed (200 characters at most). */
+  | { readonly kind: "result" | "failure"; readonly text: string };
+/** A goal as Home shows it: one that waits for a person, one under way, or one that ended in the last 48 hours. */
+export interface OverviewGoal {
+  readonly taskId: string;
+  readonly workspaceId: string;
+  readonly title: string;
+  /** The goal's state; `needs_you` while any task of it waits for a person. */
+  readonly state: TaskState;
+  /** A person paused it: nothing more of it starts until it is resumed. */
+  readonly paused: boolean;
+  /** The tasks of it that do work of their own (the goal itself when it has no sub-task), those that ended well, and those of them a check of their current round passed. */
+  readonly steps: { readonly total: number; readonly done: number; readonly verified: number };
+  /** One link per step, as its chain is drawn (`TaskSummary.links`). */
+  readonly links: readonly ChainLink[];
+  readonly doing: OverviewDoing | null;
+  readonly microUsd: number;
+  readonly updatedAt: number;
+}
+/** Everything the caller's workspaces are doing. */
 export interface Overview {
   readonly workspaces: readonly OverviewWorkspace[];
   /** The 50 most recent tasks waiting for a person, across the workspaces; the counts above are not limited. */
   readonly needsYou: readonly OverviewNeed[];
   /** The 30 attempts that started last and still run. */
   readonly running: readonly OverviewRun[];
+  /** At most 12 goals: those waiting for a person first, then those under way, then those that ended in the last 48 hours; a public workspace's only when it alone is asked for. */
+  readonly goals: readonly OverviewGoal[];
   /** What happened to tasks in the last six hours, newest first (at most 80), across the workspaces; the Live feed tells it. */
   readonly events: readonly OverviewEvent[];
   /** The goals that finished in the last hour (at most 50), so that none is missed however busy the workspaces are. */
@@ -792,8 +819,8 @@ export const queries = table({
   "workspace.files": ["viewer", z.strictObject(inWorkspace)],
   "file.read": ["viewer", z.strictObject({ ...inWorkspace, path: filePath })],
   today: ["viewer", z.strictObject(inWorkspace)],
-  /** What all the caller's workspaces are doing. Like `me` it takes no workspace; it answers UNAUTHENTICATED without a session and never shows a workspace the caller is not a member of. */
-  overview: ["public", z.strictObject({})],
+  /** What all the caller's workspaces are doing, or one of them. It answers UNAUTHENTICATED without a session, never shows a workspace the caller does not see, and says the instance's health only when none is named. */
+  overview: ["public", z.strictObject({ workspaceId: id.optional() })],
   /** Runners and the waiting list, for every workspace the caller sees, or for one; like `overview` it answers UNAUTHENTICATED without a session. */
   queue: ["public", z.strictObject({ workspaceId: id.optional() })],
   /** What happened over the last `days` days, for every workspace the caller sees or for one, in the caller's own days; like `queue` it answers UNAUTHENTICATED without a session. */

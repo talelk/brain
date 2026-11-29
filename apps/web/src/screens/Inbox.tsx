@@ -3,6 +3,7 @@ import { A, useParams } from "@solidjs/router";
 import { Button } from "@talelk/newui-atoms";
 import { Collapsible } from "@talelk/newui-molecules";
 import type { Approval, Role, TaskSummary } from "@brain/contracts";
+import { useQuery } from "../data/api";
 import { usePlace, useSession } from "../data/session";
 import { t, tn } from "../i18n";
 import { hrefOf } from "../lib/destinations";
@@ -108,8 +109,9 @@ function Everywhere(): JSX.Element {
 
 function InWorkspace(): JSX.Element {
   const place = usePlace();
+  const waiting = useQuery("today", () => ({ workspaceId: place.id() }));
   const items = createMemo((): Item[] => {
-    const today = place.today.data();
+    const today = waiting.data();
     if (!today) return [];
     const pending = today.approvals.filter((approval) => approval.state === "pending");
     const shared = { workspaceId: place.id(), slug: place.summary().slug, workspaceName: place.summary().name, role: place.summary().role };
@@ -118,7 +120,7 @@ function InWorkspace(): JSX.Element {
   });
   return (
     <Page width="reading" title={t("nav.inbox")} text={`${t("nav.inbox")} · ${place.summary().name}`} description={t("inbox.text.workspace", { name: place.summary().name })}>
-      <Ready shape="table" data={place.today.data()} error={place.today.error()} retry={place.today.refetch}>
+      <Ready shape="table" data={waiting.data()} error={waiting.error()} retry={waiting.refetch}>
         {() => <NeedsList items={items()} total={items().length} showWorkspace={false} workHref={hrefOf("work", place.summary().slug)} />}
       </Ready>
     </Page>

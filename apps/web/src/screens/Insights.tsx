@@ -12,6 +12,7 @@ import { Page } from "../components/ui/Page";
 import { hrefOf } from "../lib/destinations";
 import { Ready, Empty } from "../components/ui/states";
 import { DayBars, Heat, RankList, Spread, type RankRow } from "../components/InsightCharts";
+import { Now } from "../components/InsightWorkspaces";
 
 /** Insights: what happened over the last 7, 30 or 90 days, for the workspaces a person sees or for one (docs/model.md, "The timeline and Insights"). */
 const UTC = { timeZone: "UTC" } as const;
@@ -24,7 +25,7 @@ type Measure = "money" | "time";
 
 function Card(props: { title: string; value?: string; testid?: string; children: JSX.Element }): JSX.Element {
   return (
-    <div class="rounded-card border border-rule bg-sheet p-4">
+    <div class="min-w-0 rounded-card border border-rule bg-sheet p-4">
       <div class="mb-2 flex items-baseline justify-between gap-3"><h3 class="t-text font-medium text-ink-2">{props.title}</h3><span class="t-title tabular-nums text-ink" data-testid={props.testid}>{props.value}</span></div>
       {props.children}
     </div>
@@ -49,7 +50,7 @@ function When(props: { data: Insights }): JSX.Element {
     return col === 0 || (day !== "" && Number(day.slice(8)) <= 7) ? [{ col, text: dayOf(day, { month: "short" }) }] : [];
   });
   return (
-    <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
+    <div class="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
       <Card title={t("insights.calendar")} value={count(props.data.totals.goals)} testid="goals-total">
         <Heat label={t("insights.calendar")} size={weeks() <= 5 ? "2.25rem" : weeks() <= 10 ? "1.75rem" : undefined} rows={7} cols={weeks()} rowLabels={weekdays("short").map((name, row) => (row % 2 === 0 ? name : ""))} colLabels={months()} max={peak(props.data.calendar)} less={t("insights.heat.less")} more={t("insights.heat.more")}
           cell={(row, col) => { const at = index(row, col); const day = props.data.days[at]; return day === undefined || at < 0 ? null : { value: props.data.calendar[at] ?? 0, label: tn("insights.cell.goal", props.data.calendar[at] ?? 0, { day: dayOf(day) }) }; }} />
@@ -71,7 +72,7 @@ function Outcomes(props: { data: Insights }): JSX.Element {
   ];
   const last = (): number => props.data.days.length - 1;
   return (
-    <div class="grid gap-4 md:grid-cols-3">
+    <div class="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-3">
       <For each={series()}>
         {(entry) => {
           const values = (): number[] => props.data.outcomes.map((day) => day[entry.key]);
@@ -145,7 +146,7 @@ function Slow(props: { data: Insights }): JSX.Element {
   const worst = (): { day: string; p90: number } | undefined => props.data.queueWait.map((wait, at) => ({ day: props.data.days[at] ?? "", p90: wait.p90, n: wait.n })).filter((wait) => wait.n > 0).sort((a, b) => b.p90 - a.p90)[0];
   return (
     <div class="flex flex-col gap-4">
-      <div class="grid gap-4 lg:grid-cols-2">
+      <div class="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
         <Durations title={t("insights.plays")} rows={props.data.playDurations} fallback={t("insights.noPlay")} />
         <Durations title={t("insights.agents")} rows={props.data.agentDurations} fallback="" />
       </div>
@@ -245,9 +246,10 @@ export default function InsightsScreen(): JSX.Element {
   };
   return (
     <Page title={t("insights.title")} description={t("insights.text")} back={{ href: hrefOf("work", params.slug), label: t("nav.work") }}>
+      <Now slug={params.slug} />
       <Ready shape="cards" data={kept()} error={insights.error()} retry={insights.refetch}>
         {(data) => (
-          <div class="flex flex-col gap-8">
+          <div class="mt-10 flex flex-col gap-8 border-t border-rule pt-6">
             <div class="flex flex-wrap items-center justify-between gap-3">
               <p class="t-meta text-ink-3">{t("insights.period", { from: dayOf(data().days[0] ?? "", { day: "numeric", month: "short" }), to: dayOf(data().days.at(-1) ?? "", { day: "numeric", month: "short", year: "numeric" }) })} {t("insights.zone")}</p>
               <Range days={days()} onPick={(value) => setSearch({ days: value === 30 ? undefined : String(value) }, { replace: true })} />

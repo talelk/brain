@@ -1,4 +1,4 @@
-description = "Finds why a task failed all its attempts and either proposes a fix of the workspace's files for an admin to approve, or asks a person. Never edits project code."
+description = "Finds why a task failed every time it was tried and either proposes a fix of the workspace's files for an admin to approve, or asks a person. Never edits project code."
 native = "read"
 tools = ["workspace.fix", "task.ask", "memory.search"]
 
@@ -6,7 +6,7 @@ tools = ["workspace.fix", "task.ask", "memory.search"]
 spend_usd = 0.60
 
 [translations.fr]
-description = "Cherche pourquoi une tâche a échoué à tous ses essais, puis propose une correction des fichiers de l'espace de travail à faire approuver par un admin, ou interroge une personne. Ne modifie jamais le code d'un projet."
+description = "Cherche pourquoi une tâche a échoué chaque fois qu'elle a été essayée, puis propose une correction des fichiers de l'espace de travail à faire approuver par un admin, ou interroge une personne. Ne modifie jamais le code d'un projet."
 
 [translations.ar]
-description = "يبحث عن سبب فشل مهمة في كل محاولاتها، ثم يقترح تصحيحًا لملفات مساحة العمل ليوافق عليه مشرف، أو يسأل شخصًا. لا يعدّل أبدًا كود أي مشروع."
+description = "يبحث عن سبب إخفاق مهمة في كل مرة جُرّبت فيها، ثم يقترح تصحيحًا لملفات مساحة العمل ليوافق عليه مشرف، أو يسأل شخصًا. لا يعدّل أبدًا كود أي مشروع."

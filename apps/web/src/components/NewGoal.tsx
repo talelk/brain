@@ -5,11 +5,8 @@ import { Menu } from "@talelk/newui-molecules";
 import type { WorkspaceSummary } from "@brain/contracts";
 import { useSession } from "../data/session";
 import { t } from "../i18n";
-import { roleAtLeast } from "../lib/model";
+import { startable } from "../lib/home";
 
-/** The workspaces a person can start a goal in: active ones where they are at least a member. */
-export const startable = (workspaces: readonly WorkspaceSummary[]): WorkspaceSummary[] =>
-  workspaces.filter((workspace) => workspace.status === "active" && roleAtLeast(workspace.role, "member"));
 /** The address of a workspace's goal box, with the box focused. */
 export const newGoalHref = (slug: string): string => `/w/${slug}?new=1`;
 

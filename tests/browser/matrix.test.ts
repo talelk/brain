@@ -29,7 +29,7 @@ async function seed(stack: Stack, api: Api): Promise<Seeded> {
   await workspace.connectModel();
   await workspace.write({
     "agents/editor/agent.toml": editor, "agents/editor/prompt.md": "You are the editor.\n", "agents/operator/agent.toml": operator, "agents/operator/prompt.md": "You are the operator.\n",
-    "tools/deploy.restart/tool.toml": restart, "tools/deploy.restart/run.sh": "#!/bin/sh\ncat\n", "memory/style.md": "---\ntype: Note\ntitle: House style\n---\n\nShort sentences.\n",
+    "tools/deploy.restart/tool.toml": restart, "tools/deploy.restart/run.sh": "#!/bin/sh\ncat\n", "memory/style.md": "---\ntype: Note\ntitle: House style\n---\n\nShort sentences.\n", "skills/verify-first/SKILL.md": "---\nname: verify-first\ndescription: Check the work before saying it is done.\n---\n\nRun the project tests.\n",
     "plays/wide.toml": chain("Wide relay", ["research", "draft", "review", "revise", "publish", "announce"]), "plays/restart.toml": restartPlay, "plays/report.toml": scheduled,
   });
   const run = async (play: string): Promise<string> => (await api.command("task.create", { workspaceId: workspace.id, play, inputs: {} })).taskId;
@@ -113,8 +113,13 @@ const frame = (page: Page, lang: string): Promise<string[]> => page.evaluate((la
 
 const LANGS = ["en", "fr", "ar"] as const;
 const SIZES = [{ name: "wide", width: 1440, height: 900 }, { name: "phone", width: 390, height: 844 }, { name: "laptop", width: 1180, height: 760 }] as const;
-/** A screen whose defect a later package fixes, with the check it fails: Insights' calendar is wider than a phone (UX-16). */
-const LATER = [{ screen: "insights", size: "phone", problem: /wider than its place/u }];
+/** What of the team drawing lies outside its place: nothing may, at any width that draws it. */
+const clipped = (page: Page): Promise<string[]> => page.evaluate(() => {
+  const place = document.querySelector('[data-testid="team-graph"]');
+  if (!place || place.getClientRects().length === 0) return [];
+  const bounds = place.getBoundingClientRect();
+  return Array.from(place.querySelectorAll(".gnode")).filter((node) => { const box = node.getBoundingClientRect(); return box.left < bounds.left - 1 || box.right > bounds.right + 1; }).map((node) => `the box ${node.textContent?.slice(0, 20)} is cut by the drawing's edge`);
+});
 
 test("every screen reads right in every language, theme and width", async ({ page, stack }) => {
   const shots = process.env["MATRIX_SHOTS"];
@@ -124,20 +129,20 @@ test("every screen reads right in every language, theme and width", async ({ pag
   if (shots) mkdirSync(shots, { recursive: true });
   const w = `/w/${slug}`;
   const screens: [string, string][] = [
-    ["overview", "/"], ["today", w], ["work", "/work"], ["wswork", `${w}/work`], ["queue", `${w}/work/queue`], ["scheduled", "/work/scheduled"], ["wsscheduled", `${w}/work/scheduled`],
+    ["home", "/"], ["wshome", w], ["work", "/work"], ["wswork", `${w}/work`], ["queue", `${w}/work/queue`], ["scheduled", "/work/scheduled"], ["wsscheduled", `${w}/work/scheduled`],
     ["inbox", "/inbox"], ["wsinbox", `${w}/inbox`], ["task", `${w}/tasks/${wide}`], ["timeline", `${w}/tasks/${wide}?view=timeline`],
-    ["knowledge", "/knowledge"], ["memory", `${w}/knowledge/memory`], ["plays", `${w}/knowledge/plays`],
+    ["knowledge", "/knowledge"], ["memory", `${w}/knowledge/memory`], ["skills", `${w}/knowledge/skills`], ["plays", `${w}/knowledge/plays`],
     ["settingsall", "/settings"], ["general", `${w}/settings/general`], ["limits", `${w}/settings/general?limit=workspace.daily_spend_usd`], ["agents", `${w}/settings/agents`], ["team", `${w}/settings/team`], ["tools", `${w}/settings/tools`],
     ["projects", `${w}/settings/projects`], ["people", `${w}/settings/people`], ["health", `${w}/settings/health`], ["files", `${w}/settings/files`],
     ["live", `${w}/live`], ["liveall", "/live"], ["village", "/live?view=village"], ["insights", `${w}/insights`], ["new", "/new"], ["users", "/users"], ["profile", "/profile"], ["missing", "/w/nowhere"],
   ];
   // Without MATRIX_SHOTS (a normal run) the screens that between them carry every kind of component; with it, every screen.
-  const kinds = new Set(["overview", "today", "work", "queue", "scheduled", "inbox", "task", "knowledge", "memory", "plays", "settingsall", "limits", "agents", "team", "tools", "health", "files", "live", "insights", "new", "users", "profile"]);
+  const kinds = new Set(["home", "wshome", "work", "queue", "scheduled", "inbox", "task", "knowledge", "memory", "skills", "plays", "projects", "people", "health", "settingsall", "limits", "agents", "team", "tools", "health", "files", "live", "insights", "new", "users", "profile"]);
   const only = process.env["MATRIX_ONLY"]?.split(",");
   const problems: string[] = [];
   const authored = packEnglish();
   /** A task's title is a record of the goal as it was started, so the screens that list tasks may show a Play's title in the language it was started in. */
-  const recordsTitles = new Set(["overview", "today", "work", "wswork", "queue", "inbox", "wsinbox", "task", "timeline", "graph", "live", "liveall", "village", "insights"]);
+  const recordsTitles = new Set(["home", "wshome", "work", "wswork", "queue", "inbox", "wsinbox", "task", "timeline", "graph", "live", "liveall", "village", "insights"]);
   for (const lang of LANGS) for (const scheme of ["light", "dark"] as const) for (const size of SIZES) {
     // The laptop is looked at in one theme: its widths are what it adds.
     if (size.name === "laptop" && scheme === "dark") continue;
@@ -153,7 +158,7 @@ test("every screen reads right in every language, theme and width", async ({ pag
       if (process.env["MATRIX_LOG"]) console.log(cell, name, page.url());
       await page.waitForLoadState("networkidle");
       await page.waitForTimeout(350);
-      for (const line of await frame(page, lang)) if (!LATER.some((later) => later.screen === name && later.size === size.name && later.problem.test(line))) problems.push(`${cell} ${name}: ${line}`);
+      for (const line of [...(await frame(page, lang)), ...(name === "team" ? await clipped(page) : [])]) problems.push(`${cell} ${name}: ${line}`);
       for (const line of await axe(page, scheme === "dark")) problems.push(`${cell} ${name}: ${line}`);
       if (lang !== "en") for (const text of await strayEnglish(page, [...untranslated(lang === "fr" ? fr : ar), ...authored.texts, ...(recordsTitles.has(name) ? [] : authored.titles)])) problems.push(`${cell} ${name}: English "${text}"`);
       if (shots) await page.screenshot({ path: join(shots, `${cell}-${name}.png`), fullPage: false });
@@ -190,13 +195,6 @@ test("every screen reads right in every language, theme and width", async ({ pag
         await page.getByRole("button", { name: words["groups.edit.action"], exact: true }).first().click();
         await look("group");
         await page.keyboard.press("Escape");
-      }
-      if (name === "new") {
-        await page.getByRole("textbox").first().fill("Customer care");
-        for (const name of ["new2", "new3"]) {
-          await page.locator("button:has(.lucide-chevron-right)").first().click();
-          await look(name);
-        }
       }
     }
   }

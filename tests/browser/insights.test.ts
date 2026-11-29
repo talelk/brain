@@ -73,10 +73,10 @@ test("a goal's timeline selects the attempt a bar shows, and Insights counts goa
   await expect(total).toHaveText("2");
   await page.getByTestId("insights-range").getByRole("button", { name: "90 days" }).click();
   await expect(total).toHaveText("3");
-  const grid = page.getByRole("grid", { name: "Attempts started by weekday and hour" });
+  const grid = page.getByRole("grid", { name: "Runs started by weekday and hour" });
   await grid.getByRole("gridcell").first().focus();
   await page.keyboard.press("ArrowDown");
-  await expect(page.getByText(/attempts? started$/u).first()).toBeVisible();
+  await expect(page.getByText(/runs? started$/u).first()).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "Where time and money go" })).toBeVisible();
   await expect(page.getByRole("list", { name: "Agent", exact: true })).toBeVisible();
   expect(await serious(page)).toEqual([]);

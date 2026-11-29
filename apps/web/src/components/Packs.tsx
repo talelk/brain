@@ -6,7 +6,8 @@ import type { PackImport, PackInfo, PackUpdate, SnapshotManifest } from "@brain/
 import { packPath, withPins } from "@brain/contracts/packs";
 import { command, query, useAction, useLive, useQuery } from "../data/api";
 import { usePlace } from "../data/session";
-import { t } from "../i18n";
+import { intlLocale, t, tn } from "../i18n";
+import { isolate } from "../lib/format";
 import { brainOf, brainToml, paths } from "../lib/files";
 import { packDiff } from "../lib/packdiff";
 import { Failure, Loading } from "./ui/states";
@@ -88,7 +89,18 @@ function ImportPack(props: { onImported: () => void; onRelease: (name: string) =
   );
 }
 
-/** The platform workspace's packs: working version, releases, who uses what, the difference between two versions and Release. */
+/** Where a pack stands, in words: as Brain ships it, never released, or its latest release. */
+const standing = (pack: PackInfo): string => (pack.released.length > 0 ? t("packs.released.latest", { version: pack.released.at(-1) ?? 0 }) : pack.shipped ? t("packs.shipped") : t("packs.unreleased"));
+/** Who uses a pack, by the version they use: the one Brain ships, or a release. */
+function usedBy(pack: PackInfo): string[] {
+  const names = new Intl.ListFormat(intlLocale(), { type: "conjunction" });
+  return [...new Set(pack.usedBy.map((use) => use.pin))].sort((a, b) => a - b).map((pin) => {
+    const who = names.format(pack.usedBy.filter((use) => use.pin === pin).map((use) => isolate(use.name)));
+    return pin === 0 ? t("packs.usedBy.shipped", { names: who }) : t("packs.usedBy.release", { names: who, version: pin });
+  });
+}
+
+/** The platform workspace's packs: each one's releases, who uses what, the difference between two versions and Release. */
 export function PacksTab(): JSX.Element {
   const place = usePlace();
   const packs = useQuery("packs.list", () => ({}));
@@ -131,7 +143,7 @@ export function PacksTab(): JSX.Element {
                   <div class="flex flex-wrap items-center justify-between gap-3">
                     <div class="min-w-0">
                       <h2 class="t-head code-ltr text-ink">{pack.name}</h2>
-                      <p class="t-text text-ink-2">{pack.working ? t("packs.versions", { working: pack.version, released: pack.released.length === 0 ? "—" : pack.released.map((version) => `v${version}`).join(", ") }) : t("packs.noCopy")}</p>
+                      <p class="t-text text-ink-2" data-testid="pack-standing">{standing(pack)}</p>
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
                       <Show when={pack.working?.changed}><Badge theme="gray" size="md" label={t("packs.changed")} /></Show>
@@ -139,9 +151,9 @@ export function PacksTab(): JSX.Element {
                       <Button variant="solid" theme="blue" size="md" loading={release.busy()} disabled={!pack.working || (pack.working.changed === false && pack.version > 0)} onClick={() => void release.run(pack.name)}>{t("packs.release")}</Button>
                     </div>
                   </div>
-                  <p class="mt-2 t-text text-ink-2">
-                    {pack.usedBy.length === 0 ? t("packs.usedBy.none") : <>{t("packs.usedBy")} <For each={pack.usedBy}>{(use, at) => <><Show when={at() > 0}>, </Show><span class="code-ltr">{use.slug} {use.pin === 0 ? t("packs.version.shipped") : `v${use.pin}`}</span></>}</For></>}
-                  </p>
+                  <Show when={pack.usedBy.length > 0} fallback={<p class="mt-2 t-text text-ink-3">{t("packs.usedBy.none")}</p>}>
+                    <ul class="mt-2 flex flex-col gap-0.5 t-text text-ink-2" data-testid="pack-users"><For each={usedBy(pack)}>{(line) => <li>{line}</li>}</For></ul>
+                  </Show>
                   <Show when={shown() === pack.name}>
                     <div class="mt-4 flex flex-col gap-3 border-t border-rule pt-4">
                       <div class="flex flex-wrap gap-3">
@@ -176,7 +188,10 @@ function KeptCopies(props: { update: PackUpdate }): JSX.Element {
   });
   return (
     <Show when={(kept.data()?.length ?? 0) > 0}>
-      <p class="t-text text-ink-2" data-testid="kept-copies">{t("packs.update.kept")} <span class="code-ltr">{kept.data()?.join(", ")}</span></p>
+      <div data-testid="kept-copies">
+        <p class="t-text text-ink-2">{tn("packs.update.kept", kept.data()?.length ?? 0)}</p>
+        <Disclosure><ul class="flex flex-col gap-1"><For each={kept.data()}>{(path) => <li class="t-code code-ltr text-ink-2">{path}</li>}</For></ul></Disclosure>
+      </div>
     </Show>
   );
 }
@@ -204,8 +219,11 @@ export function PackUpdates(props: { snapshot: SnapshotManifest; updates: readon
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <span class="t-text text-ink"><span class="code-ltr font-medium">{one.pack}</span> {label(one.pinned)} → {label(one.latest)}</span>
                 <div class="flex gap-2">
-                  <Button variant="outline" size="md" onClick={() => setShown(shown() === one.pack ? undefined : one.pack)}>{t("packs.diff")}</Button>
-                  <Show when={props.admin}><Button variant="solid" theme="blue" size="md" loading={update.busy()} onClick={() => void update.run(one)}>{t("packs.update.to", { version: one.latest })}</Button></Show>
+                  {/* The difference is read from the pack's files, which only an admin may ask for. */}
+                  <Show when={props.admin}>
+                    <Button variant="outline" size="md" aria-expanded={shown() === one.pack} onClick={() => setShown(shown() === one.pack ? undefined : one.pack)}>{t("packs.diff")}</Button>
+                    <Button variant="solid" theme="blue" size="md" loading={update.busy()} onClick={() => void update.run(one)}>{t("packs.update.to", { version: one.latest })}</Button>
+                  </Show>
                 </div>
               </div>
               <Show when={props.admin}><KeptCopies update={one} /></Show>

@@ -21,7 +21,7 @@ for (const scheme of ["light", "dark"] as const) {
     const taskId = await withFinishedGoal(stack);
     await page.emulateMedia({ colorScheme: scheme });
     await signIn(page, stack);
-    await expect(page.getByRole("row", { name: /Starter/u }).first()).toBeVisible();
+    await expect(page.getByTestId("goal-card")).toHaveCount(1);
     expect(await violations(page), "Home").toEqual([]);
     for (const destination of ["Work", "Inbox", "Knowledge", "Settings"] as const) {
       await goTo(page, destination);
@@ -31,7 +31,7 @@ for (const scheme of ["light", "dark"] as const) {
     }
     await goTo(page, "Home");
     await openWorkspace(page, "Starter");
-    await expect(page.getByRole("heading", { name: "Recent results" })).toBeVisible();
+    await expect(page.getByTestId("goal-card")).toHaveCount(1);
     expect(await violations(page), "Home of the workspace").toEqual([]);
     await page.getByRole("link", { name: /Say hello/u }).first().click();
     await expect(page.getByRole("heading", { name: "Result" }).first()).toBeVisible();
@@ -49,7 +49,7 @@ test("in Arabic the page reads right to left and nothing runs off its edge", asy
   await page.getByLabel("البريد الإلكتروني").fill("maya@example.com");
   await page.locator('input[type="password"]').fill("correct horse battery");
   await page.locator('button[type="submit"]').click();
-  await expect(page.getByRole("heading", { level: 1, name: "الرئيسية" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "ما الذي تريد إنجازه؟" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
   await expect(page.locator("html")).toHaveAttribute("lang", "ar");
   // The sidebar starts on the right: it is to the right of the page.
@@ -57,8 +57,7 @@ test("in Arabic the page reads right to left and nothing runs off its edge", asy
   const main = await page.getByRole("main").boundingBox();
   expect(bar && main && bar.x > main.x).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-  await page.getByRole("link", { name: /Starter/u }).first().click();
-  await page.getByRole("link", { name: /Say hello|قل مرحبا/u }).first().click();
+  await page.getByTestId("goal-card").getByRole("link", { name: /Say hello|قل مرحبا/u }).click();
   await expect(page.getByRole("article")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   // The graphs are mirrored: the first step stands on the right of the one that waits for it, and the Team graph fits the page too.

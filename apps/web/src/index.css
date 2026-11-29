@@ -17,8 +17,6 @@
 @source not "../node_modules/@talelk/newui-organisms/src/**/*.test.{ts,tsx}";
 @source "../node_modules/@talelk/newui-templates/src/**/*.{ts,tsx}";
 @source not "../node_modules/@talelk/newui-templates/src/**/*.test.{ts,tsx}";
-@source "../node_modules/@talelk/newui-charts/src/**/*.{ts,tsx}";
-@source not "../node_modules/@talelk/newui-charts/src/**/*.test.{ts,tsx}";
 
 /*
  * "Calm ledger", Brain's visual system (docs/architecture.md section 10, Design system): quiet surfaces, strong type, colour only for state.
@@ -320,10 +318,32 @@ body {
  * The boxes are real buttons or links in reading order; the arrows are a picture only. In right-to-left the picture is mirrored.
  */
 /* The design system's table without its English-only title, column menu, footer and phone selection bar (components/Table.tsx writes the count). */
-.plain-table:not([data-bulk]) [data-slot="data-table-toolbar"] { display: none; }
-.plain-table [data-slot="data-table-toolbar"] > span, .plain-table [data-slot="data-table-columns"] { display: none; }
-.plain-table [data-slot="data-table"] > div.border-t, .plain-table [data-slot="data-table"] > div.sm\:hidden:not([data-slot]) { display: none; }
-.localised-wizard [data-slot="wizard-footer"] { display: none; }
+/* Records (ui/Table.tsx): a table from 640 px, one block for each row on a phone. */
+.records { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--rule); border-radius: var(--radius-card); background: var(--sheet); font-size: 0.875rem; line-height: 1.25rem; }
+.records th { padding: 0.5rem 0.75rem; border-block-end: 1px solid var(--rule); text-align: start; vertical-align: bottom; font-size: 0.75rem; line-height: 1rem; font-weight: 500; color: var(--ink-3); }
+.records th button { display: inline-flex; align-items: center; gap: 0.25rem; min-height: 1.5rem; font: inherit; color: inherit; cursor: pointer; }
+.records th button:hover { color: var(--ink); }
+.records td { padding: 0.625rem 0.75rem; border-block-end: 1px solid var(--rule); vertical-align: middle; color: var(--ink-2); }
+.records tbody tr:last-child td { border-block-end: 0; }
+.records [data-align="end"] { text-align: end; font-variant-numeric: tabular-nums; }
+.records td[data-phone="title"] { color: var(--ink); }
+.records-label, .records-said { display: none; }
+@media (max-width: 639px) {
+  .records, .records tbody { display: block; width: 100%; }
+  .records thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .records thead button { display: none; }
+  .records-said { display: inline; }
+  .records tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem 0.75rem; padding: 0.75rem; border-block-end: 1px solid var(--rule); }
+  .records tbody tr:last-child { border-block-end: 0; }
+  .records td { display: block; min-width: 0; padding: 0; border: 0; }
+  .records td[data-align="end"] { text-align: start; }
+  .records td[data-phone="title"], .records td[data-phone="wide"], .records td[data-phone="actions"] { grid-column: 1 / -1; }
+  .records td[data-phone="title"] { order: -1; }
+  .records td[data-phone="actions"] { order: 1; }
+  .records td[data-phone="hidden"] { display: none; }
+  .records-label { display: block; font-size: 0.75rem; line-height: 1rem; color: var(--ink-3); }
+}
+
 .graph-scroll { max-width: 100%; max-height: calc(100dvh - 9rem); overflow: auto; padding: 0.25rem 0.25rem 0.75rem; }
 .graph-frame { position: relative; max-width: 100%; }
 .graph-tools { display: flex; justify-content: flex-end; padding-block-end: 0.25rem; }
@@ -490,14 +510,14 @@ details[open] > summary > .details-mark { transform: rotate(90deg); }
 }
 
 /* The team graph: a "checks" arrow is dashed; one only a Play names is faint; hovering one shows its counts. */
-.team-edge .hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; }
 .team-edge[data-kind="check"] .link, .team-key-check path { stroke-dasharray: 6 4; }
 .team-edge[data-planned="true"] .link { opacity: 0.75; }
-.team-edge .count rect { fill: var(--sheet); stroke: var(--rule-2); }
-.team-edge .count text { fill: var(--ink); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* The graph is drawn left to right and mirrored for Arabic; a count stands on the mirrored arrow. */
+.team-count { position: absolute; z-index: 1; pointer-events: none; translate: -50% -50%; min-width: 1.5rem; padding-inline: 0.25rem; border: 1px solid var(--rule-2); border-radius: 999px; background: var(--sheet); color: var(--ink); font-size: 0.6875rem; font-weight: 600; line-height: 1rem; text-align: center; font-variant-numeric: tabular-nums; }
+.team-count[data-lit="true"] { border-color: var(--accent); }
+:root[dir="rtl"] .team-count { translate: 50% -50%; }
 .team-key path { fill: none; stroke-width: 1.75; }
 .gnode-agent-box .gnode-main { height: 100%; justify-content: center; text-decoration: none; }
-:root[dir="rtl"] .team-edge .count text { transform: scaleX(-1); transform-box: fill-box; transform-origin: center; }
 
 /* Files tab: while files are dragged over it, the whole area says it takes them. */
 .drop-active { outline: 2px dashed var(--accent); outline-offset: 6px; border-radius: var(--radius-card); }

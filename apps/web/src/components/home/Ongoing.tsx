@@ -1,0 +1,84 @@
+import { Show, type JSX } from "solid-js";
+import { A } from "@solidjs/router";
+import { Button } from "@talelk/newui-atoms";
+import type { OverviewGoal, OverviewNeed, WorkspaceSummary } from "@brain/contracts";
+import { t, tn } from "../../i18n";
+import { money, titleOf } from "../../lib/format";
+import { roleAtLeast } from "../../lib/model";
+import { allVerified } from "../../lib/progress";
+import { Keyed, needText } from "../bits";
+import { ChainProgress } from "../ui/ChainProgress";
+import { StateWord } from "../ui/StateWord";
+
+const open = (goal: OverviewGoal): boolean => goal.state === "waiting" || goal.state === "ready" || goal.state === "running";
+const working = (goal: OverviewGoal): boolean => goal.doing?.kind === "running";
+
+/** One line: what the goal needs from a person, what it is doing now, or what came of it. */
+function line(goal: OverviewGoal, needs: readonly OverviewNeed[]): string {
+  const doing = goal.doing;
+  if (doing?.kind === "needs") {
+    const need = doing.need;
+    const asked = need.kind === "answer" ? need.question : need.kind === "approval" ? needs.find((one) => one.id === doing.taskId)?.approval?.tool : need.kind === "checkpoint" ? need.summary : need.kind === "reconcile" ? need.tool : undefined;
+    return asked ? t("home.goal.needs", { need: needText(need), what: asked.split("\n")[0] ?? "" }) : needText(need);
+  }
+  if (doing?.kind === "running") {
+    const step = titleOf({ title: doing.title, stepId: doing.stepId });
+    return t(step === goal.title ? `home.doing.${doing.attempt}` : `home.doing.${doing.attempt}.step`, { agent: doing.agent, step });
+  }
+  if (doing) return doing.text;
+  if (goal.paused) return t("home.goal.paused");
+  return open(goal) ? t("home.goal.waiting") : goal.state === "stopped" ? t("home.goal.stopped") : "";
+}
+
+/** One goal as a card: its state, its title, its chain with how much of it is checked, what it cost, one line, and one button when it needs the person. */
+function Card(props: { goal: OverviewGoal; workspace: WorkspaceSummary | undefined; where: boolean; needs: readonly OverviewNeed[] }): JSX.Element {
+  const goal = (): OverviewGoal => props.goal;
+  const href = (): string => `/w/${props.workspace?.slug ?? ""}/tasks/${goal().taskId}`;
+  const asked = () => { const doing = goal().doing; return doing?.kind === "needs" ? doing : undefined; };
+  const acts = (): boolean => asked() !== undefined && props.workspace !== undefined && roleAtLeast(props.workspace.role, "member") && !props.workspace.viaPublic;
+  /** Paused is shown while nothing of the goal runs. */
+  const paused = (): boolean => goal().paused && !working(goal());
+  const checked = (): string => tn("home.checked", goal().steps.total, { verified: goal().steps.verified });
+  return (
+    <li class={`relative flex flex-col gap-2 rounded-card border bg-sheet p-4 transition-colors hover:border-accent ${goal().state === "needs_you" ? "border-(--needs-line)" : "border-rule"}`} data-testid="goal-card">
+      <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <StateWord state={paused() ? "waiting" : goal().state} paused={paused()} verified={allVerified(goal().links)} />
+        <span class="t-meta tabular-nums text-ink-3"><Show when={props.where && props.workspace}><bdi>{props.workspace?.name}</bdi> · </Show><span class="text-ink-2">{money(goal().microUsd)}</span></span>
+      </div>
+      <h3 class="t-head text-ink">
+        <A href={href()} class="page-start line-clamp-2 after:absolute after:inset-0 after:rounded-card focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-accent" dir="auto">{goal().title}</A>
+      </h3>
+      <Show when={goal().links.length > 0}>
+        <p class="flex flex-wrap items-center gap-x-3 gap-y-1"><ChainProgress links={goal().links} class="max-w-full" /><span class="t-meta tabular-nums text-ink-3">{checked()}</span></p>
+      </Show>
+      <Show when={line(goal(), props.needs)}>{(text) => <p class={`line-clamp-2 t-text ${goal().state === "needs_you" ? "text-ink" : "text-ink-2"}`} dir="auto">{text()}</p>}</Show>
+      <Show when={acts() && asked()}>
+        {(need) => <div class="relative z-10 mt-1"><Button variant="solid" theme="blue" size="md" route={`${href()}?link=${need().taskId}`}>{t(`home.act.${need().need.kind}`)}</Button></div>}
+      </Show>
+    </li>
+  );
+}
+
+/** The goals as cards, at most as many as given. */
+export function GoalCards(props: { goals: readonly OverviewGoal[]; workspaces: readonly WorkspaceSummary[]; where: boolean; needs: readonly OverviewNeed[] }): JSX.Element {
+  return (
+    <ul class="grid gap-3 sm:grid-cols-2" aria-label={t("home.ongoing")}>
+      <Keyed each={props.goals} by={(goal) => goal.taskId}>
+        {(goal) => <Card goal={goal()} workspace={props.workspaces.find((workspace) => workspace.id === goal().workspaceId)} where={props.where} needs={props.needs} />}
+      </Keyed>
+    </ul>
+  );
+}
+
+/** "Ongoing work": the heading with the queue's line and the way to every goal. */
+export function OngoingHead(props: { running: number; waiting: number; queueHref: string; workHref: string }): JSX.Element {
+  return (
+    <div class="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+      <h2 id="ongoing" class="t-head text-ink">{t("home.ongoing")}</h2>
+      <Show when={props.running + props.waiting > 0}>
+        <A href={props.queueHref} class="link t-meta" aria-label={t("queue.chip.open")} data-testid="queue-chip">{t("queue.chip", { running: props.running, waiting: props.waiting })}</A>
+      </Show>
+      <A href={props.workHref} class="link ms-auto t-text">{t("home.all")}</A>
+    </div>
+  );
+}

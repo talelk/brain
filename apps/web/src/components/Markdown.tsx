@@ -1,4 +1,4 @@
-import { For, Show, type JSX } from "solid-js";
+import { createMemo, For, Show, type JSX } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { markdownBlocks, parseInline, type Block, type ListNode } from "../lib/markdown-parse";
 import { readConcept } from "@brain/contracts/okf";
@@ -28,9 +28,10 @@ function List(props: { list: ListNode }): JSX.Element {
 
 const HEADINGS = ["h3", "h4", "h5", "h6", "h6", "h6"] as const;
 
-function block(item: Block): JSX.Element {
+/** `above`: how many heading levels the text starts below the first, taken off so its headings follow the page's. */
+function block(item: Block, above = 0): JSX.Element {
   switch (item.kind) {
-    case "heading": return <Dynamic component={HEADINGS[Math.min(item.level, 6) - 1] ?? "h6"}><Inline text={item.text} /></Dynamic>;
+    case "heading": return <Dynamic component={HEADINGS[Math.min(item.level - above, 6) - 1] ?? "h6"}><Inline text={item.text} /></Dynamic>;
     case "paragraph": return <p><Inline text={item.text} /></p>;
     case "quote": return <blockquote><Inline text={item.text} /></blockquote>;
     case "code": return <pre tabindex="0"><code>{item.text}</code></pre>;
@@ -55,7 +56,12 @@ const bodyOf = (text: string): string => {
   return read.title === undefined || read.body.split("\n")[0] === `# ${read.title}` ? read.body : `# ${read.title}\n\n${read.body}`;
 };
 
-/** `file`: the text is a file's content, whose frontmatter is not part of what is read. */
-export function Markdown(props: { text: string; file?: boolean; class?: string }): JSX.Element {
-  return <div class={`prose-brain ${props.class ?? ""}`} dir="auto"><For each={markdownBlocks(props.file ? bodyOf(props.text) : props.text)}>{block}</For></div>;
+/**
+ * `file`: the text is a file's content, whose frontmatter is not part of what is read. `page`: the text is a page of its own under a
+ * heading, so its highest heading stands right under that one, whatever its level in the file.
+ */
+export function Markdown(props: { text: string; file?: boolean; page?: boolean; class?: string }): JSX.Element {
+  const blocks = createMemo(() => markdownBlocks(props.file ? bodyOf(props.text) : props.text));
+  const above = (): number => (props.page ? Math.max(0, Math.min(6, ...blocks().flatMap((item) => (item.kind === "heading" ? [item.level] : []))) - 1) : 0);
+  return <div class={`prose-brain ${props.class ?? ""}`} dir="auto"><For each={blocks()}>{(item) => block(item, above())}</For></div>;
 }

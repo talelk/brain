@@ -132,7 +132,7 @@ Cost is what the model server reports for each call. Where it reports none, Brai
 prices the call from its token counts and the model's two prices; a model with no
 prices records no cost, and the task says it was not priced. Such a model is **unpriced**: a
 spend cap cannot count what is not priced, so while a workspace's model has neither price, the
-workspace's Home and Health say "A model has no price: spend caps do not apply", even if its server reports cost.
+Insights say "A model has no price: spend caps do not apply" and the workspace's Health marks the model, even if its server reports cost.
 Money cannot bound an unpriced model, so tokens always do: an agent with `tokens = 0` that may
 call one is bounded at 2,000,000, and a goal that limits money and not tokens, any of whose agents
 may call one, is limited to 5,000,000 tokens. An agent may call the model it names (else the first
@@ -797,19 +797,44 @@ waits in the queue, and the switcher shows when something waits elsewhere.
 
 | Destination | Address (all, or one workspace) | Holds |
 |---|---|---|
-| **Home** | `/`, `/w/<address>` | the goal box, what waits for the person, what runs, what came back, spend |
+| **Home** | `/`, `/w/<address>` | what the person wants to accomplish, Plays worth starting, what waits for them, the goals under way |
 | **Work** | `/work`, `/w/<address>/work` | tabs **Goals**, **Queue** and **Scheduled** |
 | **Inbox** | `/inbox`, `/w/<address>/inbox` | the decisions that wait for the person |
-| **Knowledge** | `/knowledge`, `/w/<address>/knowledge` | tabs **Memory**, **Plays** and, in the admin workspace, **Packs** |
-| **Settings** | `/settings`, `/w/<address>/settings` | tabs **General**, **Agents**, **Team**, **Tools**, **Projects**, **People and secrets**, **Health** and **Files** |
+| **Knowledge** | `/knowledge`, `/w/<address>/knowledge` | tabs **Memory**, **Skills**, **Plays** and, in the admin workspace, **Packs** |
+| **Settings** | `/settings`, `/w/<address>/settings` | parts **General**, **Agents**, **Team**, **Tools**, **Projects**, **People and secrets** (admins), **Health** and **Files** |
+
+**Home** asks one thing, "What do you want to accomplish?". Its goal box starts a goal in the
+workspace named under it (across all workspaces, one the person chooses, remembered by the
+browser), beside the workspace's projects, each marked **read only** or **can open pull
+requests** as `brain.toml` says. While the workspace has no model, a card that connects one
+stands in the box's place, and before the first goal the sample goal of the `base` pack is
+offered. Under the box are at most four **suggested** Plays (the ones a person started there
+last, then the workspace's own, then each pack's in the order the workspace lists them, `base`
+last) and **All Plays**, searched. Then, when decisions wait, how many and the way to the
+Inbox, and **ongoing work**: up to six goals as cards, those that wait for a person first, then
+those under way, then those that ended in the last two days, each with its state, its chain and
+how many of its steps are checked, its cost, one line (what it is doing, what it needs or what
+came of it) and, when it needs the person, one button. One warning strip appears only when no
+runner is online, a model cannot be reached or the record has a problem, and leads to Health.
+A public workspace's goals show on its own Home only, and a person who may not start work is
+offered no goal box.
 
 Knowledge and Settings belong to one workspace, so across all of them they first ask which one;
 there Settings also holds, for an instance admin, the people of this Brain, new workspaces and
-whether its runners, models and record are well. **Goals** lists the goals newest first, of one
+whether its runners, models and record are well. **Knowledge** reads as pages: a memory entry
+as its text with its kind, who checked it and whether it still holds, with the proposals that
+wait for an admin above the entries; a skill as its procedure, with the agents that read it; a
+Play as when it runs, what it asks for and its steps, with a button that starts it; the admin
+workspace's packs with where each stands and who uses it. A file's source, or its form, is
+behind **Edit**, which admins have. **Settings** shows first what a person changes most (an
+agent's purpose, tools and instructions) and keeps the rest closed; every file stays reachable
+as it is. **New workspace** is one page: a name, what it is for, its packs and, if wished, a
+repository and a model. **Goals** lists the goals newest first, of one
 workspace or all, filtered by state and words; each shows its **chain**, one link per task of it
 that does the work, and several can be stopped at once. A link is green only when its task is
 **verified**: done, and the last check of its round passed. **Live** and **Insights** are views
-of Work, reached from it and from search. Search (Cmd-K or Ctrl-K) starts a goal, opens the
+of Work, reached from it and from search; **Insights** also shows today and the last 14 days:
+what runs and waits, spend against the daily caps, and each workspace. Search (Cmd-K or Ctrl-K) starts a goal, opens the
 Inbox, goes to any page or workspace, and finds goals of every workspace by the words of their
 title or text.
 
@@ -870,7 +895,7 @@ not running yet.
   nothing of it starts, what runs goes on). A priority and a pause are recorded as the audit
   event `task.steered`, not in a table.
 
-The queue is also shown as a short line on Home ("3 running, 5 waiting") and as a count beside
+The queue is also shown as a short line on Home, beside its ongoing work ("3 running, 5 waiting"), and as a count beside
 Work in the navigation, for all workspaces or the one chosen. The runners and their slots are a
 line that opens, above all for admins; the waiting list comes first.
 
@@ -1023,7 +1048,7 @@ it in shape. `platform` in its own `brain.toml` designates it, in one of two kin
   every workspace has, for healing.
 
 Only a platform administrator (an instance admin) sees either kind in the app, in the new
-workspace wizard and in Settings; for everyone else the option is absent. Only a platform
+New workspace page and in Settings; for everyone else the option is absent. Only a platform
 administrator can add, change or remove that line: any other write that would (an edit, a copy
 or move, a delete, a fix, the settings form, creating a workspace) is refused, and so is a
 second `admin`. A platform workspace is private, and only instance admins see it, whatever its

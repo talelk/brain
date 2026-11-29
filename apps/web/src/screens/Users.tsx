@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, type JSX } from "solid-js";
 import { Avatar, Badge, Button } from "@talelk/newui-atoms";
 import { toast } from "@talelk/newui-molecules";
-import { FilterBar, Section, StatGrid, type DataTableColumn } from "@talelk/newui-organisms";
+import { FilterBar, Section, StatGrid } from "@talelk/newui-organisms";
 import type { GroupRow, UserRow, UserState } from "@brain/contracts";
 import { command, useAction, useQuery } from "../data/api";
 import { useSession } from "../data/session";
@@ -13,7 +13,7 @@ import { Icon } from "../components/ui/Icon";
 import { Page } from "../components/ui/Page";
 import { Tabs } from "../components/ui/Tabs";
 import { hrefOf } from "../lib/destinations";
-import { Table } from "../components/Table";
+import { Table, type Column } from "../components/ui/Table";
 import { GroupDialog, InstanceRole, InviteDialog, StatusBadge, UserDrawer } from "../components/UserAdmin";
 
 const STATES: readonly UserState[] = ["active", "invited", "deactivated"];
@@ -81,31 +81,28 @@ export default function UsersScreen(): JSX.Element {
   const [editing, setEditing] = createSignal<{ group?: GroupRow }>();
   const invite = (user?: UserRow): void => { setPrefill(user?.grants ? { email: user.email, grants: user.grants } : undefined); setInviting(true); };
   const clear = (): void => { setSearch(""); setStatus(""); setRole(""); };
-  const columns: DataTableColumn<UserRow>[] = [
-    { id: "person", header: t("users.col.person"), accessorFn: (user) => `${user.name} ${user.email}`, meta: { mobile: "title" }, cell: (ctx) => {
-      const user = ctx.row.original;
-      return (
-        <button type="button" class="flex min-w-0 items-center gap-3 text-start focus-visible:focus-ring" disabled={user.status === "invited"} onClick={() => setOpen(user.id)}>
-          <Avatar size="md" theme="gray" label={user.name || user.email} />
-          <span class="flex min-w-0 flex-col"><span class="truncate font-medium text-ink-gray-9">{user.name || user.email}</span><Show when={user.name}><span class="truncate text-ink-gray-7">{user.email}</span></Show></span>
-        </button>
-      );
-    } },
-    { accessorKey: "status", header: t("users.col.status"), meta: { mobile: "status" }, cell: (ctx) => (
+  const columns: Column<UserRow>[] = [
+    { id: "person", header: t("users.col.person"), phone: "title", sort: (user) => user.name || user.email, cell: (user) => (
+      <button type="button" class="flex min-h-9 w-full min-w-0 items-center gap-3 text-start focus-visible:focus-ring" disabled={user.status === "invited"} onClick={() => setOpen(user.id)}>
+        <Avatar size="md" theme="gray" label={user.name || user.email} />
+        <span class="flex min-w-0 flex-col"><span class="truncate font-medium text-ink">{user.name || user.email}</span><Show when={user.name}><span class="truncate text-ink-2">{user.email}</span></Show></span>
+      </button>
+    ) },
+    { id: "status", header: t("users.col.status"), phone: "wide", sort: (user) => user.status, cell: (user) => (
       <span class="flex flex-col items-start gap-0.5">
-        <StatusBadge status={ctx.row.original.status} />
-        <Show when={ctx.row.original.status === "invited"}>
-          <span class="t-text text-ink-2">{(ctx.row.original.expiresAt ?? 0) < Date.now() ? t("users.invite.expired") : t("users.invite.expires", { when: day(ctx.row.original.expiresAt ?? 0) })}</span>
-          <Show when={ctx.row.original.mail}>{(mail) => <span class={`t-meta ${mail() === "failed" ? "text-bad" : "text-ink-2"}`}>{t(`users.mail.${mail()}`)}</span>}</Show>
-          <InvitedActions user={ctx.row.original} onResend={() => invite(ctx.row.original)} />
+        <StatusBadge status={user.status} />
+        <Show when={user.status === "invited"}>
+          <span class="t-text text-ink-2">{(user.expiresAt ?? 0) < Date.now() ? t("users.invite.expired") : t("users.invite.expires", { when: day(user.expiresAt ?? 0) })}</span>
+          <Show when={user.mail}>{(mail) => <span class={`t-meta ${mail() === "failed" ? "text-bad" : "text-ink-2"}`}>{t(`users.mail.${mail()}`)}</span>}</Show>
+          <InvitedActions user={user} onResend={() => invite(user)} />
         </Show>
       </span>
     ) },
-    { id: "role", header: t("users.col.role"), accessorFn: (user) => (user.instanceAdmin ? "admin" : "member"), meta: { mobile: "meta" }, cell: (ctx) => <InstanceRole admin={ctx.row.original.instanceAdmin} /> },
-    { id: "groups", header: t("users.col.groups"), enableSorting: false, cell: (ctx) => <span class="flex flex-wrap gap-1"><For each={ctx.row.original.groups} fallback={<span class="text-ink-gray-5">—</span>}>{(group) => <Badge theme="gray" size="sm" label={group.name} />}</For></span> },
-    { accessorKey: "workspaces", header: t("users.col.workspaces"), meta: { align: "end" }, cell: (ctx) => <span class="tabular-nums">{ctx.row.original.workspaces}</span> },
-    { id: "last", header: t("users.col.lastSignIn"), accessorFn: (user) => user.lastSignInAt ?? 0, meta: { mobile: "subtitle" }, cell: (ctx) => <span class="whitespace-nowrap text-ink-gray-7">{ctx.row.original.lastSignInAt ? ago(ctx.row.original.lastSignInAt) : t("users.never")}</span> },
-    { accessorKey: "createdAt", header: t("users.col.created"), cell: (ctx) => <span class="whitespace-nowrap text-ink-gray-7">{day(ctx.row.original.createdAt)}</span> },
+    { id: "role", header: t("users.col.role"), sort: (user) => (user.instanceAdmin ? 0 : 1), cell: (user) => <InstanceRole admin={user.instanceAdmin} /> },
+    { id: "groups", header: t("users.col.groups"), cell: (user) => <span class="flex flex-wrap gap-1"><For each={user.groups} fallback={<span class="text-ink-3">—</span>}>{(group) => <Badge theme="gray" size="sm" label={group.name} />}</For></span> },
+    { id: "workspaces", header: t("users.col.workspaces"), align: "end", sort: (user) => user.workspaces, cell: (user) => <span class="tabular-nums">{user.workspaces}</span> },
+    { id: "last", header: t("users.col.lastSignIn"), sort: (user) => user.lastSignInAt ?? 0, cell: (user) => (user.lastSignInAt ? ago(user.lastSignInAt) : t("users.never")) },
+    { id: "created", header: t("users.col.created"), phone: "hidden", sort: (user) => user.createdAt, cell: (user) => <span class="whitespace-nowrap">{day(user.createdAt)}</span> },
   ];
 
   return (
@@ -134,8 +131,9 @@ export default function UsersScreen(): JSX.Element {
                       ]}
                       chips={[...(status() ? [{ label: `${t("users.col.status")}: ${t(`users.status.${status() as UserState}`)}`, onRemove: () => setStatus("") }] : []), ...(role() ? [{ label: `${t("users.col.role")}: ${t(role() === "admin" ? "users.irole.admin" : "users.irole.member")}`, onRemove: () => setRole("") }] : [])]}
                       onClearAll={clear} />
-                    {/* The table sizes its page once, so it is made again when the number of rows changes. */}
-                    <For each={[JSON.stringify(loaded().users)]}>{() => <Table title={t("users.title")} rows={[...loaded().users]} columns={columns} count={tn("table.users", loaded().total)} emptyTitle={t("users.none.match")} emptyHint={t("users.none.match.text")} onClearFilters={clear} />}</For>
+                    <Show when={loaded().users.length > 0} fallback={<Empty bordered icon="lucide-search-x" title={t("users.none.match")} description={t("users.none.match.text")} action={<Button variant="outline" size="md" onClick={clear}>{t("work.filters.clear")}</Button>} />}>
+                      <Table label={t("users.title")} rows={loaded().users} by={(user) => user.invitationId ?? user.id} columns={columns} count={tn("table.users", loaded().total)} />
+                    </Show>
                     <Show when={pages() > 1}>
                       <nav class="flex items-center justify-end gap-2" aria-label={t("users.page.label")}>
                         <Button variant="outline" size="sm" iconLeft="lucide-chevron-left" disabled={page() === 0} onClick={() => setPage(page() - 1)}>{t("users.page.prev")}</Button>

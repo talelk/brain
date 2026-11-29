@@ -96,7 +96,7 @@ export function DayBars(props: { values: readonly number[]; label: (index: numbe
 }
 
 /** A line of values over the window, drawn small beside the number it belongs to. */
-function Trend(props: { values: readonly number[]; class?: string }): JSX.Element {
+export function Trend(props: { values: readonly number[]; class?: string }): JSX.Element {
   const path = (): string => {
     const peak = Math.max(...props.values, 0);
     if (props.values.length < 2 || peak === 0) return "";

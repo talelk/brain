@@ -42,6 +42,7 @@ export function LimitsPanel(props: { snapshot: SnapshotManifest; agent?: string;
   const session = useSession();
   const [search] = useSearchParams<{ limit?: string }>();
   const queue = useQuery("queue", () => (props.agent === undefined ? {} : undefined));
+  const today = useQuery("today", () => (props.agent === undefined ? { workspaceId: place.id() } : undefined));
   const [editing, setEditing] = createSignal<string | undefined>(search.limit);
   const [draft, setDraft] = createSignal<string>();
   const mine = (): { attemptsRunning: number } | undefined => session.overview.data()?.workspaces.find((workspace) => workspace.id === place.id());
@@ -77,7 +78,7 @@ export function LimitsPanel(props: { snapshot: SnapshotManifest; agent?: string;
     const total = slots.reduce((sum, runner) => sum + runner.slots, 0);
     const used = slots.reduce((sum, runner) => sum + (runner.slots - runner.freeSlots), 0);
     return [
-      { id: "workspace.daily_spend_usd", label: t("limit.workspace.daily_spend_usd"), value: limits.daily_spend_usd, shown: limits.daily_spend_usd === 0 ? t("limits.noCap") : money(limits.daily_spend_usd * 1_000_000), used: t("limit.used.today", { spent: money(place.today.data()?.spend.todayMicroUsd ?? 0) }), ...brainFrom(limits.daily_spend_usd, LIMIT_DEFAULTS.daily_spend_usd), where: { kind: "brain", field: "daily_spend_usd" } },
+      { id: "workspace.daily_spend_usd", label: t("limit.workspace.daily_spend_usd"), value: limits.daily_spend_usd, shown: limits.daily_spend_usd === 0 ? t("limits.noCap") : money(limits.daily_spend_usd * 1_000_000), used: t("limit.used.today", { spent: money(today.data()?.spend.todayMicroUsd ?? 0) }), ...brainFrom(limits.daily_spend_usd, LIMIT_DEFAULTS.daily_spend_usd), where: { kind: "brain", field: "daily_spend_usd" } },
       { id: "workspace.running_tasks", label: t("limit.workspace.running_tasks"), value: limits.running_tasks, shown: count(limits.running_tasks), used: String(mine()?.attemptsRunning ?? 0), ...brainFrom(limits.running_tasks, LIMIT_DEFAULTS.running_tasks), where: { kind: "brain", field: "running_tasks" } },
       ...goalRows(limits),
       { id: "healing", label: t("limit.healing"), value: healing.per_day, shown: count(healing.per_day), ...brainFrom(healing.per_day, LIMIT_DEFAULTS.healing_per_day), where: { kind: "brain", field: "per_day" } },

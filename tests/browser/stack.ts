@@ -78,8 +78,8 @@ async function startStack(): Promise<{ stack: Stack; stop(): Promise<void> }> {
       if (!response.ok) throw new Error(`setup failed: ${await response.text()}`);
       const cookie = response.headers.getSetCookie().map((entry) => entry.split(";")[0]).join("; ");
       const call = async (path: string, body: object): Promise<never> => {
-        const answer = (await (await fetch(`${url}${path}`, { method: "POST", headers: { "content-type": "application/json", origin: url, cookie }, body: JSON.stringify(body) })).json()) as { output?: never; error?: { message: string } };
-        if (answer.error) throw new Error(answer.error.message);
+        const answer = (await (await fetch(`${url}${path}`, { method: "POST", headers: { "content-type": "application/json", origin: url, cookie }, body: JSON.stringify(body) })).json()) as { output?: never; error?: { message: string; problems?: ReadonlyArray<{ path: string; message: string }> } };
+        if (answer.error) throw new Error([answer.error.message, ...(answer.error.problems ?? []).map((problem) => `${problem.path}: ${problem.message}`)].join("; "));
         return answer.output as never;
       };
       return { command: (type, input) => call("/v1/command", { type, input, idempotencyKey: crypto.randomUUID() }), query: (type, input) => call("/v1/query", { type, input }) };
@@ -112,8 +112,11 @@ export async function signIn(page: Page, stack: Stack): Promise<void> {
   await page.getByLabel("Email").fill(EMAIL);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+  await expect(home(page)).toBeVisible();
 }
+
+/** Home's one heading, of every workspace or of one. */
+export const home = (page: Page): Locator => page.getByRole("heading", { level: 1, name: "What do you want to accomplish?" });
 
 /** Whether the page has a phone's width: the destinations are a bar at the foot and a goal shows its chain or its record, one at a time. Decided by the width, never by what happens to be visible. */
 export const onPhone = (page: Page): boolean => (page.viewportSize()?.width ?? 1440) < 640;
@@ -141,7 +144,9 @@ export async function switchTo(page: Page, name: string): Promise<void> {
 
 export async function openWorkspace(page: Page, name: string): Promise<void> {
   await switchTo(page, name);
-  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+  await expect(page.getByRole("button", { name: `Workspace shown: ${name}` })).toBeVisible();
+  await expect(page).toHaveURL(/\/w\/[^/]+$/u);
+  await expect(home(page)).toBeVisible();
 }
 
 /** The Starter workspace the first setup made, and what a test writes into it before the person arrives. */

@@ -1,5 +1,5 @@
 import type { TaskState, Usage } from "@brain/contracts";
-import { intlLocale, locale, t, tn } from "../i18n";
+import { human, intlLocale, locale, t, tn } from "../i18n";
 
 /** How the app writes money, time, sizes and hashes. Money arrives in micro-USD, times in milliseconds. */
 
@@ -58,6 +58,12 @@ export const stateLabel = (state: TaskState): string => t(`state.${state}`);
 
 /** A JSON value as one readable line or block. */
 export const show = (value: unknown): string => (typeof value === "string" ? value : JSON.stringify(value, null, 2) ?? "");
+
+/** A file's text for people in this page's language, only when it differs from the English a form shows and edits. */
+export const translated = (translations: unknown, english: string): string | undefined => { const said = human(translations, ["description"], english); return said === english ? undefined : said; };
+
+/** The first sentence of a description, for a heading or a list: the whole of it is where it is edited. */
+export const firstSentence = (text: string): string => /^[\s\S]*?[.!?؟](?=\s|$)/u.exec(text.trim())?.[0] ?? text.trim();
 
 /** A task's title for people. A Play's step is titled by its id (`open-pr`), shown as words ("Open pr"). */
 export function titleOf(task: { readonly title: string; readonly stepId: string | null }): string {

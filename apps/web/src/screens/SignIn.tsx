@@ -25,6 +25,7 @@ function tokenFromAddress(): string {
 
 /** First-run setup, then sign-in with a password. */
 export function SignIn(props: { setupRequired: boolean; onDone: () => void }): JSX.Element {
+  const linked = tokenFromAddress() !== "";
   const [token, setToken] = createSignal(tokenFromAddress());
   const [name, setName] = createSignal("");
   const [named, setNamed] = createSignal(false);
@@ -43,24 +44,29 @@ export function SignIn(props: { setupRequired: boolean; onDone: () => void }): J
   const title = (): string => t(props.setupRequired ? "setup.title" : "signin.title");
   const text = (): string => t(props.setupRequired ? "setup.text" : "signin.text");
 
+  /** The link the install prints carries the token: it is asked for only when it did not, or when it was refused. */
+  const asked = (): boolean => !linked || submit.error() !== undefined;
+  const brand = (): JSX.Element => <span class="flex items-center gap-2 text-ink"><Mark class="size-7" /><span class="t-title tracking-tight">Brain</span></span>;
+
   return (
     <AuthLayout
-      brand={<span class="flex items-center gap-2 text-ink-gray-9"><Mark class="size-7" /><span class="t-title tracking-tight">Brain</span></span>}
-      header={<span />}
+      brand={<span class="lg:hidden">{brand()}</span>}
       aside={<>
-        <span class="flex items-center gap-2 text-ink-gray-9"><Mark class="size-7" /><span class="t-title tracking-tight">Brain</span></span>
+        {brand()}
         <div class="max-w-md"><p class="t-hero text-ink">{t("signin.aside.title")}</p><p class="mt-4 t-text text-ink-2">{t("signin.aside.text")}</p></div>
         <span class="t-meta text-ink-3">{t("signin.aside.foot")}</span>
       </>}>
       <AuthCard title={title()} description={text()} error={submit.error() ? <Failure error={submit.error()} /> : undefined}>
         <form class="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); void submit.run(); }}>
+          <TextInput size="lg" type="email" label={t("signin.email")} value={email()} onInput={(event) => { setEmail(event.currentTarget.value); if (props.setupRequired && !named()) setName(nameFromEmail(event.currentTarget.value)); }} required autocomplete="username" disabled={submit.busy()} autofocus />
           <Show when={props.setupRequired}>
-              <TextInput size="lg" label={t("setup.token")} description={t("setup.token.help")} value={token()} onInput={(event) => setToken(event.currentTarget.value)} required autocomplete="off" disabled={submit.busy()} class="t-code" />
-              <TextInput size="lg" label={t("setup.name")} value={name()} onInput={(event) => { setNamed(true); setName(event.currentTarget.value); }} required maxlength={100} autocomplete="name" disabled={submit.busy()} />
+            <TextInput size="lg" label={t("setup.name")} value={name()} onInput={(event) => { setNamed(true); setName(event.currentTarget.value); }} required maxlength={100} autocomplete="name" disabled={submit.busy()} />
           </Show>
-          <TextInput size="lg" type="email" label={t("signin.email")} value={email()} onInput={(event) => { setEmail(event.currentTarget.value); if (props.setupRequired && !named()) setName(nameFromEmail(event.currentTarget.value)); }} required autocomplete="username" disabled={submit.busy()} />
-            <TextInput size="lg" type="password" label={t("signin.password")} description={props.setupRequired ? t("setup.password.help") : undefined} value={password()} onInput={(event) => setPassword(event.currentTarget.value)} required minlength={12} maxlength={128}
-              autocomplete={props.setupRequired ? "new-password" : "current-password"} disabled={submit.busy()} />
+          <TextInput size="lg" type="password" label={t("signin.password")} description={props.setupRequired ? t("setup.password.help") : undefined} value={password()} onInput={(event) => setPassword(event.currentTarget.value)} required minlength={12} maxlength={128}
+            autocomplete={props.setupRequired ? "new-password" : "current-password"} disabled={submit.busy()} />
+          <Show when={props.setupRequired && asked()}>
+            <TextInput size="lg" label={t("setup.token")} description={t("setup.token.help")} value={token()} onInput={(event) => setToken(event.currentTarget.value)} required autocomplete="off" disabled={submit.busy()} class="t-code" />
+          </Show>
           <Button type="submit" variant="solid" theme="blue" size="lg" loading={submit.busy()}>{t(props.setupRequired ? "setup.submit" : "signin.submit")}</Button>
         </form>
       </AuthCard>

@@ -1,4 +1,4 @@
-import { BrainError, type Approval, type Overview, type OverviewDay, type OverviewEvent, type OverviewHealth, type OverviewNeed, type OverviewRun, type OverviewWorkspace } from "@brain/contracts";
+import { BrainError, type Approval, type AttemptFailure, type AttemptKind, type Overview, type OverviewDay, type OverviewDoing, type OverviewEvent, type OverviewGoal, type OverviewHealth, type OverviewNeed, type OverviewRun, type OverviewWorkspace, type TaskNeed } from "@brain/contracts";
 import { visibleWorkspaces } from "../access";
 import type { Governor } from "../app";
 import type { Db } from "../db";
@@ -9,8 +9,9 @@ import { updatesOf } from "../workspace/packs";
 import { approvalsWhere } from "../trust/approvals";
 import { COST, capOf, hasUnpricedModel, spentToday } from "../trust/usage";
 import { activeManifest } from "../workspace/store";
-import { summaries } from "./handlers";
-import { utcDay } from "./store";
+import { linksOf, summaries } from "./handlers";
+import { steerOf } from "./queue";
+import { json, utcDay } from "./store";
 
 /** The Overview (docs/architecture.md section 10): what every workspace the caller belongs to is doing, in one answer. */
 const DAYS = 14;
@@ -21,6 +22,10 @@ const HOUR_MS = 3_600_000;
 const EVENT_WINDOW_MS = 6 * HOUR_MS;
 const EVENT_LIMIT = 80;
 const GOALS_LIMIT = 50;
+/** Home's goals: how many, how long an ended one is still shown, and how much of what came of it. */
+const HOME_GOALS = 12;
+const ENDED_MS = 48 * 3_600_000;
+const LINE = 200;
 const EVENT_TYPES = ["task.done", "task.failed", "task.stopped", "task.running", "task.needs_you", "task.checked", "approval.approved"] as const;
 /** How long the Overview waits for a model's answer; a model that has not answered by then is left out of the count (its probe goes on and is kept). */
 const MODEL_WAIT_MS = 1500;
@@ -47,14 +52,73 @@ async function healthOf(gov: Gov, now: number): Promise<OverviewHealth> {
   };
 }
 
+/** The first line that says something, without the marks Markdown puts around it, cut to a card's length. */
+function firstLine(text: string): string {
+  const line = text.split("\n").map((one) => one.replace(/^\s*(?:#{1,6}|[-*+>]|\d+[.)])\s+/u, "").replace(/\*\*|`/gu, "").trim()).find((one) => /[\p{L}\p{N}]/u.test(one)) ?? "";
+  return line.length > LINE ? `${line.slice(0, LINE - 1).trimEnd()}…` : line;
+}
+
+/**
+ * The goals Home shows, of these workspaces: those with a task that waits for a person first, then those under way, then those that ended
+ * in the last two days, twelve in all. Only those twelve are read further, along `tasks_root`, `checks_task` and the attempts' indexes.
+ */
+function homeGoals(db: Db, ids: readonly string[], now: number): OverviewGoal[] {
+  if (ids.length === 0) return [];
+  const inIds = `IN (${marks(ids)})`;
+  const asking = rows<{ id: string }>(db, `SELECT root_id AS id FROM tasks WHERE workspace_id ${inIds} AND state='needs_you' GROUP BY root_id ORDER BY MAX(updated_at_ms) DESC, root_id LIMIT ?`, ...ids, HOME_GOALS);
+  // Read from the open tasks, never from every goal ever started.
+  const open = rows<{ id: string }>(db, `SELECT id FROM tasks INDEXED BY tasks_workspace_state WHERE workspace_id ${inIds} AND state IN ('waiting','ready','running') AND parent_id IS NULL ORDER BY state='running' DESC, updated_at_ms DESC, rowid DESC LIMIT ?`, ...ids, HOME_GOALS + asking.length);
+  const ended = rows<{ id: string }>(db, `SELECT id FROM tasks INDEXED BY tasks_workspace_finished WHERE workspace_id ${inIds} AND finished_at_ms >= ? AND parent_id IS NULL AND state IN ('done','failed','stopped') ORDER BY finished_at_ms DESC, rowid DESC LIMIT ?`, ...ids, now - ENDED_MS, HOME_GOALS + asking.length);
+  const chosen = [...new Set([...asking, ...open, ...ended].map((row) => row.id))].slice(0, HOME_GOALS);
+  if (chosen.length === 0) return [];
+  const wanted = JSON.stringify(chosen);
+  const inChosen = "IN (SELECT value FROM json_each(?))";
+  const summary = new Map(summaries(db, `t.id ${inChosen}`, wanted).map((task) => [task.id, task]));
+  const links = linksOf(db, chosen);
+  /** The first row of each goal in the order the query gives them. */
+  const first = <T extends { root: string }>(list: readonly T[]): Map<string, T> => new Map([...list].reverse().map((row) => [row.root, row]));
+  const needs = first(rows<{ root: string; id: string; needs_json: string }>(db, `SELECT root_id AS root, id, needs_json FROM tasks WHERE root_id ${inChosen} AND state='needs_you' AND needs_json IS NOT NULL ORDER BY updated_at_ms, rowid`, wanted));
+  const running = first(rows<{ root: string; agent: string; kind: AttemptKind; title: string; step_id: string | null }>(db, `SELECT t.root_id AS root, a.agent, a.kind, t.title, t.step_id FROM tasks t JOIN attempts a ON a.task_id = t.id WHERE t.root_id ${inChosen} AND a.state='running' ORDER BY a.started_at_ms DESC, a.rowid DESC`, wanted));
+  const done = JSON.stringify(chosen.filter((id) => summary.get(id)?.state === "done"));
+  const failed = JSON.stringify(chosen.filter((id) => summary.get(id)?.state === "failed"));
+  // What came back: the goal's own result, else that of the task of it that finished last.
+  const results = first(rows<{ root: string; result: string }>(db, `SELECT root_id AS root, result FROM tasks WHERE root_id ${inChosen} AND result IS NOT NULL AND result != '' ORDER BY id = root_id DESC, finished_at_ms DESC, rowid DESC`, done));
+  const failures = first(rows<{ root: string; failure_json: string }>(db, `SELECT t.root_id AS root, a.failure_json FROM tasks t JOIN attempts a ON a.task_id = t.id WHERE t.root_id ${inChosen} AND t.state='failed' AND a.failure_json IS NOT NULL ORDER BY a.finished_at_ms DESC, a.rowid DESC`, failed));
+  const steer = new Map();
+  return chosen.flatMap((id): OverviewGoal[] => {
+    const task = summary.get(id);
+    if (!task) return [];
+    const chain = links.get(id) ?? [];
+    const need = needs.get(id);
+    const state = need ? "needs_you" : task.state;
+    const run = running.get(id);
+    const came = results.get(id);
+    const why = failures.get(id);
+    const doing: OverviewDoing | null =
+      need ? { kind: "needs", taskId: need.id, need: json<TaskNeed>(need.needs_json) as TaskNeed } :
+      run ? { kind: "running", agent: run.agent, attempt: run.kind, title: run.title, stepId: run.step_id } :
+      came ? { kind: "result", text: firstLine(came.result) } :
+      why ? { kind: "failure", text: firstLine((json<AttemptFailure>(why.failure_json) as AttemptFailure).detail) } : null;
+    return [{
+      taskId: id, workspaceId: task.workspaceId, title: task.title, state,
+      paused: (state === "waiting" || state === "ready" || state === "running") && steerOf(db, { id, parent_id: null }, steer).paused,
+      steps: { total: chain.length, done: chain.filter((link) => link === "done" || link === "verified").length, verified: chain.filter((link) => link === "verified").length },
+      links: chain, doing, microUsd: task.microUsd, updatedAt: task.updatedAt,
+    }];
+  });
+}
+
 export function registerOverview({ gov }: Governor): void {
-  gov.registry.query("overview", async (ctx): Promise<Overview> => {
+  gov.registry.query("overview", async (ctx, input): Promise<Overview> => {
     const { user, db } = ctx;
     if (!user) throw new BrainError("UNAUTHENTICATED", "Sign in first");
     const now = ctx.now();
-    const health = user.instanceAdmin ? await healthOf(gov, now) : null;
-    const mine = visibleWorkspaces(gov, user.id).filter((workspace) => workspace.status === "active").sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-    if (mine.length === 0) return { workspaces: [], needsYou: [], running: [], events: [], goalsDone: [], health };
+    const visible = visibleWorkspaces(gov, user.id);
+    if (input.workspaceId !== undefined && !visible.some((workspace) => workspace.id === input.workspaceId)) throw new BrainError("NOT_FOUND", "Workspace not found");
+    // The health of the instance belongs to the answer about everything.
+    const health = user.instanceAdmin && input.workspaceId === undefined ? await healthOf(gov, now) : null;
+    const mine = visible.filter((workspace) => workspace.status === "active" && (input.workspaceId === undefined || workspace.id === input.workspaceId)).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+    if (mine.length === 0) return { workspaces: [], needsYou: [], running: [], goals: [], events: [], goalsDone: [], health };
     const ids = mine.map((workspace) => workspace.id);
     const inMine = `IN (${marks(ids)})`;
     const days = windowOf(now);
@@ -127,6 +191,7 @@ export function registerOverview({ gov }: Governor): void {
       return [{ id: row.seq, at: row.at, type: row.type, workspaceId: row.workspace_id, taskId: task.id, rootId: task.rootId, goalTitle: task.goalTitle, title: task.title, agent: task.agent, goal: task.parentId === null, need: row.type === "task.needs_you" ? (payload.need?.kind ?? null) : null, pass: row.type === "task.checked" ? (payload.pass ?? null) : null }];
     });
     const goalsDone = summaries(db, `t.workspace_id ${inMine} AND t.parent_id IS NULL AND t.state='done' AND t.updated_at_ms >= ? AND t.finished_at_ms >= ? ORDER BY t.finished_at_ms DESC LIMIT ?`, ...ids, now - HOUR_MS, now - HOUR_MS, GOALS_LIMIT).map((task) => ({ id: task.id, title: task.title, workspaceId: task.workspaceId, at: task.finishedAt ?? task.updatedAt }));
-    return { workspaces, needsYou, running: runningNow, events, goalsDone, health };
+    const goals = homeGoals(db, input.workspaceId === undefined ? actionable : ids, now);
+    return { workspaces, needsYou, running: runningNow, goals, events, goalsDone, health };
   });
 }

@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, PASSWORD, goTo, signIn, starter, test } from "./stack";
+import { expect, PASSWORD, goTo, home, signIn, starter, test } from "./stack";
 import { joinPerson } from "./people";
 
 test("an admin invites someone, they accept the link and sign in, and a deactivation ends their session @phone", async ({ page, browser, stack }) => {
@@ -13,6 +13,15 @@ test("an admin invites someone, they accept the link and sign in, and a deactiva
   await page.getByRole("link", { name: "People of this Brain" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Users" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Omar Reyes omar@example\.com/u })).toBeVisible();
+
+  // The people are records: a table on a wide screen, one block each on a phone, and nothing runs off its side.
+  const people = page.getByRole("table", { name: "Users" });
+  await expect(people.getByRole("row", { name: /Omar Reyes/u })).toContainText("Active");
+  expect(await page.evaluate(() => { const place = document.getElementById("app-shell-content"); return place !== null && place.scrollWidth <= place.clientWidth; })).toBe(true);
+  for (const cell of await people.getByRole("cell").all()) {
+    const box = await cell.boundingBox();
+    if (box) expect(box.x + box.width).toBeLessThanOrEqual((page.viewportSize()?.width ?? 0) + 1);
+  }
 
   // Invite by email with a role on the Starter workspace.
   await page.getByRole("button", { name: "Invite people" }).click();
@@ -37,7 +46,7 @@ test("an admin invites someone, they accept the link and sign in, and a deactiva
   await guest.getByLabel("Name").fill("Nora Vance");
   await guest.getByLabel("Password").fill(PASSWORD);
   await guest.getByRole("button", { name: "Join", exact: true }).click();
-  await expect(guest.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+  await expect(home(guest)).toBeVisible();
   expect(guest.url()).not.toContain("invite=");
   // The link works once.
   const other = await browser.newContext({ viewport: page.viewportSize() ?? { width: 1440, height: 900 } });
@@ -77,6 +86,6 @@ test("an admin invites someone, they accept the link and sign in, and a deactiva
   await drawer.getByRole("button", { name: "Reactivate" }).click();
   await expect(drawer.getByText("Active").first()).toBeVisible();
   await guest.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(guest.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+  await expect(home(guest)).toBeVisible();
   await context.close();
 });

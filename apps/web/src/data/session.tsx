@@ -1,5 +1,5 @@
 import { createContext, useContext, type Accessor, type JSX } from "solid-js";
-import type { Overview, Role, Today, User, Workspace, WorkspaceSummary } from "@brain/contracts";
+import type { Overview, Role, User, Workspace, WorkspaceSummary } from "@brain/contracts";
 import { roleAtLeast } from "../lib/model";
 import { useQuery, type Loaded } from "./api";
 
@@ -24,7 +24,6 @@ export interface Place {
   readonly id: Accessor<string>;
   /** The active snapshot: agents, tools, Plays, memory, projects and settings. */
   readonly workspace: Loaded<Workspace>;
-  readonly today: Loaded<Today>;
   /** An address inside this workspace. */
   readonly to: (path?: string) => string;
   readonly can: (need: Role) => boolean;
@@ -36,7 +35,6 @@ export function PlaceProvider(props: { summary: Accessor<WorkspaceSummary>; chil
     summary: props.summary,
     id,
     workspace: useQuery("workspace.get", () => ({ workspaceId: id() })),
-    today: useQuery("today", () => ({ workspaceId: id() })),
     to: (path = "") => `/w/${props.summary().slug}${path}`,
     can: (need) => roleAtLeast(props.summary().role, need),
   };

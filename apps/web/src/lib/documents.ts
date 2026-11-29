@@ -131,3 +131,10 @@ export function plan(files: readonly FileEntry[], selected: ReadonlySet<string>,
   }
   return { moves, skipped };
 }
+
+/** A page's text without the heading that only repeats the page's own. */
+export function bodyWithout(text: string, title: string): string {
+  const lines = text.replace(/^\s+/u, "").split("\n");
+  const heading = /^#\s+(.*?)\s*#*\s*$/u.exec(lines[0] ?? "")?.[1];
+  return heading !== undefined && heading.trim().toLocaleLowerCase() === title.trim().toLocaleLowerCase() ? lines.slice(1).join("\n").replace(/^\s+/u, "") : lines.join("\n");
+}

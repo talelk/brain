@@ -75,7 +75,7 @@ function playTitle(play: PlayFile, inputs: Readonly<Record<string, JsonValue>>):
 const like = (text: string): string => `%${text.replace(/[\\%_]/gu, "\\$&")}%`;
 
 /** The chain of each goal: one link per task of it that does work of its own (no sub-task), verified when its round's last check passed. */
-function linksOf(db: Db, rootIds: readonly string[]): ReadonlyMap<string, ChainLink[]> {
+export function linksOf(db: Db, rootIds: readonly string[]): ReadonlyMap<string, ChainLink[]> {
   const rows = db.prepare(`SELECT s.root_id AS root, s.state, CASE WHEN s.state = 'done' THEN (SELECT c.pass FROM checks c WHERE c.task_id = s.id AND c.round = s.round ORDER BY c.id DESC LIMIT 1) END AS passed
     FROM tasks s WHERE s.root_id IN (SELECT value FROM json_each(?)) AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id = s.id) ORDER BY s.rowid`).all(JSON.stringify(rootIds)) as Array<{ root: string; state: TaskState; passed: number | null }>;
   const links = new Map<string, ChainLink[]>();

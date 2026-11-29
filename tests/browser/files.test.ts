@@ -227,7 +227,8 @@ test("in Arabic Files reads right to left", async ({ page, stack }) => {
   await page.locator('input[type="password"]').fill("correct horse battery");
   await page.locator('button[type="submit"]').click();
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
-  await page.getByRole("link", { name: "Starter", exact: true }).first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "ما الذي تريد إنجازه؟" })).toBeVisible();
+  await page.goto(`${stack.url}/w/starter`);
   await expect(page).toHaveURL(/\/w\/starter$/u);
   await page.goto(`${page.url().replace(/\/$/u, "")}/settings/files?folder=docs`);
   await expect(page.getByRole("button", { name: "رفع ملفات" }).first()).toBeVisible();

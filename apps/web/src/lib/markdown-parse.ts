@@ -2,7 +2,11 @@
 
 export type Inline = { kind: "text" | "strong" | "em" | "code"; text: string } | { kind: "link"; text: string; href: string };
 
-const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*|__[^_\n]+__)|(\*[^*\s][^*\n]*\*|_[^_\s][^_\n]*_)|(\[[^\]\n]+\]\((?:https?:\/\/|mailto:)[^)\s]+\))/gu;
+/*
+ * Code, strong, emphasis and links. An underscore marks emphasis only where it does not touch a letter, a digit or another underscore on
+ * its outer side, so the names people write (`customer_id`, `created_at`) keep theirs.
+ */
+const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*|(?<![\p{L}\p{N}_])__(?=[^\s_])[^\n]*?(?<=[^\s_])__(?![\p{L}\p{N}_]))|(\*[^*\s][^*\n]*\*|(?<![\p{L}\p{N}_])_(?=[^\s_])[^\n]*?(?<=[^\s_])_(?![\p{L}\p{N}_]))|(\[[^\]\n]+\]\((?:https?:\/\/|mailto:)[^)\s]+\))/gu;
 
 export function parseInline(text: string): Inline[] {
   const out: Inline[] = [];

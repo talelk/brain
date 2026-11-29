@@ -2,13 +2,13 @@ import { createEffect, createSignal, on, For, Show, type JSX } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import { Button, Switch, TextInput } from "@talelk/newui-atoms";
 import type { CommandRequest, InputSpec, JsonValue, PlayFile } from "@brain/contracts";
-import { command, useAction } from "../data/api";
-import { usePlace } from "../data/session";
-import { human, t } from "../i18n";
-import { Failure } from "./ui/states";
-import { offline } from "../data/live";
-import { keepDraft, readDraft } from "../lib/draft";
-import { Icon } from "./ui/Icon";
+import { command, useAction } from "../../data/api";
+import { usePlace } from "../../data/session";
+import { human, t } from "../../i18n";
+import { Failure } from "../ui/states";
+import { offline } from "../../data/live";
+import { keepDraft, readDraft } from "../../lib/draft";
+import { Icon } from "../ui/Icon";
 
 type Plays = Readonly<Record<string, PlayFile>>;
 
@@ -21,23 +21,24 @@ function inputValue(spec: InputSpec, text: string): JsonValue {
 }
 
 /**
- * The goal box: type what you want done and start it. Picking a Play turns the box into that Play's inputs; a Play with one text input
+ * The goal box: type what you want done and start it. A chosen Play turns the box into that Play's inputs; a Play with one text input
  * uses the big field for it, so starting "Fix an issue" is still just typing the issue.
  */
-export function GoalBox(props: { plays: Plays; play?: string; autofocus?: boolean; noModel?: boolean }): JSX.Element {
+export function GoalBox(props: { plays: Plays; play?: string | undefined; onClear: () => void; autofocus?: boolean }): JSX.Element {
   const place = usePlace();
   const navigate = useNavigate();
   const [goal, setTyped] = createSignal(readDraft(place.id()));
   const setGoal = (text: string): void => { setTyped(text); keepDraft(place.id(), text); };
-  const [play, setPlay] = createSignal<string | undefined>(props.play);
   const [values, setValues] = createSignal<Record<string, string>>({});
-  let field: HTMLTextAreaElement | undefined;
-  /** A goal typed for one workspace is not carried into another, and a Play chosen from outside is followed. */
-  createEffect(on(place.id, (id) => { setTyped(readDraft(id)); setValues({}); setPlay(props.play); }, { defer: true }));
-  createEffect(on(() => props.play, (name) => setPlay(name), { defer: true }));
-  createEffect(() => { if (props.autofocus) field?.focus(); });
+  let form: HTMLFormElement | undefined;
+  /** Puts the cursor where the person types next, once the box shows what it was asked to. */
+  const focus = (): void => void requestAnimationFrame(() => form?.querySelector<HTMLElement>("textarea, input")?.focus());
+  /** A goal typed for one workspace is not carried into another. */
+  createEffect(on(place.id, (id) => { setTyped(readDraft(id)); setValues({}); start.clear(); }, { defer: true }));
+  createEffect(on(() => props.play, () => { setValues({}); start.clear(); }, { defer: true }));
+  createEffect(() => { if (props.autofocus || props.play) focus(); });
 
-  const chosen = (): PlayFile | undefined => { const name = play(); return name ? props.plays[name] : undefined; };
+  const chosen = (): PlayFile | undefined => (props.play ? props.plays[props.play] : undefined);
   const inputs = (): Array<[string, InputSpec]> => Object.entries(chosen()?.inputs ?? {});
   const inputText = (name: string, spec: InputSpec): string => human(chosen()?.translations, ["inputs", name, "description"], spec.description);
   /** The one text input the big field stands for, if the Play has exactly one. */
@@ -48,7 +49,7 @@ export function GoalBox(props: { plays: Plays; play?: string; autofocus?: boolea
     return inputs().every(([name, spec]) => !spec.required || (values()[name] ?? "").trim() !== "" || spec.type === "boolean");
   };
   const start = useAction(async () => {
-    const name = play();
+    const name = chosen() ? props.play : undefined;
     const single = main();
     const playInputs: Record<string, JsonValue> = {};
     if (name && single) playInputs[single] = goal().trim();
@@ -57,21 +58,19 @@ export function GoalBox(props: { plays: Plays; play?: string; autofocus?: boolea
     setGoal("");
     navigate(place.to(`/tasks/${taskId}`));
   });
-  const submit = (): void => { if (ready() && !offline() && place.can("member")) void start.run(); };
-  const pick = (name: string | undefined): void => { setPlay(name); setValues({}); start.clear(); field?.focus(); };
+  const submit = (): void => { if (ready() && !offline()) void start.run(); };
 
   return (
-    <section aria-labelledby="goal-title">
-      <h2 id="goal-title" class="mb-3 t-title text-ink">{t("today.title")}</h2>
-      <form class="goal-box px-5 pb-4 pt-4 sm:px-6 sm:pt-5" onSubmit={(event) => { event.preventDefault(); submit(); }}>
+    <div>
+      <form ref={form} class="goal-box px-4 pb-4 pt-4 sm:px-6 sm:pt-5" onSubmit={(event) => { event.preventDefault(); submit(); }}>
         <Show when={chosen()}>
           {(file) => (
-            <div class="mb-3 flex items-start gap-3">
+            <div class="mb-3 flex items-start gap-3" data-testid="chosen-play">
               <div class="min-w-0 flex-1">
                 <p class="t-text font-semibold text-ink" dir="auto">{human(file().translations, ["title"], file().title)}</p>
                 <p class="t-text text-ink-2" dir="auto">{human(file().translations, ["description"], file().description)}</p>
               </div>
-              <button type="button" class="grid size-8 place-items-center rounded-full text-ink-3 hover:bg-wash hover:text-ink" aria-label={t("goal.play.clear")} onClick={() => pick(undefined)}><Icon name="lucide-x" /></button>
+              <button type="button" class="grid size-9 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-wash hover:text-ink" aria-label={t("goal.play.clear")} onClick={() => props.onClear()}><Icon name="lucide-x" /></button>
             </div>
           )}
         </Show>
@@ -90,31 +89,17 @@ export function GoalBox(props: { plays: Plays; play?: string; autofocus?: boolea
             <Show when={inputs().length === 0}><p class="t-text text-ink-2">{t("goal.play.noInputs")}</p></Show>
           </div>
         }>
-          <textarea ref={field} class="t-read block w-full bg-transparent text-ink" rows={2} dir={goal() === "" ? undefined : "auto"} value={goal()} disabled={!place.can("member")}
+          <textarea class="t-read block w-full bg-transparent text-ink" rows={3} dir={goal() === "" ? undefined : "auto"} value={goal()}
             aria-label={main() ?? t("goal.label")} placeholder={main() ? inputText(inputs()[0]?.[0] ?? "", inputs()[0]?.[1] as InputSpec) || t("goal.play.placeholder", { name: main() ?? "" }) : t("goal.placeholder")}
             onInput={(event) => setGoal(event.currentTarget.value)}
             onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); submit(); } }} />
         </Show>
-        <Show when={props.noModel && place.can("member")}>
-          <p class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-control border border-dashed border-rule-2 bg-wash px-3 py-2 t-text text-ink" role="status" data-testid="goal-nomodel">
-            <Icon name="lucide-plug-zap" /><span>{t("goal.nomodel")}</span>
-            <button type="button" class="font-medium underline" onClick={() => document.getElementById("first-run")?.scrollIntoView({ behavior: "smooth", block: "start" })}>{t("goal.nomodel.action")}</button>
-          </p>
-        </Show>
         <div class="mt-2 flex items-center justify-between gap-3">
-          <p class="t-meta text-ink-3">{place.can("member") ? (chosen() ? t("goal.hint.play") : t("goal.hint")) : t("goal.viewer")}</p>
-          <Button type="submit" variant="solid" theme="blue" size="lg" loading={start.busy()} disabled={offline() || !ready() || !place.can("member")}>{t("goal.start")}</Button>
+          <p class="t-meta text-ink-3">{chosen() ? t("goal.hint.play") : t("goal.hint")}</p>
+          <Button type="submit" variant="solid" theme="blue" size="lg" loading={start.busy()} disabled={offline() || !ready()}>{t("goal.start")}</Button>
         </div>
       </form>
       <Failure error={start.error()} class="mt-3" />
-      <Show when={!chosen() && Object.keys(props.plays).length > 0}>
-        <div class="mt-3 flex flex-wrap items-center gap-2">
-          <span class="me-1 shrink-0 t-meta text-ink-3">{t("goal.plays")}</span>
-          <For each={Object.entries(props.plays)}>
-            {([name, file]) => <Button variant="outline" size="md" iconLeft="lucide-play" title={human(file.translations, ["description"], file.description)} onClick={() => pick(name)}><bdi>{human(file.translations, ["title"], file.title)}</bdi></Button>}
-          </For>
-        </div>
-      </Show>
-    </section>
+    </div>
   );
 }

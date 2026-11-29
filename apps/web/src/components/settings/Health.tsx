@@ -1,18 +1,19 @@
-import { Icon } from "../components/ui/Icon";
+import { Icon } from "../ui/Icon";
 import { createSignal, Show, type JSX } from "solid-js";
 import { Button, TextInput } from "@talelk/newui-atoms";
 import { Section, StatGrid } from "@talelk/newui-organisms";
-import type { AuditVerifyResult, Health, Runner } from "@brain/contracts";
+import type { AuditVerifyResult, Health as Answer, Runner } from "@brain/contracts";
 import { HOST_CAPABILITY } from "@brain/contracts/launcher";
-import { command, query, useAction, useQuery } from "../data/api";
-import { usePlace, useSession } from "../data/session";
-import { t, tn } from "../i18n";
-import { ago, count, dateTime } from "../lib/format";
-import { Code, ConfirmButton, Keyed, PushStatus, Sign } from "../components/bits";
-import { Failure, Ready, Empty } from "../components/ui/states";
-import { Deliveries } from "../components/Deliveries";
-import { auditBreak, said } from "../lib/said";
-import { DomainBadges } from "../components/Trust";
+import { command, query, useAction, useQuery } from "../../data/api";
+import { usePlace, useSession } from "../../data/session";
+import { t, tn } from "../../i18n";
+import { ago, count, dateTime } from "../../lib/format";
+import { Code, ConfirmButton, Keyed, PushStatus, Sign } from "../bits";
+import { Failure, Ready, Empty } from "../ui/states";
+import { Deliveries } from "../Deliveries";
+import { auditBreak, said } from "../../lib/said";
+import { DomainBadges } from "../Trust";
+import { Disclosure } from "../ui/Disclosure";
 
 function RunnerRow(props: { runner: Runner; admin: boolean }): JSX.Element {
   const remove = useAction(() => command("runner.remove", { runnerId: props.runner.id }));
@@ -24,14 +25,16 @@ function RunnerRow(props: { runner: Runner; admin: boolean }): JSX.Element {
         <div class="flex min-w-0 flex-1 basis-40 flex-wrap items-center gap-2"><p class="min-w-0 truncate t-text font-semibold text-ink">{props.runner.name}</p><DomainBadges domains={props.runner.domains} /></div>
         <Sign ok={props.runner.online} yes={t("health.runner.online")} no={t("health.runner.offline")} />
         <span class="t-text text-ink-2">{t("health.runner.slots", { free: props.runner.freeSlots, all: props.runner.slots })}</span>
-        <Show when={props.admin}><ConfirmButton label={t("action.remove")} confirm={t("health.runner.remove.confirm", { name: props.runner.name })} busy={remove.busy()} onConfirm={() => void remove.run()} /></Show>
       </div>
-      {/* What a runner has is told to an instance admin only. */}
-      <p class="mt-0.5 t-meta text-ink-3">
-        <Show when={props.admin}>{t("health.runner.engines", { engines: props.runner.engines.join(", ") || t("fields.none") })} {t("health.runner.has", { capabilities: capabilities() })}</Show>
-        <Show when={!props.runner.online && props.runner.lastSeenAt}> {t("health.runner.seen", { when: ago(props.runner.lastSeenAt ?? 0) })}</Show>
-      </p>
-      <Show when={props.admin}><p class="mt-0.5 t-meta text-ink-3" data-testid="host-commands">{hostCommands() ? t("health.runner.hostCommands", { names: hostCommands() }) : t("health.runner.hostCommands.none")}</p></Show>
+      <Show when={!props.runner.online && props.runner.lastSeenAt}><p class="t-meta text-ink-3">{t("health.runner.seen", { when: ago(props.runner.lastSeenAt ?? 0) })}</p></Show>
+      {/* What a runner has is told to an instance admin only, who may also remove it. */}
+      <Show when={props.admin}>
+        <Disclosure>
+          <p class="t-meta text-ink-2">{t("health.runner.engines", { engines: props.runner.engines.join(", ") || t("fields.none") })} {t("health.runner.has", { capabilities: capabilities() })}</p>
+          <p class="t-meta text-ink-2" data-testid="host-commands">{hostCommands() ? t("health.runner.hostCommands", { names: hostCommands() }) : t("health.runner.hostCommands.none")}</p>
+          <div><ConfirmButton label={t("action.remove")} confirm={t("health.runner.remove.confirm", { name: props.runner.name })} busy={remove.busy()} onConfirm={() => void remove.run()} /></div>
+        </Disclosure>
+      </Show>
       <Failure error={remove.error()} class="mt-2" />
     </li>
   );
@@ -47,9 +50,8 @@ function AddRunner(): JSX.Element {
   const make = useAction(async () => { setCopied(false); setMade(await command("runner.token", { ...(name().trim() ? { name: name().trim() } : {}), domains: named() })); });
   const line = (): string => `pnpm brain runner --governor ${location.origin} --token ${made()?.token ?? ""}`;
   return (
-    <div class="mt-4 rounded-card border border-rule bg-sheet p-5">
-      <h3 class="t-head text-ink">{t("health.runner.add")}</h3>
-      <p class="mt-1 max-w-[62ch] t-text text-ink-2">{t("health.runner.add.text")}</p>
+    <div class="rounded-card border border-rule bg-sheet p-4 sm:p-5">
+      <p class="max-w-[62ch] t-text text-ink-2">{t("health.runner.add.text")}</p>
       <Show when={made()} fallback={
         <form class="mt-4 flex flex-wrap items-end gap-3" onSubmit={(event) => { event.preventDefault(); void make.run(); }}>
           <div class="w-64 max-w-full"><TextInput size="md" label={t("health.runner.name")} placeholder={t("health.runner.name.help")} value={name()} onInput={(event) => setName(event.currentTarget.value)} maxlength={100} /></div>
@@ -75,7 +77,7 @@ function AddRunner(): JSX.Element {
   );
 }
 
-function Audit(props: { audit: Health["audit"]; admin: boolean }): JSX.Element {
+function Audit(props: { audit: Answer["audit"]; admin: boolean }): JSX.Element {
   const [result, setResult] = createSignal<AuditVerifyResult>();
   const verify = useAction(async () => setResult(await query("audit.verify", {})));
   return (
@@ -101,7 +103,7 @@ function Audit(props: { audit: Health["audit"]; admin: boolean }): JSX.Element {
 }
 
 /** Health: what Brain needs to run work and keep its record. */
-export default function HealthScreen(): JSX.Element {
+export function Health(): JSX.Element {
   const place = usePlace();
   const session = useSession();
   const health = useQuery("health", () => ({ workspaceId: place.id() }));
@@ -118,12 +120,12 @@ export default function HealthScreen(): JSX.Element {
               { label: t("health.audit"), icon: "lucide-shield-check", value: loaded().audit.problem === null ? t("health.audit.ok") : t("health.audit.problem"), hint: tn("health.audit.events", loaded().audit.events, { n: count(loaded().audit.events) }) },
               { label: t("health.backup"), icon: "lucide-archive", value: loaded().backup.lastAt ? ago(loaded().backup.lastAt ?? 0) : "—", hint: loaded().backup.lastAt ? dateTime(loaded().backup.lastAt ?? 0) : t("health.backup.none") },
             ]} />
-            <div class="grid items-start gap-6 xl:grid-cols-2">
+            <div class="grid items-start gap-6 2xl:grid-cols-2">
               <Section title={t("health.runners")} description={t("health.runners.aside")} headingLevel={2}>
                 <Show when={loaded().runners.length > 0} fallback={<Empty bordered icon="lucide-server-off" title={t("health.runners.none")} description={t("health.runners.none.text")} />}>
                   <ul class="rounded-card border border-rule bg-sheet px-4"><Keyed each={loaded().runners} by={(runner) => runner.id}>{(runner) => <RunnerRow runner={runner()} admin={admin()} />}</Keyed></ul>
                 </Show>
-                <Show when={admin()}><AddRunner /></Show>
+                <Show when={admin()}><Disclosure class="mt-3" summary={t("health.runner.add")}><AddRunner /></Disclosure></Show>
               </Section>
               <div class="flex flex-col gap-6">
                 <Section title={t("health.models")} headingLevel={2}>

@@ -5,7 +5,9 @@ import { useSession } from "../data/session";
 import { t } from "../i18n";
 import { DESTINATIONS, hrefOf, whereabouts } from "../lib/destinations";
 import { searchCommands, type CommandEntry } from "../lib/commands";
-import { newGoalHref, startable } from "./NewGoal";
+import { newGoalHref } from "./NewGoal";
+import { startable } from "../lib/home";
+import { knowledgeTabs, settingsTabs } from "../lib/sections";
 import { Icon } from "./ui/Icon";
 
 /** The server is asked once the person has stopped typing. */
@@ -57,24 +59,19 @@ export function Palette(props: { open: boolean; onOpenChange: (open: boolean) =>
       { id: "new-workspace", group: pages, icon: "lucide-plus", label: t("nav.newWorkspace"), href: "/new" },
     );
     if (here) {
-      const knowledge = ["memory", "plays", ...(here.platform === "admin" && here.role === "admin" ? ["packs" as const] : [])] as const;
-      const settings = ["general", "agents", "team", "tools", "projects", "people", "health", "files"] as const;
-      for (const tab of knowledge) out.push({ id: `ws-${tab}`, group: here.name, icon: "lucide-book-open", label: `${t("nav.knowledge")}: ${t(`workspace.tab.${tab as "memory"}`)}`, keywords: here.name, href: `/w/${here.slug}/knowledge/${tab}` });
-      for (const tab of settings) out.push({ id: `ws-${tab}`, group: here.name, icon: "lucide-settings", label: `${t("nav.settings")}: ${t(`workspace.tab.${tab}`)}`, keywords: here.name, href: `/w/${here.slug}/settings/${tab}` });
+      for (const tab of knowledgeTabs(here)) out.push({ id: `ws-${tab}`, group: here.name, icon: "lucide-book-open", label: `${t("nav.knowledge")}: ${t(`workspace.tab.${tab}`)}`, keywords: here.name, href: `/w/${here.slug}/knowledge/${tab}` });
+      for (const tab of settingsTabs(here)) out.push({ id: `ws-${tab}`, group: here.name, icon: "lucide-settings", label: `${t("nav.settings")}: ${t(`workspace.tab.${tab}`)}`, keywords: here.name, href: `/w/${here.slug}/settings/${tab}` });
     }
     for (const workspace of active) out.push({ id: `workspace-${workspace.slug}`, group: t("nav.workspaces"), icon: "lucide-folder-git-2", label: workspace.name, href: `/w/${workspace.slug}` });
     return out;
   });
 
-  /** Goals on screen now (waiting and running), offered before the person types. */
+  /** The goals Home shows, offered before the person types. */
   const recent = createMemo((): CommandEntry[] => {
     const view = session.overview.data();
-    const seen = new Set<string>();
-    return [...(view?.needsYou ?? []), ...(view?.running ?? [])].flatMap((goal): CommandEntry[] => {
+    return (view?.goals ?? []).flatMap((goal): CommandEntry[] => {
       const workspace = place(goal.workspaceId);
-      if (!workspace || seen.has(goal.rootId)) return [];
-      seen.add(goal.rootId);
-      return [{ id: `goal-${goal.rootId}`, group: t("palette.goals"), icon: "lucide-target", label: goal.goalTitle, hint: workspace.name, href: `/w/${workspace.slug}/tasks/${goal.rootId}` }];
+      return workspace ? [{ id: `goal-${goal.taskId}`, group: t("palette.goals"), icon: "lucide-target", label: goal.title, hint: workspace.name, href: `/w/${workspace.slug}/tasks/${goal.taskId}` }] : [];
     }).slice(0, FOUND);
   });
 
