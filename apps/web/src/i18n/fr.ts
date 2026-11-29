@@ -1945,7 +1945,7 @@ export const fr: Catalog = {
   "play.outcome.text": "Ce qui doit être vrai quand un objectif de ce Play est terminé. L’objectif est vérifié une fois ses étapes terminées. Les entrées du Play sont utilisables, comme dans le but d’une étape.",
   "play.outcome.open": "Définir « terminé » (facultatif)",
   "projects.verify": "Commandes qui contrôlent un changement",
-  "projects.verify.help": "Une par ligne. Exécutées dans le projet après tout travail qui l’a modifié ; un échec renvoie le travail.",
+  "projects.verify.help": "Une par ligne. Lancées dans le projet après tout travail qui l’a modifié ; un échec renvoie le travail, et ce qui réussit est encore relu par un vérificateur, sauf si l’étape dit sa propre vérification.",
   "verify.title": "Contrôler par code",
   "verify.help": "Ce que Brain prouve du travail avant tout jugement. Si tout réussit et qu’aucun relecteur n’est nommé, aucun modèle ne vérifie l’étape.",
   "verify.add": "Ajouter un contrôle",

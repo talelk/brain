@@ -29,7 +29,7 @@ describe("a goal with a checkpoint", () => {
     const goal = await start();
     await drain();
     const held = step(await getTask(member, workspaceId, goal.id), "then");
-    expect(held).toMatchObject({ state: "needs_you", needs: { kind: "checkpoint", summary: expect.stringContaining("1 work attempt") } });
+    expect(held).toMatchObject({ state: "needs_you", needs: { kind: "checkpoint", summary: expect.stringContaining("1 work attempt"), since: { runs: 1, at: expect.any(Number), ms: expect.any(Number) } } });
     await member.command("task.checkpoint", { workspaceId, taskId: held.id, goal: "Do it in French." });
     await drain();
     const done = await getTask(member, workspaceId, goal.id);

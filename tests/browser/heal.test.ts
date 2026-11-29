@@ -25,6 +25,11 @@ test("a failed goal gets an analysis and a proposed fix; the admin approves it a
   await expect(why.getByText("The change to the workspace's files")).toBeVisible();
   await expect(why.getByText("FIXTURE @plan fail The planner crashed on this goal")).toBeVisible();
 
+  // The healing goal is one agent's own work: the row of it under Progress leads to its evidence.
+  await why.getByRole("link", { name: "Open the analysis" }).click();
+  await page.getByTestId("step").getByRole("button").first().click();
+  await expect(page).toHaveURL(/view=evidence/u);
+
   // The Inbox lists it as a fix to decide, not as a bare approval.
   await goTo(page, "Inbox");
   await expect(page.getByText("A fix is proposed for Summarise the release notes").first()).toBeVisible();

@@ -1943,7 +1943,7 @@ export const en = {
   "play.outcome.text": "What must be true when a goal of this Play is done. The goal is checked against it once its steps are done. The Play’s inputs can be used, as in a step’s goal.",
   "play.outcome.open": "Write what done means (optional)",
   "projects.verify": "Commands that verify a change",
-  "projects.verify.help": "One per line. Run in the project after any work that changed it; a failure sends the work back.",
+  "projects.verify.help": "One per line. Run in the project after any work that changed it; a failure sends the work back, and what passes is still checked by a reviewer, unless the step says its own verification.",
   "verify.title": "Verify with code",
   "verify.help": "What Brain proves of the work before anyone judges it. When all of it passes and no reviewer is named, no model checks the step.",
   "verify.add": "Add a verification",

@@ -79,7 +79,6 @@ export default function TaskScreen(): JSX.Element {
               <GoalStatus record={task()} />
               <Controls task={task()} evidence={view() === "evidence"} onEvidence={() => show(view() === "evidence" ? "summary" : "evidence")} />
             </div>
-            <Show when={view() === "summary"}><aside class="goal-rail" aria-label={t("goal.rail")} data-testid="goal-rail"><GoalRail record={task()} /></aside></Show>
             <Tabs id="goal-view" class="goal-main min-w-0" label={t("task.view")} value={view()} onChange={(value) => show(value as View)} panelClass="pt-5" items={VIEWS.map((value) => ({ value, label: t(`goal.view.${value}`) }))}>
               <Switch>
                 <Match when={view() === "summary"}><GoalReading record={task()} onSelect={select} onPlan={() => show("plan")} onEvidence={() => show("evidence")} /></Match>
@@ -101,6 +100,8 @@ export default function TaskScreen(): JSX.Element {
                 <Match when={view() === "timeline"}>{full((read) => <div class="rounded-card border border-rule bg-sheet p-4 sm:p-5"><Timeline record={read()} selected={link() ?? ""} onSelect={select} /></div>)}</Match>
               </Switch>
             </Tabs>
+            {/* After the column in the page, so that a keyboard and a screen reader meet what needs the person first; the grid places it. */}
+            <Show when={view() === "summary"}><aside class="goal-rail" aria-label={t("goal.rail")} data-testid="goal-rail"><GoalRail record={task()} /></aside></Show>
           </div>
           <StepSheet taskId={link()} onSelect={select} onClose={() => setSearch({ link: undefined }, { replace: true })} />
         </div>
