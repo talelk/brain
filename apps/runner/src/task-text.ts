@@ -102,21 +102,26 @@ export function resumeNote(offer: JobOffer, paths: AttemptPaths, restored: Resto
   return [
     "You were interrupted, and this session was reopened from where it was saved. Go on with the same task.",
     `${paths.work && offer.projects.length > 0 ? `The working copy (${paths.work}) and ${paths.out}` : paths.out} hold what was saved. The files may be ahead of what you remember (look at \`git status\` in a project before you edit it), and the last things you did may be missing from this session: check the record below before you repeat anything. ${DO_NOT_REPEAT}`,
-    ...(findings.length > 0 ? [`## Findings so far\n${findings.map((finding, index) => `${index + 1}. ${finding}`).join("\n")}`] : []),
+    ...(findings.length > 0 ? [`# Findings so far\n${findings.map((finding, index) => `${index + 1}. ${finding}`).join("\n")}`] : []),
+    // What may be new since the session was saved: results of the tasks this one waits for, the shared board and the answers.
+    ...(offer.context.results.length > 0 ? [waitedFor(offer.context.results)] : []),
+    ...(offer.context.notes.length > 0 ? [board(offer.context.notes)] : []),
     ...(answers.length > 0 ? [answered(answers)] : []),
     ...restoredParts(restored, offer.resume?.handoff ?? ""),
     "End with the final answer in the form the task asks for.",
   ].join("\n\n");
 }
 
+const waitedFor = (results: JobOffer["context"]["results"]): string => `# Results of the tasks this one waits for\n${results.map((entry) => `## ${entry.title} (task ${entry.taskId})\n${cut(entry.result, RESULT_CHARS)}`).join("\n\n")}`;
+const board = (notes: JobOffer["context"]["notes"]): string => `# Shared notes\n${notes.map((note) => `- ${note.author}: ${note.text}`).join("\n")}`;
 const answered = (answers: JobOffer["context"]["answers"]): string => `# Answers to earlier questions\n${answers.map((entry) => `- Question: ${entry.question}\n  Answer (${entry.by}): ${entry.answer}`).join("\n")}`;
 
 export function composeTask(offer: JobOffer, paths: AttemptPaths, patches: ReadonlyMap<string, ReviewPatch> = new Map(), files?: ReadonlyMap<string, ReviewPatch>, restored?: Restored): string {
   const { task, context, kind } = offer;
   const parts: string[] = [`[${kind} attempt, round ${task.round}]`, `# Goal\n${task.title}\n\n${task.goal}`];
   if (task.findings.length > 0) parts.push(`# Findings of earlier rounds\nThis is round ${task.round}. Earlier checks of this task found the following; each point must be dealt with.\n${task.findings.map((finding, index) => `${index + 1}. ${finding}`).join("\n")}`);
-  if (context.results.length > 0) parts.push(`# Results of the tasks this one waits for\n${context.results.map((entry) => `## ${entry.title} (task ${entry.taskId})\n${cut(entry.result, RESULT_CHARS)}`).join("\n\n")}`);
-  if (context.notes.length > 0) parts.push(`# Shared notes\n${context.notes.map((note) => `- ${note.author}: ${note.text}`).join("\n")}`);
+  if (context.results.length > 0) parts.push(waitedFor(context.results));
+  if (context.notes.length > 0) parts.push(board(context.notes));
   if (context.answers.length > 0) parts.push(answered(context.answers));
   if (offer.resume && restored) parts.push([`# Earlier work on this task\nThis task was worked on before and did not finish; you go on from there in a new session. The working copy and ${paths.out} hold what was saved. Continue: do not start over, and verify what you rely on. ${DO_NOT_REPEAT}`, ...restoredParts(restored, offer.resume.handoff)].join("\n\n"));
   const { agents, tools, plays } = context.catalog;

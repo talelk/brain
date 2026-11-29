@@ -553,7 +553,8 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   and go on from the handoff. A fixture standing in for an engine has that engine's capabilities. Pi opens the saved file
   with `SessionManager.open` on this run's folders, answers each tool call the conversation holds without a result (from
   `calls`; one with no record is an interrupted command to check, or a call that never reached Brain), and prompts with the
-  note: that it was interrupted, what the working copy holds, the findings, answers and the handoff. A session that cannot
+  note: that it was interrupted, what the working copy holds, the findings, the results it waited for, the
+  shared notes, the answers and the handoff. A session that cannot
   be opened or holds no conversation starts a new one from the whole task, and says so. Pi's totals count the whole
   conversation, so the same attempt reports its total, and another attempt (`subtractUsage`) subtracts what the session
   held when it was opened. The fixture's session file lists the commands it finished, and it runs none of them again.
@@ -818,6 +819,9 @@ Schedules and Insights, then the workspaces (grouped as My workspaces, Shared wi
 orange count of what waits there; the open one expands to Today, Tasks, Queue, Live, Village, Schedules, Insights and
 Workspace), Health and People at the foot with the account (Profile, language, theme, sign out); an instance admin also
 sees New workspace and a This Brain group with Users.
+While a task's work is queued, offered or running, the Task page says when it was last saved (`components/SavedProgress.tsx`, from
+`attempts[].savepointAt`).
+
 A **Limits** panel in Settings and in each agent's form lists the limits that apply with their use, their source (agent file, pack, workspace file, default, runner or fixed) and, where a file sets it, a field to change it (`src/components/Limits.tsx` holds the list; the defaults and the retry count are `LIMIT_DEFAULTS` and `MAX_ATTEMPTS` of `contracts/src/limits.ts`, which the web app imports through `@brain/contracts/limits` so no hashing code reaches the browser). An attempt's failure may carry `limit` (`{name, value, used, agent?}`), set by the Governor when an engine reports `reason = "limit"`, when a retry count stopped it, or when the daily cap, the agent's spend limit or (with `model_in_commands`) its token limit explains a refusal; the Task page shows it with **Raise the limit**, a link to the form.
 Where a project or a tool may reach any public host a badge says so; the project and tool forms write `network` with one switch for it (`components/Trust.tsx`), the New workspace wizard takes the first project's hosts (one click for the npm registry), Settings holds the trust domain for a platform administrator, and Health's Add a runner takes the domains of the token and lists each runner's host commands.
 The top bar has the live indicator and search (Cmd-K: pages, workspaces, goals). Screens (sixteen files in
