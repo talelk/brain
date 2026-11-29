@@ -53,7 +53,6 @@ export const en = {
   "outcome.happened": "Done",
   "outcome.notHappened": "Did not happen",
   "reconciled.repeat.yes": "made again with the same operation id: done",
-  "reconciled.repeat.no": "made again with the same operation id: it failed",
   "reconciled.check.yes": "its check ({name}) found it happened",
   "reconciled.check.no": "its check ({name}) found it did not happen",
   "reconciled.brain.yes": "Brain found it happened",

@@ -55,7 +55,6 @@ export const fr: Catalog = {
   "outcome.happened": "A eu lieu",
   "outcome.notHappened": "N’a pas eu lieu",
   "reconciled.repeat.yes": "refait avec le même identifiant d’opération : fait",
-  "reconciled.repeat.no": "refait avec le même identifiant d’opération : échec",
   "reconciled.check.yes": "sa vérification ({name}) a constaté qu’il a eu lieu",
   "reconciled.check.no": "sa vérification ({name}) a constaté qu’il n’a pas eu lieu",
   "reconciled.brain.yes": "Brain a constaté qu’il a eu lieu",

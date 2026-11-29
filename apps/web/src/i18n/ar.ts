@@ -71,7 +71,6 @@ export const ar: Catalog = {
   "outcome.happened": "حدث",
   "outcome.notHappened": "لم يحدث",
   "reconciled.repeat.yes": "أُعيد بمعرّف العملية نفسه: تمّ",
-  "reconciled.repeat.no": "أُعيد بمعرّف العملية نفسه: فشل",
   "reconciled.check.yes": "تحقّقه ({name}) وجد أنه حدث",
   "reconciled.check.no": "تحقّقه ({name}) وجد أنه لم يحدث",
   "reconciled.brain.yes": "وجد Brain أنه حدث",

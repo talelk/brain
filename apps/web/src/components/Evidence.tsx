@@ -15,7 +15,8 @@ const OUTCOME_TONE: Record<ToolCall["outcome"], string> = { succeeded: "text-ok"
 const settled = (call: ToolCall): string | undefined => {
   const found = call.reconciled;
   if (!found) return undefined;
-  const who = t(`reconciled.${found.by}.${found.happened ? "yes" : "no"}`, { name: found.name ?? "" });
+  // Only a repeat that succeeded settles a call, so a repeat has no words for the other end.
+  const who = t(found.by === "repeat" ? "reconciled.repeat.yes" : `reconciled.${found.by}.${found.happened ? "yes" : "no"}`, { name: found.name ?? "" });
   return found.happened && found.findings ? `${who}: ${found.findings}` : who;
 };
 /** A call's output as shown: how it was settled is said in words above it, not repeated as data. */
