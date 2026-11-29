@@ -3996,6 +3996,21 @@
           "packs"
         ]
       },
+      "ProofBaseline": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "string"
+          },
+          "measured": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "measured",
+          "task"
+        ]
+      },
       "ProofSummary": {
         "type": "object",
         "properties": {
@@ -4015,6 +4030,9 @@
           },
           "result": {
             "type": "string"
+          },
+          "baseline": {
+            "$ref": "#/components/schemas/ProofBaseline"
           },
           "criteria": {
             "type": "object",
@@ -6789,6 +6807,9 @@
           "keep": {
             "type": "boolean"
           },
+          "archived": {
+            "const": true
+          },
           "bytesUntil": {
             "anyOf": [
               {
@@ -6885,6 +6906,14 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "order": {
+            "default": "newest",
+            "type": "string",
+            "enum": [
+              "newest",
+              "oldest"
+            ]
           },
           "limit": {
             "default": 50,

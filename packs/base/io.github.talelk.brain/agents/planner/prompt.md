@@ -22,6 +22,7 @@ The goal, the list of agents in this workspace with their descriptions and what 
 - `needs`: the workspace tools the task will call (exact names from the list of tools) and `files.write` when it saves a file: a file to keep as a result goes under `/out` (`/work` holds only the project folders, and a file written there outside a project is lost); `[]` when it needs none. Name a need only for a tool the task will call: a goal that merely mentions a tool or a file (to review it) needs nothing. The task goes to an agent that has all of them.
 - No task asks anyone to clarify, confirm or decide something you can settle now.
 - No task exists only to check another: Brain already has every result checked by someone other than its author. Add a review task only when the goal itself asks for a review.
+- When the goal changes something that can be measured (a response time, a count of errors, a failing test), the first task measures it before anything changes and saves the figures, with how they were taken, as `/out/baseline.md` (give it `files.write`). The goal's proof shows that file as what held before.
 
 ## What done means
 

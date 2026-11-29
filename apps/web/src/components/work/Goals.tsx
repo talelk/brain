@@ -59,15 +59,14 @@ function Row(props: { task: TaskSummary; slug: string; where: string | undefined
   );
 }
 
-/** What the list can be ordered by; the Governor answers it newest first. */
+/** What the list can be ordered by. Age is the Governor's order, so it reaches every goal; the rest orders the newest ones read. */
 const ORDERS = ["newest", "oldest", "cost", "person", "state"] as const;
 type Order = (typeof ORDERS)[number];
 /** What waits for a person first, then what is under way, then what ended. */
 const STATE_ORDER: readonly TaskState[] = ["needs_you", "running", "ready", "waiting", "failed", "stopped", "done"];
 
 function inOrderOf(tasks: readonly TaskSummary[], order: Order): readonly TaskSummary[] {
-  if (order === "newest") return tasks;
-  if (order === "oldest") return [...tasks].reverse();
+  if (order === "newest" || order === "oldest") return tasks;
   if (order === "cost") return [...tasks].sort((a, b) => b.microUsd - a.microUsd);
   if (order === "person") { const names = new Intl.Collator(intlLocale()); return [...tasks].sort((a, b) => names.compare(a.createdByName ?? "", b.createdByName ?? "")); }
   return [...tasks].sort((a, b) => STATE_ORDER.indexOf(shownState(a)) - STATE_ORDER.indexOf(shownState(b)));
@@ -82,10 +81,12 @@ export function Goals(props: { scope: WorkScope }): JSX.Element {
   const [limit, setLimit] = createSignal(PAGE);
   const [words, setWords] = createSignal(props.scope.search().trim());
   createEffect(() => { const typed = props.scope.search().trim(); const timer = setTimeout(() => setWords(typed), SETTLE_MS); onCleanup(() => clearTimeout(timer)); });
-  createEffect(on(() => [state(), words(), props.scope.workspace()?.id], () => { setLimit(PAGE); setSelected(new Set<string>()); }, { defer: true }));
+  /** The end of the list the Governor is asked for. */
+  const end = (): "newest" | "oldest" => (order() === "oldest" ? "oldest" : "newest");
+  createEffect(on(() => [state(), words(), props.scope.workspace()?.id, end()].join("\n"), () => { setLimit(PAGE); setSelected(new Set<string>()); }, { defer: true }));
   const workspaceId = (): string | undefined => props.scope.workspace()?.id;
   /** Goals only: a sub-task is reached through its goal. */
-  const list = useLive(() => `${workspaceId() ?? "all"}:${state() ?? "all"}:${words()}:${limit()}`, () => query("tasks.list", { ...(workspaceId() ? { workspaceId: workspaceId() as string } : {}), rootsOnly: true, ...(state() ? { state: state() as TaskState } : {}), ...(words() !== "" ? { search: words() } : {}), limit: limit() }));
+  const list = useLive(() => `${workspaceId() ?? "all"}:${state() ?? "all"}:${words()}:${end()}:${limit()}`, () => query("tasks.list", { ...(workspaceId() ? { workspaceId: workspaceId() as string } : {}), rootsOnly: true, ...(state() ? { state: state() as TaskState } : {}), ...(words() !== "" ? { search: words() } : {}), order: end(), limit: limit() }));
   // While another filter or page is on its way the last answer of this workspace stays, so the list keeps its place.
   const kept = createMemo<{ key: string; data: NonNullable<ReturnType<typeof list.data>> } | undefined>((last) => { const data = list.data(); const key = workspaceId() ?? "all"; return data ? { key, data } : last?.key === key ? last : undefined; }, undefined);
   const place = (id: string) => session.workspaces().find((workspace) => workspace.id === id);
@@ -145,8 +146,9 @@ export function Goals(props: { scope: WorkScope }): JSX.Element {
               </ul>
             </div>
             <p class="t-meta text-ink-3" role="status">{tn("table.goals", loaded().tasks.length)}</p>
+            <Show when={order() !== end() && loaded().tasks.length >= limit()}><p class="t-meta text-ink-3" data-testid="order-bound">{tn("tasks.order.loaded", loaded().tasks.length)}</p></Show>
             <Show when={loaded().tasks.length >= limit()}>
-              <Show when={limit() < MOST} fallback={<p class="text-center t-meta text-ink-3">{t("tasks.older")}</p>}>
+              <Show when={limit() < MOST} fallback={<p class="text-center t-meta text-ink-3">{t(end() === "oldest" ? "tasks.newer" : "tasks.older")}</p>}>
                 <div class="text-center"><Button variant="outline" size="md" onClick={() => setLimit(Math.min(MOST, limit() + PAGE))}>{t("tasks.more")}</Button></div>
               </Show>
             </Show>

@@ -25,10 +25,25 @@ const KEPT = 200;
 /** The most open points the summary names. */
 const OPEN_SHOWN = 20;
 /** The longest each text of a proof is, by the key that holds it; every other one is a line. */
-const LONG: Readonly<Record<string, number>> = { objective: 8000, result: 8000, findings: 2000, evidence: 1000, tail: 1000, input: 600, detail: 600, reason: 600, text: 1000 };
+const LONG: Readonly<Record<string, number>> = { objective: 8000, result: 8000, measured: 4000, findings: 2000, evidence: 1000, tail: 1000, input: 600, detail: 600, reason: 600, text: 1000 };
 const LINE = 1000;
 
 const cut = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max)} [cut: ${text.length - max} more characters]`);
+/** The most of a text the summary quotes. */
+const QUOTED = 600;
+
+/** The file in `/out` where a task saves what it measured before the work. */
+const BASELINE_FILE = "baseline.md";
+/** The largest such file the proof quotes. */
+const BASELINE_BYTES = 64 * 1024;
+
+/** What a saved measurement says; a file that cannot be quoted is named instead, so the goal still ends. */
+function measuredIn(gov: Gov, file: ProofFile): string {
+  if (file.bytes <= BASELINE_BYTES) {
+    try { return new TextDecoder("utf-8", { fatal: true }).decode(readArtifact(gov, file.digest)).trim(); } catch { /* bytes that are gone, damaged or not text */ }
+  }
+  return `Saved as ${BASELINE_FILE} (${file.bytes} bytes), which is not quoted here.`;
+}
 
 /** Every text of a value with the secrets taken out of it whole, and only then cut. */
 export function scrubbed<T>(value: T, hide: (text: string) => string, key = ""): T {
@@ -150,6 +165,12 @@ function proofOf(gov: Gov, root: TaskRow): { readonly record: ProofRecord; reado
   const endedAt = root.finished_at_ms ?? root.updated_at_ms;
   const waived = outcome?.waived === true || leaves.some((task) => accepted.has(task.id));
   const state = root.state as ProofSummary["state"];
+  const hide = hiderOf(gov);
+  const hidden = (text: string): string => hide(root.workspace_id, text);
+  // The first task, in the order of the plan, that left a measurement.
+  const measurement = files.find((one) => one.name === BASELINE_FILE);
+  const measured = measurement ? measuredIn(gov, measurement) : "";
+  const baseline = measurement && measured !== "" ? { task: measurement.task, measured } : null;
   const uncertainty = uncertaintyOf({
     criteria, missingFiles: deliverables.filter((one) => one.file === null).map((one) => one.path), checker: outcome?.uncertainty ?? [],
     tasks: leaves.map((task) => ({ title: task.title, state: task.state, skipped: task.state === "done" && task.result === "skipped", passed: passedNow(task) })),
@@ -159,7 +180,8 @@ function proofOf(gov: Gov, root: TaskRow): { readonly record: ProofRecord; reado
   const ran = attempts.filter((attempt) => attempt.started_at_ms !== null);
   const passed = checks.filter((check) => check.pass === 1);
   const summary: ProofSummary = {
-    state, waived, verified: state === "done" && !waived && leaves.every(passedNow), result: cut(root.result ?? "", 600),
+    state, waived, verified: state === "done" && !waived && leaves.every(passedNow), result: cut(hidden(root.result ?? ""), QUOTED),
+    ...(baseline ? { baseline: { task: baseline.task, measured: cut(hidden(baseline.measured), QUOTED) } } : {}),
     criteria: { met: criteria.filter((one) => one.state === "met").length, total: criteria.filter((one) => one.state !== "na").length },
     verifications: { passing: latestRows.filter((one) => one.row.pass).length, total: latestRows.length },
     checks: { brain: passed.filter((check) => check.by_id === "brain").length, agent: passed.filter((check) => check.by_kind === "agent" && check.by_id !== "brain").length, person: passed.filter((check) => check.by_kind === "person").length },
@@ -175,8 +197,8 @@ function proofOf(gov: Gov, root: TaskRow): { readonly record: ProofRecord; reado
     goal: { taskId: root.id, title: root.title, state, startedBy, startedAt: root.created_at_ms, endedAt },
     objective: { text: root.goal, constraints: outcome?.constraints ?? [] },
     criteria,
-    // Nothing Brain records measures the state before the work, so the proof does not make a baseline up.
-    baseline: null,
+    // Only what a task saved: the proof does not make a baseline up.
+    baseline,
     result: root.result,
     verification: kept("verification", checks.map((check) => ({
       task: title(check.task_id), round: check.round, by: check.by_id === "brain" ? { kind: "brain" as const, name: "Brain" } : { kind: check.by_kind, name: check.name ?? check.by_id },
@@ -199,9 +221,8 @@ function proofOf(gov: Gov, root: TaskRow): { readonly record: ProofRecord; reado
     retries: attempts.filter((attempt) => attempt.tries > 0 || payloadOf(attempt).retried === true).length,
     omitted,
   };
-  const hide = hiderOf(gov);
-  const proven = new Map([...deliverables.flatMap((one) => (one.file ? [one.file] : [])), ...diffs, ...files].map((one) => [one.digest, hide(root.workspace_id, one.name)]));
-  return { record: scrubbed(record, (text) => hide(root.workspace_id, text)), proven };
+  const proven = new Map([...deliverables.flatMap((one) => (one.file ? [one.file] : [])), ...diffs, ...files].map((one) => [one.digest, hidden(one.name)]));
+  return { record: scrubbed(record, hidden), proven };
 }
 
 // --- as a document ---
@@ -228,7 +249,7 @@ export function proofMarkdown(proof: ProofRecord): string {
   const file = (one: ProofFile): string => `- ${line(one.name)} (${line(one.task)}), ${one.bytes} bytes, ${one.digest}`;
   const parts: Array<[string, string[]]> = [
     ["Objective", [quoted(proof.objective.text), ...(proof.objective.constraints.length > 0 ? ["", "Constraints:", ...proof.objective.constraints.map((one) => `- ${line(one)}`)] : [])]],
-    ["Baseline", [proof.baseline ?? "Not recorded: nothing measured the state before the work began."]],
+    ["Baseline", proof.baseline ? [`Saved by ${line(proof.baseline.task)} as ${BASELINE_FILE}:`, "", quoted(proof.baseline.measured)] : [`Not recorded: no task saved what it measured before the work, as ${BASELINE_FILE}.`]],
     ["Result", [proof.result ? quoted(proof.result) : "No result was written."]],
     ["Verification", [
       ...(proof.criteria.length > 0 ? ["Acceptance criteria:", ...proof.criteria.map((one) => `- ${MEANT[one.state]}: ${line(one.text)}${one.evidence ? ` (${line(one.evidence)})` : ""}`), ""] : []),
@@ -303,14 +324,15 @@ export function taskProof(gov: Gov, root: TaskRow): TaskProof | null {
   const keep = keptByPerson(db, root.id);
   const forgotten = since("retention.expired");
   // Nothing of an archived goal is forgotten (trust/retention.ts), so it is kept until no date.
-  const policy = isArchived(db, root.id) ? { bytesMs: null, proofMs: null } : retentionOf(gov, root.workspace_id);
+  const archived = isArchived(db, root.id);
+  const policy = archived ? { bytesMs: null, proofMs: null } : retentionOf(gov, root.workspace_id);
   const ended = root.finished_at_ms ?? root.updated_at_ms;
   const until = (ms: number | null): number | null => (ms === null ? null : ended + ms);
   let summary: ProofSummary | null = null;
   if (!forgotten) {
     try { summary = (JSON.parse(new TextDecoder().decode(readArtifact(gov, digest))) as ProofRecord).summary; } catch { /* bytes that are gone or damaged are not shown as a proof */ }
   }
-  return { at: ended, keep, bytesUntil: until(policy.bytesMs), proofUntil: keep ? null : until(policy.proofMs), forgotten, files: { json: digest, markdown }, summary };
+  return { at: ended, keep, ...(archived ? { archived: true as const } : {}), bytesUntil: until(policy.bytesMs), proofUntil: keep ? null : until(policy.proofMs), forgotten, files: { json: digest, markdown }, summary };
 }
 
 /** Whether a person last said to keep the proof of a goal however old it grows. */

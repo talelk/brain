@@ -12,7 +12,7 @@ import { accessOf, visibleWorkspaces } from "../access";
 import { HEAL } from "./heal";
 import { queueOf, queuedOf, steerOf } from "./queue";
 import { budgetRootOf, budgetView, capProblem, exhausted, goalOf, limitsOf, type Goal } from "./budget";
-import { archiveIdle } from "./archive";
+import { archiveIdle, closeArchived } from "./archive";
 import { continueCheckpoint, spentSummary } from "./checkpoint";
 import { forEachItems, readPlan } from "./decide";
 import { closeAttempt, personCheck, reviveTask, settle, startPlan, stopTask } from "./orchestrator";
@@ -21,7 +21,7 @@ import { progressOf } from "./progress";
 import { direct, pauseWork } from "./steer";
 import { megabytes, storageHeld } from "./storage";
 import { taskProof } from "../trust/proof";
-import { lostChanges } from "../trust/retention";
+import { isArchived, lostChanges } from "../trust/retention";
 import { UNKNOWN_CALL } from "./reconcile";
 import { ACTIVE_ATTEMPT, agentCapsOf, createFromPlay, doingOf, insertTask, IS_DIRECTION, json, needOf, scopeOf, setState, taskIn, taskOf, TERMINAL, writeOutcome, type AttemptRow, type TaskRow } from "./store";
 import { schemaProblem } from "@brain/contracts/validate";
@@ -35,12 +35,14 @@ const RAISED = { spendUsd: "microUsd", tokens: "tokens", activeMinutes: "activeM
 /** How many tasks of a task's tree, itself included, wait for a person. */
 const WAITING_FOR_YOU = "(WITH RECURSIVE tree(id) AS (SELECT t.id UNION ALL SELECT c.id FROM tasks c JOIN tree ON c.parent_id = tree.id) SELECT COUNT(*) FROM tasks x WHERE x.state = 'needs_you' AND x.id IN (SELECT id FROM tree))";
 /**
- * The newest tasks of one workspace that `tasks.list` asks for, read along `tasks_workspace_created` so that a list of every workspace
- * reads only the newest of each. A goal with something that waits under it is listed as needing a person, not as running.
+ * The newest (or oldest) tasks of one workspace that `tasks.list` asks for, read along `tasks_workspace_created` so that a list of every
+ * workspace reads only that end of each. A goal with something that waits under it is listed as needing a person, not as running.
  */
-export const NEWEST = `SELECT t.id, t.created_at_ms AS at, t.rowid AS seq FROM tasks t WHERE t.workspace_id = @workspace AND (@parent IS NULL OR t.parent_id = @parent) AND (@roots = 0 OR t.parent_id IS NULL)
+const endOf = (way: "DESC" | "ASC"): string => `SELECT t.id, t.created_at_ms AS at, t.rowid AS seq FROM tasks t WHERE t.workspace_id = @workspace AND (@parent IS NULL OR t.parent_id = @parent) AND (@roots = 0 OR t.parent_id IS NULL)
   AND (@state IS NULL OR CASE @state WHEN 'needs_you' THEN (t.state = 'needs_you' OR ${WAITING_FOR_YOU} > 0) WHEN 'running' THEN (t.state = 'running' AND ${WAITING_FOR_YOU} = 0) ELSE t.state = @state END)
-  AND (@before IS NULL OR t.created_at_ms < @before) AND (@search IS NULL OR t.title LIKE @search ESCAPE '\\' OR t.goal LIKE @search ESCAPE '\\') ORDER BY t.created_at_ms DESC, t.rowid DESC LIMIT @limit`;
+  AND (@before IS NULL OR t.created_at_ms < @before) AND (@search IS NULL OR t.title LIKE @search ESCAPE '\\' OR t.goal LIKE @search ESCAPE '\\') ORDER BY t.created_at_ms ${way}, t.rowid ${way} LIMIT @limit`;
+export const NEWEST = endOf("DESC");
+export const OLDEST = endOf("ASC");
 /** Whether a task, or one it is under, is paused: the latest \`task.steered\` of each, read along \`events_subject\` (as \`steerOf\` reads it). */
 const PAUSED = "EXISTS (WITH RECURSIVE up(id, parent) AS (SELECT t.id, t.parent_id UNION ALL SELECT p.id, p.parent_id FROM tasks p JOIN up ON p.id = up.parent) SELECT 1 FROM up WHERE (SELECT json_extract(e.payload_json, '$.paused') FROM events e WHERE e.subject = 'task:' || up.id AND e.type = 'task.steered' ORDER BY e.seq DESC LIMIT 1) = 1)";
 /** Whether a person accepted a task although its check had not passed: done, never verified. Read along `events_subject`. */
@@ -283,8 +285,12 @@ export function registerTasks(governor: Governor): void {
 
   registry.command("task.stop", (ctx, input) => {
     const task = taskIn(ctx.db, input.workspaceId, input.taskId);
-    if (TERMINAL.includes(task.state)) throw new BrainError("CONFLICT", `This task is already ${task.state}`);
-    stopTask(ctx.gov, task, ctx.actor);
+    // Stopping an archived goal closes it for good. That lets retention forget what it holds, so it is a person's word.
+    if (task.parent_id === null && isArchived(ctx.db, task.id)) {
+      if (ctx.actor.kind !== "person") throw new BrainError("FORBIDDEN", "Only a person closes an archived goal for good");
+      closeArchived(ctx.gov, task, ctx.actor);
+    } else if (TERMINAL.includes(task.state)) throw new BrainError("CONFLICT", `This task is already ${task.state}`);
+    else stopTask(ctx.gov, task, ctx.actor);
     settle(ctx.gov, input.workspaceId);
     return {};
   });
@@ -377,12 +383,15 @@ export function registerTasks(governor: Governor): void {
   });
 
   registry.query("tasks.list", (ctx, input) => {
-    const newest = ctx.db.prepare(NEWEST);
+    const oldest = input.order === "oldest";
+    const first = ctx.db.prepare(oldest ? OLDEST : NEWEST);
+    const way = oldest ? 1 : -1;
     const wanted = { parent: input.parentId ?? null, roots: input.rootsOnly ? 1 : 0, state: input.state ?? null, before: input.before ?? null, search: input.search === undefined ? null : like(input.search), limit: input.limit };
-    // The newest of each workspace, then the newest of those: only the rows that are answered are summed up.
-    const ids = listed(ctx, input.workspaceId).flatMap((workspace) => newest.all({ ...wanted, workspace }) as Array<{ id: string; at: number; seq: number }>)
-      .sort((a, b) => b.at - a.at || b.seq - a.seq).slice(0, input.limit).map((row) => row.id);
-    const tasks = summaries(ctx.db, "t.id IN (SELECT value FROM json_each(?)) ORDER BY t.created_at_ms DESC, t.rowid DESC", JSON.stringify(ids));
+    // That end of each workspace, then that end of those: only the rows that are answered are summed up.
+    const ids = listed(ctx, input.workspaceId).flatMap((workspace) => first.all({ ...wanted, workspace }) as Array<{ id: string; at: number; seq: number }>)
+      .sort((a, b) => way * (a.at - b.at || a.seq - b.seq)).slice(0, input.limit).map((row) => row.id);
+    const answered = summaries(ctx.db, "t.id IN (SELECT value FROM json_each(?)) ORDER BY t.created_at_ms DESC, t.rowid DESC", JSON.stringify(ids));
+    const tasks = oldest ? [...answered].reverse() : answered;
     return { tasks: withLinks(ctx.db, tasks) };
   });
 

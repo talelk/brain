@@ -61,6 +61,8 @@ test("Live shows the runner's lane, the numbers of the flow, what just happened 
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: "no-preference" });
     expect(await serious(page), `${scheme}`).toEqual([]);
   }
+  // Tokens are under Details: the page first says money.
+  await expect(page.getByText("tokens in flight")).toBeHidden();
   // The attempt in the slot has a ring that fills over ten minutes, and a line for its tokens that waits for a second sample.
   const pill = page.getByTestId("live-run");
   const filled = async (): Promise<number> => Number.parseFloat((await pill.locator("circle.live-arc").getAttribute("stroke-dasharray")) ?? "0");

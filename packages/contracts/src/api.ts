@@ -787,6 +787,8 @@ export interface Health {
   readonly backup: { readonly lastAt: number | null };
   /** The bytes the proofs of the workspace's goals hold: the proof files and what they list (docs/model.md, "The proof of a goal"). */
   readonly proofBytes: number;
+  /** The archived goals of the workspace, which are kept whole: how many, the bytes they hold, and the first of them. */
+  readonly archived: { readonly count: number; readonly bytes: number; readonly goals: ReadonlyArray<{ readonly taskId: string; readonly title: string }> };
   /** The calls of the workspace's tasks that have not ended whose outcome is unknown: Brain is settling them, or they wait for a person. */
   readonly unknownCalls: number;
   /** One entry per channel the workspace names in `brain.toml`; empty when it names none. */
@@ -927,7 +929,7 @@ export const queries = table({
    * `overview` it answers UNAUTHENTICATED without a session, and a workspace the caller does not see is not found. `search` matches the
    * title or the goal text; `rootsOnly` leaves out sub-tasks. Both are applied before `limit`.
    */
-  "tasks.list": ["public", z.strictObject({ workspaceId: id.optional(), state: z.enum(TASK_STATES).optional(), parentId: id.optional(), rootsOnly: z.boolean().optional(), search: z.string().trim().min(1).max(200).optional(), before: z.int().optional(), limit: z.int().min(1).max(200).default(50) })],
+  "tasks.list": ["public", z.strictObject({ workspaceId: id.optional(), state: z.enum(TASK_STATES).optional(), parentId: id.optional(), rootsOnly: z.boolean().optional(), search: z.string().trim().min(1).max(200).optional(), before: z.int().optional(), order: z.enum(["newest", "oldest"]).default("newest"), limit: z.int().min(1).max(200).default(50) })],
   /** A task and what is under it. `view: "summary"` leaves out the tool calls (see `Task`). */
   "task.get": ["viewer", z.strictObject({ ...inWorkspace, taskId: id, view: z.enum(["summary", "full"]).default("full") })],
   /** The events of one attempt after `after`. */

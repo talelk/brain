@@ -8,6 +8,7 @@ import type { Gov } from "../dispatch";
 import { deliveryHealth } from "../integrations/outbox";
 import { UNKNOWN_CALL } from "../tasks/reconcile";
 import { verify } from "../trust/audit";
+import { archivedGoals } from "../trust/retention";
 import { readSecret } from "../trust/secrets";
 import { lastPush } from "../workspace/push";
 import { activeManifest } from "../workspace/store";
@@ -100,6 +101,7 @@ export function registerHealth({ gov, app }: Governor): void {
       // The backup command leaves this file; its time is when the last backup finished.
       backup: { lastAt: existsSync(marker) ? Math.round(statSync(marker).mtimeMs) : null },
       proofBytes: proofBytes(gov, input.workspaceId, now),
+      archived: archivedGoals(ctx.db, input.workspaceId),
       unknownCalls: (ctx.db.prepare(UNSETTLED).get(input.workspaceId) as { n: number }).n,
       deliveries: deliveryHealth(gov, input.workspaceId),
       ...(manifest.git ? { folderPush: lastPush(gov, input.workspaceId) } : {}),

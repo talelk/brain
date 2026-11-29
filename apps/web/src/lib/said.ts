@@ -1,4 +1,4 @@
-import { tKey } from "../i18n";
+import { tKey, tn } from "../i18n";
 
 /**
  * Sentences the Governor sends as fixed strings, in the interface's language. An answer that matches one is shown through `said.<id>`;
@@ -112,6 +112,7 @@ const SAID: readonly (readonly [string, RegExp])[] = [
   ["workspaceInvalid", /^The workspace would not be valid, so nothing was changed$/u],
   ["auditUnverifiedDetail", /^The audit log does not verify$/u],
   ["idle", /^Archived: nothing happened for (?<days>\d+) days?\. Retry to continue$/u],
+  ["closed", /^Closed for good after it was archived$/u],
 ];
 
 /** A state word inside a sentence, translated: a task state, or an approval or proposal state. */
@@ -122,6 +123,7 @@ export function knownSentence(message: string): string | undefined {
   for (const [id, pattern] of SAID) {
     const found = pattern.exec(message.trim());
     if (!found) continue;
+    if (id === "idle") return tn("said.idle", Number(found.groups?.["days"]));
     if (id === "problemToml") return tKey("said.problemToml", message, { at: /\d+/u.exec(found.groups?.["at"] ?? "")?.[0] ? tKey("said.problemToml.at", found.groups?.["at"] ?? "", { line: /\d+/u.exec(found.groups?.["at"] ?? "")?.[0] ?? "" }) : "", why: found.groups?.["why"] ?? "" });
     const params = Object.fromEntries(Object.entries(found.groups ?? {}).map(([name, value]) => [name, name === "state" ? word(value) : value]));
     return tKey(`said.${id}`, message, params);

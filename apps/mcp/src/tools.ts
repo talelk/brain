@@ -45,7 +45,7 @@ const READ_TOOLS: readonly ToolSpec[] = [
   read("brain_workspaces", "me", "Who you are signed in as and the workspaces you can reach (id, slug, name, role). Use the id as workspaceId."),
   read("brain_workspace_files", "workspace.files", "Every file of a workspace folder and its packs (path, size, source, last commit), without content."),
   read("brain_file_read", "file.read", "The text of one file of a workspace (agent.toml, a prompt, a Play, brain.toml, memory). Long files are truncated.", { format: fileText }),
-  read("brain_tasks_list", "tasks.list", "Tasks newest first, of one workspace or (without workspaceId) of every workspace you can see, filtered by state, parent, text search or rootsOnly; goals carry their chain of step states. Use state=failed or needs_you to find trouble."),
+  read("brain_tasks_list", "tasks.list", "Tasks newest first (order oldest: oldest first), of one workspace or (without workspaceId) of every workspace you can see, filtered by state, parent, text search or rootsOnly; goals carry their chain of step states. Use state=failed or needs_you to find trouble."),
   read("brain_task_get", "task.get", "One task: goal, plan with sub-tasks, attempts (agent, model, result, failure, cost), checks and what it waits for. view=summary leaves out the tool calls."),
   read("brain_task_events", "task.events", "The events of one attempt (messages, tool calls, results) after a position; use it to see why an attempt failed or was slow."),
   read("brain_packs_list", "packs.list", "The packs of the platform workspace with their released versions (instance admin)."),

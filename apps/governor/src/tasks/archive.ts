@@ -1,4 +1,4 @@
-import { LIMIT_DEFAULTS, type SnapshotManifest } from "@brain/contracts";
+import { LIMIT_DEFAULTS, type Actor, type SnapshotManifest } from "@brain/contracts";
 import { tx } from "../db";
 import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
@@ -27,6 +27,15 @@ function idle(gov: Gov, root: TaskRow, since: number): boolean {
   if (db.prepare("SELECT 1 FROM events WHERE subject IN (SELECT 'task:' || id FROM tasks WHERE root_id=?) AND created_at_ms >= ? LIMIT 1").get(root.id, since)) return false;
   if (db.prepare("SELECT 1 FROM notes WHERE root_id=? AND created_at_ms >= ? LIMIT 1").get(root.id, since)) return false;
   return (db.prepare("SELECT id FROM tasks WHERE root_id=?").all(root.id) as Array<{ id: string }>).every(({ id }) => openCalls(db, id).length === 0);
+}
+
+/**
+ * A person closes an archived goal for good: it counts as stopped now, with a proof of that end, so retention applies to it as to any goal
+ * that ended. A retry still takes it up until retention has forgotten its changes.
+ */
+export function closeArchived(gov: Gov, root: TaskRow, actor: Actor): void {
+  setState(gov, root, "stopped", { result: "Closed for good after it was archived" }, actor);
+  append(gov.db, { type: "task.stopped", workspaceId: root.workspace_id, subject: `task:${root.id}`, payload: { from: "stopped", title: root.title, root: true }, actor });
 }
 
 /** Stops the goals of every active workspace that have been idle past its `archive_after_days`; returns how many. */

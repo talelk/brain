@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Sh
 import { A } from "@solidjs/router";
 import type { QueueAction } from "@brain/contracts";
 import { t, tn } from "../i18n";
-import { count, duration } from "../lib/format";
+import { duration, money } from "../lib/format";
 import { classOf, drawEmote, drawHero, HERO_H, HERO_W, lookOf, paintCastle, paintCottage, paintGround, paintProp, roofOf, type Art, type Class, type Mood } from "../lib/rpg/art";
 import { startMusic, type Music } from "../lib/rpg/music";
 import { hashOf, layout, reconcile, seeded, step, TILE, walking, type Hero, type Layout, type Lot } from "../lib/rpg/world";
@@ -40,7 +40,7 @@ export interface WorldRun {
   readonly href: string;
   readonly doing: readonly QueueAction[];
   readonly startedAt: number | null;
-  readonly tokens: number;
+  readonly microUsd: number;
 }
 
 type Time = "auto" | "day" | "dusk" | "night";
@@ -582,7 +582,7 @@ export function World(props: {
     step(heroes, map(), Math.min(dt, 120), Date.now(), random);
     dropGhost();
     tour(now);
-    const ease = 1 - Math.pow(0.002, Math.min(dt, 100) / 1000);
+    const ease = 1 - 0.002 ** (Math.min(dt, 100) / 1000);
     camera.x += (camera.tx - camera.x) * ease;
     camera.y += (camera.ty - camera.y) * ease;
     camera.zoom += (camera.tz - camera.zoom) * ease;
@@ -770,7 +770,7 @@ export function World(props: {
               <p class="flex flex-wrap gap-x-3 gap-y-1 t-meta text-ink-2">
                 <span class="flex items-center gap-1"><Icon name="lucide-house" class="size-3.5" /><bdi>{run().workspace}</bdi></span>
                 <span class="flex items-center gap-1 tabular-nums"><Icon name="lucide-hourglass" class="size-3.5" />{run().startedAt ? duration(Math.max(0, props.now - run().startedAt!)) : "…"}</span>
-                <span class="flex items-center gap-1 tabular-nums"><Icon name="lucide-zap" class="size-3.5" />{t("queue.run.tokens", { n: count(run().tokens) })}</span>
+                <span class="flex items-center gap-1 tabular-nums"><Icon name="lucide-coins" class="size-3.5" />{money(run().microUsd)}</span>
               </p>
               <div>
                 <p class="mb-1 t-meta font-medium text-ink-3">{t("live.doing.trail")}</p>

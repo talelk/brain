@@ -315,6 +315,17 @@ body {
   stroke-width: 3;
 }
 
+.prose-table { margin: 0 0 1rem; overflow-x: auto; border: 1px solid var(--rule); border-radius: var(--radius-card); }
+.prose-table table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+.prose-table th { text-align: start; font-weight: 600; color: var(--ink-2); background: var(--wash); white-space: nowrap; }
+.prose-table th, .prose-table td { padding: 0.4375rem 0.75rem; border-bottom: var(--cell-rule, 1px solid var(--rule)); vertical-align: top; }
+.prose-table tr:last-child { --cell-rule: 0; }
+
+/* Two views of one page, as one control. */
+.segmented { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--radius-control); background: var(--wash-2); }
+.segmented > button { display: inline-flex; align-items: center; gap: 0.375rem; min-height: 1.75rem; padding-inline: 0.625rem; border-radius: 4px; color: var(--ink-2); font-size: 0.875rem; line-height: 1.25rem; font-weight: 500; cursor: pointer; transition: background-color var(--quick) ease; }
+.segmented > button[aria-pressed="true"] { background: var(--sheet); color: var(--ink); }
+
 /*
  * The graph of a goal on the Task page, and the team graph in Workspace: boxes placed in columns, curved arrows between them.
  * The boxes are real buttons or links in reading order; the arrows are a picture only. In right-to-left the picture is mirrored.
@@ -455,11 +466,6 @@ body {
 .prose-brain pre code { background: none; padding: 0; }
 .prose-brain blockquote { margin: 0 0 0.875rem; padding-inline-start: 0.875rem; border-inline-start: 3px solid var(--rule-2); color: var(--ink-2); }
 .prose-brain hr { border: 0; border-top: 1px solid var(--rule); margin: 1.5rem 0; }
-.prose-table { margin: 0 0 1rem; overflow-x: auto; border: 1px solid var(--rule); border-radius: var(--radius-card); }
-.prose-table table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
-.prose-table th { text-align: start; font-weight: 600; color: var(--ink-2); background: var(--wash); white-space: nowrap; }
-.prose-table th, .prose-table td { padding: 0.4375rem 0.75rem; border-bottom: 1px solid var(--rule); vertical-align: top; }
-.prose-table tr:last-child td { border-bottom: 0; }
 
 /* The mark of a `<details>`: points along the reading direction when closed, down when open. Only its own summary turns it. */
 .details-mark { transition: transform var(--quick) ease; }
@@ -544,6 +550,12 @@ details[open] > summary > .details-mark { transform: rotate(90deg); }
 .tab[aria-current="page"], .tab[aria-selected="true"] { color: var(--ink); border-block-end-color: var(--accent); }
 .tab:focus-visible { outline-offset: -2px; border-radius: var(--radius-control); }
 
+/* Three dots that say someone is at work (Live); still under reduced motion, see below. */
+.live-typing { display: inline-flex; gap: 3px; align-items: center; }
+.live-typing i { width: 4px; height: 4px; border-radius: 9999px; background: var(--ink-3); animation: live-dim 1.2s steps(6) infinite; }
+.live-typing i:nth-child(2) { animation-delay: 0.2s; }
+.live-typing i:nth-child(3) { animation-delay: 0.4s; }
+
 /*
  * The chain, the unit of progress (ChainProgress): one link per step, overlapping like the mark of the app. Filled green only when a step
  * is verified; done but unchecked is ink; working pulses teal; orange needs you; dashed waits.
@@ -594,10 +606,6 @@ details[open] > summary > .details-mark { transform: rotate(90deg); }
 @keyframes live-sweep { from { opacity: 0; transform: rotate(-180deg); } to { opacity: 1; transform: none; } }
 @keyframes live-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes live-glow { 0% { opacity: 0; } 30% { opacity: 1; } 100% { opacity: 0; } }
-.live-typing { display: inline-flex; gap: 3px; align-items: center; }
-.live-typing i { width: 4px; height: 4px; border-radius: 9999px; background: var(--ink-3); animation: live-dim 1.2s steps(6) infinite; }
-.live-typing i:nth-child(2) { animation-delay: 0.2s; }
-.live-typing i:nth-child(3) { animation-delay: 0.4s; }
 .live-bubble::before { content: ""; position: absolute; top: -5px; inset-inline-start: 20px; width: 8px; height: 8px; rotate: 45deg; background: var(--surface-gray-1, #f6f6f6); border-block-start: 1px solid var(--outline-gray-1, #e5e5e5); border-inline-start: 1px solid var(--outline-gray-1, #e5e5e5); }
 .live-flow { animation: live-flow 2.6s steps(13) infinite; }
 .live-attn::after { content: ""; position: absolute; inset: 0; border-radius: inherit; border: 2px solid var(--needs); pointer-events: none; animation: live-pulse 2.5s steps(20) infinite; }
@@ -654,11 +662,6 @@ details[open] > summary > .details-mark { transform: rotate(90deg); }
 .chip { display: inline-flex; flex: none; align-items: center; gap: 0.375rem; min-height: 2rem; padding-inline: 0.75rem; border: 1px solid var(--rule-2); border-radius: 999px; background: var(--sheet); color: var(--ink-2); font-size: 0.875rem; line-height: 1.25rem; white-space: nowrap; cursor: pointer; transition: background-color var(--quick) ease, border-color var(--quick) ease, color var(--quick) ease; }
 .chip:hover { color: var(--ink); border-color: var(--ink-3); }
 .chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); font-weight: 500; }
-
-/* Two views of one page, as one control. */
-.segmented { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--radius-control); background: var(--wash-2); }
-.segmented > button { display: inline-flex; align-items: center; gap: 0.375rem; min-height: 1.75rem; padding-inline: 0.625rem; border-radius: 4px; color: var(--ink-2); font-size: 0.875rem; line-height: 1.25rem; font-weight: 500; cursor: pointer; transition: background-color var(--quick) ease; }
-.segmented > button[aria-pressed="true"] { background: var(--sheet); color: var(--ink); }
 
 /* Text whose own direction is found from its words still lines up with the page. */
 :root[dir="rtl"] .page-start { text-align: right; }

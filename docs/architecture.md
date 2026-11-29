@@ -481,9 +481,10 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
 - **Proof** (`trust/proof.ts`). `setState` of a root to `done`, `failed` or `stopped` leaves `writeProof` for the end of
   the transaction (`beforeCommit`, `db.ts`), so it sees the whole tree as it ended and any later change of the result.
   `proofOf` reads rows and the snapshot, hides the workspace's secrets (`tools/hider.ts`) in every text before cutting it,
-  and keeps at most 200 rows of each list. It stores `proof.json` and `proof.md`, links them with kind `proof` and each
-  file it lists with kind `proven` (replacing the goal's earlier ones) and appends `task.proved {title, state, digest,
-  markdown}`. `task.get.proof` gives a goal that ended the summary of the stored JSON, whether a person keeps it, and until
+  and keeps at most 200 rows of each list. Its baseline is the first file named `baseline.md` among the saved files, in
+  the order of the tasks, quoted when it is UTF-8 of at most 64 KiB and named otherwise. It stores `proof.json` and
+  `proof.md`, links them with kind `proof` (replacing the earlier two) and each file it is about with kind `proven`
+  (adding to what earlier proofs of the goal listed) and appends `task.proved {title, state, digest, markdown}`. `task.get.proof` gives a goal that ended the summary of the stored JSON, whether a person keeps it, and until
   when the bulk and the proof are kept; the file listing shows them as `out/<goal>/proof.{json,md}`.
 - **Storage** (`tasks/storage.ts`). Before an upload is stored, the goal's bytes (the sizes of the distinct digests linked
   to its tasks) plus a new one are compared with `goal_storage_mb` plus the `task.budget_raised {storageMb}` of the goal.
@@ -516,7 +517,9 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
 - `task.edit` adds, changes and removes sub-tasks of a task that groups them, as long as the sub-task has no attempt yet.
   Its list of changes is one edit: removals apply first, then changes and additions, and only the result is checked
   (every `after` names a sub-task of the same task, none waits for itself), so the order of the list does not matter.
-  `task.stop` stops a task and everything under it (attempts end, pending approvals expire); `task.retry` brings back a
+  `task.stop` stops a task and everything under it (attempts end, pending approvals expire); on a goal that is archived it
+  closes it for good (`closeArchived`, a person only, FORBIDDEN to a token): the goal is stopped anew, proved again, and a
+  `task.stopped` after its `task.archived` makes retention count from that moment. `task.retry` brings back a
   task that failed or was stopped, and with it its sub-tasks that did; it also takes a task that needs a person because a
   sub-task failed or was stopped. A revived task loses its old result, a revived goal starts its stall count again, and a
   goal whose last state before it ended was waiting for its plan to be confirmed waits for that again.
@@ -533,9 +536,10 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   with `view: "summary"` it leaves `toolCalls` empty, whose inputs and outputs grow with the work (`full`, the default,
   is what tokens and the MCP server read).
   An approval carries `rootTaskId` and `goalTitle`; a note and a pull request carry the `taskId` they belong to.
-  `tasks.list` takes `rootsOnly` and `search` (title or goal text, case-insensitive), both applied before `limit`, so a
-  page holds the newest matches. With no `workspaceId` it lists every active workspace the caller sees (a token: its own),
-  reading the newest of each along `tasks_workspace_created` and summing up only the rows it answers; it checks the caller
+  `tasks.list` takes `rootsOnly` and `search` (title or goal text, case-insensitive), both applied before `limit`, and
+  `order` (`newest`, the default, or `oldest`), so a page holds the newest or oldest matches. With no `workspaceId` it lists
+  every active workspace the caller sees (a token: its own), reading that end of each along `tasks_workspace_created` and
+  summing up only the rows it answers; it checks the caller
   itself (no session: UNAUTHENTICATED; a workspace they do not see: NOT_FOUND). Each goal it lists carries `links`, its chain: one per task of it with no sub-task, the task's state or
   `verified` (done, the last check of its round passed, and nothing of it waived). A task summary and an overview goal
   carry `waived` for a done task or goal with a `task.waived` event (read along `events_subject`): the web app shows it done, never verified
@@ -1000,6 +1004,8 @@ still runs ends that run first.
   one), unless the latest `task.kept` says keep, drops the rest and appends `retention.expired`. A goal that ends again is
   due again. A goal whose latest `task.archived` nothing took up is due for neither stage, and `task.retry` is refused
   (CONFLICT) on an ended goal that was forgotten since and whose work attempts had state commits (`lostChanges`).
+  A goal is archived while its latest `task.archived`, state or stop event is `task.archived`; `task.get.proof.archived`
+  says so.
   A runner forgets its cached blobs and project mirrors not used for a week (`cache.ts`), only while it runs no
   attempt. Nothing of a goal that has not ended is ever forgotten.
 
@@ -1040,7 +1046,8 @@ still runs ends that run first.
 - Health: `GET /health/ready` answers when the process and its database do. The `health` query reports runners, whether
   each model's server answers (asked at most once a minute), the audit log's verification, and the time of the last
   backup: the modification time of `<data>/backup.marker`, which the backup command leaves; also `proofBytes` (what the
-  workspace's proofs hold, read at most once a minute), `unknownCalls` (the calls of tasks that have not ended whose
+  workspace's proofs hold, read at most once a minute), `archived` (the archived goals along `tasks_workspace_state`: how
+  many, the bytes they hold and the five kept longest), `unknownCalls` (the calls of tasks that have not ended whose
   outcome is unknown; Health shows the count when there are any), the version and, for a
   workspace with `[git]`, the last push of its folder (`folderPush`); and `deliveries`, one entry per channel the workspace
   names, with the events waiting (counted up to 1000), the last error, since when it fails and the next try.
@@ -1136,8 +1143,9 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   `ChainProgress`, the queue line and "See all work"). The warning strip reads `health` of the workspace (`troublesOf`).
   A person who may not start work gets no box. Plays are ordered from `tasks.list` of the workspace's last 50 goals.
 - **Work** (`components/work/`): one header (Live, Insights, New goal), tabs Goals, Queue and Scheduled, one search field
-  and the switcher's workspace. **Goals** (`Goals.tsx`): state chips and an order (newest, oldest, cost,
-  state, who started it, over the goals loaded; `?order=`), rows of state, title, need and who started it, chain, start
+  and the switcher's workspace. **Goals** (`Goals.tsx`): state chips and an order (`?order=`: newest and
+  oldest are `tasks.list`'s own; cost, state and who started it order the newest goals loaded, and a line says so while
+  more may exist), rows of state, title, need and who started it, chain, start
   and cost, several stopped at once. **Queue** (`QueueTab.tsx`): paused queues (grey, with Resume), the waiting list in
   dispatch order with rank, kind, age, the plain-words reason and an estimated start, with priority, Run next, pause and
   stop for a member; the tasks that wait for another task or a person apart under "Waiting, no runner in use"
@@ -1209,9 +1217,9 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   Queue already answer, with no query of its own (`overview` carries, besides its counts, `lastHour` per workspace,
   `events`, the last 80 task events of six hours, and `goalsDone`). A flow counts Queued, Running, Checking, Needs you,
   Done and Failed with ribbons whose width follows the count; runners are lanes whose slots hold the attempts running now
-  (agent, workspace, goal, what it is doing now and its last five actions, elapsed time, a token sparkline, a ring that
-  fills over ten minutes), a finished one leaving with its result's colour; a feed of what just happened, each event once
-  and equal ones grouped; spend today against the cap; a tile per workspace; a goal finishing while the page is open
+  (agent, workspace, goal, what it is doing now and its last five actions, elapsed time, cost, a token sparkline, a ring
+  that fills over ten minutes), a finished one leaving with its result's colour; a feed of what just happened, each event
+  once and equal ones grouped; spend today against the cap, with the tokens in flight under Details; a tile per workspace; a goal finishing while the page is open
   rings once. The **Village** is the same answers as a game map drawn on a canvas (`components/World.tsx`; the pure
   simulation `src/lib/rpg/world.ts`, the art drawn in code `src/lib/rpg/art.ts`, the music `src/lib/rpg/music.ts`): a
   cottage per workspace and a castle for a platform one around a plaza with a notice board holding a paper for each

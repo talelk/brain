@@ -62,6 +62,7 @@ function Open(props: { item: Uncertainty; task: Task }): JSX.Element {
 /** Until when the proof is kept, and the rest of what the goal produced, in one sentence. */
 function keptWords(proof: TaskProof): string {
   const { bytesUntil, proofUntil, keep } = proof;
+  if (proof.archived) return t("proof.until.archived");
   if (bytesUntil === null) return t("proof.until.all");
   const rest = t(bytesUntil < Date.now() ? "proof.until.rest.gone" : "proof.until.rest", { when: day(bytesUntil) });
   return `${keep ? t("proof.until.kept") : proofUntil === null ? t("proof.until.forever") : t("proof.until", { when: day(proofUntil) })} ${rest}`;
@@ -110,7 +111,16 @@ export function ProofCard(props: { task: Task; proof: TaskProof }): JSX.Element 
             <Column title={t("proof.happened")}>
               <p class="mb-1"><StateWord state={summary().state} verified={summary().verified} /></p>
               <p class="t-text text-ink">{happened(summary())}</p>
-              <Show when={plainText(said(summary().result))} fallback={<p class="mt-1 t-text text-ink-3">{t("proof.result.none")}</p>}>{(excerpt) => <p class="mt-1 line-clamp-5 break-words t-text text-ink-2" dir="auto" data-testid="proof-excerpt">{excerpt()}</p>}</Show>
+              <Show when={summary().baseline}>
+                {(baseline) => (
+                  <div class="mt-2" data-testid="proof-baseline">
+                    <p class="t-meta font-medium text-ink-3">{t("proof.baseline")}</p>
+                    <p class="line-clamp-3 break-words t-text text-ink-2" dir="auto">{plainText(baseline().measured)}</p>
+                    <p class="mt-2 t-meta font-medium text-ink-3">{t("proof.after")}</p>
+                  </div>
+                )}
+              </Show>
+              <Show when={plainText(said(summary().result))} fallback={<p class="mt-1 t-text text-ink-3">{t("proof.result.none")}</p>}>{(excerpt) => <p class={`line-clamp-5 break-words t-text text-ink-2 ${summary().baseline ? "" : "mt-1"}`} dir="auto" data-testid="proof-excerpt">{excerpt()}</p>}</Show>
               <Show when={left(summary()).length > 0}><p class="mt-2 t-meta text-ink-3">{left(summary()).join(" · ")}</p></Show>
             </Column>
             <Column title={t("proof.trust")}>
@@ -134,7 +144,7 @@ export function ProofCard(props: { task: Task; proof: TaskProof }): JSX.Element 
         <Show when={shown()}>{(text) => <div class="mt-4 rounded-card bg-paper px-4 py-3" dir="ltr" lang="en" data-testid="proof-document"><Markdown text={text()} /></div>}</Show>
         <div class="proof-actions mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-rule pt-3">
           <p class="min-w-0 flex-1 basis-56 t-meta text-ink-2" data-testid="proof-kept">{keptWords(proof())}</p>
-          <Show when={place.can("member")}>
+          <Show when={place.can("member") && !proof().archived}>
             <Button variant="outline" size="sm" iconLeft={proof().keep ? "lucide-pin-off" : "lucide-pin"} loading={keep.busy()} disabled={offline()} onClick={() => void keep.run(!proof().keep)}>{t(proof().keep ? "proof.keep.stop" : "proof.keep")}</Button>
           </Show>
         </div>

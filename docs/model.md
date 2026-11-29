@@ -740,7 +740,7 @@ counts. It holds:
 | Row | What it says |
 |---|---|
 | Objective | the goal's words and its constraints |
-| Baseline | what was measured before the work; nothing in the record measures it, and the proof says "not recorded" |
+| Baseline | what was measured before the work: the file `baseline.md` that accepted work saved in `/out` (of the first task of the plan that left one, the task named). Without one the proof says "not recorded"; nothing is made up |
 | Result | the goal's result |
 | Verification | each criterion with its state and the checker's evidence, and every check with what it verified |
 | Changes | the files it was to leave, the diffs and saved files of the accepted work, pull requests and every call with an effect |
@@ -749,6 +749,9 @@ counts. It holds:
 | Approval | each call that needed one, what was shown, and the person or standing approval that decided it |
 | Remaining uncertainty | calls whose outcome is not known, work not finished, criteria not shown to hold or waived, files missing, failed verifications, work done with no independent check, steps skipped, what the checker was not sure of and cost that could not be priced |
 | Cost | tokens, money, running and elapsed time, and the failures and retries |
+
+The shipped planner has the first task of work that changes something measurable measure it first
+and save `baseline.md`; a Play's step or the goal's own words can ask for the same.
 
 A receipt shows which enrolled runner signed what it sent, **not that the conclusion is right**:
 that is what the verification and the open points are for. Once the goal has ended its page shows
@@ -961,7 +964,10 @@ checkpoint, "budget", "storage") until an admin adds storage there (`task.checkp
 never) days, with nothing running, nothing waiting for a set time and no call whose outcome is not
 known, is stopped: "Archived: nothing happened for 90 days. Retry to continue". It has not finished
 its work, so nothing it holds is forgotten, however long it stays, and a retry takes it up again
-where it stood (see Recovering from a failure). Brain looks once an hour.
+where it stood (see Recovering from a failure). Health names the archived goals a workspace keeps
+and how much they hold. A member who no longer wants one chooses **Close for good** (`task.stop`):
+it then counts as stopped from that moment, and what it holds is forgotten as for any goal that
+ended. Only a person can say that, not an API token. Brain looks once an hour.
 
 ## Where things are in the app
 
@@ -1007,7 +1013,8 @@ behind **Edit**, which admins have. **Settings** shows first what a person chang
 agent's purpose, tools and instructions) and keeps the rest closed; every file stays reachable
 as it is. **New workspace** is one page: a name, what it is for, its packs and, if wished, a
 repository and a model. **Goals** lists the goals of one workspace or all,
-newest first unless ordered by age, cost, state or who started them, filtered by state and words;
+newest first, or oldest first, of them all; ordering by cost, state or who started them orders the
+newest ones listed (200 at most) and says so. They are filtered by state and words;
 each says who started it and shows its **chain**, one link per task of it
 that does the work, and several can be stopped at once. A link is green only when its task is
 **verified**: done, and the last check of its round passed. A task or goal a person accepted
@@ -1215,7 +1222,7 @@ when Brain looks (once an hour):
 results, the checks, the approvals (with the digests of what was shown, though not the bytes), the
 pull requests, each attempt's evidence digests, and the whole audit chain, which also says what was
 forgotten and when. A goal that has not ended is never touched, however old, and neither is an
-archived one until it is taken up and ends again. A runner keeps copies
+archived one until it is taken up and ends again, or is closed for good. A runner keeps copies
 of snapshots and repositories only as a cache, forgotten after a week. The engine sessions of a
 task's save points do not wait: they are dropped when the task ends. Settings, under General, holds
 the two values and asks before a change that forgets sooner; Health shows how much the proofs take.
@@ -1463,8 +1470,8 @@ commands and queries of `docs/openapi.json`.
 - It holds that role in that workspace and nothing anywhere else, a public workspace included.
 - A **member** token may start, steer, stop and retry tasks. A **viewer** token only reads.
 - It never does what waits for a person: it cannot confirm a plan, check or sign off a result,
-  say whether a call happened, answer a question, pass a checkpoint, approve a call or decide a
-  memory proposal.
+  say whether a call happened, answer a question, pass a checkpoint, approve a call, decide a
+  memory proposal or close an archived goal for good.
 - It never changes files, secrets, people or tokens, and a platform workspace takes none.
 - The audit log names the token as who did it. A task it started shows the token's name.
 - It belongs to the workspace, not to who made it: it holds until it expires or an admin

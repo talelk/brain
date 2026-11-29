@@ -60,6 +60,32 @@ describe("an unfinished goal nothing happens to", () => {
     expect(archive()).toBe(0);
   });
 
+  it("is named in Health and kept whole until a person closes it for good, after which retention applies as to any goal that ended", async () => {
+    await later(0);
+    const taskId = await create({ play: "ask" });
+    await driver.drain();
+    await later(4);
+    expect(archive()).toBe(1);
+    const health = async () => (await admin.query("health", { workspaceId })).archived;
+    const named = await health();
+    expect([named.goals.map((goal) => goal.taskId), named.count, (await task(taskId)).proof?.archived]).toEqual([[taskId], 1, true]);
+    // A token drives work, but what lets Brain forget a goal's work is a person's word.
+    const { token } = await admin.command("token.create", { workspaceId, name: "pipeline", role: "member" });
+    const refused = await harness.anonymous.fetch("/v1/command", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify({ type: "task.stop", idempotencyKey: "close-by-token", input: { workspaceId, taskId } }) });
+    expect([refused.status, (await refused.text()).includes("Only a person closes an archived goal for good")]).toEqual([403, true]);
+    await later(30);
+    await admin.command("task.stop", { workspaceId, taskId });
+    const closed = await task(taskId);
+    expect([closed.state, closed.result, closed.proof?.archived, closed.proof!.bytesUntil! - closed.proof!.at, (await health()).count]).toEqual(["stopped", "Closed for good after it was archived", undefined, 7 * DAY, 0]);
+    // It is closed once: an ended goal is not stopped again.
+    await expect(admin.command("task.stop", { workspaceId, taskId })).rejects.toMatchObject({ code: "CONFLICT" });
+    // Retention counts from that word, not from the day it was archived.
+    const forgot = async (): Promise<number> => { await forgetEnded(harness.governor.gov); return harness.governor.gov.db.prepare("SELECT 1 FROM events WHERE subject=? AND type='retention.forgot'").all(`task:${taskId}`).length; };
+    expect(await forgot()).toBe(0);
+    await later(8);
+    expect(await forgot()).toBe(1);
+  });
+
   it("brings a plan that nobody confirmed back to be confirmed, not to run", async () => {
     await later(0);
     const taskId = await create({ goal: "Plan something." });

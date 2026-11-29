@@ -6,6 +6,7 @@ import { intlLocale, t, tn } from "../i18n";
 import { ago, count, duration, isolate, money, titleOf } from "../lib/format";
 import { areaPath, flowLinks, ribbonWidth, STAGES, successRate, type FeedGroup, type Stage, type StageCounts } from "../lib/live";
 import { Keyed, actionText } from "./bits";
+import { Disclosure } from "./ui/Disclosure";
 import { Icon } from "./ui/Icon";
 
 /** The drawings of the Live screen. Motion is CSS (`.live-*` in index.css) and one counter on `requestAnimationFrame`; all of it stops while the tab is hidden and under `prefers-reduced-motion`. */
@@ -203,7 +204,7 @@ function Pill(props: { run: QueueRun; samples: readonly number[]; now: number; e
           <ol class="flex items-center gap-1" aria-label={t("live.doing.trail")}>
             <For each={trail()}>{(action) => <li class="grid size-6 place-items-center rounded-full border border-rule text-ink-3" title={actionText(action)} style={{ color: ACTION_TONE[action.kind] }}><Icon name={ACTION_ICON[action.kind]} class="size-3" /></li>}</For>
             <li class="ms-auto min-w-0 flex-1"><Spark values={props.samples} /></li>
-            <li class="shrink-0 t-meta text-ink-3 tabular-nums">{t("queue.run.tokens", { n: count(run().tokens) })}</li>
+            <li class="shrink-0 t-meta text-ink-3 tabular-nums">{money(run().microUsd)}</li>
           </ol>
         </Show>
       </Show>
@@ -265,7 +266,7 @@ export function Feed(props: { groups: readonly FeedGroup[]; now: number; shared:
   );
 }
 
-/** Spend today against the cap, with the last fourteen days behind it, and the tokens running now. */
+/** Spend today against the cap, with the last fourteen days behind it; the tokens running now are under Details. */
 export function Ticker(props: { spent: number; cap: number; days: readonly number[]; tokens: number }): JSX.Element {
   const shape = createMemo(() => areaPath(props.days, 280, 56, 4));
   const share = (): number => (props.cap > 0 ? Math.min(1, props.spent / props.cap) : 0);
@@ -281,7 +282,9 @@ export function Ticker(props: { spent: number; cap: number; days: readonly numbe
         <path d={shape().area} fill="var(--accent)" fill-opacity="0.12" />
         <path d={shape().line} fill="none" stroke="var(--accent)" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" />
       </svg>
-      <p class="t-meta text-ink-3"><Counter value={props.tokens} format={count} class="font-medium text-ink-2" /> {t("live.cost.tokens")}</p>
+      <Disclosure id="live-cost" summary={t("common.details")}>
+        <p class="mt-1 t-meta text-ink-3"><Counter value={props.tokens} format={count} class="font-medium text-ink-2" /> {t("live.cost.tokens")}</p>
+      </Disclosure>
     </section>
   );
 }

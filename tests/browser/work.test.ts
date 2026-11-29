@@ -1,4 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
+import { archiveIdle } from "../../apps/governor/src/tasks/archive";
 import { joinPerson } from "./people";
 import { expect, home, openWorkspace, PASSWORD, signIn, starter, test } from "./stack";
 
@@ -64,7 +65,7 @@ test("a typed goal gets a plan that the person changes, confirms and sees finish
 });
 
 const diagnosing = `You are the planner.
-FIXTURE @plan json {"summary": "Measure.", "outcome": {"acceptance": ["The slow screen is named", "Its duration is measured"], "deliverables": ["diagnosis.md"]}, "tasks": [{"title": "Measure", "goal": "Measure it.\\\\nFIXTURE @work out diagnosis.md The stock screen takes 4 s.\\\\nFIXTURE @work reply Saved /out/diagnosis.md", "agent": "worker", "after": []}]}
+FIXTURE @plan json {"summary": "Measure.", "outcome": {"acceptance": ["The slow screen is named", "Its duration is measured"], "deliverables": ["diagnosis.md"]}, "tasks": [{"title": "Measure", "goal": "Measure it.\\\\nFIXTURE @work out baseline.md The stock screen takes 4 s before any change.\\\\nFIXTURE @work out diagnosis.md The stock screen takes 4 s.\\\\nFIXTURE @work reply Saved /out/diagnosis.md", "agent": "worker", "after": []}]}
 `;
 
 test("a person reads what done means with the plan, changes it, and sees what the check of the goal found", async ({ page, stack, browser }) => {
@@ -106,6 +107,8 @@ test("a person reads what done means with the plan, changes it, and sees what th
   await expect(page.getByTestId("criterion").getByText("Met", { exact: true })).toHaveCount(3);
   await expect(page.getByTestId("deliverable").getByRole("link", { name: "diagnosis.md" })).toBeVisible();
   await expect(page.getByTestId("goal-deliverables").getByRole("link", { name: "diagnosis.md" })).toBeVisible();
+  // What was measured before the work stands in the proof.
+  await expect(page.getByTestId("proof-baseline")).toContainText("The stock screen takes 4 s before any change.");
   expect(await new AxeBuilder({ page }).analyze().then((result) => result.violations.map((violation) => violation.id))).toEqual([]);
   // The evidence is grouped by step, the goal's own check among them.
   await page.getByRole("button", { name: "Evidence" }).click();
@@ -185,3 +188,40 @@ test("a result that code could not prove is judged from what was verified, in th
   // Done, never verified.
   await expect(page.getByTestId("goal-status")).toHaveAttribute("data-headline", "waived");
 });
+
+const ask = `title = "Ask first"\n[[step]]\nid = "ask"\nagent = "worker"\napprove = true\ngoal = """Ask.\nFIXTURE @work reply Asked."""\n`;
+
+test("an archived goal is named in Health, is kept whole, and a person closes it for good", async ({ page, stack }) => {
+  const api = await stack.setUp();
+  const workspace = await starter(api);
+  await workspace.connectModel();
+  const { content } = await api.query("file.read", { workspaceId: workspace.id, path: "brain.toml" });
+  await workspace.write({ "plays/ask.toml": ask, "brain.toml": content.includes("[limits]") ? content.replace("[limits]", "[limits]\narchive_after_days = 1") : `${content}\n[limits]\narchive_after_days = 1\n` });
+  const { taskId } = await api.command("task.create", { workspaceId: workspace.id, play: "ask" });
+  await expect.poll(async () => (await api.query("task.get", { workspaceId: workspace.id, taskId })).waitingForYou).toBeGreaterThan(0);
+  // Two days pass with nothing happening.
+  const { clock } = stack.governor.gov;
+  const now = clock.nowMs.bind(clock);
+  clock.nowMs = () => now() + 2 * 86_400_000;
+  expect(archiveIdle(stack.governor.gov)).toBe(1);
+  clock.nowMs = now;
+
+  await signIn(page, stack);
+  await openWorkspace(page, "Starter");
+  await page.goto(`${page.url()}/settings/health`);
+  const archived = page.getByTestId("archived-goals");
+  await expect(archived).toContainText("1 archived goal is kept whole");
+  expect((await new AxeBuilder({ page }).analyze()).violations.map((violation) => violation.id)).toEqual([]);
+  await archived.getByRole("link", { name: /^Ask first/u }).click();
+  await expect(page.getByTestId("goal-status")).toContainText("Stopped.");
+  const kept = page.getByTestId("proof-kept");
+  await expect(kept).toContainText("This goal was archived, not finished");
+  await expect(page.getByRole("button", { name: "Keep the proof" })).toBeHidden();
+  await page.getByRole("button", { name: "Close for good", exact: true }).click();
+  await expect(page.getByRole("dialog")).toContainText("cannot be brought back");
+  await page.getByRole("dialog").getByRole("button", { name: "Close for good", exact: true }).click();
+  await expect(kept).toContainText("kept until");
+  await expect(page.getByRole("button", { name: "Close for good" })).toBeHidden();
+  await expect(page.getByText("Closed for good after it was archived.").first()).toBeVisible();
+});
+

@@ -59,6 +59,8 @@ export function Controls(props: { task: Task; evidence: boolean; onEvidence: () 
   const stop = useAction(async () => { await command("task.stop", { workspaceId: place.id(), taskId: props.task.id }); done(t("toast.stopped")); });
   const retry = useAction(async () => { await command("task.retry", { workspaceId: place.id(), taskId: props.task.id }); done(t("toast.retried")); });
   const retriable = (): boolean => props.task.state === "failed" || (props.task.state === "stopped" && !props.task.supersededBy);
+  /** Stopping a goal Brain archived closes it for good, so what it holds can be forgotten. */
+  const close = useAction(async () => { await command("task.stop", { workspaceId: place.id(), taskId: props.task.id }); done(t("toast.closed")); });
   return (
     <div class="flex flex-col gap-2">
       <div class="flex flex-wrap items-center gap-2" role="group" aria-label={t("control.label")} data-testid="controls">
@@ -69,8 +71,9 @@ export function Controls(props: { task: Task; evidence: boolean; onEvidence: () 
         <Show when={place.can("member") && retriable()}><Button variant="solid" theme="blue" size="md" iconLeft="lucide-rotate-cw" loading={retry.busy()} disabled={offline()} onClick={() => void retry.run()}>{t("task.retry")}</Button></Show>
         <Button variant="outline" size="md" iconLeft="lucide-file-search" aria-pressed={props.evidence} onClick={props.onEvidence}>{t("control.evidence")}</Button>
         <Show when={place.can("member") && open()}><span class="sm:ms-auto"><ConfirmButton label={t("control.stop")} confirm={t("control.stop.confirm")} busy={stop.busy()} onConfirm={() => void stop.run()} icon="lucide-square" /></span></Show>
+        <Show when={place.can("member") && props.task.proof?.archived}><span class="sm:ms-auto"><ConfirmButton label={t("control.close")} confirm={t("control.close.confirm")} busy={close.busy()} onConfirm={() => void close.run()} icon="lucide-archive-x" /></span></Show>
       </div>
-      <Failure error={pause.error() ?? stop.error() ?? retry.error()} />
+      <Failure error={pause.error() ?? stop.error() ?? retry.error() ?? close.error()} />
       <Show when={steering()}><SteerDialog task={props.task} open={steering()} onClose={() => setSteering(false)} /></Show>
     </div>
   );

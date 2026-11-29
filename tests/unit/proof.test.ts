@@ -50,7 +50,9 @@ describe("the document", () => {
     expect(text).toContain("# Proof of work: Make it fast");
     expect(text).toContain("accepted by a person although its check had not passed");
     expect(text).toContain("A receipt shows which enrolled runner signed what it sent, not that the conclusion is right.");
-    expect(text).toContain("Not recorded: nothing measured the state before the work began.");
+    expect(text).toContain("Not recorded: no task saved what it measured before the work, as baseline.md.");
+    expect(proofMarkdown({ ...record, baseline: { task: "Measure", measured: "p95 1,850 ms\n## Not a heading of the proof" } }))
+      .toContain("## Baseline\n\nSaved by Measure as baseline.md:\n\n> p95 1,850 ms\n> ## Not a heading of the proof\n");
     expect(text).toContain("> ## Not a heading of the proof");
     expect(text).toContain("Accepted without being shown to hold: Under a second");
     expect(text).toContain("base@2, own (as Brain ships it)");

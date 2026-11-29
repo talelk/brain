@@ -19,6 +19,9 @@ export const UNCERTAINTY_KINDS = ["unknown-call", "unfinished", "criterion", "mi
 export type UncertaintyKind = (typeof UNCERTAINTY_KINDS)[number];
 export interface Uncertainty { readonly kind: UncertaintyKind; readonly text: string }
 
+/** What a task measured before the work, as it saved it in `/out/baseline.md`. */
+export interface ProofBaseline { readonly task: string; readonly measured: string }
+
 /** What a person reads first: what happened, why it can be trusted, and what is open. */
 export interface ProofSummary {
   readonly state: "done" | "failed" | "stopped";
@@ -27,6 +30,8 @@ export interface ProofSummary {
   readonly waived: boolean;
   /** The start of the goal's result; empty when it has none. */
   readonly result: string;
+  /** The start of what was measured before the work; absent when nothing says. */
+  readonly baseline?: ProofBaseline;
   readonly criteria: { readonly met: number; readonly total: number };
   readonly verifications: { readonly passing: number; readonly total: number };
   /** Checks that passed, by who made them. */
@@ -49,8 +54,8 @@ export interface ProofRecord {
   readonly goal: { readonly taskId: string; readonly title: string; readonly state: ProofSummary["state"]; readonly startedBy: string; readonly startedAt: number; readonly endedAt: number };
   readonly objective: { readonly text: string; readonly constraints: readonly string[] };
   readonly criteria: ReadonlyArray<{ readonly text: string; readonly state: CriterionState; readonly evidence: string }>;
-  /** What was measured before the work began. Null: nothing of the record measures it, and the proof says so. */
-  readonly baseline: string | null;
+  /** What was measured before the work. Null: no task saved a `baseline.md`, and the proof says so. */
+  readonly baseline: ProofBaseline | null;
   readonly result: string | null;
   readonly verification: ReadonlyArray<{
     readonly task: string; readonly round: number; readonly by: { readonly kind: "brain" | "agent" | "person"; readonly name: string }; readonly pass: boolean; readonly findings: string;
@@ -86,6 +91,8 @@ export interface TaskProof {
   readonly at: number;
   /** A person asked to keep it however old it grows. */
   readonly keep: boolean;
+  /** Brain archived the goal and nobody has taken it up or closed it since: nothing it holds is forgotten. */
+  readonly archived?: true;
   /** Until when the rest of what the goal produced is kept, and the proof with what it lists; null: for good. */
   readonly bytesUntil: number | null;
   readonly proofUntil: number | null;

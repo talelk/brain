@@ -1,4 +1,4 @@
-import { type Approval, type BrainToolResponse, type JobOffer, type JsonValue } from "@brain/contracts";
+import type { Approval, BrainToolResponse, JobOffer, JsonValue } from "@brain/contracts";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { repeatsOf } from "../../apps/governor/src/tools/repeats";

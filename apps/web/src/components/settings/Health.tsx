@@ -127,6 +127,19 @@ export function Health(): JSX.Element {
                 <span>{tn("health.unknownCalls", loaded().unknownCalls, { n: count(loaded().unknownCalls) })} <A class="link" href={`${place.to("/inbox")}?show=answer`}>{t("health.unknownCalls.inbox")}</A></span>
               </p>
             </Show>
+            <Show when={loaded().archived.count > 0}>
+              <div class="flex items-start gap-2 rounded-card border border-rule bg-sheet px-4 py-3" data-testid="archived-goals">
+                <Icon name="lucide-archive" class="mt-0.5 size-4 shrink-0 text-ink-3" />
+                <div class="min-w-0 flex-1">
+                  <p class="t-text text-ink">{tn("health.archived", loaded().archived.count, { n: count(loaded().archived.count), size: bytes(loaded().archived.bytes) })}</p>
+                  <p class="t-meta text-ink-3">{t("health.archived.text")}</p>
+                  <ul class="mt-1 flex flex-col">
+                    <Keyed each={loaded().archived.goals} by={(goal) => goal.taskId}>{(goal) => <li class="min-w-0"><A class="link block truncate py-0.5 t-text" href={place.to(`/tasks/${goal().taskId}`)} dir="auto">{goal().title}</A></li>}</Keyed>
+                  </ul>
+                  <Show when={loaded().archived.count > loaded().archived.goals.length}><p class="t-meta"><A class="link" href={`${place.to("/work")}?state=stopped`}>{t("health.archived.more", { n: count(loaded().archived.count - loaded().archived.goals.length) })}</A></p></Show>
+                </div>
+              </div>
+            </Show>
             <div class="grid items-start gap-6 2xl:grid-cols-2">
               <Section title={t("health.runners")} description={t("health.runners.aside")} headingLevel={2}>
                 <Show when={loaded().runners.length > 0} fallback={<Empty bordered icon="lucide-server-off" title={t("health.runners.none")} description={t("health.runners.none.text")} />}>

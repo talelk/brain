@@ -28,11 +28,17 @@ agent = "dev"
 after = ["write"]
 goal = "Tell the team."
 `;
+const measure = `title = "Make it faster"
+[[step]]
+id = "measure"
+agent = "dev"
+goal = "Measure the response time before anything changes and save it as /out/baseline.md."
+`;
 const restart = 'description = "Restarts a container."\neffect = "privileged"\n[inputs.container]\ntype = "string"\nrequired = true\n';
 
 beforeAll(async () => {
   harness = await createHarness();
-  ({ workspaceId } = await makeWorkspace(harness, "Proofs", { agents: { dev: { tools: ["deploy.restart"] }, checker: {} }, tools: { "deploy.restart": restart }, plays: { fix: play } }));
+  ({ workspaceId } = await makeWorkspace(harness, "Proofs", { agents: { dev: { tools: ["deploy.restart"] }, checker: {} }, tools: { "deploy.restart": restart }, plays: { fix: play, measure } }));
   await harness.admin.command("secret.set", { workspaceId, name: "api", value: SECRET });
   member = await harness.member(workspaceId, "noa@example.com", "member");
   driver = await enrolRunner(harness);
@@ -98,6 +104,21 @@ describe("a goal that ends", () => {
     expect(files.map((file) => file.path).filter((path) => path.startsWith(`out/${taskId}/`))).toEqual([`out/${taskId}/proof.json`, `out/${taskId}/proof.md`]);
     expect(done.artifacts.some((artifact) => artifact.name.startsWith("proof."))).toBe(false);
     expect((await harness.admin.query("audit.verify", {})).ok).toBe(true);
+  });
+
+  it("quotes what a task measured before the work, saved as baseline.md, with a secret taken out before it is cut", async () => {
+    // The secret straddles the place where the summary cuts: cut first, half of it would be left.
+    const measured = `p95 was 1,850 ms.\n${"x".repeat(570)}${SECRET} end`;
+    driver.script({ dev: () => ({ result: "Measured.", files: { "baseline.md": measured } }) });
+    const { taskId } = await member.command("task.create", { workspaceId, play: "measure" });
+    await driver.drain();
+    const done = await task(taskId);
+    expect(done.proof?.summary?.baseline).toEqual({ task: "measure", measured: expect.stringMatching(/^p95 was 1,850 ms\./u) as string });
+    const json = await download(done.proof!.files.json);
+    const markdown = await download(done.proof!.files.markdown);
+    expect([json.includes("sk-live"), markdown.includes("sk-live")]).toEqual([false, false]);
+    expect((JSON.parse(json) as ProofRecord).baseline?.measured).toContain("[secret] end");
+    expect(markdown).toContain("Saved by measure as baseline.md:\n\n> p95 was 1,850 ms.");
   });
 
   it("is proved as it stands when stopped, every task of it ended, and proved anew when it ends again", async () => {
