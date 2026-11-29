@@ -1,4 +1,4 @@
-import { type AttemptFailure, type AttemptUsage, type LimitHit } from "@brain/contracts";
+import type { AttemptFailure, AttemptUsage, LimitHit } from "@brain/contracts";
 import type { Gov } from "../dispatch";
 import { agentRemainder, goalOf, roundUse } from "../tasks/budget";
 import { payloadOf, taskOf, type AttemptRow } from "../tasks/store";

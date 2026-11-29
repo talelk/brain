@@ -173,7 +173,7 @@ describe("an attempt and its save points", () => {
     // The last one is taken after the failure: it holds the file written after the call.
     const last = gov.eventsOf(offer.attemptId, "savepoint").at(-1)!;
     expect(JSON.parse(new TextDecoder().decode(gov.blobs.get(last.outputs!.digest))) as SavedOutputs).toMatchObject({ files: [{ name: "made-by-the-end.md" }] });
-    expect(gov.eventsOf(offer.attemptId).findIndex((event) => event === last)).toBeGreaterThan(gov.eventsOf(offer.attemptId).findIndex((event) => event.kind === "tool.result"));
+    expect(gov.eventsOf(offer.attemptId).indexOf(last)).toBeGreaterThan(gov.eventsOf(offer.attemptId).findIndex((event) => event.kind === "tool.result"));
   });
 
   it("takes none for a check", async () => {

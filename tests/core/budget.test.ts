@@ -1,4 +1,4 @@
-import { type JobOffer, type Task } from "@brain/contracts";
+import type { JobOffer, Task } from "@brain/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { GOAL_SCOPE } from "../../apps/governor/src/tasks/budget";
 import { tx } from "../../apps/governor/src/db";
