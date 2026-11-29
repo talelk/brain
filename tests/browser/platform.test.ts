@@ -1,4 +1,4 @@
-import { expect, openWorkspace, signIn, test } from "./stack";
+import { expect, goTo, openWorkspace, signIn, switcher, test } from "./stack";
 
 // The capitalizer's prompt is its script: it proposes a tool in the platform workspace's base pack, which an admin approves; releasing the pack makes Alpha offer the update.
 const files = [
@@ -21,28 +21,28 @@ test("the platform workspace is badged; a tool it proposes is approved, released
   await api.command("file.write", { workspaceId: admin.workspaceId, files: [{ path: "agents/capitalizer/prompt.md", content: capitalizer }] });
   await signIn(page, stack);
 
-  // The sidebar and the Overview mark it.
-  const nav = page.getByRole("navigation", { name: "Main" });
-  await expect(nav.getByRole("link", { name: /^Brain admin/u }).getByText("Platform")).toBeVisible();
+  // Home and the switcher mark it.
   await expect(page.getByRole("row", { name: /Brain admin/u }).getByText("Platform")).toBeVisible();
+  await expect((await switcher(page)).getByRole("menuitem", { name: /^Brain admin/u }).getByText("Platform")).toBeVisible();
+  await page.keyboard.press("Escape");
   await openWorkspace(page, "Brain admin");
 
   // Its Capitalize Play runs by hand and proposes a change to its own base pack, shown as a diff; approving it commits it there.
   await api.command("task.create", { workspaceId: admin.workspaceId, play: "capitalize" });
-  await page.getByRole("link", { name: "Today" }).first().click();
+  await goTo(page, "Inbox");
   await expect(page.getByText("packs/base/io.github.talelk.brain/tools/style.lint/run.sh").first()).toBeVisible();
   await page.getByRole("button", { name: "Approve this change to the packs" }).click();
   await expect.poll(async () => (await api.query("file.read", { workspaceId: admin.workspaceId, path: "packs/base/io.github.talelk.brain/tools/style.lint/test.sh" }).catch(() => ({ content: "" }))).content).toContain("style.lint: ok");
   expect((await api.query("workspace.get", { workspaceId: alpha.workspaceId })).updates).toEqual([]);
 
   // Releasing the pack from its Packs tab offers it to the workspaces; Alpha's admin updates and gets the tool.
-  await page.goto(`${stack.url}/w/brain-admin/workspace`);
-  await page.getByRole("tab", { name: "Packs" }).click();
+  await page.goto(`${stack.url}/w/brain-admin/knowledge`);
+  await page.getByRole("navigation", { name: "Parts of Knowledge" }).getByRole("link", { name: "Packs" }).click();
   await page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "base", exact: true }) }).getByRole("button", { name: "Release" }).click();
   await expect(page.getByText("base released as v1")).toBeVisible();
-  await expect(nav.getByRole("link", { name: /^Alpha/u }).getByText("Update available")).toBeVisible();
-  await page.goto(`${stack.url}/w/alpha/workspace`);
-  await page.getByRole("tab", { name: "Settings" }).click();
+  await expect((await switcher(page)).getByRole("menuitem", { name: /^Alpha/u }).getByText("Update available")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.goto(`${stack.url}/w/alpha/settings`);
   await page.getByRole("button", { name: "Update to v1" }).click();
   await expect.poll(async () => Object.keys((await api.query("workspace.get", { workspaceId: alpha.workspaceId })).snapshot.tools)).toContain("style.lint");
   expect((await api.query("workspace.get", { workspaceId: alpha.workspaceId })).updates).toEqual([]);

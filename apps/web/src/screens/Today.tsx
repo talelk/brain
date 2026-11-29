@@ -1,19 +1,21 @@
-import { createMemo, createSignal, Show, type JSX } from "solid-js";
+import { createSignal, Show, type JSX } from "solid-js";
 import { A, useNavigate, useSearchParams } from "@solidjs/router";
 import { Button, TextInput } from "@talelk/newui-atoms";
 import { Section } from "@talelk/newui-organisms";
 import { NumberCard } from "@talelk/newui-charts";
-import type { Approval, TaskSummary, Today as TodayData, Workspace } from "@brain/contracts";
+import type { TaskSummary, Today as TodayData, Workspace } from "@brain/contracts";
 import { command, useAction } from "../data/api";
 import { usePlace, useSession } from "../data/session";
-import { t, tn } from "../i18n";
+import { t } from "../i18n";
 import { brainOf, brainToml, paths } from "../lib/files";
 import { money } from "../lib/format";
 import { GoalBox } from "../components/GoalBox";
-import { NeedsList, type NeedsItem } from "../components/Needs";
+import { NeedsBanner } from "../components/NeedsBanner";
 import { WorkspaceActions } from "../components/Share";
-import { Head } from "../components/Shell";
-import { Failure, Icon, Keyed, Ready, TaskRow } from "../components/bits";
+import { Page } from "../components/ui/Page";
+import { Keyed, TaskRow } from "../components/bits";
+import { Failure, Ready } from "../components/ui/states";
+import { Icon } from "../components/ui/Icon";
 
 /** First run, step one: where the model is. Writes the `[[model]]` entry of `brain.toml` and stores the key as a secret. */
 function ConnectModel(props: { workspace: Workspace }): JSX.Element {
@@ -56,15 +58,15 @@ function FirstRun(props: { workspace: Workspace }): JSX.Element {
     navigate(place.to(`/tasks/${taskId}`));
   });
   const step = (n: number, done: boolean, title: string, body: JSX.Element): JSX.Element => (
-    <li class="grid grid-cols-[2.25rem_minmax(0,1fr)] gap-x-3 rounded-card border border-outline-gray-2 bg-surface-elevation-1 p-5">
-      <span class={`flex size-8 items-center justify-center rounded-full font-display text-[0.9375rem] font-semibold ${done ? "bg-ok-soft text-ok" : "bg-lilac text-ink"}`}>{done ? <Icon name="lucide-check" /> : n}</span>
+    <li class="grid grid-cols-[2.25rem_minmax(0,1fr)] gap-x-3 rounded-card border border-rule-2 bg-sheet p-5">
+      <span class="flex size-8 items-center justify-center rounded-full bg-wash t-read font-semibold text-ink">{done ? <Icon name="lucide-check" /> : n}</span>
       <div class="min-w-0"><h3 class="t-head text-ink">{title}</h3><div class="mt-2">{body}</div></div>
     </li>
   );
   return (
     <ol id="first-run" class="flex scroll-mt-4 flex-col gap-3">
       {step(1, connected(), connected() ? t("first.model.done", { name: props.workspace.snapshot.models[0]?.model ?? props.workspace.inheritedModels[0]?.model ?? "" }) : t("first.model.title"),
-        <Show when={!connected()} fallback={<p class="t-small text-ink-2">{inherited() ? t("first.model.inherited", { workspace: inherited() ?? "" }) : t("first.model.done.text")}</p>}><p class="mb-4 t-text text-ink-2">{t("first.model.text")}</p><ConnectModel workspace={props.workspace} /></Show>)}
+        <Show when={!connected()} fallback={<p class="t-text text-ink-2">{inherited() ? t("first.model.inherited", { workspace: inherited() ?? "" }) : t("first.model.done.text")}</p>}><p class="mb-4 t-text text-ink-2">{t("first.model.text")}</p><ConnectModel workspace={props.workspace} /></Show>)}
       {step(2, false, t("first.hello.title"),
         <Show when={hello()} fallback={<p class="t-text text-ink-2">{t("first.hello.missing")}</p>}>
           {(play) => (<>
@@ -83,13 +85,6 @@ function Lists(props: { today: TodayData }): JSX.Element {
   const place = usePlace();
   const session = useSession();
   const href = (task: TaskSummary): string => place.to(`/tasks/${task.id}`);
-  const pending = (): readonly Approval[] => props.today.approvals.filter((approval) => approval.state === "pending");
-  const needs = createMemo((): NeedsItem[] => {
-    const shared = { workspaceId: place.id(), slug: place.summary().slug, workspaceName: place.summary().name, role: place.summary().role };
-    const waiting = props.today.needsYou.map((task): NeedsItem => ({ ...shared, task, approval: task.needs?.kind === "approval" ? (pending().find((approval) => task.needs?.kind === "approval" && approval.id === task.needs.approvalId) ?? null) : null }));
-    // A call whose task is not listed (it is still being asked) is shown by its own task row.
-    return waiting;
-  });
   const days = (): readonly number[] => session.overview.data()?.workspaces.find((workspace) => workspace.id === place.id())?.days.map((day) => day.microUsd / 1_000_000) ?? [];
   const mine = () => session.overview.data()?.workspaces.find((workspace) => workspace.id === place.id());
   const goals = (): readonly number[] => mine()?.days.map((day) => day.done) ?? [];
@@ -98,22 +93,20 @@ function Lists(props: { today: TodayData }): JSX.Element {
   return (
     <div class="grid items-start gap-x-8 gap-y-6 xl:grid-cols-[minmax(0,1fr)_19rem]">
       <Show when={(mine()?.attemptsRunning ?? 0) + (mine()?.attemptsWaiting ?? 0) > 0}>
-        <A href={place.to("/queue")} class="inline-flex w-fit items-center gap-2 rounded-full border border-outline-gray-2 bg-surface-elevation-1 px-3 py-1.5 t-small text-ink hover:bg-surface-gray-2 xl:col-span-2 focus-visible:focus-ring" aria-label={t("queue.chip.open")} data-testid="queue-chip">
+        <A href={place.to("/work/queue")} class="inline-flex min-h-9 w-fit items-center gap-2 rounded-full border border-rule-2 bg-sheet px-3 py-1.5 t-text text-ink hover:bg-wash xl:col-span-2" aria-label={t("queue.chip.open")} data-testid="queue-chip">
           <Icon name="lucide-list-ordered" />{t("queue.chip", { running: mine()?.attemptsRunning ?? 0, waiting: mine()?.attemptsWaiting ?? 0 })}
         </A>
       </Show>
       <div class="flex min-w-0 flex-col gap-6">
-        <Show when={needs().length > 0}>
-          <Section title={t("today.needs")} description={tn("today.needs.count", needs().length)} headingLevel={2}><NeedsList items={needs()} /></Section>
-        </Show>
+        <NeedsBanner total={props.today.needsYou.length} tasks={props.today.needsYou} href={place.to("/inbox")} />
         <Show when={props.today.running.length > 0}>
           <Section title={t("today.running")} headingLevel={2}>
-            <ul class="divide-y divide-outline-gray-1 rounded-card border border-outline-gray-1 bg-surface-elevation-1"><Keyed each={props.today.running} by={(task) => task.id}>{(task) => <li><TaskRow task={task()} href={href(task())} /></li>}</Keyed></ul>
+            <ul class="divide-y divide-rule rounded-card border border-rule bg-sheet"><Keyed each={props.today.running} by={(task) => task.id}>{(task) => <li><TaskRow task={task()} href={href(task())} /></li>}</Keyed></ul>
           </Section>
         </Show>
         <Show when={props.today.recent.length > 0}>
-          <Section title={t("today.recent")} headingLevel={2} actions={<A href={place.to("/tasks")} class="link t-small">{t("today.all")}</A>}>
-            <ul class="divide-y divide-outline-gray-1 rounded-card border border-outline-gray-1 bg-surface-elevation-1"><Keyed each={props.today.recent.slice(0, 8)} by={(task) => task.id}>{(task) => <li><TaskRow task={task()} href={href(task())} /></li>}</Keyed></ul>
+          <Section title={t("today.recent")} headingLevel={2} actions={<A href={place.to("/work")} class="link t-text">{t("today.all")}</A>}>
+            <ul class="divide-y divide-rule rounded-card border border-rule bg-sheet"><Keyed each={props.today.recent.slice(0, 8)} by={(task) => task.id}>{(task) => <li><TaskRow task={task()} href={href(task())} /></li>}</Keyed></ul>
           </Section>
         </Show>
       </div>
@@ -121,8 +114,8 @@ function Lists(props: { today: TodayData }): JSX.Element {
         <NumberCard title={t("today.spend.title")} value={spend().todayMicroUsd / 1_000_000} format={(value) => money(value * 1_000_000)} {...(spend().capMicroUsd > 0 ? { target: spend().capMicroUsd / 1_000_000 } : {})} negativeIsBetter
           {...trend(days())} />
         <NumberCard title={t("overview.stat.done")} value={doneToday()} {...trend(goals())} />
-        <p class="px-1 t-small text-ink-3">{spend().capMicroUsd > 0 ? t("today.spend.cap", { spent: money(spend().todayMicroUsd), cap: money(spend().capMicroUsd) }) : t("today.spend", { spent: money(spend().todayMicroUsd) })}</p>
-        <Show when={spend().unpriced}><p class="px-1 t-small text-needs-text" data-testid="unpriced">{t("today.spend.unpriced")}</p></Show>
+        <p class="px-1 t-meta text-ink-3">{spend().capMicroUsd > 0 ? t("today.spend.cap", { spent: money(spend().todayMicroUsd), cap: money(spend().capMicroUsd) }) : t("today.spend", { spent: money(spend().todayMicroUsd) })}</p>
+        <Show when={spend().unpriced}><p class="flex gap-1.5 px-1 t-meta text-ink-2" data-testid="unpriced"><Icon name="lucide-info" class="mt-0.5 size-3.5 text-ink-3" /><span>{t("today.spend.unpriced")}</span></p></Show>
       </aside>
     </div>
   );
@@ -137,8 +130,7 @@ export default function TodayScreen(): JSX.Element {
   const [search] = useSearchParams<{ play?: string; new?: string }>();
   const fresh = (today: TodayData | undefined): boolean => today !== undefined && today.needsYou.length + today.running.length + today.recent.length + today.approvals.length === 0;
   return (
-    <>
-      <Head title={place.summary().name} text={place.summary().name} description={place.summary().description || undefined} breadcrumbs={[{ label: t("nav.overview"), route: "/" }, { label: place.summary().name }]} actions={<WorkspaceActions />} />
+    <Page title={place.summary().name} description={place.summary().description || undefined} actions={<WorkspaceActions />}>
       <Ready shape="form" data={place.workspace.data()} error={place.workspace.error()} retry={place.workspace.refetch}>
         {(workspace) => (
           <div class="flex flex-col gap-6">
@@ -150,6 +142,6 @@ export default function TodayScreen(): JSX.Element {
       <div class="mt-6">
         <Show when={place.today.data()} fallback={<Failure error={place.today.error()} retry={place.today.refetch} />}>{(today) => <Lists today={today()} />}</Show>
       </div>
-    </>
+    </Page>
   );
 }

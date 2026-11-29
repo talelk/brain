@@ -15,9 +15,12 @@ import { onGithub, projectNameOf } from "../lib/repo";
 import { CodeEditor } from "./CodeEditor";
 import { Choice, ListField, NumberField, PickMany, Rows } from "./fields";
 import { Markdown } from "./Markdown";
-import { Details, Failure, PushStatus } from "./bits";
+import { PushStatus } from "./bits";
+import { Failure } from "./ui/states";
+import { offline } from "../data/live";
 import { AnyHostBadge, NetworkField } from "./Trust";
 import { ScheduleEditor } from "./Schedule";
+import { Disclosure } from "./ui/Disclosure";
 
 /** The forms of the Workspace screen. Each starts from the active snapshot, and saving writes whole files through `file.write`. */
 
@@ -42,7 +45,7 @@ export function SaveBar(props: { write: Write; onSave: () => void; shown?: reado
   return (
     <div class="mt-6 flex flex-col gap-3 border-t border-rule pt-5">
       <Failure error={props.write.error()} problems={elsewhere(props.write.error()?.problems ?? [], props.shown ?? [])} />
-      <div><Button variant="solid" theme="blue" size="md" loading={props.write.busy()} disabled={props.disabled} onClick={props.onSave}>{props.label ?? t("action.save")}</Button></div>
+      <div><Button variant="solid" theme="blue" size="md" loading={props.write.busy()} disabled={offline() || props.disabled} onClick={props.onSave}>{props.label ?? t("action.save")}</Button></div>
     </div>
   );
 }
@@ -50,11 +53,11 @@ export function SaveBar(props: { write: Write; onSave: () => void; shown?: reado
 const Group = (props: { title: string; text?: string; children: JSX.Element }): JSX.Element => (
   <section class="border-t border-rule py-6 first:border-t-0 first:pt-0">
     <h3 class="t-head text-ink">{props.title}</h3>
-    <Show when={props.text}><p class="mt-1 max-w-[62ch] t-small text-ink-2">{props.text}</p></Show>
+    <Show when={props.text}><p class="mt-1 max-w-[62ch] t-text text-ink-2">{props.text}</p></Show>
     <div class="mt-4 flex flex-col gap-4">{props.children}</div>
   </section>
 );
-const Problems = (props: { items: readonly Problem[] }): JSX.Element => <Show when={props.items.length > 0}><ul class="flex flex-col gap-1 rounded-xl bg-bad-soft px-4 py-3 t-small text-bad" role="alert"><For each={props.items}>{(problem) => <li>{said(problem.message)}</li>}</For></ul></Show>;
+const Problems = (props: { items: readonly Problem[] }): JSX.Element => <Show when={props.items.length > 0}><ul class="flex flex-col gap-1 rounded-card bg-bad-soft px-4 py-3 t-text text-bad" role="alert"><For each={props.items}>{(problem) => <li>{said(problem.message)}</li>}</For></ul></Show>;
 
 /** Markdown with a preview: a prompt, a memory entry. */
 export function MarkdownEditor(props: { value: string; onChange: (value: string) => void; label: string; problems?: readonly Problem[]; readOnly?: boolean }): JSX.Element {
@@ -62,11 +65,11 @@ export function MarkdownEditor(props: { value: string; onChange: (value: string)
   return (
     <div>
       <div class="mb-2 flex items-center justify-between gap-3">
-        <span class="t-small font-medium text-ink-2">{props.label}</span>
-        <button type="button" class="link t-small" aria-pressed={preview()} onClick={() => setPreview(!preview())}>{preview() ? t("editor.write") : t("editor.preview")}</button>
+        <span class="t-text font-medium text-ink-2">{props.label}</span>
+        <button type="button" class="link t-text" aria-pressed={preview()} onClick={() => setPreview(!preview())}>{preview() ? t("editor.write") : t("editor.preview")}</button>
       </div>
       <Show when={preview()} fallback={<CodeEditor value={props.value} onChange={props.onChange} label={props.label} problems={props.problems} readOnly={props.readOnly} rows={14} wrap />}>
-        <div class="rounded-xl border border-rule-2 bg-sheet p-5"><Markdown file text={props.value} /></div>
+        <div class="rounded-card border border-rule-2 bg-sheet p-5"><Markdown file text={props.value} /></div>
       </Show>
     </div>
   );
@@ -113,18 +116,22 @@ export function AgentForm(props: { name: string; initial: AgentFile; isNew: bool
           <PickMany label={t("agent.skills")} description={t("agent.skills.help")} options={Object.entries(props.snapshot.skills ?? {}).map(([name, skill]) => ({ value: name, label: name, help: skill.description }))} value={agent.skills ?? []} onChange={(value) => setAgent("skills", value.length > 0 ? value : undefined)} disabled={props.readOnly} />
         </Show>
       </Group>
-      <Group title={t("agent.limits")} text={t("agent.limits.text")}>
-        <div class="grid gap-4 sm:grid-cols-3">
-          <NumberField label={t("agent.limits.turns")} description={t("field.zeroNoCap")} min={0} step={1} value={agent.limits.turns} onChange={(value) => setAgent("limits", "turns", value ?? 0)} disabled={props.readOnly} />
-          <NumberField label={t("agent.limits.tokens")} description={t("field.zeroNoCap")} min={0} step={1000} value={agent.limits.tokens} onChange={(value) => setAgent("limits", "tokens", value ?? 0)} disabled={props.readOnly} />
-          <NumberField label={t("agent.limits.spend")} description={t("field.zeroNoCap")} min={0} value={agent.limits.spend_usd} onChange={(value) => setAgent("limits", "spend_usd", value ?? 0)} disabled={props.readOnly} />
-        </div>
-      </Group>
       <Group title={t("agent.prompt")} text={t("agent.prompt.text")}>
-        <Show when={prompt() !== undefined} fallback={<Show when={promptError()} fallback={<p class="t-small text-ink-3">{t("common.loading")}</p>}><Failure error={promptError()} /></Show>}>
+        <Show when={prompt() !== undefined} fallback={<Show when={promptError()} fallback={<p class="t-meta text-ink-3">{t("common.loading")}</p>}><Failure error={promptError()} /></Show>}>
           <MarkdownEditor label={paths.prompt(props.name)} value={prompt() ?? ""} onChange={setPrompt} problems={problemsOf(write, paths.prompt(props.name))} readOnly={props.readOnly} />
         </Show>
       </Group>
+      {/* A new agent sets its limits here; a saved one changes them in Limits under the form. */}
+      <Show when={props.isNew}>
+        <Disclosure summary={t("limits.summary.default")}>
+          <p class="t-text text-ink-2">{t("agent.limits.text")}</p>
+          <div class="grid gap-4 sm:grid-cols-3">
+            <NumberField label={t("agent.limits.turns")} description={t("field.zeroNoCap")} min={0} step={1} value={agent.limits.turns} onChange={(value) => setAgent("limits", "turns", value ?? 0)} disabled={props.readOnly} />
+            <NumberField label={t("agent.limits.tokens")} description={t("field.zeroNoCap")} min={0} step={1000} value={agent.limits.tokens} onChange={(value) => setAgent("limits", "tokens", value ?? 0)} disabled={props.readOnly} />
+            <NumberField label={t("agent.limits.spend")} description={t("field.zeroNoCap")} min={0} value={agent.limits.spend_usd} onChange={(value) => setAgent("limits", "spend_usd", value ?? 0)} disabled={props.readOnly} />
+          </div>
+        </Disclosure>
+      </Show>
       <Show when={!props.readOnly}><SaveBar write={write} onSave={save} shown={[paths.agent(props.name), paths.prompt(props.name)]} disabled={prompt() === undefined} /></Show>
     </form>
   );
@@ -168,8 +175,8 @@ export function ToolForm(props: { name: string; initial: ToolFile; isNew: boolea
         <Problems items={problemsOf(write, paths.tool(props.name))} />
         <Textarea size="md" label={t("field.description")} description={t("tool.description.help")} rows={4} value={tool.description} onInput={(event) => setTool("description", event.currentTarget.value)} required disabled={props.readOnly} />
         <Choice label={t("tool.effect")} value={tool.effect} onChange={(value) => setTool("effect", value)} disabled={props.readOnly} options={EFFECTS.map((effect) => ({ value: effect, label: t(`effect.${effect}`), help: t(`effect.${effect}.help`), disabled: EFFECTS.indexOf(effect) < EFFECTS.indexOf(floor()) }))} />
-        <Show when={Object.hasOwn(EFFECT_FLOOR, props.name)}><p class="t-small text-ink-2">{t("tool.effect.floor", { effect: t(`effect.${floor()}`) })}</p></Show>
-        <p class="t-small text-ink-2">{tool.runs === "brain" ? t("tool.runs.brain") : tool.host_command !== undefined ? t("tool.runs.host", { command: tool.host_command }) : tool.mcp ? t("tool.runs.mcp", { tool: tool.mcp.tool, url: tool.mcp.url }) : t("tool.runs.script")}</p>
+        <Show when={Object.hasOwn(EFFECT_FLOOR, props.name)}><p class="t-text text-ink-2">{t("tool.effect.floor", { effect: t(`effect.${floor()}`) })}</p></Show>
+        <p class="t-text text-ink-2">{tool.runs === "brain" ? t("tool.runs.brain") : tool.host_command !== undefined ? t("tool.runs.host", { command: tool.host_command }) : tool.mcp ? t("tool.runs.mcp", { tool: tool.mcp.tool, url: tool.mcp.url }) : t("tool.runs.script")}</p>
       </Group>
       {/* An MCP tool's inputs are the server's schema, kept in the file beside it. */}
       <Show when={tool.mcp === undefined}>
@@ -203,7 +210,7 @@ export function ToolForm(props: { name: string; initial: ToolFile; isNew: boolea
       </Show>
       <Show when={scripted()}>
         <Group title={t("tool.script")} text={t("tool.script.text")}>
-          <Show when={script() !== undefined} fallback={<Show when={scriptError()} fallback={<p class="t-small text-ink-3">{t("common.loading")}</p>}><Failure error={scriptError()} /></Show>}>
+          <Show when={script() !== undefined} fallback={<Show when={scriptError()} fallback={<p class="t-meta text-ink-3">{t("common.loading")}</p>}><Failure error={scriptError()} /></Show>}>
             <CodeEditor label={paths.script(props.name)} value={script() ?? ""} onChange={setScript} problems={problemsOf(write, paths.script(props.name))} readOnly={props.readOnly} />
           </Show>
         </Group>
@@ -271,7 +278,7 @@ export function PlayForm(props: { name: string; initial: PlayFile; isNew: boolea
                     <div class="flex flex-wrap items-end gap-3">
                       <div class="w-48"><Select size="md" label={t("play.step.agent", { n: index + 1 })} options={agents()} value={current().agent ?? null} onValueChange={(value) => { if (inferred(index)) infer(index, value ?? undefined); else step(index, { agent: value ?? undefined }); }} disabled={props.readOnly} /></div>
                       <Show when={renaming().has(index) && !saved.has(current().id)} fallback={
-                        <p class="pb-2 t-small text-ink-2" data-testid="step-id">{t("play.step.idAuto")} <code class="t-code code-ltr text-ink">{current().id}</code>
+                        <p class="pb-2 t-text text-ink-2" data-testid="step-id">{t("play.step.idAuto")} <code class="t-code code-ltr text-ink">{current().id}</code>
                           <Show when={!props.readOnly && !saved.has(current().id)}> <button type="button" class="link" onClick={() => setRenaming(new Set([...renaming(), index]))}>{t("play.step.rename")}</button></Show>
                         </p>
                       }>
@@ -289,7 +296,7 @@ export function PlayForm(props: { name: string; initial: PlayFile; isNew: boolea
                     <Show when={earlier().length > 0}>
                       <div class="mt-3"><PickMany label={t("play.step.after")} options={earlier().map((id) => ({ value: id, label: id }))} value={current().after} onChange={(after) => step(index, { after })} disabled={props.readOnly} /></div>
                     </Show>
-                    <Details class="mt-3" summary={<span>{t("play.step.more")}{[current().review_by && t("play.step.tag.review", { agent: current().review_by ?? "" }), current().approve && t("play.step.tag.approve"), current().when && t("play.step.tag.when"), current().for_each && t("play.step.tag.forEach"), current().candidates !== undefined && t("play.step.tag.candidates")].filter(Boolean).map((tag) => ` (${tag})`).join("")}</span>}>
+                    <Disclosure class="mt-3" summary={<span>{t("play.step.more")}{[current().review_by && t("play.step.tag.review", { agent: current().review_by ?? "" }), current().approve && t("play.step.tag.approve"), current().when && t("play.step.tag.when"), current().for_each && t("play.step.tag.forEach"), current().candidates !== undefined && t("play.step.tag.candidates")].filter(Boolean).map((tag) => ` (${tag})`).join("")}</span>}>
                       <div class="grid gap-4 pt-1 sm:grid-cols-2">
                         <Select size="md" label={t("play.step.reviewBy")} description={t("play.step.reviewBy.help")} options={[{ label: t("play.step.reviewBy.default"), value: "" }, ...agents().filter((agent) => agent.value !== current().agent)]} value={current().review_by ?? ""} onValueChange={(value) => step(index, { review_by: value || undefined })} disabled={props.readOnly} />
                         <NumberField label={t("play.step.maxRounds")} min={1} max={10} step={1} value={current().max_rounds} onChange={(value) => step(index, { max_rounds: value ?? LIMIT_DEFAULTS.max_rounds })} disabled={props.readOnly} />
@@ -301,7 +308,7 @@ export function PlayForm(props: { name: string; initial: PlayFile; isNew: boolea
                         <TextInput size="md" label={t("play.step.judge")} description={t("play.step.judge.help")} value={current().judge ?? ""} onInput={(event) => step(index, { judge: event.currentTarget.value || undefined })} disabled={props.readOnly} />
                         <div class="self-end"><Switch label={t("play.step.approve")} description={t("play.step.approve.help")} checked={current().approve} onCheckedChange={(approve) => step(index, { approve })} disabled={props.readOnly} /></div>
                       </div>
-                    </Details>
+                    </Disclosure>
                   </div>
                 </li>
               );
@@ -358,7 +365,7 @@ export function ProjectsForm(props: { snapshot: SnapshotManifest; readOnly: bool
           <div class="flex flex-col gap-4">
             <TextInput size="md" class="t-code" label={t("projects.repo")} placeholder="https://github.com/acme/shop.git" value={project().repo} onInput={(event) => change(typed(project(), event.currentTarget.value))} required disabled={props.readOnly} />
             <Switch label={t("new.repo.write")} description={t("new.repo.write.help")} checked={project().access === "write"} onCheckedChange={(on) => change({ ...project(), access: on ? "write" : "read" })} disabled={props.readOnly} />
-            <Details summary={<span>{t("form.more")} <span class="t-small font-normal text-ink-2">({t("projects.inferred", { name: project().name || "…", branch: project().branch, credential: project().credential ?? t("fields.none") })}<Show when={!project().network.includes("*")}>{project().network.length === 0 ? t("projects.network.closed") : t("projects.network.named", { hosts: project().network.join(", ") })}</Show>)</span> <AnyHostBadge network={project().network} /></span>}>
+            <Disclosure summary={<span>{t("form.more")} <span class="t-text font-normal text-ink-2">({t("projects.inferred", { name: project().name || "…", branch: project().branch, credential: project().credential ?? t("fields.none") })}<Show when={!project().network.includes("*")}>{project().network.length === 0 ? t("projects.network.closed") : t("projects.network.named", { hosts: project().network.join(", ") })}</Show>)</span> <AnyHostBadge network={project().network} /></span>}>
               <div class="grid gap-4 sm:grid-cols-2">
                 <TextInput size="md" class="t-code" label={t("field.name")} placeholder={projectNameOf(project().repo)} value={project().name} onInput={(event) => change({ ...project(), name: event.currentTarget.value })} required disabled={props.readOnly} />
                 <TextInput size="md" class="t-code" label={t("projects.branch")} value={project().branch} onInput={(event) => change({ ...project(), branch: event.currentTarget.value })} required disabled={props.readOnly} />
@@ -366,7 +373,7 @@ export function ProjectsForm(props: { snapshot: SnapshotManifest; readOnly: bool
                 <TextInput size="md" class="t-code" label={t("projects.setup")} description={t("projects.setup.help")} placeholder="pnpm install --frozen-lockfile" value={project().setup ?? ""} onInput={(event) => change({ ...project(), setup: event.currentTarget.value || undefined })} disabled={props.readOnly} />
               </div>
               <NetworkField label={t("projects.network")} placeholder="registry.npmjs.org" value={project().network} onChange={(network) => change({ ...project(), network })} disabled={props.readOnly} />
-            </Details>
+            </Disclosure>
           </div>
         )}
       </Rows>
@@ -392,7 +399,7 @@ export function SettingsForm(props: { snapshot: SnapshotManifest; readOnly: bool
         <Textarea size="md" label={t("field.description")} description={t("settings.description.help")} rows={2} value={brain.description} onInput={(event) => set("description", event.currentTarget.value)} disabled={props.readOnly} />
         <div class="max-w-sm">
           <TextInput size="md" label={t("settings.timezone")} description={t("settings.timezone.help")} placeholder={browserZone()} value={brain.timezone ?? ""} onInput={(event) => set("timezone", event.currentTarget.value || undefined)} disabled={props.readOnly} />
-          <Show when={!props.readOnly && (brain.timezone ?? "") === "" && browserZone() !== "UTC"}><button type="button" class="link mt-1 t-small" onClick={() => set("timezone", browserZone())}>{t("settings.timezone.use", { zone: browserZone() })}</button></Show>
+          <Show when={!props.readOnly && (brain.timezone ?? "") === "" && browserZone() !== "UTC"}><button type="button" class="link mt-1 t-text" onClick={() => set("timezone", browserZone())}>{t("settings.timezone.use", { zone: browserZone() })}</button></Show>
         </div>
         <Choice label={t("visibility.title")} value={brain.visibility ?? "private"} onChange={(value) => set("visibility", value)} disabled={props.readOnly}
           options={[{ value: "private", label: t("visibility.private"), help: t("visibility.private.help") }, { value: "public", label: t("visibility.public"), help: t("visibility.public.help") }]} />
@@ -400,10 +407,10 @@ export function SettingsForm(props: { snapshot: SnapshotManifest; readOnly: bool
           <Choice label={t("settings.platform")} value={brain.platform ?? ""} onChange={(value) => set("platform", value === "" ? undefined : value)} disabled={props.readOnly}
             options={[{ value: "", label: t("new.platform.none"), help: t("new.platform.none.help") }, { value: "read", label: t("new.platform.read"), help: t("new.platform.read.help") }, { value: "admin", label: t("new.platform.admin"), help: t("new.platform.admin.help") }]} />
         </Show>
-        <Show when={session.user().instanceAdmin} fallback={<Show when={brain.runner_domain}>{(domain) => <p class="t-small text-ink-2">{t("settings.domain.set", { name: domain() })}</p>}</Show>}>
+        <Show when={session.user().instanceAdmin} fallback={<Show when={brain.runner_domain}>{(domain) => <p class="t-text text-ink-2">{t("settings.domain.set", { name: domain() })}</p>}</Show>}>
           <div class="max-w-sm"><TextInput size="md" class="t-code" label={t("settings.domain")} description={t("settings.domain.help")} placeholder="prod" value={brain.runner_domain ?? ""} onInput={(event) => set("runner_domain", event.currentTarget.value.trim() || undefined)} disabled={props.readOnly} /></div>
         </Show>
-        <p class="t-small text-ink-2">{t("settings.packs", { packs: brain.packs.join(", ") || t("fields.none") })}</p>
+        <p class="t-text text-ink-2">{t("settings.packs", { packs: brain.packs.join(", ") || t("fields.none") })}</p>
       </Group>
       <Group title={t("settings.limits")}>
         <div class="grid gap-4 sm:grid-cols-2">

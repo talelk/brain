@@ -1,4 +1,4 @@
-import { EMAIL, expect, onPhone, NAME, PASSWORD, sidebar, test } from "./stack";
+import { EMAIL, expect, goTo, onPhone, NAME, PASSWORD, switchTo, test } from "./stack";
 
 test("from the setup link to a checked result @phone", async ({ page, stack }) => {
   await page.goto(stack.setupLink);
@@ -9,8 +9,8 @@ test("from the setup link to a checked result @phone", async ({ page, stack }) =
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Create the account" }).click();
 
-  // The first screen is never empty: the Overview says nothing runs yet and offers the one workspace to start in.
-  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
+  // The first screen is never empty: Home says nothing runs yet and offers the one workspace to start in.
+  await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
   await page.getByRole("link", { name: "Start a goal in Starter" }).click();
   await expect(page.getByRole("heading", { name: "What do you want done?" })).toBeVisible();
   // The Starter workspace asks for a model: the Starter workspace asks for a model, then offers the sample goal.
@@ -37,10 +37,10 @@ test("from the setup link to a checked result @phone", async ({ page, stack }) =
   await expect(page.getByText("Passed", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Cost" })).toBeVisible();
 
-  // Back on Today, the goal is among the recent results; the Overview counts it as done today.
-  await (await sidebar(page)).getByRole("link", { name: "Today" }).click();
+  // On the workspace's Home the goal is among the recent results; Home across workspaces counts it as done today.
+  await goTo(page, "Home");
   await expect(page.getByRole("heading", { name: "Recent results" })).toBeVisible();
   await expect(page.getByRole("link", { name: /Say hello/u }).first()).toBeVisible();
-  await (await sidebar(page)).getByRole("link", { name: "Overview", exact: true }).click();
+  await switchTo(page, "All workspaces");
   await expect(page.locator('[data-slot="stat"]').filter({ hasText: "Done today" })).toContainText("1");
 });

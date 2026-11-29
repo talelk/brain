@@ -97,8 +97,8 @@ export function Timeline(props: { record: Task; selected: string; onSelect: (id:
           <Button variant="outline" size="sm" icon="lucide-chevron-right" aria-label={t("timeline.later")} disabled={!zoomed()} onClick={() => panBy(0.5)} />
           <Button variant="ghost" size="sm" disabled={!zoomed()} onClick={() => setCustom(undefined)}>{t("timeline.fit")}</Button>
         </div>
-        <label class="ms-auto flex cursor-pointer items-center gap-2 t-small text-ink-2">
-          <input type="checkbox" class="size-4 accent-[var(--violet)]" checked={critical()} onChange={(event) => setCritical(event.currentTarget.checked)} />
+        <label class="ms-auto flex cursor-pointer items-center gap-2 t-text text-ink-2">
+          <input type="checkbox" class="size-4 accent-[var(--accent)]" checked={critical()} onChange={(event) => setCritical(event.currentTarget.checked)} />
           {t("timeline.critical")}
         </label>
       </div>
@@ -111,7 +111,7 @@ export function Timeline(props: { record: Task; selected: string; onSelect: (id:
         <Keyed each={model().groups} by={(group) => group.agent}>
           {(group) => (
             <section class="tl-group" aria-label={isolate(group().agent || t("timeline.agent.none"))}>
-              <h4 class="tl-agent">{isolate(group().agent || t("timeline.agent.none"))}</h4>
+              <h2 class="tl-agent">{isolate(group().agent || t("timeline.agent.none"))}</h2>
               <ul>
                 <Keyed each={group().rows} by={(row) => row.taskId}>
                   {(row) => (
@@ -159,26 +159,26 @@ export function Timeline(props: { record: Task; selected: string; onSelect: (id:
       </div>
 
       <Show when={model().groups.length === 0}><p class="py-6 text-center t-text text-ink-3">{t("timeline.empty")}</p></Show>
-      <p class="mt-3 min-h-[2.5rem] t-small text-ink-2" aria-live="polite" data-testid="timeline-readout">{readout()}</p>
-      <ul class="mt-2 flex flex-wrap gap-x-4 gap-y-1.5 t-small text-ink-3" aria-label={t("timeline.legend")}>
+      <p class="mt-3 min-h-[2.5rem] t-text text-ink-2" aria-live="polite" data-testid="timeline-readout">{readout()}</p>
+      <ul class="mt-2 flex flex-wrap gap-x-4 gap-y-1.5 t-meta text-ink-3" aria-label={t("timeline.legend")}>
         <For each={KINDS}>{(kind) => <li class="flex items-center gap-1.5"><span class="tl-swatch" data-kind={kind} aria-hidden="true" />{t(`attempt.kind.${kind}`)}</li>}</For>
         <li class="flex items-center gap-1.5"><span class="tl-swatch" data-kind="work" data-state="failed" aria-hidden="true" />{t("attempt.state.failed")}</li>
         <li class="flex items-center gap-1.5"><span class="tl-swatch tl-swatch-wait" aria-hidden="true" />{t("timeline.legend.person")}</li>
         <li class="flex items-center gap-1.5"><span class="tl-swatch tl-swatch-queued" aria-hidden="true" />{t("timeline.legend.queued")}</li>
       </ul>
-      <Show when={model().notStarted > 0}><p class="mt-2 t-small text-ink-3">{t("timeline.notStarted", { n: model().notStarted })}</p></Show>
+      <Show when={model().notStarted > 0}><p class="mt-2 t-meta text-ink-3">{t("timeline.notStarted", { n: model().notStarted })}</p></Show>
 
       <details class="mt-4">
-        <summary class="cursor-pointer t-small font-medium text-ink-2">{t("timeline.table")}</summary>
+        <summary class="cursor-pointer t-text font-medium text-ink-2">{t("timeline.table")}</summary>
         <div class="mt-2 overflow-x-auto" tabindex="0" role="region" aria-label={t("timeline.table")}>
-          <table class="w-full min-w-[34rem] t-small">
+          <table class="w-full min-w-[34rem] t-text">
             <thead><tr class="text-start text-ink-3">
               <For each={["timeline.col.task", "timeline.col.attempt", "timeline.col.state", "timeline.col.start", "timeline.col.duration", "timeline.col.waited", "timeline.col.cost"] as const}>{(key) => <th scope="col" class="py-1 pe-3 text-start font-medium">{t(key)}</th>}</For>
             </tr></thead>
             <tbody>
               <Keyed each={bars()} by={(bar) => bar.id}>
                 {(bar) => (
-                  <tr class="border-t border-outline-gray-1">
+                  <tr class="border-t border-rule">
                     <td class="py-1.5 pe-3"><bdi>{label(bar().taskId)}</bdi></td>
                     <td class="py-1.5 pe-3 whitespace-nowrap">{kindOf(bar())}, <bdi>{bar().agent}</bdi>{bar().round > 1 ? `, ${t("graph.round", { round: bar().round })}` : ""}</td>
                     <td class="py-1.5 pe-3 whitespace-nowrap">{stateOf(bar())}</td>

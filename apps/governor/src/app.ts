@@ -196,7 +196,8 @@ export async function createGovernor(options: GovernorOptions): Promise<Governor
   });
   app.post("/v1/query", async (c) => c.json({ output: await runQuery(gov, await caller(c), await readJson(c.req.raw)) }));
 
-  // One stream per signed-in page: a `changed` frame names a workspace that has something new, and the page reads it again.
+  // One stream per signed-in page: a `changed` frame names a workspace that has something new, and the page reads it again. A `ping` frame
+  // every 15 seconds lets the page tell a quiet stream from a dead one.
   app.get("/v1/events", async (c) => {
     const user = await gov.auth.user(c.req.raw.headers);
     if (!user) throw new BrainError("UNAUTHENTICATED", "Sign in first");
@@ -211,7 +212,7 @@ export async function createGovernor(options: GovernorOptions): Promise<Governor
           const mine = new Set(visibleWorkspaces(gov, user.id).map((workspace) => workspace.id));
           for (const workspaceId of workspaceIds) if (mine.has(workspaceId)) send(`event: changed\ndata: ${JSON.stringify({ workspaceId })}\n\n`);
         });
-        const keepalive = setInterval(() => send(": keepalive\n\n"), 15_000);
+        const keepalive = setInterval(() => send("event: ping\ndata: {}\n\n"), 15_000);
         // The stream ends after a while so the page reconnects and its session is checked again.
         const lifetime = setTimeout(() => end(), 5 * 60_000);
         end = () => {

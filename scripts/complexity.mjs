@@ -16,6 +16,15 @@ const block = (text, opening) => {
 };
 const entries = (text, opening) => (block(text, opening).match(/^ {2}"?[A-Za-z_.]+"?: /gmu) ?? []).length;
 
+/** The entries of the list the sidebar and the phone's bar are drawn from: one `{ id: …` line each. */
+const listed = (text, opening) => {
+  const from = text.indexOf(opening);
+  if (from < 0) throw new Error(`"${opening}" was not found`);
+  const to = text.indexOf("\n]", from);
+  if (to < 0) throw new Error(`the list "${opening}" has no closing "]" line`);
+  return (text.slice(from, to).match(/^ {2}\{ id: /gmu) ?? []).length;
+};
+
 const api = read("packages/contracts/src/api.ts");
 const screens = `${root}apps/web/src/screens`;
 const counted = new Map(Object.entries({
@@ -24,6 +33,7 @@ const counted = new Map(Object.entries({
   glossaryTerms: (read("GLOSSARY.md").match(/^\*\*[^*]+\*\*:/gmu) ?? []).length,
   screens: existsSync(screens) ? readdirSync(screens).filter((name) => name.endsWith(".tsx")).length : 0,
   stepFields: entries(read("packages/contracts/src/files.ts"), "export const StepSpec = z.strictObject({"),
+  primaryDestinations: listed(read("apps/web/src/lib/destinations.ts"), "export const DESTINATIONS = ["),
 }));
 const budget = JSON.parse(read("docs/complexity.json"));
 let over = false;

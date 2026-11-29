@@ -7,18 +7,20 @@ import { useSession } from "../data/session";
 import { t } from "../i18n";
 import { ago, dateTime } from "../lib/format";
 import { ROLES } from "../lib/model";
-import { ConfirmButton, Failure, Icon, Ready } from "./bits";
+import { ConfirmButton } from "./bits";
+import { Failure, Ready } from "./ui/states";
+import { Icon } from "./ui/Icon";
 import { Rows } from "./fields";
 
 /** The pieces of the Users and Profile screens: the one-use link, invitations, the person's detail, groups, sessions. */
 
 const roleOptions = (): { label: string; value: string; description: string }[] => ROLES.map((role) => ({ label: t(`role.${role}`), value: role, description: t(`role.${role}.help`) }));
-const STATUS_THEME: Record<UserState, "green" | "amber" | "gray"> = { active: "green", invited: "amber", deactivated: "gray" };
+const STATUS_THEME: Record<UserState, "blue" | "gray"> = { active: "blue", invited: "gray", deactivated: "gray" };
 
 export const StatusBadge = (props: { status: UserState }): JSX.Element => <Badge theme={STATUS_THEME[props.status]} size="md" label={t(`users.status.${props.status}`)} />;
 export const InstanceRole = (props: { admin: boolean }): JSX.Element => (
   <Show when={props.admin} fallback={<span class="text-ink-gray-7">{t("users.irole.member")}</span>}>
-    <Badge theme="violet" size="md" prefix={<Icon name="lucide-shield-check" class="size-3" />} label={t("users.irole.admin")} />
+    <Badge theme="blue" size="md" prefix={<Icon name="lucide-shield-check" class="size-3" />} label={t("users.irole.admin")} />
   </Show>
 );
 
@@ -84,7 +86,7 @@ export function InviteDialog(props: { open: boolean; onOpenChange: (open: boolea
             </Rows>
             <Show when={props.groups.length > 0}>
               <fieldset class="min-w-0">
-                <legend class="mb-1.5 t-small font-medium text-ink-2">{t("invite.groups")}</legend>
+                <legend class="mb-1.5 t-text font-medium text-ink-2">{t("invite.groups")}</legend>
                 <div class="flex flex-wrap gap-x-6 gap-y-2">
                   <For each={props.groups}>{(group) => <Checkbox size="md" label={group.name} checked={groups().includes(group.id)} onCheckedChange={(on) => setGroups(on ? [...groups(), group.id] : groups().filter((id) => id !== group.id))} />}</For>
                 </div>
@@ -97,7 +99,7 @@ export function InviteDialog(props: { open: boolean; onOpenChange: (open: boolea
           {(done) => (
             <div class="mt-4 flex flex-col gap-4">
               <LinkBox link={done().link} label={t("invite.link")} />
-              <p class="t-small text-ink-2">{done().mail === "queued" ? t("invite.done.mailed", { email: done().email }) : t("invite.done.nomail")}</p>
+              <p class="t-text text-ink-2">{done().mail === "queued" ? t("invite.done.mailed", { email: done().email }) : t("invite.done.nomail")}</p>
               <div class="flex justify-end"><Button variant="solid" theme="blue" size="md" onClick={() => props.onOpenChange(false)}>{t("invite.done.close")}</Button></div>
             </div>
           )}
@@ -140,11 +142,11 @@ export function GroupDialog(props: { open: boolean; onOpenChange: (open: boolean
         <form class="mt-4 flex flex-col gap-5" onSubmit={(event) => { event.preventDefault(); void save.run(); }}>
           <TextInput size="md" label={t("field.name")} value={name()} onInput={(event) => setName(event.currentTarget.value)} required maxlength={60} />
           <fieldset class="min-w-0">
-            <legend class="mb-1.5 t-small font-medium text-ink-2">{t("groups.members")} <span class="text-ink-3">· {members().length}</span></legend>
+            <legend class="mb-1.5 t-text font-medium text-ink-2">{t("groups.members")} <span class="text-ink-3">· {members().length}</span></legend>
             <TextInput size="md" type="search" aria-label={t("users.search")} placeholder={t("users.search")} value={search()} onInput={(event) => setSearch(event.currentTarget.value)} />
-            <ul class="mt-2 flex max-h-56 flex-col gap-1 overflow-y-auto rounded-xl border border-rule p-2">
-              <For each={shown()} fallback={<li class="px-2 py-1 t-small text-ink-3">{t("users.none.match")}</li>}>
-                {(person) => <li><Checkbox size="md" label={<span class="flex min-w-0 flex-wrap items-baseline gap-x-2"><span class="font-medium">{person.name}</span><span class="t-small text-ink-2">{person.email}</span></span>} checked={members().includes(person.id)} onCheckedChange={(on) => setMembers(on ? [...members(), person.id] : members().filter((id) => id !== person.id))} /></li>}
+            <ul class="mt-2 flex max-h-56 flex-col gap-1 overflow-y-auto rounded-card border border-rule p-2">
+              <For each={shown()} fallback={<li class="px-2 py-1 t-meta text-ink-3">{t("users.none.match")}</li>}>
+                {(person) => <li><Checkbox size="md" label={<span class="flex min-w-0 flex-wrap items-baseline gap-x-2"><span class="font-medium">{person.name}</span><span class="t-text text-ink-2">{person.email}</span></span>} checked={members().includes(person.id)} onCheckedChange={(on) => setMembers(on ? [...members(), person.id] : members().filter((id) => id !== person.id))} /></li>}
               </For>
             </ul>
           </fieldset>
@@ -170,13 +172,13 @@ export function SessionList(props: { sessions: readonly SessionRow[]; userId: st
   return (
     <>
       <ul class="divide-y divide-(--rule)">
-        <For each={props.sessions} fallback={<li class="py-2 t-small text-ink-3">{t("sessions.none")}</li>}>
+        <For each={props.sessions} fallback={<li class="py-2 t-meta text-ink-3">{t("sessions.none")}</li>}>
           {(session) => (
             <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
               <Icon name={/Android|iPhone|iPad/u.test(session.userAgent ?? "") ? "lucide-smartphone" : "lucide-monitor"} class="size-4 text-ink-3" />
               <span class="min-w-0 flex-1 basis-48">
                 <span class="block truncate t-text font-medium text-ink">{deviceOf(session.userAgent)}<Show when={session.current}> <Badge theme="blue" size="sm" label={t("sessions.current")} /></Show></span>
-                <span class="flex flex-wrap gap-x-3 t-small text-ink-2"><span>{t("sessions.since", { when: ago(session.createdAt) })}</span><Show when={session.ipAddress}><span class="code-ltr">{session.ipAddress}</span></Show></span>
+                <span class="flex flex-wrap gap-x-3 t-text text-ink-2"><span>{t("sessions.since", { when: ago(session.createdAt) })}</span><Show when={session.ipAddress}><span class="code-ltr">{session.ipAddress}</span></Show></span>
               </span>
               <Show when={!session.current || !props.self}><Button variant="ghost" size="sm" loading={end.busy()} onClick={() => void end.run(session.id)}>{t("sessions.end")}</Button></Show>
             </li>
@@ -192,12 +194,12 @@ export function SessionList(props: { sessions: readonly SessionRow[]; userId: st
 export function SignInLog(props: { entries: readonly SignInRow[] }): JSX.Element {
   return (
     <ul class="divide-y divide-(--rule)">
-      <For each={props.entries} fallback={<li class="py-2 t-small text-ink-3">{t("signins.none")}</li>}>
+      <For each={props.entries} fallback={<li class="py-2 t-meta text-ink-3">{t("signins.none")}</li>}>
         {(entry) => (
           <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
-            <Icon name={entry.ok ? "lucide-log-in" : "lucide-shield-alert"} class={`size-4 ${entry.ok ? "text-ink-3" : "text-needs-text"}`} />
-            <span class="min-w-0 flex-1 basis-40"><span class={`block truncate t-text ${entry.ok ? "text-ink" : "font-medium text-needs-text"}`}>{entry.ok ? t("signins.ok") : t("signins.failed")}</span><span class="flex flex-wrap gap-x-3 t-small text-ink-2"><span>{deviceOf(entry.userAgent)}</span><Show when={entry.ipAddress}><span class="code-ltr">{entry.ipAddress}</span></Show></span></span>
-            <span class="t-small text-ink-2 whitespace-nowrap">{ago(entry.at)}</span>
+            <Icon name={entry.ok ? "lucide-log-in" : "lucide-shield-alert"} class={`size-4 ${entry.ok ? "text-ink-3" : "text-bad"}`} />
+            <span class="min-w-0 flex-1 basis-40"><span class={`block truncate t-text ${entry.ok ? "text-ink" : "font-medium text-bad"}`}>{entry.ok ? t("signins.ok") : t("signins.failed")}</span><span class="flex flex-wrap gap-x-3 t-text text-ink-2"><span>{deviceOf(entry.userAgent)}</span><Show when={entry.ipAddress}><span class="code-ltr">{entry.ipAddress}</span></Show></span></span>
+            <span class="t-text text-ink-2 whitespace-nowrap">{ago(entry.at)}</span>
           </li>
         )}
       </For>
@@ -209,12 +211,12 @@ export function SignInLog(props: { entries: readonly SignInRow[] }): JSX.Element
 function AccessMatrix(props: { rows: readonly AccessRow[] }): JSX.Element {
   return (
     <ul class="divide-y divide-(--rule)">
-      <For each={props.rows} fallback={<li class="py-2 t-small text-ink-3">{t("access.none")}</li>}>
+      <For each={props.rows} fallback={<li class="py-2 t-meta text-ink-3">{t("access.none")}</li>}>
         {(row) => (
           <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
             <span class="min-w-0 flex-1 basis-40 truncate t-text font-medium text-ink">{row.name}</span>
-            <Badge theme={row.role === "admin" ? "violet" : row.role === "member" ? "blue" : "gray"} size="md" label={t(`role.${row.role}`)} />
-            <span class="flex basis-full flex-wrap gap-x-3 t-small text-ink-2">
+            <Badge theme={row.role === "admin" ? "blue" : row.role === "member" ? "blue" : "gray"} size="md" label={t(`role.${row.role}`)} />
+            <span class="flex basis-full flex-wrap gap-x-3 t-text text-ink-2">
               <Show when={row.direct}>{(direct) => <span>{t("access.direct", { role: t(`role.${direct()}`) })}</span>}</Show>
               <For each={row.groups}>{(group) => <span>{t("access.group", { group: group.name, role: t(`role.${group.role}`) })}</span>}</For>
             </span>
@@ -240,22 +242,30 @@ export function UserDrawer(props: { userId: string | undefined; onClose: () => v
   return (
     <Dialog.Root open={props.userId !== undefined} onOpenChange={(open) => { if (!open) { setReset(undefined); props.onClose(); } }}>
       <Dialog.Content size="lg" position="end">
-        <div class="mb-1 flex justify-end"><Dialog.Close class="grid size-9 place-items-center rounded-control text-ink-gray-7 hover:bg-surface-gray-3 focus-visible:focus-ring"><Icon name="lucide-x" /><span class="sr-only">{t("users.close")}</span></Dialog.Close></div>
+        <div class="mb-1 flex justify-end"><Dialog.Close class="grid size-9 place-items-center rounded-control text-ink-gray-7 hover:bg-wash-2 focus-visible:focus-ring"><Icon name="lucide-x" /><span class="sr-only">{t("users.close")}</span></Dialog.Close></div>
+        {/* The title is there from the start, so the sheet has a name while the person is read. */}
+        <Dialog.Header>
+          <div class="flex items-center gap-3">
+            <Show when={detail.data()}>{(loaded) => <Avatar size="lg" theme="gray" label={loaded().user.name} />}</Show>
+            <div class="min-w-0">
+              <Dialog.Title>{detail.data() ? `${detail.data()?.user.name}${detail.data()?.user.id === session.user().id ? ` (${t("share.you")})` : ""}` : t("users.col.person")}</Dialog.Title>
+              <Dialog.Description class="truncate">{detail.data()?.user.email ?? t("common.loading")}</Dialog.Description>
+            </div>
+          </div>
+          <Show when={detail.data()?.user}>
+            {(person) => (
+              <div class="mt-3 flex flex-wrap items-center gap-2"><StatusBadge status={person().status} /><InstanceRole admin={person().instanceAdmin} />
+                <span class="t-text text-ink-2">{person().lastSignInAt ? t("users.lastSignIn", { when: ago(person().lastSignInAt ?? 0) }) : t("users.neverSignedIn")}</span>
+              </div>
+            )}
+          </Show>
+        </Dialog.Header>
         <Ready data={detail.data()} error={detail.error()} retry={detail.refetch} shape="lines">
           {(loaded) => {
             const person = (): UserDetail["user"] => loaded().user;
             const self = (): boolean => person().id === session.user().id;
             return (
               <div class="flex flex-col gap-6">
-                <Dialog.Header>
-                  <div class="flex items-center gap-3">
-                    <Avatar size="lg" theme="gray" label={person().name} />
-                    <div class="min-w-0"><Dialog.Title>{person().name}{self() ? ` (${t("share.you")})` : ""}</Dialog.Title><Dialog.Description class="truncate">{person().email}</Dialog.Description></div>
-                  </div>
-                  <div class="mt-3 flex flex-wrap items-center gap-2"><StatusBadge status={person().status} /><InstanceRole admin={person().instanceAdmin} />
-                    <span class="t-small text-ink-2">{person().lastSignInAt ? t("users.lastSignIn", { when: ago(person().lastSignInAt ?? 0) }) : t("users.neverSignedIn")}</span>
-                  </div>
-                </Dialog.Header>
                 <div class="flex flex-wrap gap-2">
                   <Show when={person().status === "active"}>
                     <Button variant="outline" size="md" iconLeft={person().instanceAdmin ? "lucide-shield-off" : "lucide-shield-check"} loading={act.busy()} onClick={() => void act.run({ instanceAdmin: !person().instanceAdmin })}>{person().instanceAdmin ? t("users.action.demote") : t("users.action.promote")}</Button>
@@ -267,10 +277,10 @@ export function UserDrawer(props: { userId: string | undefined; onClose: () => v
                   </Show>
                 </div>
                 <Failure error={act.error() ?? out.error() ?? link.error()} />
-                <Show when={reset()}>{(made) => <div class="rounded-xl border border-rule bg-lilac p-4"><LinkBox link={made().link} label={t("users.reset.link", { when: dateTime(made().expiresAt) })} /></div>}</Show>
+                <Show when={reset()}>{(made) => <div class="rounded-card border border-rule bg-wash p-4"><LinkBox link={made().link} label={t("users.reset.link", { when: dateTime(made().expiresAt) })} /></div>}</Show>
                 <Block title={t("detail.groups")}>
                   <p class="flex flex-wrap gap-2">
-                    <For each={loaded().groups} fallback={<span class="t-small text-ink-3">{t("detail.groups.none")}</span>}>{(group) => <Badge theme="gray" size="md" prefix={<Icon name="lucide-users" class="size-3" />} label={group.name} />}</For>
+                    <For each={loaded().groups} fallback={<span class="t-meta text-ink-3">{t("detail.groups.none")}</span>}>{(group) => <Badge theme="gray" size="md" prefix={<Icon name="lucide-users" class="size-3" />} label={group.name} />}</For>
                   </p>
                 </Block>
                 <Block title={t("detail.access")}><AccessMatrix rows={loaded().access} /></Block>

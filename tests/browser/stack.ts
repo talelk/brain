@@ -106,28 +106,41 @@ export const test = base.extend<{ stack: Stack }>({
 });
 export { expect };
 
-/** Signs in on the sign-in page as the person `setUp` made, and lands on the Overview. */
+/** Signs in on the sign-in page as the person `setUp` made, and lands on Home. */
 export async function signIn(page: Page, stack: Stack): Promise<void> {
   await page.goto(stack.url);
   await page.getByLabel("Email").fill(EMAIL);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
 }
 
-/** Whether the page has a phone's width: the navigation is a drawer and a goal shows its chain or its record, one at a time. Decided by the width, never by what happens to be visible. */
+/** Whether the page has a phone's width: the destinations are a bar at the foot and a goal shows its chain or its record, one at a time. Decided by the width, never by what happens to be visible. */
 export const onPhone = (page: Page): boolean => (page.viewportSize()?.width ?? 1440) < 640;
 
-/** The main navigation, opened first when it is a drawer (a phone). */
-export async function sidebar(page: Page): Promise<Locator> {
-  const nav = page.getByRole("navigation", { name: "Main" });
-  if (onPhone(page)) await page.getByRole("button", { name: "Open application navigation" }).click();
-  return nav;
+/** The main navigation: the sidebar, or the bar at the foot of a phone. */
+export const navigation = (page: Page): Locator => page.getByRole("navigation", { name: "Main" });
+
+/** Goes to one of the five destinations (its link carries its name; the count of what waits sits beside it). */
+export async function goTo(page: Page, destination: "Home" | "Work" | "Inbox" | "Knowledge" | "Settings"): Promise<void> {
+  await navigation(page).getByRole("link", { name: new RegExp(`^${destination}`, "u") }).click();
 }
 
-/** Opens a workspace from the sidebar (its link carries just the name; the count of what waits sits beside it). */
+/** Opens the workspace switcher and answers its menu. */
+export async function switcher(page: Page): Promise<Locator> {
+  await page.getByRole("button", { name: /^Workspace shown:/u }).click();
+  const menu = page.getByRole("menu");
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+/** Chooses a workspace (or "All workspaces") in the switcher; from Home it opens that Home. */
+export async function switchTo(page: Page, name: string): Promise<void> {
+  await (await switcher(page)).getByRole("menuitem", { name: new RegExp(`^${name}`, "u") }).click();
+}
+
 export async function openWorkspace(page: Page, name: string): Promise<void> {
-  await (await sidebar(page)).getByRole("link", { name: new RegExp(`^${name}`, "u") }).first().click();
+  await switchTo(page, name);
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
 }
 

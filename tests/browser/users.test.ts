@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, PASSWORD, sidebar, signIn, starter, test } from "./stack";
+import { expect, PASSWORD, goTo, signIn, starter, test } from "./stack";
 import { joinPerson } from "./people";
 
 test("an admin invites someone, they accept the link and sign in, and a deactivation ends their session @phone", async ({ page, browser, stack }) => {
@@ -8,8 +8,9 @@ test("an admin invites someone, they accept the link and sign in, and a deactiva
   await joinPerson(stack, api, "omar@example.com", "Omar Reyes");
   await signIn(page, stack);
 
-  // Users is in the sidebar for an admin.
-  await (await sidebar(page)).getByRole("link", { name: "Users", exact: true }).click();
+  // Users is under Settings, across all workspaces, for an admin of this Brain.
+  await goTo(page, "Settings");
+  await page.getByRole("link", { name: "People of this Brain" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Users" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Omar Reyes omar@example\.com/u })).toBeVisible();
 
@@ -36,7 +37,7 @@ test("an admin invites someone, they accept the link and sign in, and a deactiva
   await guest.getByLabel("Name").fill("Nora Vance");
   await guest.getByLabel("Password").fill(PASSWORD);
   await guest.getByRole("button", { name: "Join", exact: true }).click();
-  await expect(guest.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
+  await expect(guest.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
   expect(guest.url()).not.toContain("invite=");
   // The link works once.
   const other = await browser.newContext({ viewport: page.viewportSize() ?? { width: 1440, height: 900 } });
@@ -76,6 +77,6 @@ test("an admin invites someone, they accept the link and sign in, and a deactiva
   await drawer.getByRole("button", { name: "Reactivate" }).click();
   await expect(drawer.getByText("Active").first()).toBeVisible();
   await guest.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(guest.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
+  await expect(guest.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
   await context.close();
 });

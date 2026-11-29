@@ -9,7 +9,9 @@ import { usePlace, useSession } from "../data/session";
 import { t } from "../i18n";
 import { brainOf, brainToml, paths } from "../lib/files";
 import { ROLES } from "../lib/model";
-import { ConfirmButton, Failure, Icon, Ready } from "./bits";
+import { ConfirmButton } from "./bits";
+import { Failure, Ready } from "./ui/states";
+import { Icon } from "./ui/Icon";
 import { Choice } from "./fields";
 
 /** Private or public, as a badge: shown beside a workspace everywhere a person reads about it. */
@@ -19,7 +21,7 @@ export function VisibilityBadge(props: { visibility: "private" | "public"; class
 
 /** The one workspace that looks after the others (docs/model.md, "The platform workspace"). */
 export function PlatformBadge(): JSX.Element {
-  return <Badge theme="violet" size="md" prefix={<Icon name="lucide-shield-check" class="size-3" />} label={t("platform.badge")} />;
+  return <Badge theme="blue" size="md" prefix={<Icon name="lucide-shield-check" class="size-3" />} label={t("platform.badge")} />;
 }
 
 const roleOptions = (): { label: string; value: string; description: string }[] => ROLES.map((role) => ({ label: t(`role.${role}`), value: role, description: t(`role.${role}.help`) }));
@@ -30,15 +32,15 @@ export function GroupAccess(props: { groups: readonly MemberGroup[] }): JSX.Elem
   return (
     <Show when={props.groups.length > 0}>
       <section aria-label={t("share.groups")}>
-        <div class="flex flex-wrap items-baseline justify-between gap-2"><h3 class="t-head text-ink">{t("share.groups")}</h3><Show when={session.user().instanceAdmin}><A href="/users" class="link t-small">{t("share.groups.manage")}</A></Show></div>
-        <p class="t-small text-ink-2">{t("share.groups.text")}</p>
+        <div class="flex flex-wrap items-baseline justify-between gap-2"><h3 class="t-head text-ink">{t("share.groups")}</h3><Show when={session.user().instanceAdmin}><A href="/users" class="link t-text">{t("share.groups.manage")}</A></Show></div>
+        <p class="t-text text-ink-2">{t("share.groups.text")}</p>
         <ul class="mt-1 divide-y divide-(--rule)">
           <For each={props.groups}>
             {(group) => (
               <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
                 <Icon name="lucide-users" class="size-4 text-ink-3" />
-                <span class="min-w-0 flex-1 basis-48"><span class="block truncate t-text font-medium text-ink">{group.name}</span><span class="block truncate t-small text-ink-2">{group.members.map((member) => member.name).join(", ") || t("share.groups.empty")}</span></span>
-                <Badge theme={group.role === "admin" ? "violet" : group.role === "member" ? "blue" : "gray"} size="md" label={t(`role.${group.role}`)} />
+                <span class="min-w-0 flex-1 basis-48"><span class="block truncate t-text font-medium text-ink">{group.name}</span><span class="block truncate t-text text-ink-2">{group.members.map((member) => member.name).join(", ") || t("share.groups.empty")}</span></span>
+                <Badge theme={group.role === "admin" ? "blue" : group.role === "member" ? "blue" : "gray"} size="md" label={t(`role.${group.role}`)} />
               </li>
             )}
           </For>
@@ -56,7 +58,7 @@ function PersonRow(props: { member: Member }): JSX.Element {
   const remove = useAction(() => command("member.remove", { workspaceId: place.id(), userId: props.member.userId }));
   return (
     <li class="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
-      <span class="min-w-0 flex-1 basis-48"><span class="block truncate t-text font-medium text-ink">{props.member.name}{me() ? ` (${t("share.you")})` : ""}<Show when={!props.member.active}> <Badge theme="gray" size="sm" label={t("users.status.deactivated")} /></Show></span><span class="block truncate t-small text-ink-2">{props.member.email}</span></span>
+      <span class="min-w-0 flex-1 basis-48"><span class="block truncate t-text font-medium text-ink">{props.member.name}{me() ? ` (${t("share.you")})` : ""}<Show when={!props.member.active}> <Badge theme="gray" size="sm" label={t("users.status.deactivated")} /></Show></span><span class="block truncate t-text text-ink-2">{props.member.email}</span></span>
       <div class="w-36"><Select size="md" aria-label={t("people.role.of", { name: props.member.name })} options={roleOptions()} value={props.member.role} disabled={me() || change.busy()} onValueChange={(role) => { if (role && role !== props.member.role) void change.run(role as Role); }} /></div>
       <Show when={!me()}><ConfirmButton label={t("people.remove")} confirm={t("people.remove.confirm", { name: props.member.name })} busy={remove.busy()} onConfirm={() => void remove.run()} /></Show>
       <Failure error={change.error() ?? remove.error()} class="basis-full" />
@@ -111,12 +113,12 @@ export function ShareDialog(props: { open: boolean; onOpenChange: (open: boolean
               <Select size="md" label={t("people.role")} options={roleOptions()} value={role()} onValueChange={(value) => { if (value) setRole(value as Role); }} />
             </div>
             <Show when={newAccount()}>
-              <p class="t-small text-ink-2">{t("share.newAccount")}</p>
+              <p class="t-text text-ink-2">{t("share.newAccount")}</p>
               <div class="grid gap-3 sm:grid-cols-2">
                 <TextInput size="md" label={t("people.add.name")} value={name()} onInput={(event) => setName(event.currentTarget.value)} maxlength={100} required />
                 <div>
                   <TextInput size="md" type={generated() ? "text" : "password"} class={generated() ? "t-code" : ""} label={t("people.add.password")} description={t("setup.password.help")} autocomplete="new-password" minlength={12} maxlength={128} value={password()} onInput={(event) => { setGenerated(false); setPassword(event.currentTarget.value); }} required />
-                  <button type="button" class="link mt-1 t-small" onClick={() => { setPassword(generatedPassword()); setGenerated(true); }}>{t("people.add.generate")}</button>
+                  <button type="button" class="link mt-1 t-text" onClick={() => { setPassword(generatedPassword()); setGenerated(true); }}>{t("people.add.generate")}</button>
                 </div>
               </div>
             </Show>
@@ -137,7 +139,7 @@ export function WorkspaceActions(): JSX.Element {
     <div class="flex flex-wrap items-center gap-2">
       <VisibilityBadge visibility={place.summary().visibility} />
       <Show when={place.summary().platform}><PlatformBadge /></Show>
-      <Show when={place.summary().viaPublic}><span class="t-small text-ink-2">{t("visibility.viaPublic")}</span></Show>
+      <Show when={place.summary().viaPublic}><span class="t-text text-ink-2">{t("visibility.viaPublic")}</span></Show>
       <Show when={place.can("admin")}>
         <Button variant="outline" size="md" iconLeft="lucide-share-2" onClick={() => setSharing(true)}>{t("share.action")}</Button>
         <ShareDialog open={sharing()} onOpenChange={setSharing} />

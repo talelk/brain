@@ -1,10 +1,10 @@
 import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
-import { EmptyState } from "@talelk/newui-molecules";
 import type { SnapshotManifest, TaskSummary } from "@brain/contracts";
 import { human, t, tn } from "../i18n";
 import { chord, NODE_W, ring } from "../lib/graph";
 import { handoffs, type Handoff } from "../lib/team";
+import { Empty } from "./ui/states";
 
 const NODE_H = 58;
 /** How far an arrow bows to its side, so a "checks" arrow does not lie on a "hands over" arrow between the same two agents. */
@@ -30,7 +30,7 @@ export function TeamGraph(props: { snapshot: SnapshotManifest; tasks: readonly T
   const marker = (edge: Handoff): string => (edge.count > 0 ? "solid" : "quiet");
   return (
     <div>
-      <Show when={edges().length > 0} fallback={<EmptyState bordered icon="lucide-network" title={t("team.empty.title")} description={t("team.empty.text")} />}>
+      <Show when={edges().length > 0} fallback={<Empty bordered icon="lucide-network" title={t("team.empty.title")} description={t("team.empty.text")} />}>
         <div class="graph-scroll max-sm:hidden">
           <div class="graph mx-auto" style={{ width: `${shape().width}px`, height: `${shape().height}px` }}>
             <svg class="graph-edges" width={shape().width} height={shape().height} aria-hidden="true">
@@ -63,7 +63,7 @@ export function TeamGraph(props: { snapshot: SnapshotManifest; tasks: readonly T
                   <li class="gnode gnode-agent-box" style={{ "inset-inline-start": `${spot.x}px`, top: `${spot.y}px`, width: `${NODE_W}px`, height: `${spot.h}px` }}>
                     <A class="gnode-main" href={props.href(spot.id)}>
                       <span class="gnode-title t-code"><bdi>{spot.id}</bdi></span>
-                      <span class="t-small text-ink-2 gnode-phrase" dir="auto">{human(props.snapshot.agents[spot.id]?.translations, ["description"], props.snapshot.agents[spot.id]?.description ?? "")}</span>
+                      <span class="t-text text-ink-2 gnode-phrase" dir="auto">{human(props.snapshot.agents[spot.id]?.translations, ["description"], props.snapshot.agents[spot.id]?.description ?? "")}</span>
                     </A>
                   </li>
                 )}
@@ -71,14 +71,14 @@ export function TeamGraph(props: { snapshot: SnapshotManifest; tasks: readonly T
             </ol>
           </div>
         </div>
-        <ul class="flex flex-col gap-2 sm:sr-only" aria-label={t("team.handoffs")}><For each={edges()}>{(edge) => <li class="rounded-control border border-outline-gray-1 bg-surface-elevation-1 px-3 py-2 t-small text-ink">{words(edge)}</li>}</For></ul>
-        <p class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 t-small text-ink-2">
+        <ul class="flex flex-col gap-2 sm:sr-only" aria-label={t("team.handoffs")}><For each={edges()}>{(edge) => <li class="rounded-control border border-rule bg-sheet px-3 py-2 t-text text-ink">{words(edge)}</li>}</For></ul>
+        <p class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 t-text text-ink-2">
           <span class="inline-flex items-center gap-2"><svg width="28" height="8" aria-hidden="true" class="team-key"><path d="M0,4 H28" class="edge-solid" /></svg>{t("team.key.work")}</span>
           <span class="inline-flex items-center gap-2"><svg width="28" height="8" aria-hidden="true" class="team-key team-key-check"><path d="M0,4 H28" class="edge-solid" /></svg>{t("team.key.check")}</span>
           <Show when={!seen()}><span>{t("team.key.planned")}</span></Show>
         </p>
       </Show>
-      <p class="mt-2 t-small text-ink-3">{t("team.never")}</p>
+      <p class="mt-2 t-meta text-ink-3">{t("team.never")}</p>
     </div>
   );
 }

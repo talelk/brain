@@ -6,10 +6,12 @@ import { t, tn } from "../i18n";
 import { dateTime, show } from "../lib/format";
 import { ArtifactDiff } from "./Diff";
 import { tableOf, viewOf, type View } from "../lib/toolview";
-import { Code, Details, Failure, Grid, Keyed, Loading } from "./bits";
+import { Code, Grid, Keyed } from "./bits";
+import { Failure, Loading } from "./ui/states";
 import { Outputs } from "./Outputs";
+import { Disclosure } from "./ui/Disclosure";
 
-const OUTCOME_TONE: Record<ToolCall["outcome"], string> = { succeeded: "text-ok", failed: "text-bad", rejected: "text-bad", held: "text-needs-text", pending: "text-needs-text" };
+const OUTCOME_TONE: Record<ToolCall["outcome"], string> = { succeeded: "text-ink-2", failed: "text-bad", rejected: "text-bad", held: "text-needs-text", pending: "text-ink-3" };
 
 /** For a call that was unknown: who found out, whether it happened, and what they said of it. */
 const settled = (call: ToolCall): string | undefined => {
@@ -30,7 +32,7 @@ const outputOf = (call: ToolCall): ToolCall["output"] => {
 const outcomeOf = (call: ToolCall): { readonly label: string; readonly tone: string } => {
   if (call.unknown) return { label: t("outcome.unknown"), tone: OUTCOME_TONE.held };
   if (call.replayed) return { label: t("outcome.replayed"), tone: "text-ink-3" };
-  if (call.reconciled) return call.reconciled.happened ? { label: t("outcome.happened"), tone: "text-ok" } : { label: t("outcome.notHappened"), tone: "text-ink-2" };
+  if (call.reconciled) return call.reconciled.happened ? { label: t("outcome.happened"), tone: "text-ink-2" } : { label: t("outcome.notHappened"), tone: "text-ink-2" };
   return { label: t(`outcome.${call.outcome}`), tone: OUTCOME_TONE[call.outcome] };
 };
 
@@ -41,7 +43,7 @@ function Value(props: { value: unknown }): JSX.Element {
   return (
     <Show when={grid()} fallback={
       <Show when={text().length > 120 || text().includes("\n") || typeof props.value === "object"} fallback={<span class="break-words">{text()}</span>}>
-        <pre class="t-code code-ltr max-h-60 overflow-auto whitespace-pre-wrap rounded-lg bg-lilac px-2.5 py-2 text-ink">{text()}</pre>
+        <pre class="t-code code-ltr max-h-60 overflow-auto whitespace-pre-wrap rounded-control bg-wash px-2.5 py-2 text-ink">{text()}</pre>
       </Show>}>
       {(view) => <Grid header={view().header} rows={view().rows} />}
     </Show>
@@ -50,7 +52,7 @@ function Value(props: { value: unknown }): JSX.Element {
 
 function Fields(props: { fields: readonly (readonly [string, unknown])[] }): JSX.Element {
   return (
-    <dl class="grid grid-cols-[minmax(6rem,max-content)_1fr] gap-x-4 gap-y-1.5 rounded-xl border border-rule px-3.5 py-3 t-small">
+    <dl class="grid grid-cols-[minmax(6rem,max-content)_1fr] gap-x-4 gap-y-1.5 rounded-card border border-rule px-3.5 py-3 t-text">
       <For each={props.fields}>{([key, value]) => <><dt class="font-medium text-ink-3 code-ltr">{key}</dt><dd class="min-w-0 text-ink"><Value value={value} /></dd></>}</For>
     </dl>
   );
@@ -65,27 +67,27 @@ function Output(props: { text: string }): JSX.Element {
       <Show when={!raw()} fallback={<Code text={props.text} />}>
         <Switch fallback={<Code text={props.text} />}>
           <Match when={view().kind === "error" ? (view() as Extract<View, { kind: "error" }>) : null}>
-            {(v) => <div class="flex flex-col gap-2"><p class="rounded-xl bg-bad-soft px-3.5 py-2.5 t-small font-medium text-bad">{v().message}</p><Show when={v().rest.length > 0}><Fields fields={v().rest} /></Show></div>}
+            {(v) => <div class="flex flex-col gap-2"><p class="rounded-card bg-bad-soft px-3.5 py-2.5 t-text font-medium text-bad">{v().message}</p><Show when={v().rest.length > 0}><Fields fields={v().rest} /></Show></div>}
           </Match>
           <Match when={view().kind === "fields" ? (view() as Extract<View, { kind: "fields" }>) : null}>{(v) => <Fields fields={v().fields} />}</Match>
           <Match when={view().kind === "table" ? (view() as Extract<View, { kind: "table" }>) : null}>{(v) => <Grid header={v().header} rows={v().rows} />}</Match>
         </Switch>
       </Show>
-      <Show when={view().kind !== "text"}><button type="button" class="self-start t-small text-ink-3 underline-offset-2 hover:text-ink hover:underline" aria-pressed={raw()} onClick={() => setRaw(!raw())}>{raw() ? t("evidence.formatted") : t("evidence.raw")}</button></Show>
+      <Show when={view().kind !== "text"}><button type="button" class="self-start t-meta text-ink-3 underline-offset-2 hover:text-ink hover:underline" aria-pressed={raw()} onClick={() => setRaw(!raw())}>{raw() ? t("evidence.formatted") : t("evidence.raw")}</button></Show>
     </div>
   );
 }
 
 function Call(props: { name: string; meta: string; outcome: string; tone: string; note?: string | undefined; input: string; output: string | null }): JSX.Element {
   return (
-    <Details class="border-b border-rule py-2 last:border-b-0"
+    <Disclosure class="border-b border-rule py-2 last:border-b-0"
       summary={<><code class="t-code code-ltr shrink-0 font-medium text-ink">{props.name}</code><span class="min-w-0 truncate font-normal text-ink-3 max-sm:hidden">{props.meta}</span><span class={`ms-auto whitespace-nowrap ps-2 ${props.tone}`}>{props.outcome}</span></>}>
       <div class="flex flex-col gap-2 pb-1">
-        <Show when={props.note}><p class="t-small font-medium text-ink-2" data-testid="call-settled">{props.note}</p></Show>
-        <div><p class="mb-1 t-small text-ink-3">{t("evidence.input")}</p><Output text={props.input} /></div>
-        <Show when={props.output !== null}><div><p class="mb-1 t-small text-ink-3">{t("evidence.output")}</p><Output text={props.output ?? ""} /></div></Show>
+        <Show when={props.note}><p class="t-text font-medium text-ink-2" data-testid="call-settled">{props.note}</p></Show>
+        <div><p class="mb-1 t-meta text-ink-3">{t("evidence.input")}</p><Output text={props.input} /></div>
+        <Show when={props.output !== null}><div><p class="mb-1 t-meta text-ink-3">{t("evidence.output")}</p><Output text={props.output ?? ""} /></div></Show>
       </div>
-    </Details>
+    </Disclosure>
   );
 }
 
@@ -100,9 +102,9 @@ function Activity(props: { attempt: Attempt }): JSX.Element {
   });
   return (
     <Show when={events.data()} fallback={<Show when={events.error()} fallback={<Loading />}><Failure error={events.error()} /></Show>}>
-      <Show when={calls().length > 0} fallback={<p class="t-small text-ink-3">{t("evidence.native.none")}</p>}>
+      <Show when={calls().length > 0} fallback={<p class="t-meta text-ink-3">{t("evidence.native.none")}</p>}>
         <For each={calls()}>
-          {(entry) => <Call name={entry.call.name} meta={show(entry.call.input).replace(/\s+/gu, " ").slice(0, 80)} tone={entry.result ? (entry.result.ok ? "text-ok" : "text-bad") : "text-ink-3"}
+          {(entry) => <Call name={entry.call.name} meta={show(entry.call.input).replace(/\s+/gu, " ").slice(0, 80)} tone={entry.result ? (entry.result.ok ? "text-ink-2" : "text-bad") : "text-ink-3"}
             outcome={entry.result ? (entry.result.ok ? t("outcome.succeeded") : t("outcome.failed")) : t("outcome.pending")} input={show(entry.call.input)} output={entry.result ? entry.result.output : null} />}
         </For>
       </Show>
@@ -119,11 +121,11 @@ export function Evidence(props: { task: Task }): JSX.Element {
   const patch = () => props.task.artifacts.filter((artifact) => artifact.kind === "patch").at(-1);
   const empty = (): boolean => props.task.toolCalls.length === 0 && runs().length === 0 && files().length === 0 && !patch();
   return (
-    <Show when={!empty()} fallback={<p class="t-small text-ink-3">{t("evidence.none")}</p>}>
+    <Show when={!empty()} fallback={<p class="t-meta text-ink-3">{t("evidence.none")}</p>}>
       <div class="flex flex-col gap-5">
         <Show when={props.task.toolCalls.length > 0}>
           <div>
-            <h4 class="mb-1 t-small font-semibold text-ink-2">{tn("evidence.calls", props.task.toolCalls.length)}</h4>
+            <h4 class="mb-1 t-text font-semibold text-ink-2">{tn("evidence.calls", props.task.toolCalls.length)}</h4>
             <Keyed each={props.task.toolCalls} by={(call) => call.id}>
               {(call) => <Call name={call().tool} meta={`${t(`effect.${call().effect}`)}, ${dateTime(call().at)}`} outcome={outcomeOf(call()).label} tone={outcomeOf(call()).tone} note={settled(call())} input={show(call().input)} output={outputOf(call()) === null ? null : show(outputOf(call()))} />}
             </Keyed>
@@ -131,27 +133,27 @@ export function Evidence(props: { task: Task }): JSX.Element {
         </Show>
         <Show when={runs().length > 0}>
           <div>
-            <h4 class="mb-1 t-small font-semibold text-ink-2">{t("evidence.native")}</h4>
+            <h4 class="mb-1 t-text font-semibold text-ink-2">{t("evidence.native")}</h4>
             <Keyed each={runs()} by={(attempt) => attempt.id}>
               {(attempt) => (
-                <Details class="border-b border-rule py-2 last:border-b-0" open={attempt().state === "running"} onOpen={() => setOpened([...opened(), attempt().id])} summary={<span class="font-normal text-ink">{t("evidence.native.run", { n: runs().indexOf(attempt()) + 1, agent: attempt().agent })}</span>}>
+                <Disclosure class="border-b border-rule py-2 last:border-b-0" open={attempt().state === "running"} onOpen={() => setOpened([...opened(), attempt().id])} summary={<span class="font-normal text-ink">{t("evidence.native.run", { n: runs().indexOf(attempt()) + 1, agent: attempt().agent })}</span>}>
                   <Show when={opened().includes(attempt().id)}><Activity attempt={attempt()} /></Show>
-                </Details>
+                </Disclosure>
               )}
             </Keyed>
           </div>
         </Show>
         <Show when={files().length > 0}>
           <div>
-            <h4 class="mb-1 t-small font-semibold text-ink-2">{t("evidence.files")}</h4>
+            <h4 class="mb-1 t-text font-semibold text-ink-2">{t("evidence.files")}</h4>
             <Outputs files={files().map((file) => ({ name: file.name, bytes: file.bytes, url: artifactUrl(file.digest) }))} />
           </div>
         </Show>
         <Show when={files().length === 0 && !patch() && props.task.attempts.some((attempt) => attempt.kind === "work" && attempt.state === "succeeded")}>
-          <p class="t-small text-ink-3">{t("evidence.nothingKept")}</p>
+          <p class="t-meta text-ink-3">{t("evidence.nothingKept")}</p>
         </Show>
         <Show when={patch()}>
-          {(artifact) => <div><h4 class="mb-2 t-small font-semibold text-ink-2">{t("evidence.diff")}</h4><ArtifactDiff digest={artifact().digest} /></div>}
+          {(artifact) => <div><h4 class="mb-2 t-text font-semibold text-ink-2">{t("evidence.diff")}</h4><ArtifactDiff digest={artifact().digest} /></div>}
         </Show>
       </div>
     </Show>

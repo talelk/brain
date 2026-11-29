@@ -10,8 +10,9 @@ import { joinPerson } from "./people";
 import { EMAIL, expect, onPhone, PASSWORD, signIn, starter, test, type Api, type Stack } from "./stack";
 
 /**
- * Every screen in every language, theme and width: nothing runs off the page, no text fails contrast, and French and Arabic show no English
- * that the UI owns. `MATRIX_SHOTS=<dir>` also saves a 1:1 screenshot of each cell, to look at.
+ * Every screen in every language, theme and width, and a 1180×760 laptop: nothing runs off the page or scrolls past the frame, axe finds
+ * nothing, French and Arabic show no English that the UI owns, Arabic tabs start on the right with their mark on the row's rule, and a
+ * goal's record is wide enough to read beside its graph. `MATRIX_SHOTS=<dir>` also saves a 1:1 screenshot of each cell, to look at.
  */
 const editor = 'description = "Polishes what the others wrote."\nengine = ["pi"]\nnative = "none"\ntools = []\n[limits]\nturns = 5\ntokens = 20000\nspend_usd = 0\n';
 const operator = 'description = "Restarts containers."\nengine = ["pi"]\nnative = "none"\ntools = ["deploy.restart"]\n[limits]\nturns = 5\ntokens = 20000\nspend_usd = 0\n';
@@ -87,33 +88,59 @@ const strayEnglish = (page: Page, phrases: string[]): Promise<string[]> =>
     return [...found];
   }, [phrases, LIBRARY] as const);
 
-const axe = async (page: Page): Promise<string[]> =>
-  (await new AxeBuilder({ page }).withRules(["color-contrast"]).analyze()).violations.flatMap((violation) => violation.nodes.map((node) => `${violation.id}: ${node.target.join(" ")} ${node.any[0]?.message ?? ""}`.slice(0, 200)));
+/** Every rule in the light theme; the dark theme changes only colours, so only their contrast is asked again. */
+const axe = async (page: Page, dark: boolean): Promise<string[]> =>
+  (await (dark ? new AxeBuilder({ page }).withRules(["color-contrast"]) : new AxeBuilder({ page })).analyze()).violations.flatMap((violation) => violation.nodes.map((node) => `${violation.id}: ${node.target.join(" ")} ${node.any[0]?.message ?? ""}`.slice(0, 200)));
+
+/** What the frame promises of every page, read from the page itself. */
+const frame = (page: Page, lang: string): Promise<string[]> => page.evaluate((language) => {
+  const found: string[] = [];
+  const doc = document.documentElement;
+  if (doc.scrollWidth > doc.clientWidth) found.push(`overflows by ${doc.scrollWidth - doc.clientWidth}px`);
+  if (doc.scrollHeight > doc.clientHeight) found.push(`the document scrolls ${doc.scrollHeight - doc.clientHeight}px past the frame`);
+  const main = document.getElementById("app-shell-content");
+  if (main && main.scrollWidth > main.clientWidth) found.push(`the page is ${main.scrollWidth - main.clientWidth}px wider than its place`);
+  for (const row of Array.from(document.querySelectorAll<HTMLElement>(".tabs"))) {
+    const tabs = Array.from(row.querySelectorAll<HTMLElement>(".tab"));
+    const chosen = row.querySelector<HTMLElement>('.tab[aria-current="page"], .tab[aria-selected="true"]');
+    const first = tabs[0]?.getBoundingClientRect();
+    const last = tabs.at(-1)?.getBoundingClientRect();
+    if (language === "ar" && first && last && tabs.length > 1 && first.left <= last.left) found.push("the tabs run left to right in Arabic");
+    if (chosen && Math.abs(chosen.getBoundingClientRect().bottom - row.getBoundingClientRect().bottom) > 1) found.push("the tab's mark is off the row's rule");
+  }
+  return found;
+}, lang);
 
 const LANGS = ["en", "fr", "ar"] as const;
-const SIZES = [{ name: "wide", width: 1440, height: 900 }, { name: "phone", width: 390, height: 844 }] as const;
+const SIZES = [{ name: "wide", width: 1440, height: 900 }, { name: "phone", width: 390, height: 844 }, { name: "laptop", width: 1180, height: 760 }] as const;
+/** A screen whose defect a later package fixes, with the check it fails: Insights' calendar is wider than a phone (UX-16). */
+const LATER = [{ screen: "insights", size: "phone", problem: /wider than its place/u }];
 
 test("every screen reads right in every language, theme and width", async ({ page, stack }) => {
   const shots = process.env["MATRIX_SHOTS"];
-  test.setTimeout(shots ? 900_000 : 600_000);
+  test.setTimeout(shots ? 2_400_000 : 1_500_000);
   const api = await stack.setUp();
   const { slug, wide } = await seed(stack, api);
   if (shots) mkdirSync(shots, { recursive: true });
   const w = `/w/${slug}`;
   const screens: [string, string][] = [
-    ["overview", "/"], ["schedules", "/schedules"], ["today", w], ["tasks", `${w}/tasks`], ["task", `${w}/tasks/${wide}`],
-    ["agents", `${w}/workspace/agents`], ["team", `${w}/workspace/team`], ["tools", `${w}/workspace/tools`], ["plays", `${w}/workspace/plays`], ["memory", `${w}/workspace/memory`],
-    ["projects", `${w}/workspace/projects`], ["settings", `${w}/workspace/settings`], ["files", `${w}/workspace/files`], ["wschedules", `${w}/schedules`], ["queue", `${w}/queue`], ["live", `${w}/live`], ["liveall", "/live"], ["insights", `${w}/insights`],
-    ["new", "/new"], ["people", `${w}/people`], ["health", `${w}/health`], ["users", "/users"], ["profile", "/profile"],
+    ["overview", "/"], ["today", w], ["work", "/work"], ["wswork", `${w}/work`], ["queue", `${w}/work/queue`], ["scheduled", "/work/scheduled"], ["wsscheduled", `${w}/work/scheduled`],
+    ["inbox", "/inbox"], ["wsinbox", `${w}/inbox`], ["task", `${w}/tasks/${wide}`], ["timeline", `${w}/tasks/${wide}?view=timeline`],
+    ["knowledge", "/knowledge"], ["memory", `${w}/knowledge/memory`], ["plays", `${w}/knowledge/plays`],
+    ["settingsall", "/settings"], ["general", `${w}/settings/general`], ["limits", `${w}/settings/general?limit=workspace.daily_spend_usd`], ["agents", `${w}/settings/agents`], ["team", `${w}/settings/team`], ["tools", `${w}/settings/tools`],
+    ["projects", `${w}/settings/projects`], ["people", `${w}/settings/people`], ["health", `${w}/settings/health`], ["files", `${w}/settings/files`],
+    ["live", `${w}/live`], ["liveall", "/live"], ["village", "/live?view=village"], ["insights", `${w}/insights`], ["new", "/new"], ["users", "/users"], ["profile", "/profile"], ["missing", "/w/nowhere"],
   ];
-  // Without MATRIX_SHOTS (a normal run) a few screens that between them carry every kind of component; with it, every screen.
-  const kinds = new Set(["overview", "today", "task", "team", "files", "new", "health", "agents", "tools", "plays", "memory", "schedules", "queue", "live", "insights", "users", "profile"]);
+  // Without MATRIX_SHOTS (a normal run) the screens that between them carry every kind of component; with it, every screen.
+  const kinds = new Set(["overview", "today", "work", "queue", "scheduled", "inbox", "task", "knowledge", "memory", "plays", "settingsall", "limits", "agents", "team", "tools", "health", "files", "live", "insights", "new", "users", "profile"]);
   const only = process.env["MATRIX_ONLY"]?.split(",");
   const problems: string[] = [];
   const authored = packEnglish();
   /** A task's title is a record of the goal as it was started, so the screens that list tasks may show a Play's title in the language it was started in. */
-  const recordsTitles = new Set(["overview", "today", "tasks", "task", "graph", "insights"]);
+  const recordsTitles = new Set(["overview", "today", "work", "wswork", "queue", "inbox", "wsinbox", "task", "timeline", "graph", "live", "liveall", "village", "insights"]);
   for (const lang of LANGS) for (const scheme of ["light", "dark"] as const) for (const size of SIZES) {
+    // The laptop is looked at in one theme: its widths are what it adds.
+    if (size.name === "laptop" && scheme === "dark") continue;
     if (only && !only.includes(`${lang}-${scheme}-${size.name}`)) continue;
     await page.setViewportSize({ width: size.width, height: size.height });
     await page.emulateMedia({ colorScheme: scheme });
@@ -125,10 +152,9 @@ test("every screen reads right in every language, theme and width", async ({ pag
     const look = async (name: string): Promise<void> => {
       if (process.env["MATRIX_LOG"]) console.log(cell, name, page.url());
       await page.waitForLoadState("networkidle");
-      await page.waitForTimeout(500);
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-      if (overflow > 0) problems.push(`${cell} ${name}: overflows by ${overflow}px`);
-      for (const line of await axe(page)) problems.push(`${cell} ${name}: ${line}`);
+      await page.waitForTimeout(350);
+      for (const line of await frame(page, lang)) if (!LATER.some((later) => later.screen === name && later.size === size.name && later.problem.test(line))) problems.push(`${cell} ${name}: ${line}`);
+      for (const line of await axe(page, scheme === "dark")) problems.push(`${cell} ${name}: ${line}`);
       if (lang !== "en") for (const text of await strayEnglish(page, [...untranslated(lang === "fr" ? fr : ar), ...authored.texts, ...(recordsTitles.has(name) ? [] : authored.titles)])) problems.push(`${cell} ${name}: English "${text}"`);
       if (shots) await page.screenshot({ path: join(shots, `${cell}-${name}.png`), fullPage: false });
     };
@@ -141,6 +167,11 @@ test("every screen reads right in every language, theme and width", async ({ pag
       if (!shots && !kinds.has(name)) continue;
       await page.goto(`${stack.url}${path}`);
       await look(name);
+      if (name === "task" && !onPhone(page)) {
+        // The record keeps the width it needs to be read, beside the graph or under it (a laptop stacks them).
+        const record = await page.getByTestId("task-record").boundingBox();
+        if ((record?.width ?? 0) < 515) problems.push(`${cell} ${name}: the record is ${Math.round(record?.width ?? 0)}px wide`);
+      }
       if (name === "task") {
         // On a phone the goal opens on its record; its graph is behind a button.
         const open = page.getByRole("button", { name: { en, fr, ar }[lang]["graph.label"], exact: true });

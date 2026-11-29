@@ -37,7 +37,7 @@ apps/governor/src/
   workspace/   folders, TOML loading, validation, skills, packs and pack import, platform workspaces,
                git commits and push, snapshots
   tasks/       tasks, Plays to tasks, orchestrator, checks, notes, queue order, triggers, checkpoints,
-               healing, superseded goals, Overview, Insights
+               healing, superseded goals, Home's overview, Insights
   attempts/    claim, offer, lease, completion, runner registry, placement, model gateway
   trust/       approvals, standing approvals, usage ledger, audit service, artifacts (CAS), secrets, retention
   tools/       Brain-run tools (task.*, memory.*, git.open-pr, message.send, workspace.fix, platform.*)
@@ -242,7 +242,8 @@ from the TypeScript types by the compiler; `tests/core/openapi.test.ts` checks r
 dispatcher lets a token call only what `TOKEN_MAY` names, all of it published and none of it a human gate, before the role check;
 `access.ts` gives it its one role in its one workspace; a request carrying a token that no longer holds is refused even beside a
 session cookie. Its audit actor is `token`, id `token:<id>`. `GET /v1/events` is server-sent events: one
-`changed` frame per workspace when anything changed (the client refetches).
+`changed` frame per workspace when anything changed (the client refetches), and a `ping` frame every 15 seconds, so
+a page tells a quiet stream from a dead one.
 `GET /v1/artifacts/:digest` streams bytes, as a download, to a signed-in person who sees a workspace the bytes belong to;
 with `?view=1` a page (sandboxed), image, PDF or video is shown.
 
@@ -309,7 +310,7 @@ produced a result never checks it.
 
 An answer is `{output}`, or `{error: {code, message, problems?}}` with the matching HTTP
 status. Besides the three workspace roles an entry is `public` (`setup.status`,
-`setup.create`, `me`, `overview`, `queue`, `insights`, `schedules.list`) or needs an instance admin (`workspace.create`, `packs.list`,
+`setup.create`, `me`, `overview`, `queue`, `insights`, `schedules.list`, `tasks.list`) or needs an instance admin (`workspace.create`, `packs.list`,
 `runner.token`, `runner.remove`, `runners.list`, `audit.verify`, and the user entries above except `invitation.accept`, `session.revoke`, `profile.set` and `user.get`, which are `public` and check the caller themselves). Every other entry takes
 `workspaceId`; a person who may not see the workspace is told it does not exist.
 `file.write` (up to 200 files, 500 removals) and `file.delete` (up to 500 paths) take several paths and make one commit; a copy or a move of files and folders in the Files tab is one such commit. A `file.write` file is text, or
@@ -429,7 +430,11 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   person, and `today.running` leaves such goals out. A sub-task of `task.get` also carries its `goal` and `waitsFor`.
   An approval carries `rootTaskId` and `goalTitle`; a note and a pull request carry the `taskId` they belong to.
   `tasks.list` takes `rootsOnly` and `search` (title or goal text, case-insensitive), both applied before `limit`, so a
-  page holds the newest matches. Its `state` filter counts a goal with a waiting sub-task as `needs_you`, not `running`. A goal started from a Play is titled by the Play and the start of its first text input
+  page holds the newest matches. With no `workspaceId` it lists every active workspace the caller sees (a token: its own),
+  reading the newest of each along `tasks_workspace_created` and summing up only the rows it answers; it checks the caller
+  itself (no session: UNAUTHENTICATED; a workspace they do not see: NOT_FOUND). Each goal it lists, and each of
+  `today.running` and `today.recent`, carries `links`, its chain: one per task of it with no sub-task, the task's state or
+  `verified` (done, and the last check of its round passed). Its `state` filter counts a goal with a waiting sub-task as `needs_you`, not `running`. A goal started from a Play is titled by the Play and the start of its first text input
   (`Fix an issue: The login page shows…`); a goal a person typed is titled by its first line.
 - **Recovery** (`recoveryOf` in `tasks/decide.ts`, the one table; docs/model.md, "Recovering from a failure"). A runner
   names why an attempt failed (`failure.cause`: `runner-lost`, `rate-limit`, `endpoint`, `setup`, `overflow`,
@@ -927,36 +932,146 @@ still runs ends that run first.
 
 ## 10. Web app (`apps/web`)
 
-SolidJS, Vite, the `@talelk/newui-*` design system, English, French and Arabic (RTL).
-Text a pack or a workspace wrote for people (`[translations.<lang>]`, `memory/<name>.<lang>.md`; docs/model.md, Translations) is shown through `human()` of `src/i18n`: the page language's text when the file has it, the English otherwise, at every place that shows an agent, tool or Play description, a Play title or input description, a pack description or a memory title (the Schedules list, the Today Play chips, the Team graph and the New workspace packs included). The forms edit the English text and write the translations back untouched, dropping only a translated input the form removed.
-The Task page says in a card when calls are unknown and being settled (`components/UnknownCalls.tsx`, "Unknown" and how
-each was settled in the Evidence), asks "Did this happen?" for a `reconcile` need with the call's inputs and the undo hint
-(`components/Reconcile.tsx`), and Health shows per notification channel what waits, the last error and the next try (`components/Deliveries.tsx`).
-The platform workspace is shown with a "Platform" badge in the sidebar and in the Overview table; the New workspace wizard offers the three kinds (ordinary, `read`, `admin`), and the Settings form the same choice, only to a platform administrator (`me.instanceAdmin`); the wizard then adds the `platform` pack. The admin workspace's Workspace screen has a Packs tab (`packs.list` and `pack.files`: each pack's working version, releases, the workspaces using each, the difference between two versions, and Release; Import from a git repository, showing what the pack may do before its release (`pack.import`); and Update all workspaces (`packs.updateAll`)), for its admins. Any workspace with `updates` shows an "Update available" badge (sidebar, Settings, Overview) and, to its admin, the difference (`pack.files`), the workspace's own copies that the new release changes, and "Update to vN", which writes the pin through `file.write`.
-First paint: the Governor serves the built files compressed (Brotli or gzip) and caches `/assets` for a year; the page's own chunk downloads beside the questions of who is signed in; a reload paints from the tab's last `me` and asks again behind it; a page that waits shows grey blocks in the shape of its content. On a wide screen a Workspace list opens with its first item selected; a phone keeps the list first (Memory opens none while proposals wait).
-Frame: `AppShell` with a left sidebar (collapsible to icons, a drawer on phones): Overview, Live, Village, Queue,
-Schedules and Insights, then the workspaces (grouped as My workspaces, Shared with me and Public workspaces, each with an
-orange count of what waits there; the open one expands to Today, Tasks, Queue, Live, Village, Schedules, Insights and
-Workspace), Health and People at the foot with the account (Profile, language, theme, sign out); an instance admin also
-sees New workspace and a This Brain group with Users.
-While a task's work is queued, offered or running, the Task page says when it was last saved (`components/SavedProgress.tsx`, from
-`attempts[].savepointAt`). A task that holds no runner says "Waiting, no runner in use" and what lets it go on
-(`components/Waiting.tsx`); a goal with limits shows each with what is used (`components/GoalLimits.tsx`, from
-`task.get.budget`); a checkpoint card (`components/Checkpoint.tsx`) says why the goal paused and, at a used-up limit,
-takes what a person adds (money only from an admin); the Timeline and the attempt table say why an attempt yielded
-(`attempts[].yield`).
+SolidJS, Vite, the `@talelk/newui-*` design system for controls and its tokens, English, French and Arabic (RTL).
+Text a pack or a workspace wrote for people (`[translations.<lang>]`, `memory/<name>.<lang>.md`; docs/model.md, Translations) is shown through `human()` of `src/i18n`: the page language's text when the file has it, the English otherwise, at every place that shows an agent, tool or Play description, a Play title or input description, a pack description or a memory title (the Scheduled list, the Play chips, the Team graph and the New workspace packs included). The forms edit the English text and write the translations back untouched, dropping only a translated input the form removed.
 
-A **Limits** panel in Settings and in each agent's form lists the limits that apply with their use, their source (agent file, pack, workspace file, default, runner or fixed) and, where a file sets it, a field to change it (`src/components/Limits.tsx` holds the list; the defaults and the retry count are `LIMIT_DEFAULTS` and `MAX_ATTEMPTS` of `contracts/src/limits.ts`, which the web app imports through `@brain/contracts/limits` so no hashing code reaches the browser). An attempt's failure may carry `limit` (`{name, value, used, agent?}`), set by the Governor when an engine reports `reason = "limit"`, when a retry count stopped it, when a round used all its agent may or all its slices, or when the daily cap, the agent's token or spend limit, or a limit of the goal explains a refusal or a timeout; for a failed task the Task page shows it with **Raise the limit**, a link to the form.
-Where a project or a tool may reach any public host a badge says so; the project and tool forms write `network` with one switch for it (`components/Trust.tsx`), the New workspace wizard takes the first project's hosts (one click for the npm registry), Settings holds the trust domain for a platform administrator, and Health's Add a runner takes the domains of the token and lists each runner's host commands.
-The top bar has the live indicator and search (Cmd-K: pages, workspaces, goals). Screens (sixteen files in
-`src/screens`): sign-in and first-run setup (`AuthLayout`); **Overview** (the home: headline numbers, needs
-you across all workspaces with the decision in place, what is running, a table of workspaces with week
-sparklines, spend and goals per day stacked by workspace, the instance's health); **Today** (goal box, Plays,
-needs you, running, recent, spend); **Tasks** (filterable, sortable table with bulk stop) and one **Task**
-page (the goal drawn as a graph of its sub-tasks, in columns by what each waits for, or as a **Timeline**, a Gantt of its attempts built by `lib/timeline.ts` (pure: time scale with zoom and pan, row and lane packing, critical path) and drawn as positioned elements, each bar a button; a graph a little wider than its pane is fitted at first, and the record in two panes); **Workspace** (tabs for agents, a
-Team graph, tools, Plays, memory, projects, settings, Files: list and form panes over the files, plus a raw editor; Files shows every file of the workspace (its folder and its packs' files, which are read only until a copy is edited) as a tree with sizes and last commits, a list or grid, multi-select with copy, move, bulk download and delete, and browse, edit, rename, delete and upload, one commit per change; Team draws the agents and
-the handoffs between them, read from the Plays' steps and the recent tasks the web app already lists, with no query of its own); **New workspace** (a wizard); **Users** (`/users`, instance admins: the people table with search and filters, Invite people with the copyable link, groups, and a detail drawer with the access matrix, sessions and sign-in log); **Profile** (`/profile`, from the account menu); **Health**;
-**Queue** (`queue`, at `/queue` and `/w/<slug>/queue`: runners as lanes with their trust domains, their slots and the attempts in them, then the waiting list in dispatch order with rank, kind, age, the plain-words reason and an estimated start, with priority, Run next, pause and stop for a member; an admin pauses and resumes a workspace's whole queue; tasks that wait for another task or for a person are listed apart under "Waiting, no runner in use" (`blocked`, wait `task` or `person`, 100 of each at most; Live counts only those that wait for a task as queued); reorders animate with a short FLIP move that `prefers-reduced-motion` turns off; it is read again on every live change; Today and the Overview show a "3 running, 5 waiting" line that links to it, and the sidebar the count waiting); **Insights** (`insights`, at `/insights` and `/w/<slug>/insights`: a 7, 30 or 90 day range; hand-built SVG with the design tokens, no chart library: calendar and weekday-by-hour heatmaps, small multiples of outcomes per day, ranked bars with sparklines, percentiles, queue wait, failure reasons with links, repeated work; every chart has its table behind it and heatmap cells are reached with the arrow keys); **Live** and **Village** (two screens over one board, `Board` in `Live.tsx`, at `/live` and `/village`, and under `/w/<slug>/` for one workspace; Live is the flow, runners, workspaces and feed, Village is the same answers as a game map, and its Ambient fills the whole screen with the village): a calm picture of the same data the Overview and the Queue already answer, with no query of its own: `overview` carries, besides its counts, `lastHour` per workspace (tasks that ended in the last hour, counted in SQL), `events` (the last 80 task events of six hours, from the audit chain: finished, failed, started, needs you, checks, approved calls) and `goalsDone` (every goal finished in the last hour, at most 50), so no busy workspace hides work and no workspace is left out. A flow across the top counts Queued, Running, Checking, Needs you, Done and Failed, the last two over the last hour, with thin ribbons whose width follows the count; on the Village screen a **village** seen from above fills the page, drawn like a role-playing game on a canvas (`components/World.tsx`; the pure simulation is `src/lib/rpg/world.ts`, the art drawn in code with smooth shapes `src/lib/rpg/art.ts`, the village canvas drawn in pixels of two screen points by default and scaled up without smoothing (an option: smooth, light, retro), no image: scenery painted once at four canvas pixels per world pixel, characters drawn live each frame so they breathe, blink, swing arms and tools and show a mood; the music `src/lib/rpg/music.ts`): a fenced lot with a cottage per workspace and a castle for a platform workspace, around a plaza with a fountain and a notice board that holds a paper (and a hooded pilgrim in line) for each waiting task; each running attempt is a hero with a class read from the agent's name (knight checks, mage plans, cleric repairs, scribe writes down, ranger watches, builder otherwise), four directions, walk and work motions, a face that blinks and shows focus, joy or sorrow, and a cape colour per attempt; an attempt that appears while the page is open walks from the board to its door along the roads (shortest path), works there with the particles of its class, and when it ends jumps with confetti or slumps and walks back; a hero that finishes while the next attempt of the same goal runs walks across the village to that hero and hands over a scroll first; agents that acted lately wander in their yard with emotes; a golden "!" hangs over a building that needs the person, a rain cloud over one whose work failed today, fireworks over one whose goal finished; day, dusk and night follow the clock (lamps and lit windows light the night), with birds by day and fireflies by night; the camera follows the action, and can be dragged, zoomed (buttons, Ctrl and the wheel, keys), sent to the whole village or by the mini map. Every word is in the page over the canvas: the signs (buttons that open a workspace's panel), names and speech bubbles with what each hero does (read from `queue`'s `doing`), the party list (a button per hero, the keyboard way in) and the panel of the selection (portrait, class, goal, time, tokens, latest actions, links). Options per viewer in local storage: time of day, weather, bubbles, names, effects, pixels, whether the camera follows the action, sound and music (both off on every visit until turned on; made by Web Audio: chiptune signals, and a quiet generated tune, major by day and minor by night, resting while the tab is hidden). The loop draws about thirty frames a second only while the village is on screen and the tab visible; under `prefers-reduced-motion` it draws still frames with everyone in place; the runners are lanes whose slots hold the attempts running now as cards (agent with a badge for the kind of work, workspace, goal, a speech bubble with what it is doing now and the trail of its last five actions, read from `queue`'s `doing` per attempt: tool and native calls named, the first words it said), elapsed time, a token sparkline the page samples between reads, a ring that fills over ten minutes) and a finished attempt leaves with its result colour; a feed of what just happened is told by those events, each kept once by its audit position as answers arrive and grouped so a hundred equal events read as one line with a count; spend today against the cap with a 14 day area; a tile per workspace with a health ring (finished against failed today) that opens into its week; a goal that finishes while the page is open rings once; what needs the person pulses slowly; **Ambient** fills the screen for a wall display. The pure shaping is `src/lib/live.ts`. Motion is CSS on `transform` and `opacity` only, at a low frame rate, and one `requestAnimationFrame` counter; all of it is paused while the tab is hidden or the element is off screen (`watch`) and replaced by static drawings under `prefers-reduced-motion`; an archived or unknown workspace says so instead of loading; the sidebar leads to `/live`); **Schedules** (every scheduled or webhook Play of the visible workspaces with its next and last run, and a form to schedule, pause or remove one; also at `/w/<slug>/schedules` for one workspace); **People and secrets** (for the workspace's admins: members, with Share (add people by email with a role, and the private or public switch), the groups that have a role, secrets, and API tokens, which a platform workspace does not have). Health and People belong to a workspace, so the sidebar leads to the open one's.
+### Design system ("calm ledger")
+
+Quiet surfaces, strong type, colour only for state. `src/index.css` defines the names over the design system's tokens, for
+light and dark (`data-theme`; dark lifts surfaces by lightness):
+
+- **Colour.** `--paper` (canvas), `--sheet` (the one raised surface), `--wash`, `--wash-2`; three inks `--ink`, `--ink-2`,
+  `--ink-3`; rules `--rule`, `--rule-2`; `--accent`, `--accent-text`, `--accent-soft` (teal: actions, and work under way);
+  `--ok*` (green: verified, nothing else); `--needs*` (orange: needs you, nothing else); `--bad*` (red: failed or
+  destructive). Waiting is grey and dashed, paused grey with a pause icon; done but unchecked is ink. Chart series
+  `--chart-1`..`8` are teals and slates, so a series never reads as a state. Two drawings keep colours of their own: the
+  Village (a game picture with its palette, `.rpg-*` and `components/World.tsx`) and a diff's added and removed lines.
+- **Type.** IBM Plex Sans with IBM Plex Sans Arabic; utilities `t-hero` 28/34, `t-title` 20/28, `t-head` 16/24, `t-read`
+  15/24, `t-text` 14/20, `t-meta` 12/16, `t-code` (code, ids and file names). The design system's own sizes are set to the
+  same scale; nothing is under 12 px (graph and timeline marks use 11). Fields are 16 px on phones; figures are tabular.
+- **Space and shape.** A 4 px grid; radius `--radius-control` 6, `--radius-card` 10, `--radius-goal` 14; borders for
+  structure, one shadow (`--float`) for floating layers. Content widths of `Page`: `reading` 760, `list` 1120, `full`.
+- **Motion.** `--quick` 120 ms for colour and state, `--enter` 200 ms for what arrives, a short FLIP move for a reordered
+  queue, a slow pulse (`.working`) only for work under way; a refresh moves nothing. `prefers-reduced-motion` stops all.
+- **Components** (`src/components/ui/`, reused by every screen): `Page` with `PageHeader` (title, one sentence, actions,
+  a way back only where the navigation does not say it); `states.tsx` (`Loading`, a skeleton only after 150 ms; `Ready`,
+  which keeps the last answer; `Empty`, one per page: icon, one sentence, one action; `Failure`, the plain sentence,
+  Try again, and the code and the server's words under Details, `lib/errors.ts`); the offline banner of the shell;
+  `StateWord` (always icon and word), `NeedsMark`, `NeedsCount`; `ChainProgress`, one link per step, filled green only
+  when verified (`lib/progress.ts`); `Disclosure`, the "Details" a browser remembers by its `id`; `Tabs` and `LinkTabs`
+  (the page's direction, the chosen one's mark on the row's rule); `toast.ts` (`done`, said once when something was
+  done, beside the item moving to its new state). `components/Decision.tsx` is the one control that answers what a task
+  waits for (plan, approval, question, check, sign-off, candidates, failed sub-task, checkpoint, "Did this happen?"),
+  with the whole record on the Task page and in place for an approval or a question in the Inbox.
+
+### Frame
+
+`components/Shell.tsx`: from 768 px a sidebar (the brand, the workspace switcher, the five destinations, the account;
+icons alone below 1024 px or when folded), on a phone a bar of the five at the foot with the switcher and the account in
+the top bar; one scroller for the page (`#app-shell-content`, positioned, so hidden text never lengthens the document).
+Both draw `DESTINATIONS` of `lib/destinations.ts` (counted by `scripts/complexity.mjs` as `primaryDestinations`), which
+also says which destination an address belongs to and where choosing another workspace goes. The switcher groups the
+workspaces (My workspaces, Shared with me, Public workspaces) with the Platform and "Update available" marks and what
+waits in each, and offers New workspace to an instance admin. The top bar says whether the page is current
+(`data/live.ts`, `lib/link.ts`: live while the stream is heard, reconnecting when it is closed or silent for 40 seconds,
+offline when the browser says so or a request did not arrive) and opens search; offline, a banner says so, submit
+buttons are disabled and the goal box keeps its words per workspace (`lib/draft.ts`). Search (`components/Palette.tsx`,
+Cmd-K) is a combobox of actions (New goal, Open inbox), pages, the open workspace's sections and workspaces, matched by
+`lib/commands.ts`, and goals found by the server (`tasks.list` with `search`, every workspace).
+
+Routes: `/`, `/work/:tab?`, `/inbox`, `/knowledge`, `/settings`, `/live`, `/insights`, `/new`, `/users`, `/profile`, and
+under `/w/:slug`: `/`, `/work/:tab?`, `/inbox`, `/knowledge/:tab?/*name`, `/settings/:tab?/*name`, `/live`, `/insights`,
+`/tasks/:taskId`. Any other address opens Home. First paint: the Governor serves the built files compressed (Brotli or
+gzip) and caches `/assets` for a year; the page's own chunk downloads beside the questions of who is signed in; a reload
+paints from the tab's last `me` and asks again behind it; a page that waits shows grey blocks in the shape of its content.
+
+### Screens
+
+Fourteen files in `src/screens`:
+
+- **SignIn**: sign-in and first-run setup (`AuthLayout`).
+- **Overview** (Home across workspaces): the "needs you" banner to the Inbox, the queue line, headline numbers, what is
+  running, a table of workspaces with week sparklines, spend and goals per day by workspace, the instance's health.
+- **Today** (Home of a workspace): goal box and Plays, first-run steps, the banner, running and recent goals, spend.
+- **Work** (`components/work/`): one header (Live, Insights, New goal), tabs Goals, Queue and Scheduled, one search field
+  and the switcher's workspace. **Goals** (`Goals.tsx`): state chips, rows of state, title and need, chain, start and
+  cost, several stopped at once. **Queue** (`QueueTab.tsx`): paused queues (grey, with Resume), the waiting list in
+  dispatch order with rank, kind, age, the plain-words reason and an estimated start, with priority, Run next, pause and
+  stop for a member; the tasks that wait for another task or a person apart under "Waiting, no runner in use"
+  (`blocked`, 100 of each at most); then the runners, closed behind one line, with trust domains, slots and the attempts
+  in them; reorders move with FLIP; an admin pauses a workspace's queue. **Scheduled** (`Scheduled.tsx`): every scheduled
+  or webhook Play in words (`lib/schedule.ts`: presets, every n minutes or hours, days and times; the cron expression
+  only in the editor and under Details), next and last run, what it does under Details, and the form to schedule, pause
+  or remove one.
+- **Inbox**: the needs list, across workspaces (`overview.needsYou`) or of one (`today`), each row opening its
+  `Decision` in place.
+- **Workspace** (Knowledge and Settings of one workspace; across all, workspace cards, and for an instance admin the
+  people of this Brain, New workspace and the health strip): tabs Memory, Plays and, for the admin workspace's admins,
+  Packs (`packs.list` and `pack.files`: each pack's working version, releases, the workspaces using each, the difference
+  between two versions, Release; Import from a git repository, showing what the pack may do before its release
+  (`pack.import`); Update all workspaces (`packs.updateAll`)); and General, Agents, Team, Tools, Projects, People and
+  secrets (**People**), **Health** and Files. Agents, tools, Plays and memory are list and form panes over the files, plus
+  a raw editor; on a wide screen a list opens with its first item selected (Memory opens none while proposals wait).
+  Files shows every file of the workspace (its folder and its packs' files, read only until a copy is edited) as a tree
+  with sizes and last commits, a list or grid, multi-select with copy, move, bulk download and delete, and browse, edit,
+  rename, delete and upload, one commit per change. Team draws the agents and the handoffs between them, read from the
+  Plays' steps and the recent tasks the web app already lists, with no query of its own. A workspace with `updates` shows
+  "Update available" and, to its admin, the difference, the workspace's own copies the new release changes, and "Update
+  to vN", which writes the pin through `file.write`. The settings form offers the platform kinds only to a platform
+  administrator, as does the New workspace wizard (which then adds the `platform` pack).
+- **Health** (a Settings tab): runners with their trust domains and host commands, models, per notification channel what
+  waits, the last error and the next try (`components/Deliveries.tsx`), the audit record and its check, backups.
+- **People** (a Settings tab, for the workspace's admins): members with Share (add by email with a role, and the private
+  or public switch), the groups with a role, secrets, and API tokens (which a platform workspace does not have).
+- **Task**: the goal drawn as a graph of its sub-tasks, in columns by what each waits for, or as a **Timeline**, a Gantt
+  of its attempts built by `lib/timeline.ts` (pure: time scale with zoom and pan, row and lane packing, critical path),
+  and the record of the selected task. Graph and record sit side by side only where the record keeps 520 px (a wide
+  screen); a narrower page stacks them and a phone shows one at a time.
+- **Insights** (`/insights`, `/w/<slug>/insights`, a view of Work): 7, 30 or 90 days; hand-built SVG with the design
+  tokens, no chart library: calendar and weekday-by-hour heatmaps, small multiples of outcomes per day, ranked bars with
+  sparklines, percentiles, queue wait, failure reasons with links, repeated work; every chart has its table and heatmap
+  cells are reached with the arrow keys.
+- **Live** (`/live`, a view of Work, with the Village at `?view=village`): a calm picture of the data the Overview and the
+  Queue already answer, with no query of its own (`overview` carries, besides its counts, `lastHour` per workspace,
+  `events`, the last 80 task events of six hours, and `goalsDone`). A flow counts Queued, Running, Checking, Needs you,
+  Done and Failed with ribbons whose width follows the count; runners are lanes whose slots hold the attempts running now
+  (agent, workspace, goal, what it is doing now and its last five actions, elapsed time, a token sparkline, a ring that
+  fills over ten minutes), a finished one leaving with its result's colour; a feed of what just happened, each event once
+  and equal ones grouped; spend today against the cap; a tile per workspace; a goal finishing while the page is open
+  rings once. The **Village** is the same answers as a game map drawn on a canvas (`components/World.tsx`; the pure
+  simulation `src/lib/rpg/world.ts`, the art drawn in code `src/lib/rpg/art.ts`, the music `src/lib/rpg/music.ts`): a
+  cottage per workspace and a castle for a platform one around a plaza with a notice board holding a paper for each
+  waiting task; each running attempt a hero whose class is read from the agent's name, walking, working, celebrating or
+  slumping, handing a scroll to the next hero of its goal; a golden "!" over a building that needs the person, a rain
+  cloud over a failed day, fireworks over a finished goal; day and night by the clock. Every word is in the page over the
+  canvas, the party list is the keyboard way in, the options are kept per viewer, sound and music are off on every visit,
+  and the loop draws about thirty frames a second only while visible. **Ambient** fills the screen with either for a wall
+  display. The pure shaping is `src/lib/live.ts`; motion is CSS on `transform` and `opacity` only, paused while hidden or
+  off screen and replaced by still drawings under `prefers-reduced-motion`.
+- **NewWorkspace** (a wizard), **Users** (`/users`, instance admins: the people table with search and filters, Invite
+  people with the copyable link, groups, and a detail drawer with the access matrix, sessions and sign-in log) and
+  **Profile** (`/profile`, from the account menu).
+
+Wave 1's pieces: while a task's work is queued, offered or running, the Task page says when it was last saved
+(`components/SavedProgress.tsx`, from `attempts[].savepointAt`); a task that holds no runner says "Waiting, no runner in
+use" and what lets it go on (`components/Waiting.tsx`); a goal with limits shows each with what is used
+(`components/GoalLimits.tsx`, from `task.get.budget`); unknown calls being settled are said in a card
+(`components/UnknownCalls.tsx`, "Unknown" and how each was settled in the Evidence); a checkpoint
+(`components/Checkpoint.tsx`) says why the goal paused and, at a used-up limit, takes what a person adds (money only from
+an admin), and "Did this happen?" (`components/Reconcile.tsx`) shows the call's inputs and the undo hint; the Timeline and
+the attempt table say why an attempt yielded (`attempts[].yield`).
+
+**Limits** (`components/Limits.tsx`), under Settings, General and under each agent's form, are closed behind "Limits:
+defaults" (or how many are set) unless a link names one (`?limit=`); each says its value, what is used, where it is set
+and, where a file sets it, takes a new one (the defaults and the retry count are `LIMIT_DEFAULTS` and `MAX_ATTEMPTS` of
+`contracts/src/limits.ts`, which the web app imports through `@brain/contracts/limits` so no hashing code reaches the
+browser). An attempt's failure may carry `limit` (`{name, value, used, agent?}`), set by the Governor when an engine
+reports `reason = "limit"`, when a retry count stopped it, when a round used all its agent may or all its slices, or when
+the daily cap, the agent's token or spend limit, or a limit of the goal explains a refusal or a timeout; for a failed task
+the Task page shows it with **Raise the limit**, a link to the form. Where a project or a tool may reach any public host a
+badge says so; the project and tool forms write `network` with one switch for it (`components/Trust.tsx`), the New
+workspace wizard takes the first project's hosts (one click for the npm registry), General holds the trust domain for a
+platform administrator, and Health's Add a runner takes the domains of the token and lists each runner's host commands.
 
 ## 11. Tests
 
@@ -1019,14 +1134,20 @@ the handoffs between them, read from the Plays' steps and the recent tasks the w
   and the real runner on the fixture engine, in the test process (`stack.ts`). It acts as a first-time user: setup link to
   a checked result with its cost; a typed goal, its plan changed and confirmed; an approval approved and one rejected with
   a reason; an agent's prompt edited (pack file to workspace file) and a broken file refused on its line; a workspace made
-  from a pack with its first goal; Files (browse, edit and save a document, a broken `brain.toml` refused, upload with an overwrite confirmation and a size refusal, download, delete; a pack's file listed and a copy edited; selection by box, range and key, copy, move, bulk download and delete, and a dropped file; axe light and dark at 390; Arabic); Schedules (the list, the form with its live check and preview, pause and remove); users (invite, accept, sign in, deactivate); sharing (adding a person by email, the private and public switch, the invited person's grouped sidebar and a public workspace read only); the Overview across several workspaces (needs-you list, a call decided in place, a jump into a task); the Live screen (the runner lane and its slots, the numbers of the flow, a need that pulses, axe in light, dark and reduced motion); axe on Today and Task (light and dark) and an Arabic right-to-left check; a goal's graph and Team; a failed goal healed; the Timeline and Insights; the Queue; saved files shown by type; a pack released and a workspace updated; a superseded goal; every screen in every language, theme and width. It is not
+  from a pack with its first goal; Files (browse, edit and save a document, a broken `brain.toml` refused, upload with an overwrite confirmation and a size refusal, download, delete; a pack's file listed and a copy edited; selection by box, range and key, copy, move, bulk download and delete, and a dropped file; axe light and dark at 390; Arabic); Work's Scheduled tab (the list in words, the form with its live check and preview, pause and remove); users (invite, accept, sign in, deactivate); sharing (adding a person by email, the private and public switch, the invited person's grouped switcher and a public workspace read only); Home and the Inbox across several workspaces (the five destinations, a call decided in the Inbox, a jump into a task, global goals and search); the Live view (the runner lane and its slots, the numbers of the flow, a need that pulses, the Village toggle, axe in light, dark and reduced motion); axe on Home and Task (light and dark) and an Arabic right-to-left check; a goal's graph and Team; a failed goal healed; the Timeline and Insights; the Queue tab; saved files shown by type; a pack released and a workspace updated; a superseded goal; every screen in every language, theme and width, 1180×760 included (no sideways or document scroll, no axe violation (contrast in dark), French and Arabic with no English of the interface, Arabic tabs on the right, the record of a task at least 520 px wide or full width). It is not
   part of `pnpm verify`.
 
 - `tests/unit/mcp.test.ts`: the MCP server against a stub Brain (the tool list and read-only mode with no human gate offered, the request each tool sends, sign-in again when the session ends, a refusal reported with its problems).
+- `tests/unit/shell.test.ts`: the pure helpers of the web app's frame and design system: the live, reconnecting and
+  offline states and the silent stream; the destination of an address and where another workspace goes; a refusal's plain
+  sentence apart from its code and the server's words; a chain's counts; search's matching; schedules said in words.
+- `tests/core/work-lists.test.ts`: `tasks.list` across workspaces (a person sees only theirs and public ones, one they do not
+  see is not found, a token only its own, no session refused), newest first, along its index, and each goal's chain with
+  `verified` only for a passed check.
 
 `pnpm verify` = lint (ESLint, Biome and knip), typecheck, unit, runner (which runs every pack tool's `test.sh`), core and e2e tests, and `scripts/complexity.mjs`,
-which fails when tables, commands plus queries, glossary terms, step fields or screens exceed the
-budget written in `docs/complexity.json`.
+which fails when tables, commands plus queries, glossary terms, step fields, screens or primary destinations (the
+entries of `DESTINATIONS`) exceed the budget written in `docs/complexity.json`.
 
 ## 12. MCP server (`apps/mcp`)
 

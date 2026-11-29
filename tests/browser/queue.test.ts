@@ -19,7 +19,13 @@ test("the queue shows the runner's slots, the waiting tasks in order with the re
   await openWorkspace(page, "Starter");
   await expect(page.getByTestId("queue-chip")).toContainText("3 waiting");
   await page.getByTestId("queue-chip").click();
-  await expect(page.getByRole("heading", { level: 1, name: "Queue" })).toBeVisible();
+  // The queue is a tab of Work, with the count of what waits beside it.
+  await expect(page.getByRole("heading", { level: 1, name: "Work" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Parts of Work" }).getByRole("link", { name: /^Queue/u })).toHaveAttribute("aria-current", "page");
+  // The runners are one line until opened.
+  await expect(page.getByText("1 runner online · 0 of 2 slots busy")).toBeVisible();
+  await expect(page.getByText("0 of 2 slots in use")).toBeHidden();
+  await page.getByText("1 runner online · 0 of 2 slots busy").click();
   await expect(page.getByText("0 of 2 slots in use")).toBeVisible();
   const rows = page.getByTestId("queue-row");
   await expect(rows).toHaveCount(3);
@@ -33,6 +39,12 @@ test("the queue shows the runner's slots, the waiting tasks in order with the re
 
   await rows.nth(1).getByRole("button", { name: "Pause" }).click();
   await expect(rows.last()).toContainText("Paused: it does not start until it is resumed.");
+  await expect(rows.last().getByText("Paused", { exact: true })).toBeVisible();
+  // The one search field of Work narrows the waiting list.
+  await page.getByRole("searchbox", { name: "Search waiting tasks" }).fill("second");
+  await expect(rows).toHaveCount(1);
+  await page.getByRole("searchbox", { name: "Search waiting tasks" }).fill("");
+  await expect(rows).toHaveCount(3);
 
   const serious = (await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze()).violations.filter((violation) => violation.impact === "serious" || violation.impact === "critical");
   expect(serious.map((violation) => violation.id)).toEqual([]);

@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, For, Match, on, Show, Switch, type JSX } from "solid-js";
 import { A, useNavigate, useSearchParams } from "@solidjs/router";
 import { Badge, Button, Checkbox, TextInput } from "@talelk/newui-atoms";
-import { Breadcrumbs, Dialog, EmptyState, FileCard, Select, ToggleGroup, toast, Tree } from "@talelk/newui-molecules";
+import { Breadcrumbs, Dialog, FileCard, Select, ToggleGroup, toast, Tree } from "@talelk/newui-molecules";
 import { PaneLayout } from "@talelk/newui-templates";
 import type { FileEntry } from "@brain/contracts";
 import { ApiFailure, command, useAction, useQuery } from "../data/api";
@@ -14,7 +14,9 @@ import { downloadZip } from "../lib/zip";
 import { CodeEditor } from "./CodeEditor";
 import { Preview } from "./Preview";
 import { Markdown } from "./Markdown";
-import { ConfirmButton, Failure, Icon } from "./bits";
+import { ConfirmButton } from "./bits";
+import { Failure, Empty } from "./ui/states";
+import { Icon } from "./ui/Icon";
 import { DeleteDialog, downloadAll, TransferDialog } from "./FileOps";
 
 /** The Files tab of Workspace: the whole folder as a tree, a viewer and editor for one file, and uploads. Every change is one commit through `file.write`. */
@@ -77,18 +79,18 @@ function FileView(props: { path: string; isNew: boolean; readOnly: boolean; open
   const elsewhere = (): readonly { path: string; message: string }[] => (save.error()?.problems ?? []).filter((problem) => problem.path !== props.path);
 
   return (
-    <div class="rounded-card border border-outline-gray-1 bg-surface-elevation-1 p-5 sm:p-6">
+    <div class="rounded-card border border-rule bg-sheet p-5 sm:p-6">
       <header class="mb-5 flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
         <div class="min-w-0">
           <h2 class="t-title break-all text-ink code-ltr" dir="ltr">{props.path}</h2>
-          <p class="mt-1 t-small text-ink-2">
+          <p class="mt-1 t-text text-ink-2">
             <Show when={!props.isNew && file.data()} fallback={props.isNew ? t("workspace.source.new") : ""}>
               {(data) => <>{bytes(data().bytes)}<Show when={data().lastCommit}>{(last) => <> · {t("files.lastCommit", { message: last().message, when: ago(last().atMs) })}</>}</Show></>}
             </Show>
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <Show when={!props.isNew}><a class="link inline-flex items-center gap-1.5 t-small font-medium" href={downloadUrl(place.id(), props.path)} download=""><Icon name="lucide-download" />{t("files.download")}</a></Show>
+          <Show when={!props.isNew}><a class="link inline-flex items-center gap-1.5 t-text font-medium" href={downloadUrl(place.id(), props.path)} download=""><Icon name="lucide-download" />{t("files.download")}</a></Show>
           <Show when={!props.readOnly && pack() !== undefined && !binary()}>
             <Button variant="solid" theme="blue" size="md" iconLeft="lucide-copy" loading={copy.busy()} onClick={() => void copy.run()}>{t("files.copyOver")}</Button>
           </Show>
@@ -106,27 +108,27 @@ function FileView(props: { path: string; isNew: boolean; readOnly: boolean; open
         </form>
         <Failure error={rename.error()} class="mb-4" />
       </Show>
-      <Show when={isConfiguration(props.path)}><p class="mb-5 rounded-control bg-surface-gray-2 px-4 py-3 t-small text-ink-2">{t("files.warn.config")}</p></Show>
+      <Show when={isConfiguration(props.path)}><p class="mb-5 rounded-control bg-wash px-4 py-3 t-text text-ink-2">{t("files.warn.config")}</p></Show>
       <Failure error={copy.error()} class="mb-4" />
-      <Show when={result()}><p class="mb-5 flex flex-wrap items-center gap-2 rounded-control bg-surface-gray-2 px-4 py-3 t-small text-ink-2"><Badge theme="violet" size="md" label={t("files.fromTask")} />{t("files.result.note")}</p></Show>
-      <Show when={pack()}>{(source) => <p class="mb-5 flex flex-wrap items-center gap-2 rounded-control bg-surface-gray-2 px-4 py-3 t-small text-ink-2"><Badge theme="violet" size="md" label={t("files.fromPack", { pack: source() })} />{t("files.pack.note")}</p>}</Show>
-      <Show when={file.data()?.replaces}>{(source) => <p class="mb-5 rounded-control bg-surface-gray-2 px-4 py-3 t-small text-ink-2">{t("files.replaces", { pack: source() })}</p>}</Show>
-      <Show when={props.readOnly}><p class="mb-5 rounded-control bg-surface-gray-2 px-4 py-3 t-small text-ink-2">{t("files.readOnly")}</p></Show>
+      <Show when={result()}><p class="mb-5 flex flex-wrap items-center gap-2 rounded-control bg-wash px-4 py-3 t-text text-ink-2"><Badge theme="blue" size="md" label={t("files.fromTask")} />{t("files.result.note")}</p></Show>
+      <Show when={pack()}>{(source) => <p class="mb-5 flex flex-wrap items-center gap-2 rounded-control bg-wash px-4 py-3 t-text text-ink-2"><Badge theme="blue" size="md" label={t("files.fromPack", { pack: source() })} />{t("files.pack.note")}</p>}</Show>
+      <Show when={file.data()?.replaces}>{(source) => <p class="mb-5 rounded-control bg-wash px-4 py-3 t-text text-ink-2">{t("files.replaces", { pack: source() })}</p>}</Show>
+      <Show when={props.readOnly}><p class="mb-5 rounded-control bg-wash px-4 py-3 t-text text-ink-2">{t("files.readOnly")}</p></Show>
       <Show when={props.isNew || file.data()} fallback={<Failure error={file.error()} />}>
         <Switch>
           <Match when={result() && previewOf(props.path) !== "file"}><Preview name={props.path} url={downloadUrl(place.id(), props.path)} /></Match>
           <Match when={binary()}>
             <Show when={isImage(props.path)}>
-              <img class="mb-4 max-h-96 max-w-full rounded-xl border border-rule bg-paper object-contain" src={downloadUrl(place.id(), props.path)} alt={props.path} />
+              <img class="mb-4 max-h-96 max-w-full rounded-card border border-rule bg-paper object-contain" src={downloadUrl(place.id(), props.path)} alt={props.path} />
             </Show>
-            <p class="t-small text-ink-2">{t("files.binary")}</p>
+            <p class="t-text text-ink-2">{t("files.binary")}</p>
           </Match>
-          <Match when={!props.isNew && size() > MAX_EDITED}><p class="t-small text-ink-2">{t("files.tooLarge", { limit: "512 KB" })}</p></Match>
+          <Match when={!props.isNew && size() > MAX_EDITED}><p class="t-text text-ink-2">{t("files.tooLarge", { limit: "512 KB" })}</p></Match>
           <Match when={editable()}>
             <div class={isMarkdown(props.path) ? "grid gap-4 xl:grid-cols-2" : ""}>
               <CodeEditor label={props.path} value={text() ?? ""} onChange={setDraft} problems={mine()} rows={16} />
               <Show when={isMarkdown(props.path)}>
-                <div class="min-w-0 rounded-xl border border-rule-2 bg-sheet p-5"><p class="mb-3 t-small font-medium text-ink-2">{t("editor.preview")}</p><Markdown file text={text() ?? ""} /></div>
+                <div class="min-w-0 rounded-card border border-rule-2 bg-sheet p-5"><p class="mb-3 t-text font-medium text-ink-2">{t("editor.preview")}</p><Markdown file text={text() ?? ""} /></div>
               </Show>
             </div>
             <div class="mt-6 flex flex-col gap-3 border-t border-rule pt-5">
@@ -137,10 +139,10 @@ function FileView(props: { path: string; isNew: boolean; readOnly: boolean; open
           </Match>
           <Match when={true}>
             <Show when={isMarkdown(props.path)}>
-              <button type="button" class="link mb-3 t-small" aria-pressed={source()} onClick={() => setSource(!source())}>{source() ? t("files.rendered") : t("files.source")}</button>
+              <button type="button" class="link mb-3 t-text" aria-pressed={source()} onClick={() => setSource(!source())}>{source() ? t("files.rendered") : t("files.source")}</button>
             </Show>
-            <Show when={isMarkdown(props.path) && !source()} fallback={<pre class="t-code code-ltr max-h-[32rem] overflow-auto rounded-xl bg-lilac px-4 py-3 text-ink" tabindex="0">{text()}</pre>}>
-              <div class="rounded-xl border border-rule-2 bg-sheet p-5"><Markdown file text={text() ?? ""} /></div>
+            <Show when={isMarkdown(props.path) && !source()} fallback={<pre class="t-code code-ltr max-h-[32rem] overflow-auto rounded-card bg-wash px-4 py-3 text-ink" tabindex="0">{text()}</pre>}>
+              <div class="rounded-card border border-rule-2 bg-sheet p-5"><Markdown file text={text() ?? ""} /></div>
             </Show>
           </Match>
         </Switch>
@@ -159,7 +161,7 @@ type SortKey = "name" | "size" | "modified";
 function Origin(props: { row: Row }): JSX.Element {
   return (
     <>
-      <Show when={props.row.source !== "workspace"}><Badge theme="violet" size="md" label={props.row.source === "results" ? t("files.fromTask") : t("files.fromPack", { pack: props.row.source })} /></Show>
+      <Show when={props.row.source !== "workspace"}><Badge theme="blue" size="md" label={props.row.source === "results" ? t("files.fromTask") : t("files.fromPack", { pack: props.row.source })} /></Show>
       <Show when={props.row.replaces}>{(pack) => <Badge theme="gray" size="md" label={t("files.replacesBadge", { pack: pack() })} />}</Show>
     </>
   );
@@ -192,7 +194,7 @@ export function FilesTab(props: { files: readonly FileEntry[]; readOnly: boolean
   const isNew = (): boolean => search.new !== undefined && !present().has(selected());
   const href = (path?: string, fresh = false, inFolder = folder()): string => {
     const query = [path ? `path=${encodeURIComponent(path)}${fresh ? "&new=1" : ""}` : "", !path && inFolder ? `folder=${encodeURIComponent(inFolder)}` : ""].filter(Boolean).join("&");
-    return `${place.to("/workspace/files")}${query ? `?${query}` : ""}`;
+    return `${place.to("/settings/files")}${query ? `?${query}` : ""}`;
   };
   const open = (path: string | undefined, fresh = false): void => navigate(href(path, fresh));
   const go = (to: string): void => { setSelection(new Set<string>()); navigate(href(undefined, false, to)); };
@@ -303,7 +305,7 @@ export function FilesTab(props: { files: readonly FileEntry[]; readOnly: boolean
   const listing = (): JSX.Element => (
     <div class="min-w-0">
       <Show when={rows().length > 0} fallback={
-        <EmptyState bordered size="sm" icon={filter() ? "lucide-search-x" : "lucide-folder-open"} title={filter() ? t("files.noMatch") : t("files.folder.empty")} description={filter() ? undefined : props.readOnly ? t("files.empty.viewer") : t("files.folder.empty.text")} />
+        <Empty bordered icon={filter() ? "lucide-search-x" : "lucide-folder-open"} title={filter() ? t("files.noMatch") : t("files.folder.empty")} description={filter() ? undefined : props.readOnly ? t("files.empty.viewer") : t("files.folder.empty.text")} />
       }>
         <Show when={!grid()} fallback={
           <ul class="grid gap-2 sm:grid-cols-2 xl:grid-cols-3" aria-label={t("files.list")}>
@@ -315,10 +317,10 @@ export function FilesTab(props: { files: readonly FileEntry[]; readOnly: boolean
             )}</For>
           </ul>
         }>
-          <div class="overflow-x-auto rounded-card border border-outline-gray-1">
-            <table class="w-full min-w-0 border-collapse text-start t-small">
+          <div class="overflow-x-auto rounded-card border border-rule">
+            <table class="w-full min-w-0 border-collapse text-start t-text">
               <caption class="sr-only">{t("files.list")}</caption>
-              <thead class="bg-surface-gray-2 text-ink-2">
+              <thead class="bg-wash text-ink-2">
                 <tr>
                   <th scope="col" class="w-10 px-3 py-2 text-start"><Checkbox size="md" aria-label={t("files.selectAll")} checked={allSelected()} indeterminate={selection().size > 0 && !allSelected()} onCheckedChange={toggleAll} /></th>
                   <th scope="col" class="px-2 py-2 text-start font-medium">{t("files.col.name")}</th>
@@ -328,19 +330,19 @@ export function FilesTab(props: { files: readonly FileEntry[]; readOnly: boolean
               </thead>
               <tbody>
                 <For each={rows()}>{(row) => (
-                  <tr class="border-t border-outline-gray-1 hover:bg-surface-gray-2 aria-selected:bg-surface-blue-2" aria-selected={selection().has(row.path)}
+                  <tr class="border-t border-rule hover:bg-wash aria-selected:bg-surface-blue-2" aria-selected={selection().has(row.path)}
                     onClick={(event) => { if (event.target === event.currentTarget || (event.target as HTMLElement).tagName === "TD") { if (event.metaKey || event.ctrlKey || event.shiftKey) pick(row.path, event); } }}>
                     <td class="w-10 px-3 py-2">{check(row)}</td>
                     <td class="min-w-0 px-2 py-2">
                       {rowLink(row, <>
                         <Icon name={iconOf(row)} class="size-4 text-ink-3" />
                         <span class="min-w-0 flex-1"><span class={`block truncate t-text ${row.kind === "folder" ? "font-semibold" : ""} text-ink code-ltr`} dir="ltr">{row.name}</span>
-                        <span class="block truncate t-small text-ink-2 sm:hidden">{meta(row)}</span></span>
+                        <span class="block truncate t-text text-ink-2 sm:hidden">{meta(row)}</span></span>
                       </>)}
                       <span class="mt-1 flex flex-wrap gap-1 empty:hidden"><Origin row={row} /></span>
                     </td>
-                    <td class="whitespace-nowrap px-2 py-2 text-end tabular-nums text-ink-2 max-sm:hidden" dir="ltr">{bytes(row.bytes)}<Show when={row.kind === "folder"}><span class="block t-small">{tn("files.items", row.count)}</span></Show></td>
-                    <td class="px-2 py-2 text-ink-2 max-md:hidden"><Show when={row.lastCommit} fallback="—">{(last) => <span class="block max-w-64 truncate" title={last().message}>{last().message}<span class="block t-small">{ago(last().atMs)}</span></span>}</Show></td>
+                    <td class="whitespace-nowrap px-2 py-2 text-end tabular-nums text-ink-2 max-sm:hidden" dir="ltr">{bytes(row.bytes)}<Show when={row.kind === "folder"}><span class="block t-text">{tn("files.items", row.count)}</span></Show></td>
+                    <td class="px-2 py-2 text-ink-2 max-md:hidden"><Show when={row.lastCommit} fallback="—">{(last) => <span class="block max-w-64 truncate" title={last().message}>{last().message}<span class="block t-text">{ago(last().atMs)}</span></span>}</Show></td>
                   </tr>
                 )}</For>
               </tbody>
@@ -353,8 +355,8 @@ export function FilesTab(props: { files: readonly FileEntry[]; readOnly: boolean
 
   const tree = (): JSX.Element => (
     <nav aria-label={t("files.tree")} class="min-w-0">
-      <button type="button" aria-current={folder() === "" ? "page" : undefined} class="mb-1 flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-start t-text hover:bg-surface-gray-2 aria-[current=page]:bg-surface-gray-3 focus-visible:focus-ring" onClick={() => go("")}>
-        <Icon name="lucide-folder-tree" class="size-4 text-ink-3" /><span class="min-w-0 flex-1 truncate">{t("files.allFiles")}</span><span class="t-small text-ink-2">{props.files.filter((file) => !file.path.endsWith(".gitkeep")).length}</span>
+      <button type="button" aria-current={folder() === "" ? "page" : undefined} class="mb-1 flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-start t-text hover:bg-wash aria-[current=page]:bg-wash-2 focus-visible:focus-ring" onClick={() => go("")}>
+        <Icon name="lucide-folder-tree" class="size-4 text-ink-3" /><span class="min-w-0 flex-1 truncate">{t("files.allFiles")}</span><span class="t-text text-ink-2">{props.files.filter((file) => !file.path.endsWith(".gitkeep")).length}</span>
       </button>
       <Tree.Root items={foldersOf(props.files)} selectedValue={folder() ? [folder()] : []} onSelectionChange={(value) => { if (value[0] !== undefined && value[0] !== folder()) { setFilter(""); go(value[0]); } }} expandedValue={expanded()} onExpandedChange={setExpanded}>
         <Tree.Label class="sr-only">{t("files.tree")}</Tree.Label>
@@ -380,9 +382,9 @@ export function FilesTab(props: { files: readonly FileEntry[]; readOnly: boolean
         </Show>
       </div>
       <Show when={!props.readOnly}>
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-control bg-surface-gray-2 px-3 py-2">
-          <label class="flex max-w-full flex-wrap items-center gap-2 t-small font-medium text-ink"><span>{t("files.upload.to")}</span><TextInput size="sm" class="t-code w-48 max-w-full" aria-label={t("files.upload.to")} value={target()} onInput={(event) => setTarget(event.currentTarget.value)} /></label>
-          <p class="t-small text-ink-2">{t("files.upload.limits", { file: mb(MAX_FILE), total: mb(MAX_UPLOAD) })}</p>
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-control bg-wash px-3 py-2">
+          <label class="flex max-w-full flex-wrap items-center gap-2 t-text font-medium text-ink"><span>{t("files.upload.to")}</span><TextInput size="sm" class="t-code w-48 max-w-full" aria-label={t("files.upload.to")} value={target()} onInput={(event) => setTarget(event.currentTarget.value)} /></label>
+          <p class="t-text text-ink-2">{t("files.upload.limits", { file: mb(MAX_FILE), total: mb(MAX_UPLOAD) })}</p>
         </div>
         <Show when={naming() !== undefined}>
           <form class="flex items-end gap-2" onSubmit={(event) => { event.preventDefault(); create(); }}>
@@ -391,7 +393,7 @@ export function FilesTab(props: { files: readonly FileEntry[]; readOnly: boolean
           </form>
         </Show>
         <Show when={problems().length > 0}>
-          <div class="rounded-xl bg-bad-soft px-4 py-3 t-small text-bad" role="alert"><ul class="flex flex-col gap-1"><For each={problems()}>{(problem) => <li>{problem}</li>}</For></ul></div>
+          <div class="rounded-card bg-bad-soft px-4 py-3 t-text text-bad" role="alert"><ul class="flex flex-col gap-1"><For each={problems()}>{(problem) => <li>{problem}</li>}</For></ul></div>
         </Show>
         <Failure error={write.error()} />
       </Show>
@@ -400,11 +402,11 @@ export function FilesTab(props: { files: readonly FileEntry[]; readOnly: boolean
 
   const bar = (): JSX.Element => (
     <Show when={selection().size > 0}>
-      <section aria-label={t("files.selection")} class="sticky bottom-3 z-10 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-card border border-outline-gray-2 bg-surface-elevation-1 p-2 shadow-sm">
+      <section aria-label={t("files.selection")} class="sticky bottom-3 z-10 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-card border border-rule-2 bg-sheet p-2 shadow-sm">
         <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 px-1">
           <span class="t-text font-medium text-ink" role="status">{tn("files.selected", selection().size)}</span>
-          <span class="t-small tabular-nums text-ink-2">{tn("files.selected.files", chosen().length)} · {bytes(chosen().reduce((sum, file) => sum + file.bytes, 0))}</span>
-          <Show when={!onlyMine()}><span class="t-small text-needs-text">{t("files.selection.pack")}</span></Show>
+          <span class="t-meta tabular-nums text-ink-2">{tn("files.selected.files", chosen().length)} · {bytes(chosen().reduce((sum, file) => sum + file.bytes, 0))}</span>
+          <Show when={!onlyMine()}><span class="t-text text-ink-2">{t("files.selection.pack")}</span></Show>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" iconLeft="lucide-download" onClick={() => void downloadAll(place.id(), chosen().map((file) => file.path))}>{t("files.download.n", { n: chosen().length })}</Button>
@@ -427,11 +429,11 @@ export function FilesTab(props: { files: readonly FileEntry[]; readOnly: boolean
       onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
       onDrop={dropped}>
       <input ref={picker} type="file" multiple hidden aria-label={t("files.upload")} onChange={(event) => { const chosenFiles = [...(event.currentTarget.files ?? [])]; event.currentTarget.value = ""; void stage(chosenFiles); }} />
-      <Show when={dragging()}><p class="mb-3 rounded-control bg-surface-gray-2 px-4 py-3 t-small font-medium text-ink" role="status">{t("files.upload.drop", { folder: cleanPath(target()) || "/" })}</p></Show>
+      <Show when={dragging()}><p class="mb-3 rounded-control bg-wash px-4 py-3 t-text font-medium text-ink" role="status">{t("files.upload.drop", { folder: cleanPath(target()) || "/" })}</p></Show>
       {toolbar()}
       {bar()}
       <Show when={props.files.some((file) => !file.path.endsWith(".gitkeep"))} fallback={
-        <EmptyState bordered icon="lucide-cloud-upload" title={t("files.empty.title")} description={props.readOnly ? t("files.empty.viewer") : t("files.empty.text")} action={props.readOnly ? undefined : uploadButton()} />
+        <Empty bordered icon="lucide-cloud-upload" title={t("files.empty.title")} description={props.readOnly ? t("files.empty.viewer") : t("files.empty.text")} action={props.readOnly ? undefined : uploadButton()} />
       }>
         <Show when={selected()} keyed fallback={
           <div class="grid gap-5 lg:grid-cols-[15rem_minmax(0,1fr)]">
@@ -443,8 +445,8 @@ export function FilesTab(props: { files: readonly FileEntry[]; readOnly: boolean
             <PaneLayout active="end" defaultSize={36} minStartSize={24} maxStartSize={50} resizeLabel={t("task.resize")} start={<div class="lg:pe-5 max-lg:hidden">{listing()}</div>}
               end={
                 <div class="min-w-0 lg:ps-6">
-                  <A href={href(undefined, false, folder())} class="link mb-3 inline-flex items-center gap-1 t-small"><Icon name="lucide-chevron-left" class="size-3.5 rtl:rotate-180" />{folder() || t("workspace.tab.files")}</A>
-                  <Show when={props.files.some((file) => file.path === path) || isNew()} fallback={<EmptyState bordered title={t("workspace.notFound", { name: path })} />}>
+                  <A href={href(undefined, false, folder())} class="link mb-3 inline-flex items-center gap-1 t-text"><Icon name="lucide-chevron-left" class="size-3.5 rtl:rotate-180" />{folder() || t("workspace.tab.files")}</A>
+                  <Show when={props.files.some((file) => file.path === path) || isNew()} fallback={<Empty bordered title={t("workspace.notFound", { name: path })} />}>
                     <FileView path={path} isNew={isNew()} readOnly={props.readOnly} open={(to) => open(to)} />
                   </Show>
                 </div>

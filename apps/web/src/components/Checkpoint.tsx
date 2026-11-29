@@ -1,14 +1,16 @@
 import { createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
 import { Button, Textarea, TextInput } from "@talelk/newui-atoms";
-import type { GoalLimitName, Task, TaskNeed } from "@brain/contracts";
+import type { GoalLimitName, Role, Task, TaskNeed } from "@brain/contracts";
 import { command, useAction } from "../data/api";
-import { usePlace } from "../data/session";
+import { offline } from "../data/live";
 import { t } from "../i18n";
+import { useSession } from "../data/session";
 import { amount } from "../lib/amounts";
 import { dateTime } from "../lib/format";
 import { limitPlace } from "../lib/queue";
-import { Failure } from "./bits";
+import { Failure } from "./ui/states";
+import { done } from "./ui/toast";
 
 type Point = Extract<TaskNeed, { kind: "checkpoint" }>;
 /** What a raise adds to each limit of a goal, in the units a person types. */
@@ -17,8 +19,9 @@ const RAISES: Record<GoalLimitName, { readonly field: "spendUsd" | "tokens" | "a
 };
 
 /** A goal that paused for a person: at its schedule, at a used-up limit, or because its work stopped moving. */
-export function Checkpoint(props: { task: Task; need: Point }): JSX.Element {
-  const place = usePlace();
+export function Checkpoint(props: { workspaceId: string; role: Role; task: Task; need: Point }): JSX.Element {
+  const session = useSession();
+  const slug = (): string => session.workspaces().find((workspace) => workspace.id === props.workspaceId)?.slug ?? "";
   const [goal, setGoal] = createSignal("");
   const [raises, setRaises] = createSignal<Readonly<Record<string, string>>>({});
   /** The limits that can be added to, the used-up one first; none for a cap on sub-tasks, which is raised in brain.toml. */
@@ -29,9 +32,9 @@ export function Checkpoint(props: { task: Task; need: Point }): JSX.Element {
   };
   const capped = (): boolean => props.need.reason === "budget" && limits().length === 0;
   const raise = (): Record<string, number> => Object.fromEntries(limits().flatMap((name) => { const value = Number(raises()[name] ?? ""); return value > 0 ? [[RAISES[name].field, value]] : []; }));
-  const proceed = useAction((changed: boolean) => command("task.checkpoint", { workspaceId: place.id(), taskId: props.task.id, ...(changed ? { goal: goal() } : {}), ...(Object.keys(raise()).length > 0 ? { raise: raise() } : {}) }));
-  const stop = useAction(() => command("task.stop", { workspaceId: place.id(), taskId: props.task.rootId }));
-  const admin = (): boolean => place.can("admin");
+  const proceed = useAction(async (changed: boolean) => { await command("task.checkpoint", { workspaceId: props.workspaceId, taskId: props.task.id, ...(changed ? { goal: goal() } : {}), ...(Object.keys(raise()).length > 0 ? { raise: raise() } : {}) }); done(t("toast.continued")); });
+  const stop = useAction(async () => { await command("task.stop", { workspaceId: props.workspaceId, taskId: props.task.rootId }); done(t("toast.stopped")); });
+  const admin = (): boolean => props.role === "admin";
   /** The used-up limit must be added to before the goal can go on. */
   const short = (): boolean => limits().length > 0 && !(Number(raises()[limits()[0] as string] ?? "") > 0);
   return (
@@ -40,7 +43,7 @@ export function Checkpoint(props: { task: Task; need: Point }): JSX.Element {
         <Match when={props.need.reason === "scheduled"}><p class="t-text text-ink-2">{t("need.checkpoint.text", { until: dateTime(props.need.until ?? 0) })}</p></Match>
         <Match when={props.need.reason === "stalled"}><p class="t-text text-ink-2">{t("need.checkpoint.stalled.text")}</p></Match>
         <Match when={capped()}>
-          <p class="t-text text-ink-2">{t("need.checkpoint.caps.text", { limit: t(`limit.${props.need.limit ?? "goal.max_subtasks"}`), used: amount(props.need.limit ?? "", props.need.used ?? 0), value: amount(props.need.limit ?? "", props.need.value ?? 0) })} <A class="link" href={limitPlace(place.summary().slug, props.need.limit ?? "", undefined)}>{t("need.checkpoint.caps.open")}</A></p>
+          <p class="t-text text-ink-2">{t("need.checkpoint.caps.text", { limit: t(`limit.${props.need.limit ?? "goal.max_subtasks"}`), used: amount(props.need.limit ?? "", props.need.used ?? 0), value: amount(props.need.limit ?? "", props.need.value ?? 0) })} <A class="link" href={limitPlace(slug(), props.need.limit ?? "", undefined)}>{t("need.checkpoint.caps.open")}</A></p>
         </Match>
         <Match when={props.need.reason === "budget"}>
           <p class="t-text text-ink-2">{t("need.checkpoint.budget.text", { limit: t(`goal.limit.${limits()[0] as GoalLimitName}`), used: amount(props.need.limit ?? "", props.need.used ?? 0), value: amount(props.need.limit ?? "", props.need.value ?? 0) })}</p>
@@ -49,9 +52,9 @@ export function Checkpoint(props: { task: Task; need: Point }): JSX.Element {
       {/* What a scheduled checkpoint sums up of the progress; the others say all they know above. */}
       <Show when={props.need.reason === "scheduled"}><p class="t-text text-ink" dir="auto">{props.need.summary}</p></Show>
       <Show when={limits().length > 0}>
-        <fieldset class="rounded-xl bg-paper px-4 py-3">
+        <fieldset class="rounded-card bg-paper px-4 py-3">
           <legend class="sr-only">{t("need.checkpoint.raise.title")}</legend>
-          <p class="mb-2 t-small font-semibold text-ink-2" aria-hidden="true">{t("need.checkpoint.raise.title")}</p>
+          <p class="mb-2 t-text font-semibold text-ink-2" aria-hidden="true">{t("need.checkpoint.raise.title")}</p>
           <div class="grid gap-3 sm:grid-cols-2">
             <For each={limits()}>
               {(name) => (
@@ -65,8 +68,8 @@ export function Checkpoint(props: { task: Task; need: Point }): JSX.Element {
       <Textarea size="md" aria-label={t("need.checkpoint.goal")} placeholder={t("need.checkpoint.goal")} rows={3} value={goal()} onInput={(event) => setGoal(event.currentTarget.value)} />
       <Failure error={proceed.error() ?? stop.error()} />
       <div class="flex flex-wrap gap-2">
-        <Button type="submit" variant="solid" theme="blue" size="md" loading={proceed.busy()} disabled={short()}>{t(limits().length > 0 ? "need.checkpoint.raise.go" : goal().trim() !== "" ? "need.checkpoint.change" : "need.checkpoint.continue")}</Button>
-        <Button variant="outline" size="md" loading={stop.busy()} onClick={() => void stop.run()}>{t("need.checkpoint.stop")}</Button>
+        <Button type="submit" variant="solid" theme="blue" size="md" loading={proceed.busy()} disabled={offline() || short()}>{t(limits().length > 0 ? "need.checkpoint.raise.go" : goal().trim() !== "" ? "need.checkpoint.change" : "need.checkpoint.continue")}</Button>
+        <Button variant="outline" size="md" loading={stop.busy()} disabled={offline()} onClick={() => void stop.run()}>{t("need.checkpoint.stop")}</Button>
       </div>
     </form>
   );

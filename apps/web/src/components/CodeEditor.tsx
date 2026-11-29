@@ -50,7 +50,7 @@ export function CodeEditor(props: { value: string; onChange: (value: string) => 
           onInput={(event) => props.onChange(event.currentTarget.value)} onKeyDown={onKeyDown} onScroll={(event) => { if (gutter) gutter.scrollTop = event.currentTarget.scrollTop; }} />
       </div>
       <Show when={(props.problems ?? []).length > 0}>
-        <ul class="mt-2 flex flex-col gap-1 t-small text-bad" role="alert">
+        <ul class="mt-2 flex flex-col gap-1 t-text text-bad" role="alert">
           <For each={[...marked()]}>{([line, message]) => <li><span class="t-code me-2 font-medium">{line}</span>{message}</li>}</For>
           <For each={unplaced()}>{(problem) => <li>{problem.message}</li>}</For>
         </ul>

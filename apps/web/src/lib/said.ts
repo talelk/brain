@@ -115,7 +115,8 @@ const SAID: readonly (readonly [string, RegExp])[] = [
 /** A state word inside a sentence, translated: a task state, or an approval or proposal state. */
 const word = (value: string): string => tKey(`state.${value}`, tKey(`said.word.${value}`, value));
 
-export function said(message: string): string {
+/** The interface's own sentence for the Governor's words; undefined when it has none. */
+export function knownSentence(message: string): string | undefined {
   for (const [id, pattern] of SAID) {
     const found = pattern.exec(message.trim());
     if (!found) continue;
@@ -123,8 +124,10 @@ export function said(message: string): string {
     const params = Object.fromEntries(Object.entries(found.groups ?? {}).map(([name, value]) => [name, name === "state" ? word(value) : value]));
     return tKey(`said.${id}`, message, params);
   }
-  return message;
+  return undefined;
 }
+
+export const said = (message: string): string => knownSentence(message) ?? message;
 
 /** The graph's and the Health screen's own phrase for a place the audit chain broke. */
 export const auditBreak = (kind: string, seq: number | null, detail: string): string => tKey(`said.audit.${kind}`, detail, { seq: seq ?? 0 });

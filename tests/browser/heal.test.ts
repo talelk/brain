@@ -1,4 +1,4 @@
-import { expect, openWorkspace, signIn, starter, test } from "./stack";
+import { expect, goTo, openWorkspace, signIn, starter, test } from "./stack";
 
 // The planner's prompt makes every plan crash; the healer (its prompt is its script) proposes a plain prompt in its place.
 const crashing = "You are the planner.\nFIXTURE @plan fail The planner crashed on this goal\n";
@@ -24,8 +24,8 @@ test("a failed goal gets an analysis and a proposed fix; the admin approves it a
   await expect(why.getByText("The change to the workspace's files")).toBeVisible();
   await expect(why.getByText("FIXTURE @plan fail The planner crashed on this goal")).toBeVisible();
 
-  // Today lists it as a fix to decide, not as a bare approval.
-  await page.getByRole("link", { name: "Today" }).first().click();
+  // The Inbox lists it as a fix to decide, not as a bare approval.
+  await goTo(page, "Inbox");
   await expect(page.getByText("A fix is proposed for Summarise the release notes").first()).toBeVisible();
 
   await page.getByRole("button", { name: "Approve this change and run the task again" }).click();

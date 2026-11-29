@@ -6,8 +6,8 @@ import { AuthCard } from "@talelk/newui-organisms";
 import { AuthLayout } from "@talelk/newui-templates";
 import { ApiFailure, command, useAction } from "../data/api";
 import { LOCALES, locale, setLocale, t, type Locale } from "../i18n";
-import { Failure } from "../components/bits";
-import { Mark } from "../components/Shell";
+import { Failure } from "../components/ui/states";
+import { Mark } from "../components/Mark";
 
 /** The password sign-in of better-auth; it answers `{message}` on a refusal. */
 async function auth(body: unknown): Promise<void> {
@@ -45,12 +45,12 @@ export function SignIn(props: { setupRequired: boolean; onDone: () => void }): J
 
   return (
     <AuthLayout
-      brand={<span class="flex items-center gap-2 text-ink-gray-9"><Mark class="size-7" /><span class="font-display text-[1.375rem] font-semibold tracking-tight">Brain</span></span>}
+      brand={<span class="flex items-center gap-2 text-ink-gray-9"><Mark class="size-7" /><span class="t-title tracking-tight">Brain</span></span>}
       header={<span />}
       aside={<>
-        <span class="flex items-center gap-2 text-ink-gray-9"><Mark class="size-7" /><span class="font-display text-[1.375rem] font-semibold tracking-tight">Brain</span></span>
+        <span class="flex items-center gap-2 text-ink-gray-9"><Mark class="size-7" /><span class="t-title tracking-tight">Brain</span></span>
         <div class="max-w-md"><p class="t-hero text-ink">{t("signin.aside.title")}</p><p class="mt-4 t-text text-ink-2">{t("signin.aside.text")}</p></div>
-        <span class="t-small text-ink-3">{t("signin.aside.foot")}</span>
+        <span class="t-meta text-ink-3">{t("signin.aside.foot")}</span>
       </>}>
       <AuthCard title={title()} description={text()} error={submit.error() ? <Failure error={submit.error()} /> : undefined}>
         <form class="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); void submit.run(); }}>

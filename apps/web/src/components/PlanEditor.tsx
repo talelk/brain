@@ -5,7 +5,10 @@ import type { CommandRequest, SubtaskSummary, Task } from "@brain/contracts";
 import { command, useAction } from "../data/api";
 import { usePlace } from "../data/session";
 import { t } from "../i18n";
-import { Details, Failure, Icon, Keyed } from "./bits";
+import { Keyed } from "./bits";
+import { Failure } from "./ui/states";
+import { Icon } from "./ui/Icon";
+import { Disclosure } from "./ui/Disclosure";
 
 type Change = CommandRequest<"task.edit">["changes"][number];
 const editable = (task: SubtaskSummary): boolean => task.state === "waiting" || task.state === "ready";
@@ -66,11 +69,11 @@ export function PlanEditor(props: { root: Task; onOrder?: (ids: readonly string[
             const save = (): void => { void edit.run([{ op: "change", id: task().id, ...(draftTitle() !== undefined ? { title: draftTitle() } : {}), ...(draftGoal() !== undefined ? { goal: draftGoal() } : {}) }]).then((ok) => { if (ok) { setDraftTitle(undefined); setDraftGoal(undefined); } }); };
             return (
               <li class="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2 border-b border-rule py-3 last:border-b-0">
-                <span class="pt-0.5 font-display text-[0.9375rem] font-semibold text-ink-3">{index() + 1}</span>
+                <span class="pt-0.5 t-read font-semibold text-ink-3">{index() + 1}</span>
                 <div class="min-w-0">
                   <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
                     <p class="min-w-0 flex-1 basis-48 t-text font-semibold text-ink" dir="auto">{task().title}</p>
-                    <Show when={editable(task())} fallback={<span class="t-small text-ink-3">{task().agent} ({t(`state.${task().state}`)})</span>}>
+                    <Show when={editable(task())} fallback={<span class="t-meta text-ink-3">{task().agent} ({t(`state.${task().state}`)})</span>}>
                       <div class="w-44"><Select size="sm" aria-label={t("plan.agent")} options={agents()} value={task().agent} onValueChange={(value) => { if (value && value !== task().agent) void edit.run([{ op: "change", id: task().id, agent: value }]); }} /></div>
                       <div class="flex items-center">
                         <Button variant="ghost" size="sm" icon="lucide-arrow-up" aria-label={t("plan.earlier")} disabled={index() === 0 || edit.busy()} onClick={() => { const before = tasks()[index() - 1]; if (before) swap(before, task()); }} />
@@ -79,16 +82,16 @@ export function PlanEditor(props: { root: Task; onOrder?: (ids: readonly string[
                       </div>
                     </Show>
                   </div>
-                  <Show when={task().waitsFor.length > 0}><p class="t-small text-ink-3">{t("plan.after", { names: task().waitsFor.map(titleOf).join(", ") })}</p></Show>
-                  <Details class="mt-1" summary={editable(task()) ? t("plan.wording.edit") : t("plan.wording")}>
-                    <Show when={editable(task())} fallback={<p class="whitespace-pre-wrap t-small text-ink-2" dir="auto">{task().goal}</p>}>
+                  <Show when={task().waitsFor.length > 0}><p class="t-meta text-ink-3">{t("plan.after", { names: task().waitsFor.map(titleOf).join(", ") })}</p></Show>
+                  <Disclosure class="mt-1" summary={editable(task()) ? t("plan.wording.edit") : t("plan.wording")}>
+                    <Show when={editable(task())} fallback={<p class="whitespace-pre-wrap t-text text-ink-2" dir="auto">{task().goal}</p>}>
                       <div class="flex flex-col gap-2">
                         <TextInput size="md" label={t("plan.title")} value={draftTitle() ?? task().title} onInput={(event) => setDraftTitle(event.currentTarget.value)} maxlength={200} />
                         <Textarea size="md" label={t("plan.goal")} rows={4} value={draftGoal() ?? task().goal} onInput={(event) => setDraftGoal(event.currentTarget.value)} />
                         <div><Button variant="outline" size="sm" disabled={(draftTitle() === undefined && draftGoal() === undefined) || edit.busy()} onClick={save}>{t("action.save")}</Button></div>
                       </div>
                     </Show>
-                  </Details>
+                  </Disclosure>
                 </div>
               </li>
             );
@@ -97,7 +100,7 @@ export function PlanEditor(props: { root: Task; onOrder?: (ids: readonly string[
       </ol>
       <Failure error={edit.error()} class="mt-3" />
       <Show when={adding()} fallback={<Button variant="ghost" size="md" class="mt-2" iconLeft="lucide-plus" onClick={() => setAdding(true)}>{t("plan.add")}</Button>}>
-        <form class="mt-3 flex flex-col gap-3 rounded-xl bg-paper p-4" onSubmit={(event) => { event.preventDefault(); void add(); }}>
+        <form class="mt-3 flex flex-col gap-3 rounded-card bg-paper p-4" onSubmit={(event) => { event.preventDefault(); void add(); }}>
           <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
             <TextInput size="md" label={t("plan.title")} value={title()} onInput={(event) => setTitle(event.currentTarget.value)} required maxlength={200} autofocus />
             <Select size="md" label={t("plan.agent")} options={agents()} value={agent()} onValueChange={setAgent} />
@@ -109,7 +112,7 @@ export function PlanEditor(props: { root: Task; onOrder?: (ids: readonly string[
           </div>
         </form>
       </Show>
-      <Show when={tasks().length === 0}><p class="mt-2 flex items-center gap-2 t-small text-ink-3"><Icon name="lucide-info" />{t("plan.empty")}</p></Show>
+      <Show when={tasks().length === 0}><p class="mt-2 flex items-center gap-2 t-meta text-ink-3"><Icon name="lucide-info" />{t("plan.empty")}</p></Show>
     </>
   );
 }

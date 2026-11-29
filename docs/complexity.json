@@ -2,6 +2,7 @@
   "tables": 36,
   "commandsAndQueries": 64,
   "glossaryTerms": 37,
-  "screens": 16,
-  "stepFields": 14
+  "screens": 14,
+  "stepFields": 14,
+  "primaryDestinations": 5
 }

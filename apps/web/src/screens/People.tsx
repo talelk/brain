@@ -1,6 +1,6 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
 import { Badge, Button, TextInput } from "@talelk/newui-atoms";
-import { Alert, Dialog, EmptyState, Select, toast } from "@talelk/newui-molecules";
+import { Alert, Dialog, Select, toast } from "@talelk/newui-molecules";
 import { Section, type DataTableColumn } from "@talelk/newui-organisms";
 import type { Member, Role, SecretName } from "@brain/contracts";
 import { command, useAction, useQuery } from "../data/api";
@@ -8,11 +8,11 @@ import { usePlace, useSession } from "../data/session";
 import { t, tn } from "../i18n";
 import { ago } from "../lib/format";
 import { ROLES } from "../lib/model";
-import { ConfirmButton, Failure, Ready } from "../components/bits";
+import { ConfirmButton } from "../components/bits";
+import { Failure, Ready, Empty } from "../components/ui/states";
 import { Table } from "../components/Table";
 import { Tokens } from "../components/Tokens";
 import { GroupAccess, ShareDialog } from "../components/Share";
-import { Head } from "../components/Shell";
 
 const roleOptions = (): { label: string; value: string; description: string }[] => ROLES.map((role) => ({ label: t(`role.${role}`), value: role, description: t(`role.${role}.help`) }));
 
@@ -52,7 +52,7 @@ function Secrets(): JSX.Element {
   const columns: DataTableColumn<SecretName & { id: string }>[] = [
     { accessorKey: "name", header: t("field.name"), meta: { mobile: "title" }, cell: (ctx) => <code class="t-code code-ltr font-medium">{ctx.row.original.name}</code> },
     { accessorKey: "updatedAt", header: t("secrets.updated.col"), meta: { mobile: "subtitle" }, cell: (ctx) => <span class="text-ink-gray-7">{t("secrets.updated", { when: ago(ctx.row.original.updatedAt) })}</span> },
-    { id: "actions", header: "", enableSorting: false, meta: { align: "end" }, cell: (ctx) => <span class="flex items-center justify-end gap-1"><Button variant="ghost" size="sm" onClick={() => edit(ctx.row.original.name)}>{t("secrets.replace")}</Button><ConfirmButton label={t("action.delete")} confirm={t("secrets.delete.confirm", { name: ctx.row.original.name })} busy={remove.busy()} onConfirm={() => void remove.run(ctx.row.original.name)} /></span> },
+    { id: "actions", header: t("table.actions"), enableSorting: false, meta: { align: "end" }, cell: (ctx) => <span class="flex items-center justify-end gap-1"><Button variant="ghost" size="sm" onClick={() => edit(ctx.row.original.name)}>{t("secrets.replace")}</Button><ConfirmButton label={t("action.delete")} confirm={t("secrets.delete.confirm", { name: ctx.row.original.name })} busy={remove.busy()} onConfirm={() => void remove.run(ctx.row.original.name)} /></span> },
   ];
   return (
     <Section title={t("secrets.title")} description={t("secrets.aside")} headingLevel={2} actions={<Button variant="outline" size="md" iconLeft="lucide-plus" onClick={() => { setName(""); setOpen(true); }}>{t("secrets.set")}</Button>}>
@@ -64,7 +64,7 @@ function Secrets(): JSX.Element {
                 <div class="mt-2 flex flex-wrap gap-2"><For each={loaded().missing}>{(missing) => <Button variant="outline" size="sm" onClick={() => edit(missing)}><code class="t-code code-ltr">{missing}</code></Button>}</For></div>
               </Alert>
             </Show>
-            <Show when={loaded().secrets.length > 0} fallback={<EmptyState size="sm" bordered icon="lucide-key-round" title={t("secrets.none")} description={t("secrets.none.text")} />}>
+            <Show when={loaded().secrets.length > 0} fallback={<Empty bordered icon="lucide-key-round" title={t("secrets.none")} description={t("secrets.none.text")} />}>
               <Table title={t("secrets.title")} rows={loaded().secrets.map((secret) => ({ ...secret, id: secret.name }))} columns={columns} count={tn("table.secrets", loaded().secrets.length)} />
             </Show>
             <Failure error={remove.error()} />
@@ -77,7 +77,7 @@ function Secrets(): JSX.Element {
           <form class="mt-4 flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); void set.run(); }}>
             <TextInput size="md" class="t-code" label={t("field.name")} placeholder="github" value={name()} onInput={(event) => setName(event.currentTarget.value)} required />
             <Show when={suggestions().length > 0 && name() === ""}>
-              <p class="-mt-2 flex flex-wrap items-center gap-2 t-small text-ink-2">{t("secrets.suggest")} <For each={suggestions()}>{(suggested) => <button type="button" class="link t-code code-ltr" onClick={() => setName(suggested)}>{suggested}</button>}</For></p>
+              <p class="-mt-2 flex flex-wrap items-center gap-2 t-text text-ink-2">{t("secrets.suggest")} <For each={suggestions()}>{(suggested) => <button type="button" class="link t-code code-ltr" onClick={() => setName(suggested)}>{suggested}</button>}</For></p>
             </Show>
             <TextInput size="md" type="password" autocomplete="off" label={t("secrets.value")} value={value()} onInput={(event) => setValue(event.currentTarget.value)} required />
             <Failure error={set.error()} />
@@ -97,12 +97,12 @@ export default function PeopleScreen(): JSX.Element {
   const columns: DataTableColumn<Member & { id: string }>[] = [
     { accessorKey: "name", header: t("people.col.person"), meta: { mobile: "title" }, cell: (ctx) => <span class="flex min-w-0 flex-col"><span class="truncate font-medium text-ink-gray-9">{ctx.row.original.name}<Show when={!ctx.row.original.active}> <Badge theme="gray" size="sm" label={t("users.status.deactivated")} /></Show></span><span class="truncate text-ink-gray-7">{ctx.row.original.email}</span></span> },
     { accessorKey: "role", header: t("people.role"), meta: { mobile: "meta" }, cell: (ctx) => <RoleSelect member={ctx.row.original} /> },
-    { id: "actions", header: "", enableSorting: false, meta: { align: "end" }, cell: (ctx) => <MemberActions member={ctx.row.original} /> },
+    { id: "actions", header: t("table.actions"), enableSorting: false, meta: { align: "end" }, cell: (ctx) => <MemberActions member={ctx.row.original} /> },
   ];
   return (
     <>
-      <Head title={t("people.title")} text={t("people.title")} description={t("people.text", { name: place.summary().name })} breadcrumbs={[{ label: place.summary().name, route: place.to() }, { label: t("nav.people") }]} />
-      <Show when={place.can("admin")} fallback={<EmptyState bordered icon="lucide-lock" title={t("people.adminOnly")} description={t("people.adminOnly.text", { role: t(`role.${place.summary().role}`) })} />}>
+      <p class="mb-4 t-text text-ink-2">{t("people.text", { name: place.summary().name })}</p>
+      <Show when={place.can("admin")} fallback={<Empty bordered icon="lucide-lock" title={t("people.adminOnly")} description={t("people.adminOnly.text", { role: t(`role.${place.summary().role}`) })} />}>
         <div class="flex flex-col gap-8">
           <Section title={t("people.members")} headingLevel={2} actions={<Button variant="outline" size="md" iconLeft="lucide-share-2" onClick={() => setAdding(true)}>{t("share.action")}</Button>}>
             <Ready shape="table" data={members.data()} error={members.error()} retry={members.refetch}>

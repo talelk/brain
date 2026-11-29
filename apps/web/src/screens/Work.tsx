@@ -1,0 +1,67 @@
+import { createMemo, Match, Show, Switch, type JSX } from "solid-js";
+import { A, useParams, useSearchParams } from "@solidjs/router";
+import { Button, TextInput } from "@talelk/newui-atoms";
+import { useQuery } from "../data/api";
+import { useSession } from "../data/session";
+import { t } from "../i18n";
+import { NewGoal } from "../components/NewGoal";
+import { Goals } from "../components/work/Goals";
+import { PauseQueue, QueueTab } from "../components/work/QueueTab";
+import { AddSchedule, Scheduled } from "../components/work/Scheduled";
+import type { WorkScope } from "../components/work/scope";
+import { Icon } from "../components/ui/Icon";
+import { Page } from "../components/ui/Page";
+import { Empty } from "../components/ui/states";
+import { LinkTabs } from "../components/ui/Tabs";
+
+const TABS = ["goals", "queue", "scheduled"] as const;
+type Tab = (typeof TABS)[number];
+
+/**
+ * Work: what Brain was asked to do, of every workspace the person sees or of one: the goals, the queue and the schedules, behind one
+ * header, one search and the workspace the switcher names. Live and Insights are two more views of the same work.
+ */
+export default function WorkScreen(): JSX.Element {
+  const session = useSession();
+  const params = useParams<{ slug?: string; tab?: string }>();
+  const [search, setSearch] = useSearchParams<{ q?: string }>();
+  const tab = (): Tab => ((TABS as readonly string[]).includes(params.tab ?? "") ? (params.tab as Tab) : "goals");
+  const workspace = createMemo(() => (params.slug === undefined ? undefined : session.workspaces().find((entry) => entry.slug === params.slug)));
+  const scope: WorkScope = { workspace, search: () => (typeof search.q === "string" ? search.q : "") };
+  const base = (): string => (params.slug === undefined ? "" : `/w/${params.slug}`);
+  const queue = useQuery("queue", () => (params.slug === undefined ? {} : workspace() ? { workspaceId: (workspace() as { id: string }).id } : undefined));
+  const schedules = useQuery("schedules.list", () => (tab() === "scheduled" ? {} : undefined));
+  const waiting = (): number => (queue.data()?.waiting.length ?? 0) + (queue.data()?.later ?? 0);
+  const placeholder = (): string => t(tab() === "goals" ? "tasks.search" : tab() === "queue" ? "queue.search" : "schedule.search");
+  return (
+    <Page width="list" title={t("nav.work")} text={workspace() ? `${t("nav.work")} · ${workspace()?.name}` : t("nav.work")} description={workspace() ? t("work.text.workspace", { name: workspace()?.name ?? "" }) : t("work.text")}
+      actions={<>
+        <Button variant="ghost" size="md" iconLeft="lucide-activity" route={`${base()}/live`}>{t("nav.live")}</Button>
+        <Button variant="ghost" size="md" iconLeft="lucide-chart-no-axes-combined" route={`${base()}/insights`}>{t("nav.insights")}</Button>
+        <NewGoal slug={params.slug} />
+      </>}>
+      <LinkTabs label={t("work.tabs")} value={tab()} items={TABS.map((value) => ({ value, href: `${base()}/work${value === "goals" ? "" : `/${value}`}`, label: value === "queue" ? <>{t("work.tab.queue")}<Show when={waiting() > 0}><span class="rounded-full bg-wash-2 px-1.5 t-meta tabular-nums text-ink-2"><span class="sr-only">{t("queue.waiting")} </span>{waiting()}</span></Show></> : t(`work.tab.${value}`) }))} />
+      <div class="mt-4 flex flex-wrap items-center gap-2">
+        <div class="relative min-w-0 flex-1 basis-56 sm:max-w-80">
+          <Icon name="lucide-search" class="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-ink-3" />
+          <TextInput size="md" type="search" class="[&_input]:ps-8" aria-label={placeholder()} placeholder={placeholder()} value={scope.search()} onInput={(event) => setSearch({ q: event.currentTarget.value || undefined }, { replace: true })} />
+        </div>
+        <span class="ms-auto flex flex-wrap items-center gap-2">
+          <Switch>
+            <Match when={tab() === "queue"}><PauseQueue scope={scope} queue={queue} /></Match>
+            <Match when={tab() === "scheduled"}><AddSchedule scope={scope} /></Match>
+          </Switch>
+        </span>
+      </div>
+      <div class="mt-3">
+        <Show when={params.slug === undefined || workspace()} fallback={<Empty bordered icon="lucide-folder-x" title={t("workspace.missing.title")} description={t("workspace.missing.text")} action={<A href="/work" class="link">{t("work.all")}</A>} />}>
+          <Switch>
+            <Match when={tab() === "goals"}><Goals scope={scope} /></Match>
+            <Match when={tab() === "queue"}><QueueTab scope={scope} queue={queue} /></Match>
+            <Match when={tab() === "scheduled"}><Scheduled scope={scope} schedules={schedules} /></Match>
+          </Switch>
+        </Show>
+      </div>
+    </Page>
+  );
+}

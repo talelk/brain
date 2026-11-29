@@ -4,6 +4,7 @@ import type { Approval, Check, Task, TaskState, TaskSummary } from "@brain/contr
 import { t } from "../i18n";
 import { isolate, money, shownState, titleOf } from "../lib/format";
 import { curve, layout, NODE_W, type Link, type Placed } from "../lib/graph";
+import { isVerified, recordVerified } from "../lib/verified";
 import { needText } from "./bits";
 
 /**
@@ -13,9 +14,9 @@ import { needText } from "./bits";
  */
 
 /** The mark of a state: a ring, with what the state adds inside it. */
-function Mark(props: { state: TaskState }): JSX.Element {
+function Mark(props: { state: TaskState; verified: boolean }): JSX.Element {
   return (
-    <span class="gmark" data-state={props.state} aria-hidden="true">
+    <span class="gmark" data-state={props.state} data-verified={props.verified || undefined} aria-hidden="true">
       <svg viewBox="0 0 20 20"><circle class="ring" cx="10" cy="10" r="8" pathLength="100" /><Show when={props.state === "running"}><circle class="runner" cx="10" cy="10" r="8" pathLength="100" /></Show></svg>
       <Show when={props.state === "done"}><span class="glyph lucide-check" /></Show>
       <Show when={props.state === "needs_you"}><span class="glyph dot" /></Show>
@@ -25,15 +26,16 @@ function Mark(props: { state: TaskState }): JSX.Element {
   );
 }
 
-type Tone = "ok" | "needs" | "bad" | "quiet";
+/** Green is a check that passed; an approval is a person's word, in ink. */
+type Tone = "ok" | "ink" | "needs" | "bad" | "quiet";
 interface Hang { readonly tone: Tone; readonly text: string }
 
 function hangs(checks: readonly Check[], approvals: readonly Approval[]): Hang[] {
   const checked = checks.map((check): Hang => ({ tone: check.pass ? "ok" : "bad", text: t(check.pass ? "hang.check.pass" : "hang.check.fail", { by: isolate(check.by.name), round: check.round }) }));
   const approved = approvals.map((approval): Hang => {
     if (approval.state === "pending") return { tone: "needs", text: t("hang.approval.pending", { tool: isolate(approval.tool) }) };
-    if (approval.standing) return { tone: "ok", text: t("hang.approval.standing", { tool: isolate(approval.tool) }) };
-    if (approval.state === "approved") return { tone: "ok", text: t("hang.approval.approved", { tool: isolate(approval.tool), by: isolate(approval.decidedBy?.name ?? "") }) };
+    if (approval.standing) return { tone: "ink", text: t("hang.approval.standing", { tool: isolate(approval.tool) }) };
+    if (approval.state === "approved") return { tone: "ink", text: t("hang.approval.approved", { tool: isolate(approval.tool), by: isolate(approval.decidedBy?.name ?? "") }) };
     return { tone: approval.state === "rejected" ? "bad" : "quiet", text: t(`hang.approval.${approval.state}`, { tool: isolate(approval.tool), by: isolate(approval.decidedBy?.name ?? "") }) };
   });
   return [...checked, ...approved];
@@ -127,21 +129,21 @@ export function TaskGraph(props: { record: Task; order?: readonly string[]; sele
               const state = (): TaskState => shownState(task());
               const isGoal = (): boolean => task().id === props.record.id;
               const selected = (): boolean => props.selected === task().id;
-              const tone = (): string => (state() === "needs_you" ? "font-medium text-needs-text" : state() === "failed" ? "text-bad" : state() === "running" ? "text-violet-text" : "text-ink-3");
+              const tone = (): string => (state() === "needs_you" ? "font-medium text-needs-text" : state() === "failed" ? "text-bad" : state() === "running" ? "text-accent-text" : "text-ink-3");
               return (
                 <li class="gnode" data-state={state()} data-selected={selected()} style={{ "inset-inline-start": `${spot.x}px`, top: `${spot.y}px`, width: `${NODE_W}px`, height: `${spot.h}px` }}>
                   <button type="button" class="gnode-main" aria-current={selected() ? "true" : undefined} onClick={() => props.onSelect(task().id)}>
-                    <span class="gnode-top"><Mark state={state()} /><span class="gnode-title"><bdi>{isGoal() ? t("graph.goal") : titleOf(task())}</bdi></span></span>
-                    <span class="gnode-line t-small text-ink-2">
+                    <span class="gnode-top"><Mark state={state()} verified={isGoal() ? recordVerified(props.record) : isVerified(props.record.checks, task())} /><span class="gnode-title"><bdi>{isGoal() ? t("graph.goal") : titleOf(task())}</bdi></span></span>
+                    <span class="gnode-line t-meta text-ink-2">
                       <Show when={task().agent}><span class="gnode-agent"><bdi>{task().agent}</bdi></span></Show>
                       <Show when={task().round > 1}><span class="gnode-round"><span class="lucide-repeat" aria-hidden="true" />{t("graph.round", { round: task().round })}</span></Show>
                       <Show when={task().microUsd > 0}><span class="ms-auto tabular-nums text-ink-3">{money(task().microUsd)}</span></Show>
                     </span>
-                    <span class={`gnode-phrase t-small ${tone()}`}>{phrase(task(), props.record, state())}</span>
+                    <span class={`gnode-phrase t-meta ${tone()}`}>{phrase(task(), props.record, state())}</span>
                   </button>
                   <Show when={mine(task().id).length > 0}>
                     <ul class="gnode-hangs">
-                      <For each={mine(task().id)}>{(hang) => <li class="chain-hang t-small" data-tone={hang.tone} style={{ height: `${hangHeight(hang)}px` }}><span class="small-ring" aria-hidden="true" /><span class="min-w-0 line-clamp-2">{hang.text}</span></li>}</For>
+                      <For each={mine(task().id)}>{(hang) => <li class="chain-hang t-meta" data-tone={hang.tone} style={{ height: `${hangHeight(hang)}px` }}><span class="small-ring" aria-hidden="true" /><span class="min-w-0 line-clamp-2">{hang.text}</span></li>}</For>
                     </ul>
                   </Show>
                 </li>

@@ -5,7 +5,10 @@ import type { CommandRequest, InputSpec, JsonValue, PlayFile } from "@brain/cont
 import { command, useAction } from "../data/api";
 import { usePlace } from "../data/session";
 import { human, t } from "../i18n";
-import { Failure, Icon } from "./bits";
+import { Failure } from "./ui/states";
+import { offline } from "../data/live";
+import { keepDraft, readDraft } from "../lib/draft";
+import { Icon } from "./ui/Icon";
 
 type Plays = Readonly<Record<string, PlayFile>>;
 
@@ -24,12 +27,13 @@ function inputValue(spec: InputSpec, text: string): JsonValue {
 export function GoalBox(props: { plays: Plays; play?: string; autofocus?: boolean; noModel?: boolean }): JSX.Element {
   const place = usePlace();
   const navigate = useNavigate();
-  const [goal, setGoal] = createSignal("");
+  const [goal, setTyped] = createSignal(readDraft(place.id()));
+  const setGoal = (text: string): void => { setTyped(text); keepDraft(place.id(), text); };
   const [play, setPlay] = createSignal<string | undefined>(props.play);
   const [values, setValues] = createSignal<Record<string, string>>({});
   let field: HTMLTextAreaElement | undefined;
   /** A goal typed for one workspace is not carried into another, and a Play chosen from outside is followed. */
-  createEffect(on(place.id, () => { setGoal(""); setValues({}); setPlay(props.play); }, { defer: true }));
+  createEffect(on(place.id, (id) => { setTyped(readDraft(id)); setValues({}); setPlay(props.play); }, { defer: true }));
   createEffect(on(() => props.play, (name) => setPlay(name), { defer: true }));
   createEffect(() => { if (props.autofocus) field?.focus(); });
 
@@ -50,9 +54,10 @@ export function GoalBox(props: { plays: Plays; play?: string; autofocus?: boolea
     if (name && single) playInputs[single] = goal().trim();
     else if (name) for (const [input, spec] of inputs()) { const text = (values()[input] ?? "").trim(); if (text !== "" || spec.type === "boolean") playInputs[input] = inputValue(spec, text); }
     const { taskId } = await command("task.create", name ? { workspaceId: place.id(), play: name, inputs: playInputs as CommandRequest<"task.create">["inputs"] } : { workspaceId: place.id(), goal: goal().trim() });
+    setGoal("");
     navigate(place.to(`/tasks/${taskId}`));
   });
-  const submit = (): void => { if (ready() && place.can("member")) void start.run(); };
+  const submit = (): void => { if (ready() && !offline() && place.can("member")) void start.run(); };
   const pick = (name: string | undefined): void => { setPlay(name); setValues({}); start.clear(); field?.focus(); };
 
   return (
@@ -64,9 +69,9 @@ export function GoalBox(props: { plays: Plays; play?: string; autofocus?: boolea
             <div class="mb-3 flex items-start gap-3">
               <div class="min-w-0 flex-1">
                 <p class="t-text font-semibold text-ink" dir="auto">{human(file().translations, ["title"], file().title)}</p>
-                <p class="t-small text-ink-2" dir="auto">{human(file().translations, ["description"], file().description)}</p>
+                <p class="t-text text-ink-2" dir="auto">{human(file().translations, ["description"], file().description)}</p>
               </div>
-              <button type="button" class="rounded-full p-1.5 text-ink-3 hover:bg-lilac hover:text-ink" aria-label={t("goal.play.clear")} onClick={() => pick(undefined)}><Icon name="lucide-x" /></button>
+              <button type="button" class="grid size-8 place-items-center rounded-full text-ink-3 hover:bg-wash hover:text-ink" aria-label={t("goal.play.clear")} onClick={() => pick(undefined)}><Icon name="lucide-x" /></button>
             </div>
           )}
         </Show>
@@ -82,29 +87,29 @@ export function GoalBox(props: { plays: Plays; play?: string; autofocus?: boolea
                 </Show>
               )}
             </For>
-            <Show when={inputs().length === 0}><p class="t-small text-ink-2">{t("goal.play.noInputs")}</p></Show>
+            <Show when={inputs().length === 0}><p class="t-text text-ink-2">{t("goal.play.noInputs")}</p></Show>
           </div>
         }>
-          <textarea ref={field} class="t-goal block w-full bg-transparent text-ink" rows={2} dir={goal() === "" ? undefined : "auto"} value={goal()} disabled={!place.can("member")}
+          <textarea ref={field} class="t-read block w-full bg-transparent text-ink" rows={2} dir={goal() === "" ? undefined : "auto"} value={goal()} disabled={!place.can("member")}
             aria-label={main() ?? t("goal.label")} placeholder={main() ? inputText(inputs()[0]?.[0] ?? "", inputs()[0]?.[1] as InputSpec) || t("goal.play.placeholder", { name: main() ?? "" }) : t("goal.placeholder")}
             onInput={(event) => setGoal(event.currentTarget.value)}
             onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); submit(); } }} />
         </Show>
         <Show when={props.noModel && place.can("member")}>
-          <p class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-control bg-needs-soft px-3 py-2 t-small text-needs-text" role="status" data-testid="goal-nomodel">
+          <p class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-control border border-dashed border-rule-2 bg-wash px-3 py-2 t-text text-ink" role="status" data-testid="goal-nomodel">
             <Icon name="lucide-plug-zap" /><span>{t("goal.nomodel")}</span>
             <button type="button" class="font-medium underline" onClick={() => document.getElementById("first-run")?.scrollIntoView({ behavior: "smooth", block: "start" })}>{t("goal.nomodel.action")}</button>
           </p>
         </Show>
         <div class="mt-2 flex items-center justify-between gap-3">
-          <p class="t-small text-ink-3">{place.can("member") ? (chosen() ? t("goal.hint.play") : t("goal.hint")) : t("goal.viewer")}</p>
-          <Button type="submit" variant="solid" theme="blue" size="lg" loading={start.busy()} disabled={!ready() || !place.can("member")}>{t("goal.start")}</Button>
+          <p class="t-meta text-ink-3">{place.can("member") ? (chosen() ? t("goal.hint.play") : t("goal.hint")) : t("goal.viewer")}</p>
+          <Button type="submit" variant="solid" theme="blue" size="lg" loading={start.busy()} disabled={offline() || !ready() || !place.can("member")}>{t("goal.start")}</Button>
         </div>
       </form>
       <Failure error={start.error()} class="mt-3" />
       <Show when={!chosen() && Object.keys(props.plays).length > 0}>
         <div class="mt-3 flex flex-wrap items-center gap-2">
-          <span class="me-1 shrink-0 t-small text-ink-3">{t("goal.plays")}</span>
+          <span class="me-1 shrink-0 t-meta text-ink-3">{t("goal.plays")}</span>
           <For each={Object.entries(props.plays)}>
             {([name, file]) => <Button variant="outline" size="md" iconLeft="lucide-play" title={human(file.translations, ["description"], file.description)} onClick={() => pick(name)}><bdi>{human(file.translations, ["title"], file.title)}</bdi></Button>}
           </For>

@@ -181,7 +181,7 @@ export class PiEngine implements EngineAdapter {
     const runtime = await ModelRuntime.create({ modelsPath: modelsFile, authPath: join(agentDir, "auth.json") });
     const model = runtime.getModel(PROVIDER as never, spec.model.name as never);
     if (!model) {
-      if (spec.model.name === "") throw new Error("This workspace has no model to call: connect one under Workspace, Settings, or define one in the admin workspace");
+      if (spec.model.name === "") throw new Error("This workspace has no model to call: connect one under Settings, General, or define one in the admin workspace");
       // Pi drops a provider whose models file it cannot read or validate; its own error says why, and the ids it did load show a name mismatch.
       const known = runtime.getModels(PROVIDER).map((entry) => entry.id).join(", ") || "none";
       throw new Error(`Pi did not find the gateway model "${spec.model.name}" in its models file (models loaded: ${known}; Pi says: ${runtime.getError() ?? "no error"})`);

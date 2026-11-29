@@ -1,5 +1,5 @@
 import { nextCron } from "@brain/contracts/cron";
-import { direction, intlLocale, t } from "../i18n";
+import { direction, intlLocale, t, tn } from "../i18n";
 
 /** Schedules as people say them: the presets of the form, the plain-words reading of a cron expression, and the next times in a time zone. */
 export type Preset =
@@ -40,19 +40,66 @@ export const clock = (hour: number, minute: number): string => `${two(hour)}:${t
 /** A weekday's name in the language of the page (0 is Sunday). */
 export const weekday = (day: number): string => new Intl.DateTimeFormat(intlLocale(), { weekday: "long", timeZone: "UTC" }).format(Date.UTC(2024, 0, 7 + day));
 
-/** "Every Monday at 08:00, Africa/Tunis"; the raw expression for a shape that is not a preset. */
+/** The other shapes people write, said in words; the rest is "a custom schedule", whose expression is in the editor and under Details. */
+export type Shape =
+  | { readonly kind: "minutes"; readonly every: number }
+  | { readonly kind: "hours"; readonly every: number; readonly minute: number }
+  | { readonly kind: "days"; readonly days: readonly number[]; readonly hour: number; readonly minute: number }
+  | { readonly kind: "times"; readonly times: readonly string[] };
+
+export function shapeOf(cron: string): Shape | undefined {
+  const fields = cron.trim().split(/\s+/u);
+  if (fields.length !== 5) return undefined;
+  const [minute = "", hour = "", date = "", month = "", day = ""] = fields;
+  if (date !== "*" || month !== "*") return undefined;
+  const number = (text: string, max: number): number | undefined => (/^\d{1,2}$/u.test(text) && Number(text) <= max ? Number(text) : undefined);
+  const step = /^(?:\*|\*\/(\d{1,2}))$/u;
+  if (hour === "*" && day === "*") {
+    const every = step.exec(minute);
+    if (every) { const n = Number(every[1] ?? 1); return n >= 1 ? { kind: "minutes", every: n } : undefined; }
+  }
+  const at = number(minute, 59);
+  if (at === undefined) return undefined;
+  const hours = /^\*\/(\d{1,2})$/u.exec(hour);
+  if (hours && day === "*") return Number(hours[1]) >= 1 ? { kind: "hours", every: Number(hours[1]), minute: at } : undefined;
+  const list = hour.split(",").map((part) => number(part, 23));
+  if (list.length > 1 && day === "*" && list.every((part) => part !== undefined)) return { kind: "times", times: (list as number[]).map((h) => clock(h, at)) };
+  const one = number(hour, 23);
+  if (one === undefined || day === "*") return undefined;
+  const days: number[] = [];
+  for (const part of day.split(",")) {
+    const range = /^([0-7])(?:-([0-7]))?$/u.exec(part);
+    if (!range) return undefined;
+    const from = Number(range[1]);
+    const to = Number(range[2] ?? range[1]);
+    if (to < from) return undefined;
+    for (let d = from; d <= to; d += 1) if (!days.includes(d % 7)) days.push(d % 7);
+  }
+  return { kind: "days", days, hour: one, minute: at };
+}
+
+/** A list in the language of the page: "Monday, Wednesday and Friday". */
+const listed = (items: readonly string[]): string => new Intl.ListFormat(intlLocale(), { type: "conjunction" }).format(items);
+
+/** "Every Monday at 08:00, Africa/Tunis": a schedule in words, once; the expression itself is never part of the sentence. */
 export function words(cron: string, timeZone: string): string {
   const p = presetOf(cron);
-  // The zone name and the expression are left-to-right text inside a sentence that may run right to left: isolate each.
-  const isolate = (text: string): string => (direction() === "rtl" ? `\u2066${text}\u2069` : text);
-  const zone = isolate(timeZone);
+  // The zone name is left-to-right text inside a sentence that may run right to left: isolate it.
+  const zone = direction() === "rtl" ? `\u2066${timeZone}\u2069` : timeZone;
   switch (p.kind) {
     case "hourly": return t("schedule.words.hourly", { minute: two(p.minute), zone });
     case "daily": return t("schedule.words.daily", { time: clock(p.hour, p.minute), zone });
     case "weekdays": return t("schedule.words.weekdays", { time: clock(p.hour, p.minute), zone });
     case "weekly": return t("schedule.words.weekly", { day: weekday(p.day), time: clock(p.hour, p.minute), zone });
     case "monthly": return t("schedule.words.monthly", { date: p.date, time: clock(p.hour, p.minute), zone });
-    case "custom": return t("schedule.words.custom", { cron: isolate(p.cron), zone });
+    case "custom": {
+      const shape = shapeOf(p.cron);
+      if (shape?.kind === "minutes") return tn("schedule.words.minutes", shape.every, { zone });
+      if (shape?.kind === "hours") return tn("schedule.words.hours", shape.every, { minute: two(shape.minute), zone });
+      if (shape?.kind === "times") return t("schedule.words.times", { times: listed(shape.times), zone });
+      if (shape?.kind === "days") return t("schedule.words.days", { days: listed(shape.days.map(weekday)), time: clock(shape.hour, shape.minute), zone });
+      return t("schedule.words.custom", { zone });
+    }
   }
 }
 

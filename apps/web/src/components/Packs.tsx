@@ -9,8 +9,9 @@ import { usePlace } from "../data/session";
 import { t } from "../i18n";
 import { brainOf, brainToml, paths } from "../lib/files";
 import { packDiff } from "../lib/packdiff";
-import { Details, Failure, Loading } from "./bits";
+import { Failure, Loading } from "./ui/states";
 import { Diff } from "./Diff";
+import { Disclosure } from "./ui/Disclosure";
 
 /** What differs between two versions of a pack: 0 is the shipped baseline, a number a release, `working` the platform workspace's copy, `none` nothing. */
 type Version = number | "working" | "none";
@@ -44,7 +45,7 @@ function ImportPack(props: { onImported: () => void; onRelease: (name: string) =
     props.onImported();
   });
   return (
-    <Details summary={<span>{t("packs.import.title")}</span>}>
+    <Disclosure summary={<span>{t("packs.import.title")}</span>}>
       <form class="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); void bring.run(); }}>
         <TextInput size="md" class="t-code" label={t("packs.import.repo")} placeholder="https://github.com/acme/packs.git" value={repo()} onInput={(event) => setRepo(event.currentTarget.value)} required />
         <div class="grid gap-3 sm:grid-cols-3">
@@ -57,22 +58,22 @@ function ImportPack(props: { onImported: () => void; onRelease: (name: string) =
       </form>
       <Show when={found()}>
         {(pack) => (
-          <section class="mt-4 flex flex-col gap-2 rounded-card border border-outline-gray-2 p-4" data-testid="imported-pack" aria-live="polite">
+          <section class="mt-4 flex flex-col gap-2 rounded-card border border-rule-2 p-4" data-testid="imported-pack" aria-live="polite">
             <p class="t-text text-ink">{t("packs.import.done", { name: pack().name, commit: pack().commit.slice(0, 12) })}</p>
-            <Show when={pack().agents.length > 0}><p class="t-small text-ink-2">{t("packs.import.agents", { names: pack().agents.join(", ") })}</p></Show>
-            <Show when={pack().plays.length > 0}><p class="t-small text-ink-2">{t("packs.import.plays", { names: pack().plays.join(", ") })}</p></Show>
-            <Show when={pack().skills.length > 0}><p class="t-small text-ink-2">{t("packs.import.skills", { names: pack().skills.join(", ") })}</p></Show>
-            <Show when={pack().replaces.length > 0}><p class="t-small text-ink-2">{t("packs.import.replaces", { files: pack().replaces.map((file) => `${file.path} (${file.pack})`).join(", ") })}</p></Show>
+            <Show when={pack().agents.length > 0}><p class="t-text text-ink-2">{t("packs.import.agents", { names: pack().agents.join(", ") })}</p></Show>
+            <Show when={pack().plays.length > 0}><p class="t-text text-ink-2">{t("packs.import.plays", { names: pack().plays.join(", ") })}</p></Show>
+            <Show when={pack().skills.length > 0}><p class="t-text text-ink-2">{t("packs.import.skills", { names: pack().skills.join(", ") })}</p></Show>
+            <Show when={pack().replaces.length > 0}><p class="t-text text-ink-2">{t("packs.import.replaces", { files: pack().replaces.map((file) => `${file.path} (${file.pack})`).join(", ") })}</p></Show>
             <ul class="flex flex-col gap-1">
               <For each={pack().tools}>
                 {(tool) => (
-                  <li class="flex flex-wrap items-center gap-2 t-small text-ink-2">
+                  <li class="flex flex-wrap items-center gap-2 t-text text-ink-2">
                     <span class="code-ltr text-ink">{tool.name}</span>
                     <Badge theme={tool.effect === "read" ? "gray" : "amber"} size="md" label={t(`effect.${tool.effect}`)} />
                     <span>{t("packs.import.reach", { hosts: hosts(tool.network), secrets: tool.secrets.join(", ") || t("packs.import.noSecret") })}</span>
                     <Show when={tool.raisedFrom}>{(declared) => <Badge theme="red" size="md" label={t("packs.import.raised", { declared: t(`effect.${declared()}`), effect: t(`effect.${tool.effect}`) })} />}</Show>
                     {/* What the file says of a call whose outcome is unknown: Brain makes an idempotent one again by itself. */}
-                    <Show when={tool.idempotent}><Badge theme="amber" size="md" label={t("packs.import.idempotent")} /></Show>
+                    <Show when={tool.idempotent}><Badge theme="gray" size="md" label={t("packs.import.idempotent")} /></Show>
                     <Show when={tool.check}>{(check) => <span>{t("packs.import.check", { tool: check() })}</span>}</Show>
                     <Show when={tool.compensate}>{(undo) => <span>{t("packs.import.compensate", { tool: undo() })}</span>}</Show>
                   </li>
@@ -83,7 +84,7 @@ function ImportPack(props: { onImported: () => void; onRelease: (name: string) =
           </section>
         )}
       </Show>
-    </Details>
+    </Disclosure>
   );
 }
 
@@ -113,10 +114,10 @@ export function PacksTab(): JSX.Element {
   const open = (pack: PackInfo): void => { setFrom(start(pack)); setTo("working"); setShown(shown() === pack.name ? undefined : pack.name); };
   return (
     <div class="flex flex-col gap-4">
-      <p class="t-small text-ink-2">{t("packs.hint")}</p>
+      <p class="t-text text-ink-2">{t("packs.hint")}</p>
       <div class="flex flex-wrap items-center gap-3">
         <Button variant="outline" size="md" loading={updateAll.busy()} onClick={() => void updateAll.run()}>{t("packs.updateAll")}</Button>
-        <span class="t-small text-ink-2">{t("packs.updateAll.hint")}</span>
+        <span class="t-text text-ink-2">{t("packs.updateAll.hint")}</span>
       </div>
       <ImportPack onImported={() => packs.refetch()} onRelease={(name) => void release.run(name)} releasing={release.busy()} released={(name) => (packs.data()?.packs.find((pack) => pack.name === name)?.working?.changed === false)} />
       <Failure error={release.error()} refused={t("packs.release.refused")} />
@@ -126,19 +127,19 @@ export function PacksTab(): JSX.Element {
           <ul class="flex flex-col gap-3">
             <For each={loaded().packs}>
               {(pack) => (
-                <li class="rounded-card border border-outline-gray-1 bg-surface-elevation-1 p-4">
+                <li class="rounded-card border border-rule bg-sheet p-4">
                   <div class="flex flex-wrap items-center justify-between gap-3">
                     <div class="min-w-0">
-                      <h3 class="t-head code-ltr text-ink">{pack.name}</h3>
-                      <p class="t-small text-ink-2">{pack.working ? t("packs.versions", { working: pack.version, released: pack.released.length === 0 ? "—" : pack.released.map((version) => `v${version}`).join(", ") }) : t("packs.noCopy")}</p>
+                      <h2 class="t-head code-ltr text-ink">{pack.name}</h2>
+                      <p class="t-text text-ink-2">{pack.working ? t("packs.versions", { working: pack.version, released: pack.released.length === 0 ? "—" : pack.released.map((version) => `v${version}`).join(", ") }) : t("packs.noCopy")}</p>
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
-                      <Show when={pack.working?.changed}><Badge theme="amber" size="md" label={t("packs.changed")} /></Show>
+                      <Show when={pack.working?.changed}><Badge theme="gray" size="md" label={t("packs.changed")} /></Show>
                       <Button variant="outline" size="md" onClick={() => open(pack)}>{t("packs.diff")}</Button>
                       <Button variant="solid" theme="blue" size="md" loading={release.busy()} disabled={!pack.working || (pack.working.changed === false && pack.version > 0)} onClick={() => void release.run(pack.name)}>{t("packs.release")}</Button>
                     </div>
                   </div>
-                  <p class="mt-2 t-small text-ink-2">
+                  <p class="mt-2 t-text text-ink-2">
                     {pack.usedBy.length === 0 ? t("packs.usedBy.none") : <>{t("packs.usedBy")} <For each={pack.usedBy}>{(use, at) => <><Show when={at() > 0}>, </Show><span class="code-ltr">{use.slug} {use.pin === 0 ? t("packs.version.shipped") : `v${use.pin}`}</span></>}</For></>}
                   </p>
                   <Show when={shown() === pack.name}>
@@ -175,7 +176,7 @@ function KeptCopies(props: { update: PackUpdate }): JSX.Element {
   });
   return (
     <Show when={(kept.data()?.length ?? 0) > 0}>
-      <p class="t-small text-ink-2" data-testid="kept-copies">{t("packs.update.kept")} <span class="code-ltr">{kept.data()?.join(", ")}</span></p>
+      <p class="t-text text-ink-2" data-testid="kept-copies">{t("packs.update.kept")} <span class="code-ltr">{kept.data()?.join(", ")}</span></p>
     </Show>
   );
 }
@@ -194,8 +195,8 @@ export function PackUpdates(props: { snapshot: SnapshotManifest; updates: readon
   const names = createMemo(() => props.updates.map((one) => one.pack).join(", "));
   return (
     <Show when={props.updates.length > 0}>
-      <div class="mb-6 flex flex-col gap-3 rounded-card border border-outline-gray-2 p-4">
-        <div class="flex flex-wrap items-center gap-2"><Badge theme="amber" size="md" label={t("packs.update.badge")} /><span class="t-small text-ink-2">{names()}</span></div>
+      <div class="mb-6 flex flex-col gap-3 rounded-card border border-rule-2 p-4">
+        <div class="flex flex-wrap items-center gap-2"><Badge theme="gray" size="md" label={t("packs.update.badge")} /><span class="t-text text-ink-2">{names()}</span></div>
         <Failure error={update.error()} />
         <For each={props.updates}>
           {(one) => (

@@ -21,34 +21,73 @@
 @source not "../node_modules/@talelk/newui-charts/src/**/*.test.{ts,tsx}";
 
 /*
- * Brain's names for colours, spelled with the design system's own tokens: its grays, its blue for actions, its green for a checked
- * result and its red for a failure. Orange is the design system's orange and means exactly one thing: it needs you.
+ * "Calm ledger", Brain's visual system (docs/architecture.md section 10, Design system): quiet surfaces, strong type, colour only for state.
+ * Names for colours are spelled with the design system's own tokens: its grays for surfaces and ink, its teal for action and work under
+ * way, its green only for something verified, its red for a failure or something destructive. Orange is its orange and means exactly one
+ * thing: it needs you. Dark mode keeps the same roles and lifts surfaces by lightness.
  */
 :root {
+  /* Surfaces: one canvas, one raised surface, one wash for what is quieter than the sheet. */
   --paper: var(--surface-canvas);
   --sheet: var(--surface-elevation-1);
+  --wash: var(--surface-gray-2);
+  --wash-2: var(--surface-gray-3);
+  /* Three inks. */
   --ink: var(--ink-gray-9);
   --ink-2: var(--ink-gray-7);
   --ink-3: var(--ink-gray-6);
-  --lilac: var(--surface-gray-2);
-  --lilac-2: var(--surface-gray-3);
   --rule: var(--outline-gray-1);
   --rule-2: var(--outline-gray-2);
-  --violet: var(--surface-blue-8);
-  --violet-text: var(--ink-blue-8);
-  --ok: var(--ink-green-7);
+  /* Teal: an action, and work under way. */
+  --accent: var(--surface-blue-8);
+  --accent-text: var(--ink-blue-8);
+  --accent-soft: var(--surface-blue-2);
+  /* Green: verified, nothing else. */
+  --ok: var(--ink-green-8);
   --ok-mark: var(--ink-green-6);
   --ok-soft: var(--surface-green-2);
+  /* Orange: needs you, nothing else. */
   --needs: var(--surface-orange-6);
   --needs-mark: var(--surface-orange-6);
   --needs-text: var(--ink-orange-7);
   --needs-soft: var(--surface-orange-2);
   --needs-line: var(--surface-orange-5);
   --on-needs: oklch(0.2 0.03 50);
+  /* Red: failed, or destructive. */
   --bad: var(--ink-red-7);
   --bad-soft: var(--surface-red-2);
   --added: var(--surface-green-2);
   --removed: var(--surface-red-2);
+  /* One shadow, for floating layers only. */
+  --float: 0 12px 32px -8px rgb(15 23 42 / 0.18), 0 2px 6px -2px rgb(15 23 42 / 0.12);
+  /* Motion: a change of colour or state, and something entering. */
+  --quick: 120ms;
+  --enter: 200ms;
+  /* Series of a chart: teals and slates, so a series is never mistaken for a state. */
+  --chart-1: oklch(0.443 0.079 224.9);
+  --chart-2: oklch(0.668 0.076 219.7);
+  --chart-3: oklch(0.45 0.03 257);
+  --chart-4: oklch(0.82 0.05 218);
+  --chart-5: oklch(0.31 0.05 232);
+  --chart-6: oklch(0.65 0.025 257);
+  --chart-7: oklch(0.56 0.09 245);
+  --chart-8: oklch(0.8 0.015 257);
+  /* The phone's bottom bar, so the page and the toasts clear it. */
+  --bottom-bar: 0px;
+}
+:root[data-theme="dark"] {
+  --float: 0 16px 40px -8px rgb(0 0 0 / 0.6), 0 2px 8px -2px rgb(0 0 0 / 0.5);
+  --chart-1: oklch(0.78 0.09 217);
+  --chart-2: oklch(0.6 0.087 220);
+  --chart-3: oklch(0.76 0.02 253);
+  --chart-4: oklch(0.45 0.07 222);
+  --chart-5: oklch(0.91 0.035 215);
+  --chart-6: oklch(0.56 0.025 253);
+  --chart-7: oklch(0.68 0.09 247);
+  --chart-8: oklch(0.38 0.025 253);
+}
+@media (max-width: 767px) {
+  :root { --bottom-bar: calc(3.75rem + env(safe-area-inset-bottom, 0px)); }
 }
 
 @theme inline {
@@ -57,12 +96,13 @@
   --color-ink: var(--ink);
   --color-ink-2: var(--ink-2);
   --color-ink-3: var(--ink-3);
-  --color-lilac: var(--lilac);
-  --color-lilac-2: var(--lilac-2);
+  --color-wash: var(--wash);
+  --color-wash-2: var(--wash-2);
   --color-rule: var(--rule);
   --color-rule-2: var(--rule-2);
-  --color-violet: var(--violet);
-  --color-violet-text: var(--violet-text);
+  --color-accent: var(--accent);
+  --color-accent-text: var(--accent-text);
+  --color-accent-soft: var(--accent-soft);
   --color-ok: var(--ok);
   --color-ok-mark: var(--ok-mark);
   --color-ok-soft: var(--ok-soft);
@@ -72,44 +112,74 @@
   --color-needs-soft: var(--needs-soft);
   --color-bad: var(--bad);
   --color-bad-soft: var(--bad-soft);
+  --shadow-float: var(--float);
   --font-display: "IBM Plex Sans", "IBM Plex Sans Arabic", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "IBM Plex Sans", "IBM Plex Sans Arabic", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 }
 
 /*
- * Type scale. Display is Bricolage Grotesque (the goal box and titles), text is Hanken Grotesk, monospace is only for real code.
- *   hero · title · head · text · small
+ * The type scale, which the design system's own sizes follow too: 28/34 hero, 20/28 title, 16/24 head, 15/24 reading and results,
+ * 14/20 interface, 12/16 meta. Nothing is under 12 px (only the marks of graphs and the timeline use 11). Radius: 6 controls, 10 cards,
+ * 14 the goal box.
  */
+@theme {
+  --radius-control: 0.375rem;
+  --radius-card: 0.625rem;
+  --radius-overlay: 0.75rem;
+  --radius-goal: 0.875rem;
+  --text-2xs: 0.75rem;
+  --text-2xs--line-height: 1rem;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-xs-medium: 0.75rem;
+  --text-xs-medium--line-height: 1rem;
+  --text-sm: 0.75rem;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.25rem;
+  --text-base-medium: 0.875rem;
+  --text-base-medium--line-height: 1.25rem;
+  --text-interface: 0.875rem;
+  --text-interface--line-height: 1.25rem;
+  --text-interface-medium: 0.875rem;
+  --text-interface-medium--line-height: 1.25rem;
+  --text-interface-semibold: 0.875rem;
+  --text-interface-semibold--line-height: 1.25rem;
+  --text-lg: 0.9375rem;
+  --text-lg--line-height: 1.5rem;
+  --text-heading: 1.25rem;
+  --text-heading--line-height: 1.75rem;
+  --text-hero: 1.75rem;
+  --text-hero--line-height: 2.125rem;
+}
 @utility t-hero {
-  font-size: clamp(1.75rem, 1.4rem + 1.6vw, 2.5rem);
-  line-height: 1.1;
+  font-size: 1.75rem;
+  line-height: 2.125rem;
   font-weight: 600;
   letter-spacing: -0.02em;
 }
 @utility t-title {
   font-size: 1.25rem;
-  line-height: 1.3;
+  line-height: 1.75rem;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 @utility t-head {
   font-size: 1rem;
-  line-height: 1.35;
+  line-height: 1.5rem;
   font-weight: 600;
 }
-@utility t-goal {
-  font-size: 1.0625rem;
-  line-height: 1.5;
-  font-weight: 400;
+@utility t-read {
+  font-size: 0.9375rem;
+  line-height: 1.5rem;
 }
 @utility t-text {
   font-size: 0.875rem;
-  line-height: 1.5;
+  line-height: 1.25rem;
 }
-@utility t-small {
-  font-size: 0.8125rem;
-  line-height: 1.4;
+@utility t-meta {
+  font-size: 0.75rem;
+  line-height: 1rem;
 }
 @utility t-code {
   font-family: var(--font-mono);
@@ -130,8 +200,12 @@ body {
   :root[lang="ar"] body {
     line-height: 1.75;
   }
+  /* Figures line up in columns of money, time and counts. */
+  time, td, .tabular {
+    font-variant-numeric: tabular-nums;
+  }
   ::selection {
-    background-color: color-mix(in oklab, var(--violet) 24%, transparent);
+    background-color: color-mix(in oklab, var(--accent) 24%, transparent);
   }
   code, pre, kbd, samp {
     font-family: var(--font-mono);
@@ -148,11 +222,23 @@ body {
   a {
     color: inherit;
   }
+  /* Every control the keyboard reaches shows where it is. */
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
 }
 
-/* A link in running text: the violet of actions, underlined so colour is not the only sign. */
+/* A phone zooms into a field whose text is under 16 px. */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]), textarea, select {
+    font-size: 1rem !important;
+  }
+}
+
+/* A link in running text: the teal of actions, underlined so colour is not the only sign. */
 @utility link {
-  color: var(--violet-text);
+  color: var(--accent-text);
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
@@ -166,13 +252,12 @@ body {
 .goal-box {
   background: var(--sheet);
   border: 1px solid var(--rule-2);
-  border-radius: 12px;
-  box-shadow: var(--shadow-sm, 0 1px 2px rgb(0 0 0 / 0.06));
-  transition: border-color 120ms ease, box-shadow 120ms ease;
+  border-radius: var(--radius-goal);
+  transition: border-color var(--quick) ease, box-shadow var(--quick) ease;
 }
 .goal-box:focus-within {
-  border-color: var(--violet);
-  box-shadow: 0 0 0 4px color-mix(in oklab, var(--violet) 18%, transparent);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px color-mix(in oklab, var(--accent) 18%, transparent);
 }
 .goal-box textarea {
   resize: none;
@@ -254,10 +339,10 @@ body {
 .graph-edges .edge, .graph-edges .link { fill: none; stroke-width: 1.75; }
 .edge-quiet { stroke: var(--rule-2); }
 .edge-solid { stroke: var(--ink-3); }
-.edge-active { stroke: var(--violet); stroke-width: 2.25; }
+.edge-active { stroke: var(--accent); stroke-width: 2.25; }
 .arrow-quiet path { fill: var(--rule-2); }
 .arrow-solid path { fill: var(--ink-3); }
-.arrow-active path { fill: var(--violet); }
+.arrow-active path { fill: var(--accent); }
 .graph-nodes { list-style: none; margin: 0; padding: 0; }
 .gnode {
   position: absolute;
@@ -266,15 +351,15 @@ body {
   overflow: hidden;
   background: var(--sheet);
   border: 1px solid var(--rule-2);
-  border-radius: 12px;
-  transition: border-color 120ms ease, background-color 120ms ease;
+  border-radius: var(--radius-card);
+  transition: border-color var(--quick) ease, background-color var(--quick) ease;
 }
-.gnode:hover { background: var(--lilac); }
-.gnode[data-selected="true"] { border-color: var(--violet); background: var(--lilac); box-shadow: 0 0 0 3px color-mix(in oklab, var(--violet) 18%, transparent); }
+.gnode:hover { background: var(--wash); }
+.gnode[data-selected="true"] { border-color: var(--accent); background: var(--wash); box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 18%, transparent); }
 .gnode[data-state="needs_you"] { border-color: var(--needs-line, var(--needs-mark)); }
 .gnode[data-state="failed"] { border-color: var(--bad); }
 .gnode[data-state="waiting"], .gnode[data-state="stopped"] { border-style: dashed; }
-.gnode:focus-within { outline: 2px solid var(--violet); outline-offset: 2px; }
+.gnode:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .gnode-main {
   display: flex;
   flex-direction: column;
@@ -292,7 +377,7 @@ body {
 .gnode[data-state="waiting"] .gnode-title, .gnode[data-state="stopped"] .gnode-title { color: var(--ink-2); }
 .gnode-line { display: flex; align-items: center; gap: 0.5rem; min-width: 0; white-space: nowrap; }
 .gnode-agent { overflow: hidden; text-overflow: ellipsis; }
-.gnode-round { display: inline-flex; flex: none; align-items: center; gap: 0.25rem; padding-inline: 0.375rem; border-radius: 999px; background: var(--lilac-2); color: var(--ink-2); }
+.gnode-round { display: inline-flex; flex: none; align-items: center; gap: 0.25rem; padding-inline: 0.375rem; border-radius: 999px; background: var(--wash-2); color: var(--ink-2); }
 .gnode-round > span { width: 0.75rem; height: 0.75rem; }
 .gnode-phrase { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -301,15 +386,17 @@ body {
 .gmark svg { display: block; width: 100%; height: 100%; overflow: visible; fill: none; }
 .gmark .ring { stroke: var(--rule-2); stroke-width: 2.25; }
 .gmark[data-state="done"] .ring { stroke: var(--ink-3); }
-.gmark[data-state="running"] .ring { stroke: var(--lilac-2); }
-.gmark[data-state="ready"] .ring { stroke: var(--violet); stroke-dasharray: 0.1 6.1; stroke-linecap: round; }
+.gmark[data-state="running"] .ring { stroke: var(--wash-2); }
+.gmark[data-state="ready"] .ring { stroke: var(--accent); stroke-dasharray: 0.1 6.1; stroke-linecap: round; }
 .gmark[data-state="waiting"] .ring { stroke-dasharray: 4 4; }
 .gmark[data-state="needs_you"] .ring { stroke: var(--needs-mark); }
 .gmark[data-state="failed"] .ring { stroke: var(--bad); }
 .gmark[data-state="stopped"] .ring { stroke: var(--ink-3); }
-.gmark .runner { stroke: var(--violet); stroke-width: 2.25; stroke-linecap: round; stroke-dasharray: 24 76; animation: graph-run 1.8s linear infinite; transform-origin: center; }
+.gmark .runner { stroke: var(--accent); stroke-width: 2.25; stroke-linecap: round; stroke-dasharray: 24 76; animation: graph-run 1.8s linear infinite; transform-origin: center; }
 @keyframes graph-run { to { stroke-dashoffset: -100; } }
-.gmark .glyph { position: absolute; inset: 0; margin: auto; width: 0.625rem; height: 0.625rem; color: var(--ok-mark); }
+.gmark .glyph { position: absolute; inset: 0; margin: auto; width: 0.625rem; height: 0.625rem; color: var(--ink-2); }
+.gmark[data-verified] .ring { stroke: var(--ok-mark); }
+.gmark[data-verified] .glyph { color: var(--ok-mark); }
 .gmark .glyph.dot { width: 0.4375rem; height: 0.4375rem; border-radius: 999px; background: var(--needs-mark); }
 .gmark[data-state="failed"] .glyph { color: var(--bad); }
 .gmark[data-state="stopped"] .glyph { color: var(--ink-3); }
@@ -325,14 +412,14 @@ body {
 .chain-hang[data-tone="quiet"] .small-ring { border-color: var(--rule-2); }
 
 /* Markdown a person reads: a result, findings, a prompt preview. */
-.prose-brain { max-width: 100%; color: var(--ink); font-size: 0.9375rem; line-height: 1.65; overflow-wrap: anywhere; }
+.prose-brain { max-width: 100%; color: var(--ink); font-size: 0.9375rem; line-height: 1.5rem; overflow-wrap: break-word; }
 .prose-brain > :not(.prose-table):not(pre) { max-width: 68ch; }
 .prose-brain > :first-child { margin-top: 0; }
 .prose-brain > :last-child { margin-bottom: 0; }
 .prose-brain p { margin: 0 0 0.875rem; line-height: inherit; }
 .prose-brain h3, .prose-brain h4, .prose-brain h5, .prose-brain h6 { font-family: var(--font-display); font-weight: 600; line-height: 1.3; letter-spacing: -0.015em; margin: 1.5rem 0 0.5rem; }
 .prose-brain h3 { font-size: 1.25rem; }
-.prose-brain h4 { font-size: 1.0625rem; }
+.prose-brain h4 { font-size: 1rem; }
 .prose-brain h5, .prose-brain h6 { font-size: 0.9375rem; }
 .prose-brain ul, .prose-brain ol { margin: 0 0 0.875rem; padding-inline-start: 1.375rem; }
 .prose-brain ul { list-style: disc; }
@@ -340,20 +427,20 @@ body {
 .prose-brain li { margin: 0.1875rem 0; }
 .prose-brain li::marker { color: var(--ink-3); }
 .prose-brain strong { font-weight: 650; }
-.prose-brain a { color: var(--violet-text); text-decoration: underline; text-underline-offset: 3px; }
-.prose-brain code { font-size: 0.8125rem; background: var(--lilac); border-radius: 5px; padding: 0.1em 0.35em; }
-.prose-brain pre { margin: 0 0 0.875rem; padding: 0.75rem 0.875rem; overflow-x: auto; border-radius: 10px; background: var(--lilac); font-size: 0.8125rem; line-height: 1.6; direction: ltr; text-align: left; }
+.prose-brain a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px; }
+.prose-brain code { font-size: 0.8125rem; background: var(--wash); border-radius: 4px; padding: 0.1em 0.35em; overflow-wrap: anywhere; }
+.prose-brain pre { margin: 0 0 0.875rem; padding: 0.75rem 0.875rem; overflow-x: auto; border-radius: var(--radius-card); background: var(--wash); font-size: 0.8125rem; line-height: 1.6; direction: ltr; text-align: left; }
 .prose-brain pre code { background: none; padding: 0; }
 .prose-brain blockquote { margin: 0 0 0.875rem; padding-inline-start: 0.875rem; border-inline-start: 3px solid var(--rule-2); color: var(--ink-2); }
 .prose-brain hr { border: 0; border-top: 1px solid var(--rule); margin: 1.5rem 0; }
-.prose-table { margin: 0 0 1rem; overflow-x: auto; border: 1px solid var(--rule); border-radius: 10px; }
+.prose-table { margin: 0 0 1rem; overflow-x: auto; border: 1px solid var(--rule); border-radius: var(--radius-card); }
 .prose-table table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
-.prose-table th { text-align: start; font-weight: 600; color: var(--ink-2); background: var(--lilac); white-space: nowrap; }
+.prose-table th { text-align: start; font-weight: 600; color: var(--ink-2); background: var(--wash); white-space: nowrap; }
 .prose-table th, .prose-table td { padding: 0.4375rem 0.75rem; border-bottom: 1px solid var(--rule); vertical-align: top; }
 .prose-table tr:last-child td { border-bottom: 0; }
 
 /* The mark of a `<details>`: points along the reading direction when closed, down when open. Only its own summary turns it. */
-.details-mark { transition: transform 120ms ease; }
+.details-mark { transition: transform var(--quick) ease; }
 [dir="rtl"] .details-mark { transform: rotate(180deg); }
 details[open] > summary > .details-mark { transform: rotate(90deg); }
 
@@ -365,14 +452,13 @@ details[open] > summary > .details-mark { transform: rotate(90deg); }
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   border: 1px solid var(--rule-2);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   background: var(--sheet);
   overflow: hidden;
   direction: ltr;
 }
 .editor[data-wrap] { grid-template-columns: minmax(0, 1fr); }
-.editor[data-wrap] textarea { white-space: pre-wrap; }
-.editor:focus-within { border-color: var(--violet); box-shadow: 0 0 0 3px color-mix(in oklab, var(--violet) 16%, transparent); }
+.editor:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 16%, transparent); }
 .editor .gutter {
   padding: 0.75rem 0.625rem 0.75rem 0.875rem;
   text-align: right;
@@ -397,6 +483,7 @@ details[open] > summary > .details-mark { transform: rotate(90deg); }
   color: var(--ink);
   width: 100%;
 }
+.editor[data-wrap] textarea { white-space: pre-wrap; }
 
 @media (prefers-reduced-motion: reduce) {
   .gmark .runner { animation: none; stroke-dasharray: 100 0; opacity: 0.6; }
@@ -413,25 +500,60 @@ details[open] > summary > .details-mark { transform: rotate(90deg); }
 :root[dir="rtl"] .team-edge .count text { transform: scaleX(-1); transform-box: fill-box; transform-origin: center; }
 
 /* Files tab: while files are dragged over it, the whole area says it takes them. */
-.drop-active { outline: 2px dashed var(--violet); outline-offset: 6px; border-radius: 16px; }
+.drop-active { outline: 2px dashed var(--accent); outline-offset: 6px; border-radius: var(--radius-card); }
 
-/* The skip link in the interface's language: the design system's own is English only, so it is hidden and this one comes first. */
-a[href="#app-shell-content"]:not(.skip-link) { display: none; }
-.skip-link { position: absolute; inset-inline-start: 0.5rem; inset-block-start: 0.5rem; z-index: 60; padding: 0.5rem 0.75rem; border-radius: 8px; background: var(--sheet); color: var(--ink); border: 1px solid var(--violet); transform: translateY(-300%); }
+/* The skip link, shown when the keyboard reaches it. */
+.skip-link { position: absolute; inset-inline-start: 0.5rem; inset-block-start: 0.5rem; z-index: 60; padding: 0.5rem 0.75rem; border-radius: var(--radius-control); background: var(--sheet); color: var(--ink); border: 1px solid var(--accent); transform: translateY(-300%); }
 .skip-link:focus { transform: none; }
 
-/* A row of tabs wider than a phone scrolls; its far end fades so the rest is known to be there. */
-@media (max-width: 639px) {
-  .tabs-scroll { padding-inline-end: 1.5rem; mask-image: linear-gradient(to right, #000 calc(100% - 1.5rem), transparent); }
-  :root[dir="rtl"] .tabs-scroll { mask-image: linear-gradient(to left, #000 calc(100% - 1.5rem), transparent); }
-}
 /* The chart library's hidden sentence about a sparkline is English only: hidden here, and the number beside it says the same. */
 [data-slot="sparkline"] span[style*="clip"] { display: none; }
-/* The design system measures the sliding tab indicator from the left edge; in right-to-left it would otherwise start from the right. */
-:root[dir="rtl"] [data-slot="tab-indicator"] { left: 0; right: auto; }
+/* The charts' hidden data tables are absolutely placed and wider than a phone: their plot keeps them from widening the page. */
+[data-slot="chart-plot-content"] { position: relative; overflow: clip; }
 
-/* The charts' hidden data tables are absolutely placed and wider than a phone; they must not make the page scroll sideways. */
-main { overflow-x: clip; }
+/*
+ * Tabs of a page, as links (a section of the app) or as buttons (a view of one page). They follow the page's direction, and the chosen
+ * one's mark sits on the row's rule.
+ */
+.tabs { display: flex; gap: 0.25rem; max-width: 100%; overflow-x: auto; overflow-y: hidden; box-shadow: inset 0 -1px var(--rule); scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.tab { display: inline-flex; flex: none; align-items: center; gap: 0.375rem; min-height: 2.75rem; padding-inline: 0.75rem; border-block-end: 2px solid transparent; color: var(--ink-2); font-size: 0.875rem; line-height: 1.25rem; font-weight: 500; white-space: nowrap; cursor: pointer; transition: color var(--quick) ease, border-color var(--quick) ease; }
+.tab:hover { color: var(--ink); border-block-end-color: var(--rule-2); }
+.tab[aria-current="page"], .tab[aria-selected="true"] { color: var(--ink); border-block-end-color: var(--accent); }
+.tab:focus-visible { outline-offset: -2px; border-radius: var(--radius-control); }
+
+/*
+ * The chain, the unit of progress (ChainProgress): one link per step, overlapping like the mark of the app. Filled green only when a step
+ * is verified; done but unchecked is ink; working pulses teal; orange needs you; dashed waits.
+ */
+.links { display: flex; align-items: center; min-width: 0; }
+/* Each link overlaps the one before it, parted by a ring of the sheet, so a chain reads as links and not as one bar. */
+.links > i { position: relative; display: block; flex: none; width: 1.125rem; height: 0.75rem; margin-inline-start: -0.1875rem; border-radius: 999px; border: 2px solid var(--ink-3); background: var(--sheet); box-shadow: 0 0 0 1.5px var(--sheet); }
+.links > i:first-child { margin-inline-start: 0; }
+.links[data-dense] { gap: 2px; width: 100%; max-width: 10rem; }
+.links[data-dense] > i { flex: 1 1 0; width: auto; min-width: 0; height: 0.5rem; margin: 0; border-width: 1px; border-radius: 2px; box-shadow: none; }
+.links > i[data-link="verified"] { border-color: var(--ok-mark); background: var(--ok-mark); }
+.links > i[data-link="done"] { border-color: var(--ink-2); background: var(--ink-2); }
+.links > i[data-link="running"] { border-color: var(--accent); background: var(--accent); }
+.links > i[data-link="ready"] { border-color: var(--accent); }
+.links > i[data-link="needs_you"] { border-color: var(--needs-mark); background: var(--needs-mark); }
+.links > i[data-link="failed"] { border-color: var(--bad); background: var(--bad); }
+.links > i[data-link="waiting"] { border-width: 1.5px; border-style: dashed; }
+.links > i[data-link="stopped"] { border-style: dashed; background: var(--wash-2); }
+
+/* Only work under way moves: a slow pulse. */
+.working { animation: working 2.4s ease-in-out infinite; }
+@keyframes working { 50% { opacity: 0.45; } }
+/* Something that just arrived. */
+.enter { animation: enter var(--enter) ease-out both; }
+@keyframes enter { from { opacity: 0; transform: translateY(4px); } }
+/* A sheet or a menu that opens from the foot of a phone. */
+.floating { box-shadow: var(--float); }
+
+/* The toasts clear the phone's bottom bar. */
+@media (max-width: 767px) {
+  [data-scope="toast"][data-part="group"] { bottom: calc(var(--bottom-bar) + 0.5rem) !important; }
+}
 
 /*
  * Live: slow, quiet motion, on `transform` and `opacity` only (nothing repaints), at a low frame rate (`steps`). It stops while the tab is hidden
@@ -460,7 +582,7 @@ main { overflow-x: clip; }
 .live-leave { animation: live-out 6s ease-in both; }
 .live-check { transform-box: fill-box; transform-origin: center; animation: live-pop 0.5s ease-out both; }
 .live-glow { position: relative; }
-.live-glow::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: 0 0 28px 6px color-mix(in oklab, var(--ok-mark) 35%, transparent); animation: live-glow 2.2s ease-out both; }
+.live-glow::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: 0 0 28px 6px color-mix(in oklab, var(--accent) 35%, transparent); animation: live-glow 2.2s ease-out both; }
 .live-complete .live-arc { transform-box: fill-box; transform-origin: center; animation: live-sweep 1.2s ease-out both; }
 .live-spark { animation: live-fade 0.6s ease-out both; }
 [data-hidden] *, [data-offscreen], [data-offscreen] *, [data-offscreen]::after { animation-play-state: paused !important; }
@@ -491,3 +613,44 @@ main { overflow-x: clip; }
 .rpg-portrait { background: radial-gradient(circle at 50% 70%, #9fd67f, #4f8a3c); border: 2px solid #1b1630; border-radius: 3px; }
 .rpg-xp { display: block; overflow: hidden; background: var(--surface-gray-3); border: 2px solid var(--ink-3); border-radius: 2px; }
 .rpg-xp > span { display: block; height: 100%; background: #ffd23f; transition: width 0.7s steps(14); }
+
+/* Less motion for a person who asked for it: nothing moves, and every state is still said in words and shapes. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+
+/* Cmd-K: a sheet near the top of the screen. */
+.palette { width: min(36rem, calc(100vw - 2rem)); max-width: none; margin: 8dvh auto auto; padding: 0; overflow: hidden; border: 1px solid var(--rule-2); border-radius: var(--radius-overlay); background: var(--sheet); color: var(--ink); }
+.palette::backdrop { background: var(--surface-scrim, rgb(15 23 42 / 0.45)); }
+.palette[open] { animation: enter var(--enter) ease-out; }
+.palette input:focus-visible { outline: none; }
+
+/* Filters as chips: one is pressed. */
+.chip { display: inline-flex; flex: none; align-items: center; gap: 0.375rem; min-height: 2rem; padding-inline: 0.75rem; border: 1px solid var(--rule-2); border-radius: 999px; background: var(--sheet); color: var(--ink-2); font-size: 0.875rem; line-height: 1.25rem; white-space: nowrap; cursor: pointer; transition: background-color var(--quick) ease, border-color var(--quick) ease, color var(--quick) ease; }
+.chip:hover { color: var(--ink); border-color: var(--ink-3); }
+.chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); font-weight: 500; }
+
+/* Two views of one page, as one control. */
+.segmented { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--radius-control); background: var(--wash-2); }
+.segmented > button { display: inline-flex; align-items: center; gap: 0.375rem; min-height: 1.75rem; padding-inline: 0.625rem; border-radius: 4px; color: var(--ink-2); font-size: 0.875rem; line-height: 1.25rem; font-weight: 500; cursor: pointer; transition: background-color var(--quick) ease; }
+.segmented > button[aria-pressed="true"] { background: var(--sheet); color: var(--ink); }
+
+/* Text whose own direction is found from its words still lines up with the page. */
+:root[dir="rtl"] .page-start { text-align: right; }
+
+/* The design system's menus follow the page's direction. */
+:root[dir="rtl"] [data-scope="menu"] { direction: rtl; }
+
+/*
+ * The frame of the app: a sidebar of the five destinations from 768 px (its icons alone below 1024 px or when folded), a bar of them at
+ * the foot of a phone, a top bar with the live indicator and search, and one scroller for the page.
+ */
+.nav-link { position: relative; display: flex; align-items: center; gap: 0.75rem; min-height: 2.5rem; padding-inline: 0.625rem; border-radius: var(--radius-control); color: var(--ink-2); font-size: 0.875rem; line-height: 1.25rem; font-weight: 500; transition: background-color var(--quick) ease, color var(--quick) ease; }
+.nav-link:hover { background: var(--wash-2); color: var(--ink); }
+.nav-link[aria-current="page"] { background: var(--sheet); color: var(--ink); box-shadow: inset 0 0 0 1px var(--rule); }
+.nav-link[aria-current="page"] > .nav-icon { color: var(--accent-text); }
+.bottom-link { position: relative; display: flex; flex: 1 1 0; flex-direction: column; align-items: center; justify-content: center; gap: 0.125rem; min-width: 0; min-height: 3.75rem; color: var(--ink-3); font-size: 0.75rem; line-height: 1rem; font-weight: 500; }
+.bottom-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bottom-link[aria-current="page"] { color: var(--ink); }
+.bottom-link[aria-current="page"]::before { content: ""; position: absolute; inset-block-start: 0; inline-size: 2rem; block-size: 2px; border-radius: 999px; background: var(--accent); }
+.bottom-link[aria-current="page"] > .nav-icon { color: var(--accent-text); }

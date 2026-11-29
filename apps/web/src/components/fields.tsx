@@ -19,16 +19,16 @@ export function NumberField(props: { label: string; description?: string; value:
 export function Choice<T extends string>(props: { label: string; value: T; options: readonly { value: T; label: string; help?: string; disabled?: boolean }[]; onChange: (value: T) => void; disabled?: boolean }): JSX.Element {
   return (
     <fieldset class="min-w-0" disabled={props.disabled}>
-      <legend class="mb-1.5 t-small font-medium text-ink-2">{props.label}</legend>
+      <legend class="mb-1.5 t-text font-medium text-ink-2">{props.label}</legend>
       <div class="flex flex-wrap gap-2">
         <For each={props.options}>
           {(option) => (
-            <label class="flex min-w-36 flex-1 cursor-pointer flex-col rounded-xl border border-rule-2 bg-sheet px-3.5 py-2.5 has-checked:border-violet has-checked:bg-lilac has-disabled:cursor-not-allowed has-disabled:border-dashed has-disabled:opacity-60 has-focus-visible:focus-ring">
+            <label class="flex min-w-36 flex-1 cursor-pointer flex-col rounded-card border border-rule-2 bg-sheet px-3.5 py-2.5 has-checked:border-accent has-checked:bg-wash has-disabled:cursor-not-allowed has-disabled:border-dashed has-disabled:opacity-60 has-focus-visible:focus-ring">
               <span class="flex items-center gap-2 t-text font-medium text-ink">
-                <input type="radio" class="size-4 border-rule-2 text-(--violet) accent-(--violet)" name={props.label} checked={props.value === option.value} onChange={() => props.onChange(option.value)} disabled={option.disabled} />
+                <input type="radio" class="size-4 border-rule-2 text-(--accent) accent-(--accent)" name={props.label} checked={props.value === option.value} onChange={() => props.onChange(option.value)} disabled={option.disabled} />
                 {option.label}
               </span>
-              <Show when={option.help}><span class="mt-0.5 t-small text-ink-2">{option.help}</span></Show>
+              <Show when={option.help}><span class="mt-0.5 t-text text-ink-2">{option.help}</span></Show>
             </label>
           )}
         </For>
@@ -42,12 +42,12 @@ export function PickMany(props: { label: string; description?: string; options: 
   const toggle = (name: string, on: boolean): void => props.onChange(on ? [...props.value, name] : props.value.filter((other) => other !== name));
   return (
     <fieldset class="min-w-0" disabled={props.disabled}>
-      <legend class="mb-1.5 t-small font-medium text-ink-2">{props.label}</legend>
-      <Show when={props.description}><p class="mb-2 t-small text-ink-3">{props.description}</p></Show>
+      <legend class="mb-1.5 t-text font-medium text-ink-2">{props.label}</legend>
+      <Show when={props.description}><p class="mb-2 t-meta text-ink-3">{props.description}</p></Show>
       <div class="grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
         <For each={props.options}>{(option) => <Checkbox size="md" label={<span class="t-code code-ltr">{option.label}</span>} description={option.help} checked={props.value.includes(option.value)} onCheckedChange={(on) => toggle(option.value, on)} disabled={props.disabled} />}</For>
       </div>
-      <Show when={props.options.length === 0}><p class="t-small text-ink-3">{t("fields.none")}</p></Show>
+      <Show when={props.options.length === 0}><p class="t-meta text-ink-3">{t("fields.none")}</p></Show>
     </fieldset>
   );
 }
@@ -57,12 +57,12 @@ export function Rows<T>(props: { label: string; items: readonly T[]; onChange: (
   const change = (index: number, next: T): void => props.onChange(props.items.map((item, at) => (at === index ? next : item)));
   return (
     <fieldset class="min-w-0" disabled={props.disabled}>
-      <legend class="mb-2 t-small font-medium text-ink-2">{props.label}</legend>
+      <legend class="mb-2 t-text font-medium text-ink-2">{props.label}</legend>
       <ul class="flex flex-col gap-3">
         {/* Rows are kept by position, so typing in one never rebuilds it. */}
         <For each={props.items.map((_, index) => index)}>
           {(index) => (
-            <li class="flex items-start gap-2 rounded-xl border border-rule bg-paper p-3.5">
+            <li class="flex items-start gap-2 rounded-card border border-rule bg-paper p-3.5">
               <div class="min-w-0 flex-1">{props.children(() => props.items[index] as T, (next) => change(index, next), index)}</div>
               <Show when={!props.disabled}><Button variant="ghost" size="sm" icon="lucide-trash-2" aria-label={t("action.remove")} onClick={() => props.onChange(props.items.filter((_, at) => at !== index))} /></Show>
             </li>

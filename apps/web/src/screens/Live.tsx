@@ -1,7 +1,6 @@
 import { createEffect, createMemo, createSignal, For, lazy, on, onCleanup, Show, type JSX } from "solid-js";
-import { A, useParams } from "@solidjs/router";
+import { A, useParams, useSearchParams } from "@solidjs/router";
 import { Button } from "@talelk/newui-atoms";
-import { EmptyState } from "@talelk/newui-molecules";
 import type { Overview, OverviewEvent } from "@brain/contracts";
 import { useQuery } from "../data/api";
 import { useSession } from "../data/session";
@@ -10,8 +9,10 @@ import { money } from "../lib/format";
 import { activityBuckets, feedEvents, groupFeed, mergeEvents, newGoals, pushSamples, stageCounts, successRate, type Samples, dueOf } from "../lib/live";
 import { Feed, Lane, reduced, Ring, River, Tick, Ticker, Tile, useTick, visible, watch, type Ending, type Leaving } from "../components/LiveParts";
 import type { Station, WorldRun } from "../components/World";
-import { Head } from "../components/Shell";
-import { Failure, Icon, Loading } from "../components/bits";
+import { Page } from "../components/ui/Page";
+import { hrefOf } from "../lib/destinations";
+import { Failure, Loading, Empty } from "../components/ui/states";
+import { Icon } from "../components/ui/Icon";
 
 const LEAVE_MS = 6000;
 const CELEBRATE_MS = 8000;
@@ -19,24 +20,23 @@ const CELEBRATE_MS = 8000;
 /** A goal that finished while the page was open: a ring that completes, a brief glow, then it is gone. */
 function Celebration(props: { title: string }): JSX.Element {
   return (
-    <div ref={watch} class="live-glow flex items-center gap-3 rounded-card border border-ok-mark bg-ok-soft px-4 py-3" role="status" data-testid="live-celebration">
-      <Ring fraction={1} tone="var(--ok-mark)" size={36} class="live-complete"><Icon name="lucide-check" class="size-4 text-ok" /></Ring>
+    <div ref={watch} class="live-glow flex items-center gap-3 rounded-card border border-accent bg-sheet px-4 py-3" role="status" data-testid="live-celebration">
+      <Ring fraction={1} tone="var(--accent)" size={36} class="live-complete"><Icon name="lucide-check" class="size-4 text-accent-text" /></Ring>
       <p class="min-w-0 flex-1 t-text text-ink"><span class="font-medium">{t("live.goal.done")}</span> <bdi class="text-ink-2">{props.title}</bdi></p>
     </div>
   );
 }
 
-/** Live: what Brain is doing right now, drawn from the Overview, the Queue and the tasks, which every other screen reads too. */
-export default function LiveScreen(): JSX.Element {
-  return <Board view="live" />;
-}
-
-/** The one board behind both screens: Live is the flow, the runners, the workspaces and the feed; Village is the same answers as a game map. */
 /** The village is drawn only on its own view, so Live does not fetch its map, sprites and music. */
 const World = lazy(() => import("../components/World").then((module) => ({ default: module.World })));
 
-export function Board(props: { view: "live" | "village" }): JSX.Element {
-  const village = (): boolean => props.view === "village";
+/**
+ * Live: what Brain is doing right now, drawn from the Overview, the Queue and the tasks, which every other screen reads too. A view of
+ * Work, with two drawings of the same answers: the flow, runners, workspaces and feed, or the village as a game map (`?view=village`).
+ */
+export default function LiveScreen(): JSX.Element {
+  const [search, setSearch] = useSearchParams<{ view?: string }>();
+  const village = (): boolean => search.view === "village";
   const session = useSession();
   const params = useParams<{ slug?: string }>();
   const places = createMemo(() => session.workspaces().filter((workspace) => workspace.status === "active" && (params.slug === undefined || workspace.slug === params.slug)));
@@ -156,7 +156,6 @@ export function Board(props: { view: "live" | "village" }): JSX.Element {
   document.addEventListener("fullscreenchange", fullscreen);
   onCleanup(() => { gone = true; document.removeEventListener("keydown", key); document.removeEventListener("fullscreenchange", fullscreen); clearTimeout(hush); void wake?.release().catch(() => undefined); if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined); });
 
-  const crumbs = (): Array<{ label: string; route?: string }> => (place() ? [{ label: place()?.name ?? "", route: `/w/${params.slug}` }, { label: t(village() ? "nav.village" : "nav.live") }] : [{ label: t("nav.overview"), route: "/" }, { label: t(village() ? "nav.village" : "nav.live") }]);
   const spent = (): number => (overview()?.workspaces ?? []).reduce((sum, workspace) => sum + workspace.spend.todayMicroUsd, 0);
   const cap = (): number => ((overview()?.workspaces ?? []).some((workspace) => workspace.spend.capMicroUsd === 0) ? 0 : (overview()?.workspaces ?? []).reduce((sum, workspace) => sum + workspace.spend.capMicroUsd, 0));
   const days = (): number[] => (overview()?.workspaces[0]?.days ?? []).map((_, index) => (overview()?.workspaces ?? []).reduce((sum, workspace) => sum + (workspace.days[index]?.microUsd ?? 0), 0) / 1_000_000);
@@ -172,13 +171,20 @@ export function Board(props: { view: "live" | "village" }): JSX.Element {
   const needs = (): NonNullable<ReturnType<typeof overview>>["needsYou"] => overview()?.needsYou ?? [];
   const ready = (): boolean => queue.data() !== undefined && overview() !== undefined;
 
+  /** The flow and the village are two drawings of one page. */
+  const toggle = (): JSX.Element => (
+    <div class="segmented" role="group" aria-label={t("live.view")}>
+      <button type="button" aria-pressed={!village()} onClick={() => setSearch({ view: undefined }, { replace: true })}><Icon name="lucide-workflow" class="size-4" />{t("live.view.flow")}</button>
+      <button type="button" aria-pressed={village()} onClick={() => setSearch({ view: "village" }, { replace: true })}><Icon name="lucide-castle" class="size-4" />{t("nav.village")}</button>
+    </div>
+  );
+
   return (
-    <>
-      <Head title={t(village() ? "nav.village" : "live.title")} text={t(village() ? "nav.village" : "live.title")} description={t(village() ? "village.text" : "live.text")} breadcrumbs={crumbs()}
-        actions={<Button variant="outline" size="md" iconLeft="lucide-maximize" onClick={enter}>{t("live.ambient")}</Button>} />
+    <Page width="full" title={t(village() ? "nav.village" : "live.title")} description={t(village() ? "village.text" : "live.text")} back={{ href: hrefOf("work", params.slug), label: t("nav.work") }}
+      actions={<>{toggle()}<Button variant="outline" size="md" iconLeft="lucide-maximize" onClick={enter}>{t("live.ambient")}</Button></>}>
       <Failure error={queue.error()} retry={queue.refetch} />
       <Show when={params.slug !== undefined && !place()}>
-        <EmptyState icon="lucide-search-x" size="md" bordered title={t("live.notfound.title")} description={t("live.notfound.text")} action={<A href="/live" class="link">{t("live.notfound.all")}</A>} />
+        <Empty icon="lucide-search-x" bordered title={t("live.notfound.title")} description={t("live.notfound.text")} action={<A href={village() ? "/live?view=village" : "/live"} class="link">{t("live.notfound.all")}</A>} />
       </Show>
       <Show when={params.slug === undefined || place()}>
       <Show when={ready()} fallback={<Show when={!queue.error()}><Loading shape="cards" /></Show>}>
@@ -196,7 +202,7 @@ export function Board(props: { view: "live" | "village" }): JSX.Element {
             <section ref={watch} class="live-attn-bar flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card border border-[var(--needs-line)] bg-needs-soft px-4 py-3" aria-label={t("live.need.title", { n: needs().length })} data-testid="live-attention">
               <span class="live-dot size-2.5 rounded-full bg-needs" aria-hidden="true" />
               <p class="t-text font-medium text-ink">{t("live.need.title", { n: needs().length })}</p>
-              <ul class="flex min-w-0 flex-1 flex-wrap gap-x-4 gap-y-1 t-small">
+              <ul class="flex min-w-0 flex-1 flex-wrap gap-x-4 gap-y-1 t-text">
                 <For each={needs().slice(0, 3)}>{(need) => <li class="min-w-0 max-w-full"><A href={`/w/${need.workspaceSlug}/tasks/${need.rootId}?link=${need.id}`} class="block max-w-[22rem] truncate text-needs-text hover:underline" dir="auto">{need.goalTitle}</A></li>}</For>
               </ul>
             </section>
@@ -210,7 +216,7 @@ export function Board(props: { view: "live" | "village" }): JSX.Element {
             <div class="flex min-w-0 flex-col gap-6">
             <section class="flex min-w-0 flex-col gap-3" aria-labelledby="live-runners">
               <h2 id="live-runners" class="t-head text-ink">{t("live.lanes.title")}</h2>
-              <Show when={(queue.data()?.runners ?? []).length > 0} fallback={<EmptyState icon="lucide-server-off" size="md" title={t("queue.runner.none")} />}>
+              <Show when={(queue.data()?.runners ?? []).length > 0} fallback={<Empty icon="lucide-server-off" title={t("queue.runner.none")} />}>
                 <ul class="flex flex-col gap-3">
                   <For each={queue.data()?.runners}>{(runner) => <Lane runner={runner} samples={samples()} leaving={leavers()} now={now()} ambient={ambient()} />}</For>
                 </ul>
@@ -227,7 +233,7 @@ export function Board(props: { view: "live" | "village" }): JSX.Element {
             </div>
             <div class="flex min-w-0 flex-col gap-4">
               <Ticker spent={spent()} cap={cap()} days={days()} tokens={inFlight()} />
-              <section class="rounded-card border border-outline-gray-1 bg-surface-elevation-1 px-4 py-3" aria-labelledby="live-feed">
+              <section class="rounded-card border border-rule bg-sheet px-4 py-3" aria-labelledby="live-feed">
                 <h2 id="live-feed" class="mb-1 t-head text-ink">{t("live.feed.title")}</h2>
                 <Feed groups={groups()} now={slow()} shared={params.slug === undefined} />
               </section>
@@ -237,6 +243,6 @@ export function Board(props: { view: "live" | "village" }): JSX.Element {
         </div>
       </Show>
       </Show>
-    </>
+    </Page>
   );
 }

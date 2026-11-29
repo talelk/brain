@@ -4,7 +4,7 @@ import { iconKindOf, previewOf } from "@brain/contracts/media";
 import { t } from "../i18n";
 import { bytes } from "../lib/format";
 import { downloadZip } from "../lib/zip";
-import { Icon } from "./bits";
+import { Icon } from "./ui/Icon";
 import { Preview } from "./Preview";
 
 /** The files an agent saved in `/out`: grouped by folder, each with its size, a type icon and a preview by type, and all of them as one zip. */
@@ -40,8 +40,8 @@ function Row(props: { file: OutFile }): JSX.Element {
         <Show when={viewable()} fallback={<span class="t-code code-ltr min-w-0 truncate" dir="ltr">{base()}</span>}>
           <button type="button" class="link t-code code-ltr min-w-0 truncate text-start" dir="ltr" aria-expanded={open()} title={t(open() ? "outputs.hide" : "outputs.preview")} onClick={() => setOpen(!open())}>{base()}</button>
         </Show>
-        <span class="ms-auto whitespace-nowrap t-small text-ink-3">{bytes(props.file.bytes)}</span>
-        <a class="rounded-md p-1 text-ink-3 hover:text-ink" href={props.file.url} download={base()} aria-label={t("outputs.download", { name: base() })} title={t("outputs.download", { name: base() })}><Icon name="lucide-download" /></a>
+        <span class="ms-auto whitespace-nowrap t-meta text-ink-3">{bytes(props.file.bytes)}</span>
+        <a class="rounded-control p-1 text-ink-3 hover:text-ink" href={props.file.url} download={base()} aria-label={t("outputs.download", { name: base() })} title={t("outputs.download", { name: base() })}><Icon name="lucide-download" /></a>
       </div>
       <Show when={open()}><div class="mt-2 ps-6"><Preview name={props.file.name} url={props.file.url} /></div></Show>
     </li>
@@ -54,7 +54,7 @@ function Folder(props: { dir: Dir }): JSX.Element {
       <For each={[...props.dir.dirs.values()]}>
         {(child) => (
           <li class="border-b border-rule py-2 last:border-b-0">
-            <p class="flex items-center gap-2 t-small font-medium text-ink-2"><Icon name="lucide-folder" class="size-4 text-ink-3" /><span class="code-ltr" dir="ltr">{child.name}</span><span class="ms-auto text-ink-3">{countOf(child)}</span></p>
+            <p class="flex items-center gap-2 t-text font-medium text-ink-2"><Icon name="lucide-folder" class="size-4 text-ink-3" /><span class="code-ltr" dir="ltr">{child.name}</span><span class="ms-auto text-ink-3">{countOf(child)}</span></p>
             <ul class="ms-2 mt-1 border-s border-rule ps-3"><Folder dir={child} /></ul>
           </li>
         )}
@@ -89,8 +89,8 @@ export function Outputs(props: { files: readonly OutFile[] }): JSX.Element {
     <div class="flex flex-col gap-3">
       <Show when={deliverable()}>
         {(file) => (
-          <section class="rounded-xl border border-rule-2 p-3.5" aria-label={t("outputs.deliverable")}>
-            <p class="mb-2 flex flex-wrap items-baseline gap-x-2 t-small"><span class="font-semibold text-ink">{manifest()?.title ?? file().name}</span><Show when={manifest()?.kind}><span class="rounded-full bg-lilac px-2 text-ink-2">{manifest()?.kind}</span></Show><span class="ms-auto text-ink-3">{t("outputs.deliverable")}</span></p>
+          <section class="rounded-card border border-rule-2 p-3.5" aria-label={t("outputs.deliverable")}>
+            <p class="mb-2 flex flex-wrap items-baseline gap-x-2 t-text"><span class="font-semibold text-ink">{manifest()?.title ?? file().name}</span><Show when={manifest()?.kind}><span class="rounded-full bg-wash px-2 text-ink-2">{manifest()?.kind}</span></Show><span class="ms-auto text-ink-3">{t("outputs.deliverable")}</span></p>
             <Preview name={file().name} url={file().url} />
           </section>
         )}
@@ -99,7 +99,7 @@ export function Outputs(props: { files: readonly OutFile[] }): JSX.Element {
       <Show when={props.files.length > 1}>
         <div class="flex items-center gap-3">
           <Button variant="outline" size="sm" iconLeft="lucide-archive" loading={busy()} onClick={() => void zip()}>{t("outputs.zip")}</Button>
-          <Show when={failed()}><span class="t-small text-bad">{t("outputs.failed")}</span></Show>
+          <Show when={failed()}><span class="t-text text-bad">{t("outputs.failed")}</span></Show>
         </div>
       </Show>
     </div>

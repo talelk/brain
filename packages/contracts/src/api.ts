@@ -180,6 +180,8 @@ export interface SecretName { readonly name: string; readonly updatedAt: number 
 
 export const TASK_STATES = ["waiting", "ready", "running", "needs_you", "done", "failed", "stopped"] as const;
 export type TaskState = (typeof TASK_STATES)[number];
+/** One step of a goal as its chain shows it: the task's state, or `verified` when it is done and the last check of its round passed. */
+export type ChainLink = TaskState | "verified";
 /** Why a task needs a person, and what answers it. */
 export type TaskNeed =
   | { readonly kind: "confirm-plan" }
@@ -225,6 +227,8 @@ export interface TaskSummary {
   readonly supersededBy?: { readonly taskId: string; readonly rootId: string; readonly state: "done" | "check"; readonly hours: number; readonly at: number };
   /** For a heal task: the failed task it looks into. */
   readonly heals?: { readonly id: string; readonly rootId: string; readonly title: string };
+  /** For a goal listed by `tasks.list` or `today`: one link per task of it that does the work (a goal with no sub-task is one link), in the order they were made. */
+  readonly links?: readonly ChainLink[];
 }
 /** A sub-task as the plan lists it: what it was asked and what it waits for. */
 export interface SubtaskSummary extends TaskSummary { readonly goal: string; readonly waitsFor: readonly string[] }
@@ -602,7 +606,7 @@ export interface Overview {
   readonly goalsDone: ReadonlyArray<{ readonly id: string; readonly title: string; readonly workspaceId: string; readonly at: number }>;
   readonly health: OverviewHealth | null;
 }
-/** A Play with a trigger, as the Schedules screen shows it. Times are from the Governor's own `triggers` row. */
+/** A Play with a trigger, as the Scheduled tab of Work shows it. Times are from the Governor's own `triggers` row. */
 export interface ScheduleItem {
   readonly workspaceId: string;
   readonly workspaceSlug: string;
@@ -796,8 +800,12 @@ export const queries = table({
   insights: ["public", z.strictObject({ workspaceId: id.optional(), days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30), timeZone: z.string().max(64).refine((zone) => { try { new Intl.DateTimeFormat("en", { timeZone: zone }); return true; } catch { return false; } }, "a time zone name such as Europe/Paris").default("UTC") })],
   /** Every scheduled and webhook Play of the active workspaces the caller can see; like `overview` it takes no workspace and answers UNAUTHENTICATED without a session. */
   "schedules.list": ["public", z.strictObject({})],
-  /** `search` matches the title or the goal text; `rootsOnly` leaves out sub-tasks. Both are applied before `limit`. */
-  "tasks.list": ["viewer", z.strictObject({ ...inWorkspace, state: z.enum(TASK_STATES).optional(), parentId: id.optional(), rootsOnly: z.boolean().optional(), search: z.string().trim().min(1).max(200).optional(), before: z.int().optional(), limit: z.int().min(1).max(200).default(50) })],
+  /**
+   * Tasks, newest first, of one workspace or, without `workspaceId`, of every active workspace the caller sees (a token: its own). Like
+   * `overview` it answers UNAUTHENTICATED without a session, and a workspace the caller does not see is not found. `search` matches the
+   * title or the goal text; `rootsOnly` leaves out sub-tasks. Both are applied before `limit`.
+   */
+  "tasks.list": ["public", z.strictObject({ workspaceId: id.optional(), state: z.enum(TASK_STATES).optional(), parentId: id.optional(), rootsOnly: z.boolean().optional(), search: z.string().trim().min(1).max(200).optional(), before: z.int().optional(), limit: z.int().min(1).max(200).default(50) })],
   "task.get": ["viewer", z.strictObject({ ...inWorkspace, taskId: id })],
   /** The events of one attempt after `after`. */
   "task.events": ["viewer", z.strictObject({ ...inWorkspace, taskId: id, attemptId: id, after: z.int().min(0).default(0), limit: z.int().min(1).max(1000).default(200) })],

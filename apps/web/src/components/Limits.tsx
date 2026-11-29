@@ -5,12 +5,16 @@ import { DURATION, durationMs, LIMIT_DEFAULTS, MAX_ATTEMPTS, MAX_REPLY_TOKENS, M
 import type { AgentFile, LimitName, SnapshotManifest, Task } from "@brain/contracts";
 import { command, query, useAction, useQuery } from "../data/api";
 import { usePlace, useSession } from "../data/session";
-import { t, tKey } from "../i18n";
+import { t, tKey, tn } from "../i18n";
 import { agentToml, brainOf, brainToml, paths } from "../lib/files";
 import { money } from "../lib/format";
 import { amount, span } from "../lib/amounts";
 import { limitPlace, waitText } from "../lib/queue";
-import { Failure } from "./bits";
+import { Failure } from "./ui/states";
+import { Disclosure } from "./ui/Disclosure";
+import { Icon } from "./ui/Icon";
+import { done } from "./ui/toast";
+import { offline } from "../data/live";
 
 type BrainField = "daily_spend_usd" | "running_tasks" | "per_day" | "goal_spend_usd" | "goal_tokens" | "goal_active_time" | "goal_elapsed_time" | "max_subtasks" | "max_depth";
 type Where = { kind: "brain"; field: BrainField } | { kind: "agent"; field: "turns" | "tokens" | "spend_usd" };
@@ -24,7 +28,10 @@ interface Row {
   readonly value?: number | string;
   readonly shown: string;
   readonly used?: string;
+  /** Where the value comes from, in words. */
   readonly from: string;
+  /** A person or a pack set it: it is not Brain's default. */
+  readonly changed?: boolean;
   readonly where?: Where;
 }
 const count = (value: number): string => (value === 0 ? t("limits.noCap") : value.toLocaleString());
@@ -38,13 +45,13 @@ export function LimitsPanel(props: { snapshot: SnapshotManifest; agent?: string;
   const [editing, setEditing] = createSignal<string | undefined>(search.limit);
   const [draft, setDraft] = createSignal<string>();
   const mine = (): { attemptsRunning: number } | undefined => session.overview.data()?.workspaces.find((workspace) => workspace.id === place.id());
-  const brainFrom = (value: number | string, standard: number | string): string => (value === standard ? t("limits.from.default") : t("limits.from.brain"));
+  const brainFrom = (value: number | string, standard: number | string): { from: string; changed: boolean } => ({ from: value === standard ? t("limits.in.default") : t("limits.in.workspace"), changed: value !== standard });
   /** What a whole goal may use, and how many sub-tasks it may have. */
   const goalRows = (limits: SnapshotManifest["limits"]): Row[] => {
     const row = (field: Extract<BrainField, `goal_${string}` | `max_${string}`>, id: LimitName, shown: (value: never) => string): Row => {
       // A snapshot made before these limits existed has none.
       const value = (limits as Partial<SnapshotManifest["limits"]>)[field] ?? LIMIT_DEFAULTS[field];
-      return { id, label: t(`limit.${id}`), value, shown: shown(value as never), from: brainFrom(value, LIMIT_DEFAULTS[field]), where: { kind: "brain", field } };
+      return { id, label: t(`limit.${id}`), value, shown: shown(value as never), ...brainFrom(value, LIMIT_DEFAULTS[field]), where: { kind: "brain", field } };
     };
     const counted = (id: LimitName) => (value: number): string => (value === 0 ? t("limits.noCap") : amount(id, value));
     const time = (value: string): string => (value === "0" ? t("limits.noCap") : span(durationMs(value)));
@@ -58,29 +65,29 @@ export function LimitsPanel(props: { snapshot: SnapshotManifest; agent?: string;
     if (props.agent !== undefined) {
       const agent = props.snapshot.agents[props.agent];
       if (!agent) return [];
-      const from = (value: number, standard: number): string => (value === standard ? t("limits.from.default") : agent.source === "workspace" ? t("limits.from.agent", { name: props.agent as string }) : t("limits.from.pack", { pack: agent.source }));
+      const from = (value: number, standard: number): { from: string; changed: boolean } => ({ from: value === standard ? t("limits.in.default") : agent.source === "workspace" ? t("limits.in.agent") : t("limits.in.pack", { pack: agent.source }), changed: value !== standard });
       return [
-        { id: "agent.turns", label: t("limit.agent.turns"), value: agent.limits.turns, shown: count(agent.limits.turns), from: from(agent.limits.turns, LIMIT_DEFAULTS.turns), where: { kind: "agent", field: "turns" } },
-        { id: "agent.tokens", label: t("limit.agent.tokens"), value: agent.limits.tokens, shown: count(agent.limits.tokens), from: from(agent.limits.tokens, LIMIT_DEFAULTS.tokens), where: { kind: "agent", field: "tokens" } },
-        { id: "agent.spend_usd", label: t("limit.agent.spend_usd"), value: agent.limits.spend_usd, shown: agent.limits.spend_usd === 0 ? t("limits.noCap") : money(agent.limits.spend_usd * 1_000_000), from: from(agent.limits.spend_usd, LIMIT_DEFAULTS.spend_usd), where: { kind: "agent", field: "spend_usd" } },
-        { id: "reply", label: t("limit.reply"), shown: t("queue.run.tokens", { n: MAX_REPLY_TOKENS.toLocaleString() }), from: t("limits.from.fixed") },
+        { id: "agent.turns", label: t("limit.agent.turns"), value: agent.limits.turns, shown: count(agent.limits.turns), ...from(agent.limits.turns, LIMIT_DEFAULTS.turns), where: { kind: "agent", field: "turns" } },
+        { id: "agent.tokens", label: t("limit.agent.tokens"), value: agent.limits.tokens, shown: count(agent.limits.tokens), ...from(agent.limits.tokens, LIMIT_DEFAULTS.tokens), where: { kind: "agent", field: "tokens" } },
+        { id: "agent.spend_usd", label: t("limit.agent.spend_usd"), value: agent.limits.spend_usd, shown: agent.limits.spend_usd === 0 ? t("limits.noCap") : money(agent.limits.spend_usd * 1_000_000), ...from(agent.limits.spend_usd, LIMIT_DEFAULTS.spend_usd), where: { kind: "agent", field: "spend_usd" } },
+        { id: "reply", label: t("limit.reply"), shown: t("queue.run.tokens", { n: MAX_REPLY_TOKENS.toLocaleString() }), from: t("limits.in.fixed") },
       ];
     }
     const slots = (queue.data()?.runners ?? []).filter((runner) => runner.online);
     const total = slots.reduce((sum, runner) => sum + runner.slots, 0);
     const used = slots.reduce((sum, runner) => sum + (runner.slots - runner.freeSlots), 0);
     return [
-      { id: "workspace.daily_spend_usd", label: t("limit.workspace.daily_spend_usd"), value: limits.daily_spend_usd, shown: limits.daily_spend_usd === 0 ? t("limits.noCap") : money(limits.daily_spend_usd * 1_000_000), used: t("limit.used.today", { spent: money(place.today.data()?.spend.todayMicroUsd ?? 0) }), from: brainFrom(limits.daily_spend_usd, LIMIT_DEFAULTS.daily_spend_usd), where: { kind: "brain", field: "daily_spend_usd" } },
-      { id: "workspace.running_tasks", label: t("limit.workspace.running_tasks"), value: limits.running_tasks, shown: count(limits.running_tasks), used: String(mine()?.attemptsRunning ?? 0), from: brainFrom(limits.running_tasks, LIMIT_DEFAULTS.running_tasks), where: { kind: "brain", field: "running_tasks" } },
+      { id: "workspace.daily_spend_usd", label: t("limit.workspace.daily_spend_usd"), value: limits.daily_spend_usd, shown: limits.daily_spend_usd === 0 ? t("limits.noCap") : money(limits.daily_spend_usd * 1_000_000), used: t("limit.used.today", { spent: money(place.today.data()?.spend.todayMicroUsd ?? 0) }), ...brainFrom(limits.daily_spend_usd, LIMIT_DEFAULTS.daily_spend_usd), where: { kind: "brain", field: "daily_spend_usd" } },
+      { id: "workspace.running_tasks", label: t("limit.workspace.running_tasks"), value: limits.running_tasks, shown: count(limits.running_tasks), used: String(mine()?.attemptsRunning ?? 0), ...brainFrom(limits.running_tasks, LIMIT_DEFAULTS.running_tasks), where: { kind: "brain", field: "running_tasks" } },
       ...goalRows(limits),
-      { id: "healing", label: t("limit.healing"), value: healing.per_day, shown: count(healing.per_day), from: brainFrom(healing.per_day, LIMIT_DEFAULTS.healing_per_day), where: { kind: "brain", field: "per_day" } },
-      { id: "slots", label: t("limit.slots"), shown: String(total), ...(total > 0 ? { used: t("limit.used.slots", { used, total }) } : {}), from: t("limits.from.runner", { name: "BRAIN_RUNNER_SLOTS" }) },
-      { id: "step.max_rounds", label: t("limit.step.max_rounds"), shown: String(LIMIT_DEFAULTS.max_rounds), from: t("limits.from.play") },
-      { id: "attempts", label: t("limit.attempts"), shown: String(MAX_ATTEMPTS), from: t("limits.from.fixed") },
-      { id: "timeout", label: t("limit.timeout"), shown: span(3_600_000), from: t("limits.from.runner", { name: "BRAIN_RUNNER_ATTEMPT_TIMEOUT_SECONDS" }) },
-      { id: "slices", label: t("limit.slices"), shown: String(MAX_SLICES), from: t("limits.from.fixed") },
-      { id: "sandbox", label: t("limit.sandbox"), shown: t("limit.sandbox.value"), from: t("limits.from.runner", { name: "BRAIN_RUNNER_SANDBOX_*" }) },
-      { id: "upload", label: t("limit.upload"), shown: t("limit.upload.value"), from: t("limits.from.fixed") },
+      { id: "healing", label: t("limit.healing"), value: healing.per_day, shown: count(healing.per_day), ...brainFrom(healing.per_day, LIMIT_DEFAULTS.healing_per_day), where: { kind: "brain", field: "per_day" } },
+      { id: "slots", label: t("limit.slots"), shown: String(total), ...(total > 0 ? { used: t("limit.used.slots", { used, total }) } : {}), from: t("limits.in.runner") },
+      { id: "step.max_rounds", label: t("limit.step.max_rounds"), shown: String(LIMIT_DEFAULTS.max_rounds), from: t("limits.in.play") },
+      { id: "attempts", label: t("limit.attempts"), shown: String(MAX_ATTEMPTS), from: t("limits.in.fixed") },
+      { id: "timeout", label: t("limit.timeout"), shown: span(3_600_000), from: t("limits.in.runner") },
+      { id: "slices", label: t("limit.slices"), shown: String(MAX_SLICES), from: t("limits.in.fixed") },
+      { id: "sandbox", label: t("limit.sandbox"), shown: t("limit.sandbox.value"), from: t("limits.in.runner") },
+      { id: "upload", label: t("limit.upload"), shown: t("limit.upload.value"), from: t("limits.in.fixed") },
     ];
   };
   const save = useAction(async (row: Row) => {
@@ -99,44 +106,42 @@ export function LimitsPanel(props: { snapshot: SnapshotManifest; agent?: string;
       const changed = { ...file, limits: { ...file.limits, [row.where.field]: row.where.field === "spend_usd" ? value : Math.round(value) } };
       await command("file.write", { workspaceId: place.id(), files: [{ path: paths.agent(name), content: agentToml(changed) }, { path: paths.prompt(name), content: prompt.content }], message: `Change ${row.label} of ${name}` });
     }
+    done(t("workspace.saved"));
     setEditing(undefined);
   });
+  const set = (): number => rows().filter((row) => row.changed).length;
   return (
-    <section class="mb-6" aria-labelledby="limits-title" id="limits">
-      <h3 id="limits-title" class="t-head text-ink">{t("limits.title")}</h3>
-      <p class="mt-1 max-w-[62ch] t-small text-ink-2">{t("limits.text")}</p>
-      <div class="relative mt-3 overflow-x-auto rounded-card border border-outline-gray-1">
-        <table class="w-full min-w-[34rem] text-start t-small">
-          <thead class="bg-surface-gray-2 text-ink-3"><tr><th class="px-3 py-2 text-start font-medium">{t("limits.col.limit")}</th><th class="px-3 py-2 text-start font-medium">{t("limits.col.value")}</th><th class="px-3 py-2 text-start font-medium">{t("limits.col.used")}</th><th class="px-3 py-2 text-start font-medium">{t("limits.col.from")}</th><th class="px-3 py-2"><span class="sr-only">{t("limits.change")}</span></th></tr></thead>
-          <tbody class="divide-y divide-outline-gray-1">
-            <For each={rows()}>
-              {(row) => (
-                <tr class={editing() === row.id ? "bg-lilac" : ""} data-limit={row.id}>
-                  <th scope="row" class="px-3 py-2 text-start font-medium text-ink">{row.label}</th>
-                  <td class="px-3 py-2 tabular-nums text-ink" dir="ltr">
-                    <Show when={editing() === row.id} fallback={row.shown}>
-                      <form class="flex min-w-56 flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); void save.run(row); }}>
-                        <TextInput size="md" type={timed(row) ? "text" : "number"} min={0} step={priced(row) ? "any" : 1} pattern={timed(row) ? "0|[1-9]\\d{0,4}[mhd]" : undefined} aria-describedby={timed(row) ? "limit-duration-help" : undefined} label={row.label} value={draft() ?? String(row.value ?? 0)} onInput={(event) => setDraft(event.currentTarget.value)} autofocus />
-                        <Button type="submit" variant="solid" theme="blue" size="md" loading={save.busy()}>{t("limits.save")}</Button>
-                        <Button variant="ghost" size="md" onClick={() => setEditing(undefined)}>{t("limits.cancel")}</Button>
-                        <Show when={timed(row)}><p id="limit-duration-help" class="max-w-56 basis-full whitespace-normal t-small text-ink-3">{t("limits.duration.help")}</p></Show>
-                      </form>
-                    </Show>
-                  </td>
-                  <td class="px-3 py-2 text-ink-2">{row.used ?? "—"}</td>
-                  <td class="px-3 py-2 text-ink-2" dir="auto">{row.from}</td>
-                  <td class="px-3 py-2 text-end">
-                    <Show when={row.where && !props.readOnly && editing() !== row.id}><Button variant="outline" size="sm" onClick={() => { setDraft(undefined); setEditing(row.id); }}>{t("limits.change")}</Button></Show>
-                    <Show when={row.id === "slots"}><A href={place.to("/queue")} class="link">{t("nav.queue")}</A></Show>
-                  </td>
-                </tr>
-              )}
-            </For>
-          </tbody>
-        </table>
-      </div>
-      <Failure error={save.error()} class="mt-3" />
-    </section>
+    <Disclosure id="limits" open={search.limit !== undefined} class="mt-6 rounded-card border border-rule bg-sheet px-3 py-1.5" summary={<span class="text-ink">{set() === 0 ? t("limits.summary.default") : tn("limits.summary.set", set())}</span>}>
+      <section aria-label={t("limits.title")} id="limits">
+        <p class="max-w-[62ch] t-text text-ink-2">{t("limits.text")}</p>
+        <ul class="mt-2 divide-y divide-rule">
+          <For each={rows()}>
+            {(row) => (
+              <li class={`py-2.5 ${editing() === row.id ? "-mx-2 rounded-control bg-wash px-2" : ""}`} data-limit={row.id}>
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <div class="min-w-0 flex-1 basis-48">
+                    <p class="t-text font-medium text-ink">{row.label}</p>
+                    <p class="t-meta text-ink-3"><span dir="auto">{row.from}</span><Show when={row.used}> · {t("limits.col.used")}: {row.used}</Show></p>
+                  </div>
+                  <Show when={editing() !== row.id}><p class="t-text tabular-nums text-ink" dir="auto">{row.shown}</p></Show>
+                  <Show when={row.where && !props.readOnly && editing() !== row.id}><Button variant="outline" size="sm" aria-label={t("limits.change.one", { limit: row.label })} onClick={() => { setDraft(undefined); setEditing(row.id); }}>{t("limits.change")}</Button></Show>
+                  <Show when={row.id === "slots"}><A href={place.to("/work/queue")} class="link t-text">{t("work.tab.queue")}</A></Show>
+                </div>
+                <Show when={editing() === row.id}>
+                  <form class="mt-2 flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); void save.run(row); }}>
+                    <div class="min-w-0 flex-1 basis-48 sm:max-w-64"><TextInput size="md" type={timed(row) ? "text" : "number"} min={0} step={priced(row) ? "any" : 1} pattern={timed(row) ? "0|[1-9]\\d{0,4}[mhd]" : undefined} aria-describedby={timed(row) ? "limit-duration-help" : undefined} label={row.label} value={draft() ?? String(row.value ?? 0)} onInput={(event) => setDraft(event.currentTarget.value)} autofocus /></div>
+                    <Button type="submit" variant="solid" theme="blue" size="md" loading={save.busy()} disabled={offline()}>{t("limits.save")}</Button>
+                    <Button variant="ghost" size="md" onClick={() => setEditing(undefined)}>{t("limits.cancel")}</Button>
+                    <Show when={timed(row)}><p id="limit-duration-help" class="basis-full t-meta text-ink-3">{t("limits.duration.help")}</p></Show>
+                  </form>
+                </Show>
+              </li>
+            )}
+          </For>
+        </ul>
+        <Failure error={save.error()} class="mt-3" />
+      </section>
+    </Disclosure>
   );
 }
 
@@ -158,12 +163,12 @@ export function LimitNotice(props: { task: Task }): JSX.Element {
   const where = (h: { name: string; agent?: string | undefined }): string =>
     h.name.startsWith("agent.") ? t("limits.from.agent", { name: h.agent ?? "" }) : h.name === "step.max_rounds" ? `plays/${props.task.play ?? ""}.toml` : h.name === "attempts" || h.name === "slices" ? t("limits.from.fixed") : t("limits.from.brain");
   const raise = (h: { name: string; agent?: string | undefined }): string | undefined =>
-    h.name === "attempts" || h.name === "slices" ? undefined : h.name === "step.max_rounds" ? (props.task.play ? place.to(`/workspace/plays/${props.task.play}`) : undefined) : limitPlace(place.summary().slug, h.name, h.agent);
+    h.name === "attempts" || h.name === "slices" ? undefined : h.name === "step.max_rounds" ? (props.task.play ? place.to(`/knowledge/plays/${props.task.play}`) : undefined) : limitPlace(place.summary().slug, h.name, h.agent);
   return (
     <Show when={hit()}>
       {(h) => (
-        <div class="mb-6 rounded-xl border border-[var(--needs-line)] bg-needs-soft px-4 py-3" role="note" data-testid="limit-notice">
-          <p class="t-text font-medium text-ink">{t("limit.hit.title")}</p>
+        <div class="mb-6 rounded-card border border-rule-2 bg-wash px-4 py-3" role="note" data-testid="limit-notice">
+          <p class="flex items-center gap-2 t-text font-medium text-ink"><Icon name="lucide-gauge" class="size-4 text-bad" />{t("limit.hit.title")}</p>
           <p class="mt-1 t-text text-ink-2" dir="auto">{t(h().name === "step.max_rounds" ? "limit.hit.rounds" : "limit.hit.text", { limit: tKey(`limit.${h().name}`, h().name), value: shown(h().value, h().name), used: shown(h().used, h().name), where: where(h()) })}</p>
           <Show when={raise(h())}>{(to) => <Button class="mt-2" variant="solid" theme="blue" size="md" route={to()}>{t("queue.raise")}</Button>}</Show>
         </div>
@@ -181,7 +186,7 @@ export function QueuedNotice(props: { task: Task }): JSX.Element {
   return (
     <Show when={!atCheckpoint() && props.task.queued}>
       {(queued) => (
-        <div class="mb-6 rounded-xl bg-paper px-4 py-3" role="note" data-testid="queued-notice">
+        <div class="mb-6 rounded-card border border-dashed border-rule-2 bg-wash px-4 py-3" role="note" data-testid="queued-notice">
           <p class="t-text font-medium text-ink">{queued().taskId !== props.task.id ? <><bdi>{queued().title}</bdi> · </> : ""}{t("queue.task.waiting")}{queued().rank !== null ? ` · ${t("queue.rank", { n: queued().rank as number })}` : ""}</p>
           <p class="mt-1 t-text text-ink-2">{waitText(queued().wait)}</p>
           <div class="mt-2 flex flex-wrap gap-2">
@@ -189,7 +194,7 @@ export function QueuedNotice(props: { task: Task }): JSX.Element {
               <Button variant="solid" theme="blue" size="md" route={limitPlace(place.summary().slug, queued().wait.kind === "daily-cap" ? "workspace.daily_spend_usd" : "workspace.running_tasks", undefined)}>{t("queue.raise")}</Button>
             </Show>
             <Show when={held()}>{(id) => <Button variant="solid" theme="blue" size="md" route={`${place.to(`/tasks/${props.task.rootId}`)}?link=${id()}`}>{t("need.checkpoint.open")}</Button>}</Show>
-            <Button variant="outline" size="md" route={place.to("/queue")}>{t("nav.queue")}</Button>
+            <Button variant="outline" size="md" route={place.to("/work/queue")}>{t("queue.open")}</Button>
           </div>
         </div>
       )}

@@ -16,7 +16,7 @@ export function Table<T extends { id: string }>(props: { title: string; rows: T[
       <DataTable title={props.title} rows={props.rows} columns={props.columns} hideSearch selectable={bulk() !== undefined} density="comfortable" pageSize={Math.max(1, props.rows.length)}
         {...(bulk() ? { actionLabel: bulk()?.label, rowSelectable: bulk()?.eligible, onRowsAction: bulk()?.run, selectionSummary: (ids: string[]) => bulk()?.summary(ids.length) } : {})}
         {...(props.emptyTitle ? { emptyTitle: props.emptyTitle } : {})} {...(props.emptyHint ? { emptyHint: props.emptyHint } : {})} {...(props.onClearFilters ? { onClearFilters: props.onClearFilters } : {})} />
-      <Show when={props.rows.length > 0}><p class="px-1 pt-2 t-small text-ink-3" role="status">{props.count}</p></Show>
+      <Show when={props.rows.length > 0}><p class="px-1 pt-2 t-meta text-ink-3" role="status">{props.count}</p></Show>
     </div>
   );
 }

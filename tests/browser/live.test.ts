@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { expect, sidebar, signIn, starter, test } from "./stack";
+import { expect, goTo, signIn, starter, test } from "./stack";
 
 // Two tasks that wait for a capability no runner has (queued), and a call that waits for the person (needs you).
 const needy = 'description = "Needs docker."\nengine = ["pi"]\nnative = "none"\ntools = ["docker.ps"]\n';
@@ -29,7 +29,9 @@ test("Live shows the runner's lane, the numbers of the flow, what just happened 
   await api.command("task.create", { workspaceId: workspace.id, play: "restart", inputs: {} });
 
   await signIn(page, stack);
-  await (await sidebar(page)).getByRole("link", { name: "Live", exact: true }).click();
+  // Live is a view of Work.
+  await goTo(page, "Work");
+  await page.getByRole("link", { name: "Live", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Live" })).toBeVisible();
 
   // The runner is a lane with its slots; the operator's attempt holds one while its call waits for approval.
@@ -84,8 +86,9 @@ test("Live shows the runner's lane, the numbers of the flow, what just happened 
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Ambient" })).toBeVisible();
 
-  // Village is its own screen: the party names the hero at work, choosing it opens its panel, and Ambient fills the screen with the village.
-  await (await sidebar(page)).getByRole("link", { name: "Village", exact: true }).click();
+  // Village is the second drawing of Live: the party names the hero at work, choosing it opens its panel, and Ambient fills the screen with the village.
+  await page.getByRole("button", { name: "Village", exact: true }).click();
+  await expect(page).toHaveURL(/view=village/u);
   await expect(page.getByRole("heading", { level: 1, name: "Village" })).toBeVisible();
   await expect(page.getByTestId("river")).toHaveCount(0);
   await expect(page.getByTestId("live-world").getByTestId("live-hero")).toContainText("operator");
@@ -103,7 +106,7 @@ test("Live shows the runner's lane, the numbers of the flow, what just happened 
   expect((await fill()).h).toBeGreaterThan(0.6);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Ambient" })).toBeVisible();
-  await (await sidebar(page)).getByRole("link", { name: "Live", exact: true }).click();
+  await page.getByRole("button", { name: "Flow", exact: true }).click();
   await expect(page.getByTestId("stage-queued")).toBeVisible();
   // The person approves the call while the page is open: the attempt leaves its slot in the colour of its end, the goal rings once, the flow counts it and the feed says so.
   const need = (await api.query("overview", {})).needsYou[0];

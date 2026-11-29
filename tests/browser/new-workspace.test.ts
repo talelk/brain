@@ -1,9 +1,9 @@
-import { expect, signIn, test } from "./stack";
+import { expect, signIn, switchTo, test } from "./stack";
 
 test("a workspace is made from a pack and its first goal is started", async ({ page, stack }) => {
   await stack.setUp();
   await signIn(page, stack);
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "New workspace" }).click();
+  await switchTo(page, "New workspace");
   await expect(page.getByRole("heading", { level: 1, name: "New workspace" })).toBeVisible();
 
   await page.getByRole("textbox", { name: /^Name/u }).fill("Customer care");
@@ -15,8 +15,8 @@ test("a workspace is made from a pack and its first goal is started", async ({ p
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Create the workspace" }).click();
 
-  // The new workspace is open on Today, with the pack's Plays to start from.
-  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Customer care/u })).toBeVisible();
+  // The new workspace is open on its Home, with the pack's Plays to start from.
+  await expect(page.getByRole("button", { name: "Workspace shown: Customer care" })).toBeVisible();
   await expect(page).toHaveURL(/\/w\/customer-care/u);
   await expect(page.getByRole("heading", { name: "Connect a model" })).toBeVisible();
   await page.getByLabel("Address").fill("http://127.0.0.1:9/v1");
@@ -92,12 +92,12 @@ test("the other forms infer what can be inferred: file names from titles, step i
   const api = await stack.setUp();
   const made = await api.command("workspace.create", { name: "Forms", packs: ["base"] });
   await signIn(page, stack);
-  await page.goto(`${stack.url}/w/${made.slug}/workspace/agents`);
+  await page.goto(`${stack.url}/w/${made.slug}/settings/agents`);
   await page.getByRole("button", { name: "New agent" }).click();
   await page.getByRole("textbox", { name: "Name" }).fill("Release Manager");
   await expect(page.getByTestId("file-preview")).toContainText("agents/release-manager/agent.toml");
   await page.getByRole("button", { name: "Create", exact: true }).click();
-  await expect(page).toHaveURL(/workspace\/agents\/release-manager/u);
+  await expect(page).toHaveURL(/settings\/agents\/release-manager/u);
   await page.getByRole("textbox", { name: /^Description/u }).first().fill("Prepares a release.");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Saved")).toBeVisible();
@@ -105,7 +105,7 @@ test("the other forms infer what can be inferred: file names from titles, step i
   expect(agent).not.toContain("turns");
   expect(agent).not.toContain("tokens");
 
-  await page.goto(`${stack.url}/w/${made.slug}/workspace/plays`);
+  await page.goto(`${stack.url}/w/${made.slug}/knowledge/plays`);
   await page.getByRole("button", { name: "New Play" }).click();
   await page.getByRole("textbox", { name: "Name" }).fill("Weekly report");
   await expect(page.getByTestId("file-preview")).toContainText("plays/weekly-report.toml");

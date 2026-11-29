@@ -123,7 +123,7 @@ The folder is pushed to `[git] remote` after every change, in the background (an
 `https` address with no password in it; `credential` is the `[github]` one when left out). The
 first push initialises an empty remote; nothing is forced, so a remote that has moved on refuses.
 A failed push never blocks or undoes a change: it is recorded in the audit log and shown in
-Settings and Health with the time of the last push.
+Settings, under General and Health, with the time of the last push.
 
 A value written `secret:<name>` is a reference. The secret itself is set in the app and
 never appears in a file, a log or a result.
@@ -131,8 +131,8 @@ never appears in a file, a log or a result.
 Cost is what the model server reports for each call. Where it reports none, Brain
 prices the call from its token counts and the model's two prices; a model with no
 prices records no cost, and the task says it was not priced. Such a model is **unpriced**: a
-spend cap cannot count what is not priced, so while a workspace's model has neither price, Today
-and Health say "A model has no price: spend caps do not apply", even if its server reports cost.
+spend cap cannot count what is not priced, so while a workspace's model has neither price, the
+workspace's Home and Health say "A model has no price: spend caps do not apply", even if its server reports cost.
 Money cannot bound an unpriced model, so tokens always do: an agent with `tokens = 0` that may
 call one is bounded at 2,000,000, and a goal that limits money and not tokens, any of whose agents
 may call one, is limited to 5,000,000 tokens. An agent may call the model it names (else the first
@@ -162,8 +162,8 @@ An agent's limits are what the work of one round of a task may use, however many
 agent and whatever its engine counts.
 
 `prompt.md` beside it holds the instructions. The agents in a workspace are its team;
-there is no separate team object. The workspace's **Team** tab draws them, and who hands work to
-or checks whom.
+there is no separate team object. The **Team** tab of the workspace's Settings draws them, and who
+hands work to or checks whom.
 
 `engine` lists the engines that may run the agent, the preferred one first. Each speaks one
 model API: `pi`, `opencode` and `codex` the OpenAI one, `claude` the Anthropic one. An
@@ -372,12 +372,12 @@ approve = true
 ```
 
 A schedule is five cron fields (minute, hour, day of month, month, day of week; numbers,
-lists, ranges and steps) read on the workspace's clock. The Schedules screen lists every
+lists, ranges and steps) read on the workspace's clock. The **Scheduled** tab of Work lists every
 scheduled and webhook Play of the workspaces a person can see, with its next time (when
 the Governor will start it), its last start and that task's state. Scheduling, pausing and
 removing is an edit of the Play's `[trigger]` by an admin; scheduling a pack's Play writes
 a workspace copy of it that replaces the pack's. A time is skipped while the run before it still
-runs (one held for a person does not count), and the screen says so. A time missed by more than
+runs (one held for a person does not count), and the list says so. A time missed by more than
 five minutes, as when Brain was down, is not made up.
 
 GitHub sends its deliveries to `/hooks/github/<address>`, signed with `[github] webhook_secret`.
@@ -788,12 +788,44 @@ that would make more holds its task for a person (raise the cap in `brain.toml`,
 and neither a Play nor an edit of a plan may add past them. A healer's fix changes none of these,
 nor a Play's `[budget]`.
 
+## Where things are in the app
+
+The app has five **destinations**, shown in the sidebar and, on a phone, in a bar at the foot,
+with a switcher above them for **all workspaces** or one. Choosing a workspace keeps the page
+where it makes sense; a count beside Inbox says what waits for the person, one beside Work what
+waits in the queue, and the switcher shows when something waits elsewhere.
+
+| Destination | Address (all, or one workspace) | Holds |
+|---|---|---|
+| **Home** | `/`, `/w/<address>` | the goal box, what waits for the person, what runs, what came back, spend |
+| **Work** | `/work`, `/w/<address>/work` | tabs **Goals**, **Queue** and **Scheduled** |
+| **Inbox** | `/inbox`, `/w/<address>/inbox` | the decisions that wait for the person |
+| **Knowledge** | `/knowledge`, `/w/<address>/knowledge` | tabs **Memory**, **Plays** and, in the admin workspace, **Packs** |
+| **Settings** | `/settings`, `/w/<address>/settings` | tabs **General**, **Agents**, **Team**, **Tools**, **Projects**, **People and secrets**, **Health** and **Files** |
+
+Knowledge and Settings belong to one workspace, so across all of them they first ask which one;
+there Settings also holds, for an instance admin, the people of this Brain, new workspaces and
+whether its runners, models and record are well. **Goals** lists the goals newest first, of one
+workspace or all, filtered by state and words; each shows its **chain**, one link per task of it
+that does the work, and several can be stopped at once. A link is green only when its task is
+**verified**: done, and the last check of its round passed. **Live** and **Insights** are views
+of Work, reached from it and from search. Search (Cmd-K or Ctrl-K) starts a goal, opens the
+Inbox, goes to any page or workspace, and finds goals of every workspace by the words of their
+title or text.
+
+A state is always said with an icon and a word. Orange means that something needs the person and
+nothing else; green means verified and nothing else. A screen shows plain words and one main action
+first; how things are done underneath (expressions, file names, digests, engines) is behind
+**Details**, which the browser remembers. When Brain cannot be reached, the app says so, keeps
+showing what it last read and sends nothing; a goal being typed is kept.
+
 ## The queue
 
-A task that is ready waits in the **queue** until a runner has a free slot. The queue is a
-screen, `/queue` (everything the person sees; an instance admin sees everything) and
-`/w/<address>/queue` (one workspace), and it answers three questions at once: what is running
-and on which runner, what waits and in which order, and why each waiting task is not running yet.
+A task that is ready waits in the **queue** until a runner has a free slot. The queue is the
+**Queue** tab of Work, `/work/queue` (everything the person sees; an instance admin sees
+everything) and `/w/<address>/work/queue` (one workspace), and it answers three questions at once:
+what is running and on which runner, what waits and in which order, and why each waiting task is
+not running yet.
 
 - **Runners as lanes.** Each runner shows its trust domains, its slots (used and free), whether it is online, and
   the attempts that occupy its slots: task, agent, workspace, how long, tokens so far, cost. An
@@ -838,21 +870,23 @@ and on which runner, what waits and in which order, and why each waiting task is
   nothing of it starts, what runs goes on). A priority and a pause are recorded as the audit
   event `task.steered`, not in a table.
 
-The Queue is also shown as a short line on Today and the Overview ("3 running, 5 waiting")
-and as a count beside Queue in the sidebar, for all workspaces and for the open one.
+The queue is also shown as a short line on Home ("3 running, 5 waiting") and as a count beside
+Work in the navigation, for all workspaces or the one chosen. The runners and their slots are a
+line that opens, above all for admins; the waiting list comes first.
 
-**Live** is the same facts drawn as they happen, with nothing added to the model: the runners as lanes
+**Live** (`/live`, a view of Work) is the same facts drawn as they happen, with nothing added to the model: the runners as lanes
 with their attempts, the counts of Queued, Running, Checking, Needs you, Done and Failed as one flow,
 a feed of what just happened and today's spend. It reads the Overview and the Queue; it stores
-nothing and starts nothing. **Village** draws the same answers as a small role-playing game, with a
-hero for each running attempt. **Ambient** fills the screen with either, for a wall display.
+nothing and starts nothing. **Village**, its second drawing (`?view=village`), draws the same
+answers as a small role-playing game, with a hero for each running attempt. **Ambient** fills the screen with either, for a wall display.
 
 ## Limits
 
 A limit stops or delays work so a mistake cannot cost without end. They are shown, with their
 current use and where each value comes from (a file of the workspace or of a pack, the runner, or
-Brain's default), in **Limits** of the workspace's Settings and of each agent's form; those a
-form writes have a button to change them. `paused` is changed on the Queue. Defaults are generous
+Brain's default), in **Limits** under the workspace's general settings and under each agent's
+form, closed until opened ("Limits: defaults", or how many are set); those a form writes have a
+button to change them. `paused` is changed on the Queue tab of Work. Defaults are generous
 and no money cap is set unless a person sets one.
 
 | Limit | Applies to | Default | Set in |
@@ -984,7 +1018,7 @@ it in shape. `platform` in its own `brain.toml` designates it, in one of two kin
   where packs are kept, edited, versioned and released (below), and it also reads every
   workspace.
 - `platform = "read"`: any number. It reads every workspace with the same tools and has no
-  pack management: no Packs tab, no `packs/<name>/` sources (a `packs/` file there is an
+  pack management: no Packs tab in Knowledge, no `packs/<name>/` sources (a `packs/` file there is an
   ordinary document that nothing reads as a pack), no release. Its `workspace.fix` is the one
   every workspace has, for healing.
 

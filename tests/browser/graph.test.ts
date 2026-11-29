@@ -31,13 +31,13 @@ test("a goal is drawn as a graph by what waits for what, and Team shows who hand
   await expect(graph.getByRole("button", { name: /^Draft/u })).toHaveAttribute("aria-current", "true");
 
   // Team: the agents, and the arrows the Play and the finished work make; an agent opens in the agents tab.
-  await page.goto(page.url().replace(/\/tasks\/.*/u, "/workspace/team"));
-  await expect(page.getByRole("tab", { name: "Team" })).toHaveAttribute("aria-selected", "true");
+  await page.goto(page.url().replace(/\/tasks\/.*/u, "/settings/team"));
+  await expect(page.getByRole("navigation", { name: "Parts of Settings" }).getByRole("link", { name: "Team" })).toHaveAttribute("aria-current", "page");
   const handoffs = page.getByRole("list", { name: "Handoffs between agents" });
   await expect(handoffs.getByRole("listitem").filter({ hasText: "worker hands over to editor: 1 handoff" })).toHaveCount(1);
   await expect(handoffs.getByRole("listitem").filter({ hasText: "checker checks editor: 1 check" })).toHaveCount(1);
   await expect(page.getByText("Agents never message each other")).toBeVisible();
   await page.getByRole("list", { name: "Agents" }).getByRole("link", { name: /^editor/u }).click();
-  await expect(page).toHaveURL(/\/workspace\/agents\/editor$/u);
+  await expect(page).toHaveURL(/\/settings\/agents\/editor$/u);
   await expect(page.getByRole("heading", { level: 2, name: "editor" })).toBeVisible();
 });

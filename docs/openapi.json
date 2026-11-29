@@ -674,7 +674,7 @@
     },
     "tasks.list": {
       "kind": "query",
-      "role": "viewer",
+      "role": "public",
       "token": true,
       "input": {
         "$ref": "#/components/schemas/tasks.list.input"
@@ -1718,6 +1718,19 @@
         "required": [
           "bytes",
           "digest"
+        ]
+      },
+      "ChainLink": {
+        "type": "string",
+        "enum": [
+          "done",
+          "failed",
+          "needs_you",
+          "ready",
+          "running",
+          "stopped",
+          "verified",
+          "waiting"
         ]
       },
       "Check": {
@@ -3164,6 +3177,12 @@
               "rootId",
               "title"
             ]
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChainLink"
+            }
           }
         },
         "required": [
@@ -4688,6 +4707,12 @@
               "rootId",
               "title"
             ]
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChainLink"
+            }
           }
         },
         "required": [
@@ -5324,6 +5349,12 @@
               "rootId",
               "title"
             ]
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChainLink"
+            }
           }
         },
         "required": [
@@ -5786,9 +5817,6 @@
             "maximum": 200
           }
         },
-        "required": [
-          "workspaceId"
-        ],
         "additionalProperties": false
       },
       "tasks.list.output": {
@@ -6152,6 +6180,12 @@
               "rootId",
               "title"
             ]
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChainLink"
+            }
           }
         },
         "required": [

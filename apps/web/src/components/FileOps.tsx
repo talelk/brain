@@ -6,7 +6,7 @@ import { ApiFailure, command, query, useAction } from "../data/api";
 import { usePlace } from "../data/session";
 import { t, tn } from "../i18n";
 import { base64Of, cleanPath, downloadUrl, foldersOf, pathOk, plan, under, type Conflict } from "../lib/documents";
-import { Failure } from "./bits";
+import { Failure } from "./ui/states";
 import { Choice } from "./fields";
 
 /** Copy and move of files and folders (one commit each), and delete: what the Files tab's selection bar does. */
@@ -49,8 +49,8 @@ export function TransferDialog(props: { mode: "copy" | "move" | undefined; files
         </Dialog.Header>
         <form class="mt-4 flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); if (ready() && !inside()) void run.run(); }}>
           <div>
-            <p class="mb-1 t-small font-medium text-ink-2" id="pick-folder">{t("files.transfer.pick")}</p>
-            <div class="max-h-52 overflow-auto rounded-control border border-outline-gray-1 p-1">
+            <p class="mb-1 t-text font-medium text-ink-2" id="pick-folder">{t("files.transfer.pick")}</p>
+            <div class="max-h-52 overflow-auto rounded-control border border-rule p-1">
               <Tree.Root items={foldersOf(props.files)} selectedValue={[folder()]} onSelectionChange={(value) => setDestination(value[0] ?? "")} defaultExpandedValue={folder().split("/").map((_, index, parts) => parts.slice(0, index + 1).join("/"))}>
                 <Tree.Label class="sr-only">{t("files.tree")}</Tree.Label>
                 <Tree.Tree aria-labelledby="pick-folder"><For each={foldersOf(props.files)}>{(node, index) => <Tree.Node node={node} indexPath={[index()]} />}</For></Tree.Tree>

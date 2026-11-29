@@ -1,14 +1,17 @@
 import { createEffect, createMemo, createSignal, For, Show, type JSX } from "solid-js";
 import { Button, Switch, TextInput } from "@talelk/newui-atoms";
-import { Dialog, Select, toast } from "@talelk/newui-molecules";
+import { Dialog, Select } from "@talelk/newui-molecules";
 import type { PlayFile, ScheduleItem } from "@brain/contracts";
 import { command, query, useAction, useQuery } from "../data/api";
 import { useSession } from "../data/session";
 import { human, t, type MessageKey } from "../i18n";
 import { paths, playToml } from "../lib/files";
 import { clock, cronOf, inZone, isValidCron, presetOf, PRESETS, upcoming, weekday, words, type Preset } from "../lib/schedule";
-import { Failure } from "./bits";
+import { Failure } from "./ui/states";
 import { NumberField } from "./fields";
+import { offline } from "../data/live";
+import { Disclosure } from "./ui/Disclosure";
+import { done } from "./ui/toast";
 
 /** A schedule as a form: friendly presets or an advanced cron field, checked live, with the next three times in the workspace's time zone. */
 export function ScheduleEditor(props: { timezone: string; value: string; onChange: (cron: string) => void; disabled?: boolean }): JSX.Element {
@@ -44,12 +47,13 @@ export function ScheduleEditor(props: { timezone: string; value: string; onChang
       <Show when={kind() === "custom"}>
         <TextInput size="md" class="t-code" label={t("schedule.cron")} description={t("schedule.cron.help")} placeholder="0 8 * * 1" value={custom()} onInput={(event) => setCustom(event.currentTarget.value)} disabled={props.disabled} error={valid() ? undefined : t("schedule.invalid")} />
       </Show>
-      <div class="rounded-control bg-surface-gray-2 px-4 py-3">
-        <p class="t-text font-medium text-ink">{valid() ? words(cron(), props.timezone) : t("schedule.invalid")} <span class="t-small font-normal text-ink-2">· <code class="t-code code-ltr" dir="ltr">{cron()}</code></span></p>
+      <div class="rounded-control bg-wash px-4 py-3">
+        <p class="t-text font-medium text-ink">{valid() ? words(cron(), props.timezone) : t("schedule.invalid")}</p>
         <Show when={next().length > 0}>
-          <p class="mt-2 t-small font-medium text-ink-2">{t("schedule.next3", { zone: props.timezone })}</p>
-          <ol class="mt-1 flex flex-col gap-0.5 t-small text-ink" aria-label={t("schedule.next3", { zone: props.timezone })}><For each={next()}>{(at) => <li>{inZone(at, props.timezone)}</li>}</For></ol>
+          <p class="mt-2 t-text font-medium text-ink-2">{t("schedule.next3", { zone: props.timezone })}</p>
+          <ol class="mt-1 flex flex-col gap-0.5 t-text text-ink" aria-label={t("schedule.next3", { zone: props.timezone })}><For each={next()}>{(at) => <li>{inZone(at, props.timezone)}</li>}</For></ol>
         </Show>
+        <Show when={kind() !== "custom" && valid()}><Disclosure class="mt-1"><p class="t-meta text-ink-2">{t("schedule.cron")}: <code class="t-code code-ltr" dir="ltr">{cron()}</code></p></Disclosure></Show>
       </div>
     </div>
   );
@@ -65,18 +69,18 @@ export async function saveTrigger(workspaceId: string, play: string, trigger: Pl
   const current = workspace.snapshot.plays[play];
   if (!current) return;
   await command("file.write", { workspaceId, files: [{ path: paths.play(play), content: playToml(withTrigger(current, trigger)) }], message: trigger ? `Schedule the Play ${play}` : `Unschedule the Play ${play}` });
-  toast.success({ title: t("workspace.saved") });
+  done(t("workspace.saved"));
 }
 
 /** Schedule a Play, or change, pause or remove the schedule of one (an admin's job: it edits the Play's file). */
-export function ScheduleDialog(props: { open: boolean; onOpenChange: (open: boolean) => void; item?: ScheduleItem }): JSX.Element {
+export function ScheduleDialog(props: { open: boolean; onOpenChange: (open: boolean) => void; item?: ScheduleItem | undefined; /** The workspace a new schedule starts in. */ workspaceId?: string | undefined }): JSX.Element {
   const session = useSession();
   const admins = () => session.workspaces().filter((workspace) => workspace.status === "active" && workspace.role === "admin" && !workspace.viaPublic);
   const [chosen, setChosen] = createSignal<string>();
   const [play, setPlay] = createSignal<string>();
   const [cron, setCron] = createSignal("");
   const [paused, setPaused] = createSignal(false);
-  const workspaceId = (): string | undefined => props.item?.workspaceId ?? chosen() ?? admins()[0]?.id;
+  const workspaceId = (): string | undefined => props.item?.workspaceId ?? chosen() ?? admins().find((workspace) => workspace.id === props.workspaceId)?.id ?? admins()[0]?.id;
   const loaded = useQuery("workspace.get", () => (props.open && workspaceId() ? { workspaceId: workspaceId() as string } : undefined));
   const plays = () => Object.entries(loaded.data()?.snapshot.plays ?? {}).filter(([, spec]) => spec.trigger?.webhook === undefined);
   const playName = (): string | undefined => props.item?.play ?? play() ?? plays()[0]?.[0];
@@ -107,10 +111,10 @@ export function ScheduleDialog(props: { open: boolean; onOpenChange: (open: bool
               <Select size="md" label={t("schedule.play")} options={plays().map(([name, spec]) => ({ value: name, label: human(spec.translations, ["title"], spec.title) }))} value={playName() ?? null} onValueChange={(value) => { if (value) setPlay(value); }} />
             </div>
           </Show>
-          <Show when={Boolean(playName() && loaded.data())} fallback={<p class="t-small text-ink-2">{t("schedule.noPlays")}</p>}>
+          <Show when={Boolean(playName() && loaded.data())} fallback={<p class="t-text text-ink-2">{t("schedule.noPlays")}</p>}>
             {(() => (
               <>
-                <Show when={current()?.source !== "workspace" && current()?.source}><p class="rounded-control bg-surface-gray-2 px-4 py-3 t-small text-ink-2">{t("schedule.packNote", { pack: current()?.source ?? "" })}</p></Show>
+                <Show when={current()?.source !== "workspace" && current()?.source}><p class="rounded-control bg-wash px-4 py-3 t-text text-ink-2">{t("schedule.packNote", { pack: current()?.source ?? "" })}</p></Show>
                 <Show when={props.item || playName()} keyed>
                   <ScheduleEditor timezone={timezone()} value={props.item?.kind === "schedule" ? props.item.spec : (current()?.trigger?.schedule ?? "")} onChange={setCron} />
                 </Show>
@@ -122,7 +126,7 @@ export function ScheduleDialog(props: { open: boolean; onOpenChange: (open: bool
           <div class="flex flex-wrap justify-end gap-2">
             <Show when={props.item}><Button variant="ghost" theme="red" size="md" class="me-auto" loading={remove.busy()} onClick={() => void remove.run()}>{t("schedule.remove")}</Button></Show>
             <Button variant="ghost" size="md" onClick={() => props.onOpenChange(false)}>{t("action.cancel")}</Button>
-            <Button type="submit" variant="solid" theme="blue" size="md" loading={save.busy()} disabled={!playName() || !isValidCron(cron(), timezone())}>{t("action.save")}</Button>
+            <Button type="submit" variant="solid" theme="blue" size="md" loading={save.busy()} disabled={offline() || !playName() || !isValidCron(cron(), timezone())}>{t("action.save")}</Button>
           </div>
         </form>
       </Dialog.Content>

@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, openWorkspace, onPhone, PASSWORD, signIn, starter, test } from "./stack";
+import { expect, openWorkspace, PASSWORD, signIn, starter, switcher, test } from "./stack";
 
 test("an admin shares a workspace by email and makes another public; the invited person sees them grouped, and a public one only to read @phone", async ({ page, browser, stack }) => {
   const api = await stack.setUp();
@@ -42,30 +42,26 @@ test("an admin shares a workspace by email and makes another public; the invited
   await guest.getByLabel("Email").fill("lina@example.com");
   await guest.getByLabel("Password").fill(PASSWORD);
   await guest.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(guest.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
-  const nav = guest.getByRole("navigation", { name: "Main" });
-  if (onPhone(guest)) await guest.getByRole("button", { name: "Open application navigation" }).click();
-  await expect(nav.getByText("Shared with me")).toBeVisible();
-  await expect(nav.getByText("Public workspaces")).toBeVisible();
-  await expect(nav.getByText("My workspaces")).toHaveCount(0);
-  await expect(nav.getByRole("link", { name: /^Starter/u })).toBeVisible();
-  await expect(nav.getByRole("link", { name: /^Open Lab/u })).toBeVisible();
-  await expect(nav.getByRole("link", { name: /Secret Lab/u })).toHaveCount(0);
-  await nav.getByRole("link", { name: /^Open Lab/u }).click();
+  await expect(guest.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+  const menu = await switcher(guest);
+  await expect(menu.getByText("Shared with me")).toBeVisible();
+  await expect(menu.getByText("Public workspaces")).toBeVisible();
+  await expect(menu.getByText("My workspaces")).toHaveCount(0);
+  await expect(menu.getByRole("menuitem", { name: /^Starter/u })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: /Secret Lab/u })).toHaveCount(0);
+  await menu.getByRole("menuitem", { name: /^Open Lab/u }).click();
   await expect(guest.getByRole("heading", { level: 1, name: "Open Lab" })).toBeVisible();
   await expect(guest.getByText("Public", { exact: true }).first()).toBeVisible();
   await expect(guest.getByText("You see this workspace because it is public")).toBeVisible();
   await expect(guest.getByRole("button", { name: "Share" })).toHaveCount(0);
-  await guest.goto(`${guest.url().replace(/\/$/u, "")}/workspace/files`);
+  await guest.goto(`${guest.url().replace(/\/$/u, "")}/settings/files`);
   await expect(guest.getByRole("button", { name: "Upload files" })).toHaveCount(0);
   const violations = (await new AxeBuilder({ page: guest }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze()).violations.filter((violation) => violation.impact === "serious" || violation.impact === "critical");
   expect(violations.map((violation) => violation.id)).toEqual([]);
   // Making it private again takes it away.
   await api.command("file.write", { workspaceId: lab, files: [{ path: "brain.toml", content: 'name = "Open Lab"\npacks = ["base"]\n' }] });
   await guest.goto(stack.url);
-  await expect(guest.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
-  const again = guest.getByRole("navigation", { name: "Main" });
-  if (onPhone(guest)) await guest.getByRole("button", { name: "Open application navigation" }).click();
-  await expect(again.getByRole("link", { name: /^Open Lab/u })).toHaveCount(0);
+  await expect(guest.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+  await expect((await switcher(guest)).getByRole("menuitem", { name: /^Open Lab/u })).toHaveCount(0);
   await context.close();
 });

@@ -73,4 +73,4 @@ pnpm docs:gen      # writes docs/environment.md, docs/openapi.json and docs/sche
 
 `pnpm verify` fails when the product grows past the budget in
 [docs/complexity.json](docs/complexity.json): tables, commands and queries, glossary
-terms, screens, step fields.
+terms, screens, step fields, destinations.

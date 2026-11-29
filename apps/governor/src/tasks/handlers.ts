@@ -1,5 +1,5 @@
 import {
-  BrainError, GOAL_LIMITS, type Reconciled, type ArtifactLink, type Attempt, type AttemptEvent, type AttemptFailure, type Check, type JsonValue, type Note, type PullRequest, type PlayFile, type SubtaskSummary, type Task, type TaskSummary, type ToolCall, fieldSchema } from "@brain/contracts";
+  BrainError, GOAL_LIMITS, type ChainLink, type TaskState, type Reconciled, type ArtifactLink, type Attempt, type AttemptEvent, type AttemptFailure, type Check, type JsonValue, type Note, type PullRequest, type PlayFile, type SubtaskSummary, type Task, type TaskSummary, type ToolCall, fieldSchema } from "@brain/contracts";
 import type { Governor } from "../app";
 import { tx, type Db } from "../db";
 import { log } from "../log";
@@ -8,6 +8,7 @@ import { append } from "../events";
 import { approvalsWhere } from "../trust/approvals";
 import { COST, spendOf, usageWhere } from "../trust/usage";
 import { getWorkspace, manifestOf } from "../workspace/store";
+import { accessOf, visibleWorkspaces } from "../access";
 import { HEAL } from "./heal";
 import { queueOf, queuedOf, steerOf } from "./queue";
 import { budgetRootOf, budgetView, capProblem, exhausted, goalOf, limitsOf, type Goal } from "./budget";
@@ -23,13 +24,22 @@ import { schemaProblem } from "@brain/contracts/validate";
 /** Which limit of a goal each part of a raise adds to. */
 const RAISED = { spendUsd: "microUsd", tokens: "tokens", activeMinutes: "activeMs", elapsedHours: "elapsedMs" } as const;
 
+/** How many tasks of a task's tree, itself included, wait for a person. */
+const WAITING_FOR_YOU = "(WITH RECURSIVE tree(id) AS (SELECT t.id UNION ALL SELECT c.id FROM tasks c JOIN tree ON c.parent_id = tree.id) SELECT COUNT(*) FROM tasks x WHERE x.state = 'needs_you' AND x.id IN (SELECT id FROM tree))";
+/**
+ * The newest tasks of one workspace that `tasks.list` asks for, read along `tasks_workspace_created` so that a list of every workspace
+ * reads only the newest of each. A goal with something that waits under it is listed as needing a person, not as running.
+ */
+export const NEWEST = `SELECT t.id, t.created_at_ms AS at, t.rowid AS seq FROM tasks t WHERE t.workspace_id = @workspace AND (@parent IS NULL OR t.parent_id = @parent) AND (@roots = 0 OR t.parent_id IS NULL)
+  AND (@state IS NULL OR CASE @state WHEN 'needs_you' THEN (t.state = 'needs_you' OR ${WAITING_FOR_YOU} > 0) WHEN 'running' THEN (t.state = 'running' AND ${WAITING_FOR_YOU} = 0) ELSE t.state = @state END)
+  AND (@before IS NULL OR t.created_at_ms < @before) AND (@search IS NULL OR t.title LIKE @search ESCAPE '\\' OR t.goal LIKE @search ESCAPE '\\') ORDER BY t.created_at_ms DESC, t.rowid DESC LIMIT @limit`;
 const SUMMARY = `SELECT t.*, r.title AS goal_title, r.play AS root_play, COALESCE(u.name, k.name) AS created_by_name,
   (SELECT f.title FROM tasks f WHERE t.created_by LIKE 'heal:%' AND f.id = substr(t.created_by, 6)) AS heals_title,
   (SELECT f.root_id FROM tasks f WHERE t.created_by LIKE 'heal:%' AND f.id = substr(t.created_by, 6)) AS heals_root,
   (SELECT json_patch(e.payload_json, json_object('at', e.created_at_ms)) FROM events e WHERE e.subject = 'task:' || t.id AND e.type = 'task.superseded' ORDER BY e.seq DESC LIMIT 1) AS superseded,
   CASE WHEN t.parent_id IS NULL THEN (SELECT COALESCE(SUM(${COST}), 0) FROM usage u JOIN tasks x ON x.id = u.task_id WHERE x.root_id = t.id)
   ELSE (SELECT COALESCE(SUM(${COST}), 0) FROM usage u WHERE u.task_id = t.id) END AS micro_usd,
-  (WITH RECURSIVE tree(id) AS (SELECT t.id UNION ALL SELECT c.id FROM tasks c JOIN tree ON c.parent_id = tree.id) SELECT COUNT(*) FROM tasks x WHERE x.state = 'needs_you' AND x.id IN (SELECT id FROM tree)) AS waiting_for_you
+  ${WAITING_FOR_YOU} AS waiting_for_you
   FROM tasks t JOIN tasks r ON r.id = t.root_id LEFT JOIN "user" u ON u.id = t.created_by LEFT JOIN api_tokens k ON t.created_by = 'token:' || k.id`;
 type SummaryRow = TaskRow & { readonly micro_usd: number; readonly goal_title: string; readonly root_play: string | null; readonly created_by_name: string | null; readonly waiting_for_you: number; readonly superseded: string | null; readonly heals_title: string | null; readonly heals_root: string | null };
 const supersededOf = (text: string): NonNullable<TaskSummary["supersededBy"]> => {
@@ -63,6 +73,29 @@ function playTitle(play: PlayFile, inputs: Readonly<Record<string, JsonValue>>):
   return line === "" ? play.title : `${play.title}: ${shorten(line, 40)}`;
 }
 const like = (text: string): string => `%${text.replace(/[\\%_]/gu, "\\$&")}%`;
+
+/** The chain of each goal: one link per task of it that does work of its own (no sub-task), verified when its round's last check passed. */
+function linksOf(db: Db, rootIds: readonly string[]): ReadonlyMap<string, ChainLink[]> {
+  const rows = db.prepare(`SELECT s.root_id AS root, s.state, CASE WHEN s.state = 'done' THEN (SELECT c.pass FROM checks c WHERE c.task_id = s.id AND c.round = s.round ORDER BY c.id DESC LIMIT 1) END AS passed
+    FROM tasks s WHERE s.root_id IN (SELECT value FROM json_each(?)) AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id = s.id) ORDER BY s.rowid`).all(JSON.stringify(rootIds)) as Array<{ root: string; state: TaskState; passed: number | null }>;
+  const links = new Map<string, ChainLink[]>();
+  for (const row of rows) links.set(row.root, [...(links.get(row.root) ?? []), row.passed === 1 ? "verified" : row.state]);
+  return links;
+}
+
+/** Each goal of a list with its chain; a sub-task has none. */
+function withLinks(db: Db, tasks: readonly TaskSummary[]): TaskSummary[] {
+  const links = linksOf(db, tasks.filter((task) => task.parentId === null).map((task) => task.id));
+  return tasks.map((task) => { const chain = links.get(task.id); return task.parentId === null && chain ? { ...task, links: chain } : task; });
+}
+
+/** The workspaces a list is read from: the one named, which the caller must see, else every active one they see. */
+function listed(ctx: Ctx, workspaceId: string | undefined): string[] {
+  if (!ctx.user) throw new BrainError("UNAUTHENTICATED", "Sign in first");
+  if (workspaceId === undefined) return visibleWorkspaces(ctx.gov, ctx.user.id).filter((workspace) => workspace.status === "active").map((workspace) => workspace.id);
+  if (!accessOf(ctx.gov, ctx.user.id, workspaceId)) throw new BrainError("NOT_FOUND", "Workspace not found");
+  return [workspaceId];
+}
 const notStarted = (db: Db, task: TaskRow): boolean => (task.state === "waiting" || task.state === "ready") && !db.prepare("SELECT 1 FROM attempts WHERE task_id=? LIMIT 1").get(task.id) && !db.prepare("SELECT 1 FROM tasks WHERE parent_id=? LIMIT 1").get(task.id);
 
 function agentKnown(ctx: Ctx, parent: TaskRow, agent: string): void {
@@ -248,18 +281,21 @@ export function registerTasks(governor: Governor): void {
 
   registry.query("today", (ctx, input) => ({
     needsYou: summaries(ctx.db, "t.workspace_id=? AND t.state='needs_you' ORDER BY t.updated_at_ms DESC LIMIT 100", input.workspaceId),
-    running: summaries(ctx.db, "t.workspace_id=? AND t.parent_id IS NULL AND t.state IN ('waiting','ready','running') AND waiting_for_you = 0 ORDER BY t.created_at_ms DESC LIMIT 100", input.workspaceId),
-    recent: summaries(ctx.db, "t.workspace_id=? AND t.parent_id IS NULL AND t.state IN ('done','failed','stopped') ORDER BY t.finished_at_ms DESC LIMIT 20", input.workspaceId),
+    running: withLinks(ctx.db, summaries(ctx.db, "t.workspace_id=? AND t.parent_id IS NULL AND t.state IN ('waiting','ready','running') AND waiting_for_you = 0 ORDER BY t.created_at_ms DESC LIMIT 100", input.workspaceId)),
+    recent: withLinks(ctx.db, summaries(ctx.db, "t.workspace_id=? AND t.parent_id IS NULL AND t.state IN ('done','failed','stopped') ORDER BY t.finished_at_ms DESC LIMIT 20", input.workspaceId)),
     approvals: approvalsWhere(ctx.db, "a.workspace_id=? AND a.state='pending' ORDER BY a.created_at_ms", input.workspaceId),
     spend: spendOf(ctx.gov, input.workspaceId),
   }));
 
-  registry.query("tasks.list", (ctx, input) => ({
-    tasks: summaries(ctx.db, `t.workspace_id=? AND (? IS NULL OR t.parent_id=?) AND (? = 0 OR t.parent_id IS NULL) AND (? IS NULL OR CASE ? WHEN 'needs_you' THEN (t.state = 'needs_you' OR waiting_for_you > 0) WHEN 'running' THEN (t.state = 'running' AND waiting_for_you = 0) ELSE t.state = ? END) AND (? IS NULL OR t.created_at_ms<?)
-      AND (? IS NULL OR t.title LIKE ? ESCAPE '\\' OR t.goal LIKE ? ESCAPE '\\') ORDER BY t.created_at_ms DESC, t.rowid DESC LIMIT ?`,
-      input.workspaceId, input.parentId ?? null, input.parentId ?? null, input.rootsOnly ? 1 : 0, input.state ?? null, input.state ?? null, input.state ?? null, input.before ?? null, input.before ?? null,
-      input.search ?? null, input.search === undefined ? null : like(input.search), input.search === undefined ? null : like(input.search), input.limit),
-  }));
+  registry.query("tasks.list", (ctx, input) => {
+    const newest = ctx.db.prepare(NEWEST);
+    const wanted = { parent: input.parentId ?? null, roots: input.rootsOnly ? 1 : 0, state: input.state ?? null, before: input.before ?? null, search: input.search === undefined ? null : like(input.search), limit: input.limit };
+    // The newest of each workspace, then the newest of those: only the rows that are answered are summed up.
+    const ids = listed(ctx, input.workspaceId).flatMap((workspace) => newest.all({ ...wanted, workspace }) as Array<{ id: string; at: number; seq: number }>)
+      .sort((a, b) => b.at - a.at || b.seq - a.seq).slice(0, input.limit).map((row) => row.id);
+    const tasks = summaries(ctx.db, "t.id IN (SELECT value FROM json_each(?)) ORDER BY t.created_at_ms DESC, t.rowid DESC", JSON.stringify(ids));
+    return { tasks: withLinks(ctx.db, tasks) };
+  });
 
   registry.query("task.get", (ctx, input): Task => {
     const { db } = ctx;

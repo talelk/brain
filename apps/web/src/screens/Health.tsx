@@ -1,6 +1,6 @@
+import { Icon } from "../components/ui/Icon";
 import { createSignal, Show, type JSX } from "solid-js";
 import { Button, TextInput } from "@talelk/newui-atoms";
-import { EmptyState } from "@talelk/newui-molecules";
 import { Section, StatGrid } from "@talelk/newui-organisms";
 import type { AuditVerifyResult, Health, Runner } from "@brain/contracts";
 import { HOST_CAPABILITY } from "@brain/contracts/launcher";
@@ -8,9 +8,9 @@ import { command, query, useAction, useQuery } from "../data/api";
 import { usePlace, useSession } from "../data/session";
 import { t, tn } from "../i18n";
 import { ago, count, dateTime } from "../lib/format";
-import { Code, ConfirmButton, Failure, Keyed, PushStatus, Ready, Sign } from "../components/bits";
+import { Code, ConfirmButton, Keyed, PushStatus, Sign } from "../components/bits";
+import { Failure, Ready, Empty } from "../components/ui/states";
 import { Deliveries } from "../components/Deliveries";
-import { Head } from "../components/Shell";
 import { auditBreak, said } from "../lib/said";
 import { DomainBadges } from "../components/Trust";
 
@@ -19,19 +19,19 @@ function RunnerRow(props: { runner: Runner; admin: boolean }): JSX.Element {
   const capabilities = (): string => props.runner.capabilities.filter((name) => !name.startsWith(HOST_CAPABILITY)).join(", ") || t("fields.none");
   const hostCommands = (): string => props.runner.capabilities.filter((name) => name.startsWith(HOST_CAPABILITY)).map((name) => name.slice(HOST_CAPABILITY.length)).sort().join(", ");
   return (
-    <li class="border-b border-outline-gray-1 py-3 last:border-b-0">
+    <li class="border-b border-rule py-3 last:border-b-0">
       <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
         <div class="flex min-w-0 flex-1 basis-40 flex-wrap items-center gap-2"><p class="min-w-0 truncate t-text font-semibold text-ink">{props.runner.name}</p><DomainBadges domains={props.runner.domains} /></div>
         <Sign ok={props.runner.online} yes={t("health.runner.online")} no={t("health.runner.offline")} />
-        <span class="t-small text-ink-2">{t("health.runner.slots", { free: props.runner.freeSlots, all: props.runner.slots })}</span>
+        <span class="t-text text-ink-2">{t("health.runner.slots", { free: props.runner.freeSlots, all: props.runner.slots })}</span>
         <Show when={props.admin}><ConfirmButton label={t("action.remove")} confirm={t("health.runner.remove.confirm", { name: props.runner.name })} busy={remove.busy()} onConfirm={() => void remove.run()} /></Show>
       </div>
       {/* What a runner has is told to an instance admin only. */}
-      <p class="mt-0.5 t-small text-ink-3">
+      <p class="mt-0.5 t-meta text-ink-3">
         <Show when={props.admin}>{t("health.runner.engines", { engines: props.runner.engines.join(", ") || t("fields.none") })} {t("health.runner.has", { capabilities: capabilities() })}</Show>
         <Show when={!props.runner.online && props.runner.lastSeenAt}> {t("health.runner.seen", { when: ago(props.runner.lastSeenAt ?? 0) })}</Show>
       </p>
-      <Show when={props.admin}><p class="mt-0.5 t-small text-ink-3" data-testid="host-commands">{hostCommands() ? t("health.runner.hostCommands", { names: hostCommands() }) : t("health.runner.hostCommands.none")}</p></Show>
+      <Show when={props.admin}><p class="mt-0.5 t-meta text-ink-3" data-testid="host-commands">{hostCommands() ? t("health.runner.hostCommands", { names: hostCommands() }) : t("health.runner.hostCommands.none")}</p></Show>
       <Failure error={remove.error()} class="mt-2" />
     </li>
   );
@@ -47,25 +47,25 @@ function AddRunner(): JSX.Element {
   const make = useAction(async () => { setCopied(false); setMade(await command("runner.token", { ...(name().trim() ? { name: name().trim() } : {}), domains: named() })); });
   const line = (): string => `pnpm brain runner --governor ${location.origin} --token ${made()?.token ?? ""}`;
   return (
-    <div class="mt-4 rounded-card border border-outline-gray-1 bg-surface-elevation-1 p-5">
+    <div class="mt-4 rounded-card border border-rule bg-sheet p-5">
       <h3 class="t-head text-ink">{t("health.runner.add")}</h3>
-      <p class="mt-1 max-w-[62ch] t-small text-ink-2">{t("health.runner.add.text")}</p>
+      <p class="mt-1 max-w-[62ch] t-text text-ink-2">{t("health.runner.add.text")}</p>
       <Show when={made()} fallback={
         <form class="mt-4 flex flex-wrap items-end gap-3" onSubmit={(event) => { event.preventDefault(); void make.run(); }}>
           <div class="w-64 max-w-full"><TextInput size="md" label={t("health.runner.name")} placeholder={t("health.runner.name.help")} value={name()} onInput={(event) => setName(event.currentTarget.value)} maxlength={100} /></div>
           <div class="w-64 max-w-full"><TextInput size="md" class="t-code" label={t("health.runner.domains")} placeholder={t("health.runner.name.help")} aria-describedby="runner-domains-help" value={domains()} onInput={(event) => setDomains(event.currentTarget.value)} maxlength={500} /></div>
           <Button type="submit" variant="solid" theme="blue" size="md" loading={make.busy()}>{t("health.runner.token")}</Button>
-          <p id="runner-domains-help" class="w-full max-w-[62ch] t-small text-ink-3">{t("health.runner.domains.help")}</p>
+          <p id="runner-domains-help" class="w-full max-w-[62ch] t-meta text-ink-3">{t("health.runner.domains.help")}</p>
         </form>
       }>
         {(token) => (
           <div class="mt-4 flex flex-col gap-3">
-            <Show when={named().length > 0}><p class="flex flex-wrap items-center gap-2 t-small text-ink-2">{t("health.runner.domains.token")} <DomainBadges domains={named()} /></p></Show>
+            <Show when={named().length > 0}><p class="flex flex-wrap items-center gap-2 t-text text-ink-2">{t("health.runner.domains.token")} <DomainBadges domains={named()} /></p></Show>
             <p class="t-text text-ink">{t("health.runner.run")}</p>
             <Code text={line()} />
             <div class="flex flex-wrap items-center gap-3">
               <Button variant="outline" size="md" iconLeft={copied() ? "lucide-check" : "lucide-copy"} onClick={() => void navigator.clipboard.writeText(line()).then(() => setCopied(true))}>{copied() ? t("action.copied") : t("action.copy")}</Button>
-              <span class="t-small text-ink-3">{t("health.runner.expires", { when: dateTime(token().expiresAt) })}</span>
+              <span class="t-meta text-ink-3">{t("health.runner.expires", { when: dateTime(token().expiresAt) })}</span>
             </div>
           </div>
         )}
@@ -81,17 +81,17 @@ function Audit(props: { audit: Health["audit"]; admin: boolean }): JSX.Element {
   return (
     <>
       <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <Sign ok={props.audit.problem === null} yes={t("health.audit.ok")} no={t("health.audit.problem")} />
+        <Sign verified ok={props.audit.problem === null} yes={t("health.audit.ok")} no={t("health.audit.problem")} />
         <p class="min-w-0 flex-1 basis-60 t-text text-ink-2">
           {tn("health.audit.events", props.audit.events, { n: count(props.audit.events) })} {props.audit.lastCheckpointAt ? t("health.audit.checkpoint", { when: ago(props.audit.lastCheckpointAt) }) : t("health.audit.checkpoint.none")}
         </p>
         <Show when={props.admin}><Button variant="outline" size="md" loading={verify.busy()} onClick={() => void verify.run()}>{t("health.audit.verify")}</Button></Show>
       </div>
-      <Show when={props.audit.problem}><p class="mt-3 rounded-xl bg-bad-soft px-4 py-3 t-text text-bad" role="alert">{said(props.audit.problem ?? "")}</p></Show>
+      <Show when={props.audit.problem}><p class="mt-3 rounded-card bg-bad-soft px-4 py-3 t-text text-bad" role="alert">{said(props.audit.problem ?? "")}</p></Show>
       <Failure error={verify.error()} class="mt-3" />
       <Show when={result()}>
         {(verified) => (
-          <p role="status" class={`mt-3 rounded-xl px-4 py-3 t-text ${verified().ok ? "bg-ok-soft text-ok" : "bg-bad-soft text-bad"}`}>
+          <p role="status" class={`mt-3 rounded-card px-4 py-3 t-text ${verified().ok ? "bg-ok-soft text-ok" : "bg-bad-soft text-bad"}`}>
             {verified().ok ? t("health.audit.verified", { events: count(verified().events), checkpoints: verified().checkpoints }) : t("health.audit.broken", { detail: verified().break ? auditBreak(verified().break?.kind ?? "", verified().break?.seq ?? null, verified().break?.detail ?? "") : "" })}
           </p>
         )}
@@ -108,7 +108,7 @@ export default function HealthScreen(): JSX.Element {
   const admin = (): boolean => session.user().instanceAdmin;
   return (
     <>
-      <Head title={t("nav.health")} text={t("nav.health")} description={t("health.text")} breadcrumbs={[{ label: place.summary().name, route: place.to() }, { label: t("nav.health") }]} />
+      <p class="mb-4 t-text text-ink-2">{t("health.text")}</p>
       <Ready shape="cards" data={health.data()} error={health.error()} retry={health.refetch}>
         {(loaded) => (
           <div class="flex flex-col gap-6">
@@ -120,22 +120,22 @@ export default function HealthScreen(): JSX.Element {
             ]} />
             <div class="grid items-start gap-6 xl:grid-cols-2">
               <Section title={t("health.runners")} description={t("health.runners.aside")} headingLevel={2}>
-                <Show when={loaded().runners.length > 0} fallback={<EmptyState size="sm" bordered icon="lucide-server-off" title={t("health.runners.none")} description={t("health.runners.none.text")} />}>
-                  <ul class="rounded-card border border-outline-gray-1 bg-surface-elevation-1 px-4"><Keyed each={loaded().runners} by={(runner) => runner.id}>{(runner) => <RunnerRow runner={runner()} admin={admin()} />}</Keyed></ul>
+                <Show when={loaded().runners.length > 0} fallback={<Empty bordered icon="lucide-server-off" title={t("health.runners.none")} description={t("health.runners.none.text")} />}>
+                  <ul class="rounded-card border border-rule bg-sheet px-4"><Keyed each={loaded().runners} by={(runner) => runner.id}>{(runner) => <RunnerRow runner={runner()} admin={admin()} />}</Keyed></ul>
                 </Show>
                 <Show when={admin()}><AddRunner /></Show>
               </Section>
               <div class="flex flex-col gap-6">
                 <Section title={t("health.models")} headingLevel={2}>
-                  <Show when={loaded().models.length > 0} fallback={<EmptyState size="sm" bordered icon="lucide-brain-circuit" title={t("health.models.none")} description={t("health.models.none.text")} action={<Button variant="outline" size="md" route={place.to()}>{t("health.models.connect")}</Button>} />}>
-                    <ul class="rounded-card border border-outline-gray-1 bg-surface-elevation-1 px-4">
+                  <Show when={loaded().models.length > 0} fallback={<Empty bordered icon="lucide-brain-circuit" title={t("health.models.none")} description={t("health.models.none.text")} action={<Button variant="outline" route={place.to()}>{t("health.models.connect")}</Button>} />}>
+                    <ul class="rounded-card border border-rule bg-sheet px-4">
                       <Keyed each={loaded().models} by={(model) => model.name}>
                         {(model) => (
-                          <li class="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-outline-gray-1 py-3 last:border-b-0">
+                          <li class="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-rule py-3 last:border-b-0">
                             <code class="t-code code-ltr font-medium text-ink">{model().name}</code>
                             <Sign ok={model().reachable} yes={t("health.models.reachable")} no={t("health.models.unreachable")} />
-                            <span class="min-w-0 flex-1 basis-48 t-small text-ink-2">{said(model().detail)}</span>
-                            <Show when={!model().priced}><span class="t-small text-needs-text">{t("health.models.unpriced")}</span></Show>
+                            <span class="min-w-0 flex-1 basis-48 t-text text-ink-2">{said(model().detail)}</span>
+                            <Show when={!model().priced}><span class="inline-flex items-center gap-1.5 t-meta text-ink-2"><Icon name="lucide-info" class="size-3.5 text-ink-3" />{t("health.models.unpriced")}</span></Show>
                           </li>
                         )}
                       </Keyed>
@@ -144,12 +144,12 @@ export default function HealthScreen(): JSX.Element {
                 </Section>
                 <Deliveries deliveries={loaded().deliveries} />
                 <Show when={loaded().folderPush !== undefined}>
-                  <Section title={t("health.folderPush")} description={t("health.folderPush.aside")} headingLevel={2}><div class="rounded-card border border-outline-gray-1 bg-surface-elevation-1 p-4"><PushStatus push={loaded().folderPush} /></div></Section>
+                  <Section title={t("health.folderPush")} description={t("health.folderPush.aside")} headingLevel={2}><div class="rounded-card border border-rule bg-sheet p-4"><PushStatus push={loaded().folderPush} /></div></Section>
                 </Show>
-                <Section title={t("health.audit")} description={t("health.audit.aside")} headingLevel={2}><div class="rounded-card border border-outline-gray-1 bg-surface-elevation-1 p-4"><Audit audit={loaded().audit} admin={admin()} /></div></Section>
+                <Section title={t("health.audit")} description={t("health.audit.aside")} headingLevel={2}><div class="rounded-card border border-rule bg-sheet p-4"><Audit audit={loaded().audit} admin={admin()} /></div></Section>
               </div>
             </div>
-            <p class="t-small text-ink-3">{t("health.version", { version: loaded().version })}</p>
+            <p class="t-meta text-ink-3">{t("health.version", { version: loaded().version })}</p>
           </div>
         )}
       </Ready>

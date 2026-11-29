@@ -11,7 +11,7 @@ const open = (network: readonly string[]): boolean => network.includes("*");
 export const AnyHostBadge = (props: { network: readonly string[] }): JSX.Element => <Show when={open(props.network)}><Badge theme="blue" size="sm" label={t("network.any")} /></Show>;
 
 /** The trust domains a runner serves; nothing for a runner that serves workspaces which name none. */
-export const DomainBadges = (props: { domains: readonly string[] }): JSX.Element => <For each={props.domains}>{(domain) => <Badge theme="violet" size="sm" label={t("domain.badge", { name: domain })} />}</For>;
+export const DomainBadges = (props: { domains: readonly string[] }): JSX.Element => <For each={props.domains}>{(domain) => <Badge theme="gray" size="sm" label={t("domain.badge", { name: domain })} />}</For>;
 
 /** What a sandbox may reach: any public host, or the hosts named; none named is no network. */
 export function NetworkField(props: { label: string; value: readonly string[]; onChange: (value: string[]) => void; placeholder?: string; disabled?: boolean }): JSX.Element {

@@ -24,7 +24,7 @@ export function waitText(wait: Wait): string {
   }
 }
 
-/** Where a person raises a limit: the workspace's Settings, or the agent's form. */
+/** Where a person raises a limit: the workspace's general settings, or the agent's form. */
 export function limitPlace(slug: string, name: string, agent: string | undefined): string {
-  return name.startsWith("agent.") && agent !== undefined ? `/w/${slug}/workspace/agents/${agent}?limit=${name}` : `/w/${slug}/workspace/settings?limit=${name}`;
+  return name.startsWith("agent.") && agent !== undefined ? `/w/${slug}/settings/agents/${agent}?limit=${name}` : `/w/${slug}/settings/general?limit=${name}`;
 }

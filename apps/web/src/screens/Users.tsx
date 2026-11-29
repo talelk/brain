@@ -1,14 +1,18 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, type JSX } from "solid-js";
 import { Avatar, Badge, Button } from "@talelk/newui-atoms";
-import { EmptyState, Tabs, toast } from "@talelk/newui-molecules";
+import { toast } from "@talelk/newui-molecules";
 import { FilterBar, Section, StatGrid, type DataTableColumn } from "@talelk/newui-organisms";
 import type { GroupRow, UserRow, UserState } from "@brain/contracts";
 import { command, useAction, useQuery } from "../data/api";
 import { useSession } from "../data/session";
 import { t, tn } from "../i18n";
 import { ago, day } from "../lib/format";
-import { ConfirmButton, Failure, Icon, Ready } from "../components/bits";
-import { Head } from "../components/Shell";
+import { ConfirmButton } from "../components/bits";
+import { Failure, Ready, Empty } from "../components/ui/states";
+import { Icon } from "../components/ui/Icon";
+import { Page } from "../components/ui/Page";
+import { Tabs } from "../components/ui/Tabs";
+import { hrefOf } from "../lib/destinations";
 import { Table } from "../components/Table";
 import { GroupDialog, InstanceRole, InviteDialog, StatusBadge, UserDrawer } from "../components/UserAdmin";
 
@@ -32,20 +36,20 @@ function Groups(props: { groups: readonly GroupRow[]; onEdit: (group: GroupRow |
   return (
     <Section title={t("users.tab.groups")} description={t("groups.text")} headingLevel={2} actions={<Button variant="outline" size="md" iconLeft="lucide-plus" onClick={() => props.onEdit(undefined)}>{t("groups.new")}</Button>}>
       <Failure error={remove.error()} class="mb-3" />
-      <Show when={props.groups.length > 0} fallback={<EmptyState size="sm" bordered icon="lucide-users" title={t("groups.none")} description={t("groups.none.text")} action={<Button variant="solid" theme="blue" size="md" onClick={() => props.onEdit(undefined)}>{t("groups.new")}</Button>} />}>
+      <Show when={props.groups.length > 0} fallback={<Empty bordered icon="lucide-users" title={t("groups.none")} description={t("groups.none.text")} action={<Button variant="solid" theme="blue" onClick={() => props.onEdit(undefined)}>{t("groups.new")}</Button>} />}>
         <ul class="grid gap-3 lg:grid-cols-2">
           <For each={props.groups}>
             {(group) => (
-              <li class="flex flex-col gap-3 rounded-2xl border border-rule bg-paper p-4">
+              <li class="flex flex-col gap-3 rounded-card border border-rule bg-paper p-4">
                 <div class="flex items-start gap-2">
-                  <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-lilac text-violet-text"><Icon name="lucide-users" /></span>
-                  <div class="min-w-0 flex-1"><h3 class="truncate t-head text-ink">{group.name}</h3><p class="t-small text-ink-2">{tn("groups.people", group.members.length)}</p></div>
+                  <span class="grid size-9 shrink-0 place-items-center rounded-card bg-wash text-accent-text"><Icon name="lucide-users" /></span>
+                  <div class="min-w-0 flex-1"><h3 class="truncate t-head text-ink">{group.name}</h3><p class="t-text text-ink-2">{tn("groups.people", group.members.length)}</p></div>
                   <Button variant="ghost" size="sm" onClick={() => props.onEdit(group)}>{t("groups.edit.action")}</Button>
                   <ConfirmButton label={t("action.delete")} confirm={t("groups.delete.confirm", { name: group.name })} busy={remove.busy()} onConfirm={() => void remove.run(group.id)} />
                 </div>
-                <p class="line-clamp-2 t-small text-ink-2">{group.members.map((member) => member.name).join(", ") || t("share.groups.empty")}</p>
+                <p class="line-clamp-2 t-text text-ink-2">{group.members.map((member) => member.name).join(", ") || t("share.groups.empty")}</p>
                 <p class="flex flex-wrap gap-1.5">
-                  <For each={group.grants} fallback={<span class="t-small text-ink-3">{t("groups.grants.none")}</span>}>{(grant) => <Badge theme={grant.role === "admin" ? "violet" : grant.role === "member" ? "blue" : "gray"} size="md" label={`${grant.name} · ${t(`role.${grant.role}`)}`} />}</For>
+                  <For each={group.grants} fallback={<span class="t-meta text-ink-3">{t("groups.grants.none")}</span>}>{(grant) => <Badge theme={grant.role === "admin" ? "blue" : grant.role === "member" ? "blue" : "gray"} size="md" label={`${grant.name} · ${t(`role.${grant.role}`)}`} />}</For>
                 </p>
               </li>
             )}
@@ -91,8 +95,8 @@ export default function UsersScreen(): JSX.Element {
       <span class="flex flex-col items-start gap-0.5">
         <StatusBadge status={ctx.row.original.status} />
         <Show when={ctx.row.original.status === "invited"}>
-          <span class="t-small text-ink-2">{(ctx.row.original.expiresAt ?? 0) < Date.now() ? t("users.invite.expired") : t("users.invite.expires", { when: day(ctx.row.original.expiresAt ?? 0) })}</span>
-          <Show when={ctx.row.original.mail}>{(mail) => <span class={`t-small ${mail() === "failed" ? "text-needs-text" : "text-ink-2"}`}>{t(`users.mail.${mail()}`)}</span>}</Show>
+          <span class="t-text text-ink-2">{(ctx.row.original.expiresAt ?? 0) < Date.now() ? t("users.invite.expired") : t("users.invite.expires", { when: day(ctx.row.original.expiresAt ?? 0) })}</span>
+          <Show when={ctx.row.original.mail}>{(mail) => <span class={`t-meta ${mail() === "failed" ? "text-bad" : "text-ink-2"}`}>{t(`users.mail.${mail()}`)}</span>}</Show>
           <InvitedActions user={ctx.row.original} onResend={() => invite(ctx.row.original)} />
         </Show>
       </span>
@@ -105,10 +109,9 @@ export default function UsersScreen(): JSX.Element {
   ];
 
   return (
-    <>
-      <Head title={t("users.title")} text={t("users.title")} description={t("users.text")}
-        actions={session.user().instanceAdmin ? <Button variant="solid" theme="blue" size="md" iconLeft="lucide-user-plus" onClick={() => invite()}>{t("users.invite")}</Button> : undefined} />
-      <Show when={session.user().instanceAdmin} fallback={<EmptyState bordered icon="lucide-lock" title={t("users.adminOnly")} description={t("users.adminOnly.text")} />}>
+    <Page title={t("users.title")} description={t("users.text")} back={{ href: hrefOf("settings"), label: t("nav.settings") }}
+      actions={session.user().instanceAdmin ? <Button variant="solid" theme="blue" size="md" iconLeft="lucide-user-plus" onClick={() => invite()}>{t("users.invite")}</Button> : undefined}>
+      <Show when={session.user().instanceAdmin} fallback={<Empty bordered icon="lucide-lock" title={t("users.adminOnly")} description={t("users.adminOnly.text")} />}>
         <Ready shape="table" data={kept()} error={list.error()} retry={list.refetch}>
           {(loaded) => {
             const count = (state: UserState): number => loaded().counts[state];
@@ -121,12 +124,9 @@ export default function UsersScreen(): JSX.Element {
                   { label: t("users.status.deactivated"), icon: "lucide-user-x", value: count("deactivated"), hint: t("users.stat.deactivated") },
                   { label: t("users.stat.admins.label"), icon: "lucide-shield-check", value: loaded().counts.admins, hint: t("users.stat.admins") },
                 ]} class="max-md:grid-cols-2" />
-                <Tabs.Root value={tab()} onValueChange={setTab} variant="underline" size="md">
-                  <Tabs.List aria-label={t("users.title")}>
-                    <Tabs.Trigger value="people">{t("users.tab.people")}</Tabs.Trigger>
-                    <Tabs.Trigger value="groups">{t("users.tab.groups")} <span class="ms-1 text-ink-3">{loaded().groups.length}</span></Tabs.Trigger>
-                  </Tabs.List>
-                  <Tabs.Content value="people" class="flex flex-col gap-3 pt-5">
+                <Tabs id="users" label={t("users.title")} value={tab()} onChange={setTab} panelClass="pt-5"
+                  items={[{ value: "people", label: t("users.tab.people") }, { value: "groups", label: <>{t("users.tab.groups")} <span class="text-ink-3 tabular-nums">{loaded().groups.length}</span></> }]}>
+                  <Show when={tab() === "groups"} fallback={<div class="flex flex-col gap-3">
                     <FilterBar surface="bare" query={{ value: search(), placeholder: t("users.search"), onInput: setSearch, width: "20rem" }}
                       selects={[
                         { label: t("users.col.status"), width: "11rem", value: status(), options: [{ label: t("users.filter.all"), value: "" }, ...STATES.map((value) => ({ label: t(`users.status.${value}`), value }))], onValueChange: (value) => setStatus((value ?? "") as UserState | "") },
@@ -139,13 +139,14 @@ export default function UsersScreen(): JSX.Element {
                     <Show when={pages() > 1}>
                       <nav class="flex items-center justify-end gap-2" aria-label={t("users.page.label")}>
                         <Button variant="outline" size="sm" iconLeft="lucide-chevron-left" disabled={page() === 0} onClick={() => setPage(page() - 1)}>{t("users.page.prev")}</Button>
-                        <span class="t-small tabular-nums text-ink-2" role="status">{t("users.page.of", { page: page() + 1, pages: pages() })}</span>
+                        <span class="t-meta tabular-nums text-ink-2" role="status">{t("users.page.of", { page: page() + 1, pages: pages() })}</span>
                         <Button variant="outline" size="sm" iconRight="lucide-chevron-right" disabled={page() + 1 >= pages()} onClick={() => setPage(page() + 1)}>{t("users.page.next")}</Button>
                       </nav>
                     </Show>
-                  </Tabs.Content>
-                  <Tabs.Content value="groups" class="pt-5"><Groups groups={loaded().groups} onEdit={(group) => setEditing({ ...(group ? { group } : {}) })} /></Tabs.Content>
-                </Tabs.Root>
+                  </div>}>
+                    <Groups groups={loaded().groups} onEdit={(group) => setEditing({ ...(group ? { group } : {}) })} />
+                  </Show>
+                </Tabs>
                 <InviteDialog open={inviting()} onOpenChange={setInviting} groups={loaded().groups} workspaces={loaded().workspaces} prefill={prefill()} />
                 <GroupDialog open={editing() !== undefined} onOpenChange={(next) => { if (!next) setEditing(undefined); }} group={editing()?.group} workspaces={loaded().workspaces} />
               </div>
@@ -154,6 +155,6 @@ export default function UsersScreen(): JSX.Element {
         </Ready>
         <UserDrawer userId={open()} onClose={() => setOpen(undefined)} />
       </Show>
-    </>
+    </Page>
   );
 }

@@ -1,7 +1,7 @@
 import { Show, type JSX } from "solid-js";
 import type { Task } from "@brain/contracts";
 import { t } from "../i18n";
-import { Icon } from "./bits";
+import { Icon } from "./ui/Icon";
 
 type Reason = "approval" | "answer" | "person" | "subtasks";
 const RUNNING = new Set(["offered", "running"]);
@@ -24,7 +24,7 @@ export function Waiting(props: { task: Task }): JSX.Element {
   return (
     <Show when={waitsFor(props.task)}>
       {(reason) => (
-        <p class="mb-4 flex items-start gap-2 t-small text-ink-2" data-testid="waiting-no-runner">
+        <p class="mb-4 flex items-start gap-2 t-text text-ink-2" data-testid="waiting-no-runner">
           <Icon name="lucide-moon" class="mt-0.5 size-4 text-ink-3" />
           <span><span class="font-semibold text-ink">{t("waiting.title")}</span> {t(`waiting.${reason()}`)}</span>
         </p>

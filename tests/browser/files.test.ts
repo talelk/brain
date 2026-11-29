@@ -16,7 +16,7 @@ test("an admin browses the folder, edits a document, uploads files and downloads
   await workspace.write({ "docs/handbook.md": "# Onboarding handbook\n\nLaptops are collected on the first Monday.\n", "docs/notes/todo.txt": "buy cables\n" });
   await signIn(page, stack);
   await openWorkspace(page, "Starter");
-  await page.goto(`${page.url().replace(/\/$/u, "")}/workspace/files`);
+  await page.goto(`${page.url().replace(/\/$/u, "")}/settings/files`);
   const files = page.url();
   const listing = page.getByRole("table", { name: "Files in this folder" });
 
@@ -92,7 +92,7 @@ test("Files lists the packs' files too, edits a copy of one, selects many with t
   await workspace.write({ "docs/a.md": "# A\n", "docs/b.md": "# B\n", "docs/notes/n1.md": "# N1\n", "docs/notes/n2.md": "# N2\n" });
   await signIn(page, stack);
   await openWorkspace(page, "Starter");
-  const files = `${page.url().replace(/\/$/u, "")}/workspace/files`;
+  const files = `${page.url().replace(/\/$/u, "")}/settings/files`;
   await page.goto(files);
   const listing = page.getByRole("table", { name: "Files in this folder" });
   const last = async (path: string) => (await api.query("file.read", { workspaceId: workspace.id, path })).lastCommit;
@@ -205,7 +205,7 @@ for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await signIn(page, stack);
     await openWorkspace(page, "Starter");
-    await page.goto(`${page.url().replace(/\/$/u, "")}/workspace/files`);
+    await page.goto(`${page.url().replace(/\/$/u, "")}/settings/files`);
     await expect(page.getByRole("button", { name: "Upload files" }).first()).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     expect(await violations(page), "root").toEqual([]);
@@ -227,9 +227,9 @@ test("in Arabic Files reads right to left", async ({ page, stack }) => {
   await page.locator('input[type="password"]').fill("correct horse battery");
   await page.locator('button[type="submit"]').click();
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
-  await page.getByRole("link", { name: /Starter/u }).first().click();
-  await expect(page).toHaveURL(/\/w\/starter/u);
-  await page.goto(`${page.url().replace(/\/$/u, "")}/workspace/files?folder=docs`);
+  await page.getByRole("link", { name: "Starter", exact: true }).first().click();
+  await expect(page).toHaveURL(/\/w\/starter$/u);
+  await page.goto(`${page.url().replace(/\/$/u, "")}/settings/files?folder=docs`);
   await expect(page.getByRole("button", { name: "رفع ملفات" }).first()).toBeVisible();
   await page.getByRole("link", { name: /handbook\.md/u }).click();
   await expect(page.getByRole("textbox", { name: "docs/handbook.md" })).toBeVisible();

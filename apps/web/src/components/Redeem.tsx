@@ -6,8 +6,8 @@ import { AuthLayout } from "@talelk/newui-templates";
 import { command, useAction } from "../data/api";
 import { LOCALES, locale, setLocale, t, type Locale } from "../i18n";
 import { generatedPassword } from "../lib/people";
-import { Failure } from "./bits";
-import { Mark } from "./Shell";
+import { Failure } from "./ui/states";
+import { Mark } from "./Mark";
 
 /** What an invitation or a reset link carries in the address: `#invite=<token>` or `#reset=<token>`. The fragment never reaches a server log. */
 export function linkFromAddress(): { kind: "invite" | "reset"; token: string } | undefined {
@@ -32,12 +32,12 @@ export function Redeem(props: { link: { kind: "invite" | "reset"; token: string 
   const invite = props.link.kind === "invite";
   return (
     <AuthLayout
-      brand={<span class="flex items-center gap-2 text-ink-gray-9"><Mark class="size-7" /><span class="font-display text-[1.375rem] font-semibold tracking-tight">Brain</span></span>}
+      brand={<span class="flex items-center gap-2 text-ink-gray-9"><Mark class="size-7" /><span class="t-title tracking-tight">Brain</span></span>}
       header={<span />}
       aside={<>
-        <span class="flex items-center gap-2 text-ink-gray-9"><Mark class="size-7" /><span class="font-display text-[1.375rem] font-semibold tracking-tight">Brain</span></span>
+        <span class="flex items-center gap-2 text-ink-gray-9"><Mark class="size-7" /><span class="t-title tracking-tight">Brain</span></span>
         <div class="max-w-md"><p class="t-hero text-ink">{t("signin.aside.title")}</p><p class="mt-4 t-text text-ink-2">{t("signin.aside.text")}</p></div>
-        <span class="t-small text-ink-3">{t("signin.aside.foot")}</span>
+        <span class="t-meta text-ink-3">{t("signin.aside.foot")}</span>
       </>}>
       <Show when={!props.signedInAs} fallback={
         <AuthCard title={t("redeem.signedIn.title")} description={t("redeem.signedIn.text", { name: props.signedInAs ?? "" })}>
@@ -56,7 +56,7 @@ export function Redeem(props: { link: { kind: "invite" | "reset"; token: string 
               </Show>
               <div>
                 <TextInput size="lg" type={shown() ? "text" : "password"} class={shown() ? "t-code" : ""} label={t("signin.password")} description={t("setup.password.help")} value={password()} onInput={(event) => setPassword(event.currentTarget.value)} required minlength={12} maxlength={128} autocomplete="new-password" disabled={submit.busy()} />
-                <button type="button" class="link mt-1 t-small" onClick={() => { setPassword(generatedPassword()); setShown(true); }}>{t("people.add.generate")}</button>
+                <button type="button" class="link mt-1 t-text" onClick={() => { setPassword(generatedPassword()); setShown(true); }}>{t("people.add.generate")}</button>
               </div>
               <Button type="submit" variant="solid" theme="blue" size="lg" loading={submit.busy()}>{invite ? t("redeem.invite.submit") : t("redeem.reset.submit")}</Button>
             </form>

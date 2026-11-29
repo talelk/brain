@@ -1,7 +1,6 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show, type JSX } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import { Button, Checkbox, Switch, Textarea, TextInput } from "@talelk/newui-atoms";
-import { EmptyState } from "@talelk/newui-molecules";
 import { Wizard, type WizardFormApi } from "@talelk/newui-organisms";
 import { createAppForm, fieldError } from "@talelk/newui-data/form";
 import type { PackSummary } from "@brain/contracts";
@@ -11,8 +10,10 @@ import { human, t, tn } from "../i18n";
 import { isSlug, slugify } from "../lib/model";
 import { projectNameOf } from "../lib/repo";
 import { Choice } from "../components/fields";
-import { Head } from "../components/Shell";
-import { Details, Failure, Ready } from "../components/bits";
+import { Page } from "../components/ui/Page";
+import { hrefOf } from "../lib/destinations";
+import { Failure, Ready, Empty } from "../components/ui/states";
+import { Disclosure } from "../components/ui/Disclosure";
 
 interface Values { name: string; description: string; address: string; packs: string[]; repo: string; projectName: string; branch: string; write: boolean; credential: string; hosts: string; remote: string; platform: "" | "read" | "admin" }
 const BLANK: Values = { name: "", description: "", address: "", platform: "", packs: ["base"], repo: "", projectName: "", branch: "", write: true, credential: "", hosts: "", remote: "" };
@@ -22,7 +23,7 @@ const hostsOf = (text: string): string[] => [...new Set(text.split(/[\s,]+/u).fi
 
 /** What a pack brings, in one line per kind. */
 function Brings(props: { pack: PackSummary }): JSX.Element {
-  const line = (label: string, names: readonly string[]): JSX.Element => <Show when={names.length > 0}><p class="t-small text-ink-2"><span class="font-medium text-ink">{label}</span> {names.join(", ")}</p></Show>;
+  const line = (label: string, names: readonly string[]): JSX.Element => <Show when={names.length > 0}><p class="t-text text-ink-2"><span class="font-medium text-ink">{label}</span> {names.join(", ")}</p></Show>;
   return (
     <div class="mt-2 flex flex-col gap-0.5">
       {line(tn("new.packs.agents", props.pack.agents.length), props.pack.agents.map((agent) => agent.name))}
@@ -84,9 +85,8 @@ export default function NewWorkspaceScreen(): JSX.Element {
   const press = (button: "back" | "next" | "submit"): void => { const buttons = shell?.querySelectorAll<HTMLButtonElement>('[data-slot="wizard-footer"] button') ?? []; (button === "back" ? buttons[0] : buttons[buttons.length - 1])?.click(); };
   const noop = (): undefined => undefined;
   return (
-    <>
-      <Head title={t("new.title")} text={t("new.title")} description={first() ? t("new.text.first") : t("new.text")} breadcrumbs={[{ label: t("nav.overview"), route: "/" }, { label: t("new.title") }]} />
-      <Show when={session.user().instanceAdmin} fallback={<EmptyState bordered icon="lucide-lock" title={t("new.adminOnly")} description={t("new.adminOnly.text")} />}>
+    <Page width="reading" title={t("new.title")} description={first() ? t("new.text.first") : t("new.text")} back={{ href: hrefOf("settings"), label: t("nav.settings") }}>
+      <Show when={session.user().instanceAdmin} fallback={<Empty bordered icon="lucide-lock" title={t("new.adminOnly")} description={t("new.adminOnly.text")} />}>
         <div class="max-w-[46rem]">
           <Failure error={create.error()} class="mb-4" />
           <div class="localised-wizard" ref={shell}>
@@ -97,7 +97,7 @@ export default function NewWorkspaceScreen(): JSX.Element {
                 content: (
                   <div class="flex flex-col gap-4">
                     <form.Field name="name">{(field) => <TextInput size="lg" label={t("field.name")} placeholder={t("new.name.placeholder")} value={field().state.value} error={fieldError(field()) ?? (settledAddress() !== "" && taken().has(settledAddress()) && slugOf(values()) === settledAddress() ? takenText(settledAddress()) : undefined)} onInput={(event) => field().handleChange(event.currentTarget.value)} required maxlength={100} autofocus />}</form.Field>
-                    <div class="t-small text-ink-2" data-testid="address-preview">
+                    <div class="t-text text-ink-2" data-testid="address-preview">
                       <Show when={!changing()} fallback={
                         <form.Field name="address">
                           {(field) => <div class="max-w-sm"><TextInput size="md" class="t-code" label={t("new.address")} description={t("new.address.help", { address: `/w/${slugOf(values()) || "…"}` })} error={fieldError(field())} value={field().state.value} placeholder={slugify(values().name)} onInput={(event) => field().handleChange(event.currentTarget.value)} /></div>}
@@ -108,9 +108,9 @@ export default function NewWorkspaceScreen(): JSX.Element {
                       </Show>
                     </div>
                     <form.Field name="description">{(field) => <Textarea size="md" label={t("field.description")} description={t("settings.description.help")} rows={2} value={field().state.value} onInput={(event) => field().handleChange(event.currentTarget.value)} maxlength={2000} />}</form.Field>
-                    <Details summary={<span>{t("form.more")}</span>}>
+                    <Disclosure summary={<span>{t("form.more")}</span>}>
                       <form.Field name="platform">{(field) => <Choice label={t("new.platform")} value={field().state.value} onChange={(value) => field().handleChange(value)} options={[{ value: "", label: t("new.platform.none"), help: t("new.platform.none.help") }, { value: "read", label: t("new.platform.read"), help: t("new.platform.read.help") }, { value: "admin", label: t("new.platform.admin"), help: t("new.platform.admin.help") }]} />}</form.Field>
-                    </Details>
+                    </Disclosure>
                   </div>
                 ) },
               { id: "packs", label: t("new.packs.title"), description: t("new.packs.text"),
@@ -125,11 +125,11 @@ export default function NewWorkspaceScreen(): JSX.Element {
                                 const forced = (): boolean => required(field().state.value).has(pack.name) || pack.name === "base" || (pack.name === "platform" && values().platform !== "");
                                 const on = (): boolean => forced() || field().state.value.includes(pack.name);
                                 return (
-                                  <li class={`rounded-card border bg-surface-elevation-1 p-4 ${on() ? "border-violet" : "border-outline-gray-2"}`}>
+                                  <li class={`rounded-card border bg-sheet p-4 ${on() ? "border-accent" : "border-rule-2"}`}>
                                     <Checkbox size="md" label={<span class="t-text font-semibold text-ink">{pack.name}</span>} checked={on()} disabled={forced()} onCheckedChange={(checked) => field().handleChange(checked ? [...field().state.value, pack.name] : field().state.value.filter((other) => other !== pack.name))} />
                                     <div class="ps-7">
-                                      <p class="mt-1 t-small text-ink-2">{human(pack.translations, ["description"], pack.description)}</p>
-                                      <Show when={forced()}><p class="mt-1 t-small text-ink-3">{pack.name === "base" ? t("new.packs.always") : t("new.packs.required")}</p></Show>
+                                      <p class="mt-1 t-text text-ink-2">{human(pack.translations, ["description"], pack.description)}</p>
+                                      <Show when={forced()}><p class="mt-1 t-meta text-ink-3">{pack.name === "base" ? t("new.packs.always") : t("new.packs.required")}</p></Show>
                                       <Brings pack={pack} />
                                     </div>
                                   </li>
@@ -149,7 +149,7 @@ export default function NewWorkspaceScreen(): JSX.Element {
                       <form.Field name="repo">{(field) => <TextInput size="md" class="t-code" label={t("new.repo.url")} description={t("new.repo.url.help")} placeholder="https://github.com/acme/shop.git" value={field().state.value} onInput={(event) => field().handleChange(event.currentTarget.value)} />}</form.Field>
                       <Show when={values().repo.trim() !== ""}>
                         <form.Field name="write">{(field) => <Switch label={t("new.repo.write")} description={t("new.repo.write.help")} checked={field().state.value} onCheckedChange={(on) => field().handleChange(on)} />}</form.Field>
-                        <p class="t-small text-ink-2" data-testid="inferred-project">{t("new.repo.inferred", { name: values().projectName.trim() || projectNameOf(values().repo), branch: values().branch.trim() || t("new.repo.branch.auto") })}</p>
+                        <p class="t-text text-ink-2" data-testid="inferred-project">{t("new.repo.inferred", { name: values().projectName.trim() || projectNameOf(values().repo), branch: values().branch.trim() || t("new.repo.branch.auto") })}</p>
                         <form.Field name="hosts">
                           {(field) => (
                             <div class="flex flex-col items-start gap-2">
@@ -158,13 +158,13 @@ export default function NewWorkspaceScreen(): JSX.Element {
                             </div>
                           )}
                         </form.Field>
-                        <Details summary={<span>{t("form.more")}</span>}>
+                        <Disclosure summary={<span>{t("form.more")}</span>}>
                           <div class="grid gap-4 sm:grid-cols-2">
                             <form.Field name="projectName">{(field) => <TextInput size="md" class="t-code" label={t("field.name")} placeholder={projectNameOf(values().repo)} value={field().state.value} onInput={(event) => field().handleChange(event.currentTarget.value)} />}</form.Field>
                             <form.Field name="branch">{(field) => <TextInput size="md" class="t-code" label={t("projects.branch")} placeholder={t("new.repo.branch.auto")} value={field().state.value} onInput={(event) => field().handleChange(event.currentTarget.value)} />}</form.Field>
                           </div>
                           <form.Field name="credential">{(field) => <TextInput size="md" type="password" autocomplete="off" label={t("new.repo.credential")} description={t("new.repo.credential.help")} value={field().state.value} onInput={(event) => field().handleChange(event.currentTarget.value)} />}</form.Field>
-                        </Details>
+                        </Disclosure>
                       </Show>
                     </div>
                     <div class="border-t border-rule pt-5">
@@ -174,10 +174,10 @@ export default function NewWorkspaceScreen(): JSX.Element {
                 ) },
             ]} />
           </div>
-          <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-outline-gray-1 pt-4">
+          <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-rule pt-4">
             <Button variant="outline" size="md" iconLeft="lucide-chevron-left" class="rtl:[&>span:first-child]:rotate-180" disabled={step() === "name"} onClick={() => press("back")}>{t("action.back")}</Button>
             <div class="flex items-center gap-2">
-              <Button variant="ghost" size="md" route="/">{t("action.cancel")}</Button>
+              <Button variant="ghost" size="md" route="/settings">{t("action.cancel")}</Button>
               <Show when={step() === "repo"} fallback={<Button variant="solid" theme="blue" size="md" iconRight="lucide-chevron-right" class="rtl:[&>span:last-child]:rotate-180" disabled={step() === "name" && (values().name.trim() === "" || nameTaken(values()))} onClick={() => press("next")}>{t("action.next")}</Button>}>
                 <Button variant="solid" theme="blue" size="md" loading={create.busy()} onClick={() => press("submit")}>{t("new.create")}</Button>
               </Show>
@@ -185,6 +185,6 @@ export default function NewWorkspaceScreen(): JSX.Element {
           </div>
         </div>
       </Show>
-    </>
+    </Page>
   );
 }

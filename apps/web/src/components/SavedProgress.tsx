@@ -2,7 +2,7 @@ import { createMemo, createSignal, onCleanup, Show, type JSX } from "solid-js";
 import type { Task } from "@brain/contracts";
 import { t } from "../i18n";
 import { ago, dateTime } from "../lib/format";
-import { Icon } from "./bits";
+import { Icon } from "./ui/Icon";
 
 /** When the work of this task that is under way (queued, offered or running) was last saved, in its round; undefined when none was. */
 function savedAt(task: Task): number | undefined {
@@ -22,8 +22,8 @@ export function SavedProgress(props: { task: Task }): JSX.Element {
   return (
     <Show when={saved()}>
       {(at) => (
-        <p class="mb-6 flex items-start gap-2 t-small text-ink-2" data-testid="saved-progress">
-          <Icon name="lucide-bookmark-check" class="mt-0.5 size-4 text-ok" />
+        <p class="mb-6 flex items-start gap-2 t-text text-ink-2" data-testid="saved-progress">
+          <Icon name="lucide-bookmark-check" class="mt-0.5 size-4 text-ink-3" />
           <span><time datetime={new Date(at()).toISOString()} title={dateTime(at())}>{t("saved.progress", { when: ago(at(), Math.max(now(), at())) })}</time> {t("saved.help")}</span>
         </p>
       )}

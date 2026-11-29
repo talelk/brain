@@ -1,62 +1,55 @@
-import { createEffect, createMemo, createSignal, lazy, Show, Suspense, type JSX } from "solid-js";
+import { createEffect, createSignal, lazy, Show, Suspense, type JSX } from "solid-js";
 import { Navigate, Route, Router, useLocation, useParams, type RouteSectionProps } from "@solidjs/router";
-import { EmptyState } from "@talelk/newui-molecules";
 import { Button } from "@talelk/newui-atoms";
 import type { QueryOutputs } from "@brain/contracts";
 import { useQuery } from "./data/api";
 import { connectLive } from "./data/live";
-import { PlaceProvider, recentGoals, SessionProvider, useSession } from "./data/session";
+import { PlaceProvider, SessionProvider, useSession } from "./data/session";
 import { t } from "./i18n";
-import { Failure, Loading, type LoadingShape } from "./components/bits";
-import { remember, Shell } from "./components/Shell";
+import { Empty, Failure, Loading, type LoadingShape } from "./components/ui/states";
+import { Page } from "./components/ui/Page";
+import { Shell } from "./components/Shell";
+import { whereabouts } from "./lib/destinations";
 import { SignIn } from "./screens/SignIn";
 import { linkFromAddress, Redeem } from "./components/Redeem";
 
 const load = {
   overview: () => import("./screens/Overview"),
   today: () => import("./screens/Today"),
-  tasks: () => import("./screens/Tasks"),
+  work: () => import("./screens/Work"),
+  inbox: () => import("./screens/Inbox"),
   task: () => import("./screens/Task"),
   workspace: () => import("./screens/Workspace"),
   newWorkspace: () => import("./screens/NewWorkspace"),
-  health: () => import("./screens/Health"),
-  people: () => import("./screens/People"),
-  schedules: () => import("./screens/Schedules"),
-  queue: () => import("./screens/Queue"),
   users: () => import("./screens/Users"),
   profile: () => import("./screens/Profile"),
   insights: () => import("./screens/Insights"),
   live: () => import("./screens/Live"),
-  village: () => import("./screens/Village"),
 };
 const Overview = lazy(load.overview);
 const Today = lazy(load.today);
-const Queue = lazy(load.queue);
+const Work = lazy(load.work);
+const Inbox = lazy(load.inbox);
 const Insights = lazy(load.insights);
 const Live = lazy(load.live);
-const Village = lazy(load.village);
-const Tasks = lazy(load.tasks);
 const Task = lazy(load.task);
 const Workspace = lazy(load.workspace);
 const NewWorkspace = lazy(load.newWorkspace);
-const Health = lazy(load.health);
-const People = lazy(load.people);
-const Schedules = lazy(load.schedules);
 const Users = lazy(load.users);
 const Profile = lazy(load.profile);
 
 /** The page's own code starts downloading with the first request, beside the questions of who is signed in, instead of after them. */
 void (() => {
-  const path = location.pathname;
-  const chunk = path === "/" ? load.overview : path === "/new" ? load.newWorkspace : path === "/schedules" || path.endsWith("/schedules") ? load.schedules : path.endsWith("/insights") ? load.insights
-    : /^\/w\/[^/]+\/?$/u.test(path) ? load.today : /\/tasks\/[^/]+/u.test(path) ? load.task : path.endsWith("/tasks") ? load.tasks : path.includes("/workspace") ? load.workspace
-    : path.endsWith("/health") ? load.health : path.endsWith("/people") ? load.people : undefined;
-  void chunk?.().catch(() => undefined);
+  const { destination, rest, slug } = whereabouts(location.pathname);
+  const first = rest.split("/")[1] ?? "";
+  const chunk = first === "tasks" ? load.task : first === "live" ? load.live : first === "insights" ? load.insights : first === "new" ? load.newWorkspace : first === "users" ? load.users : first === "profile" ? load.profile
+    : destination === "work" ? load.work : destination === "inbox" ? load.inbox : destination === "knowledge" || destination === "settings" ? load.workspace : slug === undefined ? load.overview : load.today;
+  void chunk().catch(() => undefined);
 })();
 
-/** Once the page is up and the browser is idle, the other pages' code comes down too, so moving around never waits on a download. */
+/** Once the page is up and the browser is idle, the other destinations' code comes down too, so moving around never waits on a download. */
 const idle = (work: () => void): void => { if ("requestIdleCallback" in window) window.requestIdleCallback(work); else setTimeout(work, 1500); };
-idle(() => { for (const chunk of [load.today, load.tasks, load.task, load.workspace, load.schedules, load.health, load.people, load.overview]) void chunk().catch(() => undefined); });
+idle(() => { for (const chunk of [load.overview, load.today, load.work, load.inbox, load.task, load.workspace]) void chunk().catch(() => undefined); });
 
 const ME_KEY = "brain.me";
 /** The last `me` this tab saw, so a reload paints the signed-in page at once and asks again behind it. */
@@ -67,9 +60,8 @@ function InWorkspace(props: RouteSectionProps): JSX.Element {
   const session = useSession();
   const params = useParams<{ slug: string }>();
   const summary = () => session.workspaces().find((workspace) => workspace.slug === params.slug);
-  createEffect(() => { if (summary()) remember(params.slug); });
   return (
-    <Show when={summary()} fallback={<EmptyState icon="lucide-folder-x" size="lg" title={t("workspace.missing.title")} description={t("workspace.missing.text")} action={<Button variant="outline" size="md" route="/">{t("workspace.missing.back")}</Button>} />}>
+    <Show when={summary()} fallback={<Page title={t("workspace.missing.title")}><Empty bordered icon="lucide-folder-x" title={t("workspace.missing.text")} action={<Button variant="outline" size="md" route="/">{t("workspace.missing.back")}</Button>} /></Page>}>
       {(found) => (
         <PlaceProvider summary={() => summary() ?? found()}>
           {props.children}
@@ -81,25 +73,17 @@ function InWorkspace(props: RouteSectionProps): JSX.Element {
 
 /** The signed-in app: the shell around whichever page the address names. */
 function Frame(props: RouteSectionProps): JSX.Element {
-  const session = useSession();
-  const recent = createMemo(() => {
-    const view = session.overview.data();
-    return [
-      ...(view?.needsYou ?? []).map((need) => ({ rootId: need.rootId, title: need.goalTitle, workspaceId: need.workspaceId })),
-      ...(view?.running ?? []).map((run) => ({ rootId: run.rootId, title: run.goalTitle, workspaceId: run.workspaceId })),
-      ...recentGoals(),
-    ];
-  });
   const location = useLocation();
   /** Which grey shape stands in for the page while its code and first answer come: by the address. */
   const shape = (): LoadingShape => {
-    const path = location.pathname;
-    if (path === "/" || path.endsWith("/health") || path.endsWith("/live") || path.endsWith("/village")) return "cards";
-    if (path.endsWith("/tasks") || path.endsWith("/queue") || path.endsWith("/insights") || path.endsWith("/people") || path.endsWith("/schedules") || path === "/users") return "table";
-    if (path.includes("/workspace") || path.includes("/tasks/")) return "split";
-    return path === "/new" || /^\/w\/[^/]+\/?$/u.test(path) ? "form" : "lines";
+    const { destination, rest, slug } = whereabouts(location.pathname);
+    if (rest.startsWith("/tasks/")) return "split";
+    if (rest.startsWith("/live") || rest.startsWith("/insights")) return "cards";
+    if (destination === "work" || destination === "inbox") return "table";
+    if (destination === "knowledge" || destination === "settings") return slug === undefined ? "cards" : "split";
+    return destination === "home" ? (slug === undefined ? "cards" : "form") : "lines";
   };
-  return <Shell recent={recent()}><Suspense fallback={<Loading shape={shape()} />}>{props.children}</Suspense></Shell>;
+  return <Shell><Suspense fallback={<Loading shape={shape()} />}>{props.children}</Suspense></Shell>;
 }
 
 export function App(): JSX.Element {
@@ -122,26 +106,24 @@ export function App(): JSX.Element {
           <SessionProvider value={{ user, workspaces: () => me()?.workspaces ?? [], overview, refetch }}>
             <Router root={Frame}>
               <Route path="/" component={Overview} />
-              <Route path="/new" component={NewWorkspace} />
-              <Route path="/schedules" component={Schedules} />
-              <Route path="/queue" component={Queue} />
+              <Route path="/work/:tab?" component={Work} />
+              <Route path="/inbox" component={Inbox} />
+              <Route path="/knowledge" component={Workspace} />
+              <Route path="/settings" component={Workspace} />
+              <Route path="/live" component={Live} />
               <Route path="/insights" component={Insights} />
+              <Route path="/new" component={NewWorkspace} />
               <Route path="/users" component={Users} />
               <Route path="/profile" component={Profile} />
-              <Route path="/live" component={Live} />
-              <Route path="/village" component={Village} />
               <Route path="/w/:slug" component={InWorkspace}>
                 <Route path="/" component={Today} />
-                <Route path="/tasks" component={Tasks} />
-                <Route path="/tasks/:taskId" component={Task} />
-                <Route path="/workspace/:tab?/*name" component={Workspace} />
-                <Route path="/health" component={Health} />
-                <Route path="/people" component={People} />
-                <Route path="/schedules" component={Schedules} />
-                <Route path="/queue" component={Queue} />
-                <Route path="/insights" component={Insights} />
+                <Route path="/work/:tab?" component={Work} />
+                <Route path="/inbox" component={Inbox} />
+                <Route path="/knowledge/:tab?/*name" component={Workspace} />
+                <Route path="/settings/:tab?/*name" component={Workspace} />
                 <Route path="/live" component={Live} />
-                <Route path="/village" component={Village} />
+                <Route path="/insights" component={Insights} />
+                <Route path="/tasks/:taskId" component={Task} />
               </Route>
               <Route path="*" component={() => <Navigate href="/" />} />
             </Router>

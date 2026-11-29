@@ -46,7 +46,7 @@ export function Heat(props: { rows: number; cols: number; cell: (row: number, co
           <For each={Array.from({ length: props.rows }, (_, row) => row)}>
             {(row) => (
               <div role="row" class="heat-row">
-                <span class="heat-row-label" role="rowheader">{props.rowLabels[row]}</span>
+                <span class="heat-row-label" role={props.rowLabels[row] ? "rowheader" : undefined}>{props.rowLabels[row]}</span>
                 <For each={Array.from({ length: props.cols }, (_, col) => col)}>
                   {(col) => {
                     const cell = (): HeatCell | null => props.cell(row, col);
@@ -66,15 +66,15 @@ export function Heat(props: { rows: number; cols: number; cell: (row: number, co
         </div>
       </div>
       <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
-        <p class="min-h-5 t-small text-ink-2" aria-live="polite">{said()}</p>
-        <div class="flex items-center gap-1.5 t-small text-ink-3" aria-hidden="true">{props.less}<For each={[0, 1, 2, 3, 4]}>{(level) => <span class="heat-cell heat-key" data-level={level} />}</For>{props.more}</div>
+        <p class="min-h-5 t-text text-ink-2" aria-live="polite">{said()}</p>
+        <div class="flex items-center gap-1.5 t-meta text-ink-3" aria-hidden="true">{props.less}<For each={[0, 1, 2, 3, 4]}>{(level) => <span class="heat-cell heat-key" data-level={level} />}</For>{props.more}</div>
       </div>
     </div>
   );
 }
 
 /** One bar for each day (left to right, oldest first; right to left in Arabic). The arrow keys move over the days and the line above says what the day holds. */
-export function DayBars(props: { values: readonly number[]; label: (index: number) => string; name: string; tone?: "ok" | "bad" | "needs" | "base"; max?: number }): JSX.Element {
+export function DayBars(props: { values: readonly number[]; label: (index: number) => string; name: string; tone?: "bad" | "needs" | "base"; max?: number }): JSX.Element {
   const peak = (): number => Math.max(1, props.max ?? 0, ...props.values);
   const [at, setAt] = createSignal<number>();
   const rtl = (): boolean => direction() === "rtl";
@@ -87,7 +87,7 @@ export function DayBars(props: { values: readonly number[]; label: (index: numbe
   };
   return (
     <div>
-      <p class="min-h-5 t-small text-ink-2" aria-live="polite">{at() === undefined ? "" : props.label(at() as number)}</p>
+      <p class="min-h-5 t-text text-ink-2" aria-live="polite">{at() === undefined ? "" : props.label(at() as number)}</p>
       <div class="daybars" data-tone={props.tone ?? "base"} role="group" tabindex={0} aria-label={props.name} onKeyDown={key} onBlur={() => setAt(undefined)} onPointerLeave={() => setAt(undefined)}>
         <For each={props.values}>{(value, index) => <span class="daybar" data-active={at() === index()} data-zero={value === 0} style={{ "--h": `${(value / peak()) * 100}%` }} onPointerEnter={() => setAt(index())}><span /></span>}</For>
       </div>

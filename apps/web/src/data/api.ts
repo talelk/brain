@@ -1,6 +1,6 @@
 import { createRenderEffect, createSignal, on, onCleanup, type Accessor } from "solid-js";
 import type { ApiError, ApiResponse, CommandOutputs, CommandRequest, CommandType, ErrorCode, Problem, QueryOutputs, QueryRequest, QueryType } from "@brain/contracts";
-import { invalidate, markFresh, subscribe } from "./live";
+import { invalidate, markFresh, reached, subscribe } from "./live";
 
 /** A refusal from the Governor, or a request that never reached it (`NETWORK`). */
 export class ApiFailure extends Error {
@@ -12,8 +12,10 @@ async function post<O>(path: string, body: unknown): Promise<O> {
   try {
     response = await fetch(path, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   } catch {
+    reached(false);
     throw new ApiFailure("NETWORK", "");
   }
+  reached(true);
   const answer = (await response.json().catch(() => ({ error: { code: "INTERNAL", message: "" } satisfies ApiError }))) as ApiResponse<O>;
   if ("error" in answer) throw new ApiFailure(answer.error.code, answer.error.message, answer.error.problems);
   return answer.output;

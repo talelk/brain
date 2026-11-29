@@ -6,7 +6,7 @@ import { count, duration } from "../lib/format";
 import { classOf, drawEmote, drawHero, HERO_H, HERO_W, lookOf, paintCastle, paintCottage, paintGround, paintProp, roofOf, type Art, type Class, type Mood } from "../lib/rpg/art";
 import { startMusic, type Music } from "../lib/rpg/music";
 import { hashOf, layout, reconcile, seeded, step, TILE, walking, type Hero, type Layout, type Lot } from "../lib/rpg/world";
-import { Icon } from "./bits";
+import { Icon } from "./ui/Icon";
 import { reduced, visible, watch } from "./LiveParts";
 
 /**
@@ -680,12 +680,12 @@ export function World(props: {
     <section class={`flex flex-col gap-3 ${props.ambient ? "min-h-0 flex-1" : ""}`} aria-labelledby="live-village" data-testid="live-world">
       <div class="rpg-panel flex flex-wrap items-center gap-x-5 gap-y-2 px-3 py-2">
         <h2 id="live-village" class="t-head text-ink">{t("live.rpg.title")}</h2>
-        <span class="flex items-center gap-1.5 t-small text-ink-2"><Hearts rate={props.rate} /><span>{props.rate === null ? t("live.tile.rate.none") : t("live.tile.rate", { n: Math.round(props.rate * 100) })}</span></span>
-        <span class="flex items-center gap-1.5 t-small text-ink-2"><span class="grid size-4 place-items-center rounded-full bg-[#ffd23f] text-[0.55rem] font-bold text-[#3a2a00]" aria-hidden="true">$</span>{t("live.rpg.gold", { n: props.spent })}</span>
-        <span class="flex items-center gap-1.5 t-small text-ink-2"><Icon name="lucide-users" class="size-4" />{tn("live.team.working", props.runs.length)}</span>
-        <span class="flex items-center gap-1.5 t-small text-ink-2"><Icon name="lucide-scroll" class="size-4" />{tn("live.rpg.scrolls", props.queued)}</span>
+        <span class="flex items-center gap-1.5 t-meta text-ink-2"><Hearts rate={props.rate} /><span>{props.rate === null ? t("live.tile.rate.none") : t("live.tile.rate", { n: Math.round(props.rate * 100) })}</span></span>
+        <span class="flex items-center gap-1.5 t-meta text-ink-2"><span class="grid size-4 place-items-center rounded-full bg-[#ffd23f] text-[0.75rem] font-bold text-[#3a2a00]" aria-hidden="true">$</span>{t("live.rpg.gold", { n: props.spent })}</span>
+        <span class="flex items-center gap-1.5 t-meta text-ink-2"><Icon name="lucide-users" class="size-4" />{tn("live.team.working", props.runs.length)}</span>
+        <span class="flex items-center gap-1.5 t-meta text-ink-2"><Icon name="lucide-scroll" class="size-4" />{tn("live.rpg.scrolls", props.queued)}</span>
         <span class="ms-auto flex min-w-[8rem] flex-1 items-center gap-2 sm:max-w-[16rem]">
-          <span class="t-small text-ink-2">{t("live.rpg.progress")}</span>
+          <span class="t-meta text-ink-2">{t("live.rpg.progress")}</span>
           <span class="rpg-xp h-2.5 flex-1" role="progressbar" aria-label={t("live.rpg.progress")} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(props.progress * 100)}><span style={{ width: `${Math.round(props.progress * 100)}%` }} /></span>
         </span>
       </div>
@@ -696,7 +696,7 @@ export function World(props: {
           <canvas ref={view} class="absolute inset-0 size-full" aria-hidden="true" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag = null; }} onWheel={wheel} style={{ "image-rendering": options().pixels === "smooth" ? "auto" : "pixelated", cursor: "grab" }} />
           <div class="pointer-events-none absolute inset-0 overflow-hidden">
             <For each={props.stations}>{(station) => (
-              <button type="button" ref={(element) => { signs.set(station.slug, element); onCleanup(() => signs.delete(station.slug)); }} class="rpg-sign pointer-events-auto absolute left-0 top-0 flex max-w-[12rem] items-center gap-1.5 whitespace-nowrap px-2 py-0.5 t-small font-semibold"
+              <button type="button" ref={(element) => { signs.set(station.slug, element); onCleanup(() => signs.delete(station.slug)); }} class="rpg-sign pointer-events-auto absolute left-0 top-0 flex max-w-[12rem] items-center gap-1.5 whitespace-nowrap px-2 py-0.5 t-meta font-semibold"
                 onClick={() => setSelected({ kind: "lot", slug: station.slug })} onFocus={() => setSelected({ kind: "lot", slug: station.slug })} aria-label={t("live.world.sign", { name: station.name })}>
                 <Show when={station.platform}><Icon name="lucide-castle" class="size-3.5" /></Show>
                 <bdi class="truncate">{station.name}</bdi>
@@ -708,12 +708,12 @@ export function World(props: {
                 <Show when={showBubble(run.id)}>
                   <p class="rpg-dialog relative max-w-[13rem] px-2 py-1 text-[0.75rem] leading-tight"><span class="flex items-center gap-1"><Icon name={ACTION_ICON[run.doing.at(-1)?.kind ?? "status"]} class="size-3" /><span class="line-clamp-2" dir="auto">{actionWords(run.doing.at(-1))}</span></span></p>
                 </Show>
-                <Show when={options().names}><span class="rpg-name whitespace-nowrap px-1.5 text-[0.7rem] font-semibold"><bdi>{run.agent}</bdi>{twins().get(run.id) ? ` ${twins().get(run.id)}` : ""}</span></Show>
+                <Show when={options().names}><span class="rpg-name whitespace-nowrap px-1.5 text-[0.75rem] font-semibold"><bdi>{run.agent}</bdi>{twins().get(run.id) ? ` ${twins().get(run.id)}` : ""}</span></Show>
               </div>
             )}</For>
             <For each={options().names ? wanderers() : []}>{(entry) => (
               <div ref={(element) => { tags.set(entry.id, element); onCleanup(() => tags.delete(entry.id)); }} class="absolute left-0 top-0" style={{ visibility: "hidden" }} aria-hidden="true">
-                <span class="rpg-name whitespace-nowrap px-1.5 text-[0.7rem] font-medium opacity-80"><bdi>{entry.agent}</bdi></span>
+                <span class="rpg-name whitespace-nowrap px-1.5 text-[0.75rem] font-medium opacity-80"><bdi>{entry.agent}</bdi></span>
               </div>
             )}</For>
           </div>
@@ -737,7 +737,7 @@ export function World(props: {
           </div>
           <canvas ref={mini} class="rpg-mini absolute bottom-2 end-2 hidden w-40 cursor-pointer sm:block" style={{ "image-rendering": "pixelated" }} aria-hidden="true" onClick={miniClick} />
           <Show when={menu()}>
-            <div class="rpg-dialog absolute end-12 top-2 z-10 flex w-64 flex-col gap-3 p-3 t-small" role="group" aria-label={t("live.world.options")}>
+            <div class="rpg-dialog absolute end-12 top-2 z-10 flex w-64 flex-col gap-3 p-3 t-meta" role="group" aria-label={t("live.world.options")}>
               <Choice label={t("live.world.opt.time")} value={options().time} onChange={(v) => set("time", v as Time)} options={[["auto", t("live.world.time.auto")], ["day", t("live.world.time.day")], ["dusk", t("live.world.time.dusk")], ["night", t("live.world.time.night")]]} />
               <Choice label={t("live.world.opt.weather")} value={options().weather} onChange={(v) => set("weather", v as Weather)} options={[["auto", t("live.world.weather.auto")], ["clear", t("live.world.weather.clear")], ["rain", t("live.world.weather.rain")], ["snow", t("live.world.weather.snow")]]} />
               <Choice label={t("live.world.opt.bubbles")} value={options().bubbles} onChange={(v) => set("bubbles", v as Options["bubbles"])} options={[["all", t("live.world.bubbles.all")], ["selected", t("live.world.bubbles.selected")]]} />
@@ -759,7 +759,7 @@ export function World(props: {
                 <Show when={chosenHero() ?? chosenWanderer()} fallback={<h3 class="t-title truncate text-ink"><bdi>{chosenLot()?.name}</bdi></h3>}>
                   {(who) => (<>
                     <h3 class="t-title truncate text-ink"><bdi>{who().agent}</bdi></h3>
-                    <p class="flex items-center gap-1 t-small text-ink-2"><Icon name={CLASS_ICON[classOf(who().agent)]} class="size-3.5" />{t(`live.world.class.${classOf(who().agent)}`)}</p>
+                    <p class="flex items-center gap-1 t-meta text-ink-2"><Icon name={CLASS_ICON[classOf(who().agent)]} class="size-3.5" />{t(`live.world.class.${classOf(who().agent)}`)}</p>
                   </>)}
                 </Show>
               </div>
@@ -767,36 +767,36 @@ export function World(props: {
             </div>
             <Show when={chosenHero()}>{(run) => (<>
               <A href={run().href} class="flex items-start gap-1.5 t-text font-medium text-ink hover:underline" dir="auto"><Icon name="lucide-scroll-text" class="mt-0.5 size-4 text-ink-3" /><span class="line-clamp-3">{run().goal}</span></A>
-              <p class="flex flex-wrap gap-x-3 gap-y-1 t-small text-ink-2">
+              <p class="flex flex-wrap gap-x-3 gap-y-1 t-meta text-ink-2">
                 <span class="flex items-center gap-1"><Icon name="lucide-house" class="size-3.5" /><bdi>{run().workspace}</bdi></span>
                 <span class="flex items-center gap-1 tabular-nums"><Icon name="lucide-hourglass" class="size-3.5" />{run().startedAt ? duration(Math.max(0, props.now - run().startedAt!)) : "…"}</span>
                 <span class="flex items-center gap-1 tabular-nums"><Icon name="lucide-zap" class="size-3.5" />{t("queue.run.tokens", { n: count(run().tokens) })}</span>
               </p>
               <div>
-                <p class="mb-1 t-small font-medium text-ink-3">{t("live.doing.trail")}</p>
-                <Show when={run().doing.length > 0} fallback={<p class="t-small text-ink-3">{t("live.doing.thinking")}</p>}>
+                <p class="mb-1 t-meta font-medium text-ink-3">{t("live.doing.trail")}</p>
+                <Show when={run().doing.length > 0} fallback={<p class="t-meta text-ink-3">{t("live.doing.thinking")}</p>}>
                   <ol class="flex flex-col gap-1">
                     <For each={[...run().doing].reverse().filter((action, i, all) => i === 0 || actionWords(action) !== actionWords(all[i - 1]))}>{(action, i) => (
-                      <li class={`flex items-start gap-2 t-small ${i() === 0 ? "text-ink" : "text-ink-2"}`}><Icon name={ACTION_ICON[action.kind]} class="mt-0.5 size-3.5 shrink-0" /><span class="line-clamp-2 min-w-0" dir="auto">{actionWords(action)}</span></li>
+                      <li class={`flex items-start gap-2 t-meta ${i() === 0 ? "text-ink" : "text-ink-2"}`}><Icon name={ACTION_ICON[action.kind]} class="mt-0.5 size-3.5 shrink-0" /><span class="line-clamp-2 min-w-0" dir="auto">{actionWords(action)}</span></li>
                     )}</For>
                   </ol>
                 </Show>
               </div>
-              <A href={run().href} class="link t-small font-medium">{t("live.world.open")}</A>
+              <A href={run().href} class="link t-meta font-medium">{t("live.world.open")}</A>
             </>)}</Show>
-            <Show when={chosenWanderer()}>{(who) => <p class="t-small text-ink-2">{t("live.world.resting", { workspace: stationOf().get(who().slug)?.name ?? who().slug })}</p>}</Show>
+            <Show when={chosenWanderer()}>{(who) => <p class="t-meta text-ink-2">{t("live.world.resting", { workspace: stationOf().get(who().slug)?.name ?? who().slug })}</p>}</Show>
             <Show when={chosenLot()}>{(station) => (<>
-              <p class="flex items-center gap-2 t-small text-ink-2"><Hearts rate={station().rate} />{station().rate === null ? t("live.tile.rate.none") : t("live.tile.rate", { n: Math.round((station().rate as number) * 100) })}</p>
-              <ul class="grid grid-cols-2 gap-2 t-small">
+              <p class="flex items-center gap-2 t-meta text-ink-2"><Hearts rate={station().rate} />{station().rate === null ? t("live.tile.rate.none") : t("live.tile.rate", { n: Math.round((station().rate as number) * 100) })}</p>
+              <ul class="grid grid-cols-2 gap-2 t-meta">
                 <Stat icon="lucide-swords" label={tn("live.team.working", station().running)} />
                 <Stat icon="lucide-scroll" label={tn("live.rpg.scrolls", station().waiting)} />
                 <Stat icon="lucide-trophy" label={`${t("live.rpg.won")}: ${station().done}`} />
                 <Stat icon="lucide-skull" label={`${t("live.rpg.lost")}: ${station().failed}`} />
               </ul>
-              <Show when={station().needs > 0}><A href={`/w/${station().slug}`} class="flex items-center gap-2 rounded-[3px] bg-needs-soft px-2 py-1.5 t-small font-medium text-needs-text"><Icon name="lucide-hand" class="size-4" />{tn("live.rpg.needs", station().needs)}</A></Show>
-              <div class="flex flex-wrap gap-x-4 gap-y-1 t-small">
-                <A href={`/w/${station().slug}`} class="font-medium text-violet-text hover:underline">{t("live.tile.open")}</A>
-                <A href={`/w/${station().slug}/tasks`} class="text-ink-2 hover:underline">{t("nav.tasks")}</A>
+              <Show when={station().needs > 0}><A href={`/w/${station().slug}`} class="flex items-center gap-2 rounded-[3px] bg-needs-soft px-2 py-1.5 t-meta font-medium text-needs-text"><Icon name="lucide-hand" class="size-4" />{tn("live.rpg.needs", station().needs)}</A></Show>
+              <div class="flex flex-wrap gap-x-4 gap-y-1 t-meta">
+                <A href={`/w/${station().slug}`} class="font-medium text-accent-text hover:underline">{t("live.tile.open")}</A>
+                <A href={`/w/${station().slug}/work`} class="text-ink-2 hover:underline">{t("nav.work")}</A>
                 <A href={`/w/${station().slug}/live`} class="text-ink-2 hover:underline">{t("live.tile.live")}</A>
               </div>
             </>)}</Show>
@@ -806,15 +806,15 @@ export function World(props: {
 
       {/* The party: everyone on a quest now, the way to reach each one with the keyboard. */}
       <div class="flex flex-col gap-2">
-        <h3 class="t-small font-medium text-ink-3">{t("live.world.party")}</h3>
-        <Show when={props.runs.length > 0} fallback={<p class="t-small text-ink-3">{t("live.world.party.empty")}</p>}>
+        <h3 class="t-meta font-medium text-ink-3">{t("live.world.party")}</h3>
+        <Show when={props.runs.length > 0} fallback={<p class="t-meta text-ink-3">{t("live.world.party.empty")}</p>}>
           <ul class="flex flex-wrap gap-2" data-testid="live-party">
             <For each={props.runs}>{(run) => (
               <li>
                 <button type="button" class={`rpg-chip flex items-center gap-2 py-1 pe-3 ps-1 text-start focus-visible:focus-ring ${selected()?.kind === "hero" && (selected() as { id: string }).id === run.id ? "rpg-chip-on" : ""}`} onClick={() => setSelected({ kind: "hero", id: run.id })} data-testid="live-hero">
                   <Portrait agent={run.agent} variant={hashOf(run.id) % 6} small />
                   <span class="min-w-0">
-                    <span class="block t-small font-semibold text-ink"><bdi>{run.agent}</bdi>{twins().get(run.id) ? ` ${twins().get(run.id)}` : ""}</span>
+                    <span class="block t-meta font-semibold text-ink"><bdi>{run.agent}</bdi>{twins().get(run.id) ? ` ${twins().get(run.id)}` : ""}</span>
                     <span class="block max-w-[14rem] truncate text-[0.75rem] text-ink-2"><bdi>{run.workspace}</bdi> · <span dir="auto">{actionWords(run.doing.at(-1))}</span></span>
                   </span>
                 </button>

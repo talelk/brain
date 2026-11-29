@@ -1,24 +1,36 @@
 /**
  * The one live connection: `GET /v1/events` says "something changed in this workspace" and every mounted query reads again, together.
  * Changes are coalesced, so a busy task costs one round of reads a second at most. While the stream is down a slow pulse keeps screens fresh.
+ * `link()` says whether the screen is current (lib/link.ts): the top bar shows it and, offline, nothing is submitted.
  */
-import { createSignal } from "solid-js";
+import { createMemo, createRoot, createSignal } from "solid-js";
+import { linkState, silent, type LinkState, type Signals } from "../lib/link";
 
 type Listener = () => void;
 
 const MIN_GAP_MS = 1000;
 const COALESCE_MS = 250;
 const FALLBACK_MS = 15_000;
+const CHECK_MS = 5000;
 
-/** Whether the stream is open, and when a screen last had a fresh answer: what the "updated" indicator of the top bar says. */
-const [connectedNow, setConnected] = createSignal(false);
-export const connected = connectedNow;
+const [signals, setSignals] = createSignal<Signals>({ online: typeof navigator === "undefined" || navigator.onLine, unreachable: false, open: false, heardAt: Date.now() });
+const [clock, setClock] = createSignal(Date.now());
+const patch = (change: Partial<Signals>): void => { setSignals((now) => ({ ...now, ...change })); setClock(Date.now()); };
+
+/** Whether the screen is current. */
+export const link: () => LinkState = createRoot(() => createMemo(() => linkState(signals(), clock())));
+/** Nothing that changes something is sent while this holds: the Governor cannot be reached. */
+export const offline = (): boolean => link() === "offline";
+/** When a screen last had a fresh answer: what the "updated" indicator of the top bar says. */
 export const [updatedAt, markFresh] = createSignal(Date.now());
+/** A request says whether it reached the Governor. */
+export const reached = (ok: boolean): void => { if (signals().unreachable === ok) patch({ unreachable: !ok }); };
 
 const listeners = new Set<Listener>();
 let source: EventSource | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
-let fallback: ReturnType<typeof setInterval> | undefined;
+let pulse: ReturnType<typeof setInterval> | undefined;
+let check: ReturnType<typeof setInterval> | undefined;
 let lastFlush = 0;
 
 function flush(): void {
@@ -42,20 +54,31 @@ export function subscribe(listener: Listener): () => void {
 export function connectLive(enabled: boolean): void {
   source?.close();
   source = undefined;
-  setConnected(false);
-  clearInterval(fallback);
-  fallback = undefined;
+  patch({ open: false });
+  clearInterval(pulse);
+  clearInterval(check);
   if (!enabled) return;
-  fallback = setInterval(() => { if (source?.readyState !== EventSource.OPEN && document.visibilityState === "visible") invalidate(); }, FALLBACK_MS);
+  pulse = setInterval(() => { if (source?.readyState !== EventSource.OPEN && document.visibilityState === "visible") invalidate(); }, FALLBACK_MS);
+  // A stream can die without a word (a laptop that slept, a proxy that dropped it): silence opens a new one. After a request that did
+  // not arrive, a read asks again, so one lost request does not leave the page saying it is offline.
+  check = setInterval(() => {
+    setClock(Date.now());
+    if (silent(signals(), Date.now())) connectLive(true);
+    else if (signals().unreachable && document.visibilityState === "visible") invalidate();
+  }, CHECK_MS);
   source = new EventSource("/v1/events", { withCredentials: true });
-  source.addEventListener("changed", () => invalidate());
+  const heard = (): void => patch({ open: true, heardAt: Date.now() });
+  source.addEventListener("changed", () => { heard(); invalidate(); });
+  source.addEventListener("ping", heard);
   // The Governor ends a stream every few minutes; the browser reconnects by itself, and one read covers the gap.
   let opened = false;
-  source.addEventListener("open", () => { setConnected(true); if (opened) invalidate(); opened = true; });
-  // A refused connection (a restart behind a proxy) closes the stream for good: open it again after a pause.
+  source.addEventListener("open", () => { heard(); reached(true); if (opened) invalidate(); opened = true; });
+  // A refused connection (a restart behind a proxy) closes the stream for good: open it again after a pause. A read says at once
+  // whether the Governor is gone or only the stream.
   const mine = source;
-  source.addEventListener("error", () => { setConnected(false); if (mine.readyState === EventSource.CLOSED) setTimeout(() => { if (source === mine) connectLive(true); }, 3000); });
+  source.addEventListener("error", () => { patch({ open: false }); invalidate(); if (mine.readyState === EventSource.CLOSED) setTimeout(() => { if (source === mine) connectLive(true); }, 3000); });
 }
 
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") invalidate(); });
-window.addEventListener("online", () => invalidate(true));
+window.addEventListener("offline", () => patch({ online: false, open: false }));
+window.addEventListener("online", () => { patch({ online: true, unreachable: false }); if (source) connectLive(true); invalidate(true); });
