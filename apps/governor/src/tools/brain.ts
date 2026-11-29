@@ -4,6 +4,7 @@ import type { Gov } from "../dispatch";
 import { openPullRequest, pullRequestChange } from "../integrations/pull-request";
 import { postTeams } from "../integrations/teams";
 import { proposeMemory, searchMemory } from "../memory/memory";
+import { capProblem } from "../tasks/budget";
 import { settle } from "../tasks/orchestrator";
 import { insertTask, taskOf, type AttemptRow, type TaskRow } from "../tasks/store";
 import { assertSameCall, authorizeCall, callRowId, finishCall, openCall, type PullRequestChange } from "../trust/approvals";
@@ -18,7 +19,6 @@ import { schemaProblem } from "@brain/contracts/validate";
  * The tools the Governor carries out itself, as the attempt that calls them (docs/architecture.md section 7; inputs and outputs in
  * packs/README.md). Every call is recorded; one with an effect waits for its approval like any other.
  */
-const MAX_SUBTASKS = 20;
 type Input = { readonly [name: string]: JsonValue };
 
 /** The tools that only touch Brain's own record: they run inside the transaction that records the call. */
@@ -46,7 +46,8 @@ function runNow(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: string, inpu
   const siblings = new Set((db.prepare("SELECT id FROM tasks WHERE parent_id=?").all(task.id) as Array<{ id: string }>).map((row) => row.id));
   const unknown = after.find((id) => !siblings.has(id));
   if (unknown !== undefined) throw new ToolRefusal(`"${unknown}" is not a sub-task of your task; after takes ids that earlier task.create calls returned`);
-  if (siblings.size >= MAX_SUBTASKS) throw new ToolRefusal(`A task has at most ${MAX_SUBTASKS} sub-tasks`);
+  const capped = capProblem(gov, task, 1);
+  if (capped) throw new ToolRefusal(`${capped.said}. Do the rest of the work yourself.`);
   const child = insertTask(gov, actor, {
     workspaceId: task.workspace_id, parent: task, snapshotDigest: task.snapshot_digest, title: (input["title"] as string).trim().slice(0, 200) || "Sub-task", goal: input["goal"] as string, agent, state: "waiting",
     createdBy: `agent:${attempt.id}`, after,

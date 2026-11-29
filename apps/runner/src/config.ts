@@ -18,8 +18,10 @@ export interface RunnerConfig {
   /** Engines the fixture stands in for, so that agents written for them run with no model. Only where `engines` has `fixture`. */
   readonly fixtureFor?: readonly string[];
   readonly slots: number;
-  /** How long one engine session may run; the offer carries no time limit. */
+  /** How long one engine session may run: one slice of the work. A goal that limits its active time may give an attempt less. */
   readonly attemptTimeoutMs: number;
+  /** How long a stopping runner gives what it runs to save and yield. */
+  readonly drainMs: number;
   /** What an engine sandbox may use; the offer carries no reservation. */
   readonly sandbox: { readonly cpuMillicores: number; readonly memoryMb: number };
   /** The trusted launcher. Without one, Pi and Claude run in the runner with their own tools off, an ACP agent does not run, and no tool script or host command runs. */
@@ -49,6 +51,7 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): RunnerConfi
     ...(env["BRAIN_RUNNER_FIXTURE_FOR"] ? { fixtureFor: list("BRAIN_RUNNER_FIXTURE_FOR", "") } : {}),
     slots: positive("BRAIN_RUNNER_SLOTS", 1),
     attemptTimeoutMs: positive("BRAIN_RUNNER_ATTEMPT_TIMEOUT_SECONDS", 3600) * 1000,
+    drainMs: positive("BRAIN_RUNNER_DRAIN_SECONDS", 90) * 1000,
     sandbox: { cpuMillicores: positive("BRAIN_RUNNER_SANDBOX_CPU_MILLICORES", 2000), memoryMb: positive("BRAIN_RUNNER_SANDBOX_MEMORY_MB", 4096) },
     ...(socket ? { launcher: new LauncherClient(socket, env) } : {}),
   };

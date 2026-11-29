@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   resultDigest, signReceipt,
-  type AckResponse, type ApprovalPollResponse, type AttemptEventBody, type AttemptFailure, type AttemptUsage, type BlobRef, type BrainToolResponse, type ClaimResponse, type CompleteRequest, type HeartbeatResponse, type HelloResponse,
+  type AckResponse, type ApprovalPollResponse, type AttemptEventBody, type AttemptFailure, type BlobRef, type BrainToolResponse, type ClaimResponse, type CompleteRequest, type HeartbeatResponse, type HelloResponse,
   type JobOffer, type JsonValue, type ModelTokenResponse, type ToolCallResponse, type ToolOutcome,
 } from "@brain/contracts";
 import { generateKeyPairSync, sign } from "node:crypto";
@@ -16,7 +16,9 @@ export interface Reply {
   readonly output?: JsonValue;
   readonly outcome?: CompleteRequest["outcome"];
   readonly failure?: AttemptFailure;
-  readonly usage?: Partial<AttemptUsage>;
+  readonly usage?: Partial<CompleteRequest["usage"]>;
+  /** The attempt ended on purpose: it completes `held` with this. */
+  readonly yield?: CompleteRequest["yield"];
   /** The working-copy patch the attempt leaves, as `git diff --binary` text. */
   readonly patch?: string;
   /** Files the attempt keeps as results (its `out/`), by name. */
@@ -36,7 +38,7 @@ export interface Turn {
   ran(callId: string, outcome: ToolOutcome, output: JsonValue): Promise<void>;
   poll(approvalId: string): Promise<ApprovalPollResponse>;
   event(body: AttemptEventBody): Promise<void>;
-  upload(name: string, content: string | Uint8Array, kind?: "patch" | "output" | "log"): Promise<BlobRef>;
+  upload(name: string, content: string | Uint8Array, kind?: "patch" | "output" | "log" | "session"): Promise<BlobRef>;
   post<T>(route: string, body: object): Promise<T>;
 }
 export type Script = Record<string, (turn: Turn) => Reply | string | Promise<Reply | string>>;
@@ -116,8 +118,8 @@ export async function enrolRunner(harness: Harness, script: Script = {}, options
       const workingCopy = reply.patch !== undefined ? await upload(offer, "working-copy.patch", reply.patch, "patch") : undefined;
       const receipt = { attemptId: offer.attemptId, fence, snapshotDigest: offer.snapshotDigest, resultDigest: resultDigest(result, output) };
       const body: CompleteRequest = {
-        fence, outcome: reply.outcome ?? "succeeded", result, ...(reply.output !== undefined ? { output: reply.output } : {}), ...(reply.failure ? { failure: reply.failure } : {}),
-        usage: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, microUsd: 0, ...reply.usage }, engine: offer.agent.engines[0] ?? "fixture", ...(workingCopy ? { workingCopy } : {}),
+        fence, outcome: reply.outcome ?? (reply.yield ? "held" : "succeeded"), ...(reply.yield ? { yield: reply.yield } : {}), result, ...(reply.output !== undefined ? { output: reply.output } : {}), ...(reply.failure ? { failure: reply.failure } : {}),
+        usage: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, microUsd: 0, turns: 0, ...reply.usage }, engine: offer.agent.engines[0] ?? "fixture", ...(workingCopy ? { workingCopy } : {}),
         baseCommits: reply.baseCommits ?? {},
         // A runner that left a patch also pushed its state to the git store: one commit per project.
         stateCommits: reply.stateCommits ?? (workingCopy ? Object.fromEntries(offer.projects.map((project) => [project.name, createHash("sha1").update(`${offer.attemptId}:${project.name}`).digest("hex")])) : {}),

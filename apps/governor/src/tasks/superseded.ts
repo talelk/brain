@@ -71,7 +71,7 @@ export function closeSuperseded(gov: Gov, workspaceId: string, stopTask: (gov: G
     if (!all || !reason) continue;
     const payload = { by: reason.id, byRoot: reason.rootId, byState: reason.state, hours: Math.floor(waited / HOUR_MS) };
     // The heal goals of the tree's tasks, failed ones included, end with it.
-    const heals = tree.flatMap((task) => db.prepare("SELECT * FROM tasks WHERE created_by=? AND parent_id IS NULL AND state NOT IN ('done','failed','stopped')").all(`${HEAL}${task.id}`) as TaskRow[]);
+    const heals = tree.flatMap((task) => db.prepare("SELECT * FROM tasks INDEXED BY tasks_created_by WHERE created_by=? AND parent_id IS NULL AND state NOT IN ('done','failed','stopped')").all(`${HEAL}${task.id}`) as TaskRow[]);
     for (const goal of [taskOf(db, root_id), ...heals]) {
       const stopping = db.prepare(`WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id = tree.id) SELECT t.id, t.title FROM tasks t JOIN tree ON tree.id = t.id WHERE t.state NOT IN ('done','failed','stopped') ORDER BY t.rowid`).all(goal.id) as Array<{ id: string; title: string }>;
       stopTask(gov, goal, SYSTEM);

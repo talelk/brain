@@ -1,13 +1,14 @@
-import { BrainError, PRIORITIES, roleAtLeast, type AttemptKind, type Priority, type Queue, type QueueItem, type QueueAction, type QueueRun, type QueueRunner, type Role, type SnapshotManifest, type User, type Wait } from "@brain/contracts";
+import { BrainError, GOAL_FLOORS, PRIORITIES, roleAtLeast, type AttemptKind, type Priority, type Queue, type QueueItem, type QueueAction, type QueueRun, type QueueRunner, type Role, type SnapshotManifest, type User, type Wait } from "@brain/contracts";
 import { accessOf, visibleWorkspaces } from "../access";
 import { listRunners } from "../attempts/runners";
 import { missing, placeable, serves } from "../attempts/offer";
 import { unready } from "../attempts/preflight";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
-import { COST, microUsd, overCap, spentToday } from "../trust/usage";
+import { capOf, COST, microUsd, overCap, spentToday } from "../trust/usage";
 import { activeManifest, manifestOf } from "../workspace/store";
-import { taskOf, type AttemptRow, type TaskRow } from "./store";
+import { exhausted, goalOf, type Goal } from "./budget";
+import { ACTIVE_ATTEMPT, needOf, taskOf, type AttemptRow, type TaskRow } from "./store";
 
 /**
  * The queue (docs/model.md, "The queue"): the one order in which queued attempts start, the reasons they have not, and what a person sees of it.
@@ -42,6 +43,8 @@ export interface Entry { readonly attempt: AttemptRow; readonly task: TaskRow; r
 const entriesOf = (db: Db, attempts: readonly AttemptRow[], cache = new Map<string, Steer>()): Entry[] =>
   attempts.map((attempt) => { const task = taskOf(db, attempt.task_id); return { attempt, task, steer: steerOf(db, task, cache) }; });
 
+/** The most tasks one reading lists as waiting for a task, and as many as waiting for a person. */
+const SUSPENDED_LISTED = 100;
 /** The most attempts that wait for their next try one reading lists, soonest first. */
 const PARKED_LISTED = 100;
 /**
@@ -84,11 +87,11 @@ function runningTasks(gov: Gov): Map<string, Set<string>> {
   return out;
 }
 
-/** What `blockOf` keeps while it looks down the order: the tasks running per workspace (those that would start count too), and the cost of the day. */
-export interface Standing { readonly now: number; readonly running: Map<string, Set<string>> }
-export const standing = (gov: Gov): Standing => ({ now: gov.clock.nowMs(), running: runningTasks(gov) });
+/** What `blockOf` keeps while it looks down the order: the tasks running per workspace (those that would start count too), and each goal with a limit, read once. */
+export interface Standing { readonly now: number; readonly running: Map<string, Set<string>>; readonly goals: Map<string, Goal | null> }
+export const standing = (gov: Gov): Standing => ({ now: gov.clock.nowMs(), running: runningTasks(gov), goals: new Map() });
 
-/** Why an attempt may not start whatever the runner: a pause, its retry backoff, something that keeps it from working (`unready`), its workspace's `running_tasks` or daily cap. Null when it may. */
+/** Why an attempt may not start whatever the runner: a pause, its retry backoff, something that keeps it from working (`unready`), a limit of its goal, its workspace's `running_tasks` or daily cap. Null when it may. */
 export function blockOf(gov: Gov, entry: Entry, at: Standing): Wait | null {
   const { attempt, task, steer } = entry;
   const manifest = activeManifest(gov, attempt.workspace_id);
@@ -98,11 +101,16 @@ export function blockOf(gov: Gov, entry: Entry, at: Standing): Wait | null {
   if (attempt.available_at_ms > at.now) return { kind: "backoff", until: attempt.available_at_ms, tries: attempt.tries };
   const cannot = unready(gov, attempt, task.snapshot_digest);
   if (cannot) return cannot;
+  // An approved call uses no model: the person who approved it has decided that it happens.
+  const goal = attempt.kind === "act" ? null : goalOf(gov, task, at.now, at.goals);
+  const spent = goal && exhausted(goal, goal.held);
+  if (spent) return { kind: "goal-budget", limit: spent.name, value: spent.value, used: spent.used };
   const held = at.running.get(attempt.workspace_id) ?? new Set<string>();
   const limit = manifest.limits.running_tasks;
   if (limit > 0 && !held.has(task.id) && held.size >= limit) return { kind: "running-tasks", used: held.size, limit };
   const agent = manifestOf(gov, task.snapshot_digest).agents[attempt.agent];
-  const reserve = microUsd(agent?.limits.spend_usd ?? 0);
+  // What it would hold of the day: what its agent may spend, and for one with no spend limit the least it is given to hold.
+  const reserve = microUsd(agent?.limits.spend_usd ?? 0) || Math.min(GOAL_FLOORS.microUsd, capOf(manifest));
   if (overCap(gov, attempt.workspace_id, manifest, reserve)) {
     return { kind: "daily-cap", spentMicroUsd: spentToday(gov, attempt.workspace_id), capMicroUsd: microUsd(manifest.limits.daily_spend_usd) };
   }
@@ -150,7 +158,7 @@ function placed(gov: Gov, later: readonly AttemptRow[] = []): { readonly items: 
   const held: Placed[] = [];
   for (const entry of [...dispatchOrder(gov, at.now), ...entriesOf(db, later)]) {
     const blocked = blockOf(gov, entry, at);
-    if (blocked?.kind === "paused-workspace" || blocked?.kind === "paused-task" || blocked?.kind === "backoff" || blocked?.kind === "unready") { held.push({ entry, wait: blocked, rank: null, startsAt: null }); continue; }
+    if (blocked?.kind === "paused-workspace" || blocked?.kind === "paused-task" || blocked?.kind === "backoff" || blocked?.kind === "unready" || blocked?.kind === "goal-budget") { held.push({ entry, wait: blocked, rank: null, startsAt: null }); continue; }
     const manifest = manifestOf(gov, entry.task.snapshot_digest);
     const current = activeManifest(gov, entry.attempt.workspace_id);
     const pool = poolOf(current.runner_domain);
@@ -235,16 +243,26 @@ export function queueOf(gov: Gov, user: User, only?: string): Queue {
     else if (only === undefined) hidden += 1;
   }
 
+  const resting = (row: TaskRow, workspace: { id: string; slug: string; name: string; role: Role }, wait: Wait): QueueItem => {
+    const steer = steerOf(db, row);
+    return {
+      taskId: row.id, rootId: row.root_id, title: row.title, goalTitle: (titles.get(row.root_id) as { goal: string }).goal, workspaceId: workspace.id, workspaceSlug: workspace.slug, workspaceName: workspace.name, agent: row.agent, kind: "work",
+      priority: steer.priority, paused: steer.paused, rank: null, since: wait.kind === "person" ? row.updated_at_ms : row.created_at_ms, wait, startsAt: null, canSteer: roleAtLeast(workspace.role, "member"),
+    };
+  };
   const blocked: QueueItem[] = [];
   for (const row of db.prepare(`SELECT t.*, (SELECT d.waits_for FROM task_deps d JOIN tasks w ON w.id = d.waits_for WHERE d.task_id = t.id AND w.state != 'done' ORDER BY w.rowid LIMIT 1) AS blocker
     FROM tasks t JOIN tasks r ON r.id = t.root_id WHERE t.state='waiting' AND t.agent IS NOT NULL AND r.state NOT IN ('done','failed','stopped') AND blocker IS NOT NULL ORDER BY t.created_at_ms LIMIT 300`).all() as Array<TaskRow & { blocker: string }>) {
     const workspace = seen(row.workspace_id);
-    if (!workspace || blocked.length >= 100) continue;
-    const steer = steerOf(db, row);
-    blocked.push({
-      taskId: row.id, rootId: row.root_id, title: row.title, goalTitle: (titles.get(row.root_id) as { goal: string }).goal, workspaceId: workspace.id, workspaceSlug: workspace.slug, workspaceName: workspace.name, agent: row.agent, kind: "work",
-      priority: steer.priority, paused: steer.paused, rank: null, since: row.created_at_ms, wait: { kind: "task", taskId: row.blocker, title: taskOf(db, row.blocker).title }, startsAt: null, canSteer: roleAtLeast(workspace.role, "member"),
-    });
+    if (!workspace || blocked.length >= SUSPENDED_LISTED) continue;
+    blocked.push(resting(row, workspace, { kind: "task", taskId: row.blocker, title: taskOf(db, row.blocker).title }));
+  }
+
+  // What waits for a person holds no runner: its attempt ended, or none was started.
+  for (const row of db.prepare(`SELECT t.* FROM tasks t WHERE t.state='needs_you' AND t.workspace_id IN (SELECT value FROM json_each(?)) AND json_extract(t.needs_json, '$.kind') != 'failed-subtask'
+    AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.task_id = t.id AND a.state IN ${ACTIVE_ATTEMPT}) ORDER BY t.updated_at_ms LIMIT ${SUSPENDED_LISTED}`).all(JSON.stringify(shown)) as TaskRow[]) {
+    const workspace = seen(row.workspace_id) as NonNullable<ReturnType<typeof seen>>;
+    blocked.push(resting(row, workspace, { kind: "person", need: needOf(row)?.kind ?? "check" }));
   }
 
   const lanes = new Map<string, { runs: QueueRun[]; hidden: number }>();

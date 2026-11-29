@@ -17,8 +17,8 @@ const systemTimer: Timer = {
   }),
 };
 
-/** How long the runner waits for a person before it tells the agent the call is held (docs/architecture.md section 7). */
-export const APPROVAL_WAIT_MS = 10 * 60_000;
+/** How long the runner waits for a person, so that a quick answer costs nothing, before the attempt stops holding it (docs/architecture.md section 7). */
+export const APPROVAL_WAIT_MS = 60_000;
 const POLL_MS = 3000;
 
 export type ApprovalVerdict =

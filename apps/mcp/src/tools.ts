@@ -60,7 +60,7 @@ const WRITE_TOOLS: readonly ToolSpec[] = [
   write("brain_task_retry", "task.retry", "Runs a failed or stopped task again."),
   write("brain_task_check", "task.check", "Records a person's check: pass or fail with findings (a fail sends the work back for another round)."),
   write("brain_task_answer", "task.answer", "Answers the question a task asks (needs.kind=answer)."),
-  write("brain_task_checkpoint", "task.checkpoint", "Answers a checkpoint of a long goal: continue as is, or with a changed goal."),
+  write("brain_task_checkpoint", "task.checkpoint", "Answers a checkpoint of a long goal: continue as is, or with a changed goal. Raising a goal's limits is a person's decision, made in the web app.", { shape: omit(rawShape("task.checkpoint", "command"), "raise") }),
   write("brain_file_write", "file.write", "Writes files of a workspace folder in one commit (agents, tools, Plays, memory, brain.toml) and removes the paths of `remove` (a rename). Refused, and nothing written, when the folder would not be valid; the problems say which file and why. Read the file first and change as little as possible."),
   write("brain_file_delete", "file.delete", "Deletes files of a workspace folder in one commit."),
   write("brain_pack_release", "pack.release", "Releases a pack of the platform workspace: its version goes up by one and that content is frozen."),

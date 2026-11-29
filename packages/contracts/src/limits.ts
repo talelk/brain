@@ -9,7 +9,24 @@ export const LIMIT_DEFAULTS = {
   tokens: 2_000_000,
   spend_usd: 0,
   max_rounds: 3,
+  /** The limits of a whole goal; 0 is none. */
+  goal_spend_usd: 0,
+  goal_tokens: 0,
+  goal_active_time: "0",
+  goal_elapsed_time: "0",
+  max_subtasks: 50,
+  max_depth: 4,
 } as const;
+/** A time a limit holds: minutes, hours or days (`90m`, `4h`, `7d`), or `0` for none. */
+export const DURATION = /^(?:0|[1-9]\d{0,4}[mhd])$/u;
+const UNIT_MS = { m: 60_000, h: 3_600_000, d: 86_400_000 } as const;
+export const durationMs = (text: string): number => (text === "0" ? 0 : Number(text.slice(0, -1)) * UNIT_MS[text.slice(-1) as keyof typeof UNIT_MS]);
+/** What bounds the tokens where a model nothing puts a price on may be called: money cannot bound them, so a token limit always does. */
+export const UNPRICED_BOUNDS = { agentTokens: 2_000_000, goalTokens: 5_000_000 } as const;
+/** The least of a goal's limit an attempt is started with: a goal with less left, or less than the whole of a smaller limit, has used it up. */
+export const GOAL_FLOORS = { microUsd: 50_000, tokens: 20_000, activeMs: 60_000, elapsedMs: 60_000 } as const;
+/** The most slices the work of one round is cut into. */
+export const MAX_SLICES = 100;
 /** How long a retry waits after an infrastructure failure, by the number of the retry: 5 s, 20 s, 80 s, 5, 15 and 30 minutes, then an hour (about six hours in all). */
 export const RETRY_DELAYS_MS: readonly number[] = [5_000, 20_000, 80_000, 300_000, 900_000, 1_800_000, 3_600_000, 3_600_000, 3_600_000, 3_600_000, 3_600_000, 3_600_000];
 /** An attempt that failed for an infrastructure reason is tried again until it has been tried this many times in all. */
@@ -21,9 +38,12 @@ export const WRAP_UP_SHARE = 0.8;
 /** The longest reply a model may write in one call, unless the agent's `tokens` is smaller. */
 export const MAX_REPLY_TOKENS = 32_768;
 
-export const LIMIT_NAMES = ["agent.turns", "agent.tokens", "agent.spend_usd", "workspace.daily_spend_usd", "workspace.running_tasks", "step.max_rounds", "attempts"] as const;
+/** The limits of a whole goal that its work consumes. */
+export const GOAL_LIMITS = ["goal.spend_usd", "goal.tokens", "goal.active_time", "goal.elapsed_time"] as const;
+export type GoalLimitName = (typeof GOAL_LIMITS)[number];
+export const LIMIT_NAMES = ["agent.turns", "agent.tokens", "agent.spend_usd", "workspace.daily_spend_usd", "workspace.running_tasks", ...GOAL_LIMITS, "goal.max_subtasks", "goal.max_depth", "step.max_rounds", "slices", "attempts"] as const;
 export type LimitName = (typeof LIMIT_NAMES)[number];
-/** What stopped an attempt: the limit, its value, what was used (null when not known) and, for an agent's limit, the agent. */
+/** What stopped an attempt: the limit, its value, what was used (null when not known) and, for an agent's limit, the agent. Money is in dollars and time in milliseconds. */
 export interface LimitHit { readonly name: LimitName; readonly value: number; readonly used: number | null; readonly agent?: string | undefined }
 
 export const PRIORITIES = ["low", "normal", "high"] as const;

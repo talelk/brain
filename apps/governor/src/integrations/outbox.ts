@@ -86,7 +86,7 @@ async function send(gov: Gov, workspaceId: string, channel: Channel, row: Row): 
   const taskId = row.subject.slice("task:".length);
   const url = `${gov.baseUrl}/w/${slug}/tasks/${taskId}`;
   const { webhook } = activeManifest(gov, workspaceId);
-  if (channel === "teams" || !webhook) return sendCard(gov, workspaceId, { type: row.type, title: payload.title, ...(payload.need ? { need: payload.need.kind } : {}), url });
+  if (channel === "teams" || !webhook) return sendCard(gov, workspaceId, { type: row.type, title: payload.title, ...(payload.need ? { need: payload.need } : {}), url });
   return sendEvent(gov, webhook, { id: row.seq, type: row.type, atMs: row.at, workspaceId, workspaceSlug: slug, taskId, data: { title: payload.title, goal: payload.root, ...(payload.need ? { need: payload.need.kind } : {}), url } });
 }
 

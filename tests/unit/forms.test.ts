@@ -7,7 +7,7 @@ import { agentToml, brainOf, brainToml, playToml, toolToml } from "../../apps/we
 describe("a file saved by a form says what the file said", () => {
   it("brain.toml keeps a project read only, what each may reach, the trust domain and the checkpoint", () => {
     const brain = BrainFile.parse({
-      name: "W", runner_domain: "prod", limits: { checkpoint: "6h", checkpoint_timeout: "2h" },
+      name: "W", runner_domain: "prod", limits: { checkpoint: "6h", checkpoint_timeout: "2h", goal_spend_usd: 2.5, goal_tokens: 5000, goal_active_time: "90m", goal_elapsed_time: "7d", max_subtasks: 0, max_depth: 2 },
       project: [{ name: "closed", repo: "https://x.test/a.git", access: "read" }, { name: "open", repo: "https://x.test/b.git", network: ["*"] }, { name: "listed", repo: "https://x.test/c.git", network: ["registry.npmjs.org"] }],
     });
     const saved = brainToml(brainOf({ ...brain, models: brain.model, projects: brain.project, github: null, teams: null, packs: [] } as never));
@@ -23,9 +23,9 @@ describe("a file saved by a form says what the file said", () => {
       expect(saved.includes("network")).toBe(network.length > 0);
     }
   });
-  it("a Play keeps its checkpoint, what a step requires and its rounds", () => {
+  it("a Play keeps its checkpoint, its budget, what a step requires and its rounds", () => {
     for (const max_rounds of [1, 2, 3]) {
-      const play = PlayFile.parse({ title: "P", checkpoint: "6h", step: [{ id: "a", agent: "x", goal: "g", max_rounds, requires: ["notes-*"] }] });
+      const play = PlayFile.parse({ title: "P", checkpoint: "6h", budget: { goal_tokens: 1000, goal_elapsed_time: "2d" }, step: [{ id: "a", agent: "x", goal: "g", max_rounds, requires: ["notes-*"] }] });
       expect(PlayFile.parse(parse(playToml(play)))).toEqual(play);
     }
   });

@@ -1,4 +1,4 @@
-import { MAX_ATTEMPTS, RETRY_DELAYS_MS, signReceipt, resultDigest, type JobOffer } from "@brain/contracts";
+import { MAX_ATTEMPTS, UNPRICED_BOUNDS, RETRY_DELAYS_MS, signReceipt, resultDigest, type JobOffer } from "@brain/contracts";
 import Database from "better-sqlite3";
 import { generateKeyPairSync } from "node:crypto";
 import { writeFileSync } from "node:fs";
@@ -180,7 +180,7 @@ describe("a runner", () => {
     await driver.ack(offer);
     const forged = generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "pem" }).toString();
     const receipt = { attemptId: offer.attemptId, fence: offer.fence, snapshotDigest: offer.snapshotDigest, resultDigest: resultDigest("Forged.", null) };
-    const body = { outcome: "succeeded", result: "Forged.", usage: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, microUsd: 0 }, engine: "fixture", baseCommits: {}, stateCommits: {}, receipt: { receipt, signature: signReceipt(receipt, forged) } };
+    const body = { outcome: "succeeded", result: "Forged.", usage: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, microUsd: 0, turns: 0 }, engine: "fixture", baseCommits: {}, stateCommits: {}, receipt: { receipt, signature: signReceipt(receipt, forged) } };
     expect((await post(offer, "complete", body)).status).toBe(403);
     expect(await state(taskId)).toBe("running");
     const done = await driver.complete(offer, "Real.");
@@ -294,7 +294,7 @@ describe("a runner", () => {
     upstream.length = 0;
     const second = await call();
     expect([first.status, second.status, upstream.length]).toEqual([200, 403, 0]);
-    expect(((await second.json()) as { error: { message: string } }).error.message).toContain("spend limit");
+    expect(((await second.json()) as { error: { message: string } }).error.message).toContain("money it may spend");
     await driver.finish(offer);
     await driver.drain();
     answer = () => Response.json({});
@@ -322,7 +322,7 @@ describe("a runner", () => {
     expect((await call(own)).status).toBe(200);
     const spent = await call(own);
     expect([spent.status, upstream.length]).toEqual([403, 1]);
-    expect(spent.body).toContain("token limit");
+    expect(spent.body).toContain("tokens it may use");
     await driver.finish(offer);
     await driver.drain();
     answer = () => Response.json({});
@@ -415,12 +415,13 @@ describe("the record of an attempt and the health of what runs it", () => {
 });
 
 describe("a workspace's limits", () => {
-  it("0 means no cap: running_tasks starts every ready task, and an agent's turns and tokens reach the runner as 0", async () => {
+  it("0 means no cap: running_tasks starts every ready task, and an agent's turns reach the runner as 0; with a model no price is set on, tokens stay bounded", async () => {
     const open = await makeWorkspace(harness, "Open", { brain: "[limits]\nrunning_tasks = 0\ndaily_spend_usd = 0\n", agents: { dev: { uncapped: true } }, plays: { one: one("dev") } });
     const ids = [await start("one", open.workspaceId), await start("one", open.workspaceId), await start("one", open.workspaceId)];
     expect(await Promise.all(ids.map((id) => getTask(harness.admin, open.workspaceId, id).then((task) => task.attempts.length)))).toEqual([1, 1, 1]);
     const offer = (await driver.claim()) as JobOffer;
-    expect(offer.agent.limits).toMatchObject({ turns: 0, tokens: 0, spendMicroUsd: 0 });
+    // Money cannot bound a model with no price: its tokens are bounded whatever the agent says.
+    expect(offer.agent.limits).toEqual({ turns: 0, tokens: UNPRICED_BOUNDS.agentTokens, spendMicroUsd: 0 });
     await driver.ack(offer);
     expect(await driver.claim()).not.toBeNull();
     await driver.finish(offer);

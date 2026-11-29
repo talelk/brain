@@ -99,6 +99,8 @@ CREATE INDEX tasks_workspace_finished ON tasks(workspace_id, finished_at_ms);
 CREATE INDEX tasks_workspace_updated ON tasks(workspace_id, updated_at_ms);
 CREATE INDEX tasks_parent ON tasks(parent_id, position);
 CREATE INDEX tasks_root ON tasks(root_id);
+-- The goals started for another task (a trigger's, a healer's): found by what started them.
+CREATE INDEX tasks_created_by ON tasks(created_by) WHERE parent_id IS NULL;
 
 CREATE TABLE task_deps (
   task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,

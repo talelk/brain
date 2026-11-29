@@ -41,7 +41,8 @@
 #      Governor leaves while it has no runner.
 #  10. The backup timers, when /srv/demos/brain/backup.env exists.
 #  11. Checks, and on a fresh install the setup link.
-# Attempts that are running when the Governor or the runner restarts are taken back and run again.
+# The runner is stopped first and drains: what it runs saves its progress and is given back, to go on once it is started again. Nothing of
+# the work is lost; an approved call or a command longer than the drain time resumes from what was last saved.
 #
 # Environment:
 #   BRAIN_DEPLOY_REF (HEAD)   the commit to deploy
@@ -241,6 +242,16 @@ on_host "Build the Governor image and the sandbox images (cached layers make a r
 cd "$REMOTE_DIR"
 docker compose build governor
 bash src/scripts/build-sandbox-images.sh >/dev/null
+SCRIPT
+
+# ---- 4b. drain the runner ----
+on_host "Drain the runner: what it runs saves its progress and is given back (up to two minutes), while the Governor still answers" <<'SCRIPT'
+if as_root systemctl is-active --quiet brain-runner.service; then
+  as_root systemctl stop brain-runner.service
+  echo "    the runner drained and stopped"
+else
+  echo "    no runner is running"
+fi
 SCRIPT
 
 # ---- 5. the Governor ----
@@ -468,6 +479,9 @@ WorkingDirectory=$REMOTE_DIR/src
 StateDirectory=brain-runner
 Environment=HOME=/var/lib/brain-runner
 EnvironmentFile=$REMOTE_DIR/runner.env
+# Stopping it drains it: the signal goes to the runner alone, which saves what runs within BRAIN_RUNNER_DRAIN_SECONDS (90) before it exits.
+KillMode=mixed
+TimeoutStopSec=120
 $HARDENING
 ReadWritePaths=$REMOTE_DIR/run/runner
 ExecStart=$NODE --import tsx apps/runner/src/main.ts

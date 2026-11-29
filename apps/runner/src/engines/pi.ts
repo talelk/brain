@@ -95,7 +95,10 @@ function answerOpenCalls(session: PiSessionFile, calls: readonly ResumeCall[]): 
 
 export class PiEngine implements EngineAdapter {
   readonly id = "pi";
-  readonly capabilities = { nativeResume: true };
+  readonly capabilities = { nativeResume: true, yields: true };
+  /** Asked to end before the model is next called, and whether it did. */
+  private yielding = false;
+  private yielded = false;
   /** Whether the session that is open is a reopened one, which is told what happened rather than given its task again. */
   private reopened = false;
   /** What a reopened session had used before this attempt, when that is not this attempt's use. */
@@ -208,7 +211,7 @@ export class PiEngine implements EngineAdapter {
     if (event.type !== "message_end" || event.message?.role !== "assistant") return;
     const message = event.message;
     // The first cause stands: an attempt stopped for its allowance ends with an "aborted" message that must not hide that reason.
-    if (!this.keepAnswer && (message.stopReason === "error" || message.stopReason === "aborted")) this.failure ??= { reason: "error", detail: message.errorMessage ?? `Pi stopped: ${message.stopReason}` };
+    if (!this.keepAnswer && !this.yielded && (message.stopReason === "error" || message.stopReason === "aborted")) this.failure ??= { reason: "error", detail: message.errorMessage ?? `Pi stopped: ${message.stopReason}` };
     // The answer is the last message the model wrote: what it said while it was still calling tools is narration.
     const text = (message.content ?? []).filter((part) => part.type === "text").map((part) => part.text ?? "").join("");
     const narration = (message.content ?? []).some((part) => part.type === "toolCall");
@@ -275,6 +278,12 @@ export class PiEngine implements EngineAdapter {
     session.agent.prepareNextTurnWithContext = async (turn, signal) => {
       this.reportUsage();
       this.allowanceStop(spec);
+      // A session asked to yield ends here, before the next request. One told to write its answer, or ending already, goes on to its end.
+      if (this.yielding && !this.toolsEnded && !this.failure) {
+        this.yielded = true;
+        void session.abort().catch(() => undefined);
+        return undefined;
+      }
       return inherited?.(turn, signal);
     };
   }
@@ -297,8 +306,9 @@ export class PiEngine implements EngineAdapter {
       // What was used is reported whether or not the attempt succeeded: a stopped attempt spent its tokens too.
       this.reportUsage();
       if (this.failure) throw new Error(this.failure.detail);
-      stream.push({ kind: "stopped", reason: "completed" });
+      stream.push({ kind: "stopped", reason: this.yielded ? "yielded" : "completed" });
     } catch (error) {
+      if (this.yielded && !this.failure) { this.reportUsage(); stream.push({ kind: "stopped", reason: "yielded" }); return; }
       const limit = this.failure?.reason === "limit";
       stream.push({ kind: "stopped", reason: limit ? "limit" : "error", detail: limit ? this.failure!.detail : engineFailureDetail(error instanceof Error ? error.message : "Pi execution failed") });
     } finally {
@@ -317,6 +327,8 @@ export class PiEngine implements EngineAdapter {
     this.toolsEnded = false;
     this.keepAnswer = false;
     this.reopened = false;
+    this.yielding = false;
+    this.yielded = false;
     this.base = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, microUsd: 0, turns: 0, total: 0 };
     this.stream = new EngineEventStream();
     signal.addEventListener("abort", () => { void this.cancel(); }, { once: true });
@@ -324,6 +336,8 @@ export class PiEngine implements EngineAdapter {
   }
 
   events(signal: AbortSignal): AsyncIterable<EngineEvent> { return this.stream.read(signal); }
+
+  async yield(): Promise<void> { this.yielding = true; }
 
   async toolResult(callId: string, text: string): Promise<void> {
     if (!this.requests) throw new Error("no Pi session is running");

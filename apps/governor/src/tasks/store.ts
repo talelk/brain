@@ -1,5 +1,6 @@
 import {
   BrainError, LIMIT_DEFAULTS, type Actor, type AttemptFailure, type AttemptKind, type AttemptState, type Digest, type JsonValue, type SavePoint, type SnapshotManifest, type StepSpec, type TaskNeed, type TaskState,
+  type Yield,
 } from "@brain/contracts";
 import { randomBytes } from "node:crypto";
 import type { Db } from "../db";
@@ -7,6 +8,7 @@ import type { Gov } from "../dispatch";
 import { append } from "../events";
 import { dropLinks } from "../trust/artifacts";
 import { manifestOf } from "../workspace/store";
+import type { Allowance } from "./budget";
 import { type AgentCaps, renderGoal, type PlannedTask, type Scope, type StepSettings } from "./decide";
 
 /** Tasks and attempts as rows, and the few writes every part of the work side shares. */
@@ -36,10 +38,22 @@ export interface AttemptPayload {
   readonly stateCommits?: Readonly<Record<string, string>>;
   /** The latest save point of the attempt; its bytes are dropped (`session`, `outputs`) once the task ends. */
   readonly savepoint?: SavedProgress;
-  /** Where the run that was last offered started: the last event held then, and what had been used by then (`attempts/savepoint.ts`). */
-  readonly run?: { readonly after: number; readonly tokens: number; readonly microUsd: number; readonly meteredTokens: number; readonly meteredMicroUsd: number };
-  /** What the runs whose lease was taken back had used, summed. */
-  readonly lost?: { readonly tokens: number; readonly microUsd: number };
+  /** Where the run that was last offered started: the last event held then, and what had been used by then (`attempts/savepoint.ts`). `startedAt`: when its runner acknowledged it. */
+  readonly run?: { readonly after: number; readonly tokens: number; readonly microUsd: number; readonly meteredTokens: number; readonly meteredMicroUsd: number; readonly startedAt?: number };
+  /** What the runs whose lease was taken back had used, summed; `ms`, how long they ran. */
+  readonly lost?: { readonly tokens: number; readonly microUsd: number; readonly ms: number };
+  /** What this attempt may use, fixed when it is claimed (`tasks/budget.ts`). */
+  readonly allowance?: Allowance;
+  /** Why it ended on purpose before its work did, and the replies it counted. */
+  readonly yield?: Yield;
+  readonly turns?: number;
+  /** For a slice: whether it moved the work on (`tasks/slices.ts`). */
+  readonly progress?: boolean;
+}
+/** What an attempt that does the same work again is given of the one before: what it is to do, and nothing its run left. */
+export function carried(payload: AttemptPayload): AttemptPayload {
+  const { stateCommits: _pushed, offered: _offered, savepoint: _saved, run: _run, lost: _lost, allowance: _allowed, yield: _yielded, turns: _turns, progress: _moved, ...rest } = payload;
+  return rest;
 }
 /** A save point as the Governor keeps it: its number within the attempt, when it was recorded and the last event before it. */
 export type SavedProgress = SavePoint & { readonly seq: number; readonly at: number; readonly lastEvent: number };

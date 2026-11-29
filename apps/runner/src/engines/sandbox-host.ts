@@ -64,6 +64,7 @@ export function serveEngineHost(input: Readable, write: (text: string) => void, 
           send({ type: "end", id: request.id });
           return;
         case "toolResult": await engine.toolResult(request.callId, request.text); done(); return;
+        case "yield": await engine.yield(); done(); return;
         case "cancel": await engine.cancel(); done(); return;
         case "dispose": await engine.dispose(); done(); return;
       }

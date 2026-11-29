@@ -338,3 +338,72 @@ describe("a Pi attempt that goes on in a new session", () => {
     expect(task).toContain("## The record\n## Still required\n| Goal: Finish the change.");
   });
 });
+
+describe("a Pi attempt that yields", () => {
+  const model = (gatewayUrl: string) => ({ gatewayUrl, routes: [{ provider: "openai-compatible" as const, route: "main", contextTokens: 200_000, compactAt: 0.7 }] });
+  const resumeFrom = (world: Awaited<ReturnType<typeof runnerWorld>>, attemptId: string, calls: ResumeCall[]) => {
+    const point = world.gov.eventsOf(attemptId, "savepoint").at(-1)!;
+    return { from: attemptId, seq: 1, at: 0, engine: "pi", engineVersion: point.engineVersion!, session: point.session!, outputs: point.outputs!, usage: point.usage, handoff: "The record.", calls };
+  };
+
+  it("on a call nobody approved in time: the saved session holds the call without a result, and the work that goes on is given the approved one", async () => {
+    const first = await gateway([{ tool: "deploy_restart", args: { container: "web" } }, { text: "Not asked for." }]);
+    const world = await runnerWorld({ engines: ["pi"] });
+    world.gov.onBrainTool = () => ({ state: "pending", approvalId: "approval-1" });
+    const tool = world.gov.tool("deploy.restart", { runs: "brain", effect: "privileged", inputSchema: { type: "object", properties: { container: { type: "string" } } } });
+    const offer = world.gov.offer({ agent: { engines: ["pi"] }, tools: [tool], model: model(first.baseUrl) });
+    await world.runner.runOnce();
+    expect(world.gov.completions.get(offer.attemptId)).toMatchObject({ outcome: "held", yield: { reason: "approval" } });
+    // The model was asked once: the session ended while the call waited, with no answer of any kind in what was saved.
+    expect(first.seen).toHaveLength(1);
+    const session = new TextDecoder().decode(world.gov.blobs.get(world.gov.eventsOf(offer.attemptId, "savepoint").at(-1)!.session!.digest));
+    expect(session).toContain('"toolCall"');
+    expect(session).not.toContain('"toolResult"');
+
+    const second = await gateway([{ text: "Restarted." }]);
+    const again = world.gov.offer({ agent: { engines: ["pi"] }, tools: [tool], model: model(second.baseUrl), resume: resumeFrom(world, offer.attemptId, [{ engineCallId: "call_1", tool: "deploy.restart", input: { container: "web" }, state: "succeeded", output: { restarted: true } }]) });
+    await world.runner.runOnce();
+    expect(world.gov.completions.get(again.attemptId)).toMatchObject({ outcome: "succeeded", result: "Restarted." });
+    expect(second.seen[0]!.messages.filter((message) => message.role === "tool").map(textOf)).toEqual(['{"restarted":true}']);
+    expect(world.gov.brainCalls).toHaveLength(1);
+  });
+
+  it("asked to at a turn boundary, ends before the model is called again, and goes on in the same conversation", async () => {
+    const steps: Step[] = [{ tool: "task_note", args: { text: "one" } }, { tool: "task_note", args: { text: "two" } }, { text: "Not reached." }];
+    const { baseUrl, seen } = await gateway(steps);
+    const dir = tempDir("pi-state");
+    const engine = new PiEngine();
+    const signal = new AbortController().signal;
+    const events: EngineEvent[] = [];
+    await engine.start({
+      attemptId: "a1", instructions: "You are a test agent.", task: "Do the scripted work.", model: { baseUrl, token: "attempt-token", name: "main" }, native: "none", outDir: dir, stateDir: dir,
+      tools: [{ name: "task.note", description: "Writes a note.", inputSchema: { type: "object", properties: { text: { type: "string" } } }, effect: "read" }], limits: { timeoutMs: 60_000, maxTokens: 100_000, maxMicroUsd: 0, maxTurns: 20 },
+    }, signal);
+    for await (const event of engine.events(signal)) {
+      events.push(event);
+      if (event.kind === "tool.request") { await engine.yield(); await engine.toolResult(event.callId, '{"id":"note-1"}'); }
+    }
+    await engine.dispose();
+    expect(events.at(-1)).toEqual({ kind: "stopped", reason: "yielded" });
+    expect(seen).toHaveLength(1);
+    expect(events.filter((event) => event.kind === "usage").at(-1)).toMatchObject({ inputTokens: 100, turns: expect.any(Number) as number });
+    // The answered call is in the session: the session that goes on sends it and does not make it again.
+    const file = (events.find((event) => event.kind === "session") as { file: string }).file;
+    const after = await gateway([{ text: "Done." }]);
+    const next = new PiEngine();
+    const stateDir = tempDir("pi-next");
+    mkdirSync(join(stateDir, "pi", "sessions"), { recursive: true });
+    writeFileSync(join(stateDir, "pi", "sessions", "resume.jsonl"), readFileSync(join(dir, file)));
+    await next.start({
+      attemptId: "a2", instructions: "You are a test agent.", task: "Do the scripted work.", model: { baseUrl: after.baseUrl, token: "attempt-token", name: "main" }, native: "none", outDir: stateDir, stateDir,
+      tools: [], limits: { timeoutMs: 60_000, maxTokens: 100_000, maxMicroUsd: 0, maxTurns: 20 }, resume: { sessionFile: join(stateDir, "pi", "sessions", "resume.jsonl"), calls: [], note: "Go on.", subtractUsage: true },
+    }, signal);
+    const more: EngineEvent[] = [];
+    for await (const event of next.events(signal)) more.push(event);
+    await next.dispose();
+    expect(more.at(-1)).toEqual({ kind: "stopped", reason: "completed" });
+    expect(after.seen[0]!.messages.filter((message) => message.role === "tool").map(textOf)).toEqual(['{"id":"note-1"}']);
+    expect(textOf(after.seen[0]!.messages.at(-1))).toBe("Go on.");
+    expect(more.filter((event) => event.kind === "usage").at(-1)).toMatchObject({ inputTokens: 100, turns: 1 });
+  });
+});

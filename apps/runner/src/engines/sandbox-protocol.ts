@@ -10,7 +10,7 @@ const FRAME_PREFIX = "@brain-engine ";
 
 export type HostRequest =
   | { readonly id: number; readonly op: "init"; readonly engine: string }
-  | { readonly id: number; readonly op: "probe" | "events" | "cancel" | "dispose" }
+  | { readonly id: number; readonly op: "probe" | "events" | "yield" | "cancel" | "dispose" }
   | { readonly id: number; readonly op: "start"; readonly spec: EngineSessionSpec }
   | { readonly id: number; readonly op: "abort"; readonly target: number }
   | { readonly id: number; readonly op: "toolResult"; readonly callId: string; readonly text: string }

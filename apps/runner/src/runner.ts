@@ -4,6 +4,7 @@ import { type AttemptContext, runAttempt } from "./attempt";
 import { clearStaleLocks, sweepCaches } from "./cache";
 import type { RunnerConfig } from "./config";
 import type { AbortCause } from "./engines/run";
+import { Yields } from "./engines/yields";
 import { ENGINE_SANDBOX_IMAGE } from "./engines/sandboxed";
 import { createEngine, engineHosting, nativeToolsAllowed } from "./engines/select";
 import { GovernorClient, GovernorError } from "./governor-client";
@@ -44,15 +45,20 @@ const RUNNER_VERSION = "brain-runner/0.1.0";
 /** The capability a runner states itself, never the operator: an agent's native tools can run here. */
 const NATIVE_TOOLS = "native-tools";
 const SWEEP_EVERY_MS = 6 * 3_600_000;
+/** What of the drain time is kept for ending the sessions that reached no turn boundary: their save point and completion. At most a quarter of it. */
+const DRAIN_MARGIN_MS = 15_000;
+/** How long attempts stopped at once are given to clear their folders. */
+const STOP_GRACE_MS = 5_000;
 
 /**
  * A runner: one enrolled identity, its session with the Governor, and the attempts it runs. `Runner.connect` enrols on the first start
  * (a one-use token and the runner's public key), then proves the key by signing a challenge and says hello. `run` keeps the session
  * alive, heartbeats and claims work in as many loops as the runner has slots; `runOnce` claims and runs a single attempt, which is how a
- * test drives a runner step by step.
+ * test drives a runner step by step. A runner that is stopping drains first: it claims nothing more and asks what runs to save and yield.
  */
 export class Runner {
-  private readonly running = new Map<string, { readonly abort: AbortController; readonly ended: Promise<unknown> }>();
+  private readonly running = new Map<string, { readonly abort: AbortController; readonly yields: Yields; readonly ended: Promise<unknown> }>();
+  private draining = false;
   private sessionExpiresAt = 0;
   private heartbeatMs = 15_000;
   private sweptAt = 0;
@@ -105,7 +111,7 @@ export class Runner {
     const declared = this.cfg.capabilities.filter((name) => name !== NATIVE_TOOLS && !name.startsWith(HOST_CAPABILITY));
     // The Governor takes at most a hundred capabilities: a longer list of host commands is cut rather than refused with the whole heartbeat.
     const capabilities = [...new Set([...declared, ...(native ? [NATIVE_TOOLS] : []), ...launcher.hostCommands.map(hostCapability)])].slice(0, 100);
-    return { capabilities, engines, slots: this.cfg.slots, freeSlots: Math.max(0, this.cfg.slots - this.running.size), version: RUNNER_VERSION };
+    return { capabilities, engines, slots: this.cfg.slots, freeSlots: this.draining ? 0 : Math.max(0, this.cfg.slots - this.running.size), version: RUNNER_VERSION };
   }
 
   /** Proves the enrolled key by challenge and takes a new session token. Running attempts keep running: only the token changes. */
@@ -129,6 +135,7 @@ export class Runner {
 
   /** Claims one attempt and runs it to its end. False when there was no work. */
   async runOnce(): Promise<boolean> {
+    if (this.draining) return false;
     const { offer } = await this.client.claim({ freeSlots: Math.max(0, this.cfg.slots - this.running.size) });
     if (!offer) return false;
     // The same attempt offered to this runner again, before its earlier run noticed its lease was lost: that run ends first, as both use one folder.
@@ -136,8 +143,11 @@ export class Runner {
     if (earlier) { earlier.abort.abort("lease" satisfies AbortCause); await earlier.ended; }
     const abort = new AbortController();
     const context: AttemptContext = { cfg: this.cfg, client: this.client, privateKeyPem: this.keys.privateKeyPem, sandboxAvailable: this.sandboxAvailable };
-    const run = runAttempt(context, offer, abort);
-    const entry = { abort, ended: run.catch(() => undefined) };
+    const yields = new Yields();
+    // Claimed while the runner began to drain: it is given back at once.
+    if (this.draining) yields.ask("drain");
+    const run = runAttempt(context, offer, abort, yields);
+    const entry = { abort, yields, ended: run.catch(() => undefined) };
     this.running.set(offer.attemptId, entry);
     try { await run; }
     catch (error) { if (typeof error === "object" && error !== null) this.failedAttempts.set(error, offer.attemptId); throw error; }
@@ -145,31 +155,56 @@ export class Runner {
     return true;
   }
 
-  /** Heartbeats and claims until the signal aborts; attempts that are running then are stopped, and `run` returns once they have ended (or after a grace period). */
-  async run(signal: AbortSignal): Promise<void> {
-    const pause = (ms: number): Promise<void> => new Promise((resolve) => { const timer = setTimeout(done, ms); function done(): void { clearTimeout(timer); signal.removeEventListener("abort", done); resolve(); } signal.addEventListener("abort", done, { once: true }); });
+  /** Claims nothing more and asks every running attempt to yield; one that reaches no turn boundary in time is ended where it is. */
+  private drain(): void {
+    this.draining = true;
+    for (const { yields } of this.running.values()) yields.ask("drain");
+    const wait = this.cfg.drainMs - Math.min(DRAIN_MARGIN_MS, this.cfg.drainMs / 4);
+    setTimeout(() => { for (const { yields } of this.running.values()) yields.force("drain"); }, wait).unref();
+  }
+
+  /**
+   * Heartbeats and claims until it is told to stop. `drain` stops claiming and lets what runs save and yield; `run` returns once it has, or
+   * after the drain time. `now` stops what runs at once and says nothing more about it: the Governor takes it back when its lease runs out.
+   */
+  async run(drain: AbortSignal, now: AbortSignal = new AbortController().signal): Promise<void> {
+    const claiming = AbortSignal.any([drain, now]);
+    const over = new AbortController();
+    const pause = (ms: number, signal: AbortSignal): Promise<void> => new Promise((resolve) => { if (signal.aborted) { resolve(); return; } const timer = setTimeout(done, ms); function done(): void { clearTimeout(timer); signal.removeEventListener("abort", done); resolve(); } signal.addEventListener("abort", done, { once: true }); });
     const beat = async (): Promise<void> => {
-      while (!signal.aborted) {
+      const stopped = AbortSignal.any([over.signal, now]);
+      while (!stopped.aborted) {
         let wait = this.heartbeatMs;
         try { await this.heartbeat(); this.outage.ok(); }
         catch (error) {
           if (isUnreachable(error)) wait = Math.max(wait, this.outage.failed("heartbeat", error));
           else if (!(error instanceof GovernorError && error.status === 401)) console.error(`runner heartbeat failed: ${causeOf(error)}`);
         }
-        await pause(wait);
+        await pause(wait, stopped);
       }
     };
     const slot = async (): Promise<void> => {
-      while (!signal.aborted) {
-        try { const worked = await this.runOnce(); this.outage.ok(); if (!worked) await pause(2000); }
+      while (!claiming.aborted) {
+        try { const worked = await this.runOnce(); this.outage.ok(); if (!worked) await pause(2000, claiming); }
         catch (error) {
-          if (isUnreachable(error)) await pause(this.outage.failed("attempt", error, typeof error === "object" && error !== null ? this.failedAttempts.get(error) : undefined));
-          else { console.error(`runner attempt failed: ${error instanceof Error ? error.message : String(error)}`); await pause(3000); }
+          if (isUnreachable(error)) await pause(this.outage.failed("attempt", error, typeof error === "object" && error !== null ? this.failedAttempts.get(error) : undefined), claiming);
+          else { console.error(`runner attempt failed: ${error instanceof Error ? error.message : String(error)}`); await pause(3000, claiming); }
         }
       }
     };
-    const grace = new Promise<void>((resolve) => signal.addEventListener("abort", () => { for (const attempt of this.running.values()) attempt.abort.abort("lease" satisfies AbortCause); setTimeout(resolve, 10_000).unref(); }, { once: true }));
-    await Promise.race([Promise.all([beat(), ...Array.from({ length: this.cfg.slots }, () => slot())]), grace]);
+    const gone = new Promise<void>((resolve) => {
+      const drains = (): void => { this.drain(); setTimeout(resolve, this.cfg.drainMs).unref(); };
+      const stops = (): void => {
+        this.draining = true;
+        for (const attempt of this.running.values()) attempt.abort.abort("lease" satisfies AbortCause);
+        setTimeout(resolve, STOP_GRACE_MS).unref();
+      };
+      if (drain.aborted) drains(); else drain.addEventListener("abort", drains, { once: true });
+      if (now.aborted) stops(); else now.addEventListener("abort", stops, { once: true });
+    });
+    const slots = Promise.all(Array.from({ length: this.cfg.slots }, () => slot()));
+    await Promise.race([Promise.all([beat(), slots.then(() => over.abort())]), gone]);
+    over.abort();
   }
 }
 

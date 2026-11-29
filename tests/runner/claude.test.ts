@@ -112,4 +112,24 @@ describe("the Claude adapter", () => {
     expect(builtIn(none.seen[0]!)).toEqual([]);
     expect(none.events.at(-1)).toEqual({ kind: "stopped", reason: "completed" });
   }, 120_000);
+
+  it("asked to at a turn boundary, ends once the tool has answered, with what it used", async () => {
+    const { baseUrl } = await gateway([{ tool: "mcp__brain__task_note", args: { text: "one" } }, { tool: "mcp__brain__task_note", args: { text: "two" } }, { text: "Not reached." }]);
+    const dir = tempDir("claude-state");
+    const engine = new ClaudeEngine();
+    const signal = new AbortController().signal;
+    const events: EngineEvent[] = [];
+    await engine.start({
+      attemptId: "a1", instructions: "You are a test agent.", task: "Do the scripted work.", model: { baseUrl, token: "attempt-token", name: "main" }, native: "none", workDir: dir, outDir: dir, stateDir: dir,
+      tools: [{ name: "task.note", description: "Writes a note.", inputSchema: { type: "object", properties: { text: { type: "string" } } }, effect: "read" }], limits: { timeoutMs: 60_000, maxTokens: 100_000, maxMicroUsd: 0, maxTurns: 20 },
+    }, signal);
+    for await (const event of engine.events(signal)) {
+      events.push(event);
+      if (event.kind === "tool.request") { await engine.yield(); await engine.toolResult(event.callId, '{"id":"note-1"}'); }
+    }
+    await engine.dispose();
+    expect(events.at(-1)).toEqual({ kind: "stopped", reason: "yielded" });
+    expect(events.filter((event) => event.kind === "tool.request")).toHaveLength(1);
+    expect(events.filter((event) => event.kind === "usage").at(-1)).toMatchObject({ turns: 1, inputTokens: expect.any(Number) as number });
+  }, 120_000);
 });

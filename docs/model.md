@@ -58,6 +58,12 @@ checkpoint_timeout = "24h"  # an unanswered checkpoint stops the goal after this
 running_tasks = 4           # 0 (the default) means no cap: runner slots set the pace
 confirm_plans = "person"    # or "auto"
 paused = false              # true: nothing of this workspace starts; see The queue
+goal_spend_usd = 10         # what a whole goal may use; 0 (the default) is no limit; see The limits of a goal
+goal_tokens = 5000000
+goal_active_time = "4h"     # "90m", "4h" or "7d"
+goal_elapsed_time = "7d"
+max_subtasks = 50           # the sub-tasks a goal may have in all (the default); 0 means no cap
+max_depth = 4               # how deep they go under it (the default); 0 means no cap
 
 [healing]                   # what happens when a task has failed all its attempts
 mode = "auto"              # or "off"
@@ -127,8 +133,9 @@ prices the call from its token counts and the model's two prices; a model with n
 prices records no cost, and the task says it was not priced. Such a model is **unpriced**: a
 spend cap cannot count what is not priced, so while a workspace's model has neither price, Today
 and Health say "A model has no price: spend caps do not apply", even if its server reports cost.
-The workspace has no token cap in place of it; the warning is the whole answer, and the fix is the
-two prices. `timezone` is an IANA
+Money cannot bound an unpriced model, so tokens always do: an agent with `tokens = 0` that may
+call one is bounded at 2,000,000, and a goal that limits money and not tokens is limited to
+5,000,000 tokens. The fix is the two prices. `timezone` is an IANA
 name such as `Europe/Paris`; a Play's `schedule` means that clock.
 
 ### An agent
@@ -147,6 +154,10 @@ turns = 12                 # 0 means no cap; 100 when not written
 tokens = 100000            # 0 means no cap; 2,000,000 when not written
 spend_usd = 0.50            # 0 means no cap, and is when not written
 ```
+
+An agent's limits are what the work of one round of a task may use, however many attempts it takes
+(see Long work). Brain's model gateway holds the tokens and the money, call by call, for every
+agent and whatever its engine counts.
 
 `prompt.md` beside it holds the instructions. The agents in a workspace are its team;
 there is no separate team object. The workspace's **Team** tab draws them, and who hands work to
@@ -172,11 +183,9 @@ A command the agent runs cannot call a model through Brain unless the agent says
 test cases. Brain then puts the address of its model gateway and the attempt's token in the
 commands' environment (`BRAIN_MODEL_URL`, `BRAIN_MODEL_TOKEN`, `BRAIN_MODEL_NAME`,
 `BRAIN_MODEL_API`). Those calls are counted on the attempt like the agent's own, so the option
-needs `native = "all"`, a `spend_usd` limit and a `tokens` limit. For such an agent the
-gateway itself holds both: it refuses a call once the attempt's calls have used either, so a
-model with no price is still bounded by the tokens. The commands' calls are refused earlier,
-from 80% of either, so that the agent can still write its answer. A limit is read before a
-call is sent, so the last call may pass it. The model's key never leaves the Governor,
+needs `native = "all"`, a `spend_usd` limit and a `tokens` limit. The gateway holds both, as for
+every agent; the commands' calls are refused earlier, from 80% of either, so that the agent can
+still write its answer. A limit is read before a call is sent, so the last call may pass it. The model's key never leaves the Governor,
 the token stops working when the attempt ends, and the runner removes it from the events and
 the result it sends. Any code such an agent runs, the project's included, can use up the
 limits.
@@ -223,9 +232,12 @@ outputs. Inputs and outputs are what other systems read as the tool's JSON Schem
 (`inputSchema`, `outputSchema`, as in the Model Context Protocol). A `read` tool
 runs freely. A `write` or `privileged` call stops until a person approves exactly that
 call, unless `brain.toml` holds a standing approval that covers it (every text input of the call
-is one of its targets). The attempt waits ten minutes, then ends and the task needs the person;
-an approval given later runs that call in an attempt of its own (`act`). A call nobody decides in
-seven days expires and does not happen.
+is one of its targets). The attempt waits one minute, so that a quick answer costs nothing. Then
+its work is saved and it ends, holding no runner, while the task needs the person (an engine that
+cannot stop in the middle of a session, such as an ACP agent, is told instead that the call is
+held, finishes its session and ends). An approval given later runs that call in an attempt of its
+own (`act`), and the work goes on with its result. A call nobody decides in seven days expires and
+does not happen.
 
 An approval is for exactly one call: the tool, its input, the task and its snapshot. It never
 carries out another call, and an attempt that is run again asks anew. When the runner is lost
@@ -282,6 +294,10 @@ cannot reach; a tool that names one has its call refused. The `web.fetch`, `web.
 title = "Fix an issue"
 description = "Investigate, change, review, and open a pull request."
 checkpoint = "6h"           # optional: pause for a person this often; see Checkpoints
+
+[budget]                    # optional: what a goal of this Play may use; see The limits of a goal
+goal_tokens = 2000000
+goal_elapsed_time = "2d"
 
 [inputs.issue]
 type = "string"
@@ -569,17 +585,57 @@ so.
 The record keeps every run: each run's calls have ids of their own, its events follow those of the
 run before, and no approval or answer of an earlier call is used for a later one. While Brain
 itself restarts, a runner keeps its attempt and sends again what did not arrive, for as long as a
-lease lasts. Stored files are checked each time they are read: content that no longer matches its
-fingerprint is refused.
+lease lasts, and every running attempt is given a fresh lease when Brain starts, so a restart
+shorter than a lease takes nothing back. Stored files are checked each time they are read: content
+that no longer matches its fingerprint is refused.
+
+## Long work
+
+A task may take days. It holds a runner only while it computes, and its work is cut into pieces that
+follow one another. An attempt may end on purpose, its work unfinished: it **yields**, saving where
+it stands, and the work goes on in a later attempt from that save point. A yield is not a failure:
+it uses no try, heals nothing and is checked by nobody; the Task page says why each one ended.
+
+**Waiting holds no runner.** An attempt that asks a person a question (`task.ask`) ends right after
+asking; one that waits for an approval ends after a minute; one that added sub-tasks ends once its
+session is over, and the task waits for them. When the answer, the decision or the results are
+there, the work goes on with them. A task that waits for a person, another task or its time holds
+nothing, and the queue and its page say "Waiting, no runner in use". An engine that cannot stop in
+the middle of a session (an ACP agent) finishes it first.
+
+**Work runs in slices.** One session of an engine runs at most the runner's slice (an hour unless
+`BRAIN_RUNNER_ATTEMPT_TIMEOUT_SECONDS` says otherwise, or less where the goal limits its active
+time). Near its end it is asked to yield before the model is called again; at its end it yields
+where it is if it has moved on, and otherwise fails as out of time (a single command longer than
+the slice does). The next attempt goes on, as part of the same round: the agent's `turns`,
+`tokens` and `spend_usd` count every attempt of the round together, and with one of them used up
+the task fails, naming it. Plans, checks and judgements are not cut: out of time, they fail.
+
+**Work that stops moving asks a person.** A slice moved the work on when it changed a file of the
+working copy or of `/out`, or made a call that succeeded and that the slice before had not made.
+After two slices in a row that did neither, the task needs a person (a checkpoint, "stalled"):
+continue, change the goal or stop. A round is cut at most 100 times; then the task fails.
+
+**A runner that stops drains.** On the first SIGTERM or SIGINT it claims nothing more, asks each
+session to yield, and ends where it is any that has not within the drain time
+(`BRAIN_RUNNER_DRAIN_SECONDS`, 90 seconds); an approved call already running finishes. Each
+attempt is saved and given back, and Brain queues its work again at once with no try used. A second
+signal stops the runner at once. `pnpm brain stop` and the deploy of a server stop the runner first,
+so a new version loses no work.
 
 ## Checkpoints
 
-A long goal pauses on its own so a person can look. `checkpoint = "6h"` (hours) or
+A goal pauses for a person in three cases, each a task that `needs you` with the need
+`checkpoint`: its schedule says so, one of its limits is used up (see The limits of a goal), or its
+work has stopped moving (see Long work). The last two never stop the goal by themselves: it waits
+until a person decides.
+
+On a schedule, a long goal pauses on its own so a person can look. `checkpoint = "6h"` (hours) or
 `checkpoint = "5 rounds"` (work attempts), in a Play (beside `title`) or, for a goal with no Play,
 in `[limits]`; `checkpoint_timeout = "24h"` (the default) is in `[limits]` only. When the goal has run that
 long, or made that many work attempts, since it started or since its last checkpoint, the next task
 to start is not started: it is `needs you` with the need `checkpoint`, carrying a progress summary
-(work attempts, hours, money so far, and the latest note). One checkpoint is open per goal. The
+(work attempts, each slice one of them, hours, money so far, and the latest note). One such checkpoint is open per goal. The
 person chooses **Continue** (the clock restarts), **Change the goal** (the new text is written as a
 note of the goal, and continues) or **Stop** (the goal is stopped). A checkpoint nobody answers in
 `checkpoint_timeout` stops the goal, with the reason recorded as a note and on the goal's result.
@@ -633,6 +689,36 @@ in the queue, and tasks ahead of one and its estimated start are counted among t
 take it. This decides where work runs; it proves nothing about what a runner did (a receipt
 says that this enrolled runner signed what it sent).
 
+## The limits of a goal
+
+A goal as a whole may be limited: `goal_spend_usd`, `goal_tokens`, `goal_active_time` (the time its
+attempts run; waiting, in the queue or for a person, is none of it) and `goal_elapsed_time` (since
+it started), in `[limits]` of `brain.toml` or in a Play's `[budget]`; where both name one, the
+stricter holds. 0, the default, is no limit. Everything done for the goal counts against it:
+planning, work, retries, sub-tasks, checks, judgements, and the goals that heal one of its tasks.
+A retry, a heal or a changed goal never starts the count again. The Task page shows each limit and
+what is used.
+
+When an attempt is claimed it is given its share: of what is left of each limit, divided over the
+attempts of the goal that wait, and never less than 20,000 tokens, 5 cents or a minute (or the
+whole of a smaller limit). While it runs its share is held, so attempts claimed together cannot
+pass a limit; the model gateway refuses its calls once it has used its share of tokens or money,
+and an attempt its share ended goes on later instead of failing. An approved call uses no model and
+is made whatever the limits say.
+
+With a limit used up (less than that minimum left), nothing more of the goal starts: the task whose
+work waits needs a person (a checkpoint, "budget"), saying which limit, its value and what is used;
+past a limit of time, the attempts that still run are ended. The goal waits, however long. A
+member may add tokens or time and continue; only an admin adds money. What is added is recorded in
+the audit log and counts on top of the file's value. A limit raised or removed in the file lets the
+goal go on by itself.
+
+`max_subtasks` (50) caps the sub-tasks a goal has in all and `max_depth` (4) how deep they go under
+it: a plan with more is refused and made again, `task.create` is refused in words, a `for_each`
+that would make more holds its task for a person (raise the cap in `brain.toml`, then continue),
+and neither a Play nor an edit of a plan may add past them. A healer's fix changes none of these,
+nor a Play's `[budget]`.
+
 ## The queue
 
 A task that is ready waits in the **queue** until a runner has a free slot. The queue is a
@@ -654,8 +740,10 @@ and on which runner, what waits and in which order, and why each waiting task is
 - **Why it waits**, in words, one of: a free slot (and how many are ahead); the workspace's
   `running_tasks` (4 of 4); no runner online; no online runner serves its trust domain (see Trust
   domains); no runner has the engine, capability or host command it needs
-  (the missing one is named); the workspace's daily spend cap has no room for the agent's
-  `spend_usd`; another task it
+  (the missing one is named); a limit of its goal leaves nothing for it; the workspace's daily
+  spend cap has no room for what the attempt would hold (the agent's `spend_usd`, or 5 cents for an
+  agent with no spend limit, which holds a share of what is left of the day, at most a tenth of the
+  cap, so that attempts started together cannot pass it); another task it
   waits for (named); the workspace's queue is paused; the task is paused; the time of the
   retry after an infrastructure failure; or **it cannot work yet** (below).
 - **A task that cannot work is not started, and does not fail later.** Before an attempt is
@@ -666,6 +754,8 @@ and on which runner, what waits and in which order, and why each waiting task is
   set; the agent's prompt alone is larger than the model's window before compaction. A secret set
   later is seen at once and the task starts; a file fixed later reaches a task when it runs on the
   new snapshot. Nothing is stored for it.
+- **Waiting, no runner in use**: apart from the waiting list, the tasks that wait for another
+  task or for a person are listed with what they wait for.
 - **A task that waits for its retry is not in line.** Until its time it holds up nobody, however
   many there are, and it is not counted as waiting for a runner. The queue lists it with the time
   it is tried again (the soonest 100, and how many more there are).
@@ -700,12 +790,16 @@ and no money cap is set unless a person sets one.
 | `running_tasks` | a workspace | 0 (no cap; runner slots set the pace) | `brain.toml [limits]` |
 | `paused` | a workspace | false | `brain.toml [limits]` |
 | `healing.per_day` | heal tasks of a workspace, per day | 5 | `brain.toml [healing]` |
-| `turns` | one attempt of an agent | 100 | `agent.toml [limits]` |
-| `tokens` | one attempt of an agent | 2,000,000 | `agent.toml [limits]` |
-| `spend_usd` | one attempt of an agent | 0 (no cap) | `agent.toml [limits]` |
+| `goal_spend_usd`, `goal_tokens` | a goal, everything done for it | 0 (no limit) | `brain.toml [limits]` or a Play's `[budget]` |
+| `goal_active_time`, `goal_elapsed_time` | a goal | 0 (no limit) | `brain.toml [limits]` or a Play's `[budget]` |
+| `max_subtasks`, `max_depth` | a goal's sub-tasks | 50, 4 (0: no cap) | `brain.toml [limits]` |
+| `turns` | one round of an agent's work, all its attempts | 100 | `agent.toml [limits]` |
+| `tokens` | one round of an agent's work | 2,000,000 (always bounded with an unpriced model) | `agent.toml [limits]` |
+| `spend_usd` | one round of an agent's work | 0 (no cap) | `agent.toml [limits]` |
 | `max_rounds` | check rounds of one step | 3 | the step in the Play |
 | attempts | one attempt is retried after an infrastructure failure, with waits growing from 5 seconds to an hour, for about seven hours (13 tries in all) | 13 (not editable) | Brain |
-| time | one attempt | 1 hour | `BRAIN_RUNNER_ATTEMPT_TIMEOUT_SECONDS` of the runner |
+| time | one slice: one session of one attempt | 1 hour | `BRAIN_RUNNER_ATTEMPT_TIMEOUT_SECONDS` of the runner |
+| slices | one round of a task's work | 100 | Brain |
 | sandbox | one attempt | 2 CPUs, 4 GB | `BRAIN_RUNNER_SANDBOX_*` of the runner |
 | slots | one runner | 1 | `BRAIN_RUNNER_SLOTS` of the runner, then restart it; another runner is `pnpm brain runner --governor <address> --token-file <file>` |
 | uploads | a document | 5 MB each, 20 MB per upload | Brain |
@@ -784,7 +878,9 @@ turns this off or caps the heal tasks a workspace starts in a UTC day. `workspac
 changes only `brain.toml`, `agents/`, `tools/`, `plays/`, `memory/` and `docs/`, and only an
 admin may approve it. Of `brain.toml` it never changes what an admin decides in Settings:
 `approvals`, `github`, `git`, `teams`, `webhook`, `platform`, `models`, `projects` (the
-`[[model]]` and `[[project]]` entries), `visibility` and `runner_domain`. So a project's missing
+`[[model]]` and `[[project]]` entries), `visibility`, `runner_domain` and what a goal may use
+(`limits.goal_spend_usd`, `limits.goal_tokens`, `limits.goal_active_time`,
+`limits.goal_elapsed_time`, `limits.max_subtasks`, `limits.max_depth`, and a Play's `[budget]`). So a project's missing
 network host or a broken setup command is a question to a person.
 
 ## When a newer identical task made a waiting one useless
@@ -934,7 +1030,8 @@ as that person; approvals, memory decisions, users and secrets are not offered t
 
 The first person signs up with the setup link, is an instance admin and gets a `Starter`
 workspace. An instance admin creates workspaces. A person signs in and is a member of workspaces
-as `viewer`, `member` or `admin`. Members start and steer work and approve calls. Admins also edit
+as `viewer`, `member` or `admin`. Members start and steer work, approve calls and answer
+checkpoints, adding tokens or time to a goal's limits. Admins also add money to them, edit
 the workspace's files, secrets and members, decide memory proposals, approve a change of the
 workspace's files (`workspace.fix`) and archive the workspace: an archived one takes no more
 changes. An admin shares a workspace by adding people by email with a role; an address with no

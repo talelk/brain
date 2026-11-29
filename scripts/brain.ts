@@ -87,13 +87,18 @@ function startPart(part: Part, env: Record<string, string>): void {
   say(`${part}: started (pid ${child.pid}, log ${join(RUN, `${part}.log`)})`);
 }
 
+/** How long a part is given to leave: a runner drains first, saving what it runs (BRAIN_RUNNER_DRAIN_SECONDS), and is given a margin beyond that. */
+const stopWithin = (part: Part): number => (part === "runner" ? ((Number(process.env["BRAIN_RUNNER_DRAIN_SECONDS"]) || 90) + 30) * 1000 : 10_000);
+
 async function stopPart(part: Part): Promise<void> {
   const pid = pidOf(part);
   if (!pid) { say(`${part}: not running`); return; }
-  const signal = (name: NodeJS.Signals): void => { try { process.kill(-pid, name); } catch { /* already gone */ } };
-  signal("SIGTERM");
-  for (let waited = 0; waited < 10_000 && pidOf(part); waited += 200) await pause(200);
-  if (pidOf(part)) signal("SIGKILL");
+  const signal = (target: number, name: NodeJS.Signals): void => { try { process.kill(target, name); } catch { /* already gone */ } };
+  // A runner alone is asked to stop: what it started (git, a tool script) goes on while it drains. Every other part goes with its children.
+  signal(part === "runner" ? pid : -pid, "SIGTERM");
+  if (part === "runner") say("runner: draining: it saves the progress of what it runs and gives it back");
+  for (let waited = 0; waited < stopWithin(part) && pidOf(part); waited += 200) await pause(200);
+  if (pidOf(part)) signal(-pid, "SIGKILL");
   rmSync(join(RUN, `${part}.pid`), { force: true });
   say(`${part}: stopped`);
 }

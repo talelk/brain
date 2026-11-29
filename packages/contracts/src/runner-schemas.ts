@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isDigest } from "./hash";
 import { LIMIT_NAMES } from "./limits";
-import { MAX_SESSION_BYTES } from "./protocol";
+import { MAX_SESSION_BYTES, YIELD_REASONS } from "./protocol";
 import type {
   AckRequest, ArtifactUpload, AttemptEvent, BlobRef, CallRequest, ChallengeRequest, ClaimRequest, CompleteRequest, EnrollRequest, EventsRequest, Fenced, HeartbeatRequest, HelloRequest, SecretRequest,
   JsonValue,
@@ -45,7 +45,6 @@ const event = z.discriminatedUnion("kind", [
     stateCommits: stateIds, baseCommits: commits, usage: z.strictObject({ ...used, turns: count }),
   }),
 ]);
-const usage = z.strictObject(used);
 const blobRef = wire<BlobRef>()(z.strictObject({ digest, bytes: count }));
 const limit = z.strictObject({ name: z.enum(LIMIT_NAMES), value: z.number(), used: z.number().nullable(), agent: z.string().max(100).optional() });
 const failure = z.strictObject({ reason: z.enum(["engine", "model-refused", "setup", "timeout", "limit", "stopped", "runner"]), detail: text, infrastructure: z.boolean(), limit: limit.optional() });
@@ -68,7 +67,8 @@ export const RUNNER_REQUESTS = {
   // The receipt's own shape is checked beside its signature, where it is read (run-receipt.ts).
   complete: wire<CompleteRequest>()(z.strictObject({
     fence, outcome: z.enum(["succeeded", "failed", "held"]), result: text, output: z.json().optional(), failure: failure.optional(),
-    usage, engine: z.string().max(100), workingCopy: blobRef.optional(), baseCommits: commits, stateCommits: stateIds,
+    yield: z.strictObject({ reason: z.enum(YIELD_REASONS), changed: z.boolean().optional() }).optional(),
+    usage: z.strictObject({ ...used, turns: count }), engine: z.string().max(100), workingCopy: blobRef.optional(), baseCommits: commits, stateCommits: stateIds,
     receipt: z.strictObject({ receipt: z.custom<SignedRunReceipt["receipt"]>(), signature: z.string().min(1).max(500) }),
   })),
 } as const;

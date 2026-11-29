@@ -12,7 +12,7 @@ export async function runnerWorld(overrides: Partial<RunnerConfig> = {}): Promis
   const gov = new FakeGovernor();
   const stateDir = tempDir("state");
   const cfg: RunnerConfig = {
-    governorUrl: gov.url, stateDir, name: "test-runner", enrollToken: gov.enrollToken, capabilities: ["bash"], engines: ["fixture"], slots: 1, attemptTimeoutMs: 20_000,
+    governorUrl: gov.url, stateDir, name: "test-runner", enrollToken: gov.enrollToken, capabilities: ["bash"], engines: ["fixture"], slots: 1, attemptTimeoutMs: 20_000, drainMs: 5_000,
     sandbox: { cpuMillicores: 1000, memoryMb: 1024 }, transport: gov.transport, unsandboxedForTests: true, approval: { pollMs: 5, waitMs: 150 }, ...overrides,
   };
   return { gov, runner: await Runner.connect(cfg), stateDir, cfg };

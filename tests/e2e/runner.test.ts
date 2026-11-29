@@ -57,7 +57,7 @@ beforeAll(async () => {
   member = await harness.member(workspaceId, "max@example.com", "member");
   const cfg: RunnerConfig = {
     governorUrl: "http://localhost:3100", stateDir: tempDir("e2e-state"), name: "the real runner", enrollToken: (await harness.admin.command("runner.token", {})).token, capabilities: ["bash"], engines: ["fixture"], slots: 1,
-    attemptTimeoutMs: 30_000, sandbox: { cpuMillicores: 1000, memoryMb: 1024 }, unsandboxedForTests: true, approval: { timer, pollMs: 10, waitMs: 30 },
+    attemptTimeoutMs: 30_000, drainMs: 5_000, sandbox: { cpuMillicores: 1000, memoryMb: 1024 }, unsandboxedForTests: true, approval: { timer, pollMs: 10, waitMs: 30 },
     transport: (input, init) => Promise.resolve(harness.governor.app.fetch(new Request(input as string, init))),
   };
   runner = await Runner.connect(cfg);

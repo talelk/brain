@@ -52,7 +52,12 @@ export function brainToml(brain: Brain): string {
     runner_domain: brain.runner_domain,
     packs: brain.packs,
     // A value that is the default is not written: the file says only what was chosen.
-    limits: { daily_spend_usd: differs(brain.limits.daily_spend_usd, LIMIT_DEFAULTS.daily_spend_usd), running_tasks: differs(brain.limits.running_tasks, LIMIT_DEFAULTS.running_tasks), confirm_plans: differs(brain.limits.confirm_plans, "person"), paused: differs(brain.limits.paused, false), checkpoint: brain.limits.checkpoint, checkpoint_timeout: differs(brain.limits.checkpoint_timeout, "24h") },
+    limits: {
+      daily_spend_usd: differs(brain.limits.daily_spend_usd, LIMIT_DEFAULTS.daily_spend_usd), running_tasks: differs(brain.limits.running_tasks, LIMIT_DEFAULTS.running_tasks), confirm_plans: differs(brain.limits.confirm_plans, "person"), paused: differs(brain.limits.paused, false), checkpoint: brain.limits.checkpoint, checkpoint_timeout: differs(brain.limits.checkpoint_timeout, "24h"),
+      // A snapshot made before the goal limits existed has none of them: `differs` writes nothing for what is absent.
+      goal_spend_usd: differs(brain.limits.goal_spend_usd, LIMIT_DEFAULTS.goal_spend_usd), goal_tokens: differs(brain.limits.goal_tokens, LIMIT_DEFAULTS.goal_tokens), goal_active_time: differs<string>(brain.limits.goal_active_time, LIMIT_DEFAULTS.goal_active_time), goal_elapsed_time: differs<string>(brain.limits.goal_elapsed_time, LIMIT_DEFAULTS.goal_elapsed_time),
+      max_subtasks: differs(brain.limits.max_subtasks, LIMIT_DEFAULTS.max_subtasks), max_depth: differs(brain.limits.max_depth, LIMIT_DEFAULTS.max_depth),
+    },
     healing: { mode: differs(brain.healing.mode, "auto"), per_day: differs(brain.healing.per_day, LIMIT_DEFAULTS.healing_per_day) },
     cleanup: { superseded_after_hours: differs(brain.cleanup.superseded_after_hours, 24) },
     model: brain.models.map((model) => ({ ...model })),
@@ -99,8 +104,8 @@ function stepTable(step: StepSpec): TomlTable {
 }
 
 export function playToml(play: PlayFile): string {
-  const { title, description, checkpoint, inputs, trigger, step, translations } = play;
-  return toToml({ ...compact({ title, description, checkpoint }), inputs: inputsTable(inputs), ...compact({ trigger: trigger ? { ...trigger } : undefined }), step: step.map(stepTable), ...compact({ translations: keepInputs(translations, inputs) }) });
+  const { title, description, checkpoint, budget, inputs, trigger, step, translations } = play;
+  return toToml({ ...compact({ title, description, checkpoint }), ...(budget ? compact({ budget: { ...budget } }) : {}), inputs: inputsTable(inputs), ...compact({ trigger: trigger ? { ...trigger } : undefined }), step: step.map(stepTable), ...compact({ translations: keepInputs(translations, inputs) }) });
 }
 
 /** Where each kind of thing lives in the workspace folder. */

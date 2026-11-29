@@ -19,7 +19,8 @@ import { runBrainTool } from "../tools/brain";
 import { authorizeCall, callRowId, expireApprovals, finishCall, openCall } from "../trust/approvals";
 import { linkArtifact, putArtifact, readArtifact } from "../trust/artifacts";
 import { readSecret } from "../trust/secrets";
-import { microUsd, reserveUsage, settleUsage } from "../trust/usage";
+import { reserveUsage, settleUsage } from "../trust/usage";
+import { allowanceFor, goalOf } from "../tasks/budget";
 import { activeManifest, manifestOf } from "../workspace/store";
 import { buildOffer, credentialOf, missing, OFFER_FOR_MS, placeable } from "./offer";
 import { noteLost, noteSavepoint } from "./savepoint";
@@ -30,7 +31,6 @@ import { schemaProblem } from "@brain/contracts/validate";
 
 /** The queue and the life of an attempt on a runner (docs/architecture.md section 6): claim, lease, events, tool calls, completion. */
 const LEASE_MS = 60_000;
-const MODEL_TOKEN_FOR_MS = 3600_000;
 const MAX_ARTIFACT_BYTES = 64 * 1024 * 1024;
 
 /** The attempt a request is about, when the caller is the runner that holds it under the fence it names. */
@@ -60,16 +60,16 @@ function noteStates(gov: Gov, attempt: AttemptRow, stateCommits: Readonly<Record
   if (stateCommits && Object.keys(stateCommits).length > 0) setStates(gov, attempt, stateCommits);
 }
 
-/** A token for the model gateway, bound to the attempt and its fence. It holds its own proof, so nothing is stored. */
-function modelToken(gov: Gov, attemptId: string, attemptFence: number, expiresAt: number): string {
-  const bound = `${attemptId}.${attemptFence}.${expiresAt}`;
+/** A token for the model gateway, bound to the attempt and its fence, good for as long as that run does. It holds its own proof, so nothing is stored. */
+function modelToken(gov: Gov, attemptId: string, attemptFence: number): string {
+  const bound = `${attemptId}.${attemptFence}`;
   return `bmt_${bound}.${hmacSha256Hex(gov.keys.digests, Buffer.from(`model-token\n${bound}`))}`;
 }
 /** The running attempt a model token speaks for; undefined when the token is not valid any more. */
 export function attemptOfModelToken(gov: Gov, token: string): AttemptRow | undefined {
-  const [attemptId = "", attemptFence = "", expiresAt = "", proof = ""] = token.startsWith("bmt_") ? token.slice(4).split(".") : [];
-  const expected = Buffer.from(modelToken(gov, attemptId, Number(attemptFence), Number(expiresAt)));
-  if (proof === "" || expected.length !== token.length || !timingSafeEqual(expected, Buffer.from(token)) || Number(expiresAt) <= gov.clock.nowMs()) return undefined;
+  const [attemptId = "", attemptFence = "", proof = ""] = token.startsWith("bmt_") ? token.slice(4).split(".") : [];
+  const expected = Buffer.from(modelToken(gov, attemptId, Number(attemptFence)));
+  if (proof === "" || expected.length !== token.length || !timingSafeEqual(expected, Buffer.from(token))) return undefined;
   const attempt = gov.db.prepare("SELECT * FROM attempts WHERE id=?").get(attemptId) as AttemptRow | undefined;
   return attempt?.state === "running" && attempt.fence === Number(attemptFence) ? attempt : undefined;
 }
@@ -86,7 +86,7 @@ export function releaseAttempt(gov: Gov, attemptId: string, why: string): void {
   const { db } = gov;
   const attempt = attemptOf(db, attemptId);
   const failure: AttemptFailure = { reason: "runner", detail: why, infrastructure: true };
-  noteLost(gov, attempt);
+  noteLost(gov, attempt, attempt.lease_expires_at_ms === null ? gov.clock.nowMs() : Math.min(gov.clock.nowMs(), attempt.lease_expires_at_ms - LEASE_MS));
   const act = payloadOf(attempt).act;
   const call = act ? db.prepare("SELECT effect FROM tool_calls WHERE id=?").get(act.callId) as { effect: Effect } : undefined;
   const cut = attempt.state === "running" && call !== undefined && call.effect !== "read";
@@ -99,11 +99,23 @@ export function releaseAttempt(gov: Gov, attemptId: string, why: string): void {
     return attemptEnded(gov, attempt.id);
   }
   db.prepare("UPDATE attempts SET state='queued', runner_id=NULL, tries=tries+1, available_at_ms=?, offer_expires_at_ms=NULL, lease_expires_at_ms=NULL WHERE id=?").run(gov.clock.nowMs() + backoffMs(attempt.tries + 1), attempt.id);
+  // Nothing is held for an attempt that waits to be claimed again: it reserves anew then.
+  db.prepare("UPDATE usage SET reserved_micro_usd=0 WHERE attempt_id=?").run(attempt.id);
   expireApprovals(gov, { attemptId: attempt.id }, why);
   append(db, { type: "attempt.requeued", workspaceId: attempt.workspace_id, subject: `attempt:${attempt.id}`, payload: { taskId: attempt.task_id, why, tries: attempt.tries + 1 }, actor: SYSTEM });
   const task = taskOf(db, attempt.task_id);
   if (attempt.kind === "work" && (task.state === "running" || task.state === "needs_you")) setState(gov, task, "ready");
   settle(gov, attempt.workspace_id);
+}
+
+/**
+ * Gives every attempt that is offered or running one fresh offer or lease: called when the Governor starts, so that a restart shorter than a
+ * lease takes nothing back from a runner that kept its attempt.
+ */
+export function renewLeases(gov: Gov): void {
+  const now = gov.clock.nowMs();
+  gov.db.prepare("UPDATE attempts SET lease_expires_at_ms=? WHERE state='running'").run(now + LEASE_MS);
+  gov.db.prepare("UPDATE attempts SET offer_expires_at_ms=? WHERE state='offered'").run(now + OFFER_FOR_MS);
 }
 
 /** Takes back every attempt whose offer was not acknowledged or whose lease ran out. */
@@ -129,8 +141,10 @@ function claim(gov: Gov, runnerId: string): AttemptRow | undefined {
     const manifest = manifestOf(gov, task.snapshot_digest);
     const agent = manifest.agents[attempt.agent];
     if (!agent || missing(gov, activeManifest(gov, attempt.workspace_id), manifest, attempt, runner) !== null || blockOf(gov, entry, at) !== null) continue;
-    db.prepare("UPDATE attempts SET state='offered', runner_id=?, fence=fence+1, offer_expires_at_ms=? WHERE id=?").run(runnerId, now + OFFER_FOR_MS, attempt.id);
-    reserveUsage(gov, attempt, agent.model ?? modelsOf(gov, attempt.workspace_id, manifest).models[0]?.name ?? null, microUsd(agent.limits.spend_usd));
+    // What it may use is fixed here, in the transaction that gives it away: two claims never give away the same remainder.
+    const { allowance, reserveMicroUsd } = allowanceFor(gov, attempt, manifest, goalOf(gov, task, at.now, at.goals));
+    db.prepare("UPDATE attempts SET state='offered', runner_id=?, fence=fence+1, offer_expires_at_ms=?, payload_json=json_set(payload_json, '$.allowance', json(?)) WHERE id=?").run(runnerId, now + OFFER_FOR_MS, JSON.stringify(allowance), attempt.id);
+    reserveUsage(gov, attempt, agent.model ?? modelsOf(gov, attempt.workspace_id, manifest).models[0]?.name ?? null, reserveMicroUsd);
     db.prepare("UPDATE tasks SET started_at_ms=COALESCE(started_at_ms, ?) WHERE id=?").run(now, task.id);
     if (attempt.kind === "work" && task.state === "ready") setState(gov, task, "running");
     append(db, { type: "attempt.offered", workspaceId: attempt.workspace_id, subject: `attempt:${attempt.id}`, payload: { taskId: task.id, runnerId, fence: attempt.fence + 1 }, actor: { kind: "runner", id: runnerId } });
@@ -169,7 +183,7 @@ export function registerAttempts(governor: Governor): void {
     const input = await body(c, RUNNER_REQUESTS.ack);
     const attempt = heldAttempt(gov, c, input.fence);
     const leaseExpiresAt = gov.clock.nowMs() + LEASE_MS;
-    db.prepare("UPDATE attempts SET state='running', engine=?, lease_expires_at_ms=?, offer_expires_at_ms=NULL, started_at_ms=COALESCE(started_at_ms, ?) WHERE id=?").run(input.engine, leaseExpiresAt, gov.clock.nowMs(), attempt.id);
+    db.prepare("UPDATE attempts SET state='running', engine=?, lease_expires_at_ms=?, offer_expires_at_ms=NULL, started_at_ms=COALESCE(started_at_ms, ?), payload_json=CASE WHEN json_type(payload_json, '$.run') IS NULL OR json_type(payload_json, '$.run.startedAt') IS NOT NULL THEN payload_json ELSE json_set(payload_json, '$.run.startedAt', ?) END WHERE id=?").run(input.engine, leaseExpiresAt, gov.clock.nowMs(), gov.clock.nowMs(), attempt.id);
     markChanged(db, attempt.workspace_id);
     return c.json({ leaseExpiresAt, stop: false, lastSeq: lastSeq(gov, attempt.id) } satisfies AckResponse);
   });
@@ -277,8 +291,7 @@ export function registerAttempts(governor: Governor): void {
   app.post(RUNNER_ROUTES.modelToken, async (c) => {
     const input = await body(c, RUNNER_REQUESTS.fenced);
     const attempt = heldAttempt(gov, c, input.fence);
-    const expiresAt = gov.clock.nowMs() + MODEL_TOKEN_FOR_MS;
-    return c.json({ token: modelToken(gov, attempt.id, attempt.fence, expiresAt), expiresAt } satisfies ModelTokenResponse);
+    return c.json({ token: modelToken(gov, attempt.id, attempt.fence) } satisfies ModelTokenResponse);
   });
 
   app.post(RUNNER_ROUTES.complete, async (c) => {
@@ -298,6 +311,7 @@ export function registerAttempts(governor: Governor): void {
     if (signed.attemptId !== attempt.id || signed.fence !== attempt.fence || signed.snapshotDigest !== task.snapshot_digest || signed.resultDigest !== resultDigest(input.result, output) || !receiptSignatureOk(signed, signature, key)) {
       throw new BrainError("FORBIDDEN", "The receipt does not match this attempt, its result, or the runner's key");
     }
+    if (input.yield && input.outcome !== "held") throw new BrainError("INVALID_INPUT", "An attempt that yields completes held");
     if (input.workingCopy && !db.prepare("SELECT 1 FROM artifact_links WHERE digest=? AND attempt_id=?").get(input.workingCopy.digest, attempt.id)) throw new BrainError("INVALID_INPUT", "The working-copy patch was not uploaded by this attempt");
     const failure: AttemptFailure | null = input.outcome === "failed" ? withLimit(gov, attempt, input.failure ?? { reason: "engine", detail: input.result, infrastructure: false }, input.usage) : null;
     tx(db, () => {
@@ -306,8 +320,12 @@ export function registerAttempts(governor: Governor): void {
         input.outcome, input.result, output === null ? null : JSON.stringify(output), failure ? JSON.stringify(failure) : null, JSON.stringify(signed), signature, input.workingCopy?.digest ?? null,
         Object.keys(input.baseCommits).length > 0 ? JSON.stringify(input.baseCommits) : null, input.engine, now, attempt.id,
       );
-      // Work that came to its end says what it left, and nothing when it left no change; one that failed keeps what it had pushed.
-      if (attempt.kind === "work" && input.outcome !== "failed") setStates(gov, attempt, input.stateCommits);
+      db.prepare("UPDATE attempts SET payload_json=json_set(payload_json, '$.turns', ?) WHERE id=?").run(input.usage.turns, attempt.id);
+      if (input.yield) db.prepare("UPDATE attempts SET payload_json=json_set(payload_json, '$.yield', json(?)) WHERE id=?").run(JSON.stringify(input.yield), attempt.id);
+      // Work that came to its end says what it left, and nothing when it left no change; one that failed keeps what it had pushed. So does
+      // one that yielded before it saved anything: what the work goes on from is still what was there before it.
+      const saved = !input.yield || db.prepare("SELECT 1 FROM attempts WHERE id=? AND json_type(payload_json, '$.savepoint') IS NOT NULL").get(attempt.id) !== undefined;
+      if (attempt.kind === "work" && input.outcome !== "failed" && saved) setStates(gov, attempt, input.stateCommits);
       else noteStates(gov, attempt, input.stateCommits);
       settleUsage(gov, attempt.id, input.usage);
       // An `act` attempt ends with how its one call went, also when the call failed.

@@ -353,11 +353,45 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   whose prerequisites are `done` and whose `when` holds (a task whose `when` is false is `done` with result `skipped`),
   and queues a `work` attempt for each `ready` task. A step whose `requires` names a memory entry the snapshot lacks is
   `done` with result `skipped`, with a note. A goal due a **checkpoint** (its Play's `checkpoint`, or `[limits] checkpoint`
-  for a goal with no Play) queues nothing: a ready task needs a person (`checkpoint`), and the goal is stopped when nobody
-  answers within `checkpoint_timeout`. `running_tasks`, the daily cap, pauses and priorities are not applied here but at `claim` (section 6), so every
+  for a goal with no Play) queues nothing: a ready task needs a person (`checkpoint` with `reason: "scheduled"` and
+  `until`), and the goal is stopped when nobody answers within `checkpoint_timeout`. The other checkpoints (`budget`, with
+  `limit`, `value` and `used`, and `stalled`) have `until: null` and never stop the goal. `running_tasks`, the daily cap,
+  a goal's limits, pauses and priorities are not applied here but at `claim` (section 6), so every
   attempt that waits is a `queued` row and the queue is one list. A task is `running` from the moment a runner claims its work.
 - A **priority** (`low`, `normal`, `high`) and a **pause** of a task are the audit event `task.steered` (`{priority, paused}`, the latest of the task wins; the schema has no column for them).
   A task's priority is its own, else that of the nearest ancestor that has one; it is paused when it or any ancestor is. `tasks/queue.ts` reads them and holds the one function that orders the queue.
+- **Yields** (`afterWork`, `attemptEnded`). An attempt completes `held` with `yield {reason, changed?}` when it ends on
+  purpose: `slice`, `drain`, `approval`, `question` or `subtasks`; the reason and the replies it counted (`turns`) are kept
+  on its payload. A held work attempt is followed by what holds it (a pending approval, a running `act`, a question, open
+  sub-tasks) and otherwise the task is `ready` again, the round unchanged; of several candidates only the held ones are
+  queued again. A yield is no failure: no try, no heal. A `plan`, `check` or `judge` attempt given back by a drain is
+  queued again at once, the same payload and tries; work a drain gave back keeps its tries too.
+- **Slices** (`tasks/slices.ts`). When a slice ends, `judgeSlice` notes `progress` on its payload: true when the runner
+  says the working copy or `/out` changed, or when a call succeeded in it (a tool call by name and input digest, or an engine
+  call by name and input) that the slice before had not made. Two slices without progress since the goal last continued put
+  the task in `needs_you` with a `stalled` checkpoint; the 100th slice of a round (`MAX_SLICES`, counted since the work was
+  last given up) fails it with the limit `slices`. Before work goes on, `roundSpent` fails the task with the agent's limit
+  when the round has used it up: the sum over the round's work attempts back to the last one that gave the work up (a
+  failure of its own, or a stop), leaving out failures tried again for the infrastructure.
+- **Goal limits** (`tasks/budget.ts`). The goal a task counts for (`budgetRootOf`) is its own, or the one whose task a
+  `heal:`, `learn:` or `eval:` goal was started for; its scope is that goal and, recursively, every goal started so for one
+  of its tasks, found by the partial index `tasks_created_by` (`ON tasks(created_by) WHERE parent_id IS NULL`). Limits are
+  those of the active `brain.toml` and of the root's Play `[budget]`, the stricter non-zero value, plus the
+  `task.budget_raised` events of the root. `usageOfGoal` sums the usage rows and run times of the scope (`used`), and the
+  same with each offered or running attempt counted for its whole allowance (`held`); it is read once per goal and queue
+  pass (`Standing.goals`), only for goals with a limit. At `claim` the attempt's allowance (`payload.allowance`: turns,
+  tokens, microUsd, activeMs, and which of them the goal bounds) is fixed in the claiming transaction: per limit the smaller
+  of what the agent's round has left and a share of the goal's remainder over its queued attempts (at least `GOAL_FLOORS`),
+  plus what this attempt already used in earlier runs. The money of it is reserved in `usage`; under a daily cap an agent
+  with no spend limit reserves a share of the day's remainder (at least 5 cents, at most a tenth of the cap). A requeued
+  attempt's reservation is dropped until it is claimed again. `blockOf` answers `goal-budget` when less than a floor is left
+  of what is held. `holdBudgets` (in `settle`, which the 15 s timer also runs for workspaces with running tasks) puts one
+  task of a goal whose limit is used up and that has work waiting into `needs_you` (`budget`), cuts running attempts past a
+  limit of time (stopped, and their work queued again), and resumes the held tasks once the limit is no longer used up.
+  `task.checkpoint` with `raise {spendUsd?, tokens?, activeMinutes?, elapsedHours?}` records the raise (money needs
+  `admin`) and refuses to continue while the limit is still used up. A failure a goal-bounded share explains is recorded with
+  the `goal.*` limit and the work goes on instead of failing. `max_subtasks` and `max_depth` are checked (`capProblem`)
+  by `readPlan`, the `task.create` tool, `for_each` (the group needs a person), `task.edit` and `task.create` of a Play.
 - A `work` attempt's result moves the task to checking: a `check` attempt for `review_by` (or the base pack's `checker`
   when the step names none) receives the goal, the result, the tool calls and the working-copy diff, and returns
   `{pass, score?, findings}`. Pass (and `score >= target_score` when set) continues; otherwise the task is queued again
@@ -370,9 +404,10 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
 - `approve = true` makes a passed task `needs_you` for a person's sign-off before `done`.
 - A task that groups sub-tasks is `done` when all of them are `done`; its result is the result of its last sub-task that
   was not skipped. A `failed` or `stopped` sub-task makes its parent `needs_you` with retry, edit or stop.
-- A sub-task an agent adds with the `task.create` tool belongs to the calling task, which waits for it: when the calling
-  attempt ends, the task is `waiting` until its sub-tasks are done and is then run again with their results. A
-  `task.ask` question makes the task `needs_you` when the attempt ends; the answer is in the context of the next attempt.
+- A sub-task an agent adds with the `task.create` tool belongs to the calling task, which waits for it: the calling
+  attempt yields `subtasks` once its session is over, and the task is `waiting` until its sub-tasks are done and then goes
+  on with their results. A `task.ask` question makes the task `needs_you` when the attempt ends (at once, `question`, on an
+  engine that yields); the answer is in the next attempt's context and in the call's recorded output.
 - `task.edit` adds, changes and removes sub-tasks of a task that groups them, as long as the sub-task has no attempt yet.
   Its list of changes is one edit: removals apply first, then changes and additions, and only the result is checked
   (every `after` names a sub-task of the same task, none waits for itself), so the order of the list does not matter.
@@ -394,8 +429,8 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
 - An attempt that fails for an infrastructure reason (runner lost, lease expired, model refusal, a model endpoint or a
   connection that did not answer) is retried after 5, 20 and 80 seconds, 5, 15 and 30 minutes, then every hour, 13 tries in
   all (about seven hours: `RETRY_DELAYS_MS` in `limits.ts`), before the task fails. The retry is an attempt of its own that
-  carries the payload of the failed one, without what it pushed and saved (both are found on the failed one) and what its
-  offer named. An `act` attempt is never retried on its own.
+  carries the payload of the failed one, without what its run left (what it pushed and saved is found on the failed one,
+  and its offer, allowance and yield are its own). An `act` attempt is never retried on its own.
 - A check whose findings repeat the previous agent check's (the same words by at least 0.6, Jaccard on word sets; findings under eight words must have the same words) does not
   start another round: the task needs a person, with `repeated` set on the need so the screen says so.
 - A task that fails (a work or plan attempt ended and no retry is left) is healed (`tasks/heal.ts`), in the transaction
@@ -455,8 +490,9 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   screen is the dispatcher's own order): priority (`high`, `normal`, `low`), then the attempt's turn within its workspace at that priority, where the turn counts the
   workspace's offered and running tasks first and then its queued attempts oldest first (this is the round-robin that stops one workspace starving the others), then age (for `high`, the
   task promoted last first). It leaves out a workspace that is paused (`limits.paused`, absent in an older snapshot means false), a paused task, a workspace with `running_tasks` (when not 0) distinct tasks offered or running (an attempt of a task that already holds a place is let through), and
-  one whose spend of the day plus what the attempt's agent may spend would pass the daily cap. A runner fits when `missing` (below, Placement) names nothing it lacks. `claim` returns a **JobOffer** and reserves the agent's `spend_usd` in `usage`. For an agent `turns`, `tokens` and `spend_usd` of 0 are no cap: the engine is given no turn or token ceiling. An
-  offer not acknowledged in 30 s is taken back; `ack` starts a 60 s lease that `renew` extends (`renew` answers `stop`
+  one that `blockOf` finds over a limit of its goal, one whose spend of the day plus what the attempt would hold would pass the daily cap. A runner fits when `missing` (below, Placement) names nothing it lacks. `claim` returns a **JobOffer** whose `agent.limits` are the attempt's allowance (above, Goal limits; `activeMs` when the goal limits active time): what is left of the agent's limits for the round, never 0 for a cap that is set, and 0 for no cap. A model with no price on a route the attempt may call bounds an agent's `tokens = 0` at 2,000,000. An
+  offer not acknowledged in 30 s is taken back; a Governor that starts gives every offered and running attempt a fresh
+  offer or lease (`renewLeases`); `ack` starts a 60 s lease that `renew` extends (`renew` answers `stop`
   for an attempt whose task was stopped); an expired lease (or the removal of the runner) requeues the attempt, and its next
   offer moves the fence (after `MAX_ATTEMPTS` tries in all it fails instead). One exception (`releaseAttempt`): an `act`
   attempt that is `running` and whose call is not `read` is failed, and its call recorded as `failed` with the output
@@ -493,8 +529,9 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   (goal, outputs, findings), tool calls and outcomes, files in `/out`, notes, the agent's last words, the last 40 native
   calls (those after the save point marked). Every line of it that an agent or a tool wrote is quoted behind `| `.
 - **What a lost run had used.** When the Governor takes an attempt back, it adds the tokens and cost of that run to the
-  payload's `lost {tokens, microUsd}`: the larger of what the run's usage events and the gateway measured, counted from
-  where the run started.
+  payload's `lost {tokens, microUsd, ms}`: the larger of what the run's usage events and the gateway measured, counted from
+  where the run started, and how long it ran until its runner was last heard of. `ack` notes when a run started
+  (`run.startedAt`); a goal's active time is `lost.ms` and that, to the attempt's end or now.
 - JobOffer: attempt id, fence, kind, workspace id, offer expiry, task (id, title, goal, round, prior findings), context
   (prerequisite results, notes, answers, catalog, and for `check` and `judge` the results under review with their tool
   calls, diffs and saved files), snapshot digest, agent (name, prompt digest, engine list, native level, `modelInCommands`,
@@ -519,24 +556,25 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   `secret` leases only a secret a tool of the attempt's agent declares, or the credential of a project.
   `tool-call` and `brain-tool` carry the commits the attempt's working copy stands on (`baseCommits`) and the state commits it has pushed so far
   (`stateCommits`); the Governor keeps them on the attempt from the first call, so it knows them before the attempt ends.
-- `complete` carries the result text, optional structured output, usage, the working-copy diff artifact, the base
+- `complete` carries the result text, optional structured output, usage (with `turns`), an optional `yield` (only with
+  `held`; one that saved nothing leaves what the work goes on from as it was), the working-copy diff artifact, the base
   commits, the state commits, and a receipt signed with the runner's key over the attempt id, fence, snapshot digest and result digest. The
   Governor checks the receipt against the enrolled key and records it in the audit chain. An `act` attempt ends
   `succeeded` with `output {tool, outcome, output}`.
 - For an agent with `model_in_commands`, the offer says so and the runner gives the commands of the engine's own tools
   the gateway address and that token as `BRAIN_MODEL_*` variables (`commandEnv` of the engine port).
 - The model is always reached through the Governor's model gateway, with a token bound to the attempt and its fence
-  (`model-token`; valid for one hour at most, and only while the attempt runs): OpenAI-style at `/model/v1/chat/completions`, Anthropic-style at
+  (`model-token`; good for as long as the attempt runs under that fence, however long): OpenAI-style at `/model/v1/chat/completions`, Anthropic-style at
   `/model/v1/messages`. The offer names the gateway at the Governor's base address, or at `BRAIN_GATEWAY_URL` where
   sandboxes reach the Governor by another one (the host's address on Docker's bridge, which the egress proxy is told to allow). The gateway forwards to the workspace's models of that kind (the admin
   workspace's, with its keys, when it names none) in order (the agent's own first; the next one on 402, 429, a server
   error, no answer or an unset key), holds the keys, and adds the token counts and the cost of each
   answer to `usage`: the cost the answer reports (`usage.cost`, in dollars), or else its token counts at the model's
   `input_usd_per_mtok` and `output_usd_per_mtok`. A model with no prices whose server reports no cost records zero, and
-  `task.get` marks such an attempt `priced: false`. The gateway refuses a call once the attempt has used its agent's
-  `spend_usd` or the workspace its daily cap, and, for an agent with `model_in_commands`, its `tokens`. The commands of
-  such an agent are given `/model/v1/commands` as their address, the same two endpoints under it, which refuse from
-  `WRAP_UP_SHARE` (80%) of either of the agent's limits. At `complete` the larger of the gateway's cost and the runner's is
+  `task.get` marks such an attempt `priced: false`. The gateway refuses a call once the attempt has used the tokens or the
+  money of its allowance, whatever its agent, or the workspace its daily cap. The commands of
+  an agent with `model_in_commands` are given `/model/v1/commands` as their address, the same two endpoints under it, which
+  refuse from `WRAP_UP_SHARE` (80%) of either. At `complete` the larger of the gateway's cost and the runner's is
   settled; the gateway's token counts stand when it measured any.
 
 ## 7. Tools
@@ -547,7 +585,10 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   lines in the texts it is given, or with a default. A runner may let it stand in for
   named engines (`BRAIN_RUNNER_FIXTURE_FOR`), which is how the fixture profile runs the
   packs' agents; such an attempt says its engine was `fixture`.
-- **Engine port** (`apps/runner/src/engines/port.ts`). An adapter states `capabilities.nativeResume`: it names its session
+- **Engine port** (`apps/runner/src/engines/port.ts`). An adapter states `capabilities.yields`: asked with `yield()`, it
+  ends its session before the model is next called, with the stopped reason `yielded` (Pi aborts in
+  `prepareNextTurnWithContext`, Claude once a reply's tools have answered, the fixture before its next command; one writing
+  its answer finishes). ACP agents do not. It states `capabilities.nativeResume`: it names its session
   file (the event `session {file}`, relative to the state folder; again with `compacted` after a compaction) and reopens one
   given as `resume {sessionFile, calls, note, subtractUsage}`. Pi and the fixture can; Claude, OpenCode and Codex cannot,
   and go on from the handoff. A fixture standing in for an engine has that engine's capabilities. Pi opens the saved file
@@ -588,10 +629,11 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   string input is a listed target, under `per_day` for the UTC day, up to and including `until`)
   it is approved at once and counted (never when the task holds a call of the same tool and input whose outcome is
   unknown, section 6). Otherwise an approval is pending and the task shows in
-  `needs_you`; the runner waits up to ten minutes. Approved in time: the call runs and
-  the attempt continues. Otherwise the agent is told the call is held, the attempt ends
-  `held`, and when a person approves, an `act` attempt runs exactly that call and the
-  task is queued again with the outcome. A rejection queues it again with the reason. A
+  `needs_you`; the runner waits one minute (`APPROVAL_WAIT_MS`). Approved in time: the call runs and
+  the attempt continues. Otherwise, for `work` on an engine that yields, the runner takes a save point, sends the
+  model nothing more and completes `held` (`yield: approval`; the call stays open); any other agent is told the call is held
+  and finishes, and the attempt ends `held`. When a person approves, an `act` attempt runs exactly that call and the
+  work goes on, given its outcome. A rejection queues it again with the reason. A
   pending approval nobody decides in seven days, or whose attempt ended otherwise, expires:
   the call did not happen.
 - An approval decision must carry the subject digest the approver was shown; a decision
@@ -600,7 +642,8 @@ and `blobs/:digest` (snapshot manifest and the files it names).
 - `workspace.fix` takes `task`, `files` (`path`, `content`), `message` and `why`. Before it asks for approval the Governor
   checks the paths (`brain.toml`, `agents/`, `tools/`, `plays/`, `memory/`, `docs/`), that the folder would still be valid
   and that nothing of `FIX_LOCKED` (`contracts/src/files.ts`: `approvals`, `github`, `git`, `teams`, `webhook`,
-  `platform`, `models`, `projects`, `visibility`, `runner_domain`) changed; the tool's description names each. It stores the change as a unified diff whose
+  `platform`, `models`, `projects`, `visibility`, `runner_domain`, and under `limits` the goal limits, `max_subtasks` and
+  `max_depth`) changed, nor the `[budget]` of any Play; the tool's description names each. It stores the change as a unified diff whose
   digest is the approval's `patchDigest`; the subject's `baseCommit` is the workspace's commit. A standing approval never
   covers it, only an admin decides it, and it is refused when the workspace's commit is no longer `baseCommit`. When it is
   approved the Governor commits (as `file.write` does, the message ending with the failed task's id), activates the
@@ -608,8 +651,8 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   the call's outcome. A heal task makes one fix.
 - **Brain-run tools** (`runs = "brain"`), executed by the Governor as the attempt:
   `task.create` (add a sub-task), `task.note` (write the shared board), `task.ask`
-  (question to a person: it returns `{"status": "waiting"}`, the attempt ends, the task is
-  `needs_you`, and the answer is in the context of the next attempt), `memory.search`,
+  (question to a person: it returns `{"status": "waiting"}`, the attempt ends (at once on an engine that yields, with a
+  save point), the task is `needs_you`, and the answer is in the next attempt), `memory.search`,
   `memory.propose`, `git.open-pr` (effect `write`), `message.send` (Teams; effect
   `write`), `workspace.fix` (effect `write`, for the agent of a heal task and the task it heals, or for a task of the admin
   workspace, below), and the six `platform.*` tools. `task.create` and `task.ask` are only for the attempt that does a
@@ -656,6 +699,20 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   attempts/<attempt>/git/              the runner's own index and objects for the diff and state commit
   attempts/<attempt>/tools/<tool>/     a tool's files, mounted at /tools
 ```
+
+**Ending on purpose** (`engines/yields.ts`, `engines/run.ts`). An attempt is asked to end at the next turn boundary (a
+slice at 90% of its time, a drain), at once (a wait for a person) or where it is (the drain time or the slice is over). At
+once and where it is, the runner takes a save point first and reads the session no more (`SavePoints.seal`), so nothing the
+cancelling writes there is saved; then it ends the session. A session that ended on purpose saves its work, its diff and its
+state commits (not the files of `/out` as results, which go on with the save point) and completes `held` with the `yield`.
+Ending on purpose never aborts the attempt: only a stop or a lost lease does. The slice is
+`BRAIN_RUNNER_ATTEMPT_TIMEOUT_SECONDS`, or the offer's `activeMs` when less; at its end a `work` attempt yields when it had
+a call that succeeded or changed the working copy or `/out` (`SavePoints.fingerprint`), else fails with `timeout`, as every
+other kind does. A runner told to stop (`signals.ts`) claims nothing, reports `freeSlots: 0`, asks every attempt to yield,
+ends where it is what has not by `BRAIN_RUNNER_DRAIN_SECONDS` less a margin of 15 s (at most a quarter), and exits within
+that time; one asked during setup ends at once, saving nothing it did not. A second signal aborts every attempt, saying
+nothing more of it. `pnpm brain stop` signals the runner alone and waits for it (the drain time and 30 s); the demo's unit
+has `KillMode=mixed` and `TimeoutStopSec=120`, and the deploy stops the runner before it restarts the Governor.
 
 The attempt's folder is removed when it ends, and one a stopped runner left is removed before the attempt runs again: what
 outlives a runner is in the git store and the Governor, as save points (below). A runner that starts removes the `*.lock` files a stopped git command left in its mirrors. A runner offered an attempt it
@@ -859,13 +916,17 @@ the handoffs between them, read from the Plays' steps and the recent tasks the w
 - `tests/e2e`: the real runner on its fixture engine against the Governor in one process: a pipeline to a checked
   result, a native edit that leaves as an approved pull request, a held call carried out later, a skill that reaches its
   agent, an external MCP tool that runs only once approved, and `pnpm brain runner` joining a Governor.
+- `tests/core/slices.test.ts` holds waits, slices, drain and lease renewal against the scripted runner,
+  `tests/core/budget.test.ts` a goal's limits, the daily reservation and the sub-task caps, and `tests/runner/yield.test.ts`
+  the runner's yields and drain (`pi.test.ts` and `claude.test.ts` hold them against the real libraries).
 - **Crash injection** (`tests/e2e/crash.test.ts`, in `test:e2e`): the real Governor over HTTP, git store and runner, the
   runner a process of its own (`runner-process.ts`, which alone may set the test-only unsandboxed mode) that a tool script
   or the test kills; the Governor stopped and started; a clock moved forward by hand; no fault switch in the product, and
   every wait on a message, an exit, a request or a change of the record. One `test()` per case: the runner killed five
   times, on one call and along the work; another runner with an empty state folder; an engine that cannot reopen the
   session; a corrupted save point; a Brain-run tool, an approved call and a held call across a kill; recovery from the pushed state and past
-  a lock git left; the Governor restarted during an attempt; a receiver down across a restart; a flipped byte in the store.
+  a lock git left; the Governor restarted during an attempt; a receiver down across a restart; a flipped byte in the store;
+  an approval answered the next day; a runner drained by SIGTERM; a goal's limit used up.
   It prints per case the runs interrupted, the attempts that recovered, the model tokens the lost runs had used and the
   calls made again. `tests/core/integrity.test.ts` holds the same record rules against the scripted runner,
   `tests/core/savepoint.test.ts` those of save points and of what a run is offered to go on from, `tests/unit/handoff.test.ts`

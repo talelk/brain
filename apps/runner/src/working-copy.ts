@@ -77,6 +77,8 @@ export interface WorkingCopy {
   diff(signal?: AbortSignal): Promise<Uint8Array>;
   /** Pushes the state commit of every project whose tree differs from its base commit's to the store, and returns them by project. */
   push(signal?: AbortSignal): Promise<Record<string, string>>;
+  /** The tree of each project as the working copy holds it now: equal trees, equal files. */
+  trees(signal?: AbortSignal): Promise<string>;
   /** What differs from each project's base commit, one `<status> <project>/<path>` line each (`git diff --name-status`). */
   changed(signal?: AbortSignal): Promise<string[]>;
 }
@@ -248,6 +250,11 @@ export async function prepareWorkingCopy(request: WorkingCopyRequest): Promise<W
         lines.push(...listed.text.split("\n").filter(Boolean).map((line) => line.replace("\t", ` ${copy.name}/`)));
       }
       return lines;
+    },
+    trees: async (signal) => {
+      const lines: string[] = [];
+      for (const copy of copies) lines.push(`${copy.name} ${(await snapshot(request.attemptDir, copy, signal)).tree}`);
+      return lines.join("\n");
     },
     push: async (signal) => {
       const pushed: Record<string, string> = {};

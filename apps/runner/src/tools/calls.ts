@@ -4,6 +4,7 @@ import { isJsonObject } from "../engines/json-reply";
 import { boundedToolText } from "../engines/tool-calls";
 import { type GovernorClient, isLeaseLost } from "../governor-client";
 import type { Launcher } from "../launcher-client";
+import type { Yields } from "../engines/yields";
 import { type ApprovalVerdict, type ApprovalWait, waitForApproval } from "./approval";
 import { runScriptTool, type ToolRunResult } from "./script";
 
@@ -12,8 +13,9 @@ import { runScriptTool, type ToolRunResult } from "./script";
  * tool's input schema, recorded as a `tool.call` and a `tool.result` event, and carried out by what the tool is:
  * - a script (`run.sh`) runs in a tool sandbox; a host command runs through the launcher's operator-declared commands;
  * - a Brain-run tool is carried out by the Governor.
- * A `read` call runs at once. A `write` or `privileged` call is first asked for: approved, it runs; pending, the runner waits for a
- * person (ten minutes), then runs it, or tells the agent why not, or tells it the call is held and lets the session finish.
+ * A `read` call runs at once. A `write` or `privileged` call is first asked for: approved, it runs; pending, the runner waits a minute for a
+ * person, then runs it, or tells the agent why not. Still pending, an engine that yields ends there, and so does it after a question to a
+ * person; any other is told that the call is held, and finishes its session.
  */
 export interface CallResult { readonly outcome: ToolOutcome; readonly output: JsonValue }
 
@@ -36,6 +38,10 @@ export interface ToolCallsDeps {
   /** The lease is gone: the attempt must stop. */
   readonly leaseLost: () => void;
   readonly approval?: ApprovalWait;
+  /** How the attempt is asked to end: a wait for a person is over then. */
+  readonly yields?: Yields;
+  /** The engine yields and this is the task's work: the session ends rather than hold the runner while it waits for a person. */
+  readonly suspends?: boolean;
   /** TEST ONLY: see `ScriptRun.unsandboxedForTests`. */
   readonly unsandboxedForTests: boolean;
   readonly signal: AbortSignal;
@@ -50,6 +56,8 @@ export class ToolCalls {
   held = 0;
   /** A question to a person was recorded (`task.ask`): the session should end its turn. */
   waitingForPerson = false;
+  /** The agent added sub-tasks (`task.create`): the task waits for them once the session ends. */
+  subtasks = false;
   private sequence = 0;
 
   constructor(private readonly deps: ToolCallsDeps) {}
@@ -77,8 +85,11 @@ export class ToolCalls {
       if (isLeaseLost(error)) this.deps.leaseLost();
       result = failed(`The call could not be carried out: ${error instanceof Error ? error.message.slice(0, 300) : "unknown error"}`);
     }
+    // A call the session ends on while it waits for approval has no end yet: nothing is reported, and it stays open for the person.
+    if (result.outcome === "held" && this.deps.yields?.atOnce) return boundedToolText(result.output);
+    if (tool.name === "task.create" && result.outcome === "succeeded") this.subtasks = true;
     emit({ kind: "tool.result", callId, outcome: result.outcome, output: result.output });
-    if (tool.effect !== "read") await this.deps.saved();
+    if (tool.effect !== "read" && !this.deps.yields?.atOnce) await this.deps.saved();
     return boundedToolText(result.output);
   }
 
@@ -127,13 +138,14 @@ export class ToolCalls {
   }
 
   private wait(approvalId: string, signal: AbortSignal = this.deps.signal): Promise<ApprovalVerdict> {
-    const { offer, client } = this.deps;
-    return waitForApproval(() => client.approval(offer.attemptId, approvalId, { fence: offer.fence }), { ...this.deps.approval, signal }, isLeaseLost);
+    const { offer, client, yields } = this.deps;
+    return waitForApproval(() => client.approval(offer.attemptId, approvalId, { fence: offer.fence }), { ...this.deps.approval, signal: yields ? AbortSignal.any([signal, yields.asked]) : signal }, isLeaseLost);
   }
 
   private notApproved(verdict: Exclude<ApprovalVerdict, { state: "approved" }>, approvalId: string | undefined): CallResult {
     if (verdict.state === "rejected") return { outcome: "rejected", output: { status: "rejected", reason: verdict.reason, note: NOT_DONE } };
     this.held += 1;
+    if (this.deps.suspends) this.deps.yields?.now("approval");
     return { outcome: "held", output: { status: "held", ...(approvalId ? { approvalId } : {}), note: "This call waits for a person's approval and has NOT happened; if it is approved, Brain runs it after you finish. Do not repeat it and do not look for another way. Finish your work now and say in your answer that this call is held." } };
   }
 
@@ -151,7 +163,10 @@ export class ToolCalls {
   private brainAnswer(answer: BrainToolResponse): CallResult {
     if (answer.state === "done") {
       // A question to a person answers at once with a waiting status: the session should end, the answer comes with the next attempt.
-      if (isJsonObject(answer.output) && answer.output["status"] === "waiting") this.waitingForPerson = true;
+      if (isJsonObject(answer.output) && answer.output["status"] === "waiting") {
+        this.waitingForPerson = true;
+        if (this.deps.suspends) this.deps.yields?.now("question");
+      }
       return { outcome: "succeeded", output: answer.output };
     }
     if (answer.state === "failed") return failed(answer.error);

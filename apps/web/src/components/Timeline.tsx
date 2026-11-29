@@ -65,9 +65,10 @@ export function Timeline(props: { record: Task; selected: string; onSelect: (id:
   };
 
   const kindOf = (bar: TimelineBar): string => t(`attempt.kind.${bar.kind}`);
+  const stateOf = (bar: TimelineBar): string => (bar.yield ? t(`yield.${bar.yield}`) : t(`attempt.state.${bar.state}`));
   const describe = (bar: TimelineBar): string => {
     const waited = bar.start - bar.queuedAt;
-    return [`${kindOf(bar)}, ${bar.agent}${bar.round > 1 ? `, ${t("graph.round", { round: bar.round })}` : ""}${bar.retry ? `, ${t("timeline.retry")}` : ""}`, t(`attempt.state.${bar.state}`), duration(bar.end - bar.start),
+    return [`${kindOf(bar)}, ${bar.agent}${bar.round > 1 ? `, ${t("graph.round", { round: bar.round })}` : ""}${bar.retry ? `, ${t("timeline.retry")}` : ""}`, stateOf(bar), duration(bar.end - bar.start),
       ...(waited >= 1000 ? [t("timeline.waited", { time: duration(waited) })] : []), ...(bar.tokens > 0 ? [t("timeline.tokens", { n: bar.tokens.toLocaleString(intlLocale()) })] : []), ...(bar.microUsd > 0 ? [money(bar.microUsd)] : [])].join(" · ");
   };
   const waitText = (wait: TimelineWait): string => `${t(`timeline.wait.${wait.kind}`, { tool: isolate(wait.tool) })}: ${wait.open ? t("timeline.wait.open", { time: duration(wait.to - wait.from) }) : duration(wait.to - wait.from)}`;
@@ -180,7 +181,7 @@ export function Timeline(props: { record: Task; selected: string; onSelect: (id:
                   <tr class="border-t border-outline-gray-1">
                     <td class="py-1.5 pe-3"><bdi>{label(bar().taskId)}</bdi></td>
                     <td class="py-1.5 pe-3 whitespace-nowrap">{kindOf(bar())}, <bdi>{bar().agent}</bdi>{bar().round > 1 ? `, ${t("graph.round", { round: bar().round })}` : ""}</td>
-                    <td class="py-1.5 pe-3 whitespace-nowrap">{t(`attempt.state.${bar().state}`)}</td>
+                    <td class="py-1.5 pe-3 whitespace-nowrap">{stateOf(bar())}</td>
                     <td class="py-1.5 pe-3 whitespace-nowrap">{dateTime(bar().start)}</td>
                     <td class="py-1.5 pe-3 whitespace-nowrap tabular-nums">{duration(bar().end - bar().start)}</td>
                     <td class="py-1.5 pe-3 whitespace-nowrap tabular-nums">{duration(bar().start - bar().queuedAt)}</td>

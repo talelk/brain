@@ -51,9 +51,10 @@ export function noteSavepoint(gov: Gov, attempt: AttemptRow, seq: number, point:
 
 /**
  * What a lost run had used, added to the attempt's `lost`: the larger of what its usage reports and what the gateway measured say, each
- * from where the run started (`run`, noted when it was offered).
+ * from where the run started (`run`, noted when it was offered), and how long it ran until its runner was last heard of (`heardAt`). The run
+ * is over: its start is dropped, so that its time is counted once.
  */
-export function noteLost(gov: Gov, attempt: AttemptRow): void {
+export function noteLost(gov: Gov, attempt: AttemptRow, heardAt: number): void {
   const { run, lost } = payloadOf(attempt);
   if (!run) return;
   const event = gov.db.prepare("SELECT body_json AS body FROM attempt_events WHERE attempt_id=? AND kind='usage' AND seq>? ORDER BY seq DESC LIMIT 1").get(attempt.id, run.after) as { body: string } | undefined;
@@ -61,7 +62,8 @@ export function noteLost(gov: Gov, attempt: AttemptRow): void {
   const metered = meteredOf(gov.db, attempt.id);
   const tokens = Math.max(0, reported ? tokensOf(reported) - run.tokens : 0, metered.tokens - run.meteredTokens);
   const microUsd = Math.max(0, reported ? reported.microUsd - run.microUsd : 0, metered.microUsd - run.meteredMicroUsd);
-  gov.db.prepare("UPDATE attempts SET payload_json=json_set(payload_json, '$.lost', json(?)) WHERE id=?").run(JSON.stringify({ tokens: (lost?.tokens ?? 0) + tokens, microUsd: (lost?.microUsd ?? 0) + microUsd }), attempt.id);
+  const ms = run.startedAt === undefined ? 0 : Math.max(0, heardAt - run.startedAt);
+  gov.db.prepare("UPDATE attempts SET payload_json=json_remove(json_set(payload_json, '$.lost', json(?)), '$.run.startedAt') WHERE id=?").run(JSON.stringify({ tokens: (lost?.tokens ?? 0) + tokens, microUsd: (lost?.microUsd ?? 0) + microUsd, ms: (lost?.ms ?? 0) + ms }), attempt.id);
 }
 
 const tokensOf = (usage: AttemptUsage): number => usage.inputTokens + usage.outputTokens + usage.cachedInputTokens;

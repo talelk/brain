@@ -1,4 +1,4 @@
-import type { AttemptKind, AttemptState, Task, TaskState } from "@brain/contracts";
+import type { AttemptKind, AttemptState, Task, TaskState, YieldReason } from "@brain/contracts";
 
 /**
  * The Timeline of a goal (docs/model.md, "The timeline and Insights"), as plain data: one row per task, grouped by agent, with a bar for each attempt,
@@ -10,6 +10,8 @@ export interface TimelineBar {
   readonly id: string;
   readonly taskId: string;
   readonly kind: AttemptKind;
+  /** Why the attempt ended on purpose, when it did. */
+  readonly yield: YieldReason | null;
   readonly state: AttemptState;
   readonly agent: string;
   readonly round: number;
@@ -126,7 +128,7 @@ export function buildTimeline(record: Task, now: number): Timeline {
     if (bars.length === 0 && shown.length === 0) { if (task.agent !== null) notStarted += 1; continue; }
     const lanes = packLanes(bars, least);
     const placed: TimelineBar[] = bars.map(({ attempt, start: from, end: to }, index) => ({
-      id: attempt.id, taskId: task.id, kind: attempt.kind, state: attempt.state, agent: attempt.agent, round: attempt.round, queuedAt: Math.min(attempt.createdAt, from), start: from, end: to, lane: lanes[index] as number,
+      id: attempt.id, taskId: task.id, kind: attempt.kind, state: attempt.state, yield: attempt.yield, agent: attempt.agent, round: attempt.round, queuedAt: Math.min(attempt.createdAt, from), start: from, end: to, lane: lanes[index] as number,
       microUsd: attempt.usage.microUsd, tokens: attempt.usage.inputTokens + attempt.usage.outputTokens,
       retry: mine.some((other) => other.kind === attempt.kind && other.round === attempt.round && other.id !== attempt.id && other.state === "failed" && other.createdAt < attempt.createdAt),
     }));

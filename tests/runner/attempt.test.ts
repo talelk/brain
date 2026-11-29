@@ -123,7 +123,9 @@ describe("a work attempt", () => {
     expect(gov.eventsOf(offer.attemptId, "tool.call").map((event) => [event.tool, event.effect, event.input])).toEqual([["echo.back", "read", { n: 1 }], ["task.note", "read", { text: "added the feature" }]]);
     expect(gov.eventsOf(offer.attemptId, "tool.result").map((event) => [event.outcome, event.output])).toEqual([["succeeded", { echo: { n: 1 } }], ["succeeded", { id: "note-1" }]]);
     expect(gov.brainCalls).toEqual([{ fence: 1, callId: `${offer.attemptId}-f1-call-2`, tool: "task.note", input: { text: "added the feature" }, baseCommits: done.baseCommits, stateCommits: expect.any(Object) }]);
-    expect(gov.eventsOf(offer.attemptId, "usage").at(-1)).toMatchObject(done.usage);
+    const { turns, ...counted } = done.usage;
+    expect(turns).toBeGreaterThan(1);
+    expect(gov.eventsOf(offer.attemptId, "usage").at(-1)).toMatchObject(counted);
     // Nothing of the attempt stays on the runner but the mirror.
     expect(existsSync(join(stateDir, "attempts", offer.attemptId))).toBe(false);
     expect(existsSync(join(stateDir, "repos", "ws1", "app.git"))).toBe(true);
@@ -241,10 +243,11 @@ describe("calls with an effect", () => {
     expect(gov.completions.get(offer.attemptId)).toMatchObject({ outcome: "succeeded", result: expect.stringContaining("not during office hours") as string });
   });
 
-  it("tells the agent the call is held when nobody decides in time, lets it finish and ends held", async () => {
-    const { gov, runner, stateDir } = await runnerWorld();
+  it("on an engine that cannot yield, tells the agent the call is held when nobody decides in time, lets it finish and ends held", async () => {
+    // The fixture stands in for an ACP agent, which reports no turn boundary.
+    const { gov, runner, stateDir } = await runnerWorld({ fixtureFor: ["opencode"] });
     gov.onToolCall = (request) => ({ callId: request.callId, state: "pending", approvalId: "approval-1" });
-    const offer = gov.offer({ tools: tools(gov, stateDir), task: { goal } });
+    const offer = gov.offer({ agent: { engines: ["opencode"] }, tools: tools(gov, stateDir), task: { goal } });
     await runner.runOnce();
     expect(existsSync(join(stateDir, "restarted"))).toBe(false);
     expect(gov.eventsOf(offer.attemptId, "tool.result")[0]).toMatchObject({ outcome: "held", output: { status: "held", approvalId: "approval-1" } });
@@ -252,6 +255,7 @@ describe("calls with an effect", () => {
     expect(done.outcome).toBe("held");
     expect(done.result).toContain("has NOT happened");
     expect(done.failure).toBeUndefined();
+    expect(done.yield).toBeUndefined();
   });
 
   it("uploads the working copy's patch before it asks and names the commit it stands on, so the Governor has both for the call", async () => {
@@ -270,13 +274,13 @@ describe("calls with an effect", () => {
     expect(gov.brainCalls).toMatchObject([{ tool: "git.open-pr", baseCommits: { app: origin.head() } }]);
   });
 
-  it("sends a Brain-run call again once its approval is given, and stops calling after a question to a person", async () => {
-    const { gov, runner } = await runnerWorld();
+  it("sends a Brain-run call again once its approval is given, and, on an engine that cannot yield, stops calling after a question to a person", async () => {
+    const { gov, runner } = await runnerWorld({ fixtureFor: ["opencode"] });
     gov.approvals.set("approval-7", { state: "approved" });
     gov.onBrainTool = (request) => (request.tool === "task.ask" ? { state: "done", output: { status: "waiting" } }
       : gov.brainCalls.filter((call) => call.callId === request.callId).length === 1 ? { state: "pending", approvalId: "approval-7" } : { state: "done", output: { sent: true } });
     const brain = (name: string, effect: "read" | "write") => gov.tool(name, { runs: "brain", effect, inputSchema: { type: "object" } });
-    const offer = gov.offer({ tools: [brain("message.send", "write"), brain("task.ask", "read"), brain("task.note", "read")], task: { goal: 'FIXTURE tool message.send {"text": "hi"}\nFIXTURE tool task.ask {"question": "Which one?"}\nFIXTURE tool task.note {"text": "after asking"}\nFIXTURE reply I am waiting for the answer. %last%' } });
+    const offer = gov.offer({ agent: { engines: ["opencode"] }, tools: [brain("message.send", "write"), brain("task.ask", "read"), brain("task.note", "read")], task: { goal: 'FIXTURE tool message.send {"text": "hi"}\nFIXTURE tool task.ask {"question": "Which one?"}\nFIXTURE tool task.note {"text": "after asking"}\nFIXTURE reply I am waiting for the answer. %last%' } });
     await runner.runOnce();
     expect(gov.brainCalls.map((call) => call.tool)).toEqual(["message.send", "message.send", "task.ask"]);
     expect(gov.eventsOf(offer.attemptId, "tool.result").map((event) => [event.outcome, event.output])).toEqual([["succeeded", { sent: true }], ["succeeded", { status: "waiting" }]]);

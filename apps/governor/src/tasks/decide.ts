@@ -127,7 +127,7 @@ export interface WorkFacts {
   readonly openSubtasks: boolean;
   /** An approval the attempt left pending when it ended `held`. */
   readonly pendingApproval: string | null;
-  /** An approved call of the held attempt is being carried out. */
+  /** An approved call of a held attempt is being carried out. */
   readonly acting: boolean;
 }
 export type AfterWork =
@@ -142,6 +142,13 @@ export type AfterWork =
 /** What follows when a work attempt of the round has ended. */
 export function afterWork(settings: StepSettings, facts: WorkFacts): AfterWork {
   if (facts.attempts.some((attempt) => attempt.state === "active")) return { next: "wait" };
+  // An attempt that ended held has more to do: it waits for what holds it, then the work goes on in another.
+  if (facts.attempts.some((attempt) => attempt.state === "held")) {
+    if (facts.pendingApproval !== null) return { next: "needs", need: { kind: "approval", approvalId: facts.pendingApproval } };
+    if (facts.acting) return { next: "wait" };
+    if (facts.question !== null) return { next: "needs", need: { kind: "answer", question: facts.question } };
+    return facts.openSubtasks ? { next: "subtasks" } : { next: "again" };
+  }
   if (settings.candidates !== null) {
     const kept = facts.attempts.filter((attempt) => attempt.state === "succeeded").map((attempt) => attempt.id);
     if (kept.length === 0) return { next: "failed", detail: "No candidate produced a result" };
@@ -150,10 +157,6 @@ export function afterWork(settings: StepSettings, facts: WorkFacts): AfterWork {
   const attempt = facts.attempts[0];
   if (!attempt || attempt.state === "stopped") return { next: "wait" };
   if (attempt.state === "failed") return { next: "failed", detail: attempt.detail ?? "The attempt failed" };
-  if (attempt.state === "held") {
-    if (facts.pendingApproval !== null) return { next: "needs", need: { kind: "approval", approvalId: facts.pendingApproval } };
-    return facts.acting ? { next: "wait" } : { next: "again" };
-  }
   if (facts.question !== null) return { next: "needs", need: { kind: "answer", question: facts.question } };
   if (facts.openSubtasks) return { next: "subtasks" };
   return { next: "check", attemptId: attempt.id };

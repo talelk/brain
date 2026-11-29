@@ -91,7 +91,7 @@ export function registerTriggers(governor: Governor): void {
         const kept = row.get(`${workspace.id}/${play}`);
         // A schedule remembers its last task; a webhook's last start is the latest goal a trigger made of that Play.
         const last = kind === "schedule" ? (kept?.last_task_id ? taskOf(kept.last_task_id) : undefined)
-          : (gov.db.prepare("SELECT id, state, created_at_ms AS at FROM tasks WHERE workspace_id=? AND parent_id IS NULL AND created_by=? ORDER BY created_at_ms DESC, rowid DESC LIMIT 1").get(workspace.id, `trigger:${play}`) as { id: string; state: TaskState; at: number } | undefined);
+          : (gov.db.prepare("SELECT id, state, created_at_ms AS at FROM tasks INDEXED BY tasks_created_by WHERE workspace_id=? AND parent_id IS NULL AND created_by=? ORDER BY created_at_ms DESC, rowid DESC LIMIT 1").get(workspace.id, `trigger:${play}`) as { id: string; state: TaskState; at: number } | undefined);
         schedules.push({
           workspaceId: workspace.id, workspaceSlug: workspace.slug, workspaceName: workspace.name, timezone: manifest.timezone, role: workspace.role,
           play, title: spec.title, translations: spec.translations, source: spec.source, kind, spec: trigger.schedule ?? trigger.webhook ?? "", paused: trigger.paused === true,

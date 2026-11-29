@@ -63,6 +63,8 @@ describe("after the work", () => {
     expect(afterWork(step, facts([{ id: "a1", state: "succeeded" }], { openSubtasks: true }))).toEqual({ next: "subtasks" });
     expect(afterWork(step, facts([{ id: "a1", state: "held" }], { pendingApproval: "ap_1" }))).toEqual({ next: "needs", need: { kind: "approval", approvalId: "ap_1" } });
     expect(afterWork(step, facts([{ id: "a1", state: "held" }], { acting: true }))).toEqual({ next: "wait" });
+    expect(afterWork(step, facts([{ id: "a1", state: "held" }], { question: "Which region?" }))).toEqual({ next: "needs", need: { kind: "answer", question: "Which region?" } });
+    expect(afterWork(step, facts([{ id: "a1", state: "held" }], { openSubtasks: true }))).toEqual({ next: "subtasks" });
     expect(afterWork(step, facts([{ id: "a1", state: "held" }]))).toEqual({ next: "again" });
   });
   it("a failed attempt fails the task", () => expect(afterWork(step, facts([{ id: "a1", state: "failed", detail: "out of turns" }]))).toEqual({ next: "failed", detail: "out of turns" }));
@@ -73,7 +75,10 @@ describe("after the work", () => {
     expect(afterWork(debate, facts([{ id: "a1", state: "succeeded" }, { id: "a2", state: "active" }]))).toEqual({ next: "wait" });
     expect(afterWork(debate, facts([{ id: "a1", state: "succeeded" }, { id: "a2", state: "failed" }]))).toEqual({ next: "judge", by: "judge", attemptIds: ["a1"] });
     expect(afterWork({ ...debate, judge: "person" }, facts([{ id: "a1", state: "succeeded" }, { id: "a2", state: "succeeded" }]))).toEqual({ next: "needs", need: { kind: "judge", attemptIds: ["a1", "a2"] } });
-    expect(afterWork(debate, facts([{ id: "a1", state: "failed" }, { id: "a2", state: "held" }]))).toMatchObject({ next: "failed" });
+    expect(afterWork(debate, facts([{ id: "a1", state: "failed" }, { id: "a2", state: "stopped" }]))).toMatchObject({ next: "failed" });
+    // A candidate that ended held has more to do: it waits for what holds it, then goes on.
+    expect(afterWork(debate, facts([{ id: "a1", state: "failed" }, { id: "a2", state: "held" }], { pendingApproval: "ap_1" }))).toEqual({ next: "needs", need: { kind: "approval", approvalId: "ap_1" } });
+    expect(afterWork(debate, facts([{ id: "a1", state: "succeeded" }, { id: "a2", state: "held" }]))).toEqual({ next: "again" });
   });
   it("the checker is the step's reviewer, else the checker agent, and never the agent that produced the result", () => {
     const agents = new Set(["writer", "critic", "checker"]);

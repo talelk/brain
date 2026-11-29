@@ -160,7 +160,7 @@ describe("what the next run is offered to go on from", () => {
     await send(first, { kind: "tool.call", callId: "call-2", tool: "deploy.restart", effect: "privileged", input: { container: "db" }, engineCallId: "tc-2" }, { kind: "tool.call", callId: "call-3", tool: "task.note", effect: "read", input: { text: "unfinished" }, engineCallId: "tc-3" });
     await send(first, { kind: "usage", inputTokens: 500, outputTokens: 40, cachedInputTokens: 60, microUsd: 900 });
     lose();
-    expect(payload(first.attemptId)["lost"]).toEqual({ tokens: 600, microUsd: 900 });
+    expect(payload(first.attemptId)["lost"]).toMatchObject({ tokens: 600, microUsd: 900 });
     const second = await claim();
     const resume = second.resume;
     expect(resume).toMatchObject({ from: first.attemptId, seq: 1, engine: "fixture", session: saved.session, outputs: saved.outputs, usage: USED });
@@ -179,7 +179,7 @@ describe("what the next run is offered to go on from", () => {
     // A second lost run counts from the save point it went on from.
     await send(second, { kind: "usage", inputTokens: 150, outputTokens: 30, cachedInputTokens: 0, microUsd: 10 });
     lose();
-    expect(payload(first.attemptId)["lost"]).toEqual({ tokens: 660, microUsd: 903 });
+    expect(payload(first.attemptId)["lost"]).toMatchObject({ tokens: 660, microUsd: 903 });
   });
 
   it("is, for a retry, the newest earlier work attempt of the same round, whose save point stays its own", async () => {

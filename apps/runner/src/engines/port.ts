@@ -61,12 +61,15 @@ export interface EngineResume {
 export interface EngineCapabilities {
   /** It reports its session file (the `session` event) and reopens one given as `resume`. */
   readonly nativeResume: boolean;
+  /** It ends a session at its next turn boundary when asked (`yield`). */
+  readonly yields: boolean;
 }
 
 /** What a session has used so far: totals, never deltas. `turns` counts the model's replies. */
 export interface EngineUsage { readonly inputTokens: number; readonly outputTokens: number; readonly cachedInputTokens: number; readonly microUsd: number; readonly turns: number }
 
-export type StopReason = "completed" | "cancelled" | "limit" | "timeout" | "error";
+/** `yielded`: it was asked to end at a turn boundary and did, with its work unfinished. */
+export type StopReason = "completed" | "yielded" | "cancelled" | "limit" | "timeout" | "error";
 
 export type EngineEvent =
   /** `assistant` text is the answer; `diagnostic` is narration between tool calls and notes of the adapter. */
@@ -95,6 +98,11 @@ export interface EngineAdapter {
   events(signal: AbortSignal): AsyncIterable<EngineEvent>;
   /** The text the model is shown for the tool request `callId`. */
   toolResult(callId: string, text: string): Promise<void>;
+  /**
+   * Asks the session to end before the model is next called, with the stopped reason `yielded`. One that is writing its answer finishes it.
+   * Nothing for an engine without `yields`.
+   */
+  yield(): Promise<void>;
   cancel(): Promise<void>;
   dispose(): Promise<void>;
 }

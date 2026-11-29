@@ -20,6 +20,9 @@ import { ConfirmButton, Details, Failure, Icon, Keyed, Loading, needText, NeedsM
 import { LimitNotice, QueuedNotice } from "../components/Limits";
 import { UnknownCalls } from "../components/UnknownCalls";
 import { SavedProgress } from "../components/SavedProgress";
+import { Checkpoint } from "../components/Checkpoint";
+import { GoalLimits } from "../components/GoalLimits";
+import { Waiting } from "../components/Waiting";
 import { Head } from "../components/Shell";
 import { said } from "../lib/said";
 
@@ -53,9 +56,6 @@ function Needs(props: { task: Task; need: TaskNeed; onSelect: (id: string) => vo
   const send = useAction(async () => { await command("task.answer", { workspaceId: place.id(), taskId: props.task.id, answer: answer() }); setAnswer(""); });
   const keep = useAction((attemptId: string) => command("task.check", { workspaceId: place.id(), taskId: props.task.id, pass: true, keep: attemptId }));
   const retry = useAction(() => command("task.retry", { workspaceId: place.id(), taskId: props.need.kind === "failed-subtask" ? props.need.taskId : props.task.id }));
-  const [goal, setGoal] = createSignal("");
-  const proceed = useAction((changed: boolean) => command("task.checkpoint", { workspaceId: place.id(), taskId: props.task.id, ...(changed ? { goal: goal() } : {}) }));
-  const stopGoal = useAction(() => command("task.stop", { workspaceId: place.id(), taskId: props.task.rootId }));
   const approval = () => props.task.approvals.find((entry) => props.need.kind === "approval" && entry.id === props.need.approvalId);
   const candidates = (): Attempt[] => (props.need.kind === "judge" ? props.task.attempts.filter((attempt) => (props.need as { attemptIds: readonly string[] }).attemptIds.includes(attempt.id)) : []);
   return (
@@ -106,19 +106,7 @@ function Needs(props: { task: Task; need: TaskNeed; onSelect: (id: string) => vo
               </For>
             </ul>
           </Match>
-          <Match when={props.need.kind === "checkpoint" && props.need}>
-            {(point) => (<>
-              <p class="mb-2 t-text text-ink-2">{t("need.checkpoint.text", { until: dateTime(point().until) })}</p>
-              <p class="mb-3 t-text text-ink" dir="auto">{point().summary}</p>
-              <Textarea size="md" aria-label={t("need.checkpoint.goal")} placeholder={t("need.checkpoint.goal")} rows={3} value={goal()} onInput={(event) => setGoal(event.currentTarget.value)} />
-              <Failure error={proceed.error() ?? stopGoal.error()} class="mt-3" />
-              <div class="mt-3 flex flex-wrap gap-2">
-                <Button variant="solid" theme="blue" size="md" loading={proceed.busy()} onClick={() => void proceed.run(false)}>{t("need.checkpoint.continue")}</Button>
-                <Button variant="outline" size="md" loading={proceed.busy()} disabled={goal().trim() === ""} onClick={() => void proceed.run(true)}>{t("need.checkpoint.change")}</Button>
-                <Button variant="outline" size="md" loading={stopGoal.busy()} onClick={() => void stopGoal.run()}>{t("need.checkpoint.stop")}</Button>
-              </div>
-            </>)}
-          </Match>
+          <Match when={props.need.kind === "checkpoint" && props.need}>{(point) => <Checkpoint task={props.task} need={point()} />}</Match>
           <Match when={props.need.kind === "failed-subtask" && props.need}>
             {(failed) => (<>
               <p class="mb-3 t-text text-ink-2">{t("need.failed-subtask.text")}</p>
@@ -191,6 +179,7 @@ function Detail(props: { task: Task; isGoal: boolean; onSelect: (id: string) => 
         </Show>
       </DetailHeader>
       <Failure error={stop.error() ?? retry.error()} class="mb-4" />
+      <Waiting task={task()} />
       <Show when={needKey(task())} keyed><Needs task={task()} need={task().needs as TaskNeed} onSelect={props.onSelect} onOrder={props.onOrder} /></Show>
       <Show when={task().supersededBy}>
         {(newer) => (
@@ -213,6 +202,7 @@ function Detail(props: { task: Task; isGoal: boolean; onSelect: (id: string) => 
       <Show when={unstarted() && place.can("member")}>
         <Part title={t("plan.edit.title")}><Details summary={t("plan.edit.open")}><PlanEditor root={task()} /></Details></Part>
       </Show>
+      <Show when={props.isGoal}><GoalLimits task={task()} /></Show>
       <UnknownCalls task={task()} />
       <SavedProgress task={task()} />
       <QueuedNotice task={task()} />
@@ -265,7 +255,7 @@ function Detail(props: { task: Task; isGoal: boolean; onSelect: (id: string) => 
                         <td class="whitespace-nowrap py-1.5 pe-3 font-medium text-ink">{t("task.run", { n: index() + 1 })}</td>
                         <td class="whitespace-nowrap py-1.5 pe-3 text-ink-2">{t(`attempt.kind.${attempt.kind}`)}, {attempt.agent}</td>
                         <td class="whitespace-nowrap py-1.5 pe-3 text-ink-3">{[attempt.engine, attempt.model].filter(Boolean).join(", ")}</td>
-                        <td class="whitespace-nowrap py-1.5 pe-3 text-ink-3">{t(`attempt.state.${attempt.state}`)}<Show when={attempt.startedAt && attempt.finishedAt}> ({duration((attempt.finishedAt ?? 0) - (attempt.startedAt ?? 0))})</Show></td>
+                        <td class="whitespace-nowrap py-1.5 pe-3 text-ink-3">{attempt.yield ? t(`yield.${attempt.yield}`) : t(`attempt.state.${attempt.state}`)}<Show when={attempt.startedAt && attempt.finishedAt}> ({duration((attempt.finishedAt ?? 0) - (attempt.startedAt ?? 0))})</Show></td>
                         <td class="whitespace-nowrap py-1.5 pe-3 text-ink-3">{tokens(attempt.usage)}</td>
                         <td class="whitespace-nowrap py-1.5 text-end tabular-nums text-ink">{attempt.priced ? money(attempt.usage.microUsd) : t("cost.unpriced")}</td>
                       </tr>

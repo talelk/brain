@@ -5,10 +5,10 @@ import type { Governor } from "../app";
 import type { Gov } from "../dispatch";
 import { markChanged } from "../events";
 import { errorFields, log } from "../log";
-import { taskOf } from "../tasks/store";
+import { payloadOf, taskOf } from "../tasks/store";
 import { readSecret } from "../trust/secrets";
 import { modelsOf } from "../workspace/platform";
-import { capOf, meterUsage, microUsd, spentBesides } from "../trust/usage";
+import { capOf, meterUsage, spentBesides } from "../trust/usage";
 import { activeManifest, manifestOf } from "../workspace/store";
 import { attemptOfModelToken } from "./routes";
 
@@ -54,15 +54,16 @@ async function forward(gov: Gov, c: Context, provider: Provider, fromCommand = f
   const cap = capOf(activeManifest(gov, attempt.workspace_id));
   if (cap > 0 && spentBesides(gov, attempt.workspace_id, attempt.id) >= cap) return refusal(403, "The workspace's daily spend cap is used up; this call was not sent");
   const agent = manifest.agents[attempt.agent];
-  const limit = microUsd(agent?.limits.spend_usd ?? 0);
+  // What the attempt may use, fixed at its claim: what is left of its agent's limits, and its share of its goal's. An engine may count
+  // nothing, an unpriced model makes no spend, and the calls of an agent's commands are in no engine's count: here both hold, call by call.
+  const { tokens = 0, microUsd: limit = 0 } = payloadOf(attempt).allowance ?? {};
   const metered = gov.db.prepare("SELECT metered_micro_usd AS micro, input_tokens + output_tokens AS tokens FROM usage WHERE attempt_id=?").get(attempt.id) as { micro: number; tokens: number } | undefined;
-  // The calls of an agent's commands are in no engine's count, and an unpriced model makes no spend: here the token limit holds for them.
-  if (agent?.model_in_commands && (metered?.tokens ?? 0) >= agent.limits.tokens) return refusal(403, "This attempt has used up its agent's token limit; this call was not sent");
-  const used = metered?.micro ?? 0;
-  if (limit > 0 && used >= limit) return refusal(403, "This attempt has used up its agent's spend limit; this call was not sent");
+  const used = { tokens: metered?.tokens ?? 0, micro: metered?.micro ?? 0 };
+  if (tokens > 0 && used.tokens >= tokens) return refusal(403, "This attempt has used up the tokens it may use (its agent's limit, or its share of its goal's); this call was not sent");
+  if (limit > 0 && used.micro >= limit) return refusal(403, "This attempt has used up the money it may spend (its agent's limit, or its share of its goal's); this call was not sent");
   // Commands stop earlier, so what is left is the agent's own, to write its answer: an attempt whose commands used everything would end with none.
-  if (fromCommand && agent?.model_in_commands && ((metered?.tokens ?? 0) >= agent.limits.tokens * WRAP_UP_SHARE || used >= limit * WRAP_UP_SHARE)) {
-    return refusal(403, `The commands of this attempt have used their ${WRAP_UP_SHARE * 100}% of its agent's token or spend limit; this call was not sent. The rest is left for the agent to write its answer`);
+  if (fromCommand && agent?.model_in_commands && ((tokens > 0 && used.tokens >= tokens * WRAP_UP_SHARE) || (limit > 0 && used.micro >= limit * WRAP_UP_SHARE))) {
+    return refusal(403, `The commands of this attempt have used their ${WRAP_UP_SHARE * 100}% of the tokens or money it may use; this call was not sent. The rest is left for the agent to write its answer`);
   }
   const preferred = agent?.model;
   const { models: available, from } = modelsOf(gov, attempt.workspace_id, manifest);

@@ -1,0 +1,70 @@
+import { createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
+import { A } from "@solidjs/router";
+import { Button, Textarea, TextInput } from "@talelk/newui-atoms";
+import type { GoalLimitName, Task, TaskNeed } from "@brain/contracts";
+import { command, useAction } from "../data/api";
+import { usePlace } from "../data/session";
+import { t } from "../i18n";
+import { amount } from "../lib/amounts";
+import { dateTime } from "../lib/format";
+import { limitPlace } from "../lib/queue";
+import { Failure } from "./bits";
+
+type Point = Extract<TaskNeed, { kind: "checkpoint" }>;
+/** What a raise adds to each limit of a goal, in the units a person types. */
+const RAISES: Record<GoalLimitName, { readonly field: "spendUsd" | "tokens" | "activeMinutes" | "elapsedHours"; readonly step: string }> = {
+  "goal.spend_usd": { field: "spendUsd", step: "any" }, "goal.tokens": { field: "tokens", step: "1" }, "goal.active_time": { field: "activeMinutes", step: "1" }, "goal.elapsed_time": { field: "elapsedHours", step: "1" },
+};
+
+/** A goal that paused for a person: at its schedule, at a used-up limit, or because its work stopped moving. */
+export function Checkpoint(props: { task: Task; need: Point }): JSX.Element {
+  const place = usePlace();
+  const [goal, setGoal] = createSignal("");
+  const [raises, setRaises] = createSignal<Readonly<Record<string, string>>>({});
+  /** The limits that can be added to, the used-up one first; none for a cap on sub-tasks, which is raised in brain.toml. */
+  const limits = (): GoalLimitName[] => {
+    const used = props.need.reason === "budget" ? props.need.limit : undefined;
+    if (!used || !(used in RAISES)) return [];
+    return [used as GoalLimitName, ...(props.task.budget?.limits ?? []).map((limit) => limit.name).filter((name) => name !== used)];
+  };
+  const capped = (): boolean => props.need.reason === "budget" && limits().length === 0;
+  const raise = (): Record<string, number> => Object.fromEntries(limits().flatMap((name) => { const value = Number(raises()[name] ?? ""); return value > 0 ? [[RAISES[name].field, value]] : []; }));
+  const proceed = useAction((changed: boolean) => command("task.checkpoint", { workspaceId: place.id(), taskId: props.task.id, ...(changed ? { goal: goal() } : {}), ...(Object.keys(raise()).length > 0 ? { raise: raise() } : {}) }));
+  const stop = useAction(() => command("task.stop", { workspaceId: place.id(), taskId: props.task.rootId }));
+  const admin = (): boolean => place.can("admin");
+  /** The used-up limit must be added to before the goal can go on. */
+  const short = (): boolean => limits().length > 0 && !(Number(raises()[limits()[0] as string] ?? "") > 0);
+  return (
+    <form class="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); void proceed.run(goal().trim() !== ""); }}>
+      <Switch>
+        <Match when={props.need.reason === "scheduled"}><p class="t-text text-ink-2">{t("need.checkpoint.text", { until: dateTime(props.need.until ?? 0) })}</p></Match>
+        <Match when={props.need.reason === "stalled"}><p class="t-text text-ink-2">{t("need.checkpoint.stalled.text")}</p></Match>
+        <Match when={capped()}><p class="t-text text-ink-2">{t("need.checkpoint.caps.text")} <A class="link" href={limitPlace(place.summary().slug, props.need.limit ?? "", undefined)}>{t("need.checkpoint.caps.open")}</A></p></Match>
+        <Match when={props.need.reason === "budget"}>
+          <p class="t-text text-ink-2">{t("need.checkpoint.budget.text", { limit: t(`goal.limit.${limits()[0] as GoalLimitName}`), used: amount(props.need.limit ?? "", props.need.used ?? 0), value: amount(props.need.limit ?? "", props.need.value ?? 0) })}</p>
+        </Match>
+      </Switch>
+      <Show when={props.need.reason !== "budget" || capped()}><p class="t-text text-ink" dir="auto">{props.need.summary}</p></Show>
+      <Show when={limits().length > 0}>
+        <fieldset class="rounded-xl bg-paper px-4 py-3">
+          <legend class="sr-only">{t("need.checkpoint.raise.title")}</legend>
+          <p class="mb-2 t-small font-semibold text-ink-2" aria-hidden="true">{t("need.checkpoint.raise.title")}</p>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <For each={limits()}>
+              {(name) => (
+                <TextInput size="md" type="number" min={0} step={RAISES[name].step} label={t(`need.checkpoint.raise.${RAISES[name].field}`)} disabled={name === "goal.spend_usd" && !admin()}
+                  description={name === "goal.spend_usd" && !admin() ? t("need.checkpoint.raise.admin") : undefined} value={raises()[name] ?? ""} onInput={(event) => { const value = event.currentTarget.value; setRaises((all) => ({ ...all, [name]: value })); }} />
+              )}
+            </For>
+          </div>
+        </fieldset>
+      </Show>
+      <Textarea size="md" aria-label={t("need.checkpoint.goal")} placeholder={t("need.checkpoint.goal")} rows={3} value={goal()} onInput={(event) => setGoal(event.currentTarget.value)} />
+      <Failure error={proceed.error() ?? stop.error()} />
+      <div class="flex flex-wrap gap-2">
+        <Button type="submit" variant="solid" theme="blue" size="md" loading={proceed.busy()} disabled={short()}>{t(limits().length > 0 ? "need.checkpoint.raise.go" : goal().trim() !== "" ? "need.checkpoint.change" : "need.checkpoint.continue")}</Button>
+        <Button variant="outline" size="md" loading={stop.busy()} onClick={() => void stop.run()}>{t("need.checkpoint.stop")}</Button>
+      </div>
+    </form>
+  );
+}

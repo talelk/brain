@@ -1,13 +1,17 @@
-import { CHECKPOINT } from "@brain/contracts";
+import { CHECKPOINT, GOAL_LIMITS, type TaskNeed } from "@brain/contracts";
 import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { COST } from "../trust/usage";
 import { manifestOf } from "../workspace/store";
-import { needOf, setState, taskOf, type TaskRow } from "./store";
+import { amount, budgetNeed, budgetRootOf, exhausted, GOAL_SCOPE, goalOf, type Goal, type Hit } from "./budget";
+import { ACTIVE_ATTEMPT, needOf, setState, taskOf, type AttemptRow, type TaskRow } from "./store";
 
-/** A goal pauses for a person as its Play or `[limits]` says (docs/model.md, "Checkpoints"). */
+/** A goal pauses for a person (docs/model.md, "Checkpoints"): as its Play or `[limits]` says, and when one of its limits is used up. */
 const HOUR_MS = 3_600_000;
 const WAITING = "state='needs_you' AND json_extract(needs_json, '$.kind')='checkpoint'";
+/** A checkpoint a used-up limit of the goal opened. One that a cap on sub-tasks opened holds only the task that met it. */
+const SPENT = `json_extract(needs_json, '$.reason')='budget' AND json_extract(needs_json, '$.limit') IN (${GOAL_LIMITS.map((name) => `'${name}'`).join(",")})`;
+const spentNeed = (need: TaskNeed | null): boolean => need?.kind === "checkpoint" && need.reason === "budget" && (GOAL_LIMITS as readonly string[]).includes(need.limit ?? "");
 
 /** How the goal is set to pause: hours or work attempts; null when it is not. */
 function settingOf(gov: Gov, root: TaskRow): { hours: number | null; rounds: number | null; timeoutHours: number } | null {
@@ -19,43 +23,63 @@ function settingOf(gov: Gov, root: TaskRow): { hours: number | null; rounds: num
   return { hours: found[2] === "h" ? n : null, rounds: found[2] === "h" ? null : n, timeoutHours: Number.parseInt(manifest.limits.checkpoint_timeout, 10) };
 }
 
-/** The work attempts the goal has made in all. */
+/** The work attempts the goal has made in all: each slice of a long task is one. */
 const attemptsOf = (gov: Gov, root: TaskRow): number =>
   (gov.db.prepare("SELECT COUNT(*) AS n FROM attempts a JOIN tasks t ON t.id=a.task_id WHERE t.root_id=? AND a.kind='work'").get(root.id) as { n: number }).n;
 
 /** When the goal last continued from a checkpoint (or started), and how many work attempts it had made then. */
-function sinceOf(gov: Gov, root: TaskRow): { at: number; attempts: number } {
+export function sinceOf(gov: Gov, root: TaskRow): { at: number; attempts: number } {
   const last = gov.db.prepare("SELECT created_at_ms AS at, payload_json AS payload FROM events WHERE subject=? AND type='task.checkpointed' ORDER BY seq DESC LIMIT 1").get(`task:${root.id}`) as { at: number; payload: string } | undefined;
   return last ? { at: last.at, attempts: (JSON.parse(last.payload) as { attempts: number }).attempts } : { at: root.created_at_ms, attempts: 0 };
 }
 
 /**
- * Called before a ready task is started. True when it must not start: its goal has a checkpoint open, or is due one, in which case this task
- * becomes the one that needs a person (the others of the goal wait, ready, until it is answered).
+ * Called before a ready task is started. True when it must not start: its goal has a checkpoint of its schedule or of a used-up limit open, or
+ * is due one, in which case this task becomes the one that needs a person (the others of the goal wait, ready, until it is answered).
  */
 export function holdForCheckpoint(gov: Gov, task: TaskRow): boolean {
   const root = taskOf(gov.db, task.root_id);
+  if (gov.db.prepare(`SELECT 1 FROM tasks WHERE root_id=? AND ${WAITING} AND (json_extract(needs_json, '$.reason')='scheduled' OR ${SPENT})`).get(root.id)) return true;
   const setting = settingOf(gov, root);
   if (!setting) return false;
-  if (gov.db.prepare(`SELECT 1 FROM tasks WHERE root_id=? AND ${WAITING}`).get(root.id)) return true;
   const now = gov.clock.nowMs();
   const since = sinceOf(gov, root);
   const attempts = attemptsOf(gov, root) - since.attempts;
   const hours = (now - since.at) / HOUR_MS;
   if (!((setting.hours !== null && hours >= setting.hours) || (setting.rounds !== null && attempts >= setting.rounds))) return false;
-  const spent = (gov.db.prepare(`SELECT COALESCE(SUM(${COST}), 0) AS n FROM usage u JOIN tasks t ON t.id=u.task_id WHERE t.root_id=?`).get(root.id) as { n: number }).n;
-  const note = gov.db.prepare("SELECT text FROM notes WHERE root_id=? ORDER BY id DESC LIMIT 1").get(root.id) as { text: string } | undefined;
-  const summary = `Since ${new Date(since.at).toISOString().slice(0, 16).replace("T", " ")} UTC: ${attempts} work attempt${attempts === 1 ? "" : "s"}, ${hours.toFixed(1)} hours, $${(spent / 1_000_000).toFixed(2)} spent on the goal in all.${note ? ` Latest note: ${note.text.slice(0, 400)}` : ""}`;
-  setState(gov, task, "needs_you", { need: { kind: "checkpoint", summary, until: now + setting.timeoutHours * HOUR_MS } });
+  const summary = `Since ${new Date(since.at).toISOString().slice(0, 16).replace("T", " ")} UTC: ${attempts} work attempt${attempts === 1 ? "" : "s"}, ${hours.toFixed(1)} hours, $${(spentOn(gov, root) / 1_000_000).toFixed(2)} spent on the goal in all.${latestNote(gov, root)}`;
+  setState(gov, task, "needs_you", { need: { kind: "checkpoint", reason: "scheduled", summary, until: now + setting.timeoutHours * HOUR_MS } });
   return true;
 }
 
-/** A person answers a checkpoint: the clock restarts, and a changed goal is written as a note every attempt of the goal reads. */
-export function continueCheckpoint(gov: Gov, root: TaskRow, by: string, goal: string | undefined): void {
+const spentOn = (gov: Gov, root: TaskRow): number => (gov.db.prepare(`SELECT COALESCE(SUM(${COST}), 0) AS n FROM usage u JOIN tasks t ON t.id=u.task_id WHERE t.root_id=?`).get(root.id) as { n: number }).n;
+export const latestNote = (gov: Gov, root: TaskRow): string => {
+  const note = gov.db.prepare("SELECT text FROM notes WHERE root_id=? ORDER BY id DESC LIMIT 1").get(root.id) as { text: string } | undefined;
+  return note ? ` Latest note: ${note.text.slice(0, 400)}` : "";
+};
+
+/** A task goes on from its checkpoint: running while an attempt of it is queued or runs, waiting when its copies are still to be made, else ready. */
+function resume(gov: Gov, task: TaskRow): void {
+  if (gov.db.prepare(`SELECT 1 FROM attempts WHERE task_id=? AND state IN ${ACTIVE_ATTEMPT} AND kind != 'act'`).get(task.id)) setState(gov, task, "running");
+  else if (task.for_each !== null && !gov.db.prepare("SELECT 1 FROM tasks WHERE parent_id=? LIMIT 1").get(task.id)) setState(gov, task, "waiting");
+  else setState(gov, task, "ready");
+}
+
+/** The tasks of a goal's scope that wait at a checkpoint its used-up limit opened. */
+const spentIn = (gov: Gov, rootId: string): TaskRow[] =>
+  gov.db.prepare(`${GOAL_SCOPE} SELECT t.* FROM goals JOIN tasks t ON t.root_id = goals.id WHERE ${SPENT.replaceAll("needs_json", "t.needs_json")} AND t.state='needs_you'`).all(rootId) as TaskRow[];
+
+/**
+ * A person answers a checkpoint: the clock restarts, and a changed goal is written as a note every attempt of the goal reads. One a limit
+ * opened is answered for every task of the goals that count against it.
+ */
+export function continueCheckpoint(gov: Gov, task: TaskRow, by: string, goal: string | undefined): void {
   const { db } = gov;
+  const root = taskOf(db, task.root_id);
   if (goal !== undefined) db.prepare("INSERT INTO notes(workspace_id, root_id, author, attempt_id, text, created_at_ms) VALUES (?,?,?,?,?,?)").run(root.workspace_id, root.id, by, null, `Checkpoint: the goal is now: ${goal}`, gov.clock.nowMs());
   append(db, { type: "task.checkpointed", workspaceId: root.workspace_id, subject: `task:${root.id}`, payload: { changed: goal !== undefined, title: root.title, attempts: attemptsOf(gov, root) }, actor: SYSTEM });
-  for (const task of db.prepare(`SELECT * FROM tasks WHERE root_id=? AND ${WAITING}`).all(root.id) as TaskRow[]) setState(gov, task, "ready");
+  const waiting = spentNeed(needOf(task)) ? spentIn(gov, budgetRootOf(db, task).id) : db.prepare(`SELECT * FROM tasks WHERE root_id=? AND ${WAITING}`).all(root.id) as TaskRow[];
+  for (const held of waiting) resume(gov, held);
 }
 
 /** Stops every goal of the workspace whose checkpoint nobody answered in time, saying why. Returns how many. */
@@ -64,7 +88,7 @@ export function expireCheckpoints(gov: Gov, workspaceId: string, stop: (root: Ta
   let n = 0;
   for (const task of gov.db.prepare(`SELECT * FROM tasks WHERE workspace_id=? AND ${WAITING}`).all(workspaceId) as TaskRow[]) {
     const need = needOf(task);
-    if (need?.kind !== "checkpoint" || need.until > now) continue;
+    if (need?.kind !== "checkpoint" || need.until === null || need.until > now) continue;
     const root = taskOf(gov.db, task.root_id);
     if (root.state === "stopped") continue;
     const reason = `Stopped: nobody answered the checkpoint within ${manifestOf(gov, root.snapshot_digest).limits.checkpoint_timeout}.`;
@@ -75,4 +99,57 @@ export function expireCheckpoints(gov: Gov, workspaceId: string, stop: (root: Ta
     n += 1;
   }
   return n;
+}
+
+/** The words of a checkpoint a used-up limit opens. */
+export const spentSummary = (gov: Gov, goal: Goal, hit: Hit): string =>
+  `The goal has used ${amount(hit.name, hit.used)} of the ${amount(hit.name, hit.value)} it may use (${hit.name.slice("goal.".length).replace("_", " ")}). Nothing more of it starts until that limit is raised.${latestNote(gov, goal.root)}`;
+
+interface Open { readonly goal: Goal; readonly queued: AttemptRow[]; readonly running: AttemptRow[] }
+
+/**
+ * Holds the goals of a workspace that have used up a limit (docs/model.md, "The limits of a goal"), and lets go those that have not any more.
+ * When a limit of time is passed, `cut` ends what still runs. One task of a goal that has work waiting needs a person; each goal with a limit
+ * is read once. True when something changed.
+ */
+export function holdBudgets(gov: Gov, workspaceId: string, cut: (attempt: AttemptRow, hit: Hit) => void): boolean {
+  const { db } = gov;
+  const now = gov.clock.nowMs();
+  const attempts = db.prepare("SELECT * FROM attempts WHERE workspace_id=? AND state IN ('queued','offered','running') AND kind != 'act' ORDER BY created_at_ms, rowid").all(workspaceId) as AttemptRow[];
+  const held = db.prepare(`SELECT * FROM tasks WHERE workspace_id=? AND state='needs_you' AND ${SPENT}`).all(workspaceId) as TaskRow[];
+  const known = new Map<string, Goal | null>();
+  const open = new Map<string, Open>();
+  for (const attempt of attempts) {
+    const goal = goalOf(gov, taskOf(db, attempt.task_id), now, known);
+    if (!goal) continue;
+    const entry = open.get(goal.root.id) ?? { goal, queued: [], running: [] };
+    open.set(goal.root.id, entry);
+    (attempt.state === "queued" ? entry.queued : entry.running).push(attempt);
+  }
+  let changed = false;
+  for (const task of held) {
+    const goal = goalOf(gov, task, now, known);
+    if (goal && exhausted(goal, goal.used)) continue;
+    // The limit was raised, or taken away: what it held goes on by itself.
+    resume(gov, taskOf(db, task.id));
+    changed = true;
+  }
+  for (const { goal, queued, running } of open.values()) {
+    const hit = exhausted(goal, goal.used);
+    if (!hit) continue;
+    const cutShort: AttemptRow[] = [];
+    // A limit of time is passed while attempts run: they are ended. Money and tokens are held at the model gateway, call by call.
+    if ((hit.kind === "activeMs" || hit.kind === "elapsedMs") && goal.used[hit.kind] >= goal.limits[hit.kind]) {
+      for (const attempt of running) { cut(attempt, hit); cutShort.push(attempt); changed = true; }
+    }
+    if (spentIn(gov, goal.root.id).length > 0) continue;
+    for (const attempt of [...queued, ...cutShort]) {
+      const task = taskOf(db, attempt.task_id);
+      if (task.state !== "running" && task.state !== "ready") continue;
+      setState(gov, task, "needs_you", { need: budgetNeed(hit, spentSummary(gov, goal, hit)) });
+      changed = true;
+      break;
+    }
+  }
+  return changed;
 }

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { isCron } from "./cron";
 import { EFFECTS } from "./effects";
 import { BUNDLED_ENGINES, MODEL_PROVIDERS } from "./engines";
-import { LIMIT_DEFAULTS } from "./limits";
+import { DURATION, LIMIT_DEFAULTS } from "./limits";
 import type { Digest, JsonValue } from "./protocol";
 import { isSlug, SLUG } from "./slug";
 import type { ConceptFacts } from "./okf";
@@ -110,6 +110,9 @@ export function fieldSchema(fields: Readonly<Record<string, InputSpec>>, kind: "
 export const CHECKPOINT = /^([1-9]\d{0,3})(h| rounds)$/u;
 const checkpoint = z.string().regex(CHECKPOINT, 'must be hours such as "6h" or work attempts such as "5 rounds"');
 
+const duration = z.string().regex(DURATION, 'must be minutes, hours or days such as "90m", "4h" or "7d", or "0" for no limit');
+const goalLimits = { goal_spend_usd: z.number().min(0), goal_tokens: z.int().min(0), goal_active_time: duration, goal_elapsed_time: duration };
+
 export const BrainFile = z.strictObject({
   name: z.string().min(1).max(100),
   description: z.string().max(2000).default(""),
@@ -132,6 +135,14 @@ export const BrainFile = z.strictObject({
     /** A goal with no Play pauses for a person this often; an unanswered checkpoint stops it after `checkpoint_timeout` (docs/model.md, "Checkpoints"). */
     checkpoint: checkpoint.optional(),
     checkpoint_timeout: z.string().regex(/^([1-9]\d{0,3})h$/u, 'must be hours such as "24h"').default("24h"),
+    /** What a whole goal may use, its planning, retries, sub-tasks, checks and healing together (docs/model.md, "The limits of a goal"). 0 is no limit. */
+    goal_spend_usd: goalLimits.goal_spend_usd.default(LIMIT_DEFAULTS.goal_spend_usd),
+    goal_tokens: goalLimits.goal_tokens.default(LIMIT_DEFAULTS.goal_tokens),
+    goal_active_time: goalLimits.goal_active_time.default(LIMIT_DEFAULTS.goal_active_time),
+    goal_elapsed_time: goalLimits.goal_elapsed_time.default(LIMIT_DEFAULTS.goal_elapsed_time),
+    /** The sub-tasks a goal may have in all, and how deep they go under it. 0 is no limit. */
+    max_subtasks: z.int().min(0).max(1000).default(LIMIT_DEFAULTS.max_subtasks),
+    max_depth: z.int().min(0).max(20).default(LIMIT_DEFAULTS.max_depth),
   }).prefault({}),
   /** What happens when a task has failed all its attempts: a heal task analyses it. `per_day` is the heal tasks of a UTC day; 0 is no cap. */
   healing: z.strictObject({ mode: z.enum(["auto", "off"]).default("auto"), per_day: z.int().min(0).default(LIMIT_DEFAULTS.healing_per_day) }).prefault({}),
@@ -173,10 +184,13 @@ export type BrainFile = z.infer<typeof BrainFile>;
 
 /**
  * What a fix of a failed task never changes of the workspace (docs/model.md, "When a task fails"): who may do what, where its files, projects
- * and models are, and where its work runs. The names are those of the manifest; an admin changes them in Settings. `workspace.fix`'s
- * description names each.
+ * and models are, where its work runs, and what a goal may use (a Play's `[budget]` too). The names are those of the manifest, a dot naming a
+ * key of it; an admin changes them in Settings. `workspace.fix`'s description names each.
  */
-export const FIX_LOCKED = ["approvals", "github", "git", "teams", "webhook", "platform", "models", "projects", "visibility", "runner_domain"] as const satisfies readonly (keyof SnapshotManifest)[];
+export const FIX_LOCKED = [
+  "approvals", "github", "git", "teams", "webhook", "platform", "models", "projects", "visibility", "runner_domain",
+  "limits.goal_spend_usd", "limits.goal_tokens", "limits.goal_active_time", "limits.goal_elapsed_time", "limits.max_subtasks", "limits.max_depth",
+] as const satisfies ReadonlyArray<keyof SnapshotManifest | `limits.${keyof BrainFile["limits"] & string}`>;
 
 // --- agents/<name>/agent.toml ---
 
@@ -264,6 +278,8 @@ export type StepSpec = z.infer<typeof StepSpec>;
 export const PlayFile = z.strictObject({
   title: z.string().min(1).max(200),
   checkpoint: checkpoint.optional(),
+  /** What a goal started from this Play may use. Where `brain.toml` limits the same, the stricter of the two holds. */
+  budget: z.strictObject(goalLimits).partial().optional(),
   description: z.string().default(""),
   inputs,
   trigger: z.strictObject({

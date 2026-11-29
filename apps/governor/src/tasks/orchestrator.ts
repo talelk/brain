@@ -1,16 +1,18 @@
-import { ATTEMPT_COMPLETED_EVENT, BrainError, MAX_ATTEMPTS, type Actor, type AttemptFailure, type JsonValue, type TaskNeed } from "@brain/contracts";
+import { ATTEMPT_COMPLETED_EVENT, BrainError, MAX_ATTEMPTS, type Actor, type AttemptFailure, type JsonValue, type LimitHit, type TaskNeed } from "@brain/contracts";
 import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { expireApprovals } from "../trust/approvals";
 import { linkArtifact, putArtifact } from "../trust/artifacts";
 import { settleUsage } from "../trust/usage";
 import { manifestOf } from "../workspace/store";
-import { expireCheckpoints, holdForCheckpoint } from "./checkpoint";
+import { budgetNeed, capProblem, endedByGoal, type Hit } from "./budget";
+import { expireCheckpoints, holdBudgets, holdForCheckpoint } from "./checkpoint";
 import { closeHealed, healFailed } from "./heal";
+import { judgeSlice, roundSpent } from "./slices";
 import { closeSuperseded } from "./superseded";
 import { afterCheck, missingMemory, blockedReason, claimedFiles, unkeptClaim, afterPersonCheck, afterWork, checkerOf, doers, groupOutcome, promote, readJudgement, readPlan, readVerdict, passes, renderGoal, retryOf, SKIPPED, type WorkFacts, type WorkState } from "./decide";
 import {
-  ACTIVE_ATTEMPT, agentCapsOf, agentsOf, attemptOf, createPlanned, failureOf, insertTask, json, needOf, payloadOf, queueAttempt, scopeOf, setState, settingsOf, stepOf, taskOf, TERMINAL,
+  ACTIVE_ATTEMPT, agentCapsOf, agentsOf, attemptOf, carried, createPlanned, failureOf, insertTask, json, needOf, payloadOf, queueAttempt, scopeOf, setState, settingsOf, stepOf, taskOf, TERMINAL,
   type AttemptRow, type TaskRow,
 } from "./store";
 
@@ -57,6 +59,12 @@ function advanceWaiting(gov: Gov, task: TaskRow): boolean {
     // One copy per item, each waiting for what the step waits for, so it is given the same results and working-copy changes.
     const after = (db.prepare("SELECT waits_for FROM task_deps WHERE task_id=?").all(task.id) as Array<{ waits_for: string }>).map((row) => row.waits_for);
     if (!step) throw new Error(`task ${task.id} has for_each but no step`);
+    // More copies than the goal may have: a person decides, by raising the cap or stopping the goal.
+    const capped = capProblem(gov, task, next.items.length);
+    if (capped) {
+      setState(gov, task, "needs_you", { need: budgetNeed(capped, `"${task.title}" would make one task for each of ${next.items.length} items. ${capped.said}. Raise it in brain.toml and continue, or stop the goal.`) });
+      return true;
+    }
     for (const [index, value] of next.items.entries()) {
       const named = value !== null && typeof value === "object" && !Array.isArray(value) ? (value as { readonly [key: string]: JsonValue })["title"] : undefined;
       insertTask(gov, SYSTEM, {
@@ -90,10 +98,22 @@ function followSubtasks(gov: Gov, task: TaskRow): boolean {
 
 /** Queues the work of every ready task that has none queued. How many run at once, and in which order, is decided when a runner claims (tasks/queue.ts). */
 function startReady(gov: Gov, ready: readonly TaskRow[]): void {
+  const latest = gov.db.prepare("SELECT * FROM attempts WHERE task_id=? AND kind='work' AND round=? AND candidate IS ? ORDER BY rowid DESC LIMIT 1");
   for (const task of ready) {
     if (activeAttempts(gov, task.id) > 0 || holdForCheckpoint(gov, task)) continue;
     const settings = settingsOf(task);
-    for (const [index, agent] of doers(settings).entries()) queueAttempt(gov, { task, kind: "work", agent, candidate: settings.candidates === null ? null : index });
+    const doing = doers(settings).map((agent, index) => {
+      const candidate = settings.candidates === null ? null : index;
+      return { agent, candidate, last: latest.get(task.id, task.round, candidate) as AttemptRow | undefined };
+    });
+    // Of several candidates, those whose work waits to go on are queued alone: the others have come to their end.
+    const goingOn = settings.candidates !== null && doing.some((one) => one.last?.state === "held");
+    for (const { agent, candidate, last } of doing) {
+      if (goingOn && last?.state !== "held") continue;
+      // Work a stopping runner gave back is no new try: it keeps the count of the one it goes on from.
+      const tries = last?.state === "held" && payloadOf(last).yield?.reason === "drain" ? last.tries : 0;
+      queueAttempt(gov, { task, kind: "work", agent, candidate, tries });
+    }
   }
 }
 
@@ -117,6 +137,30 @@ export function settle(gov: Gov, workspaceId: string): void {
   rest(gov, workspaceId);
   const expired = expireCheckpoints(gov, workspaceId, (root) => void stopTask(gov, root, SYSTEM));
   if (closeSuperseded(gov, workspaceId, stopTask) + closeHealed(gov, workspaceId, stopTask) + expired > 0) rest(gov, workspaceId);
+  if (holdBudgets(gov, workspaceId, (attempt, hit) => cutByGoal(gov, attempt, hit))) rest(gov, workspaceId);
+}
+
+/**
+ * Queues the work of an attempt again, as no new try: its runner was stopping, or a limit of its goal ended it. The task's work goes through
+ * `startReady`, so that a checkpoint can hold it; anything else, and one of several candidates, is queued at once.
+ */
+function goOn(gov: Gov, task: TaskRow, attempt: AttemptRow): void {
+  if (attempt.kind === "work" && attempt.candidate === null) { if (task.state === "running") setState(gov, task, "ready"); return; }
+  queueAttempt(gov, { task, kind: attempt.kind, agent: attempt.agent, candidate: attempt.candidate, payload: carried(payloadOf(attempt)), tries: attempt.tries });
+}
+
+/** Ends an attempt that ran on past a limit of time of its goal, and queues its work to go on once the goal may use more. */
+function cutByGoal(gov: Gov, attempt: AttemptRow, hit: Hit): void {
+  const failure: AttemptFailure = { reason: "limit", detail: `The goal reached its limit of ${hit.name.slice("goal.".length).replace("_", " ")}`, infrastructure: false, limit: { name: hit.name, value: hit.value, used: hit.used } };
+  closeAttempt(gov, attempt, "stopped", failure);
+  goOn(gov, taskOf(gov.db, attempt.task_id), attempt);
+}
+
+/** Fails a task because a limit of its agent, or of its slices, is used up before its work came to an end; the limit is kept on the attempt. */
+function spend(gov: Gov, task: TaskRow, attempt: AttemptRow, limit: LimitHit, detail: string): void {
+  const failure: AttemptFailure = { reason: "limit", detail, infrastructure: false, limit };
+  gov.db.prepare("UPDATE attempts SET failure_json=? WHERE id=?").run(JSON.stringify(failure), attempt.id);
+  setState(gov, task, "failed", { result: detail });
 }
 
 // --- when an attempt ends ---
@@ -167,12 +211,19 @@ function check(gov: Gov, task: TaskRow, work: AttemptRow): void {
 }
 
 function afterWorkEnded(gov: Gov, task: TaskRow): void {
+  // A task held at a checkpoint goes on when a person answers it.
+  if (needOf(task)?.kind === "checkpoint") return;
   const { facts, latest } = workFacts(gov, task);
   const decision = afterWork(settingsOf(task), facts);
   if (decision.next === "wait") return;
   if (decision.next === "needs") needsPerson(gov, task, decision.need);
   else if (decision.next === "subtasks") setState(gov, task, "waiting");
-  else if (decision.next === "again") setState(gov, task, "ready");
+  else if (decision.next === "again") {
+    // Work that goes on has what is left of its agent's limits for the round; with nothing left it ends here.
+    const spent = latest.filter((attempt) => attempt.state === "held").map((attempt) => ({ attempt, limit: roundSpent(gov, task, attempt) })).find((one) => one.limit !== null);
+    if (spent) spend(gov, task, spent.attempt, spent.limit!, `The agent ${spent.attempt.agent} used all it may use in this round before its work was done.`);
+    else setState(gov, task, "ready");
+  }
   else if (decision.next === "failed") setState(gov, task, "failed", { result: decision.detail });
   else if (decision.next === "judge") queueAttempt(gov, { task: setState(gov, task, "running"), kind: "judge", agent: decision.by, payload: { review: decision.attemptIds } });
   else check(gov, task, latest.find((attempt) => attempt.id === decision.attemptId) as AttemptRow);
@@ -235,7 +286,10 @@ function afterJudgeEnded(gov: Gov, task: TaskRow, attempt: AttemptRow): void {
 function afterPlanEnded(gov: Gov, task: TaskRow, attempt: AttemptRow): void {
   if (attempt.state !== "succeeded") return void setState(gov, task, "failed", { result: `The plan could not be made: ${failureOf(attempt)?.detail ?? attempt.state}` });
   const manifest = manifestOf(gov, task.snapshot_digest);
-  const plan = readPlan(attempt.result ?? "", json<JsonValue>(attempt.output_json), agentCapsOf(manifest), Object.keys(manifest.tools));
+  const read = readPlan(attempt.result ?? "", json<JsonValue>(attempt.output_json), agentCapsOf(manifest), Object.keys(manifest.tools));
+  // A plan with more tasks than the goal may have is one that cannot be used.
+  const capped = "problem" in read ? null : capProblem(gov, task, read.tasks.length);
+  const plan = capped ? { problem: capped.said } : read;
   if ("problem" in plan) {
     // A plan that cannot be used is made again, with the reason, before the goal fails: the planner can fix what a person would only be told.
     const made = (gov.db.prepare("SELECT COUNT(*) AS n FROM attempts WHERE task_id=? AND kind='plan' AND state='succeeded'").get(task.id) as { n: number }).n;
@@ -251,11 +305,14 @@ function afterPlanEnded(gov: Gov, task: TaskRow, attempt: AttemptRow): void {
   else needsPerson(gov, task, { kind: "confirm-plan" });
 }
 
-/** Called in the transaction that gave an attempt its final state: retries an infrastructure failure, or moves the task on. */
+/** Called in the transaction that gave an attempt its final state: retries an infrastructure failure, lets work that yielded go on, or moves the task on. */
 export function attemptEnded(gov: Gov, attemptId: string): void {
   const attempt = attemptOf(gov.db, attemptId);
   const task = taskOf(gov.db, attempt.task_id);
-  if (!TERMINAL.includes(task.state)) {
+  const yielded = attempt.state === "held" ? payloadOf(attempt).yield?.reason : undefined;
+  if (!TERMINAL.includes(task.state) && ((attempt.state === "failed" && attempt.kind !== "act" && endedByGoal(failureOf(attempt))) || (yielded === "drain" && attempt.kind !== "work"))) goOn(gov, task, attempt);
+  else if (!TERMINAL.includes(task.state)) {
+    const slice = yielded === "slice" ? judgeSlice(gov, task, attempt) : null;
     // An approved call is never repeated on its own: whether it happened is not known.
     const retry = attempt.state === "failed" && attempt.kind !== "act" ? retryOf(failureOf(attempt), attempt.tries) : { retry: false as const };
     // An infrastructure failure that was tried as many times as allowed says which limit ended it.
@@ -263,10 +320,11 @@ export function attemptEnded(gov: Gov, attemptId: string): void {
       const stopped = { ...(failureOf(attempt) as AttemptFailure), limit: { name: "attempts" as const, value: MAX_ATTEMPTS, used: attempt.tries + 1 } };
       gov.db.prepare("UPDATE attempts SET failure_json=? WHERE id=?").run(JSON.stringify(stopped), attempt.id);
     }
-    if (retry.retry) {
+    if (slice?.next === "stalled") needsPerson(gov, task, { kind: "checkpoint", reason: "stalled", summary: slice.summary, until: null });
+    else if (slice?.next === "capped") spend(gov, task, attempt, slice.limit, `The work was cut into ${slice.limit.value} slices and had not come to an end.`);
+    else if (retry.retry) {
       // What this attempt pushed and saved stays on it: the retry finds it there, until it pushes and saves its own.
-      const { stateCommits: _pushed, offered: _offered, savepoint: _saved, run: _run, lost: _lost, ...carried } = payloadOf(attempt);
-      queueAttempt(gov, { task, kind: attempt.kind, agent: attempt.agent, candidate: attempt.candidate, payload: carried, tries: retry.tries, delayMs: retry.delayMs });
+      queueAttempt(gov, { task, kind: attempt.kind, agent: attempt.agent, candidate: attempt.candidate, payload: carried(payloadOf(attempt)), tries: retry.tries, delayMs: retry.delayMs });
       if (attempt.kind === "work") setState(gov, task, "ready");
     } else if (attempt.kind === "work" || attempt.kind === "act") afterWorkEnded(gov, task);
     else if (attempt.kind === "check") afterCheckEnded(gov, task, attempt);

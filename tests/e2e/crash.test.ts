@@ -50,6 +50,10 @@ const atGate = (name: string): Promise<() => void> => new Promise((arrived) => a
 interface RunnerProcess {
   /** Claims and runs one attempt: `died` when the process ended in the middle of it. */
   run(): Promise<{ died: true } | { died: false; worked: boolean }>;
+  /** Serves as a runner process does, until a signal stops it; resolves with the code it left with. */
+  serve(): Promise<number | null>;
+  /** Sends the process the signal a service manager stops it with. */
+  terminate(): void;
   kill(): void;
 }
 const processes = new Set<ChildProcess>();
@@ -57,7 +61,7 @@ async function startRunner(options: { waitMs?: number; stateDir?: string; fixtur
   const stateDir = options.stateDir ?? runnerState;
   const cfg = {
     governorUrl: `http://127.0.0.1:${(governorServer.address() as AddressInfo).port}`, stateDir, name: "crash runner", enrollToken: (await harness.admin.command("runner.token", {})).token, capabilities: ["bash"], engines: ["fixture"], slots: 1,
-    attemptTimeoutMs: 60_000, sandbox: { cpuMillicores: 1000, memoryMb: 1024 }, approval: { pollMs: 20, waitMs: options.waitMs ?? 100 }, ...(options.fixtureFor ? { fixtureFor: options.fixtureFor } : {}),
+    attemptTimeoutMs: 60_000, drainMs: 5_000, sandbox: { cpuMillicores: 1000, memoryMb: 1024 }, approval: { pollMs: 20, waitMs: options.waitMs ?? 100 }, ...(options.fixtureFor ? { fixtureFor: options.fixtureFor } : {}),
   };
   const child = spawn(process.execPath, ["--import", "tsx", "tests/e2e/runner-process.ts"], { env: { ...process.env, BRAIN_TEST_RUNNER: JSON.stringify(cfg) }, stdio: ["ignore", "inherit", "inherit", "ipc"], detached: true });
   processes.add(child);
@@ -75,6 +79,8 @@ async function startRunner(options: { waitMs?: number; stateDir?: string; fixtur
       if (result?.failed) throw new Error(`the runner failed: ${result.failed}`);
       return result ? { died: false, worked: result.worked === true } : { died: true };
     },
+    serve: () => { const left = new Promise<number | null>((done) => child.once("exit", done)); child.send("serve"); return left; },
+    terminate: () => void child.kill("SIGTERM"),
     kill: () => void child.kill("SIGKILL"),
   };
 }
@@ -190,7 +196,7 @@ beforeAll(async () => {
   const tool = (effect: string, input?: string): string => `description = "A tool of the crash cases."\neffect = "${effect}"\nneeds = ["bash"]\n${input ? `[inputs.${input}]\ntype = "string"\nrequired = true\n` : ""}`;
   const steps = ["one", "two", "three", "four", "five"].map((word) => `step.${word}`);
   const tools = {
-    "crash.five": tool("read"), "crash.once": tool("read"), "crash.after": tool("read"), "crash.other": tool("read"), "crash.portable": tool("read"), "crash.corrupt": tool("read"), "state.look": tool("read"), "gate.wait": tool("read"),
+    "deploy.later": tool("privileged", "container"), "crash.five": tool("read"), "crash.once": tool("read"), "crash.after": tool("read"), "crash.other": tool("read"), "crash.portable": tool("read"), "crash.corrupt": tool("read"), "state.look": tool("read"), "gate.wait": tool("read"),
     "deploy.restart": tool("privileged", "container"), "deploy.ping": tool("write", "target"), ...Object.fromEntries(steps.map((name) => [name, tool("write", "target")])),
   };
   const standing = (name: string): string => `[approvals."${name}"]\ntargets = ["ping"]\nper_day = 100\nuntil = "2099-01-01"\n`;
@@ -207,10 +213,13 @@ beforeAll(async () => {
     gate: play("gate", "dev", "tool gate.wait {}", "reply Through."),
     plain: play("plain", "plain", "reply Finished."),
     report: play("report", "plain", "out report.md The report.", "reply Saved /out/report.md"),
+    later: play("later", "dev", "tool deploy.later {\"container\": \"web\"}", "reply Restart handled."),
+    drain: play("drain", "author", "write shop/notes.txt written before the drain", "tool gate.wait {}", "tool deploy.ping {\"target\": \"ping\"}", "read shop/notes.txt", "reply %last%"),
+    spent: `[budget]\ngoal_tokens = 40000\n${play("spent", "plain", "usage 50000 100", "reply Used it all.")}`.replace(/^(\[budget\]\n.*\n)(title = .*\n)/u, "$2$1"),
   };
   ({ workspaceId } = await makeWorkspace(harness, "Crash", {
     brain: `[[project]]\nname = "shop"\nrepo = "${git.origin}/origin.git"\nbranch = "main"\naccess = "write"\ncredential = "secret:github"\n[teams]\nwebhook = "secret:teams"\n[webhook]\nurl = "https://ci.example.test/brain"\nsecret = "secret:signing"\n${["deploy.ping", ...steps].map(standing).join("")}`,
-    agents: { dev: { tools: [...Object.keys(tools), "task.note"] }, author: { native: "all", tools: ["state.look", "deploy.ping", "crash.after", "crash.other", "crash.portable", "crash.corrupt", ...steps] }, plain: {} },
+    agents: { dev: { tools: [...Object.keys(tools), "task.note"] }, author: { native: "all", tools: ["gate.wait", "state.look", "deploy.ping", "crash.after", "crash.other", "crash.portable", "crash.corrupt", ...steps] }, plain: {} },
     tools,
   }));
   const scripts: Record<string, string> = {
@@ -221,6 +230,7 @@ beforeAll(async () => {
     // Marks each container it restarted, and kills its runner the first time.
     "deploy.restart": `#!/bin/bash\nname=$(sed -n 's/.*"container": *"\\([a-z]*\\)".*/\\1/p')\nfile=${marks}/restart-$name\necho ran >> $file\nif [ "$(wc -l < $file)" -le 1 ]; then kill -9 $PPID; fi\necho '{"restarted": true}'\n`,
     "deploy.ping": "#!/bin/bash\ncat > /dev/null\necho '{\"pong\": true}'\n",
+    "deploy.later": `#!/bin/bash\ncat > /dev/null\necho ran >> ${join(marks, "later")}\necho '{"restarted": true}'\n`,
   };
   await harness.admin.command("file.write", { workspaceId, files: Object.entries(scripts).map(([name, content]) => ({ path: `tools/${name}/run.sh`, content })) });
   // An agent a runner may run with either of two engines.
@@ -442,6 +452,62 @@ describe("crash injection", () => {
     expect(events.map((event) => Number(event.id))).toEqual(numbers);
     const cards = received.filter((one) => one.url.startsWith("https://teams.")).map((one) => one.body);
     expect(cards.map((card) => [first, second].find((taskId) => card.includes(`/w/crash/tasks/${taskId}`)))).toEqual([first, second]);
+  });
+
+  test("an approval answered the next day: no runner holds the work meanwhile, and exactly the approved call runs, once", async () => {
+    const taskId = await start("later");
+    await toRest("approval next day");
+    const held = await record(taskId);
+    expect(step(held, "work").state).toBe("needs_you");
+    expect(held.attempts).toMatchObject([{ state: "held", yield: "approval" }]);
+    expect(db().prepare("SELECT 1 FROM attempts WHERE state IN ('queued','offered','running')").get()).toBeUndefined();
+    clock.advance(24 * 3600_000);
+    sweepAttempts(harness.governor.gov);
+    await decide(await pendingApproval(), "approve");
+    await toRest("approval next day");
+    const task = await record(taskId);
+    expect(task).toMatchObject({ state: "done", result: "Restart handled." });
+    expect(runs("later")).toEqual(["ran"]);
+    expect(task.attempts.map((attempt) => [attempt.kind, attempt.state])).toEqual([["work", "held"], ["act", "succeeded"], ["work", "succeeded"], ["check", "succeeded"]]);
+    expect(resumed(task.attempts[2]?.id ?? "")).toMatchObject([expect.stringContaining("the fixture session is reopened") as string]);
+    expect(task.toolCalls).toMatchObject([{ tool: "deploy.later", outcome: "succeeded" }]);
+  });
+
+  test("a runner told to stop with SIGTERM saves and gives its work back: another goes on at once, no try used and nothing done twice", async () => {
+    const taskId = await start("drain");
+    const first = await startRunner();
+    const arrived = atGate("hold");
+    const left = first.serve();
+    const release = await arrived;
+    const before = runs("gate").length;
+    first.terminate();
+    release();
+    expect(await left).toBe(0);
+    const drained = await record(taskId);
+    expect(drained.attempts).toMatchObject([{ state: "held", yield: "drain", failure: null }, { state: "queued" }]);
+    const queued = db().prepare("SELECT tries, available_at_ms AS at FROM attempts WHERE state='queued'").all() as Array<{ tries: number; at: number }>;
+    expect(queued).toEqual([{ tries: 0, at: clock.now }]);
+    await toRest("drain", { stateDir: tempDir("crash-drain") });
+    const task = await record(taskId);
+    expect(task).toMatchObject({ state: "done", result: "written before the drain" });
+    expect(runs("gate")).toHaveLength(before);
+    expect(task.toolCalls.map((call) => call.tool)).toEqual(["gate.wait", "deploy.ping"]);
+    expect(task.heal).toBeNull();
+  });
+
+  test("a goal that used up its limit starts nothing more, whatever runner asks, until a person raises it", async () => {
+    const taskId = await start("spent");
+    await toRest("budget exhausted");
+    const held = step(await record(taskId), "work");
+    expect(held).toMatchObject({ state: "needs_you", needs: { kind: "checkpoint", reason: "budget", limit: "goal.tokens", value: 40_000 } });
+    const idle = await startRunner();
+    expect(await idle.run()).toEqual({ died: false, worked: false });
+    idle.kill();
+    await harness.restart();
+    expect(step(await record(taskId), "work").state).toBe("needs_you");
+    await harness.admin.command("task.checkpoint", { workspaceId, taskId: held.id, raise: { tokens: 100_000 } });
+    await toRest("budget exhausted");
+    expect((await record(taskId)).state).toBe("done");
   });
 
   test("one flipped byte in stored content is refused on read, by a person and by a runner", async () => {

@@ -127,7 +127,11 @@ export interface JobOffer {
     readonly native: NativeLevel;
     /** The commands of the agent's own tools are given the gateway address and the attempt's token. */
     readonly modelInCommands: boolean;
-    readonly limits: { readonly turns: number; readonly tokens: number; readonly spendMicroUsd: number };
+    /**
+     * What this attempt may use: what the agent's limits leave of the round, and its share of what the goal's limits leave. 0 is no cap.
+     * `activeMs`, given when the goal limits its active time, bounds the session's time.
+     */
+    readonly limits: { readonly turns: number; readonly tokens: number; readonly spendMicroUsd: number; readonly activeMs?: number };
     readonly tools: ReadonlyArray<string>;
   };
   /** The agent's skills: each a folder of files the runner puts where the agent reads, and never keeps. */
@@ -277,7 +281,8 @@ export type BrainToolResponse =
 export interface SecretRequest extends Fenced { readonly name: string; readonly use: { readonly tool: string } | { readonly project: string } }
 export interface SecretResponse { readonly value: string }
 export type ModelTokenRequest = Fenced;
-export interface ModelTokenResponse { readonly token: string; readonly expiresAt: number }
+/** A token for the model gateway: it holds for as long as the attempt runs under this fence. */
+export interface ModelTokenResponse { readonly token: string }
 
 export interface AttemptUsage { readonly inputTokens: number; readonly outputTokens: number; readonly cachedInputTokens: number; readonly microUsd: number }
 export interface AttemptFailure {
@@ -288,12 +293,27 @@ export interface AttemptFailure {
   /** Set when a limit stopped the attempt (docs/model.md, Limits). A runner names the limit; the Governor fills in the value and the use. */
   readonly limit?: LimitHit | undefined;
 }
+/**
+ * Why an attempt ended on purpose before its work did: it completes `held` with this. A yield is no failure: it uses no try, heals nothing and
+ * counts as no failure. `slice`: the time one session may run is nearly over. `drain`: its runner is stopping. `approval` and `question`: it
+ * waits for a person. `subtasks`: it waits for the sub-tasks it made.
+ */
+export const YIELD_REASONS = ["slice", "drain", "approval", "question", "subtasks"] as const;
+export type YieldReason = (typeof YIELD_REASONS)[number];
+export interface Yield {
+  readonly reason: YieldReason;
+  /** For `slice`: whether this run left the working copy or `/out` other than it found them. */
+  readonly changed?: boolean | undefined;
+}
 export interface CompleteRequest extends Fenced {
   readonly outcome: "succeeded" | "failed" | "held";
+  /** Only with `held`: the attempt ended on purpose. */
+  readonly yield?: Yield;
   readonly result: string;
   readonly output?: JsonValue;
   readonly failure?: AttemptFailure;
-  readonly usage: AttemptUsage;
+  /** What the attempt used in all; `turns` counts the model's replies. */
+  readonly usage: AttemptUsage & { readonly turns: number };
   readonly engine: string;
   /**
    * What the working copy holds beside each project's base commit, as a diff to read: `git diff` of every project, uploaded through `artifacts`

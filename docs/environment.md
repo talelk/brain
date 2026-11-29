@@ -51,7 +51,8 @@ Runs attempts (`apps/runner`). It holds no model key.
 | `BRAIN_RUNNER_ENGINES` | fixture | comma-separated engines: fixture, pi, claude, opencode, codex |
 | `BRAIN_RUNNER_FIXTURE_FOR` |  | engines the fixture stands in for: an agent written for one then runs with no model, and its attempts say so |
 | `BRAIN_RUNNER_SLOTS` | 1 | attempts at a time |
-| `BRAIN_RUNNER_ATTEMPT_TIMEOUT_SECONDS` | 3600 | how long one engine session may run |
+| `BRAIN_RUNNER_ATTEMPT_TIMEOUT_SECONDS` | 3600 | one slice: how long one engine session may run before the work goes on in another attempt |
+| `BRAIN_RUNNER_DRAIN_SECONDS` | 90 | how long a stopping runner gives what it runs to save its progress and yield; a second signal stops it at once |
 | `BRAIN_RUNNER_SANDBOX_CPU_MILLICORES` | 2000 | cpu of an engine sandbox |
 | `BRAIN_RUNNER_SANDBOX_MEMORY_MB` | 4096 | memory of an engine sandbox |
 | `BRAIN_LAUNCHER_SOCKET` | launcher: /tmp/brain-launcher/launcher.sock | the launcher's socket; for a runner, unset means no launcher |

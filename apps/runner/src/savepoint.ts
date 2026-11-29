@@ -29,7 +29,7 @@ export interface SavePointDeps {
   readonly attemptId: string;
   readonly fence: number;
   readonly client: Pick<GovernorClient, "uploadArtifact">;
-  readonly copy: Pick<WorkingCopy, "baseCommits" | "diff" | "push"> | undefined;
+  readonly copy: Pick<WorkingCopy, "baseCommits" | "diff" | "push" | "trees"> | undefined;
   /** The attempt's state and output folders, on this host. */
   readonly stateDir: string;
   readonly outDir: string;
@@ -67,6 +67,8 @@ export class SavePoints {
   private readonly outputs = new Map<string, { readonly stamp: string; readonly ref: BlobRef }>();
   private patch: BlobRef | undefined;
   private toldTooLarge = false;
+  private read: Taken | undefined;
+  private sealed = false;
 
   constructor(private readonly deps: SavePointDeps) { this.used = deps.used ?? NOTHING; }
 
@@ -129,6 +131,23 @@ export class SavePoints {
     });
   }
 
+  /**
+   * A last save point of a session that is about to be ended where it is. The session is not read again: what ending it writes there (a result
+   * nobody gave, for a call that waits) is not part of the work.
+   */
+  async seal(): Promise<void> {
+    await this.keep();
+    this.sealed = true;
+  }
+
+  /** What the working copy and `/out` hold, as one digest: two equal ones, nothing was changed between them. */
+  fingerprint(): Promise<string> {
+    return this.serial(async () => {
+      const trees = (await this.deps.copy?.trees(this.deps.signal)) ?? "";
+      return sha256Digest(new Uint8Array(Buffer.from(JSON.stringify([trees, this.readOutputs().map(({ name, digest }) => [name, digest])]))));
+    });
+  }
+
   /** Resolves once nothing is being saved. */
   async settled(): Promise<void> { await this.line; }
 
@@ -136,7 +155,7 @@ export class SavePoints {
     const { deps } = this;
     if (deps.signal.aborted) return;
     // The session first: whatever the engine does from here on, the tree taken below holds it.
-    const session = this.readSession();
+    const session = this.sealed ? this.read : (this.read = this.readSession());
     this.states = deps.copy ? await deps.copy.push(deps.signal) : {};
     const files = this.readOutputs();
     const list = refOf(new Uint8Array(Buffer.from(JSON.stringify({ files: files.map(({ name, digest, bytes }) => ({ name, digest, bytes })) } satisfies SavedOutputs))));

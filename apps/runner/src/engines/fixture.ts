@@ -30,12 +30,14 @@ import { answerFor, engineToolName, ToolRequests } from "./tool-calls";
  *   out <name> <text>       Writes a file the agent wants kept (`/out`); the runner uploads it as an artifact.
  *   tool <name> <json>      Calls the workspace or Brain-run tool `<name>` with that input, exactly as a model would.
  *   usage <in> <out> [usd]  Adds input tokens, output tokens and micro-dollars to what the session reports (to reach a limit).
- *   sleep <ms>              Waits (a long attempt, a stop, a lease renewal).
+ *   sleep <ms>              Waits (a long attempt, a stop, a lease renewal, the end of a slice).
  *   fail <reason>           Ends the session as an engine failure with that reason.
  *
  * In `<text>`, `\n` is a line break and `\\` a backslash; `%last%` is the text the last `tool` or `read` returned and `%round%`
  * the round (written with `%` because `{{ }}` in a Play's goal belongs to the Play). `write`, `delete`, `read` and `tool` each count as
  * one turn.
+ *
+ * It yields as a real engine does: asked to, it ends before its next command, and the session that goes on runs the rest.
  *
  * It keeps a session file as a real engine does (`<state>/fixture/sessions/`): a header, a line when it calls a tool and a line when a
  * command is done. A resumed session (`resume`) runs no command it holds as done, and a tool call it holds without a result is answered
@@ -136,7 +138,9 @@ function savedSession(file: string): { done: Map<number, Done>; calling: Set<num
 
 export class FixtureEngine implements EngineAdapter {
   readonly id = "fixture";
-  readonly capabilities = { nativeResume: true };
+  readonly capabilities = { nativeResume: true, yields: true };
+  /** Asked to end before its next command. */
+  private yielding = false;
   private stream = new EngineEventStream();
   private requests: ToolRequests | undefined;
   private abort: AbortController | undefined;
@@ -148,6 +152,7 @@ export class FixtureEngine implements EngineAdapter {
     const abort = new AbortController();
     this.stream = stream;
     this.abort = abort;
+    this.yielding = false;
     signal.addEventListener("abort", () => abort.abort(), { once: true });
     this.requests = new ToolRequests(spec.tools, (event) => stream.push(event));
     void this.run(spec, stream, abort.signal, this.requests);
@@ -208,6 +213,8 @@ export class FixtureEngine implements EngineAdapter {
       push({ kind: "session", file: relative(spec.stateDir, sessionFile) });
       for (const command of [...fixtureCommands(spec.instructions, kind, round), ...fixtureCommands(spec.task, kind, round)]) {
         if (signal.aborted) break;
+        // The turn boundary: a session asked to yield ends before the next command.
+        if (this.yielding) { report(); push({ kind: "stopped", reason: "yielded" }); return; }
         index += 1;
         const [first, rest] = splitFirst(command.args);
         const done = saved?.done.get(index);
@@ -253,7 +260,7 @@ export class FixtureEngine implements EngineAdapter {
         }
         if (command.name === "reply" || command.name === "json" || command.name === "sleep") finished();
       }
-      if (signal.aborted) { push({ kind: "stopped", reason: "cancelled", detail: "the session was cancelled" }); return; }
+      if (signal.aborted) { report(); push({ kind: "stopped", reason: "cancelled", detail: "the session was cancelled" }); return; }
       const final = answer ?? defaultAnswer(kind, spec.task);
       usage.outputTokens += Math.ceil(final.length / 4);
       push({ kind: "text", channel: "assistant", text: final });
@@ -268,6 +275,8 @@ export class FixtureEngine implements EngineAdapter {
   }
 
   events(signal: AbortSignal): AsyncIterable<EngineEvent> { return this.stream.read(signal); }
+
+  async yield(): Promise<void> { this.yielding = true; }
 
   async toolResult(callId: string, text: string): Promise<void> {
     if (!this.requests) throw new Error("no fixture session is running");

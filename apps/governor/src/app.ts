@@ -7,7 +7,7 @@ import { brotliCompressSync, constants as zlib, gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { visibleWorkspaces } from "./access";
 import { registerGateway } from "./attempts/gateway";
-import { registerAttempts } from "./attempts/routes";
+import { registerAttempts, renewLeases } from "./attempts/routes";
 import { offerLocalRunnerToken, registerRunners } from "./attempts/runners";
 import { createAuth } from "./auth/auth";
 import { ensureSetupToken, registerAuth } from "./auth/handlers";
@@ -246,6 +246,8 @@ export async function createGovernor(options: GovernorOptions): Promise<Governor
   if (options.localRunnerTokenFile) offerLocalRunnerToken(gov, resolve(options.localRunnerTokenFile));
   await restoreReleases(gov);
   await reconcile(gov);
+  // Runners kept their attempts while the Governor was away: each gets a fresh lease before anything is taken back.
+  renewLeases(gov);
   log("info", "governor.ready", { dataDir, baseUrl });
 
   // The built web app, when it is there; any other path is a page of it.

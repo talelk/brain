@@ -58,7 +58,7 @@ async function startStack(): Promise<{ stack: Stack; stop(): Promise<void> }> {
   // The real runner, on the fixture engine standing in for the engines the packs name. Two slots, claiming at once instead of every two seconds.
   const config: RunnerConfig = {
     governorUrl: url, stateDir: join(home, "runner"), name: "browser runner", enrollToken: readFileSync(tokenFile, "utf8").trim(), capabilities: ["bash", "python3", "curl", "git"], engines: ["fixture"],
-    fixtureFor: ["pi", "claude", "opencode", "codex"], slots: 2, attemptTimeoutMs: 60_000, sandbox: { cpuMillicores: 1000, memoryMb: 512 }, unsandboxedForTests: true, approval: { pollMs: 250, waitMs: 20_000 },
+    fixtureFor: ["pi", "claude", "opencode", "codex"], slots: 2, attemptTimeoutMs: 60_000, drainMs: 5_000, sandbox: { cpuMillicores: 1000, memoryMb: 512 }, unsandboxedForTests: true, approval: { pollMs: 250, waitMs: 20_000 },
   };
   const runner = await Runner.connect(config);
   let stopping = false;

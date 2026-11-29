@@ -72,7 +72,9 @@ _Avoid_: runner group, pool, label, tag, zone
 person typed.
 _Avoid_: mission, work item, card, ticket, bead
 
-**Attempt**: One run of a task on a runner.
+**Attempt**: One run of a task on a runner. A long task's work is a chain of attempts: a
+**slice** is one that ran its time and handed on, and an attempt that ends on purpose, its work
+unfinished (a wait, a slice, a stopping runner), **yields**.
 _Avoid_: job, run, session, execution
 
 **Save point**: Where the work of a running attempt stood when its runner last saved it (the
@@ -83,8 +85,9 @@ _Avoid_: checkpoint (the pause for a person), snapshot (a workspace's files), ba
 will start them, each with the reason it is not running yet. Priority and pause steer it.
 _Avoid_: backlog, pipeline, line
 
-**Limit**: A value that stops or delays work (a cap on spend, turns, tokens, tasks at once,
-rounds or retries); each says where it is set and what is used.
+**Limit**: A value that stops or delays work (a cap on spend, turns, tokens, time, tasks at once,
+sub-tasks, rounds or retries), of an agent's round, a whole goal or a workspace; each says where it
+is set and what is used.
 _Avoid_: quota, budget (a budget is the complexity budget)
 
 **Check**: The judgement of a task's result by something other than the agent that

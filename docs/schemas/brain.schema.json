@@ -78,6 +78,39 @@
           "default": "24h",
           "type": "string",
           "pattern": "^([1-9]\\d{0,3})h$"
+        },
+        "goal_spend_usd": {
+          "default": 0,
+          "type": "number",
+          "minimum": 0
+        },
+        "goal_tokens": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "goal_active_time": {
+          "default": "0",
+          "type": "string",
+          "pattern": "^(?:0|[1-9]\\d{0,4}[mhd])$"
+        },
+        "goal_elapsed_time": {
+          "default": "0",
+          "type": "string",
+          "pattern": "^(?:0|[1-9]\\d{0,4}[mhd])$"
+        },
+        "max_subtasks": {
+          "default": 50,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "max_depth": {
+          "default": 4,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20
         }
       },
       "additionalProperties": false

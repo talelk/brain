@@ -23,14 +23,18 @@ export async function postTeams(gov: Gov, workspaceId: string, text: string, lin
   if (!response.ok) throw new ToolRefusal(`Teams answered ${response.status}; the message was not posted`);
 }
 
-const NEEDS: Record<TaskNeed["kind"], string> = {
+const NEEDS: Record<Exclude<TaskNeed["kind"], "checkpoint">, string> = {
   "confirm-plan": "has a plan to confirm", approval: "has a call waiting for approval", answer: "has a question for you", check: "has a result to check", "sign-off": "is waiting for your sign-off",
-  judge: "has candidates to choose from", "failed-subtask": "has a sub-task that failed", checkpoint: "reached its checkpoint: continue, change the goal or stop it",
+  judge: "has candidates to choose from", "failed-subtask": "has a sub-task that failed",
 };
+const CHECKPOINTS: Record<Extract<TaskNeed, { kind: "checkpoint" }>["reason"], string> = {
+  scheduled: "reached its checkpoint: continue, change the goal or stop it", budget: "used up a limit of its goal: raise it, or stop the goal", stalled: "does not seem to move on: continue, change the goal or stop it",
+};
+const said = (need: TaskNeed): string => (need.kind === "checkpoint" ? CHECKPOINTS[need.reason] : NEEDS[need.kind]);
 
 /** Sends the card of one event once; the reason when Teams did not take it. The channel's address is a secret, so no reason holds it. */
-export async function sendCard(gov: Gov, workspaceId: string, event: { readonly type: string; readonly title: string; readonly need?: TaskNeed["kind"]; readonly url: string }): Promise<string | null> {
-  const text = event.type === "task.needs_you" ? `"${event.title}" ${event.need ? NEEDS[event.need] : "needs you"}.` : `"${event.title}" ${event.type === "task.done" ? "is done." : "failed."}`;
+export async function sendCard(gov: Gov, workspaceId: string, event: { readonly type: string; readonly title: string; readonly need?: TaskNeed; readonly url: string }): Promise<string | null> {
+  const text = event.type === "task.needs_you" ? `"${event.title}" ${event.need ? said(event.need) : "needs you"}.` : `"${event.title}" ${event.type === "task.done" ? "is done." : "failed."}`;
   try {
     await postTeams(gov, workspaceId, text, event.url);
     return null;

@@ -1,15 +1,16 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isAttemptId, resultDigest, signReceipt, routeOf, speaks } from "@brain/contracts";
-import type { AttemptEventBody, AttemptFailure, AttemptUsage, BlobRef, CompleteRequest, JobOffer, JsonValue, ModelRoute } from "@brain/contracts";
+import type { AttemptEventBody, AttemptFailure, BlobRef, CompleteRequest, JobOffer, JsonValue, ModelRoute, Yield } from "@brain/contracts";
 import { execa } from "execa";
 import type { RunnerConfig } from "./config";
 import { isJsonObject } from "./engines/json-reply";
 import type { EngineAdapter, EngineResume, EngineSessionSpec } from "./engines/port";
-import { type AbortCause, type AnswerFormat, engineFailure, runEngine } from "./engines/run";
+import { type AbortCause, type AnswerFormat, engineFailure, runEngine, type SessionResult } from "./engines/run";
 import { SANDBOX_PATHS, SandboxedEngine } from "./engines/sandboxed";
 import { capabilitiesOf, createEngine, type EngineHosting, engineHosting, nativeToolsAllowed } from "./engines/select";
 import { boundedToolText, toolNameNote } from "./engines/tool-calls";
+import { Yields } from "./engines/yields";
 import { type GovernorClient, isLeaseLost } from "./governor-client";
 import { EventSpool } from "./spool";
 import { CHECK_SHAPE, composeTask, JUDGE_SHAPE, PLAN_SHAPE, type Restored, resumeNote, type ReviewPatch, modelCommands } from "./task-text";
@@ -36,7 +37,7 @@ const LEASE_MARGIN_MS = 5_000;
 const VERDICT_OUTPUT_TOKENS = 32_768;
 const SETUP_TIMEOUT_MS = 20 * 60_000;
 const INLINE_PATCH_CHARS = 20_000;
-const NO_USAGE: AttemptUsage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, microUsd: 0 };
+const NO_USAGE: CompleteRequest["usage"] = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, microUsd: 0, turns: 0 };
 
 /**
  * The first engine of the agent's list that this runner has, that speaks the API of one of the offered models and that can give the agent its native tools. Where the runner's fixture
@@ -88,14 +89,15 @@ function hostOf(address: string): string | undefined {
   try { return new URL(address).host.toLowerCase() || undefined; } catch { return undefined; }
 }
 
-interface Ended { readonly outcome: CompleteRequest["outcome"]; readonly result: string; readonly output?: JsonValue; readonly failure?: AttemptFailure; readonly workingCopy?: BlobRef; readonly stateCommits?: Readonly<Record<string, string>> }
+interface Ended { readonly outcome: CompleteRequest["outcome"]; readonly result: string; readonly output?: JsonValue; readonly failure?: AttemptFailure; readonly workingCopy?: BlobRef; readonly stateCommits?: Readonly<Record<string, string>>; readonly yield?: Yield }
 
 /**
  * Runs one claimed attempt to its end: acknowledges it, keeps its lease, sets up its folders and working copy, runs its engine session
  * (or, for `act`, its one approved call), uploads what it produced and completes it with a signed receipt. `abort` stops it: its reason
- * is `stopped` (the Governor no longer wants it) or `lease` (the lease is gone, and then nothing is completed).
+ * is `stopped` (the Governor no longer wants it) or `lease` (the lease is gone, and then nothing is completed). `yields` asks it to end with
+ * its work unfinished: it saves where it stands and completes `held` with the reason.
  */
-export async function runAttempt(context: AttemptContext, offer: JobOffer, abort: AbortController): Promise<void> {
+export async function runAttempt(context: AttemptContext, offer: JobOffer, abort: AbortController, yields: Yields = new Yields()): Promise<void> {
   const { cfg, client } = context;
   const { attemptId, fence } = offer;
   if (!isAttemptId(attemptId)) throw new Error("the attempt id cannot name a folder");
@@ -121,7 +123,16 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
   // The lease is the attempt's right to run: when no renewal got through before it ends, the attempt stops instead of running on unowned.
   const watchdog = setInterval(() => { if (performance.now() >= deadline) stop("lease"); }, 250);
 
-  let usage: AttemptUsage = NO_USAGE;
+  let usage = NO_USAGE;
+  let session: SessionResult | undefined;
+  /** Calls that succeeded in this run: a slice that has one has moved on. */
+  let succeeded = 0;
+  const counted = (event: AttemptEventBody): void => {
+    if ((event.kind === "native.result" && event.ok) || (event.kind === "tool.result" && event.outcome === "succeeded")) succeeded += 1;
+    emit(event);
+  };
+  // While the attempt is being set up there is nothing to save: asked to end, it ends. An approved call is carried out whatever is asked.
+  const setting = offer.kind === "act" ? abort.signal : AbortSignal.any([abort.signal, yields.asked]);
   let copy: WorkingCopy | undefined;
   let engine: EngineAdapter | undefined;
   let save: SavePoints | undefined;
@@ -132,18 +143,21 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
     mkdirSync(join(attemptDir, "work"), { recursive: true });
     mkdirSync(join(attemptDir, "out"), { recursive: true });
     mkdirSync(join(attemptDir, "state"), { recursive: true });
+    // Whether a wait for a person ends the session: only the work of a task can go on in a later attempt, and only an engine that yields stops in the middle.
+    const suspends = offer.kind === "work" && picked !== undefined && capabilitiesOf(picked.standsFor ?? picked.id).yields;
     const tools = new ToolCalls({
-      offer, client, launcher: cfg.launcher, attemptDir, emit, signal: abort.signal, unsandboxedForTests: cfg.unsandboxedForTests === true,
+      offer, client, launcher: cfg.launcher, attemptDir, emit: counted, signal: abort.signal, unsandboxedForTests: cfg.unsandboxedForTests === true, yields, suspends,
       // Before a call with an effect: a save point, and the diff uploaded, so the Governor has both for the call. After it, another.
       syncState: async () => { await save?.sync(); }, saved: async () => { await save?.keep(); }, leased: (value) => { hidden.push(value); },
       baseCommits: () => copy?.baseCommits ?? {}, stateCommits: () => save?.states ?? {}, leaseLost: () => { spool.discard(); stop("lease"); },
       ...(cfg.approval ? { approval: cfg.approval } : {}),
     });
 
+    setting.throwIfAborted();
     emit({ kind: "status", phase: "setup", detail: offer.projects.length > 0 ? `preparing the working copy of ${offer.projects.map((project) => project.name).join(", ")}` : "preparing the attempt" });
     const inherited = offer.inheritedStates.map((state, index) => ({ label: state.attemptId === attemptId || state.attemptId === offer.resume?.from ? "the saved work of this task" : `the changes of prerequisite ${index + 1} of ${offer.inheritedStates.length}`, ...state }));
     copy = await prepareWorkingCopy({
-      stateDir: cfg.stateDir, workspaceId: offer.workspaceId, attemptDir, projects: offer.projects, inherited, attemptId, store: offer.store, signal: abort.signal,
+      stateDir: cfg.stateDir, workspaceId: offer.workspaceId, attemptDir, projects: offer.projects, inherited, attemptId, store: offer.store, signal: setting,
       credential: async (project) => { const { value } = await client.secret(attemptId, { fence, name: project.credential!, use: { project: project.name } }); hidden.push(value); return value; },
     });
 
@@ -215,10 +229,10 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
         const { resume } = offer;
         const outputs = resume.outputs ? await restoreOutputs(client, resume.outputs, join(attemptDir, "out")) : { restored: 0, missing: [] };
         restored = { changed: (await copy?.changed(abort.signal)) ?? [], missing: outputs.missing };
-        const session = await restoreSession(client, resume, { id: picked.id, version, capabilities, standsFor: picked.standsFor }, join(attemptDir, "state"));
-        if ("file" in session) reopened = session;
+        const restoredSession = await restoreSession(client, resume, { id: picked.id, version, capabilities, standsFor: picked.standsFor }, join(attemptDir, "state"));
+        if ("file" in restoredSession) reopened = restoredSession;
         const from = `going on from the save point of ${new Date(resume.at).toISOString()} (${restored.changed.length} changed files, ${outputs.restored} saved files)`;
-        emit({ kind: "status", phase: "setup", detail: reopened ? `${from}: the ${picked.id} session is reopened` : `${from} with a new session built from the record: ${"why" in session ? session.why : ""}` });
+        emit({ kind: "status", phase: "setup", detail: reopened ? `${from}: the ${picked.id} session is reopened` : `${from} with a new session built from the record: ${"why" in restoredSession ? restoredSession.why : ""}` });
         if (outputs.missing.length > 0) emit({ kind: "status", phase: "setup", detail: `not put back, because the stored bytes are gone or damaged: ${outputs.missing.slice(0, 20).join(", ")}` });
       }
       if (offer.kind === "work") {
@@ -235,8 +249,9 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
         emit({ kind: "status", phase: "setup", detail: `running the setup command of ${project.name}` });
         // Said before it fails: a setup that downloads has nowhere to download from.
         if (offer.projects.every((other) => other.network.length === 0)) emit({ kind: "status", phase: "setup", detail: `no project of this workspace names a network host, so the setup command of ${project.name} reaches none: name the hosts it needs under the project's network` });
-        const ran = engine instanceof SandboxedEngine ? await engine.exec(project.setup, `${SANDBOX_PATHS.work}/${project.name}`, SETUP_TIMEOUT_MS, abort.signal)
-          : cfg.unsandboxedForTests === true ? await setupDirectlyForTests(project.setup, join(attemptDir, "work", project.name), abort.signal) : undefined;
+        const ran = engine instanceof SandboxedEngine ? await engine.exec(project.setup, `${SANDBOX_PATHS.work}/${project.name}`, SETUP_TIMEOUT_MS, setting)
+          : cfg.unsandboxedForTests === true ? await setupDirectlyForTests(project.setup, join(attemptDir, "work", project.name), setting) : undefined;
+        setting.throwIfAborted();
         if (!ran) emit({ kind: "status", phase: "setup", detail: `the setup command of ${project.name} was not run: the ${picked.id} engine runs outside a sandbox` });
         else if (ran.timedOut || ran.exitCode !== 0) {
           const note = `The setup command of project ${project.name} (${project.setup}) ${ran.timedOut ? "ran too long and was stopped" : `failed with exit code ${ran.exitCode}`}: ${ran.output.trim().slice(-400)}`;
@@ -257,20 +272,36 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
         task: composeTask(offer, places, reviewed, reviewedFiles, restored) + setupFailed,
         ...(seesFiles ? { workDir: paths.work } : {}),
         tools: offered.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema, effect: tool.effect })),
-        limits: { timeoutMs: cfg.attemptTimeoutMs, maxTokens: offer.agent.limits.tokens, maxMicroUsd: offer.agent.limits.spendMicroUsd, maxTurns: offer.agent.limits.turns, ...(offer.kind === "check" || offer.kind === "judge" ? { maxOutputTokens: VERDICT_OUTPUT_TOKENS } : {}) },
+        // One session is one slice of the work: the runner's time for it, or less where the goal limits its active time.
+        limits: { timeoutMs: Math.min(cfg.attemptTimeoutMs, offer.agent.limits.activeMs ?? Number.POSITIVE_INFINITY), maxTokens: offer.agent.limits.tokens, maxMicroUsd: offer.agent.limits.spendMicroUsd, maxTurns: offer.agent.limits.turns, ...(offer.kind === "check" || offer.kind === "judge" ? { maxOutputTokens: VERDICT_OUTPUT_TOKENS } : {}) },
       };
-      const session = await runEngine({
-        engine, spec, emit, signal: abort.signal, executeTool: (tool, input, signal, engineCallId) => tools.call(tool, input, signal, engineCallId),
+      setting.throwIfAborted();
+      // A slice of the work is judged by what it left other than it found it, and by the calls that succeeded in it.
+      const found = await save?.fingerprint();
+      const changed = async (): Promise<boolean> => (await save?.fingerprint()) !== found;
+      session = await runEngine({
+        engine, spec, emit: counted, signal: abort.signal, executeTool: (tool, input, signal, engineCallId) => tools.call(tool, input, signal, engineCallId),
+        yields, seal: async () => { await save?.seal(); }, unfinished: () => tools.waitingForPerson || tools.subtasks,
+        ...(save ? { slice: { progressed: async () => succeeded > 0 || await changed() } } : {}),
         onSession: (file, compacted) => save?.session(file, compacted), onTurn: (used) => save?.turn(used),
         // A reopened session counts what it had used; a new session of the same attempt is told it, so that the attempt's total stands.
         ...(offer.resume?.from === attemptId && !resumed ? { usedBefore: offer.resume.usage } : {}),
       }, answerFormat(offer));
-      usage = { inputTokens: session.usage.inputTokens, outputTokens: session.usage.outputTokens, cachedInputTokens: session.usage.cachedInputTokens, microUsd: session.usage.microUsd };
+      usage = { ...session.usage };
+      // A task that waits for the sub-tasks it made goes on later too: its session ends here, whatever its last words were.
+      const yielded = session.yielded ?? (save && session.ok && tools.subtasks ? "subtasks" as const : undefined);
       if (!session.ok) {
         // A failed or timed-out session is saved once more, so that a retry keeps what it did.
         save?.total(session.usage);
         await save?.keep();
         ended = { outcome: "failed", result: session.text, failure: session.failure! };
+      } else if (yielded) {
+        // The work goes on in a later attempt, so what it did must be saved: when it cannot be, the attempt fails and is tried again. The files
+        // of `/out` go with the save point and are kept once the work comes to its end.
+        save?.total(session.usage);
+        await save?.take();
+        const workingCopy = await save?.diff();
+        ended = { outcome: "held", result: session.text, yield: { reason: yielded, ...(yielded === "slice" ? { changed: await changed() } : {}) }, ...(workingCopy ? { workingCopy } : {}), stateCommits: save?.states ?? {} };
       } else {
         emit({ kind: "status", phase: "upload", detail: "uploading what the attempt produced" });
         const outputs = collectOutputs(join(attemptDir, "out"));
@@ -285,12 +316,15 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
     }
   } catch (error) {
     const cause = abort.signal.aborted ? abort.signal.reason as AbortCause : undefined;
-    await save?.keep();
+    // Cut off while it was being set up because it was asked to end: nothing was done that is not saved already.
+    const asked = !cause && !session && offer.kind !== "act" ? yields.reason : undefined;
+    if (!asked) await save?.keep();
     const failure: AttemptFailure = cause === "stopped" ? { reason: "stopped", detail: "the attempt was stopped", infrastructure: false }
       : error instanceof SetupError ? { reason: "setup", detail: error.message.slice(0, 1000), infrastructure: error.infrastructure }
       : isLeaseLost(error) || cause === "lease" ? { reason: "runner", detail: "the lease on the attempt was lost", infrastructure: true }
       : engineFailure(error instanceof Error ? error.message : "the runner failed");
-    ended = { outcome: "failed", result: "", failure: failure.reason === "engine" ? { reason: "runner", detail: failure.detail, infrastructure: true } : failure };
+    ended = asked ? { outcome: "held", result: "", yield: { reason: asked } }
+      : { outcome: "failed", result: "", failure: failure.reason === "engine" ? { reason: "runner", detail: failure.detail, infrastructure: true } : failure };
   } finally {
     if (engine instanceof SandboxedEngine) await engine.close();
     // Nothing is still reading the attempt's folders when its end is reported and they are removed.
@@ -305,7 +339,7 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
     const output = ended.output === undefined ? undefined : redacted(ended.output, hidden);
     const receipt = { attemptId, fence, snapshotDigest: offer.snapshotDigest, resultDigest: resultDigest(result, output ?? null) };
     await client.complete(attemptId, {
-      fence, outcome: ended.outcome, result, usage, engine: engineName, baseCommits: copy?.baseCommits ?? {}, stateCommits: ended.stateCommits ?? {},
+      fence, outcome: ended.outcome, result, usage, engine: engineName, ...(ended.yield ? { yield: ended.yield } : {}), baseCommits: copy?.baseCommits ?? {}, stateCommits: ended.stateCommits ?? {},
       ...(output !== undefined ? { output } : {}), ...(ended.failure ? { failure: ended.failure } : {}), ...(ended.workingCopy ? { workingCopy: ended.workingCopy } : {}),
       receipt: { receipt, signature: signReceipt(receipt, context.privateKeyPem) },
     }).catch((error: unknown) => { if (!isLeaseLost(error)) throw error; });

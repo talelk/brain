@@ -18,7 +18,7 @@ export function createEngine(id: string): EngineAdapter | undefined {
 }
 
 /** What an engine can do; a fixture that stands in for another engine can do what that one can. */
-export const capabilitiesOf = (id: string): EngineCapabilities => createEngine(id)?.capabilities ?? { nativeResume: false };
+export const capabilitiesOf = (id: string): EngineCapabilities => createEngine(id)?.capabilities ?? { nativeResume: false, yields: false };
 
 /**
  * Engines that are whole programs of their own (ACP agents). The runner can judge their own tools only by what they report, and they

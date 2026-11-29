@@ -1,13 +1,16 @@
-import { type AttemptEventBody, type AttemptFailure, type AttemptUsage, type JsonValue, MODEL_DEFAULTS } from "@brain/contracts";
+import { type AttemptEventBody, type AttemptFailure, type AttemptUsage, type JsonValue, MODEL_DEFAULTS, type YieldReason } from "@brain/contracts";
 import { failureKind } from "./failure-detail";
 import { decodeModelJson, wholeJsonObject } from "./json-reply";
 import { overAllowanceReason } from "./limits";
 import type { EngineAdapter, EngineSessionSpec } from "./port";
 import { SANDBOX_REFUSAL } from "./sandboxed";
+import type { Yields } from "./yields";
 
-/** Why the runner aborted an attempt; carried as the reason of its abort signal. */
-export type AbortCause = "stopped" | "lease" | "timeout";
-const abortCause = (signal: AbortSignal): AbortCause | undefined => (signal.aborted ? (["stopped", "lease", "timeout"] as const).find((cause) => cause === signal.reason) ?? "stopped" : undefined);
+/** Why the runner aborted an attempt or ended its session; carried as the reason of the abort signal. `yield`: the session was ended on purpose, which aborts no attempt. */
+export type AbortCause = "stopped" | "lease" | "timeout" | "yield";
+const abortCause = (signal: AbortSignal): AbortCause | undefined => (signal.aborted ? (["stopped", "lease", "timeout", "yield"] as const).find((cause) => cause === signal.reason) ?? "stopped" : undefined);
+/** The share of its time after which a slice is asked to end at its next turn boundary. */
+const SLICE_ASKED_AT = 0.9;
 
 export interface SessionRequest {
   readonly engine: EngineAdapter;
@@ -23,6 +26,17 @@ export interface SessionRequest {
   readonly signal: AbortSignal;
   /** What earlier sessions of this attempt used: usage is reported as the attempt's total. */
   readonly usedBefore?: AttemptUsage & { readonly turns: number };
+  /** How the session is asked to end before its work does. */
+  readonly yields?: Yields;
+  /** Takes the save point of a session ended where it is: before it is cancelled, so that nothing the cancelling writes is saved. */
+  readonly seal?: () => Promise<void>;
+  /**
+   * The session's time is one slice of the work: near its end it is asked to yield, and at its end it yields where it is when the work moved
+   * on (`progressed`). Without it, or with no progress, the end of its time fails it.
+   */
+  readonly slice?: { readonly progressed: () => Promise<boolean> };
+  /** True when the session left the task waiting (a question, sub-tasks): what it wrote last is not the task's answer. */
+  readonly unfinished?: () => boolean;
 }
 
 export interface SessionResult {
@@ -32,6 +46,8 @@ export interface SessionResult {
   readonly usage: AttemptUsage & { readonly turns: number };
   readonly failure?: AttemptFailure;
   readonly output?: JsonValue;
+  /** The session ended on purpose before its work did. */
+  readonly yielded?: YieldReason;
 }
 
 const NO_USE = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, microUsd: 0, turns: 0 };
@@ -67,7 +83,21 @@ async function runSession(request: SessionRequest): Promise<SessionResult> {
   const session = new AbortController();
   const onAbort = (): void => session.abort(request.signal.reason);
   if (request.signal.aborted) onAbort(); else request.signal.addEventListener("abort", onAbort, { once: true });
-  const timer = setTimeout(() => session.abort("timeout" satisfies AbortCause), spec.limits.timeoutMs);
+  const { yields, slice } = request;
+  /** The session is ended where it is, once its save point is taken. */
+  const end = async (): Promise<void> => {
+    await request.seal?.().catch(() => undefined);
+    session.abort("yield" satisfies AbortCause);
+  };
+  const asked = (): void => { if (engine.capabilities.yields && !yields!.atOnce) void engine.yield().catch(() => undefined); };
+  const forced = (): void => void end();
+  const askAt = slice && yields ? setTimeout(() => yields.ask("slice"), spec.limits.timeoutMs * SLICE_ASKED_AT) : undefined;
+  const timer = setTimeout(() => {
+    void (async () => {
+      if (yields && slice && await slice.progressed().catch(() => false)) yields.force("slice");
+      else session.abort("timeout" satisfies AbortCause);
+    })();
+  }, spec.limits.timeoutMs);
   /** A session that is still working past the agent's limits is stopped; one whose answer is being written is not. */
   const overLimit = (): boolean => {
     const over = overAllowanceReason({ tokens: usage.inputTokens + usage.outputTokens + usage.cachedInputTokens, microUsd: usage.microUsd, turns: usage.turns }, spec.limits);
@@ -76,14 +106,21 @@ async function runSession(request: SessionRequest): Promise<SessionResult> {
   };
   try {
     await engine.start(spec, session.signal);
+    yields?.asked.addEventListener("abort", asked, { once: true });
+    if (yields?.asked.aborted) asked();
+    yields?.forced.addEventListener("abort", forced, { once: true });
     for await (const event of engine.events(session.signal)) {
       switch (event.kind) {
         case "text": if (event.channel === "assistant") text += event.text; emit(event); break;
         case "native.call": emit(event); overLimit(); break;
         case "native.result": emit(event); break;
-        case "tool.request":
-          await engine.toolResult(event.callId, overLimit() ? JSON.stringify({ refused: true, error: "This attempt's allowance is used up." }) : await request.executeTool(event.tool, event.input, session.signal, event.engineCallId));
+        case "tool.request": {
+          const answer = overLimit() ? JSON.stringify({ refused: true, error: "This attempt's allowance is used up." }) : await request.executeTool(event.tool, event.input, session.signal, event.engineCallId);
+          // A session that now waits for a person ends here: the call's answer is not sent, and the work that goes on is given it.
+          if (yields?.atOnce) { await request.seal?.(); stopped = { reason: "yielded" }; }
+          else await engine.toolResult(event.callId, answer);
           break;
+        }
         case "session": request.onSession?.(event.file, event.compacted === true); break;
         case "usage":
           turnTokens = Math.max(turnTokens, event.inputTokens - totalSeen);
@@ -100,10 +137,15 @@ async function runSession(request: SessionRequest): Promise<SessionResult> {
     failure ??= engineFailure(error instanceof Error ? error.message : "the engine failed", turnTokens, window);
   } finally {
     clearTimeout(timer);
+    clearTimeout(askAt);
+    yields?.asked.removeEventListener("abort", asked);
+    yields?.forced.removeEventListener("abort", forced);
     request.signal.removeEventListener("abort", onAbort);
     await Promise.race([engine.dispose().catch(() => undefined), new Promise((resolve) => { setTimeout(resolve, 2000).unref(); })]);
   }
   const cause = abortCause(session.signal);
+  // What a session that was ended on purpose reports of its own end is no failure; a limit that stopped it stands.
+  if (yields?.reason && (cause === "yield" || (cause === undefined && stopped?.reason === "yielded")) && !failure) return { ok: true, text, usage, yielded: yields.reason };
   if (cause === "timeout") failure = failed("timeout", `the attempt ran longer than ${Math.round(spec.limits.timeoutMs / 1000)} seconds and was stopped`);
   else if (cause === "lease") failure = failed("runner", "the lease on the attempt was lost", true);
   else if (cause === "stopped") failure = failed("stopped", "the attempt was stopped");
@@ -147,7 +189,7 @@ function problemsOf(text: string, format: AnswerFormat): { value?: JsonValue; pr
  */
 export async function runEngine(request: SessionRequest, format?: AnswerFormat): Promise<SessionResult> {
   const first = await runSession(request);
-  if (!first.ok) return first;
+  if (!first.ok || first.yielded || request.unfinished?.()) return first;
   if (!format) { const output = wholeJsonObject(first.text); return output === undefined ? first : { ...first, output }; }
   if (format.blocked && first.text.trimStart().startsWith("BLOCKED:")) return first;
   const judged = problemsOf(first.text, format);
@@ -160,11 +202,12 @@ export async function runEngine(request: SessionRequest, format?: AnswerFormat):
   if (request.signal.aborted || (allowance > 0 && used > allowance * 0.8)) return { ...first, ok: false, failure: wrong(judged.problems) };
   // The correction is a session of its own, never resumed and never the one saved.
   const { resume: _resume, ...spec } = request.spec;
-  const { onSession: _onSession, ...rest } = request;
+  const { onSession: _onSession, slice: _slice, ...rest } = request;
   const second = await runSession({
     ...rest, usedBefore: first.usage,
     spec: { ...spec, task: correctiveTask(first.text, format, judged.problems), tools: [], native: "none" },
   });
+  if (second.yielded) return second;
   if (!second.ok) return second.failure?.reason === "engine" ? { ...second, text: first.text, failure: wrong(judged.problems) } : { ...second, text: first.text };
   const corrected = problemsOf(second.text, format);
   if (corrected.problems.length > 0) return { ...second, ok: false, text: first.text, failure: wrong(corrected.problems) };

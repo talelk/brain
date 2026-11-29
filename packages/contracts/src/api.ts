@@ -2,8 +2,8 @@ import { z } from "zod";
 import type { AuditVerifyResult } from "./audit-chain";
 import { isSlug, MAX_FILE_BYTES, networkHost, PLATFORM_KINDS, type PlatformKind, type Language, type PlayFile, type Problem, type SnapshotManifest, packRef, isRemoteAddress } from "./files";
 import type { PackExtension } from "./plugin";
-import { PRIORITIES, type Priority } from "./limits";
-import type { ApprovalState, AttemptEvent, AttemptFailure, AttemptKind, Digest, Effect, JsonValue, RunnerCapability, ToolOutcome } from "./protocol";
+import { PRIORITIES, type GoalLimitName, type LimitName, type Priority } from "./limits";
+import type { ApprovalState, AttemptEvent, AttemptFailure, AttemptKind, Digest, Effect, JsonValue, RunnerCapability, ToolOutcome, YieldReason } from "./protocol";
 import type { ConceptFacts } from "./okf";
 
 /**
@@ -189,8 +189,12 @@ export type TaskNeed =
   | { readonly kind: "sign-off" }
   | { readonly kind: "judge"; readonly attemptIds: readonly string[] }
   | { readonly kind: "failed-subtask"; readonly taskId: string }
-  /** The goal ran as long as its checkpoint says: continue, change the goal or stop; unanswered, it is stopped at `until`. */
-  | { readonly kind: "checkpoint"; readonly summary: string; readonly until: number };
+  /**
+   * The goal paused for a person to continue it, change it or stop it. `scheduled`: it ran as long as its checkpoint says, and is stopped at
+   * `until` when nobody answers. `budget`: one of its limits is used up (`limit`, its `value` and what is `used`; dollars, tokens,
+   * milliseconds or tasks). `stalled`: the work moved nothing on for two slices. Neither of the last two ever stops by itself (`until` null).
+   */
+  | { readonly kind: "checkpoint"; readonly reason: "scheduled" | "budget" | "stalled"; readonly summary: string; readonly until: number | null; readonly limit?: LimitName | undefined; readonly value?: number | undefined; readonly used?: number | undefined };
 export interface TaskSummary {
   readonly id: string;
   readonly workspaceId: string;
@@ -242,6 +246,8 @@ export interface Attempt {
   readonly finishedAt: number | null;
   /** When its latest save point was recorded: a lost runner loses nothing saved by then. */
   readonly savepointAt: number | null;
+  /** Why it ended on purpose before its work did, when it did: the work went on, or waits to, in a later attempt. */
+  readonly yield: YieldReason | null;
 }
 export interface Check {
   readonly id: number;
@@ -325,10 +331,18 @@ export interface Task extends TaskSummary {
   readonly artifacts: readonly ArtifactLink[];
   readonly pullRequests: readonly PullRequest[];
   readonly usage: Usage;
+  /** What the goal it belongs to may use and has used; null when no limit of a goal applies to it. */
+  readonly budget: GoalBudget | null;
   /** For a failed task: the heal task that looks into it, once there is one. */
   readonly heal: { readonly taskId: string; readonly state: TaskState } | null;
   readonly version: number;
 }
+/**
+ * One limit of a goal: its `value` (the file's and what was added to it) and what its tasks have `used`, heals included. Dollars, tokens or
+ * milliseconds.
+ */
+export interface GoalLimit { readonly name: GoalLimitName; readonly value: number; readonly used: number }
+export interface GoalBudget { readonly limits: readonly GoalLimit[] }
 /** `unpriced`: a model of the workspace has no price, so a cap cannot count what it costs (docs/model.md, "Cost"). */
 export interface Spend { readonly todayMicroUsd: number; readonly capMicroUsd: number; readonly unpriced: boolean }
 export interface Today {
@@ -350,6 +364,10 @@ export type Wait =
   | { readonly kind: "slot"; readonly ahead: number }
   | { readonly kind: "running-tasks"; readonly used: number; readonly limit: number }
   | { readonly kind: "daily-cap"; readonly spentMicroUsd: number; readonly capMicroUsd: number }
+  /** A limit of its goal leaves nothing for another attempt: used up, or held by the attempts that run. */
+  | { readonly kind: "goal-budget"; readonly limit: GoalLimitName; readonly value: number; readonly used: number }
+  /** It waits for a person, with no runner in use. */
+  | { readonly kind: "person"; readonly need: TaskNeed["kind"] }
   | { readonly kind: "capability"; readonly what: "agent" | "engine" | "capability"; readonly missing: string }
   | { readonly kind: "no-runner" }
   /** No online runner serves the workspace's trust domain; `domain` is null when the workspace names none and every online runner is kept for one. */
@@ -709,7 +727,9 @@ export const commands = table({
   ])).min(1).max(100) })],
   "task.stop": ["member", z.strictObject({ ...inWorkspace, taskId: id })],
   /** A task's priority and whether it is paused (docs/model.md, The queue); what is not given stays as it is. */
-  "task.checkpoint": ["member", z.strictObject({ ...inWorkspace, taskId: id, goal: z.string().min(1).max(20000).optional() })],
+  "task.checkpoint": ["member", z.strictObject({ ...inWorkspace, taskId: id, goal: z.string().min(1).max(20000).optional(),
+    /** Added to the limits of the goal, at a checkpoint a used-up limit opened. Only an admin adds money. */
+    raise: z.strictObject({ spendUsd: z.number().positive().max(1_000_000).optional(), tokens: z.int().min(1).max(1e12).optional(), activeMinutes: z.int().min(1).max(525_600).optional(), elapsedHours: z.int().min(1).max(87_600).optional() }).optional() })],
   "task.steer": ["member", z.strictObject({ ...inWorkspace, taskId: id, priority: z.enum(PRIORITIES).optional(), paused: z.boolean().optional() }).refine((input) => input.priority !== undefined || input.paused !== undefined, "give a priority or paused")],
   "task.retry": ["member", z.strictObject({ ...inWorkspace, taskId: id })],
   /** A person's check or sign-off. `keep` names the candidate attempt a person judging keeps. */

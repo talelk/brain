@@ -4,7 +4,6 @@ import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { repoPath } from "../integrations/github";
 import { attemptOf, json, payloadOf, taskOf, type AttemptRow, type TaskRow, stepOf } from "../tasks/store";
-import { microUsd } from "../trust/usage";
 import { manifestOf } from "../workspace/store";
 import { resumeOf, runStart } from "./savepoint";
 
@@ -13,8 +12,8 @@ import { resumeOf, runStart } from "./savepoint";
 export const credentialOf = (manifest: SnapshotManifest, project: SnapshotManifest["projects"][number]): SnapshotManifest["projects"][number]["credential"] => project.credential ?? manifest.github?.credential;
 
 export const OFFER_FOR_MS = 30_000;
-/** How long a git store token lasts: an attempt never runs longer. */
-const STORE_TOKEN_SECONDS = 6 * 3600;
+/** How long a git store token lasts: longer than any slice an attempt runs for. */
+const STORE_TOKEN_SECONDS = 7 * 86_400;
 const MAX_SHOWN = 8_000;
 const clip = (text: string): string => (text.length > MAX_SHOWN ? `${text.slice(0, MAX_SHOWN)}\n[cut: ${text.length - MAX_SHOWN} more characters]` : text);
 
@@ -163,6 +162,7 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
   const manifest = manifestOf(gov, task.snapshot_digest);
   const agent = manifest.agents[attempt.agent] as SnapshotManifest["agents"][string];
   const payload = payloadOf(attempt);
+  const allowance = payload.allowance as NonNullable<typeof payload.allowance>;
   const declared = stepOf(gov, task)?.outputs;
 
   // A `for_each` step is given as its copies, not as the list that groups them.
@@ -217,7 +217,8 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
     snapshotDigest: task.snapshot_digest,
     agent: {
       name: attempt.agent, promptDigest: agent.prompt.digest, engines: agent.engine, native: agent.native, modelInCommands: agent.model_in_commands,
-      limits: { turns: agent.limits.turns, tokens: agent.limits.tokens, spendMicroUsd: microUsd(agent.limits.spend_usd) }, tools: agent.tools,
+      // What was fixed at the claim: what is left of the agent's limits for the round, and its share of the goal's.
+      limits: { turns: allowance.turns, tokens: allowance.tokens, spendMicroUsd: allowance.microUsd, ...(allowance.activeMs > 0 ? { activeMs: allowance.activeMs } : {}) }, tools: agent.tools,
     },
     skills: (agent.skills ?? []).flatMap((name) => { const skill = manifest.skills?.[name]; return skill ? [{ name, description: skill.description, files: skill.files.map((file) => ({ path: file.path, digest: file.digest, bytes: file.bytes })) }] : []; }),
     tools, projects, inheritedStates: inherited,

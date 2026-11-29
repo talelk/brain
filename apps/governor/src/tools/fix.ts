@@ -141,8 +141,13 @@ export async function planFix(gov: Gov, attempt: AttemptRow, task: TaskRow, rowI
     throw new ToolRefusal(`The workspace would not be valid with this change: ${(problems ?? []).map((one) => `${one.path}: ${one.message}`).join("; ") || (e as Error).message}`);
   }
   const { manifest } = checked;
+  const differs = (one: unknown, other: unknown): boolean => Buffer.compare(canonicalJsonBytes((one ?? null) as JsonValue), canonicalJsonBytes((other ?? null) as JsonValue)) !== 0;
+  const held = (of: SnapshotManifest, key: string): unknown => key.split(".").reduce<unknown>((value, part) => (value as Record<string, unknown> | null | undefined)?.[part], of);
   for (const key of FIX_LOCKED) {
-    if (Buffer.compare(canonicalJsonBytes((manifest[key] ?? null) as JsonValue), canonicalJsonBytes((active[key] ?? null) as JsonValue)) !== 0) throw new ToolRefusal(`A fix does not change "${key}" of brain.toml: that is decided by an admin in the settings`);
+    if (differs(held(manifest, key), held(active, key))) throw new ToolRefusal(`A fix does not change "${key}" of brain.toml: that is decided by an admin in the settings`);
+  }
+  for (const name of new Set([...Object.keys(manifest.plays), ...Object.keys(active.plays)])) {
+    if (differs(manifest.plays[name]?.budget, active.plays[name]?.budget)) throw new ToolRefusal(`A fix does not change what a goal may use: the [budget] of the Play ${name} is decided by an admin`);
   }
   if (failed?.agent && !manifest.agents[failed.agent]) throw new ToolRefusal(`The change removes the agent ${failed.agent}, which the failed task needs`);
   const parts: string[] = [];

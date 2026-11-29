@@ -31,7 +31,7 @@ function shapeOf(schema: Record<string, JsonValue>): Record<string, ZodTypeAny> 
 type ContentBlock = { type: string; text?: string; id?: string; name?: string; input?: unknown; tool_use_id?: string; is_error?: boolean; content?: string | Array<{ type: string; text?: string }> };
 type SdkMessage = {
   type: string; subtype?: string; is_error?: boolean; result?: string; total_cost_usd?: number;
-  message?: { content?: ContentBlock[] | string };
+  message?: { id?: string; content?: ContentBlock[] | string; usage?: SdkMessage["usage"] };
   usage?: { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number };
 };
 
@@ -50,7 +50,9 @@ const blockText = (content: ContentBlock["content"]): string => (typeof content 
  */
 export class ClaudeEngine implements EngineAdapter {
   readonly id = "claude";
-  readonly capabilities = { nativeResume: false };
+  readonly capabilities = { nativeResume: false, yields: true };
+  /** Asked to end before the model is next called. */
+  private yielding = false;
   private abort: AbortController | null = null;
   private stream = new EngineEventStream();
   private query: { close(): void } | undefined;
@@ -67,6 +69,8 @@ export class ClaudeEngine implements EngineAdapter {
     const push = (event: EngineEvent): void => stream.push(event);
     let turns = 0;
     let output = "";
+    // What each reply used, by its id: a session ended before its result message still reports what it spent.
+    const replies = new Map<string, NonNullable<SdkMessage["usage"]>>();
     try {
       const { query, tool, createSdkMcpServer } = (await import(PACKAGE)) as typeof import("@anthropic-ai/claude-agent-sdk");
       const requests = new ToolRequests(spec.tools, push, { ...(spec.limits.maxTurns > 0 ? { maxCalls: spec.limits.maxTurns } : {}) });
@@ -99,6 +103,7 @@ export class ClaudeEngine implements EngineAdapter {
         const blocks = Array.isArray(m.message?.content) ? m.message.content : [];
         if (m.type === "assistant") {
           turns += 1;
+          if (m.message?.usage) replies.set(m.message.id ?? String(turns), m.message.usage);
           const callsTool = blocks.some((block) => block.type === "tool_use");
           for (const block of blocks) {
             // What the model says before a tool call is narration; the answer is what it writes in a message that calls none.
@@ -108,6 +113,14 @@ export class ClaudeEngine implements EngineAdapter {
         }
         if (m.type === "user") {
           for (const block of blocks) if (block.type === "tool_result" && block.tool_use_id && calls.delete(block.tool_use_id)) push({ kind: "native.result", callId: block.tool_use_id, ok: block.is_error !== true, output: boundedToolText(blockText(block.content)) });
+          // The tools of a reply have answered: the turn boundary, where a session asked to yield ends.
+          if (this.yielding && calls.size === 0) {
+            const sum = (field: keyof NonNullable<SdkMessage["usage"]>): number => [...replies.values()].reduce((total, usage) => total + (usage[field] ?? 0), 0);
+            push({ kind: "usage", inputTokens: sum("input_tokens") + sum("cache_creation_input_tokens"), outputTokens: sum("output_tokens"), cachedInputTokens: sum("cache_read_input_tokens"), microUsd: 0, turns });
+            push({ kind: "stopped", reason: "yielded" });
+            abort.abort();
+            return;
+          }
         }
         if (m.type === "result") {
           const inputTokens = (m.usage?.input_tokens ?? 0) + (m.usage?.cache_creation_input_tokens ?? 0), outputTokens = m.usage?.output_tokens ?? 0, cachedInputTokens = m.usage?.cache_read_input_tokens ?? 0;
@@ -130,7 +143,10 @@ export class ClaudeEngine implements EngineAdapter {
     }
   }
 
+  async yield(): Promise<void> { this.yielding = true; }
+
   async start(spec: EngineSessionSpec, signal: AbortSignal): Promise<void> {
+    this.yielding = false;
     this.stream = new EngineEventStream();
     const abort = new AbortController();
     this.abort = abort;

@@ -121,7 +121,7 @@ export function NeedsCount(props: { n: number; class?: string }): JSX.Element {
 }
 
 /** Why a task needs a person, as the action it asks for. */
-export const needText = (need: TaskNeed): string => t(`need.${need.kind}`);
+export const needText = (need: TaskNeed): string => t(need.kind === "checkpoint" ? `need.checkpoint.${need.reason}` : `need.${need.kind}`);
 
 /** One goal in a list: its state, its title, who is on it, when, and what it cost. */
 export function TaskRow(props: { task: TaskSummary; href: string; where?: string }): JSX.Element {

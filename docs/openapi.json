@@ -1201,6 +1201,23 @@
                 "type": "number"
               }
             ]
+          },
+          "yield": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "approval",
+                  "drain",
+                  "question",
+                  "slice",
+                  "subtasks"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1220,7 +1237,8 @@
           "startedAt",
           "state",
           "taskId",
-          "usage"
+          "usage",
+          "yield"
         ]
       },
       "AttemptEvent": {
@@ -1987,6 +2005,45 @@
           "source"
         ]
       },
+      "GoalBudget": {
+        "type": "object",
+        "properties": {
+          "limits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GoalLimit"
+            }
+          }
+        },
+        "required": [
+          "limits"
+        ]
+      },
+      "GoalLimit": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "enum": [
+              "goal.active_time",
+              "goal.elapsed_time",
+              "goal.spend_usd",
+              "goal.tokens"
+            ]
+          },
+          "value": {
+            "type": "number"
+          },
+          "used": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "used",
+          "value"
+        ]
+      },
       "InsightFailure": {
         "type": "object",
         "properties": {
@@ -2402,6 +2459,13 @@
               "agent.tokens",
               "agent.turns",
               "attempts",
+              "goal.active_time",
+              "goal.elapsed_time",
+              "goal.max_depth",
+              "goal.max_subtasks",
+              "goal.spend_usd",
+              "goal.tokens",
+              "slices",
               "step.max_rounds",
               "workspace.daily_spend_usd",
               "workspace.running_tasks"
@@ -2896,15 +2960,56 @@
                   "kind": {
                     "const": "checkpoint"
                   },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "budget",
+                      "scheduled",
+                      "stalled"
+                    ]
+                  },
                   "summary": {
                     "type": "string"
                   },
                   "until": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
+                  },
+                  "limit": {
+                    "type": "string",
+                    "enum": [
+                      "agent.spend_usd",
+                      "agent.tokens",
+                      "agent.turns",
+                      "attempts",
+                      "goal.active_time",
+                      "goal.elapsed_time",
+                      "goal.max_depth",
+                      "goal.max_subtasks",
+                      "goal.spend_usd",
+                      "goal.tokens",
+                      "slices",
+                      "step.max_rounds",
+                      "workspace.daily_spend_usd",
+                      "workspace.running_tasks"
+                    ]
+                  },
+                  "value": {
+                    "type": "number"
+                  },
+                  "used": {
                     "type": "number"
                   }
                 },
                 "required": [
                   "kind",
+                  "reason",
                   "summary",
                   "until"
                 ]
@@ -4308,15 +4413,56 @@
                   "kind": {
                     "const": "checkpoint"
                   },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "budget",
+                      "scheduled",
+                      "stalled"
+                    ]
+                  },
                   "summary": {
                     "type": "string"
                   },
                   "until": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
+                  },
+                  "limit": {
+                    "type": "string",
+                    "enum": [
+                      "agent.spend_usd",
+                      "agent.tokens",
+                      "agent.turns",
+                      "attempts",
+                      "goal.active_time",
+                      "goal.elapsed_time",
+                      "goal.max_depth",
+                      "goal.max_subtasks",
+                      "goal.spend_usd",
+                      "goal.tokens",
+                      "slices",
+                      "step.max_rounds",
+                      "workspace.daily_spend_usd",
+                      "workspace.running_tasks"
+                    ]
+                  },
+                  "value": {
+                    "type": "number"
+                  },
+                  "used": {
                     "type": "number"
                   }
                 },
                 "required": [
                   "kind",
+                  "reason",
                   "summary",
                   "until"
                 ]
@@ -4668,6 +4814,16 @@
           "usage": {
             "$ref": "#/components/schemas/Usage"
           },
+          "budget": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/GoalBudget"
+              }
+            ]
+          },
           "heal": {
             "anyOf": [
               {
@@ -4863,15 +5019,56 @@
                   "kind": {
                     "const": "checkpoint"
                   },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "budget",
+                      "scheduled",
+                      "stalled"
+                    ]
+                  },
                   "summary": {
                     "type": "string"
                   },
                   "until": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
+                  },
+                  "limit": {
+                    "type": "string",
+                    "enum": [
+                      "agent.spend_usd",
+                      "agent.tokens",
+                      "agent.turns",
+                      "attempts",
+                      "goal.active_time",
+                      "goal.elapsed_time",
+                      "goal.max_depth",
+                      "goal.max_subtasks",
+                      "goal.spend_usd",
+                      "goal.tokens",
+                      "slices",
+                      "step.max_rounds",
+                      "workspace.daily_spend_usd",
+                      "workspace.running_tasks"
+                    ]
+                  },
+                  "value": {
+                    "type": "number"
+                  },
+                  "used": {
                     "type": "number"
                   }
                 },
                 "required": [
                   "kind",
+                  "reason",
                   "summary",
                   "until"
                 ]
@@ -4982,6 +5179,7 @@
           "approvals",
           "artifacts",
           "attempts",
+          "budget",
           "checks",
           "createdAt",
           "createdBy",
@@ -5106,6 +5304,32 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 20000
+          },
+          "raise": {
+            "type": "object",
+            "properties": {
+              "spendUsd": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 1000000
+              },
+              "tokens": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000000000000
+              },
+              "activeMinutes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 525600
+              },
+              "elapsedHours": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 87600
+              }
+            },
+            "additionalProperties": false
           }
         },
         "required": [
@@ -5593,15 +5817,56 @@
                   "kind": {
                     "const": "checkpoint"
                   },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "budget",
+                      "scheduled",
+                      "stalled"
+                    ]
+                  },
                   "summary": {
                     "type": "string"
                   },
                   "until": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
+                  },
+                  "limit": {
+                    "type": "string",
+                    "enum": [
+                      "agent.spend_usd",
+                      "agent.tokens",
+                      "agent.turns",
+                      "attempts",
+                      "goal.active_time",
+                      "goal.elapsed_time",
+                      "goal.max_depth",
+                      "goal.max_subtasks",
+                      "goal.spend_usd",
+                      "goal.tokens",
+                      "slices",
+                      "step.max_rounds",
+                      "workspace.daily_spend_usd",
+                      "workspace.running_tasks"
+                    ]
+                  },
+                  "value": {
+                    "type": "number"
+                  },
+                  "used": {
                     "type": "number"
                   }
                 },
                 "required": [
                   "kind",
+                  "reason",
                   "summary",
                   "until"
                 ]
@@ -5892,6 +6157,60 @@
               "capMicroUsd",
               "kind",
               "spentMicroUsd"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "goal-budget"
+              },
+              "limit": {
+                "type": "string",
+                "enum": [
+                  "goal.active_time",
+                  "goal.elapsed_time",
+                  "goal.spend_usd",
+                  "goal.tokens"
+                ]
+              },
+              "value": {
+                "type": "number"
+              },
+              "used": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind",
+              "limit",
+              "used",
+              "value"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "person"
+              },
+              "need": {
+                "type": "string",
+                "enum": [
+                  "answer",
+                  "approval",
+                  "check",
+                  "checkpoint",
+                  "confirm-plan",
+                  "failed-subtask",
+                  "judge",
+                  "sign-off"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "need"
             ]
           },
           {
