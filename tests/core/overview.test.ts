@@ -171,7 +171,7 @@ describe("overview.goals, what Home shows (docs/model.md, \"Where things are in 
     const task = await getTask(cara, home.workspaceId, taskId);
     const asking = await goalOf(taskId);
     expect(asking).toMatchObject({ title: "Mixed", workspaceId: home.workspaceId, state: "needs_you", paused: false, steps: { total: 3, done: 2, verified: 1 }, links: ["verified", "done", "needs_you"] });
-    expect(asking?.doing).toEqual({ kind: "needs", taskId: step(task, "sign").id, need: { kind: "sign-off" } });
+    expect(asking?.doing).toEqual({ kind: "needs", taskId: step(task, "sign").id, need: { kind: "sign-off" }, mine: true });
     await cara.command("task.check", { workspaceId: home.workspaceId, taskId: step(task, "sign").id, pass: true });
     await runner.drain();
     expect(await goalOf(taskId)).toMatchObject({ state: "done", steps: { total: 3, done: 3, verified: 2 }, doing: { kind: "result", text: "Summary" } });
@@ -215,4 +215,16 @@ describe("overview.goals, what Home shows (docs/model.md, \"Where things are in 
     expect(only.health).toBeNull();
     expect((await goalsOf(dan)).map((entry) => entry.taskId)).toEqual([taskId]);
   });
+
+  it("says of each card whether its decision is the caller's, however many wait beyond the fifty it names", async () => {
+    const many: string[] = [];
+    for (let at = 0; at < 55; at += 1) { many.push(await start("signed")); clock.advance(10); }
+    await runner.drain();
+    const read = await cara.query("overview", {});
+    expect([read.needsYou.length, read.workspaces.find((workspace) => workspace.id === home.workspaceId)!.needsYou >= 55]).toEqual([50, true]);
+    expect(read.goals).toHaveLength(12);
+    expect(read.goals.every((goal) => goal.doing?.kind === "needs" && goal.doing.mine)).toBe(true);
+    for (const taskId of many) await cara.command("task.stop", { workspaceId: home.workspaceId, taskId });
+  });
+
 });

@@ -62,7 +62,7 @@ function firstLine(text: string): string {
  * The goals Home shows, of these workspaces: those with a task that waits for a person first, then those under way, then those that ended
  * in the last two days, twelve in all. Only those twelve are read further, along `tasks_root`, `checks_task` and the attempts' indexes.
  */
-function homeGoals(db: Db, ids: readonly string[], now: number): OverviewGoal[] {
+function homeGoals(db: Db, ids: readonly string[], now: number, mine: ReadonlySet<string>): OverviewGoal[] {
   if (ids.length === 0) return [];
   const inIds = `IN (${marks(ids)})`;
   const asking = rows<{ id: string }>(db, `SELECT root_id AS id FROM tasks WHERE workspace_id ${inIds} AND state='needs_you' GROUP BY root_id ORDER BY MAX(updated_at_ms) DESC, root_id LIMIT ?`, ...ids, HOME_GOALS);
@@ -94,7 +94,7 @@ function homeGoals(db: Db, ids: readonly string[], now: number): OverviewGoal[] 
     const came = results.get(id);
     const why = failures.get(id);
     const doing: OverviewDoing | null =
-      need ? { kind: "needs", taskId: need.id, need: json<TaskNeed>(need.needs_json) as TaskNeed } :
+      need ? { kind: "needs", taskId: need.id, need: json<TaskNeed>(need.needs_json) as TaskNeed, mine: mine.has(need.id) } :
       run ? { kind: "running", agent: run.agent, attempt: run.kind, ...(run.verifies === 1 ? { verify: true as const } : {}), title: run.title, stepId: run.step_id } :
       came ? { kind: "result", text: firstLine(came.result) } :
       why ? { kind: "failure", text: firstLine((json<AttemptFailure>(why.failure_json) as AttemptFailure).detail) } : null;
@@ -192,10 +192,11 @@ export function registerOverview({ gov }: Governor): void {
       const task = tasks.get(taskOf(row));
       if (!task) return [];
       const payload = JSON.parse(row.payload) as { need?: { kind?: OverviewEvent["need"] }; pass?: boolean };
-      return [{ id: row.seq, at: row.at, type: row.type, workspaceId: row.workspace_id, taskId: task.id, rootId: task.rootId, goalTitle: task.goalTitle, title: task.title, agent: task.agent, goal: task.parentId === null, need: row.type === "task.needs_you" ? (payload.need?.kind ?? null) : null, pass: row.type === "task.checked" ? (payload.pass ?? null) : null }];
+      return [{ id: row.seq, at: row.at, type: row.type, workspaceId: row.workspace_id, taskId: task.id, rootId: task.rootId, goalTitle: task.goalTitle, title: task.title, stepId: task.stepId, agent: task.agent, goal: task.parentId === null, need: row.type === "task.needs_you" ? (payload.need?.kind ?? null) : null, pass: row.type === "task.checked" ? (payload.pass ?? null) : null }];
     });
     const goalsDone = summaries(db, `t.workspace_id ${inMine} AND t.parent_id IS NULL AND t.state='done' AND t.updated_at_ms >= ? AND t.finished_at_ms >= ? ORDER BY t.finished_at_ms DESC LIMIT ?`, ...ids, now - HOUR_MS, now - HOUR_MS, GOALS_LIMIT).map((task) => ({ id: task.id, title: task.title, workspaceId: task.workspaceId, at: task.finishedAt ?? task.updatedAt }));
-    const goals = homeGoals(db, input.workspaceId === undefined ? actionable : ids, now);
+    // Every decision the caller can take, not only the first listed: a card says whose its own is.
+    const goals = homeGoals(db, input.workspaceId === undefined ? actionable : ids, now, new Set(waiting.flatMap((one) => one.taskId ?? [])));
     return { workspaces, needsYou, running: runningNow, goals, events, goalsDone, health };
   });
 }

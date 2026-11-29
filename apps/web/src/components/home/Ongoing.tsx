@@ -18,8 +18,12 @@ function line(goal: OverviewGoal, needs: readonly OverviewNeed[]): string {
   const doing = goal.doing;
   if (doing?.kind === "needs") {
     const need = doing.need;
-    // Brain's own words about a checkpoint are said in the page's language; an agent's question stays as asked.
-    const asked = need.kind === "answer" ? need.question : need.kind === "approval" ? needs.find((one) => one.id === doing.taskId)?.approval?.tool : need.kind === "checkpoint" ? t(`need.checkpoint.${need.reason}.short`) : need.kind === "reconcile" ? need.tool : undefined;
+    // Brain's own words about a checkpoint are said in the page's language, once; an agent's question stays as asked.
+    if (need.kind === "checkpoint") return t(`need.checkpoint.${need.reason}.short`);
+    // Where the card's button already names the decision, the line says what taking it means.
+    if (doing.mine && (need.kind === "confirm-plan" || need.kind === "check" || need.kind === "sign-off" || need.kind === "failed-subtask")) return t(`inbox.line.${need.kind}`);
+    if (doing.mine && need.kind === "judge") return tn("inbox.candidates", need.attemptIds.length);
+    const asked = need.kind === "answer" ? need.question : need.kind === "approval" ? needs.find((one) => one.id === doing.taskId)?.approval?.tool : need.kind === "reconcile" ? need.tool : undefined;
     return asked ? t("home.goal.needs", { need: needText(need), what: asked.split("\n")[0] ?? "" }) : needText(need);
   }
   if (doing?.kind === "running") {
@@ -39,9 +43,9 @@ function Card(props: { goal: OverviewGoal; workspace: WorkspaceSummary | undefin
   const href = (): string => `/w/${props.workspace?.slug ?? ""}/tasks/${goal().taskId}`;
   const asked = () => { const doing = goal().doing; return doing?.kind === "needs" ? doing : undefined; };
   /** Whether the person can take the decision the card names: a viewer none, a member not every one. */
-  const acts = (): boolean => { const need = asked(); return need !== undefined && props.needs.some((one) => one.id === need.taskId); };
+  const acts = (): boolean => asked()?.mine === true;
   /** What waits is for someone else. */
-  const others = (): boolean => props.workspace !== undefined && (!roleAtLeast(props.workspace.role, "member") || (asked() !== undefined && !props.needs.some((one) => one.rootId === goal().taskId)));
+  const others = (): boolean => asked()?.mine === false || (props.workspace !== undefined && !roleAtLeast(props.workspace.role, "member"));
   const checked = (): string => tn("home.checked", goal().steps.total, { verified: goal().steps.verified });
   return (
     <li class={`relative flex flex-col gap-2 rounded-card border bg-sheet p-4 transition-colors hover:border-accent ${goal().state === "needs_you" && !others() ? "border-(--needs-line)" : "border-rule"}`} data-testid="goal-card">
@@ -53,7 +57,7 @@ function Card(props: { goal: OverviewGoal; workspace: WorkspaceSummary | undefin
         <A href={href()} class="page-start line-clamp-2 after:absolute after:inset-0 after:rounded-card focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-accent" dir="auto">{goal().title}</A>
       </h3>
       <Show when={goal().links.length > 0}>
-        <p class="flex flex-wrap items-center gap-x-3 gap-y-1"><ChainProgress links={goal().links} class="max-w-full" /><span class="t-meta tabular-nums text-ink-3">{checked()}</span></p>
+        <p class="flex flex-wrap items-center gap-x-3 gap-y-1"><ChainProgress links={goal().links} others={others()} class="max-w-full" /><span class="t-meta tabular-nums text-ink-3">{checked()}</span></p>
       </Show>
       <Show when={line(goal(), props.needs)}>{(text) => <p class={`line-clamp-2 t-text ${goal().state === "needs_you" ? "text-ink" : "text-ink-2"}`} dir="auto">{text()}</p>}</Show>
       <Show when={acts() && asked()}>

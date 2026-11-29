@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, openWorkspace, signIn, starter, test } from "./stack";
+import { joinPerson } from "./people";
+import { expect, home, openWorkspace, PASSWORD, signIn, starter, test } from "./stack";
 
 const planner = `You are the planner.
 FIXTURE @plan json {"summary": "Research, then write.", "tasks": [{"title": "Research", "goal": "Find the facts.\\\\nFIXTURE @work reply The facts: the moon pulls the sea.", "agent": "worker", "after": []}, {"title": "Write", "goal": "Write it up.\\\\nFIXTURE @work reply Written from the facts.", "agent": "worker", "after": ["Research"]}]}
@@ -66,8 +67,9 @@ const diagnosing = `You are the planner.
 FIXTURE @plan json {"summary": "Measure.", "outcome": {"acceptance": ["The slow screen is named", "Its duration is measured"], "deliverables": ["diagnosis.md"]}, "tasks": [{"title": "Measure", "goal": "Measure it.\\\\nFIXTURE @work out diagnosis.md The stock screen takes 4 s.\\\\nFIXTURE @work reply Saved /out/diagnosis.md", "agent": "worker", "after": []}]}
 `;
 
-test("a person reads what done means with the plan, changes it, and sees what the check of the goal found", async ({ page, stack }) => {
-  const workspace = await starter(await stack.setUp());
+test("a person reads what done means with the plan, changes it, and sees what the check of the goal found", async ({ page, stack, browser }) => {
+  const api = await stack.setUp();
+  const workspace = await starter(api);
   await workspace.connectModel();
   await workspace.write({ "agents/planner/prompt.md": diagnosing });
   await signIn(page, stack);
@@ -83,6 +85,20 @@ test("a person reads what done means with the plan, changes it, and sees what th
   await means.getByLabel("Must be true").fill("The slow screen is named\nIts duration is measured\n\nA cause is proposed");
   await means.getByRole("button", { name: "Save" }).click();
   await expect(means.getByTestId("criterion")).toHaveCount(3);
+
+  // A viewer, who cannot confirm it, reads the plan's summary and what done means on the goal's page.
+  await joinPerson(stack, api, "vi@example.com", "Vi Ewer", { workspaces: [{ workspaceId: workspace.id, role: "viewer" }] });
+  const other = await browser.newContext({ locale: "en-GB" });
+  const viewer = await other.newPage();
+  await viewer.goto(stack.url);
+  await viewer.getByLabel("Email").fill("vi@example.com");
+  await viewer.getByLabel("Password").fill(PASSWORD);
+  await viewer.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(home(viewer)).toBeVisible();
+  await viewer.goto(page.url());
+  await expect(viewer.getByTestId("goal-understood")).toContainText("Measure.");
+  await expect(viewer.getByTestId("goal-understood").getByTestId("criterion")).toHaveCount(3);
+  await other.close();
 
   await page.getByRole("button", { name: "Confirm plan" }).click();
   // The goal is checked as a whole once its task is done: each criterion with what was found, and the file it had to leave.
@@ -117,11 +133,13 @@ test("a person steers, pauses, resumes and stops a goal that runs: verified work
   await expect(status).toContainText("Running. 1 of 2 steps checked.");
   const database = page.getByTestId("step").filter({ hasText: "Database" });
   await expect(database).toContainText("Working");
+  // The head says what Brain is doing at this moment, above everything else.
+  await expect(page.getByTestId("goal-now")).toContainText("Now: Database · worker");
 
   // Steer: what is kept is said before anything is sent.
   await page.getByRole("button", { name: "Steer" }).click();
   const steer = page.getByRole("dialog", { name: "Steer this goal" });
-  await expect(steer.getByTestId("steer-preview")).toContainText("1 verified step is kept.");
+  await expect(steer.getByTestId("steer-preview")).toContainText("1 checked step is kept.");
   await expect(steer.getByTestId("steer-preview")).toContainText("1 running step saves where it is");
   expect((await new AxeBuilder({ page }).analyze()).violations.map((violation) => violation.id)).toEqual([]);
   await steer.getByLabel("Your direction").fill("The network changed yesterday. Concentrate on that.");

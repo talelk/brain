@@ -66,15 +66,20 @@ const COUNT = { w: 14, h: 9 } as const;
 /** Where along its arrow a count is tried, the middle first. */
 const ALONG = [0.5, 0.32, 0.68, 0.2, 0.8, 0.12, 0.88] as const;
 
-export interface TeamLayout extends Layout { /** The agents no handoff reaches, by name: they are named beside the drawing, not drawn. */ readonly lone: readonly string[] }
+/** How wide a box is and how far apart two columns stand: roomy, or close where the drawing has to fit a narrower place. */
+export interface TeamSize { readonly w: number; readonly gap: number }
+export const ROOMY: TeamSize = { w: NODE_W, gap: GAP };
+export const CLOSE: TeamSize = { w: 168, gap: 64 };
+
+export interface TeamLayout extends Layout { readonly size: TeamSize; /** The agents no handoff reaches, by name: they are named beside the drawing, not drawn. */ readonly lone: readonly string[] }
 
 /** The connected agents in columns, whoever hands over or is checked before whoever receives or checks. */
-export function teamLayout(agents: readonly string[], edges: readonly Pick<Handoff, "from" | "to">[]): TeamLayout {
+export function teamLayout(agents: readonly string[], edges: readonly Pick<Handoff, "from" | "to">[], size: TeamSize = ROOMY): TeamLayout {
   const connected = new Set(edges.flatMap((edge) => [edge.from, edge.to]));
   const drawn = layout(agents.filter((agent) => connected.has(agent)).map((id) => ({ id, h: AGENT_H })), edges);
-  const order = drawn.order.map((box): Placed => ({ ...box, x: box.col * (NODE_W + GAP) }));
+  const order = drawn.order.map((box): Placed => ({ ...box, x: box.col * (size.w + size.gap) }));
   const columns = Math.max(1, ...order.map((box) => box.col + 1));
-  return { placed: new Map(order.map((box) => [box.id, box])), order, width: columns * NODE_W + (columns - 1) * GAP, height: drawn.height, lone: agents.filter((agent) => !connected.has(agent)) };
+  return { size, placed: new Map(order.map((box) => [box.id, box])), order, width: columns * size.w + (columns - 1) * size.gap, height: drawn.height, lone: agents.filter((agent) => !connected.has(agent)) };
 }
 
 interface TeamArrow<E> { readonly edge: E; readonly d: string; /** Where its count stands: on the arrow, clear of every box; none when there is no such place. */ readonly at: { readonly x: number; readonly y: number } | undefined }
@@ -85,9 +90,10 @@ export interface TeamDrawing<E> { readonly arrows: readonly TeamArrow<E>[]; /** 
  * to side, those of one pair of boxes apart from each other; one in a column bows out beside it; one that would pass behind another box
  * dips under the drawing instead.
  */
-export function teamArrows<E extends Pick<Handoff, "from" | "to" | "kind" | "count">>(shape: Layout, edges: readonly E[]): TeamDrawing<E> {
+export function teamArrows<E extends Pick<Handoff, "from" | "to" | "kind" | "count">>(shape: TeamLayout, edges: readonly E[]): TeamDrawing<E> {
+  const { w: NODE, gap: GAPS } = shape.size;
   const taken: Array<{ x: number; y: number }> = [];
-  const free = (x: number, y: number): boolean => !shape.order.some((box) => x + COUNT.w > box.x && x - COUNT.w < box.x + NODE_W && y + COUNT.h > box.y && y - COUNT.h < box.y + box.h)
+  const free = (x: number, y: number): boolean => !shape.order.some((box) => x + COUNT.w > box.x && x - COUNT.w < box.x + NODE && y + COUNT.h > box.y && y - COUNT.h < box.y + box.h)
     && !taken.some((other) => Math.abs(other.x - x) < COUNT.w * 2 && Math.abs(other.y - y) < COUNT.h * 2);
   let dips = 0;
   let height = shape.height;
@@ -101,8 +107,8 @@ export function teamArrows<E extends Pick<Handoff, "from" | "to" | "kind" | "cou
     const y2 = to.y + to.h / 2 + APART[edge.kind][way];
     // Out of the side that faces the other box (the far side of its column for two boxes one above the other).
     const sign = span < 0 ? -1 : 1;
-    const x1 = sign > 0 ? from.x + NODE_W : from.x;
-    const x2 = span === 0 ? x1 : sign > 0 ? to.x : to.x + NODE_W;
+    const x1 = sign > 0 ? from.x + NODE : from.x;
+    const x2 = span === 0 ? x1 : sign > 0 ? to.x : to.x + NODE;
     let d: string;
     let along: (t: number) => { x: number; y: number };
     if (Math.abs(span) > 1) {
@@ -111,13 +117,13 @@ export function teamArrows<E extends Pick<Handoff, "from" | "to" | "kind" | "cou
       const under = Math.max(y1, y2, ...passed.map((box) => box.y + box.h)) + DIP + DEEPER * dips;
       dips += 1;
       height = Math.max(height, under + COUNT.h + 2);
-      const [near, far] = [x1 + sign * (GAP / 2), x2 - sign * (GAP / 2)];
-      const [start, end] = [near + sign * TURN, far - sign * TURN];
+      const [near, far] = [x1 + sign * (GAPS / 2), x2 - sign * (GAPS / 2)];
+      const [start, end] = [near + sign * Math.min(TURN, GAPS / 2), far - sign * Math.min(TURN, GAPS / 2)];
       d = `M${x1},${y1} C${near},${y1} ${near},${under} ${start},${under} L${end},${under} C${far},${under} ${far},${y2} ${x2},${y2}`;
       along = (t) => ({ x: start + (end - start) * t, y: under });
     } else {
       // In one column the arrow bows out beside the boxes, into the gap after them.
-      const [c1, c2] = span === 0 ? [x1 + GAP / 2, x2 + GAP / 2] : [x1 + sign * Math.abs(x2 - x1) / 2, x2 - sign * Math.abs(x2 - x1) / 2];
+      const [c1, c2] = span === 0 ? [x1 + GAPS / 2, x2 + GAPS / 2] : [x1 + sign * Math.abs(x2 - x1) / 2, x2 - sign * Math.abs(x2 - x1) / 2];
       d = `M${x1},${y1} C${c1},${y1} ${c2},${y2} ${x2},${y2}`;
       along = (t) => {
         const u = 1 - t;

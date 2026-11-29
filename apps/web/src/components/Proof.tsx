@@ -5,7 +5,8 @@ import { artifactText, artifactUrl, command, useAction } from "../data/api";
 import { offline } from "../data/live";
 import { usePlace } from "../data/session";
 import { t, tn, type PluralBase } from "../i18n";
-import { dateTime, day } from "../lib/format";
+import { dateTime, day, titleOf } from "../lib/format";
+import { plainText } from "../lib/markdown-parse";
 import { said } from "../lib/said";
 import { Markdown } from "./Markdown";
 import { Failure } from "./ui/states";
@@ -43,11 +44,17 @@ const left = (summary: ProofSummary): string[] => [...counted("proof.files", sum
 
 const happened = (summary: ProofSummary): string => t(summary.state !== "done" ? `proof.state.${summary.state}` : summary.waived ? "proof.state.waived" : summary.verified ? "proof.state.verified" : "proof.state.done");
 
-function Open(props: { item: Uncertainty }): JSX.Element {
+/** An open point as the card says it: the record names a step by its title, and one nobody wrote (the step's id) reads as words. */
+function openText(item: Uncertainty, task: Task): string {
+  const step = task.subtasks.find((sub) => sub.title === sub.stepId && (item.text === sub.title || item.text.startsWith(`${sub.title}: `)));
+  return step ? `${titleOf(step)}${item.text.slice(step.title.length)}` : item.text;
+}
+
+function Open(props: { item: Uncertainty; task: Task }): JSX.Element {
   return (
     <li class="flex gap-2 t-text text-ink">
       <Icon name="lucide-circle-dashed" class="mt-0.5 size-4 shrink-0 text-ink-3" />
-      <span class="min-w-0 break-words">{t(`proof.item.${props.item.kind}`)}<Show when={props.item.text}>: <bdi>{props.item.text}</bdi></Show></span>
+      <span class="min-w-0 break-words">{t(`proof.item.${props.item.kind}`)}<Show when={props.item.text}>: <bdi>{openText(props.item, props.task)}</bdi></Show></span>
     </li>
   );
 }
@@ -103,7 +110,7 @@ export function ProofCard(props: { task: Task; proof: TaskProof }): JSX.Element 
             <Column title={t("proof.happened")}>
               <p class="mb-1"><StateWord state={summary().state} verified={summary().verified} /></p>
               <p class="t-text text-ink">{happened(summary())}</p>
-              <Show when={summary().result} fallback={<p class="mt-1 t-text text-ink-3">{t("proof.result.none")}</p>}><p class="mt-1 line-clamp-5 break-words t-text text-ink-2" dir="auto">{said(summary().result)}</p></Show>
+              <Show when={plainText(said(summary().result))} fallback={<p class="mt-1 t-text text-ink-3">{t("proof.result.none")}</p>}>{(excerpt) => <p class="mt-1 line-clamp-5 break-words t-text text-ink-2" dir="auto" data-testid="proof-excerpt">{excerpt()}</p>}</Show>
               <Show when={left(summary()).length > 0}><p class="mt-2 t-meta text-ink-3">{left(summary()).join(" · ")}</p></Show>
             </Column>
             <Column title={t("proof.trust")}>
@@ -114,7 +121,7 @@ export function ProofCard(props: { task: Task; proof: TaskProof }): JSX.Element 
             </Column>
             <Column title={t("proof.open")}>
               <Show when={summary().openCount > 0} fallback={<p class="t-text text-ink-2">{t("proof.open.none")}</p>}>
-                <ul class="flex flex-col gap-1.5" data-testid="proof-open"><For each={summary().open.slice(0, 6)}>{(item) => <Open item={item} />}</For></ul>
+                <ul class="flex flex-col gap-1.5" data-testid="proof-open"><For each={summary().open.slice(0, 6)}>{(item) => <Open item={item} task={props.task} />}</For></ul>
                 <Show when={summary().openCount > 6}><p class="mt-2 t-meta text-ink-3">{tn("proof.open.more", summary().openCount - 6)}</p></Show>
               </Show>
             </Column>

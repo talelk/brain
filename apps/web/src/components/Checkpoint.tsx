@@ -4,9 +4,9 @@ import { Button, Textarea, TextInput } from "@talelk/newui-atoms";
 import type { GoalLimitName, Role, Task, TaskNeed } from "@brain/contracts";
 import { command, useAction, useQuery } from "../data/api";
 import { offline } from "../data/live";
-import { t } from "../i18n";
+import { t, tn } from "../i18n";
 import { useSession } from "../data/session";
-import { amount } from "../lib/amounts";
+import { amount, span } from "../lib/amounts";
 import { dateTime, duration, money } from "../lib/format";
 import { activeMs } from "../lib/progress";
 import { said } from "../lib/said";
@@ -28,8 +28,8 @@ function SoFar(props: { workspaceId: string; goalId: string }): JSX.Element {
     <Show when={goal.data()} fallback={<Show when={goal.error()}><Failure error={goal.error()} retry={goal.refetch} /></Show>}>
       {(read) => (
         <div class="flex flex-col gap-2" data-testid="checkpoint-so-far">
-          <p class="t-text text-ink">{t("goal.spent", { cost: money(read().usage.microUsd), time: duration(activeMs(read(), Date.now())) })}</p>
-          <ProgressNote task={read()} />
+          <p class="t-text text-ink">{t("need.checkpoint.total", { cost: money(read().usage.microUsd), time: duration(activeMs(read(), Date.now())) })}</p>
+          <ProgressNote task={read()} inside />
           <Show when={read().notes.at(-1)}>{(note) => <p class="line-clamp-4 whitespace-pre-wrap break-words rounded-card bg-paper px-4 py-3 t-text text-ink" dir="auto"><span class="font-semibold text-ink-2"><bdi>{note().author}</bdi></span> {said(note().text)}</p>}</Show>
         </div>
       )}
@@ -79,6 +79,7 @@ export function Checkpoint(props: { workspaceId: string; role: Role; task: Task;
         </Match>
       </Switch>
       {/* A scheduled pause shows how far the goal has come; the others say all they know above. */}
+      <Show when={props.need.since}>{(since) => <p class="t-text text-ink" data-testid="checkpoint-since">{tn("need.checkpoint.since", since().runs, { when: dateTime(since().at), time: span(since().ms) })}</p>}</Show>
       <Show when={props.need.reason === "scheduled"}><SoFar workspaceId={props.workspaceId} goalId={props.task.rootId} /></Show>
       <Show when={limits().length > 0}>
         <fieldset class="rounded-card bg-paper px-4 py-3">

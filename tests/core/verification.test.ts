@@ -2,7 +2,7 @@ import type { JobOffer, VerificationRow } from "@brain/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { enrolRunner, type Driver, type Reply, type Turn } from "./driver";
 import { createHarness, type Client, type Harness } from "./harness";
-import { fail, getTask, makeWorkspace, pass, step } from "./work";
+import { getTask, makeWorkspace, pass, step } from "./work";
 
 /** Verification (docs/model.md, "Verification"): what Brain proves of work by code, before and instead of a model. */
 let harness: Harness;

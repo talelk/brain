@@ -277,7 +277,8 @@ Home; and, for an instance admin only and when no workspace is named, runners on
 chain. A goal of `goals` carries its workspace, title, state (`needs_you` while any task of it waits for a person),
 whether it is paused, its chain (`links`) and `steps` (`total`, `done`, `verified`: a step is verified only when a check
 of its current round passed, so a skipped step never is), `doing` (the task that has waited longest for a person and its
-need; else the attempt that started last and still runs; else the first line of its result or of why it failed), its cost
+need, with `mine`: whether the caller can decide it, from the whole of `waitingIn`, not only the 50 `needsYou`
+names; else the attempt that started last and still runs; else the first line of its result or of why it failed), its cost
 and when it changed. They are chosen from three bounded reads (the roots of tasks in `needs_you`; open roots; roots that
 ended in the last 48 hours: along `tasks_workspace_state` and `tasks_workspace_finished`, never every goal ever started),
 in that order, and only the 12 chosen are read further, along `tasks_root`, `checks_task` and the attempts' indexes; a public workspace's goals are among them only when it is the one named. It is declared `public` like `me` and answers
@@ -411,8 +412,8 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   whose prerequisites are `done` and whose `when` holds (a task whose `when` is false is `done` with result `skipped`),
   and queues a `work` attempt for each `ready` task. A step whose `requires` names a memory entry the snapshot lacks is
   `done` with result `skipped`, with a note. A goal due a **checkpoint** (its Play's `checkpoint`, or `[limits] checkpoint`
-  for a goal with no Play) queues nothing: a ready task needs a person (`checkpoint` with `reason: "scheduled"` and
-  `until`), and the goal is stopped when nobody answers within `checkpoint_timeout`. The other checkpoints (`budget`, with
+  for a goal with no Play) queues nothing: a ready task needs a person (`checkpoint` with `reason: "scheduled"`,
+  `until` and `since {at, runs, ms}`), and the goal is stopped when nobody answers within `checkpoint_timeout`. The other checkpoints (`budget`, with
   `limit`, `value` and `used`, `limit: "storage"` in bytes, and `stalled`, whose goal-wide form carries `value` (the
   threshold) and `used` (the tokens)) have `until: null` and never stop the goal. `holdForCheckpoint` holds every task of a
   goal while a checkpoint of its schedule, of a used-up limit or its storage, or of a goal-wide stall is open. `running_tasks`, the daily cap,
@@ -1135,12 +1136,14 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   `ChainProgress`, the queue line and "See all work"). The warning strip reads `health` of the workspace (`troublesOf`).
   A person who may not start work gets no box. Plays are ordered from `tasks.list` of the workspace's last 50 goals.
 - **Work** (`components/work/`): one header (Live, Insights, New goal), tabs Goals, Queue and Scheduled, one search field
-  and the switcher's workspace. **Goals** (`Goals.tsx`): state chips, rows of state, title and need, chain, start and
-  cost, several stopped at once. **Queue** (`QueueTab.tsx`): paused queues (grey, with Resume), the waiting list in
+  and the switcher's workspace. **Goals** (`Goals.tsx`): state chips and an order (newest, oldest, cost,
+  state, who started it, over the goals loaded; `?order=`), rows of state, title, need and who started it, chain, start
+  and cost, several stopped at once. **Queue** (`QueueTab.tsx`): paused queues (grey, with Resume), the waiting list in
   dispatch order with rank, kind, age, the plain-words reason and an estimated start, with priority, Run next, pause and
   stop for a member; the tasks that wait for another task or a person apart under "Waiting, no runner in use"
   (`blocked`, 100 of each at most); then the runners, closed behind one line, with trust domains, slots and the attempts
-  in them; reorders move with FLIP; an admin pauses a workspace's queue. **Scheduled** (`Scheduled.tsx`): every scheduled
+  in them, each with its tokens and cost (queue entries, the `task` wait, `task.get.queued` and overview events carry
+  `stepId`, so a title nobody wrote is shown as words); reorders move with FLIP; an admin pauses a workspace's queue. **Scheduled** (`Scheduled.tsx`): every scheduled
   or webhook Play in words (`lib/schedule.ts`: presets, every n minutes or hours, days and times; the cron expression
   only in the editor and under Details), next and last run, what it does under Details, and the form to schedule, pause
   or remove one.
@@ -1156,7 +1159,9 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   named in the list). A memory entry is its rendered body, the translation in the page's language when there is one, and
   its trust chips (green only for a current review by a person), with pending proposals above; a skill is its `SKILL.md`
   without the frontmatter (`lib/skills.ts`), the agents that list it and its files under Details; a Play is when it runs
-  in words, its inputs and steps, with Start (Home with `?play=`). The source or the form (`PlayForm`) is behind Edit.
+  in words, its inputs, its outcome and its steps by name with each one's `verify` (rounds, conditions, requirements,
+  outputs, checkpoint and budget behind Details), with Start (Home with `?play=`). The source or the form (`PlayForm`)
+  is behind Edit; `?edit=<step>` opens an admin's form at that step, which is where a step out of rounds leads.
   **Packs** (`components/Packs.tsx`; `packs.list` and `pack.files`): where each pack stands (as shipped, not released, or
   its latest release) and who uses which version, the difference between two versions, Release, Import from a git
   repository showing what the pack may do before its release (`pack.import`), Update all workspaces (`packs.updateAll`).
@@ -1169,8 +1174,9 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   beside a form, each also as its files: an agent shows its purpose, tools, what it may do in its sandbox, skills and
   instructions, with engines and model under More settings and its limits closed; a tool shows its description, effect,
   inputs, hosts and secrets, with the unknown-outcome keys, the sandbox and the script closed. **Team**
-  (`TeamGraph.tsx`, `lib/team.ts`) draws the connected agents in columns by who hands over to whom, shrunk to its place,
-  counts clear of the boxes, and names the others under it; the handoffs are read from the Plays' steps and the recent
+  (`TeamGraph.tsx`, `lib/team.ts`) draws the connected agents in columns by who hands over to whom, shrunk to its place or
+  drawn with narrower boxes, and read as the list of handoffs where even that would be cut; counts stand clear of the
+  boxes, and the others are named under it; the handoffs are read from the Plays' steps and the recent
   tasks, with no query of its own. **Projects** says what a project is when there is none, and offers Save once
   something changed. **Health** (`components/settings/Health.tsx`): runners (engines, capabilities, host commands and
   Remove under each one's Details, for an instance admin), Add a runner closed, models, per notification channel what
@@ -1185,7 +1191,8 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   steps in dependency order with their state, what is verified, what a direction keeps), `Controls` (Steer with what is
   kept said first, Pause or Resume, Evidence, Stop or Retry) and four tabs (`?view=`). The summary (`Cockpit.tsx`) is one
   column of at most 760 px, with a 280 px rail of cost, time, limits, deliverables and "Progress saved" beside it where the
-  page's content box is at least 1100 px (a container query), else under the head. It and the plan read
+  page's content box is at least 1100 px (a container query), else cost and time under the head and the rest after the
+  column (the rail's two parts are grid areas of their own). It and the plan read
   `task.get` with `view: "summary"`; the evidence (`Steps.tsx`, grouped by step) and the timeline read it whole. A step
   (`?link=`) opens in a side sheet (`StepSheet`, 560 px at most, the whole screen on a phone) with its own record. The
   plan is `TaskGraph.tsx` (columns by what each waits for, read from the top in a pane narrower than 560 px) with
@@ -1231,8 +1238,8 @@ output closed unless it failed). The Play form writes `[outcome]` and each step'
 project form its `verify` commands, and a pack import lists the commands its Plays run.
 
 While a goal's or a step's work is queued, offered or running, its page or sheet says when it was last saved
-(`components/SavedProgress.tsx`, from `attempts[].savepointAt`: of everything under way, the oldest of the latest); a task that holds no runner says "Waiting, no runner in
-use" and what lets it go on (`components/Waiting.tsx`); a goal with limits shows each with what is used
+(`components/SavedProgress.tsx`, from `attempts[].savepointAt`: of everything under way, the oldest of the latest); a task that waits for the steps it added says so
+(`components/Waiting.tsx`); a goal with limits shows each with what is used
 (`components/GoalLimits.tsx`, from `task.get.budget`); unknown calls being settled are said in a card
 (`components/UnknownCalls.tsx`, from `task.get.unknownCalls`; how each was settled in the Evidence); a checkpoint
 (`components/Checkpoint.tsx`) says why the goal paused and, at a used-up limit, takes what a person adds (money only from
@@ -1330,7 +1337,7 @@ platform administrator, and Health's Add a runner takes the domains of the token
   and the real runner on the fixture engine, in the test process (`stack.ts`). It acts as a first-time user: setup link to
   a checked result with its cost; a typed goal, its plan changed and confirmed; an approval approved and one rejected with
   a reason; an agent's prompt edited (pack file to workspace file) and a broken file refused on its line; a workspace made
-  from a pack with its first goal; Files (browse, edit and save a document, a broken `brain.toml` refused, upload with an overwrite confirmation and a size refusal, download, delete; a pack's file listed and a copy edited; selection by box, range and key, copy, move, bulk download and delete, and a dropped file; axe light and dark at 390; Arabic); Work's Scheduled tab (the list in words, the form with its live check and preview, pause and remove); users (invite, accept, sign in, deactivate); sharing (adding a person by email, the private and public switch, the invited person's grouped switcher and a public workspace read only); Home and the Inbox across several workspaces (the five destinations, goals as cards, a call decided in the Inbox, a jump into a task, global goals and search, Insights' workspace table); every decision taken in the Inbox by keyboard and pointer, on a phone as a list and a page, and a viewer told what waits for others; a goal steered, paused, resumed and stopped while it runs; Home's goal box, project chips, suggested Plays and a card with what is checked, and a viewer's Home without a member's controls; Settings on all workspaces, no jargon before details, and no Compare for a member; the Live view (the runner lane and its slots, the numbers of the flow, a need that pulses, the Village toggle, axe in light, dark and reduced motion); axe on Home, Knowledge and Task (light and dark) and an Arabic right-to-left check; a goal's plan, a step's sheet and Team; a failed goal healed; the Timeline and Insights; the Queue tab; saved files shown by type; a pack released and a workspace updated; a superseded goal; every screen in every language, theme and width, 1180×760 included (no sideways or document scroll, no axe violation (contrast in dark), French and Arabic with no English of the interface, Arabic tabs on the right, a goal's reading column between 515 and 760 px with its rail beside it only on the wide screen, and a step's sheet). It is not
+  from a pack with its first goal; Files (browse, edit and save a document, a broken `brain.toml` refused, upload with an overwrite confirmation and a size refusal, download, delete; a pack's file listed and a copy edited; selection by box, range and key, copy, move, bulk download and delete, and a dropped file; axe light and dark at 390; Arabic); Work's Scheduled tab (the list in words, the form with its live check and preview, pause and remove); users (invite, accept, sign in, deactivate); sharing (adding a person by email, the private and public switch, the invited person's grouped switcher and a public workspace read only); Home and the Inbox across several workspaces (the five destinations, goals as cards, a call decided in the Inbox, a jump into a task, global goals and search, Insights' workspace table); every decision taken in the Inbox by keyboard and pointer, on a phone as a list and a page, and a viewer told what waits for others; a goal steered, paused, resumed and stopped while it runs; Home's goal box, project chips, suggested Plays and a card with what is checked, and a viewer's Home without a member's controls; Settings on all workspaces, no jargon before details, and no Compare for a member; the Live view (the runner lane and its slots, the numbers of the flow, a need that pulses, the Village toggle, axe in light, dark and reduced motion); axe on Home, Knowledge and Task (light and dark) and an Arabic right-to-left check; a goal's plan, a step's sheet and Team; a failed goal healed; the Timeline and Insights; the Queue tab; saved files shown by type; a pack released and a workspace updated; a superseded goal; every screen in every language, theme and width, 1180×760 included (no sideways or document scroll, no axe violation (contrast in dark), French and Arabic with no English of the interface, Arabic tabs on the right, a goal's reading column between 515 and 760 px with its rail beside it only on the wide screen, a step's sheet, the badge of ten or more decisions and a team of four columns). It is not
   part of `pnpm verify`.
 
 - `tests/unit/mcp.test.ts`: the MCP server against a stub Brain (the tool list and read-only mode with no human gate offered, the request each tool sends, sign-in again when the session ends, a refusal reported with its problems).

@@ -168,6 +168,8 @@ export default function LiveScreen(): JSX.Element {
   }));
   const heroes = createMemo((): WorldRun[] => runs().map(({ run }) => ({ id: run.attemptId, agent: run.agent, kind: run.kind, slug: run.workspaceSlug, workspace: run.workspaceName, goal: run.goalTitle, rootId: run.rootId, href: `/w/${run.workspaceSlug}/tasks/${run.rootId}?link=${run.taskId}`, doing: run.doing, startedAt: run.startedAt, tokens: run.tokens })));
   const totals = createMemo(() => { const done = stations().reduce((n, s) => n + s.done, 0); const failed = stations().reduce((n, s) => n + s.failed, 0); const c = counts(); const open = c.queued + c.running + c.checking + c.needs; return { rate: successRate(done, failed), progress: done + failed + open === 0 ? 0 : (done + failed) / (done + failed + open) }; });
+  /** The decisions the person can take, as the Inbox counts them; the tasks named beside it are the first of those. */
+  const waitingCount = (): number => (overview()?.workspaces ?? []).reduce((sum, workspace) => sum + workspace.needsYou, 0);
   const needs = (): NonNullable<ReturnType<typeof overview>>["needsYou"] => overview()?.needsYou ?? [];
   const ready = (): boolean => queue.data() !== undefined && overview() !== undefined;
 
@@ -198,10 +200,10 @@ export default function LiveScreen(): JSX.Element {
             </div>
           </Show>
           <Show when={!village()}><For each={celebrating()}>{(goal) => <Celebration title={goal.title} />}</For></Show>
-          <Show when={needs().length > 0}>
-            <section ref={watch} class="live-attn-bar flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card border border-[var(--needs-line)] bg-needs-soft px-4 py-3" aria-label={t("live.need.title", { n: needs().length })} data-testid="live-attention">
+          <Show when={waitingCount() > 0}>
+            <section ref={watch} class="live-attn-bar flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card border border-[var(--needs-line)] bg-needs-soft px-4 py-3" aria-label={t("live.need.title", { n: waitingCount() })} data-testid="live-attention">
               <span class="live-dot size-2.5 rounded-full bg-needs" aria-hidden="true" />
-              <p class="t-text font-medium text-ink">{t("live.need.title", { n: needs().length })}</p>
+              <p class="t-text font-medium text-ink"><A href={hrefOf("inbox", params.slug)} class="hover:underline">{t("live.need.title", { n: waitingCount() })}</A></p>
               <ul class="flex min-w-0 flex-1 flex-wrap gap-x-4 gap-y-1 t-text">
                 <For each={needs().slice(0, 3)}>{(need) => <li class="min-w-0 max-w-full"><A href={`/w/${need.workspaceSlug}/tasks/${need.rootId}?link=${need.id}`} class="block max-w-[22rem] truncate text-needs-text hover:underline" dir="auto">{need.goalTitle}</A></li>}</For>
               </ul>

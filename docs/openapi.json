@@ -2848,6 +2848,16 @@
           "title": {
             "type": "string"
           },
+          "stepId": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
           "agent": {
             "anyOf": [
               {
@@ -2902,6 +2912,7 @@
           "need",
           "pass",
           "rootId",
+          "stepId",
           "taskId",
           "title",
           "type",
@@ -2979,10 +2990,14 @@
                   },
                   "need": {
                     "$ref": "#/components/schemas/TaskNeed"
+                  },
+                  "mine": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
                   "kind",
+                  "mine",
                   "need",
                   "taskId"
                 ]
@@ -3355,6 +3370,25 @@
                   },
                   "used": {
                     "type": "number"
+                  },
+                  "since": {
+                    "type": "object",
+                    "properties": {
+                      "at": {
+                        "type": "number"
+                      },
+                      "runs": {
+                        "type": "number"
+                      },
+                      "ms": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "at",
+                      "ms",
+                      "runs"
+                    ]
                   }
                 },
                 "required": [
@@ -4258,6 +4292,16 @@
           "title": {
             "type": "string"
           },
+          "stepId": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
           "goalTitle": {
             "type": "string"
           },
@@ -4338,6 +4382,7 @@
           "rootId",
           "since",
           "startsAt",
+          "stepId",
           "taskId",
           "title",
           "wait",
@@ -4360,6 +4405,16 @@
           },
           "title": {
             "type": "string"
+          },
+          "stepId": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string"
+              }
+            ]
           },
           "goalTitle": {
             "type": "string"
@@ -4411,6 +4466,7 @@
           "microUsd",
           "rootId",
           "startedAt",
+          "stepId",
           "taskId",
           "title",
           "tokens",
@@ -5038,6 +5094,25 @@
                   },
                   "used": {
                     "type": "number"
+                  },
+                  "since": {
+                    "type": "object",
+                    "properties": {
+                      "at": {
+                        "type": "number"
+                      },
+                      "runs": {
+                        "type": "number"
+                      },
+                      "ms": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "at",
+                      "ms",
+                      "runs"
+                    ]
                   }
                 },
                 "required": [
@@ -5246,6 +5321,16 @@
                   "title": {
                     "type": "string"
                   },
+                  "stepId": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ]
+                  },
                   "wait": {
                     "$ref": "#/components/schemas/Wait"
                   },
@@ -5273,6 +5358,7 @@
                 "required": [
                   "rank",
                   "startsAt",
+                  "stepId",
                   "taskId",
                   "title",
                   "wait"
@@ -5737,6 +5823,25 @@
                   },
                   "used": {
                     "type": "number"
+                  },
+                  "since": {
+                    "type": "object",
+                    "properties": {
+                      "at": {
+                        "type": "number"
+                      },
+                      "runs": {
+                        "type": "number"
+                      },
+                      "ms": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "at",
+                      "ms",
+                      "runs"
+                    ]
                   }
                 },
                 "required": [
@@ -6525,6 +6630,25 @@
               },
               "used": {
                 "type": "number"
+              },
+              "since": {
+                "type": "object",
+                "properties": {
+                  "at": {
+                    "type": "number"
+                  },
+                  "runs": {
+                    "type": "number"
+                  },
+                  "ms": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "at",
+                  "ms",
+                  "runs"
+                ]
               }
             },
             "required": [
@@ -7025,6 +7149,25 @@
                   },
                   "used": {
                     "type": "number"
+                  },
+                  "since": {
+                    "type": "object",
+                    "properties": {
+                      "at": {
+                        "type": "number"
+                      },
+                      "runs": {
+                        "type": "number"
+                      },
+                      "ms": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "at",
+                      "ms",
+                      "runs"
+                    ]
                   }
                 },
                 "required": [
@@ -7538,10 +7681,21 @@
               },
               "title": {
                 "type": "string"
+              },
+              "stepId": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
               }
             },
             "required": [
               "kind",
+              "stepId",
               "taskId",
               "title"
             ]

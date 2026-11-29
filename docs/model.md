@@ -789,8 +789,9 @@ and is checked by nobody; the goal's page says why each one ended.
 asking; one that waits for an approval ends after a minute; one that added sub-tasks ends once its
 session is over, and the task waits for them. When the answer, the decision or the results are
 there, the work goes on with them. A task that waits for a person, another task or its time holds
-nothing, and the queue and its page say "Waiting, no runner in use". An engine that cannot stop in
-the middle of a session (an ACP agent) finishes it first.
+nothing: the queue lists it under "Waiting, no runner in use", and a task that waits for the steps
+it added says so on its page (a wait for a person is the decision itself). An engine that cannot stop
+in the middle of a session (an ACP agent) finishes it first.
 
 **Work runs in slices.** One session of an engine runs at most the runner's slice (an hour unless
 `BRAIN_RUNNER_ATTEMPT_TIMEOUT_SECONDS` says otherwise, or less where the goal limits its active
@@ -998,13 +999,16 @@ there Settings also holds, for an instance admin, the people of this Brain, new 
 whether its runners, models and record are well. **Knowledge** reads as pages: a memory entry
 as its text with its kind, who checked it and whether it still holds, with the proposals that
 wait for an admin above the entries; a skill as its procedure, with the agents that read it; a
-Play as when it runs, what it asks for and its steps, with a button that starts it; the admin
+Play as when it runs, what it asks for, what done means and its steps with their names and what
+code proves of each (rounds, conditions, pauses and limits under Details), with a button that
+starts it; the admin
 workspace's packs with where each stands and who uses it. A file's source, or its form, is
 behind **Edit**, which admins have. **Settings** shows first what a person changes most (an
 agent's purpose, tools and instructions) and keeps the rest closed; every file stays reachable
 as it is. **New workspace** is one page: a name, what it is for, its packs and, if wished, a
-repository and a model. **Goals** lists the goals newest first, of one
-workspace or all, filtered by state and words; each shows its **chain**, one link per task of it
+repository and a model. **Goals** lists the goals of one workspace or all,
+newest first unless ordered by age, cost, state or who started them, filtered by state and words;
+each says who started it and shows its **chain**, one link per task of it
 that does the work, and several can be stopped at once. A link is green only when its task is
 **verified**: done, and the last check of its round passed. A task or goal a person accepted
 although what was to prove it had not (its check, or its verification) is waived: done, never
@@ -1024,7 +1028,8 @@ showing what it last read and sends nothing; a goal being typed is kept.
 
 A goal's page leads with how it stands, not with its drawing. At its head: the title, one sentence
 (its state, how many steps are checked, its cost and time at work), a bar with one segment for each
-step and, for members, **Steer**, **Pause** or **Resume**, **Evidence** and **Stop** (which keeps
+step, while it runs a line saying what Brain does now (the step, who is on it and the last thing it
+did) and, for members, **Steer**, **Pause** or **Resume**, **Evidence** and **Stop** (which keeps
 finished steps and files); a goal that failed or was stopped offers **Retry**, and one that is done
 only its evidence. It has four views (`?view=`):
 
@@ -1039,10 +1044,12 @@ only its evidence. It has four views (`?view=`):
   the steps in the order they run, each **Checked** (by whom), **Done**, **Skipped**, **Working**
   (who, at what, since when), **Next**, **Waiting** (for which), **Paused**, **Needs you** or
   **Failed** (why, with Retry); **Activity**: directions and shared notes, newest first; and
-  **Details**: the version of the files, every attempt and the way to the plan's graph. Beside the
-  column, where the page is wide enough, else under its head: cost, time at work and since the
-  start, the goal's limits, the files and pull requests it leaves, and "Progress saved 2 minutes
-  ago" while work runs;
+  **Details**: the version of the files, the tokens used, every attempt and the way to the plan's
+  graph. Beside the column, where the page is wide enough: cost, time at work and since the start,
+  the goal's limits, the files and pull requests it leaves, and "Progress saved 2 minutes ago"
+  while work runs. On a narrower page cost and time stand under the head and the rest after the
+  column, so that what needs the person and the result come first. The row of a goal that is one
+  agent's own work, with no step under it, leads to its evidence;
 - **Evidence**: the proof, then step by step its verdicts, approvals, pull requests, files, calls
   and runs; a check Brain made by code lists what it looked up and ran;
 - **Plan**: the graph of what waits for what (read from the top on a narrow screen) and, while

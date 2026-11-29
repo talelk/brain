@@ -1,5 +1,5 @@
 import { Match, Show, Switch, type JSX } from "solid-js";
-import type { InboxItem, JsonValue, TaskNeed } from "@brain/contracts";
+import type { Approval, InboxItem, JsonValue, TaskNeed } from "@brain/contracts";
 import { t, tn } from "../i18n";
 import { show } from "../lib/format";
 import { askedText } from "./bits";
@@ -12,11 +12,20 @@ export function ItemLabel(props: { item: InboxItem }): JSX.Element {
   return <span class="inline-flex items-center gap-2 t-text font-semibold text-needs-text"><NeedsMark />{label()}</span>;
 }
 
+const entriesOf = (input: JsonValue): ReadonlyArray<readonly [string, JsonValue]> => (input !== null && typeof input === "object" && !Array.isArray(input) ? Object.entries(input) : [["input", input]]);
 /** The inputs of a call on one line: what the approver will see in full beside. */
-const inputsOf = (input: JsonValue): string => {
-  const entries = input !== null && typeof input === "object" && !Array.isArray(input) ? Object.entries(input) : [["input", input] as const];
-  return entries.map(([name, value]) => `${name}: ${show(value).replace(/\s+/gu, " ")}`).join(", ");
-};
+const inputsOf = (input: JsonValue): string => entriesOf(input).map(([name, value]) => `${name}: ${show(value).replace(/\s+/gu, " ")}`).join(", ");
+
+/**
+ * What a call asks for in the words it was given: a proposed change of the workspace's files says its message; a call whose inputs hold
+ * lists or records says its message or reason. A call of a few plain values has no words of its own and is shown as it is.
+ */
+function wordsOf(approval: Approval): string | undefined {
+  const entries = entriesOf(approval.subject.input);
+  const said = ["message", "reason", "why"].flatMap((name) => { const value = entries.find(([key]) => key === name)?.[1]; return typeof value === "string" && value.trim() !== "" ? [value] : []; })[0];
+  if (approval.tool === "workspace.fix") return said;
+  return entries.some(([, value]) => value !== null && typeof value === "object") ? (said ?? t("inbox.line.call", { agent: approval.agent, tool: approval.tool })) : undefined;
+}
 
 /** One line that says what is asked, in the interface's words wherever Brain wrote it. */
 export function ItemSummary(props: { item: InboxItem }): JSX.Element {
@@ -25,6 +34,7 @@ export function ItemSummary(props: { item: InboxItem }): JSX.Element {
   return (
     <Switch>
       {/* A call is code: it reads from the tool's name, left to right, and is cut at its end, in every language. */}
+      <Match when={props.item.approval && wordsOf(props.item.approval)}>{(words) => <span class={line} dir="auto" data-testid="call-words">{words()}</span>}</Match>
       <Match when={props.item.approval}>{(approval) => <span class={`${line} text-start`} dir="ltr" data-testid="call-line"><code class="t-code font-medium">{approval().tool}</code> <code class="t-code text-ink-3">{inputsOf(approval().subject.input)}</code></span>}</Match>
       <Match when={props.item.proposal}>{(proposal) => <span class={line} dir="auto">{proposal().body.split("\n").find((text) => text.trim() !== "") ?? proposal().type}</span>}</Match>
       <Match when={need()?.kind === "answer" && (need() as Extract<TaskNeed, { kind: "answer" }>)}>{(asked) => <span class={line} dir="auto">{asked().question}</span>}</Match>

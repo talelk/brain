@@ -1,10 +1,12 @@
 import { createSignal, For, Show, untrack, type JSX } from "solid-js";
 import { useNavigate, useSearchParams } from "@solidjs/router";
 import { Button } from "@talelk/newui-atoms";
-import { LIMIT_DEFAULTS } from "@brain/contracts/limits";
-import type { FileEntry, PlayFile, Workspace } from "@brain/contracts";
+import { durationMs, LIMIT_DEFAULTS } from "@brain/contracts/limits";
+import type { FileEntry, PlayFile, VerifySpec, Workspace } from "@brain/contracts";
 import { usePlace } from "../../data/session";
 import { human, t } from "../../i18n";
+import { amount, span } from "../../lib/amounts";
+import { titleOf as stepTitle } from "../../lib/format";
 import { paths } from "../../lib/files";
 import { isSlug, slugify } from "../../lib/model";
 import { webhookWords, words } from "../../lib/schedule";
@@ -25,7 +27,54 @@ function startedBy(play: PlayFile, zone: string): string {
   return trigger?.paused ? t("plays.paused", { when: said }) : said;
 }
 
-/** A Play as a page: when it runs, what it asks for, and its steps in order. */
+/** A list of the outcome or of a step's proof, under its small heading. */
+const Listed = (props: { title: string; items: readonly (string | JSX.Element)[] }): JSX.Element => (
+  <Show when={props.items.length > 0}>
+    <div>
+      <p class="mb-1 t-meta font-semibold text-ink-3">{props.title}</p>
+      <ul class="flex list-disc flex-col gap-1 ps-5 t-text text-ink marker:text-ink-3"><For each={props.items}>{(item) => <li class="break-words">{item}</li>}</For></ul>
+    </div>
+  </Show>
+);
+
+/** One thing Brain proves of a step's work with code, in a sentence; commands, files and tools read left to right. */
+function proofLine(entry: VerifySpec): JSX.Element {
+  const code = (text: string): JSX.Element => <code class="t-code code-ltr" dir="ltr">{text}</code>;
+  if (entry.file !== undefined) return <>{t("play.read.verify.file")} {code(entry.file)}</>;
+  if (entry.command !== undefined) return <>{t("play.read.verify.command")} {code(entry.command)}<Show when={entry.project}>{(project) => <span class="text-ink-3"> ({project()})</span>}</Show></>;
+  return <>{t("play.read.verify.tool")} {code(entry.tool ?? "")}<Show when={entry.expect}>{(expect) => <> {code(expect())}</>}</Show></>;
+}
+
+/** What a goal of the Play may use, in the interface's words. */
+const budgetLines = (budget: NonNullable<PlayFile["budget"]>): string[] => Object.entries(budget).map(([name, value]) => {
+  const limit = name.replace("goal_", "goal.") as `goal.${"spend_usd" | "tokens" | "active_time" | "elapsed_time"}`;
+  const none = value === 0 || value === "0";
+  return `${t(`goal.limit.${limit}`)}: ${none ? t("limits.noCap") : typeof value === "string" ? span(durationMs(value)) : amount(limit, value as number)}`;
+});
+
+/** The second level of a step as a page: what it is asked, and how it is run. */
+function StepMore(props: { step: PlayFile["step"][number] }): JSX.Element {
+  const step = () => props.step;
+  const fact = (label: string, value: string | undefined): JSX.Element => <Show when={value}><dt class="text-ink-3">{label}</dt><dd class="min-w-0 break-words text-ink" dir="auto">{value}</dd></Show>;
+  const candidates = (): string | undefined => { const value = step().candidates; return value === undefined ? undefined : Array.isArray(value) ? value.join(", ") : String(value); };
+  return (
+    <Disclosure>
+      <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 t-meta">
+        {fact(t("play.step.idAuto"), step().id)}
+        {fact(t("play.step.maxRounds"), String(step().max_rounds))}
+        {fact(t("play.step.targetScore"), step().target_score === undefined ? undefined : String(step().target_score))}
+        {fact(t("play.step.when"), step().when)}
+        {fact(t("play.step.forEach"), step().for_each)}
+        {fact(t("play.step.candidates"), candidates())}
+        {fact(t("play.step.judge"), step().judge)}
+        {fact(t("play.read.requires"), step().requires.join(", ") || undefined)}
+        {fact(t("play.read.outputs"), Object.keys(step().outputs ?? {}).join(", ") || undefined)}
+      </dl>
+    </Disclosure>
+  );
+}
+
+/** A Play as a page: when it runs, what it asks for, what done means, and its steps in order with what proves each. */
 function Reading(props: { play: PlayFile; zone: string }): JSX.Element {
   const inputs = () => Object.entries(props.play.inputs);
   return (
@@ -41,6 +90,16 @@ function Reading(props: { play: PlayFile; zone: string }): JSX.Element {
           </ul>
         </section>
       </Show>
+      <Show when={props.play.outcome}>
+        {(outcome) => (
+          <section aria-labelledby="play-outcome" class="flex flex-col gap-3" data-testid="play-outcome">
+            <h3 id="play-outcome" class="t-head text-ink">{t("outcome.title")}</h3>
+            <Listed title={t("outcome.acceptance")} items={(outcome().acceptance ?? []).map((line) => <bdi>{line}</bdi>)} />
+            <Listed title={t("outcome.constraints")} items={(outcome().constraints ?? []).map((line) => <bdi>{line}</bdi>)} />
+            <Listed title={t("outcome.deliverables")} items={(outcome().deliverables ?? []).map((line) => <code class="t-code code-ltr" dir="ltr">{line}</code>)} />
+          </section>
+        )}
+      </Show>
       <section aria-labelledby="play-steps">
         <h3 id="play-steps" class="mb-2 t-head text-ink">{t("play.steps")}</h3>
         <ol class="flex flex-col gap-2">
@@ -48,9 +107,11 @@ function Reading(props: { play: PlayFile; zone: string }): JSX.Element {
             {(step, index) => (
               <li class="flex gap-3 rounded-card border border-rule px-3 py-2.5">
                 <span class="grid size-6 shrink-0 place-items-center rounded-full bg-wash t-meta font-semibold text-ink-2">{index() + 1}</span>
-                <div class="min-w-0 flex-1">
-                  <p class="flex flex-wrap items-center gap-x-3 gap-y-0.5 t-text text-ink">
+                <div class="flex min-w-0 flex-1 flex-col gap-1.5">
+                  <p class="page-start t-text font-semibold text-ink [overflow-wrap:anywhere]" dir="auto">{stepTitle({ title: step.id, stepId: step.id })}</p>
+                  <p class="flex flex-wrap items-center gap-x-3 gap-y-0.5 t-meta text-ink-2">
                     <code class="t-code code-ltr font-medium">{step.agent}</code>
+                    <Show when={step.after.length > 0}><span class="text-ink-3">{t("play.read.after", { names: step.after.map((id) => stepTitle({ title: id, stepId: id })).join(", ") })}</span></Show>
                     <Show when={step.review_by}>{(by) => <span class="t-meta text-ink-3">{t("play.step.tag.review", { agent: by() })}</span>}</Show>
                     <Show when={step.approve}><span class="t-meta text-ink-3">{t("play.step.tag.approve")}</span></Show>
                     <Show when={step.when}><span class="t-meta text-ink-3">{t("play.step.tag.when")}</span></Show>
@@ -58,12 +119,20 @@ function Reading(props: { play: PlayFile; zone: string }): JSX.Element {
                     <Show when={step.candidates !== undefined}><span class="t-meta text-ink-3">{t("play.step.tag.candidates")}</span></Show>
                   </p>
                   <Show when={step.goal}>{(goal) => <Disclosure summary={<span>{t("plays.step.asked")}</span>}><p class="t-text whitespace-pre-wrap text-ink-2" dir="auto">{goal()}</p></Disclosure>}</Show>
+                  <Listed title={t("play.read.verify")} items={(step.verify ?? []).map(proofLine)} />
+                  <StepMore step={step} />
                 </div>
               </li>
             )}
           </For>
         </ol>
       </section>
+      <Show when={props.play.checkpoint || props.play.budget}>
+        <Disclosure summary={t("play.read.limits")}>
+          <Show when={props.play.checkpoint}>{(every) => <p class="t-text text-ink">{t("play.read.checkpoint")} <code class="t-code code-ltr" dir="ltr">{every()}</code></p>}</Show>
+          <Show when={props.play.budget}>{(budget) => <Listed title={t("play.read.budget")} items={budgetLines(budget())} />}</Show>
+        </Disclosure>
+      </Show>
     </div>
   );
 }
@@ -71,10 +140,11 @@ function Reading(props: { play: PlayFile; zone: string }): JSX.Element {
 function Play(props: { name: string; isNew: boolean; workspace: Workspace; files: readonly FileEntry[]; back: string }): JSX.Element {
   const place = usePlace();
   const navigate = useNavigate();
-  const [search] = useSearchParams<{ title?: string }>();
+  /** `?edit=<step>` opens the form at that step, as where a step used up its rounds leads. */
+  const [search] = useSearchParams<{ title?: string; edit?: string }>();
   const readOnly = (): boolean => !place.can("admin");
   const play = () => props.workspace.snapshot.plays[props.name];
-  const [editing, setEditing] = createSignal(props.isNew);
+  const [editing, setEditing] = createSignal(untrack(() => props.isNew || (search.edit !== undefined && place.can("admin"))));
   const [raw, setRaw] = createSignal(false);
   const files = (): readonly FileEntry[] => props.files.filter((file) => file.path === paths.play(props.name));
   const initial = (): PlayFile => play() ?? newPlay(search.title || props.name, Object.keys(props.workspace.snapshot.agents)[0] ?? "");
@@ -90,7 +160,7 @@ function Play(props: { name: string; isNew: boolean; workspace: Workspace; files
       </>}>
       <Show when={editing()} fallback={<Show when={play()}>{(known) => <Reading play={known()} zone={props.workspace.snapshot.timezone} />}</Show>}>
         <Show when={!raw()} fallback={<FileEditor files={files()} readOnly={readOnly()} />}>
-          <Show when={props.workspace.commit} keyed><PlayForm name={props.name} initial={untrack(initial)} isNew={untrack(() => props.isNew)} snapshot={props.workspace.snapshot} readOnly={readOnly()} onSaved={saved} /></Show>
+          <Show when={props.workspace.commit} keyed><PlayForm name={props.name} initial={untrack(initial)} isNew={untrack(() => props.isNew)} snapshot={props.workspace.snapshot} readOnly={readOnly()} focus={search.edit} onSaved={saved} /></Show>
         </Show>
       </Show>
     </ThingPane>

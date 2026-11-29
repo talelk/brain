@@ -2,8 +2,7 @@ import { createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } fro
 import { A } from "@solidjs/router";
 import type { SnapshotManifest, TaskSummary } from "@brain/contracts";
 import { human, t, tn } from "../i18n";
-import { NODE_W } from "../lib/graph";
-import { handoffs, teamArrows, teamLayout, type Handoff } from "../lib/team";
+import { CLOSE, handoffs, ROOMY, teamArrows, teamLayout, type Handoff } from "../lib/team";
 import { Empty } from "./ui/states";
 
 /** The smallest the drawing is shrunk to before it scrolls sideways instead. */
@@ -23,10 +22,18 @@ export function TeamGraph(props: { snapshot: SnapshotManifest; tasks: readonly T
   const [near, setNear] = createSignal<string>();
   const edges = createMemo(() => handoffs(props.snapshot, props.tasks));
   const seen = (): boolean => edges().some((edge) => edge.count > 0);
-  const shape = createMemo(() => teamLayout(Object.keys(props.snapshot.agents), edges()));
-  const drawing = createMemo(() => teamArrows(shape(), edges()));
   const [pane, setPane] = createSignal(0);
-  const scale = (): number => (pane() > 0 && shape().width > pane() ? Math.max(SMALLEST, (pane() - 2) / shape().width) : 1);
+  const fits = (width: number): boolean => pane() === 0 || width * SMALLEST <= pane() - 2;
+  /** Roomy where that fits the place, if need be shrunk; else with narrower boxes. */
+  const shape = createMemo(() => {
+    const agents = Object.keys(props.snapshot.agents);
+    const roomy = teamLayout(agents, edges(), ROOMY);
+    return fits(roomy.width) ? roomy : teamLayout(agents, edges(), CLOSE);
+  });
+  /** A team too wide for the place even so is read as its handoffs: a drawing is never cut. */
+  const drawn = (): boolean => fits(shape().width);
+  const drawing = createMemo(() => teamArrows(shape(), edges()));
+  const scale = (): number => (pane() > 0 && shape().width > pane() - 2 ? Math.max(SMALLEST, (pane() - 2) / shape().width) : 1);
   let scroller: HTMLDivElement | undefined;
   onMount(() => {
     const watch = new ResizeObserver(() => setPane(scroller?.clientWidth ?? 0));
@@ -39,9 +46,9 @@ export function TeamGraph(props: { snapshot: SnapshotManifest; tasks: readonly T
   return (
     <div>
       <Show when={edges().length > 0} fallback={<Empty bordered icon="lucide-network" title={t("team.empty.title")} description={t("team.empty.text")} />}>
-        <div class="max-w-full overflow-x-auto rounded-card border border-rule bg-sheet p-4 max-sm:hidden">
-          <div ref={scroller} class="max-w-full" data-testid="team-graph">
-            <div class="graph mx-auto" style={{ width: `${shape().width}px`, height: `${drawing().height}px`, zoom: scale() === 1 ? undefined : scale() }}>
+        <div class={`max-w-full rounded-card border-rule bg-sheet max-sm:hidden ${drawn() ? "border p-4" : "px-4"}`}>
+          <div ref={scroller} class="max-w-full overflow-hidden" data-testid="team-graph">
+            <div class="graph mx-auto" classList={{ "!hidden": !drawn() }} style={{ width: `${shape().width}px`, height: `${drawing().height}px`, zoom: scale() === 1 ? undefined : scale() }}>
               <svg class="graph-edges" width={shape().width} height={drawing().height} aria-hidden="true">
                 <defs>
                   <For each={["quiet", "solid", "active"]}>{(kind) => <marker id={`team-arrow-${kind}`} class={`arrow-${kind}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1,1 L9,5 L1,9 z" /></marker>}</For>
@@ -61,7 +68,7 @@ export function TeamGraph(props: { snapshot: SnapshotManifest; tasks: readonly T
               <ol class="graph-nodes" aria-label={t("team.agents")}>
                 <For each={shape().order}>
                   {(spot) => (
-                    <li class="gnode gnode-agent-box" style={{ "inset-inline-start": `${spot.x}px`, top: `${spot.y}px`, width: `${NODE_W}px`, height: `${spot.h}px` }} onPointerEnter={() => setNear(spot.id)} onPointerLeave={() => setNear(undefined)} onFocusIn={() => setNear(spot.id)} onFocusOut={() => setNear(undefined)}>
+                    <li class="gnode gnode-agent-box" style={{ "inset-inline-start": `${spot.x}px`, top: `${spot.y}px`, width: `${shape().size.w}px`, height: `${spot.h}px` }} onPointerEnter={() => setNear(spot.id)} onPointerLeave={() => setNear(undefined)} onFocusIn={() => setNear(spot.id)} onFocusOut={() => setNear(undefined)}>
                       <A class="gnode-main" href={props.href(spot.id)} title={about(spot.id)}>
                         <span class="gnode-title t-code"><bdi>{spot.id}</bdi></span>
                         <span class="t-meta text-ink-2 gnode-phrase" dir="auto">{about(spot.id)}</span>
@@ -73,8 +80,8 @@ export function TeamGraph(props: { snapshot: SnapshotManifest; tasks: readonly T
             </div>
           </div>
         </div>
-        <ul class="flex flex-col gap-2 sm:sr-only" aria-label={t("team.handoffs")}><For each={edges()}>{(edge) => <li class="rounded-control border border-rule bg-sheet px-3 py-2 t-text text-ink">{words(edge)}</li>}</For></ul>
-        <p class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 t-meta text-ink-2">
+        <ul class={`flex flex-col gap-2 ${drawn() ? "sm:sr-only" : ""}`} aria-label={t("team.handoffs")}><For each={edges()}>{(edge) => <li class="rounded-control border border-rule bg-sheet px-3 py-2 t-text text-ink">{words(edge)}</li>}</For></ul>
+        <p class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 t-meta text-ink-2" classList={{ "!hidden": !drawn() }}>
           <span class="inline-flex items-center gap-2"><svg width="28" height="8" aria-hidden="true" class="team-key"><path d="M0,4 H28" class="edge-solid" /></svg>{t("team.key.work")}</span>
           <span class="inline-flex items-center gap-2"><svg width="28" height="8" aria-hidden="true" class="team-key team-key-check"><path d="M0,4 H28" class="edge-solid" /></svg>{t("team.key.check")}</span>
           <Show when={!seen()}><span>{t("team.key.planned")}</span></Show>

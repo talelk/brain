@@ -108,8 +108,8 @@ export function stepsOf(record: Task): Step[] {
 export const leafSteps = (record: Task): Step[] => stepsOf(record).filter((step) => !record.subtasks.some((sub) => sub.parentId === step.task.id));
 
 /** One segment of the progress bar for each leaf step. */
-export type Segment = "verified" | "done" | "working" | "needs" | "failed" | "waiting";
-const SEGMENT: Record<StepState, Segment> = { verified: "verified", done: "done", skipped: "done", working: "working", queued: "waiting", waiting: "waiting", paused: "waiting", needs: "needs", failed: "failed", stopped: "failed" };
+export type Segment = "verified" | "done" | "working" | "needs" | "failed" | "stopped" | "waiting";
+const SEGMENT: Record<StepState, Segment> = { verified: "verified", done: "done", skipped: "done", working: "working", queued: "waiting", waiting: "waiting", paused: "waiting", needs: "needs", failed: "failed", stopped: "stopped" };
 export const segmentOf = (state: StepState): Segment => SEGMENT[state];
 
 export interface Tally { readonly total: number; readonly verified: number; readonly done: number }
@@ -130,7 +130,7 @@ export const workUnderWay = (record: Pick<Task, "attempts">): Attempt[] => under
  */
 export type Headline = "planning" | "running" | "queued" | "finishing" | "paused" | "needs" | "others" | "done" | "verified" | "waived" | "failed" | "stopped";
 export function headlineOf(record: Task, canDecide: boolean): Headline {
-  if (record.state === "done") return record.waived ? "waived" : recordVerified(record) ? "verified" : "done";
+  if (record.state === "done") return record.waived || record.subtasks.some((sub) => sub.waived) ? "waived" : recordVerified(record) ? "verified" : "done";
   if (record.state === "failed" || record.state === "stopped") return record.state;
   if (record.state === "needs_you" || record.waitingForYou > 0) return canDecide ? "needs" : "others";
   if (record.paused) return underWay(record).length > 0 ? "finishing" : "paused";

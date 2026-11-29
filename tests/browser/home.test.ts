@@ -82,7 +82,7 @@ test("Home, Work and the Inbox span several workspaces: five destinations, globa
   await expect(needs.getByRole("button", { name: /Billing/u })).toHaveAttribute("aria-current", "true");
 
   // Jump into the other one's goal, where the step that asks is open beside it.
-  await detail.getByRole("link", { name: "Open the objective" }).click();
+  await detail.getByRole("link", { name: "Open the goal" }).click();
   await expect(page).toHaveURL(/\/w\/billing\/tasks\//u);
   await expect(page.getByRole("dialog").getByText("Approve a call").first()).toBeVisible();
   await page.keyboard.press("Escape");

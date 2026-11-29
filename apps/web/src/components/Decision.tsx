@@ -84,8 +84,11 @@ function Verdict(props: { workspaceId: string; taskId: string; passLabel: string
  * keeps as waived), or saying what is missing for the planner.
  */
 function GoalVerdict(props: { workspaceId: string; record: Task; findings: string; repeated: boolean }): JSX.Element {
-  /** Its latest check did not pass, so accepting it waives what was not shown to hold. */
-  const failed = (): boolean => props.record.checks.filter((check) => check.taskId === props.record.id).at(-1)?.pass === false;
+  /** Its latest check did not pass, or its check was asked and none passed: accepting it waives what was not shown to hold. */
+  const failed = (): boolean => {
+    const last = props.record.checks.filter((check) => check.taskId === props.record.id).at(-1);
+    return last?.pass === false || (last?.pass !== true && props.record.attempts.some((attempt) => attempt.taskId === props.record.id && attempt.kind === "check"));
+  };
   const waives = (): string[] => [
     ...(props.record.outcome?.acceptance.filter((criterion) => criterion.state !== "met" && criterion.state !== "na").map((criterion) => criterion.text) ?? []),
     ...(props.record.outcome?.deliverables.filter((entry) => !entry.file).map((entry) => t("need.goal.file", { name: entry.path })) ?? []),
@@ -170,6 +173,13 @@ function Failed(props: Deciding & { taskId: string }): JSX.Element {
   );
 }
 
+/** Whether what code was to prove of this round's work did not pass, or its verification never ran: passing it is recorded as waived. */
+const unproven = (task: Task): boolean => {
+  const failed = task.checks.filter((check) => check.taskId === task.id && check.round === task.round && check.by.id === "brain").at(-1)?.pass === false;
+  const ran = task.attempts.filter((attempt) => attempt.taskId === task.id && attempt.round === task.round && attempt.verify).at(-1);
+  return failed || (ran !== undefined && ran.state !== "succeeded");
+};
+
 /** Whether what waits is the check of a whole goal against what done means. */
 const ofGoal = (need: TaskNeed, task: Task): boolean => need.kind === "check" && task.parentId === null && task.outcome !== null;
 
@@ -191,6 +201,7 @@ function Body(props: Deciding): JSX.Element {
         {(failed) => (<>
           <p class="mb-2 t-text text-ink-2">{t(failed().cause ? `need.check.${failed().cause!}.text` : "need.check.text")}</p>
           <Show when={failed().repeated}><p class="mb-2 t-text text-ink-2" data-testid="check-repeated">{t("need.check.repeated")}</p></Show>
+          <Show when={unproven(props.record)}><p class="mb-2 t-text text-ink-2" data-testid="check-waives">{t("need.check.waives")}</p></Show>
           <Show when={failed().findings}><div class="mb-4 rounded-card bg-paper px-4 py-3"><Markdown text={failed().findings} /></div></Show>
           {/* A bad answer or a conflict says all there is in its findings. */}
           <Show when={!failed().cause}><Judged result={props.record.result} files={resultFiles(props.record)} /></Show>

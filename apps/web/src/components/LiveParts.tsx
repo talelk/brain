@@ -3,7 +3,7 @@ import { A } from "@solidjs/router";
 import { Avatar } from "@talelk/newui-atoms";
 import type { OverviewWorkspace, QueueAction, QueueRun, QueueRunner } from "@brain/contracts";
 import { intlLocale, t, tn } from "../i18n";
-import { ago, count, duration, money } from "../lib/format";
+import { ago, count, duration, isolate, money, titleOf } from "../lib/format";
 import { areaPath, flowLinks, ribbonWidth, STAGES, successRate, type FeedGroup, type Stage, type StageCounts } from "../lib/live";
 import { Keyed, actionText } from "./bits";
 import { Icon } from "./ui/Icon";
@@ -235,7 +235,7 @@ export function Lane(props: { runner: QueueRunner; samples: ReadonlyMap<string, 
 }
 
 /** What an event reads as, with the agent and the goal in it. */
-const eventText = (group: FeedGroup): string => t(`live.event.${group.kind}`, { agent: group.agent ?? t("live.event.someone"), goal: group.goalTitle, title: group.title });
+const eventText = (group: FeedGroup): string => t(`live.event.${group.kind}`, { agent: group.agent ? isolate(group.agent) : t("live.event.someone"), goal: isolate(group.goalTitle), title: isolate(titleOf(group)) });
 
 const FEED_ICON: Record<string, string> = {
   "goal-done": "lucide-trophy", "goal-failed": "lucide-circle-x", "goal-started": "lucide-rocket", "task-done": "lucide-circle-check", "task-failed": "lucide-circle-x", "task-started": "lucide-play", "task-stopped": "lucide-square",

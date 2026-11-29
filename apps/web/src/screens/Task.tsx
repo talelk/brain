@@ -79,10 +79,10 @@ export default function TaskScreen(): JSX.Element {
               <GoalStatus record={task()} />
               <Controls task={task()} evidence={view() === "evidence"} onEvidence={() => show(view() === "evidence" ? "summary" : "evidence")} />
             </div>
-            <Show when={view() === "summary"}><aside class="goal-rail" aria-label={t("goal.rail")}><GoalRail record={task()} /></aside></Show>
+            <Show when={view() === "summary"}><aside class="goal-rail" aria-label={t("goal.rail")} data-testid="goal-rail"><GoalRail record={task()} /></aside></Show>
             <Tabs id="goal-view" class="goal-main min-w-0" label={t("task.view")} value={view()} onChange={(value) => show(value as View)} panelClass="pt-5" items={VIEWS.map((value) => ({ value, label: t(`goal.view.${value}`) }))}>
               <Switch>
-                <Match when={view() === "summary"}><GoalReading record={task()} onSelect={select} onPlan={() => show("plan")} /></Match>
+                <Match when={view() === "summary"}><GoalReading record={task()} onSelect={select} onPlan={() => show("plan")} onEvidence={() => show("evidence")} /></Match>
                 <Match when={view() === "evidence"}>{full((read) => <EvidenceView record={read()} onSelect={select} />)}</Match>
                 <Match when={view() === "plan"}>
                   <div class="flex flex-col gap-5">

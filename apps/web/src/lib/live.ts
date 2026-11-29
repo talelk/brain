@@ -69,6 +69,7 @@ export interface FeedEvent {
   readonly rootId: string;
   readonly goalTitle: string;
   readonly title: string;
+  readonly stepId: string | null;
 }
 
 const NEEDS: Readonly<Record<string, FeedKind>> = { approval: "approval", check: "check-failed", answer: "question", "confirm-plan": "plan", "sign-off": "sign-off", judge: "judge", "failed-subtask": "failed-subtask" };
@@ -93,7 +94,7 @@ export function feedEvents(events: readonly OverviewEvent[], names: ReadonlyMap<
     const kind = kindOf(event);
     const place = names.get(event.workspaceId);
     if (kind === null || !place) continue;
-    out.push({ id: event.id, at: event.at, kind, slug: place.slug, workspace: place.name, agent: event.agent, taskId: event.taskId, rootId: event.rootId, goalTitle: event.goalTitle, title: event.title });
+    out.push({ id: event.id, at: event.at, kind, slug: place.slug, workspace: place.name, agent: event.agent, taskId: event.taskId, rootId: event.rootId, goalTitle: event.goalTitle, title: event.title, stepId: event.stepId });
   }
   return out.sort((a, b) => b.at - a.at || b.id - a.id);
 }

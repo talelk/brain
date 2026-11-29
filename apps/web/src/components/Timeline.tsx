@@ -89,21 +89,22 @@ export function Timeline(props: { record: Task; selected: string; onSelect: (id:
 
   const table = (): JSX.Element => (
     <div class="overflow-x-auto" tabindex="0" role="region" aria-label={t("timeline.table")}>
-      <table class="w-full t-text sm:min-w-[34rem]">
-        <thead><tr class="text-start text-ink-3">
-          <For each={["timeline.col.task", "timeline.col.attempt", "timeline.col.state", "timeline.col.start", "timeline.col.duration", "timeline.col.waited", "timeline.col.cost"] as const}>{(key) => <th scope="col" class={`py-1 pe-3 text-start font-medium ${key === "timeline.col.start" || key === "timeline.col.waited" ? "max-sm:hidden" : ""}`}>{t(key)}</th>}</For>
+      {/* On a phone each attempt is a block, so nothing is cut: the roles keep it a table. */}
+      <table class="tl-attempts w-full t-text sm:min-w-[34rem]" role="table">
+        <thead role="rowgroup"><tr class="text-start text-ink-3" role="row">
+          <For each={["timeline.col.task", "timeline.col.attempt", "timeline.col.state", "timeline.col.start", "timeline.col.duration", "timeline.col.waited", "timeline.col.cost"] as const}>{(key) => <th role="columnheader" scope="col" class={`py-1 pe-3 text-start font-medium ${key === "timeline.col.start" || key === "timeline.col.waited" ? "max-sm:hidden" : ""}`}>{t(key)}</th>}</For>
         </tr></thead>
-        <tbody>
+        <tbody role="rowgroup">
           <Keyed each={bars()} by={(bar) => bar.id}>
             {(bar) => (
-              <tr class="border-t border-rule">
-                <td class="py-1.5 pe-3"><bdi>{label(bar().taskId)}</bdi></td>
-                <td class="py-1.5 pe-3 sm:whitespace-nowrap">{kindOf(bar())}, <bdi>{bar().agent}</bdi>{bar().round > 1 ? `, ${t("graph.round", { round: bar().round })}` : ""}</td>
-                <td class="py-1.5 pe-3 sm:whitespace-nowrap">{stateOf(bar())}</td>
-                <td class="py-1.5 pe-3 whitespace-nowrap max-sm:hidden">{dateTime(bar().start)}</td>
-                <td class="py-1.5 pe-3 whitespace-nowrap tabular-nums">{duration(bar().end - bar().start)}</td>
-                <td class="py-1.5 pe-3 whitespace-nowrap tabular-nums max-sm:hidden">{duration(bar().start - bar().queuedAt)}</td>
-                <td class="py-1.5 whitespace-nowrap tabular-nums">{bar().microUsd > 0 ? money(bar().microUsd) : "–"}</td>
+              <tr class="border-t border-rule" role="row">
+                <td role="cell" class="py-1.5 pe-3"><bdi>{label(bar().taskId)}</bdi></td>
+                <td role="cell" class="py-1.5 pe-3 sm:whitespace-nowrap">{kindOf(bar())}, <bdi>{bar().agent}</bdi>{bar().round > 1 ? `, ${t("graph.round", { round: bar().round })}` : ""}</td>
+                <td role="cell" class="py-1.5 pe-3 sm:whitespace-nowrap">{stateOf(bar())}</td>
+                <td role="cell" class="py-1.5 pe-3 whitespace-nowrap max-sm:hidden">{dateTime(bar().start)}</td>
+                <td role="cell" class="py-1.5 pe-3 whitespace-nowrap tabular-nums">{duration(bar().end - bar().start)}</td>
+                <td role="cell" class="py-1.5 pe-3 whitespace-nowrap tabular-nums max-sm:hidden">{duration(bar().start - bar().queuedAt)}</td>
+                <td role="cell" class="py-1.5 whitespace-nowrap tabular-nums">{bar().microUsd > 0 ? money(bar().microUsd) : "–"}</td>
               </tr>
             )}
           </Keyed>

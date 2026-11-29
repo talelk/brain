@@ -9,7 +9,7 @@ import { offline } from "../../data/live";
 import { useSession } from "../../data/session";
 import { t, tn } from "../../i18n";
 import { useNow } from "../../lib/clock";
-import { dateTime, duration, money } from "../../lib/format";
+import { count, dateTime, duration, money, titleOf } from "../../lib/format";
 import { brainOf, brainToml, paths } from "../../lib/files";
 import { waitText } from "../../lib/queue";
 import { ConfirmButton, Keyed } from "../bits";
@@ -68,7 +68,7 @@ function Slot(props: { run?: QueueRun; hidden?: boolean }): JSX.Element {
       <Show when={props.run} fallback={<span class="t-text text-ink-3">{props.hidden ? t("queue.slot.hidden") : t("queue.slot.free")}</span>}>
         {(run) => (<>
           <A href={`/w/${run().workspaceSlug}/tasks/${run().rootId}?link=${run().taskId}`} class="page-start truncate t-text font-medium text-ink hover:underline" dir="auto">{run().goalTitle}</A>
-          <span class="t-meta text-ink-3">{run().title !== run().goalTitle ? <><bdi>{run().title}</bdi> · </> : ""}{run().agent} · {run().workspaceName} · {run().startedAt ? duration(now() - (run().startedAt as number)) : "…"} · {money(run().microUsd)}</span>
+          <span class="t-meta text-ink-3">{run().title !== run().goalTitle ? <><bdi>{titleOf(run())}</bdi> · </> : ""}{run().agent} · {run().workspaceName} · {run().startedAt ? duration(now() - (run().startedAt as number)) : "…"} · <Show when={run().tokens > 0}>{tn("queue.run.used", run().tokens, { n: count(run().tokens) })} · </Show>{money(run().microUsd)}</span>
         </>)}
       </Show>
     </li>
@@ -132,7 +132,7 @@ function Row(props: { item: QueueItem; shared: boolean }): JSX.Element {
           <Show when={item().priority !== "normal"}><Badge theme={item().priority === "high" ? "blue" : "gray"} size="sm" label={t(`queue.priority.${item().priority}`)} /></Show>
           <Show when={item().paused}><Badge theme="gray" size="sm" prefix={<Icon name="lucide-pause" class="size-3" />} label={t("state.paused")} /></Show>
         </div>
-        <p class="t-meta text-ink-3"><Show when={props.shared}>{item().workspaceName} · </Show><Show when={item().title !== item().goalTitle}><bdi>{item().title}</bdi> · </Show>{item().agent ? `${item().agent} · ` : ""}{t("queue.since", { age: duration(now() - item().since) })}</p>
+        <p class="t-meta text-ink-3"><Show when={props.shared}>{item().workspaceName} · </Show><Show when={item().title !== item().goalTitle}><bdi>{titleOf(item())}</bdi> · </Show>{item().agent ? `${item().agent} · ` : ""}{t("queue.since", { age: duration(now() - item().since) })}</p>
         <p class="mt-1 t-text text-ink-2" data-testid="queue-wait">{waitText(item().wait)}<Show when={item().startsAt}> {t("queue.starts", { time: dateTime(item().startsAt as number) })}</Show></p>
         <Failure error={steer.error() ?? stop.error()} class="relative z-10 mt-2" />
       </div>
@@ -196,7 +196,7 @@ export function QueueTab(props: { scope: WorkScope; queue: Loaded<Queue> }): JSX
             <section aria-labelledby="queue-blocked" class="flex flex-col gap-2">
               <h2 id="queue-blocked" class="t-head text-ink">{t("queue.blocked")}</h2>
               <ul class="divide-y divide-rule rounded-card border border-rule bg-sheet">
-                <Keyed each={data().blocked.filter(wanted)} by={(item) => item.taskId}>{(item) => <li><A href={`/w/${item().workspaceSlug}/tasks/${item().rootId}?link=${item().taskId}`} class="block px-4 py-3 hover:bg-wash"><span class="page-start block t-text font-medium text-ink" dir="auto">{item().goalTitle}</span><span class="block t-meta text-ink-3">{props.scope.workspace() === undefined ? `${item().workspaceName} · ` : ""}<bdi>{item().title}</bdi> · {waitText(item().wait)}</span></A></li>}</Keyed>
+                <Keyed each={data().blocked.filter(wanted)} by={(item) => item.taskId}>{(item) => <li><A href={`/w/${item().workspaceSlug}/tasks/${item().rootId}?link=${item().taskId}`} class="block px-4 py-3 hover:bg-wash"><span class="page-start block t-text font-medium text-ink" dir="auto">{item().goalTitle}</span><span class="block t-meta text-ink-3">{props.scope.workspace() === undefined ? `${item().workspaceName} · ` : ""}<bdi>{titleOf(item())}</bdi> · {waitText(item().wait)}</span></A></li>}</Keyed>
               </ul>
             </section>
           </Show>

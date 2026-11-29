@@ -83,7 +83,10 @@ function Row(props: { item: ScheduleItem; shared: boolean; onEdit: (item: Schedu
           <dd><ol class="flex flex-col gap-0.5 text-ink-2"><For each={item().steps}>{(step, index) => <li><span class="text-ink-3">{index() + 1}.</span> <span class="t-code" dir="ltr">{step.id}</span> · {step.agent}</li>}</For></ol></dd>
           <dt class="text-ink-3">{t("schedule.play")}</dt>
           <dd class="text-ink-2"><span class="t-code code-ltr" dir="ltr">{item().play}</span><Show when={item().source !== "workspace"}> · {t("workspace.source.pack", { pack: item().source })}</Show></dd>
-          <Show when={item().kind === "schedule"}><dt class="text-ink-3">{t("schedule.zone")}</dt><dd class="text-ink-2" dir="ltr">{item().timezone}</dd></Show>
+          <Show when={item().kind === "schedule"}>
+            <dt class="text-ink-3">{t("schedule.expression")}</dt><dd class="text-ink-2"><span class="t-code code-ltr" dir="ltr" data-testid="schedule-expression">{item().spec}</span></dd>
+            <dt class="text-ink-3">{t("schedule.zone")}</dt><dd class="text-ink-2" dir="ltr">{item().timezone}</dd>
+          </Show>
         </dl>
       </Disclosure>
     </li>

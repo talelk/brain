@@ -16,15 +16,16 @@ test("schedules: one list of every Play that starts by itself, a form to schedul
   await page.getByRole("navigation", { name: "Parts of Work" }).getByRole("link", { name: "Scheduled" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Work" })).toBeVisible();
 
-  // The scheduled Play says when in words, once, never as an expression, with its next start; what it does is under Details.
+  // The scheduled Play says when in words, once, with its next start; what it does, and the expression, are under Details.
   const row = (title: string) => page.getByTestId("schedule-row").filter({ hasText: title });
   const report = row("Weekly report");
   await expect(report.getByText("Every Monday at 08:00, Africa/Tunis")).toHaveCount(1);
-  await expect(page.getByText("0 8 * * 1")).toHaveCount(0);
+  await expect(page.getByText("0 8 * * 1")).toBeHidden();
   await expect(report.getByText("Never started")).toBeVisible();
   await expect(report.getByText("write")).toBeHidden();
   await report.getByText("Details", { exact: true }).click();
   await expect(report.getByText("write")).toBeVisible();
+  await expect(report.getByTestId("schedule-expression")).toHaveText("0 8 * * 1");
   await expect(report.getByText("Paused")).toHaveCount(0);
   expect((await api.query("schedules.list", {})).schedules.find((item) => item.play === "report")?.nextRunAt).toBeGreaterThan(Date.now());
   const hook = row("Triage issues");

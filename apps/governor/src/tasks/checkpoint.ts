@@ -70,7 +70,7 @@ export function holdForCheckpoint(gov: Gov, task: TaskRow): boolean {
   const hours = (now - since.at) / HOUR_MS;
   if (!((setting.hours !== null && hours >= setting.hours) || (setting.rounds !== null && attempts >= setting.rounds))) return false;
   const summary = `Since ${new Date(since.at).toISOString().slice(0, 16).replace("T", " ")} UTC: ${attempts} work attempt${attempts === 1 ? "" : "s"}, ${hours.toFixed(1)} hours, $${(spentOn(gov, root) / 1_000_000).toFixed(2)} spent on the goal in all. ${progressWords(progressOf(gov, root))}${latestNote(gov, root)}`;
-  setState(gov, task, "needs_you", { need: { kind: "checkpoint", reason: "scheduled", summary, until: now + setting.timeoutHours * HOUR_MS } });
+  setState(gov, task, "needs_you", { need: { kind: "checkpoint", reason: "scheduled", summary, until: now + setting.timeoutHours * HOUR_MS, since: { at: since.at, runs: attempts, ms: now - since.at } } });
   return true;
 }
 

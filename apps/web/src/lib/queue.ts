@@ -2,7 +2,7 @@ import type { Wait } from "@brain/contracts";
 import { HOST_CAPABILITY } from "@brain/contracts/launcher";
 import { t, tn } from "../i18n";
 import { amount } from "./amounts";
-import { dateTime, money } from "./format";
+import { dateTime, isolate, money, titleOf } from "./format";
 
 /** Why a task is not running yet, in words. */
 export function waitText(wait: Wait): string {
@@ -16,7 +16,7 @@ export function waitText(wait: Wait): string {
     case "capability": return wait.what === "capability" && wait.missing.startsWith(HOST_CAPABILITY) ? t("queue.wait.capability.host", { name: wait.missing.slice(HOST_CAPABILITY.length) }) : t(`queue.wait.capability.${wait.what}`, { name: wait.missing });
     case "domain": return wait.domain === null ? t("queue.wait.domain.none") : t("queue.wait.domain.named", { name: wait.domain });
     case "no-runner": return t("queue.wait.no-runner");
-    case "task": return t("queue.wait.task", { title: wait.title });
+    case "task": return t("queue.wait.task", { title: isolate(titleOf(wait)) });
     case "paused-workspace": return t("queue.wait.paused-workspace");
     case "paused-task": return t("queue.wait.paused-task");
     case "unready": return t(`queue.wait.unready.${wait.problem}`, { name: wait.name });

@@ -197,10 +197,10 @@ function placed(gov: Gov, later: readonly AttemptRow[] = []): { readonly items: 
 }
 
 /** The wait of a task, or of the sub-task of its tree that is first in line, when something under it is queued; null when nothing is. */
-export function queuedOf(gov: Gov, taskId: string): { taskId: string; title: string; wait: Wait; rank: number | null; startsAt: number | null } | null {
+export function queuedOf(gov: Gov, taskId: string): { taskId: string; title: string; stepId: string | null; wait: Wait; rank: number | null; startsAt: number | null } | null {
   const tree = new Set((gov.db.prepare("WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id = tree.id) SELECT id FROM tree").all(taskId) as Array<{ id: string }>).map((row) => row.id));
   const found = placed(gov, parked(gov, "task_id", [...tree]).rows).items.filter((item) => tree.has(item.entry.task.id)).sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity))[0];
-  return found ? { taskId: found.entry.task.id, title: found.entry.task.title, wait: found.wait, rank: found.rank, startsAt: found.startsAt } : null;
+  return found ? { taskId: found.entry.task.id, title: found.entry.task.title, stepId: found.entry.task.step_id, wait: found.wait, rank: found.rank, startsAt: found.startsAt } : null;
 }
 
 /** How many tasks wait for each reason (the `kind` of their `Wait`), whoever they belong to: the queue as the dispatcher sees it, and the tasks that wait for another task. */
@@ -234,7 +234,7 @@ export function queueOf(gov: Gov, user: User, only?: string): Queue {
   const item = (placedItem: Placed, workspace: { id: string; slug: string; name: string; role: Role }): QueueItem => {
     const { entry } = placedItem;
     return {
-      taskId: entry.task.id, rootId: entry.task.root_id, title: entry.task.title, goalTitle: (titles.get(entry.task.root_id) as { goal: string }).goal, workspaceId: workspace.id, workspaceSlug: workspace.slug, workspaceName: workspace.name,
+      taskId: entry.task.id, rootId: entry.task.root_id, title: entry.task.title, stepId: entry.task.step_id, goalTitle: (titles.get(entry.task.root_id) as { goal: string }).goal, workspaceId: workspace.id, workspaceSlug: workspace.slug, workspaceName: workspace.name,
       agent: entry.attempt.agent, kind: entry.attempt.kind, ...verifies(entry.attempt), priority: entry.steer.priority, paused: entry.steer.paused, rank: placedItem.rank, since: entry.attempt.created_at_ms, wait: placedItem.wait, startsAt: placedItem.startsAt,
       canSteer: roleAtLeast(workspace.role, "member"),
     };
@@ -251,7 +251,7 @@ export function queueOf(gov: Gov, user: User, only?: string): Queue {
   const resting = (row: TaskRow, workspace: { id: string; slug: string; name: string; role: Role }, wait: Wait): QueueItem => {
     const steer = steerOf(db, row);
     return {
-      taskId: row.id, rootId: row.root_id, title: row.title, goalTitle: (titles.get(row.root_id) as { goal: string }).goal, workspaceId: workspace.id, workspaceSlug: workspace.slug, workspaceName: workspace.name, agent: row.agent, kind: "work",
+      taskId: row.id, rootId: row.root_id, title: row.title, stepId: row.step_id, goalTitle: (titles.get(row.root_id) as { goal: string }).goal, workspaceId: workspace.id, workspaceSlug: workspace.slug, workspaceName: workspace.name, agent: row.agent, kind: "work",
       priority: steer.priority, paused: steer.paused, rank: null, since: wait.kind === "person" ? row.updated_at_ms : row.created_at_ms, wait, startsAt: null, canSteer: roleAtLeast(workspace.role, "member"),
     };
   };
@@ -260,7 +260,8 @@ export function queueOf(gov: Gov, user: User, only?: string): Queue {
     FROM tasks t JOIN tasks r ON r.id = t.root_id WHERE t.state='waiting' AND t.agent IS NOT NULL AND r.state NOT IN ('done','failed','stopped') AND blocker IS NOT NULL ORDER BY t.created_at_ms LIMIT 300`).all() as Array<TaskRow & { blocker: string }>) {
     const workspace = seen(row.workspace_id);
     if (!workspace || blocked.length >= SUSPENDED_LISTED) continue;
-    blocked.push(resting(row, workspace, { kind: "task", taskId: row.blocker, title: taskOf(db, row.blocker).title }));
+    const blocker = taskOf(db, row.blocker);
+    blocked.push(resting(row, workspace, { kind: "task", taskId: blocker.id, title: blocker.title, stepId: blocker.step_id }));
   }
 
   // What waits for a person holds no runner: its attempt ended, or none was started.
@@ -272,14 +273,14 @@ export function queueOf(gov: Gov, user: User, only?: string): Queue {
 
   const lanes = new Map<string, { runs: QueueRun[]; hidden: number }>();
   let running = 0;
-  for (const row of db.prepare(`SELECT a.*, t.title, t.root_id, (SELECT r.title FROM tasks r WHERE r.id = t.root_id) AS goal_title, COALESCE(u.input_tokens + u.output_tokens, 0) AS tokens, COALESCE(${COST}, 0) AS micro FROM attempts a JOIN tasks t ON t.id = a.task_id LEFT JOIN usage u ON u.attempt_id = a.id
-    WHERE a.state IN ('offered','running') AND a.runner_id IS NOT NULL ORDER BY a.started_at_ms, a.rowid`).all() as Array<AttemptRow & { title: string; root_id: string; goal_title: string; tokens: number; micro: number }>) {
+  for (const row of db.prepare(`SELECT a.*, t.title, t.step_id, t.root_id, (SELECT r.title FROM tasks r WHERE r.id = t.root_id) AS goal_title, COALESCE(u.input_tokens + u.output_tokens, 0) AS tokens, COALESCE(${COST}, 0) AS micro FROM attempts a JOIN tasks t ON t.id = a.task_id LEFT JOIN usage u ON u.attempt_id = a.id
+    WHERE a.state IN ('offered','running') AND a.runner_id IS NOT NULL ORDER BY a.started_at_ms, a.rowid`).all() as Array<AttemptRow & { title: string; step_id: string | null; root_id: string; goal_title: string; tokens: number; micro: number }>) {
     const lane = lanes.get(row.runner_id as string) ?? { runs: [], hidden: 0 };
     lanes.set(row.runner_id as string, lane);
     const workspace = seen(row.workspace_id);
     if (!workspace) { lane.hidden += 1; continue; }
     running += 1;
-    lane.runs.push({ doing: doingOf(db, row.id), attemptId: row.id, taskId: row.task_id, rootId: row.root_id, title: row.title, goalTitle: row.goal_title, agent: row.agent, kind: row.kind, ...verifies(row), workspaceSlug: workspace.slug, workspaceName: workspace.name, startedAt: row.started_at_ms, tokens: row.tokens, microUsd: row.micro });
+    lane.runs.push({ doing: doingOf(db, row.id), attemptId: row.id, taskId: row.task_id, rootId: row.root_id, title: row.title, stepId: row.step_id, goalTitle: row.goal_title, agent: row.agent, kind: row.kind, ...verifies(row), workspaceSlug: workspace.slug, workspaceName: workspace.name, startedAt: row.started_at_ms, tokens: row.tokens, microUsd: row.micro });
   }
   const lane = (id: string) => lanes.get(id) ?? { runs: [] as QueueRun[], hidden: 0 };
   const shownRunners: QueueRunner[] = runners.map((runner) => ({

@@ -4,17 +4,24 @@ export type Inline = { kind: "text" | "strong" | "em" | "code"; text: string } |
 
 /*
  * Code, strong, emphasis and links. An underscore marks emphasis only where it does not touch a letter, a digit or another underscore on
- * its outer side, so the names people write (`customer_id`, `created_at`) keep theirs.
+ * its outer side, so the names people write (`customer_id`, `created_at`) keep theirs. One word between two underscores is a name too when
+ * they are doubled (`__init__`, `__pycache__`) or a file's ending follows (`_config_.yaml`).
  */
 const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*|(?<![\p{L}\p{N}_])__(?=[^\s_])[^\n]*?(?<=[^\s_])__(?![\p{L}\p{N}_]))|(\*[^*\s][^*\n]*\*|(?<![\p{L}\p{N}_])_(?=[^\s_])[^\n]*?(?<=[^\s_])_(?![\p{L}\p{N}_]))|(\[[^\]\n]+\]\((?:https?:\/\/|mailto:)[^)\s]+\))/gu;
+
+/** Whether an underscore run is part of a name rather than emphasis. `after` is what follows it. */
+const isName = (token: string, after: string): boolean =>
+  (token.startsWith("__") && !/\s/u.test(token)) || (token.startsWith("_") && !/\s/u.test(token) && /^\.[\p{L}\p{N}]/u.test(after));
 
 export function parseInline(text: string): Inline[] {
   const out: Inline[] = [];
   let last = 0;
   for (const match of text.matchAll(INLINE)) {
     const at = match.index ?? 0;
-    if (at > last) out.push({ kind: "text", text: text.slice(last, at) });
     const token = match[0];
+    // A name stays in the text around it.
+    if (isName(token, text.slice(at + token.length))) continue;
+    if (at > last) out.push({ kind: "text", text: text.slice(last, at) });
     if (match[1]) out.push({ kind: "code", text: token.slice(1, -1) });
     else if (match[2]) out.push({ kind: "strong", text: token.slice(2, -2) });
     else if (match[3]) out.push({ kind: "em", text: token.slice(1, -1) });
@@ -26,6 +33,18 @@ export function parseInline(text: string): Inline[] {
   }
   if (last < text.length) out.push({ kind: "text", text: text.slice(last) });
   return out;
+}
+
+/** The words of a line without their marks. */
+const plainInline = (text: string): string => parseInline(text).map((part) => (part.kind === "strong" || part.kind === "em" ? plainInline(part.text) : part.text)).join("");
+
+/** A text as a short excerpt reads: what it says, without headings, code blocks, tables or any mark. */
+export function plainText(text: string): string {
+  const items = (list: ListNode): string[] => list.items.flatMap((item) => [plainInline(item.text), ...item.children.flatMap(items)]);
+  const said = markdownBlocks(text).flatMap((block): string[] => (block.kind === "paragraph" || block.kind === "quote" ? [plainInline(block.text)] : block.kind === "list" ? items(block.list) : []));
+  // A text of headings alone says its headings.
+  const words = said.length > 0 ? said : markdownBlocks(text).flatMap((block) => (block.kind === "heading" ? [plainInline(block.text)] : []));
+  return words.map((line) => line.trim()).filter((line) => line !== "").map((line) => (/[.!?:;،؟。]$/u.test(line) ? line : `${line}.`)).join(" ");
 }
 
 interface ListItem { text: string; children: ListNode[] }

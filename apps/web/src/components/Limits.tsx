@@ -7,7 +7,7 @@ import { command, query, useAction, useQuery } from "../data/api";
 import { usePlace, useSession } from "../data/session";
 import { t, tKey, tn } from "../i18n";
 import { agentToml, brainOf, brainToml, paths } from "../lib/files";
-import { money } from "../lib/format";
+import { money, titleOf } from "../lib/format";
 import { amount, span } from "../lib/amounts";
 import { limitPlace, waitText } from "../lib/queue";
 import { Failure } from "./ui/states";
@@ -180,7 +180,10 @@ export function LimitNotice(props: { task: Task }): JSX.Element {
   const where = (h: { name: string; agent?: string | undefined }): string =>
     h.name.startsWith("agent.") ? t("limits.from.agent", { name: h.agent ?? "" }) : h.name === "step.max_rounds" ? `plays/${props.task.play ?? ""}.toml` : h.name === "attempts" || h.name === "slices" ? t("limits.from.fixed") : t("limits.from.brain");
   const raise = (h: { name: string; agent?: string | undefined }): string | undefined =>
-    h.name === "attempts" || h.name === "slices" ? undefined : h.name === "step.max_rounds" ? (props.task.play ? place.to(`/knowledge/plays/${props.task.play}`) : undefined) : limitPlace(place.summary().slug, h.name, h.agent);
+    h.name === "attempts" || h.name === "slices" ? undefined
+    // A step's rounds are changed in its Play, which only an admin edits: the way there opens that step.
+    : h.name === "step.max_rounds" ? (props.task.play && place.can("admin") ? place.to(`/knowledge/plays/${props.task.play}?edit=${props.task.stepId ?? ""}`) : undefined)
+    : limitPlace(place.summary().slug, h.name, h.agent);
   return (
     <Show when={hit()}>
       {(h) => (
@@ -204,7 +207,7 @@ export function QueuedNotice(props: { task: Task }): JSX.Element {
     <Show when={!atCheckpoint() && props.task.queued}>
       {(queued) => (
         <div class="rounded-card border border-dashed border-rule-2 bg-wash px-4 py-3" role="note" data-testid="queued-notice">
-          <p class="t-text font-medium text-ink">{queued().taskId !== props.task.id ? <><bdi>{queued().title}</bdi> · </> : ""}{t("queue.task.waiting")}{queued().rank !== null ? ` · ${t("queue.rank", { n: queued().rank as number })}` : ""}</p>
+          <p class="t-text font-medium text-ink">{queued().taskId !== props.task.id ? <><bdi>{titleOf(queued())}</bdi> · </> : ""}{t("queue.task.waiting")}{queued().rank !== null ? ` · ${t("queue.rank", { n: queued().rank as number })}` : ""}</p>
           <p class="mt-1 t-text text-ink-2">{waitText(queued().wait)}</p>
           <div class="mt-2 flex flex-wrap gap-2">
             <Show when={queued().wait.kind === "running-tasks" || queued().wait.kind === "daily-cap"}>

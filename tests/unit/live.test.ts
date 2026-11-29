@@ -5,7 +5,7 @@ import { activityBuckets, feedEvents, flowLinks, groupFeed, mergeEvents, newGoal
 const NOW = 10 * 3_600_000;
 const PLACES = new Map([["w", { slug: "shop", name: "Shop" }]]);
 let next = 1;
-const event = (over: Partial<OverviewEvent> = {}): OverviewEvent => ({ id: next++, at: NOW - 30_000, type: "task.done", workspaceId: "w", taskId: "t", rootId: "g", goalTitle: "Ship it", title: "build", agent: "dev", goal: false, need: null, pass: null, ...over });
+const event = (over: Partial<OverviewEvent> = {}): OverviewEvent => ({ id: next++, at: NOW - 30_000, type: "task.done", workspaceId: "w", taskId: "t", rootId: "g", goalTitle: "Ship it", title: "build", stepId: null, agent: "dev", goal: false, need: null, pass: null, ...over });
 const queue = (running: number, kinds: string[], waiting: number): Queue => ({
   now: NOW, running, waiting: [...Array.from({ length: waiting }, () => ({ wait: { kind: "slot" } }) as never), { wait: { kind: "backoff" } } as never], blocked: [], hidden: 0, later: 0, paused: [], admin: true,
   runners: [{ id: "r", name: "r", online: true, domains: [], slots: 2, freeSlots: 0, engines: [], capabilities: [], hiddenOccupied: 0, occupied: kinds.map((kind, index) => ({ attemptId: `a${index}`, kind, tokens: 10 }) as never) }],

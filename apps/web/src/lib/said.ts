@@ -66,6 +66,7 @@ const SAID: readonly (readonly [string, RegExp])[] = [
   ["idempotency", /^This idempotency key was used for a different command\.?$/u],
   ["subtaskChange", /^Sub-tasks can be changed on a task that groups them and has not ended\.?$/u],
   ["retryOnly", /^Only a task that failed or was stopped, or whose sub-task did, can be tried again\.?$/u],
+  ["retryForgotten", /^This goal cannot be tried again: its saved changes to the projects were forgotten, as the workspace's retention says\. Start it again as a new goal$/u],
   ["acknowledge", /^Acknowledge the offer first\.?$/u],
   ["modelKey", /^The model server refused the key\.?$/u],
   ["modelDown", /^The model server did not answer\.?$/u],

@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, on, Show, type Accessor, type JSX } from "solid-js";
+import { createEffect, createSignal, For, on, Show, untrack, type Accessor, type JSX } from "solid-js";
 import { createStore, unwrap } from "solid-js/store";
 import { Button, Switch, Textarea, TextInput } from "@talelk/newui-atoms";
 import { Select, toast } from "@talelk/newui-molecules";
@@ -237,7 +237,7 @@ export function ToolForm(props: { name: string; initial: ToolFile; isNew: boolea
 
 const blankStep = (agent: string): StepSpec => ({ id: "", agent, goal: "", after: [], requires: [], max_rounds: LIMIT_DEFAULTS.max_rounds, approve: false });
 
-export function PlayForm(props: { name: string; initial: PlayFile; isNew: boolean; snapshot: SnapshotManifest; readOnly: boolean; onSaved: () => void }): JSX.Element {
+export function PlayForm(props: { name: string; initial: PlayFile; isNew: boolean; snapshot: SnapshotManifest; readOnly: boolean; /** The step whose checks and rounds are shown open and brought into view. */ focus?: string | undefined; onSaved: () => void }): JSX.Element {
   const [play, setPlay] = createStore<PlayFile>(structuredClone(strip(props.initial)));
   const [inputs, setInputs] = createSignal(toRows(props.initial.inputs));
   const [trigger, setTrigger] = createSignal<"none" | "schedule" | "webhook">(props.initial.trigger?.schedule ? "schedule" : props.initial.trigger?.webhook ? "webhook" : "none");
@@ -317,7 +317,8 @@ export function PlayForm(props: { name: string; initial: PlayFile; isNew: boolea
                     <Show when={earlier().length > 0}>
                       <div class="mt-3"><PickMany label={t("play.step.after")} options={earlier().map((id) => ({ value: id, label: id }))} value={current().after} onChange={(after) => step(index, { after })} disabled={props.readOnly} /></div>
                     </Show>
-                    <Disclosure class="mt-3" summary={<span>{t("play.step.more")}{[current().verify?.length ? t("play.step.tag.verify") : undefined, current().review_by && t("play.step.tag.review", { agent: current().review_by ?? "" }), current().approve && t("play.step.tag.approve"), current().when && t("play.step.tag.when"), current().for_each && t("play.step.tag.forEach"), current().candidates !== undefined && t("play.step.tag.candidates")].filter(Boolean).map((tag) => ` (${tag})`).join("")}</span>}>
+                    <div ref={(element) => { if (untrack(() => props.focus === current().id)) requestAnimationFrame(() => element.scrollIntoView({ block: "center" })); }}>
+                    <Disclosure class="mt-3" open={untrack(() => props.focus === current().id)} summary={<span>{t("play.step.more")}{[current().verify?.length ? t("play.step.tag.verify") : undefined, current().review_by && t("play.step.tag.review", { agent: current().review_by ?? "" }), current().approve && t("play.step.tag.approve"), current().when && t("play.step.tag.when"), current().for_each && t("play.step.tag.forEach"), current().candidates !== undefined && t("play.step.tag.candidates")].filter(Boolean).map((tag) => ` (${tag})`).join("")}</span>}>
                       <VerifyRows value={current().verify ?? []} onChange={(verify: VerifySpec[]) => step(index, { verify: verify.length > 0 ? verify : undefined })} snapshot={props.snapshot} disabled={props.readOnly} />
                       <div class="grid gap-4 pt-1 sm:grid-cols-2">
                         <Select size="md" label={t("play.step.reviewBy")} description={t(current().verify?.length ? "play.step.reviewBy.verified.help" : "play.step.reviewBy.help")} options={[{ label: t(current().verify?.length ? "play.step.reviewBy.verified" : "play.step.reviewBy.default"), value: "" }, ...agents().filter((agent) => agent.value !== current().agent)]} value={current().review_by ?? ""} onValueChange={(value) => step(index, { review_by: value || undefined })} disabled={props.readOnly} />
@@ -331,6 +332,7 @@ export function PlayForm(props: { name: string; initial: PlayFile; isNew: boolea
                         <div class="self-end"><Switch label={t("play.step.approve")} description={t("play.step.approve.help")} checked={current().approve} onCheckedChange={(approve) => step(index, { approve })} disabled={props.readOnly} /></div>
                       </div>
                     </Disclosure>
+                    </div>
                   </div>
                 </li>
               );

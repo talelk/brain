@@ -4,7 +4,7 @@ import { Button, Checkbox } from "@talelk/newui-atoms";
 import type { TaskState, TaskSummary } from "@brain/contracts";
 import { command, query, useAction, useLive } from "../../data/api";
 import { useSession } from "../../data/session";
-import { t, tn } from "../../i18n";
+import { intlLocale, t, tn } from "../../i18n";
 import { ago, money, shownState } from "../../lib/format";
 import { roleAtLeast, TASK_STATES } from "../../lib/model";
 import { allVerified } from "../../lib/progress";
@@ -32,8 +32,10 @@ function Row(props: { task: TaskSummary; slug: string; where: string | undefined
     if (need) return <span class={props.others ? "" : "text-needs-text"}>{needText(need)}</span>;
     if (task().waitingForYou > 0) return props.others ? t("state.others") : <span class="text-needs-text">{t("link.needsYou")}</span>;
     if (task().supersededBy) return t("tasks.superseded");
-    return task().createdByName ? t("tasks.by", { name: task().createdByName ?? "" }) : (task().play ?? undefined);
+    return task().createdByName ? undefined : (task().play ?? undefined);
   };
+  /** Who started it is said whatever the row says besides. */
+  const starter = (): string | undefined => (task().createdByName ? t("tasks.by", { name: task().createdByName ?? "" }) : undefined);
   return (
     <li class="goal-row relative flex items-center gap-3 px-3 py-2.5 transition-colors hover:bg-wash sm:px-4" data-testid="goal-row">
       <span class="relative z-10 flex w-5 shrink-0 justify-center">
@@ -46,20 +48,36 @@ function Row(props: { task: TaskSummary; slug: string; where: string | undefined
           <span class="md:hidden"><StateWord state={shownState(task())} paused={task().paused} others={props.others} verified={allVerified(task())} class="!text-xs" /></span>
           <Show when={props.where}><span class="truncate">{props.where}</span></Show>
           <Show when={note()}><span class="min-w-0 truncate">{note()}</span></Show>
+          <Show when={starter()}><span class="min-w-0 truncate" data-testid="goal-starter">{starter()}</span></Show>
           <span class="whitespace-nowrap sm:hidden">{ago(task().createdAt)}</span>
         </span>
       </span>
-      <span class="w-32 shrink-0 max-lg:hidden"><ChainProgress links={task().links ?? []} count /></span>
+      <span class="w-32 shrink-0 max-lg:hidden"><ChainProgress links={task().links ?? []} others={props.others} count /></span>
       <time class="w-28 shrink-0 truncate text-end t-meta text-ink-3 max-sm:hidden" datetime={new Date(task().createdAt).toISOString()}>{ago(task().createdAt)}</time>
       <span class="w-16 shrink-0 text-end t-text tabular-nums text-ink-2">{money(task().microUsd)}</span>
     </li>
   );
 }
 
-/** The goals, newest first, of one workspace or all: filtered by state and words, several stopped at once. */
+/** What the list can be ordered by; the Governor answers it newest first. */
+const ORDERS = ["newest", "oldest", "cost", "person", "state"] as const;
+type Order = (typeof ORDERS)[number];
+/** What waits for a person first, then what is under way, then what ended. */
+const STATE_ORDER: readonly TaskState[] = ["needs_you", "running", "ready", "waiting", "failed", "stopped", "done"];
+
+function inOrderOf(tasks: readonly TaskSummary[], order: Order): readonly TaskSummary[] {
+  if (order === "newest") return tasks;
+  if (order === "oldest") return [...tasks].reverse();
+  if (order === "cost") return [...tasks].sort((a, b) => b.microUsd - a.microUsd);
+  if (order === "person") { const names = new Intl.Collator(intlLocale()); return [...tasks].sort((a, b) => names.compare(a.createdByName ?? "", b.createdByName ?? "")); }
+  return [...tasks].sort((a, b) => STATE_ORDER.indexOf(shownState(a)) - STATE_ORDER.indexOf(shownState(b)));
+}
+
+/** The goals, newest first unless ordered otherwise, of one workspace or all: filtered by state and words, several stopped at once. */
 export function Goals(props: { scope: WorkScope }): JSX.Element {
   const session = useSession();
-  const [params, setParams] = useSearchParams<{ state?: string }>();
+  const [params, setParams] = useSearchParams<{ state?: string; order?: string }>();
+  const order = (): Order => ((ORDERS as readonly string[]).includes(params.order ?? "") ? (params.order as Order) : "newest");
   const state = (): TaskState | undefined => ((TASK_STATES as readonly string[]).includes(params.state ?? "") ? (params.state as TaskState) : undefined);
   const [limit, setLimit] = createSignal(PAGE);
   const [words, setWords] = createSignal(props.scope.search().trim());
@@ -92,6 +110,12 @@ export function Goals(props: { scope: WorkScope }): JSX.Element {
             <button type="button" class="chip" aria-pressed={state() === value} onClick={() => setParams({ state: value }, { replace: true })}>{value ? t(`state.${value}`) : t("tasks.filter.all")}</button>
           )}
         </For>
+        <label class="ms-auto flex items-center gap-1.5 t-meta text-ink-3">
+          {t("tasks.order")}
+          <select class="h-8 rounded-control border border-rule-2 bg-sheet py-1 pe-8 ps-2 t-text text-ink rtl:bg-[position:left_0.5rem_center]" onChange={(event) => setParams({ order: event.currentTarget.value === "newest" ? undefined : event.currentTarget.value }, { replace: true })}>
+            <For each={ORDERS}>{(value) => <option value={value} selected={order() === value}>{t(`tasks.order.${value}`)}</option>}</For>
+          </select>
+        </label>
       </div>
       <Failure error={stop.error()} />
       <Ready shape="table" data={kept()?.data} error={list.error()} retry={list.refetch}>
@@ -115,7 +139,7 @@ export function Goals(props: { scope: WorkScope }): JSX.Element {
                 <span class="w-5 shrink-0" /><span class="w-30 shrink-0 max-md:hidden">{t("tasks.col.state")}</span><span class="flex-1">{t("tasks.col.goal")}</span><span class="w-32 shrink-0 max-lg:hidden">{t("work.col.progress")}</span><span class="w-28 shrink-0 text-end">{t("tasks.col.started")}</span><span class="w-16 shrink-0 text-end">{t("tasks.col.cost")}</span>
               </div>
               <ul class="divide-y divide-rule" aria-label={t("work.tab.goals")}>
-                <Keyed each={loaded().tasks} by={(task) => task.id}>
+                <Keyed each={inOrderOf(loaded().tasks, order())} by={(task) => task.id}>
                   {(task) => <Row task={task()} slug={place(task().workspaceId)?.slug ?? ""} where={workspaceId() ? undefined : place(task().workspaceId)?.name} others={!roleAtLeast(place(task().workspaceId)?.role ?? "viewer", "member")} selectable={canStop(task())} selected={selected().has(task().id)} onSelect={(on) => select(task().id, on)} />}
                 </Keyed>
               </ul>

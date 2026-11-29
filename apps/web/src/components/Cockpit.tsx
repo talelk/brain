@@ -7,7 +7,7 @@ import { offline } from "../data/live";
 import { usePlace } from "../data/session";
 import { t, tn } from "../i18n";
 import { useNow } from "../lib/clock";
-import { ago, bytes, dateTime, duration, money, shortHash, titleOf } from "../lib/format";
+import { ago, bytes, dateTime, duration, isolate, money, shortHash, titleOf, tokens } from "../lib/format";
 import { activeMs, hasEnded, headlineOf, judgesResult, lastDeed, leafSteps, needsOf, resultFiles, segmentOf, stepsOf, tally, underWay, type Segment, type Step } from "../lib/progress";
 import { said } from "../lib/said";
 import { mayDecide, TaskDecision } from "./Decision";
@@ -49,13 +49,13 @@ function useMine(record: () => Task): () => boolean {
 
 // --- the head: how the goal stands ---
 
-const SEGMENTS: readonly Segment[] = ["verified", "done", "working", "needs", "failed", "waiting"];
+const SEGMENTS: readonly Segment[] = ["verified", "done", "working", "needs", "failed", "stopped", "waiting"];
 
-/** One segment for each step, in the order they run; the words say the same. */
-function Bar(props: { steps: readonly Step[] }): JSX.Element {
+/** One segment for each step, in the order they run; the words say the same. `others`: what waits is not the reader's to decide. */
+function Bar(props: { steps: readonly Step[]; others: boolean }): JSX.Element {
   const words = (): string => SEGMENTS.flatMap((segment) => { const n = props.steps.filter((step) => segmentOf(step.state) === segment).length; return n > 0 ? [t(`goal.segment.${segment}`, { n })] : []; }).join(", ");
   return (
-    <div class="segments" role="img" aria-label={t("goal.bar", { steps: words() })} title={words()} data-testid="goal-bar">
+    <div class="segments" role="img" aria-label={t("goal.bar", { steps: words() })} title={words()} data-testid="goal-bar" data-others={props.others ? "" : undefined}>
       <For each={props.steps}>{(step) => <i data-segment={segmentOf(step.state)} class={segmentOf(step.state) === "working" ? "working" : undefined} />}</For>
     </div>
   );
@@ -78,10 +78,24 @@ export function GoalStatus(props: { record: Task }): JSX.Element {
     ].join(" ");
   };
   const tone = (): string => ({ needs: "text-needs-text", failed: "text-bad", verified: "text-ok" } as Partial<Record<ReturnType<typeof headline>, string>>)[headline()] ?? "text-ink";
+  /** What Brain is doing at this moment: the step under way, who is on it and the last thing it did; how many more run beside it. */
+  const doingNow = (): string | undefined => {
+    if (hasEnded(props.record)) return undefined;
+    const working = stepsOf(props.record).filter((step) => step.working);
+    const first = working[0];
+    const planning = first ? undefined : props.record.attempts.filter((attempt) => attempt.state === "running").at(-1);
+    const who = first?.working?.verify ? t("attempt.kind.verify") : (first?.working?.agent ?? planning?.agent);
+    if (who === undefined) return undefined;
+    const deed = first ? first.working?.doing : planning ? lastDeed(planning) : null;
+    const step = first && first.task.id !== props.record.id ? isolate(titleOf(first.task as SubtaskSummary)) : undefined;
+    const what = [...(step ? [step] : []), isolate(who), ...(deed ? [isolate(actionText(deed))] : [])].join(" · ");
+    return [t("goal.now", { what }), ...(working.length > 1 ? [tn("goal.now.more", working.length - 1)] : [])].join(" ");
+  };
   return (
     <div class="flex flex-col gap-3">
       <p class={`t-read font-medium ${tone()}`} role="status" data-testid="goal-status" data-headline={headline()}>{sentence()}</p>
-      <Show when={steps().length > 0}><Bar steps={steps()} /></Show>
+      <Show when={steps().length > 0}><Bar steps={steps()} others={!mine()} /></Show>
+      <Show when={doingNow()}>{(line) => <p class="flex items-start gap-2 t-text text-ink-2" data-testid="goal-now"><Icon name="lucide-circle-dot" class="working mt-0.5 size-4 shrink-0 text-accent-text" /><span class="min-w-0 break-words">{line()}</span></p>}</Show>
       <Waiting task={props.record} />
       <Superseded task={props.record} />
     </div>
@@ -98,17 +112,21 @@ const Cell = (props: { label: string; value: string; note?: string | undefined }
   </div>
 );
 
-/** Cost and time, the goal's limits, what it leaves behind and when its progress was last saved. */
+/**
+ * Cost and time, the goal's limits, what it leaves behind and when its progress was last saved: in a rail beside the column where there is
+ * room, else cost and time above it and the rest after it.
+ */
 export function GoalRail(props: { record: Task }): JSX.Element {
   const now = useNow(30_000);
   const files = () => resultFiles(props.record);
   const elapsed = (): string => (props.record.finishedAt === null ? t("goal.time.elapsed", { time: duration(now() - props.record.createdAt) }) : t("goal.time.took", { time: duration(props.record.finishedAt - props.record.createdAt) }));
   return (
-    <div class="flex flex-col gap-4" data-testid="goal-rail">
-      <div class="grid grid-cols-2 gap-3">
+    <>
+      <div class="goal-stats grid grid-cols-2 gap-3">
         <Cell label={t("task.cost")} value={money(props.record.usage.microUsd)} note={props.record.attempts.some((attempt) => !attempt.priced) ? t("goal.cost.unpriced") : undefined} />
         <Cell label={t("goal.time")} value={duration(activeMs(props.record, now()))} note={elapsed()} />
       </div>
+      <div class="goal-more flex flex-col gap-4">
       <GoalLimits task={props.record} />
       <Show when={files().length > 0 || props.record.pullRequests.length > 0}>
         <section aria-label={t("goal.deliverables")} class="rounded-card border border-rule bg-sheet px-4 py-3" data-testid="goal-deliverables">
@@ -129,7 +147,8 @@ export function GoalRail(props: { record: Task }): JSX.Element {
         </section>
       </Show>
       <Show when={!hasEnded(props.record)}><SavedProgress task={props.record} /></Show>
-    </div>
+      </div>
+    </>
   );
 }
 
@@ -180,8 +199,8 @@ function Result(props: { record: Task }): JSX.Element {
 function Understood(props: { record: Task }): JSX.Element {
   const place = usePlace();
   const record = (): Task => props.record;
-  /** A plan that waits to be confirmed is read, with what done means, where it is confirmed. */
-  const waiting = (): boolean => record().needs?.kind === "confirm-plan";
+  /** A plan that waits to be confirmed is read, with what done means, where it is confirmed: by those who can confirm it. */
+  const waiting = (): boolean => record().needs?.kind === "confirm-plan" && place.can("member");
   /** What done means is said of a goal whose work is that of its sub-tasks. */
   const editable = (): boolean => !hasEnded(record()) && record().agent === null && place.can("member");
   const outcomeShown = (): boolean => !waiting() && (record().outcome !== null || (editable() && record().heals === undefined));
@@ -266,14 +285,17 @@ function Row(props: { step: Step; now: number; onSelect: (id: string) => void })
 }
 
 /** Where the steps stand, with what holds work back above them. */
-function Progress(props: { record: Task; onSelect: (id: string) => void }): JSX.Element {
+function Progress(props: { record: Task; onSelect: (id: string) => void; onEvidence: () => void }): JSX.Element {
   const now = useNow(5000);
   const steps = createMemo(() => stepsOf(props.record));
+  const place = usePlace();
+  /** A scheduled checkpoint the reader decides already says where the goal stands, above. */
+  const saidAbove = (): boolean => place.can("member") && needsOf(props.record).some((task) => task.needs?.kind === "checkpoint" && task.needs.reason === "scheduled");
   const planning = () => (props.record.subtasks.length === 0 && props.record.agent === null && !hasEnded(props.record) ? props.record.attempts.filter((attempt) => attempt.kind === "plan").at(-1) : undefined);
   return (
     <Part title={t("goal.progress")} testid="goal-progress">
       <div class="flex flex-col gap-3">
-        <Show when={!hasEnded(props.record)}><ProgressNote task={props.record} /></Show>
+        <Show when={!hasEnded(props.record) && !saidAbove()}><ProgressNote task={props.record} /></Show>
         <QueuedNotice task={props.record} />
         <LimitNotice task={props.record} />
         <UnknownCalls task={props.record} />
@@ -288,7 +310,8 @@ function Progress(props: { record: Task; onSelect: (id: string) => void }): JSX.
           </Match>
           <Match when={steps().length > 0}>
             <ol class="rounded-card border border-rule bg-sheet px-2" aria-label={t("goal.steps")}>
-              <Keyed each={steps()} by={(step) => step.task.id}>{(step) => <Row step={step()} now={now()} onSelect={props.onSelect} />}</Keyed>
+              {/* The goal's own row has no sheet: what it did is its evidence. */}
+              <Keyed each={steps()} by={(step) => step.task.id}>{(step) => <Row step={step()} now={now()} onSelect={(id) => (id === props.record.id ? props.onEvidence() : props.onSelect(id))} />}</Keyed>
             </ol>
           </Match>
           <Match when={true}><p class="t-text text-ink-3">{t("goal.steps.none")}</p></Match>
@@ -332,6 +355,7 @@ function Details(props: { record: Task; onPlan: () => void }): JSX.Element {
   return (
     <Disclosure id="goal-details" class="border-t border-rule pt-3">
       <p class="t-meta text-ink-3">{t("task.files", { hash: shortHash(props.record.snapshotDigest) })}</p>
+      <Show when={props.record.usage.inputTokens + props.record.usage.outputTokens > 0}><p class="t-meta text-ink-3" data-testid="goal-tokens">{tokens(props.record.usage)}</p></Show>
       <Show when={props.record.attempts.length > 0}><RunsTable attempts={props.record.attempts} /></Show>
       <Show when={props.record.subtasks.length > 0}><div><Button variant="outline" size="md" iconLeft="lucide-workflow" onClick={props.onPlan}>{t("goal.openPlan")}</Button></div></Show>
     </Disclosure>
@@ -339,14 +363,14 @@ function Details(props: { record: Task; onPlan: () => void }): JSX.Element {
 }
 
 /** The reading column of a goal, in the order a person asks: the proof of one that ended, what needs them, the result, and the rest. */
-export function GoalReading(props: { record: Task; onSelect: (id: string) => void; onPlan: () => void }): JSX.Element {
+export function GoalReading(props: { record: Task; onSelect: (id: string) => void; onPlan: () => void; onEvidence: () => void }): JSX.Element {
   return (
     <div class="flex min-w-0 flex-col gap-8">
       <Show when={props.record.proof}>{(proof) => <ProofCard task={props.record} proof={proof()} />}</Show>
       <Needs record={props.record} onSelect={props.onSelect} />
       <Result record={props.record} />
       <Understood record={props.record} />
-      <Progress record={props.record} onSelect={props.onSelect} />
+      <Progress record={props.record} onSelect={props.onSelect} onEvidence={props.onEvidence} />
       <Activity notes={props.record.notes} />
       <Details record={props.record} onPlan={props.onPlan} />
     </div>

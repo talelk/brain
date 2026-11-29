@@ -208,7 +208,7 @@ export type TaskNeed =
    * workspace's `stagnation_tokens`, and `used`, the tokens) the goal found nothing new for that many tokens. Neither of the last two ever
    * stops by itself (`until` null).
    */
-  | { readonly kind: "checkpoint"; readonly reason: "scheduled" | "budget" | "stalled"; readonly summary: string; readonly until: number | null; readonly limit?: LimitName | undefined; readonly value?: number | undefined; readonly used?: number | undefined };
+  | { readonly kind: "checkpoint"; readonly reason: "scheduled" | "budget" | "stalled"; readonly summary: string; readonly until: number | null; readonly limit?: LimitName | undefined; readonly value?: number | undefined; readonly used?: number | undefined; /** `scheduled`: since the goal started or last paused, how long it has run and how many runs of work it made. */ readonly since?: { readonly at: number; readonly runs: number; readonly ms: number } | undefined };
 export interface TaskSummary {
   readonly id: string;
   readonly workspaceId: string;
@@ -359,7 +359,7 @@ export interface Task extends TaskSummary {
   readonly waitsFor: readonly string[];
   /** The task's priority and pause (its own, else its goal's), and for a task that is queued why it is not running: see `Wait`. */
   readonly steer: { readonly priority: Priority; readonly paused: boolean };
-  readonly queued: { readonly taskId: string; readonly title: string; readonly wait: Wait; readonly rank: number | null; readonly startsAt: number | null } | null;
+  readonly queued: { readonly taskId: string; readonly title: string; readonly stepId: string | null; readonly wait: Wait; readonly rank: number | null; readonly startsAt: number | null } | null;
   readonly settings: { readonly reviewBy: string | null; readonly maxRounds: number; readonly targetScore: number | null; readonly approve: boolean; readonly when: string | null; readonly candidates: number | readonly string[] | null; readonly judge: string | null };
   readonly subtasks: readonly SubtaskSummary[];
   readonly attempts: readonly Attempt[];
@@ -434,7 +434,7 @@ export type Wait =
   | { readonly kind: "no-runner" }
   /** No online runner serves the workspace's trust domain; `domain` is null when the workspace names none and every online runner is kept for one. */
   | { readonly kind: "domain"; readonly domain: string | null }
-  | { readonly kind: "task"; readonly taskId: string; readonly title: string }
+  | { readonly kind: "task"; readonly taskId: string; readonly title: string; readonly stepId: string | null }
   | { readonly kind: "paused-workspace" }
   | { readonly kind: "paused-task" }
   | { readonly kind: "unready"; readonly problem: "no-model" | "model-key" | "engine-model" | "credential" | "prompt"; readonly name: string }
@@ -444,6 +444,8 @@ export interface QueueItem {
   readonly taskId: string;
   readonly rootId: string;
   readonly title: string;
+  /** The Play step the task runs: a title equal to it is one nobody wrote, and is shown as words. */
+  readonly stepId: string | null;
   readonly goalTitle: string;
   readonly workspaceId: string;
   readonly workspaceSlug: string;
@@ -468,6 +470,7 @@ export interface QueueRun {
   readonly taskId: string;
   readonly rootId: string;
   readonly title: string;
+  readonly stepId: string | null;
   readonly goalTitle: string;
   readonly agent: string;
   readonly kind: AttemptKind;
@@ -576,6 +579,7 @@ export interface OverviewEvent {
   readonly rootId: string;
   readonly goalTitle: string;
   readonly title: string;
+  readonly stepId: string | null;
   readonly agent: string | null;
   readonly goal: boolean;
   /** For `task.needs_you`, what the task waits for. */
@@ -672,8 +676,8 @@ export interface OverviewHealth {
 }
 /** What a goal on Home is doing, needs or came to; null when it only waits (for a runner, or for what comes before) or was stopped. */
 export type OverviewDoing =
-  /** The task of it that has waited longest for a person, and what it waits for. */
-  | { readonly kind: "needs"; readonly taskId: string; readonly need: TaskNeed }
+  /** The task of it that has waited longest for a person, what it waits for, and whether the caller can decide that (as the inbox says). */
+  | { readonly kind: "needs"; readonly taskId: string; readonly need: TaskNeed; readonly mine: boolean }
   /** The attempt of it that started last and still runs. */
   | { readonly kind: "running"; readonly agent: string; readonly attempt: AttemptKind; /** The check runs verifications, with no model. */ readonly verify?: true; readonly title: string; readonly stepId: string | null }
   /** The first line of what came back, or of why it failed (200 characters at most). */

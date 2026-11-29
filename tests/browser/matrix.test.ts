@@ -21,6 +21,10 @@ const step = (id: string, agent: string, after: string[], review = false): strin
   `[[step]]\nid = "${id}"\nagent = "${agent}"\nafter = ${JSON.stringify(after)}\n${review ? 'review_by = "checker"\n' : ""}goal = """Do ${id}.\nFIXTURE @work reply Done ${id}."""\n`;
 const chain = (title: string, ids: string[]): string => `title = "${title}"\ndescription = "A long relay."\n${ids.map((id, at) => step(id, at % 2 ? "editor" : "worker", at === 0 ? [] : [ids[at - 1] ?? ""], at % 2 === 1)).join("")}`;
 const scheduled = 'title = "Weekly report"\n[trigger]\nschedule = "0 8 * * 1"\n[[step]]\nid = "write"\nagent = "worker"\ngoal = "Write the report."\n';
+const signOff = 'title = "Sign off the note"\n[[step]]\nid = "note"\nagent = "worker"\napprove = true\ngoal = "Write the note."\n';
+/** Four agents that hand work on, one after another: a team drawn in four columns. */
+const crew = ["scout", "analyst", "writer", "approver"] as const;
+const relay = `title = "Four hands"\n${crew.map((agent, at) => step(agent, agent, at === 0 ? [] : [crew[at - 1] ?? ""])).join("")}`;
 const restartPlay = 'title = "Restart a container"\ndescription = "Restarts one container."\n[[step]]\nid = "restart"\nagent = "operator"\ngoal = """Restart it.\nFIXTURE @work tool deploy.restart {"container": "web-1"}"""\n';
 
 interface Seeded { readonly slug: string; readonly wide: string }
@@ -30,13 +34,17 @@ async function seed(stack: Stack, api: Api): Promise<Seeded> {
   await workspace.write({
     "agents/editor/agent.toml": editor, "agents/editor/prompt.md": "You are the editor.\n", "agents/operator/agent.toml": operator, "agents/operator/prompt.md": "You are the operator.\n",
     "tools/deploy.restart/tool.toml": restart, "tools/deploy.restart/run.sh": "#!/bin/sh\ncat\n", "memory/style.md": "---\ntype: Note\ntitle: House style\n---\n\nShort sentences.\n", "skills/verify-first/SKILL.md": "---\nname: verify-first\ndescription: Check the work before saying it is done.\n---\n\nRun the project tests.\n",
-    "plays/wide.toml": chain("Wide relay", ["research", "draft", "review", "revise", "publish", "announce"]), "plays/restart.toml": restartPlay, "plays/report.toml": scheduled,
+    ...Object.fromEntries(crew.flatMap((agent) => [[`agents/${agent}/agent.toml`, editor], [`agents/${agent}/prompt.md`, `You are the ${agent}.\n`]])),
+    "plays/wide.toml": chain("Wide relay", ["research", "draft", "review", "revise", "publish", "announce"]), "plays/restart.toml": restartPlay, "plays/report.toml": scheduled, "plays/sign.toml": signOff, "plays/relay.toml": relay,
   });
   const run = async (play: string): Promise<string> => (await api.command("task.create", { workspaceId: workspace.id, play, inputs: {} })).taskId;
   await run("hello");
   const wide = await run("wide");
   await expect.poll(async () => (await api.query("task.get", { workspaceId: workspace.id, taskId: wide })).state, { timeout: 60_000 }).toBe("done");
   await run("restart");
+  // Ten and more decisions: the badge that counts them has two digits, which is what its contrast is measured on.
+  for (let at = 0; at < 10; at += 1) await run("sign");
+  await expect.poll(async () => (await api.query("inbox", { workspaceId: workspace.id, limit: 50 })).total, { timeout: 90_000 }).toBeGreaterThanOrEqual(10);
   // People to look at on the Users screen: two members (one in a group), one deactivated, one invitation not yet used.
   const lena = await joinPerson(stack, api, "lena@example.com", "Lena Moreau", { workspaces: [{ workspaceId: workspace.id, role: "member" }] });
   const omar = await joinPerson(stack, api, "omar@example.com", "Omar Reyes");
@@ -118,7 +126,7 @@ const clipped = (page: Page): Promise<string[]> => page.evaluate(() => {
   const place = document.querySelector('[data-testid="team-graph"]');
   if (!place || place.getClientRects().length === 0) return [];
   const bounds = place.getBoundingClientRect();
-  return Array.from(place.querySelectorAll(".gnode")).filter((node) => { const box = node.getBoundingClientRect(); return box.left < bounds.left - 1 || box.right > bounds.right + 1; }).map((node) => `the box ${node.textContent?.slice(0, 20)} is cut by the drawing's edge`);
+  return Array.from(place.querySelectorAll(".gnode")).filter((node) => node.getClientRects().length > 0).filter((node) => { const box = node.getBoundingClientRect(); return box.left < bounds.left - 1 || box.right > bounds.right + 1; }).map((node) => `the box ${node.textContent?.slice(0, 20)} is cut by the drawing's edge`);
 });
 
 test("every screen reads right in every language, theme and width", async ({ page, stack }) => {
@@ -137,7 +145,7 @@ test("every screen reads right in every language, theme and width", async ({ pag
     ["live", `${w}/live`], ["liveall", "/live"], ["village", "/live?view=village"], ["insights", `${w}/insights`], ["new", "/new"], ["users", "/users"], ["profile", "/profile"], ["missing", "/w/nowhere"],
   ];
   // Without MATRIX_SHOTS (a normal run) the screens that between them carry every kind of component; with it, every screen.
-  const kinds = new Set(["home", "wshome", "work", "queue", "scheduled", "inbox", "task", "evidence", "plan", "timeline", "knowledge", "memory", "skills", "plays", "projects", "people", "health", "settingsall", "limits", "agents", "team", "tools", "health", "files", "live", "insights", "new", "users", "profile"]);
+  const kinds = new Set(["home", "wshome", "work", "queue", "scheduled", "inbox", "task", "evidence", "plan", "timeline", "team", "knowledge", "memory", "skills", "plays", "projects", "people", "health", "settingsall", "limits", "agents", "team", "tools", "health", "files", "live", "insights", "new", "users", "profile"]);
   const only = process.env["MATRIX_ONLY"]?.split(",");
   const problems: string[] = [];
   const authored = packEnglish();

@@ -113,7 +113,7 @@ export function ResultText(props: { task: Task }): JSX.Element {
   const why = (): string => task().result ?? task().attempts.filter((attempt) => attempt.taskId === task().id && attempt.failure).at(-1)?.failure?.detail ?? task().attempts.at(-1)?.failure?.detail ?? t("task.failed.unknown");
   return (
     <Show when={!skipped()} fallback={<p class="t-text text-ink-2">{t("task.skipped")}</p>}>
-      <Show when={task().state === "failed"} fallback={<Markdown text={task().state === "stopped" ? said(task().result ?? "") : task().result ?? ""} />}>
+      <Show when={task().state === "failed"} fallback={<Markdown page titled={[resultTitle(task()), "Result"]} text={task().state === "stopped" ? said(task().result ?? "") : task().result ?? ""} />}>
         <p class="whitespace-pre-wrap break-words rounded-card bg-bad-soft px-4 py-3 t-text text-bad" dir="auto">{said(why())}</p>
         <Show when={task().heal}>{(heal) => <Healing heal={heal()} />}</Show>
       </Show>

@@ -45,7 +45,7 @@ test("from the setup link to a checked result @phone", async ({ page, stack }) =
   await expect(sheet.getByRole("heading", { name: "Result" })).toBeVisible();
   await expect(sheet.getByRole("heading", { name: "Check", exact: true })).toBeVisible();
   await expect(sheet.getByText("Passed", { exact: true })).toBeVisible();
-  await expect(sheet.getByText(/Each attempt \(\d\)/u)).toBeVisible();
+  await expect(sheet.getByText(/Each run \(\d\)/u)).toBeVisible();
   await sheet.getByRole("button", { name: "Close" }).click();
 
   // Home shows the goal as a card with its one step checked; the first run is over. Insights counts it as done today.
