@@ -18,8 +18,8 @@ import { attemptOf, json, payloadOf, taskOf, type AttemptRow, type TaskRow } fro
 
 /** The most pieces of evidence kept on one attempt; the new ones are kept first. */
 export const EVIDENCE_KEPT = 200;
-/** Calls that are a message and not an observation: saying more is not finding out more. */
-const MESSAGES: ReadonlySet<string> = new Set(["task.note", "task.ask"]);
+/** Calls that are a message or a wait and not an observation: saying more, or waiting, is not finding out more. */
+const MESSAGES: ReadonlySet<string> = new Set(["task.note", "task.ask", "task.wait"]);
 
 export interface Progress {
   /** Digests of what the attempt left: `<kind>:<digest>`. */

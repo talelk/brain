@@ -200,9 +200,11 @@ export function agentRemainder(gov: Gov, attempt: AttemptRow, manifest: Snapshot
   return { turns: left(limits.turns, used.turns), tokens: left(limits.tokens, used.tokens), microUsd: left(microUsd(limits.spend_usd), used.microUsd), limits };
 }
 
+/** Work that waits for something outside Brain until a time ahead: it takes no share of anything meanwhile. A condition on `attempts a` with the time now. */
+const WAITING_OUTSIDE = "json_type(a.payload_json, '$.wait') IS NOT NULL AND a.available_at_ms > ?";
 /** How many attempts of a goal's scope wait to be claimed, this one among them. What calls no model takes no share. */
-const queuedIn = (db: Db, rootId: string): number =>
-  (db.prepare(`${GOAL_SCOPE} SELECT COUNT(*) AS n FROM goals JOIN tasks t ON t.root_id = goals.id JOIN attempts a ON a.task_id = t.id WHERE a.state='queued' AND ${MODEL_ATTEMPT}`).get(rootId) as { n: number }).n;
+const queuedIn = (db: Db, rootId: string, now: number): number =>
+  (db.prepare(`${GOAL_SCOPE} SELECT COUNT(*) AS n FROM goals JOIN tasks t ON t.root_id = goals.id JOIN attempts a ON a.task_id = t.id WHERE a.state='queued' AND ${MODEL_ATTEMPT} AND NOT (${WAITING_OUTSIDE})`).get(rootId, now) as { n: number }).n;
 
 /** The most of a daily cap one attempt of an agent with no spend limit holds while it runs. */
 const DAILY_SHARE = 0.1;
@@ -216,7 +218,7 @@ export function allowanceFor(gov: Gov, attempt: AttemptRow, manifest: SnapshotMa
   const own = (gov.db.prepare("SELECT input_tokens + output_tokens AS tokens, metered_micro_usd AS micro FROM usage WHERE attempt_id=?").get(attempt.id) as { tokens: number; micro: number } | undefined) ?? { tokens: 0, micro: 0 };
   const ranBefore = (payloadOf(attempt).lost?.ms ?? 0);
   const agent = agentRemainder(gov, attempt, manifest);
-  const waiting = goal ? Math.max(1, queuedIn(gov.db, goal.root.id)) : 1;
+  const waiting = goal ? Math.max(1, queuedIn(gov.db, goal.root.id, gov.clock.nowMs())) : 1;
   const bounded: Array<"tokens" | "microUsd" | "activeMs"> = [];
   // `already`: what this attempt itself used in an earlier run of it, which its total counts and its share does not.
   const bound = (kind: "tokens" | "microUsd" | "activeMs", cap: number | null, already: number): number => {
@@ -235,7 +237,7 @@ export function allowanceFor(gov: Gov, attempt: AttemptRow, manifest: SnapshotMa
   const allowance: Allowance = { turns: agent.turns === null ? 0 : Math.max(1, agent.turns), tokens, microUsd: money, activeMs, ...(bounded.length > 0 ? { goal: bounded } : {}) };
   const cap = capOf(activeManifest(gov, attempt.workspace_id));
   if (money > 0 || cap === 0 || !usesModel(attempt)) return { allowance, reserveMicroUsd: usesModel(attempt) ? money : 0 };
-  const queued = (gov.db.prepare(`SELECT COUNT(*) AS n FROM attempts a WHERE a.workspace_id=? AND a.state='queued' AND ${MODEL_ATTEMPT}`).get(attempt.workspace_id) as { n: number }).n;
+  const queued = (gov.db.prepare(`SELECT COUNT(*) AS n FROM attempts a WHERE a.workspace_id=? AND a.state='queued' AND ${MODEL_ATTEMPT} AND NOT (${WAITING_OUTSIDE})`).get(attempt.workspace_id, gov.clock.nowMs()) as { n: number }).n;
   const left = Math.max(0, cap - spentToday(gov, attempt.workspace_id));
   const floor = Math.min(GOAL_FLOORS.microUsd, cap);
   // Whole millionths, as the ledger keeps them: a share rounded down never passes what is left.

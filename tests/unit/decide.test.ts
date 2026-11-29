@@ -6,7 +6,7 @@ import {
 } from "../../apps/governor/src/tasks/decide";
 
 const step: StepSettings = { agent: "writer", reviewBy: null, maxRounds: 2, targetScore: null, approve: false, candidates: null, judge: null };
-const facts = (attempts: WorkFacts["attempts"], more: Partial<WorkFacts> = {}): WorkFacts => ({ attempts, question: null, openSubtasks: false, pendingApproval: null, acting: false, ...more });
+const facts = (attempts: WorkFacts["attempts"], more: Partial<WorkFacts> = {}): WorkFacts => ({ attempts, question: null, openSubtasks: false, waiting: false, pendingApproval: null, acting: false, ...more });
 const scope: Scope = {
   inputs: { issue: "Login fails", delivery: { pull_request: { number: 7 } } },
   steps: { route: { result: '```json\n{"category": "billing", "healthy": false, "tasks": [{"title": "a"}, {"title": "b"}]}\n```' }, plain: { result: "just text" }, gone: { result: "skipped" } },

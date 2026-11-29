@@ -1212,11 +1212,13 @@
                 "enum": [
                   "approval",
                   "drain",
+                  "handoff",
                   "pause",
                   "question",
                   "slice",
                   "steer",
-                  "subtasks"
+                  "subtasks",
+                  "wait"
                 ]
               },
               {
@@ -1229,6 +1231,41 @@
             "items": {
               "$ref": "#/components/schemas/QueueAction"
             }
+          },
+          "wait": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "external"
+              },
+              "on": {
+                "type": "string",
+                "enum": [
+                  "callback",
+                  "check",
+                  "event",
+                  "time"
+                ]
+              },
+              "why": {
+                "type": "string"
+              },
+              "until": {
+                "type": "number"
+              },
+              "name": {
+                "type": "string"
+              },
+              "next": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind",
+              "on",
+              "until",
+              "why"
+            ]
           }
         },
         "required": [
@@ -6446,6 +6483,10 @@
             "minLength": 1,
             "maxLength": 4000
           },
+          "wake": {
+            "type": "boolean",
+            "const": true
+          },
           "keep": {
             "type": "boolean"
           }
@@ -7839,6 +7880,41 @@
               "kind",
               "tries",
               "until"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "external"
+              },
+              "on": {
+                "type": "string",
+                "enum": [
+                  "callback",
+                  "check",
+                  "event",
+                  "time"
+                ]
+              },
+              "why": {
+                "type": "string"
+              },
+              "until": {
+                "type": "number"
+              },
+              "name": {
+                "type": "string"
+              },
+              "next": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind",
+              "on",
+              "until",
+              "why"
             ]
           }
         ]

@@ -5,7 +5,7 @@ import type { TaskOutcome, VerificationRow } from "./outcome";
 import type { PackExtension } from "./plugin";
 import type { TaskProof } from "./proof";
 import { PRIORITIES, type GoalLimitName, type LimitName, type Priority } from "./limits";
-import type { ApprovalState, AttemptEvent, AttemptFailure, AttemptKind, Digest, Effect, FailureCause, JsonValue, RunnerCapability, ToolOutcome, YieldReason } from "./protocol";
+import type { ApprovalState, AttemptEvent, AttemptFailure, AttemptKind, Digest, Effect, FailureCause, JsonValue, RunnerCapability, ToolOutcome, YieldReason, WaitOn } from "./protocol";
 import type { ConceptFacts } from "./okf";
 
 /**
@@ -272,6 +272,8 @@ export interface Attempt {
   readonly yield: YieldReason | null;
   /** While it runs: the last few things it did, oldest first (at most five). */
   readonly doing?: readonly QueueAction[];
+  /** While it is queued for a wait for something outside Brain that has not ended: what it waits for. */
+  readonly wait?: Extract<Wait, { kind: "external" }>;
 }
 export interface Check {
   readonly id: number;
@@ -438,7 +440,12 @@ export type Wait =
   | { readonly kind: "paused-workspace" }
   | { readonly kind: "paused-task" }
   | { readonly kind: "unready"; readonly problem: "no-model" | "model-key" | "engine-model" | "credential" | "prompt"; readonly name: string }
-  | { readonly kind: "backoff"; readonly until: number; readonly tries: number; readonly cause?: FailureCause };
+  | { readonly kind: "backoff"; readonly until: number; readonly tries: number; readonly cause?: FailureCause }
+  /**
+   * It waits for something outside Brain (`task.wait`), with no runner in use: `why` is the agent's words, `until` when it is woken at the
+   * latest, `name` the check's tool or the event, and `next` when its check runs next.
+   */
+  | { readonly kind: "external"; readonly on: WaitOn; readonly why: string; readonly until: number; readonly name?: string; readonly next?: number };
 /** One task waiting to start. `rank` is its place in dispatch order (from 1); null for one that waits for another task or is held. */
 export interface QueueItem {
   readonly taskId: string;
@@ -872,7 +879,9 @@ export const commands = table({
   /** A task's priority, whether it is paused, a direction for its goal and whether its proof is kept (docs/model.md, "The queue"); what is not given stays as it is. */
   "task.steer": ["member", z.strictObject({ ...inWorkspace, taskId: id, priority: z.enum(PRIORITIES).optional(), paused: z.boolean().optional(),
     /** A direction for a goal that has not ended: every later run of it reads it, and the work that runs now goes on with it. */
-    instruction: z.string().trim().min(1).max(4000).optional(), keep: z.boolean().optional() }).refine((input) => input.priority !== undefined || input.paused !== undefined || input.instruction !== undefined || input.keep !== undefined, "give a priority, paused, an instruction or keep")],
+    instruction: z.string().trim().min(1).max(4000).optional(),
+    /** Ends the waits for something outside Brain (`task.wait`) of the task and of what is under it, at once. */
+    wake: z.literal(true).optional(), keep: z.boolean().optional() }).refine((input) => input.priority !== undefined || input.paused !== undefined || input.instruction !== undefined || input.wake !== undefined || input.keep !== undefined, "give a priority, paused, an instruction, wake or keep")],
   "task.retry": ["member", z.strictObject({ ...inWorkspace, taskId: id })],
   /** A person's check or sign-off. `keep` names the candidate attempt a person judging keeps. */
   "task.check": ["member", z.strictObject({ ...inWorkspace, taskId: id, pass: z.boolean(), findings: z.string().trim().max(20_000).default(""), keep: id.optional() })],

@@ -115,15 +115,15 @@ function Runners(props: { queue: Queue }): JSX.Element {
 /** One waiting task: its place, what it is, why it is not running, and what a member may do about it. */
 function Row(props: { item: QueueItem; shared: boolean }): JSX.Element {
   const now = useNow(10_000);
-  const steer = useAction(async (change: { priority?: Priority; paused?: boolean }) => {
+  const steer = useAction(async (change: { priority?: Priority; paused?: boolean; wake?: true }) => {
     await command("task.steer", { workspaceId: props.item.workspaceId, taskId: props.item.taskId, ...change });
-    done(t(change.paused === undefined ? "toast.priority" : change.paused ? "toast.paused" : "toast.resumed"));
+    done(t(change.wake ? "toast.woken" : change.paused === undefined ? "toast.priority" : change.paused ? "toast.paused" : "toast.resumed"));
   });
   const stop = useAction(async () => { await command("task.stop", { workspaceId: props.item.workspaceId, taskId: props.item.taskId }); done(t("toast.stopped")); });
   const item = (): QueueItem => props.item;
   return (
     <li class="relative grid grid-cols-[2.25rem_minmax(0,1fr)] gap-x-3 gap-y-2 px-4 py-3 transition-colors hover:bg-wash lg:grid-cols-[2.25rem_minmax(0,1fr)_auto]" data-flip={item().taskId} data-testid="queue-row">
-      <span class="flex size-8 items-center justify-center rounded-full bg-wash t-text font-semibold text-ink tabular-nums" title={item().rank === null ? undefined : t("queue.rank", { n: item().rank as number })}>{item().rank ?? <Icon name="lucide-pause" />}</span>
+      <span class="flex size-8 items-center justify-center rounded-full bg-wash t-text font-semibold text-ink tabular-nums" title={item().rank === null ? undefined : t("queue.rank", { n: item().rank as number })}>{item().rank ?? <Icon name={item().wait.kind === "external" ? "lucide-moon" : "lucide-pause"} />}</span>
       <div class="min-w-0">
         <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           {/* The whole row opens the task; its controls lie above the link. */}
@@ -144,6 +144,7 @@ function Row(props: { item: QueueItem; shared: boolean }): JSX.Element {
               <For each={PRIORITIES}>{(priority) => <option value={priority} selected={item().priority === priority}>{t(`queue.priority.${priority}`)}</option>}</For>
             </select>
           </label>
+          <Show when={item().wait.kind === "external"}><Button variant="outline" size="sm" iconLeft="lucide-alarm-clock" loading={steer.busy()} disabled={offline()} title={t("queue.wake.help")} onClick={() => void steer.run({ wake: true })}>{t("queue.wake")}</Button></Show>
           <Show when={item().priority !== "high" && item().rank !== null}><Button variant="outline" size="sm" iconLeft="lucide-chevrons-up" loading={steer.busy()} disabled={offline()} onClick={() => void steer.run({ priority: "high" })}>{t("queue.runNext")}</Button></Show>
           <Button variant="outline" size="sm" iconLeft={item().paused ? "lucide-play" : "lucide-pause"} loading={steer.busy()} disabled={offline()} onClick={() => void steer.run({ paused: !item().paused })}>{item().paused ? t("queue.resume") : t("queue.pause")}</Button>
           <ConfirmButton size="sm" label={t("queue.stop")} confirm={t("queue.stop.confirm")} busy={stop.busy()} icon="lucide-square" onConfirm={() => void stop.run()} />

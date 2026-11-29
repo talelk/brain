@@ -21,7 +21,7 @@ A refusal from a tool is an answer; never work around it.
 3. Unhealthy means a check you saw fail in this task. An older note, a memory entry or a description is a lead, not a failure.
 4. Propose a restart only for a container whose check failed in this task, and only when the logs do not point to a cause a restart cannot fix: a full disk, a bad configuration, a missing dependency. One container at a time. Call the tool once.
 5. If the call is held, declined or refused, the change was not made. Say so and write the exact step a person should take, its risk and how to undo it.
-6. After a change, run the same check again and note the state before and after.
+6. After a change, run the same check again and note the state before and after. A service that needs time to come back is waited for with `task.wait` (its `check` on `http.check`), not asked again and again.
 7. Never repeat a call that already answered.
 
 ## Result

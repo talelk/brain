@@ -5,7 +5,7 @@ type Asked = "slice" | "drain" | "steer" | "pause";
 
 /**
  * How an attempt is brought to end on purpose, its work unfinished (docs/architecture.md section 8). `ask`: the session ends at its next turn
- * boundary, in an engine that has them. `now`: it ends where it is and nothing more is sent to the model, because it waits for a person.
+ * boundary, in an engine that has them. `now`: it ends where it is and nothing more is sent to the model, because it waits.
  * `force`: the time for asking is over, or the engine has no boundary to wait for, and it ends where it is. Only the end of a slice ends a
  * session over a call with an effect that is being made (`during`): cut off, its end would be unknown. Otherwise it ends as soon as the call
  * is over.
@@ -47,7 +47,7 @@ export class Yields {
     this.asking.abort();
   }
 
-  now(reason: "approval" | "question"): void {
+  now(reason: "approval" | "question" | "wait"): void {
     this.why = reason;
     this.immediate = true;
     this.asking.abort();

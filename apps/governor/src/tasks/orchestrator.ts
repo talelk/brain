@@ -19,6 +19,7 @@ import {
 } from "./store";
 import { acceptedOfGoal, deliverableRows, deliverablesOf, lastCheck, outcomeOfGoal, outcomeView } from "./outcome";
 import { verificationOf } from "./verify";
+import { checkEnded, openWait, queueWaiting } from "./wait";
 
 /**
  * The orchestrator (docs/architecture.md section 5): it reads the facts, asks `decide.ts` what follows, and writes that. `settle` runs
@@ -169,6 +170,12 @@ function startReady(gov: Gov, ready: readonly TaskRow[]): void {
   for (const task of ready) {
     if (activeAttempts(gov, task.id) > 0 || holdForCheckpoint(gov, task)) continue;
     const settings = settingsOf(task);
+    // A task that waits for something outside is queued for when its wait ends, or as the check that looks for it.
+    const wait = openWait(gov.db, task.id);
+    if (wait) {
+      queueWaiting(gov, task, wait);
+      continue;
+    }
     const doing = doers(settings).map((agent, index) => {
       const candidate = settings.candidates === null ? null : index;
       return { agent, candidate, last: latest.get(task.id, task.round, candidate) as AttemptRow | undefined };
@@ -259,7 +266,7 @@ function workFacts(gov: Gov, task: TaskRow): { facts: WorkFacts; latest: Attempt
     latest,
     facts: {
       attempts: latest.map((attempt) => ({ id: attempt.id, state: state(attempt), detail: failureOf(attempt)?.detail ?? "" })),
-      question: question?.question ?? null, openSubtasks: db.prepare(undone).get(task.id) !== undefined, pendingApproval: pending?.id ?? null, acting: activeAttempts(gov, task.id, "act") > 0,
+      question: question?.question ?? null, openSubtasks: db.prepare(undone).get(task.id) !== undefined, waiting: openWait(db, task.id) !== undefined, pendingApproval: pending?.id ?? null, acting: activeAttempts(gov, task.id, "act") > 0,
     },
   };
 }
@@ -500,6 +507,12 @@ function recover(gov: Gov, task: TaskRow, attempt: AttemptRow, failure: AttemptF
     return true;
   }
   if (recovery.action === "retry") {
+    // Work that had asked to wait does not run again before its wait is over.
+    if (attempt.kind === "work" && openWait(gov.db, task.id)) {
+      gov.db.prepare("UPDATE attempts SET payload_json=json_set(payload_json, '$.retried', json('true')) WHERE id=?").run(attempt.id);
+      setState(gov, task, "ready");
+      return true;
+    }
     const before = payloadOf(attempt).recovery;
     const bad = (before?.badAnswers ?? 0) + (failure.cause === "bad-answer" ? 1 : 0);
     const kept = { ...(failure.cause ? { cause: failure.cause } : {}), ...(bad > 0 ? { badAnswers: bad } : {}), ...(recovery.compact || before?.compacted ? { compacted: true } : {}), ...(recovery.compact ? { compact: true } : {}) };
@@ -520,9 +533,14 @@ function recover(gov: Gov, task: TaskRow, attempt: AttemptRow, failure: AttemptF
 
 /** Called in the transaction that gave an attempt its final state: recovers a failure, lets work that yielded go on, or moves the task on. */
 export function attemptEnded(gov: Gov, attemptId: string): void {
-  noteProgress(gov, attemptId);
   const attempt = attemptOf(gov.db, attemptId);
   const task = taskOf(gov.db, attempt.task_id);
+  // A check of a wait ran: code reads its answer, and nothing else of the task moves unless the wait is over.
+  if (attempt.kind === "act" && payloadOf(attempt).wait) {
+    if (!TERMINAL.includes(task.state)) checkEnded(gov, attempt);
+    return settle(gov, attempt.workspace_id);
+  }
+  noteProgress(gov, attemptId);
   const yielded = attempt.state === "held" ? payloadOf(attempt).yield?.reason : undefined;
   if (!TERMINAL.includes(task.state) && payloadOf(attempt).act?.reconciles !== undefined) {
     settledBy(gov, attempt);

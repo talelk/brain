@@ -1,6 +1,6 @@
 description = "Opens the pull request for a reviewed change and tells the team. Changes no code."
 native = "read"
-tools = ["git.open-pr", "message.send"]
+tools = ["git.open-pr", "message.send", "task.wait"]
 skills = ["pull-request-conventions"]
 
 [limits]

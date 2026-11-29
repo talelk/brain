@@ -31,7 +31,7 @@ interface Working { readonly agent: string; readonly kind: AttemptKind; readonly
  * Where a step stands, as the page of a goal says it. `verified` only for work a check of its current round passed; `done` for work with
  * nothing to check (a grouping task, or one nobody checked); `queued` for work that waits for a runner.
  */
-export type StepState = "verified" | "done" | "skipped" | "working" | "queued" | "waiting" | "paused" | "needs" | "failed" | "stopped";
+export type StepState = "verified" | "done" | "skipped" | "working" | "queued" | "waiting" | "outside" | "paused" | "needs" | "failed" | "stopped";
 export interface Step {
   readonly task: SubtaskSummary | Task;
   readonly state: StepState;
@@ -42,6 +42,8 @@ export interface Step {
   /** For a waiting step: the steps it waits for that have not ended well. */
   readonly after: readonly (SubtaskSummary | Task)[];
   readonly working: Working | null;
+  /** For a step that waits for something outside Brain: what its queued attempt waits for. */
+  readonly outside?: NonNullable<Attempt["wait"]>;
   /** For a failed or stopped step: why, as its last attempt said it. */
   readonly reason: string | null;
 }
@@ -70,6 +72,7 @@ function stepOf(record: Task, task: SubtaskSummary | Task, depth: number): Step 
   const mine = record.attempts.filter((attempt) => attempt.taskId === task.id);
   const running = mine.filter((attempt) => attempt.state === "running").at(-1);
   const children = record.subtasks.filter((sub) => sub.parentId === task.id);
+  const outside = mine.find((attempt) => attempt.wait)?.wait;
   const state = ((): StepState => {
     if (task.state === "needs_you") return "needs";
     if (task.state === "failed") return "failed";
@@ -82,7 +85,7 @@ function stepOf(record: Task, task: SubtaskSummary | Task, depth: number): Step 
     if (task.paused) return "paused";
     // A task that groups others works while they do.
     if (children.length > 0 && children.some((sub) => record.attempts.some((attempt) => attempt.taskId === sub.id && attempt.state === "running"))) return "working";
-    return task.state === "waiting" ? "waiting" : "queued";
+    return task.state === "waiting" ? "waiting" : outside ? "outside" : "queued";
   })();
   const check = state === "verified" ? record.checks.filter((one) => one.taskId === task.id && one.round === task.round).at(-1) : undefined;
   const last = mine.filter((attempt) => attempt.failure).at(-1);
@@ -91,6 +94,7 @@ function stepOf(record: Task, task: SubtaskSummary | Task, depth: number): Step 
     task, state, depth,
     checkedBy: check ? check.by : null,
     after: state === "waiting" ? task.waitsFor.flatMap((id) => { const other = others.get(id); return other && other.state !== "done" ? [other] : []; }) : [],
+    ...(state === "outside" && outside ? { outside } : {}),
     working: running ? { agent: running.agent, kind: running.kind, verify: running.verify === true, since: running.startedAt ?? running.createdAt, doing: lastDeed(running) } : null,
     reason: state === "failed" ? (last?.failure?.detail ?? null) : null,
   };
@@ -109,7 +113,7 @@ export const leafSteps = (record: Task): Step[] => stepsOf(record).filter((step)
 
 /** One segment of the progress bar for each leaf step. */
 export type Segment = "verified" | "done" | "working" | "needs" | "failed" | "stopped" | "waiting";
-const SEGMENT: Record<StepState, Segment> = { verified: "verified", done: "done", skipped: "done", working: "working", queued: "waiting", waiting: "waiting", paused: "waiting", needs: "needs", failed: "failed", stopped: "stopped" };
+const SEGMENT: Record<StepState, Segment> = { verified: "verified", done: "done", skipped: "done", working: "working", queued: "waiting", waiting: "waiting", outside: "waiting", paused: "waiting", needs: "needs", failed: "failed", stopped: "stopped" };
 export const segmentOf = (state: StepState): Segment => SEGMENT[state];
 
 export interface Tally { readonly total: number; readonly verified: number; readonly done: number }
@@ -125,10 +129,10 @@ export const underWay = (record: Pick<Task, "attempts">): Attempt[] => record.at
 export const workUnderWay = (record: Pick<Task, "attempts">): Attempt[] => underWay(record).filter((attempt) => attempt.kind === "work");
 
 /**
- * The one thing a goal's status says first. `finishing`: paused, with work still saving. `others`: a decision waits that the reader cannot
+ * The one thing a goal's status says first. `outside`: nothing runs, and what is queued waits for something outside Brain. `finishing`: paused, with work still saving. `others`: a decision waits that the reader cannot
  * take. `unmade`: done, with a call that had an effect and did not go through.
  */
-export type Headline = "planning" | "running" | "queued" | "finishing" | "paused" | "needs" | "others" | "done" | "verified" | "waived" | "unmade" | "failed" | "stopped";
+export type Headline = "planning" | "running" | "queued" | "outside" | "finishing" | "paused" | "needs" | "others" | "done" | "verified" | "waived" | "unmade" | "failed" | "stopped";
 export function headlineOf(record: Task, canDecide: boolean): Headline {
   if (record.state === "done") {
     if (record.waived || record.subtasks.some((sub) => sub.waived)) return "waived";
@@ -138,7 +142,10 @@ export function headlineOf(record: Task, canDecide: boolean): Headline {
   if (record.state === "failed" || record.state === "stopped") return record.state;
   if (record.state === "needs_you" || record.waitingForYou > 0) return canDecide ? "needs" : "others";
   if (record.paused) return underWay(record).length > 0 ? "finishing" : "paused";
-  if (underWay(record).length === 0) return "queued";
+  if (underWay(record).length === 0) {
+    const queued = record.attempts.filter((attempt) => attempt.state === "queued");
+    return queued.length > 0 && queued.every((attempt) => attempt.wait) ? "outside" : "queued";
+  }
   return record.subtasks.length === 0 && record.agent === null ? "planning" : "running";
 }
 

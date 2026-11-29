@@ -432,7 +432,7 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   never asked, so an approved call (`act`) is never ended or repeated. Work that completes `succeeded` although a
   direction was asked of it never read it: its task is `ready` again and only the run that follows is checked.
 - **Yields** (`afterWork`, `attemptEnded`). An attempt completes `held` with `yield {reason, changed?}` when it ends on
-  purpose: `slice`, `drain`, `approval`, `question`, `subtasks`, `steer` or `pause`; the reason and the replies it counted (`turns`) are kept
+  purpose: `slice`, `drain`, `approval`, `question`, `subtasks`, `steer`, `pause`, `wait` or `handoff`; the reason and the replies it counted (`turns`) are kept
   on its payload. A held work attempt is followed by what holds it (a pending approval, a running `act`, a question, open
   sub-tasks) and otherwise the task is `ready` again, the round unchanged; of several candidates only the held ones are
   queued again. A yield is no failure: no try, no heal. A `plan`, `check` or `judge` attempt given back by a drain is
@@ -517,6 +517,24 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   attempt yields `subtasks` once its session is over, and the task is `waiting` until its sub-tasks are done and then goes
   on with their results. A `task.ask` question makes the task `needs_you` when the attempt ends (at once, `question`, on an
   engine that yields); the answer is in the next attempt's context and in the call's recorded output.
+- **Waits** (`tasks/wait.ts`). A `task.wait` call stores its wait as its output (`{status: "waiting", on, why, untilMs,
+  check?, every?, event?}`; `readWait` is the pure reading of the input): that row is the one record of the wait, and
+  `openWait` reads it along `tool_calls_task`. The runner ends the session (`yield: wait`; with `callback` once the
+  session is over, the address leased like a secret so no event, result or saved session holds it), and a session that
+  ran to its end with a wait open is followed by the wait, not a check (`afterWork`, `waiting`). `startReady`, after
+  the checkpoint's hold, queues what carries it: for `time`, `event` and `callback` the work itself with
+  `available_at_ms` at the deadline and `payload.wait {call}`; for `check` one `act` attempt (a `read` tool, no
+  approval, offered with no projects and no inherited states, as every check act) after `every`. `attemptEnded` reads a
+  check's answer in code (`checkEnded`): met, five failures in a row or the deadline end the wait; else the same row is
+  queued again with a new call id and twice the delay, at most an hour (or `every`, if longer), never past the deadline.
+  An event (`wakeByEvent`, from the GitHub hook, along `attempts_workspace_state`), a callback (`POST
+  /hooks/wake/<attempt>.<HMAC of the attempt with the digest key>`, 64 KB, each body once in `webhook_deliveries`) and
+  `task.steer {wake}` end it at once (`wake`): the queued work becomes due, a queued or running check is stopped. Due
+  work resolves its wait in the transaction that offers it (`reachWait`). Ending a wait writes `status`, `by`, `at` and
+  the payload (cut to 8,000 characters, with a note that it is data) on the call and appends `task.woken`; offers carry
+  the ended waits (`context.waits`), and a reopened session is answered from the record. A queued wait is `blockOf`'s
+  `external` (read before `backoff`), takes no share of a goal's or a day's budget meanwhile, is not retried by
+  `recoveryOf` before it ends, keeps its goal from being archived, and is cancelled when its task ends.
 - `task.edit` adds, changes and removes sub-tasks of a task that groups them, as long as the sub-task has no attempt yet.
   Its list of changes is one edit: removals apply first, then changes and additions, and only the result is checked
   (every `after` names a sub-task of the same task, none waits for itself), so the order of the list does not matter.
@@ -848,10 +866,11 @@ and `blobs/:digest` (snapshot manifest and the files it names).
 - **Brain-run tools** (`runs = "brain"`), executed by the Governor as the attempt:
   `task.create` (add a sub-task), `task.note` (write the shared board), `task.ask`
   (question to a person: it returns `{"status": "waiting"}`, the attempt ends (at once on an engine that yields, with a
-  save point), the task is `needs_you`, and the answer is in the next attempt), `memory.search`,
+  save point), the task is `needs_you`, and the answer is in the next attempt), `task.wait` (section 5, Waits; effect
+  `read`), `memory.search`,
   `memory.propose`, `git.open-pr` (effect `write`), `message.send` (Teams; effect
   `write`), `workspace.fix` (effect `write`, for the agent of a heal task and the task it heals, or for a task of the admin
-  workspace, below), and the six `platform.*` tools. `task.create` and `task.ask` are only for the attempt that does a
+  workspace, below), and the six `platform.*` tools. `task.create`, `task.ask` and `task.wait` are only for the attempt that does a
   task's work, not for one of several candidates. A
   Brain-run call with an effect answers `pending` until its approval is decided;
   the runner then sends the same call again.
@@ -1031,7 +1050,7 @@ still runs ends that run first.
 - `[trigger] webhook = "github.<event>"` starts the Play for each matching delivery of a
   project's repository, with the delivery as the Play input named `delivery`.
   `POST /hooks/github/:workspace` (the workspace's address or id) verifies the signature with the workspace's
-  `[github] webhook_secret`, and takes a delivery (`X-GitHub-Delivery`) once. `github.<event>` matches the event,
+  `[github] webhook_secret`, and takes a delivery (`X-GitHub-Delivery`) once; it first ends the waits it matches. `github.<event>` matches the event,
   `github.<event>.<action>` one action of it. A task started by a pull request delivery works on that
   pull request's head commit instead of the branch head.
 - `[teams] webhook` receives a card when a task needs a person and when a root task is

@@ -5,7 +5,7 @@ import type { AttemptKind, AttemptState, Task, TaskState, YieldReason } from "@b
  * the stretches a person was waited for, a tick for each tool call, and the critical path. No text and no DOM: the component draws it, and the time
  * scale, the packing of overlapping attempts and the critical path are checked on their own.
  */
-type WaitKind = "approval" | "question" | "sign-off";
+type WaitKind = "approval" | "question" | "sign-off" | "outside";
 export interface TimelineBar {
   readonly id: string;
   readonly taskId: string;
@@ -27,7 +27,7 @@ export interface TimelineBar {
   /** An earlier attempt of the same task, kind and round failed: this one runs it again. */
   readonly retry: boolean;
 }
-/** A stretch in which a person was asked for something. `open` while nobody has answered. */
+/** A stretch in which a person was asked for something, or in which the task waited for something outside Brain. `open` while it lasts. */
 export interface TimelineWait { readonly id: string; readonly taskId: string; readonly kind: WaitKind; readonly tool: string; readonly from: number; readonly to: number; readonly open: boolean }
 interface TimelineTick { readonly at: number; readonly attemptId: string; readonly tool: string; readonly failed: boolean }
 export interface TimelineRow {
@@ -107,7 +107,8 @@ export function buildTimeline(record: Task, now: number): Timeline {
   const taken = times.length > 0 ? Math.max(...times) - Math.min(...times) : 0;
   const least = (taken + 1.5 * padding(taken)) / 12;
   for (const task of tasks) {
-    const mine = attemptsOf(task.id);
+    // A queued attempt that only waits for something outside Brain is no bar: the wait is drawn.
+    const mine = attemptsOf(task.id).filter((attempt) => !attempt.wait);
     const bars = mine.map((attempt) => {
       const begun = attempt.startedAt ?? attempt.createdAt;
       const over = attempt.finishedAt ?? (RUNNING.has(attempt.state) || attempt.state === "held" ? now : begun);
@@ -122,6 +123,12 @@ export function buildTimeline(record: Task, now: number): Timeline {
     for (const call of tickOf.filter((entry) => entry.tool === "task.ask")) {
       const answered = call.output !== null && typeof call.output === "object" && !Array.isArray(call.output) && (call.output as { status?: unknown }).status === "answered" ? (call.output as { at?: unknown }).at : undefined;
       waits.push({ id: call.id, taskId: task.id, kind: "question", tool: call.tool, from: call.at, to: typeof answered === "number" ? answered : now, open: typeof answered !== "number" });
+    }
+    for (const call of tickOf.filter((entry) => entry.tool === "task.wait" && entry.outcome === "succeeded")) {
+      const wait = call.output as { status?: unknown; why?: unknown; at?: unknown } | null;
+      const open = wait?.status === "waiting";
+      if (typeof wait?.why !== "string" || (!open && typeof wait.at !== "number")) continue;
+      waits.push({ id: call.id, taskId: task.id, kind: "outside", tool: wait.why, from: call.at, to: open ? now : (wait.at as number), open });
     }
     const lastEnd = (before: number): number => Math.max(0, ...bars.filter((bar) => bar.end <= before).map((bar) => bar.end));
     for (const check of record.checks.filter((entry) => entry.taskId === task.id && entry.by.kind === "person")) waits.push({ id: `check-${check.id}`, taskId: task.id, kind: "sign-off", tool: "", from: lastEnd(check.at), to: check.at, open: false });

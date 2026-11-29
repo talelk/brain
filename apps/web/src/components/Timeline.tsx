@@ -76,6 +76,8 @@ export function Timeline(props: { record: Task; selected: string; onSelect: (id:
     return [`${kindOf(bar)}, ${bar.agent}${bar.round > 1 ? `, ${t("graph.round", { round: bar.round })}` : ""}${bar.retry ? `, ${t("timeline.retry")}` : ""}`, stateOf(bar), duration(bar.end - bar.start),
       ...(waited >= 1000 ? [t("timeline.waited", { time: duration(waited) })] : []), ...(bar.tokens > 0 ? [t("timeline.tokens", { n: bar.tokens.toLocaleString(intlLocale()) })] : []), ...(bar.microUsd > 0 ? [money(bar.microUsd)] : [])].join(" · ");
   };
+  /** Whether the chart draws a wait of a kind. */
+  const waited = (of: (kind: TimelineWait["kind"]) => boolean): boolean => model().groups.some((group) => group.rows.some((row) => row.waits.some((wait) => of(wait.kind))));
   const waitText = (wait: TimelineWait): string => `${t(`timeline.wait.${wait.kind}`, { tool: isolate(wait.tool) })}: ${wait.open ? t("timeline.wait.open", { time: duration(wait.to - wait.from) }) : duration(wait.to - wait.from)}`;
   const readout = (): string => {
     const shown = barById(focus());
@@ -204,7 +206,8 @@ export function Timeline(props: { record: Task; selected: string; onSelect: (id:
       <ul class="mt-2 flex flex-wrap gap-x-4 gap-y-1.5 t-meta text-ink-3" aria-label={t("timeline.legend")}>
         <For each={KINDS.filter((kind) => bars().some((bar) => bar.kind === kind))}>{(kind) => <li class="flex items-center gap-1.5"><span class="tl-swatch" data-kind={kind} aria-hidden="true" />{t(`attempt.kind.${kind}`)}</li>}</For>
         <Show when={bars().some((bar) => bar.state === "failed")}><li class="flex items-center gap-1.5"><span class="tl-swatch" data-kind="work" data-state="failed" aria-hidden="true" />{t("attempt.state.failed")}</li></Show>
-        <Show when={model().groups.some((group) => group.rows.some((row) => row.waits.length > 0))}><li class="flex items-center gap-1.5"><span class="tl-swatch tl-swatch-wait" aria-hidden="true" />{t("timeline.legend.person")}</li></Show>
+        <Show when={waited((kind) => kind !== "outside")}><li class="flex items-center gap-1.5"><span class="tl-swatch tl-swatch-wait" aria-hidden="true" />{t("timeline.legend.person")}</li></Show>
+        <Show when={waited((kind) => kind === "outside")}><li class="flex items-center gap-1.5"><span class="tl-swatch tl-swatch-outside" aria-hidden="true" />{t("timeline.legend.outside")}</li></Show>
         <Show when={bars().some((bar) => bar.start > bar.queuedAt)}><li class="flex items-center gap-1.5"><span class="tl-swatch tl-swatch-queued" aria-hidden="true" />{t("timeline.legend.queued")}</li></Show>
       </ul>
       </Show>

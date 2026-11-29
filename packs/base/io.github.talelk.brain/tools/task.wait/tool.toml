@@ -1,0 +1,113 @@
+description = """
+Waits for something outside Brain with no runner in use: the work is saved, this session \
+ends, and you are run again with what happened. Say exactly one of `until` (a time), \
+`for` (such as "2h"), `check` (one of your read tools, asked until its result holds a \
+value), `event` (a GitHub event of this workspace's repositories) or `callback` (you are \
+given an address that wakes you when something is POSTed to it). Prefer `event` or \
+`callback` where the other system can tell Brain: each `check` runs the tool again, \
+first after `every` (5m unless you say more or less, at least 1m) and then twice as long \
+each time, up to an hour. `timeout` (24h unless you say, at most 720h) wakes you anyway. \
+You can wait for one thing at a time. After calling it, end your turn; with `callback`, \
+first give the address to the system that will call it."""
+runs = "brain"
+effect = "read"
+
+[inputs.why]
+type = "string"
+description = "What you wait for, in a few words a person reads, such as: CI on the shop pull request."
+required = true
+
+[inputs.until]
+type = "string"
+description = "A time, as ISO 8601 with its offset, such as 2027-03-01T09:00:00Z. At most 30 days ahead."
+
+[inputs.for]
+type = "string"
+description = "How long to wait: minutes, hours or days, such as 90m, 2h or 3d."
+
+[inputs.check]
+type = "object"
+description = "{\"tool\": one of your read tools, \"input\": its input, \"field\": a path in its result such as conclusion or run.status, \"equals\": the value that ends the wait}. The check runs without the working copy."
+
+[inputs.every]
+type = "string"
+description = "With check: the first wait before it runs, such as 5m. At least 1m."
+
+[inputs.event]
+type = "object"
+description = "{\"name\": github.<event> or github.<event>.<action>, such as github.check_suite.completed, \"match\": values the delivery must hold, by path, such as {\"check_suite.head_branch\": \"fix-login\"}}."
+
+[inputs.callback]
+type = "boolean"
+description = "true: you are given an address that ends the wait when something is POSTed to it. The address only wakes you."
+
+[inputs.timeout]
+type = "string"
+description = "With check, event or callback: the longest wait, such as 24h or 7d. At most 720h."
+
+[outputs.status]
+type = "string"
+description = "`waiting`: the wait is registered."
+required = true
+
+[outputs.until]
+type = "string"
+description = "When the wait ends at the latest."
+
+[outputs.callbackUrl]
+type = "string"
+description = "With callback: the address to POST to."
+
+[translations.fr]
+description = "Attend quelque chose hors de Brain sans occuper de runner : le travail est enregistré, la session se termine, puis vous êtes relancé avec ce qui s'est passé. Donnez exactement un de `until` (une heure), `for` (par exemple \"2h\"), `check` (un de vos outils de lecture, interrogé jusqu'à ce que son résultat contienne une valeur), `event` (un événement GitHub des dépôts de cet espace) ou `callback` (vous recevez une adresse qui vous réveille quand on y envoie un POST). Préférez `event` ou `callback` quand l'autre système peut prévenir Brain : chaque `check` relance l'outil, d'abord après `every` (5m par défaut, au moins 1m), puis deux fois plus tard à chaque fois, jusqu'à une heure. `timeout` (24h par défaut, au plus 720h) vous réveille de toute façon. Une seule attente à la fois. Après l'appel, terminez votre tour ; avec `callback`, donnez d'abord l'adresse au système qui l'appellera."
+
+[translations.fr.inputs.why]
+description = "Ce que vous attendez, en quelques mots qu'une personne lira."
+
+[translations.fr.inputs.until]
+description = "Une heure au format ISO 8601 avec son décalage. Au plus 30 jours à venir."
+
+[translations.fr.inputs.for]
+description = "La durée de l'attente : minutes, heures ou jours, par exemple 90m, 2h ou 3d."
+
+[translations.fr.inputs.check]
+description = "Un de vos outils de lecture (`tool`), son entrée (`input`), un chemin dans son résultat (`field`) et la valeur qui met fin à l'attente (`equals`). La vérification s'exécute sans copie de travail."
+
+[translations.fr.inputs.every]
+description = "Avec check : le premier délai avant la vérification, par exemple 5m. Au moins 1m."
+
+[translations.fr.inputs.event]
+description = "Le nom de l'événement (`name`, github.<événement>[.<action>]) et les valeurs que la livraison doit contenir (`match`)."
+
+[translations.fr.inputs.callback]
+description = "true : vous recevez une adresse qui met fin à l'attente quand on y envoie un POST. Elle ne fait que réveiller."
+
+[translations.fr.inputs.timeout]
+description = "Avec check, event ou callback : l'attente la plus longue, par exemple 24h ou 7d. Au plus 720h."
+
+[translations.ar]
+description = "ينتظر شيئًا خارج Brain دون شغل أي مشغِّل: يُحفظ العمل وتنتهي الجلسة، ثم يُعاد تشغيلك مع ما حدث. اذكر واحدًا فقط من: `until` (وقت)، أو `for` (مثل \"2h\")، أو `check` (إحدى أدواتك للقراءة تُسأل حتى تحمل نتيجتها قيمة)، أو `event` (حدث من GitHub لمستودعات مساحة العمل هذه)، أو `callback` (تُعطى عنوانًا يوقظك عند إرسال POST إليه). فضّل `event` أو `callback` عندما يستطيع النظام الآخر إبلاغ Brain: كل `check` يشغّل الأداة من جديد، أولًا بعد `every` (5m افتراضيًا، ودقيقة على الأقل) ثم بعد ضعف المدة كل مرة حتى ساعة. و`timeout` (24h افتراضيًا و720h على الأكثر) يوقظك في كل حال. انتظار واحد في كل مرة. بعد الاستدعاء أنهِ دورك؛ ومع `callback` أعطِ العنوان أولًا للنظام الذي سيستدعيه."
+
+[translations.ar.inputs.why]
+description = "ما تنتظره، بكلمات قليلة يقرؤها شخص."
+
+[translations.ar.inputs.until]
+description = "وقت بصيغة ISO 8601 مع فرق التوقيت. خلال 30 يومًا على الأكثر."
+
+[translations.ar.inputs.for]
+description = "مدة الانتظار: دقائق أو ساعات أو أيام، مثل 90m أو 2h أو 3d."
+
+[translations.ar.inputs.check]
+description = "إحدى أدواتك للقراءة (`tool`) ومدخلها (`input`) ومسار في نتيجتها (`field`) والقيمة التي تنهي الانتظار (`equals`). يعمل الفحص دون نسخة العمل."
+
+[translations.ar.inputs.every]
+description = "مع check: المهلة الأولى قبل تشغيله، مثل 5m. دقيقة على الأقل."
+
+[translations.ar.inputs.event]
+description = "اسم الحدث (`name` بالصيغة github.<event>[.<action>]) والقيم التي يجب أن يحملها التسليم (`match`)."
+
+[translations.ar.inputs.callback]
+description = "true: تُعطى عنوانًا ينهي الانتظار عند إرسال POST إليه. العنوان يوقظ فقط."
+
+[translations.ar.inputs.timeout]
+description = "مع check أو event أو callback: أطول انتظار، مثل 24h أو 7d. 720h على الأكثر."

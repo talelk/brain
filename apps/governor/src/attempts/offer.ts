@@ -8,6 +8,7 @@ import { outcomeOfGoal } from "../tasks/outcome";
 import { manifestOf } from "../workspace/store";
 import { resumeOf, runStart } from "./savepoint";
 import { operationIdOf } from "../tasks/reconcile";
+import { endedWaits, reachWait } from "../tasks/wait";
 
 /** What a claimed attempt is handed (docs/architecture.md section 6): the JobOffer, built from the task, its snapshot and the record so far. */
 /** The secret that fetches and pushes a project: its own `credential`, or the workspace's `[github]` one when it names none (docs/model.md). */
@@ -188,10 +189,14 @@ function findingsOf(db: Db, task: TaskRow): string[] {
 /** Builds the offer of an attempt that was just given to a runner, and notes on the attempt which stored bytes it names. */
 export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
   const { db } = gov;
+  // The wait this work was queued for has come to its time: it is closed before anything reads the record of the task.
+  reachWait(gov, attempt);
   const task = taskOf(db, attempt.task_id);
   const manifest = manifestOf(gov, task.snapshot_digest);
   const agent = manifest.agents[attempt.agent] as SnapshotManifest["agents"][string];
-  const payload = payloadOf(attempt);
+  const payload = payloadOf(attemptOf(db, attempt.id));
+  // A check (of a wait, or of a call whose end is not known) sees no working copy: fetching and merging one for every poll would be wasted.
+  const looksOnly = payload.act !== undefined && (payload.wait !== undefined || payload.act.how === "check");
   const allowance = payload.allowance as NonNullable<typeof payload.allowance>;
   const declared = stepOf(gov, task)?.outputs;
   const whole = payload.goal !== undefined;
@@ -236,7 +241,7 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
       network: tool.network, secrets: tool.secrets, needs: tool.needs, timeoutSeconds: tool.timeout_seconds, ...(tool.runs ? { runs: tool.runs } : {}), ...(tool.host_command ? { hostCommand: tool.host_command } : {}), ...(tool.mcp ? { mcp: tool.mcp } : {}),
     };
   });
-  const projects: OfferProject[] = manifest.projects.map((project) => {
+  const projects: OfferProject[] = (looksOnly ? [] : manifest.projects).map((project) => {
     const credential = credentialOf(manifest, project);
     return {
       name: project.name, repo: project.repo, branch: project.branch, access: project.access, network: project.network, ...(project.setup ? { setup: project.setup } : {}),
@@ -245,13 +250,14 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
   });
   const describe = (entries: Record<string, { description?: string; title?: string; tools?: readonly string[]; native?: string }>) => Object.entries(entries).map(([name, entry]) => ({ name, description: entry.description || entry.title || "", ...(entry.tools ? { tools: [...entry.tools] } : {}), ...(entry.native === "all" ? { writes: true } : {}) }));
 
+  const waits = endedWaits(db, task.id);
   const saved = resumeOf(gov, task, attempt);
   const offered = [...review.flatMap((entry) => [...(entry.diff ? [entry.diff.digest] : []), ...entry.files.map((file) => file.digest)]), ...(saved?.digests ?? [])];
   db.prepare("UPDATE attempts SET payload_json=? WHERE id=?").run(JSON.stringify({ ...payload, offered, run: runStart(db, attempt, saved?.resume) }), attempt.id);
   return {
     attemptId: attempt.id, fence: attempt.fence, kind: attempt.kind, workspaceId: attempt.workspace_id, offerExpiresAt: attempt.offer_expires_at_ms ?? 0,
     task: { id: task.id, title: task.title, goal: task.goal, round: task.round, findings: findingsOf(db, task), ...(attempt.kind === "work" && declared ? { outputSchema: fieldSchema(declared, "outputs") } : {}), ...(whole ? { goalCheck: true as const } : {}), ...(payload.followUp ? { followUp: true as const } : {}) },
-    context: { results, notes: said(0), directions: said(1), answers, catalog: { agents: describe(manifest.agents), tools: describe(manifest.tools), plays: describe(manifest.plays) }, ...(outcome ? { outcome } : {}), ...(payload.verification ? { verification: payload.verification } : {}), ...(review.length > 0 ? { review } : {}) },
+    context: { results, notes: said(0), directions: said(1), answers, ...(waits.length > 0 ? { waits } : {}), catalog: { agents: describe(manifest.agents), tools: describe(manifest.tools), plays: describe(manifest.plays) }, ...(outcome ? { outcome } : {}), ...(payload.verification ? { verification: payload.verification } : {}), ...(review.length > 0 ? { review } : {}) },
     snapshotDigest: task.snapshot_digest,
     agent: {
       name: attempt.agent, promptDigest: agent.prompt.digest, engines: agent.engine, native: agent.native, modelInCommands: agent.model_in_commands,
@@ -259,7 +265,7 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
       limits: { turns: allowance.turns, tokens: allowance.tokens, spendMicroUsd: allowance.microUsd, ...(allowance.activeMs > 0 ? { activeMs: allowance.activeMs } : {}) }, tools: agent.tools,
     },
     skills: (agent.skills ?? []).flatMap((name) => { const skill = manifest.skills?.[name]; return skill ? [{ name, description: skill.description, files: skill.files.map((file) => ({ path: file.path, digest: file.digest, bytes: file.bytes })) }] : []; }),
-    tools, projects, inheritedStates: inherited,
+    tools, projects, inheritedStates: looksOnly ? [] : inherited,
     ...(gov.store && manifest.projects.length > 0 ? { store: { url: gov.store.url, goalId: task.root_id, token: signStoreGrant({ workspaceId: attempt.workspace_id, goalId: task.root_id, attemptId: attempt.id, expiresAt: Math.floor(gov.clock.nowMs() / 1000) + STORE_TOKEN_SECONDS }, gov.store.privateKeyPem) } } : {}),
     model: { gatewayUrl: `${gov.gatewayUrl}/model/v1`, routes: routesOf(gov, attempt.workspace_id, manifest, agent.model) },
     ...(payload.verify ? { verify: payload.verify.items } : {}),

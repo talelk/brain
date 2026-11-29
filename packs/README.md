@@ -9,7 +9,7 @@ conventions the pack files rely on, so the code that loads and runs them matches
 
 | Pack | Requires | Agents | Tools | Plays |
 |---|---|---|---|---|
-| `base` | | planner, checker, worker, workspace-healer, grill-partner, translator-fr-ar | doc.extract, doc.build, chart.make, sheet.build, task.create, task.note, task.ask, memory.search, memory.propose, git.open-pr, message.send, workspace.fix, web.fetch, web.render | hello |
+| `base` | | planner, checker, worker, workspace-healer, grill-partner, translator-fr-ar | doc.extract, doc.build, chart.make, sheet.build, task.create, task.note, task.ask, task.wait, memory.search, memory.propose, git.open-pr, message.send, workspace.fix, web.fetch, web.render | hello |
 | `software-factory` | base | analyst, developer, reviewer, release-manager, triager, doc-writer, security-reviewer | github.issue-read, github.issue-comment, github.label, github.pr-status | fix-issue, build-feature, review-pull-request, dependency-check, triage-new-issues |
 | `sre` | base | sre-operator, incident-analyst, evaluator | host.status, host.logs, host.disk, host.cert-expiry, host.backup-status, http.check, host.restart, host.redeploy | keep-healthy, incident-triage, weekly-report |
 | `platform` | base | capitalizer, syncer | platform.workspaces, platform.tasks, platform.task, platform.file, platform.repeats, platform.tool-drift | capitalize, sync-tools |
@@ -203,6 +203,10 @@ Implemented by the Governor. Each declares its inputs and outputs in its `tool.t
   task ids; the planner's JSON takes titles.
 - `task.ask` returns at once. The prompts tell the agent to end its turn; the answer is
   expected in the context of the task's next attempt.
+- `task.wait` registers one wait (a time, a check, an event or a callback; docs/model.md, "Waiting for something
+  outside") and answers `{"status": "waiting", "until"}`, with `callbackUrl` for a callback. The task runs again when
+  the wait ends, told how it ended and what arrived, which is data from outside. The shipped `worker`, `developer`,
+  `release-manager` and `sre-operator` list it.
 - `memory.search` returns `name` without `.md`, and in `text` the matching part of the
   entry. A text document of the workspace under `docs/` is found too, with its path as
   `name` and `source` `document` (a memory entry's is `memory`). A concept also has `type`,

@@ -20,6 +20,7 @@ import { dateEventsBy, onChanged } from "./events";
 import { registerHealth } from "./health/health";
 import { observe } from "./health/metrics";
 import { registerGithub } from "./integrations/github";
+import { registerWake } from "./tasks/wait";
 import { registerOutbox } from "./integrations/outbox";
 import { registerMemory } from "./memory/memory";
 import { registerTasks } from "./tasks/handlers";
@@ -243,7 +244,7 @@ export async function createGovernor(options: GovernorOptions): Promise<Governor
   });
 
   // Each module registers its commands, queries, routes and timers here, before the web app's catch-all route below.
-  for (const register of [registerAuth, registerUsers, registerTokens, registerWorkspace, registerPacks, registerTrust, registerUsage, registerApprovals, registerRetention, registerMemory, registerTriggers, registerTasks, registerInbox, registerOverview, registerInsights, registerRunners, registerAttempts, registerGateway, registerGithub, registerOutbox, registerHealth, registerLookups]) register(governor);
+  for (const register of [registerAuth, registerUsers, registerTokens, registerWorkspace, registerPacks, registerTrust, registerUsage, registerApprovals, registerRetention, registerMemory, registerTriggers, registerTasks, registerInbox, registerOverview, registerInsights, registerRunners, registerAttempts, registerGateway, registerGithub, registerWake, registerOutbox, registerHealth, registerLookups]) register(governor);
   governor.every(15 * 60_000, () => void checkpoint(gov));
 
   ensureAuditKey(gov);

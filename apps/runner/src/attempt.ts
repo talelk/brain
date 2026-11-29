@@ -321,15 +321,15 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
       const changed = async (): Promise<boolean> => (await save?.fingerprint()) !== found;
       session = await runEngine({
         engine, spec, emit: counted, signal: abort.signal, executeTool: (tool, input, signal, engineCallId) => tools.call(tool, input, signal, engineCallId),
-        yields, seal: async () => { await save?.seal(); }, unfinished: () => tools.waitingForPerson || tools.subtasks,
+        yields, seal: async () => { await save?.seal(); }, unfinished: () => tools.waitingForPerson || tools.subtasks || tools.parked !== undefined,
         ...(save ? { slice: { progressed: async () => succeeded > 0 || await changed() } } : {}),
         onSession: (file, compacted) => save?.session(file, compacted), onTurn: (used) => save?.turn(used),
         // A reopened session was told what the attempt had used; a new session of the same attempt is told it here, so that its total stands.
         ...(offer.resume?.from === attemptId && !resumed ? { usedBefore: offer.resume.usage } : {}),
       }, answerFormat(offer));
       usage = { ...session.usage };
-      // A task that waits for the sub-tasks it made goes on later too: its session ends here, whatever its last words were.
-      const yielded = session.yielded ?? (save && session.ok && tools.subtasks ? "subtasks" as const : undefined);
+      // A task that waits for the sub-tasks it made, or for something outside, goes on later too: its session ends here, whatever its last words were.
+      const yielded = session.yielded ?? (save && session.ok ? (tools.subtasks ? "subtasks" as const : tools.parked ? "wait" as const : undefined) : undefined);
       if (!session.ok) {
         // A failed or timed-out session is saved once more, so that a retry keeps what it did.
         save?.total(session.usage);

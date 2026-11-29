@@ -194,6 +194,8 @@ export interface WorkFacts {
   readonly question: string | null;
   /** Sub-tasks the attempt added that are not done. */
   readonly openSubtasks: boolean;
+  /** A wait for something outside Brain (`task.wait`) that has not ended. */
+  readonly waiting: boolean;
   /** An approval the attempt left pending when it ended `held`. */
   readonly pendingApproval: string | null;
   /** An approved call of a held attempt is being carried out. */
@@ -228,6 +230,8 @@ export function afterWork(settings: StepSettings, facts: WorkFacts): AfterWork {
   if (attempt.state === "failed") return { next: "failed", detail: attempt.detail ?? "The attempt failed" };
   if (facts.question !== null) return { next: "needs", need: { kind: "answer", question: facts.question } };
   if (facts.openSubtasks) return { next: "subtasks" };
+  // An engine that cannot stop in the middle finished its session: what it wrote is not the task's answer, and the work goes on after the wait.
+  if (facts.waiting) return { next: "again" };
   return { next: "check", attemptId: attempt.id };
 }
 

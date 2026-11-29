@@ -7,6 +7,7 @@ import { proposeMemory, searchMemory } from "../memory/memory";
 import { capProblem } from "../tasks/budget";
 import { continueAfter, settle } from "../tasks/orchestrator";
 import { callOf, isExecuting, markUnknown } from "../tasks/reconcile";
+import { startWait, WAIT_TOOL, wakeUrl } from "../tasks/wait";
 import { running } from "./running";
 import { insertTask, taskOf, type AttemptRow, type TaskRow, writeNote } from "../tasks/store";
 import { assertSameCall, authorizeCall, callRowId, finishCall, openCall, type PullRequestChange } from "../trust/approvals";
@@ -38,9 +39,10 @@ function runNow(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: string, inpu
     return { id: proposeMemory(gov, attempt, { name: input["name"] as string, title: input["title"] as string, ...(typeof input["type"] === "string" ? { type: input["type"] } : {}), text: input["text"] as string }), status: "proposed" };
   }
   if (tool.startsWith("platform.")) return runPlatform(gov, attempt, task, tool, input);
-  // The two below change the course of the task itself, so only its own work may use them.
+  // The three below change the course of the task itself, so only its own work may use them.
   if (attempt.kind !== "work" || attempt.candidate !== null) throw new ToolRefusal(`${tool} is only for the attempt that does a task's work, and not for one of several candidates`);
   if (tool === "task.ask") return { status: "waiting" };
+  if (tool === WAIT_TOOL) return startWait(gov, attempt, task, input, manifestOf(gov, task.snapshot_digest));
   const agent = input["agent"] as string;
   const agents = Object.keys(manifestOf(gov, task.snapshot_digest).agents);
   if (!agents.includes(agent)) throw new ToolRefusal(`There is no agent "${agent}". The agents of this workspace are: ${agents.join(", ")}`);
@@ -98,10 +100,15 @@ export function runBrainTool(gov: Gov, attempt: AttemptRow, request: Omit<BrainT
   // Before anything is answered or joined: the same call id with another tool or input gets nothing of the call that holds it.
   const same = (): void => assertSameCall(gov, rowId, request);
   tx(db, same);
+  /** A callback wait is answered with the address that ends it. The record keeps none: it can be made again from the attempt. */
+  const withAddress = (output: JsonValue): JsonValue => {
+    const wait = output as { readonly [key: string]: JsonValue };
+    return wait["status"] === "waiting" && wait["on"] === "callback" ? { ...wait, callbackUrl: wakeUrl(gov, attempt.id) } : output;
+  };
   const answered = (outcome: ToolOutcome, output: JsonValue): BrainToolResponse => {
     const { error, unknown, replayed, refused } = (output ?? {}) as { error?: unknown; unknown?: unknown; replayed?: unknown; refused?: unknown };
     if (replayed !== undefined || refused !== undefined) return { state: "answered", outcome, output };
-    if (outcome === "succeeded") return { state: "done", output };
+    if (outcome === "succeeded") return { state: "done", output: request.tool === WAIT_TOOL ? withAddress(output) : output };
     if (outcome === "failed" && unknown === true) return { state: "unknown", error: typeof error === "string" ? error : "Whether this call happened is not known" };
     return outcome === "failed" ? { state: "failed", error: typeof error === "string" ? error : "The call failed" } : { state: "rejected", reason: typeof error === "string" ? error : "The call did not happen" };
   };

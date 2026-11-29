@@ -295,12 +295,13 @@ beforeAll(async () => {
     plain: play("plain", "plain", "reply Finished."),
     report: play("report", "plain", "out report.md The report.", "reply Saved /out/report.md"),
     later: play("later", "dev", "tool deploy.later {\"container\": \"web\"}", "reply Restart handled."),
+    waiting: play("waiting", "dev", "tool task.note {\"text\": \"Asked for the export.\"}", "tool task.wait {\"why\": \"the export\", \"for\": \"1h\"}", "reply Waited."),
     drain: play("drain", "author", "write shop/notes.txt written before the drain", "tool gate.wait {}", "tool deploy.ping {\"target\": \"ping\"}", "read shop/notes.txt", "reply %last%"),
     spent: `[budget]\ngoal_tokens = 40000\n${play("spent", "plain", "usage 50000 100", "reply Used it all.")}`.replace(/^(\[budget\]\n.*\n)(title = .*\n)/u, "$2$1"),
   };
   ({ workspaceId } = await makeWorkspace(harness, "Crash", {
     brain: `[[model]]\nname = "main"\nprovider = "openai-compatible"\nurl = "http://127.0.0.1:${modelPort}/v1"\nmodel = "scripted"\n[[project]]\nname = "shop"\nrepo = "${git.origin}/origin.git"\nbranch = "main"\naccess = "write"\ncredential = "secret:github"\n[teams]\nwebhook = "secret:teams"\n[webhook]\nurl = "https://ci.example.test/brain"\nsecret = "secret:signing"\n${["deploy.ping", ...steps, "effect.once", "host.mark"].map((name) => standing(name)).join("")}${standing("message.send", "crash-message")}`,
-    agents: { dev: { tools: [...Object.keys(tools).filter((name) => !name.startsWith("host.") && name !== "step.check"), "task.note"] }, operator: { tools: ["host.mark"] }, modeler: {}, author: { native: "all", tools: ["gate.wait", "state.look", "deploy.ping", "crash.after", "crash.other", "crash.portable", "crash.corrupt", ...steps] }, plain: {} },
+    agents: { dev: { tools: [...Object.keys(tools).filter((name) => !name.startsWith("host.") && name !== "step.check"), "task.note", "task.wait"] }, operator: { tools: ["host.mark"] }, modeler: {}, author: { native: "all", tools: ["gate.wait", "state.look", "deploy.ping", "crash.after", "crash.other", "crash.portable", "crash.corrupt", ...steps] }, plain: {} },
     tools,
   }));
   const scripts: Record<string, string> = {
@@ -692,6 +693,25 @@ describe("crash injection", () => {
     await harness.admin.command("task.checkpoint", { workspaceId, taskId: held.id, raise: { tokens: 100_000 } });
     await toRest("budget exhausted");
     expect((await record(taskId)).state).toBe("done");
+  });
+
+  test("a wait outlives a restart of the Governor: no runner holds the work meanwhile, it wakes once at its time and nothing is done twice", async () => {
+    const taskId = await start("waiting");
+    const runner = await startRunner();
+    expect(await runner.run()).toEqual({ died: false, worked: true });
+    expect(await runner.run()).toEqual({ died: false, worked: false });
+    runner.kill();
+    await harness.restart();
+    clock.advance(3600_000);
+    expect(await toRest("wait over a restart")).toBe(0);
+    const task = await record(taskId);
+    expect(task).toMatchObject({ state: "done", result: "Waited." });
+    expect(shape(task)).toEqual([["work", "held"], ["work", "succeeded"], ["check", "succeeded"]]);
+    expect(task.toolCalls.map((call) => call.tool)).toEqual(["task.note", "task.wait"]);
+    expect(task.toolCalls[1]?.output).toMatchObject({ status: "woken", by: "time" });
+    expect((db().prepare("SELECT COUNT(*) AS n FROM events WHERE type='task.woken' AND subject=?").get(`task:${task.attempts[0]?.taskId}`) as { n: number }).n).toBe(1);
+    expect(task.notes.map((note) => note.text)).toEqual(["Asked for the export."]);
+    expect(resumed(task.attempts[1]?.id ?? "")).toMatchObject([expect.stringContaining("the fixture session is reopened") as string]);
   });
 
   test("one flipped byte in stored content is refused on read, by a person and by a runner", async () => {

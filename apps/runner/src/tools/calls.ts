@@ -15,7 +15,7 @@ import { runScriptTool, type ToolRunResult } from "./script";
  * - a Brain-run tool is carried out by the Governor.
  * A `read` call runs at once. A `write` or `privileged` call is first asked for: approved, it runs; pending, the runner waits a minute for a
  * person, then runs it, or tells the agent why not. Still pending, an engine that yields ends there, and so does it after a question to a
- * person; any other is told that the call is held, and finishes its session. The Governor may answer a call itself, from its record. A call
+ * person or a wait for something outside Brain; any other is told that the call is held, and finishes its session. The Governor may answer a call itself, from its record. A call
  * with an effect whose end cannot be told (a timeout, a lost sandbox) is reported `unknown`, and its report reaches the Governor before the
  * agent reads the answer.
  */
@@ -72,6 +72,8 @@ export class ToolCalls {
   waitingForPerson = false;
   /** The agent added sub-tasks (`task.create`): the task waits for them once the session ends. */
   subtasks = false;
+  /** The agent waits for something outside Brain (`task.wait`): the task goes on once the wait is over. `callback`: it may still hand out the address. */
+  parked: "wait" | "callback" | undefined;
   private sequence = 0;
 
   constructor(private readonly deps: ToolCallsDeps) {}
@@ -88,6 +90,7 @@ export class ToolCalls {
     const tool = offer.agent.tools.includes(toolName) ? offer.tools.find((candidate) => candidate.name === toolName) : undefined;
     if (!tool) return JSON.stringify({ refused: true, error: `There is no tool ${toolName} in this task.` });
     if (this.waitingForPerson) return JSON.stringify({ refused: true, error: "This task now waits for a person's answer. Make no more calls: end your turn and say what you are waiting for." });
+    if (this.parked === "wait") return JSON.stringify({ refused: true, error: "This task now waits. Make no more calls: end your turn; you are run again when the wait is over." });
     // A stopping runner lets a script or host command with an effect come to its end and its report.
     const { yields } = this.deps;
     return tool.effect !== "read" && tool.runs !== "brain" && yields ? yields.during(callWithinMs(tool), () => this.make(tool, input, signal, engineCallId)) : this.make(tool, input, signal, engineCallId);
@@ -111,6 +114,7 @@ export class ToolCalls {
     // A call the session ends on while it waits for approval has no end yet: nothing is reported, and it stays open for the person.
     if (result.outcome === "held" && this.deps.yields?.atOnce) return boundedToolText(result.output);
     if (tool.name === "task.create" && result.outcome === "succeeded") this.subtasks = true;
+    if (tool.name === "task.wait" && result.outcome === "succeeded") this.park(result.output);
     emit({ kind: "tool.result", callId, outcome: result.outcome, output: result.output });
     if (tool.effect !== "read") {
       // The end of an effect is on record before the agent goes on from it: a runner lost from here on loses no answer.
@@ -132,7 +136,7 @@ export class ToolCalls {
       const state: ApprovalState | undefined = problem || !act.approvalId ? undefined : (await client.approval(offer.attemptId, act.approvalId, { fence: offer.fence })).state;
       if (problem || !tool) result = failed(`The call cannot be run: ${problem}`);
       else if (act.approvalId ? state !== "approved" : tool.effect !== "read") result = failed(act.approvalId ? `The approval of this call is ${state}, so nothing was run.` : "A call with an effect needs its approval, so nothing was run.");
-      else if (tool.runs === "brain") result = this.brainAnswer(await client.brainTool(offer.attemptId, { fence: offer.fence, callId: act.callId, tool: tool.name, input: act.input, baseCommits: this.deps.baseCommits(), stateCommits: this.deps.stateCommits() }));
+      else if (tool.runs === "brain") result = this.brainAnswer(await client.brainTool(offer.attemptId, { fence: offer.fence, callId: act.callId, tool: tool.name, input: act.input, baseCommits: this.deps.baseCommits(), stateCommits: this.deps.stateCommits() }), tool.name);
       else {
         // Reported before it runs, so that the record knows a runner that is lost came to the call.
         await this.deps.delivered();
@@ -193,6 +197,18 @@ export class ToolCalls {
     });
   }
 
+  /**
+   * A wait was registered. The session ends here, unless the agent is first to hand out the callback's address, which leaves the attempt in
+   * no event, no result and no saved session from now on.
+   */
+  private park(output: JsonValue): void {
+    if (!isJsonObject(output) || output["status"] !== "waiting") return;
+    const address = output["callbackUrl"];
+    this.parked = typeof address === "string" ? "callback" : "wait";
+    if (typeof address === "string") this.deps.leased(address);
+    else if (this.deps.suspends) this.deps.yields?.now("wait");
+  }
+
   private wait(approvalId: string, signal: AbortSignal = this.deps.signal): Promise<ApprovalVerdict> {
     const { offer, client, yields } = this.deps;
     return waitForApproval(() => client.approval(offer.attemptId, approvalId, { fence: offer.fence }), { ...this.deps.approval, signal: yields ? AbortSignal.any([signal, yields.asked]) : signal }, isLeaseLost);
@@ -217,10 +233,10 @@ export class ToolCalls {
     return verdict.state === "approved" ? ran(await this.perform(tool, callId, input, signal, asked.operationId), tool.effect) : this.notApproved(verdict, asked.approvalId);
   }
 
-  private brainAnswer(answer: BrainToolResponse): CallResult {
+  private brainAnswer(answer: BrainToolResponse, tool: string): CallResult {
     if (answer.state === "done") {
       // A question to a person answers at once with a waiting status: the session should end, the answer comes with the next attempt.
-      if (isJsonObject(answer.output) && answer.output["status"] === "waiting") {
+      if (tool === "task.ask" && isJsonObject(answer.output) && answer.output["status"] === "waiting") {
         this.waitingForPerson = true;
         if (this.deps.suspends) this.deps.yields?.now("question");
       }
@@ -239,8 +255,8 @@ export class ToolCalls {
     if (tool.effect !== "read") await this.deps.syncState();
     const request = { fence: offer.fence, callId, tool: tool.name, input, baseCommits: this.deps.baseCommits(), stateCommits: this.deps.stateCommits() };
     const first = await client.brainTool(offer.attemptId, request);
-    if (first.state !== "pending") return this.brainAnswer(first);
+    if (first.state !== "pending") return this.brainAnswer(first, tool.name);
     const verdict = await this.wait(first.approvalId);
-    return verdict.state === "approved" ? this.brainAnswer(await client.brainTool(offer.attemptId, request)) : this.notApproved(verdict, first.approvalId);
+    return verdict.state === "approved" ? this.brainAnswer(await client.brainTool(offer.attemptId, request), tool.name) : this.notApproved(verdict, first.approvalId);
   }
 }

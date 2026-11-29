@@ -40,6 +40,29 @@ describe("an attempt that waits", () => {
     expect(sessionOf(gov, offer.attemptId)).not.toContain('"type":"done"');
   });
 
+  it("ends right after it registered a wait for something outside Brain", async () => {
+    const { gov, runner } = await runnerWorld();
+    gov.onBrainTool = () => ({ state: "done", output: { status: "waiting", on: "time" } });
+    const offer = gov.offer({ tools: [brain(gov, "task.wait"), brain(gov, "task.note")], task: { goal: 'FIXTURE tool task.wait {"why": "the export", "for": "1h"}\nFIXTURE tool task.note {"text": "after"}\nFIXTURE reply done' } });
+    await runner.runOnce();
+    expect(gov.completions.get(offer.attemptId)).toMatchObject({ outcome: "held", yield: { reason: "wait" } });
+    expect(gov.brainCalls.map((call) => call.tool)).toEqual(["task.wait"]);
+  });
+
+  it("goes on after a callback wait until the agent has handed out the address, which leaves the attempt nowhere", async () => {
+    const { gov, runner } = await runnerWorld();
+    const address = "https://brain.example/hooks/wake/a_1.0123456789abcdef";
+    gov.onBrainTool = () => ({ state: "done", output: { status: "waiting", on: "callback", callbackUrl: address } });
+    const offer = gov.offer({ tools: [brain(gov, "task.wait"), echo(gov)], task: { goal: 'FIXTURE tool task.wait {"why": "the supplier", "callback": true}\nFIXTURE tool echo.back {"to": "the supplier"}\nFIXTURE reply handed over' } });
+    await runner.runOnce();
+    const done = gov.completions.get(offer.attemptId)!;
+    expect(done).toMatchObject({ outcome: "held", yield: { reason: "wait" } });
+    // It could go on to hand the address out; nothing the attempt reports or saves holds it.
+    expect(gov.eventsOf(offer.attemptId, "tool.call").map((event) => event.tool)).toEqual(["task.wait", "echo.back"]);
+    expect(JSON.stringify([done, gov.eventsOf(offer.attemptId, "tool.call"), gov.eventsOf(offer.attemptId, "tool.result")])).not.toContain(address);
+    expect(sessionOf(gov, offer.attemptId)).not.toContain(address);
+  });
+
   it("saves and ends once the session is over when the agent made sub-tasks", async () => {
     const { gov, runner } = await runnerWorld();
     gov.onBrainTool = () => ({ state: "done", output: { id: "t-child" } });

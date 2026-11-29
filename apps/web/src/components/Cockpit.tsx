@@ -230,7 +230,7 @@ function Understood(props: { record: Task }): JSX.Element {
 
 const STEP_ICON: Record<Step["state"], { icon: string; tone: string }> = {
   verified: { icon: "lucide-badge-check", tone: "text-ok" }, done: { icon: "lucide-circle-check", tone: "text-ink" }, skipped: { icon: "lucide-circle-slash-2", tone: "text-ink-3" },
-  working: { icon: "lucide-circle-dot", tone: "text-accent-text" }, queued: { icon: "lucide-circle-dot-dashed", tone: "text-ink-2" }, waiting: { icon: "lucide-circle-dashed", tone: "text-ink-3" },
+  working: { icon: "lucide-circle-dot", tone: "text-accent-text" }, queued: { icon: "lucide-circle-dot-dashed", tone: "text-ink-2" }, waiting: { icon: "lucide-circle-dashed", tone: "text-ink-3" }, outside: { icon: "lucide-moon", tone: "text-ink-2" },
   paused: { icon: "lucide-circle-pause", tone: "text-ink-3" }, needs: { icon: "lucide-circle-alert", tone: "text-needs-text" }, failed: { icon: "lucide-circle-x", tone: "text-bad" }, stopped: { icon: "lucide-circle-stop", tone: "text-ink-3" },
 };
 
@@ -246,9 +246,10 @@ function stepWords(step: Step, now: number, mine: boolean): { word: string; more
     return { word, more: [working.verify ? t("attempt.kind.verify") : working.agent, ...(working.doing ? [deedText(working.doing)] : []), duration(now - working.since)].join(" · ") };
   }
   if (step.state === "waiting") return { word: t("step.waiting"), more: step.after.length > 0 ? t("step.waitingFor", { names: step.after.map((other) => titleOf(other as SubtaskSummary)).join(", ") }) : agent };
+  if (step.state === "outside" && step.outside) return { word: t("step.waiting"), more: t("step.outside.for", { why: isolate(step.outside.why), until: dateTime(step.outside.until) }) };
   if (step.state === "needs") return { word: t(mine ? "step.needs" : "state.others"), more: askedText(task) };
   if (step.state === "failed") return { word: t("step.failed"), more: step.reason ? said(step.reason.split("\n")[0] ?? "") : agent };
-  return { word: t(`step.${step.state}`), more: agent };
+  return { word: t(`step.${step.state === "outside" ? "waiting" : step.state}`), more: agent };
 }
 
 function Row(props: { step: Step; now: number; onSelect: (id: string) => void }): JSX.Element {

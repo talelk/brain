@@ -23,7 +23,7 @@ export const OPEN_GOALS = "SELECT * FROM tasks INDEXED BY tasks_workspace_state 
 function idle(gov: Gov, root: TaskRow, since: number): boolean {
   const { db } = gov;
   if (db.prepare("SELECT 1 FROM tasks WHERE root_id=? AND updated_at_ms >= ? LIMIT 1").get(root.id, since)) return false;
-  if (db.prepare("SELECT 1 FROM tasks t JOIN attempts a ON a.task_id = t.id WHERE t.root_id=? AND (a.state IN ('offered','running') OR (a.state='queued' AND a.available_at_ms > ?) OR a.created_at_ms >= ? OR a.finished_at_ms >= ?) LIMIT 1").get(root.id, gov.clock.nowMs(), since, since)) return false;
+  if (db.prepare("SELECT 1 FROM tasks t JOIN attempts a ON a.task_id = t.id WHERE t.root_id=? AND (a.state IN ('offered','running') OR (a.state='queued' AND (a.available_at_ms > ? OR json_type(a.payload_json, '$.wait') IS NOT NULL)) OR a.created_at_ms >= ? OR a.finished_at_ms >= ?) LIMIT 1").get(root.id, gov.clock.nowMs(), since, since)) return false;
   if (db.prepare("SELECT 1 FROM events WHERE subject IN (SELECT 'task:' || id FROM tasks WHERE root_id=?) AND created_at_ms >= ? LIMIT 1").get(root.id, since)) return false;
   if (db.prepare("SELECT 1 FROM notes WHERE root_id=? AND created_at_ms >= ? LIMIT 1").get(root.id, since)) return false;
   return (db.prepare("SELECT id FROM tasks WHERE root_id=?").all(root.id) as Array<{ id: string }>).every(({ id }) => openCalls(db, id).length === 0);

@@ -10,6 +10,7 @@ import { activeManifest, manifestOf } from "../workspace/store";
 import { exhausted, goalOf, type Goal } from "./budget";
 import { storageHeld } from "./storage";
 import { reconcileWait } from "./reconcile";
+import { waitBlock } from "./wait";
 import { ACTIVE_ATTEMPT, doingOf, needOf, payloadOf, taskOf, usesModel, type AttemptRow, type TaskRow } from "./store";
 
 /**
@@ -111,6 +112,8 @@ export function blockOf(gov: Gov, entry: Entry, at: Standing): Wait | null {
   if (steer.paused) return { kind: "paused-task" };
   const unknown = reconcileWait(gov, attempt, task);
   if (unknown) return unknown;
+  const outside = waitBlock(gov.db, attempt, at.now);
+  if (outside) return outside;
   if (attempt.available_at_ms > at.now) {
     const cause = payloadOf(attempt).recovery?.cause;
     return { kind: "backoff", until: attempt.available_at_ms, tries: attempt.tries, ...(cause ? { cause } : {}) };
@@ -141,6 +144,9 @@ const verifies = (attempt: AttemptRow): { verify?: true } => (payloadOf(attempt)
 
 const median = (values: readonly number[]): number => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] as number;
 const SAMPLES = 3;
+
+/** The reasons that hold an attempt back whatever slot is free: it has no place in line. */
+const HELD: ReadonlyArray<Wait["kind"]> = ["paused-workspace", "paused-task", "reconcile", "external", "backoff", "unready", "goal-budget"];
 
 interface Placed { readonly entry: Entry; readonly wait: Wait; readonly rank: number | null; readonly startsAt: number | null }
 
@@ -178,7 +184,7 @@ function placed(gov: Gov, later: readonly AttemptRow[] = []): { readonly items: 
   const held: Placed[] = [];
   for (const entry of [...dispatchOrder(gov, at.now), ...entriesOf(db, later)]) {
     const blocked = blockOf(gov, entry, at);
-    if (blocked?.kind === "paused-workspace" || blocked?.kind === "paused-task" || blocked?.kind === "reconcile" || blocked?.kind === "backoff" || blocked?.kind === "unready" || blocked?.kind === "goal-budget") { held.push({ entry, wait: blocked, rank: null, startsAt: null }); continue; }
+    if (blocked && HELD.includes(blocked.kind)) { held.push({ entry, wait: blocked, rank: null, startsAt: null }); continue; }
     const manifest = manifestOf(gov, entry.task.snapshot_digest);
     const current = activeManifest(gov, entry.attempt.workspace_id);
     const pool = poolOf(current.runner_domain);
@@ -207,8 +213,9 @@ export function queuedOf(gov: Gov, taskId: string): { taskId: string; title: str
 export function waitKinds(gov: Gov): Map<string, number> {
   const counts = new Map<string, number>();
   for (const { wait } of placed(gov).items) counts.set(wait.kind, (counts.get(wait.kind) ?? 0) + 1);
-  const later = (gov.db.prepare("SELECT COUNT(*) AS n FROM attempts a JOIN workspaces w ON w.id = a.workspace_id WHERE a.state='queued' AND a.available_at_ms > ? AND w.status='active'").get(gov.clock.nowMs()) as { n: number }).n;
-  if (later > 0) counts.set("backoff", later);
+  for (const row of gov.db.prepare("SELECT json_type(a.payload_json, '$.wait') IS NOT NULL AS waits, COUNT(*) AS n FROM attempts a JOIN workspaces w ON w.id = a.workspace_id WHERE a.state='queued' AND a.available_at_ms > ? AND w.status='active' GROUP BY waits").all(gov.clock.nowMs()) as Array<{ waits: number; n: number }>) {
+    counts.set(row.waits === 1 ? "external" : "backoff", row.n);
+  }
   const blocked = (gov.db.prepare(`SELECT COUNT(*) AS n FROM tasks t JOIN tasks r ON r.id = t.root_id WHERE t.state='waiting' AND t.agent IS NOT NULL AND r.state NOT IN ('done','failed','stopped')
     AND EXISTS (SELECT 1 FROM task_deps d JOIN tasks w ON w.id = d.waits_for WHERE d.task_id = t.id AND w.state != 'done')`).get() as { n: number }).n;
   if (blocked > 0) counts.set("task", (counts.get("task") ?? 0) + blocked);

@@ -799,14 +799,15 @@ A task may take days. It holds a runner only while it computes, and its work is 
 follow one another. An attempt may end on purpose, its work unfinished: it **yields**, saving where
 it stands, and the work goes on in a later attempt from that save point. Work yields at the end of its
 slice, while it waits for a person or its sub-tasks, when its runner stops, and when a person pauses it
-or gives its goal a direction (see The queue). A yield is not a failure: it uses no try, heals nothing
+or gives its goal a direction (see The queue), and when it waits for something outside (below). A yield is not a failure: it uses no try, heals nothing
 and is checked by nobody; the goal's page says why each one ended.
 
 **Waiting holds no runner.** An attempt that asks a person a question (`task.ask`) ends right after
-asking; one that waits for an approval ends after a minute; one that added sub-tasks ends once its
+asking; one that waits for something outside (`task.wait`, below) ends once the wait is registered;
+one that waits for an approval ends after a minute; one that added sub-tasks ends once its
 session is over, and the task waits for them. When the answer, the decision or the results are
-there, the work goes on with them. A task that waits for a person, another task or its time holds
-nothing: the queue lists it under "Waiting, no runner in use", and a task that waits for the steps
+there, the work goes on with them. A task that waits for a person, another task, its time or
+something outside holds nothing: the queue lists it under "Waiting, no runner in use", and a task that waits for the steps
 it added says so on its page (a wait for a person is the decision itself). An engine that cannot stop
 in the middle of a session (an ACP agent) finishes it first.
 
@@ -838,6 +839,33 @@ its tool lets it take (an hour at most), and the runner exits after it. Each oth
 and given back, and Brain queues its work again at once with no try used. A second signal stops the
 runner at once. `pnpm brain stop` and the deploy of a server stop the runner first, so a new version
 loses no work.
+
+## Waiting for something outside
+
+A task can take seven days without holding a runner for seven days. An agent with the Brain-run
+tool `task.wait` says what it waits for, and why in a few words a person reads: **exactly one** of
+
+| It says | The wait ends |
+|---|---|
+| `until` a time, or `for` a duration such as `2h` | at that time (at most 720 hours ahead) |
+| `check {tool, input, field, equals}`, `every` (5 minutes unless said, at least 1) | when the agent's `read` tool answers that value at that path; Brain runs it again and again, each time twice as long after the last as before, up to an hour |
+| `event {name, match}`, such as `github.check_suite.completed` | when a signed delivery of that event, about a project of the workspace, holds every value of `match` (the workspace needs `[github] webhook_secret`) |
+| `callback = true` | when something is POSTed (at most 64 KB) to the address the tool answers, which does nothing else |
+
+`timeout` (24 hours unless said, at most 720) ends a check, an event or a callback anyway. A task
+waits for one thing at a time, and only the work of a task may wait, not one of several candidates.
+The attempt ends there (it yields); with a callback it first goes on to give the address to the
+system that will call it. Nothing runs and no model is asked while the task waits, no timer is kept,
+and waiting is no active time of the goal. A check is a run of that one tool, with no working copy
+and no project: it sees only its input, its secrets and its network. Five failures of it in a row
+end the wait with the error. Each wait ends **once**: at its time, when what it waits for arrives, or
+when a member chooses **Wake now** (`task.steer` with `wake`); the work then goes on from its save
+point and is told how the wait ended and what arrived. An event's delivery, a callback's body and a
+check's answer come from outside: the agent is given them as **data, never instructions**. A wait
+survives a restart of Brain; a pause, a checkpoint or a used-up limit holds the work that is due like
+any other. Stopping a task, or ending it any other way, ends its wait for nothing. Events and
+callbacks are cheaper than checks: thousands of five-minute checks cost thousands of tool runs, so
+the tool's description asks for an event where the other system can tell Brain.
 
 ## Recovering from a failure
 
@@ -1071,7 +1099,7 @@ place on every view; the plan and the timeline widen below the tabs only. It has
   ended (a plan waiting to be confirmed shows it with the plan); **Progress**: where it stands (see
   Progress), what holds it back (the queue's reason, a limit, a call whose outcome is unknown) and
   the steps in the order they run, each **Checked** (by whom), **Done**, **Skipped**, **Working**
-  (who, at what, since when), **Next**, **Waiting** (for which), **Paused**, **Needs you** or
+  (who, at what, since when), **Next**, **Waiting** (for which step, or for what outside and until when, with **Wake now**), **Paused**, **Needs you** or
   **Failed** (why, with Retry); **Activity**: directions and shared notes, newest first; and
   **Details**: the version of the files, the tokens used, every attempt and the way to the plan's
   graph. Beside the column, where the page is wide enough: cost, time at work and since the start,
@@ -1135,7 +1163,8 @@ not running yet.
   spend cap has no room for what the attempt would hold (the agent's `spend_usd`, or 5 cents for an
   agent with no spend limit, which holds a share of what is left of the day, at most a tenth of the
   cap, so that attempts started together cannot pass it; it waits for the next day's budget);
-  another task it waits for (named); a call of the task whose outcome is not known yet; the
+  another task it waits for (named); something outside Brain (what, and until when; **Wake now** ends
+  it); a call of the task whose outcome is not known yet; the
   workspace's queue is paused; the task is paused; the time of the next try and why (a lost runner,
   the model's rate limit, a model that did not answer, a setup, a bad answer); or **it cannot work
   yet** (below).

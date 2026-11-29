@@ -9,6 +9,7 @@ import { append } from "../events";
 import { dropLinks } from "../trust/artifacts";
 import { manifestOf } from "../workspace/store";
 import { writeProof } from "../trust/proof";
+import { cancelWaits } from "./wait";
 import type { Allowance } from "./budget";
 import type { Progress } from "./progress";
 import { type AgentCaps, renderGoal, type PlannedTask, type Scope, type StepSettings } from "./decide";
@@ -72,6 +73,11 @@ export interface AttemptPayload {
   readonly moved?: boolean;
   /** What the attempt left that its goal did not have before (`tasks/progress.ts`). */
   readonly progress?: Progress;
+  /**
+   * The wait this queued attempt carries (`tasks/wait.ts`): the work that goes on when it ends, or the check that is run again, with how
+   * often it ran, failed in a row, and the time to the run before.
+   */
+  readonly wait?: { readonly call: string; readonly runs?: number; readonly failures?: number; readonly delay?: number };
 }
 /**
  * Why an attempt waits to be tried again (`cause`), what was tried already, and for a lost runner the number of the save point at the last
@@ -80,7 +86,7 @@ export interface AttemptPayload {
 interface Recovering { readonly cause?: FailureCause; readonly badAnswers?: number; readonly compacted?: boolean; readonly compact?: boolean; readonly savepoint?: number; readonly losses?: number }
 /** What an attempt that does the same work again is given of the one before: what it is to do, and nothing its run left. */
 export function carried(payload: AttemptPayload): AttemptPayload {
-  const { stateCommits: _pushed, changed: _changed, offered: _offered, savepoint: _saved, run: _run, lost: _lost, allowance: _allowed, asked: _asked, yield: _yielded, turns: _turns, moved: _moved, progress: _found, recovery: _tried, limited: _limited, retried: _retried, ...rest } = payload;
+  const { stateCommits: _pushed, changed: _changed, offered: _offered, savepoint: _saved, run: _run, lost: _lost, allowance: _allowed, asked: _asked, yield: _yielded, turns: _turns, moved: _moved, progress: _found, recovery: _tried, limited: _limited, retried: _retried, wait: _waited, ...rest } = payload;
   return rest;
 }
 /** A save point as the Governor keeps it: its number within the attempt, when it was recorded and the last event before it. */
@@ -206,7 +212,10 @@ export function setState(gov: Gov, task: TaskRow, state: TaskState, change: { re
     state, need ? JSON.stringify(need) : null, change.result ?? null, change.result !== undefined ? 1 : 0, change.output === undefined || change.output === null ? null : JSON.stringify(change.output),
     change.round ?? task.round, change.goal ?? task.goal, now, TERMINAL.includes(state) ? now : null, task.id,
   );
-  if (TERMINAL.includes(state)) dropSessions(gov, task.id);
+  if (TERMINAL.includes(state)) {
+    dropSessions(gov, task.id);
+    cancelWaits(gov.db, task.id);
+  }
   // A goal that ends leaves its proof, written once the transaction that ends it has said all there is to say.
   if (TERMINAL.includes(state) && task.parent_id === null) beforeCommit(gov.db, `proof:${task.id}`, () => writeProof(gov, task.id));
   if (state !== task.state || (need !== null && JSON.stringify(need) !== task.needs_json)) {

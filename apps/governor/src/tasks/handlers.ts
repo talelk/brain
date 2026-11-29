@@ -19,11 +19,12 @@ import { closeAttempt, personCheck, reviveTask, settle, startPlan, stopTask } fr
 import { outcomeView, verificationsOf } from "./outcome";
 import { progressOf } from "./progress";
 import { direct, pauseWork } from "./steer";
+import { waitBlock, wakeTree } from "./wait";
 import { megabytes, storageHeld } from "./storage";
 import { taskProof } from "../trust/proof";
 import { isArchived, lostChanges } from "../trust/retention";
 import { UNKNOWN_CALL } from "./reconcile";
-import { ACTIVE_ATTEMPT, agentCapsOf, createFromPlay, doingOf, insertTask, IS_DIRECTION, json, needOf, scopeOf, setState, taskIn, taskOf, TERMINAL, writeOutcome, type AttemptRow, type TaskRow } from "./store";
+import { ACTIVE_ATTEMPT, agentCapsOf, attemptOf, createFromPlay, doingOf, insertTask, IS_DIRECTION, json, needOf, scopeOf, setState, taskIn, taskOf, TERMINAL, writeOutcome, type AttemptRow, type TaskRow } from "./store";
 import { schemaProblem } from "@brain/contracts/validate";
 
 /** The commands a person steers work with and the queries of the Work and goal screens (docs/architecture.md sections 4 and 10). */
@@ -325,13 +326,17 @@ export function registerTasks(governor: Governor): void {
   registry.command("task.steer", (ctx, input) => {
     const task = taskIn(ctx.db, input.workspaceId, input.taskId);
     const steers = input.priority !== undefined || input.paused !== undefined;
-    if ((steers || input.instruction !== undefined) && TERMINAL.includes(task.state)) throw new BrainError("CONFLICT", `This task is already ${task.state}`);
+    if ((steers || input.instruction !== undefined || input.wake !== undefined) && TERMINAL.includes(task.state)) throw new BrainError("CONFLICT", `This task is already ${task.state}`);
     if (input.instruction !== undefined && task.parent_id !== null) throw new BrainError("INVALID_INPUT", "A direction is given to a goal, not to a sub-task", [{ path: "instruction", message: "name the goal" }]);
     // Keeping its proof is said of a goal, ended or not.
     if (input.keep !== undefined) {
       if (task.parent_id !== null) throw new BrainError("INVALID_INPUT", "A proof is kept of a goal, not of a sub-task", [{ path: "keep", message: "name the goal" }]);
       if (input.keep && taskProof(ctx.gov, task)?.forgotten) throw new BrainError("CONFLICT", "The proof of this goal was forgotten already: the audit log keeps its digest");
       append(ctx.db, { type: "task.kept", workspaceId: task.workspace_id, subject: `task:${task.id}`, payload: { keep: input.keep, title: task.title }, actor: ctx.actor });
+    }
+    if (input.wake) {
+      if (wakeTree(ctx.gov, task.id, "person", ctx.actor) === 0) throw new BrainError("CONFLICT", "Nothing of this task waits for something outside Brain");
+      settle(ctx.gov, input.workspaceId);
     }
     if (input.instruction !== undefined) direct(ctx.gov, task, input.instruction, ctx.user?.name ?? "a person", ctx.actor);
     if (steers) {
@@ -401,6 +406,11 @@ export function registerTasks(governor: Governor): void {
     if (!row) throw new BrainError("NOT_FOUND", "Task not found");
     const inTree = `IN (${TREE} SELECT id FROM tree)`;
     const { models } = manifestOf(ctx.gov, row.snapshot_digest);
+    /** What a queued attempt waits for outside Brain; read only for the queued ones, which are few. */
+    const outsideOf = (attempt: { id: string; state: Attempt["state"] }): Pick<Attempt, "wait"> => {
+      const wait = attempt.state === "queued" ? waitBlock(db, attemptOf(db, attempt.id), ctx.now()) : null;
+      return wait ? { wait } : {};
+    };
     const attempts = (db.prepare(`SELECT a.*, json_type(a.payload_json, '$.verify') IS NOT NULL AS verifies, json_extract(a.payload_json, '$.savepoint.at') AS saved_at_ms, json_extract(a.payload_json, '$.yield.reason') AS yielded, r.name AS runner, u.model, u.input_tokens, u.output_tokens, u.cached_input_tokens, ${COST} AS micro_usd FROM attempts a LEFT JOIN runners r ON r.id = a.runner_id LEFT JOIN usage u ON u.attempt_id = a.id
       WHERE a.task_id ${inTree} ORDER BY a.rowid`).all(row.id) as Array<{ id: string; task_id: string; kind: Attempt["kind"]; agent: string; state: Attempt["state"]; round: number; runner: string | null; engine: string | null; model: string | null;
       result: string | null; failure_json: string | null; input_tokens: number | null; output_tokens: number | null; cached_input_tokens: number | null; micro_usd: number | null; created_at_ms: number; started_at_ms: number | null; finished_at_ms: number | null; saved_at_ms: number | null; yielded: Attempt["yield"]; verifies: number }>)
@@ -408,7 +418,7 @@ export function registerTasks(governor: Governor): void {
         priced: (a.micro_usd ?? 0) > 0 || (a.input_tokens ?? 0) + (a.output_tokens ?? 0) === 0 || models.some((model) => model.name === a.model && (model.input_usd_per_mtok ?? model.output_usd_per_mtok) !== undefined),
         id: a.id, taskId: a.task_id, kind: a.kind, agent: a.agent, state: a.state, round: a.round, runner: a.runner, engine: a.engine, model: a.model, result: a.result, failure: json<AttemptFailure>(a.failure_json),
         usage: { microUsd: a.micro_usd ?? 0, inputTokens: a.input_tokens ?? 0, outputTokens: a.output_tokens ?? 0, cachedInputTokens: a.cached_input_tokens ?? 0 }, createdAt: a.created_at_ms, startedAt: a.started_at_ms, finishedAt: a.finished_at_ms, savepointAt: a.saved_at_ms, yield: a.yielded, ...(a.verifies === 1 ? { verify: true as const } : {}),
-        ...(a.state === "running" ? { doing: doingOf(db, a.id) } : {}),
+        ...(a.state === "running" ? { doing: doingOf(db, a.id) } : {}), ...outsideOf(a),
       }));
     const checks = (db.prepare(`SELECT c.*, u.name FROM checks c LEFT JOIN "user" u ON u.id = c.by_id AND c.by_kind='person' WHERE c.task_id ${inTree} ORDER BY c.id`).all(row.id) as
       Array<{ id: number; task_id: string; round: number; by_kind: "agent" | "person"; by_id: string; name: string | null; pass: number; score: number | null; findings: string; created_at_ms: number }>)

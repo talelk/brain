@@ -6,10 +6,11 @@ import { tx } from "../db";
 import { SYSTEM } from "../events";
 import { settle } from "../tasks/orchestrator";
 import { createFromPlay } from "../tasks/store";
+import { wakeByEvent } from "../tasks/wait";
 import { readSecret } from "../trust/secrets";
 import { manifestOf } from "../workspace/store";
 
-/** GitHub webhooks (docs/architecture.md section 9): a signed delivery about a project's repository starts the Plays whose trigger names its event. */
+/** GitHub webhooks (docs/architecture.md section 9): a signed delivery about a project's repository wakes the work that waits for its event and starts the Plays whose trigger names it. */
 const MAX_DELIVERY_BYTES = 5 * 1024 * 1024;
 
 /** `owner/name` of a repository address, lower-case: what GitHub calls its full name. */
@@ -41,7 +42,9 @@ export function registerGithub({ gov, app }: Governor): void {
       const first = db.prepare("INSERT OR IGNORE INTO webhook_deliveries(workspace_id, delivery_id, event, payload_digest, received_at_ms) VALUES (?,?,?,?,?)")
         .run(workspace.id, deliveryId, action ? `${event}.${action}` : event, `sha256:${createHash("sha256").update(raw).digest("hex")}`, gov.clock.nowMs()).changes > 0;
       if (!first || typeof repository !== "string" || !manifest.projects.some((project) => repoPath(project.repo) === repository.toLowerCase())) return [];
-      const plays = db.prepare("SELECT play FROM triggers WHERE workspace_id=? AND kind='webhook' AND spec IN (?, ?) ORDER BY play").all(workspace.id, `github.${event}`, `github.${event}.${action ?? ""}`) as Array<{ play: string }>;
+      const names = [`github.${event}`, `github.${event}.${action ?? ""}`] as const;
+      wakeByEvent(gov, workspace.id, names, delivery);
+      const plays = db.prepare("SELECT play FROM triggers WHERE workspace_id=? AND kind='webhook' AND spec IN (?, ?) ORDER BY play").all(workspace.id, ...names) as Array<{ play: string }>;
       const ids = plays.map(({ play }) => createFromPlay(gov, SYSTEM, { workspaceId: workspace.id, snapshotDigest: workspace.digest, play, inputs: { delivery }, createdBy: `trigger:${play}` }).id);
       settle(gov, workspace.id);
       return ids;

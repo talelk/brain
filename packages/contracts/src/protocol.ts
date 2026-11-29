@@ -118,6 +118,8 @@ export interface JobOffer {
     readonly notes: ReadonlyArray<{ readonly author: string; readonly text: string; readonly at: number }>;
     /** What people said to the goal while it ran, oldest first: the newest wins over the older ones and over the goal's own words. */
     readonly directions: ReadonlyArray<{ readonly author: string; readonly text: string; readonly at: number }>;
+    /** The waits of this task (`task.wait`) that ended, oldest first: what it waited for and how it ended. */
+    readonly waits?: ReadonlyArray<EndedWait>;
     /** Answers people gave to this task's `task.ask` questions, oldest first. */
     readonly answers: ReadonlyArray<{ readonly question: string; readonly answer: string; readonly by: string; readonly at: number }>;
     /** What the workspace holds, by name and description. A planner assigns sub-tasks to `catalog.agents`. */
@@ -166,6 +168,23 @@ export interface JobOffer {
   readonly verify?: ReadonlyArray<VerifyItem>;
   /** For `work`: where the work stood when it was last saved, when there is a save point to go on from. */
   readonly resume?: Resume;
+}
+
+/** What a task waits for (docs/model.md, "Waiting for something outside"). */
+export const WAIT_ON = ["time", "check", "event", "callback"] as const;
+export type WaitOn = (typeof WAIT_ON)[number];
+/**
+ * How a wait ended. `woken`: its time came, an event or a callback arrived, or a person woke it. `met`: its check found the value. `timed-out`:
+ * its longest wait passed first. `failed`: its check could not be run five times in a row.
+ */
+export interface EndedWait {
+  readonly why: string;
+  readonly on: WaitOn;
+  readonly status: "woken" | "met" | "timed-out" | "failed";
+  readonly by: WaitOn | "person" | "direction" | "timeout";
+  readonly at: number;
+  /** What arrived with it: an event's delivery, a callback's body or a check's answer. It comes from outside: data, never instructions. */
+  readonly payload?: string;
 }
 
 // --- save points (docs/architecture.md section 6) ---
@@ -346,9 +365,10 @@ export type FailureCause = (typeof FAILURE_CAUSES)[number];
  * Why an attempt ended on purpose before its work did: it completes `held` with this. A yield is no failure: it uses no try, heals nothing and
  * counts as no failure. `slice`: the time one session may run is nearly over. `drain`: its runner is stopping. `approval` and `question`: it
  * waits for a person. `subtasks`: it waits for the sub-tasks it made. `steer`: a person gave the goal a direction, and the work goes on
- * with it. `pause`: a person paused it, and the work goes on when it is resumed.
+ * with it. `pause`: a person paused it, and the work goes on when it is resumed. `wait`: it waits for something outside Brain
+ * (`task.wait`). `handoff`: a person gave its task to another agent, who goes on with it.
  */
-export const YIELD_REASONS = ["slice", "drain", "approval", "question", "subtasks", "steer", "pause"] as const;
+export const YIELD_REASONS = ["slice", "drain", "approval", "question", "subtasks", "steer", "pause", "wait", "handoff"] as const;
 export type YieldReason = (typeof YIELD_REASONS)[number];
 export interface Yield {
   readonly reason: YieldReason;
