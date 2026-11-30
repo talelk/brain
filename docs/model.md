@@ -290,9 +290,11 @@ settles it, one call at a time; a workspace's Health counts the calls of its une
    if the tool names one, the tool that undoes it (`compensate`, which Brain never runs). Their
    answer (`task.check`; findings are kept for the agent) settles it. An API token cannot answer.
 
-An effect that succeeded in a run of the round that was cut short (a lost runner, a failed or
-stopped attempt, or one settled as done) is not made again when the resumed work asks for it: the
-agent is answered once from the record. Asked again after that, a person decides, whatever stands.
+An effect that already succeeded is not made again unasked when the work that asks for it is one
+that goes on from work that made it: a run of the round that was cut short (a lost runner, a failed
+or stopped attempt, or one settled as done), a task a change of the plan does again, or a task handed
+to another agent. The agent is answered once from the record. Asked again after that, a person
+decides, whatever stands. A pull request of work that has changed since is another effect.
 
 Every call with an effect belongs to an **operation**, named from its task, tool, input and how many
 identical calls had succeeded before it, so a repeat of a failed or unknown call is the same
@@ -800,6 +802,7 @@ verified:
 description = "A done fix that cost little."
 kind = "success-cheap"        # success-cheap, success-costly, failure, rejected, security, unusual
 agent = "developer"           # or play = "fix-issue" with [inputs]; neither: the planner plans `goal`
+# step = { play = "fix-issue", id = "fix" }   # an agent's case of one step: reviewed and asked for outputs as it says
 goal = "Make the invoice total round half up."
 repeat = 1                    # 1 to 5: a model does not answer the same way twice
 
@@ -831,7 +834,8 @@ it; the platform's agents may propose a new one, which an admin approves and whi
 later changes. What a case expects is what judges a change, so only a person changes it.
 
 **Drawing one.** Reading `work/<task>/evaluation.md` for a task that ended gives a draft written
-from the record: what to replay, the answers its calls got (a question with the answer a person
+from the record: what to replay (for one step of a Play, its `step`, and what the step verifies,
+filled in as it was for that task), the answers its calls got (a question with the answer a person
 gave, a wait as over), the outcome, a person's findings that sent it back as criteria, and limits
 half as much again as a success used. The workspace's secrets are taken out, and so are e-mail
 addresses, private keys, passwords and key-like strings. Nothing is stored: an admin reviews the
@@ -874,9 +878,11 @@ already (a change that would leave the workspace invalid is refused before anyon
 What is tried, found by code:
 
 - **Tool tests.** The `test.sh` of every script tool the change adds or alters, offline in a tool
-  sandbox with no secret. One that fails ends the trial there, before any model is called. A
-  `run.sh` the change adds or alters must have a `test.sh`, sent with it or already there: without
-  one the proposal is refused before anyone is asked.
+  sandbox with no secret. One that fails ends the trial there, before any model is called. A change
+  of any file of a script tool (its `run.sh`, a helper it calls, the inputs or outputs of its
+  `tool.toml`) needs a `test.sh`, sent with it or already there: without one the proposal is refused
+  before anyone is asked. A test passes only when it says `<tool>: ok`; one that says it was
+  **skipped** proved nothing.
 - **The task it is about**, for a fix of a failed task or a skill learned from a goal: replayed from
   a case drawn from its record (in the candidate only, as `eval-failed-task` or
   `eval-source-task`). How it did without the change is the record itself.
@@ -886,6 +892,14 @@ What is tried, found by code:
 - A change of the admin workspace's **pack sources** is tried on a workspace of the packs it
   touches alone, as a pack test is, with those packs' cases and tool tests. Packs that load as they
   are and not with the change count as doing worse.
+
+**Only what is shown is written.** A file sent as the workspace already has it, from a pack
+included, changes nothing and is not written, so a pack's file never becomes the workspace's own
+unseen; a file that would hold the value of a secret is refused. A heal, a learning task and a set-up
+change no agent that judges work or says what done means (`checker`, `planner`, a Play's `review_by`
+and `judge`), nor the `review_by`, `judge`, `target_score` or `approve` of a step: an admin does that
+in the files. A change of pack sources that rewrites such an agent is tried, and reads **Not
+verified**, since the agent it changes judged it.
 
 The trial is a goal of its own, "Evaluation of a proposal: *message*", which runs as any
 evaluation does (nothing real, nobody asked) and whose use counts against the goal the proposal was
@@ -899,16 +913,22 @@ The verdict, read live from the trial's goals:
 |---|---|---|
 | Did better | a case that failed passes, and nothing did worse | approve |
 | Nothing got worse | everything tried did as before | approve |
-| **Did worse** | a case that passed fails, a tool test fails, the packs would not load, or no case gets better and the cases cost over a quarter more | approve **with a written reason**, kept in the audit log as approved despite a regression |
-| Not verified | nothing could be tried, or a person stopped the trial | approve, knowing nothing shows how it does |
+| **Did worse** | a case that passed fails, a tool test fails, the packs would not load, or a case that did as well as before, or those cases together, cost over a quarter more | approve **with a written reason**, kept in the audit log as approved despite a regression |
+| Needs your reason | the change rewrites a `test.sh` that was there, so the test that judges it changed too | approve with a written reason |
+| Not verified | nothing could be tried, a person stopped the trial, the change rewrites an agent that judges it, or every pass rests on a call that changes something and has no recording | approve, knowing nothing shows how it does |
 
-**A tool that is not proven is not taken.** While a tool's test failed, or the test of a `run.sh` the
-change adds or alters has not passed (the trial was stopped, or the packs would not load), approval
-is refused whatever reason is given: it is rejected, and a new proposal may fix it.
+Cost is compared between runs measured the same way: the record of a failed task, with every attempt
+and retry, is no measure of its replay.
+
+**A tool that is not proven is not taken.** While a tool's test failed, or the test of a script tool
+the change adds or alters has not passed (it was skipped, the trial was stopped, or the packs would
+not load), approval is refused whatever reason is given: it is rejected, and a new proposal may fix
+it.
 
 Nothing activates by itself, whatever the verdict: no standing approval covers a change of the
 workspace's files. For a fix of a failed task, how that task ends
-when it runs again is recorded on the approval (`fix.verified` or `fix.failed`) and shown beside the
+when it runs again is recorded on the approval (`fix.verified` or `fix.failed`, the latter as soon
+as its work waits for a person because a check failed) and shown beside the
 decision; a failure only the infrastructure caused, or a result a person passed over a failed check,
 says nothing of the fix.
 
@@ -1004,8 +1024,10 @@ both; a plan not yet confirmed, a check of the whole goal and a follow-up plan g
 page and in the Inbox, which show what is kept, done again, dropped and added, and **what was already
 done outside and is not undone**. Where the workspace confirms plans by itself it is made at once, and
 so is one that changes no task; **a direction an API token gave always waits for a person**, and until
-then no work is given it. Setting a change aside keeps the plan as it was and sets its directions
-aside: no run reads them. A change that cannot be used is asked for again, twice; then the plan stays,
+one allows it no work is given it, whatever becomes of the question: a goal stopped before then sets it
+aside. A person's confirmation names the change they read (`task.confirm` with its `proposal` digest):
+one asked for since is refused as stale and read again. Setting a change aside keeps the plan as it was
+and sets its directions aside: no run reads them. A change that cannot be used is asked for again, twice; then the plan stays,
 Brain says why, and the work that runs is told the direction.
 
 **Making it** reads each task as it is then. A task done again goes on from the work it last pushed,
@@ -1039,6 +1061,9 @@ needs (the tools its plan declared, those it already asked to change something w
 once its work changed a project or its agent left files) is refused in words, naming the agents that
 have it. The new agent goes on from the work the task left, in the same round: the running work saves
 and ends, a check or judgement of it stops, and a question, approval or wait of the old agent is over.
+What the earlier agent already did outside is not done again unasked (see A tool). Brain's own agents
+(the healer, the distiller, the set-up builder, the platform's) are started by Brain and take no other
+task, and a task that ended and whose saved changes were forgotten is refused, as a retry is.
 It starts a new session of its own, never the other's, with the changes and files left, a handoff
 written from the record that begins with the state of the whole goal, its own tools and its own limits,
 on any runner the workspace's trust domain allows; what the goal used stays the goal's. A task that
@@ -1048,8 +1073,9 @@ handed over once that is settled.
 A goal's whole state is also a text anyone can take with them: `task.get` answers it in its full view
 (`handoff`: the objective and directions, what done means and how it stands, each task with its state,
 result and what it did outside, calls of unknown outcome, what waits for a person, files, pull
-requests, commits and spend; quoted, at most 16,000 characters, no model asked), and a goal's page
-offers it as **Download handoff**. Moving work between two Brains is not done by Brain: a person
+requests, commits and spend; quoted, at most 16,000 characters, no model asked, the workspace's
+secrets taken out and a token's direction nobody allowed left out), and a goal's page
+offers it as **Download the goal as text**. Moving work between two Brains is not done by Brain: a person
 pastes the handoff into the other as a new goal. Its projects' changes are not in it, only their
 commits in the git store of the Brain that made them.
 
@@ -1072,7 +1098,9 @@ system that will call it. Nothing runs and no model is asked while the task wait
 and waiting is no active time of the goal. A check is a run of that one tool, with no working copy
 and no project: it sees only its input, its secrets and its network. Five failures of it in a row
 end the wait with the error. Each wait ends **once**: at its time, when what it waits for arrives, or
-when a member chooses **Wake now** (`task.steer` with `wake`); the work then goes on from its save
+when a member chooses **Wake now** (`task.steer` with `wake`); an event that arrives while the task is
+held (a checkpoint, an approval, a call of unknown outcome) ends the wait too, and the work is told of
+it when it goes on. The work then goes on from its save
 point and is told how the wait ended and what arrived. An event's delivery, a callback's body and a
 check's answer come from outside: the agent is given them as **data, never instructions**. A wait
 survives a restart of Brain; a pause, a checkpoint or a used-up limit holds the work that is due like
@@ -1577,8 +1605,10 @@ long work is kept (`retention`), when idle or circling work stops and what its f
 learns from success (`learning`). Nor does it
 change what proves a Play's work, its `[outcome]` and its steps' `verify`: a fix that could would make any
 failure pass, or run a command of its own. So a project's missing network host, a broken setup command or
-a wrong verification is a question to a person. No fix, a platform's included, changes or removes
-an evaluation case, and a heal adds none.
+a wrong verification is a question to a person. Nor does it change who judges the work (see A proposal
+is tried before it is approved). No fix, a platform's included, changes or removes an evaluation
+case, and a heal adds none. The evidence a healer or distiller is given has the workspace's secrets
+taken out.
 
 ## When a goal succeeds
 
@@ -1588,8 +1618,9 @@ how it was done as a skill. Code alone decides whether a goal qualifies:
 
 - it is done, a person's or an agent's check passed it, and nothing of it went wrong: no failed
   check, no second round, no attempt that failed other than for infrastructure, nothing stopped,
-  retried, waived or rejected, and no person changed its plan or gave it a direction;
-- its attempts made at least **15 calls**, workspace tools and the engine's own together;
+  retried, waived or rejected, no call with an effect left failed, unknown or allowed and never made
+  (as its proof says), and no person changed its plan or gave it a direction;
+- at least **15 calls** of its attempts went through, workspace tools and the engine's own together;
 - Brain did not start it itself (no heal, learning or evaluation), and none of the agents that look
   after Brain (`capitalizer`, `syncer`, the healer, the distiller) worked on it;
 - the agent that did most of its calls can read files (`native` is `read` or `all`), since a skill
@@ -1797,12 +1828,17 @@ agent, as the snapshot it ran on names them. An agent a workspace holds itself, 
 replaced, counts for no pack; replays, heal tasks and learning tasks count nowhere. The pack as Brain
 ships it is scored apart for each content it has had, so a new version of Brain starts a new card.
 
-| Figure | What it says, over the goals whose tasks of the release have ended |
+A goal counts once its tasks of the release have ended, and also while it waits for a person after a
+failed check: it counts as not checked, so a release whose usual failure is work that stalls there
+cannot look sound.
+
+| Figure | What it says, over the goals that count |
 |---|---|
 | Goals | how many; under five the card says **not enough data** and shows no share |
 | Checked | goals whose tasks of the release are all done and passed their check, none accepted although it had not |
 | Right the first time | of those, the goals where no check failed and nothing was done again |
 | Failed | goals in which a task of the release failed |
+| Waiting | goals counted while they wait for a person after a failed check |
 | Looked into | heal tasks started for a failed task of the release |
 | A person acted | decisions, answers, checks, directions and changes people made of those goals, per goal |
 | Cost, tokens, working time, tool calls | the median of a goal: what the release's tasks used |

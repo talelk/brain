@@ -334,3 +334,26 @@ describe("a pack's test before its release", () => {
     expect(answers[2]?.error).toContain("evaluation case");
   });
 });
+
+describe("a case of one step of a Play", () => {
+  it("of a step keeps what the step verifies, filled in as it was, and is replayed under that step's reviewer and outputs", async () => {
+    await alpha.admin.command("file.write", { workspaceId: alpha.workspaceId, files: [{ path: "plays/weekly.toml", content: 'title = "Weekly"\n[inputs.what]\ntype = "string"\nrequired = true\n[[step]]\nid = "write"\nagent = "dev"\nreview_by = "other"\ngoal = "Write {{what}}."\noutputs = { total = { type = "number", required = true } }\nverify = [{ file = "{{what}}.md" }]\n' }] });
+    driver.script({ dev: () => "I saved nothing.", other: () => pass() });
+    const { taskId } = await create({ play: "weekly", inputs: { what: "report" } });
+    await driver.drain();
+    const failed = (await getTask(alpha.admin, alpha.workspaceId, taskId)).subtasks[0]!;
+    await alpha.admin.command("task.stop", { workspaceId: alpha.workspaceId, taskId });
+    const { content } = await read(`work/${failed.id}/evaluation.md`);
+    expect(content).toContain('file = "report.md"');
+    expect(content).toContain('step = { play = "weekly", id = "write" }');
+    await save("eval-weekly", content);
+    // The work answers what the step asks for and saves nothing: the case's own verification fails it, and the step's reviewer judged it first.
+    driver.script({ dev: () => ({ output: { total: 1 } }), other: () => pass() });
+    const { task, offers } = await evaluate({ cases: ["eval-weekly"] });
+    expect(offers.find((offer) => offer.kind === "work")?.task.outputSchema).toMatchObject({ properties: { total: { type: "number" } } });
+    expect(offers.find((offer) => offer.kind === "check")?.agent.name).toBe("other");
+    expect(task.report).toMatchObject({ state: "failed", cases: [{ goals: [{ why: { kind: "verification", text: "report.md" } }] }] });
+    driver.script({ dev: work, other: () => "Done." });
+    await alpha.admin.command("file.delete", { workspaceId: alpha.workspaceId, paths: ["memory/eval-weekly.md", "plays/weekly.toml"] });
+  });
+});

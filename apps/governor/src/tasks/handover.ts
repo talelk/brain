@@ -1,11 +1,12 @@
-import { BrainError, type Actor, type Task } from "@brain/contracts";
+import { BrainError, type Actor, type SnapshotManifest, type Task } from "@brain/contracts";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
-import { append } from "../events";
+import { BRAINS_OWN } from "../tools/repeats";
+import { lostChanges } from "../trust/retention";
 import { manifestOf } from "../workspace/store";
 import { fitting } from "./decide";
 import { closeAttempt, reviveTask } from "./orchestrator";
-import { openCalls } from "./reconcile";
+import { markCarried, openCalls } from "./reconcile";
 import { declaredNeeds, dropOpen } from "./replan";
 import { askToYield } from "./steer";
 import { ACTIVE_ATTEMPT, agentCapsOf, needOf, NOTE_FROM_BRAIN, setState, taskOf, TERMINAL, writeNote, type AttemptRow, type TaskRow } from "./store";
@@ -22,6 +23,9 @@ function handoverOpen(db: Db, task: TaskRow): boolean {
   return task.agent !== null && task.candidates_json === null && task.state !== "done" && db.prepare("SELECT 1 FROM tasks WHERE parent_id=? LIMIT 1").get(task.id) === undefined
     && db.prepare("SELECT 1 FROM attempts WHERE task_id=? LIMIT 1").get(task.id) !== undefined;
 }
+/** Whether trying a task that ended again would go on without changes retention forgot, as a retry refuses to. */
+const forgotten = (db: Db, task: TaskRow): boolean => (task.state === "failed" || task.state === "stopped") && lostChanges(db, task.root_id);
+const FORGOTTEN = "its saved changes to the projects were forgotten, as the workspace's retention says. Start it again as a new goal";
 
 /**
  * What a task needs of whoever does it: what its plan declared, the tools it already asked to change something with, and writing files when
@@ -36,10 +40,13 @@ function neededBy(gov: Gov, task: TaskRow): string[] {
   return [...new Set([...(declaredNeeds(db, task.root_id).get(task.title) ?? []), ...called, ...(wrote ? [WRITE_FILES] : [])])];
 }
 
+/** The agents that may be given work: Brain's own are started by Brain and take no other. */
+const takers = (manifest: SnapshotManifest, current: string | null): ReturnType<typeof agentCapsOf> => new Map([...agentCapsOf(manifest)].filter(([name]) => name === current || !BRAINS_OWN.includes(name)));
+
 /** The agents a task may be handed to, each with what it lacks of what the task needs; null for a task that cannot be handed over. */
 export function handoverOf(gov: Gov, task: TaskRow): Task["handover"] {
-  if (!handoverOpen(gov.db, task) || (task.parent_id !== null && TERMINAL.includes(taskOf(gov.db, task.root_id).state))) return null;
-  const agents = agentCapsOf(manifestOf(gov, task.snapshot_digest));
+  if (!handoverOpen(gov.db, task) || forgotten(gov.db, task) || (task.parent_id !== null && TERMINAL.includes(taskOf(gov.db, task.root_id).state))) return null;
+  const agents = takers(manifestOf(gov, task.snapshot_digest), task.agent);
   const needs = neededBy(gov, task);
   return { agents: [...agents.keys()].filter((name) => name !== task.agent).sort().map((name) => ({ name, lacks: [...fitting(agents, name, needs).lacking] })) };
 }
@@ -50,9 +57,11 @@ export function handOver(gov: Gov, task: TaskRow, agent: string, by: string, act
   const manifest = manifestOf(gov, task.snapshot_digest);
   if (!manifest.agents[agent]) throw new BrainError("INVALID_INPUT", `There is no agent ${agent}`, [{ path: "agent", message: "not an agent of the workspace as this task was created on it" }]);
   if (task.agent === agent) throw new BrainError("CONFLICT", `"${task.title}" is ${agent}'s already`);
+  if (BRAINS_OWN.includes(agent)) throw new BrainError("CONFLICT", `${agent} is one of Brain's own agents: it is started by Brain and takes no other work`);
+  if (forgotten(db, task)) throw new BrainError("CONFLICT", `"${task.title}" cannot be handed over: ${FORGOTTEN}`);
   if (!handoverOpen(db, task)) throw new BrainError("CONFLICT", `"${task.title}" cannot be handed over: only a task one agent does, started, not done and with no tasks under it`);
   if (task.parent_id !== null && TERMINAL.includes(taskOf(db, task.root_id).state)) throw new BrainError("CONFLICT", "The goal has ended: try it again first");
-  const { lacking, owners } = fitting(agentCapsOf(manifest), agent, neededBy(gov, task));
+  const { lacking, owners } = fitting(takers(manifest, task.agent), agent, neededBy(gov, task));
   if (lacking.length > 0) throw new BrainError("CONFLICT", `"${task.title}" cannot go to ${agent}: it lacks ${lacking.join(", ")}, which the task needs: ${owners}`);
   const from = task.agent as string;
   db.prepare("UPDATE tasks SET agent=?, updated_at_ms=?, version=version+1 WHERE id=?").run(agent, gov.clock.nowMs(), task.id);
@@ -62,7 +71,7 @@ export function handOver(gov: Gov, task: TaskRow, agent: string, by: string, act
   }
   askToYield(db, task.id, "handoff");
   dropOpen(gov, task.id, `The task was handed to ${agent}`);
-  append(db, { type: "task.handed_over", workspaceId: task.workspace_id, subject: `task:${task.id}`, payload: { from, to: agent, title: task.title }, actor });
+  markCarried(gov, task, "task.handed_over", { from, to: agent, title: task.title }, actor);
   writeNote(gov, task, NOTE_FROM_BRAIN, null, `${by} handed "${task.title}" from ${from} to ${agent}. ${agent} goes on from the work ${from} left.`);
   const now = taskOf(db, task.id);
   if (now.state === "failed" || now.state === "stopped") return reviveTask(gov, now, actor);

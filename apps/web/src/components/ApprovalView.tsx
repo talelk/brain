@@ -89,7 +89,7 @@ export function ApprovalView(props: { approval: Approval; workspaceId: string; c
       </Show>
       <Show when={approval().evaluation}>
         {(evaluation) => (
-          <Show when={approval().state === "pending"} fallback={<Disclosure id="proposal" summary={<span class="t-text font-medium">{t("proposal.was")} <ProposalWord verdict={evaluation().verdict} class="ms-1 t-text" /></span>}><ProposalEvidence evaluation={evaluation()} workspaceId={props.workspaceId} pending={false} titled /></Disclosure>}>
+          <Show when={approval().state === "pending"} fallback={<Disclosure id="proposal" summary={<span class="t-text font-medium">{t("proposal.was")} <ProposalWord evaluation={evaluation()} class="ms-1 t-text" /></span>}><ProposalEvidence evaluation={evaluation()} workspaceId={props.workspaceId} pending={false} titled /></Disclosure>}>
             <ProposalEvidence evaluation={evaluation()} workspaceId={props.workspaceId} pending />
           </Show>
         )}

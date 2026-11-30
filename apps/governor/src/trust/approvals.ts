@@ -138,7 +138,7 @@ export function authorizeCall(gov: Gov, attempt: AttemptRow, call: { callId: str
     const said = "An identical call was made and whether it happened is not known yet, so this one is not made. Do not repeat it or look for another way: Brain finds out before anything more of this task runs.";
     return answerFromRecord(gov, rowId, { refused: twin.id, error: said }, said);
   }
-  const done = doneBefore(db, attempt, row);
+  const done = doneBefore(db, attempt, row, { stateCommit: call.stateCommit, patchDigest: call.patchDigest });
   if (done) {
     const at = new Date(done.finished_at_ms ?? done.created_at_ms).toISOString();
     const note = `Already done at ${at} by an earlier run of this work, so nothing was run. This is its answer. Ask again only to do it a second time: a person is asked first.`;

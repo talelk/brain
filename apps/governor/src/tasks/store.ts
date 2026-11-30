@@ -195,7 +195,13 @@ export function settingsOf(task: TaskRow): StepSettings {
 export function stepOf(gov: Gov, task: TaskRow): StepSpec | undefined {
   if (task.step_id === null) return undefined;
   const root = task.id === task.root_id ? task : taskOf(gov.db, task.root_id);
-  return root.play === null ? undefined : manifestOf(gov, task.snapshot_digest).plays[root.play]?.step.find((step) => step.id === task.step_id);
+  if (root.play !== null) return manifestOf(gov, task.snapshot_digest).plays[root.play]?.step.find((step) => step.id === task.step_id);
+  // A replay of one step (evaluation/run.ts) is asked for that step's outputs; what proves it is what its case expects.
+  const of = isReplay(root) ? (json<{ replayedStep?: { play: string; id: string } }>(root.inputs_json))?.replayedStep : undefined;
+  const found = of?.id === task.step_id ? manifestOf(gov, task.snapshot_digest).plays[of.play]?.step.find((step) => step.id === of.id) : undefined;
+  if (!found) return undefined;
+  const { verify: _verify, when: _when, for_each: _each, goal: _goal, ...step } = found;
+  return step;
 }
 
 /** What the templates of a task's step can read: the inputs of its Play, the results of the Play's steps so far, and its own item. */
@@ -252,6 +258,8 @@ export function setState(gov: Gov, task: TaskRow, state: TaskState, change: { re
     cancelWaits(gov.db, task.id);
   }
   if ((state === "done" || state === "failed") && state !== task.state) noteFixOutcome(gov, task, state);
+  // Work a fix revived that needs a person because its check failed has not been helped by it either.
+  else if (need?.kind === "check" && gov.db.prepare("SELECT 1 FROM checks WHERE task_id=? AND pass=0 AND created_at_ms >= ? LIMIT 1").get(task.id, fixesOf(gov.db, task.id).at(-1)?.at ?? Number.MAX_SAFE_INTEGER)) noteFixOutcome(gov, task, "failed");
   // A goal that succeeds may be worth writing down (tasks/learn.ts): looked at once the transaction that ends it has said all there is to say.
   if (state === "done" && state !== task.state && task.parent_id === null) beforeCommit(gov.db, `learn:${task.id}`, () => learnFrom(gov, task.id));
   // A goal that ends leaves its proof, written once the transaction that ends it has said all there is to say.

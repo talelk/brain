@@ -7,10 +7,12 @@ import { healedBy } from "../tasks/heal";
 import { learnedBy, learnerOf } from "../tasks/learn";
 import { decidedOf, isSetUp, mayPropose } from "../tasks/setup";
 import { hasSecret } from "../trust/secrets";
+import { hiderOf } from "./hider";
+import { parse as parseToml } from "smol-toml";
 import { previewOf, type Preview } from "./preview";
 import { FIX_APPLIED, taskOf, type AttemptRow, type TaskRow } from "../tasks/store";
 import { append } from "../events";
-import { packProposal, workspaceProposal, type ProposalPlan } from "../evaluation/proposal";
+import { judgesChanged, packProposal, workspaceProposal, type ProposalPlan } from "../evaluation/proposal";
 import { linkArtifact, putArtifact } from "../trust/artifacts";
 import { classifyPath, readPack, releasedDirOf } from "../workspace/files";
 import { platformOf } from "../workspace/platform";
@@ -32,11 +34,21 @@ const MAX_PROPOSALS = 10;
 const WRITABLE = /^(?:brain\.toml|(?:agents|tools|plays|memory|docs)\/.+)$/u;
 /** What a task of the platform workspace that is not a heal task may change: the pack sources it keeps. */
 const PLATFORM_WRITABLE = /^packs\/[a-z][a-z0-9-]*\/.+$/u;
-/** The tool whose script a path is, where a workspace holds it or a pack's sources do (`packs/<pack>/<namespace>/tools/<name>/run.sh`). */
-function scriptOf(path: string): string | undefined {
+/** The tool a path is a file of, where a workspace holds it or a pack's sources do (`packs/<pack>/<namespace>/tools/<name>/<file>`). */
+function toolFileOf(path: string): { readonly tool: string; readonly dir: string; readonly file: string } | undefined {
   const parts = path.split("/");
-  const inside = parts[0] === "packs" ? (parts[2] === PACK_NAMESPACE ? parts.slice(3) : []) : parts;
-  return inside.length === 3 && inside[0] === "tools" && inside[2] === "run.sh" ? inside[1] : undefined;
+  const outer = parts[0] === "packs" ? (parts[2] === PACK_NAMESPACE ? 3 : parts.length) : 0;
+  const inside = parts.slice(outer);
+  return inside.length >= 3 && inside[0] === "tools" ? { tool: inside[1] as string, dir: parts.slice(0, outer + 2).join("/"), file: inside.slice(2).join("/") } : undefined;
+}
+/**
+ * What of a `tool.toml` a script is given and must answer: its inputs and outputs, without the words read about them. A tool's hosts,
+ * secrets and effect are in the preview an admin reads, and no test, offline and with no secret, could prove them.
+ */
+function contractOf(toml: string): JsonValue {
+  const without = (value: unknown): JsonValue => (Array.isArray(value) ? value.map(without) : value !== null && typeof value === "object"
+    ? Object.fromEntries(Object.entries(value).filter(([key]) => !["description", "title", "translations"].includes(key)).map(([key, one]) => [key, without(one)])) : ((value ?? null) as JsonValue));
+  try { const file = parseToml(toml); return without({ inputs: file["inputs"], outputs: file["outputs"] }); } catch { return toml; }
 }
 /** What a learning task may write, besides the list of skills of the agent it learned from: skills. */
 const SKILL_FILE = /^skills\/([^/]+)\/.+$/u;
@@ -118,6 +130,9 @@ function unifiedDiff(path: string, before: string | undefined, after: string): s
 
 /** What a Play says proves its work: a fix that could change it could make any failure pass, or run a command of its own. */
 const proofOf = (play: SnapshotManifest["plays"][string] | undefined): JsonValue => (play ? { outcome: play.outcome ?? null, verify: Object.fromEntries(play.step.filter((step) => step.verify?.length).map((step) => [step.id, step.verify])) } as unknown as JsonValue : { outcome: null, verify: {} });
+/** Who judges a Play's steps and how strictly: who reviews and picks, the score to reach, and the person's sign-off. */
+const judgingOf = (play: SnapshotManifest["plays"][string] | undefined): JsonValue => Object.fromEntries((play?.step ?? []).flatMap(({ id, review_by, judge, target_score, approve }) =>
+  (review_by === undefined && judge === undefined && target_score === undefined && !approve ? [] : [[id, { review_by: review_by ?? null, judge: judge ?? null, target_score: target_score ?? null, approve: approve === true }]])));
 
 /**
  * Checks a proposal before a person is asked: who may propose it, one proposal at a time, only files they may change, and the workspace stays
@@ -171,10 +186,12 @@ export async function planFix(gov: Gov, attempt: AttemptRow, task: TaskRow, rowI
   }
   const skills = [...new Set([...seen].flatMap((path) => SKILL_FILE.exec(path)?.[1] ?? []))];
   if (learning && skills.length === 0) throw new ToolRefusal("A learning task proposes a skill: write skills/<name>/SKILL.md");
-  const write = new Map(input.files.map((file) => [file.path, bytes(file.content)] as const));
-  for (const [path, content] of write) if (content.length > MAX_FILE_BYTES) throw new ToolRefusal(`${path} is too large`);
   const workspace = getWorkspace(db, task.workspace_id);
   const active = manifestOf(gov, workspace.snapshotDigest);
+  // A file sent as it is changes nothing and is not written: written, a pack's file would become the workspace's own, unseen by anyone.
+  const write = changedFiles(gov, workspace.slug, active, input);
+  for (const [path, content] of write) if (content.length > MAX_FILE_BYTES) throw new ToolRefusal(`${path} is too large`);
+  if (write.size === 0) throw new ToolRefusal("The files you sent are the files the workspace already has; there is nothing to fix");
   let checked;
   try {
     checked = await checkFolder(gov, workspace.slug, { write, remove: [] });
@@ -197,6 +214,14 @@ export async function planFix(gov: Gov, attempt: AttemptRow, task: TaskRow, rowI
   for (const name of verifying) {
     if (differs(manifest.tools[name], active.tools[name]) || [...write.keys()].some((path) => path.startsWith(`tools/${name}/`))) throw new ToolRefusal(`A fix does not change the tool ${name}: Plays ask it to verify their work, so an admin decides what it does`);
   }
+  // Nor does one that looks into a task, learns or sets the workspace up change who judges work, a trial of its own change included.
+  if (failed || learning || setup) {
+    const [judge] = judgesChanged(active, manifest);
+    if (judge !== undefined) throw new ToolRefusal(`A fix does not change the agent ${judge}, which judges work or says what done means: an admin decides what it does`);
+    for (const name of Object.keys(active.plays)) {
+      if (manifest.plays[name] && differs(judgingOf(manifest.plays[name]), judgingOf(active.plays[name]))) throw new ToolRefusal(`A fix does not change who judges the steps of the Play ${name}: their review_by, judge, target_score and approve are decided by an admin`);
+    }
+  }
   if (failed?.agent && !manifest.agents[failed.agent]) throw new ToolRefusal(`The change removes the agent ${failed.agent}, which the failed task needs`);
   if (learning && own !== undefined && seen.has(own)) onlyListsSkills(active, manifest, learning.agent, skills);
   // An evaluation case is what judges a change, a fix included: none is changed or removed by one, whether the workspace or a pack holds it.
@@ -210,30 +235,38 @@ export async function planFix(gov: Gov, attempt: AttemptRow, task: TaskRow, rowI
     if (added !== undefined) throw new ToolRefusal(`A fix does not add the evaluation case ${added}: an admin decides what a replay expects`);
   }
   const parts: string[] = [];
-  const altered: string[] = [];
-  /** The tools whose script the change adds or alters, each proved by its test before the change can be approved. */
-  const scripts: string[] = [];
+  const altered = [...write.keys()];
   const heldNow = (path: string): string | undefined => (checked.before.has(path) ? text(checked.before.get(path) as Uint8Array) : currentText(gov, workspace.slug, active, path));
+  const after = (path: string): string | undefined => (write.has(path) ? text(write.get(path) as Uint8Array) : heldNow(path));
+  const hidden = hiderOf(gov);
+  const secrets = (value: string): number => hidden(task.workspace_id, value).split("[secret]").length - 1;
+  /** The script tools whose files the change adds or alters, each proved by its test before the change can be approved. */
+  const mustProve = new Set<string>();
+  const retested = new Set<string>();
   for (const [path, content] of write) {
     const before = heldNow(path);
-    if (before === text(content)) continue;
     if (before !== undefined && isCaseFile(path, before)) throw new ToolRefusal(`A fix does not change the evaluation case ${path}: an admin decides what a replay expects`);
-    const tool = scriptOf(path);
-    if (tool !== undefined) {
-      const test = path.replace(/run\.sh$/u, "test.sh");
-      const proof = write.has(test) ? text(write.get(test) as Uint8Array) : heldNow(test);
-      if (proof === undefined || proof.trim() === "") throw new ToolRefusal(`${path} has no test: a new or changed run.sh is approved only once its test.sh passed. Send ${test} too, which runs the script with no network on inputs and answers you stub from the record, and prints "${tool}: ok"`);
-      scripts.push(tool);
+    if (secrets(text(content)) > secrets(before ?? "")) throw new ToolRefusal(`${path} would hold the value of a secret: name it as secret:<name> where a file may, and never write the value`);
+    const inTool = toolFileOf(path);
+    if (inTool && after(`${inTool.dir}/run.sh`) !== undefined) {
+      const test = `${inTool.dir}/test.sh`;
+      if (inTool.file === "test.sh") {
+        if ((before ?? "").trim() !== "") retested.add(inTool.tool);
+      } else if (inTool.file !== "tool.toml" || (before !== undefined && differs(contractOf(before), contractOf(text(content))))) {
+        const proof = after(test);
+        const script = `${inTool.dir}/run.sh`;
+        if (proof === undefined || proof.trim() === "") throw new ToolRefusal(`${write.has(script) ? script : path} has no test: a change of any file of a script tool is approved only once its test.sh passed. Send ${test} too, which runs the script with no network on inputs and answers you stub from the record, and prints "${inTool.tool}: ok"`);
+        mustProve.add(inTool.tool);
+      }
     }
     parts.push(unifiedDiff(path, before, text(content)));
-    altered.push(path);
   }
-  if (parts.length === 0) throw new ToolRefusal("The files you sent are the files the workspace already has; there is nothing to fix");
-  const proposal = failed ? await workspaceProposal(gov, workspace.id, { task: failed, kind: "failed", agent: failed.agent }, write, scripts)
+  const tools = { mustProve: [...mustProve].sort(), retested: [...retested].sort() };
+  const proposal = failed ? await workspaceProposal(gov, workspace.id, { task: failed, kind: "failed", agent: failed.agent }, write, tools)
     : learning ? await workspaceProposal(gov, workspace.id, { task: learning.source, kind: "succeeded", agent: learning.agent }, write)
-    : setup ? await workspaceProposal(gov, workspace.id, undefined, write, scripts)
-    : await packProposal(gov, task.workspace_id, write, scripts);
-  const unproved = proposal.spec.invalid === undefined && proposal.spec.unreadable === undefined ? scripts.find((tool) => !proposal.proofs.includes(tool)) : undefined;
+    : setup ? await workspaceProposal(gov, workspace.id, undefined, write, tools)
+    : await packProposal(gov, task.workspace_id, write, tools);
+  const unproved = proposal.spec.invalid === undefined && proposal.spec.unreadable === undefined ? [...tools.mustProve, ...tools.retested].find((tool) => !proposal.proofs.includes(tool)) : undefined;
   if (unproved !== undefined) throw new ToolRefusal(`The test of ${unproved} cannot be run: no agent runs where the tool is. A pack with tools requires a pack with an agent, such as "base"`);
   const patchDigest = putArtifact(gov, bytes(`${parts.join("\n")}\n`));
   linkArtifact(db, { digest: patchDigest, workspaceId: task.workspace_id, taskId: task.id, attemptId: attempt.id, name: "workspace-fix.patch", kind: "patch", mediaType: "text/x-diff" }, gov.clock.nowMs());
@@ -266,6 +299,11 @@ function onlyListsSkills(active: SnapshotManifest, after: SnapshotManifest, agen
 /** The refusal of a proposal whose workspace moved on after it was made. */
 export class WorkspaceChanged extends ToolRefusal {}
 
+/** The files of a proposal that differ from what the workspace has, its packs' included: what is shown, tried and written. */
+function changedFiles(gov: Gov, slug: string, manifest: SnapshotManifest, input: FixInput): Map<string, Uint8Array> {
+  return new Map(input.files.filter((file) => currentText(gov, slug, manifest, file.path) !== file.content).map((file) => [file.path, bytes(file.content)] as const));
+}
+
 /** The message of a proposal's commit, by which Brain finds it again. */
 const messageOf = (db: Gov["db"], task: TaskRow, input: FixInput): string => {
   const healed = healedBy(task);
@@ -286,7 +324,8 @@ export async function commitFix(gov: Gov, task: TaskRow, rawInput: JsonValue, ba
   const changed = new WorkspaceChanged("The workspace changed after this fix was proposed, so the approval no longer fits it. Propose the fix again from the new files");
   if (baseCommit !== commitOf(gov.db, workspace.id, workspace.snapshotDigest)) throw changed;
   return commitFolder(gov, workspace.slug, {
-    write: new Map(input.files.map((file) => [file.path, bytes(file.content)] as const)), remove: [], instanceAdmin: false,
+    // As planned: the commit the approval is bound to is the one these are compared with.
+    write: changedFiles(gov, workspace.slug, manifestOf(gov, workspace.snapshotDigest), input), remove: [], instanceAdmin: false,
     // Checked again when the folder's turn comes, so a change made between the check above and the commit is not overwritten.
     onlyAtCommit: { commit: baseCommit, refusal: changed },
     message: messageOf(gov.db, task, input),

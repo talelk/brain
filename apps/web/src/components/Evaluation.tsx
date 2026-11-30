@@ -18,12 +18,12 @@ import { done } from "./ui/toast";
  * Evaluations (docs/model.md, "Evaluation cases"): how a run of cases or a pack's test stands, said where its goal, a replay's goal, the
  * case and the pack are read.
  */
-export type RunState = "running" | "passed" | "failed" | "stopped";
+export type RunState = "running" | "passed" | "failed" | "stopped" | "skipped";
 /** `never`: nothing says how it goes now (never run, or changed since). */
 const LOOK: Record<RunState | "never", { icon: string; tone: string }> = {
   never: { icon: "lucide-circle-dashed", tone: "text-ink-2" },
   running: { icon: "lucide-circle-dot", tone: "text-accent-text" }, passed: { icon: "lucide-badge-check", tone: "text-ok" },
-  failed: { icon: "lucide-circle-x", tone: "text-bad" }, stopped: { icon: "lucide-circle-stop", tone: "text-ink-3" },
+  failed: { icon: "lucide-circle-x", tone: "text-bad" }, stopped: { icon: "lucide-circle-stop", tone: "text-ink-3" }, skipped: { icon: "lucide-circle-slash-2", tone: "text-ink-2" },
 };
 
 /** What a run, a case or a tool's test came to: an icon and a word. */
@@ -86,7 +86,7 @@ export function Proofs(props: { proofs: readonly ToolProof[] }): JSX.Element {
                 <code class="t-code code-ltr min-w-0 break-all text-ink" dir="ltr">{proof.tool}</code>
                 <Verdict state={proof.state} />
               </div>
-              <Show when={proof.state === "failed" && proof.tail}>
+              <Show when={(proof.state === "failed" || proof.state === "skipped") && proof.tail}>
                 {(tail) => <Disclosure open summary={<span class="t-meta font-medium">{t("verification.output")}</span>}><pre class="t-code code-ltr max-h-48 overflow-auto whitespace-pre-wrap rounded-control bg-wash px-3 py-2 text-ink" dir="ltr" tabindex="0">{tail()}</pre></Disclosure>}
               </Show>
             </li>

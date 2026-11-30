@@ -63,8 +63,8 @@ export interface CaseResult {
   readonly goals: ReadonlyArray<{ readonly taskId: string; readonly state: "running" | "passed" | "failed"; readonly why?: ReplayFailure }>;
 }
 
-/** What a tool's `test.sh` came to when a pack was tested. */
-export interface ToolProof { readonly tool: string; readonly state: "running" | "passed" | "failed"; readonly tail?: string }
+/** What a tool's `test.sh` came to when a pack was tested. `skipped`: it said it could not test the tool here, which proves nothing. */
+export interface ToolProof { readonly tool: string; readonly state: "running" | "passed" | "failed" | "skipped"; readonly tail?: string }
 
 /** One evaluation: of cases of a workspace, or of a pack as the admin workspace holds it. */
 export interface EvaluationReport {
@@ -89,8 +89,11 @@ export interface EvaluationReport {
  * written reason. `unverified`: nothing could be tried.
  */
 export type ProposalVerdict = "running" | "improved" | "unchanged" | "regressed" | "unverified";
-/** Why a proposal did worse: a case that passed fails, a tool's test fails, it costs a quarter more and nothing got better, or a pack would not load. */
-export type RegressionCause = "case" | "proof" | "cost" | "invalid";
+/**
+ * Why a proposal did worse, or is approved only with a reason: a case that passed fails, a tool's test fails, a case costs a quarter more,
+ * a pack would not load, or the change rewrites the test that judges it.
+ */
+export type RegressionCause = "case" | "proof" | "cost" | "invalid" | "test";
 
 /** What a case came to on one side. `recorded`: read from the record of earlier work, not run for this proposal. */
 export interface ProposalOutcome {
@@ -101,6 +104,8 @@ export interface ProposalOutcome {
   readonly microUsd: number;
   readonly recorded?: true;
   readonly why?: ReplayFailure;
+  /** Calls that change something which no recording answered: a pass with one says nothing of the change. */
+  readonly unmatched?: number;
 }
 
 /** One case tried both ways. `source`: the task the proposal is about, replayed from its record. A side not started yet is null. */
@@ -121,14 +126,19 @@ export interface ProposalEvaluation {
   readonly causes: readonly RegressionCause[];
   /** The tools whose `test.sh` did not pass, though the change needs it to: while there is one, the change cannot be approved. */
   readonly blocked?: readonly string[];
-  /** Why nothing, or not everything, could be tried: a person stopped it, or the packs could not be read (`detail`). */
-  readonly unverified?: "nothing" | "stopped" | "unreadable";
+  /**
+   * Why nothing, or not everything, could be tried: a person stopped it, the packs could not be read (`detail`), the change rewrites an
+   * agent that judges the trial, or the passes rest on calls no recording answered.
+   */
+  readonly unverified?: "nothing" | "stopped" | "unreadable" | "judge" | "unmatched";
+  /** The tools whose `test.sh` the change rewrites: the test that judges them changed too. */
+  readonly retested?: readonly string[];
   readonly detail?: string;
   /** What the cases tried both ways used, in money when both sides cost some, else in tokens. */
   readonly cost: { readonly unit: "usd" | "tokens"; readonly before: number; readonly after: number } | null;
 }
 
-/** The share of cost above which a proposal that gets no case better did worse. */
+/** The share of cost above which a case that did as well did worse. */
 export const REGRESSION_COST = 1.25;
 /** The most saved cases tried for a proposal, besides the task it is about. */
 export const PROPOSAL_CASES = 5;

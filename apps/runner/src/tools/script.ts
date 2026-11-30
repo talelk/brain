@@ -137,8 +137,11 @@ export interface ProofRun {
   readonly blob: (ref: BlobRef) => Promise<Uint8Array>; readonly unsandboxedForTests: boolean; readonly signal?: AbortSignal;
 }
 
-/** Runs a tool's `test.sh` in a tool sandbox with no network and no secret; `said` is the end of what it printed. */
-export async function runToolProof(run: ProofRun): Promise<{ pass: boolean; said: string }> {
+/**
+ * Runs a tool's `test.sh` in a tool sandbox with no network and no secret; `said` is the end of what it printed. It passes only when its
+ * last line says `<tool>: ok`; one that says it was skipped proved nothing.
+ */
+export async function runToolProof(run: ProofRun): Promise<{ pass: boolean; skipped?: true; said: string }> {
   if (!run.launcher && !run.unsandboxedForTests) return { pass: false, said: "this runner has no launcher, so it cannot run a tool's test in a sandbox" };
   try {
     const dir = await materializeTool(run.attemptDir, run.tool, run.blob);
@@ -147,8 +150,14 @@ export async function runToolProof(run: ProofRun): Promise<{ pass: boolean; said
       ? await run.launcher.runTool({ attemptId: run.attemptId, tool: run.tool.name, requestId: run.requestId, egressHosts: [], input: "", timeoutMs: PROOF_TIMEOUT_MS, secretEnv: {}, proof: true }, run.signal)
       : await runDirectlyForTests(dir, join(run.attemptDir, "work"), "", PROOF_TIMEOUT_MS, {}, run.signal, "test.sh");
     const last = result.stdout.trim().split("\n").at(-1) ?? "";
-    const pass = !result.timedOut && result.exitCode === 0 && /: (?:ok|skipped)/u.test(last);
-    return { pass, said: result.timedOut ? "the test ran longer than three minutes and was stopped" : pass ? last : [result.stderr.trim(), result.stdout.trim()].filter(Boolean).join("\n") || `the test ended with exit code ${result.exitCode}` };
+    const ended = !result.timedOut && result.exitCode === 0;
+    const pass = ended && last.startsWith(`${run.tool.name}: ok`);
+    const skipped = !pass && ended && last.startsWith(`${run.tool.name}: skipped`);
+    const printed = [result.stderr.trim(), result.stdout.trim()].filter(Boolean).join("\n");
+    return {
+      pass, ...(skipped ? { skipped: true as const } : {}),
+      said: result.timedOut ? "the test ran longer than three minutes and was stopped" : pass || skipped ? last : printed || `the test ended with exit code ${result.exitCode}`,
+    };
   } catch (error) {
     return { pass: false, said: error instanceof Error ? error.message.slice(0, 500) : "the test could not be run" };
   }

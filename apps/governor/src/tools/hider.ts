@@ -1,4 +1,4 @@
-import { scrubText, secretName } from "@brain/contracts";
+import { scrubText, secretName, type JsonValue } from "@brain/contracts";
 import type { Gov } from "../dispatch";
 import { readSecret } from "../trust/secrets";
 import { modelsOf } from "../workspace/platform";
@@ -21,4 +21,12 @@ export function hiderOf(gov: Gov): (workspaceId: string, text: string) => string
     known.set(workspaceId, values);
     return scrubText(text, values, "[secret]");
   };
+}
+
+/** The same on a value, keys and strings alike: for facts that are quoted and cut after, so that no part of a secret is left behind. */
+export function hiddenValue<T>(value: T, hide: (text: string) => string): T {
+  if (typeof value === "string") return hide(value) as T;
+  if (Array.isArray(value)) return value.map((item) => hiddenValue(item as JsonValue, hide)) as T;
+  if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([name, item]) => [hide(name), hiddenValue(item as JsonValue, hide)])) as T;
+  return value;
 }

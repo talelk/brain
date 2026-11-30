@@ -1,6 +1,6 @@
 import { For, Show, type JSX } from "solid-js";
 import { Button } from "@talelk/newui-atoms";
-import type { Replan, ReplanStep, Task } from "@brain/contracts";
+import type { OutsideEffect, Replan, ReplanStep, Task } from "@brain/contracts";
 import { command, useAction } from "../data/api";
 import { offline } from "../data/live";
 import { t, tn } from "../i18n";
@@ -34,14 +34,36 @@ function Group(props: { title: string; icon: string; count: number; children: JS
   );
 }
 
+/** One thing a step did outside Brain, said as a sentence: the tool it used and on what, or the pull request it opened. */
+function Outside(props: { step: string; effect: OutsideEffect }): JSX.Element {
+  const call = () => ("tool" in props.effect ? props.effect : undefined);
+  const pull = () => ("pull" in props.effect ? props.effect.pull : undefined);
+  const more = () => ("more" in props.effect ? props.effect.more : undefined);
+  return (
+    <li class="page-start t-meta text-ink-2 [overflow-wrap:anywhere]">
+      <bdi class="font-semibold text-ink">{props.step}</bdi>{" · "}
+      <Show when={call()}>
+        {(one) => (
+          <>
+            {t("replan.effect.used")} <code dir="ltr">{one().tool}</code> <q><bdi>{one().on}</bdi></q>
+            <Show when={one().times > 1}> ({tn("replan.effect.times", one().times)})</Show>
+            <Show when={one().unsure}> ({t("replan.effect.unsure")})</Show>
+          </>
+        )}
+      </Show>
+      <Show when={pull()}>{(url) => <>{t("replan.effect.pull")} <a class="link" href={url()} target="_blank" rel="noreferrer noopener" dir="ltr">{url()}</a></>}</Show>
+      <Show when={more()}>{(count) => tn("replan.effect.more", count())}</Show>
+    </li>
+  );
+}
+
 /** A task that is done again or dropped: why, and what changes of it. */
-function Changed(props: { step: ReplanStep; again: boolean }): JSX.Element {
+function Changed(props: { step: ReplanStep }): JSX.Element {
   const why = (): string => (props.step.why ? props.step.why : props.step.because ? t("replan.because", { title: props.step.because }) : "");
   return (
     <li class="rounded-card bg-paper px-3 py-2">
       <p class="page-start t-text font-semibold text-ink [overflow-wrap:anywhere]" dir="auto">{name(props.step)}</p>
       <Show when={why()}><p class="page-start t-text text-ink-2" dir="auto">{why()}</p></Show>
-      <Show when={props.again && !props.step.started}><p class="t-meta text-ink-3">{t("replan.notStarted")}</p></Show>
       <Show when={props.step.to}><p class="t-meta text-ink-3">{t("replan.to", { from: props.step.agent ?? "", to: props.step.to ?? "" })}</p></Show>
       <Show when={props.step.goal}>{(goal) => <Disclosure class="mt-1" summary={t("replan.newWords")}><GoalText text={goal()} /></Disclosure>}</Show>
     </li>
@@ -50,14 +72,18 @@ function Changed(props: { step: ReplanStep; again: boolean }): JSX.Element {
 
 export function ReplanDecision(props: { workspaceId: string; record: Task; replan: Replan }): JSX.Element {
   const decide = useAction(async (discard: boolean) => {
-    await command("task.confirm", { workspaceId: props.workspaceId, taskId: props.record.id, ...(discard ? { discard: true as const } : {}) });
+    const proposal = props.record.needs?.kind === "confirm-plan" ? props.record.needs.proposal : undefined;
+    await command("task.confirm", { workspaceId: props.workspaceId, taskId: props.record.id, ...(proposal ? { proposal } : {}), ...(discard ? { discard: true as const } : {}) });
     done(t(discard ? "toast.setAside" : "toast.changed"));
   });
   const replan = (): Replan => props.replan;
   /** A goal with no tasks has no plan: what is decided is only whether its work is given the direction. */
   const alone = (): boolean => props.record.subtasks.length === 0 && changesNothing(replan()) && replan().keep.length === 0;
   const directions = () => props.record.notes.filter((note) => replan().directions.includes(note.id));
-  const effects = (): string[] => [...replan().redo, ...replan().drop].flatMap((step) => step.effects.map((effect) => `${name(step)}: ${effect}`));
+  /** A step that never started has nothing to do again: only its words or its agent change. */
+  const again = (): ReplanStep[] => replan().redo.filter((step) => step.started);
+  const reworded = (): ReplanStep[] => replan().redo.filter((step) => !step.started);
+  const effects = (): Array<{ step: string; effect: OutsideEffect }> => [...replan().redo, ...replan().drop].flatMap((step) => step.effects.map((effect) => ({ step: name(step), effect })));
   const intro = (): string => t(alone() ? "replan.text.alone" : replan().reason === "stalled" ? "replan.text.stalled" : "replan.text.direction");
   const accept = (): string => t(alone() ? "replan.give" : replan().initial ? "replan.confirm.initial" : changesNothing(replan()) ? "replan.keepGoing" : "replan.confirm");
   return (
@@ -79,8 +105,9 @@ export function ReplanDecision(props: { workspaceId: string; record: Task; repla
       <Show when={replan().summary}><p class="page-start t-text text-ink" dir="auto">{said(replan().summary)}</p></Show>
       <Show when={!alone()}>
         <Show when={!changesNothing(replan())} fallback={<p class="t-text text-ink-2">{t("replan.none")}</p>}>
-          <Group title={t("replan.redo")} icon="lucide-rotate-ccw" count={replan().redo.length} testid="replan-redo"><ul class="flex flex-col gap-2"><For each={replan().redo}>{(step) => <Changed step={step} again />}</For></ul></Group>
-          <Group title={t("replan.drop")} icon="lucide-circle-slash-2" count={replan().drop.length} testid="replan-drop"><ul class="flex flex-col gap-2"><For each={replan().drop}>{(step) => <Changed step={step} again={false} />}</For></ul></Group>
+          <Group title={t("replan.redo")} icon="lucide-rotate-ccw" count={again().length} testid="replan-redo"><ul class="flex flex-col gap-2"><For each={again()}>{(step) => <Changed step={step} />}</For></ul></Group>
+          <Group title={t("replan.reword")} icon="lucide-pencil" count={reworded().length} testid="replan-reword"><ul class="flex flex-col gap-2"><For each={reworded()}>{(step) => <Changed step={step} />}</For></ul></Group>
+          <Group title={t("replan.drop")} icon="lucide-circle-slash-2" count={replan().drop.length} testid="replan-drop"><ul class="flex flex-col gap-2"><For each={replan().drop}>{(step) => <Changed step={step} />}</For></ul></Group>
           <Group title={t("replan.add")} icon="lucide-plus" count={replan().add.length} testid="replan-add">
             <ul class="flex flex-col gap-2">
               <For each={replan().add}>
@@ -103,7 +130,7 @@ export function ReplanDecision(props: { workspaceId: string; record: Task; repla
           <section aria-label={t("replan.effects")} class="rounded-card border border-rule-2 px-3 py-2" data-testid="replan-effects">
             <h3 class="flex items-center gap-2 t-text font-semibold text-ink"><Icon name="lucide-lock" class="size-4 shrink-0 text-ink-3" />{t("replan.effects")}</h3>
             <Show when={effects().length > 0} fallback={<p class="t-text text-ink-2">{t("replan.effects.none")}</p>}>
-              <ul class="mt-1 flex flex-col gap-0.5"><For each={effects()}>{(effect) => <li class="t-meta text-ink-2 [overflow-wrap:anywhere]"><bdi>{effect}</bdi></li>}</For></ul>
+              <ul class="mt-1 flex flex-col gap-1.5"><For each={effects()}>{(one) => <Outside step={one.step} effect={one.effect} />}</For></ul>
               <p class="mt-1 t-meta text-ink-3">{tn("replan.effects.note", effects().length)}</p>
             </Show>
           </section>

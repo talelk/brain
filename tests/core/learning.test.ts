@@ -2,7 +2,7 @@ import type { Approval, BrainToolResponse, JsonValue, Task, TaskSummary } from "
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { enrolRunner, type Driver, type Reply, type Turn } from "./driver";
 import { createHarness, type Client, type Harness } from "./harness";
-import { fail, getTask, makeWorkspace, pass, testClock } from "./work";
+import { BRAIN_TOOLS, fail, getTask, makeWorkspace, pass, testClock } from "./work";
 
 /**
  * Learning from success (docs/model.md, "When a goal succeeds"): which goals qualify is decided by code, one learning goal a day at most, it
@@ -98,6 +98,18 @@ describe("a goal that succeeds at the first try", () => {
       await member.command("task.steer", { workspaceId, taskId: goal.id, instruction: "Only the failures." });
       await driver.drain();
       for (const need of (await getTask(member, workspaceId, goal.id)).subtasks) if (need.needs?.kind === "confirm-plan") await member.command("task.confirm", { workspaceId, taskId: goal.id });
+      await driver.drain();
+    });
+    // Work whose calls failed, or that was to do something outside and did not, did not go right, whatever its check says.
+    await quiet("Failing", async (workspaceId, member) => {
+      driver.script({ dev: async (turn) => { for (let at = 0; at < 20; at += 1) { await turn.event({ kind: "native.call", callId: `n-${at}`, name: "bash", input: {} }); await turn.event({ kind: "native.result", callId: `n-${at}`, ok: false, output: "no" }); } return "Nothing worked."; } });
+      await start(member, workspaceId, "failing");
+      await driver.drain();
+    });
+    await quiet("Untold", async (workspaceId, member) => {
+      await harness.admin.command("file.write", { workspaceId, files: [{ path: "tools/message.send/tool.toml", content: BRAIN_TOOLS["message.send"]! }, { path: "agents/dev/agent.toml", content: devFile("").replace('tools = ["memory.search"]', 'tools = ["memory.search", "message.send"]') }] });
+      driver.script({ dev: async (turn) => { await turn.brain("message.send", { text: "Done." }); return busy(20)(turn); } });
+      await start(member, workspaceId, "untold");
       await driver.drain();
     });
     await quiet("Off", async (workspaceId, member) => { driver.script({ dev: busy(15) }); await start(member, workspaceId, "off"); await driver.drain(); }, '[learning]\nmode = "off"\n');

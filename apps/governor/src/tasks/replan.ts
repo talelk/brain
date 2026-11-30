@@ -1,14 +1,15 @@
-import type { Actor, JsonValue, Replan, ReplanOffer, ReplanOfferTask, ReplanStep, TaskNeed } from "@brain/contracts";
+import { domainDigest, type Actor, type JsonValue, type OutsideEffect, type Replan, type ReplanOffer, type ReplanOfferTask, type ReplanStep, type TaskNeed } from "@brain/contracts";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
+import { hiderOf } from "../tools/hider";
 import { expireApprovals } from "../trust/approvals";
 import { manifestOf } from "../workspace/store";
 import { capProblem } from "./budget";
 import { readReplan, resultObject, SKIPPED, type ReplanTask } from "./decide";
 import { closeAttempt, recordCheck } from "./orchestrator";
 import { startCountAgain } from "./progress";
-import { openCalls } from "./reconcile";
+import { markCarried, openCalls } from "./reconcile";
 import { askToYield, deliver, resumeOwnWork } from "./steer";
 import { ACTIVE_ATTEMPT, agentCapsOf, cancelWaits, carried, insertTask, needOf, NOTE_FROM_BRAIN, payloadOf, queueAttempt, setState, taskOf, writeNote, type AttemptRow, type TaskRow } from "./store";
 
@@ -48,10 +49,25 @@ export function replanHolds(db: Db, task: Pick<TaskRow, "id" | "root_id" | "roun
   return task.parent_id !== null && replanOpen(db, task.root_id) && !db.prepare("SELECT 1 FROM attempts WHERE task_id=? AND kind='work' AND round=? AND started_at_ms IS NOT NULL LIMIT 1").get(task.id, task.round);
 }
 
-/** The directions of a goal that an API token gave and no person has allowed yet: no work is given them, the planner is. */
+/**
+ * The directions of a goal that an API token gave and no person has allowed: no work is given them, the planner is. It is read from the
+ * record, so that dropping the question (a stop, a checkpoint, a retry) allows nothing.
+ */
 export function withheld(db: Db, rootId: string): ReadonlySet<number> {
-  const open = [proposalOf(taskOf(db, rootId)), ...replanAttempts(db, rootId).map((attempt) => payloadOf(attempt).replan)];
-  return new Set(open.flatMap((one) => (one?.byToken ? one.directions : [])));
+  const rows = db.prepare(`SELECT j.value AS id FROM events e, json_each(e.payload_json, '$.held') j WHERE e.subject = @subject AND e.type = 'task.instructed'
+    EXCEPT SELECT j.value FROM events e, json_each(e.payload_json, '$.directions') j WHERE e.subject = @subject AND e.type = 'task.allowed'`).all({ subject: `task:${rootId}` }) as Array<{ id: number }>;
+  return new Set(rows.map((row) => row.id));
+}
+
+/** The need of a goal that waits for a person to confirm a change, with what the decision is bound to. */
+export const replanNeed = (replan: Replan): Extract<TaskNeed, { kind: "confirm-plan" }> => ({ kind: "confirm-plan", replan, proposal: domainDigest("brain:replan:v1", replan as unknown as JsonValue) });
+
+/** Sets aside what an API token asked of a goal that ends before a person allowed it: it is never read by a later run. */
+export function setAsideHeld(gov: Gov, root: TaskRow, actor: Actor): void {
+  const held = [...withheld(gov.db, root.id)];
+  if (held.length === 0 || gov.db.prepare("SELECT 1 FROM events d, json_each(d.payload_json, '$.directions') j WHERE d.subject = ? AND d.type = 'task.discarded' AND j.value IN (SELECT value FROM json_each(?)) LIMIT 1").get(`task:${root.id}`, JSON.stringify(held))) return;
+  append(gov.db, { type: "task.discarded", workspaceId: root.workspace_id, subject: `task:${root.id}`, payload: { title: root.title, directions: held }, actor });
+  writeNote(gov, root, NOTE_FROM_BRAIN, null, "A direction an API token gave was set aside: the goal ended before a person allowed it.");
 }
 
 export interface Change { readonly reason: Replan["reason"]; readonly directions: readonly number[]; readonly byToken?: boolean; readonly summary?: string }
@@ -93,21 +109,35 @@ export function mayReplanStalled(gov: Gov, root: TaskRow): boolean {
 // --- what the planner is given ---
 
 const clip = (text: string, limit: number): string => (text.length > limit ? `${text.slice(0, limit)} [cut]` : text);
-/** The first words of a call's input: what it was made on. */
-function madeOn(input: string): string {
+/** The first words of a call's input: what it was made on, with the workspace's secrets taken out before it is cut. */
+function madeOn(input: string, hide: (text: string) => string): string {
   const value = JSON.parse(input) as JsonValue;
   const first = value !== null && typeof value === "object" && !Array.isArray(value) ? Object.values(value as Record<string, JsonValue>).find((one) => typeof one === "string") : value;
-  return typeof first === "string" ? clip(first.replace(/\s+/gu, " "), 80) : clip(input, 80);
+  return clip(typeof first === "string" ? hide(first).replace(/\s+/gu, " ") : hide(input), 80);
 }
+const OUTSIDE = "FROM tool_calls WHERE task_id=? AND effect != 'read' AND (outcome='succeeded' OR (outcome='failed' AND json_extract(output_json, '$.unknown')=1))";
 /** What a task did that changes something outside its sandbox, or may have: nothing undoes it. */
-export function effectsOf(db: Db, taskId: string): string[] {
-  const calls = (db.prepare("SELECT tool, input_json AS input, outcome FROM tool_calls WHERE task_id=? AND effect != 'read' AND (outcome='succeeded' OR (outcome='failed' AND json_extract(output_json, '$.unknown')=1)) ORDER BY rowid LIMIT ?")
-    .all(taskId, EFFECTS_SHOWN) as Array<{ tool: string; input: string; outcome: string }>).map((call) => `${call.tool} ${madeOn(call.input)}${call.outcome === "succeeded" ? "" : " (it may have happened)"}`);
-  const pulls = (db.prepare("SELECT url FROM pull_requests WHERE task_id=? ORDER BY id").all(taskId) as Array<{ url: string }>).map((pull) => pull.url);
+export function effectsOf(gov: Gov, task: Pick<TaskRow, "id" | "workspace_id">, hidden = hiderOf(gov)): OutsideEffect[] {
+  const { db } = gov;
+  const hide = (text: string): string => hidden(task.workspace_id, text);
+  const calls = db.prepare(`SELECT tool, input_json AS input, outcome ${OUTSIDE} ORDER BY rowid LIMIT ?`).all(task.id, EFFECTS_SHOWN) as Array<{ tool: string; input: string; outcome: string }>;
   // The same call made more than once is said once, with how often.
-  const times = new Map<string, number>();
-  for (const call of calls) times.set(call, (times.get(call) ?? 0) + 1);
-  return [...[...times].map(([call, n]) => (n > 1 ? `${call} ×${n}` : call)), ...pulls];
+  const same = new Map<string, Extract<OutsideEffect, { tool: string }>>();
+  for (const call of calls) {
+    const on = madeOn(call.input, hide);
+    const key = JSON.stringify([call.tool, on, call.outcome]);
+    same.set(key, { tool: call.tool, on, times: (same.get(key)?.times ?? 0) + 1, ...(call.outcome === "succeeded" ? {} : { unsure: true as const }) });
+  }
+  const { n } = calls.length < EFFECTS_SHOWN ? { n: calls.length } : db.prepare(`SELECT COUNT(*) AS n ${OUTSIDE}`).get(task.id) as { n: number };
+  const pulls = (db.prepare("SELECT url FROM pull_requests WHERE task_id=? ORDER BY id").all(task.id) as Array<{ url: string }>).map((pull) => ({ pull: pull.url }));
+  return [...same.values(), ...(n > calls.length ? [{ more: n - calls.length }] : []), ...pulls];
+}
+
+/** An effect in the record's words, as the planner, the shared notes and a handoff are told it. */
+export function effectSaid(effect: OutsideEffect): string {
+  if ("pull" in effect) return effect.pull;
+  if ("more" in effect) return `and ${effect.more} more calls that changed something outside`;
+  return `${effect.tool} ${effect.on}${effect.unsure ? " (it may have happened)" : ""}${effect.times > 1 ? ` ×${effect.times}` : ""}`;
 }
 
 const tasksUnder = (db: Db, rootId: string): TaskRow[] => db.prepare(`${TREE} SELECT t.* FROM tasks t JOIN tree ON tree.id = t.id WHERE t.id != ? ORDER BY t.rowid`).all(rootId, rootId) as TaskRow[];
@@ -143,10 +173,11 @@ function replanFacts(gov: Gov, root: TaskRow): ReplanTask[] {
 export function replanOffer(gov: Gov, root: TaskRow, attempt: AttemptRow): ReplanOffer {
   const { db } = gov;
   const asked = payloadOf(attempt).replan as NonNullable<ReturnType<typeof payloadOf>["replan"]>;
+  const hidden = hiderOf(gov);
   const tasks = tasksUnder(db, root.id).map((task): ReplanOfferTask => ({
     id: task.id, title: task.title, goal: clip(task.goal, SHOWN_GOAL), agent: task.agent, ...(task.parent_id === root.id || task.parent_id === null ? {} : { parent: task.parent_id }),
     after: waitsFor(db, task.id).filter((id) => id !== task.id), state: task.result === SKIPPED ? "skipped" : started(db, task) ? task.state : "not started",
-    ...(task.result !== null && task.result !== SKIPPED ? { result: clip(task.result, SHOWN_RESULT) } : {}), effects: effectsOf(db, task.id),
+    ...(task.result !== null && task.result !== SKIPPED ? { result: clip(task.result, SHOWN_RESULT) } : {}), effects: effectsOf(gov, task, hidden).map(effectSaid),
   }));
   return { reason: asked.reason, ...(asked.summary ? { summary: asked.summary } : {}), play: root.play !== null, tasks };
 }
@@ -156,9 +187,10 @@ export function replanOffer(gov: Gov, root: TaskRow, attempt: AttemptRow): Repla
 function proposalFrom(gov: Gov, root: TaskRow, answer: Exclude<ReturnType<typeof readReplan>, { problem: string }>, asked: NonNullable<ReturnType<typeof payloadOf>["replan"]>): Replan {
   const { db } = gov;
   const rows = new Map(tasksUnder(db, root.id).map((task) => [task.id, task]));
+  const hidden = hiderOf(gov);
   const step = (id: string, more: Partial<ReplanStep> = {}): ReplanStep => {
     const task = rows.get(id) as TaskRow;
-    return { id, title: task.title, stepId: task.step_id, agent: task.agent, started: started(db, task), ...more, effects: effectsOf(db, id) };
+    return { id, title: task.title, stepId: task.step_id, agent: task.agent, started: started(db, task), ...more, effects: effectsOf(gov, task, hidden) };
   };
   return {
     reason: asked.reason, summary: answer.summary, directions: asked.directions, ...(asked.byToken ? { byToken: true as const } : {}), ...(asked.initial ? { initial: true as const } : {}),
@@ -197,7 +229,7 @@ export function replanEnded(gov: Gov, root: TaskRow, attempt: AttemptRow): void 
   // A direction an API token gave is a person's to allow, whatever the workspace confirms by itself; so is a first plan nobody confirmed.
   const own = !proposal.byToken && (manifest.limits.confirm_plans === "auto" || (empty && !proposal.initial));
   if (own) return applyReplan(gov, root, proposal, planner);
-  setState(gov, root, "needs_you", { need: { kind: "confirm-plan", replan: proposal } }, planner);
+  setState(gov, root, "needs_you", { need: replanNeed(proposal) }, planner);
 }
 
 /**
@@ -212,7 +244,7 @@ function noChange(gov: Gov, root: TaskRow, asked: NonNullable<ReturnType<typeof 
     return void setState(gov, goal, "needs_you", { need });
   }
   if (asked.byToken) {
-    return void setState(gov, goal, "needs_you", { need: { kind: "confirm-plan", replan: { reason: asked.reason, summary: why, directions: asked.directions, byToken: true, ...(asked.initial ? { initial: true as const } : {}), keep: [], redo: [], drop: [], add: [], moved: [] } } });
+    return void setState(gov, goal, "needs_you", { need: replanNeed({ reason: asked.reason, summary: why, directions: asked.directions, byToken: true, ...(asked.initial ? { initial: true as const } : {}), keep: [], redo: [], drop: [], add: [], moved: [] }) });
   }
   if (asked.initial) return void setState(gov, goal, "needs_you", { need: { kind: "confirm-plan" } });
   deliver(gov, goal);
@@ -244,6 +276,8 @@ function redo(gov: Gov, task: TaskRow, why: string, actor: Actor): void {
   dropOpen(gov, task.id, "The plan changed and the task is done again");
   const worked = gov.db.prepare("SELECT 1 FROM attempts WHERE task_id=? AND started_at_ms IS NOT NULL LIMIT 1").get(task.id) !== undefined;
   if (worked) recordCheck(gov, task, { by: { kind: actor.kind === "person" ? "person" : "agent", id: actor.id }, attemptId: null, pass: false, score: null, findings: words }, actor);
+  // What it did outside before this is not done again unasked (tasks/reconcile.ts).
+  if (worked) markCarried(gov, task, "task.redone", { title: task.title, round: task.round + 1 }, actor);
   // The round a change starts costs none of the rounds its check may take.
   gov.db.prepare("UPDATE tasks SET result=NULL, output_json=NULL, max_rounds=max_rounds+? WHERE id=?").run(worked ? 1 : 0, task.id);
   setState(gov, taskOf(gov.db, task.id), "waiting", worked ? { round: task.round + 1 } : {}, actor);
@@ -335,11 +369,11 @@ function applyReplan(gov: Gov, root: TaskRow, proposal: Replan, actor: Actor): v
 function said(proposal: Replan): string {
   if (nothingChanges(proposal)) return `The plan stays as it is: ${proposal.summary || "the direction changes no task"}.`;
   const list = (title: string, lines: readonly string[]): string[] => (lines.length > 0 ? [`${title}: ${lines.join("; ")}.`] : []);
-  const effects = [...proposal.redo, ...proposal.drop].flatMap((step) => step.effects);
+  const effects = [...proposal.redo, ...proposal.drop].flatMap((step) => step.effects).map(effectSaid);
   return [
     `The plan was changed. ${proposal.summary}`.trim(),
     ...list("Kept", proposal.keep.map((step) => step.title)), ...list("Done again", proposal.redo.map((step) => step.title)), ...list("Dropped", proposal.drop.map((step) => step.title)), ...list("Added", proposal.add.map((task) => task.title)),
-    ...list("Done already and not undone", effects.slice(0, EFFECTS_SHOWN)),
+    ...list("Done already and not undone", [...effects.slice(0, EFFECTS_SHOWN), ...(effects.length > EFFECTS_SHOWN ? [`and ${effects.length - EFFECTS_SHOWN} more`] : [])]),
   ].join("\n");
 }
 
@@ -357,6 +391,8 @@ export function decideReplan(gov: Gov, root: TaskRow, proposal: Replan, discard:
     setState(gov, root, root.agent === null ? "running" : "waiting", {}, actor);
     return;
   }
+  // A person read it: what an API token asked is theirs now.
+  if (proposal.byToken) append(db, { type: "task.allowed", workspaceId: root.workspace_id, subject: `task:${root.id}`, payload: { title: root.title, directions: [...proposal.directions] }, actor });
   if (alone) return resumeOwnWork(gov, root, true, actor);
   applyReplan(gov, root, proposal, actor);
 }

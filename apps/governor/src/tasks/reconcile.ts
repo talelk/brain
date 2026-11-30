@@ -57,20 +57,46 @@ export function operationIdOf(db: Db, callId: string): string {
 }
 
 /**
- * The identical effect that already succeeded in a run of this round that was cut short, and was not yet answered from the record: a run
- * whose attempt was offered again, failed or was stopped, or a call that was unknown and found to have happened.
+ * Records that a task's work goes on after a change of the plan did it again, or with another agent: what it did outside until now is not
+ * done again unasked.
  */
-export function doneBefore(db: Db, attempt: AttemptRow, call: CallRow): CallRow | undefined {
-  const earlier = db.prepare(`SELECT c.*, a.state AS attempt_state, a.fence AS attempt_fence FROM tool_calls c JOIN attempts a ON a.id = c.attempt_id
-    WHERE c.task_id=? AND c.tool=? AND c.input_digest=? AND c.id != ? AND c.outcome='succeeded' AND c.effect != 'read' AND a.candidate IS ? AND a.round=? ORDER BY c.rowid`)
-    .all(call.task_id, call.tool, call.input_digest, call.id, attempt.candidate, attempt.round) as Array<CallRow & { attempt_state: string; attempt_fence: number }>;
+export function markCarried(gov: Gov, task: Pick<TaskRow, "id" | "workspace_id">, type: "task.redone" | "task.handed_over", payload: { readonly [key: string]: JsonValue }, actor: Actor): void {
+  const { calls } = gov.db.prepare("SELECT COALESCE(MAX(rowid), 0) AS calls FROM tool_calls WHERE task_id=?").get(task.id) as { calls: number };
+  append(gov.db, { type, workspaceId: task.workspace_id, subject: `task:${task.id}`, payload: { ...payload, calls }, actor });
+}
+
+/** What a call is made on besides its input: the work a pull request becomes, or the change it proposes. */
+export interface CallContent { readonly stateCommit?: string | undefined; readonly patchDigest?: Digest | undefined }
+
+/**
+ * The identical effect that already succeeded and was not yet answered from the record, made before: by a run of this round that was cut
+ * short (offered again, failed, stopped, or a call that was unknown and found to have happened), in a round a change of the plan has since
+ * done again, or by an agent the task was handed away from. A call on other work than it was made on (`content`) is not the same effect.
+ */
+export function doneBefore(db: Db, attempt: AttemptRow, call: CallRow, content: CallContent = {}): CallRow | undefined {
+  const earlier = db.prepare(`SELECT c.*, c.rowid AS at, a.state AS attempt_state, a.fence AS attempt_fence, a.round AS attempt_round, a.agent AS attempt_agent, p.subject_json AS subject
+    FROM tool_calls c JOIN attempts a ON a.id = c.attempt_id LEFT JOIN approvals p ON p.id = c.approval_id
+    WHERE c.task_id=? AND c.tool=? AND c.input_digest=? AND c.id != ? AND c.outcome='succeeded' AND c.effect != 'read' AND a.candidate IS ? ORDER BY c.rowid`)
+    .all(call.task_id, call.tool, call.input_digest, call.id, attempt.candidate) as Array<CallRow & { at: number; attempt_state: string; attempt_fence: number; attempt_round: number; attempt_agent: string; subject: string | null }>;
+  if (earlier.length === 0) return undefined;
+  const marks = db.prepare("SELECT type, json_extract(payload_json, '$.calls') AS calls, json_extract(payload_json, '$.round') AS round, json_extract(payload_json, '$.from') AS sender FROM events WHERE subject=? AND type IN ('task.redone','task.handed_over')")
+    .all(`task:${call.task_id}`) as Array<{ type: string; calls: number; round: number | null; sender: string | null }>;
+  const until = Math.max(0, ...marks.map((mark) => mark.calls));
+  const redone = Math.max(0, ...marks.map((mark) => mark.round ?? 0));
+  const left = new Set(marks.flatMap((mark) => mark.sender ?? []));
+  const sameWork = (subject: string | null): boolean => {
+    const made = subject === null ? {} : (JSON.parse(subject) as CallContent);
+    return (content.stateCommit === undefined || made.stateCommit === content.stateCommit) && (content.patchDigest === undefined || made.patchDigest === content.patchDigest);
+  };
   return earlier.find((one) => {
     const fence = fenceOf(one.id);
-    const cut = (fence !== undefined && fence < one.attempt_fence) || one.attempt_state === "failed" || one.attempt_state === "stopped" || outputOf(one)["reconciled"] !== undefined;
-    return cut && !db.prepare("SELECT 1 FROM tool_calls WHERE task_id=? AND json_extract(output_json, '$.replayed.callId')=?").get(call.task_id, one.id);
+    const cut = one.attempt_round === attempt.round && ((fence !== undefined && fence < one.attempt_fence) || one.attempt_state === "failed" || one.attempt_state === "stopped" || outputOf(one)["reconciled"] !== undefined);
+    // Work under way when it was done again or handed away may still make a call after the mark: its round or its agent says so.
+    const carried = (one.at <= until || one.attempt_round < redone || (left.has(one.attempt_agent) && one.attempt_agent !== attempt.agent)) && sameWork(one.subject);
+    return (cut || carried) && !db.prepare("SELECT 1 FROM tool_calls WHERE task_id=? AND json_extract(output_json, '$.replayed.callId')=?").get(call.task_id, one.id);
   });
 }
-/** Whether an identical call of this round was answered from the record: the next one is a second time, which a person decides. */
+/** Whether an identical call of this task was answered from the record: the next one is a second time, which a person decides. */
 export const replayedBefore = (db: Db, call: CallRow): boolean =>
   db.prepare("SELECT 1 FROM tool_calls WHERE task_id=? AND tool=? AND input_digest=? AND id != ? AND json_type(output_json, '$.replayed') IS NOT NULL").get(call.task_id, call.tool, call.input_digest, call.id) !== undefined;
 

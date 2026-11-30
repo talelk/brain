@@ -30,7 +30,7 @@ beforeAll(async () => {
     clock, storeUrl: `http://127.0.0.1:${store.port}`,
     fetch: (input, init) => { asked.push(`${init?.method ?? "GET"} ${String(input)}`); return blocked ? Promise.reject(new Error("the store is down")) : fetch(input, init); },
   });
-  ({ workspaceId } = await makeWorkspace(harness, "Keep", { agents: { dev: {} }, plays: { one: play } }));
+  ({ workspaceId } = await makeWorkspace(harness, "Keep", { agents: { dev: {}, other: {} }, plays: { one: play } }));
   member = await harness.member(workspaceId, "ann@example.com", "member");
   driver = await enrolRunner(harness, {
     checker: () => pass(),
@@ -170,6 +170,11 @@ describe("retention", () => {
     expect(said("retention.forgot", taskId)).toBe(1);
     await expect(member.command("task.retry", { workspaceId, taskId })).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("changes to the projects were forgotten") as string });
     expect((await task(taskId)).state).toBe("stopped");
+    // Handing a goal that is one agent's work to another would revive it the same way, so it is refused for the same reason.
+    db().prepare("UPDATE tasks SET parent_id=NULL WHERE parent_id=?").run(taskId);
+    db().prepare("UPDATE tasks SET agent='dev' WHERE id=?").run(taskId);
+    await expect(member.command("task.edit", { workspaceId, taskId, changes: [{ op: "change", id: taskId, agent: "other" }] })).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("changes to the projects were forgotten") as string });
+    expect((await task(taskId)).handover).toBeNull();
   });
 
   it("keeps every file a proof is about, those its document leaves out too, also after the goal ends again", async () => {

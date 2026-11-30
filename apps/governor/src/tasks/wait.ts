@@ -266,10 +266,13 @@ export function endedWaits(db: Db, taskId: string): EndedWait[] {
   });
 }
 
-/** Wakes the waits of a workspace that a GitHub delivery matches. Read along the attempts of the workspace that are not over. */
+/**
+ * Wakes the waits of a workspace that a GitHub delivery matches. Read along the workspace's tasks that are not over, not their attempts: a
+ * task held at a checkpoint, an approval or an unknown call has none queued, and its event must not be lost.
+ */
 export function wakeByEvent(gov: Gov, workspaceId: string, names: readonly string[], delivery: JsonValue): number {
-  const rows = gov.db.prepare(`SELECT DISTINCT c.id, c.attempt_id, c.task_id, c.output_json FROM attempts a INDEXED BY attempts_workspace_state JOIN tool_calls c ON c.task_id = a.task_id AND ${OPEN}
-    WHERE a.workspace_id = ? AND a.state IN ${ACTIVE_ATTEMPT}`).all(workspaceId) as WaitRow[];
+  const rows = gov.db.prepare(`SELECT c.id, c.attempt_id, c.task_id, c.output_json FROM tasks t INDEXED BY tasks_workspace_state JOIN tool_calls c ON c.task_id = t.id AND ${OPEN}
+    WHERE t.workspace_id = ? AND t.state IN ('waiting','ready','running','needs_you')`).all(workspaceId) as WaitRow[];
   let woken = 0;
   for (const wait of rows.map(waitOf)) {
     if (wait.event && names.includes(wait.event.name) && matches(delivery, wait.event.match) && wake(gov, wait, { status: "woken", by: "event", payload: JSON.stringify(delivery) }, SYSTEM)) woken += 1;

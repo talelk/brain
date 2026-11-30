@@ -2,7 +2,7 @@ import { For, Show, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
 import type { ProposalCase, ProposalEvaluation, ProposalOutcome, ProposalVerdict } from "@brain/contracts";
 import { useSession } from "../data/session";
-import { t } from "../i18n";
+import { t, tn } from "../i18n";
 import { count, money } from "../lib/format";
 import { said } from "../lib/said";
 import { Proofs, Verdict, whyWords } from "./Evaluation";
@@ -18,12 +18,15 @@ const LOOK: Record<ProposalVerdict, { icon: string; tone: string }> = {
   regressed: { icon: "lucide-trending-down", tone: "text-bad" }, unverified: { icon: "lucide-circle-dashed", tone: "text-ink-2" },
 };
 
-/** The verdict as an icon and a word, as a row of a list says it too. */
-export function ProposalWord(props: { verdict: ProposalVerdict; class?: string }): JSX.Element {
+/** The verdict as an icon and a word, as a row of a list says it too. A change that only rewrites its own test did nothing worse: it asks for a reason. */
+export function ProposalWord(props: { evaluation: ProposalEvaluation; class?: string }): JSX.Element {
+  const verdict = (): ProposalVerdict => props.evaluation.verdict;
+  const reason = (): boolean => verdict() === "regressed" && props.evaluation.causes.every((cause) => cause === "test");
+  const look = () => (reason() ? { icon: "lucide-circle-alert", tone: "text-needs-text" } : LOOK[verdict()]);
   return (
-    <span class={`inline-flex items-center gap-1.5 font-semibold ${LOOK[props.verdict].tone} ${props.class ?? "t-text"}`} data-proposal={props.verdict}>
-      <Icon name={LOOK[props.verdict].icon} class={`size-4 shrink-0 ${props.verdict === "running" ? "working" : ""}`} />
-      <span>{t(`proposal.verdict.${props.verdict}`)}</span>
+    <span class={`inline-flex items-center gap-1.5 font-semibold ${look().tone} ${props.class ?? "t-text"}`} data-proposal={verdict()}>
+      <Icon name={look().icon} class={`size-4 shrink-0 ${verdict() === "running" ? "working" : ""}`} />
+      <span>{t(reason() ? "proposal.verdict.reason" : `proposal.verdict.${verdict()}`)}</span>
     </span>
   );
 }
@@ -32,7 +35,7 @@ export function ProposalWord(props: { verdict: ProposalVerdict; class?: string }
 function explained(evaluation: ProposalEvaluation, pending: boolean): string[] {
   const { verdict, causes, unverified, cases, proofs } = evaluation;
   if (verdict === "running") return [t(pending ? "proposal.running" : "proposal.running.short")];
-  if (verdict === "regressed") return causes.map((cause) => t(`proposal.cause.${cause}`));
+  if (verdict === "regressed") return causes.map((cause) => (cause === "test" ? t("proposal.cause.test", { tools: (evaluation.retested ?? []).join(", ") }) : t(`proposal.cause.${cause}`)));
   if (verdict === "unverified") return [t(`proposal.unverified.${unverified ?? "nothing"}`)];
   if (verdict === "improved") return [t("proposal.improved")];
   if (cases.length === 0) return [t("proposal.unchanged.tools")];
@@ -43,7 +46,7 @@ function explained(evaluation: ProposalEvaluation, pending: boolean): string[] {
 function Side(props: { side: ProposalOutcome | null; running: boolean }): JSX.Element {
   const used = (side: ProposalOutcome): string => {
     const runs = Math.max(1, side.runs);
-    return [side.microUsd > 0 ? money(side.microUsd / runs) : t("eval.used.tokens", { n: count(Math.round(side.tokens / runs)) }), ...(side.recorded ? [t("proposal.recorded")] : [])].join(" · ");
+    return [side.microUsd > 0 ? money(side.microUsd / runs) : t("eval.used.tokens", { n: count(Math.round(side.tokens / runs)) }), ...(side.recorded ? [t("proposal.recorded")] : []), ...(side.unmatched ? [tn("proposal.unmatched", side.unmatched)] : [])].join(" · ");
   };
   return (
     <Show when={props.side} fallback={<span class="t-text text-ink-3">{t(props.running ? "proposal.waiting" : "proposal.notTried")}</span>}>
@@ -100,7 +103,7 @@ export function ProposalEvidence(props: { evaluation: ProposalEvaluation; worksp
         <Show when={!props.titled}>
           <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
             <p class="t-meta font-semibold text-ink-3">{t("proposal.title")}</p>
-            <ProposalWord verdict={props.evaluation.verdict} />
+            <ProposalWord evaluation={props.evaluation} />
           </div>
         </Show>
         <For each={explained(props.evaluation, props.pending)}>{(line) => <p class="t-text text-ink">{line}</p>}</For>

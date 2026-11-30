@@ -45,8 +45,8 @@ beforeAll(async () => {
   harness = await createHarness();
   driver = await enrolRunner(harness, { checker: () => pass(), dev: () => "Done.", reader: () => "Done.", second: () => "Done." });
   workspaceId = (await makeWorkspace(harness, "Handing over", {
-    agents: { dev: { tools: ["deploy.restart", "task.ask"] }, second: { tools: ["deploy.restart"] }, reader: {} }, tools: { "deploy.restart": restart }, plays: { one: play },
-    brain: '[approvals."deploy.restart"]\ntargets = ["web"]\nper_day = 100\nuntil = "2099-01-01"\n',
+    agents: { dev: { tools: ["deploy.restart", "task.ask"] }, second: { tools: ["deploy.restart"] }, reader: {}, distiller: { tools: ["deploy.restart"] } }, tools: { "deploy.restart": restart }, plays: { one: play },
+    brain: '[approvals."deploy.restart"]\ntargets = ["web", "c0", "c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8", "c9", "c10", "c11", "c12", "c13"]\nper_day = 1000\nuntil = "2099-01-01"\n',
   })).workspaceId;
   member = await harness.member(workspaceId, "kim@example.com", "member");
 });
@@ -95,6 +95,34 @@ describe("handing a task to another agent", () => {
     expect(step(done, "work").agent).toBe("second");
     expect(done.toolCalls.filter((call) => call.tool === "deploy.restart")).toHaveLength(1);
     expect(done.notes.map((note) => note.text)).toContain('kim handed "work" from dev to second. second goes on from the work dev left.');
+  });
+
+  it("does not let the new agent make again, unasked, what the earlier one did outside; Brain's own agents are never offered", async () => {
+    const { goalId, taskId } = await start();
+    const running = await claim();
+    expect((await goal(taskId)).handover?.agents.map((agent) => agent.name)).not.toContain("distiller");
+    await expect(hand(goalId, taskId, "distiller")).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("Brain's own agents") as string });
+    driver.script({ dev: async (turn) => { await turn.tool("deploy.restart", { container: "web" }, { restarted: true }); await save(turn); await hand(goalId, taskId, "second"); return { yield: { reason: "handoff" } }; } });
+    await driver.finish(running);
+    const answers: unknown[] = [];
+    driver.script({ second: async (turn) => { answers.push(await turn.tool("deploy.restart", { container: "web" }, { restarted: true }), await turn.tool("deploy.restart", { container: "web" }, { restarted: true })); return { yield: { reason: "approval" } }; } });
+    await driver.step();
+    // Answered from the record once, whatever stands; asked again, a person decides.
+    expect(answers).toMatchObject([{ state: "rejected" }, { state: "pending" }]);
+    expect((await goal(goalId)).toolCalls.filter((call) => call.outcome === "succeeded")).toHaveLength(1);
+    driver.script({ dev: () => "Done.", second: () => "Done." });
+    await stopOpen();
+  });
+
+  it("says how many more calls changed something outside than it lists, and quotes no secret of the workspace", async () => {
+    await harness.admin.command("secret.set", { workspaceId, name: "notes", value: "tok-9f8e7d6c5b4a" });
+    const { goalId } = await start();
+    driver.script({ dev: async (turn) => { for (let at = 0; at < 14; at += 1) await turn.tool("deploy.restart", { container: `c${at}` }, { token: "tok-9f8e7d6c5b4a" }); return "Done with tok-9f8e7d6c5b4a."; } });
+    await driver.drain();
+    const { handoff } = await goal(goalId);
+    expect(handoff).toContain("done outside, not to be done again: and 2 more calls that changed something outside");
+    expect(handoff).toContain("result: Done with [secret].");
+    expect(handoff).not.toContain("tok-9f8e");
   });
 
   it("ignores what the earlier agent's run came to, drops its question, and brings a failed task back", async () => {

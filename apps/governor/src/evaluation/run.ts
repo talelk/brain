@@ -1,6 +1,6 @@
 import {
   BrainError, deliverableName, domainDigest, isEmptyOutcome, keptAs, MAX_REPLAYS, outcomeOf, PLATFORM_PACK, REGRESSION_COST, REPLAY_LIVE_TOOLS,
-  type Actor, type CaseResult, type CommandInput, type Digest, type EvaluationFile, type EvaluationReport, type JsonValue, type ProposalCase, type ProposalEvaluation, type ProposalOutcome, type ProposalVerdict, type RegressionCause, type ReplayFailure, type ReplayMock, type SnapshotManifest, type TaskNeed, type ToolProof, type VerificationRow, type VerifyItem,
+  type Actor, type CaseResult, type CommandInput, type Digest, type Effect, type StepSpec, type EvaluationFile, type EvaluationReport, type JsonValue, type ProposalCase, type ProposalEvaluation, type ProposalOutcome, type ProposalVerdict, type RegressionCause, type ReplayFailure, type ReplayMock, type SnapshotManifest, type TaskNeed, type ToolProof, type VerificationRow, type VerifyItem,
 } from "@brain/contracts";
 import { parse as parseToml, stringify } from "smol-toml";
 import type { Gov } from "../dispatch";
@@ -167,18 +167,31 @@ function startReplay(gov: Gov, actor: Actor, run: TaskRow, { title, file }: Chos
     low(gov, createFromPlay(gov, actor, { ...common, play: file.play, inputs: file.inputs as Record<string, JsonValue>, outcome }), actor);
     return;
   }
-  const goal = insertTask(gov, actor, { ...common, parent: null, goal: file.goal as string, agent: null, state: "running" });
+  // Which step an agent's replay is of is kept on its goal, which is no goal of a Play: `stepOf` reads it.
+  const goal = insertTask(gov, actor, { ...common, parent: null, goal: file.goal as string, agent: null, state: "running", ...(file.step && replayedStep(manifestOf(gov, side.snapshot), file) ? { inputs: { replayedStep: file.step } } : {}) });
   low(gov, goal, actor);
   if (outcome) writeOutcome(gov, actor, goal, outcome);
   if (file.agent === undefined) return plan(goal);
   // One agent's work is a goal of one task, so that it is checked as a task and then as a goal.
-  insertTask(gov, actor, { workspaceId: run.workspace_id, parent: goal, snapshotDigest: side.snapshot, title, goal: file.goal as string, agent: file.agent, state: "waiting", createdBy });
+  const step = replayedStep(manifestOf(gov, side.snapshot), file);
+  insertTask(gov, actor, { workspaceId: run.workspace_id, parent: goal, snapshotDigest: side.snapshot, title, goal: file.goal as string, agent: file.agent, state: "waiting", createdBy, ...(step ? { step } : {}) });
 }
 
 /** The case a task of a replay runs, as its snapshot holds it. */
 function caseOf(gov: Gov, task: Pick<TaskRow, "created_by" | "snapshot_digest">): EvaluationFile | undefined {
   const name = replayOf(task)?.name;
   return name === undefined ? undefined : caseIn(gov, manifestOf(gov, task.snapshot_digest), name)?.file;
+}
+
+/**
+ * The step an agent's case was drawn from, as a snapshot holds it: who reviews it, in how many rounds, to what score, and the fields its
+ * answer is to have. What it verifies is the case's own `[expect]`.
+ */
+function replayedStep(manifest: SnapshotManifest, file: EvaluationFile): StepSpec | undefined {
+  const step = file.step && manifest.plays[file.step.play]?.step.find((one) => one.id === file.step!.id);
+  if (!step || (step.agent !== undefined && step.agent !== file.agent)) return undefined;
+  const { review_by: reviewer, target_score: score, max_rounds: rounds, outputs } = step;
+  return { id: step.id, agent: file.agent as string, ...(reviewer !== undefined && manifest.agents[reviewer] ? { review_by: reviewer } : {}), ...(score !== undefined ? { target_score: score } : {}), ...(rounds !== undefined ? { max_rounds: rounds } : {}), ...(outputs ? { outputs } : {}) } as StepSpec;
 }
 
 /** The recordings the attempts of a replay are answered from; undefined for any other task, whose calls are made. */
@@ -269,9 +282,10 @@ export function settleReplays(gov: Gov, workspaceId: string, stop: (gov: Gov, ta
     if (run.state !== "running" || db.prepare(`SELECT 1 FROM attempts WHERE task_id=? AND state IN ${ACTIVE_ATTEMPT} LIMIT 1`).get(run.id)) continue;
     const replays = replaysOf(gov, run.id);
     if (replays.some((goal) => !TERMINAL.includes(goal.state))) continue;
-    // A proposal is proved by code first: its cases, which cost model calls, are replayed only once every tool test passed.
+    // A proposal is proved by code first: its cases, which cost model calls, are replayed only once every tool test passed. A test that was
+    // skipped holds them back only where the change needs it to pass.
     const spec = specOf(run);
-    const proved = spec.proposal !== undefined && replays.length === 0 && proofsOf(gov, run).every((proof) => proof.state === "passed");
+    const proved = spec.proposal !== undefined && replays.length === 0 && proofsOf(gov, run).every((proof) => proof.state === "passed" || (proof.state === "skipped" && !spec.proposal?.mustProve?.includes(proof.tool)));
     if (!proved || startCases(gov, SYSTEM, run, plan) === 0) finish(gov, run);
     changed = true;
   }
@@ -301,13 +315,13 @@ function verificationFailure(gov: Gov, goal: TaskRow, file: EvaluationFile): Rep
   return missing.length > 0 ? { kind: "verification", text: missing.join(", ") } : undefined;
 }
 
-function scoreOf(gov: Gov, goal: TaskRow, file: EvaluationFile | undefined): { state: "running" | "passed" | "failed"; why?: ReplayFailure; tokens: number; microUsd: number; unmatched: number } {
+function scoreOf(gov: Gov, goal: TaskRow, file: EvaluationFile | undefined): { state: "running" | "passed" | "failed"; why?: ReplayFailure; tokens: number; microUsd: number; unmatched: number; effects: number } {
   const { db } = gov;
   const usage = db.prepare(`SELECT COALESCE(SUM(u.input_tokens + u.output_tokens), 0) AS tokens, COALESCE(SUM(${COST}), 0) AS micro FROM tasks t JOIN usage u ON u.task_id = t.id WHERE t.root_id=?`).get(goal.id) as { tokens: number; micro: number };
   const recorded = new Set((file?.recorded ?? []).map((one) => `${one.tool} ${domainDigest("brain:tool-input:v1", JSON.parse(one.input) as JsonValue)}`));
-  const unmatched = (db.prepare("SELECT c.tool, c.input_digest AS digest FROM tasks t JOIN tool_calls c ON c.task_id = t.id WHERE t.root_id=?").all(goal.id) as Array<{ tool: string; digest: string }>)
-    .filter((call) => !REPLAY_LIVE_TOOLS.includes(call.tool) && !recorded.has(`${call.tool} ${call.digest}`)).length;
-  const used = { tokens: usage.tokens, microUsd: usage.micro, unmatched };
+  const unanswered = (db.prepare("SELECT c.tool, c.effect, c.input_digest AS digest FROM tasks t JOIN tool_calls c ON c.task_id = t.id WHERE t.root_id=?").all(goal.id) as Array<{ tool: string; effect: Effect; digest: string }>)
+    .filter((call) => !REPLAY_LIVE_TOOLS.includes(call.tool) && !recorded.has(`${call.tool} ${call.digest}`));
+  const used = { tokens: usage.tokens, microUsd: usage.micro, unmatched: unanswered.length, effects: unanswered.filter((call) => call.effect !== "read").length };
   const failed = (why: ReplayFailure) => ({ state: "failed" as const, why, ...used });
   if (!TERMINAL.includes(goal.state)) return { state: "running", ...used };
   const gave = db.prepare("SELECT payload_json AS payload FROM events WHERE subject=? AND type='eval.gave_up' ORDER BY seq DESC LIMIT 1").get(`task:${goal.id}`) as { payload: string } | undefined;
@@ -333,7 +347,8 @@ function proofsOf(gov: Gov, run: TaskRow, leaveStopped = false): ToolProof[] {
     if (attempt.state === "queued" || attempt.state === "offered" || attempt.state === "running") return { tool, state: "running" };
     const row = json<{ verification?: VerificationRow[] }>(attempt.output_json)?.verification?.[0];
     const tail = row?.tail ?? (attempt.state === "succeeded" ? undefined : json<{ detail?: string }>(attempt.failure_json)?.detail);
-    return { tool, state: attempt.state === "succeeded" && row?.pass === true ? "passed" : "failed", ...(tail ? { tail } : {}) };
+    const state = attempt.state !== "succeeded" ? "failed" as const : row?.pass === true ? "passed" as const : row?.skipped === true ? "skipped" as const : "failed" as const;
+    return { tool, state, ...(tail ? { tail } : {}) };
   });
 }
 
@@ -368,12 +383,28 @@ function sideOf(gov: Gov, run: TaskRow, goals: readonly TaskRow[], file: Evaluat
   const passed = scored.filter((one) => one.state === "passed").length;
   const why = scored.find((one) => one.why)?.why;
   const state = scored.some((one) => one.state === "running") ? "running" : passed === scored.length ? "passed" : "failed";
-  return { state, runs: scored.length, passed, tokens: scored.reduce((sum, one) => sum + one.tokens, 0), microUsd: scored.reduce((sum, one) => sum + one.microUsd, 0), ...(why ? { why } : {}) };
+  const effects = scored.reduce((sum, one) => sum + one.effects, 0);
+  return { state, runs: scored.length, passed, tokens: scored.reduce((sum, one) => sum + one.tokens, 0), microUsd: scored.reduce((sum, one) => sum + one.microUsd, 0), ...(effects > 0 ? { unmatched: effects } : {}), ...(why ? { why } : {}) };
 }
+
+type Pair = ProposalCase & { readonly before: ProposalOutcome; readonly after: ProposalOutcome };
+/** What one run of a side used. */
+const perRun = (side: ProposalOutcome, key: "microUsd" | "tokens"): number => side[key] / Math.max(1, side.runs);
+const unitOf = (pairs: readonly Pair[]): "usd" | "tokens" => (pairs.length > 0 && pairs.every((one) => one.before.microUsd > 0 && one.after.microUsd > 0) ? "usd" : "tokens");
+/** What the pairs used on each side, a run of each. */
+function costOf(pairs: readonly Pair[]): ProposalEvaluation["cost"] {
+  if (pairs.length === 0) return null;
+  const unit = unitOf(pairs);
+  const sum = (side: "before" | "after"): number => Math.round(pairs.reduce((total, one) => total + perRun(one[side], unit === "usd" ? "microUsd" : "tokens"), 0));
+  return { unit, before: sum("before"), after: sum("after") };
+}
+const dearer = (cost: ProposalEvaluation["cost"]): boolean => cost !== null && cost.before > 0 && cost.after > cost.before * REGRESSION_COST;
 
 /**
  * How a proposal did on past work (docs/model.md, "A proposal is tried before it is approved"). It did worse when a case that passed fails,
- * a tool's test fails, the change would break the packs, or no case got better and the cases cost a quarter more.
+ * a tool's test fails, the change would break the packs or rewrites the test that judges it, or a case that did as well, or those cases
+ * together, cost a quarter more. A pass that rests on a call no recording answered says nothing, and the record of a failed task, with all
+ * its retries, is no measure of cost.
  */
 export function comparisonOf(gov: Gov, run: TaskRow): ProposalEvaluation {
   const spec = specOf(run);
@@ -387,24 +418,30 @@ export function comparisonOf(gov: Gov, run: TaskRow): ProposalEvaluation {
     after: sideOf(gov, run, replaysOf(gov, run.id, one.name), caseIn(gov, after, one.name)?.file),
   }));
   const proofs = proofsOf(gov, run, true);
-  const both = cases.flatMap((one) => (one.before && one.after && one.before.state !== "running" && one.after.state !== "running" ? [{ before: one.before, after: one.after }] : []));
-  const sum = (side: "before" | "after", key: "microUsd" | "tokens"): number => both.reduce((total, one) => total + one[side][key] / Math.max(1, one[side].runs), 0);
-  const unit = sum("before", "microUsd") > 0 && sum("after", "microUsd") > 0 ? "usd" as const : "tokens" as const;
-  const cost = both.length === 0 ? null : { unit, before: Math.round(sum("before", unit === "usd" ? "microUsd" : "tokens")), after: Math.round(sum("after", unit === "usd" ? "microUsd" : "tokens")) };
+  const tried = cases.filter((one): one is Pair => one.before !== null && one.after !== null && one.before.state !== "running" && one.after.state !== "running");
+  const both = tried.filter((one) => !(one.after.state === "passed" && (one.after.unmatched ?? 0) > 0));
+  // The record of a failed task is real work with every attempt and retry: no replay is measured against it. A success the proposal learns
+  // from ran once, at the first try.
+  const measured = both.filter((one) => !(one.source === "failed" && one.before.recorded));
+  // Work that failed before and passes now did more: its cost is no regression.
+  const alike = measured.filter((one) => one.before.state === one.after.state);
   const improved = both.some((one) => one.before.state === "failed" && one.after.state === "passed");
   const causes: RegressionCause[] = [];
   if (proposal.invalid !== undefined) causes.push("invalid");
   if (proofs.some((proof) => proof.state === "failed")) causes.push("proof");
   if (both.some((one) => one.before.state === "passed" && one.after.state === "failed")) causes.push("case");
-  if (!improved && cost && cost.before > 0 && cost.after > cost.before * REGRESSION_COST) causes.push("cost");
+  if (alike.some((one) => dearer(costOf([one]))) || dearer(costOf(alike))) causes.push("cost");
+  if ((proposal.retested?.length ?? 0) > 0) causes.push("test");
   const ended = TERMINAL.includes(run.state);
-  const unverified = run.state === "stopped" ? "stopped" as const : proposal.unreadable !== undefined ? "unreadable" as const : both.length === 0 && proofs.length === 0 ? "nothing" as const : undefined;
+  const unverified = run.state === "stopped" ? "stopped" as const : proposal.unreadable !== undefined ? "unreadable" as const
+    : proposal.judges ? "judge" as const : tried.length > both.length && !improved ? "unmatched" as const : both.length === 0 && proofs.every((proof) => proof.state !== "passed") && !proofs.some((proof) => proof.state === "failed") ? "nothing" as const : undefined;
   const verdict: ProposalVerdict = !ended ? "running" : causes.length > 0 ? "regressed" : unverified ? "unverified" : improved ? "improved" : "unchanged";
+  const cost = costOf(measured);
   const detail = proposal.invalid ?? proposal.unreadable;
   // A test that failed, or one a changed script needs that never passed (stopped, or never run): either keeps the change from being approved.
   const passed = new Set(proofsOf(gov, run).filter((proof) => proof.state === "passed").map((proof) => proof.tool));
   const blocked = ended ? [...new Set([...proofs.filter((proof) => proof.state === "failed").map((proof) => proof.tool), ...(proposal.mustProve ?? []).filter((tool) => !passed.has(tool))])] : [];
-  return { run: run.id, verdict, proofs, cases, causes: ended ? causes : [], ...(blocked.length > 0 ? { blocked } : {}), ...(ended && verdict === "unverified" && unverified ? { unverified } : {}), ...(detail !== undefined ? { detail } : {}), cost };
+  return { run: run.id, verdict, proofs, cases, causes: ended ? causes : [], ...(blocked.length > 0 ? { blocked } : {}), ...(ended && verdict === "unverified" && unverified ? { unverified } : {}), ...(detail !== undefined ? { detail } : {}), ...(proposal.retested ? { retested: proposal.retested } : {}), cost };
 }
 
 /** What the goal of a proposal's run ends with, in the record's words. */
@@ -436,7 +473,8 @@ function finish(gov: Gov, run: TaskRow): void {
     });
   }
   if (compared) return void setState(gov, run, compared.verdict === "regressed" ? "failed" : "done", { result: PROPOSAL_SAID[compared.verdict] });
-  const tools = report.proofs.length > 0 ? `Tool tests: ${report.proofs.filter((proof) => proof.state === "passed").length} of ${report.proofs.length} passed.` : "";
+  const skipped = report.proofs.filter((proof) => proof.state === "skipped").length;
+  const tools = report.proofs.length > 0 ? `Tool tests: ${report.proofs.filter((proof) => proof.state === "passed").length} of ${report.proofs.length} passed${skipped > 0 ? `, ${skipped} skipped` : ""}.` : "";
   const replayed = cases.length > 0 ? `Cases: ${report.cases.filter((one) => one.runs > 0 && one.passed === one.runs).length} of ${cases.length} passed.` : "";
   setState(gov, run, report.failed === 0 ? "done" : "failed", { result: [tools, replayed].filter(Boolean).join(" ") });
 }

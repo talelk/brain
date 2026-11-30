@@ -58,7 +58,7 @@ describe("a replay", () => {
 
 describe("a tool's test", () => {
   const HERE = (said: string, code = 0): string => `#!/usr/bin/env bash\ntest -f "$(dirname "$0")/run.sh" || exit 9\ncat >/dev/null\necho "\${BRAIN_SECRET_KEY:-no secret}"\necho '${said}'\nexit ${code}\n`;
-  it("runs test.sh, not run.sh, with no secret, and passes only when it ends well and says ok or skipped", async () => {
+  it("runs test.sh, not run.sh, with no secret, and passes only when it ends well and says ok, and one that says it was skipped proved nothing", async () => {
     const { gov, runner, stateDir } = await runnerWorld();
     gov.secrets["key"] = "very-secret-value";
     const tool = (name: string, test: string) => {
@@ -66,12 +66,12 @@ describe("a tool's test", () => {
       return { ...made, files: [...made.files, { path: "test.sh", ...gov.blob(test) }] };
     };
     const offer = gov.offer({
-      kind: "check", tools: [tool("good.one", HERE("good.one: ok")), tool("bad.exit", HERE("bad.exit: ok", 1)), tool("bad.word", HERE("done"))],
-      verify: ["good.one", "bad.exit", "bad.word"].map((name) => ({ kind: "proof" as const, name, tool: name })),
+      kind: "check", tools: [tool("good.one", HERE("good.one: ok")), tool("bad.exit", HERE("bad.exit: ok", 1)), tool("bad.word", HERE("done")), tool("none.run", HERE("none.run: skipped (jq missing)"))],
+      verify: ["good.one", "bad.exit", "bad.word", "none.run"].map((name) => ({ kind: "proof" as const, name, tool: name })),
     });
     await runner.runOnce();
     const rows = (gov.completions.get(offer.attemptId)!.output as unknown as { verification: VerificationRow[] }).verification;
-    expect(rows.map((row) => [row.kind, row.name, row.pass])).toEqual([["proof", "good.one", true], ["proof", "bad.exit", false], ["proof", "bad.word", false]]);
+    expect(rows.map((row) => [row.kind, row.name, row.pass, row.skipped === true])).toEqual([["proof", "good.one", true, false], ["proof", "bad.exit", false, false], ["proof", "bad.word", false, false], ["proof", "none.run", false, true]]);
     expect(rows[1]?.tail).toContain("no secret");
     expect(existsSync(join(stateDir, "good.one"))).toBe(false);
     expect(gov.secretRequests).toEqual([]);

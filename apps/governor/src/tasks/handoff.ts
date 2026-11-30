@@ -6,7 +6,8 @@ import { COST } from "../trust/usage";
 import { SKIPPED } from "./decide";
 import { acceptedOfGoal, outcomeView } from "./outcome";
 import { openCalls } from "./reconcile";
-import { effectsOf } from "./replan";
+import { effectSaid, effectsOf, withheld } from "./replan";
+import { hiddenValue, hiderOf } from "../tools/hider";
 
 /**
  * The handoff (docs/architecture.md section 6): what the record holds of a task's earlier work in this round, as one text an agent of any
@@ -168,11 +169,13 @@ export function readHandoff(gov: Gov, task: TaskRow, attempt: AttemptRow, from: 
     tokens += used ? used.inputTokens + used.outputTokens + used.cachedInputTokens : 0;
     microUsd += used?.microUsd ?? 0;
   }
-  return composeHandoff({
+  const hidden = hiderOf(gov);
+  // Secrets leave every fact before it is quoted and cut: a handoff is pasted elsewhere.
+  return composeHandoff(hiddenValue({
     goal: task.goal, outputs: Object.keys(stepOf(gov, task)?.outputs ?? {}), findings: findings.map((row) => row.findings).filter(Boolean),
     used: { runs: runs.length, tokens, microUsd }, calls, commands, files: [...files].map(([name, bytes]) => ({ name, bytes })),
     notes: db.prepare(`SELECT author, text FROM notes WHERE attempt_id IN (${marks}) ORDER BY id`).all(...ids) as Array<{ author: string; text: string }>, said,
-  });
+  } satisfies HandoffFacts, (text) => hidden(task.workspace_id, text)));
 }
 
 /** What the record holds of a goal and everything under it, read for `composeGoalHandoff`. */
@@ -188,15 +191,19 @@ export function readGoalHandoff(gov: Gov, root: TaskRow): string {
   }
   const used = db.prepare(`${tree} SELECT COUNT(a.id) AS runs, COALESCE(SUM(u.input_tokens + u.output_tokens + u.cached_input_tokens), 0) AS tokens, COALESCE(SUM(${COST}), 0) AS micro FROM attempts a JOIN tree ON tree.id = a.task_id LEFT JOIN usage u ON u.attempt_id = a.id`)
     .get(root.id) as { runs: number; tokens: number; micro: number };
-  return composeGoalHandoff({
+  const hidden = hiderOf(gov);
+  const held = withheld(db, root.id);
+  return composeGoalHandoff(hiddenValue({
     title: root.title, goal: root.goal, state: root.state,
-    directions: db.prepare(`SELECT n.author, n.text FROM notes n WHERE n.root_id=? AND ${IS_DIRECTION} AND NOT ${IS_DISCARDED} ORDER BY n.id`).all(root.id) as Array<{ author: string; text: string }>,
+    // What an API token asked and no person allowed is no direction yet: a handoff does not carry it.
+    directions: (db.prepare(`SELECT n.id, n.author, n.text FROM notes n WHERE n.root_id=? AND ${IS_DIRECTION} AND NOT ${IS_DISCARDED} ORDER BY n.id`).all(root.id) as Array<{ id: number; author: string; text: string }>)
+      .filter((note) => !held.has(note.id)).map(({ author, text }) => ({ author, text })),
     acceptance: view?.acceptance ?? [], constraints: view?.constraints ?? [], deliverables: (view?.deliverables ?? []).map((file) => ({ path: file.path, kept: file.file !== null })),
-    tasks: rows.filter((task) => task.id !== root.id || task.agent !== null).map((task) => ({ title: task.title, goal: task.goal, agent: task.agent, state: task.result === SKIPPED ? "skipped" : task.state, result: task.result === SKIPPED ? null : task.result, effects: effectsOf(db, task.id) })),
+    tasks: rows.filter((task) => task.id !== root.id || task.agent !== null).map((task) => ({ title: task.title, goal: task.goal, agent: task.agent, state: task.result === SKIPPED ? "skipped" : task.state, result: task.result === SKIPPED ? null : task.result, effects: effectsOf(gov, task, hidden).map(effectSaid) })),
     unknown: rows.flatMap((task) => openCalls(db, task.id).map((call) => ({ tool: call.tool, input: JSON.parse(call.input_json) as JsonValue }))),
     needs: rows.flatMap((task) => { const need = needOf(task); return need ? [{ title: task.title, need: need.kind }] : []; }),
     files: db.prepare("SELECT l.name, a.bytes FROM artifact_links l JOIN artifacts a ON a.digest = l.digest WHERE l.attempt_id IN (SELECT value FROM json_each(?)) AND l.kind='output' ORDER BY l.id").all(JSON.stringify(accepted)) as Array<{ name: string; bytes: number }>,
     pulls: (db.prepare(`${tree} SELECT p.url FROM pull_requests p JOIN tree ON tree.id = p.task_id ORDER BY p.id`).all(root.id) as Array<{ url: string }>).map((pull) => pull.url),
     commits, used: { runs: used.runs, tokens: used.tokens, microUsd: used.micro },
-  });
+  } satisfies GoalHandoffFacts, (text) => hidden(root.workspace_id, text)));
 }

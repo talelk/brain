@@ -101,7 +101,8 @@ describe("a scorecard", () => {
     driver.script({ checker: scripts["checker"]! });
     const waiting = step(await getTask(harness.admin, ids["alpha"]!, held!), "do");
     expect(waiting.state).toBe("needs_you");
-    expect((await scores())[0]!.goals).toBe(before.goals);
+    // While it waits it counts, as not checked: a release whose work stops at its check must not look as if it did none.
+    expect((await scores())[0]).toMatchObject({ goals: before.goals + 1, verified: before.verified, waiting: before.waiting + 1 });
     await harness.admin.command("task.check", { workspaceId: ids["alpha"]!, taskId: waiting.id, pass: true, findings: "Good enough for me." });
     await driver.drain();
     expect((await scores())[0]).toMatchObject({ goals: before.goals + 1, verified: before.verified + 1, firstPass: before.firstPass, interventions: before.interventions + 1 });

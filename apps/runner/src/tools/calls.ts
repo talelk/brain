@@ -182,13 +182,13 @@ export class ToolCalls {
     return { kind: "tool", name: item.name, pass, tail: `${pass || item.expect === undefined || result.outcome !== "succeeded" ? "" : `Expected ${item.expect}\n`}${said.slice(-VERIFY_TAIL_CHARS)}` };
   }
 
-  /** A script tool's own `test.sh`, offline and with no secret: it passes when it ends well and says `ok` or `skipped` (packs/README.md). */
+  /** A script tool's own `test.sh`, offline and with no secret: it passes when it ends well and says `ok`; one that says `skipped` proved nothing (packs/README.md). */
   async proof(item: Extract<VerifyItem, { kind: "proof" }>): Promise<VerificationRow> {
     const { offer, emit } = this.deps;
     const tool = offer.tools.find((candidate) => candidate.name === item.tool);
     emit({ kind: "status", phase: "engine", detail: `testing ${item.tool}` });
     const ran = tool ? await runToolProof({ attemptId: offer.attemptId, attemptDir: this.deps.attemptDir, tool, requestId: `${offer.attemptId}-f${offer.fence}-proof-${++this.sequence}`, launcher: this.deps.launcher, blob: (ref) => this.deps.client.blob(ref), unsandboxedForTests: this.deps.unsandboxedForTests, signal: this.deps.signal }) : { pass: false, said: "the offer does not carry the tool" };
-    return { kind: "proof", name: item.name, pass: ran.pass, ...(ran.said ? { tail: ran.said.slice(-VERIFY_TAIL_CHARS) } : {}) };
+    return { kind: "proof", name: item.name, pass: ran.pass, ...(ran.skipped ? { skipped: true as const } : {}), ...(ran.said ? { tail: ran.said.slice(-VERIFY_TAIL_CHARS) } : {}) };
   }
 
   /** Runs a script tool or a host command now. */

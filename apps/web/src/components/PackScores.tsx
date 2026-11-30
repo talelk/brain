@@ -53,6 +53,7 @@ export function PackScorecard(props: { pack: PackInfo }): JSX.Element {
         <div class="flex flex-col">
           <span class="t-text font-medium text-ink">{scoreName(score)}</span>
           <Show when={!score.enough}><span class="t-meta text-ink-3">{t("packs.score.few")}</span></Show>
+          <Show when={score.waiting > 0}><span class="t-meta text-needs-text" data-testid="score-waiting">{tn("packs.score.waiting.of", score.waiting)}</span></Show>
         </div>
       ),
     },
@@ -77,7 +78,7 @@ interface Line { readonly id: string; readonly label: string; readonly said: (sc
 export interface Side { readonly name: string; readonly score: PackScore | undefined; readonly of?: "copy" | "nothing" }
 
 /** The figures a rollout is decided on, shown where the whole comparison would push the choice out of sight. */
-const BRIEF: ReadonlySet<string> = new Set(["goals", "verified", "first", "cost", "test"]);
+const BRIEF: ReadonlySet<string> = new Set(["goals", "verified", "first", "waiting", "cost", "tokens", "test"]);
 
 /** Two versions of a pack side by side, the figures of their scorecards (the main ones with `brief`); a version nothing has run on says so. */
 export function ScoreCompare(props: { pack: PackInfo; from: Side; to: Side; brief?: boolean }): JSX.Element {
@@ -87,9 +88,10 @@ export function ScoreCompare(props: { pack: PackInfo; from: Side; to: Side; brie
     { id: "verified", label: t("packs.score.verified"), said: (score) => `${share(score.verified, score.goals)} (${count(score.verified)})` },
     { id: "first", label: t("packs.score.firstPass"), said: (score) => share(score.firstPass, score.goals) },
     { id: "failed", label: t("packs.score.failed"), said: (score) => share(score.failed, score.goals) },
+    { id: "waiting", label: t("packs.score.waiting"), always: true, said: (score) => count(score.waiting) },
     { id: "heals", label: t("packs.score.heals"), always: true, said: (score) => count(score.heals) },
     { id: "person", label: t("packs.score.interventions"), said: perGoal },
-    { id: "cost", label: t("packs.score.cost"), said: (score) => (score.microUsd > 0 ? money(score.microUsd) : "–") },
+    { id: "cost", label: t("packs.score.cost"), said: cost },
     { id: "tokens", label: t("packs.score.tokens"), said: (score) => count(score.tokens) },
     { id: "time", label: t("packs.score.time"), said: (score) => duration(score.activeMs) },
     { id: "calls", label: t("packs.score.calls"), said: (score) => count(score.calls) },

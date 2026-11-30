@@ -13,7 +13,7 @@ export interface TriedCase { readonly name: string; readonly title: string; read
  * What the run of a proposal tries it on: the snapshot without the change (`base`; none where there was nothing before it), the cases, and why
  * not all of it could be tried: the files would not load (`unreadable`), or the change itself breaks them (`invalid`).
  */
-export interface ProposalSpec { readonly base?: Digest; readonly tried: readonly TriedCase[]; readonly invalid?: string; readonly unreadable?: string; /** The tools whose `run.sh` the change adds or alters: it is approved only once each one's `test.sh` passed. */ readonly mustProve?: readonly string[] }
+export interface ProposalSpec { readonly base?: Digest; readonly tried: readonly TriedCase[]; readonly invalid?: string; readonly unreadable?: string; /** The script tools whose files the change adds or alters: it is approved only once each one's `test.sh` passed. */ readonly mustProve?: readonly string[]; /** The tools whose `test.sh` the change rewrites. */ readonly retested?: readonly string[]; /** The change rewrites an agent that judges the trial's work. */ readonly judges?: true }
 export interface RunSpec { readonly pack?: string; readonly contentDigest?: Digest; readonly cases: readonly string[]; readonly proposal?: ProposalSpec }
 export const specOf = (run: Pick<TaskRow, "inputs_json">): RunSpec => (JSON.parse(run.inputs_json ?? "{}") as { evaluation?: RunSpec }).evaluation ?? { cases: [] };
 

@@ -76,11 +76,13 @@ export function createReceiptCheck(): (event: AuditEvent, payload: JsonValue) =>
     if (shape) return `${at} is malformed: ${shape}`;
     const receipt = p.receipt as RunReceipt;
     if (event.subject !== `attempt:${receipt.attemptId}`) return `${at} names attempt ${receipt.attemptId}: a receipt was moved to another attempt`;
-    if (receipted.has(receipt.attemptId)) return `${at} appears twice in the log`;
+    // An attempt that is queued again (the `act` that polls a wait's check) completes once under each fence, never twice under one.
+    const run = `${receipt.attemptId}\n${receipt.fence}`;
+    if (receipted.has(run)) return `${at} appears twice in the log`;
     const key = keys.get(p.runnerId);
     if (!key) return `${at} is signed by runner ${p.runnerId}, which was not enrolled at that point of the log`;
     if (!receiptSignatureOk(receipt, p.signature, key)) return `${at} does not carry a valid signature from runner ${p.runnerId}: it was altered after signing`;
-    receipted.add(receipt.attemptId);
+    receipted.add(run);
     return undefined;
   };
 }

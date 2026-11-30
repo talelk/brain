@@ -1,8 +1,8 @@
-import { BrainError, conceptText, EVALUATION_TYPE, REPLAY_LIVE_TOOLS, type CaseKind, type JsonValue } from "@brain/contracts";
+import { BrainError, conceptText, EVALUATION_TYPE, REPLAY_LIVE_TOOLS, type CaseKind, type JsonValue, type VerifySpec } from "@brain/contracts";
 import type { Gov } from "../dispatch";
 import { outcomeOfGoal } from "../tasks/outcome";
-import { isReplay, json, payloadOf, stepOf, taskOf, TERMINAL, type AttemptRow, type TaskRow } from "../tasks/store";
-import { SKIPPED } from "../tasks/decide";
+import { isReplay, json, payloadOf, scopeOf, stepOf, taskOf, TERMINAL, type AttemptRow, type TaskRow } from "../tasks/store";
+import { fillInput, renderGoal, SKIPPED } from "../tasks/decide";
 import { COST } from "../trust/usage";
 import { hiderOf } from "../tools/hider";
 import { manifestOf } from "../workspace/store";
@@ -103,7 +103,13 @@ export function evaluationDraft(gov: Gov, workspaceId: string, taskId: string): 
     .map((row) => `This was sent back before and holds no more: ${row.findings}`);
   const acceptance = [...(task.parent_id === null ? (contract?.acceptance ?? []).map((criterion) => criterion.text) : []), ...rejected].map((line) => cut(clean(line).replace(/\s+/gu, " ").trim(), CRITERION)).slice(0, MOST_CRITERIA);
   const lines = (list: readonly string[]): string[] => list.map((line) => cut(clean(line), CRITERION));
-  const verify = agent === null ? [] : (stepOf(gov, task)?.verify ?? []).filter((entry) => !JSON.stringify(entry).includes("{{"));
+  // What a step verifies is filled in as it was for this task (tasks/verify.ts): a replay of it alone has none of the Play's values.
+  const scope = scopeOf(db, task);
+  const verify = agent === null ? [] : (stepOf(gov, task)?.verify ?? []).map((entry) => scrubPrivateValue({
+    ...entry, ...(entry.file === undefined ? {} : { file: renderGoal(entry.file, scope) }), ...(entry.with === undefined ? {} : { with: fillInput(entry.with, scope) }),
+  } as unknown as JsonValue, hidden) as unknown as VerifySpec);
+  // An agent's case names the step it was, so that its replay is reviewed and asked for outputs as that step is.
+  const step = agent !== null && root.play !== null && task.step_id !== null ? { play: root.play, id: task.step_id } : undefined;
   // A success may use half as much again; a case drawn from a failure says no limit.
   const done = task.state === "done";
   const maxTokens = done && spent.tokens > 0 ? Math.ceil((spent.tokens * 1.5) / 1000) * 1000 : 0;
@@ -116,6 +122,7 @@ export function evaluationDraft(gov: Gov, workspaceId: string, taskId: string): 
     `kind = ${quoted(kind)}`,
     ...(play !== null ? [`play = ${quoted(play)}`] : []),
     ...(agent !== null ? [`agent = ${quoted(agent)}`] : []),
+    ...(step ? [`step = ${value(step)}`] : []),
     ...(play === null ? [`goal = ${quoted(cut(clean(goal), MOST_GOAL))}`] : []),
     "repeat = 1",
     // Only what the Play declares: a webhook's delivery and the like are no input a person gives.

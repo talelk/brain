@@ -93,6 +93,17 @@ function openCalls(calls: readonly CallFacts[], allowed: ReadonlySet<string>): {
   };
 }
 
+const CALL_FACTS = "SELECT task_id, tool, effect, outcome, input_digest, approval_id, json_extract(output_json, '$.unknown') AS unknown, json_extract(output_json, '$.error') AS error, json_type(output_json, '$.replayed') IS NOT NULL AS replayed, json_type(output_json, '$.refused') IS NOT NULL AS refused FROM tool_calls";
+/** Whether a goal leaves a call with an effect open, by the rule its proof says it with: nothing is learned from such a goal. */
+export function leavesCallsOpen(db: Db, rootId: string): boolean {
+  const tree = "WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id = tree.id)";
+  const calls = (db.prepare(`${tree} ${CALL_FACTS} WHERE task_id IN (SELECT id FROM tree) AND effect != 'read' ORDER BY rowid`).all(rootId) as CallFacts[]).filter((call) => call.replayed !== 1);
+  if (calls.every((call) => call.outcome === "succeeded")) return false;
+  const allowed = db.prepare(`${tree} SELECT p.id FROM approvals p WHERE p.task_id IN (SELECT id FROM tree) AND p.state = 'approved'`).all(rootId) as Array<{ id: string }>;
+  const open = openCalls(calls, new Set(allowed.map((row) => row.id)));
+  return open.failed.length + open.unknown.length > 0;
+}
+
 /** What a goal that ended leaves open, the gravest first. */
 export function uncertaintyOf(facts: OpenFacts): Uncertainty[] {
   const open: Uncertainty[] = [
@@ -179,8 +190,7 @@ function proofOf(gov: Gov, root: TaskRow): { readonly record: ProofRecord; reado
     `SELECT p.*, u.name FROM approvals p LEFT JOIN "user" u ON u.id = p.decided_by WHERE p.task_id IN (${marks}) ORDER BY p.rowid`, ...ids);
   // Nothing a replay called was made: its answers came from the recordings of its case.
   const replay = replayOf(root)?.name !== undefined;
-  const calls = replay ? [] : all<CallFacts>(db,
-    `SELECT task_id, tool, effect, outcome, input_digest, approval_id, json_extract(output_json, '$.unknown') AS unknown, json_extract(output_json, '$.error') AS error, json_type(output_json, '$.replayed') IS NOT NULL AS replayed, json_type(output_json, '$.refused') IS NOT NULL AS refused FROM tool_calls WHERE task_id IN (${marks}) AND effect != 'read' ORDER BY rowid`, ...ids)
+  const calls = replay ? [] : all<CallFacts>(db, `${CALL_FACTS} WHERE task_id IN (${marks}) AND effect != 'read' ORDER BY rowid`, ...ids)
     .filter((call) => call.replayed !== 1);
   const effects = calls.map((call) => ({ task: title(call.task_id), tool: call.tool, effect: call.effect, outcome: outcomeOfCall(call) }));
   const open = openCalls(calls, new Set(approvals.filter((one) => one.state === "approved").map((one) => one.id)));

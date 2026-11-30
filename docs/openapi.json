@@ -2914,6 +2914,54 @@
           "text"
         ]
       },
+      "OutsideEffect": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "tool": {
+                "type": "string"
+              },
+              "on": {
+                "type": "string"
+              },
+              "times": {
+                "type": "number"
+              },
+              "unsure": {
+                "const": true
+              }
+            },
+            "required": [
+              "on",
+              "times",
+              "tool"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "pull": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "pull"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "more": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "more"
+            ]
+          }
+        ]
+      },
       "Overview": {
         "type": "object",
         "properties": {
@@ -3418,6 +3466,9 @@
                   },
                   "replan": {
                     "$ref": "#/components/schemas/Replan"
+                  },
+                  "proposal": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -4338,6 +4389,9 @@
           "failed": {
             "type": "number"
           },
+          "waiting": {
+            "type": "number"
+          },
           "heals": {
             "type": "number"
           },
@@ -4395,7 +4449,8 @@
           "microUsd",
           "release",
           "tokens",
-          "verified"
+          "verified",
+          "waiting"
         ]
       },
       "PreviewAgent": {
@@ -4811,10 +4866,18 @@
           "unverified": {
             "type": "string",
             "enum": [
+              "judge",
               "nothing",
               "stopped",
+              "unmatched",
               "unreadable"
             ]
+          },
+          "retested": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "detail": {
             "type": "string"
@@ -4887,6 +4950,9 @@
           },
           "why": {
             "$ref": "#/components/schemas/ReplayFailure"
+          },
+          "unmatched": {
+            "type": "number"
           }
         },
         "required": [
@@ -5395,7 +5461,8 @@
           "case",
           "cost",
           "invalid",
-          "proof"
+          "proof",
+          "test"
         ]
       },
       "Replan": {
@@ -5535,7 +5602,7 @@
           "effects": {
             "type": "array",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/OutsideEffect"
             }
           }
         },
@@ -5889,6 +5956,9 @@
                   },
                   "replan": {
                     "$ref": "#/components/schemas/Replan"
+                  },
+                  "proposal": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -6841,6 +6911,9 @@
                   },
                   "replan": {
                     "$ref": "#/components/schemas/Replan"
+                  },
+                  "proposal": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -7738,6 +7811,9 @@
               },
               "replan": {
                 "$ref": "#/components/schemas/Replan"
+              },
+              "proposal": {
+                "type": "string"
               }
             },
             "required": [
@@ -8271,6 +8347,9 @@
                   },
                   "replan": {
                     "$ref": "#/components/schemas/Replan"
+                  },
+                  "proposal": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -8714,7 +8793,8 @@
             "enum": [
               "failed",
               "passed",
-              "running"
+              "running",
+              "skipped"
             ]
           },
           "tail": {
@@ -8824,6 +8904,9 @@
           },
           "pass": {
             "type": "boolean"
+          },
+          "skipped": {
+            "const": true
           },
           "exit": {
             "type": "number"

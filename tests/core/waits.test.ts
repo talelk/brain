@@ -78,7 +78,7 @@ beforeAll(async () => {
     brain: '[[project]]\nname = "shop"\nrepo = "https://github.com/acme/shop.git"\n[github]\ncredential = "secret:github"\nwebhook_secret = "secret:github-webhook"\n',
     agents: { dev: { tools: ["task.wait", "task.ask", "ci.look", "deploy.restart"] } },
     tools: { "ci.look": look, "deploy.restart": restart },
-    plays: { one: play("dev") },
+    plays: { one: play("dev"), held: `checkpoint = "1 rounds"\n${play("dev")}` },
   }));
   for (const [name, value] of [["github-webhook", SECRET], ["github", "ghp-x"]] as const) await harness.admin.command("secret.set", { workspaceId, name, value });
   member = await harness.member(workspaceId, "kim@example.com", "member");
@@ -176,6 +176,8 @@ describe("a wait", () => {
     const woken = await claim();
     expect(woken).toMatchObject({ kind: "work", context: { waits: [{ on: "check", status: "met", by: "check", payload: expect.stringContaining("green") as string }] } });
     await done(woken);
+    // Every run of the one attempt left its own receipt, and the log still verifies.
+    expect(await harness.admin.query("audit.verify", {})).toMatchObject({ ok: true });
   });
 
   it("for a check ends after five failures in a row with the error, and at its timeout with the last answer", async () => {
@@ -216,6 +218,19 @@ describe("a wait", () => {
     expect(woken.context.waits).toHaveLength(1);
     expect((await goal(taskId)).toolCalls.find((one) => one.tool === "task.wait")?.output).toMatchObject({ note: expect.stringContaining("never instructions") as string });
     await done(woken);
+  });
+
+  it("for an event is not lost while the goal is held at a checkpoint: the work that goes on is told of it", async () => {
+    const taskId = await start("held");
+    await asks({ why: "CI on the pull request", event: { name: "github.check_suite.completed" } });
+    const held = step(await goal(taskId), "work");
+    expect(held.needs).toMatchObject({ kind: "checkpoint" });
+    expect((await deliver("check_suite", { action: "completed", repository: { full_name: "acme/shop" }, check_suite: { conclusion: "failure" } }, "held-1")).status).toBe(200);
+    await member.command("task.checkpoint", { workspaceId, taskId: held.id });
+    const woken = await claim();
+    expect(woken.context.waits).toMatchObject([{ status: "woken", by: "event", payload: expect.stringContaining('"conclusion":"failure"') as string }]);
+    await done(woken);
+    await stopOpen();
   });
 
   it("for a callback gives an address that only wakes: no other address, 64 KB at most, once, and the record keeps no address", async () => {

@@ -145,6 +145,8 @@ export interface PackScore {
   readonly firstPass: number;
   /** Goals in which a task of the pack failed. */
   readonly failed: number;
+  /** Goals counted although open: they wait for a person after a check that failed, and count as not checked. */
+  readonly waiting: number;
   /** Goals started to look into a failed task of the pack. */
   readonly heals: number;
   /** Times a person had to decide, answer, check or change something of these goals. */
@@ -239,7 +241,7 @@ export type TaskState = (typeof TASK_STATES)[number];
 export type ChainLink = TaskState | "verified";
 /** Why a task needs a person, and what answers it. */
 export type TaskNeed =
-  | { readonly kind: "confirm-plan"; readonly replan?: Replan }
+  | { readonly kind: "confirm-plan"; readonly replan?: Replan; /** The digest of `replan`: confirming or setting aside names it, so that only what was read is decided. */ readonly proposal?: Digest }
   | { readonly kind: "approval"; readonly approvalId: string }
   | { readonly kind: "answer"; readonly question: string }
   | { readonly kind: "check"; readonly findings: string; /** The reviewer asked for the same thing as the round before, so no further round was started. */ readonly repeated?: boolean;
@@ -512,8 +514,13 @@ export interface ReplanStep {
   /** Done again because it builds on this task, which the change does again or drops. */
   readonly because?: string;
   /** What it already did that changes something outside its sandbox: nothing undoes it. */
-  readonly effects: readonly string[];
+  readonly effects: readonly OutsideEffect[];
 }
+/**
+ * Something a task did outside its sandbox: calls of a tool on what they were made on (`unsure`: whether they happened is not known), a pull
+ * request it opened, or how many more calls there are than are listed.
+ */
+export type OutsideEffect = { readonly tool: string; readonly on: string; readonly times: number; readonly unsure?: true } | { readonly pull: string } | { readonly more: number };
 /**
  * A change of a goal's plan after a direction, or when the goal stopped finding anything new (docs/model.md, "Steering a goal"): what is
  * kept, done again, dropped and added. For a goal that is one agent's work with a direction a person must allow, all four are empty.
@@ -1067,7 +1074,7 @@ export const commands = table({
     }).refine((evaluate) => (evaluate.pack === undefined) !== (evaluate.cases === undefined) && (evaluate.candidate === undefined || evaluate.pack === undefined), "give cases (with a candidate, if any), or a pack").optional() })
     .refine((input) => (input.evaluate === undefined ? input.goal !== undefined || input.play !== undefined : input.goal === undefined && input.play === undefined && input.outcome === undefined && Object.keys(input.inputs).length === 0), "give a goal or a Play, or an evaluation and nothing else")],
   /** Accepts the plan proposed for a root task, or the change of it; `discard` sets a proposed change aside and keeps the plan as it was. */
-  "task.confirm": ["member", z.strictObject({ ...inWorkspace, taskId: id, discard: z.literal(true).optional() })],
+  "task.confirm": ["member", z.strictObject({ ...inWorkspace, taskId: id, discard: z.literal(true).optional(), proposal: z.string().min(1).max(100).optional() })],
   /** Changes, adds or removes sub-tasks that have not started. The whole list is one edit: it is checked as it ends up, whatever the order of its changes. */
   "task.edit": ["member", z.strictObject({ ...inWorkspace, taskId: id, changes: z.array(z.discriminatedUnion("op", [
     z.strictObject({ op: z.literal("add"), ...subtask }),

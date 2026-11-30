@@ -73,6 +73,8 @@ export interface VerificationRow {
   readonly kind: (typeof VERIFICATION_KINDS)[number];
   readonly name: string;
   readonly pass: boolean;
+  /** A tool's test that said it was skipped: it proved nothing, so it did not pass, and it did not fail. */
+  readonly skipped?: true;
   readonly exit?: number;
   readonly tail?: string;
 }

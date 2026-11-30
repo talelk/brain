@@ -271,6 +271,8 @@ export function registerTasks(governor: Governor): void {
     const task = directing(ctx, taskIn(ctx.db, input.workspaceId, input.taskId));
     const need = needOf(task);
     if (need?.kind !== "confirm-plan") throw new BrainError("CONFLICT", "This task has no plan waiting to be confirmed");
+    // The decision is for what the person was shown: a change asked for since then replaced it.
+    if (input.proposal !== need.proposal) throw new BrainError("STALE_VERSION", "The change is not the one you were shown: read the goal again");
     if (input.discard && !need.replan) throw new BrainError("CONFLICT", "This is the goal's first plan, with no change to set aside: change it, or stop the goal");
     if (need.replan) decideReplan(ctx.gov, task, need.replan, input.discard === true, ctx.user?.name ?? "a person", ctx.actor);
     else setState(ctx.gov, task, "running", {}, ctx.actor);

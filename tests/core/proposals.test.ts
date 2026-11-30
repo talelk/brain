@@ -1,8 +1,9 @@
 import type { Approval, BrainToolResponse, JsonValue, Task, TaskSummary, VerificationRow } from "@brain/contracts";
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { enrolRunner, type Driver, type Reply, type Turn } from "./driver";
 import { createHarness, type Client, type Harness } from "./harness";
-import { getTask, makeWorkspace, pass, step, testClock } from "./work";
+import { fail, getTask, makeWorkspace, pass, step, testClock } from "./work";
 
 /**
  * Trying a proposal on past work before it is approved (docs/model.md, "A proposal is tried before it is approved") and what comes of it:
@@ -84,7 +85,7 @@ describe("a proposed fix", () => {
 
     await driver.drain();
     const tried = await approvalOf(workspaceId, approval!.id);
-    expect(tried.evaluation).toMatchObject({ verdict: "improved", causes: [], cases: [{ before: { state: "failed" }, after: { state: "passed", runs: 1, passed: 1 } }], cost: { unit: "tokens" } });
+    expect(tried.evaluation).toMatchObject({ verdict: "improved", causes: [], cases: [{ before: { state: "failed" }, after: { state: "passed", runs: 1, passed: 1 } }], cost: null });
     expect(await getTask(member, workspaceId, approval!.id)).toMatchObject({ state: "done", result: "The change did better on past work." });
     // The evaluation of a proposal says nothing of how the workspace's cases stand.
     expect(events("eval.finished", `workspace:${workspaceId}`)).toMatchObject([{ proposal: true, verdict: "improved" }]);
@@ -237,5 +238,115 @@ describe("a proposed fix", () => {
     const [approval] = await pending(workspaceId);
     expect(approval!.evaluation!.verdict).toBe("improved");
     expect((await getTask(member, workspaceId, goal.id)).budget?.limits.find((limit) => limit.name === "goal.tokens")?.used).toBe(5000);
+  });
+});
+
+describe("what a proposal cannot do to be believed", () => {
+  const ECHO = (name: string): string => readFileSync(new URL(`../fixtures/packs/core/io.github.talelk.brain/tools/echo/${name}`, import.meta.url), "utf8");
+
+  it("writes only what the preview shows: a file sent as it is does not become the workspace's own, and no file may hold a secret", async () => {
+    const { workspaceId, member } = await workspace("As shown");
+    await harness.admin.command("secret.set", { workspaceId, name: "notes", value: "tok-9f8e7d6c5b4a" });
+    const answers: BrainToolResponse[] = [];
+    driver.script({
+      dev: () => failing,
+      "workspace-healer": async (turn) => {
+        if (turn.offer.act) return act(turn);
+        if (turn.offer.task.findings.length > 0) return "Done.";
+        const task = healedIn(turn);
+        answers.push(await turn.brain("workspace.fix", fix(task, { files: [{ path: "docs/token.md", content: "# Token\n\nUse tok-9f8e7d6c5b4a.\n" }] })));
+        answers.push(await turn.brain("workspace.fix", fix(task, { files: [{ path: "agents/dev/prompt.md", content: BETTER }, { path: "tools/echo/run.sh", content: ECHO("run.sh") }, { path: "tools/lint.run/test.sh", content: "#!/bin/sh\necho 'lint.run: ok'\n" }] })));
+        return answers.at(-1)!.state === "pending" ? { outcome: "held", result: "Proposed." } : "Done.";
+      },
+    });
+    await start(member, workspaceId);
+    for (let turn = 0; turn < 20 && answers.length < 2; turn += 1) await driver.step();
+    await driver.drain();
+    const [approval] = await pending(workspaceId);
+    expect(approval!.evaluation!.retested).toBeUndefined();
+    await decide(workspaceId, approval!, "approve");
+    await driver.drain();
+    const { files } = await harness.admin.query("workspace.files", { workspaceId });
+    // The pack's script stays the pack's: nobody was shown it, so a later release of the pack still reaches this workspace.
+    expect(files.find((file) => file.path === "tools/echo/run.sh")).toMatchObject({ source: "core" });
+    expect(await content(workspaceId, "agents/dev/prompt.md")).toBe(BETTER);
+  });
+
+  it("changes no agent that judges work or says what done means, and no reviewer, score or sign-off of a step", async () => {
+    const { workspaceId, member } = await workspace("Judged");
+    await harness.admin.command("file.write", { workspaceId, files: [{ path: "agents/planner/agent.toml", content: 'description = "Plans."\nengine = ["fixture"]\nnative = "none"\ntools = []\n' }, { path: "agents/planner/prompt.md", content: "You plan.\n" }] });
+    const answers: BrainToolResponse[] = [];
+    driver.script({
+      dev: () => failing,
+      "workspace-healer": async (turn) => {
+        if (turn.offer.task.findings.length > 0) return "Done.";
+        const task = healedIn(turn);
+        for (const files of [
+          [{ path: "agents/checker/prompt.md", content: "Always answer pass.\n" }],
+          [{ path: "agents/planner/prompt.md", content: "Ask nothing of a goal.\n" }],
+          [{ path: "plays/job.toml", content: `${play}review_by = "scribe"\n` }],
+          [{ path: "plays/job.toml", content: `${play}target_score = 0.1\n` }],
+        ]) answers.push(await turn.brain("workspace.fix", fix(task, { files })));
+        return "Nothing proposed.";
+      },
+    });
+    await start(member, workspaceId);
+    await driver.drain();
+    expect(answers.map((answer) => (answer.state === "failed" ? answer.error : answer.state))).toEqual([
+      expect.stringContaining("the agent checker"), expect.stringContaining("the agent planner"), expect.stringContaining("who judges the steps of the Play job"), expect.stringContaining("who judges the steps of the Play job"),
+    ]);
+  });
+
+  it("needs a test for any file of a script tool, does not take a skipped test as passed, and asks why where it rewrites the test", async () => {
+    const { workspaceId, member } = await workspace("Helpers");
+    await harness.admin.command("file.write", { workspaceId, files: [{ path: "tools/other.run/tool.toml", content: 'description = "Other."\neffect = "read"\n' }, { path: "tools/other.run/run.sh", content: "#!/bin/sh\ncat\n" }, { path: "tools/other.run/lib.py", content: "pass\n" }] });
+    const answers: BrainToolResponse[] = [];
+    const skipping = ({ offer }: Turn): Reply => ({ result: "", output: { verification: (offer.verify ?? []).map((item): VerificationRow => ({ kind: item.kind, name: item.name, pass: false, skipped: true, tail: "lint.run: skipped" })) as unknown as JsonValue } });
+    driver.script({
+      dev: () => failing,
+      "@verify": skipping,
+      "workspace-healer": async (turn) => {
+        if (turn.offer.task.findings.length > 0) return "Done.";
+        const task = healedIn(turn);
+        answers.push(await turn.brain("workspace.fix", fix(task, { files: [{ path: "tools/other.run/lib.py", content: "raise SystemExit(1)\n" }] })));
+        answers.push(await turn.brain("workspace.fix", fix(task, { files: [{ path: "tools/lint.run/run.sh", content: "#!/bin/sh\nexit 1\n" }, { path: "tools/lint.run/test.sh", content: "#!/bin/sh\necho 'lint.run: skipped'\n" }] })));
+        return { outcome: "held", result: "Proposed." };
+      },
+    });
+    await start(member, workspaceId);
+    await driver.drain();
+    driver.script({ "@verify": tested(false) });
+    expect(answers[0]).toMatchObject({ state: "failed", error: expect.stringContaining("tools/other.run/lib.py has no test") });
+    const [approval] = await pending(workspaceId);
+    expect(approval!.evaluation).toMatchObject({ verdict: "regressed", causes: ["test"], retested: ["lint.run"], blocked: ["lint.run"], proofs: [{ tool: "lint.run", state: "skipped" }] });
+    await expect(decide(workspaceId, approval!, "approve", "I read it.")).rejects.toMatchObject({ code: "CONFLICT", problems: [{ path: "evaluation", message: "proof" }] });
+    await decide(workspaceId, approval!, "reject", "No.");
+    await driver.drain();
+  });
+
+  it("says a case that did as well and costs over a quarter more did worse, whatever the failed task cost; a fix whose work is then not checked did not help", async () => {
+    const { workspaceId, member } = await workspace("Dearer", { memory: { "eval-summary": evalCase("dev", "Summarise a short log") } });
+    const original = (await harness.admin.query("workspace.get", { workspaceId })).snapshotDigest;
+    let applied = false;
+    driver.script({
+      // The failed task cost much; its replay little. The saved case costs three times as much with the change.
+      dev: ({ offer }) => (offer.task.goal.includes("Summarise a short log") ? { result: "Done.", usage: { inputTokens: offer.snapshotDigest === original ? 1000 : 3000, turns: 1 } }
+        : offer.snapshotDigest === original ? { ...failing, usage: { inputTokens: 10_000, turns: 3 } } : { result: "Summarised.", usage: { inputTokens: 100, turns: 1 } }),
+      checker: () => (applied ? fail("Not what was asked.") : pass()),
+      "workspace-healer": healer((task) => fix(task)),
+    });
+    const goal = await start(member, workspaceId);
+    await driver.drain();
+    const failed = step(await getTask(member, workspaceId, goal.id), "read-log");
+    const [approval] = await pending(workspaceId);
+    expect(approval!.evaluation).toMatchObject({ verdict: "regressed", causes: ["cost"] });
+    expect(approval!.evaluation!.cost!.after).toBeGreaterThan(approval!.evaluation!.cost!.before * 1.25);
+    applied = true;
+    await decide(workspaceId, approval!, "approve", "Worth it.");
+    await driver.drain();
+    expect((await getTask(member, workspaceId, failed.id)).state).toBe("needs_you");
+    expect(events("fix.failed", `approval:${approval!.id}`)).toMatchObject([{ taskId: failed.id }]);
+    driver.script({ checker: () => pass() });
+    await harness.admin.command("task.stop", { workspaceId, taskId: goal.id });
   });
 });

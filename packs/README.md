@@ -265,8 +265,10 @@ key. Mark `idempotent = true` only when a second call with the same input change
 (`github.label` is: it adds and removes labels; a comment is not). Name a `check` (a read tool with the
 same inputs answering `{"done": true | false | null}`) or leave the question to a person.
 
-`test.sh` takes no input, uses no network, exits 0 and prints `<tool>: ok` (or
-`<tool>: skipped (...)` where something the sandbox image carries is missing here). Tests put
+`test.sh` takes no input, uses no network, exits 0 and prints `<tool>: ok` as its last
+line (or `<tool>: skipped (...)` where something the sandbox image carries is missing here:
+a skipped test is shown as skipped and proves nothing, so a change of that tool is not
+approved on it). Tests put
 a stub `curl` first on `PATH`. `pnpm brain check <folder>` runs them and holds what `run.sh`
 printed to the declared outputs. **Test** of a pack in the admin workspace runs each in the tool
 sandbox (the tool's files read-only at `/tools`, the working directory `/work`, no network, no

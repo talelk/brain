@@ -21,7 +21,7 @@ import {
 import { acceptedOfGoal, GOAL_CHECKER, deliverableRows, deliverablesOf, lastCheck, outcomeOfGoal, outcomeView } from "./outcome";
 import { verificationOf } from "./verify";
 import { checkEnded, openWait, queueWaiting } from "./wait";
-import { dropPending, finishDropped, hasSteps, replanEnded, replanHolds, replanOpen } from "./replan";
+import { dropPending, finishDropped, hasSteps, replanEnded, replanHolds, replanOpen, setAsideHeld } from "./replan";
 import { directionsAfter } from "./steer";
 import { isCase } from "../evaluation/case";
 import { replaysOf, settleReplays, verifyExpected } from "../evaluation/run";
@@ -669,6 +669,7 @@ export function closeAttempt(gov: Gov, attempt: AttemptRow, state: "failed" | "s
 /** Stops a task and everything under it: its attempts end, its pending approvals expire. Returns how many tasks stopped. */
 export function stopTask(gov: Gov, task: TaskRow, actor: Actor): number {
   const { db } = gov;
+  if (task.parent_id === null) setAsideHeld(gov, task, actor);
   // Stopping an evaluation stops its replays, which are goals of their own.
   const replays = isRunGoal(task) ? replaysOf(gov, task.id).filter((goal) => !TERMINAL.includes(goal.state)).reduce((sum, goal) => sum + stopTask(gov, goal, actor), 0) : 0;
   const tree = db.prepare(`WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id = tree.id)

@@ -391,6 +391,8 @@ export const EvaluationFile = z.strictObject({
   play: slug("a Play name").optional(),
   agent: slug("an agent name").optional(),
   goal: z.string().trim().min(1).max(20_000).optional(),
+  /** The step of a Play an agent case was drawn from: its replay is reviewed, scored and asked for outputs as that step says. */
+  step: z.strictObject({ play: slug("a Play name"), id: z.string().min(1).max(100) }).optional(),
   inputs: z.record(z.string(), z.json()).default({}),
   /** How often it is replayed: a model does not answer the same way twice. */
   repeat: z.int().min(1).max(5).default(1),
@@ -405,6 +407,7 @@ export const EvaluationFile = z.strictObject({
   if (file.play === undefined && file.goal === undefined) add("goal", "a case with no Play says the goal to replay");
   if (file.play !== undefined && file.goal !== undefined) add("goal", "a Play says its own goal: give its inputs");
   if (file.play === undefined && Object.keys(file.inputs).length > 0) add("inputs", "inputs are those of a Play");
+  if (file.step !== undefined && file.agent === undefined) add("step", "a step is replayed by one agent: say it");
 });
 export type EvaluationFile = z.infer<typeof EvaluationFile>;
 

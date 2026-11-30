@@ -23,6 +23,9 @@ const DAY_MS = 86_400_000;
 const ENDED = "('done','failed','stopped')";
 const WAIVED = (task: string, round: string): string =>
   `EXISTS (SELECT 1 FROM events e JOIN checks w ON w.id = json_extract(e.payload_json, '$.checkId') AND w.round = ${round} WHERE e.subject = 'task:' || ${task} AND e.type = 'task.waived')`;
+/** Whether a task waits for a person after a check of it failed: a release whose work stops there must not look as if it did none. */
+const STUCK = (task: string): string =>
+  `(${task}.state = 'needs_you' AND json_extract(${task}.needs_json, '$.kind') IN ('check','checkpoint') AND EXISTS (SELECT 1 FROM checks f WHERE f.task_id = ${task}.id AND f.pass = 0))`;
 /** What a person did on one task: decisions on its calls, and what they said or changed of it; with `retries`, bringing it back too. */
 const PERSON = (task: string, retries: boolean): string => `((SELECT COUNT(*) FROM approvals p WHERE p.task_id = ${task} AND p.standing = 0 AND p.decided_by IS NOT NULL)
   + (SELECT COUNT(*) FROM events e WHERE e.subject = 'task:' || ${task} AND e.actor_kind IN ('person','token') AND (e.type IN ('task.checked','task.answered','task.instructed','task.edited','task.handed_over','task.budget_raised','task.woken')${retries ? ` OR (e.type IN ('task.waiting','task.running') AND json_extract(e.payload_json, '$.from') IN ('failed','stopped'))` : ""})))`;
@@ -31,6 +34,7 @@ const PERSON = (task: string, retries: boolean): string => `((SELECT COUNT(*) FR
 export const workSql = (): string => `SELECT t.snapshot_digest AS snapshot, t.agent, t.root_id AS root,
     SUM(t.state NOT IN ${ENDED}) AS open,
     SUM(t.state = 'failed') AS failed,
+    SUM(${STUCK("t")}) AS stuck,
     SUM(NOT (t.state = 'done' AND COALESCE((SELECT c.pass FROM checks c WHERE c.task_id = t.id AND c.round = t.round ORDER BY c.id DESC LIMIT 1), 0) = 1 AND NOT ${WAIVED("t.id", "t.round")})) AS unproven,
     SUM(t.round > 1 OR EXISTS (SELECT 1 FROM checks c WHERE c.task_id = t.id AND c.pass = 0)) AS reworked,
     SUM((SELECT COALESCE(SUM(${COST}), 0) FROM usage u WHERE u.task_id = t.id)) AS micro,
@@ -40,7 +44,8 @@ export const workSql = (): string => `SELECT t.snapshot_digest AS snapshot, t.ag
       + (SELECT COALESCE(SUM(json_extract(a.payload_json, '$.native')), 0) FROM attempts a WHERE a.task_id = t.id)) AS calls,
     SUM(CASE WHEN t.id = t.root_id THEN 0 ELSE ${PERSON("t.id", false)} END) AS asked,
     ${PERSON("t.root_id", true)} AS rootAsked,
-    (SELECT ${WAIVED("r.id", "r.round")} FROM tasks r WHERE r.id = t.root_id) AS rootWaived
+    (SELECT ${WAIVED("r.id", "r.round")} FROM tasks r WHERE r.id = t.root_id) AS rootWaived,
+    (SELECT ${STUCK("r")} FROM tasks r WHERE r.id = t.root_id) AS rootStuck
   FROM tasks t INDEXED BY tasks_workspace_created
   WHERE t.workspace_id = ? AND t.created_at_ms >= ? AND t.agent IS NOT NULL AND ${REAL_WORK("t.created_by")}
     AND (SELECT r.created_by NOT GLOB 'heal:*' AND r.created_by NOT GLOB 'learn:*' FROM tasks r WHERE r.id = t.root_id)
@@ -53,6 +58,7 @@ export const healsSql = (): string => `SELECT h.snapshot_digest AS snapshot, x.a
 interface Row {
   readonly snapshot: string; readonly agent: string; readonly root: string; readonly open: number; readonly failed: number; readonly unproven: number; readonly reworked: number;
   readonly micro: number; readonly tokens: number; readonly ms: number; readonly calls: number; readonly asked: number; readonly rootAsked: number; readonly rootWaived: number | null;
+  readonly stuck: number; readonly rootStuck: number | null;
 }
 /** What the tasks one release did in one goal came to. */
 type Goal = { -readonly [key in Exclude<keyof Row, "snapshot" | "agent" | "root">]: number };
@@ -90,8 +96,8 @@ function releases(gov: Gov): Map<string, Release> {
       if (!release) continue;
       const known = release.goals.get(row.root);
       // Two agents of one release in one goal make one goal of it; what was said of the goal as a whole counts once.
-      const goal: Goal = known ?? { open: 0, failed: 0, unproven: 0, reworked: 0, micro: 0, tokens: 0, ms: 0, calls: 0, asked: 0, rootAsked: row.rootAsked, rootWaived: row.rootWaived ?? 0 };
-      for (const key of ["open", "failed", "unproven", "reworked", "micro", "tokens", "ms", "calls", "asked"] as const) goal[key] += row[key];
+      const goal: Goal = known ?? { open: 0, failed: 0, unproven: 0, reworked: 0, micro: 0, tokens: 0, ms: 0, calls: 0, asked: 0, stuck: 0, rootAsked: row.rootAsked, rootWaived: row.rootWaived ?? 0, rootStuck: row.rootStuck ?? 0 };
+      for (const key of ["open", "failed", "unproven", "reworked", "micro", "tokens", "ms", "calls", "asked", "stuck"] as const) goal[key] += row[key];
       release.goals.set(row.root, goal);
     }
     for (const row of heals.all(id, since) as Array<{ snapshot: string; agent: string }>) {
@@ -111,12 +117,14 @@ function testOf(db: Db, pack: string, release: number): PackScore["evaluation"] 
 }
 
 function scoreOf(gov: Gov, of: Pick<Release, "pack" | "release" | "digest">, held: Release | undefined, shipped: Digest | undefined): PackScore {
-  const goals = [...(held?.goals.values() ?? [])].filter((goal) => goal.open === 0);
-  const verified = goals.filter((goal) => goal.unproven === 0 && !goal.rootWaived);
+  // A goal counts once its tasks of the release have ended, and also while it waits for a person after a failed check: not checked.
+  const goals = [...(held?.goals.values() ?? [])].filter((goal) => goal.open === 0 || goal.stuck > 0 || goal.rootStuck === 1);
+  const waiting = goals.filter((goal) => goal.stuck > 0 || goal.rootStuck === 1);
+  const verified = goals.filter((goal) => goal.unproven === 0 && !goal.rootWaived && !waiting.includes(goal));
   const evaluation = of.release > 0 ? testOf(gov.db, of.pack, of.release) : undefined;
   return {
     release: of.release, ...(of.release === 0 ? { current: of.digest === shipped, ...(of.digest ? { digest: of.digest } : {}) } : {}), goals: goals.length, enough: goals.length >= SCORE_MIN_GOALS,
-    verified: verified.length, firstPass: verified.filter((goal) => goal.reworked === 0).length, failed: goals.filter((goal) => goal.failed > 0).length, heals: held?.heals ?? 0,
+    verified: verified.length, firstPass: verified.filter((goal) => goal.reworked === 0).length, failed: goals.filter((goal) => goal.failed > 0).length, waiting: waiting.length, heals: held?.heals ?? 0,
     interventions: goals.reduce((sum, goal) => sum + goal.asked + goal.rootAsked, 0),
     microUsd: median(goals.map((goal) => goal.micro)), tokens: median(goals.map((goal) => goal.tokens)), activeMs: median(goals.map((goal) => goal.ms)), calls: median(goals.map((goal) => goal.calls)),
     ...(evaluation ? { evaluation } : {}),

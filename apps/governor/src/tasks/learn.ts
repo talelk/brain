@@ -3,6 +3,8 @@ import { tx, type Db } from "../db";
 import type { Gov } from "../dispatch";
 import { errorFields, log } from "../log";
 import { SYSTEM } from "../events";
+import { hiddenValue, hiderOf } from "../tools/hider";
+import { leavesCallsOpen } from "../trust/proof";
 import { BRAINS_OWN } from "../tools/repeats";
 import { activeManifest, getWorkspace } from "../workspace/store";
 import { chainOf, cut, filesOf, pathsOf, recordOf, type Row } from "./heal";
@@ -29,7 +31,7 @@ const TREE = "WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM ta
 
 /**
  * Whether a goal succeeded at the first try and by itself: every task of it was checked in its first round, no check failed, nothing failed,
- * was stopped, waived or rejected, and no person changed its course.
+ * was stopped, waived or rejected, and no person changed its course. What it was to do outside must have been done (`leavesCallsOpen`).
  */
 function firstTime(db: Db, rootId: string): boolean {
   const found = db.prepare(`${TREE} SELECT
@@ -39,29 +41,32 @@ function firstTime(db: Db, rootId: string): boolean {
     EXISTS (SELECT 1 FROM tree JOIN events e ON e.subject = 'task:' || tree.id WHERE e.type IN ('task.failed','task.stopped','task.edited','task.instructed','task.replanned','task.handed_over','task.waived')) OR
     EXISTS (SELECT 1 FROM tree JOIN approvals p ON p.task_id = tree.id WHERE p.state = 'rejected') OR
     EXISTS (SELECT 1 FROM tree JOIN attempts a ON a.task_id = tree.id WHERE a.state = 'failed' AND NOT COALESCE(json_extract(a.failure_json, '$.infrastructure'), 0)) AS corrected`).get(rootId) as { checked: number; corrected: number };
-  return found.checked === 1 && found.corrected === 0;
+  return found.checked === 1 && found.corrected === 0 && !leavesCallsOpen(db, rootId);
 }
 
-/** The calls each agent's work attempts of a goal made, workspace tools and engine's own together. */
+/** The calls that went through for each agent's work attempts of a goal, workspace tools and engine's own together: one that failed is no work to learn. */
 function callsOfGoal(db: Db, rootId: string): { readonly total: number; readonly agents: ReadonlyArray<{ readonly agent: string; readonly calls: number }> } {
   const agents = db.prepare(`${TREE} SELECT a.agent, SUM(
-      (SELECT COUNT(*) FROM tool_calls c WHERE c.attempt_id = a.id) + (SELECT COUNT(*) FROM attempt_events e WHERE e.attempt_id = a.id AND e.kind = 'native.call')) AS calls
+      (SELECT COUNT(*) FROM tool_calls c WHERE c.attempt_id = a.id AND c.outcome = 'succeeded') + (SELECT COUNT(*) FROM attempt_events e WHERE e.attempt_id = a.id AND e.kind = 'native.result' AND json_extract(e.body_json, '$.ok'))) AS calls
     FROM tree JOIN attempts a ON a.task_id = tree.id WHERE a.kind IN ('work', 'act') GROUP BY a.agent ORDER BY calls DESC, a.agent`).all(rootId) as Array<{ agent: string; calls: number }>;
   return { total: agents.reduce((sum, one) => sum + one.calls, 0), agents };
 }
 
 /** What the distiller reads: the goal, its tasks, what was called and checked, and the agent's and the skills' files as they are now. */
 function evidenceOf(gov: Gov, root: TaskRow, agent: string, manifest: SnapshotManifest): string {
-  const record = recordOf(gov, root.id, { attempts: 12, calls: 40, checks: 8 });
+  const hidden = hiderOf(gov);
+  // Secrets leave every value before it is cut: the goal is read by a model, and what it writes down may be committed.
+  const hide = <T>(value: T): T => hiddenValue(value, (text) => hidden(root.workspace_id, text));
+  const record = recordOf(gov, root.id, { attempts: 12, calls: 40, checks: 8 }, hidden);
   const native = (gov.db.prepare(`${TREE} SELECT e.body_json AS body FROM tree JOIN attempts a ON a.task_id = tree.id JOIN attempt_events e ON e.attempt_id = a.id AND e.kind = 'native.call'
     WHERE a.kind = 'work' ORDER BY a.rowid, e.seq LIMIT ${NATIVE_SHOWN}`).all(root.id) as Row[]).map((row) => {
     const call = JSON.parse(row["body"] as string) as { name?: string; input?: unknown };
-    return `- ${call.name ?? "?"} ${cut(JSON.stringify(call.input ?? null), 300)}`;
+    return `- ${call.name ?? "?"} ${cut(JSON.stringify(hide(call.input ?? null)), 300)}`;
   });
   const skills = Object.entries(manifest.skills ?? {}).map(([name, skill]) => `- ${name}: ${cut(skill.description, 300)}`);
   const lines = [
-    `## The goal\nid ${root.id}, "${root.title}", Play ${root.play ?? "none"}\n${cut(root.goal, 4000)}\nResult: ${cut(root.result, 1500)}`,
-    `## Its tasks\n${chainOf(gov, root.id)}`,
+    `## The goal\nid ${root.id}, "${hide(root.title)}", Play ${root.play ?? "none"}\n${cut(hide(root.goal), 4000)}\nResult: ${cut(hide(root.result), 1500)}`,
+    `## Its tasks\n${chainOf(gov, root.id, undefined, hidden)}`,
     `## Workspace tool calls, oldest first\n${record.calls}`,
     `## The engine's own tool calls, oldest first\n${native.join("\n") || "none"}`,
     `## Checks\n${record.checks}`,
@@ -93,7 +98,7 @@ function learn(gov: Gov, rootId: string): void {
   const goal = insertTask(gov, SYSTEM, {
     workspaceId: workspace.id, parent: null, snapshotDigest: workspace.snapshotDigest, title: `Learn: ${root.title}`.slice(0, 200), agent: DISTILLER, state: "ready", createdBy: `${LEARN}${root.id}`,
     inputs: { learn: { agent, key } },
-    goal: `The goal "${root.title}" (id ${root.id}) succeeded at the first try: every check passed, nobody corrected it, and it made ${calls.total} calls. If how it was done would help the next goal like it, write it down as a skill and propose it with workspace.fix: skills/<name>/SKILL.md (frontmatter name and description, then the procedure) and, so that ${agent} reads it, ${agent}'s skills list in agents/${agent}/agent.toml with the name added and every other line as it is. If nothing here is worth keeping (a one-off, or a skill the workspace has already says it), say so and stop.\n\n${evidenceOf(gov, root, agent, active)}`,
+    goal: `The goal "${hiderOf(gov)(workspace.id, root.title)}" (id ${root.id}) succeeded at the first try: every check passed, nobody corrected it, and it made ${calls.total} calls. If how it was done would help the next goal like it, write it down as a skill and propose it with workspace.fix: skills/<name>/SKILL.md (frontmatter name and description, then the procedure) and, so that ${agent} reads it, ${agent}'s skills list in agents/${agent}/agent.toml with the name added and every other line as it is. If nothing here is worth keeping (a one-off, or a skill the workspace has already says it), say so and stop.\n\n${evidenceOf(gov, root, agent, active)}`,
   });
   queueAttempt(gov, { task: goal, kind: "work", agent: DISTILLER });
 }

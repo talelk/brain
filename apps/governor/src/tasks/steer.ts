@@ -5,7 +5,7 @@ import { append } from "../events";
 import { manifestOf } from "../workspace/store";
 import { closeAttempt, continueAfter, startPlan } from "./orchestrator";
 import { steerOf } from "./queue";
-import { hasSteps, openReplan, withheld } from "./replan";
+import { hasSteps, openReplan, replanNeed, withheld } from "./replan";
 import { ACTIVE_ATTEMPT, carried, directionAuthor, IS_DIRECTION, IS_DISCARDED, needOf, payloadOf, queueAttempt, setState, taskOf, writeNote, type AttemptRow, type TaskRow } from "./store";
 import { wakeTree } from "./wait";
 
@@ -61,7 +61,7 @@ function askAllowed(gov: Gov, goal: TaskRow, note: number, actor: Actor): void {
   const need = needOf(goal);
   const earlier = need?.kind === "confirm-plan" ? (need.replan?.directions ?? []) : [];
   const replan: Replan = { reason: "direction", summary: "", directions: [...earlier, note], byToken: true, keep: [], redo: [], drop: [], add: [], moved: [] };
-  setState(gov, goal, "needs_you", { need: { kind: "confirm-plan", replan } }, actor);
+  setState(gov, goal, "needs_you", { need: replanNeed(replan) }, actor);
 }
 
 /** Ends a plan being made for a goal that has none yet, and says whether there was one. */
@@ -117,7 +117,8 @@ export function direct(gov: Gov, goal: TaskRow, text: string, by: string, actor:
   // A token's direction to one agent's work waits for a person; one that already asks a person something takes no second question.
   if (byToken && !steps && need !== null && !(need.kind === "confirm-plan" && need.replan)) throw new BrainError("CONFLICT", "This goal waits for a person: a direction from an API token needs one to allow it, so give it once they have answered");
   const note = writeNote(gov, goal, directionAuthor(by), null, text);
-  append(db, { type: "task.instructed", workspaceId: goal.workspace_id, subject: `task:${goal.id}`, payload: { instruction: text, title: goal.title }, actor });
+  // A token's words are held until a person allows them (tasks/replan.ts `withheld`).
+  append(db, { type: "task.instructed", workspaceId: goal.workspace_id, subject: `task:${goal.id}`, payload: { instruction: text, title: goal.title, ...(byToken ? { held: [note] } : {}) }, actor });
   if (!steps) return directAlone(gov, taskOf(db, goal.id), note, byToken, actor);
   if (manifestOf(gov, goal.snapshot_digest).agents["planner"]) return openReplan(gov, taskOf(db, goal.id), { reason: "direction", directions: [note], byToken });
   // With no planner nothing of the plan changes: the work under way hears it, once a person allowed a token's.

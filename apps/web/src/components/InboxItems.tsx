@@ -40,7 +40,7 @@ export function ItemSummary(props: { item: InboxItem }): JSX.Element {
         <>
           <span class={line} dir="auto" data-testid="call-words">{words()}</span>
           {/* A change of the files says how its trial stands, so a person sees what can be decided now. */}
-          <Show when={props.item.approval?.evaluation}>{(evaluation) => <ProposalWord verdict={evaluation().verdict} class="t-meta" />}</Show>
+          <Show when={props.item.approval?.evaluation}>{(evaluation) => <ProposalWord evaluation={evaluation()} class="t-meta" />}</Show>
         </>
       )}</Match>
       <Match when={props.item.approval}>{(approval) => <span class={`${line} text-start`} dir="ltr" data-testid="call-line"><code class="t-code font-medium">{approval().tool}</code> <code class="t-code text-ink-3">{inputsOf(approval().subject.input)}</code></span>}</Match>

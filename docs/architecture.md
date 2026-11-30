@@ -120,7 +120,8 @@ the fixture engine instead, with no Docker and no model. `scripts/brain.ts` list
   rollout is stored: where it stands is `packs.list`'s `usedBy`.
 - **Scorecards** (`workspace/scores.ts`; docs/model.md, "Scorecards"). `packs.list` gives each pack `scores`, one per release that did
   work in the last 30 days, is in use or is the latest, and per content of the shipped version (`closure`'s digest, `current` marking
-  today's). One grouped query per workspace along `tasks_workspace_created`, by `(snapshot_digest, agent, root_id)`, over work tasks of
+  today's). A goal counts once its tasks of the release have ended, or while it needs a person after a failed check
+  (`waiting`, never verified). One grouped query per workspace along `tasks_workspace_created`, by `(snapshot_digest, agent, root_id)`, over work tasks of
   real goals (no replay, heal or learning goal), with correlated lookups along `checks_task`, `usage_task`, `attempts_task`,
   `tool_calls_task`, `approvals_task` and `events_subject`; heals are read along `tasks_created_by`. A group is mapped in memory to the
   pack and pin of its agent in that snapshot (an agent of the workspace, or `overridden`, to none). The engine's own calls are counted
@@ -483,8 +484,9 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   `task.steered`, whose latest row orders Run next. A note with no attempt and not Brain's own is a direction (the changed
   goal of a checkpoint included): offers carry them apart (`context.directions`), `task.get` marks them, and the task text
   and a reopened session's note give them under "Directions from people (newest wins)", above the shared notes. One set
-  aside (`task.discarded {directions}`) reaches no attempt, and one a token gave that no person has allowed (`withheld`)
-  only the planner that answers it. A goal with sub-tasks and a `planner` is replanned (below). Any other goal is told: the
+  aside (`task.discarded {directions}`) reaches no attempt, and one a token gave that no person has allowed (`withheld`:
+  the ids `task.instructed {held}` names less those `task.allowed {directions}` names, appended when a person confirms)
+  only the planner that answers it; `stopTask` of a goal sets such ones aside. A goal with sub-tasks and a `planner` is replanned (below). Any other goal is told: the
   `work` attempts under way get `payload.direct`, a goal's plan attempt that runs is stopped and queued again, and the
   waits of a one-agent goal are woken; a token's direction to such a goal first makes it `needs_you` (`confirm-plan` with
   an empty `replan`), and while that is open no attempt that ends moves it on (`resumeOwnWork` takes it up).
@@ -508,11 +510,13 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   are redone unless kept; a Play's goal takes no `add` and no agent change; a redo's agent must meet the task's declared
   needs. Two refusals ask again, then `noChange`. It is applied at once when `confirm_plans = "auto"` (never for
   `byToken`) or nothing changes (never for `byToken` or `initial`), else the root is `needs_you` `confirm-plan` with the
-  `replan` proposal (kept, redone, dropped and added with `effects`). `task.confirm` applies it (`applyReplan`, which
+  `replan` proposal (kept, redone, dropped and added with `effects`: calls by tool and what they were made on, pull
+  requests, and how many more) and `proposal`, its digest, which `task.confirm` must name (STALE_VERSION else).
+  `task.confirm` applies it (`applyReplan`, which
   reads each task again) or, with `discard`, appends `task.discarded`. Applying: a redone task ends its queued, check and
   judge attempts, asks its running work to yield, expires its approvals, drops its question and wait, records a failed
   check with the reason (by the confirming person or the planner), gains a round and the room for it, and is `waiting`;
-  an attempt of a round a task has left decides nothing (`attemptEnded`). A dropped task never started is deleted, else it
+  appends `task.redone {round, calls}`; an attempt of a round a task has left decides nothing (`attemptEnded`). A dropped task never started is deleted, else it
   is stopped and `done` `skipped` (held by `task.dropped` until its unknown calls are settled); skipped tasks hand no
   state commits or accepted results on. Groups over them run again; added tasks are inserted; `task.replanned` and a note
   of Brain's say what changed and what was done outside and is not undone. A stall of a planned goal under `auto` opens a
@@ -584,7 +588,8 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   stored, nothing committed), or for a pack a synthetic folder whose `brain.toml` names only that pack, with the admin
   workspace's models, projects, limits and trust domain, its content read from the copy (`loadWorkspace`'s `held`). The run
   is a root with no agent and `created_by = eval:<own id>`; each repeat of a case is a root `eval:<run>:<case>` (a Play as
-  `createFromPlay`; an agent's work as a goal with one sub-task; else a planned goal), its outcome the case's `expect`; every
+  `createFromPlay`; an agent's work as a goal with one sub-task, which takes the reviewer, rounds, target score and
+  outputs of the case's `step` from the snapshot, kept as the goal's `inputs.replayedStep` for `stepOf`; else a planned goal), its outcome the case's `expect`; every
   sub-task copies the prefix, so `isReplay` reads one column. A tool test is a `check` attempt on the run with
   `payload.verify = [{kind: "proof", tool}]`. `settle` calls `settleReplays`: a replay in `needs_you` is confirmed (a plan,
   a change of it, a sign-off) or ends `failed` with why (`eval.gave_up`); `verifyExpected` queues a goal-level verification
@@ -604,8 +609,9 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   `eval.finished` on the base snapshot (`baselineOf`), and the changed script tools with a `test.sh`; for the platform's
   pack sources, `packSnapshot` of the touched packs as the folder has them and as the proposal makes them. In the
   transaction that creates the pending approval, `startProposal` makes the run: a root whose **id is the approval's**,
-  `created_by = eval:<approval>`, `inputs.evaluation = {cases, proposal: {base?, tried, mustProve?, invalid?, unreadable?}}`, its
-  tool tests queued. `settleReplays` starts its replays only once those pass (`startCases`: `eval:<approval>:<case>` on
+  `created_by = eval:<approval>`, `inputs.evaluation = {cases, proposal: {base?, tried, mustProve?, retested?, judges?, invalid?, unreadable?}}`, its
+  tool tests queued. `settleReplays` starts its replays only once those pass (a skipped test holds them back only where
+  `mustProve` names its tool) (`startCases`: `eval:<approval>:<case>` on
   the candidate, `eval:<approval>:<case>:base` on the base for a case with no recorded baseline). `comparisonOf` reads the
   verdict from rows each time; nothing of it is part of the approval's subject. `Approval.evaluation` carries it for every
   `workspace.fix` approval and `Approval.fixed` the recorded outcome. The tool call answers `pending` with `evaluating`,
@@ -614,8 +620,12 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   tools (a test that failed, or one of `mustProve` that did not pass), with problem `evaluation: proof` and whatever the
   reason; and on `regressed` without a reason (INVALID_INPUT); its event carries `evaluation` and `despiteRegression`. A rejection and an expiry stop the run. The
   run's `eval.finished` carries `proposal`, the verdict and the base replays' results, and `lastCases` leaves it out.
+  `planFix` writes, tries and previews only the files whose text differs from what the workspace has, its packs'
+  included (`changedFiles`, again at the commit), refuses one that would hold a secret's value, and for a heal, a
+  learning task and a set-up any change of a judging agent (`judgesOf`) or of a step's `review_by`, `judge`,
+  `target_score` or `approve`.
 - **Fix outcomes** (`tasks/store.ts`). `applyFix` appends `fix.applied {approvalId, heal, commit}` on the healed task; the
-  first time that task then ends `done` or `failed`, `setState` appends `fix.verified` or `fix.failed` on
+  first time that task then ends `done` or `failed`, or needs a person after a failed check, `setState` appends `fix.verified` or `fix.failed` on
   `approval:<id>`, unless every failure since was the infrastructure's or a person waived a check.
 - **Storage** (`tasks/storage.ts`). Before an upload is stored, the goal's bytes (the sizes of the distinct digests linked
   to its tasks) plus a new one are compared with `goal_storage_mb` plus the `task.budget_raised {storageMb}` of the goal.
@@ -666,7 +676,8 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   approval, offered with no projects and no inherited states, as every check act) after `every`. `attemptEnded` reads a
   check's answer in code (`checkEnded`): met, five failures in a row or the deadline end the wait; else the same row is
   queued again with a new call id and twice the delay, at most an hour (or `every`, if longer), never past the deadline.
-  An event (`wakeByEvent`, from the GitHub hook, along `attempts_workspace_state`), a callback (`POST
+  An event (`wakeByEvent`, from the GitHub hook, along the workspace's unended tasks on `tasks_workspace_state`, so a
+  task held with no attempt queued hears it too), a callback (`POST
   /hooks/wake/<attempt>.<HMAC of the attempt with the digest key>`, 64 KB, each body once in `webhook_deliveries`) and
   `task.steer {wake}` end it at once (`wake`): the queued work becomes due, a queued or running check is stopped. Due
   work resolves its wait in the transaction that offers it (`reachWait`). Ending a wait writes `status`, `by`, `at` and
@@ -737,7 +748,9 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   keeps the goal from ending). Code decides: no `heal:`, `learn:` or `eval:` origin and none of `BRAINS_OWN`
   (`tools/repeats.ts`) at work; the snapshot's `distiller` and `[learning] mode`; no task past round 1, failed check, own
   failure, rejected approval or `task.failed`, `task.stopped`, `task.edited`, `task.instructed`, `task.replanned`,
-  `task.handed_over` or `task.waived` event in the tree, and a passed check; 15 `tool_calls` and `native.call` events of its work; the busiest agent that reads files. The key is
+  `task.handed_over` or `task.waived` event in the tree, no open call with an effect (`leavesCallsOpen`, the proof's
+  rule) and a passed check; 15 succeeded `tool_calls` and `native.result` events of its work; the busiest agent that
+  reads files. The key is
   `domainDigest` of that agent and the goal's words (`wordsOf`), kept with the agent in the learning goal's
   `inputs.learn`; "once per job" and `per_day` are range reads of `learn:` goals on `tasks_created_by`. The goal is
   `created_by = learn:<goal id>`, queued at once. `task.get.learned` links the source goal to it, a summary's `learns`
@@ -883,8 +896,9 @@ and `blobs/:digest` (snapshot manifest and the files it names).
 - `complete` carries the result text, optional structured output, usage (with `turns`), an optional `yield` (only with
   `held`; one that saved nothing leaves what the work goes on from as it was), the working-copy diff artifact, the base
   commits, the state commits, and a receipt signed with the runner's key over the attempt id, fence, snapshot digest and result digest. The
-  Governor checks the receipt against the enrolled key and records it in the audit chain. An `act` attempt ends
-  `succeeded` with `output {tool, outcome, output}`.
+  Governor checks the receipt against the enrolled key and records it in the audit chain, and the audit verifier takes
+  one receipt of an attempt under each fence (the `act` that polls a wait's check is queued again, and completes once a
+  run). An `act` attempt ends `succeeded` with `output {tool, outcome, output}`.
 - For an agent with `model_in_commands`, the offer says so and the runner gives the commands of the engine's own tools
   the gateway address and that token as `BRAIN_MODEL_*` variables (`commandEnv` of the engine port).
 - The model is always reached through the Governor's model gateway, with a token bound to the attempt and its fence
@@ -1000,7 +1014,9 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   snapshot digest, and for a pull request the digest of the diff the approver reads, the state commit whose tree is opened and the commit it is made on). If a standing approval in
   the snapshot covers it (the call names at least one target among its string inputs and every
   string input is a listed target, under `per_day` for the UTC day, up to and including `until`)
-  it is approved at once and counted (never for a second time of an effect answered from the record, above). Otherwise an approval is pending and the task shows in
+  it is approved at once and counted (never for a second time of an effect answered from the record, above:
+  `doneBefore` answers an identical succeeded effect of a cut-short run of the round, of a call made before the latest
+  `task.redone` or `task.handed_over` of the task, of an earlier redone round or of an agent the task left). Otherwise an approval is pending and the task shows in
   `needs_you`; the runner waits one minute (`APPROVAL_WAIT_MS`). Approved in time: the call runs and
   the attempt continues. Otherwise, for `work` on an engine that yields, the runner takes a save point, sends the
   model nothing more and completes `held` (`yield: approval`; the call stays open); any other agent is told the call is held
