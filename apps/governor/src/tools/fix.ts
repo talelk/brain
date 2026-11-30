@@ -1,4 +1,4 @@
-import { packContents, canonicalJsonBytes, FIX_LOCKED, MAX_FILE_BYTES, pathProblem, type Digest, type JsonSchema, type JsonValue, type SnapshotManifest } from "@brain/contracts";
+import { packContents, canonicalJsonBytes, FIX_LOCKED, MAX_FILE_BYTES, PACK_NAMESPACE, pathProblem, type Digest, type JsonSchema, type JsonValue, type SnapshotManifest } from "@brain/contracts";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Gov } from "../dispatch";
@@ -28,6 +28,12 @@ const MAX_PROPOSALS = 10;
 const WRITABLE = /^(?:brain\.toml|(?:agents|tools|plays|memory|docs)\/.+)$/u;
 /** What a task of the platform workspace that is not a heal task may change: the pack sources it keeps. */
 const PLATFORM_WRITABLE = /^packs\/[a-z][a-z0-9-]*\/.+$/u;
+/** The tool whose script a path is, where a workspace holds it or a pack's sources do (`packs/<pack>/<namespace>/tools/<name>/run.sh`). */
+function scriptOf(path: string): string | undefined {
+  const parts = path.split("/");
+  const inside = parts[0] === "packs" ? (parts[2] === PACK_NAMESPACE ? parts.slice(3) : []) : parts;
+  return inside.length === 3 && inside[0] === "tools" && inside[2] === "run.sh" ? inside[1] : undefined;
+}
 /** What a learning task may write, besides the list of skills of the agent it learned from: skills. */
 const SKILL_FILE = /^skills\/([^/]+)\/.+$/u;
 const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
@@ -190,25 +196,37 @@ export async function planFix(gov: Gov, attempt: AttemptRow, task: TaskRow, rowI
     if (added !== undefined) throw new ToolRefusal(`A fix does not add the evaluation case ${added}: an admin decides what a replay expects`);
   }
   const parts: string[] = [];
+  /** The tools whose script the change adds or alters, each proved by its test before the change can be approved. */
+  const scripts: string[] = [];
+  const heldNow = (path: string): string | undefined => (checked.before.has(path) ? text(checked.before.get(path) as Uint8Array) : currentText(gov, workspace.slug, active, path));
   for (const [path, content] of write) {
-    const before = checked.before.has(path) ? text(checked.before.get(path) as Uint8Array) : currentText(gov, workspace.slug, active, path);
+    const before = heldNow(path);
     if (before === text(content)) continue;
     if (before !== undefined && isCaseFile(path, before)) throw new ToolRefusal(`A fix does not change the evaluation case ${path}: an admin decides what a replay expects`);
+    const tool = scriptOf(path);
+    if (tool !== undefined) {
+      const test = path.replace(/run\.sh$/u, "test.sh");
+      const proof = write.has(test) ? text(write.get(test) as Uint8Array) : heldNow(test);
+      if (proof === undefined || proof.trim() === "") throw new ToolRefusal(`${path} has no test: a new or changed run.sh is approved only once its test.sh passed. Send ${test} too, which runs the script with no network on inputs and answers you stub from the record, and prints "${tool}: ok"`);
+      scripts.push(tool);
+    }
     parts.push(unifiedDiff(path, before, text(content)));
   }
   if (parts.length === 0) throw new ToolRefusal("The files you sent are the files the workspace already has; there is nothing to fix");
+  const proposal = failed ? await workspaceProposal(gov, { task: failed, kind: "failed", agent: failed.agent }, write, scripts)
+    : learning ? await workspaceProposal(gov, { task: learning.source, kind: "succeeded", agent: learning.agent }, write)
+    : await packProposal(gov, task.workspace_id, write, scripts);
+  const unproved = proposal.spec.invalid === undefined && proposal.spec.unreadable === undefined ? scripts.find((tool) => !proposal.proofs.includes(tool)) : undefined;
+  if (unproved !== undefined) throw new ToolRefusal(`The test of ${unproved} cannot be run: no agent runs where the tool is. A pack with tools requires a pack with an agent, such as "base"`);
   const patchDigest = putArtifact(gov, bytes(`${parts.join("\n")}\n`));
   linkArtifact(db, { digest: patchDigest, workspaceId: task.workspace_id, taskId: task.id, attemptId: attempt.id, name: "workspace-fix.patch", kind: "patch", mediaType: "text/x-diff" }, gov.clock.nowMs());
-  const proposal = failed ? await workspaceProposal(gov, { task: failed, kind: "failed", agent: failed.agent }, write)
-    : learning ? await workspaceProposal(gov, { task: learning.source, kind: "succeeded", agent: learning.agent }, write)
-    : await packProposal(gov, task.workspace_id, write);
   return { patchDigest, baseCommit: commitOf(db, workspace.id, workspace.snapshotDigest), proposal };
 }
 
 /** A learning task changes one thing of an agent: the skills it lists, adding ones it writes and dropping none. */
 function onlyListsSkills(active: SnapshotManifest, after: SnapshotManifest, agent: string, written: readonly string[]): void {
   const without = (manifest: SnapshotManifest): JsonValue => {
-    const { skills: _skills, source: _source, replaces: _replaces, ...rest } = (manifest.agents[agent] ?? {}) as SnapshotManifest["agents"][string] & { replaces?: string };
+    const { skills: _skills, source: _source, overridden: _overridden, replaces: _replaces, ...rest } = (manifest.agents[agent] ?? {}) as SnapshotManifest["agents"][string] & { replaces?: string };
     return rest as unknown as JsonValue;
   };
   const before = active.agents[agent]?.skills ?? [];

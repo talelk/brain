@@ -4,7 +4,7 @@ import type { Approval, JsonValue, ProposalVerdict } from "@brain/contracts";
 import { command, useAction } from "../data/api";
 import { invalidate, offline } from "../data/live";
 import { t } from "../i18n";
-import { ago, dateTime, shortHash, show } from "../lib/format";
+import { ago, dateTime, isolate, shortHash, show } from "../lib/format";
 import { ArtifactDiff } from "./Diff";
 import { Failure } from "./ui/states";
 import { Disclosure } from "./ui/Disclosure";
@@ -42,7 +42,9 @@ export function ApprovalView(props: { approval: Approval; workspaceId: string; c
   const skill = (): boolean => fix() && paths().some((path) => path.startsWith("skills/")) && paths().every((path) => path.startsWith("skills/") || path.startsWith("agents/"));
   /** Approval waits while the change is tried on past work, and takes a reason where it did worse. */
   const verdict = (): ProposalVerdict | undefined => approval().evaluation?.verdict;
-  const worse = (): boolean => verdict() === "regressed";
+  /** A tool whose test did not pass: nothing is to be approved, only rejected. */
+  const blocked = (): readonly string[] => approval().evaluation?.blocked ?? [];
+  const worse = (): boolean => verdict() === "regressed" && blocked().length === 0;
   const approveWords = (): string => {
     if (worse()) return t("approval.approve.worse");
     if (!fix()) return t(approval().subject.patchDigest ? "approval.approve.pr" : "approval.approve");
@@ -87,9 +89,14 @@ export function ApprovalView(props: { approval: Approval; workspaceId: string; c
             <Textarea size="md" label={t("approval.worse.reason")} description={t("approval.worse.help")} value={despite()} onInput={(event) => setDespite(event.currentTarget.value)} rows={2} required />
           </Show>
           <Failure error={decide.error()} />
+          <Show when={blocked().length > 0}>
+            <p class="flex items-start gap-1.5 t-text text-bad" data-testid="approval-blocked"><Icon name="lucide-circle-x" class="mt-0.5 size-4 shrink-0" /><span>{t("approval.blocked", { tools: blocked().map(isolate).join(", ") })}</span></p>
+          </Show>
           <div class="flex flex-wrap items-center gap-2">
             <Show when={rejecting()} fallback={<>
-              <Button variant="solid" theme="blue" size="md" loading={decide.busy()} disabled={offline() || verdict() === "running" || (worse() && despite().trim() === "")} onClick={() => void decide.run("approve")}>{approveWords()}</Button>
+              <Show when={blocked().length === 0}>
+                <Button variant="solid" theme="blue" size="md" loading={decide.busy()} disabled={offline() || verdict() === "running" || (worse() && despite().trim() === "")} onClick={() => void decide.run("approve")}>{approveWords()}</Button>
+              </Show>
               <Button variant="outline" size="md" disabled={offline() || decide.busy()} onClick={() => setRejecting(true)}>{t("approval.reject")}</Button>
             </>}>
               <Button variant="solid" theme="red" size="md" loading={decide.busy()} disabled={offline()} onClick={() => void decide.run("reject")}>{t("approval.reject.confirm")}</Button>

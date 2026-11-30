@@ -4035,6 +4035,12 @@
       "PackInfo": {
         "type": "object",
         "properties": {
+          "scores": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackScore"
+            }
+          },
           "version": {
             "type": "number"
           },
@@ -4249,6 +4255,7 @@
           "plays",
           "released",
           "requires",
+          "scores",
           "shipped",
           "tools",
           "usedBy",
@@ -4272,6 +4279,93 @@
         },
         "required": [
           "packs"
+        ]
+      },
+      "PackScore": {
+        "type": "object",
+        "properties": {
+          "release": {
+            "type": "number"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "goals": {
+            "type": "number"
+          },
+          "enough": {
+            "type": "boolean"
+          },
+          "verified": {
+            "type": "number"
+          },
+          "firstPass": {
+            "type": "number"
+          },
+          "failed": {
+            "type": "number"
+          },
+          "heals": {
+            "type": "number"
+          },
+          "interventions": {
+            "type": "number"
+          },
+          "microUsd": {
+            "type": "number"
+          },
+          "tokens": {
+            "type": "number"
+          },
+          "activeMs": {
+            "type": "number"
+          },
+          "calls": {
+            "type": "number"
+          },
+          "behind": {
+            "type": "number"
+          },
+          "evaluation": {
+            "type": "object",
+            "properties": {
+              "run": {
+                "type": "string"
+              },
+              "passed": {
+                "type": "number"
+              },
+              "failed": {
+                "type": "number"
+              },
+              "at": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "at",
+              "failed",
+              "passed",
+              "run"
+            ]
+          }
+        },
+        "required": [
+          "activeMs",
+          "calls",
+          "enough",
+          "failed",
+          "firstPass",
+          "goals",
+          "heals",
+          "interventions",
+          "microUsd",
+          "release",
+          "tokens",
+          "verified"
         ]
       },
       "ProofBaseline": {
@@ -4537,6 +4631,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RegressionCause"
+            }
+          },
+          "blocked": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           },
           "unverified": {

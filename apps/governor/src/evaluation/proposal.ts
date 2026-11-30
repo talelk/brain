@@ -86,6 +86,8 @@ function recordOf(gov: Gov, task: TaskRow, kind: "failed" | "succeeded"): Propos
   };
 }
 
+const scripts = (mustProve: readonly string[]): Pick<ProposalSpec, "mustProve"> => (mustProve.length > 0 ? { mustProve } : {});
+
 /** A title for people: a step nobody titled is named by its id, read as words. */
 const said = (task: Pick<TaskRow, "title" | "step_id">): string => (task.title === task.step_id ? task.title.replace(/[-_]+/gu, " ").replace(/^./u, (first) => first.toUpperCase()) : task.title);
 
@@ -93,7 +95,7 @@ const said = (task: Pick<TaskRow, "title" | "step_id">): string => (task.title =
  * A change of the workspace's own files, tried on the task it is about (`source`) and on the saved cases of what it changes. The source is
  * replayed from a case drawn from its record, which only the snapshot it is tried on holds.
  */
-export async function workspaceProposal(gov: Gov, source: { readonly task: TaskRow; readonly kind: "failed" | "succeeded"; readonly agent: string | null }, write: ReadonlyMap<string, Uint8Array>): Promise<ProposalPlan> {
+export async function workspaceProposal(gov: Gov, source: { readonly task: TaskRow; readonly kind: "failed" | "succeeded"; readonly agent: string | null }, write: ReadonlyMap<string, Uint8Array>, mustProve: readonly string[] = []): Promise<ProposalPlan> {
   const workspace = getWorkspace(gov.db, source.task.workspace_id);
   const base = { digest: workspace.snapshotDigest, manifest: manifestOf(gov, workspace.snapshotDigest) };
   const name = SOURCE_CASE[source.kind];
@@ -114,11 +116,11 @@ export async function workspaceProposal(gov: Gov, source: { readonly task: TaskR
     ...(drawn ? [{ name, title: said(source.task), source: source.kind, recorded: recordOf(gov, source.task, source.kind) }] : []),
     ...savedCases(gov, workspace.id, base, candidate.manifest, reached),
   ];
-  return { snapshotDigest: candidate.snapshotDigest, commit: candidate.commit, spec: { base: base.digest, tried }, proofs: Object.keys(candidate.manifest.agents).length > 0 ? reached.proofs : [] };
+  return { snapshotDigest: candidate.snapshotDigest, commit: candidate.commit, spec: { base: base.digest, tried, ...scripts(mustProve) }, proofs: Object.keys(candidate.manifest.agents).length > 0 ? reached.proofs : [] };
 }
 
 /** A change of the admin workspace's pack sources, tried on the saved cases of what it changes in the packs it touches. */
-export async function packProposal(gov: Gov, workspaceId: string, write: ReadonlyMap<string, Uint8Array>): Promise<ProposalPlan> {
+export async function packProposal(gov: Gov, workspaceId: string, write: ReadonlyMap<string, Uint8Array>, mustProve: readonly string[] = []): Promise<ProposalPlan> {
   const workspace = getWorkspace(gov.db, workspaceId);
   const head = await readHead(workspaceDir(gov, workspace.slug));
   const names = [...new Set([...write.keys()].flatMap((path) => /^packs\/([^/]+)\//u.exec(path)?.[1] ?? []))].sort();
@@ -133,14 +135,14 @@ export async function packProposal(gov: Gov, workspaceId: string, write: Readonl
   if (after instanceof Error) {
     // Packs that load as they are and not with the change are broken by it; otherwise nothing can be said of the change.
     const broken = before !== undefined && !(before instanceof Error);
-    return { snapshotDigest: workspace.snapshotDigest, commit: head.commit, spec: { tried: [], ...(broken ? { invalid: why(after) } : { unreadable: why(after) }) }, proofs: [] };
+    return { snapshotDigest: workspace.snapshotDigest, commit: head.commit, spec: { tried: [], ...scripts(mustProve), ...(broken ? { invalid: why(after) } : { unreadable: why(after) }) }, proofs: [] };
   }
   const base = before === undefined || before instanceof Error ? undefined : { digest: before.snapshotDigest, manifest: before.manifest };
   const reached = reach(base?.manifest, after.manifest);
   const proofs = reached.proofs.filter((tool) => names.includes(after.manifest.tools[tool]!.source));
   return {
     snapshotDigest: after.snapshotDigest, commit: head.commit,
-    spec: { ...(base ? { base: base.digest } : {}), tried: base ? savedCases(gov, workspace.id, base, after.manifest, reached) : [] },
+    spec: { ...(base ? { base: base.digest } : {}), tried: base ? savedCases(gov, workspace.id, base, after.manifest, reached) : [], ...scripts(mustProve) },
     proofs: Object.keys(after.manifest.agents).length > 0 ? proofs : [],
   };
 }

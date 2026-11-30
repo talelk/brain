@@ -1,4 +1,4 @@
-import { BrainError, PACK_MANIFEST, packContents, packPath, PLATFORM_PACK, readPackManifest, withPins, writePackManifest, type CommandOutputs, type Digest, type JsonValue, type PackImport, type PackInfo, type PackUpdate, type SnapshotManifest } from "@brain/contracts";
+import { BrainError, PACK_MANIFEST, packContents, packPath, PLATFORM_PACK, readPackManifest, withPins, writePackManifest, type CommandInput, type CommandOutputs, type Digest, type JsonValue, type PackHeld, type PackImport, type PackInfo, type PackMove, type PackUpdate, type SnapshotManifest } from "@brain/contracts";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Governor } from "../app";
@@ -15,7 +15,8 @@ import { lastRelease, releaseContent, releaseFirst } from "./pack-content";
 import { adminWorkspace } from "./platform";
 import { isCase, isCaseFile } from "../evaluation/case";
 import { evaluatedPack, packEvaluation } from "../evaluation/results";
-import { activate, commitFolder, getWorkspace, manifestOf, workspaceDir, type Committed } from "./store";
+import { dropOf, forgetScores, scoresNow, scoresOf } from "./scores";
+import { activate, checkFolder, commitFolder, getWorkspace, manifestOf, workspaceDir, type Committed } from "./store";
 
 /**
  * Packs kept and delivered by the platform workspace (docs/model.md, "Packs are kept and delivered here"). A workspace pins a release in `brain.toml`;
@@ -33,8 +34,8 @@ export function updatesOf(gov: Gov, manifest: SnapshotManifest): PackUpdate[] {
   });
 }
 
-/** The text of a brain.toml with each pack in `updates` pinned to its latest release; the rest of the file is as it was. */
-function pinned(text: string, updates: readonly PackUpdate[]): string {
+/** The text of a brain.toml with each pack in `updates` pinned to the release `latest`; the rest of the file is as it was. */
+function pinned(text: string, updates: ReadonlyArray<{ readonly pack: string; readonly latest: number }>): string {
   const start = text.search(/^packs[ \t]*=[ \t]*\[/mu);
   const end = start < 0 ? -1 : text.indexOf("]", start);
   if (end < 0) return text;
@@ -90,7 +91,9 @@ async function infos(gov: Gov): Promise<PackInfo[]> {
       const summary = files ? summaryOf(name, files, false) : undefined;
       return summary ? [summary] : [];
     });
-  return [...shipped, ...others].map((pack): PackInfo => {
+  const all = [...shipped, ...others];
+  const scores = scoresOf(gov, all.map((pack) => pack.name));
+  return all.map((pack): PackInfo => {
     const released = releasedVersions(releasedDirOf(gov.dataDir), pack.name);
     const working = folder ? packOf(folder, `packs/${pack.name}/`) : undefined;
     const last = released.at(-1);
@@ -98,7 +101,7 @@ async function infos(gov: Gov): Promise<PackInfo[]> {
     const content = working && working.size > 0 ? contentOf(gov, pack.name, working) : undefined;
     const tested = admin ? packEvaluation(gov.db, admin.id, pack.name, content?.digest) : undefined;
     return {
-      ...pack, version: last ?? 0, released,
+      ...pack, version: last ?? 0, released, scores: scores.get(pack.name) ?? [],
       ...(working && working.size > 0 ? { working: { changed: !base || !sameFiles(working, base), cases: casesIn(working), tests: [...packContents(working).files.keys()].filter((path) => /^tools\/[^/]+\/test\.sh$/u.test(path)).length } } : {}),
       ...(tested ? { evaluation: tested } : {}),
       usedBy: workspaces.filter((row) => row.manifest.packs.includes(pack.name)).map((row) => ({ slug: row.slug, name: row.name, pin: row.manifest.pins?.[pack.name] ?? 0 })),
@@ -164,6 +167,99 @@ function testedAs(gov: Gov, name: string, contentDigest: Digest, cases: number, 
   return { contentDigest, ...(tested ? { evaluation: tested.run } : {}), ...(refusal && override !== undefined ? { override } : {}) };
 }
 
+/** One workspace a rollout moves: the `brain.toml` it gets, what that changes, and whether it moves onto a release that did worse. */
+interface Planned { readonly workspaceId: string; readonly slug: string; readonly name: string; readonly commit: string; readonly text: string; readonly moves: PackMove[]; readonly worse: boolean }
+interface Rollout { readonly done: Array<Planned & { readonly committed: Committed }>; readonly failed: Array<{ readonly slug: string; readonly message: string }>; readonly held: readonly PackHeld[] }
+
+const versionSaid = (release: number): string => (release === 0 ? "the shipped version" : `v${release}`);
+const movesSaid = (moves: readonly PackMove[]): string => moves.map((move) => (move.to > move.from ? `Update ${move.pack} to ${versionSaid(move.to)}` : `Put ${move.pack} back to ${versionSaid(move.to)}`)).join(", ");
+const heldSaid = (one: PackHeld): string =>
+  `${one.pack}@${one.release} did worse than ${one.previous === 0 ? `${one.pack} as Brain ships it` : `${one.pack}@${one.previous}`}: ${one.verified} of ${one.goals} goals checked, against ${one.previousVerified} of ${one.previousGoals}`;
+
+/**
+ * What `packs.updateAll` would do, worked out before anything is written: for each workspace asked for, its pins moved and what that changes
+ * for every pack it uses, a required one too. A move up onto a release that did worse (workspace/scores.ts) is left out of a rollout of
+ * every pack, and refuses the rollout of one pack, unless a person says why. Moving back down is never held.
+ */
+async function planRollout(gov: Gov, input: CommandInput<"packs.updateAll">): Promise<{ planned: Planned[]; failed: Array<{ slug: string; message: string }>; held: PackHeld[] }> {
+  const { pack } = input;
+  const released = releasedDirOf(gov.dataDir);
+  const shipped = listPacks(gov.packsDir).map((one) => one.name);
+  if (pack !== undefined) {
+    const releases = releasedVersions(released, pack);
+    if (releases.length === 0 && !shipped.includes(pack)) throw new BrainError("NOT_FOUND", `There is no pack ${pack}`);
+    if (input.to !== undefined && input.to > 0 && !releases.includes(input.to)) throw new BrainError("NOT_FOUND", `${pack} has no release ${input.to}`);
+    if (input.to === 0 && !shipped.includes(pack)) throw new BrainError("CONFLICT", `Brain does not ship ${pack}: put it back to one of its releases`);
+  }
+  const rows = gov.db.prepare("SELECT id, slug, name, active_snapshot AS snapshot FROM workspaces WHERE status = 'active' AND active_snapshot != '' ORDER BY slug").all() as Array<{ id: string; slug: string; name: string; snapshot: Digest }>;
+  const asked = input.workspaces && new Set(input.workspaces);
+  for (const slug of asked ?? []) if (!rows.some((row) => row.slug === slug)) throw new BrainError("NOT_FOUND", `There is no active workspace ${slug}`);
+  let scores: ReturnType<typeof scoresNow> | undefined;
+  const dropped = (name: string, release: number): PackHeld | undefined => {
+    scores ??= scoresNow(gov, [...new Set([...shipped, ...releasedNames(released)])]);
+    return dropOf(name, scores.get(name) ?? [], release);
+  };
+  const planned: Planned[] = [];
+  const failed: Array<{ slug: string; message: string }> = [];
+  const held = new Map<string, PackHeld>();
+  for (const row of rows) {
+    if (asked && !asked.has(row.slug)) continue;
+    const manifest = manifestOf(gov, row.snapshot);
+    const pinOf = (of: SnapshotManifest, name: string): number => of.pins?.[name] ?? 0;
+    let wanted: Array<{ pack: string; latest: number }>;
+    if (pack === undefined) wanted = [...updatesOf(gov, manifest)];
+    else {
+      if (!manifest.packs.includes(pack)) {
+        if (asked) throw new BrainError("INVALID_INPUT", `The workspace ${row.slug} does not use the pack ${pack}`);
+        continue;
+      }
+      const current = pinOf(manifest, pack);
+      const target = input.to ?? lastRelease(gov, pack);
+      // Without a release named, only forward: a workspace on a later one is left as it is.
+      wanted = (input.to === undefined ? target > current : target !== current) ? [{ pack, latest: target }] : [];
+    }
+    if (wanted.length === 0) continue;
+    try {
+      const head = await readHead(workspaceDir(gov, row.slug));
+      const brain = head.files.get("brain.toml");
+      if (!brain) throw new BrainError("NOT_FOUND", "The workspace has no brain.toml");
+      /** The packs of every pack in use that stay as they are, because their newest release did worse. */
+      const kept = new Set<string>();
+      for (;;) {
+        const pins = [
+          ...wanted.filter((one) => !kept.has(one.pack)),
+          // A pack held back is named at the release it is on, so that a release which requires a newer one does not move it all the same.
+          ...[...kept].filter((name) => pinOf(manifest, name) > 0).map((name) => ({ pack: name, latest: pinOf(manifest, name) })),
+        ];
+        const text = pinned(decode(brain), pins);
+        const next = (await checkFolder(gov, row.slug, { write: new Map([["brain.toml", encode(text)]]), remove: [] })).manifest;
+        const moves = next.packs.flatMap((name): PackMove[] => (manifest.packs.includes(name) && pinOf(next, name) !== pinOf(manifest, name) ? [{ pack: name, from: pinOf(manifest, name), to: pinOf(next, name) }] : []));
+        if (pack !== undefined && input.to !== undefined && pinOf(next, pack) !== input.to) {
+          throw new BrainError("CONFLICT", `Another pack of the workspace requires ${pack}@${pinOf(next, pack)}, so it cannot be put on ${versionSaid(input.to)}`);
+        }
+        const worse = moves.filter((move) => move.to > move.from).flatMap((move) => dropped(move.pack, move.to) ?? []);
+        for (const one of worse) held.set(`${one.pack}@${one.release}`, one);
+        if (worse.length > 0 && input.override === undefined && pack === undefined) {
+          // Without the packs that did worse; where one moves all the same, the workspace is left as it is.
+          if (worse.every((one) => kept.has(one.pack))) break;
+          for (const one of worse) kept.add(one.pack);
+          continue;
+        }
+        if (moves.length > 0) planned.push({ workspaceId: row.id, slug: row.slug, name: row.name, commit: head.commit, text, moves, worse: worse.length > 0 });
+        break;
+      }
+    } catch (e) {
+      failed.push({ slug: row.slug, message: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  const worse = [...held.values()];
+  if (pack !== undefined && worse.length > 0 && input.override === undefined) {
+    throw new BrainError("CONFLICT", `${worse.map(heldSaid).join("; ")}. Nothing was changed. Say why to roll it out all the same`, [{ path: "override", message: "worse" }]);
+  }
+  // With a reason given, nothing is held back.
+  return { planned, failed, held: input.override === undefined ? worse : [] };
+}
+
 export function registerPacks({ gov: { registry } }: Governor): void {
   registry.query("packs.list", async (ctx) => ({ packs: await infos(ctx.gov) }));
 
@@ -212,6 +308,7 @@ export function registerPacks({ gov: { registry } }: Governor): void {
       }
     },
     run(ctx, input, { committed, version, name, digest, closure, gate }): CommandOutputs["pack.release"] {
+      forgetScores(ctx.gov);
       activate(ctx.gov, ctx.db, input.workspaceId, committed, ctx.actor, "workspace.changed");
       // The audit chain holds the digest of what was released, and of what it names.
       append(ctx.db, { type: "pack.released", workspaceId: input.workspaceId, subject: `pack:${name}`, payload: { name, version, commit: committed.commit, digest, closure: closure as unknown as JsonValue, ...gate }, actor: ctx.actor });
@@ -244,37 +341,41 @@ export function registerPacks({ gov: { registry } }: Governor): void {
     },
   });
 
-  registry.command<"packs.updateAll", { readonly done: Array<{ readonly workspaceId: string; readonly slug: string; readonly name: string; readonly packs: PackUpdate[]; readonly committed: Committed }>; readonly failed: Array<{ readonly slug: string; readonly message: string }> }>("packs.updateAll", {
+  registry.command<"packs.updateAll", Rollout>("packs.updateAll", {
     async prepare(ctx, input) {
       const platform = getWorkspace(ctx.db, input.workspaceId);
       if (manifestOf(ctx.gov, platform.snapshotDigest).platform !== "admin") throw new BrainError("FORBIDDEN", "Only the admin workspace updates the other workspaces");
-      const rows = ctx.gov.db.prepare("SELECT id, slug, name, active_snapshot AS snapshot FROM workspaces WHERE status = 'active' AND active_snapshot != '' ORDER BY slug").all() as Array<{ id: string; slug: string; name: string; snapshot: string }>;
-      const done: Array<{ workspaceId: string; slug: string; name: string; packs: PackUpdate[]; committed: Committed }> = [];
-      const failed: Array<{ slug: string; message: string }> = [];
-      for (const row of rows) {
-        const packs = updatesOf(ctx.gov, manifestOf(ctx.gov, row.snapshot as never));
-        if (packs.length === 0) continue;
+      const { planned, failed, held } = await planRollout(ctx.gov, input);
+      const done: Array<Planned & { readonly committed: Committed }> = [];
+      for (const one of planned) {
         try {
-          const dir = workspaceDir(ctx.gov, row.slug);
-          const brain = (await readHead(dir)).files.get("brain.toml");
-          if (!brain) throw new BrainError("NOT_FOUND", "The workspace has no brain.toml");
-          const committed = await commitFolder(ctx.gov, row.slug, {
-            write: new Map([["brain.toml", encode(pinned(decode(brain), packs))]]), remove: [], message: `Update ${packs.map((one) => `${one.pack} to v${one.latest}`).join(", ")}`,
+          const committed = await commitFolder(ctx.gov, one.slug, {
+            write: new Map([["brain.toml", encode(one.text)]]), remove: [], message: movesSaid(one.moves),
+            onlyAtCommit: { commit: one.commit, refusal: new BrainError("CONFLICT", "The workspace changed while the packs were rolled out: roll out to it again") },
             author: { name: ctx.user?.name ?? "Brain", email: ctx.user?.email ?? "brain@localhost" }, instanceAdmin: ctx.user?.instanceAdmin === true,
           });
-          done.push({ workspaceId: row.id, slug: row.slug, name: row.name, packs, committed });
+          done.push({ ...one, committed });
         } catch (e) {
-          failed.push({ slug: row.slug, message: e instanceof Error ? e.message : String(e) });
+          failed.push({ slug: one.slug, message: e instanceof Error ? e.message : String(e) });
         }
       }
-      return { done, failed };
+      return { done, failed, held };
     },
-    run(ctx, input, { done, failed }): CommandOutputs["packs.updateAll"] {
+    run(ctx, input, { done, failed, held }): CommandOutputs["packs.updateAll"] {
+      forgetScores(ctx.gov);
+      const entry = (pack: string, release: number): string => (release === 0 ? pack : `${pack}@${release}`);
       for (const one of done) {
         activate(ctx.gov, ctx.db, one.workspaceId, one.committed, ctx.actor, "workspace.changed");
-        append(ctx.db, { type: "packs.updated", workspaceId: one.workspaceId, subject: `workspace:${one.workspaceId}`, payload: { packs: one.packs.map((pack) => `${pack.pack}@${pack.latest}`), commit: one.committed.commit, by: input.workspaceId }, actor: ctx.actor });
+        append(ctx.db, {
+          type: "packs.updated", workspaceId: one.workspaceId, subject: `workspace:${one.workspaceId}`,
+          payload: {
+            packs: one.moves.map((move) => entry(move.pack, move.to)), from: one.moves.map((move) => entry(move.pack, move.from)), commit: one.committed.commit, by: input.workspaceId,
+            // The reason a person gave to roll out a release that did worse, on every workspace it moved onto one.
+            ...(one.worse && input.override !== undefined ? { override: input.override } : {}),
+          }, actor: ctx.actor,
+        });
       }
-      return { updated: done.map(({ slug, name, packs }) => ({ slug, name, packs })), failed };
+      return { updated: done.map(({ slug, name, moves }) => ({ slug, name, packs: moves })), failed, held };
     },
   });
 }

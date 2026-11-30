@@ -54,6 +54,8 @@ export interface Facts {
   readonly accepted: ReadonlyArray<{ readonly task: string; readonly result: string }>;
   /** The tasks a plan proposed. */
   readonly plan?: string | null;
+  /** How many of the engine's own tools were called; not evidence by itself. */
+  readonly native?: number;
 }
 
 /** The evidence of one attempt, each piece once. Whatever a model merely said is not evidence: a result is, once a check has passed it. */
@@ -89,9 +91,10 @@ function factsOf(gov: Gov, attempt: AttemptRow): Facts {
   const calls: Array<Facts["calls"][number]> = (db.prepare("SELECT tool, input_digest AS input, output_json AS output, outcome FROM tool_calls WHERE attempt_id=? AND outcome IN ('succeeded','failed') ORDER BY rowid").all(attempt.id) as Array<{ tool: string; input: string; output: string | null; outcome: string }>)
     .filter((call) => !MESSAGES.has(call.tool)).map((call) => ({ tool: call.tool, input: call.input, output: call.output ?? "", ok: call.outcome === "succeeded" }));
   const open = new Map<string, { tool: string; input: string }>();
+  let native = 0;
   for (const { body } of db.prepare("SELECT body_json AS body FROM attempt_events WHERE attempt_id=? AND kind IN ('native.call','native.result') ORDER BY seq").iterate(attempt.id) as IterableIterator<{ body: string }>) {
     const event = JSON.parse(body) as { kind: string; callId: string; name?: string; input?: unknown; ok?: boolean; output?: string };
-    if (event.kind === "native.call") open.set(event.callId, { tool: event.name ?? "", input: JSON.stringify(event.input) });
+    if (event.kind === "native.call") { native += 1; open.set(event.callId, { tool: event.name ?? "", input: JSON.stringify(event.input) }); }
     else { const call = open.get(event.callId); if (call) calls.push({ ...call, output: event.output ?? "", ok: event.ok === true }); }
   }
   const verified: string[] = [];
@@ -112,7 +115,7 @@ function factsOf(gov: Gov, attempt: AttemptRow): Facts {
     }
   }
   const plan = attempt.kind === "plan" && output !== null ? JSON.stringify((output as { tasks?: unknown }).tasks ?? null) : null;
-  return { diff: attempt.working_copy, files, calls, verified, met, accepted, plan };
+  return { diff: attempt.working_copy, files, calls, verified, met, accepted, plan, native };
 }
 
 const latestOf = (db: Db, rootId: string): (Progress & { readonly attempt: string }) | undefined => {
@@ -141,12 +144,13 @@ export function noteProgress(gov: Gov, attemptId: string): void {
   const attempt = attemptOf(db, attemptId);
   if (payloadOf(attempt).progress !== undefined) return;
   const root = taskOf(db, taskOf(db, attempt.task_id).root_id);
-  const evidence = evidenceOf(factsOf(gov, attempt));
+  const facts = factsOf(gov, attempt);
+  const evidence = evidenceOf(facts);
   const known = new Set((db.prepare(`SELECT DISTINCT j.value AS entry FROM tasks t JOIN attempts a ON a.task_id = t.id, json_each(a.payload_json, '$.progress.set') j
     WHERE t.root_id=? AND j.value IN (SELECT value FROM json_each(?))`).all(root.id, JSON.stringify(evidence)) as Array<{ entry: string }>).map((row) => row.entry));
   const used = (db.prepare("SELECT input_tokens + output_tokens AS tokens FROM usage WHERE attempt_id=?").get(attempt.id) as { tokens: number } | undefined)?.tokens ?? 0;
   const progress = progressAfter(evidence, known, latestOf(db, root.id), used, attempt.result);
-  db.prepare("UPDATE attempts SET payload_json=json_set(payload_json, '$.progress', json(?)) WHERE id=?").run(JSON.stringify(progress), attempt.id);
+  db.prepare("UPDATE attempts SET payload_json=json_set(payload_json, '$.progress', json(?), '$.native', ?) WHERE id=?").run(JSON.stringify(progress), facts.native ?? 0, attempt.id);
   const marked = markOf(db, root.id)?.stalled === true;
   if (progress.new > 0) { if (marked) mark(gov, root, { stalled: false }); return; }
   const threshold = thresholdOf(gov, root.workspace_id);

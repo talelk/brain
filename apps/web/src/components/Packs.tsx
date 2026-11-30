@@ -3,7 +3,7 @@ import { unwrap } from "solid-js/store";
 import { A } from "@solidjs/router";
 import { Badge, Button, Textarea, TextInput } from "@talelk/newui-atoms";
 import { Dialog, Select, toast } from "@talelk/newui-molecules";
-import type { PackImport, PackInfo, PackUpdate, SnapshotManifest, Workspace } from "@brain/contracts";
+import type { PackHeld, PackImport, PackInfo, PackUpdate, SnapshotManifest, Workspace } from "@brain/contracts";
 import { packPath, withPins } from "@brain/contracts/packs";
 import { command, query, useAction, useLive, useQuery, type ApiFailure } from "../data/api";
 import { offline } from "../data/live";
@@ -16,10 +16,12 @@ import { Failure, Loading } from "./ui/states";
 import { Diff } from "./Diff";
 import { Disclosure } from "./ui/Disclosure";
 import { useEvaluate, Verdict } from "./Evaluation";
+import { PackScorecard, ScoreCompare, scoreOf, versionName, type Side } from "./PackScores";
+import { HeldBack, rolled, RolloutDialog } from "./Rollout";
 
 /** What differs between two versions of a pack: 0 is the shipped baseline, a number a release, `working` the platform workspace's copy, `none` nothing. */
 type Version = number | "working" | "none";
-const label = (version: Version): string => (version === "working" ? t("packs.version.working") : version === "none" ? t("packs.version.none") : version === 0 ? t("packs.version.shipped") : `v${version}`);
+const label = (version: Version): string => (version === "working" ? t("packs.version.working") : version === "none" ? t("packs.version.none") : versionName(version));
 
 function VersionDiff(props: { name: string; from: Version; to: Version }): JSX.Element {
   const place = usePlace();
@@ -184,18 +186,33 @@ export function PacksTab(): JSX.Element {
     if (pack && untested(pack)) setAsked(name);
     else void release.run(name);
   };
+  /** What the latest move of every workspace left out because it did worse. */
+  const [held, setHeld] = createSignal<readonly PackHeld[]>([]);
   const updateAll = useAction(async () => {
+    setHeld([]);
     const made = await command("packs.updateAll", { workspaceId: place.id() });
-    toast.success({ title: t("packs.updateAll.done", { count: made.updated.length }) });
-    if (made.failed.length > 0) toast.error({ title: t("packs.updateAll.failed", { count: made.failed.length, names: made.failed.map((one) => one.slug).join(", ") }) });
+    rolled(made, (n) => tn("packs.updateAll.done", n));
+    setHeld(made.held);
     packs.refetch();
   });
-  /** What a pack is compared from when nothing else is chosen: what it ships as, else its last release, else nothing. */
-  const start = (pack: PackInfo): Version => (pack.shipped ? 0 : pack.released.at(-1) ?? "none");
-  const options = (pack: PackInfo): { label: string; value: string }[] => [pack.shipped ? 0 : ("none" as const), ...pack.released, ...(pack.working ? ["working" as const] : [])].map((version) => ({ label: label(version), value: String(version) }));
+  /** The pack that is being rolled out. */
+  const [rolling, setRolling] = createSignal<string>();
+  const rollingPack = (): PackInfo | undefined => packs.data()?.packs.find((pack) => pack.name === rolling());
+  /**
+   * What is compared when nothing else is chosen. With the copy as it was released, the last release against the one before it; else the
+   * copy against the last release, or against what the pack ships as.
+   */
+  const earliest = (pack: PackInfo): Version => (pack.shipped ? 0 : "none");
+  const compared = (pack: PackInfo): [Version, Version] => {
+    const last = pack.released.at(-1);
+    if (last !== undefined && pack.working?.changed !== true) return [pack.released.at(-2) ?? earliest(pack), last];
+    return [last ?? earliest(pack), "working"];
+  };
+  const options = (pack: PackInfo): { label: string; value: string }[] => [earliest(pack), ...pack.released, ...(pack.working ? ["working" as const] : [])].map((version) => ({ label: label(version), value: String(version) }));
   const parse = (value: string): Version => (value === "working" || value === "none" ? value : Number(value));
   // What is compared is chosen before the comparison is shown: it reads at once.
-  const open = (pack: PackInfo): void => { setFrom(start(pack)); setTo("working"); setShown(shown() === pack.name ? undefined : pack.name); };
+  const open = (pack: PackInfo): void => { const [before, after] = compared(pack); setFrom(before); setTo(after); setShown(shown() === pack.name ? undefined : pack.name); };
+  const side = (pack: PackInfo, version: Version): Side => ({ name: label(version), score: typeof version === "number" ? scoreOf(pack, version) : undefined, ...(version === "working" ? { of: "copy" as const } : version === "none" ? { of: "nothing" as const } : {}) });
   return (
     <div class="flex flex-col gap-4">
       <p class="t-text text-ink-2">{t("packs.hint")}</p>
@@ -203,6 +220,7 @@ export function PacksTab(): JSX.Element {
         <Button variant="outline" size="md" loading={updateAll.busy()} onClick={() => void updateAll.run()}>{t("packs.updateAll")}</Button>
         <span class="t-text text-ink-2">{t("packs.updateAll.hint")}</span>
       </div>
+      <HeldBack held={held()} />
       <ImportPack onImported={() => packs.refetch()} onRelease={releaseOf} releasing={release.busy()} released={(name) => (packs.data()?.packs.find((pack) => pack.name === name)?.working?.changed === false)} />
       <Show when={!asked()}><Failure error={release.error()} refused={t("packs.release.refused")} /></Show>
       <Failure error={evaluate.error()} />
@@ -210,6 +228,9 @@ export function PacksTab(): JSX.Element {
         {(pack) => <ReleaseAnyway pack={pack()} why={untested(pack()) ?? "missing"} busy={release.busy()} error={release.error()} onTest={() => { const { name } = pack(); setAsked(undefined); evaluate.start({ pack: name }); }} onRelease={(reason) => void release.run(pack().name, reason)} onClose={() => { setAsked(undefined); release.clear(); }} />}
       </Show>
       <Failure error={updateAll.error()} />
+      <Show when={rollingPack()}>
+        {(pack) => <RolloutDialog pack={pack()} onDone={() => { setHeld([]); packs.refetch(); }} onClose={() => setRolling(undefined)} />}
+      </Show>
       <Show when={packs.data()} fallback={<Show when={packs.error()} fallback={<Loading />}><Failure error={packs.error()} /></Show>}>
         {(loaded) => (
           <ul class="flex flex-col gap-3">
@@ -223,7 +244,11 @@ export function PacksTab(): JSX.Element {
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
                       <Show when={pack.working?.changed && (pack.shipped || pack.released.length > 0)}><Badge theme="gray" size="md" label={t("packs.changed")} /></Show>
-                      <Button variant="outline" size="md" onClick={() => open(pack)}>{t("packs.diff")}</Button>
+                      <Button variant="outline" size="md" aria-expanded={shown() === pack.name} onClick={() => open(pack)}>{t("packs.diff")}</Button>
+                      {/* Where there is a release and someone to give it to, or to take it back from. */}
+                      <Show when={pack.released.length > 0 && pack.usedBy.length > 0}>
+                        <Button variant="outline" size="md" iconLeft="lucide-send" disabled={offline()} onClick={() => setRolling(pack.name)}>{t("packs.roll.open")}</Button>
+                      </Show>
                       <Show when={(pack.working?.tests ?? 0) + (pack.working?.cases ?? 0) > 0 && releasedFirst(pack, loaded().packs).length === 0}>
                         <Button variant="outline" size="md" iconLeft="lucide-flask-conical" loading={evaluate.busy()} disabled={offline() || pack.evaluation?.state === "running"} onClick={() => evaluate.start({ pack: pack.name })}>{t("packs.test")}</Button>
                       </Show>
@@ -239,12 +264,14 @@ export function PacksTab(): JSX.Element {
                   <Show when={pack.usedBy.length > 0} fallback={<p class="mt-2 t-text text-ink-3">{t("packs.usedBy.none")}</p>}>
                     <ul class="mt-2 flex flex-col gap-0.5 t-text text-ink-2" data-testid="pack-users"><For each={usedBy(pack)}>{(line) => <li>{line}</li>}</For></ul>
                   </Show>
+                  <PackScorecard pack={pack} />
                   <Show when={shown() === pack.name}>
                     <div class="mt-4 flex flex-col gap-3 border-t border-rule pt-4">
                       <div class="flex flex-wrap gap-3">
                         <div class="w-44"><Select size="md" label={t("packs.from")} options={options(pack)} value={String(from())} onValueChange={(value) => { if (value) setFrom(parse(value)); }} /></div>
                         <div class="w-44"><Select size="md" label={t("packs.to")} options={options(pack)} value={String(to())} onValueChange={(value) => { if (value) setTo(parse(value)); }} /></div>
                       </div>
+                      <Show when={pack.released.length > 0}><ScoreCompare pack={pack} from={side(pack, from())} to={side(pack, to())} /></Show>
                       <VersionDiff name={pack.name} from={from()} to={to()} />
                     </div>
                   </Show>

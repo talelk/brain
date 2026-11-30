@@ -234,7 +234,7 @@ workspace, and each call is audited. `platform.tool-drift` works in the admin wo
 | `platform.tasks` | `workspace`, `state`, `agent`, `query` (words of the title or goal), `days` (30), `limit` (20, at most 50) | `{"tasks": [{"id", "workspace", "title", "agent", "state", "goal", "result", "created", "cost_usd", "heals"}]}`, newest first; `heals` is the failed task a heal task analyses |
 | `platform.task` | `workspace`*, `id`* | the task (with its `play` and `step`) with its sub-tasks `tasks`, `attempts`, `toolCalls` (input and output), `checks`, `cost_usd`, `tokens` |
 | `platform.file` | `workspace`*, `path`* | `{"path", "content", "truncated"}` (text files only) |
-| `platform.repeats` | `days` (30, at most 90) | `{"days", "min": 4, "candidates": [{"agent", "tools", "count", "workspaces": [{"slug", "count"}], "goals", "tasks": [{"workspace", "id"}], "cases": {"cheapest"?, "costliest"?, "failed"?, "rejected"?, "approval"?}, "first", "last"}]}` |
+| `platform.repeats` | `days` (30, at most 90) | `{"days", "min": 4, "candidates": [{"agent", "tools", "count", "workspaces": [{"slug", "count"}], "goals", "cost": {"unit": "usd"\|"tokens", "median", "min", "max"}, "spread"?, "wasted_tokens", "best"?, "worst", "tasks": [job], "cases": {"cheapest"?, "costliest"?, "failed"?, "rejected"?, "approval"?}, "traces": [{"workspace", "id", "calls": [{"tool", "native"?, "input", "ok"?, "output"?}], "more_calls"?}], "varies": [{"tool", "nth", "fields"}], "first", "last"}]}`, most wasted tokens first; a job is `{"workspace", "id", "tokens", "usd", "active_s", "model", "engine", "first_pass"}` |
 | `platform.tool-drift` | (none) | `{"drift": [{"kind": "tool" or "agent" or "play", "name", "status": "differs" or "new", "pack", "workspaces", "files": [{"path", "workspace"}], "hasTest"}]}`; `pack` is the platform pack holding the same name (none for `new`) |
 
 `capitalizer` and `syncer` (free text, ending with their proposals): the platform workspace changes only itself. Each proposal is a
@@ -242,8 +242,9 @@ workspace, and each call is audited. `platform.tool-drift` works in the admin wo
 memory in its `io.github.talelk.brain/`), each approved on its own; the
 packs are then released and workspaces update. `capitalizer` calls `platform.repeats`, reads the evidence with `platform.tasks`,
 `platform.task` and `platform.file` (including the analyses of `workspace-healer`), and for each candidate worth it proposes a new
-tool (`tool.toml`, `run.sh`, `test.sh` and the agents' `tools` lists), an update of a tool, agent or Play, a skill, a memory
-note or an evaluation case. Each is tried on the pack's cases and tool tests before an admin decides.
+tool (`tool.toml`, `run.sh`, `test.sh` and the agents' `tools` lists), a Play, an update of a tool, agent or Play, a skill, a
+memory note or an evaluation case. Each is tried on the pack's cases and tool tests before an admin decides; a new or changed
+`run.sh` needs its `test.sh`, and is approved only once that test passed.
 `syncer` calls `platform.tool-drift` and, for each copy worth adopting, reads it with `platform.file` and proposes it into the pack
 that holds that name (or the pack it belongs in when new); an adopted tool keeps its `run.sh` and has a `test.sh`. Each final
 answer lists what was proposed and left, with the reason.

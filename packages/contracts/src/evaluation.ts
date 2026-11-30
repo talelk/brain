@@ -119,6 +119,8 @@ export interface ProposalEvaluation {
   readonly proofs: readonly ToolProof[];
   readonly cases: readonly ProposalCase[];
   readonly causes: readonly RegressionCause[];
+  /** The tools whose `test.sh` did not pass, though the change needs it to: while there is one, the change cannot be approved. */
+  readonly blocked?: readonly string[];
   /** Why nothing, or not everything, could be tried: a person stopped it, or the packs could not be read (`detail`). */
   readonly unverified?: "nothing" | "stopped" | "unreadable";
   readonly detail?: string;

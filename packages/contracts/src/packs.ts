@@ -6,11 +6,15 @@ export const splitPackRef = (ref: string): { readonly name: string; readonly pin
   return { name, pin: pin === undefined ? 0 : Number(pin) };
 };
 
-/** The entries with each updated pack at its latest release. A pack in use only because another requires it is not listed yet, so its pin is added. */
+/**
+ * The entries with each updated pack at the release `latest` (0: the shipped version, written as the bare name). A pack in use only because
+ * another requires it is not listed yet, so its entry is added.
+ */
 export function withPins(refs: readonly string[], updates: readonly { readonly pack: string; readonly latest: number }[]): string[] {
-  const latest = new Map(updates.map((one) => [one.pack, `${one.pack}@${one.latest}`]));
-  const named = new Set(refs.map((ref) => splitPackRef(ref).name));
-  return [...refs.map((ref) => latest.get(splitPackRef(ref).name) ?? ref), ...updates.filter((one) => !named.has(one.pack)).map((one) => `${one.pack}@${one.latest}`)];
+  const ref = (one: { readonly pack: string; readonly latest: number }): string => (one.latest === 0 ? one.pack : `${one.pack}@${one.latest}`);
+  const latest = new Map(updates.map((one) => [one.pack, ref(one)]));
+  const named = new Set(refs.map((entry) => splitPackRef(entry).name));
+  return [...refs.map((entry) => latest.get(splitPackRef(entry).name) ?? entry), ...updates.filter((one) => !named.has(one.pack)).map(ref)];
 }
 
 /*

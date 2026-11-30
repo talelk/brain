@@ -140,8 +140,57 @@ describe("a proposed fix", () => {
     await driver.drain();
     driver.script({ "@verify": tested(false) });
     const [approval] = await pending(workspaceId);
-    expect(approval!.evaluation).toMatchObject({ verdict: "regressed", causes: ["proof"], proofs: [{ tool: "lint.run", state: "failed", tail: "lint.run: not ok" }], cases: [{ after: null }] });
+    expect(approval!.evaluation).toMatchObject({ verdict: "regressed", causes: ["proof"], blocked: ["lint.run"], proofs: [{ tool: "lint.run", state: "failed", tail: "lint.run: not ok" }], cases: [{ after: null }] });
     expect(rows("SELECT 1 FROM tasks WHERE created_by LIKE ?", `eval:${approval!.id}:%`)).toHaveLength(0);
+    // No reason makes a failing test acceptable; it is rejected, and nothing of it was written.
+    for (const reason of ["", "I read the script."]) await expect(decide(workspaceId, approval!, "approve", reason)).rejects.toMatchObject({ code: "CONFLICT", problems: [{ path: "evaluation", message: "proof" }] });
+    await decide(workspaceId, approval!, "reject", "The test fails.");
+    await expect(content(workspaceId, "tools/lint.run/run.sh")).resolves.not.toContain("exit 1");
+  });
+
+  it("refuses a script with no test, and is approved only once the test of a changed script passed, a stopped trial included", async () => {
+    const { workspaceId, member } = await workspace("Scripted");
+    const answers: BrainToolResponse[] = [];
+    const script = { path: "tools/report.make/run.sh", content: "#!/bin/sh\ncat\n" };
+    const made = { path: "tools/report.make/tool.toml", content: 'description = "Makes the report."\neffect = "read"\n' };
+    driver.script({
+      dev: () => failing,
+      "workspace-healer": async (turn) => {
+        if (turn.offer.task.findings.length > 0) return "Done.";
+        const task = healedIn(turn);
+        for (const files of [[made, script], [made, script, { path: "tools/report.make/test.sh", content: "  \n" }], [made, script, { path: "tools/report.make/test.sh", content: "#!/bin/sh\necho 'report.make: ok'\n" }]]) {
+          answers.push(await turn.brain("workspace.fix", fix(task, { files })));
+        }
+        return { outcome: "held", result: "Proposed." };
+      },
+    });
+    await start(member, workspaceId);
+    for (let turn = 0; turn < 20 && answers.length < 3; turn += 1) await driver.step();
+    expect(answers.map((answer) => answer.state)).toEqual(["failed", "failed", "pending"]);
+    for (const refused of answers.slice(0, 2)) expect(refused.state === "failed" ? refused.error : "").toContain("tools/report.make/run.sh has no test");
+    // The trial is stopped before the test ran: the change stays unproven, so it cannot be approved.
+    const [approval] = await pending(workspaceId);
+    await harness.admin.command("task.stop", { workspaceId, taskId: approval!.id });
+    const stopped = await approvalOf(workspaceId, approval!.id);
+    expect(stopped.evaluation).toMatchObject({ verdict: "unverified", unverified: "stopped", blocked: ["report.make"] });
+    await expect(decide(workspaceId, stopped, "approve")).rejects.toMatchObject({ code: "CONFLICT", problems: [{ path: "evaluation", message: "proof" }] });
+    await decide(workspaceId, stopped, "reject", "Try again.");
+    await driver.drain();
+  });
+
+  it("with a changed script whose test passes is approved as any other", async () => {
+    const { workspaceId, member } = await workspace("Proven");
+    const original = (await harness.admin.query("workspace.get", { workspaceId })).snapshotDigest;
+    // A script changed alone is proved by the test the tool already has.
+    driver.script({ dev: ({ offer }) => (offer.snapshotDigest === original ? failing : "Done."), "workspace-healer": healer((task) => fix(task, { files: [{ path: "tools/lint.run/run.sh", content: "#!/bin/sh\ncat\n# faster\n" }] })) });
+    await start(member, workspaceId);
+    await driver.drain();
+    const [approval] = await pending(workspaceId);
+    expect(approval!.evaluation).toMatchObject({ verdict: "improved", proofs: [{ tool: "lint.run", state: "passed" }] });
+    expect(approval!.evaluation!.blocked).toBeUndefined();
+    await decide(workspaceId, approval!, "approve");
+    await driver.drain();
+    expect(await content(workspaceId, "tools/lint.run/run.sh")).toContain("# faster");
   });
 
   it("may not add or change a case, nor how Brain learns; and rejected, it is tried no further", async () => {

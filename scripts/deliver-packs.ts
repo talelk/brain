@@ -10,7 +10,8 @@ import { signIn, type BrainClient } from "./brain-client";
  * of each under `packs/<name>/` and releases come from it, so a change to a shipped pack reaches the workspaces only through that copy. Each
  * shipped pack is written into the copy (a file the pack no longer has is removed, and the copy's `version` stays; what was edited in a copy
  * is replaced and stays in that folder's history), a pack whose copy changed is released (after the packs it requires, one of which is
- * released too when it has no release yet), and every workspace is moved to the latest releases. Safe to repeat. Needs an admin workspace.
+ * released too when it has no release yet), and every workspace is moved to the latest releases, except a release that did worse than the
+ * one before, which is said and left for an admin to roll out. Safe to repeat. Needs an admin workspace.
  *
  * Environment: BRAIN_URL (default http://localhost:3100), BRAIN_ADMIN_EMAIL, BRAIN_ADMIN_PASSWORD (a platform administrator).
  */
@@ -47,8 +48,9 @@ export async function deliverPacks({ command, query }: BrainClient, root: string
     console.log(`released  ${pack}  v${((await command("pack.release", { workspaceId: adminId, name: pack })) as { version: number }).version}`);
   };
   for (const pack of changed) await release(pack);
-  const moved = (await command("packs.updateAll", { workspaceId: adminId })) as { updated: unknown[]; failed: Array<{ slug: string; message: string }> };
+  const moved = (await command("packs.updateAll", { workspaceId: adminId })) as { updated: unknown[]; failed: Array<{ slug: string; message: string }>; held: Array<{ pack: string; release: number; previous: number }> };
   console.log(`updated   ${moved.updated.length} workspaces${moved.failed.length > 0 ? `, failed: ${moved.failed.map((one) => `${one.slug} (${one.message})`).join(", ")}` : ""}`);
+  for (const one of moved.held) console.log(`held back ${one.pack}@${one.release}: it did worse than ${one.previous === 0 ? "the shipped version" : `v${one.previous}`}; roll it out in Knowledge, Packs`);
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

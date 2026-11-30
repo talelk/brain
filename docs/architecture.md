@@ -105,8 +105,25 @@ the fixture engine instead, with no Docker and no model. `scripts/brain.ts` list
   `release.digest` beside its files; `readRelease` compares it on every read, so `resolvePacks` and the file listing refuse a release whose
   bytes differ. `workspace.get`
   carries `updates` (`{pack, pinned, latest}` for each pack used whose newest release is above its pin, the baseline being 0) and `overview` a count;
-  nothing changes a pin but a write of `brain.toml`. **Update all** (command `packs.updateAll`, an admin of the admin workspace) writes the pins of the
-  latest releases to every active workspace that has updates, answers what was updated and what failed, and records `packs.updated`.
+  nothing changes a pin but a write of `brain.toml`. **Rollout** (command `packs.updateAll`, an admin of the admin workspace;
+  `planRollout` in `workspace/packs.ts`) takes `workspaces` (addresses; every active one when left out), `pack` (every pack with an
+  update when left out) and `to` (a release of that pack, 0 the shipped version; the latest when left out, and then only forward). It
+  plans every workspace before writing any: the pins go into `brain.toml` (`withPins`; 0 is the bare name), the folder is loaded as it
+  would be (`checkFolder`) and the pins that result, a required pack's among them, are what moves. A move up onto a release `dropOf`
+  holds back needs `override`: with `pack` the command refuses with CONFLICT (problem `override`) and writes nothing; without it that
+  pack is named at its current pin and the rest moves, and a workspace that would reach it all the same is left. It answers `updated`
+  (each with `{pack, from, to}`), `failed` and `held`, and records `packs.updated {packs, from, commit, by, override?}`. Nothing of a
+  rollout is stored: where it stands is `packs.list`'s `usedBy`.
+- **Scorecards** (`workspace/scores.ts`; docs/model.md, "Scorecards"). `packs.list` gives each pack `scores`, one per release that did
+  work in the last 30 days, is in use or is the latest, and per content of the shipped version (`closure`'s digest, `current` marking
+  today's). One grouped query per workspace along `tasks_workspace_created`, by `(snapshot_digest, agent, root_id)`, over work tasks of
+  real goals (no replay, heal or learning goal), with correlated lookups along `checks_task`, `usage_task`, `attempts_task`,
+  `tool_calls_task`, `approvals_task` and `events_subject`; heals are read along `tasks_created_by`. A group is mapped in memory to the
+  pack and pin of its agent in that snapshot (an agent of the workspace, or `overridden`, to none). The engine's own calls are counted
+  when an attempt ends (`attempts.payload_json.native`), since retention forgets its events. Medians are per goal. A release's `evaluation`
+  is the latest `pack.evaluated` of the `contentDigest` its `pack.released` holds. Figures are kept for the minute of the Governor's
+  clock; a rollout works them out afresh. `dropOf` compares a release with the newest earlier one of five goals or more (the shipped
+  version before the first): more than 10 points fewer verified, both with five goals or more.
   **Testing** is `task.create` with `evaluate = {pack}` (section 5, Evaluations): `releaseContent` (`workspace/pack-content.ts`)
   reads the copy as a release would write it, with the latest releases it requires, and takes its digest with the manifest's
   version left out. `pack.release` refuses with CONFLICT (problem `evaluation`: `failed` or `missing`) when the latest
@@ -569,14 +586,15 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   `eval.finished` on the base snapshot (`baselineOf`), and the changed script tools with a `test.sh`; for the platform's
   pack sources, `packSnapshot` of the touched packs as the folder has them and as the proposal makes them. In the
   transaction that creates the pending approval, `startProposal` makes the run: a root whose **id is the approval's**,
-  `created_by = eval:<approval>`, `inputs.evaluation = {cases, proposal: {base?, tried, invalid?, unreadable?}}`, its
+  `created_by = eval:<approval>`, `inputs.evaluation = {cases, proposal: {base?, tried, mustProve?, invalid?, unreadable?}}`, its
   tool tests queued. `settleReplays` starts its replays only once those pass (`startCases`: `eval:<approval>:<case>` on
   the candidate, `eval:<approval>:<case>:base` on the base for a case with no recorded baseline). `comparisonOf` reads the
   verdict from rows each time; nothing of it is part of the approval's subject. `Approval.evaluation` carries it for every
   `workspace.fix` approval and `Approval.fixed` the recorded outcome. The tool call answers `pending` with `evaluating`,
   and the runner then does not wait: an engine that yields ends at once (`yield: approval`), another is told the call is
-  held. `approval.decide` refuses `approve` (CONFLICT) while the run has not ended and, on `regressed`, without a reason
-  (INVALID_INPUT); its event carries `evaluation` and `despiteRegression`. A rejection and an expiry stop the run. The
+  held. `approval.decide` refuses `approve` (CONFLICT) while the run has not ended; while `comparisonOf` names `blocked`
+  tools (a test that failed, or one of `mustProve` that did not pass), with problem `evaluation: proof` and whatever the
+  reason; and on `regressed` without a reason (INVALID_INPUT); its event carries `evaluation` and `despiteRegression`. A rejection and an expiry stop the run. The
   run's `eval.finished` carries `proposal`, the verdict and the base replays' results, and `lastCases` leaves it out.
 - **Fix outcomes** (`tasks/store.ts`). `applyFix` appends `fix.applied {approvalId, heal, commit}` on the healed task; the
   first time that task then ends `done` or `failed`, `setState` appends `fix.verified` or `fix.failed` on
@@ -986,9 +1004,10 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   folder would still be valid, that neither a heal nor a learning task adds an evaluation case, and that nothing of `FIX_LOCKED` (`contracts/src/files.ts`: `approvals`, `github`, `git`, `teams`, `webhook`,
   `platform`, `models`, `projects`, `visibility`, `runner_domain`, `learning`, `retention`, and under `limits` the goal
   limits, `max_subtasks`, `max_depth`, `stagnation_tokens`, `goal_storage_mb` and `archive_after_days`) changed, nor the `[budget]`, `[outcome]` or steps' `verify` of any Play, nor the definition or a file of a tool such a `verify`
-  asks; the tool's description names each. It stores the change as a unified diff whose
+  asks; the tool's description names each. A `run.sh` the change adds or alters (of the workspace or of a pack's sources) must have
+  a `test.sh` that is not empty, sent with it or already held, and an agent to run it as. It stores the change as a unified diff whose
   digest is the approval's `patchDigest`; the subject's `baseCommit` is the workspace's commit. A standing approval never
-  covers it, only an admin decides it, and it is refused when the workspace's commit is no longer `baseCommit`. When it is
+  covers it (`authorizeCall`), only an admin decides it, and it is refused when the workspace's commit is no longer `baseCommit`. When it is
   approved the Governor commits (as `file.write` does, the message ending with the failed task's id), activates the
   snapshot, moves the failed task and its sub-tasks to it and queues the task again (`reviveTask`), in one transaction with
   the call's outcome. A heal task makes one fix, a learning task one proposal; a learned skill is committed ending
@@ -1017,14 +1036,23 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   (`scrubText` of the contracts, which the runner uses too), as are the keys of the models a workspace takes from the
   admin workspace; a text is scrubbed whole and then cut, and `platform.tasks` `query` matches only the scrubbed text.
   No secret is ever read otherwise, and every text is cut to a size. Inputs and outputs are in
-  `packs/README.md`. `platform.repeats` reads `tasks`, `attempts` and `tool_calls` of every workspace on `gov.clock`:
+  `packs/README.md`. `platform.repeats` (`tools/repeats.ts`) reads `tasks`, `attempts`, `usage` and `tool_calls` of every workspace on `gov.clock`:
   a task counts when it is `done`, was created within the last `days` (30), has a `work` attempt, is not a heal task or a task of
-  `workspace-healer`, `distiller`, `capitalizer` or `syncer`. Its job is the agent's name plus the ordered names of its calls that `succeeded`, leaving out
+  `workspace-healer`, `distiller`, `capitalizer` or `syncer`. Its job is the agent's name plus the ordered names of its calls that `succeeded`
+  in the round it ended in, leaving out
   the board and bookkeeping tools (`task.note`, `task.ask`, `task.create`, `memory.search`, `memory.propose`; a job with no call left is a
   native-tools job and counts too). A goal is normalized to its set of words: lower case, URLs and any word with a digit removed, only
   letters, at least 3 of them, without a short list of English and French stop words. Within one job, tasks are taken oldest first and
   each joins the first group whose first goal shares at least 0.6 of the words (Jaccard) or starts a group. A group of 4 or more is a
-  candidate: agent, tools, count, workspaces with their counts, up to 3 goals and 8 task ids, first and last time.
+  candidate: agent, tools, count, workspaces with their counts, up to 3 goals, 8 tasks, first and last time. Each task carries what it
+  used (all its attempts, checks included), the model and engine of its latest work attempt and `first_pass` (round 1, no failed check,
+  no rejected approval, nothing waived); the group the median, minimum and maximum (money when every task has a price, else tokens),
+  `spread` (maximum over minimum, left out at a minimum of 0), `wasted_tokens` (the sum less the count times the minimum), `best` (the
+  cheapest first pass) and `worst`; groups are ordered by wasted tokens, 20 at most. Up to 3 **traces** per group (best, worst, the latest
+  other first pass): the calls of the work attempts in order, the engine's own from `native.call`/`native.result` events and a workspace
+  tool's from its row (rows alone once retention forgot the events), 15 shown, input cut to 300 and output to 500 characters, all traces
+  of an answer to 48,000; `varies` names, per tool and occurrence, the top-level input fields that differ between them. Every value is
+  scrubbed whole of the workspace's secrets and of what looks secret (`evaluation/scrub.ts`) before it is cut.
   `platform.tool-drift` compares, for every active workspace but the admin one, each tool with a `run.sh`, each agent and each Play whose files are
   the workspace's own (`source = "workspace"` in its snapshot) with the same file in `packs/<pack>/` of the platform workspace's folder (where the pack holds it, `packPath`):
   `differs` when a file's text is not the same, `new` when no pack has it. A tool with no `run.sh` (Brain-run, host command) is left out.
@@ -1335,7 +1363,9 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   outputs, checkpoint and budget behind Details), with Start (Home with `?play=`). The source or the form (`PlayForm`)
   is behind Edit; `?edit=<step>` opens an admin's form at that step, which is where a step out of rounds leads.
   **Packs** (`components/Packs.tsx`; `packs.list` and `pack.files`): where each pack stands (as shipped, not released, or
-  its latest release) and who uses which version, the difference between two versions, Release, Import from a git
+  its latest release) and who uses which version, the scorecard of each release, the difference between two versions with
+  their figures side by side, a rollout dialog that chooses workspaces and a release (`packs.updateAll`; a held release
+  asks for the reason there), Release, Import from a git
   repository showing what the pack may do before its release (`pack.import`), Update all workspaces (`packs.updateAll`),
   Test (`task.create` with `evaluate`, for a pack with a tool test or a case) with the latest result and whether it is
   current, "Release <pack> first" while a required pack has no release, and, where the gate would refuse, a dialog that
@@ -1343,7 +1373,7 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
 - **Trials in the app** (`components/ProposalEvidence.tsx`). `ApprovalView` shows a `workspace.fix` approval's
   `evaluation` above its buttons, in the Inbox, on the goal's page and in a step's sheet alike: the verdict as an icon and
   a word, what it means, each case without the change and with it (a table, blocks on a phone), the tool tests, the cost,
-  and the way to the trial's goal, whose page is the same comparison. Approve is disabled while it runs; where it did
+  and the way to the trial's goal, whose page is the same comparison. Approve is disabled while it runs and, with the reason said, while a tool's test has not passed (`blocked`); where it did
   worse a reason field opens and "Approve despite this" waits for words. A decided approval keeps what the trial found
   under a disclosure, and an applied fix says how the task ran again (`fixed`). Inbox rows say the verdict. A goal that
   succeeded links to what Brain writes down of it (`task.get.learned`); Settings, General and the limits list set
@@ -1483,6 +1513,9 @@ platform administrator, and Health's Add a runner takes the domains of the token
   older than 30 days not); `platform.tool-drift`; a capitalizer proposal lands only in the platform workspace's `packs/` after an admin approves it; a
   release freezes a version, a workspace pinned to it resolves exactly it whatever is edited later, Update available shows only for a newer release, and
   Update commits the pin; the weekly schedules of `capitalize` and `sync-tools`.
+- `tests/core/scorecards.test.ts` (what a release's work came to, who it counts for, indexed and cached; rollout to chosen
+  workspaces, a release held back and its reason, putting back, a required pack held), `tests/core/repeats.test.ts` (cost
+  spread, best and worst, traces scrubbed and bounded, the fields that vary).
 - `tests/core/users.test.ts`: the access resolver with groups (highest role wins, direct or via which group); invite, accept, revoke, expiry and one use; the last-admin guard; deactivation (an issued session refused, sessions ended, sign-in refused, history kept); reset links; audit entries; the admin-only matrix.
 - `tests/e2e`: the real runner on its fixture engine against the Governor in one process: a pipeline to a checked
   result, a native edit that leaves as an approved pull request, a held call carried out later, a skill that reaches its

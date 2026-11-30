@@ -127,8 +127,54 @@ export interface PackImport {
   /** Its skills: files agents read, whose scripts run inside the sandbox of whoever lists them. */
   readonly skills: readonly string[];
 }
+/**
+ * How the work of one release of a pack went over the last 30 days (docs/model.md, "Scorecards"). A goal counts once the tasks its agents
+ * did in it have ended; `enough` is false under five of them, where shares say too little.
+ */
+export interface PackScore {
+  /** 0: the pack as Brain ships it. */
+  readonly release: number;
+  /** Of a shipped version: whether it is what this Brain ships now, and the digest of its content. */
+  readonly current?: boolean;
+  readonly digest?: Digest;
+  readonly goals: number;
+  readonly enough: boolean;
+  /** Goals whose tasks of this pack are done, each passed by its check and none accepted although it had not. */
+  readonly verified: number;
+  /** Of those, the goals where no check failed and nothing was done again. */
+  readonly firstPass: number;
+  /** Goals in which a task of the pack failed. */
+  readonly failed: number;
+  /** Goals started to look into a failed task of the pack. */
+  readonly heals: number;
+  /** Times a person had to decide, answer, check or change something of these goals. */
+  readonly interventions: number;
+  /** Medians over the goals, of the tasks of the pack alone. */
+  readonly microUsd: number;
+  readonly tokens: number;
+  readonly activeMs: number;
+  readonly calls: number;
+  /** The release before it with enough goals that was checked more than 10 points more often: what holds this one back from a rollout. */
+  readonly behind?: number;
+  /** The latest test of exactly what the release holds. */
+  readonly evaluation?: { readonly run: string; readonly passed: number; readonly failed: number; readonly at: number };
+}
+/** One pack a rollout moved, from a release to another (0: the shipped version). */
+export interface PackMove { readonly pack: string; readonly from: number; readonly to: number }
+/** A release a rollout held back: it did more than 10 points worse than the one before, each over five goals or more. */
+export interface PackHeld {
+  readonly pack: string;
+  readonly release: number;
+  readonly goals: number;
+  readonly verified: number;
+  readonly previous: number;
+  readonly previousGoals: number;
+  readonly previousVerified: number;
+}
 /** A pack as the platform workspace manages it. */
 export interface PackInfo extends PackSummary {
+  /** One scorecard per release that did work in the last 30 days, is in use or is the latest; the newest first, shipped versions last. */
+  readonly scores: readonly PackScore[];
   /** The last release of the pack, of the admin workspace; 0 when none. */
   readonly version: number;
   /** Present when the platform workspace holds a copy: whether it differs from its last release, and what a test of it runs. */
@@ -922,7 +968,12 @@ export const commands = table({
   /** Copies a pack of a git repository (`path` is its folder, empty for the root) into the admin workspace's `packs/`, checked as any pack is. Nothing uses it until it is released. */
   "pack.import": ["admin", z.strictObject({ ...inWorkspace, repo: z.string().max(500).refine(isRemoteAddress, "must be an http or https address without a password in it"), ref: z.string().min(1).max(200).optional(), path: z.string().max(200).default(""), credential: name("a secret name").optional() })],
   /** Moves every active workspace to the latest release of each pack it uses, as the commit of its `brain.toml` pins (a workspace that has none to take is left alone). Only from the admin workspace. */
-  "packs.updateAll": ["admin", z.strictObject(inWorkspace)],
+  /**
+   * Moves workspaces to releases of the packs they use (docs/model.md, "A release is rolled out step by step"): every workspace with an
+   * update, or those named by their address; every pack, or `pack`, to its latest release or to `to` (a lower one puts it back).
+   */
+  "packs.updateAll": ["admin", z.strictObject({ ...inWorkspace, pack: name("a pack name").optional(), workspaces: z.array(z.string().min(1).max(100)).min(1).max(1000).optional(), to: z.int().min(0).optional(), /** Why a release that did worse is rolled out all the same. */ override: z.string().trim().min(1).max(1000).optional() })
+    .refine((input) => input.to === undefined || input.pack !== undefined, "name the pack the release is of")],
   "workspace.archive": ["admin", z.strictObject(inWorkspace)],
   "workspace.stopAll": ["member", z.strictObject(inWorkspace)],
   /** Writes files of the workspace folder in one commit, and removes the paths of `remove` in it (a rename). A `base64` file is bytes of a document. Refused with INVALID_WORKSPACE, and nothing written, when the folder would not be valid. */
@@ -1053,7 +1104,7 @@ export interface CommandOutputs {
   "workspace.create": { readonly workspaceId: string; readonly slug: string; readonly snapshotDigest: Digest };
   "pack.release": { readonly version: number };
   "pack.import": PackImport;
-  "packs.updateAll": { readonly updated: ReadonlyArray<{ readonly slug: string; readonly name: string; readonly packs: readonly PackUpdate[] }>; readonly failed: ReadonlyArray<{ readonly slug: string; readonly message: string }> };
+  "packs.updateAll": { readonly updated: ReadonlyArray<{ readonly slug: string; readonly name: string; readonly packs: readonly PackMove[] }>; readonly failed: ReadonlyArray<{ readonly slug: string; readonly message: string }>; readonly held: readonly PackHeld[] };
   "workspace.archive": Record<string, never>;
   "workspace.stopAll": { readonly stopped: number };
   "file.write": FileChange;

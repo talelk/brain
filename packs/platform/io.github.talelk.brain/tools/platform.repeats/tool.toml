@@ -1,12 +1,21 @@
 description = """
 Finds work that was done the same way four times or more in the last days, in all workspaces \
-together: the same agent, the same sequence of tools called, similar goals. No model is used: \
-the answer is computed from the record. Read only; only for the platform workspace. Returns \
-{"days", "min": 4, "candidates": [{"agent", "tools", "count", "workspaces": [{"slug", "count"}], \
-"goals", "tasks": [{"workspace", "id"}], "cases", "first", "last"}]}, the most repeated first. \
-"cases" names tasks of that kind of work worth keeping as evaluation cases, each {"workspace", "id"} \
-when there is one: "cheapest" and "costliest" of those done, and the latest "failed", "rejected" by \
-a person and needing an "approval". An empty "tools" list means the agent did the job with its native tools only. Read the tasks with \
+together: the same agent, the same sequence of tools called, similar goals, and says what each time \
+cost. No model is used: the answer is computed from the record. Read only; only for the platform \
+workspace. Returns {"days", "min": 4, "candidates": [{"agent", "tools", "count", \
+"workspaces": [{"slug", "count"}], "goals", "cost": {"unit", "median", "min", "max"}, "spread", \
+"wasted_tokens", "best", "worst", "tasks", "cases", "traces", "varies", "first", "last"}]}, the \
+most wasteful first. "tasks" (8 at most), "best" (the cheapest done at the first try) and "worst" are \
+{"workspace", "id", "tokens", "usd", "active_s", "model", "engine", "first_pass"}. "cost" is in "usd" \
+when every time has a price, else in "tokens"; "spread" is the dearest over the cheapest; \
+"wasted_tokens" is what all used beyond the cheapest each time. "traces" hold the calls of up to three \
+times, in order, the engine's own commands (marked "native", kept only as long as the record's events) \
+among them: {"workspace", "id", "calls": [{"tool", "native", "input", "ok", "output"}]}, secrets \
+hidden and long texts cut; only the first candidates have room for them. "varies" names the input \
+fields that changed between them: [{"tool", "nth", "fields"}]. "cases" names tasks of that kind of \
+work worth keeping as evaluation cases, each {"workspace", "id"} when there is one: "cheapest" and \
+"costliest" of those done, and the latest "failed", "rejected" by a person and needing an "approval". \
+An empty "tools" list means the agent did the job with its native tools only. Read the tasks with \
 platform.task before judging a candidate."""
 runs = "brain"
 effect = "read"
@@ -33,13 +42,13 @@ required = true
 items = { type = "object" }
 
 [translations.fr]
-description = "Repère le travail fait de la même façon quatre fois ou plus ces derniers jours, dans tous les espaces de travail ensemble : le même agent, la même suite d'outils appelés, des objectifs semblables. Aucun modèle n'est utilisé : la réponse est calculée à partir de l'enregistrement. Lecture seule ; uniquement pour l'espace de travail de plateforme. Renvoie {\"days\", \"min\": 4, \"candidates\": [{\"agent\", \"tools\", \"count\", \"workspaces\": [{\"slug\", \"count\"}], \"goals\", \"tasks\": [{\"workspace\", \"id\"}], \"cases\", \"first\", \"last\"}]}, le plus répété d'abord. \"cases\" nomme les tâches de ce travail à garder comme cas d'évaluation, chacune {\"workspace\", \"id\"} quand il y en a : la moins chère (\"cheapest\") et la plus chère (\"costliest\") de celles terminées, et la dernière échouée (\"failed\"), refusée par une personne (\"rejected\") ou ayant demandé une approbation (\"approval\"). Une liste \"tools\" vide signifie que l'agent a fait le travail avec ses seuls outils natifs. Lisez les tâches avec platform.task avant de juger un candidat."
+description = "Repère le travail fait de la même façon quatre fois ou plus ces derniers jours, dans tous les espaces de travail ensemble : le même agent, la même suite d'outils appelés, des objectifs semblables, et dit ce que chaque fois a coûté. Aucun modèle n'est utilisé : la réponse est calculée à partir de l'enregistrement. Lecture seule ; uniquement pour l'espace de travail de plateforme. Renvoie {\"days\", \"min\": 4, \"candidates\": [{\"agent\", \"tools\", \"count\", \"workspaces\": [{\"slug\", \"count\"}], \"goals\", \"cost\": {\"unit\", \"median\", \"min\", \"max\"}, \"spread\", \"wasted_tokens\", \"best\", \"worst\", \"tasks\", \"cases\", \"traces\", \"varies\", \"first\", \"last\"}]}, le plus coûteux en pure perte d'abord. \"tasks\" (8 au plus), \"best\" (la moins chère réussie du premier coup) et \"worst\" sont {\"workspace\", \"id\", \"tokens\", \"usd\", \"active_s\", \"model\", \"engine\", \"first_pass\"}. \"cost\" est en \"usd\" quand chaque fois a un prix, sinon en \"tokens\" ; \"spread\" est la plus chère divisée par la moins chère ; \"wasted_tokens\" est ce que toutes ont consommé au-delà de la moins chère à chaque fois. \"traces\" contient les appels de trois fois au plus, dans l'ordre, les commandes du moteur comprises (marquées \"native\", gardées aussi longtemps que les événements de l'enregistrement) : {\"workspace\", \"id\", \"calls\": [{\"tool\", \"native\", \"input\", \"ok\", \"output\"}]}, secrets masqués et textes longs coupés ; seuls les premiers candidats ont la place de les porter. \"varies\" nomme les champs d'entrée qui changent entre elles : [{\"tool\", \"nth\", \"fields\"}]. \"cases\" nomme les tâches de ce travail à garder comme cas d'évaluation, chacune {\"workspace\", \"id\"} quand il y en a : la moins chère (\"cheapest\") et la plus chère (\"costliest\") de celles terminées, et la dernière échouée (\"failed\"), refusée par une personne (\"rejected\") ou ayant demandé une approbation (\"approval\"). Une liste \"tools\" vide signifie que l'agent a fait le travail avec ses seuls outils natifs. Lisez les tâches avec platform.task avant de juger un candidat."
 
 [translations.fr.inputs.days]
 description = "Sur combien de jours remonter. 30 si omis ; 90 au plus."
 
 [translations.ar]
-description = "يرصد العمل الذي أُنجز بالطريقة نفسها أربع مرات أو أكثر خلال الأيام الأخيرة في كل مساحات العمل معًا: الوكيل نفسه وتسلسل الأدوات المستدعاة نفسه وأهداف متشابهة. لا يُستخدم أي نموذج: تُحسب الإجابة من السجل. للقراءة فقط؛ ولمساحة عمل المنصّة وحدها. يعيد {\"days\", \"min\": 4, \"candidates\": [{\"agent\", \"tools\", \"count\", \"workspaces\": [{\"slug\", \"count\"}], \"goals\", \"tasks\": [{\"workspace\", \"id\"}], \"cases\", \"first\", \"last\"}]}، الأكثر تكرارًا أولًا. يسمّي \"cases\" مهام هذا العمل الجديرة بالحفظ حالات تقييم، كل منها {\"workspace\", \"id\"} عند وجودها: الأقل كلفة (\"cheapest\") والأعلى كلفة (\"costliest\") من المنجزة، وآخر ما فشل (\"failed\") وما رفضه شخص (\"rejected\") وما احتاج إلى موافقة (\"approval\"). تعني قائمة \"tools\" الفارغة أن الوكيل أنجز العمل بأدواته الأصلية فقط. اقرأ المهام بـ platform.task قبل الحكم على مرشّح."
+description = "يرصد العمل الذي أُنجز بالطريقة نفسها أربع مرات أو أكثر خلال الأيام الأخيرة في كل مساحات العمل معًا: الوكيل نفسه وتسلسل الأدوات المستدعاة نفسه وأهداف متشابهة، ويذكر كلفة كل مرة. لا يُستخدم أي نموذج: تُحسب الإجابة من السجل. للقراءة فقط؛ ولمساحة عمل المنصّة وحدها. يعيد {\"days\", \"min\": 4, \"candidates\": [{\"agent\", \"tools\", \"count\", \"workspaces\": [{\"slug\", \"count\"}], \"goals\", \"cost\": {\"unit\", \"median\", \"min\", \"max\"}, \"spread\", \"wasted_tokens\", \"best\", \"worst\", \"tasks\", \"cases\", \"traces\", \"varies\", \"first\", \"last\"}]}، الأكثر هدرًا أولًا. تأتي \"tasks\" (8 على الأكثر) و\"best\" (الأرخص التي نجحت من المحاولة الأولى) و\"worst\" على الشكل {\"workspace\", \"id\", \"tokens\", \"usd\", \"active_s\", \"model\", \"engine\", \"first_pass\"}. تكون \"cost\" بـ \"usd\" حين يكون لكل مرة سعر وإلا بـ \"tokens\"؛ و\"spread\" هي الأغلى مقسومة على الأرخص؛ و\"wasted_tokens\" ما استهلكته جميعها فوق أرخص مرة في كل مرة. تحمل \"traces\" استدعاءات ثلاث مرات على الأكثر بالترتيب، ومنها أوامر المحرّك نفسه (الموسومة \"native\" وتبقى ما بقيت أحداث السجل): {\"workspace\", \"id\", \"calls\": [{\"tool\", \"native\", \"input\", \"ok\", \"output\"}]}، مع إخفاء الأسرار وقصّ النصوص الطويلة؛ ولا تتسع الإجابة لها إلا لأوائل المرشّحين. تسمّي \"varies\" حقول الإدخال التي تغيّرت بينها: [{\"tool\", \"nth\", \"fields\"}]. ويسمّي \"cases\" مهام هذا العمل الجديرة بالحفظ حالات تقييم، كل منها {\"workspace\", \"id\"} عند وجودها: الأقل كلفة (\"cheapest\") والأعلى كلفة (\"costliest\") من المنجزة، وآخر ما فشل (\"failed\") وما رفضه شخص (\"rejected\") وما احتاج إلى موافقة (\"approval\"). تعني قائمة \"tools\" الفارغة أن الوكيل أنجز العمل بأدواته الأصلية فقط. اقرأ المهام بـ platform.task قبل الحكم على مرشّح."
 
 [translations.ar.inputs.days]
 description = "عدد الأيام الماضية. 30 إذا تُرك فارغًا؛ وبحد أقصى 90."

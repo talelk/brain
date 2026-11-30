@@ -191,12 +191,15 @@ describe("the capitalizer's proposals", () => {
         await send({ files: [{ path: "tools/style.lint/tool.toml", content: lint }], message: "x", why: "x" });
         await send({ files: [{ path: "brain.toml", content: 'name = "Brain admin"\npackages = []\n' }], message: "x", why: "x" });
         await send({ task: "t_x", files: [{ path: "packs/base/io.github.talelk.brain/memory/x.md", content: "---\ntype: Note\ntitle: X\n---\n" }], message: "x", why: "x" });
+        // A script is proposed with the test that proves it, or not at all.
+        await send({ files: tool("style.check").filter((file) => !(file as { path: string }).path.endsWith("test.sh")), message: "Add a check", why: "x" });
         return { outcome: "held", result: "I proposed a change and stopped." };
       },
     });
     await harness.admin.command("task.create", { workspaceId: platformId, play: "capitalize" });
     await driver.drain();
-    expect(proposals.map((proposal) => proposal.state)).toEqual(["pending", "failed", "failed", "failed", "failed"]);
+    expect(proposals.map((proposal) => proposal.state)).toEqual(["pending", "failed", "failed", "failed", "failed", "failed"]);
+    expect(proposals.at(-1)?.error).toContain("packs/base/io.github.talelk.brain/tools/style.check/run.sh has no test");
     expect(proposals[1]?.error).toContain("not an input");
     expect(proposals[2]?.error).toContain("packs/");
     expect(proposals[4]?.error).toContain("leave it out");
@@ -338,11 +341,11 @@ describe("update all workspaces", () => {
     await expect(harness.admin.command("packs.updateAll", { workspaceId: alpha.workspaceId })).rejects.toMatchObject({ code: "FORBIDDEN" });
     const done = await harness.admin.command("packs.updateAll", { workspaceId: platformId });
     expect(done.failed).toEqual([]);
-    expect(done.updated.find((one) => one.slug === "alpha")?.packs).toEqual([expect.objectContaining({ pack: "base", latest: version })]);
+    expect(done.updated.find((one) => one.slug === "alpha")?.packs).toEqual([{ pack: "base", from: version - 1, to: version }]);
     expect((await harness.admin.query("workspace.get", { workspaceId: alpha.workspaceId })).updates).toEqual([]);
     expect((await harness.admin.query("workspace.get", { workspaceId: alpha.workspaceId })).snapshot.pins).toMatchObject({ base: version });
     expect(events("packs.updated", alpha.workspaceId)).toHaveLength(1);
-    expect(await harness.admin.command("packs.updateAll", { workspaceId: platformId })).toEqual({ updated: [], failed: [] });
+    expect(await harness.admin.command("packs.updateAll", { workspaceId: platformId })).toEqual({ updated: [], failed: [], held: [] });
   });
 
   it("releases nothing that leaves the shape of a pack, and says what", async () => {

@@ -146,7 +146,8 @@ export function authorizeCall(gov: Gov, attempt: AttemptRow, call: { callId: str
   const today = utcDay(now);
   const used = (db.prepare("SELECT count FROM standing_uses WHERE workspace_id=? AND tool=? AND day=?").get(task.workspace_id, call.tool, today) as { count: number } | undefined)?.count ?? 0;
   // A second time of an effect that was answered from the record is a person's to allow, whatever stands.
-  const standing = !replayedBefore(db, row) && standingCovers(manifest.approvals[call.tool], call.input, used, today);
+  // A change of the workspace's files is tried and then decided by a person, whatever stands.
+  const standing = call.tool !== "workspace.fix" && !replayedBefore(db, row) && standingCovers(manifest.approvals[call.tool], call.input, used, today);
   const id = newId("ap");
   db.prepare("INSERT INTO approvals(id, workspace_id, task_id, attempt_id, tool, effect, subject_json, subject_digest, state, standing, expires_at_ms, decided_at_ms, created_at_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
     .run(id, task.workspace_id, task.id, attempt.id, call.tool, effect, JSON.stringify(subject), approvalSubjectDigest(subject as unknown as JsonValue), standing ? "approved" : "pending", standing ? 1 : 0, standing ? null : now + PENDING_FOR_MS, standing ? now : null, now);
@@ -233,6 +234,8 @@ export function registerApprovals(governor: Governor): void {
     // A change of the files is decided on what it did on past work: not before that is known, and, where it did worse, only with a reason.
     const tried = row.tool === "workspace.fix" ? proposalEvaluation(ctx.gov, row.id) : undefined;
     if (state === "approved" && tried?.verdict === "running") throw new BrainError("CONFLICT", "This change is still being tried on past work: wait for the result, or reject it");
+    // A tool whose test did not pass is never taken, whatever reason is given: a new proposal may fix it.
+    if (state === "approved" && tried?.blocked) throw new BrainError("CONFLICT", `The test of ${tried.blocked.join(", ")} did not pass, so this change cannot be approved: reject it, and a new proposal can fix it`, [{ path: "evaluation", message: "proof" }]);
     const worse = state === "approved" && tried?.verdict === "regressed";
     if (worse && input.reason === "") throw new BrainError("INVALID_INPUT", "This change did worse than before: say why you approve it anyway", [{ path: "reason", message: "give the reason" }]);
     db.prepare("UPDATE approvals SET state=?, decided_by=?, decided_at_ms=?, reason=?, version=version+1 WHERE id=?").run(state, ctx.actor.id, ctx.now(), input.reason, row.id);

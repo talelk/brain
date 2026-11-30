@@ -9,10 +9,11 @@ id = "capitalize"
 agent = "capitalizer"
 goal = """
 Capitalize what the workspaces did repeatedly in the last 30 days. Call platform.repeats, read \
-the evidence of each candidate and the analyses of the workspace-healer, and for each \
-candidate worth it propose one change in the pack sources of this workspace with workspace.fix: a new tool (tool.toml, run.sh, \
-test.sh and the agent's tools list), an update of a tool, agent or Play with what was \
-learned, or a memory note. End with the report your instructions describe."""
+the evidence of each candidate (its cost, its spread, its traces) and the analyses of the \
+workspace-healer, and for each candidate worth it propose one change in the pack sources of this \
+workspace with workspace.fix: a skill, a Play, a new tool (tool.toml, run.sh, a test.sh that proves \
+it on recorded answers, and the agent's tools list), an update of a tool, agent or Play with what \
+was learned, or a memory note. End with the report your instructions describe."""
 
 [translations.fr]
 title = "Capitaliser"

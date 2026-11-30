@@ -128,7 +128,9 @@ export function runPlatform(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: 
   }
 
   // platform.repeats
-  const found = repeatsOf(gov, days(input), hidden) as { candidates: Array<{ tasks: Array<{ workspace: string }>; cases: Record<string, { workspace: string }> }> };
-  audit([...new Set(found.candidates.flatMap((candidate) => [...candidate.tasks, ...Object.values(candidate.cases)].map((one) => one.workspace)))].map(workspaceNamed), "repeats");
+  type Named = { workspace: string };
+  const found = repeatsOf(gov, days(input), hidden) as { candidates: Array<{ workspaces: Array<{ slug: string }>; cases: Record<string, Named> }> };
+  // Every workspace a candidate counts is read: its goals, its costs, its tasks and their calls.
+  audit([...new Set(found.candidates.flatMap((candidate) => [...candidate.workspaces.map((one) => one.slug), ...Object.values(candidate.cases).map((one) => one.workspace)]))].map(workspaceNamed), "repeats");
   return found as unknown as JsonValue;
 }

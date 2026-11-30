@@ -872,7 +872,9 @@ already (a change that would leave the workspace invalid is refused before anyon
 What is tried, found by code:
 
 - **Tool tests.** The `test.sh` of every script tool the change adds or alters, offline in a tool
-  sandbox with no secret. One that fails ends the trial there, before any model is called.
+  sandbox with no secret. One that fails ends the trial there, before any model is called. A
+  `run.sh` the change adds or alters must have a `test.sh`, sent with it or already there: without
+  one the proposal is refused before anyone is asked.
 - **The task it is about**, for a fix of a failed task or a skill learned from a goal: replayed from
   a case drawn from its record (in the candidate only, as `eval-failed-task` or
   `eval-source-task`). How it did without the change is the record itself.
@@ -898,7 +900,12 @@ The verdict, read live from the trial's goals:
 | **Did worse** | a case that passed fails, a tool test fails, the packs would not load, or no case gets better and the cases cost over a quarter more | approve **with a written reason**, kept in the audit log as approved despite a regression |
 | Not verified | nothing could be tried, or a person stopped the trial | approve, knowing nothing shows how it does |
 
-Nothing activates by itself, whatever the verdict. For a fix of a failed task, how that task ends
+**A tool that is not proven is not taken.** While a tool's test failed, or the test of a `run.sh` the
+change adds or alters has not passed (the trial was stopped, or the packs would not load), approval
+is refused whatever reason is given: it is rejected, and a new proposal may fix it.
+
+Nothing activates by itself, whatever the verdict: no standing approval covers a change of the
+workspace's files. For a fix of a failed task, how that task ends
 when it runs again is recorded on the approval (`fix.verified` or `fix.failed`) and shown beside the
 decision; a failure only the infrastructure caused, or a result a person passed over a failed check,
 says nothing of the fix.
@@ -1704,28 +1711,78 @@ sees the difference, and which of the workspace's own copies of those files the 
 reach, and presses **Update to vN**, which commits the new pin like any edit of
 `brain.toml` and is audited. Brain never changes a workspace's pins by itself; the admin workspace's **Update all workspaces** is an admin's explicit act that does this for every active workspace at once (each one a commit of `brain.toml`, audited as `packs.updated`; a workspace that fails is reported and the others still go).
 
+### Scorecards
+
+A release is judged by the work done on it. The admin workspace's Packs tab shows, for each release
+of a pack over the last 30 days, how its work went: a task counts for the pack and release of its
+agent, as the snapshot it ran on names them. An agent a workspace holds itself, or whose prompt it
+replaced, counts for no pack; replays, heal tasks and learning tasks count nowhere. The pack as Brain
+ships it is scored apart for each content it has had, so a new version of Brain starts a new card.
+
+| Figure | What it says, over the goals whose tasks of the release have ended |
+|---|---|
+| Goals | how many; under five the card says **not enough data** and shows no share |
+| Checked | goals whose tasks of the release are all done and passed their check, none accepted although it had not |
+| Right the first time | of those, the goals where no check failed and nothing was done again |
+| Failed | goals in which a task of the release failed |
+| Looked into | heal tasks started for a failed task of the release |
+| A person acted | decisions, answers, checks, directions and changes people made of those goals, per goal |
+| Cost, tokens, working time, tool calls | the median of a goal: what the release's tasks used |
+| Last test | the latest evaluation of exactly what the release holds |
+
+Compare shows two releases side by side, so that a change meant to save work is seen to: fewer tool
+calls and tokens, with no fewer goals checked. Nothing is stored; the figures are read from the record
+and kept for a minute.
+
+### A release is rolled out step by step
+
+An admin of the admin workspace chooses **which workspaces** move and **to which release**: a few
+first, then, once their scorecard has something to say, the rest. **Put back** moves chosen
+workspaces to an earlier release, or to the shipped version, the same way. Every move is a commit of
+`brain.toml`, audited as `packs.updated`; where a rollout stands is read from who uses what, and
+nothing else is kept. Nothing is promoted or rolled back by itself.
+
+A release that was **checked more than ten points less often** than the release before it, each over
+five goals or more, is not moved onto without a reason: rolling that pack out, to any workspace, is
+refused until the admin says why, and the audit log keeps the reason. **Update all workspaces** leaves
+such a release out, says which and why, and moves everything else. Putting workspaces back is never
+refused. A workspace's own admin may always choose a release in their `brain.toml`.
+
 ### Capitalisation
 
 Work that keeps being done the same way should become something Brain has. The `platform`
 pack's Play `capitalize`, run by its agent `capitalizer`, starts every Monday at 07:00 on the
 admin workspace's clock and by hand. **Repeated work** is a job done four or more times
 in the last 30 days, in all workspaces together, by the same agent (by name) calling the same
-sequence of tools on similar goals. `platform.repeats` finds these deterministically, with no
-model. The `capitalizer` judges each one, and for each that is worth it proposes, in the pack
-sources of the admin workspace, one of:
+sequence of tools (in the round that was accepted) on similar goals. `platform.repeats` finds these
+deterministically, with no model, and says what each time cost: tokens, money, working time, model,
+engine and whether it was right the first time; for the whole job the median, cheapest and dearest,
+how far apart they are, the best and the worst time, and up to three **traces** (the calls those
+tasks made, the engine's own commands among them while the record keeps them, with the input fields
+that changed from one time to another and nothing secret in them). The most wasteful job comes first.
 
-1. a **new tool** (`tool.toml`, `run.sh`, `test.sh` that proves it without touching anything
-   real) in a pack, and the agents' `tools` lists updated;
+Repeated work should cost less model each time it is understood better: an agent finds the procedure,
+a **skill** guides the next ones, a **Play** fixes the steps and what proves them, a **tool** does the
+routine part and an agent looks only at what is out of the ordinary. The `capitalizer` judges each
+job, treats one whose dearest time cost twice its cheapest as worth looking at by itself, and for
+each that is worth it proposes, in the pack sources of the admin workspace, one of:
+
+1. a **new tool** (`tool.toml`, `run.sh`, `test.sh` that proves it, on answers the traces recorded,
+   without touching anything real) in a pack, and the agents' `tools` lists updated; its effect is
+   `read` unless the calls it replaces changed something;
 2. an **update** of an existing tool, agent or Play with what was learned (a better prompt, a
    limit, a missing step, a fixed script);
 3. a **memory note** of a pack, when the lesson needs neither;
 4. an **evaluation case** of a pack for repeated work worth testing (see Evaluation cases), from
    the tasks `platform.repeats` names;
 5. a **skill** of a pack, when the steps take judgement a script cannot, listed by the agent that
-   does the work.
+   does the work;
+6. a **Play** of a pack, when the steps are the same each time: each says its outputs and what
+   verifies them, and a step that needs an agent runs only when the earlier ones say so.
 
 Each proposal is tried on the pack's cases and tool tests before an admin decides (A proposal is
-tried before it is approved).
+tried before it is approved); a tool is taken only once its test passed. After the release, its
+scorecard shows the tool calls and tokens of a goal beside the release before (Scorecards).
 
 It may also read the analyses the `workspace-healer` made (`platform.tasks` with that agent),
 since a failure that was healed is something learned. Once the proposals are approved and the

@@ -82,6 +82,8 @@ export interface AttemptPayload {
   readonly moved?: boolean;
   /** What the attempt left that its goal did not have before (`tasks/progress.ts`). */
   readonly progress?: Progress;
+  /** How many of the engine's own tools it called, counted when it ended: the events that say so are forgotten later (scorecards). */
+  readonly native?: number;
   /**
    * The wait this queued attempt carries (`tasks/wait.ts`): the work that goes on when it ends, or the check that is run again, with how
    * often it ran, failed in a row, and the time to the run before.
@@ -95,7 +97,7 @@ export interface AttemptPayload {
 interface Recovering { readonly cause?: FailureCause; readonly badAnswers?: number; readonly compacted?: boolean; readonly compact?: boolean; readonly savepoint?: number; readonly losses?: number }
 /** What an attempt that does the same work again is given of the one before: what it is to do, and nothing its run left. */
 export function carried(payload: AttemptPayload): AttemptPayload {
-  const { stateCommits: _pushed, changed: _changed, offered: _offered, savepoint: _saved, run: _run, lost: _lost, allowance: _allowed, asked: _asked, direct: _direct, said: _said, heard: _heard, yield: _yielded, turns: _turns, moved: _moved, progress: _found, recovery: _tried, limited: _limited, retried: _retried, wait: _waited, ...rest } = payload;
+  const { stateCommits: _pushed, changed: _changed, offered: _offered, savepoint: _saved, run: _run, lost: _lost, allowance: _allowed, asked: _asked, direct: _direct, said: _said, heard: _heard, yield: _yielded, turns: _turns, moved: _moved, progress: _found, native: _native, recovery: _tried, limited: _limited, retried: _retried, wait: _waited, ...rest } = payload;
   return rest;
 }
 /** A save point as the Governor keeps it: its number within the attempt, when it was recorded and the last event before it. */

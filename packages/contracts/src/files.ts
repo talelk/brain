@@ -527,7 +527,8 @@ export interface SnapshotManifest {
   /** Left out when there is none. */
   readonly webhook?: NonNullable<BrainFile["webhook"]>;
   readonly approvals: BrainFile["approvals"];
-  readonly agents: Readonly<Record<string, AgentFile & Sourced & { readonly prompt: { readonly digest: Digest; readonly bytes: number } }>>;
+  /** `overridden`: a pack's agent whose prompt the workspace replaced, so its work is no longer the pack's alone. */
+  readonly agents: Readonly<Record<string, AgentFile & Sourced & { readonly overridden?: true; readonly prompt: { readonly digest: Digest; readonly bytes: number } }>>;
   /** `files` are the files beside `tool.toml` (`run.sh`, `test.sh`, ...); `input_schema` is the JSON Schema a call's input must satisfy, `output_schema` (with `[outputs]`) its result. */
   readonly tools: Readonly<Record<string, ToolFile & Sourced & { readonly input_schema: JsonSchema; readonly output_schema?: JsonSchema; readonly files: readonly FileRef[] }>>;
   readonly plays: Readonly<Record<string, PlayFile & Sourced>>;
