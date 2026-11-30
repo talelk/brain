@@ -721,7 +721,7 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   first time that task then ends `done` or `failed`, or needs a person after a failed check, `setState` appends `fix.verified` or `fix.failed` on
   `approval:<id>`, unless every failure since was the infrastructure's or a person waived a check.
 - **Storage** (`tasks/storage.ts`). Before an upload is stored, the goal's bytes (the sizes of the distinct digests linked
-  to its tasks) plus a new one are compared with `goal_storage_mb` plus the `task.budget_raised {storageMb}` of the goal.
+  to its tasks, `context` links aside) plus a new one are compared with `goal_storage_mb` plus the `task.budget_raised {storageMb}` of the goal.
   An upload past it answers `STORAGE_LIMIT` and, when it is larger than any file refused and not yet answered, appends
   `task.storage_refused {used, bytes, limit}`; the goal is held until there is room for the largest of them, a later raise
   or Continue, and one let go for want of nothing any more appends `task.storage_freed`. `holdStorage` and `holdForCheckpoint` put a task of a
@@ -1180,7 +1180,8 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   `needs_you`; the runner waits one minute (`APPROVAL_WAIT_MS`). Approved in time: the call runs and
   the attempt continues. Otherwise, for `work` on an engine that yields, the runner takes a save point, sends the
   model nothing more and completes `held` (`yield: approval`; the call stays open); any other agent is told the call is held
-  and finishes, and the attempt ends `held`. When a person approves, an `act` attempt runs exactly that call and the
+  and finishes (the work of a task in an engine with no turn boundary is ended after two minutes, `Yields.within`), and the
+  attempt ends `held`. When a person approves, an `act` attempt runs exactly that call and the
   work goes on, given its outcome. A rejection queues it again with the reason. A
   pending approval nobody decides in seven days, or whose attempt ended otherwise, expires:
   the call did not happen.

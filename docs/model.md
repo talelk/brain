@@ -271,8 +271,8 @@ runs freely. A `write` or `privileged` call stops until a person approves exactl
 call, unless `brain.toml` holds a standing approval that covers it (every text input of the call
 is one of its targets). The attempt waits one minute, so that a quick answer costs nothing. Then
 its work is saved and it ends, holding no runner, while the task needs the person (an engine that
-cannot stop in the middle of a session, such as an ACP agent, is told instead that the call is
-held, finishes its session and ends). An approval given later runs that call in an attempt of its
+cannot stop between two turns, such as an ACP agent, is told instead that the call is held and has
+two minutes to write its answer before it is ended). An approval given later runs that call in an attempt of its
 own (`act`), and the work goes on with its result. A call nobody decides in seven days expires and
 does not happen.
 
@@ -1019,7 +1019,7 @@ session is over, and the task waits for them. When the answer, the decision or t
 there, the work goes on with them. A task that waits for a person, another task, its time or
 something outside holds nothing: the queue lists it under "Waiting, no runner in use", and a task that waits for the steps
 it added says so on its page (a wait for a person is the decision itself). An engine that cannot stop
-in the middle of a session (an ACP agent) finishes it first.
+between two turns (an ACP agent) is given two minutes to finish first (see Where work runs).
 
 **Work runs in slices.** One session of an engine runs at most the runner's slice (an hour unless
 `BRAIN_RUNNER_ATTEMPT_TIMEOUT_SECONDS` says otherwise, or less where the goal limits its active
@@ -1327,7 +1327,8 @@ what proves it done are an admin's. Nor does it change a tool that a Play's `ver
 definition or its files.
 
 **Storage.** A goal's files (what its attempts upload: diffs, saved files, logs and engine
-sessions, each stored thing once) may take `goal_storage_mb` (2048; 0 is no limit). An upload there
+sessions, each stored thing once; not the copies of what was cut from an agent's text, see What an
+agent is given) may take `goal_storage_mb` (2048; 0 is no limit). An upload there
 is no room for is refused in words and not stored. An engine session that finds none is left out
 and a later run goes on from the record; saved files or a diff that find none end the attempt,
 which waits for room and uses no try. The goal then pauses before anything more of it runs (a

@@ -74,6 +74,8 @@ describe("the context of an attempt", () => {
     expect((await of("full")).artifacts.filter((file) => file.attemptId === writing.attemptId)).toEqual([]);
     const links = (): number => (harness.governor.gov.db.prepare("SELECT COUNT(*) AS n FROM artifact_links WHERE kind='context' AND attempt_id=?").get(writing.attemptId) as { n: number }).n;
     expect(links()).toBe(2);
+    // Brain's own copies take nothing of the storage the goal may use: the 90,000 characters cut above are not in it.
+    expect((await member.query("task.get", { workspaceId, taskId: goal })).progress?.storage.bytes).toBeLessThan(90_000);
     // What only the runner knows is added to the record.
     await driver.fetch(`/runner/v1/attempts/${writing.attemptId}/events`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fence: writing.fence, events: [
       { seq: 1, at: 1, kind: "status", phase: "setup", detail: "the definition files could not be given", omitted: { part: "workspace", why: "unreadable", count: 1, chars: 0 } },

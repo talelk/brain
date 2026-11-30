@@ -17,7 +17,7 @@ import { runScriptTool, runToolProof, type ToolRunResult } from "./script";
  * A `read` call runs at once. A `write` or `privileged` call is first asked for: approved, it runs; pending, the runner waits a minute for a
  * person, then runs it, or tells the agent why not. Still pending, an engine that yields ends there, and so does it after a question to a
  * person or a wait for something outside Brain; a proposal still being tried on past work is not waited for at all. Any other engine is told
- * that the call is held, and finishes its session. The Governor may answer a call itself, from its record. A call
+ * that the call is held, and finishes its session (the work of a task with no turn boundary has two minutes for it). The Governor may answer a call itself, from its record. A call
  * with an effect whose end cannot be told (a timeout, a lost sandbox) is reported `unknown`, and its report reaches the Governor before the
  * agent reads the answer.
  */
