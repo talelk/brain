@@ -1,0 +1,32 @@
+title = "Set up the workspace"
+description = "Say what you want in plain words. Brain writes the agents, Plays and schedules, and you approve them before anything changes."
+
+[inputs.request]
+type = "string"
+description = "What should happen, in your own words."
+required = true
+
+[[step]]
+id = "propose"
+agent = "workspace-builder"
+goal = """
+An admin of this workspace asks, in their own words:
+
+{{request}}
+
+Propose the change of this workspace's files that does what they ask, with one \
+workspace.fix call."""
+
+[translations.fr]
+title = "Configurer l'espace de travail"
+description = "Dites ce que vous voulez avec vos mots. Brain écrit les agents, les Plays et les planifications, et vous les approuvez avant que quoi que ce soit change."
+
+[translations.fr.inputs.request]
+description = "Ce qui doit se passer, avec vos mots."
+
+[translations.ar]
+title = "إعداد مساحة العمل"
+description = "قل ما تريده بكلماتك. يكتب Brain الوكلاء وإجراءات Play والجداول الزمنية، وتوافق عليها قبل أن يتغير أي شيء."
+
+[translations.ar.inputs.request]
+description = "ما ينبغي أن يحدث، بكلماتك."

@@ -16,6 +16,7 @@ import { PlanEditor } from "../components/PlanEditor";
 import { PageHeader } from "../components/ui/Page";
 import { Tabs } from "../components/ui/Tabs";
 import { Failure, Loading, Ready } from "../components/ui/states";
+import { directingRole } from "../lib/model";
 
 /** The views of a goal, kept in the address as `?view=`; the summary has no name there. */
 const VIEWS = ["summary", "evidence", "plan", "timeline"] as const;
@@ -63,7 +64,7 @@ export default function TaskScreen(): JSX.Element {
   const select = (id: string): void => { if (id === params.taskId) setSearch({ view: undefined, link: undefined }); else setSearch({ link: id }); };
   const [order, setOrder] = createSignal<readonly string[]>();
   createEffect(on(() => params.taskId, () => setOrder(undefined), { defer: true }));
-  const unstarted = (task: Task): boolean => place.can("member") && !hasEnded(task) && task.subtasks.some((sub) => sub.parentId === task.id && (sub.state === "waiting" || sub.state === "ready"));
+  const unstarted = (task: Task): boolean => place.can(directingRole(task)) && !hasEnded(task) && task.subtasks.some((sub) => sub.parentId === task.id && (sub.state === "waiting" || sub.state === "ready"));
   /** What reads the whole record, once it is there; it is given the record as it is now, so that each newer answer shows in place. */
   const full = (children: (task: Accessor<Task>) => JSX.Element): JSX.Element => (
     <Show when={whole.data()} fallback={<Show when={whole.error()} fallback={<Loading shape="lines" />}><Failure error={whole.error()} retry={whole.refetch} /></Show>}>{(read) => children(read)}</Show>

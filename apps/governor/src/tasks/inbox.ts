@@ -1,4 +1,4 @@
-import { BrainError, roleAtLeast, type Inbox, type InboxItem, type InboxKind, type Role, type TaskNeed } from "@brain/contracts";
+import { BrainError, roleAtLeast, SET_UP_PLAY, type Inbox, type InboxItem, type InboxKind, type Role, type TaskNeed } from "@brain/contracts";
 import { accessOf, visibleWorkspaces } from "../access";
 import type { Governor } from "../app";
 import type { Gov } from "../dispatch";
@@ -36,11 +36,11 @@ export interface Waiting {
 
 /**
  * Whether a person with this role decides this: a viewer nothing, nor anyone who only sees a public workspace; a member what a task needs,
- * except a change of the workspace's files; an admin that too, and the memory entries agents propose.
+ * except a change of the workspace's files and anything of a set-up goal; an admin those too, and the memory entries agents propose.
  */
-function mayDecide(workspace: Seen, kind: InboxKind, tool: string | null): boolean {
+function mayDecide(workspace: Seen, kind: InboxKind, admins: boolean): boolean {
   if (workspace.viaPublic || !roleAtLeast(workspace.role, "member")) return false;
-  return kind !== "memory" && tool !== "workspace.fix" ? true : roleAtLeast(workspace.role, "admin");
+  return kind !== "memory" && !admins ? true : roleAtLeast(workspace.role, "admin");
 }
 
 /** Orders two places of `Waiting.order`. */
@@ -57,13 +57,14 @@ export function waitingIn(gov: Gov, workspaces: readonly Seen[], now: number): {
   const mine: Waiting[] = [];
   let forOthers = 0;
   const steers = new Map<string, Steer>();
-  const add = (item: Omit<Waiting, "order">, priority: () => number, tool: string | null): void => {
-    if (!mayDecide(named.get(item.workspaceId) as Seen, item.kind, tool)) { forOthers += 1; return; }
+  const add = (item: Omit<Waiting, "order">, priority: () => number, admins: boolean): void => {
+    if (!mayDecide(named.get(item.workspaceId) as Seen, item.kind, admins)) { forOthers += 1; return; }
     mine.push({ ...item, order: [item.dueAt !== null && item.dueAt - now <= DUE_SOON_MS ? 0 : 1, priority(), item.since, item.key] });
   };
-  const tasks = db.prepare(`SELECT t.id, t.workspace_id AS workspace, t.parent_id AS parent, t.needs_json AS need, t.updated_at_ms AS at, a.tool, a.state AS asked_state, a.expires_at_ms AS expires, a.created_at_ms AS asked
+  const tasks = db.prepare(`SELECT t.id, t.workspace_id AS workspace, t.parent_id AS parent, t.needs_json AS need, t.updated_at_ms AS at, a.tool, a.state AS asked_state, a.expires_at_ms AS expires, a.created_at_ms AS asked,
+    (SELECT r.play FROM tasks r WHERE r.id = t.root_id) AS play
     FROM tasks t INDEXED BY tasks_workspace_state LEFT JOIN approvals a ON a.id = json_extract(t.needs_json, '$.approvalId')
-    WHERE t.workspace_id IN (SELECT value FROM json_each(?)) AND t.state = 'needs_you'`).all(ids) as Array<{ id: string; workspace: string; parent: string | null; need: string | null; at: number; tool: string | null; asked_state: string | null; expires: number | null; asked: number | null }>;
+    WHERE t.workspace_id IN (SELECT value FROM json_each(?)) AND t.state = 'needs_you'`).all(ids) as Array<{ id: string; workspace: string; parent: string | null; need: string | null; at: number; tool: string | null; asked_state: string | null; expires: number | null; asked: number | null; play: string | null }>;
   for (const row of tasks) {
     const need = json<TaskNeed>(row.need);
     // A call that was decided a moment ago asks nothing any more.
@@ -71,11 +72,11 @@ export function waitingIn(gov: Gov, workspaces: readonly Seen[], now: number): {
     const dueAt = need.kind === "approval" ? row.expires : need.kind === "checkpoint" ? need.until : null;
     const since = need.kind === "approval" ? (row.asked ?? row.at) : need.kind === "reconcile" ? need.since : row.at;
     add({ key: `task:${row.id}`, kind: KIND[need.kind], workspaceId: row.workspace, taskId: row.id, approvalId: need.kind === "approval" ? need.approvalId : null, proposalId: null, since, dueAt },
-      () => RANK[steerOf(db, { id: row.id, parent_id: row.parent }, steers).priority], need.kind === "approval" ? row.tool : null);
+      () => RANK[steerOf(db, { id: row.id, parent_id: row.parent }, steers).priority], row.play === SET_UP_PLAY || (need.kind === "approval" && row.tool === "workspace.fix"));
   }
   for (const row of db.prepare(`SELECT id, workspace_id AS workspace, task_id AS task, created_at_ms AS at FROM memory_proposals INDEXED BY memory_proposals_workspace
     WHERE workspace_id IN (SELECT value FROM json_each(?)) AND state = 'pending'`).all(ids) as Array<{ id: string; workspace: string; task: string | null; at: number }>) {
-    add({ key: `memory:${row.id}`, kind: "memory", workspaceId: row.workspace, taskId: row.task, approvalId: null, proposalId: row.id, since: row.at, dueAt: null }, () => RANK.normal, null);
+    add({ key: `memory:${row.id}`, kind: "memory", workspaceId: row.workspace, taskId: row.task, approvalId: null, proposalId: row.id, since: row.at, dueAt: null }, () => RANK.normal, true);
   }
   return { mine: mine.sort((a, b) => compare(a.order, b.order)), forOthers };
 }

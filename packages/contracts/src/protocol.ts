@@ -351,7 +351,8 @@ export interface ToolCallResponse {
 }
 /** An answer the Governor gives a call without running it: an effect already done by an earlier run, or one whose identical call is unknown. */
 export type AnsweredCall = { readonly outcome: ToolOutcome; readonly output: JsonValue };
-export interface ApprovalPollResponse { readonly state: ApprovalState; readonly reason?: string }
+/** `revise`: the person asks for changes of a proposal: the agent may propose it again, changed. */
+export interface ApprovalPollResponse { readonly state: ApprovalState; readonly reason?: string; readonly revise?: true }
 
 /**
  * Runs a Brain-run tool as the attempt. A tool with an effect may answer `pending` first, like `tool-call`; once its approval is
@@ -367,7 +368,7 @@ export type BrainToolResponse =
   | ({ readonly state: "answered" } & AnsweredCall)
   /** `evaluating`: no answer can come soon, as the proposal is still being tried on past work: the attempt stops waiting at once. */
   | { readonly state: "pending"; readonly approvalId: string; readonly evaluating?: true }
-  | { readonly state: "rejected"; readonly reason: string };
+  | { readonly state: "rejected"; readonly reason: string; readonly revise?: true };
 
 /** Leases one named secret: for a tool that declares it, or as the credential of a project. */
 export interface SecretRequest extends Fenced { readonly name: string; readonly use: { readonly tool: string } | { readonly project: string } }

@@ -1,3 +1,4 @@
+import { SET_UP_PLAY } from "@brain/contracts/setup";
 import type { FailureBucket, InsightDays, Role, TaskState } from "@brain/contracts";
 import { BUNDLED_ENGINES } from "@brain/contracts/engines";
 
@@ -16,3 +17,6 @@ export { isSlug, slugify, slugifyTool } from "@brain/contracts/slug";
 
 /** A model as it is named everywhere: the entry of `brain.toml` and, when it says more, what the entry calls. */
 export const modelLabel = (entry: { readonly name: string; readonly model: string }): string => (entry.model === "" || entry.model === entry.name ? entry.name : `${entry.name} (${entry.model})`);
+
+/** The role it takes to direct a task (steer, answer, change, retry it): a set-up writes the workspace's files, so it is an admin's. */
+export const directingRole = (task: { readonly play: string | null }): "admin" | "member" => (task.play === SET_UP_PLAY ? "admin" : "member");

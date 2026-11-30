@@ -39,6 +39,8 @@ test("the platform workspace is badged; a tool it proposes is approved, released
   // Its Capitalize Play runs by hand and proposes a change to its own base pack, shown as a diff; approving it commits it there.
   await api.command("task.create", { workspaceId: admin.workspaceId, play: "capitalize" });
   await goTo(page, "Inbox");
+  await expect(page.getByTestId("preview-item").filter({ hasText: "style.lint" }).first()).toContainText("New tool");
+  await page.getByText("Show the exact changes").click();
   await expect(page.getByText("packs/base/io.github.talelk.brain/tools/style.lint/run.sh").first()).toBeVisible();
   await page.getByRole("button", { name: "Approve this change to the packs" }).click();
   await expect.poll(async () => (await api.query("file.read", { workspaceId: admin.workspaceId, path: "packs/base/io.github.talelk.brain/tools/style.lint/test.sh" }).catch(() => ({ content: "" }))).content).toContain("style.lint: ok");
@@ -62,6 +64,8 @@ const job = 'title = "Job"\n[inputs.what]\ntype = "string"\nrequired = true\n[[s
 const refused = '\nFIXTURE @check json {"pass": false, "score": 0.2, "findings": "Say more."}';
 
 test("a release that did worse shows it on its card, is rolled out further only with a reason, and is put back @phone", async ({ page, stack }) => {
+  // A button measured while it turns on is read at part of its contrast.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const api = await stack.setUp();
   const admin = await api.command("workspace.create", { name: "Brain admin", slug: "brain-admin", description: "", packs: ["base", "platform"], platform: "admin", model });
   const ids: Record<string, string> = {};

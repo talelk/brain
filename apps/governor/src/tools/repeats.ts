@@ -1,4 +1,4 @@
-import type { JsonValue } from "@brain/contracts";
+import { SET_UP_AGENT, similar, wordsOf, type JsonValue } from "@brain/contracts";
 import { scrubPrivate, scrubPrivateValue } from "../evaluation/scrub";
 import type { Gov } from "../dispatch";
 import { hiderOf } from "./hider";
@@ -11,13 +11,11 @@ import { REAL_WORK, type AttemptRow } from "../tasks/store";
  * for a few of the times, the calls it made. Pure grouping over plain rows, so a test can feed it jobs; `repeatsOf` reads the rows.
  */
 const MIN_REPEATS = 4;
-const SIMILAR = 0.6;
 const DAY_MS = 86_400_000;
 /** The agents that look after Brain itself: what they do is no work to repeat, and none of it is written down as a skill. */
-export const BRAINS_OWN: readonly string[] = ["workspace-healer", "distiller", "capitalizer", "syncer"];
+export const BRAINS_OWN: readonly string[] = ["workspace-healer", "distiller", "capitalizer", "syncer", SET_UP_AGENT];
 /** The calls that are bookkeeping of a task, not what it did. */
 export const NOISE: ReadonlySet<string> = new Set(["task.note", "task.ask", "task.create", "memory.search", "memory.propose"]);
-const STOP = new Set(["the", "and", "for", "with", "from", "that", "this", "are", "was", "has", "have", "you", "your", "all", "any", "into", "its", "not", "but", "les", "des", "pour", "avec", "dans", "une", "que", "qui", "est", "sur", "par", "aux", "ces", "ses", "son", "vos", "nos"]);
 
 /** What bounds a trace: the calls shown of one task, the characters of a call, and of all traces of one answer together. */
 const TRACES = 3;
@@ -44,17 +42,6 @@ interface Reader {
   /** A text, or a value, of a workspace as it may be shown. */
   shown(workspace: string, value: JsonValue): JsonValue;
 }
-
-/** A goal as its set of words: lower case, no URL, no word with a digit, only letters, three or more of them, no stop word. */
-export function wordsOf(goal: string): ReadonlySet<string> {
-  const text = goal.toLowerCase().replace(/https?:\/\/\S+/gu, " ");
-  return new Set((text.match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => /^\p{L}{3,}$/u.test(word) && !STOP.has(word)));
-}
-const similar = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => {
-  const shared = [...a].filter((word) => b.has(word)).length;
-  const all = a.size + b.size - shared;
-  return all === 0 ? true : shared / all >= SIMILAR;
-};
 
 interface Group { readonly words: ReadonlySet<string>; readonly jobs: Job[] }
 

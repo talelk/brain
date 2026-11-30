@@ -537,6 +537,8 @@ export interface SnapshotManifest {
   readonly memory: ReadonlyArray<Sourced & { readonly name: string; readonly title: string; readonly titles: Readonly<Partial<Record<Language, string>>>; readonly concept?: ConceptFacts; readonly evaluation?: CaseFacts; readonly digest: Digest; readonly bytes: number }>;
   /** The skills of the folder and its packs, by name; left out when there is none. */
   readonly skills?: Readonly<Record<string, Sourced & { readonly description: string; readonly files: readonly FileRef[] }>>;
+  /** The definition files as they are written (`brain.toml`, every `agent.toml`, `tool.toml` and Play), which an agent that reads files is given. */
+  readonly definitions: ReadonlyArray<{ readonly path: string; readonly digest: Digest; readonly bytes: number }>;
   /** The text documents of the workspace under `docs/` that agents can search. */
   /** A document that is an Open Knowledge Format concept has its facts. */
   readonly documents: ReadonlyArray<{ readonly path: string; readonly title: string; readonly concept?: ConceptFacts; readonly digest: Digest; readonly bytes: number }>;

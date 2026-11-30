@@ -1,18 +1,22 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { createStore } from "solid-js/store";
-import { useNavigate } from "@solidjs/router";
+import { useSearchParams } from "@solidjs/router";
 import { Button, Checkbox, Switch, Textarea, TextInput } from "@talelk/newui-atoms";
-import type { PackSummary } from "@brain/contracts";
+import type { PackSummary, WorkspaceSummary } from "@brain/contracts";
 import { command, useAction, useQuery } from "../data/api";
-import { useSession } from "../data/session";
+import { PlaceProvider, usePlace, useSession } from "../data/session";
+import { connected, ConnectModel } from "../components/home/FirstRun";
+import { canSetUp, GoalBox } from "../components/home/GoalBox";
+import { ReadinessPanel } from "../components/Readiness";
+import { Icon } from "../components/ui/Icon";
 import { human, t, tn } from "../i18n";
 import { isSlug, slugify } from "../lib/model";
 import { projectNameOf } from "../lib/repo";
-import { firstSentence } from "../lib/format";
+import { firstSentence, isolate } from "../lib/format";
 import { Choice } from "../components/fields";
 import { Page } from "../components/ui/Page";
 import { hrefOf } from "../lib/destinations";
-import { Failure, Ready, Empty } from "../components/ui/states";
+import { Failure, Ready, Empty, Loading } from "../components/ui/states";
 import { Disclosure } from "../components/ui/Disclosure";
 import { offline } from "../data/live";
 
@@ -46,10 +50,55 @@ const Part = (props: { id: string; title: string; text?: string; children: JSX.E
   </section>
 );
 
-/** New workspace, on one page: name it, say what it is for, pick packs, and, if wished, a model and a repository. It opens on its Home. */
+/** The new workspace's own part of the page: what would stop its work, and the box that sets it up in plain words. */
+function SetUpBox(): JSX.Element {
+  const place = usePlace();
+  return (
+    <Ready shape="form" data={place.workspace.data()} error={place.workspace.error()} retry={place.workspace.refetch}>
+      {(workspace) => (
+        <Show when={connected(workspace())} fallback={<ConnectModel workspace={workspace()} />}>
+          <Show when={canSetUp(workspace().snapshot)} fallback={<p class="t-text text-ink-2">{t("new.made.noSetup")}</p>}>
+            {/* What the workspace is for is the first thing its set-up box can be asked. */}
+            <GoalBox plays={workspace().snapshot.plays} onClear={() => undefined} setup only initial={workspace().description} />
+          </Show>
+        </Show>
+      )}
+    </Ready>
+  );
+}
+
+/** The last step: the workspace is made; before its first work, what would stop it, and what it should do, in plain words. */
+function Made(props: { workspace: WorkspaceSummary }): JSX.Element {
+  let heading: HTMLHeadingElement | undefined;
+  // The person is taken to what is new on the page, not left at the button that made it.
+  onMount(() => heading?.focus());
+  return (
+    <PlaceProvider summary={() => props.workspace}>
+      <div class="flex flex-col gap-4" data-testid="made">
+        <h2 ref={heading} tabindex="-1" class="flex items-center gap-2 t-title text-ink outline-none">
+          <Icon name="lucide-circle-check" class="size-6 shrink-0 text-accent-text" /><span class="min-w-0 break-words">{t("new.made.title", { name: isolate(props.workspace.name) })}</span>
+        </h2>
+        <ReadinessPanel />
+        <section aria-labelledby="new-setup" class="flex flex-col gap-3">
+          <div><h2 id="new-setup" class="t-head text-ink">{t("new.made.setup")}</h2><p class="mt-0.5 t-text text-ink-2">{t("new.made.setup.text")}</p></div>
+          <SetUpBox />
+        </section>
+        <div class="flex flex-wrap items-center gap-2 border-t border-rule pt-4">
+          <Button variant="outline" size="lg" route={`/w/${props.workspace.slug}?new=1`}>{t("new.made.open")}</Button>
+        </div>
+      </div>
+    </PlaceProvider>
+  );
+}
+
+/**
+ * New workspace, on one page: name it, say what it is for, pick packs, and, if wished, a model and a repository. It ends with the new
+ * workspace's readiness and the box that sets it up in plain words; its address (`?made=`) keeps that step across a reload.
+ */
 export default function NewWorkspaceScreen(): JSX.Element {
   const session = useSession();
-  const navigate = useNavigate();
+  const [search, setSearch] = useSearchParams<{ made?: string }>();
+  const made = createMemo(() => session.workspaces().find((workspace) => workspace.slug === search.made && workspace.status === "active"));
   const packs = useQuery("packs.list", () => (session.user().instanceAdmin ? {} : undefined));
   const [values, set] = createStore<Values>({ ...BLANK, packs: [...BLANK.packs] });
   /** The address: typed in "Change the address", else made from the name. It is also the folder of the workspace on the server. */
@@ -85,9 +134,9 @@ export default function NewWorkspaceScreen(): JSX.Element {
     const asked = slug();
     try {
       const picked = [...new Set([...required(values.packs), ...values.packs, ...(values.platform ? ["platform"] : [])])].filter((pack) => values.platform !== "" || pack !== "platform").map(refOf);
-      const made = await command("workspace.create", { name: values.name.trim(), description: values.description.trim(), slug: asked, ...(values.platform ? { platform: values.platform } : {}), packs: picked, ...(model ? { model } : {}), ...(project ? { project } : {}), ...(values.remote.trim() !== "" ? { folderRemote: values.remote.trim() } : {}) });
+      const created = await command("workspace.create", { name: values.name.trim(), description: values.description.trim(), slug: asked, ...(values.platform ? { platform: values.platform } : {}), packs: picked, ...(model ? { model } : {}), ...(project ? { project } : {}), ...(values.remote.trim() !== "" ? { folderRemote: values.remote.trim() } : {}) });
       session.refetch();
-      navigate(`/w/${made.slug}?new=1`);
+      setSearch({ made: created.slug });
     } catch (e) {
       // The server knows every address: when it says one is taken, the person is taken back to the name.
       if ((e as { code?: string }).code === "CONFLICT" && (e as { problems?: Array<{ path: string }> }).problems?.some((problem) => problem.path === "name")) { setRefused([...refused(), asked]); name?.querySelector("input")?.focus(); }
@@ -96,8 +145,9 @@ export default function NewWorkspaceScreen(): JSX.Element {
   });
   const first = createMemo((): boolean => session.workspaces().length === 0);
   return (
-    <Page width="reading" title={t("new.title")} description={first() ? t("new.text.first") : t("new.text")} back={{ href: hrefOf("settings"), label: t("nav.settings") }}>
+    <Page width="reading" title={t("new.title")} description={made() ? undefined : first() ? t("new.text.first") : t("new.text")} back={{ href: hrefOf("settings"), label: t("nav.settings") }}>
       <Show when={session.user().instanceAdmin} fallback={<Empty bordered icon="lucide-lock" title={t("new.adminOnly")} description={t("new.adminOnly.text")} />}>
+      <Show when={search.made === undefined} fallback={<Show when={made()} keyed fallback={<Loading shape="cards" />}>{(workspace) => <Made workspace={workspace} />}</Show>}>
         <form class="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); if (ready()) void create.run(); }}>
           <Part id="new-name" title={t("new.name.title")} text={t("new.name.text")}>
             <div ref={name}><TextInput size="lg" label={t("field.name")} placeholder={t("new.name.placeholder")} value={values.name} error={nameProblem()} onInput={(event) => set("name", event.currentTarget.value)} required maxlength={100} autofocus /></div>
@@ -175,6 +225,7 @@ export default function NewWorkspaceScreen(): JSX.Element {
             <Button variant="ghost" size="lg" route="/settings">{t("action.cancel")}</Button>
           </div>
         </form>
+      </Show>
       </Show>
     </Page>
   );

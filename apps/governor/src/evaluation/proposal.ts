@@ -92,28 +92,30 @@ const scripts = (mustProve: readonly string[]): Pick<ProposalSpec, "mustProve"> 
 const said = (task: Pick<TaskRow, "title" | "step_id">): string => (task.title === task.step_id ? task.title.replace(/[-_]+/gu, " ").replace(/^./u, (first) => first.toUpperCase()) : task.title);
 
 /**
- * A change of the workspace's own files, tried on the task it is about (`source`) and on the saved cases of what it changes. The source is
- * replayed from a case drawn from its record, which only the snapshot it is tried on holds.
+ * A change of the workspace's own files, tried on the task it is about (`source`, left out for a set-up, which is about none) and on the saved
+ * cases of what it changes. The source is replayed from a case drawn from its record, which only the snapshot it is tried on holds.
  */
-export async function workspaceProposal(gov: Gov, source: { readonly task: TaskRow; readonly kind: "failed" | "succeeded"; readonly agent: string | null }, write: ReadonlyMap<string, Uint8Array>, mustProve: readonly string[] = []): Promise<ProposalPlan> {
-  const workspace = getWorkspace(gov.db, source.task.workspace_id);
+export async function workspaceProposal(gov: Gov, workspaceId: string, source: { readonly task: TaskRow; readonly kind: "failed" | "succeeded"; readonly agent: string | null } | undefined, write: ReadonlyMap<string, Uint8Array>, mustProve: readonly string[] = []): Promise<ProposalPlan> {
+  const workspace = getWorkspace(gov.db, workspaceId);
   const base = { digest: workspace.snapshotDigest, manifest: manifestOf(gov, workspace.snapshotDigest) };
-  const name = SOURCE_CASE[source.kind];
+  const name = source && SOURCE_CASE[source.kind];
   let drawn: Awaited<ReturnType<typeof candidateSnapshot>> | undefined;
   try {
-    const draft = new TextEncoder().encode(evaluationDraft(gov, workspace.id, source.task.id));
-    drawn = await candidateSnapshot(gov, workspace.slug, { write: new Map([...write, [`memory/${name}.md`, draft]]), remove: [] });
-    const found = caseIn(gov, drawn.manifest, name);
-    if (!found || (found.file.play === undefined && found.file.agent === undefined && !drawn.manifest.agents["planner"])) drawn = undefined;
+    if (source && name) {
+      const draft = new TextEncoder().encode(evaluationDraft(gov, workspace.id, source.task.id));
+      drawn = await candidateSnapshot(gov, workspace.slug, { write: new Map([...write, [`memory/${name}.md`, draft]]), remove: [] });
+      const found = caseIn(gov, drawn.manifest, name);
+      if (!found || (found.file.play === undefined && found.file.agent === undefined && !drawn.manifest.agents["planner"])) drawn = undefined;
+    }
   } catch {
     // The record makes no case of this task as the files would be (the change removes what it ran): the saved cases are still tried.
     drawn = undefined;
   }
   const candidate = drawn ?? await candidateSnapshot(gov, workspace.slug, { write, remove: [] });
   const reached = reach(base.manifest, candidate.manifest);
-  if (source.agent !== null) reached.agents.add(source.agent);
+  if (source && source.agent !== null) reached.agents.add(source.agent);
   const tried: TriedCase[] = [
-    ...(drawn ? [{ name, title: said(source.task), source: source.kind, recorded: recordOf(gov, source.task, source.kind) }] : []),
+    ...(drawn && source && name ? [{ name, title: said(source.task), source: source.kind, recorded: recordOf(gov, source.task, source.kind) }] : []),
     ...savedCases(gov, workspace.id, base, candidate.manifest, reached),
   ];
   return { snapshotDigest: candidate.snapshotDigest, commit: candidate.commit, spec: { base: base.digest, tried, ...scripts(mustProve) }, proofs: Object.keys(candidate.manifest.agents).length > 0 ? reached.proofs : [] };

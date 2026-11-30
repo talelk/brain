@@ -1,0 +1,12 @@
+description = "Turns what an admin asks in plain words into a change of the workspace's files, which the admin approves. Never edits project code."
+native = "read"
+tools = ["workspace.fix", "task.ask", "memory.search"]
+
+[limits]
+spend_usd = 1.00
+
+[translations.fr]
+description = "Transforme la demande d'un admin, dite avec ses mots, en une modification des fichiers de l'espace de travail, que l'admin approuve. Ne modifie jamais le code d'un projet."
+
+[translations.ar]
+description = "يحوّل ما يطلبه مشرف بكلماته إلى تعديل لملفات مساحة العمل يوافق عليه المشرف. لا يعدّل أبدًا كود أي مشروع."

@@ -12,6 +12,8 @@ import { COST, capOf, hasUnpricedModel, spentToday } from "../trust/usage";
 import { activeManifest } from "../workspace/store";
 import { linksOf, summaries } from "./handlers";
 import { json, namedByBrain, REAL_WORK, utcDay } from "./store";
+import { suggestionsOf } from "./suggestions";
+import { isTokenId } from "../auth/tokens";
 
 /** The Overview (docs/architecture.md section 10): what every workspace the caller belongs to is doing, in one answer. */
 const DAYS = 14;
@@ -22,6 +24,9 @@ const HOUR_MS = 3_600_000;
 const EVENT_WINDOW_MS = 6 * HOUR_MS;
 const EVENT_LIMIT = 80;
 const GOALS_LIMIT = 50;
+/** Suggestions: at most this many, of at most this many of the workspaces the caller administers, those worked in last first. */
+const SUGGESTIONS = 3;
+const SUGGESTING = 20;
 /** Home's goals: how many, how long an ended one is still shown, and how much of what came of it. */
 const HOME_GOALS = 12;
 const ENDED_MS = 48 * 3_600_000;
@@ -51,6 +56,8 @@ async function healthOf(gov: Gov, now: number): Promise<OverviewHealth> {
     modelsReachable: settled.filter((answer) => answer.reachable).length, modelsTotal: settled.length, auditProblem: auditProblem(gov, now),
   };
 }
+
+const snapshotOf = (db: Db, workspaceId: string): string => (db.prepare("SELECT active_snapshot AS digest FROM workspaces WHERE id=?").get(workspaceId) as { digest: string }).digest;
 
 /** The first line that says something, without the marks Markdown puts around it, cut to a card's length. */
 function firstLine(text: string): string {
@@ -117,7 +124,7 @@ export function registerOverview({ gov }: Governor): void {
     // The health of the instance belongs to the answer about everything.
     const health = user.instanceAdmin && input.workspaceId === undefined ? await healthOf(gov, now) : null;
     const mine = visible.filter((workspace) => workspace.status === "active" && (input.workspaceId === undefined || workspace.id === input.workspaceId)).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-    if (mine.length === 0) return { workspaces: [], needsYou: [], running: [], goals: [], events: [], goalsDone: [], health };
+    if (mine.length === 0) return { workspaces: [], needsYou: [], running: [], goals: [], events: [], goalsDone: [], health, suggestions: [] };
     const ids = mine.map((workspace) => workspace.id);
     const inMine = `IN (${marks(ids)})`;
     const days = windowOf(now);
@@ -197,6 +204,10 @@ export function registerOverview({ gov }: Governor): void {
     const goalsDone = summaries(db, `t.workspace_id ${inMine} AND t.parent_id IS NULL AND t.state='done' AND t.updated_at_ms >= ? AND t.finished_at_ms >= ? ORDER BY t.finished_at_ms DESC LIMIT ?`, ...ids, now - HOUR_MS, now - HOUR_MS, GOALS_LIMIT).filter((task) => !task.evaluation).map((task) => ({ id: task.id, title: task.title, workspaceId: task.workspaceId, at: task.finishedAt ?? task.updatedAt }));
     // Every decision the caller can take, not only the first listed: a card says whose its own is.
     const goals = homeGoals(db, input.workspaceId === undefined ? actionable : ids, now, new Set(waiting.flatMap((one) => one.taskId ?? [])));
-    return { workspaces, needsYou, running: runningNow, goals, events, goalsDone, health };
+    // What an admin could save as a Play or a schedule; only they may write the files. A token is offered none.
+    const worked = new Map(workspaces.map((workspace) => [workspace.id, workspace.lastActivityAt ?? 0]));
+    const suggestions = isTokenId(user.id) ? [] : mine.filter((workspace) => workspace.role === "admin" && !workspace.viaPublic).sort((a, b) => (worked.get(b.id) ?? 0) - (worked.get(a.id) ?? 0)).slice(0, SUGGESTING)
+      .flatMap((workspace) => suggestionsOf(gov, workspace.id, snapshotOf(db, workspace.id), now)).sort((a, b) => b.count - a.count).slice(0, SUGGESTIONS);
+    return { workspaces, needsYou, running: runningNow, goals, events, goalsDone, health, suggestions };
   });
 }

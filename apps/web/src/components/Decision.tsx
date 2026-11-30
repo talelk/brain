@@ -7,7 +7,7 @@ import { offline } from "../data/live";
 import { usePlace } from "../data/session";
 import { t } from "../i18n";
 import { titleOf } from "../lib/format";
-import { roleAtLeast } from "../lib/model";
+import { directingRole, roleAtLeast } from "../lib/model";
 import { resultFiles } from "../lib/progress";
 import { said } from "../lib/said";
 import { ApprovalView } from "./ApprovalView";
@@ -218,7 +218,7 @@ function Body(props: Deciding): JSX.Element {
       <Match when={props.need.kind === "approval"}>
         <Show when={approval()}>{(entry) => <ApprovalView approval={entry()} workspaceId={props.workspaceId} canDecide={roleAtLeast(props.role, entry().tool === "workspace.fix" ? "admin" : "member")} />}</Show>
       </Match>
-      <Match when={!roleAtLeast(props.role, "member")}><p class="t-text text-ink-2">{t("need.viewer")}</p></Match>
+      <Match when={!mayDecide(props.role, props.need, props.record)}><p class="t-text text-ink-2">{t(roleAtLeast(props.role, "member") ? "need.setup.admin" : "need.viewer")}</p></Match>
       <Match when={props.need.kind === "answer" && props.need}>{(asked) => <Answer {...props} question={asked().question} />}</Match>
       <Match when={props.need.kind === "confirm-plan" && props.need.replan}>{(replan) => <ReplanDecision workspaceId={props.workspaceId} record={props.record} replan={replan()} />}</Match>
       <Match when={props.need.kind === "confirm-plan"}><Plan workspaceId={props.workspaceId} record={props.record} /></Match>
@@ -262,9 +262,9 @@ export function DecisionFrame(props: { title: string; mine: boolean; /** Where i
   );
 }
 
-/** Whether a person with this role takes this decision: a viewer none, and a change of the workspace's files only an admin. */
+/** Whether a person with this role takes this decision: a viewer none, and a change of the workspace's files, or anything of a set-up, only an admin. */
 export const mayDecide = (role: Role, need: TaskNeed, record: Task | undefined): boolean =>
-  roleAtLeast(role, need.kind === "approval" && record?.approvals.find((entry) => entry.id === need.approvalId)?.tool === "workspace.fix" ? "admin" : "member");
+  roleAtLeast(role, need.kind === "approval" && record?.approvals.find((entry) => entry.id === need.approvalId)?.tool === "workspace.fix" ? "admin" : record ? directingRole(record) : "member");
 
 /**
  * The decision one task waits for, read from its record: the call to approve, the question, the plan, the result to judge. Nothing once it
@@ -279,7 +279,7 @@ export function TaskDecision(props: { workspaceId: string; role: Role; task: Pic
     <Show when={record.data()} fallback={<Show when={record.error()} fallback={<Loading />}><Failure error={record.error()} retry={record.refetch} /></Show>}>
       {(read) => (
         <Show when={asked()} keyed>
-          <DecisionFrame title={ofGoal(read().needs as TaskNeed, read()) ? t("need.goal.title") : askedText(read())} mine={mayDecide(props.role, read().needs as TaskNeed, read())} where={props.where}>
+          <DecisionFrame title={ofGoal(read().needs as TaskNeed, read()) ? t("need.goal.title") : askedText(read(), read().approvals.find((entry) => { const need = read().needs; return need?.kind === "approval" && entry.id === need.approvalId; }))} mine={mayDecide(props.role, read().needs as TaskNeed, read())} where={props.where}>
             <Body workspaceId={props.workspaceId} role={props.role} record={read()} need={read().needs as TaskNeed} onSelect={props.onSelect} />
           </DecisionFrame>
         </Show>

@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Show, type Accessor, type JSX } from "solid-js";
 import { Button } from "@talelk/newui-atoms";
 import { Dialog } from "@talelk/newui-molecules";
-import type { FolderPush, TaskNeed, TaskSummary } from "@brain/contracts";
+import type { FolderPush, TaskNeed, TaskSummary, Approval } from "@brain/contracts";
 import { offline } from "../data/live";
 import { t } from "../i18n";
 import { ago } from "../lib/format";
@@ -29,10 +29,14 @@ export function Keyed<T>(props: { each: readonly T[]; by: (item: T) => string | 
 /** Why a task needs a person, as the action it asks for. */
 export const needText = (need: TaskNeed): string => t(need.kind === "checkpoint" ? `need.checkpoint.${need.reason}` : need.kind === "confirm-plan" && need.replan ? "need.replan" : `need.${need.kind}`);
 
-/** What a task asks of a person, said of the task it looks into when it is a heal task, or of the goal it learns from. */
-export function askedText(task: Pick<TaskSummary, "needs" | "heals" | "learns">): string {
+/**
+ * What a task asks of a person, said of the task it looks into when it is a heal task, of the goal it learns from, or as the change a set-up
+ * proposes (`approval`, the call it asks about).
+ */
+export function askedText(task: Pick<TaskSummary, "needs" | "heals" | "learns">, approval?: Pick<Approval, "setup"> | null): string {
   const need = task.needs;
   if (!need) return t("link.needsYou");
+  if (need.kind === "approval" && approval?.setup) return t("need.setup");
   if (task.learns && need.kind === "approval") return t("need.learn.skill", { task: task.learns.title });
   return task.heals ? t(need.kind === "approval" ? "need.heal.fix" : "need.heal.ask", { task: task.heals.title }) : needText(need);
 }

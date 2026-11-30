@@ -161,8 +161,16 @@ export function committedWith(gov: Gov, slug: string, parent: string, message: s
   });
 }
 
+/**
+ * The workspaces whose folder was not valid when Brain started, so they go on with the files of an earlier commit: Health says it until a
+ * valid commit is activated. Found again at each start, so it is kept in memory only.
+ */
+const invalid = new WeakMap<Gov, Map<string, readonly Problem[]>>();
+export const invalidFolder = (gov: Gov, workspaceId: string): readonly Problem[] | undefined => invalid.get(gov)?.get(workspaceId);
+
 /** Makes a committed folder the workspace's active snapshot. Work already created keeps the snapshot it was created with. */
 export function activate(gov: Gov, db: Db, workspaceId: string, committed: Committed, actor: Actor, type: "workspace.created" | "workspace.changed"): void {
+  invalid.get(gov)?.delete(workspaceId);
   const { manifest, snapshotDigest, commit } = committed;
   db.prepare(`INSERT INTO snapshots(workspace_id, digest, commit_sha, created_at_ms) VALUES (?,?,?,?)
     ON CONFLICT(workspace_id, digest) DO UPDATE SET commit_sha=excluded.commit_sha`).run(workspaceId, snapshotDigest, commit, gov.clock.nowMs());
@@ -201,6 +209,9 @@ export async function reconcile(gov: Gov): Promise<void> {
   for (const workspace of gov.db.prepare("SELECT id, slug, active_snapshot AS snapshotDigest FROM workspaces WHERE status='active'").all() as Array<Pick<WorkspaceRow, "id" | "slug" | "snapshotDigest">>) {
     const loaded = await loadFolder(gov, workspace.slug);
     if (!loaded.manifest) {
+      // It keeps its earlier snapshot, which may allow what the folder no longer does: Health says so as long as it holds.
+      const known = invalid.get(gov) ?? new Map<string, readonly Problem[]>();
+      invalid.set(gov, known.set(workspace.id, loaded.problems));
       log("warn", "workspace.reconcile_invalid", { workspace: workspace.slug, problems: loaded.problems.map((problem) => `${problem.path}: ${problem.message}`).join("; ") });
       continue;
     }

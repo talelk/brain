@@ -986,6 +986,17 @@
           "evaluation": {
             "$ref": "#/components/schemas/ProposalEvaluation"
           },
+          "setup": {
+            "type": "object",
+            "properties": {
+              "revisionsLeft": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "revisionsLeft"
+            ]
+          },
           "fixed": {
             "type": "object",
             "properties": {
@@ -1065,6 +1076,18 @@
           },
           "baseCommit": {
             "type": "string"
+          },
+          "preview": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreviewItem"
+            }
+          },
+          "unexplained": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -2959,6 +2982,12 @@
                 "$ref": "#/components/schemas/OverviewHealth"
               }
             ]
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Suggestion"
+            }
           }
         },
         "required": [
@@ -2968,6 +2997,7 @@
           "health",
           "needsYou",
           "running",
+          "suggestions",
           "workspaces"
         ]
       },
@@ -4366,6 +4396,145 @@
           "release",
           "tokens",
           "verified"
+        ]
+      },
+      "PreviewAgent": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "effect": {
+                  "$ref": "#/components/schemas/Effect"
+                }
+              },
+              "required": [
+                "effect",
+                "name"
+              ]
+            }
+          },
+          "native": {
+            "type": "string",
+            "enum": [
+              "all",
+              "none",
+              "read"
+            ]
+          },
+          "limits": {
+            "type": "object",
+            "properties": {
+              "turns": {
+                "type": "number"
+              },
+              "tokens": {
+                "type": "number"
+              },
+              "spendUsd": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "spendUsd",
+              "tokens",
+              "turns"
+            ]
+          },
+          "engines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "model": {
+            "type": "string"
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "commandsCallModel": {
+            "const": true
+          }
+        },
+        "required": [
+          "description",
+          "engines",
+          "limits",
+          "native",
+          "skills",
+          "tools"
+        ]
+      },
+      "PreviewChange": {
+        "type": "string",
+        "enum": [
+          "added",
+          "changed",
+          "removed"
+        ]
+      },
+      "Previewed": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "const": "agent"
+          },
+          "name": {
+            "type": "string"
+          },
+          "change": {
+            "$ref": "#/components/schemas/PreviewChange"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "facts": {
+            "$ref": "#/components/schemas/PreviewAgent"
+          }
+        },
+        "required": [
+          "change",
+          "facts",
+          "fields",
+          "kind",
+          "name"
+        ]
+      },
+      "PreviewItem": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/Previewed"
+          },
+          {
+            "$ref": "#/components/schemas/Previewed"
+          },
+          {
+            "$ref": "#/components/schemas/Previewed"
+          },
+          {
+            "$ref": "#/components/schemas/Previewed"
+          },
+          {
+            "$ref": "#/components/schemas/Previewed"
+          },
+          {
+            "$ref": "#/components/schemas/Previewed"
+          }
         ]
       },
       "ProofBaseline": {
@@ -6084,6 +6253,117 @@
           "waitingForYou",
           "waitsFor",
           "workspaceId"
+        ]
+      },
+      "Suggestion": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "workspaceId": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "count": {
+                "type": "number"
+              },
+              "kind": {
+                "const": "make-play"
+              },
+              "lastTaskId": {
+                "type": "string"
+              },
+              "goals": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "agent": {
+                      "type": "string"
+                    },
+                    "goal": {
+                      "type": "string"
+                    },
+                    "after": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "after",
+                    "agent",
+                    "goal",
+                    "id"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "count",
+              "goals",
+              "id",
+              "kind",
+              "lastTaskId",
+              "steps",
+              "title",
+              "workspaceId"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "workspaceId": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "count": {
+                "type": "number"
+              },
+              "kind": {
+                "const": "schedule"
+              },
+              "play": {
+                "type": "string"
+              },
+              "cron": {
+                "type": "string"
+              },
+              "timezone": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "count",
+              "cron",
+              "id",
+              "kind",
+              "play",
+              "timezone",
+              "title",
+              "workspaceId"
+            ]
+          }
         ]
       },
       "Task": {

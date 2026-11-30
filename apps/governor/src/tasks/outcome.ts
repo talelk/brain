@@ -8,6 +8,8 @@ import { json, payloadOf, type AttemptRow, type TaskRow } from "./store";
  * latest `task.outcome` event of the goal says it. The attempts that check a goal as a whole carry the criteria they were asked about.
  */
 
+/** The agent that checks a goal as a whole. */
+export const GOAL_CHECKER = "checker";
 export function outcomeOfGoal(db: Db, rootId: string): Outcome | null {
   const row = db.prepare("SELECT payload_json AS payload FROM events WHERE subject=? AND type='task.outcome' ORDER BY seq DESC LIMIT 1").get(`task:${rootId}`) as { payload: string } | undefined;
   if (!row) return null;

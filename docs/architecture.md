@@ -86,6 +86,10 @@ the fixture engine instead, with no Docker and no model. `scripts/brain.ts` list
   an agent's `model` names a `[[model]]`; a standing approval names an existing tool;
   `secret:` references are well formed. A step that reads `steps.<id>.result` (in its
   goal, `when` or `for_each`) waits for that step through `after`.
+- The manifest also carries `definitions`: the paths and digests of the definition files as written (`brain.toml`, every
+  `agent.toml`, `tool.toml` and Play, the workspace's over a pack's), so an agent can propose a change from their text.
+- **Invalid folders.** At start `reconcile` keeps a workspace whose folder does not load on its earlier snapshot, logs
+  it and remembers its problems in memory (`invalidFolder`, cleared by the next `activate`); readiness says it.
 - **Skills** (`skills/<name>/`, Agent Skills format; `workspace/skill.ts` reads the frontmatter with `yaml`): the manifest
   carries `skills {name: description, files}` (left out when there is none); an agent's `skills` must exist and needs native
   reading. The offer carries the agent's skills; the runner writes them read-only (scripts executable) under
@@ -303,7 +307,7 @@ for a memory the proposal, `since` and `dueAt` (an approval's expiry, a schedule
 by kind of all of it; `forOthers`, what waits there that someone else decides; and `next`, the cursor of the page after
 (`limit` 50, at most 100; `kind` narrows the items). One function, `waitingIn`, says who decides what (a viewer, and one
 who sees a workspace only because it is public, nothing; a member the tasks in `needs_you`, an approval of `workspace.fix`
-excepted; an admin those and the pending memory proposals) and orders it (due within 24 hours, then priority, then
+excepted, as is anything of a set-up goal; an admin those and the pending memory proposals) and orders it (due within 24 hours, then priority, then
 `since`). It reads along `tasks_workspace_state` and `memory_proposals_workspace` and sums up only the page it answers.
 `overview` counts and lists with the same function, so every count in the app is the inbox's.
 `overview` answers for the active
@@ -312,7 +316,7 @@ failed today), spend against the cap, projects, last activity and a dense 14-day
 first) of goals done and spend; the task events of the last six hours (up to 80) and the goals done in the last hour
 (up to 50), which Live shows; one list of the first 50 tasks the caller can decide, in the inbox's order (each with its workspace
 and, for a call, the approval itself) and one of the 30 attempts running now; `goals`, at most 12 goals for
-Home; and, for an instance admin only and when no workspace is named, runners online, models reachable and the audit
+Home; `suggestions` (below); and, for an instance admin only and when no workspace is named, runners online, models reachable and the audit
 chain. A goal of `goals` carries its workspace, title, state (`needs_you` while any task of it waits for a person),
 whether it is paused, its chain (`links`) and `steps` (`total`, `done`, `verified`: a step is verified only when a check
 of its current round passed, so a skipped step never is), `doing` (the task that has waited longest for a person and its
@@ -406,7 +410,20 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   names the change. A plan that cannot be used (it cannot be read, names an unknown agent or need, repeats a title, waits
   for a task that is not earlier, or has a task no agent can do) is made again: the plan attempt is queued again with the
   reason among its findings, twice at most, and only then fails the root.
-- The runner writes the snapshot's content for an agent with native tools (`apps/runner/src/workspace-files.ts`): the manifest and the CAS files it names (prompts, tool files, memory, documents), bounded, under `/work/.workspace`, beside the project folders and outside every state commit. The Governor lets a runner fetch those digests (`mayFetch`).
+- The runner writes the snapshot's content for an agent with native tools (`apps/runner/src/workspace-files.ts`): the manifest and the CAS files it names (definition files, prompts, tool files, memory, documents), bounded, and under `schemas/` the JSON Schema of each definition file (`contracts/src/schemas.ts`, the same `docs/schemas` is made from), under `/work/.workspace`, beside the project folders and outside every state commit. The Governor lets a runner fetch those digests (`mayFetch`).
+- **Set-up** (`tasks/setup.ts`; docs/model.md, "Setting up in plain words"). The base pack's Play `set-up` and agent
+  `workspace-builder` (names in `contracts/src/setup.ts`). `task.create` of that Play, and `task.answer`, `task.check`,
+  `task.confirm`, `task.edit`, `task.checkpoint`, `task.retry` and an `instruction` of `task.steer` on such a goal, need
+  an admin who is a person (`onlyAdminSetsUp`); the inbox lists its decisions to admins only. When its change was
+  approved and made, `check` records that approval as the task's check (by that person) and asks no reviewer. A failed
+  set-up goal is not healed, and `workspace-builder` is one of `BRAINS_OWN`.
+- **Suggestions** (`tasks/suggestions.ts`). For each active workspace the caller administers (no token; the 20 worked in
+  last), kept in memory per workspace for ten minutes and anew when its snapshot changes: goals with no Play done in 30
+  days (500 newest, along `tasks_workspace_finished`) grouped by `wordsOf`/`similar` (`contracts/src/words.ts`, the same
+  `platform.repeats` uses), three or more not covered by a Play's title, description or step goals, with the steps of the
+  newest's planned tasks; and Plays without a trigger or required input started by a person (along
+  `tasks_workspace_created`, 42 days) at one weekday and hour of the workspace's zone in three weeks or more. The answer
+  holds at most three, the most often first; `id` stays while a group grows, so the app's dismissal holds.
 - Before a reviewer is asked (`check` in `tasks/orchestrator.ts`), `reportProblem` reads the result: a first line `BLOCKED:`, or a file the result says it saved that was not kept (one under `/out` with no `output` artifact link, or one under `/work` outside the project folders; for an agent that cannot write files, Brain keeps its answer as the claimed `/out` file), records a failed check by `brain` and decides the round as any failed check does.
 - A step's goal is filled in when its task becomes `ready` (inputs and items are already shown while it waits). A goal a
   person rewrote with `task.edit` is kept as they wrote it.
@@ -998,15 +1015,25 @@ and `blobs/:digest` (snapshot manifest and the files it names).
 - An approval decision must carry the subject digest the approver was shown; a decision
   on a changed subject is refused. The requester of a task may approve; the deciding
   person must be a `member` or `admin` of the workspace.
-- `workspace.fix` takes `task`, `files` (`path`, `content`), `message` and `why`. Before it asks for approval the Governor
-  checks the paths (a heal: `brain.toml`, `agents/`, `tools/`, `plays/`, `memory/`, `docs/`; a learning task:
+- `workspace.fix` takes `task`, `files` (`path`, `content`), `message` and `why`. Who may call it: a heal task for the
+  task it heals, a learning task, a step of a `set-up` goal whose agent is `workspace-builder` and whose goal was started
+  by a person who is an admin of the workspace now (`mayPropose`), or a task of the admin workspace for its pack sources.
+  A set-up proposes again only after a rejection with a reason, at most `SET_UP_REVISIONS` (3) times; a rejection with no
+  reason stops its goal, and the runner is told which it was (`revise` of the approval poll and of the tool's answer; a
+  later attempt reads it in its findings). Before it asks for approval the Governor
+  checks the paths (a heal or a set-up: `brain.toml`, `agents/`, `tools/`, `plays/`, `memory/`, `docs/`; a learning task:
   `skills/<name>/` and the producer's `agent.toml`, of which only `skills` may change, adding the skills written), that the
-  folder would still be valid, that neither a heal nor a learning task adds an evaluation case, and that nothing of `FIX_LOCKED` (`contracts/src/files.ts`: `approvals`, `github`, `git`, `teams`, `webhook`,
+  folder would still be valid, that no heal, learning or set-up task adds an evaluation case, and that nothing of `FIX_LOCKED` (`contracts/src/files.ts`: `approvals`, `github`, `git`, `teams`, `webhook`,
   `platform`, `models`, `projects`, `visibility`, `runner_domain`, `learning`, `retention`, and under `limits` the goal
   limits, `max_subtasks`, `max_depth`, `stagnation_tokens`, `goal_storage_mb` and `archive_after_days`) changed, nor the `[budget]`, `[outcome]` or steps' `verify` of any Play, nor the definition or a file of a tool such a `verify`
   asks; the tool's description names each. A `run.sh` the change adds or alters (of the workspace or of a pack's sources) must have
   a `test.sh` that is not empty, sent with it or already held, and an agent to run it as. It stores the change as a unified diff whose
-  digest is the approval's `patchDigest`; the subject's `baseCommit` is the workspace's commit. A standing approval never
+  digest is the approval's `patchDigest`; the subject's `baseCommit` is the workspace's commit. The subject also holds
+  `preview` and `unexplained` (`tools/preview.ts`, a pure function of the manifest as it is and as it would be, for pack
+  sources the packs loaded before and after): items of agents, tools (with whether each secret is set), Plays,
+  schedules (three next times by `nextCron`), changed `limits`, `healing` and `cleanup` keys, skills, memory entries and
+  documents, and the changed files no item accounts for, all bound by the subject digest. `Approval.setup` says how
+  often a set-up's admin may still ask for changes. A standing approval never
   covers it (`authorizeCall`), only an admin decides it, and it is refused when the workspace's commit is no longer `baseCommit`. When it is
   approved the Governor commits (as `file.write` does, the message ending with the failed task's id), activates the
   snapshot, moves the failed task and its sub-tasks to it and queues the task again (`reviveTask`), in one transaction with
@@ -1019,12 +1046,12 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   save point), the task is `needs_you`, and the answer is in the next attempt), `task.wait` (section 5, Waits; effect
   `read`), `memory.search`,
   `memory.propose`, `git.open-pr` (effect `write`), `message.send` (Teams; effect
-  `write`), `workspace.fix` (effect `write`, for the agent of a heal task and the task it heals, of a learning task, or for
-  a task of the admin workspace, below), and the six `platform.*` tools. `task.create`, `task.ask` and `task.wait` are only for the attempt that does a
+  `write`), `workspace.fix` (effect `write`, for the agent of a heal task and the task it heals, of a learning task, of a
+  set-up goal, or for a task of the admin workspace, below), and the six `platform.*` tools. `task.create`, `task.ask` and `task.wait` are only for the attempt that does a
   task's work, not for one of several candidates. A
   Brain-run call with an effect answers `pending` until its approval is decided;
   the runner then sends the same call again.
-- **`workspace.fix` in the platform workspace**: a task of the admin workspace that is not a heal or learning task may call it with no failed task. It
+- **`workspace.fix` in the platform workspace**: a task of the admin workspace that is not a heal, learning or set-up task may call it with no failed task. It
   changes only files under `packs/` (any other path is refused), at most 10 proposals a task, each its own approval, decided by an admin of the
   platform workspace; the commit message ends with `Proposed by platform task <id>`. Nothing else differs from a heal's fix, and there is no input
   that names another workspace: no tool writes to a workspace but its own.
@@ -1230,7 +1257,7 @@ still runs ends that run first.
   A change of the workspace's files, or `secret.set`, sets what waits to be tried at once. A channel that is slow or silent holds up only
   itself. Receivers de-duplicate by the CloudEvent `id`.
 - Health: `GET /health/ready` answers when the process and its database do. The `health` query reports runners, whether
-  each model's server answers (asked at most once a minute; each with what the entry calls and, when inherited, from where), the audit log's verification, and the time of the last
+  each model's server answers (asked at most once a minute, waited for at most 1.5 s, else `pending`; each with what the entry calls and, when inherited, from where), the audit log's verification, and the time of the last
   backup: the modification time of `<data>/backup.marker`, which the backup command leaves; also `proofBytes` (what the
   workspace's proofs hold, read at most once a minute), `archived` (how many goals are archived, the bytes they hold and the
   five kept longest; found among the workspace's stopped goals along `tasks_workspace_state` with one look at each one's
@@ -1238,6 +1265,12 @@ still runs ends that run first.
   outcome is unknown; Health shows the count when there are any), the version and, for a
   workspace with `[git]`, the last push of its folder (`folderPush`); and `deliveries`, one entry per channel the workspace
   names, with the events waiting (counted up to 1000), the last error, since when it fails and the next try.
+- **Readiness** (`health/readiness.ts`; docs/model.md, "Readiness"), the `readiness` of `health`: a pure function of the
+  active manifest, the probes, the runners (`agentLacks`, the same `missing` reads), the secrets set, the triggers, the
+  backup marker, the audit verification, invalid folders, pack updates, the last folder push and whether a git store is
+  configured; items `{id, level: blocker|warning|ok, params, fix: {screen, anchor?, workspace?}}`, blockers first.
+  Secret names are in `params` only for an admin of the workspace; an inherited model's fix names the admin workspace
+  only to an instance admin. Nothing is stored.
 - Metrics (`health/metrics.ts`): `GET /metrics`, Prometheus text, for a scraper beside the Governor (the demo host's vmagent); it is an
   HTTP route like `/health/ready`, not a command or query. It asks for `Authorization: Bearer <BRAIN_METRICS_TOKEN>`
   (compared in constant time; 401 otherwise). It answers 404, as if absent, while `BRAIN_METRICS_TOKEN` is unset and to any request that carries
@@ -1327,13 +1360,23 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   start goals in (`lib/home.ts`, the last chosen kept in the browser) and reads `overview`; of one workspace it reads
   `overview` with its id. `components/home/`: `ConnectModel` in the goal box's place while there is no model, and
   `SampleGoal` before the first goal (its line asks `health` whether the model answers); `GoalBox` (a chosen Play, also `?play=`, turns it into the Play's inputs; the draft
-  kept per workspace); chips for the workspace picker and each project's access; `Suggested` (`orderedPlays`, four and an
-  "All Plays" sheet searched with `lib/commands.ts`); `NeedsBanner` (`inbox` with `limit: 2`); `Ongoing` (cards of `overview.goals` with
-  `ChainProgress`, split by `splitGoals` into six under way and four ended lately, the queue line and "See all work"). The
-  warning strip reads `health` of the workspace (`troublesOf`); `health.models` names each entry's model and, for an
-  inherited one, the admin workspace (to an instance admin), and `components/ModelFix.tsx` links to where it is changed
-  (`/settings/general?open=models`).
-  A person who may not start work gets no box. Plays are ordered from `tasks.list` of the workspace's last 50 goals.
+  kept per workspace; while a goal is typed, `playFor` offers a Play whose words it says, matched in the browser; for an
+  admin of a workspace with the `set-up` Play, a switch to "Change how this workspace works", also `?setup=1`, which
+  starts that Play with the words as its goal and `request`); chips for the workspace picker and each project's access;
+  `Suggestion` (one of `overview.suggestions` not dismissed, kept in `localStorage`: "Create Play" opens the Play form on a
+  draft kept in `sessionStorage`, "Let Brain draft it" starts a set-up, a schedule opens `ScheduleDialog` filled in);
+  `Suggested` (`orderedPlays`, never `set-up`, four and an "All Plays" sheet searched with `lib/commands.ts`);
+  `NeedsBanner` (`inbox` with `limit: 2`); `Ongoing` (cards of `overview.goals` with `ChainProgress`, split by
+  `splitGoals` into six under way and four ended lately, the queue line and "See all work"). Above the box
+  `Blockers` (`components/Readiness.tsx`) lists `health.readiness` blockers and silent models (`lib/readiness.ts`), each
+  with its Fix link or, for a model, `components/ModelFix.tsx` (`health.models` names each entry's model and, for an
+  inherited one, the admin workspace to an instance admin). A person who may not start work gets no box. Plays are
+  ordered from `tasks.list` of the workspace's last 50 goals.
+- **Proposed changes** (`components/ChangePreview.tsx`). `ApprovalView` shows a `workspace.fix` approval as its message
+  and reason, then a card for each `subject.preview` item in the page's language (secrets still unset linked to People and
+  secrets, from `secrets.list` for an admin) and the unexplained files, with the diff under "Show the exact changes". A
+  set-up's approval (`Approval.setup`) offers Approve, Ask for changes (a rejection with the reason, while revisions are
+  left) and Reject (a rejection with none). Directing a goal of `set-up` is offered to admins only (`directingRole`).
 - **Work** (`components/work/`): one header (Live, Insights, New goal), tabs Goals, Queue and Scheduled, one search field
   and the switcher's workspace. **Goals** (`Goals.tsx`): state chips and an order (`?order=`: newest and
   oldest are `tasks.list`'s own; cost, state and who started it order the newest goals loaded, and a line says so while
@@ -1406,7 +1449,10 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   (which a platform workspace does not have). **Files** shows every file of the workspace (its folder and its packs'
   files, read only until a copy is edited) as a tree with sizes and last commits, a list or grid, multi-select with copy,
   move, bulk download and delete, and browse, edit, rename, delete and upload, one commit per change. The settings form
-  offers the platform kinds only to a platform administrator, as does New workspace.
+  offers the platform kinds only to a platform administrator, as does New workspace. **Health** leads with
+  `ReadinessPanel` ("Ready to work" or how many things stop work, blockers, warnings and what is fine; `?open=runners`
+  or `?open=record` brings a part into view). **New workspace** ends, at `?made=<address>`, with that panel, the set-up
+  box filled with the workspace's description (or `ConnectModel`) and the way to its Home.
 - **Task** (`/w/<slug>/tasks/<goal>`; a sub-task's address redirects to its goal with `?link=`): `PageHeader` with the
   title (two lines until asked), `GoalStatus` (one sentence and a segment for each step, `lib/progress.ts`: pure, the
   steps in dependency order with their state, what is verified, what a direction keeps), `Controls` (Steer with what is
@@ -1558,9 +1604,10 @@ platform administrator, and Health's Add a runner takes the domains of the token
   `BRAIN_TEST_ENGINE_IMAGE` names one, built under a test tag: `docker build -f deploy/engine-sandbox.Dockerfile -t
   brain-sandbox-engine-test .`; run it when the engine image, Pi or the container's shape changes.
 - `tests/unit/live.test.ts`: the shaping of Live (stage counts, flow widths, the feed built from tasks and grouped so equal events become one line with a count, activity buckets, token samples, goals that just finished).
-- `tests/browser/new-workspace.test.ts`: a workspace made on one page; with no model, its own or the admin workspace's, its Home asks for one in the goal box's place until one is connected.
+- `tests/browser/new-workspace.test.ts`: a workspace made on one page, ending with its readiness and set-up box; with no model, its own or the admin workspace's, its Home asks for one in the goal box's place until one is connected; a set-up in plain words previews agents, tools with effects, hosts and secrets, Plays and next times, is asked for changes, rejected and approved, and is offered to no member.
+- `tests/core/set-up.test.ts`, `readiness.test.ts` and `suggestions.test.ts`: who may set a workspace up, the preview and its binding to the approval, the revisions and a rejection; every blocker and warning with its fix, secret names to admins only, an invalid folder after a restart; repeated goals and weekly habits, admins only, at most three.
 - `tests/browser/knowledge.test.ts`: memory, skills and Plays read as pages (names with underscores whole, no frontmatter, trust chips), the source behind Edit, a proposal accepted, nothing of an admin's offered to a viewer, a skill made, and where each pack stands in words; an ended goal kept as an evaluation case, run from Memory and read as its report and its replay, and a pack with a case released first on its required pack, tested from the release question, and released all the same with a reason.
-- `tests/unit/home.test.ts` and `tests/unit/markdown.test.ts`: the order of suggested Plays, the warning strip's troubles, the workspace Home works in, the parts of Knowledge and Settings, skill and page text, the team drawing's columns and counts; intraword underscores kept.
+- `tests/unit/home.test.ts` and `tests/unit/markdown.test.ts`: the order of suggested Plays, what Home says of readiness and where each fix leads, the Play offered while typing, the workspace Home works in, the parts of Knowledge and Settings, skill and page text, the team drawing's columns and counts; intraword underscores kept.
 - `tests/unit/village.test.ts`: the village of Live (a lot per workspace and one plaza, a castle for a platform workspace, a walk from the plaza to every door, a running attempt placed at its door on the first read and walked in afterwards, positions kept across reads, an ending played before leaving, wanderers kept in their yard).
 - `tests/browser` (`pnpm test:browser`: builds the web app, then Playwright with Chromium at 1440 wide and, for the
   tests tagged `@phone`, again at 390 wide): each test starts its own empty install, a Governor serving `apps/web/dist`

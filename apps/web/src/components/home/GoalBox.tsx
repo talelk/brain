@@ -1,7 +1,8 @@
-import { createEffect, createSignal, on, For, Show, type JSX } from "solid-js";
+import { createEffect, createSignal, on, For, Show, untrack, type JSX } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import { Button, Switch, TextInput } from "@talelk/newui-atoms";
-import type { CommandRequest, InputSpec, JsonValue, PlayFile } from "@brain/contracts";
+import type { CommandRequest, InputSpec, JsonValue, PlayFile, SnapshotManifest } from "@brain/contracts";
+import { SET_UP_AGENT, SET_UP_INPUT, SET_UP_PLAY } from "@brain/contracts/setup";
 import { command, useAction } from "../../data/api";
 import { usePlace } from "../../data/session";
 import { human, t } from "../../i18n";
@@ -9,6 +10,9 @@ import { Failure } from "../ui/states";
 import { offline } from "../../data/live";
 import { keepDraft, readDraft } from "../../lib/draft";
 import { Icon } from "../ui/Icon";
+import { TabButtons } from "@talelk/newui-molecules";
+import { playFor } from "../../lib/home";
+import { isolate } from "../../lib/format";
 
 type Plays = Readonly<Record<string, PlayFile>>;
 
@@ -20,29 +24,60 @@ function inputValue(spec: InputSpec, text: string): JsonValue {
   return JSON.parse(text) as JsonValue;
 }
 
+/** The first line of a request, cut to a title's length. */
+const lineOf = (text: string): string => { const line = text.split("\n")[0]?.trim() || text.trim(); return line.length > 120 ? `${line.slice(0, 119).trimEnd()}…` : line; };
+
+/** Whether a workspace can be set up in plain words: it has the Play and the agent that do it. */
+export const canSetUp = (snapshot: Pick<SnapshotManifest, "plays" | "agents">): boolean => snapshot.plays[SET_UP_PLAY]?.step.some((step) => step.agent === SET_UP_AGENT) === true && snapshot.agents[SET_UP_AGENT] !== undefined;
+
+/** What the box starts: some work, or a change of how the workspace works. */
+type Mode = "work" | "setup";
+
 /**
  * The goal box: type what you want done and start it. A chosen Play turns the box into that Play's inputs; a Play with one text input
- * uses the big field for it, so starting "Fix an issue" is still just typing the issue.
+ * uses the big field for it, so starting "Fix an issue" is still just typing the issue. An admin switches it to change how the workspace
+ * works, which starts a set-up; while a goal is typed, a Play that already does it is offered.
  */
-export function GoalBox(props: { plays: Plays; play?: string | undefined; onClear: () => void; autofocus?: boolean }): JSX.Element {
+export function GoalBox(props: {
+  plays: Plays; play?: string | undefined; onClear: () => void; autofocus?: boolean;
+  /** The box may start a set-up: for an admin of a workspace that has it. */
+  setup?: boolean;
+  /** The box starts set-up, and nothing else when `only` is set; then `initial` is what it says at first, and no draft is kept. */
+  startSetup?: boolean; only?: boolean; initial?: string;
+  onPick?: (play: string) => void;
+}): JSX.Element {
   const place = usePlace();
   const navigate = useNavigate();
-  const [goal, setTyped] = createSignal(readDraft(place.id()));
-  const setGoal = (text: string): void => { setTyped(text); keepDraft(place.id(), text); };
+  const [goal, setTyped] = createSignal(untrack(() => (props.only ? (props.initial ?? "") : readDraft(place.id()))));
+  const setGoal = (text: string): void => { setTyped(text); if (!props.only) keepDraft(place.id(), text); };
   const [values, setValues] = createSignal<Record<string, string>>({});
+  const [switched, setSwitched] = createSignal<Mode>();
+  /** `?play=set-up` is the switch too. */
+  const mode = (): Mode => (props.setup && (props.only || (switched() ?? (props.startSetup || props.play === SET_UP_PLAY ? "setup" : "work")) === "setup") ? "setup" : "work");
+  const setup = (): boolean => mode() === "setup";
   let form: HTMLFormElement | undefined;
   /** Puts the cursor where the person types next, once the box shows what it was asked to. */
   const focus = (): void => void requestAnimationFrame(() => form?.querySelector<HTMLElement>("textarea, input")?.focus());
   /** A goal typed for one workspace is not carried into another. */
-  createEffect(on(place.id, (id) => { setTyped(readDraft(id)); setValues({}); start.clear(); }, { defer: true }));
+  createEffect(on(place.id, (id) => { setTyped(readDraft(id)); setValues({}); setSwitched(undefined); start.clear(); }, { defer: true }));
   createEffect(on(() => props.play, () => { setValues({}); start.clear(); }, { defer: true }));
   createEffect(() => { if (props.autofocus || props.play) focus(); });
 
-  const chosen = (): PlayFile | undefined => (props.play ? props.plays[props.play] : undefined);
+  const chosen = (): PlayFile | undefined => (!setup() && props.play && props.play !== SET_UP_PLAY ? props.plays[props.play] : undefined);
   const inputs = (): Array<[string, InputSpec]> => Object.entries(chosen()?.inputs ?? {});
   const inputText = (name: string, spec: InputSpec): string => human(chosen()?.translations, ["inputs", name, "description"], spec.description);
   /** The one text input the big field stands for, if the Play has exactly one. */
   const main = (): string | undefined => { const all = inputs(); return all.length === 1 && all[0]?.[1].type === "string" ? all[0][0] : undefined; };
+  /** A Play that does what is being typed, said in the page's language. */
+  const offered = (): { name: string; title: string } | undefined => {
+    if (setup() || chosen() || !props.onPick) return undefined;
+    const said = Object.entries(props.plays).flatMap(([name, play]) => {
+      const words = { name, title: human(play.translations, ["title"], play.title), description: human(play.translations, ["description"], play.description) };
+      return [words, { name, title: play.title, description: play.description }];
+    });
+    const found = playFor(goal(), said);
+    return found ? { name: found, title: said.find((play) => play.name === found)?.title ?? found } : undefined;
+  };
   const ready = (): boolean => {
     if (!chosen()) return goal().trim() !== "";
     if (main()) return goal().trim() !== "" || !inputs()[0]?.[1].required;
@@ -54,14 +89,20 @@ export function GoalBox(props: { plays: Plays; play?: string | undefined; onClea
     const playInputs: Record<string, JsonValue> = {};
     if (name && single) playInputs[single] = goal().trim();
     else if (name) for (const [input, spec] of inputs()) { const text = (values()[input] ?? "").trim(); if (text !== "" || spec.type === "boolean") playInputs[input] = inputValue(spec, text); }
-    const { taskId } = await command("task.create", name ? { workspaceId: place.id(), play: name, inputs: playInputs as CommandRequest<"task.create">["inputs"] } : { workspaceId: place.id(), goal: goal().trim() });
+    const request = goal().trim();
+    const { taskId } = await command("task.create", setup() ? { workspaceId: place.id(), play: SET_UP_PLAY, title: lineOf(request), goal: request, inputs: { [SET_UP_INPUT]: request } }
+      : name ? { workspaceId: place.id(), play: name, inputs: playInputs as CommandRequest<"task.create">["inputs"] } : { workspaceId: place.id(), goal: request });
     setGoal("");
     navigate(place.to(`/tasks/${taskId}`));
   });
   const submit = (): void => { if (ready() && !offline()) void start.run(); };
 
   return (
-    <div>
+    <div class="flex flex-col gap-2">
+      <Show when={props.setup && !props.only}>
+        <TabButtons class="self-start" label={t("goal.mode")} value={mode()} onValueChange={(value) => { setSwitched(value as Mode); if (props.play) props.onClear(); start.clear(); focus(); }}
+          options={[{ value: "work", label: t("goal.mode.work") }, { value: "setup", label: t("goal.mode.setup") }]} />
+      </Show>
       <form ref={form} class="goal-box px-4 pb-4 pt-4 sm:px-6 sm:pt-5" onSubmit={(event) => { event.preventDefault(); submit(); }}>
         <Show when={chosen()}>
           {(file) => (
@@ -90,13 +131,22 @@ export function GoalBox(props: { plays: Plays; play?: string | undefined; onClea
           </div>
         }>
           <textarea class="t-read block w-full bg-transparent text-ink" rows={3} dir={goal() === "" ? undefined : "auto"} value={goal()}
-            aria-label={main() ?? t("goal.label")} placeholder={main() ? inputText(inputs()[0]?.[0] ?? "", inputs()[0]?.[1] as InputSpec) || t("goal.play.placeholder", { name: main() ?? "" }) : t("goal.placeholder")}
+            aria-label={main() ?? t(setup() ? "goal.setup.label" : "goal.label")} placeholder={main() ? inputText(inputs()[0]?.[0] ?? "", inputs()[0]?.[1] as InputSpec) || t("goal.play.placeholder", { name: main() ?? "" }) : t(setup() ? "goal.setup.placeholder" : "goal.placeholder")}
             onInput={(event) => setGoal(event.currentTarget.value)}
             onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); submit(); } }} />
         </Show>
+        <Show when={offered()}>
+          {(play) => (
+            <p class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 t-text text-ink-2" role="status" data-testid="play-offer">
+              <Icon name="lucide-play" class="size-3.5 shrink-0 text-accent-text rtl:rotate-180" />
+              <span>{t("goal.playFor", { title: isolate(play().title) })}</span>
+              <button type="button" class="link min-h-6 font-medium" onClick={() => props.onPick?.(play().name)}>{t("goal.playFor.use")}</button>
+            </p>
+          )}
+        </Show>
         <div class="mt-2 flex items-center justify-between gap-3">
-          <p class="t-meta text-ink-3">{chosen() ? t("goal.hint.play") : t("goal.hint")}</p>
-          <Button type="submit" variant="solid" theme="blue" size="lg" loading={start.busy()} disabled={offline() || !ready()}>{t("goal.start")}</Button>
+          <p class="t-meta text-ink-3">{t(setup() ? "goal.setup.hint" : chosen() ? "goal.hint.play" : "goal.hint")}</p>
+          <Button type="submit" variant="solid" theme="blue" size="lg" class="shrink-0" loading={start.busy()} disabled={offline() || !ready()}>{t(setup() ? "goal.setup.start" : "goal.start")}</Button>
         </div>
       </form>
       <Failure error={start.error()} class="mt-3" />

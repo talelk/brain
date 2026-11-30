@@ -570,8 +570,8 @@ admin workspace made (`base@2`). A file in the workspace with the same name as a
 pack's file replaces it, as a pack's file replaces that of a pack it requires; two packs that hold
 the same file, neither requiring the other, cannot be used together. `base` holds the task,
 memory, pull request, message, fix, web and office-file tools, the agents `planner`, `checker`,
-`worker`, `workspace-healer`, `distiller`, `grill-partner` and `translator-fr-ar`, and the Play `hello`; the
-other packs build on it. The shape (four agent roles, tools named `<system>.<verb>`, three Play
+`worker`, `workspace-builder`, `workspace-healer`, `distiller`, `grill-partner` and `translator-fr-ar`, and the
+Plays `hello` and `set-up`; the other packs build on it. The shape (four agent roles, tools named `<system>.<verb>`, three Play
 shapes, `template-*` memory) lets a new domain be written from the same parts.
 
 ## How work runs
@@ -597,8 +597,9 @@ shapes, `template-*` memory) lets a new domain be written from the same parts.
    broken list of tasks) is refused with the reason and made again, twice at most; then the goal
    fails.
    An agent that can read files is also given, under `/work/.workspace`, a read-only copy of its
-   workspace as the task's snapshot holds it (`manifest.json`, the agents' prompts, the tools'
-   files, the memory entries and the documents; bounded in size, never kept, no secret in it), so
+   workspace as the task's snapshot holds it (`manifest.json`, the definition files as written, the
+   agents' prompts, the tools' files, the memory entries, the documents and, under `schemas/`, the
+   published form of each definition file; bounded in size, never kept, no secret in it), so
    a goal about the workspace's own files can be done.
    The task text tells every agent what is kept (the project folders under `/work`, and the files in `/out`;
    a file written anywhere else is lost when the attempt ends) and not to search the rest of the
@@ -865,7 +866,8 @@ log keeps it (`eval.finished`).
 ## A proposal is tried before it is approved
 
 No change an agent proposes with `workspace.fix` is made because a model believes in it: Brain
-tries it on past work, shows what came of it, and an admin decides. The proposal is staged as a
+tries it on past work, shows what came of it beside the preview (see Setting up in plain words), and
+an admin decides. The proposal is staged as a
 **candidate** snapshot; the folder and what runs stay as they are. The loader has checked it
 already (a change that would leave the workspace invalid is refused before anyone is asked).
 
@@ -1241,20 +1243,23 @@ waits in the queue, and the switcher shows when something waits elsewhere.
 **Home** asks one thing, "What do you want to accomplish?". Its goal box starts a goal in the
 workspace named under it (across all workspaces, one the person chooses, remembered by the
 browser), beside the workspace's projects, each marked **read only** or **can open pull
-requests** as `brain.toml` says. While the workspace has no model, a card that connects one
-stands in the box's place, and before the first goal the sample goal of the `base` pack is
-offered. Under the box are at most four **suggested** Plays (the ones a person started there
-last, then the workspace's own, then each pack's in the order the workspace lists them, `base`
-last) and **All Plays**, searched. Then, when decisions wait for the person, how many, the two most
+requests** as `brain.toml` says. While a goal is typed, a Play whose words it shares is offered
+("A Play does this"); an admin switches the box from **Do some work** to **Change how this
+workspace works** (see Setting up in plain words). While the workspace has no model, a card that
+connects one stands in the box's place, and before the first goal the sample goal of the `base`
+pack is offered. Under the box stand one **suggestion** from the history, for an admin (see
+Suggestions), then at most four **suggested** Plays (the ones a person started there last, then the
+workspace's own, then each pack's in the order the workspace lists them, `base` last; never
+`set-up`, which the switch starts) and **All Plays**, searched. Then, when decisions wait for the person, how many, the two most
 urgent and the way to the Inbox, **ongoing work**: up to six goals under way as cards, those that
 wait for a person first, and apart from them the goals **recently finished**, up to four of those
 that ended in the last two days; each card with its state, its chain and
 how many of its steps are checked, its cost, one line (what it is doing, what it needs or what
-came of it) and, when it needs the person, one button. One warning strip appears only when no
-runner is online, a model does not answer or the record has a problem. It names the model, says why
-it does not answer and leads to where it is changed (the settings of the workspace the model comes
-from, else whom to ask); runners and the record lead to Health, which says the same of each model.
-The sample goal's card says whether the model answers, not only that one is set.
+came of it) and, when it needs the person, one button. Above the box, whatever stops work in the
+workspace (the blockers of its readiness, and a model that does not answer) is said, each with the
+way to put it right; it names the model, says why it does not answer and leads to where it is changed
+(the settings of the workspace the model comes from, else whom to ask). The sample goal's card says
+whether the model answers, not only that one is set.
 A public workspace's goals show on its own Home only, and a person who may not start work is
 offered no goal box.
 
@@ -1276,7 +1281,8 @@ behind **Edit**, which admins have. **Settings** shows first what a person chang
 agent's purpose, tools and instructions) and keeps the rest closed; every file stays reachable
 as it is; a workspace that uses a pack as shipped is told when a new version of Brain changed
 it ("Shipped version changed"). **New workspace** is one page: a name, what it is for, its packs and, if wished, a
-repository and a model. **Goals** lists the goals of one workspace or all,
+repository and a model. It ends with the new workspace's readiness and the box that sets it up in
+plain words, and the way to its Home. **Goals** lists the goals of one workspace or all,
 newest first, or oldest first, of them all; ordering by cost, state or who started them orders the
 newest ones listed (200 at most) and says so. They are filtered by state and words;
 each says who started it and shows its **chain**, one link per task of it
@@ -1348,7 +1354,7 @@ to answer, a plan or a change of a plan to confirm, a result to check, to sign o
 checkpoint, a call whose outcome only a person can tell ("Did this happen?"), a sub-task that failed,
 and a memory entry an agent proposes. Each person is listed only what they can decide: a viewer, and
 anyone who sees a workspace only because it is public, nothing; a member what tasks need, except a
-change of the workspace's files (`workspace.fix`); an admin that too, and the proposed memory
+change of the workspace's files (`workspace.fix`) and anything of a set-up goal; an admin those too, and the proposed memory
 entries. What waits for someone else is counted, not listed. What ends within a day comes first (an
 approval that expires, a scheduled checkpoint that stops its goal), then by priority, then what has
 waited longest.
@@ -1600,6 +1606,74 @@ files under `skills/<name>/` and, so the agent is given it, the `skills` list of
 the goal replayed from its record and on the agent's saved cases, and **an admin approves it**;
 nothing activates by itself and nothing runs again. The goal's page leads to it.
 
+## Setting up in plain words
+
+An admin says what they want a workspace to do, in their own words: "Create a daily agent that
+checks our projects for vulnerable dependencies, sends a report and proposes pull requests without
+merging them." Brain writes the files, and nothing changes before the admin approves them. The files
+stay the source of truth: what is made is an ordinary commit of the workspace folder.
+
+It is a goal of the `base` pack's Play `set-up` (one input, `request`), run by the agent
+`workspace-builder`, which reads the workspace's files and calls `workspace.fix`. Brain accepts that
+call only when **all** hold: the goal runs the Play `set-up`, the agent is `workspace-builder`, and
+the goal was started by a person who is an admin of the workspace. A goal started by a member, an
+API token, a trigger, an evaluation or another agent proposes nothing; and only an admin starts,
+steers, answers or retries such a goal (anyone who may stop work may stop it). It changes what a
+fix of a failed task may change (below), with the same parts of `brain.toml` locked, no pack source,
+no skill and no evaluation case, and it is tried the same way: the tool tests and the saved cases of
+what it changes. Nothing runs again when it is approved. A set-up goal that fails is not healed, and
+nothing is learned from one.
+
+**The preview.** Every change `workspace.fix` proposes (a fix, a skill, a pack's or a set-up's) is
+shown first as what it **adds, changes and removes**, read by Brain from the workspace as it is and
+as it would be, never from the agent's words: each agent with its tools and their effects, its
+native level and limits; each tool with its effect, the hosts it may reach and the secrets it is
+given, and whether each was set; each Play with its steps and agents; each schedule with its cron
+expression, time zone and next three times; each changed limit; skills, memory entries and
+documents by name. A changed file that none of these accounts for is named, so nothing changes
+unsaid. The preview is part of what the approval is bound to, with the diff and the files.
+
+**Approve, ask for changes, or reject.** **Approve** makes the commit; that approval is the check of
+the work, so no checker is asked. **Ask for changes** rejects it with what should differ: the agent
+proposes again, changed, at most three times for one goal. **Reject** (with no reason) changes
+nothing and stops the goal. **Show the exact changes** discloses the diff.
+
+## Suggestions
+
+Brain reads a workspace's history, with no model, for two things worth saving. **A Play**: the same
+goal typed three times or more in the last 30 days (goals compared by their words, 60 % shared, at
+most 500 of the newest done goals read), which no Play says yet: Home offers **Create Play**, a form
+filled with the steps of the latest run (its planned tasks, or the one agent that did it) and saved
+as any Play, or **Let Brain draft it**, which starts a set-up with the words used. **A schedule**: a
+Play with no trigger and no required input, started by hand at the same weekday and hour in three
+weeks or more of the last six, offers **Run it on a schedule**, the schedule form filled in.
+Suggestions are for the admins of a workspace, at most three, worked out at most every ten minutes
+and anew once the files change; Home shows one, and dismissing it is remembered by the browser.
+
+## Readiness
+
+Before any work starts, Brain says what would stop it. A workspace's **readiness** is worked out
+when it is read, from its files, its secrets, the runners, the models' probes, the triggers and the
+last backup, and each item says where it is put right:
+
+- **Blockers**: a folder that is not valid while Brain goes on with the files of an earlier commit
+  (after a version of Brain tightens a rule, this is how a workspace would silently keep the older,
+  looser behaviour); no model; no model's key set; no model that answers; a project's credential not
+  set; no runner online, or none of its trust domain; an agent no online runner can take (an engine,
+  a capability or a host command none offers) or whose engines speak none of its models' APIs; no
+  `planner` or `checker`; a record that does not verify.
+- **Warnings**: one model of several that does not answer; a secret a tool, a model, Teams, a
+  webhook or the folder's remote names and that is not set; a webhook Play without a webhook secret;
+  a project with a setup command and no network; a project, or a workspace's own tool, open to any
+  host; commands to verify work and no sandbox to run them; a model with no price; no daily cap; a
+  standing approval that expired or ends within seven days; a paused or overdue schedule; a paused
+  queue; no backup in two days; a newer pack release; a failed folder push; no git store for a
+  project agents may change.
+
+Home shows the blockers above the goal box, Health leads with "Ready to work" or how many things
+stop work, each with its **Fix** button, and New workspace ends with the list. A secret is named to
+the workspace's admins only.
+
 ## When a newer identical task made a waiting one useless
 
 A task waits for a person (a check, an answer, an approval, the confirmation of a plan, a
@@ -1655,7 +1729,7 @@ Its agents **read everything and change only their own workspace**:
   or answer, escaped or not, is hidden before anything is cut, as is the key of a model the
   workspace takes from the admin workspace; and a search matches only what can be shown), and every answer is
   cut to a size.
-- **Write.** A task of the admin workspace (not a heal or learning task) may call `workspace.fix`, as
+- **Write.** A task of the admin workspace (not a heal, learning or set-up task) may call `workspace.fix`, as
   a heal task does, but only for files under `packs/` of its own workspace: the change is
   checked, shown as a diff with the reason, and applied only once an admin approves exactly
   it. Nothing in another workspace is ever written by a platform workspace.
@@ -1826,8 +1900,8 @@ as that person; approvals, memory decisions, users and secrets are not offered t
 The first person signs up with the setup link, is an instance admin and gets a `Starter`
 workspace. An instance admin creates workspaces. A person signs in and is a member of workspaces
 as `viewer`, `member` or `admin`. Members start and steer work, approve calls and answer
-checkpoints, adding tokens or time to a goal's limits. Admins also add money to them, edit
-the workspace's files, secrets and members, decide memory proposals, approve a change of the
+checkpoints, adding tokens or time to a goal's limits. Admins also add money to them, set the
+workspace up in plain words, edit the workspace's files, secrets and members, decide memory proposals, approve a change of the
 workspace's files (`workspace.fix`) and archive the workspace: an archived one takes no more
 changes. An admin shares a workspace by adding people by email with a role; an address with no
 account gets one, with the name and first password the admin gives.

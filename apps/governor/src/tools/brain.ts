@@ -13,6 +13,7 @@ import { insertTask, isReplay, taskOf, type AttemptRow, type TaskRow, writeNote 
 import { assertSameCall, authorizeCall, callRowId, finishCall, openCall, type PullRequestChange } from "../trust/approvals";
 import { getWorkspace, manifestOf, type Committed } from "../workspace/store";
 import { applyFix, commitFix, planFix, WorkspaceChanged, type FixPlan } from "./fix";
+import { isSetUp, mayRevise } from "../tasks/setup";
 import { isTrying, startProposal } from "../evaluation/proposal";
 import { runPlatform } from "./platform";
 import { ToolRefusal, UnknownOutcome } from "./schema";
@@ -160,7 +161,7 @@ export function runBrainTool(gov: Gov, attempt: AttemptRow, request: Omit<BrainT
           if (!asked && fix) startProposal(gov, { kind: "agent", id: attempt.agent, attemptId: attempt.id }, task, approvalId, (request.input as { message: string }).message.trim().slice(0, 160), fix.proposal);
           return { state: "pending", approvalId, ...(request.tool === "workspace.fix" && isTrying(gov, approvalId) ? { evaluating: true as const } : {}) };
         }
-        if (decision.state !== "approved") return { state: "rejected", reason: decision.reason ?? "The call was not approved" };
+        if (decision.state !== "approved") return { state: "rejected", reason: decision.reason ?? "The call was not approved", ...(isSetUp(db, task) && mayRevise(db, task.id, decision.reason ?? null) ? { revise: true as const } : {}) };
         // What is opened is what was approved: the state and the commit of the subject, whoever asks again and whenever.
         if (request.tool === "git.open-pr" || request.tool === "message.send" || request.tool === "workspace.fix") {
           // Said before it is carried out: should Brain stop now, the record knows the call may have happened.

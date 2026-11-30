@@ -25,7 +25,9 @@ test("a failed goal gets an analysis and a proposed fix, tried on past work; the
   const address = page.url();
   const why = page.getByLabel("Looking into it");
   await expect(why.getByText("The planner prompt made every plan crash.")).toBeVisible();
-  await expect(why.getByText("The change to the workspace's files")).toBeVisible();
+  // What it changes is said first, as Brain read it from the files; the exact lines are one step further.
+  await expect(why.getByTestId("preview-item")).toContainText(/Changed agent\s*planner/u);
+  await why.getByText("Show the exact changes").click();
   await expect(why.getByText("FIXTURE @plan fail The planner crashed on this goal")).toBeVisible();
 
   // The healing goal is one agent's own work: the row of it under Progress leads to its evidence.

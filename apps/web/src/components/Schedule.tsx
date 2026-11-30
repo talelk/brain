@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, For, Show, type JSX } from "sol
 import { Button, Switch, TextInput } from "@talelk/newui-atoms";
 import { Dialog, Select } from "@talelk/newui-molecules";
 import type { PlayFile, ScheduleItem } from "@brain/contracts";
+import { SET_UP_PLAY } from "@brain/contracts/setup";
 import { command, query, useAction, useQuery } from "../data/api";
 import { useSession } from "../data/session";
 import { human, t, type MessageKey } from "../i18n";
@@ -73,7 +74,7 @@ export async function saveTrigger(workspaceId: string, play: string, trigger: Pl
 }
 
 /** Schedule a Play, or change, pause or remove the schedule of one (an admin's job: it edits the Play's file). */
-export function ScheduleDialog(props: { open: boolean; onOpenChange: (open: boolean) => void; item?: ScheduleItem | undefined; /** The workspace a new schedule starts in. */ workspaceId?: string | undefined }): JSX.Element {
+export function ScheduleDialog(props: { open: boolean; onOpenChange: (open: boolean) => void; item?: ScheduleItem | undefined; /** The workspace a new schedule starts in. */ workspaceId?: string | undefined; /** A new schedule filled in, as a suggestion gives it. */ play?: string | undefined; cron?: string | undefined }): JSX.Element {
   const session = useSession();
   const admins = () => session.workspaces().filter((workspace) => workspace.status === "active" && workspace.role === "admin" && !workspace.viaPublic);
   const [chosen, setChosen] = createSignal<string>();
@@ -82,8 +83,9 @@ export function ScheduleDialog(props: { open: boolean; onOpenChange: (open: bool
   const [paused, setPaused] = createSignal(false);
   const workspaceId = (): string | undefined => props.item?.workspaceId ?? chosen() ?? admins().find((workspace) => workspace.id === props.workspaceId)?.id ?? admins()[0]?.id;
   const loaded = useQuery("workspace.get", () => (props.open && workspaceId() ? { workspaceId: workspaceId() as string } : undefined));
-  const plays = () => Object.entries(loaded.data()?.snapshot.plays ?? {}).filter(([, spec]) => spec.trigger?.webhook === undefined);
-  const playName = (): string | undefined => props.item?.play ?? play() ?? plays()[0]?.[0];
+  // A set-up is an admin's to start by hand: scheduled, it would propose nothing.
+  const plays = () => Object.entries(loaded.data()?.snapshot.plays ?? {}).filter(([name, spec]) => spec.trigger?.webhook === undefined && name !== SET_UP_PLAY);
+  const playName = (): string | undefined => props.item?.play ?? play() ?? (props.play && loaded.data()?.snapshot.plays[props.play] ? props.play : undefined) ?? plays()[0]?.[0];
   const timezone = (): string => props.item?.timezone ?? loaded.data()?.snapshot.timezone ?? "UTC";
   const current = () => loaded.data()?.snapshot.plays[playName() ?? ""];
   createEffect(() => { if (props.open) setPaused(props.item?.paused ?? false); });
@@ -116,7 +118,7 @@ export function ScheduleDialog(props: { open: boolean; onOpenChange: (open: bool
               <>
                 <Show when={current()?.source !== "workspace" && current()?.source}><p class="rounded-control bg-wash px-4 py-3 t-text text-ink-2">{t("schedule.packNote", { pack: current()?.source ?? "" })}</p></Show>
                 <Show when={props.item || playName()} keyed>
-                  <ScheduleEditor timezone={timezone()} value={props.item?.kind === "schedule" ? props.item.spec : (current()?.trigger?.schedule ?? "")} onChange={setCron} />
+                  <ScheduleEditor timezone={timezone()} value={props.item?.kind === "schedule" ? props.item.spec : (current()?.trigger?.schedule ?? (playName() === props.play ? props.cron ?? "" : ""))} onChange={setCron} />
                 </Show>
                 <Switch label={t("schedule.pause")} description={t("schedule.pause.help")} checked={paused()} onCheckedChange={setPaused} />
               </>

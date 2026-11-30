@@ -13,6 +13,7 @@ import { KeepCase } from "./KeepCase";
 import { Failure } from "./ui/states";
 import { Icon } from "./ui/Icon";
 import { done } from "./ui/toast";
+import { directingRole } from "../lib/model";
 
 /** The longest direction the Governor takes. */
 const MOST = 4000;
@@ -59,6 +60,8 @@ export function Controls(props: { task: Task }): JSX.Element {
   const place = usePlace();
   const [steering, setSteering] = createSignal(false);
   const [keeping, setKeeping] = createSignal(false);
+  /** Whether the person may direct it; anyone who may stop work may pause or stop it. */
+  const directs = (): boolean => place.can(directingRole(props.task));
   /** A task of an evaluation is changed by nobody: it can only be stopped. */
   const real = (): boolean => props.task.evaluation === undefined;
   const open = (): boolean => !hasEnded(props.task);
@@ -78,11 +81,11 @@ export function Controls(props: { task: Task }): JSX.Element {
     <div class="flex flex-col gap-2">
       <div class="flex flex-wrap items-center gap-2" role="group" aria-label={t("control.label")} data-testid="controls">
         <Show when={place.can("member") && open() && real()}>
-          <Button variant="solid" theme="blue" size="md" iconLeft="lucide-navigation" disabled={offline()} onClick={() => setSteering(true)}>{t("control.steer")}</Button>
+          <Show when={directs()}><Button variant="solid" theme="blue" size="md" iconLeft="lucide-navigation" disabled={offline()} onClick={() => setSteering(true)}>{t("control.steer")}</Button></Show>
           <Button variant="outline" size="md" iconLeft={paused() ? "lucide-play" : "lucide-pause"} loading={pause.busy()} disabled={offline()} onClick={() => void pause.run(!paused())}>{t(paused() ? "control.resume" : "control.pause")}</Button>
         </Show>
-        <Show when={place.can("member") && retriable()}><Button variant="solid" theme="blue" size="md" iconLeft="lucide-rotate-cw" loading={retry.busy()} disabled={offline()} onClick={() => void retry.run()}>{t("task.retry")}</Button></Show>
-        <Show when={place.can("member") && real()}><HandOverButton task={props.task} /></Show>
+        <Show when={directs() && retriable()}><Button variant="solid" theme="blue" size="md" iconLeft="lucide-rotate-cw" loading={retry.busy()} disabled={offline()} onClick={() => void retry.run()}>{t("task.retry")}</Button></Show>
+        <Show when={directs() && real()}><HandOverButton task={props.task} /></Show>
         <Show when={keepable()}><Button variant="outline" size="md" iconLeft="lucide-flask-conical" disabled={offline()} onClick={() => setKeeping(true)}>{t("eval.keep")}</Button></Show>
         <Show when={place.can("member") && open()}><span class="sm:ms-auto"><ConfirmButton label={t("control.stop")} confirm={t("control.stop.confirm")} busy={stop.busy()} onConfirm={() => void stop.run()} icon="lucide-square" /></span></Show>
         <Show when={place.can("member") && real() && props.task.proof?.archived}><span class="sm:ms-auto"><ConfirmButton label={t("control.close")} confirm={t("control.close.confirm")} busy={close.busy()} onConfirm={() => void close.run()} icon="lucide-archive-x" /></span></Show>

@@ -21,6 +21,7 @@ import { attemptOf, isReplay, payloadOf, queueAttempt, setState, taskOf, type At
 import { isCase } from "../evaluation/case";
 import { runBrainTool } from "../tools/brain";
 import { authorizeCall, callRowId, expireApprovals, finishCall, openCall } from "../trust/approvals";
+import { isSetUp, mayRevise } from "../tasks/setup";
 import { linkArtifact, putArtifact, readArtifact } from "../trust/artifacts";
 import { readSecret } from "../trust/secrets";
 import { reserveUsage, settleUsage } from "../trust/usage";
@@ -306,7 +307,9 @@ export function registerAttempts(governor: Governor): void {
     if (call && openTwin(db, call.task_id, call.tool, call.input_digest, call.id) && !isIdempotent(gov, taskOf(db, call.task_id), call.tool)) {
       return c.json({ state: "rejected", reason: "An identical call was made and whether it happened is not known yet" } satisfies ApprovalPollResponse);
     }
-    return c.json({ state: row.state, ...(row.reason ? { reason: row.reason } : {}) } satisfies ApprovalPollResponse);
+    const task = taskOf(db, attempt.task_id);
+    const revise = row.state === "rejected" && isSetUp(db, task) && mayRevise(db, task.id, row.reason);
+    return c.json({ state: row.state, ...(row.reason ? { reason: row.reason } : {}), ...(revise ? { revise: true as const } : {}) } satisfies ApprovalPollResponse);
   });
 
   app.post(RUNNER_ROUTES.brainTool, async (c) => {

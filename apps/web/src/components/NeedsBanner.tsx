@@ -22,7 +22,7 @@ export function NeedsBanner(props: { total: number; items: readonly InboxItem[];
             {(item) => (
               <li class="border-t border-rule">
                 <A href={`${props.href}?item=${encodeURIComponent(item.key)}`} class="flex min-h-11 flex-wrap items-center gap-x-3 px-4 py-2 ps-11 t-text transition-colors hover:bg-wash">
-                  <span class="font-medium text-ink">{item.kind === "memory" ? t("need.memory") : item.task ? askedText(item.task) : ""}</span>
+                  <span class="font-medium text-ink">{item.kind === "memory" ? t("need.memory") : item.task ? askedText(item.task, item.approval) : ""}</span>
                   <bdi class="min-w-0 flex-1 basis-40 truncate text-ink-2">{itemTitle(item)}</bdi>
                 </A>
               </li>

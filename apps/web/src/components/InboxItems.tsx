@@ -10,7 +10,7 @@ import { ProposalWord } from "./ProposalEvidence";
 /** How an item of the inbox is named and summed up, in the list and on Home. */
 
 export function ItemLabel(props: { item: InboxItem }): JSX.Element {
-  const label = (): string => (props.item.kind === "memory" ? t("need.memory") : props.item.task ? askedText(props.item.task) : t("link.needsYou"));
+  const label = (): string => (props.item.kind === "memory" ? t("need.memory") : props.item.task ? askedText(props.item.task, props.item.approval) : t("link.needsYou"));
   return <span class="inline-flex items-center gap-2 t-text font-semibold text-needs-text"><NeedsMark />{label()}</span>;
 }
 

@@ -11,6 +11,8 @@ import { paths } from "../../lib/files";
 import { isSlug, slugify } from "../../lib/model";
 import { webhookWords, words } from "../../lib/schedule";
 import { PlayForm } from "../forms";
+import { SET_UP_PLAY } from "@brain/contracts/setup";
+import { readPlayDraft } from "../../lib/draft";
 import { Disclosure } from "../ui/Disclosure";
 import { Icon } from "../ui/Icon";
 import { Things, ThingPane, type Creation, type Thing } from "../things/Things";
@@ -141,20 +143,22 @@ function Play(props: { name: string; isNew: boolean; workspace: Workspace; files
   const place = usePlace();
   const navigate = useNavigate();
   /** `?edit=<step>` opens the form at that step, as where a step used up its rounds leads. */
-  const [search] = useSearchParams<{ title?: string; edit?: string }>();
+  const [search] = useSearchParams<{ title?: string; edit?: string; from?: string }>();
   const readOnly = (): boolean => !place.can("admin");
   const play = () => props.workspace.snapshot.plays[props.name];
   const [editing, setEditing] = createSignal(untrack(() => props.isNew || (search.edit !== undefined && place.can("admin"))));
   const [raw, setRaw] = createSignal(false);
   const files = (): readonly FileEntry[] => props.files.filter((file) => file.path === paths.play(props.name));
-  const initial = (): PlayFile => play() ?? newPlay(search.title || props.name, Object.keys(props.workspace.snapshot.agents)[0] ?? "");
+  const initial = (): PlayFile => play() ?? (search.from === "suggestion" ? readPlayDraft(place.id(), props.name) : undefined) ?? newPlay(search.title || props.name, Object.keys(props.workspace.snapshot.agents)[0] ?? "");
+  /** A set-up is started from the goal box, switched to change how the workspace works, by an admin. */
+  const startable = (): boolean => place.can(props.name === SET_UP_PLAY ? "admin" : "member");
   const saved = (): void => { setEditing(false); if (props.isNew) navigate(`${props.back}/${props.name}`, { replace: true }); };
   const title = (): string => { const known = play(); return known ? titleOf(known) : search.title || props.name; };
   return (
     <ThingPane title={title()} files={files()} source={play()?.source ?? ""} isNew={props.isNew} readOnly={readOnly()} back={props.back} packNote={editing()}
       description={play() ? human(play()?.translations, ["description"], play()?.description ?? "") : undefined}
       actions={<>
-        <Show when={!editing() && place.can("member") && play()}><Button variant="solid" theme="blue" size="md" iconLeft="lucide-play" route={`${place.to()}?play=${props.name}`}>{t("plays.start")}</Button></Show>
+        <Show when={!editing() && startable() && play()}><Button variant="solid" theme="blue" size="md" iconLeft="lucide-play" route={`${place.to()}?play=${props.name}`}>{t("plays.start")}</Button></Show>
         <Show when={!readOnly() && !editing()}><Button variant="outline" size="md" iconLeft="lucide-pencil" onClick={() => setEditing(true)}>{t("action.edit")}</Button></Show>
         <Show when={editing() && !props.isNew}><ModeSwitch raw={raw()} onChange={setRaw} /><Button variant="ghost" size="md" onClick={() => { setRaw(false); setEditing(false); }}>{t("action.done")}</Button></Show>
       </>}>

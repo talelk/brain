@@ -11,13 +11,14 @@ import { closeHealed, healFailed } from "./heal";
 import { noteProgress, startCountAgain } from "./progress";
 import { judgeSlice, roundSpent, slicesSpent } from "./slices";
 import { closeSuperseded } from "./superseded";
+import { approvedBy } from "./setup";
 import { afterCheck, missingMemory, blockedReason, claimedFiles, unkeptClaim, afterPersonCheck, afterWork, checkerOf, doers, groupOutcome, promote, readJudgement, readPlan, readVerdict, passes, renderGoal, recoveryOf, judgeGoal, readRows, repeats, unchanged, verificationFindings, ANSWER_TRIES, SKIPPED, type RecoveryHistory, type Verdict, type WorkFacts, type WorkState } from "./decide";
 import { advanceReconcile, endCalls, openCalls, resolveUnknown, settledBy } from "./reconcile";
 import {
   ACTIVE_ATTEMPT, agentCapsOf, agentsOf, attemptOf, carried, createPlanned, failureOf, insertTask, isReplay, isRunGoal, json, needOf, payloadOf, queueAttempt, scopeOf, setState, settingsOf, stepOf, taskOf, TERMINAL, writeOutcome,
   type AttemptRow, type TaskRow, NOTE_FROM_BRAIN, writeNote,
 } from "./store";
-import { acceptedOfGoal, deliverableRows, deliverablesOf, lastCheck, outcomeOfGoal, outcomeView } from "./outcome";
+import { acceptedOfGoal, GOAL_CHECKER, deliverableRows, deliverablesOf, lastCheck, outcomeOfGoal, outcomeView } from "./outcome";
 import { verificationOf } from "./verify";
 import { checkEnded, openWait, queueWaiting } from "./wait";
 import { dropPending, finishDropped, hasSteps, replanEnded, replanHolds, replanOpen } from "./replan";
@@ -32,8 +33,6 @@ import { replaysOf, settleReplays, verifyExpected } from "../evaluation/run";
 
 /** How many times a plan that cannot be used is made again before the goal fails. */
 const REPLANS = 2;
-/** The agent that checks a goal as a whole. */
-const GOAL_CHECKER = "checker";
 const PLANNER = "planner";
 /** A goal whose work is that of its sub-tasks: what is checked as a whole. */
 const isGroupGoal = (task: TaskRow): boolean => task.parent_id === null && task.agent === null;
@@ -322,6 +321,12 @@ function recordBrainCheck(gov: Gov, task: TaskRow, check: { attemptId: string | 
 function check(gov: Gov, task: TaskRow, work: AttemptRow): void {
   const settings = settingsOf(task);
   const held = setState(gov, task, "running", { result: work.result ?? "", output: json<JsonValue>(work.output_json) });
+  // A set-up's change an admin approved and Brain made is checked by that approval: they judged exactly what it changes.
+  const admin = approvedBy(gov.db, task);
+  if (admin !== undefined) {
+    recordCheck(gov, held, { by: { kind: "person", id: admin }, attemptId: work.id, pass: true, score: null, findings: "Approved the change, which Brain made." }, { kind: "person", id: admin });
+    return passed(gov, held);
+  }
   const wanted = verificationOf(gov, held, work);
   const verifies = wanted.files.length + wanted.items.length > 0;
   // Of several candidates a judge already kept this one; that judgement is its check unless the step also names a reviewer or something to verify.

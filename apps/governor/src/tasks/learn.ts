@@ -1,9 +1,9 @@
-import { domainDigest, type SnapshotManifest } from "@brain/contracts";
+import { domainDigest, wordsOf, type SnapshotManifest } from "@brain/contracts";
 import { tx, type Db } from "../db";
 import type { Gov } from "../dispatch";
 import { errorFields, log } from "../log";
 import { SYSTEM } from "../events";
-import { BRAINS_OWN, wordsOf } from "../tools/repeats";
+import { BRAINS_OWN } from "../tools/repeats";
 import { activeManifest, getWorkspace } from "../workspace/store";
 import { chainOf, cut, filesOf, pathsOf, recordOf, type Row } from "./heal";
 import { insertTask, queueAttempt, taskOf, utcDay, type TaskRow } from "./store";

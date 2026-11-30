@@ -28,6 +28,7 @@ import { Icon } from "./ui/Icon";
 import { Failure, Loading } from "./ui/states";
 import { StateWord } from "./ui/StateWord";
 import { done } from "./ui/toast";
+import { directingRole } from "../lib/model";
 
 /** The record of the steps of a goal: one in a sheet beside the page, or all of them as the evidence of the goal. */
 
@@ -48,7 +49,8 @@ function StepRecord(props: { task: Task; onSelect: (id: string) => void }): JSX.
   const children = () => task().subtasks.filter((sub) => sub.parentId === task().id);
   const retriable = (): boolean => task().state === "failed" || (task().state === "stopped" && !task().supersededBy);
   /** What a person is asked to judge stands in the decision, with its files: not again below it. */
-  const judged = (): boolean => place.can("member") && judgesResult(task().needs);
+  const directs = (): boolean => place.can(directingRole(task()));
+  const judged = (): boolean => directs() && judgesResult(task().needs);
   return (
     <div class="flex flex-col gap-4" data-testid="step-record">
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -57,8 +59,8 @@ function StepRecord(props: { task: Task; onSelect: (id: string) => void }): JSX.
         <Show when={task().microUsd > 0}><span class="t-text tabular-nums text-ink-3">{money(task().microUsd)}</span></Show>
         <Show when={place.can("member")}>
           <span class="ms-auto flex flex-wrap items-center gap-2">
-            <Show when={retriable()}><Button variant="outline" size="md" iconLeft="lucide-rotate-cw" loading={retry.busy()} disabled={offline()} onClick={() => void retry.run()}>{t("task.retry")}</Button></Show>
-            <HandOverButton task={task()} />
+            <Show when={directs() && retriable()}><Button variant="outline" size="md" iconLeft="lucide-rotate-cw" loading={retry.busy()} disabled={offline()} onClick={() => void retry.run()}>{t("task.retry")}</Button></Show>
+            <Show when={directs()}><HandOverButton task={task()} /></Show>
             <Show when={!hasEnded(task())}><ConfirmButton label={t("task.stop")} confirm={t("task.stop.confirm")} busy={stop.busy()} onConfirm={() => void stop.run()} icon="lucide-square" /></Show>
           </span>
         </Show>

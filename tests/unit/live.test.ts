@@ -11,7 +11,7 @@ const queue = (running: number, kinds: string[], waiting: number): Queue => ({
   runners: [{ id: "r", name: "r", online: true, domains: [], slots: 2, freeSlots: 0, engines: [], capabilities: [], hiddenOccupied: 0, occupied: kinds.map((kind, index) => ({ attemptId: `a${index}`, kind, tokens: 10 }) as never) }],
 });
 const overview = (workspaces: Array<{ needsYou: number; done?: number; failed?: number }>): Overview => ({
-  workspaces: workspaces.map((workspace) => ({ needsYou: workspace.needsYou, lastHour: { done: workspace.done ?? 0, failed: workspace.failed ?? 0 } }) as never), needsYou: [], running: [], events: [], goals: [], goalsDone: [], health: null,
+  workspaces: workspaces.map((workspace) => ({ needsYou: workspace.needsYou, lastHour: { done: workspace.done ?? 0, failed: workspace.failed ?? 0 } }) as never), needsYou: [], running: [], events: [], goals: [], goalsDone: [], health: null, suggestions: [],
 });
 
 describe("Live: the flow", () => {

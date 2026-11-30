@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
 import { Button } from "@talelk/newui-atoms";
-import type { Note, SubtaskSummary, Task } from "@brain/contracts";
+import type { Note, SubtaskSummary, Task, Approval } from "@brain/contracts";
 import { artifactUrl, command, useAction } from "../data/api";
 import { offline } from "../data/live";
 import { usePlace } from "../data/session";
@@ -29,6 +29,7 @@ import { Disclosure } from "./ui/Disclosure";
 import { Failure } from "./ui/states";
 import { Icon } from "./ui/Icon";
 import { done } from "./ui/toast";
+import { directingRole } from "../lib/model";
 
 /**
  * The summary of a goal (docs/model.md, "The page of a goal"): how it stands, what waits for a person, what came of it, what Brain
@@ -183,7 +184,7 @@ function Result(props: { record: Task }): JSX.Element {
   const place = usePlace();
   const files = () => resultFiles(props.record);
   /** A goal whose result is being judged shows it in the decision. */
-  const judged = (): boolean => place.can("member") && judgesResult(props.record.needs);
+  const judged = (): boolean => place.can(directingRole(props.record)) && judgesResult(props.record.needs);
   return (
     <Show when={hasResult(props.record) && !judged()}>
       <Part title={resultTitle(props.record)} testid="goal-result">
@@ -218,9 +219,9 @@ function Understood(props: { record: Task }): JSX.Element {
   const place = usePlace();
   const record = (): Task => props.record;
   /** A plan that waits to be confirmed is read, with what done means, where it is confirmed: by those who can confirm it. A change of a plan shows only what changes, so these stay here. */
-  const waiting = (): boolean => { const need = record().needs; return need?.kind === "confirm-plan" && !need.replan && place.can("member"); };
+  const waiting = (): boolean => { const need = record().needs; return need?.kind === "confirm-plan" && !need.replan && place.can(directingRole(record())); };
   /** What done means is said of a goal whose work is that of its sub-tasks. */
-  const editable = (): boolean => !hasEnded(record()) && record().agent === null && place.can("member");
+  const editable = (): boolean => !hasEnded(record()) && record().agent === null && place.can(directingRole(record()));
   const outcomeShown = (): boolean => !waiting() && (record().outcome !== null || (editable() && record().heals === undefined && record().learns === undefined));
   return (
     <Part title={t("goal.understood")} testid="goal-understood">
@@ -259,7 +260,7 @@ const STEP_ICON: Record<Step["state"], { icon: string; tone: string }> = {
 };
 
 /** The word of a step's state and what says more of it: who checked it, who works on it and at what, what it waits for or why it failed. */
-function stepWords(step: Step, now: number, mine: boolean): { word: string; more: string } {
+function stepWords(step: Step, now: number, mine: boolean, approvals: readonly Approval[]): { word: string; more: string } {
   const task = step.task;
   const agent = task.agent ?? "";
   if (step.state === "verified") return { word: t("step.verified"), more: t("step.checkedBy", { name: step.checkedBy?.name ?? "" }) };
@@ -271,16 +272,17 @@ function stepWords(step: Step, now: number, mine: boolean): { word: string; more
   }
   if (step.state === "waiting") return { word: t("step.waiting"), more: step.after.length > 0 ? t("step.waitingFor", { names: step.after.map((other) => titleOf(other as SubtaskSummary)).join(", ") }) : agent };
   if (step.state === "outside" && step.outside) return { word: t("step.waiting"), more: t("step.outside.for", { why: isolate(step.outside.why), until: dateTime(step.outside.until) }) };
-  if (step.state === "needs") return { word: t(mine ? "step.needs" : "state.others"), more: askedText(task) };
+  if (step.state === "needs") return { word: t(mine ? "step.needs" : "state.others"), more: askedText(task, approvals.find((entry) => task.needs?.kind === "approval" && entry.id === task.needs.approvalId)) };
   if (step.state === "failed") return { word: t("step.failed"), more: step.reason ? said(step.reason.split("\n")[0] ?? "") : agent };
   return { word: t(`step.${step.state === "outside" ? "waiting" : step.state}`), more: agent };
 }
 
-function Row(props: { step: Step; now: number; onSelect: (id: string) => void }): JSX.Element {
+function Row(props: { step: Step; now: number; approvals: readonly Approval[]; onSelect: (id: string) => void }): JSX.Element {
   const place = usePlace();
   const step = (): Step => props.step;
-  const words = () => stepWords(step(), props.now, place.can("member"));
-  const look = () => (step().state === "needs" && !place.can("member") ? { icon: "lucide-hourglass", tone: "text-ink-2" } : STEP_ICON[step().state]);
+  const directs = (): boolean => place.can(directingRole(step().task));
+  const words = () => stepWords(step(), props.now, directs(), props.approvals);
+  const look = () => (step().state === "needs" && !directs() ? { icon: "lucide-hourglass", tone: "text-ink-2" } : STEP_ICON[step().state]);
   const retry = useAction(async () => { await command("task.retry", { workspaceId: place.id(), taskId: step().task.id }); done(t("toast.retried")); });
   return (
     <li class="border-b border-rule last:border-b-0" data-testid="step" data-state={step().state}>
@@ -297,7 +299,7 @@ function Row(props: { step: Step; now: number; onSelect: (id: string) => void })
           </span>
           <Show when={step().task.microUsd > 0}><span class="mt-0.5 shrink-0 t-meta tabular-nums text-ink-3">{money(step().task.microUsd)}</span></Show>
         </button>
-        <Show when={step().state === "failed" && place.can("member")}><Button variant="outline" size="sm" iconLeft="lucide-rotate-cw" loading={retry.busy()} disabled={offline()} onClick={() => void retry.run()}>{t("task.retry")}</Button></Show>
+        <Show when={step().state === "failed" && directs()}><Button variant="outline" size="sm" iconLeft="lucide-rotate-cw" loading={retry.busy()} disabled={offline()} onClick={() => void retry.run()}>{t("task.retry")}</Button></Show>
       </div>
       <Failure error={retry.error()} class="mb-2" />
     </li>
@@ -339,7 +341,7 @@ function Progress(props: { record: Task; onSelect: (id: string) => void; onEvide
           <Match when={steps().length > 0}>
             <ol class="rounded-card border border-rule bg-sheet px-2" aria-label={t("goal.steps")}>
               {/* The goal's own row has no sheet: what it did is its evidence. */}
-              <Keyed each={steps()} by={(step) => step.task.id}>{(step) => <Row step={step()} now={now()} onSelect={(id) => (id === props.record.id ? props.onEvidence() : props.onSelect(id))} />}</Keyed>
+              <Keyed each={steps()} by={(step) => step.task.id}>{(step) => <Row approvals={props.record.approvals} step={step()} now={now()} onSelect={(id) => (id === props.record.id ? props.onEvidence() : props.onSelect(id))} />}</Keyed>
             </ol>
           </Match>
           <Match when={true}><p class="t-text text-ink-3">{t("goal.steps.none")}</p></Match>

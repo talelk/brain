@@ -1,4 +1,6 @@
-import type { Health, SnapshotManifest, TaskState, TaskSummary, WorkspaceSummary } from "@brain/contracts";
+import { SET_UP_PLAY } from "@brain/contracts/setup";
+import { wordsOf } from "@brain/contracts/words";
+import type { SnapshotManifest, TaskState, TaskSummary, WorkspaceSummary } from "@brain/contracts";
 import { roleAtLeast } from "./model";
 
 /** What Home works out from what the Governor answers (docs/model.md, "Where things are in the app"). Pure, so it is tested by itself. */
@@ -11,10 +13,11 @@ const ENDED_CARDS = 4;
 
 /**
  * Every Play of a workspace, the most useful to start first: those a person started here most recently, then the workspace's own, then each
- * pack's in the order `brain.toml` lists them, with `base` (which every other pack builds on) last.
+ * pack's in the order `brain.toml` lists them, with `base` (which every other pack builds on) last. `set-up` is not among them: an admin
+ * starts it by switching the goal box.
  */
 export function orderedPlays(snapshot: Pick<SnapshotManifest, "plays" | "packs">, recent: readonly Pick<TaskSummary, "play" | "createdAt" | "createdByName">[]): string[] {
-  const names = Object.keys(snapshot.plays);
+  const names = Object.keys(snapshot.plays).filter((name) => name !== SET_UP_PLAY);
   const started = [...recent].filter((task) => task.play !== null && task.createdByName !== undefined).sort((a, b) => b.createdAt - a.createdAt).map((task) => task.play as string);
   const place = (name: string): number => {
     const source = snapshot.plays[name]?.source ?? "";
@@ -33,14 +36,24 @@ export function splitGoals<T extends { readonly state: TaskState }>(goals: reado
   return { ongoing: goals.filter((goal) => !over(goal)).slice(0, CARDS), ended: goals.filter(over).slice(0, ENDED_CARDS) };
 }
 
-/** What is wrong enough that work waits or the record is in doubt; each is one part of Home's single warning strip. */
-export type Trouble = "runner" | "model" | "audit";
-export function troublesOf(health: Pick<Health, "runners" | "models" | "audit">): Trouble[] {
-  return [
-    ...(health.runners.some((runner) => runner.online) ? [] : ["runner" as const]),
-    ...(health.models.some((model) => !model.reachable) ? ["model" as const] : []),
-    ...(health.audit.problem === null ? [] : ["audit" as const]),
-  ];
+/** The words a person typed that a Play shares before it is offered, and how much of its title they must say. */
+const SHARED = 2;
+const OF_TITLE = 0.5;
+/**
+ * The Play that already does what a person is typing, if one clearly does: it shares two words or more with its title and description, and
+ * at least half of its title's words (or three words in all). Several in the same words: the one that shares most.
+ */
+export function playFor(typed: string, plays: ReadonlyArray<{ readonly name: string; readonly title: string; readonly description: string }>): string | undefined {
+  const words = wordsOf(typed);
+  if (words.size < SHARED) return undefined;
+  const found = plays.filter((play) => play.name !== SET_UP_PLAY).map((play) => {
+    const title = wordsOf(play.title);
+    const all = new Set([...title, ...wordsOf(play.description)]);
+    const shared = [...words].filter((word) => all.has(word)).length;
+    const ofTitle = title.size === 0 ? 0 : [...title].filter((word) => words.has(word)).length / title.size;
+    return { name: play.name, shared, fits: shared >= SHARED && (ofTitle >= OF_TITLE || shared > SHARED) };
+  }).filter((play) => play.fits).sort((a, b) => b.shared - a.shared);
+  return found[0]?.name;
 }
 
 /** The workspaces a person can start a goal in: active ones where they are at least a member. */

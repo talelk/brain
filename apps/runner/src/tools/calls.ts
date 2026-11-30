@@ -66,6 +66,8 @@ const unknownResult = (output: JsonValue): CallResult => ({ outcome: "unknown", 
 /** A call that ran: a result it cannot tell the end of is unknown for a call with an effect, and a failure of a read. */
 const ran = (result: ToolRunResult, effect: OfferTool["effect"] = "read"): CallResult => (result.unknown && effect !== "read" ? unknownResult(result.output) : { outcome: result.ok ? "succeeded" : "failed", output: result.output });
 const NOT_DONE = "The call was not made. Do not repeat it and do not look for another way to do the same thing.";
+/** A person asks for changes of a proposal: the change was not made, and a changed one may be proposed. */
+const REVISE = "The change was not made: the person asks for changes. Revise your proposal to answer their reason and make the call again with the whole new content of every file.";
 
 export class ToolCalls {
   /** Calls this attempt asked for that still wait for a person: the attempt ends `held`. */
@@ -233,7 +235,7 @@ export class ToolCalls {
   }
 
   private notApproved(verdict: Exclude<ApprovalVerdict, { state: "approved" }>, approvalId: string | undefined): CallResult {
-    if (verdict.state === "rejected") return { outcome: "rejected", output: { status: "rejected", reason: verdict.reason, note: NOT_DONE } };
+    if (verdict.state === "rejected") return { outcome: "rejected", output: { status: "rejected", reason: verdict.reason, note: verdict.revise ? REVISE : NOT_DONE } };
     this.held += 1;
     if (this.deps.suspends) this.deps.yields?.now("approval");
     return { outcome: "held", output: { status: "held", ...(approvalId ? { approvalId } : {}), note: "This call waits for a person's approval and has NOT happened; if it is approved, Brain runs it after you finish. Do not repeat it and do not look for another way. Finish your work now and say in your answer that this call is held." } };
@@ -263,7 +265,7 @@ export class ToolCalls {
     if (answer.state === "failed") return failed(answer.error);
     if (answer.state === "unknown") return unknownResult({ error: answer.error });
     if (answer.state === "answered") return { outcome: answer.outcome, output: answer.output };
-    if (answer.state === "rejected") return { outcome: "rejected", output: { status: "rejected", reason: answer.reason, note: NOT_DONE } };
+    if (answer.state === "rejected") return { outcome: "rejected", output: { status: "rejected", reason: answer.reason, note: answer.revise ? REVISE : NOT_DONE } };
     return this.notApproved({ state: "held" }, answer.approvalId);
   }
 

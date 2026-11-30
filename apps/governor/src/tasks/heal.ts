@@ -1,4 +1,4 @@
-import type { Actor, ApprovalSubject, AttemptFailure, SnapshotManifest } from "@brain/contracts";
+import { SET_UP_PLAY, type Actor, type ApprovalSubject, type AttemptFailure, type SnapshotManifest } from "@brain/contracts";
 import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { currentText } from "../tools/fix";
@@ -140,7 +140,8 @@ export function healFailed(gov: Gov, failed: TaskRow): void {
   const { db } = gov;
   // A replay that fails is the answer an evaluation asked for: nothing is looked into.
   const root = taskOf(db, failed.root_id);
-  if (isReplay(failed) || healedBy(root) !== undefined || learnedBy(root) !== undefined || !mayHeal(gov, failed)) return;
+  // A set-up is an admin's own conversation about the files: a healer proposing others beside it would not help them.
+  if (isReplay(failed) || healedBy(root) !== undefined || learnedBy(root) !== undefined || root.play === SET_UP_PLAY || !mayHeal(gov, failed)) return;
   const workspace = getWorkspace(db, failed.workspace_id);
   const active = activeManifest(gov, workspace.id);
   if (active.healing.mode === "off" || !active.agents[HEALER]) return;

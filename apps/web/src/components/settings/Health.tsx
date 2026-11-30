@@ -1,6 +1,6 @@
 import { Icon } from "../ui/Icon";
-import { createSignal, Show, type JSX } from "solid-js";
-import { A } from "@solidjs/router";
+import { createEffect, createSignal, Show, type JSX } from "solid-js";
+import { A, useSearchParams } from "@solidjs/router";
 import { Button, TextInput } from "@talelk/newui-atoms";
 import { Section, StatGrid } from "@talelk/newui-organisms";
 import type { AuditVerifyResult, Health as Answer, Runner } from "@brain/contracts";
@@ -17,6 +17,7 @@ import { DomainBadges } from "../Trust";
 import { ModelFix } from "../ModelFix";
 import { modelLabel } from "../../lib/model";
 import { Disclosure } from "../ui/Disclosure";
+import { ReadinessPanel } from "../Readiness";
 
 function RunnerRow(props: { runner: Runner; admin: boolean }): JSX.Element {
   const remove = useAction(() => command("runner.remove", { runnerId: props.runner.id }));
@@ -111,9 +112,18 @@ export function Health(): JSX.Element {
   const session = useSession();
   const health = useQuery("health", () => ({ workspaceId: place.id() }));
   const admin = (): boolean => session.user().instanceAdmin;
+  /** `?open=runners` or `?open=record`, as a readiness item leads here: that part is brought into view. */
+  const [search] = useSearchParams<{ open?: string }>();
+  const parts = new Map<string, HTMLElement>();
+  const part = (name: string) => (element: HTMLElement): void => void parts.set(name, element);
+  createEffect(() => {
+    const named = search.open;
+    if (named && health.data()) requestAnimationFrame(() => parts.get(named)?.scrollIntoView({ block: "start" }));
+  });
   return (
     <>
       <p class="mb-4 t-text text-ink-2">{t("health.text")}</p>
+      <div class="mb-6"><ReadinessPanel /></div>
       <Ready shape="cards" data={health.data()} error={health.error()} retry={health.refetch}>
         {(loaded) => (
           <div class="flex flex-col gap-6">
@@ -143,12 +153,12 @@ export function Health(): JSX.Element {
               </div>
             </Show>
             <div class="grid items-start gap-6 2xl:grid-cols-2">
-              <Section title={t("health.runners")} description={t("health.runners.aside")} headingLevel={2}>
+              <div ref={part("runners")}><Section title={t("health.runners")} description={t("health.runners.aside")} headingLevel={2}>
                 <Show when={loaded().runners.length > 0} fallback={<Empty bordered icon="lucide-server-off" title={t("health.runners.none")} description={t("health.runners.none.text")} />}>
                   <ul class="rounded-card border border-rule bg-sheet px-4"><Keyed each={loaded().runners} by={(runner) => runner.id}>{(runner) => <RunnerRow runner={runner()} admin={admin()} />}</Keyed></ul>
                 </Show>
-                <Show when={admin()}><Disclosure class="mt-3" summary={t("health.runner.add")}><AddRunner /></Disclosure></Show>
-              </Section>
+                <Show when={admin()}><Disclosure class="mt-3" open={search.open === "runners" && loaded().runners.every((runner) => !runner.online)} summary={t("health.runner.add")}><AddRunner /></Disclosure></Show>
+              </Section></div>
               <div class="flex flex-col gap-6">
                 <Section title={t("health.models")} headingLevel={2}>
                   <Show when={loaded().models.length > 0} fallback={<Empty bordered icon="lucide-brain-circuit" title={t("health.models.none")} description={t("health.models.none.text")} action={<Button variant="outline" route={place.to()}>{t("health.models.connect")}</Button>} />}>
@@ -172,7 +182,7 @@ export function Health(): JSX.Element {
                 <Show when={loaded().folderPush !== undefined}>
                   <Section title={t("health.folderPush")} description={t("health.folderPush.aside")} headingLevel={2}><div class="rounded-card border border-rule bg-sheet p-4"><PushStatus push={loaded().folderPush} /></div></Section>
                 </Show>
-                <Section title={t("health.audit")} description={t("health.audit.aside")} headingLevel={2}><div class="rounded-card border border-rule bg-sheet p-4"><Audit audit={loaded().audit} admin={admin()} /></div></Section>
+                <div ref={part("record")}><Section title={t("health.audit")} description={t("health.audit.aside")} headingLevel={2}><div class="rounded-card border border-rule bg-sheet p-4"><Audit audit={loaded().audit} admin={admin()} /></div></Section></div>
                 <p class="flex items-start gap-2 t-text text-ink-2" data-testid="proof-bytes"><Icon name="lucide-file-check" class="mt-0.5 size-4 shrink-0 text-ink-3" />{t("health.proofs", { size: bytes(loaded().proofBytes) })} <A class="link" href={place.to("/settings/general")}>{t("health.proofs.keep")}</A></p>
               </div>
             </div>

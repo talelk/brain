@@ -195,3 +195,81 @@ for (const scheme of ["light", "dark"] as const) {
     await context.close();
   });
 }
+
+test("Home says what stops work, offers a Play for a goal typed again and again and a schedule for a weekly habit, and a Play that already does what is typed", async ({ page, stack }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const api = await stack.setUp();
+  const workspace = await starter(api);
+  const brain = 'name = "Starter"\npacks = ["base"]\n[limits]\nconfirm_plans = "auto"\n[[model]]\nname = "main"\nprovider = "openai-compatible"\nurl = "http://127.0.0.1:9/v1"\nmodel = "fixture-model"\n';
+  await workspace.write({
+    "brain.toml": `${brain}[[project]]\nname = "shop"\nrepo = "https://example.com/shop.git"\ncredential = "secret:shop-token"\n`,
+    "plays/tidy.toml": 'title = "Tidy the backlog"\ndescription = "Sorts the open issues of the backlog."\n[[step]]\nid = "do"\nagent = "worker"\ngoal = "Tidy the backlog."\n',
+  });
+  await signIn(page, stack);
+  await page.goto(`${stack.url}/w/starter`);
+
+  // What stops work stands above the box, with the way to put it right; the secret is named to an admin.
+  const warning = page.getByTestId("home-warning");
+  await expect(warning).toContainText("2 things stop work");
+  await expect(warning).toContainText("The model main (fixture-model) is not answering.");
+  await expect(warning).toContainText("The project shop needs the secret shop-token, which is not set.");
+  await warning.getByRole("link", { name: /^Fix: The project shop/u }).click();
+  await expect(page).toHaveURL(/\/w\/starter\/settings\/people$/u);
+  await api.command("secret.set", { workspaceId: workspace.id, name: "shop-token", value: "t-123456" });
+
+  // Settings, Health leads with the same report.
+  await page.goto(`${stack.url}/w/starter/settings/health`);
+  const report = page.getByTestId("readiness");
+  await expect(report.getByRole("heading")).toContainText("1 thing stops work");
+  await expect(report).toContainText("The model main (fixture-model) is not answering.");
+  await expect(report).toContainText("No daily spend cap.");
+  expect(await violations(page)).toEqual([]);
+  await workspace.write({ "brain.toml": brain });
+
+  // The same goal three times: one card offers a Play, whose form opens filled in; saved, the card is gone.
+  for (let week = 1; week <= 3; week += 1) {
+    const { taskId } = await api.command("task.create", { workspaceId: workspace.id, goal: `Summarise the customer tickets of week ${week} and list the urgent ones` });
+    await expect.poll(async () => (await api.query("task.get", { workspaceId: workspace.id, taskId })).state, { timeout: 60_000 }).toBe("done");
+  }
+  // The suggestions are found anew once the files change.
+  await workspace.write({ "docs/notes.md": "# Notes\n" });
+  await page.goto(`${stack.url}/w/starter`);
+  const card = page.getByTestId("suggestion");
+  await expect(card).toContainText("You have asked for this 3 times");
+  await expect(card).toHaveCount(1);
+
+  // While a goal is typed, a Play that already does it is offered.
+  await page.getByRole("textbox", { name: "Your goal" }).fill("Please tidy the backlog");
+  await expect(page.getByTestId("play-offer")).toContainText(/A Play does this: .*Tidy the backlog/u);
+  await page.getByTestId("play-offer").getByRole("button", { name: "Use it" }).click();
+  await expect(page.getByTestId("chosen-play")).toContainText("Tidy the backlog");
+  await page.getByRole("button", { name: "Go back to a plain goal" }).click();
+  await page.getByRole("textbox", { name: "Your goal" }).fill("");
+
+  await card.getByRole("button", { name: "Create Play" }).click();
+  await expect(page).toHaveURL(/knowledge\/plays\/.+from=suggestion/u);
+  await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue(/Summarise the customer tickets of week 3/u);
+  await expect(page.getByRole("textbox", { name: "What it is asked" })).toHaveValue(/Summarise the customer tickets/u);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Edit" })).toBeVisible();
+
+  // A Play started by hand at the same time three weeks running is offered a schedule, filled in; dismissed, it stays away.
+  const { db } = stack.governor.gov;
+  for (let week = 0; week < 3; week += 1) {
+    const { taskId } = await api.command("task.create", { workspaceId: workspace.id, play: "tidy", inputs: {} });
+    db.prepare("UPDATE tasks SET created_at_ms = created_at_ms - ? WHERE id=?").run(week * 7 * 86_400_000, taskId);
+  }
+  await workspace.write({ "docs/notes.md": "# Notes, again\n" });
+  await page.goto(`${stack.url}/w/starter`);
+  await expect(card).toHaveAttribute("data-kind", "schedule");
+  await expect(card).toContainText("Tidy the backlog");
+  await card.getByRole("button", { name: "Run it on a schedule" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("combobox", { name: "Repeat" })).toContainText("Every week");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await card.getByRole("button", { name: "Dismiss this suggestion" }).click();
+  await expect(card).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("textbox", { name: "Your goal" })).toBeVisible();
+  await expect(card).toHaveCount(0);
+});

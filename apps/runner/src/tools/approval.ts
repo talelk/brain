@@ -24,7 +24,7 @@ const POLL_MS = 3000;
 export type ApprovalVerdict =
   | { readonly state: "approved" }
   /** A person said no, or the approval ended unanswered on the Governor's side: the call did not happen. */
-  | { readonly state: "rejected"; readonly reason: string }
+  | { readonly state: "rejected"; readonly reason: string; readonly revise?: true }
   /** Nobody decided in time: the call waits for a person and the attempt goes on without it. */
   | { readonly state: "held" };
 
@@ -50,7 +50,7 @@ export async function waitForApproval(poll: () => Promise<ApprovalPollResponse>,
     let answer: ApprovalPollResponse;
     try { answer = await poll(); } catch (error) { if (fatal(error)) throw error; continue; }
     if (answer.state === "approved") return { state: "approved" };
-    if (answer.state === "rejected") return { state: "rejected", reason: answer.reason ?? "a person rejected the call" };
+    if (answer.state === "rejected") return { state: "rejected", reason: answer.reason ?? "a person rejected the call", ...(answer.revise ? { revise: true as const } : {}) };
     if (answer.state === "expired") return { state: "rejected", reason: answer.reason ?? "the approval expired without a decision" };
   }
   return { state: "held" };

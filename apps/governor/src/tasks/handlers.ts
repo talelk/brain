@@ -1,5 +1,5 @@
 import {
-  BrainError, GOAL_LIMITS, REPLAY_LIVE_TOOLS, MEGABYTE, type CommandInput, isEmptyOutcome, outcomeOf, type ChainLink, type TaskPlan, type TaskState, type Reconciled, type ArtifactLink, type Attempt, type AttemptEvent, type AttemptFailure, type Check, type JsonValue, type Note, type PullRequest, type PlayFile, type SubtaskSummary, type Task, type TaskSummary, type ToolCall, fieldSchema } from "@brain/contracts";
+  BrainError, GOAL_LIMITS, REPLAY_LIVE_TOOLS, MEGABYTE, type CommandInput, isEmptyOutcome, outcomeOf, type ChainLink, type TaskPlan, type TaskState, type Reconciled, type ArtifactLink, type Attempt, type AttemptEvent, type AttemptFailure, type Check, type JsonValue, type Note, type PullRequest, type PlayFile, type SubtaskSummary, type Task, type TaskSummary, type ToolCall, fieldSchema, SET_UP_PLAY } from "@brain/contracts";
 import type { Governor } from "../app";
 import { tx, type Db } from "../db";
 import { log } from "../log";
@@ -29,6 +29,7 @@ import { taskProof } from "../trust/proof";
 import { isArchived, lostChanges } from "../trust/retention";
 import { UNKNOWN_CALL } from "./reconcile";
 import { prepareEvaluation, reportOf, startEvaluation, type Prepared } from "../evaluation/run";
+import { isSetUp, onlyAdminSetsUp } from "./setup";
 import { ACTIVE_ATTEMPT, agentCapsOf, attemptOf, createFromPlay, doingOf, insertTask, IS_DIRECTION, IS_DISCARDED, isReplay, json, needOf, replayOf, scopeOf, setState, taskIn, taskOf, TERMINAL, writeOutcome, type AttemptRow, type TaskRow } from "./store";
 import { schemaProblem } from "@brain/contracts/validate";
 
@@ -205,6 +206,7 @@ function planOf(gov: Gov, task: TaskRow): TaskPlan | null {
 
 /** A goal a person (or a token) asks for: a Play with its inputs, or words the planner plans. */
 function createGoal(ctx: Ctx, input: CommandInput<"task.create">): TaskRow {
+  if (input.play === SET_UP_PLAY) onlyAdminSetsUp(ctx.role ?? undefined, ctx.actor.id);
   const workspace = getWorkspace(ctx.db, input.workspaceId);
   const createdBy = ctx.actor.id;
   const given = input.outcome ? outcomeOf(input.outcome) : undefined;
@@ -260,8 +262,13 @@ export function registerTasks(governor: Governor): void {
     },
   });
 
+  /** What directs a set-up goal directs what is written to the workspace's files: it is an admin's, as starting one is. */
+  const directing = (ctx: Ctx, task: TaskRow): TaskRow => {
+    if (isSetUp(ctx.db, task)) onlyAdminSetsUp(ctx.role ?? undefined, ctx.actor.id);
+    return real(task);
+  };
   registry.command("task.confirm", (ctx, input) => {
-    const task = real(taskIn(ctx.db, input.workspaceId, input.taskId));
+    const task = directing(ctx, taskIn(ctx.db, input.workspaceId, input.taskId));
     const need = needOf(task);
     if (need?.kind !== "confirm-plan") throw new BrainError("CONFLICT", "This task has no plan waiting to be confirmed");
     if (input.discard && !need.replan) throw new BrainError("CONFLICT", "This is the goal's first plan, with no change to set aside: change it, or stop the goal");
@@ -273,7 +280,7 @@ export function registerTasks(governor: Governor): void {
 
   registry.command("task.edit", (ctx, input) => {
     const { db } = ctx;
-    const parent = real(taskIn(db, input.workspaceId, input.taskId));
+    const parent = directing(ctx, taskIn(db, input.workspaceId, input.taskId));
     /** A change that gives a task under way to another agent: it names the sub-task, or the goal itself when that is one agent's work. */
     const handed = input.changes.flatMap((change) => {
       if (change.op !== "change" || change.agent === undefined) return [];
@@ -345,7 +352,7 @@ export function registerTasks(governor: Governor): void {
     return {};
   });
   registry.command("task.checkpoint", (ctx, input) => {
-    const task = real(taskIn(ctx.db, input.workspaceId, input.taskId));
+    const task = directing(ctx, taskIn(ctx.db, input.workspaceId, input.taskId));
     const need = needOf(task);
     if (need?.kind !== "checkpoint") throw new BrainError("CONFLICT", "This task has no checkpoint waiting");
     const raise = Object.fromEntries(Object.entries(input.raise ?? {}).filter(([, value]) => value !== undefined));
@@ -375,7 +382,8 @@ export function registerTasks(governor: Governor): void {
   registry.command("task.steer", (ctx, input) => {
     const task = taskIn(ctx.db, input.workspaceId, input.taskId);
     const steers = input.priority !== undefined || input.paused !== undefined;
-    if (input.instruction !== undefined || input.wake !== undefined) real(task);
+    if (input.instruction !== undefined) directing(ctx, task);
+    else if (input.wake !== undefined) real(task);
     if ((steers || input.instruction !== undefined || input.wake !== undefined) && TERMINAL.includes(task.state)) throw new BrainError("CONFLICT", `This task is already ${task.state}`);
     if (input.instruction !== undefined && task.parent_id !== null) throw new BrainError("INVALID_INPUT", "A direction is given to a goal, not to a sub-task", [{ path: "instruction", message: "name the goal" }]);
     // Keeping its proof is said of a goal, ended or not.
@@ -404,7 +412,7 @@ export function registerTasks(governor: Governor): void {
   });
 
   registry.command("task.retry", (ctx, input) => {
-    const task = real(taskIn(ctx.db, input.workspaceId, input.taskId));
+    const task = directing(ctx, taskIn(ctx.db, input.workspaceId, input.taskId));
     if (task.state !== "failed" && task.state !== "stopped" && needOf(task)?.kind !== "failed-subtask") throw new BrainError("CONFLICT", "Only a task that failed or was stopped, or whose sub-task did, can be tried again");
     // Done steps stay done, so a goal whose saved changes are gone would go on without them.
     if (lostChanges(ctx.db, task.root_id)) throw new BrainError("CONFLICT", "This goal cannot be tried again: its saved changes to the projects were forgotten, as the workspace's retention says. Start it again as a new goal");
@@ -414,13 +422,13 @@ export function registerTasks(governor: Governor): void {
   });
 
   registry.command("task.check", (ctx, input) => {
-    personCheck(ctx.gov, real(taskIn(ctx.db, input.workspaceId, input.taskId)), input, ctx.actor, ctx.user?.name);
+    personCheck(ctx.gov, directing(ctx, taskIn(ctx.db, input.workspaceId, input.taskId)), input, ctx.actor, ctx.user?.name);
     settle(ctx.gov, input.workspaceId);
     return {};
   });
 
   registry.command("task.answer", (ctx, input) => {
-    const task = real(taskIn(ctx.db, input.workspaceId, input.taskId));
+    const task = directing(ctx, taskIn(ctx.db, input.workspaceId, input.taskId));
     if (needOf(task)?.kind !== "answer") throw new BrainError("CONFLICT", "This task has no question waiting for an answer");
     // The answer is kept with the question the agent asked; the next attempt of the task is given both.
     ctx.db.prepare("UPDATE tool_calls SET output_json=? WHERE task_id=? AND tool='task.ask' AND json_extract(output_json, '$.status')='waiting'").run(JSON.stringify({ status: "answered", answer: input.answer, by: ctx.user?.name ?? "a person", at: ctx.now() }), task.id);

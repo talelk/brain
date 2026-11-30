@@ -342,6 +342,40 @@ export interface Check {
   /** For a check Brain made by running something: what each verification came to. */
   readonly verification?: readonly VerificationRow[];
 }
+/** Whether a proposed change of a workspace's files adds, changes or removes a thing. */
+export type PreviewChange = "added" | "changed" | "removed";
+/** One thing a change proposes, with what an approver weighs. `fields` names what differs in a changed one. */
+interface Previewed<K extends string, F> { readonly kind: K; readonly name: string; readonly change: PreviewChange; readonly fields: readonly string[]; readonly facts: F }
+export interface PreviewAgent {
+  readonly description: string; readonly tools: ReadonlyArray<{ readonly name: string; readonly effect: Effect }>; readonly native: "none" | "read" | "all";
+  readonly limits: { readonly turns: number; readonly tokens: number; readonly spendUsd: number }; readonly engines: readonly string[]; readonly model?: string; readonly skills: readonly string[]; readonly commandsCallModel?: true;
+}
+export interface PreviewTool {
+  readonly description: string; readonly effect: Effect; readonly hosts: readonly string[];
+  /** The secrets the tool is given; `set` says whether one was set when the change was proposed (left out for a pack's tool, which runs elsewhere). */
+  readonly secrets: ReadonlyArray<{ readonly name: string; readonly set?: boolean }>;
+  /** What carries it out: a script in a sandbox, Brain itself, an MCP server or a command of the runner's host. */
+  readonly runs: "script" | "brain" | "mcp" | "host";
+}
+export interface PreviewPlay {
+  readonly title: string; readonly description: string; readonly inputs: readonly string[];
+  readonly steps: ReadonlyArray<{ readonly id: string; readonly agent: string; readonly approve?: true; readonly reviewBy?: string }>;
+  /** Commands the Play's steps run to prove the work. */
+  readonly commands: readonly string[];
+  readonly webhook?: string;
+}
+export interface PreviewSchedule { readonly title: string; readonly cron: string; readonly timezone: string; /** The next three times, worked out when the change was proposed. */ readonly next: readonly number[]; readonly paused: boolean }
+export interface PreviewLimit { readonly before: JsonValue; readonly after: JsonValue }
+export interface PreviewText { readonly title: string }
+/** What a proposed change adds, changes or removes, read from the manifest as it is and as it would be (docs/model.md, "Setting up in plain words"). */
+export type PreviewItem =
+  | Previewed<"agent", PreviewAgent>
+  | Previewed<"tool", PreviewTool>
+  | Previewed<"play", PreviewPlay>
+  | Previewed<"schedule", PreviewSchedule>
+  | Previewed<"limit", PreviewLimit>
+  | Previewed<"skill" | "memory" | "document", PreviewText>;
+export type PreviewKind = PreviewItem["kind"];
 /** Exactly what an approver is shown and what their decision is bound to, through `subjectDigest`. */
 export interface ApprovalSubject {
   readonly tool: string;
@@ -354,6 +388,9 @@ export interface ApprovalSubject {
   readonly patchDigest?: Digest;
   readonly stateCommit?: string;
   readonly baseCommit?: string;
+  /** For a change of a workspace's files: what it adds, changes and removes, and the files it changes that no item accounts for. */
+  readonly preview?: readonly PreviewItem[];
+  readonly unexplained?: readonly string[];
 }
 export interface Approval {
   readonly id: string;
@@ -380,6 +417,8 @@ export interface Approval {
   readonly version: number;
   /** Of a change of the workspace's files (`workspace.fix`): how it did on past work. Approval waits while it runs. */
   readonly evaluation?: ProposalEvaluation;
+  /** Of a change proposed by a set-up goal: how often the admin may still ask for changes. */
+  readonly setup?: { readonly revisionsLeft: number };
   /** Of an applied fix of a failed task: how that task ended when it ran again. */
   readonly fixed?: { readonly outcome: "verified" | "failed"; readonly at: number };
 }
@@ -827,6 +866,13 @@ export interface OverviewGoal {
   readonly microUsd: number;
   readonly updatedAt: number;
 }
+/** Something worth saving as a Play or a schedule, found in the history of a workspace with no model (docs/model.md, "Suggestions"). */
+export type Suggestion = { readonly id: string; readonly workspaceId: string; readonly title: string; /** How often it was started. */ readonly count: number } & (
+  /** The same goal typed again and again: a Play of the steps of its latest successful run. `goals` are examples of the words used. */
+  | { readonly kind: "make-play"; readonly lastTaskId: string; readonly goals: readonly string[]; readonly steps: ReadonlyArray<{ readonly id: string; readonly agent: string; readonly goal: string; readonly after: readonly string[] }> }
+  /** A Play started by hand at the same weekday and hour. */
+  | { readonly kind: "schedule"; readonly play: string; readonly cron: string; readonly timezone: string }
+);
 /** Everything the caller's workspaces are doing. */
 export interface Overview {
   readonly workspaces: readonly OverviewWorkspace[];
@@ -841,6 +887,8 @@ export interface Overview {
   /** The goals that finished in the last hour (at most 50), so that none is missed however busy the workspaces are. */
   readonly goalsDone: ReadonlyArray<{ readonly id: string; readonly title: string; readonly workspaceId: string; readonly at: number }>;
   readonly health: OverviewHealth | null;
+  /** At most three suggestions, of the workspaces the caller administers. */
+  readonly suggestions: readonly Suggestion[];
 }
 /** A Play with a trigger, as the Scheduled tab of Work shows it. Times are from the Governor's own `triggers` row. */
 export interface ScheduleItem {
@@ -905,11 +953,31 @@ export interface DeliveryHealth {
   readonly failingSince: number | null;
   readonly nextTryAt: number | null;
 }
+/**
+ * What a readiness item is about (docs/model.md, "Readiness"). A blocker stops work from starting or the record from being trusted, a warning
+ * will bite later, and `ok` says a check passed.
+ */
+export type ReadinessId =
+  | "invalid-folder" | "no-model" | "model-key" | "model-unreachable" | "credential" | "no-runner" | "no-domain-runner" | "agent-runner" | "agent-model" | "no-agent" | "record"
+  | "model-silent" | "secret" | "webhook-secret" | "setup-network" | "sandbox" | "unpriced" | "no-cap" | "open-network" | "approval-expired" | "approval-ending"
+  | "schedule-paused" | "schedule-overdue" | "backup" | "pack-update" | "push-failed" | "queue-paused" | "no-store"
+  | "model" | "runner" | "agents";
+/** Where an item is put right: a part of the workspace's pages, with the thing to open there, in this workspace or the one named by its address. */
+export interface ReadinessFix { readonly screen: "general" | "people" | "projects" | "agents" | "tools" | "health" | "files" | "scheduled" | "queue"; readonly anchor?: string; readonly workspace?: string }
+export interface ReadinessItem {
+  readonly id: ReadinessId;
+  readonly level: "blocker" | "warning" | "ok";
+  /** What the words are filled with; a secret's name is given to admins only. */
+  readonly params: Readonly<Record<string, string | number | readonly string[]>>;
+  readonly fix: ReadinessFix | null;
+}
 export interface Health {
   readonly version: string;
   readonly runners: readonly Runner[];
   /** `model` is what the entry calls; `inherited` is there for a model of the admin workspace, named by its address only to an instance admin. */
-  readonly models: ReadonlyArray<{ readonly name: string; readonly model: string; readonly reachable: boolean; readonly detail: string; readonly priced: boolean; readonly inherited?: { readonly workspace: string } }>;
+  readonly models: ReadonlyArray<{ readonly name: string; readonly model: string; readonly reachable: boolean; readonly detail: string; readonly priced: boolean; readonly inherited?: { readonly workspace: string }; /** The model server has not answered yet: whether it will is not known. */ readonly pending?: true }>;
+  /** What would stop work or bite later, blockers first. */
+  readonly readiness: readonly ReadinessItem[];
   readonly audit: { readonly events: number; readonly lastCheckpointAt: number | null; readonly problem: string | null };
   readonly backup: { readonly lastAt: number | null };
   /** The bytes the proofs of the workspace's goals hold: the proof files and what they list (docs/model.md, "The proof of a goal"). */

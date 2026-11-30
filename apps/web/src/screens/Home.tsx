@@ -1,20 +1,18 @@
 import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
-import { A, useParams, useSearchParams } from "@solidjs/router";
+import { useParams, useSearchParams } from "@solidjs/router";
 import { Button } from "@talelk/newui-atoms";
 import type { Overview, WorkspaceSummary } from "@brain/contracts";
 import { useQuery, type Loaded } from "../data/api";
 import { PlaceProvider, usePlace, useSession } from "../data/session";
 import { t } from "../i18n";
-import { isolate } from "../lib/format";
-import { modelLabel } from "../lib/model";
-import { said } from "../lib/said";
-import { homeWorkspace, orderedPlays, splitGoals, startable, troublesOf } from "../lib/home";
+import { homeWorkspace, orderedPlays, splitGoals, startable } from "../lib/home";
 import { hrefOf } from "../lib/destinations";
 import { connected, ConnectModel, SampleGoal } from "../components/home/FirstRun";
-import { GoalBox } from "../components/home/GoalBox";
+import { canSetUp, GoalBox } from "../components/home/GoalBox";
+import { SuggestionCard } from "../components/home/Suggestion";
 import { GoalCards, GoalsHead } from "../components/home/Ongoing";
 import { Suggested } from "../components/home/Suggested";
-import { ModelFix } from "../components/ModelFix";
+import { Blockers } from "../components/Readiness";
 import { NeedsBanner } from "../components/NeedsBanner";
 import { WorkspaceActions } from "../components/Share";
 import { Page } from "../components/ui/Page";
@@ -24,39 +22,6 @@ import { Icon } from "../components/ui/Icon";
 const LAST = "brain.home.workspace";
 const recall = (): string | undefined => { try { return localStorage.getItem(LAST) ?? undefined; } catch { return undefined; } };
 const remember = (id: string): void => { try { localStorage.setItem(LAST, id); } catch { /* a per-browser convenience only */ } };
-
-/** The one warning strip: only when no runner is online, a model does not answer (which, and why) or the record has a problem. */
-function Warning(): JSX.Element {
-  const place = usePlace();
-  const health = useQuery("health", () => ({ workspaceId: place.id() }));
-  const troubles = () => { const answer = health.data(); return answer ? troublesOf(answer) : []; };
-  const silent = () => (health.data()?.models ?? []).filter((model) => !model.reachable);
-  const others = () => troubles().filter((trouble): trouble is Exclude<typeof trouble, "model"> => trouble !== "model");
-  return (
-    <Show when={troubles().length > 0}>
-      <div class="flex gap-3 rounded-card border border-bad bg-bad-soft px-4 py-3" role="status" data-testid="home-warning">
-        <Icon name="lucide-triangle-alert" class="mt-0.5 size-4 shrink-0 text-bad" />
-        <ul class="flex min-w-0 flex-1 flex-col gap-2">
-          <For each={silent()}>
-            {(model) => (
-              <li class="t-text text-ink" data-testid="home-model-trouble">
-                <p>{t("home.trouble.model", { name: isolate(modelLabel(model)) })}</p>
-                <Show when={model.detail}><p class="t-text text-ink-2" dir="auto">{said(model.detail)}</p></Show>
-                <p><ModelFix model={model} /></p>
-              </li>
-            )}
-          </For>
-          <Show when={others().length > 0}>
-            <li class="flex flex-wrap items-center gap-x-3 gap-y-1 t-text text-ink">
-              <span class="min-w-0 flex-1 basis-56"><For each={others()}>{(trouble) => <span class="me-2">{t(`home.trouble.${trouble}`)}</span>}</For></span>
-              <A href={place.to("/settings/health")} class="link font-medium">{t("home.trouble.open")}</A>
-            </li>
-          </Show>
-        </ul>
-      </div>
-    </Show>
-  );
-}
 
 /** Under the box: where the goal starts and what its projects let agents do, as `brain.toml` says. */
 function Chips(props: { picker: JSX.Element }): JSX.Element {
@@ -96,9 +61,9 @@ function Picker(props: { choices: readonly WorkspaceSummary[]; value: string; on
 }
 
 /** Where work starts: the connect-model card while there is no model, else the goal box, with the Plays worth starting under it. */
-function Start(props: { picker?: JSX.Element }): JSX.Element {
+function Start(props: { picker?: JSX.Element; suggestion?: JSX.Element }): JSX.Element {
   const place = usePlace();
-  const [search, setSearch] = useSearchParams<{ play?: string; new?: string }>();
+  const [search, setSearch] = useSearchParams<{ play?: string; new?: string; setup?: string }>();
   /** The goals the workspace started last: they order the Plays, and none at all means a first run. */
   const recent = useQuery("tasks.list", () => ({ workspaceId: place.id(), rootsOnly: true, limit: 50 }));
   const chosen = (): string | undefined => (typeof search.play === "string" ? search.play : undefined);
@@ -112,10 +77,12 @@ function Start(props: { picker?: JSX.Element }): JSX.Element {
             <div class="flex flex-col gap-4">
               <Show when={connected(workspace())} fallback={<><ConnectModel workspace={workspace()} /><Chips picker={props.picker} /><SampleGoal workspace={workspace()} /></>}>
                 <div class="flex flex-col gap-3">
-                  <GoalBox plays={workspace().snapshot.plays} play={chosen()} onClear={() => pick(undefined)} autofocus={search.new !== undefined} />
+                  <GoalBox plays={workspace().snapshot.plays} play={chosen()} onClear={() => pick(undefined)} onPick={pick} autofocus={search.new !== undefined || search.setup !== undefined}
+                    setup={place.can("admin") && canSetUp(workspace().snapshot)} startSetup={search.setup !== undefined} />
                   <Chips picker={props.picker} />
                 </div>
                 <Show when={fresh()}><SampleGoal workspace={workspace()} /></Show>
+                {props.suggestion}
                 {/* Suggested once the last goals are known, so the order does not change under the pointer. */}
                 <Show when={recent.data()}>{(loaded) => <Suggested plays={workspace().snapshot.plays} names={orderedPlays(workspace().snapshot, loaded().tasks).filter((name) => !(fresh() && name === "hello"))} chosen={chosen()} onPick={pick} />}</Show>
               </Show>
@@ -189,8 +156,9 @@ function Everywhere(): JSX.Element {
           <Show when={chosen()} fallback={<p class="rounded-card border border-rule bg-sheet px-4 py-3 t-text text-ink-2" data-testid="home-viewer">{t("goal.viewer")}</p>}>
             {(workspace) => (
               <PlaceProvider summary={workspace}>
-                <Warning />
-                <Start picker={<Picker choices={startable(session.workspaces())} value={workspace().id} onChange={choose} />} />
+                <Blockers />
+                <Start picker={<Picker choices={startable(session.workspaces())} value={workspace().id} onChange={choose} />}
+                  suggestion={<SuggestionCard suggestions={session.overview.data()?.suggestions ?? []} workspaces={session.workspaces()} where={session.workspaces().length > 1} />} />
               </PlaceProvider>
             )}
           </Show>
@@ -209,8 +177,8 @@ function InWorkspace(): JSX.Element {
     <Page width="reading" title={t("home.title")} text={`${t("nav.home")} · ${place.summary().name}`} description={<bdi>{about()}</bdi>} actions={<WorkspaceActions />}>
       <div class="flex flex-col gap-6">
         <Show when={place.summary().status === "active"} fallback={<p class="rounded-card border border-rule bg-sheet px-4 py-3 t-text text-ink-2">{t("workspace.archived.text")}</p>}>
-          <Warning />
-          <Start />
+          <Blockers />
+          <Start suggestion={<SuggestionCard suggestions={overview.data()?.suggestions ?? []} workspaces={[place.summary()]} />} />
         </Show>
         <Ongoing overview={overview} slug={place.summary().slug} startsHere={place.can("member") && place.summary().status === "active"} />
       </div>

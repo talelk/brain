@@ -460,6 +460,10 @@ export function loadWorkspace(workspace: Files, packsDir: string, releasedDir?: 
     documents.push({ path, title, ...(concept ? { concept: concept.facts } : {}), ...blob(file.bytes) });
   }
 
+  // The definition files as written, so that an agent that proposes a change of them starts from their text.
+  const definitions = [...files].filter(([path]) => /^(?:brain\.toml|(?:agents\/[^/]+\/agent|tools\/[^/]+\/tool|plays\/[^/]+)\.toml)$/u.test(path)).sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([path, file]) => ({ path, ...blob(file.bytes) }));
+
   if (brain.platform && brain.visibility === "public") problems.push({ path: "brain.toml", message: "a platform workspace is private: it holds what every workspace did, so it cannot also be public" });
   if (brain.platform === undefined && packs.some((pack) => pack.name === PLATFORM_PACK)) problems.push({ path: "brain.toml", message: `only a platform workspace (platform = "admin" or "read") may use the pack ${PLATFORM_PACK}` });
   if (brain.approvals["workspace.fix"]) problems.push({ path: "brain.toml", message: "a change of the workspace's own files is always decided by an admin: approvals cannot cover workspace.fix" });
@@ -467,7 +471,7 @@ export function loadWorkspace(workspace: Files, packsDir: string, releasedDir?: 
 
   return done(JSON.parse(JSON.stringify({
     name: brain.name, description: brain.description, timezone: brain.timezone, visibility: brain.visibility, ...(brain.platform ? { platform: brain.platform } : {}), ...(brain.runner_domain ? { runner_domain: brain.runner_domain } : {}), packs: packs.map((pack) => pack.name), ...(Object.keys(pins).length > 0 ? { pins } : {}), closure, limits: brain.limits, healing: brain.healing, learning: brain.learning, cleanup: brain.cleanup, retention: brain.retention, models: brain.model, projects: brain.project,
-    github: brain.github ?? null, ...(brain.git ? { git: brain.git } : {}), teams: brain.teams ?? null, ...(brain.webhook ? { webhook: brain.webhook } : {}), approvals: brain.approvals, agents, tools, plays, ...(Object.keys(skills).length > 0 ? { skills } : {}), memory, documents,
+    github: brain.github ?? null, ...(brain.git ? { git: brain.git } : {}), teams: brain.teams ?? null, ...(brain.webhook ? { webhook: brain.webhook } : {}), approvals: brain.approvals, agents, tools, plays, ...(Object.keys(skills).length > 0 ? { skills } : {}), memory, definitions, documents,
   } satisfies SnapshotManifest)) as SnapshotManifest);
 }
 

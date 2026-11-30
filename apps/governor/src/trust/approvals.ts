@@ -6,7 +6,8 @@ import { tx } from "../db";
 import { log } from "../log";
 import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
-import { attemptEnded } from "../tasks/orchestrator";
+import { attemptEnded, stopTask } from "../tasks/orchestrator";
+import { isSetUp, revisionsLeft } from "../tasks/setup";
 import { attemptOf, needOf, newId, payloadOf, queueAttempt, setState, taskOf, utcDay, type AttemptRow, type TaskRow } from "../tasks/store";
 import { manifestOf } from "../workspace/store";
 import { proposalEvaluation, stopProposal } from "../evaluation/proposal";
@@ -18,8 +19,11 @@ import { callOf, doneBefore, isIdempotent, isUnknownCall, openTwin, replayedBefo
  */
 const PENDING_FOR_MS = 7 * 86_400_000;
 
-/** What a pull request would carry: the diff to read, the state commit whose tree it becomes, and the commit it is made on when one is known. */
-export interface PullRequestChange { readonly patchDigest?: Digest | undefined; readonly stateCommit?: string | undefined; readonly baseCommit?: string | undefined }
+/**
+ * What a call carries besides its input: the diff to read, the state commit whose tree a pull request becomes, the commit it is made on when
+ * one is known, and what a change of the workspace's files adds, changes and removes.
+ */
+export interface PullRequestChange extends Pick<ApprovalSubject, "preview" | "unexplained"> { readonly patchDigest?: Digest | undefined; readonly stateCommit?: string | undefined; readonly baseCommit?: string | undefined }
 
 /** The tool as agents and runners know it: the translations only people read are not part of what an approval binds. */
 function toolWithoutTranslations(tool: SnapshotManifest["tools"][string] | undefined): JsonValue {
@@ -33,6 +37,7 @@ export function approvalSubject(manifest: SnapshotManifest, call: { tool: string
   return {
     tool: call.tool, toolDigest: domainDigest("brain:tool:v1", toolWithoutTranslations(manifest.tools[call.tool])), input: call.input, inputDigest: domainDigest("brain:tool-input:v1", call.input),
     taskId: call.taskId, snapshotDigest: call.snapshotDigest, ...(call.patchDigest !== undefined ? { patchDigest: call.patchDigest } : {}), ...(call.stateCommit !== undefined ? { stateCommit: call.stateCommit } : {}), ...(call.baseCommit !== undefined ? { baseCommit: call.baseCommit } : {}),
+    ...(call.preview !== undefined ? { preview: call.preview, unexplained: call.unexplained ?? [] } : {}),
   };
 }
 
@@ -141,7 +146,7 @@ export function authorizeCall(gov: Gov, attempt: AttemptRow, call: { callId: str
   }
   ready?.();
   const manifest = manifestOf(gov, task.snapshot_digest);
-  const subject = approvalSubject(manifest, { tool: call.tool, input: call.input, taskId: task.id, snapshotDigest: task.snapshot_digest, patchDigest: call.patchDigest, stateCommit: call.stateCommit, baseCommit: call.baseCommit });
+  const subject = approvalSubject(manifest, { tool: call.tool, input: call.input, taskId: task.id, snapshotDigest: task.snapshot_digest, patchDigest: call.patchDigest, stateCommit: call.stateCommit, baseCommit: call.baseCommit, ...(call.preview ? { preview: call.preview, unexplained: call.unexplained ?? [] } : {}) });
   const now = gov.clock.nowMs();
   const today = utcDay(now);
   const used = (db.prepare("SELECT count FROM standing_uses WHERE workspace_id=? AND tool=? AND day=?").get(task.workspace_id, call.tool, today) as { count: number } | undefined)?.count ?? 0;
@@ -191,13 +196,16 @@ export function expireApprovals(gov: Gov, of: { attemptId: string } | { taskId: 
 
 const VIEW = `SELECT a.*, t.title AS task_title, t.root_id AS root_task_id, r.title AS goal_title, x.agent AS agent, u.name AS decided_name FROM approvals a JOIN tasks t ON t.id = a.task_id JOIN tasks r ON r.id = t.root_id JOIN attempts x ON x.id = a.attempt_id LEFT JOIN "user" u ON u.id = a.decided_by`;
 type ViewRow = ApprovalRow & { readonly task_title: string; readonly root_task_id: string; readonly goal_title: string; readonly agent: string; readonly decided_name: string | null };
-/** How a change of the workspace's files did on past work, and how the task it healed ended once it was applied. */
-function ofFix(gov: Gov, row: ViewRow): Pick<Approval, "evaluation" | "fixed"> {
+/** How a change of the workspace's files did on past work, what may still be asked of a set-up's, and how the task it healed ended once it was applied. */
+function ofFix(gov: Gov, row: ViewRow): Pick<Approval, "evaluation" | "fixed" | "setup"> {
   if (row.tool !== "workspace.fix") return {};
   const ended = gov.db.prepare("SELECT type, created_at_ms AS at FROM events WHERE subject=? AND type IN ('fix.verified','fix.failed') ORDER BY seq DESC LIMIT 1").get(`approval:${row.id}`) as { type: string; at: number } | undefined;
-  return { evaluation: proposalEvaluation(gov, row.id), ...(ended ? { fixed: { outcome: ended.type === "fix.verified" ? "verified" as const : "failed" as const, at: ended.at } } : {}) };
+  return {
+    evaluation: proposalEvaluation(gov, row.id), ...(ended ? { fixed: { outcome: ended.type === "fix.verified" ? "verified" as const : "failed" as const, at: ended.at } } : {}),
+    ...(isSetUp(gov.db, { root_id: row.root_task_id }) ? { setup: { revisionsLeft: revisionsLeft(gov.db, row.task_id) } } : {}),
+  };
 }
-const view = (row: ViewRow): Omit<Approval, "evaluation" | "fixed"> => ({
+const view = (row: ViewRow): Omit<Approval, "evaluation" | "fixed" | "setup"> => ({
   id: row.id, workspaceId: row.workspace_id, taskId: row.task_id, taskTitle: row.task_title, rootTaskId: row.root_task_id, goalTitle: row.goal_title, attemptId: row.attempt_id, agent: row.agent, tool: row.tool, effect: row.effect,
   subject: JSON.parse(row.subject_json) as ApprovalSubject, subjectDigest: row.subject_digest, state: row.state, standing: row.standing === 1, requestedAt: row.created_at_ms, expiresAt: row.expires_at_ms,
   decidedBy: row.decided_by ? { id: row.decided_by, name: row.decided_name ?? row.decided_by } : null, decidedAt: row.decided_at_ms, reason: row.reason, version: row.version,
@@ -245,7 +253,9 @@ export function registerApprovals(governor: Governor): void {
     if (state === "rejected") finishCall(ctx.gov, call.id, "rejected", { error: input.reason === "" ? "A person declined this call" : `A person declined this call: ${input.reason}` });
     const attempt = attemptOf(db, row.attempt_id);
     const task = taskOf(db, row.task_id);
-    if (attempt.state === "held") {
+    // A set-up's change rejected without asking for another ends its goal: nothing more of it would be proposed.
+    if (state === "rejected" && input.reason === "" && row.tool === "workspace.fix" && isSetUp(db, task)) stopTask(ctx.gov, taskOf(db, task.root_id), ctx.actor);
+    else if (attempt.state === "held") {
       // The attempt gave up waiting: an approved call is carried out by an attempt of its own, and then the task is queued again.
       if (state === "approved") queueAttempt(ctx.gov, { task, kind: "act", agent: attempt.agent, payload: { act: { callId: call.id, approvalId: row.id, tool: row.tool, input: JSON.parse(call.input_json) as JsonValue } } });
       attemptEnded(ctx.gov, attempt.id);

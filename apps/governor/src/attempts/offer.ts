@@ -12,6 +12,7 @@ import { operationIdOf } from "../tasks/reconcile";
 import { endedWaits, reachWait } from "../tasks/wait";
 import { replanOffer, withheld } from "../tasks/replan";
 import { readGoalHandoff } from "../tasks/handoff";
+import { isSetUp, mayRevise } from "../tasks/setup";
 
 /** What a claimed attempt is handed (docs/architecture.md section 6): the JobOffer, built from the task, its snapshot and the record so far. */
 /** The secret that fetches and pushes a project: its own `credential`, or the workspace's `[github]` one when it names none (docs/model.md). */
@@ -54,12 +55,20 @@ export function missing(gov: Gov, now: SnapshotManifest, manifest: SnapshotManif
     if (runsCommands && !agent.engine.some((engine) => runner.engines.has(engine))) return { what: "engine", name: agent.engine.join(" or ") };
     return capability(lacks([...(runsCommands ? ["native-tools"] : []), ...verifyTools(verify.items).flatMap(toolNeeds)]));
   }
-  const routes = routesOf(gov, attempt.workspace_id, manifest, agent.model);
+  return agentLacks(manifest, agent, routesOf(gov, attempt.workspace_id, manifest, agent.model), runner, replayed);
+}
+
+/**
+ * What a runner lacks to run an agent's own work: one of its engines that speaks a model API the workspace has, what its tools need and, for
+ * the engine's own tools, `native-tools`. `replayed` work makes no call of a tool, so needs none of what they need.
+ */
+export function agentLacks(manifest: SnapshotManifest, agent: SnapshotManifest["agents"][string], routes: readonly ModelRoute[], runner: Placeable, replayed = false): { what: "engine" | "capability"; name: string } | null {
   const speaking = agent.engine.filter((engine) => speaks(engine, routes));
   // An agent none of whose engines speaks the model's API waits as unready (preflight.ts), not for a runner.
   const usable = speaking.length > 0 ? speaking : agent.engine;
   if (!usable.some((engine) => runner.engines.has(engine))) return { what: "engine", name: usable.join(" or ") };
-  return capability(agent.tools.map((tool) => lacks(replayed ? [] : manifest.tools[tool]?.needs)).find((name) => name !== undefined) ?? (agent.native !== "none" && !runner.capabilities.has("native-tools") ? "native-tools" : undefined));
+  const needed = replayed ? [] : agent.tools.flatMap((name) => manifest.tools[name]?.needs ?? []);
+  return capability(needed.find((name) => !runner.capabilities.has(name)) ?? (agent.native !== "none" && !runner.capabilities.has("native-tools") ? "native-tools" : undefined));
 }
 const verifyTools = (items: readonly VerifyItem[]): string[] => items.flatMap((item) => (item.kind === "tool" || item.kind === "proof" ? [item.tool] : []));
 type Model = SnapshotManifest["models"][number];
@@ -74,9 +83,12 @@ export const candidatesOf = (all: readonly Model[], provider: Model["provider"],
 /** Every model that may answer an agent: the candidates of each API it is offered a route of. */
 export const reachableModels = (all: readonly Model[], named: string | undefined): Model[] => offeredModels(all, named).flatMap((model) => candidatesOf(all, model.provider, named));
 
+/** The routes an agent may call among a workspace's models: of the model it names, or else of the first of each API. */
+export const routesAmong = (models: readonly Model[], named: string | undefined): ModelRoute[] =>
+  offeredModels(models, named).map((model) => ({ provider: model.provider, route: model.name, contextTokens: model.context_tokens ?? MODEL_DEFAULTS.context_tokens, compactAt: model.compact_at ?? MODEL_DEFAULTS.compact_at }));
 /** The model routes an agent may call. */
 export function routesOf(gov: Gov, workspaceId: string, manifest: SnapshotManifest, named: string | undefined): ModelRoute[] {
-  return offeredModels(modelsOf(gov, workspaceId, manifest).models, named).map((model) => ({ provider: model.provider, route: model.name, contextTokens: model.context_tokens ?? MODEL_DEFAULTS.context_tokens, compactAt: model.compact_at ?? MODEL_DEFAULTS.compact_at }));
+  return routesAmong(modelsOf(gov, workspaceId, manifest).models, named);
 }
 
 const capability = (name: string | undefined): { what: "capability"; name: string } | null => (name === undefined ? null : { what: "capability", name });
@@ -170,9 +182,9 @@ function callsOf(db: Db, attemptId: string): OfferToolCall[] {
 function findingsOf(db: Db, task: TaskRow): string[] {
   const checks = (db.prepare(`SELECT c.round, c.by_kind, c.by_id, c.findings, u.name FROM checks c LEFT JOIN "user" u ON u.id = c.by_id AND c.by_kind='person' WHERE c.task_id=? AND c.pass=0 ORDER BY c.id`).all(task.id) as
     Array<{ round: number; by_kind: string; by_id: string; findings: string; name: string | null }>).map((row) => `Round ${row.round}, check by ${row.by_kind === "person" ? (row.name ?? "a person") : row.by_id}: ${row.findings || "not accepted"}`);
-  const calls = (db.prepare(`SELECT c.tool, c.input_json, c.output_json, c.outcome, p.state, a.state AS attempt FROM tool_calls c JOIN attempts a ON a.id = c.attempt_id LEFT JOIN approvals p ON p.id = c.approval_id
+  const calls = (db.prepare(`SELECT c.tool, c.input_json, c.output_json, c.outcome, p.state, p.reason, a.state AS attempt FROM tool_calls c JOIN attempts a ON a.id = c.attempt_id LEFT JOIN approvals p ON p.id = c.approval_id
     WHERE c.task_id=? AND c.effect != 'read' AND ((a.state='held' AND p.state != 'pending') OR json_extract(c.output_json, '$.unknown')=1 OR json_extract(c.output_json, '$.lapsed')=1 OR json_type(c.output_json, '$.reconciled') IS NOT NULL) ORDER BY c.rowid`).all(task.id) as
-    Array<{ tool: string; input_json: string; output_json: string | null; outcome: string; state: string | null; attempt: string }>).map((row) => {
+    Array<{ tool: string; input_json: string; output_json: string | null; outcome: string; state: string | null; reason: string | null; attempt: string }>).map((row) => {
     const call = `Your earlier call to ${row.tool} with ${clip(row.input_json)}`;
     const output = json<{ unknown?: boolean; lapsed?: boolean; reconciled?: Reconciled; result?: JsonValue; error?: string }>(row.output_json);
     // The engine's own session may still say that the call is held and not to repeat it: this is newer.
@@ -184,6 +196,8 @@ function findingsOf(db: Db, task: TaskRow): string[] {
         : `${call} was cut off, and ${by} found that it did not happen. It is safe to ask for it again.${output.reconciled.findings ? ` ${output.reconciled.findings}` : ""}`;
     }
     if (row.state === "approved") return row.outcome === "succeeded" ? `${call} was approved after you stopped, and it ran. Its answer: ${clip(row.output_json ?? "null")}` : `${call} was approved after you stopped, but it did not succeed: ${clip(row.output_json ?? "no answer")}${row.tool === "workspace.fix" && /workspace changed after/u.test(row.output_json ?? "") ? ". The files you read are now the current ones: read them again and call workspace.fix again with the change made on them, without asking anyone" : ""}`;
+    // A person who asks for changes of a set-up's proposal gives a reason, and the agent proposes it again, changed.
+    if (row.tool === "workspace.fix" && row.state === "rejected" && isSetUp(db, task) && mayRevise(db, task.id, row.reason)) return `${call} did not happen: a person asks for changes: ${row.reason ?? ""}\nRevise your proposal to answer that, and call workspace.fix again with the whole new content of every file; nothing of the earlier change was made.`;
     return `${call} did not happen (${row.state === "rejected" ? "a person declined it" : "nobody decided in time"}): ${clip(row.output_json ?? "")}. Do not repeat it.`;
   });
   // A plan the Governor refused: the planner that makes the plan again is told why.

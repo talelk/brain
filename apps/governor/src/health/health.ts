@@ -1,4 +1,7 @@
 import { modelsOf } from "../workspace/platform";
+import { routesAmong } from "../attempts/offer";
+import { updatesOf } from "../workspace/packs";
+import { readiness } from "./readiness";
 import { secretName, type Health } from "@brain/contracts";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -10,9 +13,9 @@ import { UNKNOWN_CALL } from "../tasks/reconcile";
 import type { Db } from "../db";
 import { verify } from "../trust/audit";
 import { archivedGoals, isArchived } from "../trust/retention";
-import { readSecret } from "../trust/secrets";
+import { hasSecret, readSecret } from "../trust/secrets";
 import { lastPush } from "../workspace/push";
-import { activeManifest } from "../workspace/store";
+import { activeManifest, invalidFolder } from "../workspace/store";
 import { metricsResponse } from "./metrics";
 
 /** What the Health screen shows (docs/architecture.md section 10): runners, whether each model answers, the state of the audit log, and the last backup. */
@@ -66,6 +69,12 @@ async function probe(gov: Gov, workspaceId: string, model: ReturnType<typeof act
   }
 }
 
+/** How long Health waits for a model's answer; one that has not answered by then is said to be pending (its probe goes on and is kept). */
+const MODEL_WAIT_MS = 1500;
+/** A model's answer if it comes in time, else that it is not known yet. */
+const inTime = (answer: Promise<ModelHealth>, name: string, wait: number): Promise<ModelHealth & { pending?: true }> =>
+  Promise.race([answer, new Promise<ModelHealth & { pending: true }>((done) => setTimeout(() => done({ name, reachable: false, detail: "", pending: true }), wait).unref())]);
+
 /** Whether a model answers, asked at most once a minute. */
 export function modelHealth(gov: Gov, workspaceId: string, model: ReturnType<typeof activeManifest>["models"][number], now: number): Promise<ModelHealth> {
   const known = probes.get(gov) ?? new Map<string, { at: number; answer: ModelHealth }>();
@@ -101,21 +110,34 @@ export function registerHealth({ gov, app }: Governor): void {
     const manifest = activeManifest(gov, input.workspaceId);
     const own = modelsOf(gov, input.workspaceId, manifest);
     const inherited = own.from ? { inherited: { workspace: ctx.user?.instanceAdmin ? own.from.slug : "" } } : {};
-    const models = await Promise.all(own.models.map(async (model) => ({ ...(await modelHealth(gov, own.from?.id ?? input.workspaceId, model, now)), model: model.model, ...inherited, priced: model.input_usd_per_mtok !== undefined || model.output_usd_per_mtok !== undefined })));
+    const holder = own.from?.id ?? input.workspaceId;
+    const models = await Promise.all(own.models.map(async (model) => ({ ...(await inTime(modelHealth(gov, holder, model, now), model.name, MODEL_WAIT_MS)), model: model.model, ...inherited, priced: model.input_usd_per_mtok !== undefined || model.output_usd_per_mtok !== undefined })));
     const marker = join(gov.dataDir, "backup.marker");
+    const runners = listRunners(gov);
+    const backupAt = existsSync(marker) ? Math.round(statSync(marker).mtimeMs) : null;
+    const problem = auditProblem(gov, now);
+    const push = manifest.git ? lastPush(gov, input.workspaceId) : undefined;
     return {
-      version: commit() ? `${VERSION}+${commit().slice(0, 12)}` : VERSION, runners: listRunners(gov).map((runner) => (ctx.user?.instanceAdmin ? runner : { ...runner, engines: [], capabilities: [] })), models,
+      version: commit() ? `${VERSION}+${commit().slice(0, 12)}` : VERSION, runners: runners.map((runner) => (ctx.user?.instanceAdmin ? runner : { ...runner, engines: [], capabilities: [] })), models,
+      readiness: readiness({
+        manifest, models, routes: (named) => routesAmong(own.models, named), runners, now, admin: ctx.role === "admin",
+        modelKeysUnset: new Map(own.models.flatMap((model) => (model.key && !hasSecret(gov, holder, secretName(model.key)) ? [[model.name, secretName(model.key)] as const] : []))),
+        hasSecret: (name) => hasSecret(gov, input.workspaceId, name),
+        triggers: ctx.db.prepare("SELECT play, next_run_at_ms AS nextRunAtMs FROM triggers WHERE workspace_id=?").all(input.workspaceId) as Array<{ play: string; nextRunAtMs: number | null }>,
+        backupAt, auditProblem: problem, invalid: invalidFolder(gov, input.workspaceId), updates: updatesOf(gov, manifest).length, push,
+        unpriced: models.some((model) => !model.priced), store: gov.store !== undefined,
+      }),
       audit: {
         events: (ctx.db.prepare("SELECT COALESCE(MAX(seq), 0) AS n FROM events").get() as { n: number }).n,
-        lastCheckpointAt: (ctx.db.prepare("SELECT MAX(created_at_ms) AS at FROM audit_checkpoints").get() as { at: number | null }).at, problem: auditProblem(gov, now),
+        lastCheckpointAt: (ctx.db.prepare("SELECT MAX(created_at_ms) AS at FROM audit_checkpoints").get() as { at: number | null }).at, problem,
       },
       // The backup command leaves this file; its time is when the last backup finished.
-      backup: { lastAt: existsSync(marker) ? Math.round(statSync(marker).mtimeMs) : null },
+      backup: { lastAt: backupAt },
       proofBytes: proofBytes(gov, input.workspaceId, now),
       archived: archived(gov, input.workspaceId, now),
       unknownCalls: unsettled(ctx.db, input.workspaceId),
       deliveries: deliveryHealth(gov, input.workspaceId),
-      ...(manifest.git ? { folderPush: lastPush(gov, input.workspaceId) } : {}),
+      ...(push === undefined ? {} : { folderPush: push }),
     };
   });
 }
