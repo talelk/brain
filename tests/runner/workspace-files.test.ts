@@ -9,7 +9,7 @@ describe("the workspace copy of an attempt", () => {
   it("holds the snapshot's manifest, prompts, tool files, memory and documents, and leaves out a file that is too big or a path that climbs out", async () => {
     const stored = new Map<string, string>([["sha256:snap", JSON.stringify({
       name: "W", agents: { worker: { prompt: { digest: "sha256:p", bytes: 5 } } }, tools: { "t.a": { files: [{ path: "run.sh", digest: "sha256:r", bytes: 4 }, { path: "../escape.sh", digest: "sha256:e", bytes: 4 }] } },
-      memory: [{ name: "note", digest: "sha256:m", bytes: 4 }], documents: [{ path: "docs/big.md", digest: "sha256:big", bytes: 10_000_000 }],
+      memory: [{ name: "note", digest: "sha256:m", bytes: 4 }, { name: "eval-pay", digest: "sha256:m", bytes: 4, concept: { type: "Evaluation" } }], documents: [{ path: "docs/big.md", digest: "sha256:big", bytes: 10_000_000 }],
     })], ["sha256:p", "prompt"], ["sha256:r", "run!"], ["sha256:e", "evil"], ["sha256:m", "memo"]]);
     const client = { blob: async (ref: { digest: string }) => new TextEncoder().encode(stored.get(ref.digest) ?? "") };
     const dir = join(mkdtempSync(join(tmpdir(), "ws-")), ".workspace");
@@ -21,5 +21,8 @@ describe("the workspace copy of an attempt", () => {
     expect(existsSync(join(dir, "manifest.json"))).toBe(true);
     expect(existsSync(join(dir, "docs/big.md"))).toBe(false);
     expect(count).toBe(5);
+    // An evaluation case holds the answer a replay is judged by: neither its file nor its entry reaches an agent.
+    expect(existsSync(join(dir, "memory/eval-pay.md"))).toBe(false);
+    expect(readFileSync(join(dir, "manifest.json"), "utf8")).not.toContain("eval-pay");
   });
 });

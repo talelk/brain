@@ -6,7 +6,7 @@ import type { Context } from "hono";
 import type { Gov } from "../dispatch";
 import { listRunners } from "../attempts/runners";
 import { waitKinds } from "../tasks/queue";
-import { utcDay } from "../tasks/store";
+import { REAL_WORK, utcDay } from "../tasks/store";
 import { COST } from "../trust/usage";
 
 /** `GET /metrics` (docs/architecture.md section 9): what the Governor is doing, in Prometheus text, for the VictoriaMetrics beside it. */
@@ -85,7 +85,7 @@ function collect(gov: Gov, build: Build, now: number): string {
     page.gauge("brain_tasks", "Tasks now, by workspace and state.", row.n, { workspace: named(row.w), state: row.state });
   }
   for (const [result, column, where] of [["started", "created_at_ms", ""], ["done", "finished_at_ms", "AND state='done'"], ["failed", "finished_at_ms", "AND state='failed'"]] as const) {
-    page.gauge("brain_goals_today", "Goals (root tasks) started, done or failed since 00:00 UTC.", one(gov, `SELECT COUNT(*) AS n FROM tasks WHERE parent_id IS NULL AND ${column} >= ? ${where}`, startOfDay), { result });
+    page.gauge("brain_goals_today", "Goals (root tasks) started, done or failed since 00:00 UTC.", one(gov, `SELECT COUNT(*) AS n FROM tasks WHERE parent_id IS NULL AND ${column} >= ? ${where} AND ${REAL_WORK("created_by")}`, startOfDay), { result });
   }
   for (const row of db.prepare("SELECT kind, state, COUNT(*) AS n FROM attempts WHERE created_at_ms >= ? GROUP BY kind, state").all(startOfDay) as Array<{ kind: string; state: string; n: number }>) {
     page.gauge("brain_attempts_today", "Attempts made since 00:00 UTC, by kind and state.", row.n, { kind: row.kind, state: row.state });

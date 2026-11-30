@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { AuditVerifyResult } from "./audit-chain";
+import { MAX_REPLAYS, type CaseFacts, type CaseLast, type EvaluationReport, type PackEvaluation } from "./evaluation";
 import { isSlug, MAX_FILE_BYTES, networkHost, PLATFORM_KINDS, type PlatformKind, type Language, type PlayFile, type Problem, type SnapshotManifest, packRef, isRemoteAddress, OutcomeInput } from "./files";
 import type { TaskOutcome, VerificationRow } from "./outcome";
 import type { PackExtension } from "./plugin";
@@ -130,8 +131,10 @@ export interface PackImport {
 export interface PackInfo extends PackSummary {
   /** The last release of the pack, of the admin workspace; 0 when none. */
   readonly version: number;
-  /** Present when the platform workspace holds a copy: whether it differs from its last release. */
-  readonly working?: { readonly changed: boolean };
+  /** Present when the platform workspace holds a copy: whether it differs from its last release, and how many evaluation cases it holds. */
+  readonly working?: { readonly changed: boolean; readonly cases: number };
+  /** The latest test of the pack; absent when it was never tested. */
+  readonly evaluation?: PackEvaluation;
   readonly released: readonly number[];
   readonly usedBy: ReadonlyArray<{ readonly slug: string; readonly name: string; readonly pin: number }>;
 }
@@ -241,6 +244,8 @@ export interface TaskSummary {
   readonly waived?: true;
   /** A person paused it, or a task it is under, and it has not ended: nothing more of it starts until it is resumed. */
   readonly paused: boolean;
+  /** A task of an evaluation: the goal that holds its report (`run`), or one that replays a case (`case`). Nothing of it is real. */
+  readonly evaluation?: "run" | "case";
 }
 /** A sub-task as the plan lists it: what it was asked and what it waits for. */
 export interface SubtaskSummary extends TaskSummary { readonly goal: string; readonly waitsFor: readonly string[] }
@@ -344,6 +349,8 @@ export interface ToolCall {
   readonly compensate?: string;
   /** Not made again: an earlier run of the work had done it, and this one was answered from the record. */
   readonly replayed?: true;
+  /** A call of a replay: answered from the recordings of its evaluation case, and never made. */
+  readonly mocked?: true;
 }
 /** How an unknown call was settled: by making it again (`repeat`), by the tool's `check`, by looking at the other side (`brain`) or by a person. */
 export interface Reconciled { readonly happened: boolean; readonly by: "repeat" | "check" | "brain" | "person"; readonly name?: string; readonly findings?: string; readonly at: number }
@@ -355,6 +362,8 @@ export interface PullRequest { readonly taskId: string; readonly project: string
  * inputs and outputs grow with the work, and answers `toolCalls` empty; `toolCallCount` and `unknownCalls` are the same in both views.
  */
 export interface Task extends TaskSummary {
+  /** For the goal of an evaluation and for the goals that replay its cases: the evaluation as it stands. */
+  readonly report: EvaluationReport | null;
   readonly goal: string;
   readonly result: string | null;
   readonly output: JsonValue | null;
@@ -791,7 +800,7 @@ export interface ScheduleItem {
   readonly skipsNext: boolean;
   readonly steps: ReadonlyArray<{ readonly id: string; readonly agent: string }>;
 }
-export interface MemoryItem { readonly name: string; readonly title: string; readonly titles: Readonly<Partial<Record<Language, string>>>; readonly concept?: ConceptFacts; readonly source: string }
+export interface MemoryItem { readonly name: string; readonly title: string; readonly titles: Readonly<Partial<Record<Language, string>>>; readonly concept?: ConceptFacts; readonly source: string; /** For an evaluation case: what it replays and what its latest run came to. */ readonly evaluation?: CaseFacts & { readonly last?: CaseLast } }
 export interface MemoryProposal {
   readonly id: string;
   readonly name: string;
@@ -885,7 +894,9 @@ export const commands = table({
     folderRemote: z.string().trim().min(1).max(500).optional(),
   })],
   /** Releases a pack of the platform workspace: its version goes up by one and that content is frozen. */
-  "pack.release": ["admin", z.strictObject({ ...inWorkspace, name: name("a pack name") })],
+  "pack.release": ["admin", z.strictObject({ ...inWorkspace, name: name("a pack name"),
+    /** Releases although the latest test of exactly this content failed, or there is none of a pack that has cases: the reason, recorded. */
+    override: z.string().trim().min(1).max(1000).optional() })],
   /** Copies a pack of a git repository (`path` is its folder, empty for the root) into the admin workspace's `packs/`, checked as any pack is. Nothing uses it until it is released. */
   "pack.import": ["admin", z.strictObject({ ...inWorkspace, repo: z.string().max(500).refine(isRemoteAddress, "must be an http or https address without a password in it"), ref: z.string().min(1).max(200).optional(), path: z.string().max(200).default(""), credential: name("a secret name").optional() })],
   /** Moves every active workspace to the latest release of each pack it uses, as the commit of its `brain.toml` pins (a workspace that has none to take is left alone). Only from the admin workspace. */
@@ -903,8 +914,17 @@ export const commands = table({
   /** Makes an API token of the workspace for another system; the answer holds the token, which is shown this once. */
   "token.create": ["admin", z.strictObject({ ...inWorkspace, name: z.string().trim().min(1).max(60), role: z.enum(TOKEN_ROLES), days: z.int().min(1).max(365).default(90) })],
   "token.revoke": ["admin", z.strictObject({ ...inWorkspace, tokenId: id })],
-  /** A goal, or a Play with its inputs. */
-  "task.create": ["member", z.strictObject({ ...inWorkspace, goal: text.optional(), title: z.string().trim().min(1).max(200).optional(), play: name("a Play name").optional(), inputs: z.record(z.string(), z.json()).default({}), outcome: OutcomeInput.optional() }).refine((input) => input.goal !== undefined || input.play !== undefined, "give a goal or a Play")],
+  /** A goal, a Play with its inputs, or an evaluation (docs/model.md, "Evaluation cases"), which only an admin starts. */
+  "task.create": ["member", z.strictObject({ ...inWorkspace, goal: text.optional(), title: z.string().trim().min(1).max(200).optional(), play: name("a Play name").optional(), inputs: z.record(z.string(), z.json()).default({}), outcome: OutcomeInput.optional(),
+    /**
+     * Replays cases (`cases`, memory entry names), on the workspace as it is or as `candidate` would make it, which nothing writes; or tests a
+     * `pack` as the admin workspace holds it: every script tool's `test.sh` and the pack's cases. No effect is real.
+     */
+    evaluate: z.strictObject({
+      cases: z.array(name("a case name")).min(1).max(MAX_REPLAYS).optional(), pack: name("a pack name").optional(),
+      candidate: z.strictObject({ files: z.array(z.strictObject({ path: filePath, content: z.string().max(1_000_000) })).max(50).default([]), remove: z.array(filePath).max(50).default([]) }).optional(),
+    }).refine((evaluate) => (evaluate.pack === undefined) !== (evaluate.cases === undefined) && (evaluate.candidate === undefined || evaluate.pack === undefined), "give cases (with a candidate, if any), or a pack").optional() })
+    .refine((input) => (input.evaluate === undefined ? input.goal !== undefined || input.play !== undefined : input.goal === undefined && input.play === undefined && input.outcome === undefined && Object.keys(input.inputs).length === 0), "give a goal or a Play, or an evaluation and nothing else")],
   /** Accepts the plan proposed for a root task, or the change of it; `discard` sets a proposed change aside and keeps the plan as it was. */
   "task.confirm": ["member", z.strictObject({ ...inWorkspace, taskId: id, discard: z.literal(true).optional() })],
   /** Changes, adds or removes sub-tasks that have not started. The whole list is one edit: it is checked as it ends up, whatever the order of its changes. */

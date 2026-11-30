@@ -24,8 +24,8 @@ const CHANNELS: readonly Channel[] = ["teams", "webhook"];
 const GIVE_UP_AFTER_MS = 24 * 3600_000;
 /** The most events one page of the reader looks at, and the most Health counts. */
 const PAGE = 1000;
-/** The events that are sent. */
-const SENT = "(type = 'task.needs_you' OR (type IN ('task.done', 'task.failed') AND json_extract(payload_json, '$.root') = 1))";
+/** The events that are sent. Nothing of an evaluation is told: its tasks are not real work. */
+const SENT = "((type = 'task.needs_you' OR (type IN ('task.done', 'task.failed') AND json_extract(payload_json, '$.root') = 1)) AND json_type(payload_json, '$.evaluation') IS NULL)";
 
 interface Cursor {
   /** The last event delivered, or given up. */

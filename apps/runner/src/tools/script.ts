@@ -130,9 +130,33 @@ export async function runScriptTool(run: ScriptRun): Promise<ToolRunResult> {
   }
 }
 
+/** How long a tool's `test.sh` may take, as `brain check` allows it. */
+const PROOF_TIMEOUT_MS = 180_000;
+export interface ProofRun {
+  readonly attemptId: string; readonly attemptDir: string; readonly tool: OfferTool; readonly requestId: string; readonly launcher: Launcher | undefined;
+  readonly blob: (ref: BlobRef) => Promise<Uint8Array>; readonly unsandboxedForTests: boolean; readonly signal?: AbortSignal;
+}
+
+/** Runs a tool's `test.sh` in a tool sandbox with no network and no secret; `said` is the end of what it printed. */
+export async function runToolProof(run: ProofRun): Promise<{ pass: boolean; said: string }> {
+  if (!run.launcher && !run.unsandboxedForTests) return { pass: false, said: "this runner has no launcher, so it cannot run a tool's test in a sandbox" };
+  try {
+    const dir = await materializeTool(run.attemptDir, run.tool, run.blob);
+    if (!existsSync(join(dir, "test.sh"))) return { pass: false, said: "the tool has no test.sh" };
+    const result = run.launcher
+      ? await run.launcher.runTool({ attemptId: run.attemptId, tool: run.tool.name, requestId: run.requestId, egressHosts: [], input: "", timeoutMs: PROOF_TIMEOUT_MS, secretEnv: {}, proof: true }, run.signal)
+      : await runDirectlyForTests(dir, join(run.attemptDir, "work"), "", PROOF_TIMEOUT_MS, {}, run.signal, "test.sh");
+    const last = result.stdout.trim().split("\n").at(-1) ?? "";
+    const pass = !result.timedOut && result.exitCode === 0 && /: (?:ok|skipped)/u.test(last);
+    return { pass, said: result.timedOut ? "the test ran longer than three minutes and was stopped" : pass ? last : [result.stderr.trim(), result.stdout.trim()].filter(Boolean).join("\n") || `the test ended with exit code ${result.exitCode}` };
+  } catch (error) {
+    return { pass: false, said: error instanceof Error ? error.message.slice(0, 500) : "the test could not be run" };
+  }
+}
+
 /** TEST ONLY: the script on this host, with an empty environment and the working copy as its directory. There is no sandbox here. */
-async function runDirectlyForTests(dir: string, workDir: string, input: string, timeoutMs: number, secretEnv: Readonly<Record<string, string>>, signal: AbortSignal | undefined): Promise<CommandResult> {
-  const result = await execa("/bin/bash", [join(dir, "run.sh")], {
+async function runDirectlyForTests(dir: string, workDir: string, input: string, timeoutMs: number, secretEnv: Readonly<Record<string, string>>, signal: AbortSignal | undefined, script = "run.sh"): Promise<CommandResult> {
+  const result = await execa("/bin/bash", [join(dir, script)], {
     input, timeout: timeoutMs, maxBuffer: 1024 * 1024, extendEnv: false, shell: false, reject: false, cwd: existsSync(workDir) ? workDir : dir,
     env: { PATH: "/usr/local/bin:/usr/bin:/bin", HOME: "/tmp", LANG: "C.UTF-8", ...secretEnv }, ...(signal ? { cancelSignal: signal } : {}),
   });

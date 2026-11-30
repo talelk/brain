@@ -2,6 +2,7 @@ import type { JsonSchema } from "./files";
 import type { LimitHit } from "./limits";
 import type { SignedRunReceipt } from "./run-receipt";
 import type { ModelProvider } from "./engines";
+import type { ReplayMock } from "./evaluation";
 import type { Outcome, VerificationRow, VerifyItem } from "./outcome";
 
 /** Wire types between a runner and the Governor (docs/architecture.md section 6). */
@@ -170,6 +171,11 @@ export interface JobOffer {
   readonly act?: OfferAct;
   /** For a `check` that verifies by running: what to run, in order, on the checked state. No engine and no model. */
   readonly verify?: ReadonlyArray<VerifyItem>;
+  /**
+   * Present for an attempt of a replay (docs/model.md, "Evaluation cases"): every tool call that is not one of `REPLAY_LIVE_TOOLS` is answered
+   * from these recordings and never made, its sandbox reaches the model gateway and nothing else, and it leases no secret.
+   */
+  readonly mocks?: ReadonlyArray<ReplayMock>;
   /** For `work`: where the work stood when it was last saved, when there is a save point to go on from. */
   readonly resume?: Resume;
 }

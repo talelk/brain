@@ -6,7 +6,8 @@ import { type GovernorClient, isLeaseLost } from "../governor-client";
 import { LauncherRefusal, type Launcher } from "../launcher-client";
 import type { Yields } from "../engines/yields";
 import { type ApprovalVerdict, type ApprovalWait, waitForApproval } from "./approval";
-import { runScriptTool, type ToolRunResult } from "./script";
+import { Mocks } from "./mocks";
+import { runScriptTool, runToolProof, type ToolRunResult } from "./script";
 
 /**
  * The workspace-tool and Brain-run-tool calls of one attempt (docs/architecture.md section 7). Every call is validated against the
@@ -75,8 +76,12 @@ export class ToolCalls {
   /** The agent waits for something outside Brain (`task.wait`): the task goes on once the wait is over. `callback`: it may still hand out the address. */
   parked: "wait" | "callback" | undefined;
   private sequence = 0;
+  /** Of a replay: the recordings its calls are answered from. */
+  private readonly mocks: Mocks | undefined;
 
-  constructor(private readonly deps: ToolCallsDeps) {}
+  constructor(private readonly deps: ToolCallsDeps) {
+    this.mocks = deps.offer.mocks === undefined ? undefined : new Mocks(deps.offer.mocks);
+  }
 
   /** What is wrong with a call's input, by the tool's input schema; nothing when it fits. */
   inputProblem(tool: OfferTool, input: JsonValue): string | undefined {
@@ -101,10 +106,12 @@ export class ToolCalls {
     // The fence is part of the id: an attempt offered again never reuses the id, and so never the approval or the answer, of an earlier call.
     const callId = `${offer.attemptId}-f${offer.fence}-call-${++this.sequence}`;
     emit({ kind: "tool.call", callId, tool: tool.name, effect: tool.effect, input, ...(engineCallId ? { engineCallId } : {}) });
+    // In a replay a call is answered from the recordings: nothing is run, asked for or waited for.
+    const recorded = this.mocks?.answers(tool.name) ? this.mocks : undefined;
     let result: CallResult;
     try {
       const problem = this.inputProblem(tool, input);
-      result = problem ? failed(`The input does not fit the tool's inputs: ${problem}`) : tool.runs === "brain" ? await this.brain(tool, callId, input) : tool.effect === "read" ? ran(await this.perform(tool, callId, input, signal)) : await this.withApproval(tool, callId, input, signal);
+      result = problem ? failed(`The input does not fit the tool's inputs: ${problem}`) : recorded ? recorded.answer(tool.name, input) : tool.runs === "brain" ? await this.brain(tool, callId, input) : tool.effect === "read" ? ran(await this.perform(tool, callId, input, signal)) : await this.withApproval(tool, callId, input, signal);
     } catch (error) {
       if (isLeaseLost(error)) this.deps.leaseLost();
       const said = `The call could not be carried out: ${error instanceof Error ? error.message.slice(0, 300) : "unknown error"}`;
@@ -114,7 +121,7 @@ export class ToolCalls {
     // A call the session ends on while it waits for approval has no end yet: nothing is reported, and it stays open for the person.
     if (result.outcome === "held" && this.deps.yields?.atOnce) return boundedToolText(result.output);
     if (tool.name === "task.create" && result.outcome === "succeeded") this.subtasks = true;
-    if (tool.name === "task.wait" && result.outcome === "succeeded") this.park(result.output);
+    if (tool.name === "task.wait" && result.outcome === "succeeded" && !recorded) this.park(result.output);
     emit({ kind: "tool.result", callId, outcome: result.outcome, output: result.output });
     if (tool.effect !== "read") {
       // The end of an effect is on record before the agent goes on from it: a runner lost from here on loses no answer.
@@ -134,7 +141,8 @@ export class ToolCalls {
       const problem = tool ? this.inputProblem(tool, act.input) : `the offer does not carry tool ${act.tool}`;
       // The approval is read once more at the last moment: a change is never made on an approval that is no longer current. Only a read, a tool's check, needs none.
       const state: ApprovalState | undefined = problem || !act.approvalId ? undefined : (await client.approval(offer.attemptId, act.approvalId, { fence: offer.fence })).state;
-      if (problem || !tool) result = failed(`The call cannot be run: ${problem}`);
+      if (this.mocks) result = failed("A replay carries out no call.");
+      else if (problem || !tool) result = failed(`The call cannot be run: ${problem}`);
       else if (act.approvalId ? state !== "approved" : tool.effect !== "read") result = failed(act.approvalId ? `The approval of this call is ${state}, so nothing was run.` : "A call with an effect needs its approval, so nothing was run.");
       else if (tool.runs === "brain") result = this.brainAnswer(await client.brainTool(offer.attemptId, { fence: offer.fence, callId: act.callId, tool: tool.name, input: act.input, baseCommits: this.deps.baseCommits(), stateCommits: this.deps.stateCommits() }), tool.name);
       else {
@@ -160,7 +168,7 @@ export class ToolCalls {
     let result: CallResult;
     try {
       const problem = tool ? this.inputProblem(tool, item.input) : "it is not a read tool this runner may run";
-      result = problem || !tool ? failed(`The check cannot be run: ${problem}`) : ran(await this.perform(tool, callId, item.input, this.deps.signal));
+      result = problem || !tool ? failed(`The check cannot be run: ${problem}`) : this.mocks ? this.mocks.answer(tool.name, item.input) : ran(await this.perform(tool, callId, item.input, this.deps.signal));
     } catch (error) {
       if (isLeaseLost(error)) this.deps.leaseLost();
       result = failed(`The check could not be carried out: ${error instanceof Error ? error.message.slice(0, 300) : "unknown error"}`);
@@ -169,6 +177,15 @@ export class ToolCalls {
     const pass = result.outcome === "succeeded" && (item.expect === undefined || expectHolds(item.expect, result.output));
     const said = typeof result.output === "string" ? result.output : JSON.stringify(result.output);
     return { kind: "tool", name: item.name, pass, tail: `${pass || item.expect === undefined || result.outcome !== "succeeded" ? "" : `Expected ${item.expect}\n`}${said.slice(-VERIFY_TAIL_CHARS)}` };
+  }
+
+  /** A script tool's own `test.sh`, offline and with no secret: it passes when it ends well and says `ok` or `skipped` (packs/README.md). */
+  async proof(item: Extract<VerifyItem, { kind: "proof" }>): Promise<VerificationRow> {
+    const { offer, emit } = this.deps;
+    const tool = offer.tools.find((candidate) => candidate.name === item.tool);
+    emit({ kind: "status", phase: "engine", detail: `testing ${item.tool}` });
+    const ran = tool ? await runToolProof({ attemptId: offer.attemptId, attemptDir: this.deps.attemptDir, tool, requestId: `${offer.attemptId}-f${offer.fence}-proof-${++this.sequence}`, launcher: this.deps.launcher, blob: (ref) => this.deps.client.blob(ref), unsandboxedForTests: this.deps.unsandboxedForTests, signal: this.deps.signal }) : { pass: false, said: "the offer does not carry the tool" };
+    return { kind: "proof", name: item.name, pass: ran.pass, ...(ran.said ? { tail: ran.said.slice(-VERIFY_TAIL_CHARS) } : {}) };
   }
 
   /** Runs a script tool or a host command now. */

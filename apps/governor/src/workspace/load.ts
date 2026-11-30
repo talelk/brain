@@ -1,11 +1,12 @@
 import {
   AgentFile, BRAIN_TOOLS, BrainFile, effectOf, fieldSchema, isIndexedDocument, MAX_INDEXED_BYTES, MemoryTranslation, isReserved, readConcept, PACK_MANIFEST, packContents, packPath, readPackManifest, parseRef, parseWhen, PLATFORM_PACK, PlayFile, splitPackRef, secretName, sha256Digest, splitTitle, templateRefs, ToolFile,
-  type Digest, type JsonSchema, type Language, type PackPin, type Problem, type Ref, type SnapshotManifest, type StepSpec, type VerifySpec } from "@brain/contracts";
+  EVALUATION_TYPE, type Digest, type EvaluationFile, type JsonSchema, type JsonValue, type Language, type PackPin, type Problem, type Ref, type SnapshotManifest, type StepSpec, type VerifySpec } from "@brain/contracts";
 import { parse as parseToml } from "smol-toml";
 import type { z } from "zod";
 import { classifyPath, packDigest, readPack, readRelease, type Files } from "./files";
 import { readSkill } from "./skill";
-import { schemaUnreadable } from "@brain/contracts/validate";
+import { schemaProblem, schemaUnreadable } from "@brain/contracts/validate";
+import { factsOf, readCase } from "../evaluation/case";
 
 /**
  * A workspace folder and its packs, read into a snapshot (docs/architecture.md section 2). Pure apart from reading the packs directory:
@@ -54,7 +55,7 @@ function readToml<S extends z.ZodType>(schema: S, bytes: Uint8Array, path: strin
 }
 
 /** The packs in use, required packs first, each once. */
-function resolvePacks(refs: readonly string[], packsDir: string, releasedDir: string | undefined, problems: Problem[]): { order: Array<{ name: string; files: Files; below: ReadonlySet<string> }>; pins: Record<string, number>; closure: Record<string, PackPin> } {
+function resolvePacks(refs: readonly string[], packsDir: string, releasedDir: string | undefined, problems: Problem[], held: ReadonlyMap<string, Files> | undefined): { order: Array<{ name: string; files: Files; below: ReadonlySet<string> }>; pins: Record<string, number>; closure: Record<string, PackPin> } {
   const pins: Record<string, number> = {};
   const names: string[] = [];
   for (const ref of refs) {
@@ -75,7 +76,7 @@ function resolvePacks(refs: readonly string[], packsDir: string, releasedDir: st
       const look = (name: string): void => {
         if (seen.has(name)) return;
         seen.add(name);
-        const manifest = readPack(packsDir, name, found[name] ?? 0, releasedDir)?.get(PACK_MANIFEST);
+        const manifest = (held?.get(name) ?? readPack(packsDir, name, found[name] ?? 0, releasedDir))?.get(PACK_MANIFEST);
         const pack = manifest ? readPackManifest(text(manifest)).pack : undefined;
         for (const required of pack?.requires ?? []) {
           const { name: needed, pin } = splitPackRef(required);
@@ -99,7 +100,7 @@ function resolvePacks(refs: readonly string[], packsDir: string, releasedDir: st
       return;
     }
     const pin = inUse[name] ?? 0;
-    const files = readPack(packsDir, name, pin, releasedDir);
+    const files = held?.get(name) ?? readPack(packsDir, name, pin, releasedDir);
     const manifest = files?.get(PACK_MANIFEST);
     if (!files || !manifest) {
       const damaged = pin > 0 && releasedDir !== undefined && (readRelease(releasedDir, name, pin) as { problem?: string }).problem === "damaged";
@@ -230,6 +231,26 @@ function playProblems(play: PlayFile, named: Named): string[] {
   return found;
 }
 
+/** What is wrong with what an evaluation case names: its Play and that Play's inputs, its agent and the tools and projects it verifies with. */
+function caseProblems(file: EvaluationFile, named: Named, plays: SnapshotManifest["plays"]): string[] {
+  const found: string[] = [];
+  if (file.play !== undefined) {
+    const play = plays[file.play];
+    if (!play) found.push(`play "${file.play}" does not exist`);
+    else {
+      const problem = schemaProblem(fieldSchema(play.inputs, "inputs"), file.inputs as JsonValue);
+      if (problem) found.push(problem);
+    }
+  }
+  if (file.agent !== undefined && !named.agents.has(file.agent)) found.push(`agent "${file.agent}" does not exist`);
+  for (const entry of file.expect.verify) {
+    if (entry.project !== undefined && !named.projects.has(entry.project)) found.push(`expect.verify names the project "${entry.project}", which this workspace does not have`);
+    const wrong = entry.tool === undefined ? undefined : toolProblem(entry, named.tools);
+    if (wrong !== undefined) found.push(`expect.verify: ${wrong}`);
+  }
+  return found;
+}
+
 /** Every string inside a tool's input. */
 const textsOf = (value: unknown): string[] => (typeof value === "string" ? [value] : value !== null && typeof value === "object" ? Object.values(value).flatMap(textsOf) : []);
 
@@ -239,7 +260,8 @@ const shapeOf = (schema: JsonSchema): string => {
   return JSON.stringify(Object.keys(properties).sort().map((name) => [name, properties[name]?.type, required.includes(name)]));
 };
 
-export function loadWorkspace(workspace: Files, packsDir: string, releasedDir?: string): Loaded {
+/** `held`: packs read from these files instead of from disk, as a pack is tested before it is released. */
+export function loadWorkspace(workspace: Files, packsDir: string, releasedDir?: string, held?: ReadonlyMap<string, Files>): Loaded {
   const problems: Problem[] = [];
   const files = new Map<string, LoadedFile>();
   const blobs = new Map<Digest, Uint8Array>();
@@ -254,7 +276,7 @@ export function loadWorkspace(workspace: Files, packsDir: string, releasedDir?: 
   if (!brainBytes) problems.push({ path: "brain.toml", message: "the workspace has no brain.toml" });
   const brain = brainBytes ? readToml(BrainFile, brainBytes, "brain.toml", problems) : undefined;
 
-  const { order: packs, pins, closure } = resolvePacks(brain?.packs ?? [], packsDir, releasedDir, problems);
+  const { order: packs, pins, closure } = resolvePacks(brain?.packs ?? [], packsDir, releasedDir, problems, held);
   for (const pack of packs) {
     const held = packContents(pack.files);
     for (const { path, message } of held.misplaced) problems.push({ path: `packs/${pack.name}/${path}`, message });
@@ -398,6 +420,7 @@ export function loadWorkspace(workspace: Files, packsDir: string, releasedDir?: 
   }
 
   const memory: Array<SnapshotManifest["memory"][number]> = [];
+  const projectNames = new Set(brain.project.map((project) => project.name));
   for (const name of memoryNames) {
     const path = `memory/${name}.md`;
     const file = files.get(path) as LoadedFile;
@@ -405,7 +428,14 @@ export function loadWorkspace(workspace: Files, packsDir: string, releasedDir?: 
     if ("problem" in read) { problems.push({ path: shown(path), message: `a memory entry starts with frontmatter that says its kind (a line ---, then type: <kind>, then a line ---): ${read.problem}` }); continue; }
     const title = read.title ?? name.replaceAll("-", " ");
     if (title.length > 200) problems.push({ path: shown(path), message: "a memory entry's title is at most 200 characters" });
-    else memory.push({ name, title, titles: {}, concept: read.facts, source: file.source, ...blob(file.bytes) });
+    else if (read.facts.type !== EVALUATION_TYPE) memory.push({ name, title, titles: {}, concept: read.facts, source: file.source, ...blob(file.bytes) });
+    else {
+      // A case is a test: what it names must be there for it to be run.
+      const held = readCase(text(file.bytes));
+      const wrong = "problems" in held ? held.problems : caseProblems(held.file, { agents: agentNames, tools, projects: projectNames }, plays);
+      for (const message of wrong) problems.push({ path: shown(path), message });
+      if ("file" in held && wrong.length === 0) memory.push({ name, title, titles: {}, concept: read.facts, evaluation: factsOf(held.file), source: file.source, ...blob(file.bytes) });
+    }
   }
   // A translation of an entry is read by people only: it is not indexed, and agents are not offered it.
   for (const { name, lang, path } of memoryTranslations) {

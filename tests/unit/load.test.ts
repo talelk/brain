@@ -1,6 +1,7 @@
 import { canonicalJsonBytes, fieldSchema, sha256Digest, type JsonValue } from "@brain/contracts";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { packDigest, readPack } from "../../apps/governor/src/workspace/files";
 import { loadWorkspace, referencedSecrets } from "../../apps/governor/src/workspace/load";
 
 const packsDir = fileURLToPath(new URL("../fixtures/packs", import.meta.url));
@@ -218,5 +219,54 @@ describe("a skill", () => {
     expect(problems({ "skills/ship-it/SKILL.md": skill("name: ship-it") })).toEqual([expect.stringContaining("description says what the skill is for")]);
     expect(problems(agent('native = "read"\nskills = ["none-such"]\n'))).toEqual([expect.stringContaining('skill "none-such" does not exist')]);
     expect(problems({ ...agent('skills = ["ship-it"]\n'), "skills/ship-it/SKILL.md": skill("name: ship-it\ndescription: x") })).toEqual([expect.stringContaining("needs native")]);
+  });
+});
+
+describe("the closure of a snapshot", () => {
+  const closure = (files: Record<string, string>, held?: Map<string, Map<string, Uint8Array>>) => loadWorkspace(folder(files), packsDir, undefined, held).manifest!.closure;
+
+  it("names every pack in use with its release and a digest of its files, and changes only with them", () => {
+    const first = closure({ "brain.toml": brain });
+    expect(Object.keys(first).sort()).toEqual(["core", "extra"]);
+    expect(first["core"]).toEqual({ pin: 0, digest: expect.stringMatching(/^sha256:[0-9a-f]{64}$/u) as string });
+    // A workspace's own file is no part of a pack.
+    expect(closure({ "brain.toml": brain, "agents/worker/prompt.md": "Mine." })).toEqual(first);
+    const core = new Map([...readPack(packsDir, "core")!, ["README.md", new TextEncoder().encode("More.")]]);
+    const changed = closure({ "brain.toml": brain }, new Map([["core", core]]));
+    expect(changed["core"]!.digest).not.toBe(first["core"]!.digest);
+    expect(changed["extra"]).toEqual(first["extra"]);
+    expect(closure({ "brain.toml": brain }, new Map([["core", new Map([...core].reverse())]]))).toEqual(changed);
+  });
+
+  it("is the same for a pack read from a release that holds the same files, but for the release it names", () => {
+    expect(packDigest(new Map([["a", new Uint8Array([1])], ["release.digest", new Uint8Array([2])]]))).toBe(packDigest(new Map([["a", new Uint8Array([1])]])));
+  });
+});
+
+describe("an evaluation case", () => {
+  const entry = (toml: string, more = "") => `---\ntype: Evaluation\ntitle: Pay\n---\n\n\`\`\`toml\n${toml}\n\`\`\`\n${more}`;
+  const files = (toml: string, more = "") => ({ "brain.toml": brain, "memory/eval-pay.md": entry(toml, more) });
+  const good = 'description = "Pays."\nkind = "failure"\nagent = "worker"\ngoal = "Pay."\n[[recorded]]\ntool = "echo"\noutput = \'{"ok": null}\'';
+
+  it("is a memory entry that says what it replays, which the snapshot summarises", () => {
+    const loaded = load(files(good));
+    expect(loaded.problems).toEqual([]);
+    expect(loaded.manifest?.memory.find((one) => one.name === "eval-pay")).toMatchObject({ title: "Pay", concept: { type: "Evaluation" }, evaluation: { kind: "failure", agent: "worker", repeat: 1, recorded: 1, description: "Pays." } });
+    expect(load(files('description = "Greets."\nkind = "unusual"\nplay = "hello"\n[inputs]\nname = "Ada"')).problems).toEqual([]);
+    expect(load(files('description = "Plans."\nkind = "success-cheap"\ngoal = "Do it."\nrepeat = 3')).problems).toEqual([]);
+  });
+
+  it.each<[string, string, RegExp]>([
+    ["no toml block", "", /one ```toml block: it has 0/u],
+    ["broken TOML", "```toml\nkind =\n```", /not valid TOML/u],
+    ["an unknown kind", '```toml\ndescription = "x"\nkind = "great"\ngoal = "g"\n```', /kind:/u],
+    ["a Play and an agent", '```toml\ndescription = "x"\nkind = "failure"\nplay = "hello"\nagent = "worker"\n```', /a Play or one agent, not both/u],
+    ["no goal", '```toml\ndescription = "x"\nkind = "failure"\nagent = "worker"\n```', /says the goal to replay/u],
+    ["a Play that is not there", '```toml\ndescription = "x"\nkind = "failure"\nplay = "none"\n```', /play "none" does not exist/u],
+    ["inputs the Play needs left out", '```toml\ndescription = "x"\nkind = "failure"\nplay = "hello"\n```', /"name" is required/u],
+    ["an answer that is not JSON", '```toml\ndescription = "x"\nkind = "failure"\ngoal = "g"\n[[recorded]]\ntool = "echo"\noutput = "{"\n```', /JSON/u],
+    ["a verification by a tool that writes", '```toml\ndescription = "x"\nkind = "failure"\ngoal = "g"\n[[expect.verify]]\ntool = "task.note"\n```', /cannot verify/u],
+  ])("is refused with %s", (_name, body, said) => {
+    expect(problemsOf({ "brain.toml": brain, "memory/eval-pay.md": `---\ntype: Evaluation\n---\n\n${body}\n` }).join("\n")).toMatch(said);
   });
 });

@@ -9,6 +9,7 @@ export * from "./runner-schemas";
 export * from "./files";
 export * from "./outcome";
 export * from "./proof";
+export * from "./evaluation";
 export * from "./plugin";
 export * from "./api";
 export * from "./protocol";

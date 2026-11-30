@@ -43,7 +43,8 @@ function shellOf(run: VerifyRun, projects: ReadonlySet<string>): Shell {
   const engine = offer.agent.engines.map((named) => (cfg.fixtureFor?.includes(named) && cfg.engines.includes("fixture") ? "fixture" : named)).find((id) => cfg.engines.includes(id));
   const launcher = cfg.launcher;
   if (launcher && run.sandboxAvailable && engine !== undefined) {
-    const hosts = offer.projects.filter((project) => projects.has(project.name)).flatMap((project) => project.network.map((host) => host.toLowerCase())).filter((host) => host === "*" || !host.includes("*"));
+    // A replay reaches nothing but the model gateway: not even a project's hosts.
+    const hosts = offer.mocks !== undefined ? [] : offer.projects.filter((project) => projects.has(project.name)).flatMap((project) => project.network.map((host) => host.toLowerCase())).filter((host) => host === "*" || !host.includes("*"));
     const sandbox = new SandboxedEngine(() => launcher.openEngine({
       engine, attemptId: offer.attemptId, requestId: `verify-${offer.attemptId}-${offer.fence}`, cpuMillicores: cfg.sandbox.cpuMillicores, memoryMb: cfg.sandbox.memoryMb, work: "rw", egressHosts: [...new Set(hosts)],
     }), engine, capabilitiesOf(engine));
@@ -53,9 +54,9 @@ function shellOf(run: VerifyRun, projects: ReadonlySet<string>): Shell {
   return { run: (command, project, timeoutMs) => runDirectlyForTests(command, join(run.attemptDir, "work", project ?? ""), timeoutMs, signal), close: () => Promise.resolve() };
 }
 
-/** The files the checked work kept in `/out`, put back where it left them: a command may read them. */
+/** The files the checked work kept in `/out`, put back where it left them: a command may read them. Of a whole goal, those of all its work. */
 async function placeOutputs(run: VerifyRun): Promise<void> {
-  for (const file of run.offer.context.review?.[0]?.files ?? []) {
+  for (const file of (run.offer.context.review ?? []).flatMap((entry) => entry.files)) {
     const name = file.name.split("/").filter((part) => part && part !== "." && part !== "..").join("/");
     if (!name) continue;
     const target = join(run.attemptDir, "out", name);
@@ -91,6 +92,7 @@ export async function runVerification(run: VerifyRun, items: ReadonlyArray<Verif
     for (const item of items) {
       signal.throwIfAborted();
       if (item.kind === "tool") { rows.push(await run.tools.verify(item)); continue; }
+      if (item.kind === "proof") { rows.push(await run.tools.proof(item)); continue; }
       run.emit(`verifying: ${item.name}`);
       const ran = await (shell as Shell).run(item.command, item.project, COMMAND_TIMEOUT_MS);
       signal.throwIfAborted();

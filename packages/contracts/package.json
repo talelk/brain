@@ -15,7 +15,8 @@
     "./validate": "./src/validate.ts",
     "./media": "./src/media.ts",
     "./okf": "./src/okf.ts",
-    "./outcome": "./src/outcome.ts"
+    "./outcome": "./src/outcome.ts",
+    "./evaluation": "./src/evaluation.ts"
   },
   "dependencies": {
     "ajv": "8.20.0",

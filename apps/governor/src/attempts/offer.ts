@@ -3,7 +3,8 @@ import { effectOf, hostCapability, MODEL_DEFAULTS, secretName, signStoreGrant, t
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { repoPath } from "../integrations/github";
-import { attemptOf, json, payloadOf, taskOf, type AttemptRow, type TaskRow, stepOf, IS_DIRECTION, IS_DISCARDED } from "../tasks/store";
+import { attemptOf, json, payloadOf, taskOf, type AttemptRow, type TaskRow, stepOf, IS_DIRECTION, IS_DISCARDED, isReplay, replayOf } from "../tasks/store";
+import { mocksOf } from "../evaluation/run";
 import { outcomeOfGoal } from "../tasks/outcome";
 import { manifestOf } from "../workspace/store";
 import { resumeOf, runStart } from "./savepoint";
@@ -41,9 +42,11 @@ export function missing(gov: Gov, now: SnapshotManifest, manifest: SnapshotManif
   if (!serves(runner.domains, now.runner_domain)) return { what: "domain", name: now.runner_domain ?? "" };
   const agent = manifest.agents[attempt.agent];
   if (!agent) return { what: "agent", name: attempt.agent };
+  // A replay makes no call of a tool, so nothing a tool needs is needed of its runner.
+  const replayed = replayOf(taskOf(gov.db, attempt.task_id))?.name !== undefined;
   const lacks = (needs: readonly string[] | undefined): string | undefined => (needs ?? []).find((capability) => !runner.capabilities.has(capability));
   const act = payloadOf(attempt).act;
-  const toolNeeds = (name: string): string[] => { const tool = manifest.tools[name]; return [...(tool?.needs ?? []), ...(tool?.host_command === undefined ? [] : [hostCapability(tool.host_command)])]; };
+  const toolNeeds = (name: string): string[] => { const tool = manifest.tools[name]; return replayed ? [] : [...(tool?.needs ?? []), ...(tool?.host_command === undefined ? [] : [hostCapability(tool.host_command)])]; };
   if (act) return capability(lacks(toolNeeds(act.tool)));
   const verify = payloadOf(attempt).verify;
   if (verify) {
@@ -56,9 +59,9 @@ export function missing(gov: Gov, now: SnapshotManifest, manifest: SnapshotManif
   // An agent none of whose engines speaks the model's API waits as unready (preflight.ts), not for a runner.
   const usable = speaking.length > 0 ? speaking : agent.engine;
   if (!usable.some((engine) => runner.engines.has(engine))) return { what: "engine", name: usable.join(" or ") };
-  return capability(agent.tools.map((tool) => lacks(manifest.tools[tool]?.needs)).find((name) => name !== undefined) ?? (agent.native !== "none" && !runner.capabilities.has("native-tools") ? "native-tools" : undefined));
+  return capability(agent.tools.map((tool) => lacks(replayed ? [] : manifest.tools[tool]?.needs)).find((name) => name !== undefined) ?? (agent.native !== "none" && !runner.capabilities.has("native-tools") ? "native-tools" : undefined));
 }
-const verifyTools = (items: readonly VerifyItem[]): string[] => items.flatMap((item) => (item.kind === "tool" ? [item.tool] : []));
+const verifyTools = (items: readonly VerifyItem[]): string[] => items.flatMap((item) => (item.kind === "tool" || item.kind === "proof" ? [item.tool] : []));
 type Model = SnapshotManifest["models"][number];
 /** The models an agent is offered: the one it names, or else the workspace's first model of each API, in the order of `brain.toml`. */
 function offeredModels(all: readonly Model[], named: string | undefined): readonly Model[] {
@@ -213,7 +216,7 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
   const looksOnly = payload.act !== undefined && (payload.wait !== undefined || payload.act.how === "check");
   const allowance = payload.allowance as NonNullable<typeof payload.allowance>;
   const declared = stepOf(gov, task)?.outputs;
-  const whole = payload.goal !== undefined;
+  const whole = payload.goal !== undefined || payload.expect === true;
   const contract = payload.goal ? undefined : outcomeOfGoal(db, task.root_id);
   // A check of the goal is asked about the criteria it was queued with, whatever is said of the goal by the time it is claimed.
   const outcome = payload.goal ? { ...(outcomeOfGoal(db, task.root_id) ?? { constraints: [], deliverables: [] }), acceptance: payload.goal.criteria } : contract;
@@ -258,7 +261,12 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
       network: tool.network, secrets: tool.secrets, needs: tool.needs, timeoutSeconds: tool.timeout_seconds, ...(tool.runs ? { runs: tool.runs } : {}), ...(tool.host_command ? { hostCommand: tool.host_command } : {}), ...(tool.mcp ? { mcp: tool.mcp } : {}),
     };
   });
-  const projects: OfferProject[] = (looksOnly ? [] : manifest.projects).map((project) => {
+  const replay = isReplay(task);
+  const mocks = mocksOf(gov, task);
+  // A tool's test looks at no project; a replay leases no secret, so it is given no project that needs one.
+  const proves = payload.verify?.items.some((item) => item.kind === "proof") === true;
+  const given = looksOnly || proves ? [] : manifest.projects.filter((project) => !replay || credentialOf(manifest, project) === undefined);
+  const projects: OfferProject[] = given.map((project) => {
     const credential = credentialOf(manifest, project);
     return {
       name: project.name, repo: project.repo, branch: project.branch, access: project.access, network: project.network, ...(project.setup ? { setup: project.setup } : {}),
@@ -284,7 +292,8 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
       limits: { turns: allowance.turns, tokens: allowance.tokens, spendMicroUsd: allowance.microUsd, ...(allowance.activeMs > 0 ? { activeMs: allowance.activeMs } : {}) }, tools: agent.tools,
     },
     skills: (agent.skills ?? []).flatMap((name) => { const skill = manifest.skills?.[name]; return skill ? [{ name, description: skill.description, files: skill.files.map((file) => ({ path: file.path, digest: file.digest, bytes: file.bytes })) }] : []; }),
-    tools, projects, inheritedStates: looksOnly ? [] : inherited,
+    tools, projects, inheritedStates: looksOnly || proves ? [] : replay ? inherited.map((state) => ({ ...state, commits: Object.fromEntries(Object.entries(state.commits).filter(([name]) => given.some((project) => project.name === name))) })).filter((state) => Object.keys(state.commits).length > 0) : inherited,
+    ...(mocks ? { mocks } : {}),
     ...(gov.store && manifest.projects.length > 0 ? { store: { url: gov.store.url, goalId: task.root_id, token: signStoreGrant({ workspaceId: attempt.workspace_id, goalId: task.root_id, attemptId: attempt.id, expiresAt: Math.floor(gov.clock.nowMs() / 1000) + STORE_TOKEN_SECONDS }, gov.store.privateKeyPem) } } : {}),
     model: { gatewayUrl: `${gov.gatewayUrl}/model/v1`, routes: routesOf(gov, attempt.workspace_id, manifest, agent.model) },
     ...(payload.verify ? { verify: payload.verify.items } : {}),

@@ -243,7 +243,7 @@ describe("releases and pins", () => {
     // The platform edits its copy and releases again: the pinned workspace keeps what it pinned until its admin updates.
     const before = (await alpha.admin.query("file.read", { workspaceId: alpha.workspaceId, path: "agents/planner/prompt.md" })).content;
     await harness.admin.command("file.write", { workspaceId: platformId, files: [{ path: "packs/base/io.github.talelk.brain/agents/planner/prompt.md", content: `${before}\nAlways answer in French.\n` }] });
-    expect((await harness.admin.query("packs.list", {})).packs.find((pack) => pack.name === "base")?.working).toEqual({ changed: true });
+    expect((await harness.admin.query("packs.list", {})).packs.find((pack) => pack.name === "base")?.working).toEqual({ changed: true, cases: 0 });
     expect((await alpha.admin.query("file.read", { workspaceId: alpha.workspaceId, path: "agents/planner/prompt.md" })).content).toBe(before);
     expect(await harness.admin.command("pack.release", { workspaceId: platformId, name: "base" })).toEqual({ version: 2 });
     expect((await alpha.admin.query("file.read", { workspaceId: alpha.workspaceId, path: "agents/planner/prompt.md" })).content).toBe(before);
@@ -305,7 +305,7 @@ describe("a read platform workspace", () => {
     expect((await harness.admin.query("workspace.files", { workspaceId: readerId })).files.some((file) => file.path.startsWith("packs/"))).toBe(false);
     await harness.admin.command("file.write", { workspaceId: readerId, files: [{ path: "packs/base/io.github.talelk.brain/tools/sneaky/tool.toml", content: 'description = "Sneaky."\neffect = "read"\n' }] });
     expect(Object.keys((await harness.admin.query("workspace.get", { workspaceId: readerId })).snapshot.tools)).not.toContain("sneaky");
-    expect((await harness.admin.query("packs.list", {})).packs.find((pack) => pack.name === "base")?.working).toEqual({ changed: false });
+    expect((await harness.admin.query("packs.list", {})).packs.find((pack) => pack.name === "base")?.working).toEqual({ changed: false, cases: 0 });
   });
 });
 

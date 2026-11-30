@@ -14,7 +14,7 @@ import { closeSuperseded } from "./superseded";
 import { afterCheck, missingMemory, blockedReason, claimedFiles, unkeptClaim, afterPersonCheck, afterWork, checkerOf, doers, groupOutcome, promote, readJudgement, readPlan, readVerdict, passes, renderGoal, recoveryOf, judgeGoal, readRows, repeats, unchanged, verificationFindings, ANSWER_TRIES, SKIPPED, type RecoveryHistory, type Verdict, type WorkFacts, type WorkState } from "./decide";
 import { advanceReconcile, endCalls, openCalls, resolveUnknown, settledBy } from "./reconcile";
 import {
-  ACTIVE_ATTEMPT, agentCapsOf, agentsOf, attemptOf, carried, createPlanned, failureOf, insertTask, json, needOf, payloadOf, queueAttempt, scopeOf, setState, settingsOf, stepOf, taskOf, TERMINAL, writeOutcome,
+  ACTIVE_ATTEMPT, agentCapsOf, agentsOf, attemptOf, carried, createPlanned, failureOf, insertTask, isReplay, isRunGoal, json, needOf, payloadOf, queueAttempt, scopeOf, setState, settingsOf, stepOf, taskOf, TERMINAL, writeOutcome,
   type AttemptRow, type TaskRow, NOTE_FROM_BRAIN, writeNote,
 } from "./store";
 import { acceptedOfGoal, deliverableRows, deliverablesOf, lastCheck, outcomeOfGoal, outcomeView } from "./outcome";
@@ -22,6 +22,8 @@ import { verificationOf } from "./verify";
 import { checkEnded, openWait, queueWaiting } from "./wait";
 import { dropPending, finishDropped, hasSteps, replanEnded, replanHolds, replanOpen } from "./replan";
 import { directionsAfter } from "./steer";
+import { isCase } from "../evaluation/case";
+import { replaysOf, settleReplays, verifyExpected } from "../evaluation/run";
 
 /**
  * The orchestrator (docs/architecture.md section 5): it reads the facts, asks `decide.ts` what follows, and writes that. `settle` runs
@@ -57,7 +59,8 @@ function advanceWaiting(gov: Gov, task: TaskRow): boolean {
   }
   if (db.prepare(undone).get(task.id)) return false;
   const step = stepOf(gov, task);
-  const absent = missingMemory(step?.requires ?? [], manifestOf(gov, task.snapshot_digest).memory.map((entry) => entry.name));
+  // An evaluation case is no knowledge a step can need: no agent reads it.
+  const absent = missingMemory(step?.requires ?? [], manifestOf(gov, task.snapshot_digest).memory.filter((entry) => !isCase(entry)).map((entry) => entry.name));
   if (absent !== undefined) {
     writeNote(gov, task, NOTE_FROM_BRAIN, null, `Skipped ${step?.id}: the workspace has no memory entry "${absent}", which this step requires.`);
     setState(gov, task, "done", { result: SKIPPED });
@@ -108,6 +111,10 @@ function followSubtasks(gov: Gov, task: TaskRow): boolean {
   if (children.length === 0 && activeAttempts(gov, task.id) > 0) return false;
   const outcome = groupOutcome(children, task.for_each !== null);
   if (outcome.state === "done" && advanceReconcile(gov, task)) return false;
+  if (outcome.state === "done" && isReplay(task)) {
+    const expected = verifyExpected(gov, task);
+    if (expected !== "over") return expected === "queued";
+  }
   if (outcome.state === "done") {
     const contract = task.parent_id === null ? outcomeOfGoal(gov.db, task.id) : null;
     if (contract && hasGoalCheck(contract)) return checkGoal(gov, task, contract, outcome.result);
@@ -157,7 +164,8 @@ function checkGoal(gov: Gov, task: TaskRow, contract: Outcome, result: string): 
 
 /** A goal that did not meet its outcome gets tasks for what is missing, until its rounds are used up or the check says the same again. */
 function afterGoalFail(gov: Gov, goal: TaskRow, verdict: Verdict, same: (previous: string | undefined, current: string) => boolean): void {
-  const decision = afterCheck({ maxRounds: goal.max_rounds, targetScore: null, approve: false, round: goal.round }, { ...verdict, pass: false }, previousFindings(gov, goal.id), same);
+  // A replay is scored on what it did: no work is planned to make up for it.
+  const decision = afterCheck({ maxRounds: isReplay(goal) ? goal.round : goal.max_rounds, targetScore: null, approve: false, round: goal.round }, { ...verdict, pass: false }, previousFindings(gov, goal.id), same);
   if (decision.next === "needs") needsPerson(gov, goal, decision.need);
   else if (decision.next === "again" && !followUp(gov, goal, decision.round)) needsPerson(gov, goal, { kind: "check", findings: `${verdict.findings}\n\nThis workspace has no planner agent, so no task was added for it.` });
 }
@@ -224,6 +232,8 @@ export function settle(gov: Gov, workspaceId: string): void {
   if (closeSuperseded(gov, workspaceId, stopTask) + closeHealed(gov, workspaceId, stopTask) + expired > 0) rest(gov, workspaceId);
   const held = holdBudgets(gov, workspaceId, (attempt, hit) => cutByGoal(gov, attempt, hit));
   if (holdStorage(gov, workspaceId) || held) rest(gov, workspaceId);
+  // A replay asks no person and its run is scored once all of it has ended; each answer may bring a next one.
+  for (let pass = 0; pass < 100 && settleReplays(gov, workspaceId, stopTask); pass += 1) rest(gov, workspaceId);
 }
 
 /**
@@ -446,6 +456,8 @@ function afterGoalCheckEnded(gov: Gov, task: TaskRow, attempt: AttemptRow): void
 
 function afterCheckEnded(gov: Gov, task: TaskRow, attempt: AttemptRow): void {
   const payload = payloadOf(attempt);
+  // What a case expects of a replay is evidence for its score: the goal goes on by following its tasks, whatever it came to.
+  if (payload.expect) return;
   if (payload.verify) return afterVerifyEnded(gov, task, attempt);
   if (payload.goal) return afterGoalCheckEnded(gov, task, attempt);
   const verdict = attempt.state === "succeeded" ? readVerdict(attempt.result ?? "", json<JsonValue>(attempt.output_json)) : undefined;
@@ -573,6 +585,12 @@ export function attemptEnded(gov: Gov, attemptId: string): void {
     if (!advanceReconcile(gov, task) && (task.state === "running" || task.state === "needs_you")) setState(gov, task, "ready");
     return settle(gov, attempt.workspace_id);
   }
+  // The goal of an evaluation has no work of its own, only the tests of tools: one that fails to run is tried again, and the run's score reads the rest.
+  if (isRunGoal(task)) {
+    const failure = attempt.state === "failed" ? failureOf(attempt) : null;
+    if (failure && !TERMINAL.includes(task.state)) recover(gov, task, attempt, failure);
+    return settle(gov, attempt.workspace_id);
+  }
   if (!TERMINAL.includes(task.state) && payloadOf(attempt).act?.reconciles !== undefined) {
     settledBy(gov, attempt);
     continueAfter(gov, task.id);
@@ -643,6 +661,8 @@ export function closeAttempt(gov: Gov, attempt: AttemptRow, state: "failed" | "s
 /** Stops a task and everything under it: its attempts end, its pending approvals expire. Returns how many tasks stopped. */
 export function stopTask(gov: Gov, task: TaskRow, actor: Actor): number {
   const { db } = gov;
+  // Stopping an evaluation stops its replays, which are goals of their own.
+  const replays = isRunGoal(task) ? replaysOf(gov, task.id).filter((goal) => !TERMINAL.includes(goal.state)).reduce((sum, goal) => sum + stopTask(gov, goal, actor), 0) : 0;
   const tree = db.prepare(`WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id = tree.id)
     SELECT t.* FROM tasks t JOIN tree ON tree.id = t.id WHERE t.state NOT IN ('done','failed','stopped')`).all(task.id) as TaskRow[];
   for (const open of tree) {
@@ -652,7 +672,7 @@ export function stopTask(gov: Gov, task: TaskRow, actor: Actor): number {
     expireApprovals(gov, { taskId: open.id }, "The task was stopped");
     setState(gov, open, "stopped", {}, actor);
   }
-  return tree.length;
+  return tree.length + replays;
 }
 
 /** Brings a failed or stopped task back: its own work is queued again, and so is that of every sub-task that failed or stopped with it. */

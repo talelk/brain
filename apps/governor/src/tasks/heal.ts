@@ -4,7 +4,7 @@ import { append, SYSTEM } from "../events";
 import { currentText } from "../tools/fix";
 import { outcomeSaid } from "../tools/schema";
 import { activeManifest, getWorkspace } from "../workspace/store";
-import { insertTask, taskOf, utcDay, type TaskRow, NOTE_FROM_BRAIN, writeNote } from "./store";
+import { insertTask, isReplay, taskOf, utcDay, type TaskRow, NOTE_FROM_BRAIN, writeNote } from "./store";
 
 /**
  * Healing (docs/model.md, "When a task fails"): a task that failed all its attempts gets one goal, run by `workspace-healer`, that finds why and proposes a fix.
@@ -78,7 +78,8 @@ function evidenceOf(gov: Gov, failed: TaskRow, manifest: SnapshotManifest): stri
  */
 export function healFailed(gov: Gov, failed: TaskRow): void {
   const { db } = gov;
-  if (healedBy(taskOf(db, failed.root_id)) !== undefined || db.prepare("SELECT 1 FROM tasks INDEXED BY tasks_created_by WHERE created_by=? AND parent_id IS NULL").get(`${HEAL}${failed.id}`)) return;
+  // A replay that fails is the answer an evaluation asked for: nothing is looked into.
+  if (isReplay(failed) || healedBy(taskOf(db, failed.root_id)) !== undefined || db.prepare("SELECT 1 FROM tasks INDEXED BY tasks_created_by WHERE created_by=? AND parent_id IS NULL").get(`${HEAL}${failed.id}`)) return;
   const workspace = getWorkspace(db, failed.workspace_id);
   const active = activeManifest(gov, workspace.id);
   if (active.healing.mode === "off" || !active.agents[HEALER]) return;

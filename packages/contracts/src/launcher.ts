@@ -21,6 +21,8 @@ export interface ToolRun {
   readonly secretEnv: Readonly<Record<string, string>>;
   /** The logical operation of a call with an effect, given to the script as `BRAIN_OPERATION_ID`; not a secret. */
   readonly operationId?: string;
+  /** Runs the tool's `test.sh` instead of its `run.sh`: such a run has no host and no secret. */
+  readonly proof?: boolean;
 }
 /** The form of an operation id. */
 export const OPERATION_ID = /^op_[0-9a-f]{32}$/u;
@@ -43,7 +45,7 @@ export interface EngineSandboxRequest {
 }
 
 /** The fields each request may have: the launcher refuses any other. */
-export const TOOL_RUN_FIELDS = ["attemptId", "tool", "requestId", "egressHosts", "input", "timeoutMs", "secretEnv", "operationId"] as const satisfies readonly (keyof ToolRun)[];
+export const TOOL_RUN_FIELDS = ["attemptId", "tool", "requestId", "egressHosts", "input", "timeoutMs", "secretEnv", "operationId", "proof"] as const satisfies readonly (keyof ToolRun)[];
 export const ENGINE_SANDBOX_FIELDS = ["engine", "attemptId", "requestId", "cpuMillicores", "memoryMb", "egressHosts", "work"] as const satisfies readonly (keyof EngineSandboxRequest)[];
 
 /** An attempt id names a folder on the runner host, so it is checked before it becomes part of a path. */

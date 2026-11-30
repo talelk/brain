@@ -40,6 +40,8 @@ export interface AttemptPayload {
   readonly verification?: readonly VerificationRow[];
   /** A check of a whole goal: the criteria it is asked about. */
   readonly goal?: { readonly criteria: readonly Criterion[] };
+  /** A check that runs what an evaluation case expects of a replay: evidence for its score, which decides nothing of the goal. */
+  readonly expect?: true;
   /** A plan that adds the tasks a check of the goal found missing. */
   readonly followUp?: boolean;
   /** The projects this attempt changed, compared with what each of its runs started from. */
@@ -131,6 +133,23 @@ export const payloadOf = (attempt: AttemptRow): AttemptPayload => JSON.parse(att
 export const failureOf = (attempt: AttemptRow): AttemptFailure | null => json<AttemptFailure>(attempt.failure_json);
 export const needOf = (task: TaskRow): TaskNeed | null => json<TaskNeed>(task.needs_json);
 
+/**
+ * An evaluation (docs/model.md, "Evaluation cases"): `eval:<run>` marks the goal that holds a run's report, `eval:<run>:<case>` every task of a
+ * goal that replays a case of it. Nothing of them is real: no effect, no person asked, nothing learned from or told.
+ */
+const EVALUATION = "eval:";
+export const isReplay = (task: Pick<TaskRow, "created_by">): boolean => task.created_by.startsWith(EVALUATION);
+/** The run a task of an evaluation belongs to, and the case it replays (none for the goal of the run itself). */
+export function replayOf(task: Pick<TaskRow, "created_by">): { readonly run: string; readonly name?: string } | undefined {
+  if (!isReplay(task)) return undefined;
+  const [, run = "", name] = task.created_by.split(":");
+  return { run, ...(name === undefined ? {} : { name }) };
+}
+/** Whether a task is the goal that holds the report of a run. */
+export const isRunGoal = (task: Pick<TaskRow, "id" | "created_by">): boolean => task.created_by === `${EVALUATION}${task.id}`;
+/** Whether a task is of real work, as a condition on its `created_by` column. */
+export const REAL_WORK = (column: string): string => `${column} NOT GLOB '${EVALUATION}*'`;
+
 /** Brain writes on a goal's shared board under this name, in any casing; every other note with no attempt is a person's direction. */
 export const NOTE_FROM_BRAIN = "Brain";
 /** A person's name as the author of a note: never Brain's own, however it is written. */
@@ -188,11 +207,13 @@ export interface NewTask {
   readonly workspaceId: string; readonly parent: TaskRow | null; readonly snapshotDigest: Digest; readonly title: string; readonly goal: string; readonly agent: string | null;
   readonly state: TaskState; readonly createdBy: string; readonly position?: number; readonly play?: string; readonly inputs?: Readonly<Record<string, JsonValue>>;
   readonly step?: StepSpec; readonly item?: { readonly index: number; readonly value: JsonValue }; readonly after?: readonly string[];
+  /** Given when the task is to be named by its own id before it is made. */
+  readonly id?: string;
 }
 /** Inserts a task. A task made from a step carries the step's settings; the copies of a `for_each` step carry them instead of their group. */
 export function insertTask(gov: Gov, actor: Actor, input: NewTask): TaskRow {
   const { db } = gov;
-  const id = newId("t");
+  const id = input.id ?? newId("t");
   const now = gov.clock.nowMs();
   const { step, parent } = input;
   const forEach = input.item === undefined ? step?.for_each : undefined;
@@ -229,7 +250,7 @@ export function setState(gov: Gov, task: TaskRow, state: TaskState, change: { re
   if (state !== task.state || (need !== null && JSON.stringify(need) !== task.needs_json)) {
     append(gov.db, {
       type: `task.${state}`, workspaceId: task.workspace_id, subject: `task:${task.id}`,
-      payload: { from: task.state, title: task.title, root: task.parent_id === null, ...(need ? { need: need as unknown as JsonValue } : {}), ...(change.round !== undefined ? { round: change.round } : {}) },
+      payload: { from: task.state, title: task.title, root: task.parent_id === null, ...(need ? { need: need as unknown as JsonValue } : {}), ...(change.round !== undefined ? { round: change.round } : {}), ...(isReplay(task) ? { evaluation: true } : {}) },
       actor: actor ?? { kind: "system", id: "governor" },
     });
   }

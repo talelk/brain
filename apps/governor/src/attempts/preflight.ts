@@ -1,7 +1,7 @@
 import type { Wait } from "@brain/contracts";
 import { MODEL_DEFAULTS, secretName, speaks } from "@brain/contracts";
 import type { Gov } from "../dispatch";
-import { payloadOf, type AttemptRow } from "../tasks/store";
+import { isReplay, payloadOf, taskOf, type AttemptRow } from "../tasks/store";
 import { hasSecret } from "../trust/secrets";
 import { modelsOf } from "../workspace/platform";
 import { manifestOf } from "../workspace/store";
@@ -21,6 +21,8 @@ export function unready(gov: Gov, attempt: AttemptRow, snapshot: Parameters<type
   const agent = manifest.agents[attempt.agent];
   if (!agent) return null;
   const credential = (): Extract<Wait, { kind: "unready" }> | null => {
+    // A replay is given no project that needs a credential, and a tool's test needs none.
+    if (isReplay(taskOf(gov.db, attempt.task_id))) return null;
     for (const project of manifest.projects) {
       const named = credentialOf(manifest, project);
       if (named && !hasSecret(gov, attempt.workspace_id, secretName(named))) return problem("credential", secretName(named));

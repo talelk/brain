@@ -4,7 +4,7 @@ import { execa } from "execa";
 import { attemptFolder, egressHosts, hardening, isDirectory, network, refuse, type Reply, type SandboxOptions, slug, whenCreated } from "./sandbox-common";
 
 /**
- * The tool sandbox: one container for one run of a tool's `run.sh`. It sees the tool's files read-only at `/tools`, the attempt's working
+ * The tool sandbox: one container for one run of a tool's `run.sh`, or of its `test.sh` when the run is a proof (no host, no secret). It sees the tool's files read-only at `/tools`, the attempt's working
  * copy read-only at `/work` (its working directory), the attempt's `/out` read-write (a tool that builds a deliverable saves it there), and a small `/tmp`. Its network is the tool's own `network` hosts on the egress
  * proxy, or none. A call with an effect is given its operation id as `BRAIN_OPERATION_ID`. The tool's leased secrets are environment variables of this one run: named on the docker command line, valued in the
  * docker client's own environment, so they are never on an argv another process can read. The input is the script's standard input.
@@ -27,6 +27,8 @@ interface ToolSandboxShape {
   readonly network: readonly string[];
   readonly secretNames: readonly string[];
   readonly operationId?: string;
+  /** The tool's own `test.sh` is run, not its `run.sh`. */
+  readonly proof?: boolean;
 }
 
 /** The `docker run` argv of a tool run: nothing in it comes from the caller except the values named in the shape. */
@@ -36,7 +38,7 @@ function toolSandboxArgs(shape: ToolSandboxShape): string[] {
     "-v", `${shape.toolDirectory}:/tools:ro`, "-v", `${shape.workDirectory}:/work:ro`, ...(shape.outDirectory ? ["-v", `${shape.outDirectory}:/out:rw`] : []), "-w", "/work",
     "-e", "HOME=/tmp", "-e", "TMPDIR=/tmp", "-e", "LANG=C.UTF-8", ...(shape.operationId ? ["-e", `BRAIN_OPERATION_ID=${shape.operationId}`] : []), ...shape.secretNames.flatMap((name) => ["-e", name]),
     "--label", `${TOOL_LABEL}=${shape.requestId}`,
-    TOOL_IMAGE, "/bin/bash", "/tools/run.sh"];
+    TOOL_IMAGE, "/bin/bash", shape.proof ? "/tools/test.sh" : "/tools/run.sh"];
 }
 
 export async function runTool(options: SandboxOptions, body: Record<string, unknown>, signal?: AbortSignal): Promise<Reply> {
@@ -57,6 +59,10 @@ export async function runTool(options: SandboxOptions, body: Record<string, unkn
     if (!/^[A-Z][A-Z0-9_]{0,63}$/u.test(name) || /^(?:PATH|HOME|LD_|DYLD_|DOCKER_|GIT_|SSL_|BRAIN_OPERATION_ID$)/u.test(name) || typeof value !== "string" || value.length === 0 || Buffer.byteLength(value, "utf8") > 8192) return refuse(422, `secretEnv ${name} is invalid`);
     secrets[name] = value;
   }
+  const proof = body["proof"];
+  if (proof !== undefined && typeof proof !== "boolean") return refuse(422, "proof invalid");
+  // A tool proves itself offline: a test run is given no host and no secret, whatever the tool declares.
+  if (proof === true && ((Array.isArray(body["egressHosts"]) && body["egressHosts"].length > 0) || Object.keys(secrets).length > 0 || operationId !== undefined)) return refuse(422, "a proof run has no hosts, no secrets and no operation");
   const hosts = egressHosts(body["egressHosts"], options.egressGrantsDir);
   if (!hosts.ok) return hosts.reply;
   const folder = attemptFolder(options.attemptsRoot, String(body["attemptId"] ?? ""));
@@ -71,7 +77,7 @@ export async function runTool(options: SandboxOptions, body: Record<string, unkn
   const name = `brain-tool-${slug(requestId)}-${Date.now().toString(36)}`;
   const net = await network(hosts.hosts, options.egressGrantsDir);
   try {
-    const args = toolSandboxArgs({ name, requestId, toolDirectory, workDirectory, ...(isDirectory(outDirectory) ? { outDirectory } : {}), user: options.user, network: net.args, secretNames: Object.keys(secrets), ...(typeof operationId === "string" ? { operationId } : {}) });
+    const args = toolSandboxArgs({ name, requestId, toolDirectory, workDirectory, ...(isDirectory(outDirectory) ? { outDirectory } : {}), user: options.user, network: net.args, secretNames: Object.keys(secrets), ...(typeof operationId === "string" ? { operationId } : {}), ...(proof === true ? { proof } : {}) });
     const run = execa("docker", args, {
       input, timeout: timeoutMs, maxBuffer: 1024 * 1024, extendEnv: false, reject: false, ...(signal ? { cancelSignal: signal } : {}),
       env: { ...secrets, PATH: process.env["PATH"] ?? "/usr/local/bin:/usr/bin:/bin", HOME: process.env["HOME"] ?? "/tmp", ...(process.env["DOCKER_HOST"] ? { DOCKER_HOST: process.env["DOCKER_HOST"] } : {}) },

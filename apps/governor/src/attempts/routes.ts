@@ -1,6 +1,6 @@
 import { modelsOf } from "../workspace/platform";
 import {
-  ATTEMPT_COMPLETED_EVENT, BrainError, hmacSha256Hex, isDigest, MAX_ATTEMPTS, receiptShapeProblem, receiptSignatureOk, resultDigest, RUNNER_REQUESTS, RUNNER_ROUTES, secretName,
+  ATTEMPT_COMPLETED_EVENT, BrainError, hmacSha256Hex, isDigest, MAX_ATTEMPTS, receiptShapeProblem, receiptSignatureOk, REPLAY_LIVE_TOOLS, resultDigest, RUNNER_REQUESTS, RUNNER_ROUTES, secretName,
   type AckResponse, type ApprovalPollResponse, type ArtifactUploadResponse, type AttemptFailure, type ClaimResponse, type CompleteResponse, type EventsResponse, type JsonValue, type LeaseResponse, type ModelTokenResponse,
   type ReportedOutcome, type RunReceipt, type SavePoint, type SecretResponse, type ToolCallResponse, sha256Digest,
 } from "@brain/contracts";
@@ -17,7 +17,8 @@ import { withLimit } from "./limits";
 import { attemptEnded, closeAttempt, settle } from "../tasks/orchestrator";
 import { refuseUpload } from "../tasks/storage";
 import { directionsAfter } from "../tasks/steer";
-import { attemptOf, payloadOf, queueAttempt, setState, taskOf, type AttemptRow } from "../tasks/store";
+import { attemptOf, isReplay, payloadOf, queueAttempt, setState, taskOf, type AttemptRow } from "../tasks/store";
+import { isCase } from "../evaluation/case";
 import { runBrainTool } from "../tools/brain";
 import { authorizeCall, callRowId, expireApprovals, finishCall, openCall } from "../trust/approvals";
 import { linkArtifact, putArtifact, readArtifact } from "../trust/artifacts";
@@ -196,7 +197,7 @@ function mayFetch(gov: Gov, runnerId: string, digest: string): boolean {
     if (digest === snapshot || payloadOf(attempt).offered?.includes(digest) || Object.values(manifest.agents).some((agent) => agent.prompt.digest === digest)
       || Object.values(manifest.tools).some((tool) => tool.files.some((file) => file.digest === digest))
       || Object.values(manifest.skills ?? {}).some((skill) => skill.files.some((file) => file.digest === digest))
-      || manifest.memory.some((entry) => entry.digest === digest) || manifest.documents.some((document) => document.digest === digest)) return true;
+      || manifest.memory.some((entry) => entry.digest === digest && !isCase(entry)) || manifest.documents.some((document) => document.digest === digest)) return true;
   }
   return false;
 }
@@ -288,6 +289,7 @@ export function registerAttempts(governor: Governor): void {
     if (!tool || tool.runs === "brain") throw new BrainError("FORBIDDEN", `The agent ${attempt.agent} has no tool ${input.tool} that a runner runs`);
     const problem = schemaProblem(tool.input_schema, input.input);
     if (problem) throw new BrainError("INVALID_INPUT", `The input of ${input.tool} is not valid: ${problem}`);
+    if (isReplay(taskOf(db, attempt.task_id))) throw new BrainError("FORBIDDEN", "This is a replay: its calls are answered from the recordings and none is made");
     const decision = tx(db, () => authorizeCall(gov, attempt, { callId: input.callId, tool: input.tool, effect: tool.effect, input: input.input }));
     const runs = !decision.answered && (decision.state === "approved" || decision.state === "pending") && tool.effect !== "read";
     return c.json({ callId: input.callId, state: decision.state, ...(decision.approvalId ? { approvalId: decision.approvalId } : {}), ...(decision.reason ? { reason: decision.reason } : {}), ...(decision.answered ? { answered: decision.answered } : {}), ...(runs ? { operationId: operationIdOf(db, decision.rowId) } : {}) } satisfies ToolCallResponse);
@@ -312,6 +314,7 @@ export function registerAttempts(governor: Governor): void {
     const attempt = heldAttempt(gov, c, input.fence);
     noteCommits(gov, attempt, input.baseCommits);
     noteStates(gov, attempt, input.stateCommits);
+    if (isReplay(taskOf(db, attempt.task_id)) && !REPLAY_LIVE_TOOLS.includes(input.tool)) throw new BrainError("FORBIDDEN", `This is a replay: ${input.tool} is answered from the recordings and never carried out`);
     const { baseCommits, stateCommits, ...request } = input;
     return c.json(await runBrainTool(gov, attempt, { ...request, ...(baseCommits ? { baseCommits } : {}), ...(stateCommits ? { stateCommits } : {}) }));
   });
@@ -330,6 +333,7 @@ export function registerAttempts(governor: Governor): void {
         return "project" in input.use && project.name === input.use.project && credential !== undefined && secretName(credential) === input.name;
       });
     if (!allowed) throw new BrainError("FORBIDDEN", `This attempt may not read the secret ${input.name}`);
+    if (isReplay(taskOf(db, attempt.task_id))) throw new BrainError("FORBIDDEN", "A replay leases no secret");
     const value = readSecret(gov, attempt.workspace_id, input.name);
     if (value === undefined) throw new BrainError("NOT_FOUND", `The secret ${input.name} is not set`);
     tx(db, () => append(db, { type: "secret.leased", workspaceId: attempt.workspace_id, subject: `secret:${input.name}`, payload: { name: input.name, use: input.use, taskId: attempt.task_id }, actor: { kind: "agent", id: attempt.agent, attemptId: attempt.id } }));

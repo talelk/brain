@@ -255,7 +255,8 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
       hidden.push(model.token);
       if (sandboxed) {
         const launcher = cfg.launcher!;
-        const wanted = [hostOf(offer.model.gatewayUrl), ...offer.projects.flatMap((project) => project.network.map((host) => host.toLowerCase()))].filter((host): host is string => host !== undefined);
+        // A replay's sandbox reaches the model gateway and nothing else, whatever its projects name.
+        const wanted = [hostOf(offer.model.gatewayUrl), ...(offer.mocks !== undefined ? [] : offer.projects.flatMap((project) => project.network.map((host) => host.toLowerCase())))].filter((host): host is string => host !== undefined);
         // The egress proxy grants exact names; a pattern cannot be granted and is left out, in the open.
         const patterns = wanted.filter((host) => host !== "*" && host.includes("*"));
         if (patterns.length > 0) emit({ kind: "status", phase: "setup", detail: `the egress proxy grants exact host names only, so these are not reachable: ${patterns.join(", ")}` });
@@ -297,7 +298,8 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
         if (!project.setup || offer.agent.native !== "all") continue;
         emit({ kind: "status", phase: "setup", detail: `running the setup command of ${project.name}` });
         // Said before it fails: a setup that downloads has nowhere to download from.
-        if (offer.projects.every((other) => other.network.length === 0)) emit({ kind: "status", phase: "setup", detail: `no project of this workspace names a network host, so the setup command of ${project.name} reaches none: name the hosts it needs under the project's network` });
+        if (offer.mocks !== undefined) emit({ kind: "status", phase: "setup", detail: `this is a replay: the setup command of ${project.name} reaches no host` });
+        else if (offer.projects.every((other) => other.network.length === 0)) emit({ kind: "status", phase: "setup", detail: `no project of this workspace names a network host, so the setup command of ${project.name} reaches none: name the hosts it needs under the project's network` });
         const ran = engine instanceof SandboxedEngine ? await engine.exec(project.setup, `${SANDBOX_PATHS.work}/${project.name}`, SETUP_TIMEOUT_MS, setting)
           : cfg.unsandboxedForTests === true ? await runDirectlyForTests(project.setup, join(attemptDir, "work", project.name), SETUP_TIMEOUT_MS, setting) : undefined;
         setting.throwIfAborted();

@@ -476,7 +476,8 @@ or the old `generated`, Brain sets `generated` to whoever made the change, so no
 text nobody checked.
 `memory.search` gives an entry's type and trust, its `status` when it is not `stable`, and says it
 is `stale` from its `stale_after` on. These are what the file says: guidance for the agent, never a
-permission or an approval.
+permission or an approval. An entry of `type: Evaluation` is a test, not knowledge: no agent reads
+it (see Evaluation cases).
 
 ### Translations
 
@@ -774,6 +775,86 @@ the proof first, in plain words (what happened, why trust it, what is open), wit
 download and a print view. The proof and the files it lists are kept longer than the rest (see How
 long Brain keeps what is large). Whatever the document leaves out of its long lists is kept as
 long as what it names.
+
+## Evaluation cases
+
+A past task is the best test of the next one. An **evaluation case** is a memory entry of
+`type: Evaluation` (`memory/eval-<what>.md`, in a workspace or a pack): its frontmatter, and one
+fenced `toml` block that says what to replay and what must hold of it.
+
+````markdown
+---
+type: Evaluation
+title: Fix a rounding bug in the invoice total
+verified:
+  - { by: "human:amira@example.com", at: "2027-02-01T10:00:00.000Z" }
+---
+
+```toml
+description = "A done fix that cost little."
+kind = "success-cheap"        # success-cheap, success-costly, failure, rejected, security, unusual
+agent = "developer"           # or play = "fix-issue" with [inputs]; neither: the planner plans `goal`
+goal = "Make the invoice total round half up."
+repeat = 1                    # 1 to 5: a model does not answer the same way twice
+
+[expect]                      # what must hold of a replay
+acceptance = ["The total rounds half up"]
+max_tokens = 120000           # 0: no limit
+max_usd = 0.4
+[[expect.verify]]             # as a step's verify: a file, a command or a read tool
+command = "npm test"
+project = "billing"
+
+[[recorded]]                  # the answers the calls got, as JSON text
+tool = "github.issue-read"
+input = '{"repo":"acme/billing","number":12}'
+output = '{"title":"Rounding"}'
+outcome = "succeeded"
+
+[source]
+task = "t_a1b2c3"
+snapshot = "sha256:…"
+```
+````
+
+The loader checks it (the Play, its inputs, the agent and what `verify` names must exist). **No
+agent is ever shown a case**: `memory.search`, the copy of the workspace an agent reads, a step's
+`requires` and `platform.file` leave it out, no agent proposes one, and a `workspace.fix` never
+changes or removes one (a platform agent may propose a new one, which an admin approves). What
+a case expects is what judges a change, so only a person changes it.
+
+**Drawing one.** Reading `work/<task>/evaluation.md` for a task that ended gives a draft written
+from the record: what to replay, the answers its calls got (a question with the answer a person
+gave, a wait as over), the outcome, a person's findings that sent it back as criteria, and limits
+half as much again as a success used. The workspace's secrets are taken out, and so are e-mail
+addresses, private keys, passwords and key-like strings. Nothing is stored: an admin reviews the
+draft ("Keep as evaluation case"), takes out anything private that is left and saves it, which
+records them as having `verified` it. For the capitalizer, `platform.repeats` names the cheapest,
+costliest, failed, rejected and approval tasks of each kind of repeated work, by the record
+alone.
+
+**Running them.** An admin runs cases of a workspace (`task.create` with `evaluate`), on the
+workspace as it is or on a **candidate**: changes of files that nothing writes. The run is a goal
+of its own that holds the report; each repeat of a case is a goal of the run, planned and checked
+as any goal, with these differences:
+
+- **Nothing is real.** Every tool call is answered from the recordings: the answer recorded for the
+  same tool and input, else that tool's next unused one, else it fails saying there is none. Only
+  `memory.search`, `task.note`, `task.create` and the read-only `platform.*` tools run, as they
+  touch nothing beyond the replay's own record. The Governor itself refuses a replay a secret, an
+  approval or any other Brain tool. A sandbox reaches the model gateway and no other host, a
+  project that needs a credential is left out, and no pull request, message or fix can happen.
+- **Nobody is asked.** A plan is confirmed and a sign-off given by Brain; anything else a person
+  would be asked ends the replay as failed, saying what. A failed goal check plans nothing more.
+- **Nothing is learned or told.** Replays are not healed, supersede nothing, are not counted as
+  repeated work, in Insights or among Home's goals, and no Teams card or webhook mentions them.
+  They give way in the queue (low priority), and the run's replays share one goal budget of their
+  own. A person may stop the run, which stops its replays; it is never retried: run it again.
+
+A replay **passes** when its goal is done (its checks passed), what `expect.verify` names passed on
+what it left, and it used no more than `max_tokens` and `max_usd`. The report says each case's runs
+passed, tokens, cost and **unmatched** calls (calls no recording had the input of), and the audit
+log keeps it (`eval.finished`).
 
 ## Progress
 
@@ -1414,7 +1495,8 @@ long work is kept (`retention`), when idle or circling work stops and what its f
 (`limits.stagnation_tokens`, `limits.archive_after_days`, `limits.goal_storage_mb`). Nor does it
 change what proves a Play's work, its `[outcome]` and its steps' `verify`: a fix that could would make any
 failure pass, or run a command of its own. So a project's missing network host, a broken setup command or
-a wrong verification is a question to a person.
+a wrong verification is a question to a person. No fix, a platform's included, changes or removes
+an evaluation case.
 
 ## When a newer identical task made a waiting one useless
 
@@ -1503,6 +1585,16 @@ so a release never names the baseline and nothing is released that an admin did 
 workspace's own pin of a pack wins over what a release names. A pack Brain does not ship is used
 by one of its releases only.
 
+**Tested before release.** The admin workspace's **Test** of a pack (`task.create` with
+`evaluate = {pack}`) runs, on the copy as it is with the latest releases it requires: every script
+tool's `test.sh` in a tool sandbox with no network and no secret, and every evaluation case the
+pack holds, replayed on a workspace of that pack alone with the admin workspace's models, projects
+and limits. The audit log records what was tested as a digest of the content a release would hold
+(`pack.evaluated`; the release number does not count, the releases it requires do). A release is
+**refused** when the latest test of exactly this content failed, or when the pack holds cases and
+this content was never tested; an admin may release it all the same by saying why, which the audit
+log keeps. A pack with no case releases without a test.
+
 **Exactly what is used.** Every snapshot names its **closure**: for each pack in use, the release
 (or the baseline) and a digest of its files, and the proof of a goal lists it. A release's files
 lie beside a digest of them, which the audit log holds too (`pack.released`): Brain refuses to use
@@ -1531,7 +1623,9 @@ sources of the admin workspace, one of:
    real) in a pack, and the agents' `tools` lists updated;
 2. an **update** of an existing tool, agent or Play with what was learned (a better prompt, a
    limit, a missing step, a fixed script);
-3. a **memory note** of a pack, when the lesson needs neither.
+3. a **memory note** of a pack, when the lesson needs neither;
+4. an **evaluation case** of a pack for repeated work worth testing (see Evaluation cases), from
+   the tasks `platform.repeats` names.
 
 It may also read the analyses the `workspace-healer` made (`platform.tasks` with that agent),
 since a failure that was healed is something learned. Once the proposals are approved and the

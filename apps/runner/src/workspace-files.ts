@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { BlobRef, JobOffer, SnapshotManifest } from "@brain/contracts";
+import { EVALUATION_TYPE, type BlobRef, type JobOffer, type SnapshotManifest } from "@brain/contracts";
 
 /** What the folder of the workspace shows an agent: no file bigger than this, no more files than this, no more bytes than this in all. */
 const MAX_FILE_BYTES = 128 * 1024;
@@ -16,8 +16,10 @@ const safe = (path: string): string => path.split("/").filter((part) => part !==
  * kept: nothing of it comes back, and no secret is in it (the snapshot names secrets, it never holds their values). Returns how many files it wrote.
  */
 export async function placeWorkspaceFiles(client: { blob(ref: Pick<BlobRef, "digest"> & Partial<BlobRef>): Promise<Uint8Array> }, snapshotDigest: string, dir: string): Promise<number> {
-  const raw = await client.blob({ digest: snapshotDigest as BlobRef["digest"] });
-  const manifest = JSON.parse(new TextDecoder().decode(raw)) as SnapshotManifest;
+  const whole = JSON.parse(new TextDecoder().decode(await client.blob({ digest: snapshotDigest as BlobRef["digest"] }))) as SnapshotManifest;
+  // An evaluation case holds the answer a replay is judged by: it is not among the files, nor in the manifest, an agent reads.
+  const manifest: SnapshotManifest = { ...whole, memory: whole.memory.filter((entry) => entry.concept?.type !== EVALUATION_TYPE) };
+  const raw = new TextEncoder().encode(JSON.stringify(manifest));
   const wanted: Array<{ path: string; digest: BlobRef["digest"]; bytes: number }> = [
     ...Object.entries(manifest.agents).map(([name, agent]) => ({ path: `agents/${name}/prompt.md`, digest: agent.prompt.digest, bytes: agent.prompt.bytes })),
     ...Object.entries(manifest.tools).flatMap(([name, tool]) => tool.files.map((file) => ({ path: `tools/${name}/${file.path}`, digest: file.digest, bytes: file.bytes }))),

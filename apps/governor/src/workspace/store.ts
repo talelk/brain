@@ -43,7 +43,7 @@ async function loadFolder(gov: Gov, slug: string): Promise<Loaded & { commit: st
 }
 
 /** Stores a valid folder's manifest and the bytes it names; the manifest's digest is the snapshot digest. */
-function storeSnapshot(gov: Gov, loaded: Loaded & { manifest: SnapshotManifest }): Digest {
+export function storeSnapshot(gov: Gov, loaded: Loaded & { manifest: SnapshotManifest }): Digest {
   for (const bytes of loaded.blobs.values()) putArtifact(gov, bytes, true);
   return putArtifact(gov, canonicalJsonBytes(loaded.manifest as unknown as JsonValue), true);
 }
@@ -134,6 +134,19 @@ export function checkFolder(gov: Gov, slug: string, change: Pick<FolderChange, "
   return inTurn(dir, async () => {
     const head = await readHead(dir);
     return { before: head.files, manifest: applied(head, change, { shipped: gov.packsDir, released: releasedDirOf(gov.dataDir) }).loaded.manifest };
+  });
+}
+
+/**
+ * A snapshot of the folder as a change would make it, stored for a replay to run on; nothing is written to the folder and nothing becomes
+ * active. Without a change it is the folder as committed.
+ */
+export function candidateSnapshot(gov: Gov, slug: string, change: Pick<FolderChange, "write" | "remove">): Promise<{ readonly commit: string; readonly snapshotDigest: Digest; readonly manifest: SnapshotManifest }> {
+  const dir = workspaceDir(gov, slug);
+  return inTurn(dir, async () => {
+    const head = await readHead(dir);
+    const { loaded } = applied(head, change, { shipped: gov.packsDir, released: releasedDirOf(gov.dataDir) });
+    return { commit: head.commit, snapshotDigest: storeSnapshot(gov, loaded), manifest: loaded.manifest };
   });
 }
 

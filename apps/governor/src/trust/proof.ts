@@ -6,7 +6,7 @@ import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { HEAL } from "../tasks/heal";
 import { outcomeView, verificationsOf } from "../tasks/outcome";
-import { payloadOf, taskOf, TERMINAL, failureOf, usesModel, type AttemptRow, type TaskRow } from "../tasks/store";
+import { payloadOf, replayOf, taskOf, TERMINAL, failureOf, usesModel, type AttemptRow, type TaskRow } from "../tasks/store";
 import { hiderOf } from "../tools/hider";
 import { manifestOf } from "../workspace/store";
 import { dropLinks, linkArtifact, putArtifact, readArtifact } from "./artifacts";
@@ -177,7 +177,9 @@ function proofOf(gov: Gov, root: TaskRow): { readonly record: ProofRecord; reado
 
   const approvals = all<{ id: string; task_id: string; tool: string; effect: string; subject_json: string; subject_digest: Digest; state: string; standing: number; decided_by: string | null; name: string | null; decided_at_ms: number | null; reason: string | null }>(db,
     `SELECT p.*, u.name FROM approvals p LEFT JOIN "user" u ON u.id = p.decided_by WHERE p.task_id IN (${marks}) ORDER BY p.rowid`, ...ids);
-  const calls = all<CallFacts>(db,
+  // Nothing a replay called was made: its answers came from the recordings of its case.
+  const replay = replayOf(root)?.name !== undefined;
+  const calls = replay ? [] : all<CallFacts>(db,
     `SELECT task_id, tool, effect, outcome, input_digest, approval_id, json_extract(output_json, '$.unknown') AS unknown, json_extract(output_json, '$.error') AS error, json_type(output_json, '$.replayed') IS NOT NULL AS replayed, json_type(output_json, '$.refused') IS NOT NULL AS refused FROM tool_calls WHERE task_id IN (${marks}) AND effect != 'read' ORDER BY rowid`, ...ids)
     .filter((call) => call.replayed !== 1);
   const effects = calls.map((call) => ({ task: title(call.task_id), tool: call.tool, effect: call.effect, outcome: outcomeOfCall(call) }));
@@ -221,7 +223,7 @@ function proofOf(gov: Gov, root: TaskRow): { readonly record: ProofRecord; reado
   const ran = attempts.filter((attempt) => attempt.started_at_ms !== null);
   const passed = checks.filter((check) => check.pass === 1);
   const summary: ProofSummary = {
-    state, waived, verified: state === "done" && !waived && leaves.every(passedNow), result: cut(hidden(root.result ?? ""), QUOTED),
+    state, waived, verified: state === "done" && !waived && leaves.every(passedNow), result: cut(hidden(root.result ?? ""), QUOTED), ...(replay ? { replay: true as const } : {}),
     ...(baseline ? { baseline: { task: baseline.task, measured: cut(hidden(baseline.measured), QUOTED) } } : {}),
     criteria: { met: criteria.filter((one) => one.state === "met").length, total: criteria.filter((one) => one.state !== "na").length },
     verifications: { passing: latestRows.filter((one) => one.row.pass).length, total: latestRows.length },
@@ -340,6 +342,7 @@ export function proofMarkdown(proof: ProofRecord): string {
   return [
     `# Proof of work: ${line(goal.title)}`, "",
     `${stated}${callsSaid(summary.calls)}. Started ${at(goal.startedAt)} by ${line(goal.startedBy)}, ended ${at(goal.endedAt)}. Task ${goal.taskId}.`, "",
+    ...(summary.replay ? ["A replay of an evaluation case: every tool answer came from its recordings, and nothing outside Brain was touched.", ""] : []),
     "A receipt shows which enrolled runner signed what it sent, not that the conclusion is right. Read the verification and what remains open.", "",
     ...parts.flatMap(([heading, body]) => [`## ${heading}`, "", ...body, ""]),
   ].join("\n");

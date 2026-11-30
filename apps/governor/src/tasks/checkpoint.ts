@@ -8,7 +8,7 @@ import { progressOf, progressWords, stagnationOf, startCountAgain } from "./prog
 import { advanceReconcile } from "./reconcile";
 import { storageNeed, storageStop } from "./storage";
 import { mayReplanStalled, openReplan, replanOpen } from "./replan";
-import { ACTIVE_ATTEMPT, NOTE_FROM_BRAIN, directionAuthor, MODEL_ATTEMPT, needOf, setState, taskOf, writeNote, type AttemptRow, type TaskRow } from "./store";
+import { ACTIVE_ATTEMPT, NOTE_FROM_BRAIN, directionAuthor, isReplay, MODEL_ATTEMPT, needOf, setState, taskOf, writeNote, type AttemptRow, type TaskRow } from "./store";
 
 /**
  * A goal pauses for a person (docs/model.md, "Checkpoints"): as its Play or `[limits]` says, when one of its limits or its storage is used up,
@@ -26,6 +26,8 @@ const HOLDS_GOAL = `(json_extract(needs_json, '$.reason')='scheduled' OR (${SPEN
 
 /** How the goal is set to pause: hours or work attempts; null when it is not. */
 function settingOf(gov: Gov, root: TaskRow): { hours: number | null; rounds: number | null; timeoutHours: number } | null {
+  // A replay pauses for nobody.
+  if (isReplay(root)) return null;
   const manifest = manifestOf(gov, root.snapshot_digest);
   const text = root.play !== null ? manifest.plays[root.play]?.checkpoint : manifest.limits.checkpoint;
   const found = text === undefined ? null : CHECKPOINT.exec(text);

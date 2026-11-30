@@ -145,6 +145,20 @@ describe("an engine in its sandbox", () => {
     expect(gov.completions.get(offer.attemptId)).toMatchObject({ outcome: "succeeded", engine: "none", output: { verification: [{ pass: true, exit: 0, tail: "a\nready" }, { pass: false, exit: 4 }] } });
   });
 
+  it("gives a replay's sandboxes the model gateway and no other host, for its setup, its session and its verifications", async () => {
+    let root = "";
+    const launcher = inProcessLauncher(() => root);
+    const { gov, runner, stateDir } = await runnerWorld({ engines: ["pi"], launcher, unsandboxedForTests: false });
+    root = join(stateDir, "attempts");
+    const projects = [{ name: "app", repo: bareRepository({ "a.txt": "a\n" }).repo, branch: "main", access: "write" as const, network: ["registry.npmjs.org", "*"], setup: "echo installed > setup.log" }];
+    const model = { gatewayUrl: "https://brain.example.test:8443/model/v1", routes: [{ provider: "openai-compatible" as const, route: "main", contextTokens: 200_000, compactAt: 0.7 }] };
+    gov.offer({ agent: { engines: ["pi"], native: "all" }, model, projects, mocks: [], task: { goal: "FIXTURE reply replayed" } });
+    gov.offer({ kind: "check", agent: { engines: ["pi"], native: "all" }, projects, mocks: [], verify: [{ kind: "command", name: "app: ok", command: "cat a.txt", project: "app" }] });
+    await runner.runOnce();
+    await runner.runOnce();
+    expect(launcher.opened.map((request) => request.egressHosts)).toEqual([["brain.example.test:8443"], []]);
+  });
+
   it("fails the attempt as the runner's problem when the sandbox cannot start, and never runs the engine in the runner", async () => {
     const launcher: Launcher = { health: async () => ({ docker: true, missingImages: [] }), runTool: async () => { throw new Error("unused"); }, hostCommand: async () => { throw new Error("unused"); }, openEngine: async () => { throw new Error("engine sandbox create failed 503: docker run failed") ; } };
     const { gov, runner } = await runnerWorld({ engines: ["pi"], launcher, unsandboxedForTests: false });

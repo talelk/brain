@@ -2,11 +2,12 @@ import { pathProblem, type AttemptFailure, type JsonValue } from "@brain/contrac
 import type { Gov } from "../dispatch";
 import { append } from "../events";
 import { healedBy } from "../tasks/heal";
-import type { AttemptRow, TaskRow } from "../tasks/store";
+import { isReplay, REAL_WORK, type AttemptRow, type TaskRow } from "../tasks/store";
 import { platformOf } from "../workspace/platform";
 import { manifestOf } from "../workspace/store";
 import { currentText } from "./fix";
 import { driftOf } from "./drift";
+import { isCaseFile } from "../evaluation/case";
 import { hiderOf } from "./hider";
 import { repeatsOf } from "./repeats";
 import { outcomeSaid, ToolRefusal } from "./schema";
@@ -49,7 +50,7 @@ export function runPlatform(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: 
     return {
       workspaces: rows.map((row) => {
         const manifest = manifestOf(gov, row.snapshot as never);
-        const counts = Object.fromEntries((db.prepare("SELECT state, COUNT(*) AS n FROM tasks WHERE workspace_id=? AND parent_id IS NULL AND created_at_ms>=? GROUP BY state").all(row.id, since) as Array<{ state: string; n: number }>).map((count) => [count.state, count.n]));
+        const counts = Object.fromEntries((db.prepare(`SELECT state, COUNT(*) AS n FROM tasks WHERE workspace_id=? AND parent_id IS NULL AND created_at_ms>=? AND ${REAL_WORK("created_by")} GROUP BY state`).all(row.id, since) as Array<{ state: string; n: number }>).map((count) => [count.state, count.n]));
         return {
           slug: row.slug, name: row.name, packs: manifest.packs, platform: manifest.platform ?? null, agents: Object.keys(manifest.agents).length, tools: Object.keys(manifest.tools).length, plays: Object.keys(manifest.plays).length,
           tasks: { done: counts["done"] ?? 0, failed: counts["failed"] ?? 0, needs_you: counts["needs_you"] ?? 0, running: counts["running"] ?? 0 }, spend_usd: dollars(cost("workspace_id", row.id)),
@@ -62,7 +63,7 @@ export function runPlatform(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: 
     const only = input["workspace"] === undefined ? undefined : workspaceNamed(input["workspace"] as string);
     const query = ((input["query"] as string | undefined) ?? "").toLowerCase();
     const rows = db.prepare(`SELECT t.id, t.workspace_id AS wid, w.slug AS workspace, t.title, t.agent, t.state, t.goal, t.result, t.created_by, t.created_at_ms AS at FROM tasks t JOIN workspaces w ON w.id = t.workspace_id
-      WHERE t.agent IS NOT NULL AND t.created_at_ms>=? AND (? IS NULL OR t.workspace_id=?) AND (? IS NULL OR t.state=?) AND (? IS NULL OR t.agent=?) AND (?='' OR instr(lower(t.title || ' ' || t.goal), ?)>0)
+      WHERE t.agent IS NOT NULL AND t.created_at_ms>=? AND (? IS NULL OR t.workspace_id=?) AND (? IS NULL OR t.state=?) AND (? IS NULL OR t.agent=?) AND (?='' OR instr(lower(t.title || ' ' || t.goal), ?)>0) AND ${REAL_WORK("t.created_by")}
       ORDER BY t.created_at_ms DESC, t.rowid DESC LIMIT ?`).all(since, only?.id ?? null, only?.id ?? null, (input["state"] as string | undefined) ?? null, (input["state"] as string | undefined) ?? null, (input["agent"] as string | undefined) ?? null, (input["agent"] as string | undefined) ?? null, query, query, Math.min(50, Math.max(1, (input["limit"] as number | undefined) ?? 20))) as Array<{ id: string; wid: string; workspace: string; title: string; agent: string; state: string; goal: string; result: string | null; created_by: string; at: number }>;
     // A search is answered only by what can be shown: otherwise asking for a part of a secret would say whether it is there.
     const found = rows.map((row) => ({ ...row, title: hidden(row.wid, row.title), goal: hidden(row.wid, row.goal) })).filter((row) => `${row.title} ${row.goal}`.toLowerCase().includes(query));
@@ -82,6 +83,7 @@ export function runPlatform(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: 
       const recent = (db.prepare("SELECT id FROM tasks WHERE workspace_id=? AND agent IS NOT NULL ORDER BY created_at_ms DESC, rowid DESC LIMIT 5").all(target.id) as Array<{ id: string }>).map((one) => one.id);
       throw new ToolRefusal(`${target.slug} has no task ${input["id"] as string}; a task id is the full id that platform.tasks lists${recent.length > 0 ? ` (the latest of ${target.slug}: ${recent.join(", ")})` : ""}`);
     }
+    if (isReplay(row)) throw new ToolRefusal(`${row.id} replays an evaluation case: it is no work of ${target.slug}, and what a replay expects is shown to no agent`);
     audit([target], `task ${row.id}`);
     /** Hidden whole, then cut: a secret across the cut would otherwise show its start. */
     const shown = (text: string | null, max: number): string => cut(text === null ? null : hidden(target.id, text), max);
@@ -112,6 +114,7 @@ export function runPlatform(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: 
     const content = currentText(gov, target.slug, manifestOf(gov, (db.prepare("SELECT active_snapshot AS s FROM workspaces WHERE id=?").get(target.id) as { s: string }).s as never), path);
     if (content === undefined) throw new ToolRefusal(`${target.slug} has no file ${path}`);
     if (content.includes("\0")) throw new ToolRefusal(`${path} is not a text file`);
+    if (isCaseFile(path, content)) throw new ToolRefusal(`${path} is an evaluation case: what a replay expects is shown to no agent`);
     audit([target], `file ${path}`);
     const text = hidden(target.id, content);
     return { path, content: cut(text, FILE_MAX), truncated: text.length > FILE_MAX };
@@ -125,7 +128,7 @@ export function runPlatform(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: 
   }
 
   // platform.repeats
-  const found = repeatsOf(gov, days(input), hidden) as { candidates: Array<{ tasks: Array<{ workspace: string }> }> };
-  audit([...new Set(found.candidates.flatMap((candidate) => candidate.tasks.map((one) => one.workspace)))].map(workspaceNamed), "repeats");
+  const found = repeatsOf(gov, days(input), hidden) as { candidates: Array<{ tasks: Array<{ workspace: string }>; cases: Record<string, { workspace: string }> }> };
+  audit([...new Set(found.candidates.flatMap((candidate) => [...candidate.tasks, ...Object.values(candidate.cases)].map((one) => one.workspace)))].map(workspaceNamed), "repeats");
   return found as unknown as JsonValue;
 }

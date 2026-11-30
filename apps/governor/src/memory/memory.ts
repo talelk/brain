@@ -5,6 +5,8 @@ import type { Gov } from "../dispatch";
 import { append } from "../events";
 import { newId, type AttemptRow } from "../tasks/store";
 import { readArtifact } from "../trust/artifacts";
+import { isCase } from "../evaluation/case";
+import { lastCases } from "../evaluation/results";
 import { activate, activeManifest, actorName, commitFolder, commitOf, getWorkspace, type Committed } from "../workspace/store";
 
 /** A workspace's memory (docs/model.md): a search index over the entries and the text documents of its active snapshot, and entries agents propose for a person to accept. */
@@ -19,7 +21,8 @@ function indexMemory(gov: Gov, workspaceId: string, manifest: SnapshotManifest):
     const read = readConcept(text);
     return { body: "problem" in read ? splitTitle(text).body : [read.facts.description, read.body, read.tags.join(" ")].filter(Boolean).join("\n\n") };
   };
-  for (const entry of manifest.memory) add.run(workspaceId, entry.name, entry.title, searched(entry.digest).body);
+  // An evaluation case holds the answer a replay is judged by: no agent searches it (docs/model.md, "Evaluation cases").
+  for (const entry of manifest.memory) if (!isCase(entry)) add.run(workspaceId, entry.name, entry.title, searched(entry.digest).body);
   // A document is told from a memory entry by its name: an entry's is a slug, a document's is its path.
   for (const document of manifest.documents) add.run(workspaceId, document.path, document.title, searched(document.digest).body);
 }
@@ -74,10 +77,17 @@ export function registerMemory({ gov }: Governor): void {
   const { registry } = gov;
   gov.onActivate.push((workspaceId, manifest) => indexMemory(gov, workspaceId, manifest));
 
-  registry.query("memory.list", (ctx, input) => ({
-    entries: activeManifest(ctx.gov, input.workspaceId).memory.map((entry) => ({ name: entry.name, title: entry.title, titles: entry.titles, ...(entry.concept ? { concept: entry.concept } : {}), source: entry.source })),
-    proposals: proposalsWhere(ctx.db, "workspace_id=? ORDER BY state='pending' DESC, created_at_ms DESC LIMIT 200", input.workspaceId),
-  }));
+  registry.query("memory.list", (ctx, input) => {
+    const { memory } = activeManifest(ctx.gov, input.workspaceId);
+    const last = memory.some(isCase) ? lastCases(ctx.db, input.workspaceId) : undefined;
+    return {
+      entries: memory.map((entry) => {
+        const run = last?.get(entry.name);
+        return { name: entry.name, title: entry.title, titles: entry.titles, ...(entry.concept ? { concept: entry.concept } : {}), source: entry.source, ...(entry.evaluation ? { evaluation: { ...entry.evaluation, ...(run ? { last: run } : {}) } } : {}) };
+      }),
+      proposals: proposalsWhere(ctx.db, "workspace_id=? ORDER BY state='pending' DESC, created_at_ms DESC LIMIT 200", input.workspaceId),
+    };
+  });
 
   interface ProposalRow { name: string; title: string; body: string; state: string; proposedBy: string; at: number; snapshot: string | null }
   const pending = (db: Db, workspaceId: string, proposalId: string): ProposalRow => {

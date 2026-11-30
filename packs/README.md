@@ -231,7 +231,7 @@ workspace, and each call is audited. `platform.tool-drift` works in the admin wo
 | `platform.tasks` | `workspace`, `state`, `agent`, `query` (words of the title or goal), `days` (30), `limit` (20, at most 50) | `{"tasks": [{"id", "workspace", "title", "agent", "state", "goal", "result", "created", "cost_usd", "heals"}]}`, newest first; `heals` is the failed task a heal task analyses |
 | `platform.task` | `workspace`*, `id`* | the task (with its `play` and `step`) with its sub-tasks `tasks`, `attempts`, `toolCalls` (input and output), `checks`, `cost_usd`, `tokens` |
 | `platform.file` | `workspace`*, `path`* | `{"path", "content", "truncated"}` (text files only) |
-| `platform.repeats` | `days` (30, at most 90) | `{"days", "min": 4, "candidates": [{"agent", "tools", "count", "workspaces": [{"slug", "count"}], "goals", "tasks": [{"workspace", "id"}], "first", "last"}]}` |
+| `platform.repeats` | `days` (30, at most 90) | `{"days", "min": 4, "candidates": [{"agent", "tools", "count", "workspaces": [{"slug", "count"}], "goals", "tasks": [{"workspace", "id"}], "cases": {"cheapest"?, "costliest"?, "failed"?, "rejected"?, "approval"?}, "first", "last"}]}` |
 | `platform.tool-drift` | (none) | `{"drift": [{"kind": "tool" or "agent" or "play", "name", "status": "differs" or "new", "pack", "workspaces", "files": [{"path", "workspace"}], "hasTest"}]}`; `pack` is the platform pack holding the same name (none for `new`) |
 
 `capitalizer` and `syncer` (free text, ending with their proposals): the platform workspace changes only itself. Each proposal is a
@@ -261,7 +261,11 @@ same inputs answering `{"done": true | false | null}`) or leave the question to 
 `test.sh` takes no input, uses no network, exits 0 and prints `<tool>: ok` (or
 `<tool>: skipped (...)` where something the sandbox image carries is missing here). Tests put
 a stub `curl` first on `PATH`. `pnpm brain check <folder>` runs them and holds what `run.sh`
-printed to the declared outputs.
+printed to the declared outputs. **Test** of a pack in the admin workspace runs each in the tool
+sandbox (the tool's files read-only at `/tools`, the working directory `/work`, no network, no
+secret), so a test finds its `run.sh` beside itself (`$(dirname "$0")`) and writes only under
+`$TMPDIR`. A pack may hold evaluation cases (`memory/eval-<what>.md`, `type: Evaluation`;
+docs/model.md, "Evaluation cases"): Test replays them, and a release asks for a test that passed.
 
 | Tool | Input | Output |
 |---|---|---|

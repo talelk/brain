@@ -39,7 +39,7 @@ describe("the document", () => {
     objective: { text: "Make the page fast.\n## Not a heading of the proof", constraints: ["Read only"] },
     criteria: [{ text: "Under a second", state: "waived", evidence: "" }], baseline: null, result: "It is faster.", verification: [],
     changes: { deliverables: [{ path: "report.md", file: null }], diffs: [], files: [], pullRequests: [{ project: "shop", number: 7, url: "https://example.com/7", state: "open" }], effects: [] },
-    configuration: { snapshot: "sha256:1", commit: "abc", play: null, packs: [{ name: "base", release: 2 }, { name: "own", release: null }] },
+    configuration: { snapshot: "sha256:1", commit: "abc", play: null, packs: [{ name: "base", release: 2, digest: "sha256:2" }, { name: "own", release: null }] },
     execution: [], approvals: [], uncertainty: [{ kind: "waived", text: "Under a second" }],
     cost: { microUsd: 1500, inputTokens: 10, outputTokens: 2, cachedInputTokens: 0, unpriced: true, activeMs: 90_000, elapsedMs: 3_600_000 }, failures: [], retries: 0, omitted: { execution: 3 },
   };
@@ -55,7 +55,7 @@ describe("the document", () => {
       .toContain("## Baseline\n\nSaved by Measure as baseline.md:\n\n> p95 1,850 ms\n> ## Not a heading of the proof\n");
     expect(text).toContain("> ## Not a heading of the proof");
     expect(text).toContain("Accepted without being shown to hold: Under a second");
-    expect(text).toContain("base@2, own (as Brain ships it)");
+    expect(text).toContain("- Pack base@2, sha256:2\n- Pack own (as Brain ships it)");
     expect(text).toContain("- and 3 more, in the audit log");
     expect(text).toContain("$0.0015 (some of the work used a model with no price");
   });

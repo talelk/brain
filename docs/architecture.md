@@ -107,6 +107,12 @@ the fixture engine instead, with no Docker and no model. `scripts/brain.ts` list
   carries `updates` (`{pack, pinned, latest}` for each pack used whose newest release is above its pin, the baseline being 0) and `overview` a count;
   nothing changes a pin but a write of `brain.toml`. **Update all** (command `packs.updateAll`, an admin of the admin workspace) writes the pins of the
   latest releases to every active workspace that has updates, answers what was updated and what failed, and records `packs.updated`.
+  **Testing** is `task.create` with `evaluate = {pack}` (section 5, Evaluations): `releaseContent` (`workspace/pack-content.ts`)
+  reads the copy as a release would write it, with the latest releases it requires, and takes its digest with the manifest's
+  version left out. `pack.release` refuses with CONFLICT (problem `evaluation`: `failed` or `missing`) when the latest
+  `pack.evaluated` of that digest failed, or the pack holds cases and that digest has none, unless the input's `override`
+  gives a reason; `pack.released` holds the `contentDigest`, the `evaluation` run and the `override`. `packs.list` gives each
+  pack `evaluation` (the run under way, else the latest, and whether it is `current`) and `working.cases`.
   **Import** (`workspace/pack-import.ts`, command `pack.import`) fetches a repository with isomorphic-git over `gov.fetch`,
   reads one folder at one commit (500 files, 5 MB each, 20 MB), checks it as a workspace holding those files over the latest
   releases of what it requires (loader and pack shape; the files it replaces are listed in the answer), commits it to `packs/<name>/` and records
@@ -123,6 +129,14 @@ the fixture engine instead, with no Docker and no model. `scripts/brain.ts` list
   (`scripts/deliver-packs.ts`, a platform administrator over the public API; the deploy and `pnpm playground` run it) writes
   each shipped pack into the copy, releases those that changed (each after the packs it requires, releasing one that has no release) and runs
   `packs.updateAll`.
+- **Evaluation cases** (docs/model.md; `evaluation/case.ts`). A memory entry whose frontmatter says `type: Evaluation` holds
+  one fenced `toml` block read with `EvaluationFile` (`files.ts`); the loader checks it and what it names, and the manifest
+  entry carries `evaluation {kind, description, play?, agent?, repeat, recorded}`. Everywhere an agent could meet an entry
+  leaves it out: `indexMemory`, the runner's `.workspace` copy (its file and its manifest entry), `mayFetch`, a step's
+  `requires`, `platform.file`; `memory.propose` refuses the type, and `planFix` refuses a change that changes or removes
+  one (in the folder, a pack it uses or the admin workspace's pack sources). `work/<task>/evaluation.md` is no stored file:
+  `readFileOf` writes the draft from the record of an ended task (`evaluation/draft.ts`, secrets by `hiderOf`, private
+  strings by `evaluation/scrub.ts`).
 - A step's `requires` names memory entries (`*` matches any characters); it is read when the step could start (section 5).
 - In a step, `goal` may contain `{{<input name>}}` and `{{steps.<id>.result}}` (or a
   field of a JSON result, `{{steps.<id>.result.<field>}}`); `when` is one comparison
@@ -256,7 +270,8 @@ with `?view=1` a page (sandboxed), image, PDF or video is shown.
 
 Commands: `setup.create`, `workspace.create` (its input may carry `platform: "admin"` or `"read"`, a first model, a first project (with the `network` hosts it may reach) and `folderRemote`, all kept in the first `brain.toml` with a daily spend cap of 20 dollars; keys become the secrets `model-<name>` and `github`; defaults are not written), `pack.release`, `pack.import`, `packs.updateAll`, `workspace.archive`, `workspace.stopAll`,
 `file.write`, `file.delete`, `secret.set`, `secret.delete`, `member.set`,
-`member.remove`, `task.create` (a goal, optionally a Play and inputs, and an `outcome`), `task.confirm`
+`member.remove`, `task.create` (a goal, optionally a Play and inputs, and an `outcome`; or, by an admin, `evaluate` with
+`cases` and an optional `candidate` of files that nothing writes, or with a `pack`), `task.confirm`
 (accept a proposed plan), `task.edit` (change, add or remove sub-tasks not yet started; `{op: "outcome"}` says anew what done means for a goal),
 `task.stop`, `task.steer` (a task's priority and pause, a goal's `instruction` and `keep` for its proof), `task.checkpoint` (continue a goal paused at its checkpoint, with an optional new goal written as a note; events `task.checkpointed` and `task.checkpoint_expired`; docs/model.md, "Checkpoints"), `task.retry`, `task.check` (a person's check or sign-off), `task.answer`,
 `approval.decide`, `memory.decide`, `token.create`, `token.revoke`, `runner.token` (a name and the trust `domains`), `runner.remove`; and for users (docs/model.md, Users, invitations and groups) `user.invite`, `invitation.revoke`, `invitation.accept` (public: it redeems an invitation or a reset link), `user.set` (instance role, active), `user.resetLink`, `session.revoke` (the caller's own, or any person's for an instance admin), `profile.set` (name, password), `group.set`, `group.delete`.
@@ -527,6 +542,23 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   `proof.md`, links them with kind `proof` (replacing the earlier two) and each file it is about with kind `proven`
   (adding to what earlier proofs of the goal listed) and appends `task.proved {title, state, digest, markdown}`. `task.get.proof` gives a goal that ended the summary of the stored JSON, whether a person keeps it, and until
   when the bulk and the proof are kept; the file listing shows them as `out/<goal>/proof.{json,md}`.
+- **Evaluations** (`evaluation/run.ts`; docs/model.md, "Evaluation cases"). `task.create`'s `prepare` reads what is run and
+  stores its snapshot: the active one, a candidate (`candidateSnapshot`: the folder with the change applied, validated and
+  stored, nothing committed), or for a pack a synthetic folder whose `brain.toml` names only that pack, with the admin
+  workspace's models, projects, limits and trust domain, its content read from the copy (`loadWorkspace`'s `held`). The run
+  is a root with no agent and `created_by = eval:<own id>`; each repeat of a case is a root `eval:<run>:<case>` (a Play as
+  `createFromPlay`; an agent's work as a goal with one sub-task; else a planned goal), its outcome the case's `expect`; every
+  sub-task copies the prefix, so `isReplay` reads one column. A tool test is a `check` attempt on the run with
+  `payload.verify = [{kind: "proof", tool}]`. `settle` calls `settleReplays`: a replay in `needs_you` is confirmed (a plan,
+  a change of it, a sign-off) or ends `failed` with why (`eval.gave_up`); `verifyExpected` queues a goal-level verification
+  (`payload.expect`) once a replay's tasks are done, before its goal check; a failed goal check plans no follow-up; no
+  scheduled checkpoint applies. When nothing of a run is under way, `finish` scores it from rows (`reportOf`: goal state, the
+  expected files and rows, tokens and cost of the goal's tree, unmatched calls), appends `eval.finished` (and `pack.evaluated`)
+  and ends the run `done` or `failed`, in that transaction. `GOAL_SCOPE` counts a run's replays in the run's budget (a range
+  on `tasks_created_by`). Replays are left out of healing, superseding, `platform.repeats` and `platform.tasks`, Insights,
+  `/metrics` goal counts, Home's goals and events, `tasks.list` (replay goals, not the run), Teams and webhooks (`evaluation`
+  on their state events). `task.get.report` is the run's report for every task of a run; every command that answers or changes
+  a task refuses a replay (CONFLICT) but `task.stop`, which stops a run with its replays.
 - **Storage** (`tasks/storage.ts`). Before an upload is stored, the goal's bytes (the sizes of the distinct digests linked
   to its tasks) plus a new one are compared with `goal_storage_mb` plus the `task.budget_raised {storageMb}` of the goal.
   An upload past it answers `STORAGE_LIMIT` and, when it is larger than any file refused and not yet answered, appends
@@ -760,6 +792,15 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   `secret` leases only a secret a tool of the attempt's agent declares, or the credential of a project.
   `tool-call` and `brain-tool` carry the commits the attempt's working copy stands on (`baseCommits`) and the state commits it has pushed so far
   (`stateCommits`); the Governor keeps them on the attempt from the first call, so it knows them before the attempt ends.
+- **Replays** (`apps/runner/src/tools/mocks.ts`). The offer of a replay's attempt carries `mocks` (the case's recordings),
+  no project that names or defaults to a credential and no state of one. `ToolCalls` answers every call not in
+  `REPLAY_LIVE_TOOLS` from them (the same tool and input, else the tool's next unused one, else failed "no recording"),
+  verification tools included, asks for nothing and leases nothing; an engine sandbox gets the model gateway as its only host
+  and a verification's none. The Governor holds the same rule: for any task of an evaluation, `tool-call` and `secret`
+  answer FORBIDDEN, so does `brain-tool` for a tool not in the list, `missing` asks no tool capability of a replay's runner,
+  `unready` no project credential, and `endCalls` fails an unfinished call rather than holding it unknown.
+- **A tool's test** (verify item `proof`): the runner runs `test.sh` through the launcher with `proof: true` (180 s), and
+  passes it on exit 0 with a last line `<name>: ok` or `skipped`.
 - **A check that verifies by running** (`apps/runner/src/verify.ts`) prepares the working copy on the checked state,
   puts the checked attempt's saved files in `/out`, runs the `setup` of the projects its commands name (all of them for a
   command that names none), then each item in order: a command in an engine sandbox of the agent (`work` writable, those
@@ -858,6 +899,8 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   report of an effect is delivered before the agent reads the answer; an attempt with a result undelivered does not
   complete (its lease runs out, and the call is unknown). A batch of events the Governor refuses is sent one by one, and
   the one it will not take is dropped.
+- **A proof run**: `POST /v1/tool-runs` with `proof: true` runs `/tools/test.sh` in the tool sandbox; the launcher refuses
+  (422) one that brings a host, a secret or an operation id.
 - **Workspace tools** with `run.sh`: the runner fetches the files by digest, validates
   the input against the schema, and runs the script in a tool sandbox with the task's
   working copy mounted read-only at `/work`, the attempt's `/out` writable (a tool that builds a deliverable saves it there), the declared hosts on the egress proxy and
@@ -1363,8 +1406,11 @@ platform administrator, and Health's Add a runner takes the domains of the token
 
 ## 11. Tests
 
+- `tests/core/evaluation.test.ts` (a draft scrubbed and saved, replay isolation at the Governor, scoring, exclusions, the
+  release gate), `tests/core/pinning.test.ts` (closure, release order, `release.digest`, the baseline change),
+  `tests/runner/replay.test.ts` (a marker no replay leaves) and `proof-run.test.ts` (the launcher's test runs).
 - `tests/unit`: file schemas and folder validation (valid and each kind of invalid),
-  snapshot determinism, pack override, orchestration decisions as pure functions, the
+  snapshot determinism and closure, evaluation cases, pack override, orchestration decisions as pure functions, the
   approval subject digest, the audit chain.
 - `tests/core/insights.test.ts`: the `insights` query on a seeded set (counts per day, p50 and p90, the 7-day range leaving an older run out, failure buckets with their tasks, a person seeing only their workspaces). `tests/unit/timeline.test.ts`: the Timeline's lane packing, critical path, zoom, pan and ticks, and the rows of a goal.
 - `tests/core`: access rules (private hides, public is read only, the roles of a shared workspace), schedules' next and last run, the files listing with pack files; a Governor in a temp directory plus a scripted runner

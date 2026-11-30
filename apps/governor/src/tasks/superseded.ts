@@ -3,7 +3,7 @@ import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { manifestOf } from "../workspace/store";
 import { HEAL } from "./heal";
-import { ACTIVE_ATTEMPT, json, needOf, taskOf, TERMINAL, type TaskRow } from "./store";
+import { ACTIVE_ATTEMPT, isReplay, json, needOf, REAL_WORK, taskOf, TERMINAL, type TaskRow } from "./store";
 
 /**
  * A goal that waits for a person is closed when a newer identical one has a result (docs/model.md, "When a newer identical task made a
@@ -34,7 +34,8 @@ function newerMatch(gov: Gov, target: TaskRow): Match | undefined {
     AND (state = 'done' OR (state = 'needs_you' AND json_extract(needs_json, '$.kind') = 'check')) ORDER BY rowid`)
     .all(target.workspace_id, rid, target.root_id, isRoot ? 1 : 0, isRoot ? 1 : 0, target.title, target.agent, target.step_id, target.item_index, target.goal) as TaskRow[];
   for (const candidate of candidates) {
-    if (healFor(candidate) || !sameGoal(root, taskOf(db, candidate.root_id))) continue;
+    // A replay says again what a task once said, and supersedes nothing.
+    if (healFor(candidate) || isReplay(candidate) || !sameGoal(root, taskOf(db, candidate.root_id))) continue;
     return { id: candidate.id, rootId: candidate.root_id, state: candidate.state === "done" ? "done" : "check" };
   }
   return undefined;
@@ -45,7 +46,7 @@ const healFor = (task: TaskRow): boolean => task.created_by.startsWith(HEAL);
 export function closeSuperseded(gov: Gov, workspaceId: string, stopTask: (gov: Gov, task: TaskRow, actor: Actor) => number): number {
   const { db } = gov;
   const now = gov.clock.nowMs();
-  const waiting = db.prepare("SELECT DISTINCT root_id FROM tasks WHERE workspace_id=? AND state='needs_you' AND updated_at_ms <= ?").all(workspaceId, now - HOUR_MS) as Array<{ root_id: string }>;
+  const waiting = db.prepare(`SELECT DISTINCT root_id FROM tasks WHERE workspace_id=? AND state='needs_you' AND updated_at_ms <= ? AND ${REAL_WORK("created_by")}`).all(workspaceId, now - HOUR_MS) as Array<{ root_id: string }>;
   if (waiting.length === 0) return 0;
   const active = (db.prepare("SELECT active_snapshot AS digest FROM workspaces WHERE id=?").get(workspaceId) as { digest: string }).digest;
   const hours = manifestOf(gov, active).cleanup.superseded_after_hours;

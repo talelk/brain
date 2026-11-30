@@ -1,5 +1,6 @@
 import { BrainError, type FailureBucket, type InsightFailure, type InsightPercentiles, type InsightRank, type InsightTool, type Insights } from "@brain/contracts";
 import { accessOf, visibleWorkspaces } from "../access";
+import { REAL_WORK } from "./store";
 import type { Governor } from "../app";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
@@ -40,16 +41,16 @@ function compute(gov: Gov, ids: readonly string[], names: ReadonlyMap<string, { 
     return out;
   };
   /** Attempts of the window with their goal's root and their usage. */
-  const ATTEMPTS = `FROM tasks t JOIN attempts a ON a.task_id = t.id JOIN tasks r ON r.id = t.root_id LEFT JOIN usage u ON u.attempt_id = a.id WHERE ${inWs("t.workspace_id")} AND t.updated_at_ms >= ? AND a.created_at_ms >= ?`;
+  const ATTEMPTS = `FROM tasks t JOIN attempts a ON a.task_id = t.id JOIN tasks r ON r.id = t.root_id LEFT JOIN usage u ON u.attempt_id = a.id WHERE ${inWs("t.workspace_id")} AND t.updated_at_ms >= ? AND a.created_at_ms >= ? AND ${REAL_WORK("t.created_by")}`;
   const RAN = "CASE WHEN a.started_at_ms IS NOT NULL AND a.finished_at_ms IS NOT NULL THEN a.finished_at_ms - a.started_at_ms ELSE 0 END";
 
-  const started = all<{ d: string; n: number }>(db, `SELECT ${local("created_at_ms")} AS d, COUNT(*) AS n FROM tasks WHERE ${inWs("workspace_id")} AND parent_id IS NULL AND created_at_ms >= ? GROUP BY d`, ...ids, since);
-  const finished = all<{ d: string; state: string; n: number }>(db, `SELECT ${local("finished_at_ms")} AS d, state, COUNT(*) AS n FROM tasks WHERE ${inWs("workspace_id")} AND parent_id IS NULL AND state IN ('done','failed','stopped') AND finished_at_ms >= ? GROUP BY d, state`, ...ids, since);
+  const started = all<{ d: string; n: number }>(db, `SELECT ${local("created_at_ms")} AS d, COUNT(*) AS n FROM tasks WHERE ${inWs("workspace_id")} AND parent_id IS NULL AND created_at_ms >= ? AND ${REAL_WORK("created_by")} GROUP BY d`, ...ids, since);
+  const finished = all<{ d: string; state: string; n: number }>(db, `SELECT ${local("finished_at_ms")} AS d, state, COUNT(*) AS n FROM tasks WHERE ${inWs("workspace_id")} AND parent_id IS NULL AND state IN ('done','failed','stopped') AND finished_at_ms >= ? AND ${REAL_WORK("created_by")} GROUP BY d, state`, ...ids, since);
   const approvals = all<{ d: string; n: number }>(db, `SELECT ${local("created_at_ms")} AS d, COUNT(*) AS n FROM approvals WHERE ${inWs("workspace_id")} AND standing = 0 AND created_at_ms >= ? GROUP BY d`, ...ids, since);
-  const questions = all<{ d: string; n: number }>(db, `SELECT ${local("c.created_at_ms")} AS d, COUNT(*) AS n FROM tasks t JOIN tool_calls c ON c.task_id = t.id WHERE ${inWs("t.workspace_id")} AND t.updated_at_ms >= ? AND c.tool = 'task.ask' AND c.created_at_ms >= ? GROUP BY d`, ...ids, since, since);
+  const questions = all<{ d: string; n: number }>(db, `SELECT ${local("c.created_at_ms")} AS d, COUNT(*) AS n FROM tasks t JOIN tool_calls c ON c.task_id = t.id WHERE ${inWs("t.workspace_id")} AND t.updated_at_ms >= ? AND c.tool = 'task.ask' AND c.created_at_ms >= ? AND ${REAL_WORK("t.created_by")} GROUP BY d`, ...ids, since, since);
   const load = Array.from({ length: 168 }, () => 0);
   for (const row of all<{ wd: number; h: number; n: number }>(db, `SELECT CAST(strftime('%w', (a.started_at_ms + ${offsetSql(window, "a.started_at_ms")}) / 1000, 'unixepoch') AS INTEGER) AS wd, CAST(strftime('%H', (a.started_at_ms + ${offsetSql(window, "a.started_at_ms")}) / 1000, 'unixepoch') AS INTEGER) AS h, COUNT(*) AS n
-    FROM tasks t JOIN attempts a ON a.task_id = t.id WHERE ${inWs("t.workspace_id")} AND t.updated_at_ms >= ? AND a.started_at_ms >= ? GROUP BY wd, h`, ...ids, since, since)) {
+    FROM tasks t JOIN attempts a ON a.task_id = t.id WHERE ${inWs("t.workspace_id")} AND t.updated_at_ms >= ? AND a.started_at_ms >= ? AND ${REAL_WORK("t.created_by")} GROUP BY wd, h`, ...ids, since, since)) {
     load[((row.wd + 6) % 7) * 24 + row.h] = row.n;
   }
   const done = series(finished.filter((row) => row.state === "done"), (row) => row.n);
@@ -79,7 +80,7 @@ function compute(gov: Gov, ids: readonly string[], names: ReadonlyMap<string, { 
   };
 
   const tools = all<{ tool: string; d: string; n: number; bad: number; unknown: number; ms: number }>(db, `SELECT c.tool, ${local("c.created_at_ms")} AS d, COUNT(*) AS n, SUM(c.outcome IN ('failed','rejected') AND COALESCE(json_type(c.output_json, '$.replayed'), '') = '') AS bad, SUM(COALESCE(c.outcome='failed' AND json_extract(c.output_json, '$.unknown')=1, 0)) AS unknown, COALESCE(SUM(CASE WHEN c.finished_at_ms IS NOT NULL THEN c.finished_at_ms - c.created_at_ms END), 0) AS ms
-    FROM tasks t JOIN tool_calls c ON c.task_id = t.id WHERE ${inWs("t.workspace_id")} AND t.updated_at_ms >= ? AND c.created_at_ms >= ? GROUP BY c.tool, d`, ...ids, since, since);
+    FROM tasks t JOIN tool_calls c ON c.task_id = t.id WHERE ${inWs("t.workspace_id")} AND t.updated_at_ms >= ? AND c.created_at_ms >= ? AND ${REAL_WORK("t.created_by")} GROUP BY c.tool, d`, ...ids, since, since);
   const byTool = [...new Set(tools.map((row) => row.tool))].map((tool): InsightTool => {
     const mine = tools.filter((row) => row.tool === tool);
     return { tool, calls: sum(mine.map((row) => row.n)), failed: sum(mine.map((row) => row.bad)), unknown: sum(mine.map((row) => row.unknown)), ms: sum(mine.map((row) => row.ms)), perDay: series(mine, (row) => row.n) };
@@ -94,15 +95,15 @@ function compute(gov: Gov, ids: readonly string[], names: ReadonlyMap<string, { 
       SELECT x.*, COUNT(*) OVER (PARTITION BY bucket) AS total, ROW_NUMBER() OVER (PARTITION BY bucket ORDER BY at DESC, id) AS rn FROM (
         SELECT t.id, t.root_id, t.title, r.title AS goal_title, t.workspace_id, t.finished_at_ms AS at, ${BUCKET} AS bucket FROM tasks t JOIN tasks r ON r.id = t.root_id
         LEFT JOIN attempts la ON la.id = (SELECT id FROM attempts WHERE task_id = t.id AND kind != 'act' ORDER BY rowid DESC LIMIT 1)
-        WHERE ${inWs("t.workspace_id")} AND t.state = 'failed' AND t.finished_at_ms >= ? AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id = t.id AND c.state = 'failed')) x) WHERE rn <= 5 ORDER BY total DESC, at DESC`, ...ids, since)) {
+        WHERE ${inWs("t.workspace_id")} AND t.state = 'failed' AND t.finished_at_ms >= ? AND ${REAL_WORK("t.created_by")} AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id = t.id AND c.state = 'failed')) x) WHERE rn <= 5 ORDER BY total DESC, at DESC`, ...ids, since)) {
     const bucket = buckets.get(row.bucket) ?? { bucket: row.bucket, count: row.total, tasks: [] };
     bucket.tasks.push({ id: row.id, rootId: row.root_id, title: row.title, goalTitle: row.goal_title, workspaceSlug: names.get(row.workspace_id)?.slug ?? "", at: row.at });
     buckets.set(row.bucket, bucket);
   }
 
   // Goals asked again: counted by the Play and inputs (or the words) they were started with, in the window only, the six most often; what they cost is added for those six alone.
-  const same = "workspace_id = ? AND parent_id IS NULL AND created_at_ms >= ?";
-  const repeats = all<{ id: string; title: string; play: string | null; inputs: string | null; goal: string; workspace_id: string; n: number; at: number }>(db, `SELECT id, title, play, inputs_json AS inputs, goal, workspace_id, COUNT(*) AS n, MAX(created_at_ms) AS at FROM tasks WHERE ${inWs("workspace_id")} AND parent_id IS NULL AND created_at_ms >= ?
+  const same = `workspace_id = ? AND parent_id IS NULL AND created_at_ms >= ? AND ${REAL_WORK("created_by")}`;
+  const repeats = all<{ id: string; title: string; play: string | null; inputs: string | null; goal: string; workspace_id: string; n: number; at: number }>(db, `SELECT id, title, play, inputs_json AS inputs, goal, workspace_id, COUNT(*) AS n, MAX(created_at_ms) AS at FROM tasks WHERE ${inWs("workspace_id")} AND parent_id IS NULL AND created_at_ms >= ? AND ${REAL_WORK("created_by")}
     GROUP BY workspace_id, COALESCE(play, ''), COALESCE(inputs_json, ''), CASE WHEN play IS NULL THEN goal ELSE '' END HAVING n > 1 ORDER BY n DESC, at DESC LIMIT 6`, ...ids, since).map((row) => ({
     ...row, micro: (db.prepare(`SELECT COALESCE(SUM(${COST}), 0) AS micro FROM usage u JOIN tasks x ON x.id = u.task_id WHERE x.root_id IN (SELECT id FROM tasks WHERE ${same} AND COALESCE(play, '') = ? AND COALESCE(inputs_json, '') = ? AND (play IS NOT NULL OR goal = ?))`)
       .get(row.workspace_id, since, row.play ?? "", row.inputs ?? "", row.goal) as { micro: number }).micro,
@@ -114,7 +115,7 @@ function compute(gov: Gov, ids: readonly string[], names: ReadonlyMap<string, { 
     calendar: series(started, (row) => row.n), load,
     outcomes: list.map((_, index) => ({ done: done[index] ?? 0, failed: failed[index] ?? 0, asked: asked[index] ?? 0 })),
     byWorkspace: ranked("t.workspace_id", (key) => names.get(key)?.name ?? key), byAgent: ranked("a.agent", (key) => key), byPlay: ranked("COALESCE(r.play, '')", playTitle), byTool,
-    playDurations: percentiles(`SELECT COALESCE(play, '') AS g, finished_at_ms - created_at_ms AS v FROM tasks WHERE ${inWs("workspace_id")} AND parent_id IS NULL AND state = 'done' AND finished_at_ms >= ?`, playTitle, ...ids, since),
+    playDurations: percentiles(`SELECT COALESCE(play, '') AS g, finished_at_ms - created_at_ms AS v FROM tasks WHERE ${inWs("workspace_id")} AND parent_id IS NULL AND state = 'done' AND finished_at_ms >= ? AND ${REAL_WORK("created_by")}`, playTitle, ...ids, since),
     agentDurations: percentiles(`SELECT a.agent AS g, a.finished_at_ms - a.started_at_ms AS v ${ATTEMPTS} AND a.state = 'succeeded' AND a.started_at_ms IS NOT NULL AND a.finished_at_ms IS NOT NULL`, (key) => key, ...ids, since, since),
     queueWait: list.map((day) => { const row = waits.get(day); return { n: row?.n ?? 0, p50: row?.p50 ?? 0, p90: row?.p90 ?? 0 }; }),
     failures: [...buckets.values()],

@@ -1,4 +1,4 @@
-import { BrainError, domainDigest, isReserved, isSlug, type BrainToolRequest, type BrainToolResponse, type JsonValue, type ToolOutcome } from "@brain/contracts";
+import { BrainError, domainDigest, EVALUATION_TYPE, isReserved, isSlug, type BrainToolRequest, type BrainToolResponse, type JsonValue, type ToolOutcome } from "@brain/contracts";
 import { tx } from "../db";
 import type { Gov } from "../dispatch";
 import { openPullRequest, pullRequestChange, pushable } from "../integrations/pull-request";
@@ -9,7 +9,7 @@ import { continueAfter, settle } from "../tasks/orchestrator";
 import { callOf, isExecuting, markUnknown } from "../tasks/reconcile";
 import { startWait, WAIT_TOOL, wakeUrl } from "../tasks/wait";
 import { running } from "./running";
-import { insertTask, taskOf, type AttemptRow, type TaskRow, writeNote } from "../tasks/store";
+import { insertTask, isReplay, taskOf, type AttemptRow, type TaskRow, writeNote } from "../tasks/store";
 import { assertSameCall, authorizeCall, callRowId, finishCall, openCall, type PullRequestChange } from "../trust/approvals";
 import { getWorkspace, manifestOf, type Committed } from "../workspace/store";
 import { applyFix, commitFix, planFix, WorkspaceChanged, type FixPlan } from "./fix";
@@ -36,6 +36,7 @@ function runNow(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: string, inpu
   if (tool === "memory.propose") {
     if (!isSlug(input["name"] as string)) throw new ToolRefusal("The name must be lower-case words joined by hyphens, such as release-checklist");
     if (isReserved(input["name"] as string)) throw new ToolRefusal("index and log are kept for the memory's listing and history: choose another name");
+    if (typeof input["type"] === "string" && input["type"].trim() === EVALUATION_TYPE) throw new ToolRefusal("An evaluation case is saved by a person, who reviews what it expects: it cannot be proposed here");
     return { id: proposeMemory(gov, attempt, { name: input["name"] as string, title: input["title"] as string, ...(typeof input["type"] === "string" ? { type: input["type"] } : {}), text: input["text"] as string }), status: "proposed" };
   }
   if (tool.startsWith("platform.")) return runPlatform(gov, attempt, task, tool, input);
@@ -54,7 +55,7 @@ function runNow(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: string, inpu
   if (capped) throw new ToolRefusal(`${capped.said}. Do the rest of the work yourself.`);
   const child = insertTask(gov, actor, {
     workspaceId: task.workspace_id, parent: task, snapshotDigest: task.snapshot_digest, title: (input["title"] as string).trim().slice(0, 200) || "Sub-task", goal: input["goal"] as string, agent, state: "waiting",
-    createdBy: `agent:${attempt.id}`, after,
+    createdBy: isReplay(task) ? task.created_by : `agent:${attempt.id}`, after,
   });
   // The calling task waits for its sub-task: when its attempt ends it is run again, with the sub-task's result in its context.
   db.prepare("INSERT INTO task_deps(task_id, waits_for) VALUES (?,?)").run(task.id, child.id);

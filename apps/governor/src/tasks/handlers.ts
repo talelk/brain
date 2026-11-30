@@ -1,5 +1,5 @@
 import {
-  BrainError, GOAL_LIMITS, MEGABYTE, isEmptyOutcome, outcomeOf, type ChainLink, type TaskPlan, type TaskState, type Reconciled, type ArtifactLink, type Attempt, type AttemptEvent, type AttemptFailure, type Check, type JsonValue, type Note, type PullRequest, type PlayFile, type SubtaskSummary, type Task, type TaskSummary, type ToolCall, fieldSchema } from "@brain/contracts";
+  BrainError, GOAL_LIMITS, REPLAY_LIVE_TOOLS, MEGABYTE, type CommandInput, isEmptyOutcome, outcomeOf, type ChainLink, type TaskPlan, type TaskState, type Reconciled, type ArtifactLink, type Attempt, type AttemptEvent, type AttemptFailure, type Check, type JsonValue, type Note, type PullRequest, type PlayFile, type SubtaskSummary, type Task, type TaskSummary, type ToolCall, fieldSchema } from "@brain/contracts";
 import type { Governor } from "../app";
 import { tx, type Db } from "../db";
 import { log } from "../log";
@@ -27,7 +27,8 @@ import { megabytes, storageHeld } from "./storage";
 import { taskProof } from "../trust/proof";
 import { isArchived, lostChanges } from "../trust/retention";
 import { UNKNOWN_CALL } from "./reconcile";
-import { ACTIVE_ATTEMPT, agentCapsOf, attemptOf, createFromPlay, doingOf, insertTask, IS_DIRECTION, IS_DISCARDED, json, needOf, scopeOf, setState, taskIn, taskOf, TERMINAL, writeOutcome, type AttemptRow, type TaskRow } from "./store";
+import { prepareEvaluation, reportOf, startEvaluation, type Prepared } from "../evaluation/run";
+import { ACTIVE_ATTEMPT, agentCapsOf, attemptOf, createFromPlay, doingOf, insertTask, IS_DIRECTION, IS_DISCARDED, isReplay, json, needOf, replayOf, scopeOf, setState, taskIn, taskOf, TERMINAL, writeOutcome, type AttemptRow, type TaskRow } from "./store";
 import { schemaProblem } from "@brain/contracts/validate";
 
 /** The commands a person steers work with and the queries of the Work and goal screens (docs/architecture.md sections 4 and 10). */
@@ -43,7 +44,7 @@ const WAITING_FOR_YOU = "(WITH RECURSIVE tree(id) AS (SELECT t.id UNION ALL SELE
  * workspace reads only that end of each. A goal with something that waits under it is listed as needing a person, not as running.
  */
 const endOf = (way: "DESC" | "ASC"): string => `SELECT t.id, t.created_at_ms AS at, t.rowid AS seq FROM tasks t WHERE t.workspace_id = @workspace AND (@parent IS NULL OR t.parent_id = @parent) AND (@roots = 0 OR t.parent_id IS NULL)
-  AND (@state IS NULL OR CASE @state WHEN 'needs_you' THEN (t.state = 'needs_you' OR ${WAITING_FOR_YOU} > 0) WHEN 'running' THEN (t.state = 'running' AND ${WAITING_FOR_YOU} = 0) ELSE t.state = @state END)
+  AND (@parent IS NOT NULL OR t.created_by NOT GLOB 'eval:*:*') AND (@state IS NULL OR CASE @state WHEN 'needs_you' THEN (t.state = 'needs_you' OR ${WAITING_FOR_YOU} > 0) WHEN 'running' THEN (t.state = 'running' AND ${WAITING_FOR_YOU} = 0) ELSE t.state = @state END)
   AND (@before IS NULL OR t.created_at_ms < @before) AND (@search IS NULL OR t.title LIKE @search ESCAPE '\\' OR t.goal LIKE @search ESCAPE '\\') ORDER BY t.created_at_ms ${way}, t.rowid ${way} LIMIT @limit`;
 export const NEWEST = endOf("DESC");
 export const OLDEST = endOf("ASC");
@@ -72,6 +73,7 @@ const summary = (row: SummaryRow): TaskSummary => ({
   ...(row.created_by_name !== null ? { createdByName: row.created_by_name } : {}), waitingForYou: row.waiting_for_you,
   ...(row.superseded !== null && row.state === "stopped" ? { supersededBy: supersededOf(row.superseded) } : {}),
   ...(row.waived === 1 ? { waived: true as const } : {}), paused: row.paused === 1,
+  ...(isReplay(row) ? { evaluation: row.created_by === `eval:${row.root_id}` ? "run" as const : "case" as const } : {}),
   ...(row.heals_title !== null ? { heals: { id: row.created_by.slice(HEAL.length), rootId: row.heals_root as string, title: row.heals_title } } : {}),
 });
 export const summaries = (db: Db, where: string, ...values: unknown[]): TaskSummary[] => (db.prepare(`${SUMMARY} WHERE ${where}`).all(...values) as SummaryRow[]).map(summary);
@@ -168,6 +170,7 @@ function callsOf(gov: Gov, task: TaskRow, view: "summary" | "full"): { calls: To
   /** The calls an `act` made again to settle them: their result says how it went. */
   const repeated = new Set((db.prepare(`SELECT json_extract(payload_json, '$.act.reconciles') AS id FROM attempts WHERE task_id ${inTree} AND kind='act' AND json_extract(payload_json, '$.act.how')='repeat'`).all(task.id) as Array<{ id: string }>).map((one) => one.id));
   const { tools } = manifestOf(gov, task.snapshot_digest);
+  const replay = replayOf(task)?.name !== undefined;
   const shown = rows.map((c): ToolCall => {
     const output = c.outcome === "pending" ? null : json<{ unknown?: unknown; reconciled?: Reconciled; replayed?: unknown }>(c.output_json);
     const unknown = c.outcome === "failed" && output?.unknown === true;
@@ -175,6 +178,7 @@ function callsOf(gov: Gov, task: TaskRow, view: "summary" | "full"): { calls: To
     const compensate = tools[c.tool]?.compensate;
     return {
       id: c.id, attemptId: c.attempt_id, tool: c.tool, effect: c.effect, input: JSON.parse(c.input_json) as JsonValue, output: output as JsonValue, outcome: c.outcome, approvalId: c.approval_id, at: c.created_at_ms,
+      ...(replay && !REPLAY_LIVE_TOOLS.includes(c.tool) ? { mocked: true as const } : {}),
       ...(unknown ? { unknown: true as const } : {}), ...(output?.replayed === undefined ? {} : { replayed: true as const }), ...(reconciled ? { reconciled } : {}), ...(compensate === undefined ? {} : { compensate }),
     };
   });
@@ -192,6 +196,29 @@ function planOf(gov: Gov, task: TaskRow): TaskPlan | null {
   return "problem" in plan ? null : { summary: plan.summary, moved: plan.moved };
 }
 
+/** A goal a person (or a token) asks for: a Play with its inputs, or words the planner plans. */
+function createGoal(ctx: Ctx, input: CommandInput<"task.create">): TaskRow {
+  const workspace = getWorkspace(ctx.db, input.workspaceId);
+  const createdBy = ctx.actor.id;
+  const given = input.outcome ? outcomeOf(input.outcome) : undefined;
+  const outcome = given && !isEmptyOutcome(given) ? given : undefined;
+  if (input.play !== undefined) {
+    const manifest = manifestOf(ctx.gov, workspace.snapshotDigest);
+    const play = manifest.plays[input.play];
+    if (!play) throw new BrainError("NOT_FOUND", `The workspace has no Play ${input.play}`);
+    const max = manifest.limits.max_subtasks;
+    if (max > 0 && play.step.length > max) throw new BrainError("INVALID_INPUT", `${input.play} has ${play.step.length} steps, and a goal has at most ${max} sub-tasks (max_subtasks in brain.toml)`);
+    const problem = schemaProblem(fieldSchema(play.inputs, "inputs"), input.inputs as JsonValue);
+    if (problem) throw new BrainError("INVALID_INPUT", `The inputs of ${input.play} are not valid: ${problem}`, [{ path: "inputs", message: problem }]);
+    return createFromPlay(ctx.gov, ctx.actor, { workspaceId: workspace.id, snapshotDigest: workspace.snapshotDigest, play: input.play, inputs: input.inputs as Record<string, JsonValue>, title: input.title ?? playTitle(play, input.inputs as Record<string, JsonValue>), goal: input.goal, createdBy, outcome });
+  }
+  const goal = input.goal as string;
+  const root = insertTask(ctx.gov, ctx.actor, { workspaceId: workspace.id, parent: null, snapshotDigest: workspace.snapshotDigest, title: input.title ?? titleOf(goal), goal, agent: null, state: "running", createdBy });
+  if (outcome) writeOutcome(ctx.gov, ctx.actor, root, outcome);
+  startPlan(ctx.gov, root);
+  return root;
+}
+
 export function registerTasks(governor: Governor): void {
   const { gov } = governor;
   const { registry } = gov;
@@ -207,32 +234,27 @@ export function registerTasks(governor: Governor): void {
   // Once an hour, the goals nothing happened to for too long are archived (tasks/archive.ts).
   governor.every(3_600_000, () => void archiveIdle(gov));
 
-  registry.command("task.create", (ctx, input) => {
-    const workspace = getWorkspace(ctx.db, input.workspaceId);
-    const createdBy = ctx.actor.id;
-    let root: TaskRow;
-    const given = input.outcome ? outcomeOf(input.outcome) : undefined;
-    const outcome = given && !isEmptyOutcome(given) ? given : undefined;
-    if (input.play !== undefined) {
-      const play = manifestOf(ctx.gov, workspace.snapshotDigest).plays[input.play];
-      if (!play) throw new BrainError("NOT_FOUND", `The workspace has no Play ${input.play}`);
-      const max = manifestOf(ctx.gov, workspace.snapshotDigest).limits.max_subtasks;
-      if (max > 0 && play.step.length > max) throw new BrainError("INVALID_INPUT", `${input.play} has ${play.step.length} steps, and a goal has at most ${max} sub-tasks (max_subtasks in brain.toml)`);
-      const problem = schemaProblem(fieldSchema(play.inputs, "inputs"), input.inputs as JsonValue);
-      if (problem) throw new BrainError("INVALID_INPUT", `The inputs of ${input.play} are not valid: ${problem}`, [{ path: "inputs", message: problem }]);
-      root = createFromPlay(ctx.gov, ctx.actor, { workspaceId: workspace.id, snapshotDigest: workspace.snapshotDigest, play: input.play, inputs: input.inputs as Record<string, JsonValue>, title: input.title ?? playTitle(play, input.inputs as Record<string, JsonValue>), goal: input.goal, createdBy, outcome });
-    } else {
-      const goal = input.goal as string;
-      root = insertTask(ctx.gov, ctx.actor, { workspaceId: workspace.id, parent: null, snapshotDigest: workspace.snapshotDigest, title: input.title ?? titleOf(goal), goal, agent: null, state: "running", createdBy });
-      if (outcome) writeOutcome(ctx.gov, ctx.actor, root, outcome);
-      startPlan(ctx.gov, root);
-    }
-    settle(ctx.gov, workspace.id);
-    return { taskId: root.id };
+  /** A replay is answered by nobody and changed by nobody: it is run again. A person may stop it, or have it give way. */
+  const real = (task: TaskRow): TaskRow => {
+    if (isReplay(task)) throw new BrainError("CONFLICT", "This task is part of an evaluation: run the evaluation again instead. It can only be stopped");
+    return task;
+  };
+  registry.command<"task.create", Prepared | undefined>("task.create", {
+    async prepare(ctx, input) {
+      if (!input.evaluate) return undefined;
+      // A test spends money and what it finds gates releases: it is an admin's to start.
+      if (ctx.role !== "admin") throw new BrainError("FORBIDDEN", "Only an admin can start an evaluation");
+      return prepareEvaluation(ctx.gov, getWorkspace(ctx.db, input.workspaceId), input.evaluate);
+    },
+    run(ctx, input, prepared) {
+      const goal = prepared ? startEvaluation(ctx.gov, ctx.actor, input.workspaceId, prepared, (replay) => startPlan(ctx.gov, replay)) : createGoal(ctx, input);
+      settle(ctx.gov, input.workspaceId);
+      return { taskId: goal.id };
+    },
   });
 
   registry.command("task.confirm", (ctx, input) => {
-    const task = taskIn(ctx.db, input.workspaceId, input.taskId);
+    const task = real(taskIn(ctx.db, input.workspaceId, input.taskId));
     const need = needOf(task);
     if (need?.kind !== "confirm-plan") throw new BrainError("CONFLICT", "This task has no plan waiting to be confirmed");
     if (input.discard && !need.replan) throw new BrainError("CONFLICT", "This is the goal's first plan, with no change to set aside: change it, or stop the goal");
@@ -244,7 +266,7 @@ export function registerTasks(governor: Governor): void {
 
   registry.command("task.edit", (ctx, input) => {
     const { db } = ctx;
-    const parent = taskIn(db, input.workspaceId, input.taskId);
+    const parent = real(taskIn(db, input.workspaceId, input.taskId));
     /** A change that gives a task under way to another agent: it names the sub-task, or the goal itself when that is one agent's work. */
     const handed = input.changes.flatMap((change) => {
       if (change.op !== "change" || change.agent === undefined) return [];
@@ -316,7 +338,7 @@ export function registerTasks(governor: Governor): void {
     return {};
   });
   registry.command("task.checkpoint", (ctx, input) => {
-    const task = taskIn(ctx.db, input.workspaceId, input.taskId);
+    const task = real(taskIn(ctx.db, input.workspaceId, input.taskId));
     const need = needOf(task);
     if (need?.kind !== "checkpoint") throw new BrainError("CONFLICT", "This task has no checkpoint waiting");
     const raise = Object.fromEntries(Object.entries(input.raise ?? {}).filter(([, value]) => value !== undefined));
@@ -346,6 +368,7 @@ export function registerTasks(governor: Governor): void {
   registry.command("task.steer", (ctx, input) => {
     const task = taskIn(ctx.db, input.workspaceId, input.taskId);
     const steers = input.priority !== undefined || input.paused !== undefined;
+    if (input.instruction !== undefined || input.wake !== undefined) real(task);
     if ((steers || input.instruction !== undefined || input.wake !== undefined) && TERMINAL.includes(task.state)) throw new BrainError("CONFLICT", `This task is already ${task.state}`);
     if (input.instruction !== undefined && task.parent_id !== null) throw new BrainError("INVALID_INPUT", "A direction is given to a goal, not to a sub-task", [{ path: "instruction", message: "name the goal" }]);
     // Keeping its proof is said of a goal, ended or not.
@@ -374,7 +397,7 @@ export function registerTasks(governor: Governor): void {
   });
 
   registry.command("task.retry", (ctx, input) => {
-    const task = taskIn(ctx.db, input.workspaceId, input.taskId);
+    const task = real(taskIn(ctx.db, input.workspaceId, input.taskId));
     if (task.state !== "failed" && task.state !== "stopped" && needOf(task)?.kind !== "failed-subtask") throw new BrainError("CONFLICT", "Only a task that failed or was stopped, or whose sub-task did, can be tried again");
     // Done steps stay done, so a goal whose saved changes are gone would go on without them.
     if (lostChanges(ctx.db, task.root_id)) throw new BrainError("CONFLICT", "This goal cannot be tried again: its saved changes to the projects were forgotten, as the workspace's retention says. Start it again as a new goal");
@@ -384,13 +407,13 @@ export function registerTasks(governor: Governor): void {
   });
 
   registry.command("task.check", (ctx, input) => {
-    personCheck(ctx.gov, taskIn(ctx.db, input.workspaceId, input.taskId), input, ctx.actor, ctx.user?.name);
+    personCheck(ctx.gov, real(taskIn(ctx.db, input.workspaceId, input.taskId)), input, ctx.actor, ctx.user?.name);
     settle(ctx.gov, input.workspaceId);
     return {};
   });
 
   registry.command("task.answer", (ctx, input) => {
-    const task = taskIn(ctx.db, input.workspaceId, input.taskId);
+    const task = real(taskIn(ctx.db, input.workspaceId, input.taskId));
     if (needOf(task)?.kind !== "answer") throw new BrainError("CONFLICT", "This task has no question waiting for an answer");
     // The answer is kept with the question the agent asked; the next attempt of the task is given both.
     ctx.db.prepare("UPDATE tool_calls SET output_json=? WHERE task_id=? AND tool='task.ask' AND json_extract(output_json, '$.status')='waiting'").run(JSON.stringify({ status: "answered", answer: input.answer, by: ctx.user?.name ?? "a person", at: ctx.now() }), task.id);
@@ -445,7 +468,9 @@ export function registerTasks(governor: Governor): void {
       .map((c): Check => ({ id: c.id, taskId: c.task_id, round: c.round, by: { kind: c.by_kind, id: c.by_id, name: c.name ?? (c.by_kind === "agent" && c.by_id === "brain" ? "Brain" : c.by_id) }, pass: c.pass === 1, score: c.score, findings: c.findings, at: c.created_at_ms }));
     const verified = new Map(checks.some((check) => check.by.id === "brain") ? verificationsOf(db, row.id).map((one) => [one.checkId, one.rows] as const) : []);
     const { calls: toolCalls, count: toolCallCount, unknown: unknownCalls } = callsOf(ctx.gov, row, input.view);
+    const evaluation = replayOf(row);
     return {
+      report: evaluation ? reportOf(ctx.gov, taskOf(db, evaluation.run)) : null,
       ...summary(row), goal: row.goal, result: row.result, output: json<JsonValue>(row.output_json), snapshotDigest: row.snapshot_digest, createdBy: row.created_by,
       waitsFor: waitsFor(db, row.id),
       steer: (({ priority, paused }) => ({ priority, paused }))(steerOf(db, row)), queued: queuedOf(ctx.gov, row.id),

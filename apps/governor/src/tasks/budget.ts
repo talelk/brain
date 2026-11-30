@@ -28,17 +28,23 @@ export interface Goal {
   readonly held: Amounts;
 }
 
-/** The goals whose use counts for the goal `?`: itself, and those that look into one of its tasks, and so on. Uses the index `tasks_created_by`. */
+/**
+ * The goals whose use counts for the goal `?`: itself, those that look into one of its tasks, and, of an evaluation, the goals that replay its
+ * cases, and so on. Uses the index `tasks_created_by` (`;` is the character after `:`, so the range is every goal of one run).
+ */
 export const GOAL_SCOPE = `WITH RECURSIVE goals(id) AS (
   SELECT ?
   UNION
-  SELECT g.id FROM goals s JOIN tasks t ON t.root_id = s.id JOIN tasks g INDEXED BY tasks_created_by ON g.parent_id IS NULL AND g.created_by IN ('heal:' || t.id, 'learn:' || t.id, 'eval:' || t.id)
+  SELECT g.id FROM goals s JOIN tasks t ON t.root_id = s.id JOIN tasks g INDEXED BY tasks_created_by ON g.parent_id IS NULL AND g.created_by IN ('heal:' || t.id, 'learn:' || t.id)
+  UNION
+  SELECT g.id FROM goals s JOIN tasks g INDEXED BY tasks_created_by ON g.parent_id IS NULL AND g.created_by >= 'eval:' || s.id || ':' AND g.created_by < 'eval:' || s.id || ';'
 )`;
 
 /** The goal a task's use counts for: its own, or the one a goal that looks into another's task was started for. */
 export function budgetRootOf(db: Db, task: Pick<TaskRow, "root_id">): TaskRow {
   const root = taskOf(db, task.root_id);
-  const looked = /^(?:heal|learn|eval):(.+)$/u.exec(root.created_by)?.[1];
+  // A healing or learning goal counts for the goal of the task it looks into; a replay for its evaluation.
+  const looked = /^(?:(?:heal|learn):(.+)|eval:([^:]+):.+)$/u.exec(root.created_by)?.slice(1).find((id) => id !== undefined);
   if (looked === undefined) return root;
   const named = db.prepare("SELECT root_id FROM tasks WHERE id=?").get(looked) as { root_id: string } | undefined;
   return named && named.root_id !== root.id ? budgetRootOf(db, named) : root;

@@ -63,9 +63,11 @@ export interface TaskOutcome {
 /** One thing Brain has a runner run to prove work: a command in the checked state, or a read tool. A step's `file` is checked by the Governor itself. */
 export type VerifyItem =
   | { readonly kind: "command"; readonly name: string; readonly command: string; /** The project it runs in; absent: the folder that holds them all. */ readonly project?: string }
-  | { readonly kind: "tool"; readonly name: string; readonly tool: string; readonly input: JsonValue; readonly expect?: string };
+  | { readonly kind: "tool"; readonly name: string; readonly tool: string; readonly input: JsonValue; readonly expect?: string }
+  /** A script tool's own `test.sh`, run offline with no secret: how a pack is tested before it is released. */
+  | { readonly kind: "proof"; readonly name: string; readonly tool: string };
 
-export const VERIFICATION_KINDS = ["file", "command", "tool"] as const;
+export const VERIFICATION_KINDS = ["file", "command", "tool", "proof"] as const;
 /** What one verification came to. `name`: the file, the command or the tool; `exit`: a command's exit code; `tail`: the end of what was printed. */
 export interface VerificationRow {
   readonly kind: (typeof VERIFICATION_KINDS)[number];

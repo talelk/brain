@@ -1,0 +1,95 @@
+import type { JsonValue } from "./protocol";
+
+/**
+ * Evaluation cases (docs/model.md, "Evaluation cases"): a memory entry of `type: Evaluation` that holds a past task, the answers its tools
+ * gave and what must hold of a replay. This file runs in a browser: it takes nothing but types.
+ */
+export const EVALUATION_TYPE = "Evaluation";
+export const CASE_KINDS = ["success-cheap", "success-costly", "failure", "rejected", "security", "unusual"] as const;
+export type CaseKind = (typeof CASE_KINDS)[number];
+/** The Brain tools a replay carries out for real: they touch only the replay's own record, or only read. Every other tool answers from the recordings. */
+export const REPLAY_LIVE_TOOLS: readonly string[] = ["memory.search", "task.note", "task.create", "platform.workspaces", "platform.tasks", "platform.task", "platform.file", "platform.repeats", "platform.tool-drift"];
+/** The most cases, with their repeats, one evaluation replays. */
+export const MAX_REPLAYS = 100;
+/** The draft of a case Brain writes of an ended task, read as a file of the workspace. */
+export const evaluationDraftPath = (taskId: string): string => `work/${taskId}/evaluation.md`;
+
+/** What a snapshot says of a case, for the lists a person reads. */
+export interface CaseFacts {
+  readonly kind: CaseKind;
+  readonly description: string;
+  /** What is replayed: a Play, one agent's work, or a goal the planner plans. */
+  readonly play?: string;
+  readonly agent?: string;
+  readonly repeat: number;
+  readonly recorded: number;
+}
+
+/** One recorded answer a replay is given: of `tool` for `input`, how it ended and what it said. */
+export interface ReplayMock {
+  readonly tool: string;
+  readonly input: JsonValue;
+  readonly output: JsonValue;
+  readonly outcome: "succeeded" | "failed" | "rejected";
+}
+
+/**
+ * Why a replay did not pass: it ended `failed` or `stopped` (`text`: what it ended with), it would have asked a person (`text`: for what), a
+ * verification the case expects failed (`text`: which) or never ran, or it used more than the case allows.
+ */
+export interface ReplayFailure {
+  readonly kind: "failed" | "stopped" | "asked" | "verification" | "unverified" | "tokens" | "cost";
+  readonly text?: string;
+  readonly used?: number;
+  readonly max?: number;
+}
+
+/** What the runs of one case came to. `unmatched`: calls that no recording had the input of. */
+export interface CaseResult {
+  readonly name: string;
+  readonly title: string;
+  readonly runs: number;
+  readonly passed: number;
+  readonly failed: number;
+  readonly tokens: number;
+  readonly microUsd: number;
+  readonly unmatched: number;
+  readonly goals: ReadonlyArray<{ readonly taskId: string; readonly state: "running" | "passed" | "failed"; readonly why?: ReplayFailure }>;
+}
+
+/** What a tool's `test.sh` came to when a pack was tested. */
+export interface ToolProof { readonly tool: string; readonly state: "running" | "passed" | "failed"; readonly tail?: string }
+
+/** One evaluation: of cases of a workspace, or of a pack as the admin workspace holds it. */
+export interface EvaluationReport {
+  readonly run: string;
+  readonly pack?: string;
+  readonly state: "running" | "passed" | "failed" | "stopped";
+  readonly proofs: readonly ToolProof[];
+  readonly cases: readonly CaseResult[];
+  /** Cases and tool tests that passed and that failed; a case passes when every one of its runs did. */
+  readonly passed: number;
+  readonly failed: number;
+  readonly tokens: number;
+  readonly microUsd: number;
+  readonly unmatched: number;
+}
+
+/** The latest test of a pack, for its place in the Packs tab. `current`: it tested exactly what a release would hold now. */
+export interface PackEvaluation {
+  readonly run: string;
+  readonly state: "running" | "passed" | "failed";
+  readonly passed: number;
+  readonly failed: number;
+  readonly current: boolean;
+  readonly at: number;
+}
+
+/** The latest result of one case, for the list of cases. */
+export interface CaseLast {
+  readonly run: string;
+  readonly state: "running" | "passed" | "failed";
+  readonly passed: number;
+  readonly runs: number;
+  readonly at: number;
+}

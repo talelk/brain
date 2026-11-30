@@ -25,6 +25,8 @@ export interface ProofBaseline { readonly task: string; readonly measured: strin
 /** What a person reads first: what happened, why it can be trusted, and what is open. */
 export interface ProofSummary {
   readonly state: "done" | "failed" | "stopped";
+  /** The goal replayed an evaluation case: no call of it was made. */
+  readonly replay?: true;
   /** Done, every task of it that does work passed its last check, and nothing was waived. */
   readonly verified: boolean;
   readonly waived: boolean;

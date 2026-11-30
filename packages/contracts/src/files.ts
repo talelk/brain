@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isCron } from "./cron";
 import { EFFECTS } from "./effects";
+import { CASE_KINDS, type CaseFacts } from "./evaluation";
 import { BUNDLED_ENGINES, MODEL_PROVIDERS } from "./engines";
 import { DURATION, LIMIT_DEFAULTS, RETENTION_DEFAULTS } from "./limits";
 import { MAX_CRITERIA, MAX_OUTCOME_LINES, OUTCOME_LINE_CHARS } from "./outcome";
@@ -374,6 +375,34 @@ export function parseMemoryTranslationName(file: string): { name: string; lang: 
   return found ? { name: found[1] as string, lang: found[2] as Language } : undefined;
 }
 
+// --- an evaluation case: the `toml` block of a memory entry of `type: Evaluation` (evaluation.ts) ---
+
+/** A tool's input or answer as the JSON text it was, since TOML cannot say `null`. */
+const jsonText = z.string().max(100_000).refine((text) => { try { JSON.parse(text); return true; } catch { return false; } }, "must be a JSON value written as text");
+export const EvaluationFile = z.strictObject({
+  description: z.string().trim().min(1).max(2000),
+  kind: z.enum(CASE_KINDS),
+  /** What is replayed: a Play with `inputs`, or `goal` for one `agent`, or `goal` alone for the planner. */
+  play: slug("a Play name").optional(),
+  agent: slug("an agent name").optional(),
+  goal: z.string().trim().min(1).max(20_000).optional(),
+  inputs: z.record(z.string(), z.json()).default({}),
+  /** How often it is replayed: a model does not answer the same way twice. */
+  repeat: z.int().min(1).max(5).default(1),
+  recorded: z.array(z.strictObject({ tool: toolName, input: jsonText.default("{}"), output: jsonText, outcome: z.enum(["succeeded", "failed", "rejected"]).default("succeeded") })).max(200).default([]),
+  /** What must hold of a replay: what done means (judged as a goal's), what is proved by code, and what it may use. 0 is no limit. */
+  expect: z.strictObject({ ...outcomeShape, verify: z.array(VerifySpec).max(10).default([]), max_tokens: z.int().min(0).default(0), max_usd: z.number().min(0).default(0) }).prefault({}),
+  /** The task it was drawn from. */
+  source: z.strictObject({ task: z.string().max(100), snapshot: z.string().max(100) }).optional(),
+}).superRefine((file, ctx) => {
+  const add = (path: string, message: string): void => ctx.addIssue({ code: "custom", path: [path], message });
+  if (file.play !== undefined && file.agent !== undefined) add("agent", "a case replays a Play or one agent, not both");
+  if (file.play === undefined && file.goal === undefined) add("goal", "a case with no Play says the goal to replay");
+  if (file.play !== undefined && file.goal !== undefined) add("goal", "a Play says its own goal: give its inputs");
+  if (file.play === undefined && Object.keys(file.inputs).length > 0) add("inputs", "inputs are those of a Play");
+});
+export type EvaluationFile = z.infer<typeof EvaluationFile>;
+
 // --- documents: any other file of the workspace folder ---
 
 /** The most a file of a workspace may be, and the most one write may carry, in bytes. */
@@ -497,7 +526,8 @@ export interface SnapshotManifest {
   readonly tools: Readonly<Record<string, ToolFile & Sourced & { readonly input_schema: JsonSchema; readonly output_schema?: JsonSchema; readonly files: readonly FileRef[] }>>;
   readonly plays: Readonly<Record<string, PlayFile & Sourced>>;
   /** `titles` are the titles of the entry's translations (`memory/<name>.fr.md`), which only people read. */
-  readonly memory: ReadonlyArray<Sourced & { readonly name: string; readonly title: string; readonly titles: Readonly<Partial<Record<Language, string>>>; readonly concept?: ConceptFacts; readonly digest: Digest; readonly bytes: number }>;
+  /** `evaluation`: what an entry of `type: Evaluation` replays; no agent is ever shown such an entry. */
+  readonly memory: ReadonlyArray<Sourced & { readonly name: string; readonly title: string; readonly titles: Readonly<Partial<Record<Language, string>>>; readonly concept?: ConceptFacts; readonly evaluation?: CaseFacts; readonly digest: Digest; readonly bytes: number }>;
   /** The skills of the folder and its packs, by name; left out when there is none. */
   readonly skills?: Readonly<Record<string, Sourced & { readonly description: string; readonly files: readonly FileRef[] }>>;
   /** The text documents of the workspace under `docs/` that agents can search. */

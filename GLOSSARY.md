@@ -87,6 +87,11 @@ _Avoid_: report, certificate, audit report, summary
 unfinished (a wait, a slice, a stopping runner), **yields**.
 _Avoid_: job, run, session, execution
 
+**Evaluation case**: A past task kept as a test: a memory entry of `type: Evaluation` with what to
+replay, the answers its tools gave and what must hold. A **replay** runs it with nothing real; no
+agent is ever shown the case.
+_Avoid_: fixture, benchmark, eval, test case
+
 **Save point**: Where the work of a running attempt stood when its runner last saved it (the
 changes, `/out` and the engine's session), which the next run goes on from.
 _Avoid_: checkpoint (the pause for a person), snapshot (a workspace's files), backup

@@ -1779,6 +1779,72 @@
           "digest"
         ]
       },
+      "CaseResult": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "runs": {
+            "type": "number"
+          },
+          "passed": {
+            "type": "number"
+          },
+          "failed": {
+            "type": "number"
+          },
+          "tokens": {
+            "type": "number"
+          },
+          "microUsd": {
+            "type": "number"
+          },
+          "unmatched": {
+            "type": "number"
+          },
+          "goals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "taskId": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "failed",
+                    "passed",
+                    "running"
+                  ]
+                },
+                "why": {
+                  "$ref": "#/components/schemas/ReplayFailure"
+                }
+              },
+              "required": [
+                "state",
+                "taskId"
+              ]
+            }
+          }
+        },
+        "required": [
+          "failed",
+          "goals",
+          "microUsd",
+          "name",
+          "passed",
+          "runs",
+          "title",
+          "tokens",
+          "unmatched"
+        ]
+      },
       "ChainLink": {
         "type": "string",
         "enum": [
@@ -1881,6 +1947,64 @@
           "privileged",
           "read",
           "write"
+        ]
+      },
+      "EvaluationReport": {
+        "type": "object",
+        "properties": {
+          "run": {
+            "type": "string"
+          },
+          "pack": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "failed",
+              "passed",
+              "running",
+              "stopped"
+            ]
+          },
+          "proofs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ToolProof"
+            }
+          },
+          "cases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CaseResult"
+            }
+          },
+          "passed": {
+            "type": "number"
+          },
+          "failed": {
+            "type": "number"
+          },
+          "tokens": {
+            "type": "number"
+          },
+          "microUsd": {
+            "type": "number"
+          },
+          "unmatched": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "cases",
+          "failed",
+          "microUsd",
+          "passed",
+          "proofs",
+          "run",
+          "state",
+          "tokens",
+          "unmatched"
         ]
       },
       "FailureBucket": {
@@ -3555,6 +3679,13 @@
           },
           "paused": {
             "type": "boolean"
+          },
+          "evaluation": {
+            "type": "string",
+            "enum": [
+              "case",
+              "run"
+            ]
           }
         },
         "required": [
@@ -3792,6 +3923,11 @@
           },
           "name": {
             "type": "string"
+          },
+          "override": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
           }
         },
         "required": [
@@ -3811,6 +3947,42 @@
           "version"
         ]
       },
+      "PackEvaluation": {
+        "type": "object",
+        "properties": {
+          "run": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "failed",
+              "passed",
+              "running"
+            ]
+          },
+          "passed": {
+            "type": "number"
+          },
+          "failed": {
+            "type": "number"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "at": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "at",
+          "current",
+          "failed",
+          "passed",
+          "run",
+          "state"
+        ]
+      },
       "PackInfo": {
         "type": "object",
         "properties": {
@@ -3822,11 +3994,18 @@
             "properties": {
               "changed": {
                 "type": "boolean"
+              },
+              "cases": {
+                "type": "number"
               }
             },
             "required": [
+              "cases",
               "changed"
             ]
+          },
+          "evaluation": {
+            "$ref": "#/components/schemas/PackEvaluation"
           },
           "released": {
             "type": "array",
@@ -4067,6 +4246,9 @@
               "failed",
               "stopped"
             ]
+          },
+          "replay": {
+            "const": true
           },
           "verified": {
             "type": "boolean"
@@ -4846,6 +5028,35 @@
           "title"
         ]
       },
+      "ReplayFailure": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "asked",
+              "cost",
+              "failed",
+              "stopped",
+              "tokens",
+              "unverified",
+              "verification"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "used": {
+            "type": "number"
+          },
+          "max": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
       "ReportedOutcome": {
         "type": "string",
         "enum": [
@@ -5477,6 +5688,13 @@
           },
           "paused": {
             "type": "boolean"
+          },
+          "evaluation": {
+            "type": "string",
+            "enum": [
+              "case",
+              "run"
+            ]
           }
         },
         "required": [
@@ -5505,6 +5723,16 @@
       "Task": {
         "type": "object",
         "properties": {
+          "report": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvaluationReport"
+              }
+            ]
+          },
           "goal": {
             "type": "string"
           },
@@ -6255,6 +6483,13 @@
           },
           "paused": {
             "type": "boolean"
+          },
+          "evaluation": {
+            "type": "string",
+            "enum": [
+              "case",
+              "run"
+            ]
           }
         },
         "required": [
@@ -6286,6 +6521,7 @@
           "proof",
           "pullRequests",
           "queued",
+          "report",
           "result",
           "rootId",
           "round",
@@ -6504,6 +6740,63 @@
                   "minLength": 1,
                   "maxLength": 500
                 }
+              }
+            },
+            "additionalProperties": false
+          },
+          "evaluate": {
+            "type": "object",
+            "properties": {
+              "cases": {
+                "minItems": 1,
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "pack": {
+                "type": "string"
+              },
+              "candidate": {
+                "type": "object",
+                "properties": {
+                  "files": {
+                    "default": [],
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "path": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        },
+                        "content": {
+                          "type": "string",
+                          "maxLength": 1000000
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "content"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "remove": {
+                    "default": [],
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 300
+                    }
+                  }
+                },
+                "additionalProperties": false
               }
             },
             "additionalProperties": false
@@ -7604,6 +7897,13 @@
           },
           "paused": {
             "type": "boolean"
+          },
+          "evaluation": {
+            "type": "string",
+            "enum": [
+              "case",
+              "run"
+            ]
           }
         },
         "required": [
@@ -7678,6 +7978,9 @@
           },
           "replayed": {
             "const": true
+          },
+          "mocked": {
+            "const": true
           }
         },
         "required": [
@@ -7689,6 +7992,29 @@
           "input",
           "outcome",
           "output",
+          "tool"
+        ]
+      },
+      "ToolProof": {
+        "type": "object",
+        "properties": {
+          "tool": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "failed",
+              "passed",
+              "running"
+            ]
+          },
+          "tail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
           "tool"
         ]
       },
@@ -7781,6 +8107,7 @@
             "enum": [
               "command",
               "file",
+              "proof",
               "tool"
             ]
           },

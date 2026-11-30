@@ -10,6 +10,7 @@ import { classifyPath, readPack, releasedDirOf } from "../workspace/files";
 import { platformOf } from "../workspace/platform";
 import { activate, checkFolder, commitFolder, committedWith, commitOf, getWorkspace, manifestOf, workspaceDir, type Committed } from "../workspace/store";
 import { ToolRefusal } from "./schema";
+import { isCase, isCaseFile } from "../evaluation/case";
 import { schemaProblem } from "@brain/contracts/validate";
 
 /**
@@ -159,10 +160,15 @@ export async function planFix(gov: Gov, attempt: AttemptRow, task: TaskRow, rowI
     if (differs(manifest.tools[name], active.tools[name]) || [...write.keys()].some((path) => path.startsWith(`tools/${name}/`))) throw new ToolRefusal(`A fix does not change the tool ${name}: Plays ask it to verify their work, so an admin decides what it does`);
   }
   if (failed?.agent && !manifest.agents[failed.agent]) throw new ToolRefusal(`The change removes the agent ${failed.agent}, which the failed task needs`);
+  // An evaluation case is what judges a change, a fix included: none is changed or removed by one, whether the workspace or a pack holds it.
+  const kept = new Map(manifest.memory.map((entry) => [entry.name, entry.digest]));
+  const lost = active.memory.find((entry) => isCase(entry) && kept.get(entry.name) !== entry.digest);
+  if (lost) throw new ToolRefusal(`A fix does not change or remove the evaluation case ${lost.name}: an admin decides what a replay expects`);
   const parts: string[] = [];
   for (const [path, content] of write) {
     const before = checked.before.has(path) ? text(checked.before.get(path) as Uint8Array) : currentText(gov, workspace.slug, active, path);
     if (before === text(content)) continue;
+    if (before !== undefined && isCaseFile(path, before)) throw new ToolRefusal(`A fix does not change the evaluation case ${path}: an admin decides what a replay expects`);
     parts.push(unifiedDiff(path, before, text(content)));
   }
   if (parts.length === 0) throw new ToolRefusal("The files you sent are the files the workspace already has; there is nothing to fix");

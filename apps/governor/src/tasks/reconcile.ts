@@ -6,7 +6,7 @@ import { lookUp } from "../tools/lookup";
 import { running } from "../tools/running";
 import { finishCall } from "../trust/approvals";
 import { manifestOf } from "../workspace/store";
-import { ACTIVE_ATTEMPT, attemptOf, needOf, payloadOf, queueAttempt, setState, taskOf, TERMINAL, type AttemptRow, type TaskRow } from "./store";
+import { ACTIVE_ATTEMPT, attemptOf, isReplay, needOf, payloadOf, queueAttempt, setState, taskOf, TERMINAL, type AttemptRow, type TaskRow } from "./store";
 
 /**
  * Calls whose outcome is unknown (docs/model.md, "A tool"; docs/architecture.md section 7). A call with an effect is **open** while its end is
@@ -107,7 +107,13 @@ export function endCalls(gov: Gov, attempt: AttemptRow, why: string, how: "compl
   const rows = db.prepare("SELECT c.*, p.state AS approval FROM tool_calls c LEFT JOIN approvals p ON p.id = c.approval_id WHERE (c.attempt_id=? AND (c.outcome='pending' OR (c.outcome='held' AND ?))) OR (c.id=? AND c.outcome IN ('pending','held')) ORDER BY c.rowid")
     .all(attempt.id, how === "suspended" ? 0 : 1, act?.callId ?? "") as Array<CallRow & { approval: string | null }>;
   if (rows.length === 0) return;
-  const manifest = manifestOf(gov, taskOf(db, attempt.task_id).snapshot_digest);
+  const task = taskOf(db, attempt.task_id);
+  // No call of a replay is ever made, so none is ever unknown.
+  if (isReplay(task)) {
+    for (const call of rows) finishCall(gov, call.id, "failed", { error: "The attempt ended before the call was answered. This is a replay: nothing was made." });
+    return;
+  }
+  const manifest = manifestOf(gov, task.snapshot_digest);
   for (const call of rows) {
     const mine = act?.callId === call.id;
     if (mine && how === "released") continue;
