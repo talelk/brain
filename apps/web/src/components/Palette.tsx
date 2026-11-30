@@ -8,6 +8,7 @@ import { searchCommands, type CommandEntry } from "../lib/commands";
 import { newGoalHref } from "./NewGoal";
 import { startable } from "../lib/home";
 import { knowledgeTabs, settingsTabs } from "../lib/sections";
+import { goalName } from "../lib/said";
 import { Icon } from "./ui/Icon";
 
 /** The server is asked once the person has stopped typing. */
@@ -85,7 +86,7 @@ export function Palette(props: { open: boolean; onOpenChange: (open: boolean) =>
         if (stale) return;
         setFound(answer.tasks.flatMap((task): CommandEntry[] => {
           const workspace = place(task.workspaceId);
-          return workspace ? [{ id: `found-${task.id}`, group: t("palette.goals"), icon: "lucide-target", label: task.title, hint: workspace.name, href: `/w/${workspace.slug}/tasks/${task.id}` }] : [];
+          return workspace ? [{ id: `found-${task.id}`, group: t("palette.goals"), icon: "lucide-target", label: goalName(task), hint: workspace.name, href: `/w/${workspace.slug}/tasks/${task.id}` }] : [];
         }));
       }, () => undefined);
     }, SETTLE_MS);

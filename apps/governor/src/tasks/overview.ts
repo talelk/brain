@@ -11,7 +11,7 @@ import { waitingIn } from "./inbox";
 import { COST, capOf, hasUnpricedModel, spentToday } from "../trust/usage";
 import { activeManifest } from "../workspace/store";
 import { linksOf, summaries } from "./handlers";
-import { json, REAL_WORK, utcDay } from "./store";
+import { json, ofEvaluation, REAL_WORK, utcDay } from "./store";
 
 /** The Overview (docs/architecture.md section 10): what every workspace the caller belongs to is doing, in one answer. */
 const DAYS = 14;
@@ -172,13 +172,13 @@ export function registerOverview({ gov }: Governor): void {
     const approvals = new Map<string, Approval>(approvalsWhere(db, `a.state='pending' AND a.task_id IN (${marks(waitingTasks)})`, ...waitingTasks.map((task) => task.id)).map((approval) => [approval.id, approval]));
     const needsYou = waitingTasks.map((task): OverviewNeed => ({ ...task, ...place(task), approval: task.needs?.kind === "approval" ? (approvals.get(task.needs.approvalId) ?? null) : null }));
 
-    const attempts = rows<{ id: string; kind: OverviewRun["kind"]; agent: string; workspace_id: string; task_id: string; started_at_ms: number | null; root_id: string; title: string; step_id: string | null; goal_title: string; micro: number }>(db,
-      `SELECT a.id, a.kind, a.agent, a.workspace_id, a.task_id, a.started_at_ms, t.root_id, t.title, t.step_id, r.title AS goal_title, COALESCE(${COST}, 0) AS micro
+    const attempts = rows<{ id: string; kind: OverviewRun["kind"]; agent: string; workspace_id: string; task_id: string; started_at_ms: number | null; root_id: string; title: string; step_id: string | null; created_by: string; goal_title: string; micro: number }>(db,
+      `SELECT a.id, a.kind, a.agent, a.workspace_id, a.task_id, a.started_at_ms, t.root_id, t.title, t.step_id, t.created_by, r.title AS goal_title, COALESCE(${COST}, 0) AS micro
        FROM attempts a JOIN tasks t ON t.id = a.task_id JOIN tasks r ON r.id = t.root_id LEFT JOIN usage u ON u.attempt_id = a.id
        WHERE a.workspace_id ${inMine} AND a.state='running' ORDER BY a.started_at_ms DESC LIMIT ?`, ...ids, RUNNING_LIMIT);
     const runningNow = attempts.map((attempt): OverviewRun => ({
       attemptId: attempt.id, kind: attempt.kind, agent: attempt.agent, workspaceId: attempt.workspace_id, ...place({ workspaceId: attempt.workspace_id }), rootId: attempt.root_id, taskId: attempt.task_id,
-      goalTitle: attempt.goal_title, title: attempt.title, stepId: attempt.step_id, startedAt: attempt.started_at_ms, microUsd: attempt.micro,
+      goalTitle: attempt.goal_title, ...ofEvaluation(attempt), title: attempt.title, stepId: attempt.step_id, startedAt: attempt.started_at_ms, microUsd: attempt.micro,
     }));
 
     // The Live feed: what happened to tasks lately, from the audit events; and every goal that finished in the last hour.

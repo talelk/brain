@@ -24,6 +24,8 @@ export interface Thing {
   readonly text?: string | undefined;
   /** `workspace`, or the pack whose files it is. */
   readonly source: string;
+  /** Said before it in the list: the first of a group of its own. */
+  readonly heading?: JSX.Element;
 }
 export type ThingKind = "agents" | "tools" | "plays" | "memory" | "skills";
 
@@ -89,7 +91,8 @@ export function Things(props: {
       <ul class="flex flex-col gap-0.5" aria-label={t(`workspace.tab.${props.kind}`)}>
         <Keyed each={props.items} by={(item) => item.name}>
           {(item) => (
-            <li>
+            <li class={item().heading ? "mt-3" : undefined}>
+              {item().heading}
               <A href={props.href(item().name)} end aria-current={props.name === item().name ? "page" : undefined} class="flex min-h-11 flex-col justify-center rounded-control px-3 py-2 hover:bg-wash aria-[current=page]:bg-wash-2 focus-visible:focus-ring">
                 <span class="flex items-baseline justify-between gap-2"><span class={`min-w-0 truncate t-text font-semibold text-ink ${item().title ? "" : "t-code"}`} dir="auto">{item().title ?? item().name}</span><Show when={item().source !== "workspace"}><span class="shrink-0 t-meta text-ink-2">{item().source}</span></Show></span>
                 <Show when={item().lead}><span class="flex flex-wrap items-center gap-2 t-meta text-ink-2">{item().lead}</span></Show>

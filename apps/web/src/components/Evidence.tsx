@@ -34,6 +34,7 @@ const outputOf = (call: ToolCall): ToolCall["output"] => {
 const outcomeOf = (call: ToolCall): { readonly label: string; readonly tone: string } => {
   if (call.unknown) return { label: t("outcome.unknown"), tone: OUTCOME_TONE.held };
   if (call.replayed) return { label: t("outcome.replayed"), tone: "text-ink-3" };
+  if (call.mocked) return { label: t(call.outcome === "succeeded" ? "outcome.mocked" : "outcome.unrecorded"), tone: "text-ink-3" };
   if (call.reconciled) return call.reconciled.happened ? { label: t("outcome.happened"), tone: "text-ink-2" } : { label: t("outcome.notHappened"), tone: "text-ink-2" };
   return { label: t(`outcome.${call.outcome}`), tone: OUTCOME_TONE[call.outcome] };
 };

@@ -5,6 +5,7 @@ import type { OverviewWorkspace, QueueAction, QueueRun, QueueRunner } from "@bra
 import { intlLocale, t, tn } from "../i18n";
 import { ago, count, duration, isolate, money, titleOf, actionText } from "../lib/format";
 import { areaPath, flowLinks, ribbonWidth, STAGES, successRate, type FeedGroup, type Stage, type StageCounts } from "../lib/live";
+import { goalNameOf } from "../lib/said";
 import { Keyed } from "./bits";
 import { Disclosure } from "./ui/Disclosure";
 import { Icon } from "./ui/Icon";
@@ -181,7 +182,7 @@ function Pill(props: { run: QueueRun; samples: readonly number[]; now: number; e
           <p class="mt-0.5 flex min-w-0 items-center gap-1 t-text text-ink-2"><Icon name="lucide-folder-git-2" class="size-3.5 text-ink-3" /><bdi class="truncate">{run().workspaceName}</bdi></p>
         </div>
       </div>
-      <A href={`/w/${run().workspaceSlug}/tasks/${run().rootId}?link=${run().taskId}`} class="flex items-start gap-1.5 t-text text-ink-2 hover:underline" dir="auto"><Icon name="lucide-target" class="mt-0.5 size-3.5 text-ink-3" /><span class="line-clamp-2">{run().goalTitle}</span></A>
+      <A href={`/w/${run().workspaceSlug}/tasks/${run().rootId}?link=${run().taskId}`} class="flex items-start gap-1.5 t-text text-ink-2 hover:underline" dir="auto"><Icon name="lucide-target" class="mt-0.5 size-3.5 text-ink-3" /><span class="line-clamp-2">{goalNameOf(run())}</span></A>
       <Show when={!props.ending}>
         <div class="live-bubble relative rounded-control border border-rule bg-wash px-3 py-2" data-testid="live-bubble">
           <Show when={last()} fallback={<p class="flex items-center gap-2 t-meta text-ink-3"><span class="live-typing" aria-hidden="true"><i /><i /><i /></span>{t("live.doing.thinking")}</p>}>

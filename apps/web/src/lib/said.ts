@@ -135,7 +135,35 @@ const SAID: readonly (readonly [string, RegExp])[] = [
   ["planUnusable", /^The planner's change could not be used: (?<why>.+)$/su],
   ["planSilent", /^The planner did not answer: (?<why>.+)$/su],
   ["closed", /^Closed for good after it was archived$/u],
+  ["evalAsked", /^A replay asks no person, and this one would have: (?<what>.+)$/su],
+  ["evalAdmin", /^Only an admin can start an evaluation$/u],
+  ["evalOnly", /^This task is part of an evaluation: run the evaluation again instead\. It can only be stopped$/u],
+  ["evalEnded", /^A case is drawn from a task that has ended$/u],
+  ["evalOfReplay", /^This task replays a case already: open the case itself$/u],
+  ["evalNothing", /^There is nothing to evaluate$/u],
+  ["evalNothingPack", /^(?<pack>\S+) has no script tool and no evaluation case: there is nothing to test$/u],
+  ["evalNoCase", /^There is no evaluation case (?<name>\S+)$/u],
+  ["releaseFirst", /^Release (?<names>.+) first: a release of (?<pack>\S+) names the release of each pack it requires, so .+$/u],
+  ["releaseFailed", /^The latest test of (?<pack>\S+) as it is now failed, so nothing was released\. .+$/u],
+  ["releaseUntested", /^(?<pack>\S+) has evaluation cases and was not tested as it is now, so nothing was released\. .+$/u],
+  ["noReplayCall", /^This is a replay: there is no recording of (?<tool>\S+) for this call, and nothing is run for real\.$/u],
 ];
+
+/** The names Brain gives the goals of an evaluation, in the interface's words; the case's or the pack's own name stands in them. */
+const EVALUATION_NAMES: readonly (readonly [string, RegExp])[] = [
+  ["eval.name.pack", /^Test of the pack (?<pack>\S+)$/u], ["eval.name.cases", /^Evaluation: (?<n>\d+) cases$/u], ["eval.name.run", /^Evaluation: (?<title>.+)$/u], ["eval.name.replay", /^Replay: (?<title>.+)$/u],
+];
+export function goalName(task: { readonly title: string; readonly evaluation?: "run" | "case" | true | undefined }): string {
+  if (!task.evaluation) return task.title;
+  for (const [key, pattern] of EVALUATION_NAMES) {
+    const found = pattern.exec(task.title);
+    if (found) return tKey(key, task.title, Object.fromEntries(Object.entries(found.groups ?? {}).map(([name, value]) => [name, isolate(value)])));
+  }
+  return task.title;
+}
+
+/** The same of an entry of a list that names the goal beside the task. */
+export const goalNameOf = (item: { readonly goalTitle: string; readonly evaluation?: true | undefined }): string => goalName({ title: item.goalTitle, evaluation: item.evaluation });
 
 /** The sentences of a change of a plan, whose parts are another sentence of the Governor or words that keep their own direction. */
 const OF_CHANGE = new Set(["planStays", "planNoChange", "planUnusable", "planSilent", "dropped", "handed"]);

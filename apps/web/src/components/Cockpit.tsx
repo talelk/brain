@@ -7,13 +7,14 @@ import { offline } from "../data/live";
 import { usePlace } from "../data/session";
 import { t, tn } from "../i18n";
 import { useNow } from "../lib/clock";
-import { ago, bytes, dateTime, deedText, duration, isolate, money, shortHash, titleOf, tokens } from "../lib/format";
+import { ago, bytes, count, dateTime, deedText, duration, isolate, money, shortHash, titleOf, tokens } from "../lib/format";
 import { activeMs, hasEnded, headlineOf, judgesResult, lastDeed, leafSteps, needsOf, nowOf, replanning, resultFiles, segmentOf, stepsOf, tally, underWay, type Segment, type Step } from "../lib/progress";
 import { said } from "../lib/said";
 import { mayDecide, TaskDecision } from "./Decision";
 import { GoalLimits } from "./GoalLimits";
 import { GoalText } from "./GoalText";
 import { DownloadHandoff } from "./HandOver";
+import { EvaluationCard, ReplayNote, reportSentence } from "./Evaluation";
 import { LimitNotice, QueuedNotice } from "./Limits";
 import { OutcomePanel } from "./Outcome";
 import { Outputs } from "./Outputs";
@@ -69,12 +70,13 @@ export function GoalStatus(props: { record: Task }): JSX.Element {
   const steps = createMemo(() => leafSteps(props.record));
   const headline = () => headlineOf(props.record, mine());
   const sentence = (): string => {
-    const count = tally(steps());
+    if (props.record.evaluation === "run" && props.record.report) return reportSentence(props.record.report);
+    const counted = tally(steps());
     const first = headline() === "finishing" ? tn("goal.status.finishing", underWay(props.record).length) : t(`goal.status.${headline() as Exclude<ReturnType<typeof headline>, "finishing">}`);
     const active = activeMs(props.record, now());
     return [
       first,
-      ...(count.total > 0 ? [tn("goal.checked", count.total, { verified: count.verified })] : []),
+      ...(counted.total > 0 ? [tn("goal.checked", counted.total, { verified: counted.verified })] : []),
       ...(active >= 1000 ? [t("goal.spent", { cost: money(props.record.usage.microUsd), time: duration(active) })] : props.record.usage.microUsd > 0 ? [t("goal.spent.cost", { cost: money(props.record.usage.microUsd) })] : []),
     ].join(" ");
   };
@@ -113,14 +115,16 @@ const Cell = (props: { label: string; value: string; note?: string | undefined }
 export function GoalRail(props: { record: Task; more: boolean }): JSX.Element {
   const now = useNow(30_000);
   const files = () => resultFiles(props.record);
+  /** What a run used is what its replays did; its own goal does no work. */
+  const run = () => (props.record.evaluation === "run" ? props.record.report : null);
   const elapsed = (): string => (props.record.finishedAt === null ? t("goal.time.elapsed", { time: duration(now() - props.record.createdAt) }) : t("goal.time.took", { time: duration(props.record.finishedAt - props.record.createdAt) }));
   return (
     <>
       <div class="goal-stats grid grid-cols-2 gap-3">
-        <Cell label={t("task.cost")} value={money(props.record.usage.microUsd)} note={props.record.attempts.some((attempt) => !attempt.priced) ? t("goal.cost.unpriced") : undefined} />
-        <Cell label={t("goal.time")} value={duration(activeMs(props.record, now()))} note={elapsed()} />
+        <Cell label={t("task.cost")} value={money(run()?.microUsd ?? props.record.usage.microUsd)} note={props.record.attempts.some((attempt) => !attempt.priced) ? t("goal.cost.unpriced") : undefined} />
+        <Show when={run()} fallback={<Cell label={t("goal.time")} value={duration(activeMs(props.record, now()))} note={elapsed()} />}>{(report) => <Cell label={t("eval.tokens")} value={count(report().tokens)} note={elapsed()} />}</Show>
       </div>
-      <Show when={props.more}>
+      <Show when={props.more && !run()}>
       <div class="goal-more flex flex-col gap-4">
       <GoalLimits task={props.record} />
       <Show when={files().length > 0 || props.record.pullRequests.length > 0}>
@@ -142,7 +146,7 @@ export function GoalRail(props: { record: Task; more: boolean }): JSX.Element {
         </section>
       </Show>
       <Show when={!hasEnded(props.record)}><SavedProgress task={props.record} /></Show>
-      <Show when={props.record.parentId === null}><DownloadHandoff task={props.record} /></Show>
+      <Show when={props.record.parentId === null && !props.record.evaluation}><DownloadHandoff task={props.record} /></Show>
       </div>
       </Show>
     </>
@@ -372,7 +376,15 @@ function Details(props: { record: Task; onPlan: () => void }): JSX.Element {
 /** The reading column of a goal, in the order a person asks: the proof of one that ended, what needs them, the result, and the rest. */
 export function GoalReading(props: { record: Task; onSelect: (id: string) => void; onPlan: () => void; onEvidence: () => void }): JSX.Element {
   return (
+    // The goal of an evaluation has no work of its own to read: its report is what there is.
+    <Show when={props.record.evaluation !== "run"} fallback={
+      <div class="flex min-w-0 flex-col gap-8">
+        <Show when={props.record.report}>{(report) => <EvaluationCard report={report()} />}</Show>
+        <Details record={props.record} onPlan={props.onPlan} />
+      </div>
+    }>
     <div class="flex min-w-0 flex-col gap-8">
+      <Show when={props.record.evaluation === "case"}><ReplayNote task={props.record} /></Show>
       <Show when={props.record.proof}>{(proof) => <ProofCard task={props.record} proof={proof()} />}</Show>
       <Needs record={props.record} onSelect={props.onSelect} />
       <Result record={props.record} />
@@ -381,5 +393,6 @@ export function GoalReading(props: { record: Task; onSelect: (id: string) => voi
       <Activity notes={props.record.notes} />
       <Details record={props.record} onPlan={props.onPlan} />
     </div>
+    </Show>
   );
 }

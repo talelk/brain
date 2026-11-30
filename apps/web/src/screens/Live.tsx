@@ -11,6 +11,7 @@ import { Feed, Lane, reduced, Ring, River, Tick, Ticker, Tile, useTick, visible,
 import type { Station, WorldRun } from "../components/World";
 import { Page } from "../components/ui/Page";
 import { hrefOf } from "../lib/destinations";
+import { goalNameOf } from "../lib/said";
 import { Failure, Loading, Empty } from "../components/ui/states";
 import { Icon } from "../components/ui/Icon";
 
@@ -166,7 +167,7 @@ export default function LiveScreen(): JSX.Element {
     const recent = [...new Set(events().filter((event) => event.slug === workspace.slug && event.agent !== null).map((event) => event.agent as string))].filter((agent) => !busy.has(agent)).slice(0, 3);
     return { slug: workspace.slug, name: workspace.name, platform: workspace.platform !== null, recent, needs: workspace.needsYou, waiting: dueOf(queue.data()).filter((item) => item.workspaceSlug === workspace.slug).length, done: workspace.doneToday, failed: workspace.failedToday, running: runs().filter((entry) => entry.run.workspaceSlug === workspace.slug).length, rate: successRate(workspace.doneToday, workspace.failedToday) };
   }));
-  const heroes = createMemo((): WorldRun[] => runs().map(({ run }) => ({ id: run.attemptId, agent: run.agent, kind: run.kind, slug: run.workspaceSlug, workspace: run.workspaceName, goal: run.goalTitle, rootId: run.rootId, href: `/w/${run.workspaceSlug}/tasks/${run.rootId}?link=${run.taskId}`, doing: run.doing, startedAt: run.startedAt, microUsd: run.microUsd })));
+  const heroes = createMemo((): WorldRun[] => runs().map(({ run }) => ({ id: run.attemptId, agent: run.agent, kind: run.kind, slug: run.workspaceSlug, workspace: run.workspaceName, goal: goalNameOf(run), rootId: run.rootId, href: `/w/${run.workspaceSlug}/tasks/${run.rootId}?link=${run.taskId}`, doing: run.doing, startedAt: run.startedAt, microUsd: run.microUsd })));
   const totals = createMemo(() => { const done = stations().reduce((n, s) => n + s.done, 0); const failed = stations().reduce((n, s) => n + s.failed, 0); const c = counts(); const open = c.queued + c.running + c.checking + c.needs; return { rate: successRate(done, failed), progress: done + failed + open === 0 ? 0 : (done + failed) / (done + failed + open) }; });
   /** The decisions the person can take, as the Inbox counts them; the tasks named beside it are the first of those. */
   const waitingCount = (): number => (overview()?.workspaces ?? []).reduce((sum, workspace) => sum + workspace.needsYou, 0);

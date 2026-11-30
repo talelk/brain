@@ -3742,6 +3742,9 @@
           "goalTitle": {
             "type": "string"
           },
+          "evaluation": {
+            "const": true
+          },
           "title": {
             "type": "string"
           },
@@ -3997,11 +4000,15 @@
               },
               "cases": {
                 "type": "number"
+              },
+              "tests": {
+                "type": "number"
               }
             },
             "required": [
               "cases",
-              "changed"
+              "changed",
+              "tests"
             ]
           },
           "evaluation": {
@@ -4578,6 +4585,9 @@
           "goalTitle": {
             "type": "string"
           },
+          "evaluation": {
+            "const": true
+          },
           "workspaceId": {
             "type": "string"
           },
@@ -4691,6 +4701,9 @@
           },
           "goalTitle": {
             "type": "string"
+          },
+          "evaluation": {
+            "const": true
           },
           "agent": {
             "type": "string"

@@ -739,7 +739,8 @@ tool for a runner that has what it needs; commands never run outside a sandbox.
 
 ## The proof of a goal
 
-A goal that ends, `done`, `failed` or `stopped`, leaves a **proof**: what happened, why it can be
+A goal that ends, `done`, `failed` or `stopped` (the goal of an evaluation excepted, which leaves
+its report: see Evaluation cases), leaves a **proof**: what happened, why it can be
 trusted and what is open, assembled from the record by code. No model is asked and nothing is
 made up. It is written in the same change that ends the goal, as `proof.json` and `proof.md`, with
 the workspace's secrets taken out, and the audit log records their digests (`task.proved`), so the
@@ -1207,14 +1208,20 @@ Knowledge and Settings belong to one workspace, so across all of them they first
 there Settings also holds, for an instance admin, the people of this Brain, new workspaces and
 whether its runners, models and record are well. **Knowledge** reads as pages: a memory entry
 as its text with its kind, who checked it and whether it still holds, with the proposals that
-wait for an admin above the entries; a skill as its procedure, with the agents that read it; a
+wait for an admin above the entries and the **evaluation cases** in a group of their own, each
+with what it replays, what it expects, its latest result, **Run** and **Run all** (the file with
+its recordings one step further); a skill as its procedure, with the agents that read it; a
 Play as when it runs, what it asks for, what done means and its steps with their names and what
 code proves of each (rounds, conditions, pauses and limits under Details), with a button that
 starts it; the admin
-workspace's packs with where each stands and who uses it. A file's source, or its form, is
+workspace's packs with where each stands and who uses it, with **Test** beside **Release**, what
+the latest test came to and whether it tested the pack as it is now; a pack that waits on a
+required pack offers **Release base first**, and a release its test does not allow asks why
+before it is made all the same. A file's source, or its form, is
 behind **Edit**, which admins have. **Settings** shows first what a person changes most (an
 agent's purpose, tools and instructions) and keeps the rest closed; every file stays reachable
-as it is. **New workspace** is one page: a name, what it is for, its packs and, if wished, a
+as it is; a workspace that uses a pack as shipped is told when a new version of Brain changed
+it ("Shipped version changed"). **New workspace** is one page: a name, what it is for, its packs and, if wished, a
 repository and a model. **Goals** lists the goals of one workspace or all,
 newest first, or oldest first, of them all; ordering by cost, state or who started them orders the
 newest ones listed (200 at most) and says so. They are filtered by state and words;
@@ -1241,7 +1248,11 @@ A goal's page leads with how it stands, not with its drawing. At its head: the t
 step, while it runs a line saying what Brain does now (the step, who is on it and what it uses or
 says; nothing of work that waits for a person, which the sentence and the decision say) and, for
 members, **Steer** (which says what will happen to the work that is kept and the plan), **Pause** or **Resume** and **Stop** (which keeps finished steps and files); a
-goal that failed or was stopped offers **Retry**. The bar fills only for finished work; a step under
+goal that failed or was stopped offers **Retry**. An ended goal offers an admin **Keep as
+evaluation case** (see Evaluation cases): Brain's draft, the few lines a person decides, the whole
+text, and a check that it was read. A goal of an evaluation offers only Stop: its page is the
+report (each tool's test, each case's runs with why one did not pass), and a replay's page says it
+is one and leads back to that report. The bar fills only for finished work; a step under
 way, one that needs a person and one that failed differ in shape as well as colour. **Evidence** is
 a view behind its tab, the one way to it. The head, the tabs and the cost and time stand in the same
 place on every view; the plan and the timeline widen below the tabs only. It has four views

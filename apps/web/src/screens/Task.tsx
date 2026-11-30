@@ -5,6 +5,7 @@ import { useQuery } from "../data/api";
 import { usePlace } from "../data/session";
 import { t } from "../i18n";
 import { ago } from "../lib/format";
+import { goalName } from "../lib/said";
 import { hasEnded } from "../lib/progress";
 import { TaskGraph } from "../components/TaskGraph";
 import { Timeline } from "../components/Timeline";
@@ -44,6 +45,8 @@ export default function TaskScreen(): JSX.Element {
   const [search, setSearch] = useSearchParams<{ link?: string; view?: string }>();
   const record = useQuery("task.get", () => ({ workspaceId: place.id(), taskId: params.taskId, view: "summary" }));
   const view = (): View => (VIEWS as readonly string[]).includes(search.view ?? "") ? (search.view as View) : "summary";
+  /** The goal of an evaluation has no plan and no time of its own: its report, and the runs of its tool tests. */
+  const views = (): readonly View[] => (record.data()?.evaluation === "run" ? ["summary", "evidence"] : VIEWS);
   /** The evidence and the timeline read every tool call; the rest does not wait for them. */
   const whole = useQuery("task.get", () => (view() === "evidence" || view() === "timeline" ? { workspaceId: place.id(), taskId: params.taskId } : undefined));
   // The address of a step opens its goal with the step beside it.
@@ -72,7 +75,7 @@ export default function TaskScreen(): JSX.Element {
           <div class="goal" data-view={view()}>
             <div class="goal-head flex min-w-0 flex-col gap-4">
               <div class="[&_header]:mb-0">
-                <PageHeader title={<Title text={task().title} />} text={task().title} back={{ href: place.to("/work"), label: t("nav.work") }}
+                <PageHeader title={<Title text={goalName(task())} />} text={goalName(task())} back={{ href: place.to("/work"), label: t("nav.work") }}
                   description={<>
                     {task().createdByName ? t("task.started.by", { name: task().createdByName ?? "", when: ago(task().createdAt) }) : t("task.started", { when: ago(task().createdAt) })}
                     <Show when={task().play}> {t("task.started.play", { play: place.workspace.data()?.snapshot.plays[task().play ?? ""]?.title ?? task().play ?? "" })}</Show>
@@ -81,7 +84,7 @@ export default function TaskScreen(): JSX.Element {
               <GoalStatus record={task()} />
               <Controls task={task()} />
             </div>
-            <Tabs id="goal-view" class="goal-main min-w-0" label={t("task.view")} value={view()} onChange={(value) => show(value as View)} panelClass="pt-5" items={VIEWS.map((value) => ({ value, label: t(`goal.view.${value}`) }))}>
+            <Tabs id="goal-view" class="goal-main min-w-0" label={t("task.view")} value={view()} onChange={(value) => show(value as View)} panelClass="pt-5" items={views().map((value) => ({ value, label: t(`goal.view.${value}`) }))}>
               <Switch>
                 <Match when={view() === "summary"}><GoalReading record={task()} onSelect={select} onPlan={() => show("plan")} onEvidence={() => show("evidence")} /></Match>
                 <Match when={view() === "evidence"}>{full((read) => <EvidenceView record={read()} onSelect={select} />)}</Match>

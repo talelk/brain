@@ -6,6 +6,8 @@ import { command, query, useAction, useLive } from "../../data/api";
 import { useSession } from "../../data/session";
 import { intlLocale, t, tn } from "../../i18n";
 import { ago, money, shownState } from "../../lib/format";
+import { goalName } from "../../lib/said";
+import { Icon } from "../ui/Icon";
 import { roleAtLeast, TASK_STATES } from "../../lib/model";
 import { allVerified } from "../../lib/progress";
 import { ConfirmButton, Keyed, needText } from "../bits";
@@ -39,14 +41,15 @@ function Row(props: { task: TaskSummary; slug: string; where: string | undefined
   return (
     <li class="goal-row relative flex items-center gap-3 px-3 py-2.5 transition-colors hover:bg-wash sm:px-4" data-testid="goal-row">
       <span class="relative z-10 flex w-5 shrink-0 justify-center">
-        <Show when={props.selectable}><Checkbox checked={props.selected} onCheckedChange={(on) => props.onSelect(on === true)} aria-label={t("work.goals.select", { goal: task().title })} /></Show>
+        <Show when={props.selectable}><Checkbox checked={props.selected} onCheckedChange={(on) => props.onSelect(on === true)} aria-label={t("work.goals.select", { goal: goalName(task()) })} /></Show>
       </span>
       <span class="w-30 shrink-0 max-md:hidden"><StateWord state={shownState(task())} paused={task().paused} others={props.others} verified={allVerified(task())} /></span>
       <span class="min-w-0 flex-1">
-        <A href={`/w/${props.slug}/tasks/${task().id}`} class="page-start block truncate t-text font-medium text-ink after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent" dir="auto">{task().title}</A>
+        <A href={`/w/${props.slug}/tasks/${task().id}`} class="page-start block truncate t-text font-medium text-ink after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent" dir="auto">{goalName(task())}</A>
         <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 t-meta text-ink-3">
           <span class="md:hidden"><StateWord state={shownState(task())} paused={task().paused} others={props.others} verified={allVerified(task())} class="!text-xs" /></span>
           <Show when={props.where}><span class="truncate">{props.where}</span></Show>
+          <Show when={task().evaluation}><span class="inline-flex items-center gap-1 whitespace-nowrap font-medium text-ink-2" data-testid="goal-evaluation"><Icon name="lucide-flask-conical" class="size-3" />{t("eval.badge")}</span></Show>
           <Show when={note()}><span class="min-w-0 truncate">{note()}</span></Show>
           <Show when={starter()}><span class="min-w-0 truncate" data-testid="goal-starter">{starter()}</span></Show>
           <span class="whitespace-nowrap sm:hidden">{ago(task().createdAt)}</span>

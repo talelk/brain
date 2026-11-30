@@ -99,7 +99,7 @@ async function infos(gov: Gov): Promise<PackInfo[]> {
     const tested = admin ? packEvaluation(gov.db, admin.id, pack.name, content?.digest) : undefined;
     return {
       ...pack, version: last ?? 0, released,
-      ...(working && working.size > 0 ? { working: { changed: !base || !sameFiles(working, base), cases: casesIn(working) } } : {}),
+      ...(working && working.size > 0 ? { working: { changed: !base || !sameFiles(working, base), cases: casesIn(working), tests: [...packContents(working).files.keys()].filter((path) => /^tools\/[^/]+\/test\.sh$/u.test(path)).length } } : {}),
       ...(tested ? { evaluation: tested } : {}),
       usedBy: workspaces.filter((row) => row.manifest.packs.includes(pack.name)).map((row) => ({ slug: row.slug, name: row.name, pin: row.manifest.pins?.[pack.name] ?? 0 })),
     };

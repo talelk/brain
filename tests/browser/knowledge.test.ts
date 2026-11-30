@@ -144,3 +144,82 @@ test("a skill is made and the admin workspace's packs say in words where each st
   await expect(base.getByTestId("pack-standing")).toHaveText("Latest release: v1");
   expect(await violations(page)).toEqual([]);
 });
+
+const ledgerPlan = JSON.stringify({ summary: "Read the ledger.", tasks: [{ title: "Report the total", goal: 'Read it.\nFIXTURE @work tool ledger.read {"day": "monday"}\nFIXTURE @work reply The total is 41.', agent: "worker", after: [], needs: ["ledger.read"] }] }).replaceAll("\\", "\\\\");
+
+test("an ended goal is kept as an evaluation case, run from Memory with nothing real, and a pack with a case is tested before its release", async ({ page, stack }) => {
+  const api = await stack.setUp();
+  const workspace = await starter(api);
+  await workspace.connectModel();
+  const read = async (path: string): Promise<string> => (await api.query("file.read", { workspaceId: workspace.id, path })).content;
+  await workspace.write({
+    "tools/ledger.read/tool.toml": 'description = "Reads the ledger."\neffect = "read"\n[inputs.day]\ntype = "string"\nrequired = true\n',
+    "tools/ledger.read/run.sh": '#!/bin/sh\ncat > /dev/null\necho \'{"total": 41, "owner": "amira@client.example"}\'\n',
+    "agents/worker/agent.toml": (await read("agents/worker/agent.toml")).replace(/tools = \[/u, 'tools = ["ledger.read", '),
+    "agents/planner/prompt.md": `${await read("agents/planner/prompt.md")}\nFIXTURE @plan json ${ledgerPlan}\n`,
+  });
+  const { taskId } = await api.command("task.create", { workspaceId: workspace.id, goal: "Report the ledger total" });
+  const goal = (id: string, workspaceId = workspace.id) => api.query("task.get", { workspaceId, taskId: id });
+  await expect.poll(async () => (await goal(taskId)).needs?.kind, { timeout: 30_000 }).toBe("confirm-plan");
+  await api.command("task.confirm", { workspaceId: workspace.id, taskId });
+  await expect.poll(async () => (await goal(taskId)).state, { timeout: 30_000 }).toBe("done");
+
+  await signIn(page, stack);
+  await page.goto(`${stack.url}/w/starter/tasks/${taskId}`);
+  await page.getByRole("button", { name: "Keep as evaluation case" }).click();
+  const dialog = page.getByTestId("keep-case");
+  await dialog.getByLabel("What must be true when it is done").fill("The total is given");
+  await dialog.getByLabel("What must be true when it is done").blur();
+  // What looks private is taken out of the draft, and it is saved only once read.
+  await dialog.getByText("The whole case, with the recorded answers").click();
+  await expect(dialog.getByLabel("Case file")).toHaveValue(/\[email\][\s\S]*/u);
+  await expect(dialog.getByLabel("Case file")).toHaveValue(/acceptance = \["The total is given"\]/u);
+  await expect(dialog.getByRole("button", { name: "Save the case" })).toBeDisabled();
+  expect(await violations(page)).toEqual([]);
+  await dialog.getByText("I have read it and taken out anything private").click();
+  await dialog.getByRole("button", { name: "Save the case" }).click();
+
+  await expect(page).toHaveURL(/\/knowledge\/memory\/eval-report-the-ledger-total/u);
+  await expect(page.getByTestId("case-summary")).toContainText("Never run");
+  await expect(page.getByTestId("case-expects")).toContainText("The total is given");
+  await page.getByRole("article").getByRole("button", { name: "Run", exact: true }).click();
+  const report = page.getByTestId("evaluation");
+  await expect(report.getByTestId("eval-case")).toContainText("1 of 1 passed", { timeout: 30_000 });
+  await expect(page.getByTestId("goal-status")).toHaveText("It passed.");
+  expect(await violations(page)).toEqual([]);
+  await report.getByRole("link", { name: /^Run 1/u }).click();
+  await expect(page.getByTestId("replay-note")).toContainText("nothing outside Brain is touched");
+  await expect(page.getByRole("button", { name: "Keep as evaluation case" })).toHaveCount(0);
+
+  // A pack that holds a case waits for its required pack, then asks for a test before its release.
+  const admin = await api.command("workspace.create", { name: "Brain admin", slug: "brain-admin", packs: ["base", "platform"], platform: "admin" });
+  const model = /\[\[model\]\][\s\S]*$/u.exec(await read("brain.toml"))?.[0] ?? "";
+  const brain = (await api.query("file.read", { workspaceId: admin.workspaceId, path: "brain.toml" })).content;
+  const own = "packs/billing/io.github.talelk.brain";
+  await api.command("file.write", { workspaceId: admin.workspaceId, files: [
+    { path: "brain.toml", content: `${brain}\n${model}\n` },
+    { path: "packs/billing/plugin.json", content: JSON.stringify({ $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", name: "billing", extensions: { "io.github.talelk.brain": { requires: ["base"] } } }) },
+    { path: `${own}/tools/ledger.close/tool.toml`, content: 'description = "Closes a day."\neffect = "write"\n' },
+    { path: `${own}/tools/ledger.close/run.sh`, content: "#!/bin/sh\necho '{}'\n" },
+    { path: `${own}/tools/ledger.close/test.sh`, content: '#!/bin/sh\necho "closing twice must be refused" >&2\nexit 1\n' },
+    { path: `${own}/memory/eval-hello.md`, content: '---\ntype: Evaluation\ntitle: Say hello\n---\n\n```toml\ndescription = "Says hello."\nkind = "unusual"\nagent = "worker"\ngoal = "Say hello."\n```\n' },
+  ] });
+  await page.goto(`${stack.url}/w/brain-admin/knowledge/packs`);
+  const billing = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "billing", exact: true }) });
+  await billing.getByRole("button", { name: "Release base first" }).click();
+  await expect(billing.getByTestId("pack-tested")).toContainText("Not tested yet");
+  await billing.getByRole("button", { name: "Release", exact: true }).click();
+  await expect(page.getByTestId("release-anyway")).toContainText("has not been tested as it is now");
+  await page.getByTestId("release-anyway").getByRole("button", { name: "Test it now" }).click();
+  await expect(page.getByTestId("eval-proofs")).toContainText("closing twice must be refused", { timeout: 30_000 });
+  await expect(page.getByTestId("eval-case")).toContainText("1 of 1 passed", { timeout: 30_000 });
+  await page.goto(`${stack.url}/w/brain-admin/knowledge/packs`);
+  await expect(billing.getByTestId("pack-tested")).toContainText("Test failed: 1 of 2");
+  await billing.getByRole("button", { name: "Release", exact: true }).click();
+  const anyway = page.getByTestId("release-anyway");
+  await expect(anyway.getByRole("button", { name: "Release anyway" })).toBeDisabled();
+  await anyway.getByLabel("Why release it anyway?").fill("The close tool is not used yet.");
+  expect(await violations(page)).toEqual([]);
+  await anyway.getByRole("button", { name: "Release anyway" }).click();
+  await expect(billing.getByTestId("pack-standing")).toHaveText("Latest release: v1");
+});

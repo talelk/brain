@@ -4,7 +4,7 @@ import { usePlace } from "../../data/session";
 import { t } from "../../i18n";
 import { SettingsForm } from "../forms";
 import { LimitsPanel } from "../Limits";
-import { PackUpdates } from "../Packs";
+import { BaselineChanges, PackUpdates } from "../Packs";
 import { Disclosure } from "../ui/Disclosure";
 import { FileEditor } from "../things/FileEditor";
 import { Retention } from "./Retention";
@@ -18,6 +18,7 @@ export function General(props: { workspace: Workspace }): JSX.Element {
   return (
     <div class="max-w-[52rem]">
       <PackUpdates snapshot={props.workspace.snapshot} updates={props.workspace.updates} admin={place.can("admin")} />
+      <BaselineChanges changes={props.workspace.baselines} />
       <Show when={readOnly()}><p class="mb-5 rounded-control bg-wash px-4 py-3 t-text text-ink-2">{t("workspace.readOnly")}</p></Show>
       <div class="rounded-card border border-rule bg-sheet p-4 sm:p-6">
         <Show when={props.workspace.commit} keyed><SettingsForm snapshot={untrack(() => props.workspace.snapshot)} readOnly={readOnly()} /></Show>

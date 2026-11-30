@@ -9,6 +9,7 @@ import { t, tn } from "../i18n";
 import { hasEnded, keptVerified, workUnderWay } from "../lib/progress";
 import { ConfirmButton } from "./bits";
 import { HandOverButton } from "./HandOver";
+import { KeepCase } from "./KeepCase";
 import { Failure } from "./ui/states";
 import { Icon } from "./ui/Icon";
 import { done } from "./ui/toast";
@@ -57,31 +58,38 @@ function SteerDialog(props: { task: Task; open: boolean; onClose: () => void }):
 export function Controls(props: { task: Task }): JSX.Element {
   const place = usePlace();
   const [steering, setSteering] = createSignal(false);
+  const [keeping, setKeeping] = createSignal(false);
+  /** A task of an evaluation is changed by nobody: it can only be stopped. */
+  const real = (): boolean => props.task.evaluation === undefined;
   const open = (): boolean => !hasEnded(props.task);
+  /** An ended goal is what a case is drawn from; only an admin saves one. */
+  const keepable = (): boolean => real() && !open() && place.can("admin");
   const paused = (): boolean => props.task.steer.paused;
   const pause = useAction(async (value: boolean) => { await command("task.steer", { workspaceId: place.id(), taskId: props.task.id, paused: value }); done(t(value ? "toast.paused" : "toast.resumed")); });
   const stop = useAction(async () => { await command("task.stop", { workspaceId: place.id(), taskId: props.task.id }); done(t("toast.stopped")); });
   const retry = useAction(async () => { await command("task.retry", { workspaceId: place.id(), taskId: props.task.id }); done(t("toast.retried")); });
-  const retriable = (): boolean => props.task.state === "failed" || (props.task.state === "stopped" && !props.task.supersededBy);
+  const retriable = (): boolean => real() && (props.task.state === "failed" || (props.task.state === "stopped" && !props.task.supersededBy));
   /** Stopping a goal Brain archived closes it for good, so what it holds can be forgotten. */
   const close = useAction(async () => { await command("task.stop", { workspaceId: place.id(), taskId: props.task.id }); done(t("toast.closed")); });
   /** Whether any button is there: a goal that ended well, or one read by a viewer, has none. */
-  const any = (): boolean => place.can("member") && (open() || retriable() || props.task.proof?.archived === true);
+  const any = (): boolean => place.can("member") && (open() || retriable() || keepable() || (real() && props.task.proof?.archived === true));
   return (
     <Show when={any()}>
     <div class="flex flex-col gap-2">
       <div class="flex flex-wrap items-center gap-2" role="group" aria-label={t("control.label")} data-testid="controls">
-        <Show when={place.can("member") && open()}>
+        <Show when={place.can("member") && open() && real()}>
           <Button variant="solid" theme="blue" size="md" iconLeft="lucide-navigation" disabled={offline()} onClick={() => setSteering(true)}>{t("control.steer")}</Button>
           <Button variant="outline" size="md" iconLeft={paused() ? "lucide-play" : "lucide-pause"} loading={pause.busy()} disabled={offline()} onClick={() => void pause.run(!paused())}>{t(paused() ? "control.resume" : "control.pause")}</Button>
         </Show>
         <Show when={place.can("member") && retriable()}><Button variant="solid" theme="blue" size="md" iconLeft="lucide-rotate-cw" loading={retry.busy()} disabled={offline()} onClick={() => void retry.run()}>{t("task.retry")}</Button></Show>
-        <Show when={place.can("member")}><HandOverButton task={props.task} /></Show>
+        <Show when={place.can("member") && real()}><HandOverButton task={props.task} /></Show>
+        <Show when={keepable()}><Button variant="outline" size="md" iconLeft="lucide-flask-conical" disabled={offline()} onClick={() => setKeeping(true)}>{t("eval.keep")}</Button></Show>
         <Show when={place.can("member") && open()}><span class="sm:ms-auto"><ConfirmButton label={t("control.stop")} confirm={t("control.stop.confirm")} busy={stop.busy()} onConfirm={() => void stop.run()} icon="lucide-square" /></span></Show>
-        <Show when={place.can("member") && props.task.proof?.archived}><span class="sm:ms-auto"><ConfirmButton label={t("control.close")} confirm={t("control.close.confirm")} busy={close.busy()} onConfirm={() => void close.run()} icon="lucide-archive-x" /></span></Show>
+        <Show when={place.can("member") && real() && props.task.proof?.archived}><span class="sm:ms-auto"><ConfirmButton label={t("control.close")} confirm={t("control.close.confirm")} busy={close.busy()} onConfirm={() => void close.run()} icon="lucide-archive-x" /></span></Show>
       </div>
       <Failure error={pause.error() ?? stop.error() ?? retry.error() ?? close.error()} />
       <Show when={steering()}><SteerDialog task={props.task} open={steering()} onClose={() => setSteering(false)} /></Show>
+      <Show when={keeping()}><KeepCase task={props.task} onClose={() => setKeeping(false)} /></Show>
     </div>
     </Show>
   );

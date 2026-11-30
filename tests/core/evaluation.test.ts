@@ -194,6 +194,8 @@ describe("running cases", () => {
     expect(goal).toMatchObject({ evaluation: "case", state: "done", report: { run: taskId } });
     expect(goal.toolCalls.map((call) => [call.tool, call.mocked === true, call.outcome])).toEqual(expect.arrayContaining([["ledger.read", true, "succeeded"], ["note.send", true, "succeeded"], ["task.note", false, "succeeded"]]));
     expect(goal.proof?.summary).toMatchObject({ replay: true, approvals: { person: 0, standing: 0 } });
+    // A replay's proof says what it was; the run's report is its own record.
+    expect(done.proof).toBeNull();
     expect(events("eval.finished").at(-1)).toMatchObject({ run: taskId, passed: 1, failed: 0, tokens: 700, unmatched: 0, cases: [{ name: "eval-send", passed: 1 }] });
     expect((await alpha.admin.query("memory.list", { workspaceId: alpha.workspaceId })).entries.find((entry) => entry.name === "eval-send")?.evaluation?.last).toMatchObject({ run: taskId, state: "passed", passed: 1, runs: 1 });
 
@@ -272,7 +274,7 @@ describe("a pack's test before its release", () => {
   it("is asked of a pack with cases: a release without one is refused, unless a person says why", async () => {
     driver.script({ worker: () => "Hello." });
     await harness.admin.command("file.write", { workspaceId: platformId, files: [{ path, content: hello }] });
-    expect((await listed()).working).toEqual({ changed: true, cases: 1 });
+    expect((await listed()).working).toMatchObject({ changed: true, cases: 1 });
     await expect(release()).rejects.toMatchObject({ code: "CONFLICT", problems: [{ path: "evaluation", message: "missing" }] });
     expect(events("pack.released")).toEqual([]);
     expect(await release("The runner is down today.")).toEqual({ version: 1 });

@@ -147,6 +147,8 @@ export function replayOf(task: Pick<TaskRow, "created_by">): { readonly run: str
 }
 /** Whether a task is the goal that holds the report of a run. */
 export const isRunGoal = (task: Pick<TaskRow, "id" | "created_by">): boolean => task.created_by === `${EVALUATION}${task.id}`;
+/** What a list says of a task of an evaluation, beside the title of its goal. */
+export const ofEvaluation = (task: Pick<TaskRow, "created_by">): { readonly evaluation?: true } => (isReplay(task) ? { evaluation: true } : {});
 /** Whether a task is of real work, as a condition on its `created_by` column. */
 export const REAL_WORK = (column: string): string => `${column} NOT GLOB '${EVALUATION}*'`;
 
@@ -246,7 +248,8 @@ export function setState(gov: Gov, task: TaskRow, state: TaskState, change: { re
     cancelWaits(gov.db, task.id);
   }
   // A goal that ends leaves its proof, written once the transaction that ends it has said all there is to say.
-  if (TERMINAL.includes(state) && task.parent_id === null) beforeCommit(gov.db, `proof:${task.id}`, () => writeProof(gov, task.id));
+  // The goal of an evaluation does no work: its report, which the audit log holds, is what it leaves.
+  if (TERMINAL.includes(state) && task.parent_id === null && !isRunGoal(task)) beforeCommit(gov.db, `proof:${task.id}`, () => writeProof(gov, task.id));
   if (state !== task.state || (need !== null && JSON.stringify(need) !== task.needs_json)) {
     append(gov.db, {
       type: `task.${state}`, workspaceId: task.workspace_id, subject: `task:${task.id}`,

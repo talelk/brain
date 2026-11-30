@@ -23,6 +23,12 @@ export interface CaseFacts {
   readonly agent?: string;
   readonly repeat: number;
   readonly recorded: number;
+  /** What must hold of a replay: its criteria, the files it is to leave, what code proves, and what it may use (0: no limit). */
+  readonly acceptance: readonly string[];
+  readonly deliverables: readonly string[];
+  readonly checks: readonly string[];
+  readonly maxTokens: number;
+  readonly maxUsd: number;
 }
 
 /** One recorded answer a replay is given: of `tool` for `input`, how it ended and what it said. */

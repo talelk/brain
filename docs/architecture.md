@@ -531,8 +531,8 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   attempts. A replan, where one may be made without asking (section 5, Replanning), goes before that need. `task.get.progress` counts criteria,
   the latest verification of each task, distinct digests, the latest record and the storage; `progressWords` is the
   sentence of checkpoint summaries, Teams cards and webhook `data.progress`.
-- **Proof** (`trust/proof.ts`). `setState` of a root to `done`, `failed` or `stopped` leaves `writeProof` for the end of
-  the transaction (`beforeCommit`, `db.ts`), so it sees the whole tree as it ended and any later change of the result.
+- **Proof** (`trust/proof.ts`). `setState` of a root to `done`, `failed` or `stopped` (not the goal of an evaluation)
+  leaves `writeProof` for the end of the transaction (`beforeCommit`, `db.ts`), so it sees the whole tree as it ended and any later change of the result.
   `proofOf` reads rows and the snapshot, hides the workspace's secrets (`tools/hider.ts`) in every text before cutting it,
   and keeps at most 200 rows of each list. Its baseline is the first file named `baseline.md` among the saved files, in
   the order of the tasks, quoted when it is UTF-8 of at most 64 KiB and named otherwise. `openCalls` picks the calls with
@@ -1299,13 +1299,23 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   is behind Edit; `?edit=<step>` opens an admin's form at that step, which is where a step out of rounds leads.
   **Packs** (`components/Packs.tsx`; `packs.list` and `pack.files`): where each pack stands (as shipped, not released, or
   its latest release) and who uses which version, the difference between two versions, Release, Import from a git
-  repository showing what the pack may do before its release (`pack.import`), Update all workspaces (`packs.updateAll`).
+  repository showing what the pack may do before its release (`pack.import`), Update all workspaces (`packs.updateAll`),
+  Test (`task.create` with `evaluate`, for a pack with a tool test or a case) with the latest result and whether it is
+  current, "Release <pack> first" while a required pack has no release, and, where the gate would refuse, a dialog that
+  takes the reason (`override`).
+- **Evaluations in the app** (`components/Evaluation.tsx`, `KeepCase.tsx`, `lib/casedraft.ts`). Memory lists cases under
+  their own heading (`memory.list` entries with `evaluation`, which carry the case's facts and last result) and reads one
+  as what it expects, its file under Details. `KeepCase` (an admin, an ended goal) reads `work/<task>/evaluation.md`,
+  edits the lines Brain wrote one field per line, and saves `memory/<name>.md` with `verified` through `file.write`. A run's
+  goal shows `task.get.report` (summary and evidence only); a replay's goal shows a note above it. Names Brain gives these
+  goals are translated (`goalName`).
 - **Settings** (across all workspaces, cards, and for an instance admin the people of this Brain, New workspace and the
   health strip): a list of parts beside the page, one choice above it on a phone: General, Agents, Team, Tools, Projects,
   People and secrets (admins), Health, Files. **General** shows name, description, visibility and the daily cap, with
   models, how work runs, connections, standing approvals and the rest each behind a line, then Limits and the file; a
   workspace with `updates` shows "Update available" and, to its admin only, Compare, the workspace's own copies the new
-  release changes, and "Update to vN", which writes the pin through `file.write`. **Agents** and **Tools** are lists
+  release changes, and "Update to vN", which writes the pin through `file.write`. `workspace.baselines` shows "Shipped
+  version changed" for each pack used as shipped whose content a new version changed. **Agents** and **Tools** are lists
   beside a form, each also as its files: an agent shows its purpose, tools, what it may do in its sandbox, skills and
   instructions, with engines and model under More settings and its limits closed; a tool shows its description, effect,
   inputs, hosts and secrets, with the unknown-outcome keys, the sandbox and the script closed. **Team**
@@ -1410,8 +1420,8 @@ platform administrator, and Health's Add a runner takes the domains of the token
   release gate), `tests/core/pinning.test.ts` (closure, release order, `release.digest`, the baseline change),
   `tests/runner/replay.test.ts` (a marker no replay leaves) and `proof-run.test.ts` (the launcher's test runs).
 - `tests/unit`: file schemas and folder validation (valid and each kind of invalid),
-  snapshot determinism and closure, evaluation cases, pack override, orchestration decisions as pure functions, the
-  approval subject digest, the audit chain.
+  snapshot determinism and closure, evaluation cases and the lines of a case a form changes (`casedraft.test.ts`), pack
+  override, orchestration decisions as pure functions, the approval subject digest, the audit chain.
 - `tests/core/insights.test.ts`: the `insights` query on a seeded set (counts per day, p50 and p90, the 7-day range leaving an older run out, failure buckets with their tasks, a person seeing only their workspaces). `tests/unit/timeline.test.ts`: the Timeline's lane packing, critical path, zoom, pan and ticks, and the rows of a goal.
 - `tests/core`: access rules (private hides, public is read only, the roles of a shared workspace), schedules' next and last run, the files listing with pack files; a Governor in a temp directory plus a scripted runner
   (`driver.ts`) that speaks `/runner/v1` and answers each attempt from the test's script. The orchestration patterns, each
@@ -1470,7 +1480,7 @@ platform administrator, and Health's Add a runner takes the domains of the token
   brain-sandbox-engine-test .`; run it when the engine image, Pi or the container's shape changes.
 - `tests/unit/live.test.ts`: the shaping of Live (stage counts, flow widths, the feed built from tasks and grouped so equal events become one line with a count, activity buckets, token samples, goals that just finished).
 - `tests/browser/new-workspace.test.ts`: a workspace made on one page; with no model, its own or the admin workspace's, its Home asks for one in the goal box's place until one is connected.
-- `tests/browser/knowledge.test.ts`: memory, skills and Plays read as pages (names with underscores whole, no frontmatter, trust chips), the source behind Edit, a proposal accepted, nothing of an admin's offered to a viewer, a skill made, and where each pack stands in words.
+- `tests/browser/knowledge.test.ts`: memory, skills and Plays read as pages (names with underscores whole, no frontmatter, trust chips), the source behind Edit, a proposal accepted, nothing of an admin's offered to a viewer, a skill made, and where each pack stands in words; an ended goal kept as an evaluation case, run from Memory and read as its report and its replay, and a pack with a case released first on its required pack, tested from the release question, and released all the same with a reason.
 - `tests/unit/home.test.ts` and `tests/unit/markdown.test.ts`: the order of suggested Plays, the warning strip's troubles, the workspace Home works in, the parts of Knowledge and Settings, skill and page text, the team drawing's columns and counts; intraword underscores kept.
 - `tests/unit/village.test.ts`: the village of Live (a lot per workspace and one plaza, a castle for a platform workspace, a walk from the plaza to every door, a running attempt placed at its door on the first read and walked in afterwards, positions kept across reads, an ending played before leaving, wanderers kept in their yard).
 - `tests/browser` (`pnpm test:browser`: builds the web app, then Playwright with Chromium at 1440 wide and, for the

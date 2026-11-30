@@ -131,8 +131,8 @@ export interface PackImport {
 export interface PackInfo extends PackSummary {
   /** The last release of the pack, of the admin workspace; 0 when none. */
   readonly version: number;
-  /** Present when the platform workspace holds a copy: whether it differs from its last release, and how many evaluation cases it holds. */
-  readonly working?: { readonly changed: boolean; readonly cases: number };
+  /** Present when the platform workspace holds a copy: whether it differs from its last release, and what a test of it runs. */
+  readonly working?: { readonly changed: boolean; readonly cases: number; readonly tests: number };
   /** The latest test of the pack; absent when it was never tested. */
   readonly evaluation?: PackEvaluation;
   readonly released: readonly number[];
@@ -505,6 +505,8 @@ export interface QueueItem {
   /** The Play step the task runs: a title equal to it is one nobody wrote, and is shown as words. */
   readonly stepId: string | null;
   readonly goalTitle: string;
+  /** The goal belongs to an evaluation, so its name is one Brain gave it. */
+  readonly evaluation?: true;
   readonly workspaceId: string;
   readonly workspaceSlug: string;
   readonly workspaceName: string;
@@ -530,6 +532,8 @@ export interface QueueRun {
   readonly title: string;
   readonly stepId: string | null;
   readonly goalTitle: string;
+  /** The goal belongs to an evaluation, so its name is one Brain gave it. */
+  readonly evaluation?: true;
   readonly agent: string;
   readonly kind: AttemptKind;
   readonly verify?: true;
@@ -719,6 +723,8 @@ export interface OverviewRun {
   readonly rootId: string;
   readonly taskId: string;
   readonly goalTitle: string;
+  /** The goal belongs to an evaluation, so its name is one Brain gave it. */
+  readonly evaluation?: true;
   readonly title: string;
   readonly stepId: string | null;
   readonly startedAt: number | null;

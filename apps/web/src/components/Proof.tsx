@@ -135,6 +135,7 @@ export function ProofCard(props: { task: Task; proof: TaskProof }): JSX.Element 
           </div>
         </Show>
       </div>
+      <Show when={proof().summary?.replay}><p class="mt-3 flex items-start gap-2 t-text text-ink-2" role="note"><Icon name="lucide-flask-conical" class="mt-0.5 size-4 shrink-0" />{t("proof.replay")}</p></Show>
       <Show when={proof().summary} fallback={<p class="mt-3 flex items-start gap-2 t-text text-ink-2" role="note"><Icon name="lucide-archive-x" class="mt-0.5 size-4 shrink-0" />{t("proof.forgotten")}</p>}>
         {(summary) => (
           <div class="mt-4 grid gap-x-8 gap-y-5 border-t border-rule pt-4 md:grid-cols-3">

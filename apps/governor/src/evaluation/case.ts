@@ -25,6 +25,8 @@ export function readCase(text: string): { readonly file: EvaluationFile } | { re
 
 export const factsOf = (file: EvaluationFile): CaseFacts => ({
   kind: file.kind, description: file.description, ...(file.play !== undefined ? { play: file.play } : {}), ...(file.agent !== undefined ? { agent: file.agent } : {}), repeat: file.repeat, recorded: file.recorded.length,
+  acceptance: file.expect.acceptance, deliverables: file.expect.deliverables, checks: file.expect.verify.map((entry) => entry.command ?? entry.file ?? entry.tool ?? ""),
+  maxTokens: file.expect.max_tokens, maxUsd: file.expect.max_usd,
 });
 
 const MEMORY_FILE = /(?:^|\/)memory\/[^/]+\.md$/u;

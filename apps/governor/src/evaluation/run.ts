@@ -5,7 +5,7 @@ import {
 import { parse as parseToml, stringify } from "smol-toml";
 import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
-import { acceptedOfGoal } from "../tasks/outcome";
+import { acceptedOfGoal, verificationsOf } from "../tasks/outcome";
 import { decideReplan } from "../tasks/replan";
 import {
   ACTIVE_ATTEMPT, attemptOf, createFromPlay, insertTask, json, needOf, newId, payloadOf, queueAttempt, replayOf, setState, taskOf, TERMINAL, writeOutcome, type AttemptRow, type TaskRow,
@@ -183,18 +183,23 @@ export function verifyExpected(gov: Gov, goal: TaskRow): "queued" | "wait" | "ov
 
 // --- a replay asks no person ---
 
-const said = (need: TaskNeed): ReplayFailure => {
+const said = (gov: Gov, task: TaskRow, need: TaskNeed): ReplayFailure => {
   if (need.kind === "answer") return { kind: "asked", text: need.question };
-  if (need.kind === "check") return { kind: "failed", text: need.findings };
+  if (need.kind === "check") {
+    // What code could not prove is named as it is, so that it reads in every language.
+    const latest = gov.db.prepare("SELECT by_id FROM checks WHERE task_id=? ORDER BY id DESC LIMIT 1").get(task.id) as { by_id: string } | undefined;
+    const missing = latest?.by_id === "brain" ? (verificationsOf(gov.db, task.id).filter((one) => one.taskId === task.id).at(-1)?.rows ?? []).filter((row) => !row.pass).map((row) => row.name) : [];
+    return missing.length > 0 ? { kind: "verification", text: missing.join(", ") } : { kind: "failed", text: need.findings };
+  }
   if (need.kind === "checkpoint") return { kind: "failed", text: need.summary };
   return { kind: "asked", text: need.kind };
 };
 
-/** Ends a replay as failed: why is on record for its report. */
-function giveUp(gov: Gov, goal: TaskRow, why: ReplayFailure, stop: (gov: Gov, task: TaskRow, actor: Actor) => number): void {
+/** Ends a replay as failed: why is on record for its report, and `result` is what its goal ends with, in the record's words. */
+function giveUp(gov: Gov, goal: TaskRow, why: ReplayFailure, result: string, stop: (gov: Gov, task: TaskRow, actor: Actor) => number): void {
   append(gov.db, { type: "eval.gave_up", workspaceId: goal.workspace_id, subject: `task:${goal.id}`, payload: { ...why } as JsonValue, actor: SYSTEM });
   stop(gov, goal, SYSTEM);
-  setState(gov, taskOf(gov.db, goal.id), "failed", { result: why.text ?? why.kind });
+  setState(gov, taskOf(gov.db, goal.id), "failed", { result });
 }
 
 /**
@@ -217,8 +222,13 @@ export function settleReplays(gov: Gov, workspaceId: string, stop: (gov: Gov, ta
       else setState(gov, task, "running");
     } else if (need.kind === "sign-off") setState(gov, task, "done");
     // The goal says which task broke; the replay ends with what that one ended with.
-    else if (need.kind === "failed-subtask") giveUp(gov, goal, { kind: "failed", text: taskOf(db, need.taskId).result ?? "" }, stop);
-    else giveUp(gov, goal, said(need), stop);
+    else if (need.kind === "failed-subtask") {
+      const text = taskOf(db, need.taskId).result ?? "";
+      giveUp(gov, goal, { kind: "failed", text }, text, stop);
+    } else {
+      const why = said(gov, task, need);
+      giveUp(gov, goal, why, need.kind === "check" ? need.findings : why.kind === "asked" ? `A replay asks no person, and this one would have: ${why.text ?? need.kind}` : (why.text ?? ""), stop);
+    }
     changed = true;
   }
   for (const run of openRuns(db, workspaceId)) {
