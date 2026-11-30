@@ -504,7 +504,8 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   attempt of the goal had; `since` and `counted` are the tokens since the last new evidence, read from the latest record
   before it, `counted` started again by a checkpoint's Continue and by a retry. A work attempt that leaves `new` 0 with
   `counted` at or past `stagnation_tokens` appends `task.stagnation {stalled: true, tokens, threshold}` on the goal; new
-  evidence or Continue appends `stalled: false`. `startReady` reads only that event (`holdForCheckpoint`), never the
+  evidence, Continue or a person's answer to a change of the plan appends `stalled: false`; while a change is open
+  `holdForCheckpoint` holds a stalled goal's work without a checkpoint. `startReady` reads only that event (`holdForCheckpoint`), never the
   attempts. A replan, where one may be made without asking (section 5, Replanning), goes before that need. `task.get.progress` counts criteria,
   the latest verification of each task, distinct digests, the latest record and the storage; `progressWords` is the
   sentence of checkpoint summaries, Teams cards and webhook `data.progress`.

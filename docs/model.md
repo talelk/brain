@@ -889,7 +889,9 @@ planner changes no plan and tells the running work.
 
 **A goal that stops finding anything new** (see Progress) is planned again once, with what the record
 shows, where it is a planned goal of a workspace that confirms plans by itself; it asks a person when
-that changes nothing, or when it stops again before a person looked.
+that changes nothing, or when it stops again before a person looked. While a change of its plan waits to
+be decided such a goal asks nothing more: what would run again waits for that answer, and a person's
+answer starts the count again.
 
 ## Handing work to another agent
 

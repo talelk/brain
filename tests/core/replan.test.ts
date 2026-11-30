@@ -306,6 +306,33 @@ describe("a token's direction", () => {
 });
 
 describe("a goal that stops finding anything new", () => {
+  it("asks nothing more of a goal that stops finding anything new while a change of its plan waits for a person", async () => {
+    await stopOpen();
+    workspace = auto;
+    scripts();
+    const taskId = await started();
+    const baseline = await until("work", "Baseline");
+    // A token's change waits for a person even where plans are confirmed by themselves.
+    const made = await harness.admin.command("token.create", { workspaceId: auto, name: "ci", role: "member" });
+    const given = await harness.anonymous.fetch("/v1/command", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${made.token}` }, body: JSON.stringify({ type: "task.steer", idempotencyKey: crypto.randomUUID(), input: { workspaceId: auto, taskId, instruction: SAID } }) });
+    expect(given.status).toBe(200);
+    answer = (replan) => ({ redo: [{ id: idOf(replan, "Report"), why: "Report on the network." }] });
+    await driver.finish(await until("plan"));
+    expect(proposal(await goal(taskId))).toMatchObject({ byToken: true });
+    // Work that had started ends its slice having found nothing new: what would run again waits for the answer already asked.
+    await driver.complete(baseline, { outcome: "held", yield: { reason: "slice" }, usage: { inputTokens: 4000 } });
+    const held = await goal(taskId);
+    expect(held.subtasks.filter((task) => task.needs !== null)).toEqual([]);
+    expect(titled(held, "Baseline").state).toBe("ready");
+    // Answered, the goal goes on: the count started again.
+    await member.command("task.confirm", { workspaceId: auto, taskId, discard: true });
+    const on = await goal(taskId);
+    expect(on.subtasks.filter((task) => task.needs !== null)).toEqual([]);
+    expect(works(on, "Baseline")).toBe(2);
+    await stopOpen();
+    workspace = manual;
+  });
+
   it("has its plan changed once before a person is asked, where the workspace confirms plans by itself", async () => {
     await stopOpen();
     workspace = auto;

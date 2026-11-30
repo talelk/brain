@@ -7,7 +7,7 @@ import { amount, budgetNeed, budgetRootOf, exhausted, GOAL_SCOPE, goalOf, type G
 import { progressOf, progressWords, stagnationOf, startCountAgain } from "./progress";
 import { advanceReconcile } from "./reconcile";
 import { storageNeed, storageStop } from "./storage";
-import { mayReplanStalled, openReplan } from "./replan";
+import { mayReplanStalled, openReplan, replanOpen } from "./replan";
 import { ACTIVE_ATTEMPT, NOTE_FROM_BRAIN, directionAuthor, MODEL_ATTEMPT, needOf, setState, taskOf, writeNote, type AttemptRow, type TaskRow } from "./store";
 
 /**
@@ -57,6 +57,8 @@ export function holdForCheckpoint(gov: Gov, task: TaskRow): boolean {
     return true;
   }
   const stalled = stagnationOf(gov, root);
+  // While its plan is being changed the goal already has a question open: what would run again waits for that answer, with no second one.
+  if (stalled && replanOpen(gov.db, root.id)) return true;
   // The one place a stalled goal is stopped before more of it runs: a planned goal that confirms plans by itself has its plan changed first.
   if (stalled) {
     const found = `The goal has used ${stalled.tokens.toLocaleString("en-US")} tokens since it last found anything new: no file changed, no call answered with anything new and no check passed. ${progressWords(progressOf(gov, root))}`;

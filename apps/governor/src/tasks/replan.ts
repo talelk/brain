@@ -347,6 +347,8 @@ function said(proposal: Replan): string {
 export function decideReplan(gov: Gov, root: TaskRow, proposal: Replan, discard: boolean, by: string, actor: Actor): void {
   const { db } = gov;
   const alone = !hasSteps(db, root.id);
+  // A person looked at the goal and answered: its count of tokens without new evidence starts again.
+  startCountAgain(gov, root);
   if (discard) {
     append(db, { type: "task.discarded", workspaceId: root.workspace_id, subject: `task:${root.id}`, payload: { title: root.title, directions: [...proposal.directions] }, actor });
     writeNote(gov, root, NOTE_FROM_BRAIN, null, `${by} set the proposed change aside: the plan stays as it was.`);
