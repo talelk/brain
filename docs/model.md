@@ -1613,7 +1613,9 @@ checks our projects for vulnerable dependencies, sends a report and proposes pul
 merging them." Brain writes the files, and nothing changes before the admin approves them. The files
 stay the source of truth: what is made is an ordinary commit of the workspace folder.
 
-It is a goal of the `base` pack's Play `set-up` (one input, `request`), run by the agent
+An admin says it in the goal box on Home, switched to **Change how this workspace works**, at the
+end of New workspace, or under **Describe a change** on the Agents and Tools settings and in
+Knowledge. It is a goal of the `base` pack's Play `set-up` (one input, `request`), run by the agent
 `workspace-builder`, which reads the workspace's files and calls `workspace.fix`. Brain accepts that
 call only when **all** hold: the goal runs the Play `set-up`, the agent is `workspace-builder`, and
 the goal was started by a person who is an admin of the workspace. A goal started by a member, an
@@ -1634,7 +1636,9 @@ documents by name. A changed file that none of these accounts for is named, so n
 unsaid. The preview is part of what the approval is bound to, with the diff and the files.
 
 **Approve, ask for changes, or reject.** **Approve** makes the commit; that approval is the check of
-the work, so no checker is asked. **Ask for changes** rejects it with what should differ: the agent
+the work, so no checker is asked. A set-up that changed nothing (it found nothing to change, or its
+change could not be proposed) is not checked by a model either: the admin reads the answer and
+accepts it or sends it back. **Ask for changes** rejects it with what should differ: the agent
 proposes again, changed, at most three times for one goal. **Reject** (with no reason) changes
 nothing and stops the goal. **Show the exact changes** discloses the diff.
 

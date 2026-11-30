@@ -415,7 +415,8 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   `workspace-builder` (names in `contracts/src/setup.ts`). `task.create` of that Play, and `task.answer`, `task.check`,
   `task.confirm`, `task.edit`, `task.checkpoint`, `task.retry` and an `instruction` of `task.steer` on such a goal, need
   an admin who is a person (`onlyAdminSetsUp`); the inbox lists its decisions to admins only. When its change was
-  approved and made, `check` records that approval as the task's check (by that person) and asks no reviewer. A failed
+  approved and made, `check` records that approval as the task's check (by that person) and asks no reviewer; when no
+  change was made, the task of `workspace-builder` is `needs_you` with a `check` need, which only an admin decides. A failed
   set-up goal is not healed, and `workspace-builder` is one of `BRAINS_OWN`.
 - **Suggestions** (`tasks/suggestions.ts`). For each active workspace the caller administers (no token; the 20 worked in
   last), kept in memory per workspace for ten minutes and anew when its snapshot changes: goals with no Play done in 30
@@ -1452,7 +1453,8 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   offers the platform kinds only to a platform administrator, as does New workspace. **Health** leads with
   `ReadinessPanel` ("Ready to work" or how many things stop work, blockers, warnings and what is fine; `?open=runners`
   or `?open=record` brings a part into view). **New workspace** ends, at `?made=<address>`, with that panel, the set-up
-  box filled with the workspace's description (or `ConnectModel`) and the way to its Home.
+  box filled with the workspace's description (or `ConnectModel`) and the way to its Home. Settings' Agents and Tools
+  and Knowledge (but Packs) offer an admin `DescribeChange`, the set-up box closed behind one line.
 - **Task** (`/w/<slug>/tasks/<goal>`; a sub-task's address redirects to its goal with `?link=`): `PageHeader` with the
   title (two lines until asked), `GoalStatus` (one sentence and a segment for each step, `lib/progress.ts`: pure, the
   steps in dependency order with their state, what is verified, what a direction keeps), `Controls` (Steer with what is

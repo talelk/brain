@@ -12,6 +12,7 @@ import { PacksTab } from "../components/Packs";
 import { Page } from "../components/ui/Page";
 import { Ready } from "../components/ui/states";
 import { LinkTabs } from "../components/ui/Tabs";
+import { DescribeChange } from "../components/home/GoalBox";
 
 function OfWorkspace(): JSX.Element {
   const place = usePlace();
@@ -27,6 +28,7 @@ function OfWorkspace(): JSX.Element {
       <LinkTabs label={t("knowledge.tabs")} value={tab()} items={tabs().map((entry) => ({ value: entry, href: href(entry)(), label: t(`workspace.tab.${entry}`) }))} />
       <div class="pt-5">
         <Show when={tab() !== "packs"} fallback={<PacksTab />}>
+          <DescribeChange />
           <Ready shape="split" data={place.workspace.data()} error={place.workspace.error()} retry={place.workspace.refetch}>
             {(workspace) => (
               <Ready shape="split" data={files.data()} error={files.error()} retry={files.refetch}>

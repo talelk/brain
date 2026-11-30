@@ -1,4 +1,4 @@
-import type { Approval, BrainToolResponse, JsonValue, PreviewItem, Task } from "@brain/contracts";
+import type { Approval, BrainToolResponse, JsonValue, PreviewItem, SnapshotManifest, Task } from "@brain/contracts";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runSchedules } from "../../apps/governor/src/tasks/triggers";
@@ -198,7 +198,8 @@ describe("setting up in plain words", () => {
     expect(findings.some((text) => text.includes("a person asks for changes: Change 0") && text.includes("call workspace.fix again"))).toBe(true);
     expect(findings.at(-1)).toContain("Do not repeat it");
     expect(answers.at(-1)).toMatchObject({ state: "failed", error: expect.stringContaining("revised 3 times") });
-    expect((await getTask(harness.admin, workspaceId, goal.id)).state).not.toBe("running");
+    // With no other to propose, its step waits for the admin to read why.
+    expect((await getTask(harness.admin, workspaceId, goal.id)).subtasks).toMatchObject([{ state: "needs_you", needs: { kind: "check" } }]);
 
     driver.script({ "workspace-builder": async (turn) => { await turn.brain("workspace.fix", proposal([file("docs/other.md", "# Other\n")])); return { outcome: "held", result: "Proposed." }; } });
     const second = await start(harness.admin, workspaceId);
@@ -208,6 +209,40 @@ describe("setting up in plain words", () => {
     expect(await driver.drain()).toEqual([]);
     expect(await getTask(harness.admin, workspaceId, second.id)).toMatchObject({ state: "stopped" });
     await expect(harness.admin.query("file.read", { workspaceId, path: "docs/other.md" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("gives the agent each definition file as written to start from, through the runner's own download", async () => {
+    const { workspaceId, brain } = await workspace("Reading");
+    await start(harness.admin, workspaceId);
+    const offer = await driver.claim();
+    expect(offer?.agent.name).toBe("workspace-builder");
+    const fetched = async (digest: string): Promise<string> => {
+      const response = await driver.fetch(`/runner/v1/blobs/${digest}`);
+      expect(response.status, digest).toBe(200);
+      return response.text();
+    };
+    const manifest = JSON.parse(await fetched(offer?.snapshotDigest as string)) as SnapshotManifest;
+    const files = new Map(await Promise.all(manifest.definitions.map(async (definition) => [definition.path, await fetched(definition.digest)] as const)));
+    expect(files.get("brain.toml")).toBe(brain);
+    expect(files.get("plays/set-up.toml")).toBe(setUp);
+    expect(files.get("tools/deps.check/tool.toml")).toBe(tool);
+    expect([...files.keys()]).toEqual(expect.arrayContaining(["agents/workspace-builder/agent.toml", "agents/dev/agent.toml"]));
+    await harness.admin.command("workspace.stopAll", { workspaceId });
+  });
+
+  it("one that changed nothing is read by the admin: no model checks it", async () => {
+    const { workspaceId, member } = await workspace("Nothing");
+    driver.script({ "workspace-builder": () => "The workspace already does that." });
+    checks = 0;
+    const goal = await start(harness.admin, workspaceId);
+    await driver.drain();
+    expect(checks).toBe(0);
+    const task = (await getTask(harness.admin, workspaceId, goal.id)).subtasks[0] as Task["subtasks"][number];
+    expect(task).toMatchObject({ state: "needs_you", needs: { kind: "check", findings: expect.stringContaining("No change of the workspace's files was made") } });
+    expect((await member.query("inbox", { workspaceId })).items).toEqual([]);
+    await expect(member.command("task.check", { workspaceId, taskId: task.id, pass: true })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await harness.admin.command("task.check", { workspaceId, taskId: task.id, pass: true });
+    expect(await getTask(harness.admin, workspaceId, goal.id)).toMatchObject({ state: "done" });
   });
 
   it("changes what a heal changes and nothing an admin decides in Settings", async () => {

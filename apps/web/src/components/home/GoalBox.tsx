@@ -12,6 +12,8 @@ import { keepDraft, readDraft } from "../../lib/draft";
 import { Icon } from "../ui/Icon";
 import { TabButtons } from "@talelk/newui-molecules";
 import { playFor } from "../../lib/home";
+import { Disclosure } from "../ui/Disclosure";
+import { connected } from "./FirstRun";
 import { isolate } from "../../lib/format";
 
 type Plays = Readonly<Record<string, PlayFile>>;
@@ -151,5 +153,21 @@ export function GoalBox(props: {
       </form>
       <Failure error={start.error()} class="mt-3" />
     </div>
+  );
+}
+
+/** "Describe a change", at the top of the pages a change in plain words would touch: closed until an admin asks for it. */
+export function DescribeChange(): JSX.Element {
+  const place = usePlace();
+  return (
+    <Show when={place.summary().status === "active" && place.can("admin") ? place.workspace.data() : undefined}>
+      {(workspace) => (
+        <Show when={connected(workspace()) && canSetUp(workspace().snapshot)}>
+          <Disclosure class="mb-4" summary={t("goal.setup.describe")}>
+            <GoalBox plays={workspace().snapshot.plays} onClear={() => undefined} setup only />
+          </Disclosure>
+        </Show>
+      )}
+    </Show>
   );
 }

@@ -2,7 +2,7 @@ import { createSignal, Show, type JSX } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import { Button, TextInput } from "@talelk/newui-atoms";
 import type { Workspace } from "@brain/contracts";
-import { command, useAction, useQuery } from "../../data/api";
+import { command, useAction } from "../../data/api";
 import { usePlace } from "../../data/session";
 import { human, t } from "../../i18n";
 import { brainOf, brainToml, paths } from "../../lib/files";
@@ -10,6 +10,7 @@ import { isolate } from "../../lib/format";
 import { modelLabel } from "../../lib/model";
 import { offline } from "../../data/live";
 import { Failure } from "../ui/states";
+import { useHealth } from "../Readiness";
 import { Icon } from "../ui/Icon";
 
 /** Whether any agent of the workspace has a model to think with: its own, or the admin workspace's. */
@@ -64,8 +65,8 @@ export function SampleGoal(props: { workspace: Workspace }): JSX.Element {
   const hello = () => props.workspace.snapshot.plays["hello"];
   const model = (): string => { const first = props.workspace.snapshot.models[0] ?? props.workspace.inheritedModels[0]; return first ? modelLabel(first) : ""; };
   /** Whether the model answers, as Health last asked it: connected is said only of one that does. */
-  const health = useQuery("health", () => (model() === "" ? undefined : { workspaceId: place.id() }));
-  const answers = (): boolean | undefined => health.data()?.models[0]?.reachable;
+  const health = useHealth(() => (model() === "" ? undefined : place.id()));
+  const answers = (): boolean | undefined => { const first = health.data()?.models[0]; return first?.pending ? undefined : first?.reachable; };
   const inherited = (): string | undefined => (props.workspace.snapshot.models.length === 0 ? props.workspace.inheritedModels[0]?.workspace : undefined);
   const start = useAction(async () => {
     const { taskId } = await command("task.create", { workspaceId: place.id(), play: "hello", inputs: {} });

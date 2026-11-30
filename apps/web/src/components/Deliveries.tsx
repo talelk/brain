@@ -10,7 +10,7 @@ import { Sign } from "./bits";
 const COUNTED = 1000;
 
 /** What the workspace's Teams channel and webhook are still to be sent, and why the last try failed. Nothing when it names neither. */
-export function Deliveries(props: { deliveries: readonly DeliveryHealth[] }): JSX.Element {
+export function Deliveries(props: { deliveries: readonly DeliveryHealth[]; /** The channels whose secret is not set, as readiness says. */ unset: ReadonlySet<string> }): JSX.Element {
   return (
     <Show when={props.deliveries.length > 0}>
       <Section title={t("health.deliveries")} description={t("health.deliveries.aside")} headingLevel={2}>
@@ -20,7 +20,8 @@ export function Deliveries(props: { deliveries: readonly DeliveryHealth[] }): JS
               <li class="border-b border-rule py-3 last:border-b-0">
                 <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
                   <p class="min-w-0 flex-1 basis-32 t-text font-semibold text-ink">{t(`health.delivery.${delivery.channel}`)}</p>
-                  <Sign ok={delivery.lastError === null} yes={t("health.delivery.ok")} no={t("health.delivery.failing")} />
+                  {/* A channel with no secret delivers nothing, whether or not a try has failed yet. */}
+                  <Sign ok={delivery.lastError === null && !props.unset.has(delivery.channel)} yes={t("health.delivery.ok")} no={t(props.unset.has(delivery.channel) ? "health.delivery.unset" : "health.delivery.failing")} />
                   <span class="t-text text-ink-2">{delivery.waiting === 0 ? t("health.delivery.none") : tn("health.delivery.waiting", delivery.waiting, { n: delivery.waiting >= COUNTED ? `${count(COUNTED)}+` : count(delivery.waiting) })}</span>
                 </div>
                 <Show when={delivery.lastError}>

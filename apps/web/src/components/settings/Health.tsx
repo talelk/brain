@@ -5,7 +5,7 @@ import { Button, TextInput } from "@talelk/newui-atoms";
 import { Section, StatGrid } from "@talelk/newui-organisms";
 import type { AuditVerifyResult, Health as Answer, Runner } from "@brain/contracts";
 import { HOST_CAPABILITY } from "@brain/contracts/launcher";
-import { command, query, useAction, useQuery } from "../../data/api";
+import { command, query, useAction } from "../../data/api";
 import { usePlace, useSession } from "../../data/session";
 import { t, tn } from "../../i18n";
 import { ago, bytes, count, dateTime } from "../../lib/format";
@@ -17,7 +17,7 @@ import { DomainBadges } from "../Trust";
 import { ModelFix } from "../ModelFix";
 import { modelLabel } from "../../lib/model";
 import { Disclosure } from "../ui/Disclosure";
-import { ReadinessPanel } from "../Readiness";
+import { ReadinessPanel, useHealth } from "../Readiness";
 
 function RunnerRow(props: { runner: Runner; admin: boolean }): JSX.Element {
   const remove = useAction(() => command("runner.remove", { runnerId: props.runner.id }));
@@ -110,7 +110,7 @@ function Audit(props: { audit: Answer["audit"]; admin: boolean }): JSX.Element {
 export function Health(): JSX.Element {
   const place = usePlace();
   const session = useSession();
-  const health = useQuery("health", () => ({ workspaceId: place.id() }));
+  const health = useHealth(place.id);
   const admin = (): boolean => session.user().instanceAdmin;
   /** `?open=runners` or `?open=record`, as a readiness item leads here: that part is brought into view. */
   const [search] = useSearchParams<{ open?: string }>();
@@ -129,7 +129,7 @@ export function Health(): JSX.Element {
           <div class="flex flex-col gap-6">
             <StatGrid columns={4} stats={[
               { label: t("health.runners"), icon: "lucide-server", value: `${loaded().runners.filter((runner) => runner.online).length} / ${loaded().runners.length}`, hint: t("health.runners.aside") },
-              { label: t("health.models"), icon: "lucide-brain-circuit", value: loaded().models.length === 0 ? "—" : `${loaded().models.filter((model) => model.reachable).length} / ${loaded().models.length}`, hint: t("overview.health.models.hint") },
+              { label: t("health.models"), icon: "lucide-brain-circuit", value: loaded().models.length === 0 || loaded().models.some((model) => model.pending) ? "—" : `${loaded().models.filter((model) => model.reachable).length} / ${loaded().models.length}`, hint: t("overview.health.models.hint") },
               { label: t("health.audit"), icon: "lucide-shield-check", value: loaded().audit.problem === null ? t("health.audit.ok") : t("health.audit.problem"), hint: tn("health.audit.events", loaded().audit.events, { n: count(loaded().audit.events) }) },
               { label: t("health.backup"), icon: "lucide-archive", value: loaded().backup.lastAt ? ago(loaded().backup.lastAt ?? 0) : "—", hint: loaded().backup.lastAt ? dateTime(loaded().backup.lastAt ?? 0) : t("health.backup.none") },
             ]} />
@@ -167,18 +167,20 @@ export function Health(): JSX.Element {
                         {(model) => (
                           <li class="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-rule py-3 last:border-b-0">
                             <code class="t-code code-ltr font-medium text-ink">{modelLabel(model())}</code>
-                            <Sign ok={model().reachable} yes={t("health.models.reachable")} no={t("health.models.unreachable")} />
+                            <Show when={!model().pending} fallback={<span class="inline-flex items-center gap-1.5 t-text text-ink-2" data-testid="model-checking"><Icon name="lucide-circle-dashed" class="size-4 text-ink-3" />{t("ready.checking")}</span>}>
+                              <Sign ok={model().reachable} yes={t("health.models.reachable")} no={t("health.models.unreachable")} />
+                            </Show>
                             <span class="min-w-0 flex-1 basis-48 t-text text-ink-2">{said(model().detail)}</span>
                             <Show when={!model().priced}><span class="inline-flex items-center gap-1.5 t-meta text-ink-2"><Icon name="lucide-info" class="size-3.5 text-ink-3" />{t("health.models.unpriced")}</span></Show>
                             <Show when={model().inherited}><span class="basis-full t-meta text-ink-3">{model().inherited?.workspace ? t("health.models.inherited", { workspace: model().inherited?.workspace ?? "" }) : t("health.models.inherited.admin")}</span></Show>
-                            <Show when={!model().reachable || place.can("admin")}><span class="basis-full"><ModelFix model={model()} /></span></Show>
+                            <Show when={(!model().reachable && !model().pending) || place.can("admin")}><span class="basis-full"><ModelFix model={model()} /></span></Show>
                           </li>
                         )}
                       </Keyed>
                     </ul>
                   </Show>
                 </Section>
-                <Deliveries deliveries={loaded().deliveries} />
+                <Deliveries deliveries={loaded().deliveries} unset={new Set(loaded().readiness.flatMap((item) => (item.id === "secret" && (item.params["use"] === "teams" || item.params["use"] === "webhook") ? [String(item.params["use"])] : [])))} />
                 <Show when={loaded().folderPush !== undefined}>
                   <Section title={t("health.folderPush")} description={t("health.folderPush.aside")} headingLevel={2}><div class="rounded-card border border-rule bg-sheet p-4"><PushStatus push={loaded().folderPush} /></div></Section>
                 </Show>

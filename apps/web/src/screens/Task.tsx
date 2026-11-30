@@ -3,7 +3,7 @@ import { useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import type { Task } from "@brain/contracts";
 import { useQuery } from "../data/api";
 import { usePlace } from "../data/session";
-import { t } from "../i18n";
+import { human, t } from "../i18n";
 import { ago } from "../lib/format";
 import { goalName } from "../lib/said";
 import { hasEnded } from "../lib/progress";
@@ -64,6 +64,8 @@ export default function TaskScreen(): JSX.Element {
   const select = (id: string): void => { if (id === params.taskId) setSearch({ view: undefined, link: undefined }); else setSearch({ link: id }); };
   const [order, setOrder] = createSignal<readonly string[]>();
   createEffect(on(() => params.taskId, () => setOrder(undefined), { defer: true }));
+  /** The goal's Play as people call it, in the page's language. */
+  const playName = (name: string): string => { const play = place.workspace.data()?.snapshot.plays[name]; return play ? human(play.translations, ["title"], play.title) : name; };
   const unstarted = (task: Task): boolean => place.can(directingRole(task)) && !hasEnded(task) && task.subtasks.some((sub) => sub.parentId === task.id && (sub.state === "waiting" || sub.state === "ready"));
   /** What reads the whole record, once it is there; it is given the record as it is now, so that each newer answer shows in place. */
   const full = (children: (task: Accessor<Task>) => JSX.Element): JSX.Element => (
@@ -79,7 +81,7 @@ export default function TaskScreen(): JSX.Element {
                 <PageHeader title={<Title text={goalName(task())} />} text={goalName(task())} back={{ href: place.to("/work"), label: t("nav.work") }}
                   description={<>
                     {task().createdByName ? t("task.started.by", { name: task().createdByName ?? "", when: ago(task().createdAt) }) : t("task.started", { when: ago(task().createdAt) })}
-                    <Show when={task().play}> {t("task.started.play", { play: place.workspace.data()?.snapshot.plays[task().play ?? ""]?.title ?? task().play ?? "" })}</Show>
+                    <Show when={task().play}> {t("task.started.play", { play: playName(task().play ?? "") })}</Show>
                   </>} />
               </div>
               <GoalStatus record={task()} />

@@ -50,6 +50,7 @@ const SAID: readonly (readonly [string, RegExp])[] = [
   ["askAdmin", /^Ask an admin of a workspace to add you\.?$/u],
   ["enrol", /^The enrolment token is wrong, used or expired\.?$/u],
   ["staleCall", /^The call is not the one you were shown; read the approval again\.?$/u],
+  ["setupNothing", /^No change of the workspace's files was made\. Read the answer, then accept it or say what you want instead\.?$/u],
   ["noAgent", /^There is no agent (?<agent>.+)\.?$/u],
   ["inputsPlay", /^The inputs of (?<play>\S+) are not valid: (?<problem>.+)\.?$/u],
   ["inputTool", /^The input of (?<tool>\S+) is not valid: (?<problem>.+)\.?$/u],

@@ -5,6 +5,7 @@ import { usePlace } from "../data/session";
 import { t } from "../i18n";
 import { settingsTabs, type SettingsTab } from "../lib/sections";
 import { ChooseWorkspace } from "../components/ChooseWorkspace";
+import { DescribeChange } from "../components/home/GoalBox";
 import { WorkspaceActions } from "../components/Share";
 import { Agents } from "../components/settings/Agents";
 import { General } from "../components/settings/General";
@@ -61,6 +62,7 @@ function OfWorkspace(): JSX.Element {
         <Sections tabs={tabs()} tab={tab()} href={(to) => href(to)()} />
         <div class="min-w-0">
           <h2 class="sr-only">{t(`workspace.tab.${tab()}`)}</h2>
+          <Show when={tab() === "agents" || tab() === "tools"}><DescribeChange /></Show>
           <Suspense fallback={<Loading shape="cards" />}>
             <Show when={tab() !== "people" && tab() !== "health"} fallback={<Show when={tab() === "people"} fallback={<Health />}><People /></Show>}>
               <Ready shape="split" data={place.workspace.data()} error={place.workspace.error()} retry={place.workspace.refetch}>

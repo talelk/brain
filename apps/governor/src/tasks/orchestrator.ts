@@ -1,4 +1,4 @@
-import { ATTEMPT_COMPLETED_EVENT, BrainError, hasGoalCheck, MAX_ATTEMPTS, type Actor, type AttemptFailure, type JsonValue, type LimitHit, type Outcome, type TaskNeed, type VerificationRow, type YieldReason } from "@brain/contracts";
+import { ATTEMPT_COMPLETED_EVENT, BrainError, hasGoalCheck, MAX_ATTEMPTS, SET_UP_AGENT, type Actor, type AttemptFailure, type JsonValue, type LimitHit, type Outcome, type TaskNeed, type VerificationRow, type YieldReason } from "@brain/contracts";
 import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { expireApprovals } from "../trust/approvals";
@@ -11,7 +11,7 @@ import { closeHealed, healFailed } from "./heal";
 import { noteProgress, startCountAgain } from "./progress";
 import { judgeSlice, roundSpent, slicesSpent } from "./slices";
 import { closeSuperseded } from "./superseded";
-import { approvedBy } from "./setup";
+import { approvedBy, isSetUp } from "./setup";
 import { afterCheck, missingMemory, blockedReason, claimedFiles, unkeptClaim, afterPersonCheck, afterWork, checkerOf, doers, groupOutcome, promote, readJudgement, readPlan, readVerdict, passes, renderGoal, recoveryOf, judgeGoal, readRows, repeats, unchanged, verificationFindings, ANSWER_TRIES, SKIPPED, type RecoveryHistory, type Verdict, type WorkFacts, type WorkState } from "./decide";
 import { advanceReconcile, endCalls, openCalls, resolveUnknown, settledBy } from "./reconcile";
 import {
@@ -34,6 +34,7 @@ import { replaysOf, settleReplays, verifyExpected } from "../evaluation/run";
 /** How many times a plan that cannot be used is made again before the goal fails. */
 const REPLANS = 2;
 const PLANNER = "planner";
+const NOTHING_CHANGED = "No change of the workspace's files was made. Read the answer, then accept it or say what you want instead.";
 /** A goal whose work is that of its sub-tasks: what is checked as a whole. */
 const isGroupGoal = (task: TaskRow): boolean => task.parent_id === null && task.agent === null;
 
@@ -327,6 +328,8 @@ function check(gov: Gov, task: TaskRow, work: AttemptRow): void {
     recordCheck(gov, held, { by: { kind: "person", id: admin }, attemptId: work.id, pass: true, score: null, findings: "Approved the change, which Brain made." }, { kind: "person", id: admin });
     return passed(gov, held);
   }
+  // One that changed nothing is read by the admin who asked: no model can say whether nothing was the right answer to their words.
+  if (task.agent === SET_UP_AGENT && isSetUp(gov.db, task)) return needsPerson(gov, held, { kind: "check", findings: NOTHING_CHANGED });
   const wanted = verificationOf(gov, held, work);
   const verifies = wanted.files.length + wanted.items.length > 0;
   // Of several candidates a judge already kept this one; that judgement is its check unless the step also names a reviewer or something to verify.

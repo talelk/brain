@@ -21,7 +21,7 @@ test("a workspace is made from a pack and its first goal is started", async ({ p
   await page.getByRole("button", { name: "Create the workspace" }).click();
 
   // The last step says what would stop its work, with the way to put it right, and offers to set it up in plain words once a model answers.
-  await expect(page.getByTestId("made")).toContainText("Customer care is ready to set up");
+  await expect(page.getByTestId("made")).toContainText(/Customer care.? is created/u);
   await expect(page).toHaveURL(/\/new\?made=customer-care$/u);
   await expect(page.getByTestId("readiness")).toContainText("No model is connected");
   await expect(page.getByTestId("readiness").getByRole("link", { name: /^Fix: No model is connected/u })).toHaveAttribute("href", "/w/customer-care/settings/general?open=models");
@@ -149,7 +149,7 @@ const proposal = (extra: ReadonlyArray<{ path: string; content: string }> = []):
     { path: "tools/advisories.read/tool.toml", content: advisories }, { path: "tools/advisories.read/run.sh", content: "#!/bin/sh\necho {}\n" }, { path: "tools/advisories.read/test.sh", content: "#!/bin/sh\necho 'advisories.read: ok'\n" },
     { path: "plays/daily-check.toml", content: daily }, ...extra,
   ],
-}).replaceAll("\\", "\\\\")}\nFIXTURE @work reply I propose a daily dependency check.\n`;
+}).replaceAll("\\", "\\\\")}\nFIXTURE @work read .workspace/brain.toml\nFIXTURE @work reply I propose a daily dependency check, from these settings: %last%\n`;
 const accessible = async (page: Page): Promise<string[]> =>
   (await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze()).violations
     .filter((violation) => violation.impact === "serious" || violation.impact === "critical").map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).slice(0, 3).join(" | ")}`);
@@ -215,7 +215,14 @@ test("an admin sets a workspace up in plain words: a preview of what changes, as
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(home(page)).toBeVisible();
   };
+  // An admin may also describe a change where they would otherwise make it by hand.
+  await page.goto(`${stack.url}/w/${made.slug}/settings/agents`);
+  await page.getByText("Describe a change", { exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "What should change" })).toBeVisible();
   await signInAs("mo@example.com");
+  await page.goto(`${stack.url}/w/${made.slug}/knowledge/plays`);
+  await expect(page.getByRole("heading", { level: 1, name: "Knowledge" })).toBeVisible();
+  await expect(page.getByText("Describe a change", { exact: true })).toHaveCount(0);
   await page.goto(`${stack.url}/w/${made.slug}`);
   await expect(page.getByRole("textbox", { name: "Your goal" })).toBeVisible();
   await expect(page.getByRole("radio", { name: "Change how this workspace works" })).toHaveCount(0);
@@ -229,5 +236,7 @@ test("an admin sets a workspace up in plain words: a preview of what changes, as
   await page.goto(waiting);
   await page.getByRole("button", { name: "Approve and make the change" }).click({ timeout: 60_000 });
   await expect(page.getByText("Done and checked.").first()).toBeVisible({ timeout: 60_000 });
+  // The agent starts from the workspace's own files as written, which the runner places beside its work.
+  await expect(page.getByTestId("goal-result")).toContainText('name = "Watch"');
   expect((await api.query("workspace.get", { workspaceId: made.workspaceId })).snapshot.plays["daily-check"]?.trigger?.schedule).toBe("0 7 * * *");
 });
