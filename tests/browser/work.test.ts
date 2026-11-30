@@ -81,6 +81,8 @@ test("a person reads what done means with the plan, changes it, and sees what th
   const workspace = await starter(api);
   await workspace.connectModel();
   await workspace.write({ "agents/planner/prompt.md": diagnosing });
+  // A word fading in or out is read at part of its contrast: the page is checked at rest.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await signIn(page, stack);
   await openWorkspace(page, "Starter");
   await page.getByRole("textbox", { name: "Your goal" }).fill("Find why the stock screen is slow");
