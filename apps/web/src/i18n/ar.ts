@@ -1190,6 +1190,7 @@ export const ar: Catalog = {
   "said.audit.checkpoint-unsigned": "توقيع نقطة تحقق غير صالح.",
   "said.audit.tail-truncated": "تغطي نقطة تحقق أحداثاً بعد آخر حدث موجود: قُطعت نهاية السجل.",
   "said.audit.checkpoint-mismatch": "وقّعت نقطة تحقق تاريخاً مختلفاً عن الموجود في السجل.",
+  "said.planMoved": "تنتقل «{title}» إلى {taker} بدلًا من {agent}، لأن {taker} لديه {tools}.",
   "said.problemNoBrain": "ليس في مساحة العمل ملف brain.toml.",
   "said.problemToml": "ملف TOML غير صالح{at}: {why}",
   "said.problemNoTool": "الأداة {name} ليس لها ملف tool.toml.",

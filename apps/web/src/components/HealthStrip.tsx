@@ -1,7 +1,7 @@
 import type { JSX } from "solid-js";
 import type { OverviewHealth } from "@brain/contracts";
 import { t } from "../i18n";
-import { said } from "../lib/said";
+import { knownSentence } from "../lib/said";
 import { Icon } from "./ui/Icon";
 
 /** Runners, models and the record of this Brain as a whole; only an instance admin sees it. Only the verified record is green. */
@@ -13,11 +13,13 @@ export function HealthStrip(props: { health: OverviewHealth }): JSX.Element {
     </div>
   );
   const h = (): OverviewHealth => props.health;
+  /** What the verifier found where Brain has words for it; the plain sentence otherwise, the detail standing on Health under Details. */
+  const problem = (): string => { const found = h().auditProblem; return found === null ? t("overview.health.audit.hint") : (knownSentence(found) ?? t("ready.record")); };
   return (
     <div class="grid gap-px overflow-hidden rounded-card border border-rule bg-rule sm:grid-cols-3" role="group" aria-label={t("overview.health")}>
       {cell(h().runnersTotal === 0 ? false : h().runnersOnline > 0, t("overview.health.runners"), `${h().runnersOnline} / ${h().runnersTotal}`, t("overview.health.runners.hint"))}
       {cell(h().modelsTotal === 0 ? null : h().modelsReachable === h().modelsTotal, t("overview.health.models"), h().modelsTotal === 0 ? "—" : `${h().modelsReachable} / ${h().modelsTotal}`, t("overview.health.models.hint"))}
-      {cell(h().auditProblem === null, t("overview.health.audit"), h().auditProblem === null ? t("health.audit.ok") : t("health.audit.problem"), said(h().auditProblem ?? t("overview.health.audit.hint")), true)}
+      {cell(h().auditProblem === null, t("overview.health.audit"), h().auditProblem === null ? t("health.audit.ok") : t("health.audit.problem"), problem(), true)}
     </div>
   );
 }

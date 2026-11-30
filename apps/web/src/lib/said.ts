@@ -30,6 +30,7 @@ const SAID: readonly (readonly [string, RegExp])[] = [
   ["handOwn", /^(?<agent>\S+) is one of Brain's own agents: .+$/u],
   ["heldAside", /^A direction an API token gave was set aside: the goal ended before a person allowed it\.$/u],
   ["staleChange", /^The change is not the one you were shown: read the goal again$/u],
+  ["planMoved", /^"(?<title>.+)" goes to (?<taker>\S+) instead of (?<agent>\S+): it has (?<tools>.+)$/u],
   ["secret404", /^The secret (?<name>.+) is not set\.?$/u],
   ["member404", /^This person is not a member of the workspace\.?$/u],
   ["subtask404", /^(?<id>.+) is not a sub-task of this task\.?$/u],
@@ -181,7 +182,7 @@ export function goalName(task: Named): string {
 export const goalNameOf = (item: { readonly goalTitle: string; readonly evaluation?: true | undefined; readonly made?: true | undefined }): string => goalName({ title: item.goalTitle, evaluation: item.evaluation, made: item.made });
 
 /** The sentences of a change of a plan, whose parts are another sentence of the Governor or words that keep their own direction. */
-const OF_CHANGE = new Set(["planStays", "planNoChange", "planUnusable", "planSilent", "dropped", "handed"]);
+const OF_CHANGE = new Set(["planStays", "planNoChange", "planUnusable", "planSilent", "dropped", "handed", "planMoved"]);
 const part = (value: string): string => isolate(said(value));
 
 /** A state word inside a sentence, translated: a task state, or an approval or proposal state. */

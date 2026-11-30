@@ -1100,6 +1100,7 @@ export const fr: Catalog = {
   "said.audit.checkpoint-unsigned": "La signature d'un point de contrôle n'est pas valide.",
   "said.audit.tail-truncated": "Un point de contrôle couvre des événements au-delà du dernier présent : la fin du journal a été coupée.",
   "said.audit.checkpoint-mismatch": "Un point de contrôle a signé un autre historique que celui du journal.",
+  "said.planMoved": "« {title} » va à {taker} au lieu de {agent} : {taker} dispose de {tools}.",
   "said.problemNoBrain": "L'espace de travail n'a pas de brain.toml.",
   "said.problemToml": "TOML non valide{at} : {why}",
   "said.problemNoTool": "L'outil {name} n'a pas de tool.toml.",

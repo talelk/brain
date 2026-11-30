@@ -123,7 +123,7 @@ export function ScoreCompare(props: { pack: PackInfo; from: Side; to: Side; brie
             </tr>
           </thead>
           <tbody>
-            <For each={lines().filter((line) => !props.brief || BRIEF.has(line.id))}>
+            <For each={lines().filter((line) => (!props.brief || BRIEF.has(line.id)) && (line.id !== "cost" || sides().some((side) => (side.score?.microUsd ?? 0) > 0)))}>
               {(line) => (
                 <tr>
                   <th scope="row" class="compare-figure">{line.label}</th>

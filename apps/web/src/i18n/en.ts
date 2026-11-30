@@ -1098,6 +1098,7 @@ export const en = {
   "said.audit.checkpoint-unsigned": "A checkpoint's signature does not verify.",
   "said.audit.tail-truncated": "A checkpoint covers events beyond the last one present: the end of the log was cut.",
   "said.audit.checkpoint-mismatch": "A checkpoint signed a different history than the one in the log.",
+  "said.planMoved": "“{title}” goes to {taker} instead of {agent}: it has {tools}.",
   "said.problemNoBrain": "The workspace has no brain.toml.",
   "said.problemToml": "Not valid TOML{at}: {why}",
   "said.problemNoTool": "The tool {name} has no tool.toml.",

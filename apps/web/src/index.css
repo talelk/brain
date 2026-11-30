@@ -193,6 +193,10 @@ body {
 }
 
 @layer base {
+  /* French sets a narrow space that does not break inside its quotation marks. */
+  :root:lang(fr) q {
+    quotes: "«\202F" "\202F»" "“" "”";
+  }
   /* Arabic letters join: tracking would break the words apart. Plex Arabic also wants more room between lines. */
   :root[lang="ar"] * {
     letter-spacing: 0 !important;

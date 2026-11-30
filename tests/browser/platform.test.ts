@@ -74,14 +74,14 @@ test("a release that did worse shows it on its card, is rolled out further only 
     const { content } = await api.query("file.read", { workspaceId: ids[name]!, path: "brain.toml" });
     await api.command("file.write", { workspaceId: ids[name]!, files: [{ path: "brain.toml", content: `${content}\n[healing]\nmode = "off"\n[learning]\nmode = "off"\n` }, { path: "plays/job.toml", content: job }] });
   }
-  /** Runs five goals in a workspace, of which `bad` are stopped after their checker refused them. */
+  /** Runs five goals in a workspace, of which `bad` are refused by their checker: the first is left waiting, the others are stopped. */
   const five = async (name: string, bad: number): Promise<void> => {
     const workspaceId = ids[name]!;
     for (let n = 1; n <= 5; n += 1) {
       const { taskId } = await api.command("task.create", { workspaceId, play: "job", inputs: { what: `Job ${n} of ${name}${n <= bad ? refused : ""}` } });
       const state = async (): Promise<string> => (await api.query("task.get", { workspaceId, taskId })).subtasks[0]?.state ?? "none";
       await expect.poll(state, { timeout: 30_000 }).toBe(n <= bad ? "needs_you" : "done");
-      if (n <= bad) await api.command("task.stop", { workspaceId, taskId });
+      if (n > 1 && n <= bad) await api.command("task.stop", { workspaceId, taskId });
     }
   };
   await api.command("pack.release", { workspaceId: admin.workspaceId, name: "base" });
@@ -99,12 +99,17 @@ test("a release that did worse shows it on its card, is rolled out further only 
   await expect(scores.getByRole("row", { name: /^v2 /u })).toContainText("60%");
   await expect(scores.getByRole("row", { name: /^v2 /u }).getByTestId("score-behind")).toHaveText("Worse than v1");
   await expect(scores.getByRole("row", { name: /^v1 /u })).toContainText("100%");
+  // A goal that waits after a failed check is counted, as not checked, and said under its version.
+  await expect(scores.getByRole("row", { name: /^v2 /u }).getByTestId("score-waiting")).toHaveText("1 waits after a failed check");
 
   // Compare puts the two releases side by side, with every figure.
   await base.getByRole("button", { name: "Compare" }).click();
   const compare = base.getByTestId("score-compare");
   await expect(compare.getByRole("row", { name: /Checked/u })).toContainText("100% (5)");
   await expect(compare.getByRole("row", { name: /Checked/u })).toContainText("60% (3)");
+  // With no price, the tokens say what a goal cost, once.
+  await expect(compare.getByRole("row", { name: /Tokens per goal/u })).toBeVisible();
+  await expect(compare.getByRole("row", { name: /Cost per goal/u })).toHaveCount(0);
   expect(await violations(page)).toEqual([]);
   expect(await still(page)).toBe(true);
   await base.getByRole("button", { name: "Compare" }).click();

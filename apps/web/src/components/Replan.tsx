@@ -58,8 +58,8 @@ function Outside(props: { step: string; effect: OutsideEffect }): JSX.Element {
 }
 
 /** A task that is done again or dropped: why, and what changes of it. */
-function Changed(props: { step: ReplanStep }): JSX.Element {
-  const why = (): string => (props.step.why ? props.step.why : props.step.because ? t("replan.because", { title: props.step.because }) : "");
+function Changed(props: { step: ReplanStep; named: (title: string) => string }): JSX.Element {
+  const why = (): string => (props.step.why ? props.step.why : props.step.because ? t("replan.because", { title: props.named(props.step.because) }) : "");
   return (
     <li class="rounded-card bg-paper px-3 py-2">
       <p class="page-start t-text font-semibold text-ink [overflow-wrap:anywhere]" dir="auto">{name(props.step)}</p>
@@ -80,6 +80,8 @@ export function ReplanDecision(props: { workspaceId: string; record: Task; repla
   /** A goal with no tasks has no plan: what is decided is only whether its work is given the direction. */
   const alone = (): boolean => props.record.subtasks.length === 0 && changesNothing(replan()) && replan().keep.length === 0;
   const directions = () => props.record.notes.filter((note) => replan().directions.includes(note.id));
+  /** A step another builds on is named as its own line names it. */
+  const named = (title: string): string => { const step = [...replan().redo, ...replan().drop].find((one) => one.title === title); return step ? name(step) : title; };
   /** A step that never started has nothing to do again: only its words or its agent change. */
   const again = (): ReplanStep[] => replan().redo.filter((step) => step.started);
   const reworded = (): ReplanStep[] => replan().redo.filter((step) => !step.started);
@@ -105,9 +107,9 @@ export function ReplanDecision(props: { workspaceId: string; record: Task; repla
       <Show when={replan().summary}><p class="page-start t-text text-ink" dir="auto">{said(replan().summary)}</p></Show>
       <Show when={!alone()}>
         <Show when={!changesNothing(replan())} fallback={<p class="t-text text-ink-2">{t("replan.none")}</p>}>
-          <Group title={t("replan.redo")} icon="lucide-rotate-ccw" count={again().length} testid="replan-redo"><ul class="flex flex-col gap-2"><For each={again()}>{(step) => <Changed step={step} />}</For></ul></Group>
-          <Group title={t("replan.reword")} icon="lucide-pencil" count={reworded().length} testid="replan-reword"><ul class="flex flex-col gap-2"><For each={reworded()}>{(step) => <Changed step={step} />}</For></ul></Group>
-          <Group title={t("replan.drop")} icon="lucide-circle-slash-2" count={replan().drop.length} testid="replan-drop"><ul class="flex flex-col gap-2"><For each={replan().drop}>{(step) => <Changed step={step} />}</For></ul></Group>
+          <Group title={t("replan.redo")} icon="lucide-rotate-ccw" count={again().length} testid="replan-redo"><ul class="flex flex-col gap-2"><For each={again()}>{(step) => <Changed step={step} named={named} />}</For></ul></Group>
+          <Group title={t("replan.reword")} icon="lucide-pencil" count={reworded().length} testid="replan-reword"><ul class="flex flex-col gap-2"><For each={reworded()}>{(step) => <Changed step={step} named={named} />}</For></ul></Group>
+          <Group title={t("replan.drop")} icon="lucide-circle-slash-2" count={replan().drop.length} testid="replan-drop"><ul class="flex flex-col gap-2"><For each={replan().drop}>{(step) => <Changed step={step} named={named} />}</For></ul></Group>
           <Group title={t("replan.add")} icon="lucide-plus" count={replan().add.length} testid="replan-add">
             <ul class="flex flex-col gap-2">
               <For each={replan().add}>
@@ -125,7 +127,7 @@ export function ReplanDecision(props: { workspaceId: string; record: Task; repla
         <Group title={t("replan.keep")} icon="lucide-circle-check" count={replan().keep.length} testid="replan-keep">
           <p class="t-text text-ink-2" dir="auto">{replan().keep.map(name).join(", ")}</p>
         </Group>
-        <Show when={replan().moved.length > 0}><ul class="list-disc ps-5 t-meta text-ink-3"><For each={replan().moved}>{(line) => <li><bdi>{line}</bdi></li>}</For></ul></Show>
+        <Show when={replan().moved.length > 0}><ul class="list-disc ps-5 t-meta text-ink-3"><For each={replan().moved}>{(line) => <li><bdi>{said(line)}</bdi></li>}</For></ul></Show>
         <Show when={replan().redo.length + replan().drop.length > 0}>
           <section aria-label={t("replan.effects")} class="rounded-card border border-rule-2 px-3 py-2" data-testid="replan-effects">
             <h3 class="flex items-center gap-2 t-text font-semibold text-ink"><Icon name="lucide-lock" class="size-4 shrink-0 text-ink-3" />{t("replan.effects")}</h3>

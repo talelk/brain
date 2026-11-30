@@ -238,7 +238,7 @@ function Understood(props: { record: Task }): JSX.Element {
         <Show when={(record().plan?.moved.length ?? 0) > 0}>
           <div class="flex gap-2 t-text text-ink-2" data-testid="goal-moved">
             <Icon name="lucide-replace" class="mt-0.5 size-4 shrink-0 text-ink-3" />
-            <div><p>{t("goal.plan.moved")}</p><ul class="list-disc ps-5"><For each={record().plan?.moved ?? []}>{(line) => <li><bdi>{line}</bdi></li>}</For></ul></div>
+            <div><p>{t("goal.plan.moved")}</p><ul class="list-disc ps-5"><For each={record().plan?.moved ?? []}>{(line) => <li><bdi>{said(line)}</bdi></li>}</For></ul></div>
           </div>
         </Show>
         <Show when={outcomeShown()}>
