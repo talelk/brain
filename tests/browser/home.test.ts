@@ -246,6 +246,13 @@ test("Home says what stops work, offers a Play for a goal typed again and again 
   await page.getByRole("button", { name: "Go back to a plain goal" }).click();
   await page.getByRole("textbox", { name: "Your goal" }).fill("");
 
+  // Or Brain drafts it: a set-up asked with the words used, which the card outlives until a Play covers them.
+  await card.getByRole("button", { name: "Let Brain draft it" }).click();
+  await expect(page.getByText(/Play: Set up the workspace\./u)).toBeVisible();
+  await expect(page.getByTestId("goal-understood")).toContainText("Make a Play for work we keep asking for: it was asked 3 times.");
+  await expect(page.getByTestId("goal-understood")).toContainText("Summarise the customer tickets of week 1");
+  await page.goto(`${stack.url}/w/starter`);
+
   await card.getByRole("button", { name: "Create Play" }).click();
   await expect(page).toHaveURL(/knowledge\/plays\/.+from=suggestion/u);
   await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue(/Summarise the customer tickets of week 3/u);
