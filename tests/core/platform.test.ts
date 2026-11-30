@@ -179,6 +179,8 @@ describe("the capitalizer's proposals", () => {
     ];
     const proposals: Array<{ state: string; error?: string }> = [];
     driver.script({
+      // The new tool's test proves it before the proposal is approved.
+      "@verify": ({ offer }) => ({ result: "", output: { verification: (offer.verify ?? []).map((item) => ({ kind: item.kind, name: item.name, pass: true })) } }),
       capitalizer: async (turn) => {
         if (turn.offer.act) return act(turn);
         if (turn.offer.task.findings.length > 0) return "Proposed one change.";
@@ -200,7 +202,7 @@ describe("the capitalizer's proposals", () => {
     expect(proposals[4]?.error).toContain("leave it out");
 
     const pending = [...(await harness.admin.query("approvals.list", { workspaceId: platformId, state: "pending" })).approvals];
-    expect(pending).toMatchObject([{ tool: "workspace.fix", workspaceId: platformId, subject: { patchDigest: expect.any(String) } }]);
+    expect(pending).toMatchObject([{ tool: "workspace.fix", workspaceId: platformId, subject: { patchDigest: expect.any(String) }, evaluation: { verdict: "unchanged", proofs: [{ tool: "style.lint", state: "passed" }], cases: [] } }]);
     // The people of another workspace see nothing of it, and an admin of the platform workspace decides.
     await expect(alpha.admin.query("approvals.list", { workspaceId: platformId, state: "pending" })).rejects.toMatchObject({ code: "NOT_FOUND" });
     const alphaBefore = (await alpha.admin.query("workspace.get", { workspaceId: alpha.workspaceId })).snapshotDigest;

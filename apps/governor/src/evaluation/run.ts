@@ -1,6 +1,6 @@
 import {
-  BrainError, deliverableName, domainDigest, isEmptyOutcome, keptAs, MAX_REPLAYS, outcomeOf, PLATFORM_PACK, REPLAY_LIVE_TOOLS,
-  type Actor, type CaseResult, type CommandInput, type Digest, type EvaluationFile, type EvaluationReport, type JsonValue, type ReplayFailure, type ReplayMock, type SnapshotManifest, type TaskNeed, type ToolProof, type VerificationRow, type VerifyItem,
+  BrainError, deliverableName, domainDigest, isEmptyOutcome, keptAs, MAX_REPLAYS, outcomeOf, PLATFORM_PACK, REGRESSION_COST, REPLAY_LIVE_TOOLS,
+  type Actor, type CaseResult, type CommandInput, type Digest, type EvaluationFile, type EvaluationReport, type JsonValue, type ProposalCase, type ProposalEvaluation, type ProposalOutcome, type ProposalVerdict, type RegressionCause, type ReplayFailure, type ReplayMock, type SnapshotManifest, type TaskNeed, type ToolProof, type VerificationRow, type VerifyItem,
 } from "@brain/contracts";
 import { parse as parseToml, stringify } from "smol-toml";
 import type { Gov } from "../dispatch";
@@ -18,7 +18,7 @@ import { readHead } from "../workspace/git";
 import { releaseContent, releaseFirst } from "../workspace/pack-content";
 import { candidateSnapshot, manifestOf, storeSnapshot, workspaceDir, type WorkspaceRow } from "../workspace/store";
 import { isCase, readCase } from "./case";
-import { openRuns, specOf } from "./results";
+import { openRuns, specOf, type ProposalSpec, type RunSpec } from "./results";
 
 /**
  * Evaluations (docs/model.md, "Evaluation cases"): a run replays cases on a snapshot and, for a pack, runs each script tool's `test.sh`. The
@@ -39,7 +39,7 @@ export interface Prepared {
 }
 
 /** The case an entry of a snapshot holds. */
-function caseIn(gov: Gov, manifest: SnapshotManifest, name: string): Chosen | undefined {
+export function caseIn(gov: Gov, manifest: SnapshotManifest, name: string): Chosen | undefined {
   const entry = manifest.memory.find((one) => one.name === name && isCase(one));
   if (!entry) return undefined;
   const read = readCase(decode(readArtifact(gov, entry.digest)));
@@ -47,22 +47,26 @@ function caseIn(gov: Gov, manifest: SnapshotManifest, name: string): Chosen | un
 }
 
 /**
- * A pack as the admin workspace holds it, with the releases of what it requires, in a workspace that has nothing but that pack: the admin
- * workspace's models, projects and limits, and none of its own files, which would replace the pack's.
+ * Packs as a folder of the admin workspace holds them (`head`: as committed, or as a proposal would make it), with the releases of what they
+ * require, in a workspace that has nothing but those packs: the admin workspace's models, projects and limits, and none of its own files,
+ * which would replace a pack's.
  */
-async function packSnapshot(gov: Gov, workspace: WorkspaceRow, name: string): Promise<Omit<Prepared, "cases" | "proofs"> & { manifest: SnapshotManifest }> {
-  const head = await readHead(workspaceDir(gov, workspace.slug));
-  const prefix = `packs/${name}/`;
-  const working: Files = new Map([...head.files].filter(([path]) => path.startsWith(prefix)).map(([path, bytes]) => [path.slice(prefix.length), bytes] as const));
-  const content = releaseContent(gov, name, working);
-  if (content.unreleased.length > 0) throw releaseFirst(name, content.unreleased, "it is not tested either");
+export function packSnapshot(gov: Gov, head: { readonly files: Files; readonly commit: string }, names: readonly string[]): { readonly snapshotDigest: Digest; readonly commit: string; readonly contentDigest: Digest; readonly manifest: SnapshotManifest } {
+  const contents = names.map((name) => {
+    const prefix = `packs/${name}/`;
+    const working: Files = new Map([...head.files].filter(([path]) => path.startsWith(prefix)).map(([path, bytes]) => [path.slice(prefix.length), bytes] as const));
+    const content = releaseContent(gov, name, working);
+    if (content.unreleased.length > 0) throw releaseFirst(name, content.unreleased, "it is not tested either");
+    return { name, content };
+  });
   const brain = parseToml(decode(head.files.get("brain.toml") ?? new Uint8Array()));
   const kept = Object.fromEntries(["timezone", "limits", "model", "project", "runner_domain", "retention", "cleanup"].flatMap((key) => (brain[key] === undefined ? [] : [[key, brain[key]]])));
-  const platform = name === PLATFORM_PACK || content.manifest.requires.some((ref) => ref.startsWith(PLATFORM_PACK));
-  const files: Files = new Map([["brain.toml", encode(stringify({ name: `Test of ${name}`, ...(platform ? { platform: "admin" } : {}), packs: [name], healing: { mode: "off" }, ...kept }))]]);
-  const loaded = loadWorkspace(files, gov.packsDir, releasedDirOf(gov.dataDir), new Map([[name, content.files]]));
-  if (!loaded.manifest) throw new BrainError("INVALID_WORKSPACE", `${name} would not be a valid pack as it is, so it was not tested`, loaded.problems);
-  return { snapshotDigest: storeSnapshot(gov, { ...loaded, manifest: loaded.manifest }), commit: head.commit, pack: name, contentDigest: content.digest, manifest: loaded.manifest };
+  const platform = contents.some(({ name, content }) => name === PLATFORM_PACK || content.manifest.requires.some((ref) => ref.startsWith(PLATFORM_PACK)));
+  const title = `Test of ${names.join(", ")}`;
+  const files: Files = new Map([["brain.toml", encode(stringify({ name: title.slice(0, 60), ...(platform ? { platform: "admin" } : {}), packs: [...names], healing: { mode: "off" }, learning: { mode: "off" }, ...kept }))]]);
+  const loaded = loadWorkspace(files, gov.packsDir, releasedDirOf(gov.dataDir), new Map(contents.map(({ name, content }) => [name, content.files])));
+  if (!loaded.manifest) throw new BrainError("INVALID_WORKSPACE", `${names.join(", ")} would not be a valid pack as it is, so it was not tested`, loaded.problems);
+  return { snapshotDigest: storeSnapshot(gov, { ...loaded, manifest: loaded.manifest }), commit: head.commit, contentDigest: (contents[0] as (typeof contents)[number]).content.digest, manifest: loaded.manifest };
 }
 
 /** What an evaluation will run, with the snapshot it runs on stored: everything that reads the folder, before anything is written. */
@@ -72,7 +76,7 @@ export async function prepareEvaluation(gov: Gov, workspace: WorkspaceRow, evalu
   let proofs: string[] = [];
   if (evaluate.pack !== undefined) {
     if (manifestOf(gov, workspace.snapshotDigest).platform !== "admin") throw new BrainError("FORBIDDEN", "Only the admin workspace tests packs");
-    on = await packSnapshot(gov, workspace, evaluate.pack);
+    on = { ...packSnapshot(gov, await readHead(workspaceDir(gov, workspace.slug)), [evaluate.pack]), pack: evaluate.pack };
     names = on.manifest.memory.filter((entry) => entry.source === evaluate.pack && isCase(entry)).map((entry) => entry.name);
     proofs = Object.entries(on.manifest.tools).filter(([, tool]) => tool.source === evaluate.pack && tool.files.some((file) => file.path === "test.sh")).map(([tool]) => tool).sort();
     if (proofs.length > 0 && Object.keys(on.manifest.agents).length === 0) throw new BrainError("CONFLICT", `${evaluate.pack} has no agent, and requires no pack that has one, to run its tools' tests as`);
@@ -100,35 +104,65 @@ export async function prepareEvaluation(gov: Gov, workspace: WorkspaceRow, evalu
 /** A replay gives way to real work in the queue. */
 const low = (gov: Gov, task: TaskRow, actor: Actor): void => void append(gov.db, { type: "task.steered", workspaceId: task.workspace_id, subject: `task:${task.id}`, payload: { priority: "low", paused: false, title: task.title }, actor });
 
+/** Makes the goal that holds a run's report, and records what it runs. `proofs` are queued; its replays are `startCases`. */
+export function startRun(gov: Gov, actor: Actor, workspaceId: string, run: { readonly id: string; readonly title: string; readonly goal: string; readonly snapshotDigest: Digest; readonly commit: string; readonly spec: RunSpec; readonly proofs: readonly string[] }): TaskRow {
+  const { db } = gov;
+  const manifest = manifestOf(gov, run.snapshotDigest);
+  // A candidate is a snapshot of no commit of its own: what reads a task's commit finds the one it was made on.
+  const remember = (digest: Digest): void => void db.prepare("INSERT OR IGNORE INTO snapshots(workspace_id, digest, commit_sha, created_at_ms) VALUES (?,?,?,?)").run(workspaceId, digest, run.commit, gov.clock.nowMs());
+  remember(run.snapshotDigest);
+  if (run.spec.proposal?.base !== undefined) remember(run.spec.proposal.base);
+  const { id, spec, proofs } = run;
+  const made = insertTask(gov, actor, {
+    id, workspaceId, parent: null, snapshotDigest: run.snapshotDigest, title: run.title.slice(0, 200), goal: run.goal, agent: null, state: "running", createdBy: `eval:${id}`,
+    inputs: { evaluation: spec as unknown as JsonValue },
+  });
+  low(gov, made, actor);
+  append(db, { type: "eval.started", workspaceId, subject: `task:${id}`, payload: { run: id, snapshot: run.snapshotDigest, ...(spec.pack !== undefined ? { pack: spec.pack, contentDigest: spec.contentDigest as string } : {}), ...(spec.proposal ? { proposal: true } : {}), cases: [...spec.cases], proofs: [...proofs] }, actor });
+  // A tool's test is a verification that calls no model; it runs as an agent only so that a runner of the right trust domain takes it.
+  const prover = manifest.agents["checker"] ? "checker" : Object.keys(manifest.agents)[0];
+  for (const tool of proofs) queueAttempt(gov, { task: made, kind: "check", agent: prover as string, payload: { verify: { items: [{ kind: "proof", name: tool, tool }], files: [] } } });
+  return made;
+}
+
+/**
+ * Starts the replays of a run: each case on the run's snapshot, and, for a proposal, each case the record says nothing of on the snapshot
+ * without the change too (`eval:<run>:<case>:base`). Returns how many it started.
+ */
+function startCases(gov: Gov, actor: Actor, run: TaskRow, plan: (goal: TaskRow) => void): number {
+  const spec = specOf(run);
+  const sides = [
+    ...spec.cases.map((name) => ({ name, snapshot: run.snapshot_digest, createdBy: `eval:${run.id}:${name}` })),
+    ...(spec.proposal?.base === undefined ? [] : spec.proposal.tried.filter((one) => one.recorded === undefined).map((one) => ({ name: one.name, snapshot: spec.proposal!.base as Digest, createdBy: `eval:${run.id}:${one.name}:base` }))),
+  ];
+  let started = 0;
+  for (const side of sides) {
+    const found = caseIn(gov, manifestOf(gov, side.snapshot), side.name);
+    if (found) for (let at = 0; at < found.file.repeat; at += 1, started += 1) startReplay(gov, actor, run, found, side, plan);
+  }
+  return started;
+}
+
 /** Makes the goal of a run, one goal for each replay of each case, and the check attempts that prove the tools. `plan` queues the planner. */
 export function startEvaluation(gov: Gov, actor: Actor, workspaceId: string, prepared: Prepared, plan: (goal: TaskRow) => void): TaskRow {
-  const { db } = gov;
-  const manifest = manifestOf(gov, prepared.snapshotDigest);
-  // A candidate is a snapshot of no commit of its own: what reads a task's commit finds the one it was made on.
-  db.prepare("INSERT OR IGNORE INTO snapshots(workspace_id, digest, commit_sha, created_at_ms) VALUES (?,?,?,?)").run(workspaceId, prepared.snapshotDigest, prepared.commit, gov.clock.nowMs());
   const id = newId("t");
   const names = prepared.cases.map((one) => one.name);
   const title = prepared.pack !== undefined ? `Test of the pack ${prepared.pack}` : names.length === 1 ? `Evaluation: ${prepared.cases[0]!.title}` : `Evaluation: ${names.length} cases`;
   const goal = prepared.pack !== undefined ? `Test the pack ${prepared.pack}: ${prepared.proofs.length} tool tests and ${names.length} evaluation cases.` : `Replay ${names.join(", ")}.`;
-  const run = insertTask(gov, actor, {
-    id, workspaceId, parent: null, snapshotDigest: prepared.snapshotDigest, title: title.slice(0, 200), goal, agent: null, state: "running", createdBy: `eval:${id}`,
-    inputs: { evaluation: { ...(prepared.pack !== undefined ? { pack: prepared.pack, contentDigest: prepared.contentDigest as string } : {}), cases: names } },
+  const run = startRun(gov, actor, workspaceId, {
+    id, title, goal, snapshotDigest: prepared.snapshotDigest, commit: prepared.commit, proofs: prepared.proofs,
+    spec: { ...(prepared.pack !== undefined ? { pack: prepared.pack, contentDigest: prepared.contentDigest as Digest } : {}), cases: names },
   });
-  low(gov, run, actor);
-  append(db, { type: "eval.started", workspaceId, subject: `task:${id}`, payload: { run: id, snapshot: prepared.snapshotDigest, ...(prepared.pack !== undefined ? { pack: prepared.pack, contentDigest: prepared.contentDigest as string } : {}), cases: names, proofs: [...prepared.proofs] }, actor });
-  for (const one of prepared.cases) for (let at = 0; at < one.file.repeat; at += 1) startReplay(gov, actor, run, one, plan);
-  // A tool's test is a verification that calls no model; it runs as an agent only so that a runner of the right trust domain takes it.
-  const prover = manifest.agents["checker"] ? "checker" : Object.keys(manifest.agents)[0];
-  for (const tool of prepared.proofs) queueAttempt(gov, { task: run, kind: "check", agent: prover as string, payload: { verify: { items: [{ kind: "proof", name: tool, tool }], files: [] } } });
+  startCases(gov, actor, run, plan);
   return run;
 }
 
-function startReplay(gov: Gov, actor: Actor, run: TaskRow, { name, title, file }: Chosen, plan: (goal: TaskRow) => void): void {
-  const createdBy = `eval:${run.id}:${name}`;
+function startReplay(gov: Gov, actor: Actor, run: TaskRow, { title, file }: Chosen, side: { readonly snapshot: Digest; readonly createdBy: string }, plan: (goal: TaskRow) => void): void {
+  const { createdBy } = side;
   const { acceptance, constraints, deliverables } = file.expect;
   const expected = outcomeOf({ acceptance, constraints, deliverables });
   const outcome = isEmptyOutcome(expected) ? undefined : expected;
-  const common = { workspaceId: run.workspace_id, snapshotDigest: run.snapshot_digest, title: `Replay: ${title}`.slice(0, 200), createdBy };
+  const common = { workspaceId: run.workspace_id, snapshotDigest: side.snapshot, title: `Replay: ${title}`.slice(0, 200), createdBy };
   if (file.play !== undefined) {
     low(gov, createFromPlay(gov, actor, { ...common, play: file.play, inputs: file.inputs as Record<string, JsonValue>, outcome }), actor);
     return;
@@ -138,7 +172,7 @@ function startReplay(gov: Gov, actor: Actor, run: TaskRow, { name, title, file }
   if (outcome) writeOutcome(gov, actor, goal, outcome);
   if (file.agent === undefined) return plan(goal);
   // One agent's work is a goal of one task, so that it is checked as a task and then as a goal.
-  insertTask(gov, actor, { workspaceId: run.workspace_id, parent: goal, snapshotDigest: run.snapshot_digest, title, goal: file.goal as string, agent: file.agent, state: "waiting", createdBy });
+  insertTask(gov, actor, { workspaceId: run.workspace_id, parent: goal, snapshotDigest: side.snapshot, title, goal: file.goal as string, agent: file.agent, state: "waiting", createdBy });
 }
 
 /** The case a task of a replay runs, as its snapshot holds it. */
@@ -207,7 +241,7 @@ function giveUp(gov: Gov, goal: TaskRow, why: ReplayFailure, result: string, sto
  * else a person would be asked ends the replay as failed, and a run whose replays and tool tests have all ended is scored. True when
  * something changed.
  */
-export function settleReplays(gov: Gov, workspaceId: string, stop: (gov: Gov, task: TaskRow, actor: Actor) => number): boolean {
+export function settleReplays(gov: Gov, workspaceId: string, stop: (gov: Gov, task: TaskRow, actor: Actor) => number, plan: (goal: TaskRow) => void): boolean {
   const { db } = gov;
   let changed = false;
   const waiting = db.prepare("SELECT id FROM tasks INDEXED BY tasks_workspace_state WHERE workspace_id=? AND state='needs_you' AND created_by >= 'eval:' AND created_by < 'eval;' ORDER BY rowid").all(workspaceId) as Array<{ id: string }>;
@@ -233,8 +267,12 @@ export function settleReplays(gov: Gov, workspaceId: string, stop: (gov: Gov, ta
   }
   for (const run of openRuns(db, workspaceId)) {
     if (run.state !== "running" || db.prepare(`SELECT 1 FROM attempts WHERE task_id=? AND state IN ${ACTIVE_ATTEMPT} LIMIT 1`).get(run.id)) continue;
-    if (replaysOf(gov, run.id).some((goal) => !TERMINAL.includes(goal.state))) continue;
-    finish(gov, run);
+    const replays = replaysOf(gov, run.id);
+    if (replays.some((goal) => !TERMINAL.includes(goal.state))) continue;
+    // A proposal is proved by code first: its cases, which cost model calls, are replayed only once every tool test passed.
+    const spec = specOf(run);
+    const proved = spec.proposal !== undefined && replays.length === 0 && proofsOf(gov, run).every((proof) => proof.state === "passed");
+    if (!proved || startCases(gov, SYSTEM, run, plan) === 0) finish(gov, run);
     changed = true;
   }
   return changed;
@@ -284,14 +322,14 @@ function scoreOf(gov: Gov, goal: TaskRow, file: EvaluationFile | undefined): { s
   return { state: "passed", ...used };
 }
 
-/** The test of each tool of a run: the latest attempt that proves it says how it went. */
-function proofsOf(gov: Gov, run: TaskRow): ToolProof[] {
+/** The test of each tool of a run: the latest attempt that proves it says how it went. `leaveStopped`: a test a person's stop ended says nothing. */
+function proofsOf(gov: Gov, run: TaskRow, leaveStopped = false): ToolProof[] {
   const latest = new Map<string, AttemptRow>();
   for (const attempt of gov.db.prepare("SELECT * FROM attempts WHERE task_id=? ORDER BY rowid").all(run.id) as AttemptRow[]) {
     const item = payloadOf(attempt).verify?.items[0];
     if (item?.kind === "proof") latest.set(item.tool, attempt);
   }
-  return [...latest].map(([tool, attempt]): ToolProof => {
+  return [...latest].filter(([, attempt]) => !leaveStopped || attempt.state !== "stopped").map(([tool, attempt]): ToolProof => {
     if (attempt.state === "queued" || attempt.state === "offered" || attempt.state === "running") return { tool, state: "running" };
     const row = json<{ verification?: VerificationRow[] }>(attempt.output_json)?.verification?.[0];
     const tail = row?.tail ?? (attempt.state === "succeeded" ? undefined : json<{ detail?: string }>(attempt.failure_json)?.detail);
@@ -318,17 +356,75 @@ export function reportOf(gov: Gov, run: TaskRow): EvaluationReport {
   const running = proofs.some((proof) => proof.state === "running") || cases.some((one) => one.goals.some((goal) => goal.state === "running"));
   const state = run.state === "stopped" ? "stopped" : running || !TERMINAL.includes(run.state) ? "running" : failed > 0 ? "failed" : "passed";
   const total = (key: "tokens" | "microUsd" | "unmatched"): number => cases.reduce((sum, one) => sum + one[key], 0);
-  return { run: run.id, ...(spec.pack !== undefined ? { pack: spec.pack } : {}), state, proofs, cases, passed, failed, tokens: total("tokens"), microUsd: total("microUsd"), unmatched: total("unmatched") };
+  return { run: run.id, ...(spec.pack !== undefined ? { pack: spec.pack } : {}), state, proofs, cases, passed, failed, tokens: total("tokens"), microUsd: total("microUsd"), unmatched: total("unmatched"), ...(spec.proposal ? { comparison: comparisonOf(gov, run) } : {}) };
 }
+
+// --- a proposal, without its change and with it ---
+
+/** The replays of one side of a case, as one outcome; null when none was started, or a person's stop ended them. */
+function sideOf(gov: Gov, run: TaskRow, goals: readonly TaskRow[], file: EvaluationFile | undefined): ProposalOutcome | null {
+  const scored = goals.map((goal) => scoreOf(gov, goal, file)).filter((one) => !(run.state === "stopped" && one.why?.kind === "stopped"));
+  if (scored.length === 0) return null;
+  const passed = scored.filter((one) => one.state === "passed").length;
+  const why = scored.find((one) => one.why)?.why;
+  const state = scored.some((one) => one.state === "running") ? "running" : passed === scored.length ? "passed" : "failed";
+  return { state, runs: scored.length, passed, tokens: scored.reduce((sum, one) => sum + one.tokens, 0), microUsd: scored.reduce((sum, one) => sum + one.microUsd, 0), ...(why ? { why } : {}) };
+}
+
+/**
+ * How a proposal did on past work (docs/model.md, "A proposal is tried before it is approved"). It did worse when a case that passed fails,
+ * a tool's test fails, the change would break the packs, or no case got better and the cases cost a quarter more.
+ */
+export function comparisonOf(gov: Gov, run: TaskRow): ProposalEvaluation {
+  const spec = specOf(run);
+  const proposal = spec.proposal as ProposalSpec;
+  const after = manifestOf(gov, run.snapshot_digest);
+  const before = proposal.base === undefined ? undefined : manifestOf(gov, proposal.base);
+  const baseReplays = (name: string): TaskRow[] => gov.db.prepare("SELECT * FROM tasks INDEXED BY tasks_created_by WHERE created_by=? AND parent_id IS NULL ORDER BY rowid").all(`eval:${run.id}:${name}:base`) as TaskRow[];
+  const cases = proposal.tried.map((one): ProposalCase => ({
+    name: one.name, title: one.title, ...(one.source ? { source: one.source } : {}),
+    before: one.recorded ?? sideOf(gov, run, baseReplays(one.name), before && caseIn(gov, before, one.name)?.file),
+    after: sideOf(gov, run, replaysOf(gov, run.id, one.name), caseIn(gov, after, one.name)?.file),
+  }));
+  const proofs = proofsOf(gov, run, true);
+  const both = cases.flatMap((one) => (one.before && one.after && one.before.state !== "running" && one.after.state !== "running" ? [{ before: one.before, after: one.after }] : []));
+  const sum = (side: "before" | "after", key: "microUsd" | "tokens"): number => both.reduce((total, one) => total + one[side][key] / Math.max(1, one[side].runs), 0);
+  const unit = sum("before", "microUsd") > 0 && sum("after", "microUsd") > 0 ? "usd" as const : "tokens" as const;
+  const cost = both.length === 0 ? null : { unit, before: Math.round(sum("before", unit === "usd" ? "microUsd" : "tokens")), after: Math.round(sum("after", unit === "usd" ? "microUsd" : "tokens")) };
+  const improved = both.some((one) => one.before.state === "failed" && one.after.state === "passed");
+  const causes: RegressionCause[] = [];
+  if (proposal.invalid !== undefined) causes.push("invalid");
+  if (proofs.some((proof) => proof.state === "failed")) causes.push("proof");
+  if (both.some((one) => one.before.state === "passed" && one.after.state === "failed")) causes.push("case");
+  if (!improved && cost && cost.before > 0 && cost.after > cost.before * REGRESSION_COST) causes.push("cost");
+  const ended = TERMINAL.includes(run.state);
+  const unverified = run.state === "stopped" ? "stopped" as const : proposal.unreadable !== undefined ? "unreadable" as const : both.length === 0 && proofs.length === 0 ? "nothing" as const : undefined;
+  const verdict: ProposalVerdict = !ended ? "running" : causes.length > 0 ? "regressed" : unverified ? "unverified" : improved ? "improved" : "unchanged";
+  const detail = proposal.invalid ?? proposal.unreadable;
+  return { run: run.id, verdict, proofs, cases, causes: ended ? causes : [], ...(ended && verdict === "unverified" && unverified ? { unverified } : {}), ...(detail !== undefined ? { detail } : {}), cost };
+}
+
+/** What the goal of a proposal's run ends with, in the record's words. */
+const PROPOSAL_SAID: Record<ProposalVerdict, string> = {
+  running: "", improved: "The change did better on past work.", unchanged: "Nothing did worse with the change.", regressed: "The change did worse than before.", unverified: "Nothing of the change could be tried.",
+};
+
+/** What a side's replays came to, as the audit log keeps it, for the next proposal made on that snapshot. */
+const ranOf = (name: string, side: ProposalOutcome | null) => (side && !side.recorded ? [{ name, runs: side.runs, passed: side.passed, tokens: side.tokens, microUsd: side.microUsd }] : []);
 
 /** Scores a run that came to its end, writes what it came to in the audit log and ends its goal: done when everything passed. */
 function finish(gov: Gov, run: TaskRow): void {
   const report = reportOf(gov, run);
   const spec = specOf(run);
   const cases = report.cases.map(({ name, runs, passed, tokens, microUsd, unmatched }) => ({ name, runs, passed, tokens, microUsd, unmatched }));
+  // The goal is still open while it is scored: what it came to is read as ended.
+  const compared = spec.proposal ? comparisonOf(gov, { ...run, state: "done" }) : undefined;
   append(gov.db, {
     type: "eval.finished", workspaceId: run.workspace_id, subject: `workspace:${run.workspace_id}`,
-    payload: { run: run.id, digest: run.snapshot_digest, passed: report.passed, failed: report.failed, tokens: report.tokens, microUsd: report.microUsd, unmatched: report.unmatched, cases }, actor: SYSTEM,
+    payload: {
+      run: run.id, digest: run.snapshot_digest, passed: report.passed, failed: report.failed, tokens: report.tokens, microUsd: report.microUsd, unmatched: report.unmatched, cases,
+      ...(compared ? { proposal: true, verdict: compared.verdict, ...(spec.proposal?.base !== undefined ? { base: spec.proposal.base, baseline: compared.cases.flatMap((one) => ranOf(one.name, one.before)) } : {}) } : {}),
+    }, actor: SYSTEM,
   });
   if (spec.pack !== undefined) {
     append(gov.db, {
@@ -336,6 +432,7 @@ function finish(gov: Gov, run: TaskRow): void {
       payload: { pack: spec.pack, contentDigest: spec.contentDigest as string, run: run.id, cases: cases.length, passed: report.passed, failed: report.failed }, actor: SYSTEM,
     });
   }
+  if (compared) return void setState(gov, run, compared.verdict === "regressed" ? "failed" : "done", { result: PROPOSAL_SAID[compared.verdict] });
   const tools = report.proofs.length > 0 ? `Tool tests: ${report.proofs.filter((proof) => proof.state === "passed").length} of ${report.proofs.length} passed.` : "";
   const replayed = cases.length > 0 ? `Cases: ${report.cases.filter((one) => one.runs > 0 && one.passed === one.runs).length} of ${cases.length} passed.` : "";
   setState(gov, run, report.failed === 0 ? "done" : "failed", { result: [tools, replayed].filter(Boolean).join(" ") });

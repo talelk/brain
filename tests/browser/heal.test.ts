@@ -1,4 +1,5 @@
-import { expect, goTo, openWorkspace, signIn, starter, test } from "./stack";
+import AxeBuilder from "@axe-core/playwright";
+import { expect, goTo, onPhone, openWorkspace, signIn, starter, test } from "./stack";
 
 // The planner's prompt makes every plan crash; the healer (its prompt is its script) proposes a plain prompt in its place.
 const crashing = "You are the planner.\nFIXTURE @plan fail The planner crashed on this goal\n";
@@ -7,7 +8,9 @@ FIXTURE @work tool workspace.fix {"files": [{"path": "agents/planner/prompt.md",
 FIXTURE @work reply **Cause**: the planner prompt ended every plan in a crash. **Proposal**: a plain prompt.
 `;
 
-test("a failed goal gets an analysis and a proposed fix; the admin approves it and the goal runs again on the new files", async ({ page, stack }) => {
+test("a failed goal gets an analysis and a proposed fix, tried on past work; the admin approves it and the goal runs again on the new files @phone", async ({ page, stack }) => {
+  // What arrives is read once it has arrived: nothing fades while its contrast is measured.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const api = await stack.setUp();
   const workspace = await starter(api);
   await workspace.connectModel();
@@ -34,8 +37,20 @@ test("a failed goal gets an analysis and a proposed fix; the admin approves it a
   await goTo(page, "Inbox");
   await expect(page.getByText("A fix is proposed for Summarise the release notes").first()).toBeVisible();
 
-  await page.getByTestId("inbox-detail").getByRole("button", { name: "Approve this change and run the task again" }).click();
+  // The change was tried on the failed goal before anyone decides: without it the plan crashed, with it the goal is done.
+  await expect(page.getByTestId("inbox-list").getByText("Did better")).toBeVisible({ timeout: 60_000 });
+  const row = page.getByTestId("inbox-list").getByRole("button", { name: /A fix is proposed/u });
+  if (onPhone(page)) await row.click();
+  const detail = page.getByTestId("inbox-detail");
+  const trial = detail.getByTestId("proposal-evidence");
+  await expect(trial.getByText("Work that failed before passes with this change.")).toBeVisible();
+  const cases = trial.getByRole("table", { name: "Past work, without the change and with it" });
+  await expect(cases.getByRole("row").nth(1)).toContainText(/Summarise the release notes.*The task that failed.*Failed.*from the record.*Passed/u);
+  expect((await new AxeBuilder({ page }).analyze()).violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).slice(0, 3).join(" | ")}`)).toEqual([]);
+
+  await detail.getByRole("button", { name: "Approve this change and run the task again" }).click();
   // The plan the goal now waits on takes its place in the Inbox.
+  if (onPhone(page)) await goTo(page, "Inbox");
   await expect(page.getByTestId("inbox-list").getByRole("button", { name: /Confirm the plan/u })).toBeVisible();
   await page.goto(address);
 

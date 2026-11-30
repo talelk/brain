@@ -466,7 +466,7 @@ export function loadWorkspace(workspace: Files, packsDir: string, releasedDir?: 
   for (const tool of Object.keys(brain.approvals)) if (!toolFiles.has(tool)) problems.push({ path: "brain.toml", message: `approvals names tool "${tool}", which does not exist` });
 
   return done(JSON.parse(JSON.stringify({
-    name: brain.name, description: brain.description, timezone: brain.timezone, visibility: brain.visibility, ...(brain.platform ? { platform: brain.platform } : {}), ...(brain.runner_domain ? { runner_domain: brain.runner_domain } : {}), packs: packs.map((pack) => pack.name), ...(Object.keys(pins).length > 0 ? { pins } : {}), closure, limits: brain.limits, healing: brain.healing, cleanup: brain.cleanup, retention: brain.retention, models: brain.model, projects: brain.project,
+    name: brain.name, description: brain.description, timezone: brain.timezone, visibility: brain.visibility, ...(brain.platform ? { platform: brain.platform } : {}), ...(brain.runner_domain ? { runner_domain: brain.runner_domain } : {}), packs: packs.map((pack) => pack.name), ...(Object.keys(pins).length > 0 ? { pins } : {}), closure, limits: brain.limits, healing: brain.healing, learning: brain.learning, cleanup: brain.cleanup, retention: brain.retention, models: brain.model, projects: brain.project,
     github: brain.github ?? null, ...(brain.git ? { git: brain.git } : {}), teams: brain.teams ?? null, ...(brain.webhook ? { webhook: brain.webhook } : {}), approvals: brain.approvals, agents, tools, plays, ...(Object.keys(skills).length > 0 ? { skills } : {}), memory, documents,
   } satisfies SnapshotManifest)) as SnapshotManifest);
 }

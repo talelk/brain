@@ -8,6 +8,7 @@ import { usePlace } from "../data/session";
 import { t, tn } from "../i18n";
 import { ago, count, money } from "../lib/format";
 import { said } from "../lib/said";
+import { ProposalEvidence } from "./ProposalEvidence";
 import { Disclosure } from "./ui/Disclosure";
 import { Failure } from "./ui/states";
 import { Icon } from "./ui/Icon";
@@ -42,7 +43,7 @@ export function lastWords(last: CaseLast | undefined): string {
   return t(last.state === "passed" ? "eval.last.passed" : "eval.last.failed", { passed: last.passed, runs: last.runs, when: ago(last.at) });
 }
 
-function whyWords(why: ReplayFailure): string {
+export function whyWords(why: ReplayFailure): string {
   if (why.kind === "tokens") return t("eval.why.tokens", { used: count(why.used ?? 0), max: count(why.max ?? 0) });
   if (why.kind === "cost") return t("eval.why.cost", { used: money(why.used ?? 0), max: money(why.max ?? 0) });
   if (why.kind === "verification") return t("eval.why.verification", { names: why.text ?? "" });
@@ -73,7 +74,7 @@ export function useEvaluate(): { start: (evaluate: { cases: string[] } | { pack:
   return { start: (evaluate) => void run.run(evaluate), busy: run.busy, error: run.error };
 }
 
-function Proofs(props: { proofs: readonly ToolProof[] }): JSX.Element {
+export function Proofs(props: { proofs: readonly ToolProof[] }): JSX.Element {
   return (
     <div data-testid="eval-proofs">
       <h3 class="mb-2 t-text font-semibold text-ink-2">{t("eval.tools")}</h3>
@@ -138,14 +139,28 @@ function Cases(props: { cases: readonly CaseResult[] }): JSX.Element {
 
 /** How a run stands, in a sentence: how many passed of how many, of what it has to run. */
 export function reportSentence(report: EvaluationReport): string {
+  if (report.comparison) return t(`proposal.sentence.${report.comparison.verdict}`);
   const total = report.proofs.length + report.cases.length;
   if (report.state === "running") return t("eval.sentence.running", { passed: report.passed, failed: report.failed, total });
   if (report.state === "stopped") return t("eval.sentence.stopped");
   return report.failed === 0 ? tn("eval.sentence.passed", total) : t("eval.sentence.failed", { failed: report.failed, total });
 }
 
-/** The report of a run, on the page of its goal. */
-export function EvaluationCard(props: { report: EvaluationReport }): JSX.Element {
+/** The report of a run, on the page of its goal: of a proposal, how it did without the change and with it. */
+export function EvaluationCard(props: { report: EvaluationReport; workspaceId: string }): JSX.Element {
+  return (
+    <Show when={props.report.comparison} fallback={<Report report={props.report} />}>
+      {(comparison) => (
+        <section class="flex flex-col gap-3" data-testid="evaluation">
+          <p class="t-meta text-ink-3">{t("eval.nothingReal")}</p>
+          <ProposalEvidence evaluation={comparison()} workspaceId={props.workspaceId} pending={false} here />
+        </section>
+      )}
+    </Show>
+  );
+}
+
+function Report(props: { report: EvaluationReport }): JSX.Element {
   return (
     <section class="flex flex-col gap-5 rounded-card border border-rule bg-sheet p-4 sm:p-6" aria-labelledby="eval-title" data-testid="evaluation">
       <div class="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">

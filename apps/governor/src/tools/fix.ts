@@ -4,7 +4,10 @@ import { join } from "node:path";
 import type { Gov } from "../dispatch";
 import { reviveTask, settle } from "../tasks/orchestrator";
 import { healedBy } from "../tasks/heal";
-import { taskOf, type AttemptRow, type TaskRow } from "../tasks/store";
+import { learnedBy, learnerOf } from "../tasks/learn";
+import { FIX_APPLIED, taskOf, type AttemptRow, type TaskRow } from "../tasks/store";
+import { append } from "../events";
+import { packProposal, workspaceProposal, type ProposalPlan } from "../evaluation/proposal";
 import { linkArtifact, putArtifact } from "../trust/artifacts";
 import { classifyPath, readPack, releasedDirOf } from "../workspace/files";
 import { platformOf } from "../workspace/platform";
@@ -14,8 +17,10 @@ import { isCase, isCaseFile } from "../evaluation/case";
 import { schemaProblem } from "@brain/contracts/validate";
 
 /**
- * `workspace.fix` (docs/model.md, "When a task fails"): a heal task's agent proposes a change of the workspace's files for the task it heals.
- * The change is checked and stored as a diff before anyone is asked, committed only once an admin approved exactly it, and then the failed task runs again.
+ * `workspace.fix` (docs/model.md, "When a task fails" and "When a goal succeeds"): a heal task's agent proposes a change of the workspace's
+ * files for the task it heals, a learning task a skill for the goal it learns from, a platform task a change of its pack sources. The change
+ * is checked, stored as a diff and tried on past work (evaluation/proposal.ts) before an admin decides, and committed only once they approved
+ * exactly it; a healed task then runs again, and how it ends is recorded on the approval.
  */
 const MAX_FILES = 20;
 /** Proposals one platform task may make, each with its own approval. */
@@ -23,12 +28,14 @@ const MAX_PROPOSALS = 10;
 const WRITABLE = /^(?:brain\.toml|(?:agents|tools|plays|memory|docs)\/.+)$/u;
 /** What a task of the platform workspace that is not a heal task may change: the pack sources it keeps. */
 const PLATFORM_WRITABLE = /^packs\/[a-z][a-z0-9-]*\/.+$/u;
+/** What a learning task may write, besides the list of skills of the agent it learned from: skills. */
+const SKILL_FILE = /^skills\/([^/]+)\/.+$/u;
 const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
 const bytes = (value: string): Uint8Array => new TextEncoder().encode(value);
 
 interface FixInput { readonly task?: string | undefined; readonly files: ReadonlyArray<{ readonly path: string; readonly content: string }>; readonly message: string; readonly why: string }
-/** What a proposal is bound to: the diff the approver reads and the commit it was made on. */
-export interface FixPlan { readonly patchDigest: Digest; readonly baseCommit: string }
+/** What a proposal is bound to, the diff the approver reads and the commit it was made on, and what it is tried on before they decide. */
+export interface FixPlan { readonly patchDigest: Digest; readonly baseCommit: string; readonly proposal: ProposalPlan }
 
 function inputOf(input: JsonValue): FixInput {
   const value = input as { readonly [name: string]: JsonValue };
@@ -113,26 +120,37 @@ export async function planFix(gov: Gov, attempt: AttemptRow, task: TaskRow, rowI
   const input = inputOf(rawInput);
   const earlier = db.prepare("SELECT COUNT(*) AS n FROM tool_calls WHERE task_id=? AND tool='workspace.fix' AND id != ? AND outcome IN ('pending','held','succeeded','rejected')").get(task.id, rowId) as { n: number };
   let failed: TaskRow | undefined;
+  let learning: { readonly source: TaskRow; readonly agent: string } | undefined;
   const root = taskOf(db, task.root_id);
   const healed = healedBy(root);
+  const learned = learnedBy(root);
   if (healed !== undefined) {
     if (root.id !== task.id) throw new ToolRefusal("workspace.fix is only for the task that heals a failed task");
     if (input.task !== undefined && input.task !== healed) throw new ToolRefusal(`Your task heals ${healed}; "task" must be that id`);
     failed = taskOf(db, healed);
     if (failed.state !== "failed") throw new ToolRefusal(`The task ${healed} is ${failed.state}, not failed: nothing is left to fix`);
     if (earlier.n > 0) throw new ToolRefusal("One fix was already proposed for this task; make no other");
+  } else if (learned !== undefined) {
+    if (root.id !== task.id) throw new ToolRefusal("workspace.fix is only for the task that learns from a goal");
+    if (input.task !== undefined) throw new ToolRefusal('"task" is only for the task that heals a failed task: leave it out');
+    if (earlier.n > 0) throw new ToolRefusal("One skill was already proposed for this goal; make no other");
+    learning = { source: taskOf(db, learned), agent: learnerOf(root) };
   } else {
-    if (platformOf(gov, task.workspace_id)?.kind !== "admin") throw new ToolRefusal("workspace.fix is only for the task that heals a failed task, or for a task of the admin workspace");
+    if (platformOf(gov, task.workspace_id)?.kind !== "admin") throw new ToolRefusal("workspace.fix is only for the task that heals a failed task, the task that learns from a goal, or a task of the admin workspace");
     if (input.task !== undefined) throw new ToolRefusal('"task" is only for the task that heals a failed task: leave it out');
     if (earlier.n >= MAX_PROPOSALS) throw new ToolRefusal(`A task makes at most ${MAX_PROPOSALS} proposals`);
   }
+  const own = learning && `agents/${learning.agent}/agent.toml`;
+  const mayWrite = (path: string): boolean => (failed ? WRITABLE.test(path) : learning ? SKILL_FILE.test(path) || path === own : PLATFORM_WRITABLE.test(path));
+  const allowedSaid = failed ? "only brain.toml and files under agents/, tools/, plays/, memory/ and docs/" : learning ? `only files under skills/<name>/, and ${own} to list the new skill` : "only the pack sources under packs/<pack>/";
   const seen = new Set<string>();
   for (const { path } of input.files) {
-    const allowed = failed === undefined ? PLATFORM_WRITABLE.test(path) : WRITABLE.test(path);
-    if (!allowed || !classifyPath(path) || pathProblem(path) !== undefined) throw new ToolRefusal(`${path} is not a file you may change: ${failed === undefined ? "only the pack sources under packs/<pack>/" : "only brain.toml and files under agents/, tools/, plays/, memory/ and docs/"}`);
+    if (!mayWrite(path) || !classifyPath(path) || pathProblem(path) !== undefined) throw new ToolRefusal(`${path} is not a file you may change: ${allowedSaid}`);
     if (seen.has(path)) throw new ToolRefusal(`${path} is written twice`);
     seen.add(path);
   }
+  const skills = [...new Set([...seen].flatMap((path) => SKILL_FILE.exec(path)?.[1] ?? []))];
+  if (learning && skills.length === 0) throw new ToolRefusal("A learning task proposes a skill: write skills/<name>/SKILL.md");
   const write = new Map(input.files.map((file) => [file.path, bytes(file.content)] as const));
   for (const [path, content] of write) if (content.length > MAX_FILE_BYTES) throw new ToolRefusal(`${path} is too large`);
   const workspace = getWorkspace(db, task.workspace_id);
@@ -160,10 +178,17 @@ export async function planFix(gov: Gov, attempt: AttemptRow, task: TaskRow, rowI
     if (differs(manifest.tools[name], active.tools[name]) || [...write.keys()].some((path) => path.startsWith(`tools/${name}/`))) throw new ToolRefusal(`A fix does not change the tool ${name}: Plays ask it to verify their work, so an admin decides what it does`);
   }
   if (failed?.agent && !manifest.agents[failed.agent]) throw new ToolRefusal(`The change removes the agent ${failed.agent}, which the failed task needs`);
+  if (learning && own !== undefined && seen.has(own)) onlyListsSkills(active, manifest, learning.agent, skills);
   // An evaluation case is what judges a change, a fix included: none is changed or removed by one, whether the workspace or a pack holds it.
   const kept = new Map(manifest.memory.map((entry) => [entry.name, entry.digest]));
   const lost = active.memory.find((entry) => isCase(entry) && kept.get(entry.name) !== entry.digest);
   if (lost) throw new ToolRefusal(`A fix does not change or remove the evaluation case ${lost.name}: an admin decides what a replay expects`);
+  // Nor does one that looks into a task add a case: it would write what judges it.
+  if (failed || learning) {
+    const held = new Set(active.memory.filter(isCase).map((entry) => entry.name));
+    const added = manifest.memory.find((entry) => isCase(entry) && !held.has(entry.name))?.name ?? input.files.find((file) => isCaseFile(file.path, file.content))?.path;
+    if (added !== undefined) throw new ToolRefusal(`A fix does not add the evaluation case ${added}: an admin decides what a replay expects`);
+  }
   const parts: string[] = [];
   for (const [path, content] of write) {
     const before = checked.before.has(path) ? text(checked.before.get(path) as Uint8Array) : currentText(gov, workspace.slug, active, path);
@@ -174,7 +199,23 @@ export async function planFix(gov: Gov, attempt: AttemptRow, task: TaskRow, rowI
   if (parts.length === 0) throw new ToolRefusal("The files you sent are the files the workspace already has; there is nothing to fix");
   const patchDigest = putArtifact(gov, bytes(`${parts.join("\n")}\n`));
   linkArtifact(db, { digest: patchDigest, workspaceId: task.workspace_id, taskId: task.id, attemptId: attempt.id, name: "workspace-fix.patch", kind: "patch", mediaType: "text/x-diff" }, gov.clock.nowMs());
-  return { patchDigest, baseCommit: commitOf(db, workspace.id, workspace.snapshotDigest) };
+  const proposal = failed ? await workspaceProposal(gov, { task: failed, kind: "failed", agent: failed.agent }, write)
+    : learning ? await workspaceProposal(gov, { task: learning.source, kind: "succeeded", agent: learning.agent }, write)
+    : await packProposal(gov, task.workspace_id, write);
+  return { patchDigest, baseCommit: commitOf(db, workspace.id, workspace.snapshotDigest), proposal };
+}
+
+/** A learning task changes one thing of an agent: the skills it lists, adding ones it writes and dropping none. */
+function onlyListsSkills(active: SnapshotManifest, after: SnapshotManifest, agent: string, written: readonly string[]): void {
+  const without = (manifest: SnapshotManifest): JsonValue => {
+    const { skills: _skills, source: _source, replaces: _replaces, ...rest } = (manifest.agents[agent] ?? {}) as SnapshotManifest["agents"][string] & { replaces?: string };
+    return rest as unknown as JsonValue;
+  };
+  const before = active.agents[agent]?.skills ?? [];
+  const now = after.agents[agent]?.skills ?? [];
+  if (Buffer.compare(canonicalJsonBytes(without(after)), canonicalJsonBytes(without(active))) !== 0 || before.some((skill) => !now.includes(skill)) || now.some((skill) => !before.includes(skill) && !written.includes(skill))) {
+    throw new ToolRefusal(`Of agents/${agent}/agent.toml a learning task changes only "skills", adding the skills it writes: keep every other line as it is`);
+  }
 }
 
 // --- carrying it out ---
@@ -185,7 +226,9 @@ export class WorkspaceChanged extends ToolRefusal {}
 /** The message of a proposal's commit, by which Brain finds it again. */
 const messageOf = (task: TaskRow, input: FixInput): string => {
   const healed = healedBy(task);
-  return `${input.message.slice(0, 160)}\n\n${healed !== undefined ? `Heals task ${healed}` : `Proposed by platform task ${task.id}`}`;
+  const learned = learnedBy(task);
+  const why = healed !== undefined ? `Heals task ${healed}` : learned !== undefined ? `Learned from task ${learned}` : `Proposed by platform task ${task.id}`;
+  return `${input.message.slice(0, 160)}\n\n${why}`;
 };
 
 /** The folder with the commit of a proposal in it, when that was made: how a `workspace.fix` call whose end is unknown is settled. */
@@ -210,9 +253,10 @@ export async function commitFix(gov: Gov, task: TaskRow, rawInput: JsonValue, ba
 
 /**
  * In the transaction that records the call: the committed folder becomes the active snapshot. For a heal, the failed task, with the sub-tasks that failed under it,
- * is moved onto it and queued again (a task a person already retried or stopped is left as it is). A platform task's change revives nothing.
+ * is moved onto it and queued again (a task a person already retried or stopped is left as it is), and how it ends is recorded on `approvalId`.
+ * A skill or a platform task's change revives nothing.
  */
-export function applyFix(gov: Gov, attempt: AttemptRow, task: TaskRow, committed: Committed): JsonValue {
+export function applyFix(gov: Gov, attempt: AttemptRow, task: TaskRow, committed: Committed, approvalId: string): JsonValue {
   const actor = { kind: "agent" as const, id: attempt.agent, attemptId: attempt.id };
   activate(gov, gov.db, task.workspace_id, committed, actor, "workspace.changed");
   const healed = healedBy(task);
@@ -222,6 +266,7 @@ export function applyFix(gov: Gov, attempt: AttemptRow, task: TaskRow, committed
   if (requeued) {
     gov.db.prepare(`WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id = tree.id)
       UPDATE tasks SET snapshot_digest=? WHERE id IN (SELECT id FROM tree) AND state IN ('failed','stopped')`).run(failed.id, committed.snapshotDigest);
+    append(gov.db, { type: FIX_APPLIED, workspaceId: failed.workspace_id, subject: `task:${failed.id}`, payload: { approvalId, heal: task.id, commit: committed.commit }, actor });
     reviveTask(gov, taskOf(gov.db, failed.id), actor);
     settle(gov, task.workspace_id);
   }

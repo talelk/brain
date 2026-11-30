@@ -4,6 +4,7 @@ import { Button, Textarea } from "@talelk/newui-atoms";
 import type { Approval, Attempt, MemoryProposal, Role, Task, TaskNeed, TaskSummary } from "@brain/contracts";
 import { artifactUrl, command, useAction, useQuery } from "../data/api";
 import { offline } from "../data/live";
+import { usePlace } from "../data/session";
 import { t } from "../i18n";
 import { titleOf } from "../lib/format";
 import { roleAtLeast } from "../lib/model";
@@ -22,6 +23,7 @@ import { askedText } from "./bits";
 import { Failure, Loading } from "./ui/states";
 import { Disclosure } from "./ui/Disclosure";
 import { NeedsMark } from "./ui/StateWord";
+import { Icon } from "./ui/Icon";
 import { done } from "./ui/toast";
 
 /**
@@ -167,6 +169,10 @@ function Failed(props: Deciding & { taskId: string }): JSX.Element {
   const retry = useAction(async () => { await command("task.retry", { workspaceId: props.workspaceId, taskId: props.taskId }); done(t("toast.retried")); });
   const sub = () => props.record.subtasks.find((task) => task.id === props.taskId);
   const why = (): string | undefined => props.record.attempts.filter((attempt) => attempt.taskId === props.taskId && attempt.failure).at(-1)?.failure?.detail;
+  const place = usePlace();
+  /** What looks into the failed task, if anything: its analysis may already propose a fix, which is more than trying again. */
+  const looked = useQuery("task.get", () => ({ workspaceId: props.workspaceId, taskId: props.taskId, view: "summary" }));
+  const heal = () => { const found = looked.data()?.heal; return found && found.state !== "failed" && found.state !== "stopped" ? found : undefined; };
   return (
     <>
       <p class="mb-3 t-text text-ink-2">{t("need.failed-subtask.text")}</p>
@@ -176,6 +182,14 @@ function Failed(props: Deciding & { taskId: string }): JSX.Element {
             <p class="page-start t-text font-semibold text-ink" dir="auto">{titleOf(task())}</p>
             <Show when={why()}>{(detail) => <p class="mt-1 line-clamp-4 whitespace-pre-wrap break-words t-text text-bad" dir="auto">{said(detail())}</p>}</Show>
           </div>
+        )}
+      </Show>
+      <Show when={heal()}>
+        {(found) => (
+          <p class="mb-3 flex items-start gap-2 t-text text-ink" data-testid="failed-heal">
+            <Icon name="lucide-stethoscope" class="mt-0.5 size-4 shrink-0 text-accent-text" />
+            <A class="link" href={place.to(`/tasks/${found().taskId}`)}>{t(found().state === "needs_you" ? "heal.waits" : found().state === "done" ? "heal.open" : "heal.looking")}</A>
+          </p>
         )}
       </Show>
       <Failure error={retry.error()} class="mb-3" />

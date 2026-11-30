@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { AuditVerifyResult } from "./audit-chain";
-import { MAX_REPLAYS, type CaseFacts, type CaseLast, type EvaluationReport, type PackEvaluation } from "./evaluation";
+import { MAX_REPLAYS, type CaseFacts, type CaseLast, type EvaluationReport, type PackEvaluation, type ProposalEvaluation } from "./evaluation";
 import { isSlug, MAX_FILE_BYTES, networkHost, PLATFORM_KINDS, type PlatformKind, type Language, type PlayFile, type Problem, type SnapshotManifest, packRef, isRemoteAddress, OutcomeInput } from "./files";
 import type { TaskOutcome, VerificationRow } from "./outcome";
 import type { PackExtension } from "./plugin";
@@ -238,6 +238,8 @@ export interface TaskSummary {
   readonly supersededBy?: { readonly taskId: string; readonly rootId: string; readonly state: "done" | "check"; readonly hours: number; readonly at: number };
   /** For a heal task: the failed task it looks into. */
   readonly heals?: { readonly id: string; readonly rootId: string; readonly title: string };
+  /** For the goal that writes down how a goal that succeeded was done: that goal. */
+  readonly learns?: { readonly id: string; readonly title: string };
   /** For a goal listed by `tasks.list`: one link per task of it that does the work (a goal with no sub-task is one link), in the order they were made. */
   readonly links?: readonly ChainLink[];
   /** A goal that is done because a person accepted it although its check had not passed: it is never shown as verified. */
@@ -330,6 +332,10 @@ export interface Approval {
   readonly decidedAt: number | null;
   readonly reason: string | null;
   readonly version: number;
+  /** Of a change of the workspace's files (`workspace.fix`): how it did on past work. Approval waits while it runs. */
+  readonly evaluation?: ProposalEvaluation;
+  /** Of an applied fix of a failed task: how that task ended when it ran again. */
+  readonly fixed?: { readonly outcome: "verified" | "failed"; readonly at: number };
 }
 export interface ToolCall {
   readonly id: string;
@@ -403,6 +409,8 @@ export interface Task extends TaskSummary {
   readonly handover: { readonly agents: ReadonlyArray<{ readonly name: string; readonly lacks: readonly string[] }> } | null;
   /** For a failed task: the heal task that looks into it, once there is one. */
   readonly heal: { readonly taskId: string; readonly state: TaskState } | null;
+  /** For a goal that succeeded: the goal that writes down how it was done, as a skill. */
+  readonly learned: { readonly taskId: string; readonly state: TaskState } | null;
   readonly version: number;
 }
 /** What the planner said it understood and will do (`summary`), and the agents it was given other than it asked for. */
@@ -507,6 +515,8 @@ export interface QueueItem {
   readonly goalTitle: string;
   /** The goal belongs to an evaluation, so its name is one Brain gave it. */
   readonly evaluation?: true;
+  /** The goal looks into or learns from another, so its name is one Brain gave it. */
+  readonly made?: true;
   readonly workspaceId: string;
   readonly workspaceSlug: string;
   readonly workspaceName: string;
@@ -534,6 +544,8 @@ export interface QueueRun {
   readonly goalTitle: string;
   /** The goal belongs to an evaluation, so its name is one Brain gave it. */
   readonly evaluation?: true;
+  /** The goal looks into or learns from another, so its name is one Brain gave it. */
+  readonly made?: true;
   readonly agent: string;
   readonly kind: AttemptKind;
   readonly verify?: true;
@@ -725,6 +737,8 @@ export interface OverviewRun {
   readonly goalTitle: string;
   /** The goal belongs to an evaluation, so its name is one Brain gave it. */
   readonly evaluation?: true;
+  /** The goal looks into or learns from another, so its name is one Brain gave it. */
+  readonly made?: true;
   readonly title: string;
   readonly stepId: string | null;
   readonly startedAt: number | null;
@@ -751,6 +765,8 @@ export interface OverviewGoal {
   readonly taskId: string;
   readonly workspaceId: string;
   readonly title: string;
+  /** Brain started the goal to look into or learn from another, so its name is one Brain gave it. */
+  readonly made?: true;
   /** The goal's state; `needs_you` while any task of it waits for a person. */
   readonly state: TaskState;
   /** A person paused it: nothing more of it starts until it is resumed. */

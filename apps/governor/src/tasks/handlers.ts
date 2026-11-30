@@ -9,7 +9,8 @@ import { approvalsWhere } from "../trust/approvals";
 import { COST, usageWhere } from "../trust/usage";
 import { getWorkspace, manifestOf } from "../workspace/store";
 import { accessOf, visibleWorkspaces } from "../access";
-import { HEAL } from "./heal";
+import { HEAL, inWords } from "./heal";
+import { LEARN } from "./learn";
 import { queueOf, queuedOf, steerOf } from "./queue";
 import { budgetRootOf, budgetView, capProblem, exhausted, goalOf, limitsOf, type Goal } from "./budget";
 import { archiveIdle, closeArchived } from "./archive";
@@ -55,6 +56,8 @@ const waivedOf = (task: string): string => `EXISTS (SELECT 1 FROM events e JOIN 
 const SUMMARY = `SELECT t.*, r.title AS goal_title, r.play AS root_play, COALESCE(u.name, k.name) AS created_by_name,
   (SELECT f.title FROM tasks f WHERE t.created_by LIKE 'heal:%' AND f.id = substr(t.created_by, 6)) AS heals_title,
   (SELECT f.root_id FROM tasks f WHERE t.created_by LIKE 'heal:%' AND f.id = substr(t.created_by, 6)) AS heals_root,
+  (SELECT f.step_id FROM tasks f WHERE t.created_by LIKE 'heal:%' AND f.id = substr(t.created_by, 6)) AS heals_step,
+  (SELECT f.title FROM tasks f WHERE t.created_by LIKE 'learn:%' AND f.id = substr(t.created_by, 7)) AS learns_title,
   (SELECT json_patch(e.payload_json, json_object('at', e.created_at_ms)) FROM events e WHERE e.subject = 'task:' || t.id AND e.type = 'task.superseded' ORDER BY e.seq DESC LIMIT 1) AS superseded,
   CASE WHEN t.parent_id IS NULL THEN (SELECT COALESCE(SUM(${COST}), 0) FROM usage u JOIN tasks x ON x.id = u.task_id WHERE x.root_id = t.id)
   ELSE (SELECT COALESCE(SUM(${COST}), 0) FROM usage u WHERE u.task_id = t.id) END AS micro_usd,
@@ -62,7 +65,7 @@ const SUMMARY = `SELECT t.*, r.title AS goal_title, r.play AS root_play, COALESC
   (t.state = 'done' AND ${waivedOf("t")}) AS waived,
   (t.state NOT IN ('done','failed','stopped') AND ${PAUSED}) AS paused
   FROM tasks t JOIN tasks r ON r.id = t.root_id LEFT JOIN "user" u ON u.id = t.created_by LEFT JOIN api_tokens k ON t.created_by = 'token:' || k.id`;
-type SummaryRow = TaskRow & { readonly micro_usd: number; readonly goal_title: string; readonly root_play: string | null; readonly created_by_name: string | null; readonly waiting_for_you: number; readonly superseded: string | null; readonly heals_title: string | null; readonly heals_root: string | null; readonly waived: number; readonly paused: number };
+type SummaryRow = TaskRow & { readonly micro_usd: number; readonly goal_title: string; readonly root_play: string | null; readonly created_by_name: string | null; readonly waiting_for_you: number; readonly superseded: string | null; readonly heals_title: string | null; readonly heals_root: string | null; readonly heals_step: string | null; readonly learns_title: string | null; readonly waived: number; readonly paused: number };
 const supersededOf = (text: string): NonNullable<TaskSummary["supersededBy"]> => {
   const event = JSON.parse(text) as { by: string; byRoot: string; byState: "done" | "check"; hours: number; at: number };
   return { taskId: event.by, rootId: event.byRoot, state: event.byState, hours: event.hours, at: event.at };
@@ -74,9 +77,13 @@ const summary = (row: SummaryRow): TaskSummary => ({
   ...(row.superseded !== null && row.state === "stopped" ? { supersededBy: supersededOf(row.superseded) } : {}),
   ...(row.waived === 1 ? { waived: true as const } : {}), paused: row.paused === 1,
   ...(isReplay(row) ? { evaluation: row.created_by === `eval:${row.root_id}` ? "run" as const : "case" as const } : {}),
-  ...(row.heals_title !== null ? { heals: { id: row.created_by.slice(HEAL.length), rootId: row.heals_root as string, title: row.heals_title } } : {}),
+  ...(row.heals_title !== null ? { heals: { id: row.created_by.slice(HEAL.length), rootId: row.heals_root as string, title: inWords(row.heals_title, row.heals_step) } } : {}),
+  ...(row.learns_title !== null ? { learns: { id: row.created_by.slice(LEARN.length), title: row.learns_title } } : {}),
 });
 export const summaries = (db: Db, where: string, ...values: unknown[]): TaskSummary[] => (db.prepare(`${SUMMARY} WHERE ${where}`).all(...values) as SummaryRow[]).map(summary);
+/** The latest goal Brain started for a task, by what started it. */
+const startedFor = (db: Db, createdBy: string): { taskId: string; state: Task["state"] } | null =>
+  (db.prepare("SELECT id AS taskId, state FROM tasks INDEXED BY tasks_created_by WHERE created_by=? AND parent_id IS NULL ORDER BY rowid DESC LIMIT 1").get(createdBy) as { taskId: string; state: Task["state"] } | undefined) ?? null;
 const waitsFor = (db: Db, taskId: string): string[] => (db.prepare("SELECT waits_for FROM task_deps WHERE task_id=?").all(taskId) as Array<{ waits_for: string }>).map((dep) => dep.waits_for);
 
 /** A task and everything under it, as a condition on a task id column. */
@@ -478,7 +485,7 @@ export function registerTasks(governor: Governor): void {
       subtasks: (db.prepare(`${SUMMARY} WHERE t.id ${inTree} AND t.id != ? ORDER BY t.rowid`).all(row.id, row.id) as SummaryRow[]).map((sub): SubtaskSummary => ({ ...summary(sub), goal: sub.goal, waitsFor: waitsFor(db, sub.id) })),
       attempts, checks: checks.map((check) => { const verification = verified.get(check.id); return verification ? { ...check, verification } : check; }), toolCalls, toolCallCount, unknownCalls,
       plan: row.parent_id === null ? planOf(ctx.gov, row) : null,
-      approvals: approvalsWhere(db, `a.task_id ${inTree} ORDER BY a.rowid`, row.id),
+      approvals: approvalsWhere(ctx.gov, `a.task_id ${inTree} ORDER BY a.rowid`, row.id),
       notes: (db.prepare(`SELECT n.id, COALESCE((SELECT task_id FROM attempts WHERE id = n.attempt_id), n.root_id) AS taskId, n.author, n.text, n.created_at_ms AS at, ${IS_DIRECTION} AS direction, ${IS_DISCARDED} AS discarded FROM notes n WHERE n.root_id=? ORDER BY n.id`).all(row.root_id) as Array<Omit<Note, "direction" | "discarded"> & { direction: number; discarded: number }>)
         .map(({ direction, discarded, ...note }): Note => ({ ...note, ...(direction === 1 ? { direction: true as const } : {}), ...(discarded === 1 ? { discarded: true as const } : {}) })),
       artifacts: db.prepare(`SELECT l.digest, l.name, l.kind, l.media_type AS mediaType, a.bytes, l.attempt_id AS attemptId FROM artifact_links l JOIN artifacts a ON a.digest = l.digest WHERE l.task_id ${inTree} AND l.kind NOT IN ('session','proof','proven') ORDER BY l.id`).all(row.id) as ArtifactLink[],
@@ -490,7 +497,8 @@ export function registerTasks(governor: Governor): void {
       proof: taskProof(ctx.gov, row),
       handoff: row.parent_id === null && input.view === "full" ? readGoalHandoff(ctx.gov, row) : null,
       handover: handoverOf(ctx.gov, row),
-      heal: (db.prepare("SELECT id AS taskId, state FROM tasks INDEXED BY tasks_created_by WHERE created_by=? AND parent_id IS NULL").get(`${HEAL}${row.id}`) as { taskId: string; state: Task["state"] } | undefined) ?? null,
+      heal: startedFor(db, `${HEAL}${row.id}`),
+      learned: row.parent_id === null ? startedFor(db, `${LEARN}${row.id}`) : null,
     };
   });
 

@@ -9,9 +9,12 @@ import { allVerified } from "../../lib/progress";
 import { Keyed, needText } from "../bits";
 import { ChainProgress } from "../ui/ChainProgress";
 import { StateWord } from "../ui/StateWord";
-import { said } from "../../lib/said";
+import { said, goalName } from "../../lib/said";
 
 const open = (goal: OverviewGoal): boolean => goal.state === "waiting" || goal.state === "ready" || goal.state === "running";
+
+/** Whether the call a goal waits on is a change of the workspace's files, proposed by Brain's own agents. */
+const changesFiles = (goal: OverviewGoal, needs: readonly OverviewNeed[]): boolean => goal.doing?.kind === "needs" && needs.find((one) => one.id === (goal.doing as { taskId: string }).taskId)?.approval?.tool === "workspace.fix";
 
 /** One line: what the goal needs from a person, what it is doing now, or what came of it. */
 function line(goal: OverviewGoal, needs: readonly OverviewNeed[]): string {
@@ -24,6 +27,8 @@ function line(goal: OverviewGoal, needs: readonly OverviewNeed[]): string {
     if (doing.mine && need.kind === "confirm-plan" && need.replan) return t("inbox.line.replan");
     if (doing.mine && (need.kind === "confirm-plan" || need.kind === "check" || need.kind === "sign-off" || need.kind === "failed-subtask")) return t(`inbox.line.${need.kind}`);
     if (doing.mine && need.kind === "judge") return tn("inbox.candidates", need.attemptIds.length);
+    // A change of the workspace's own files is said as what it is, not as the tool that makes it.
+    if (changesFiles(goal, needs)) return t("home.goal.change");
     const asked = need.kind === "answer" ? need.question : need.kind === "approval" ? needs.find((one) => one.id === doing.taskId)?.approval?.tool : need.kind === "reconcile" ? need.tool : undefined;
     return asked ? t("home.goal.needs", { need: needText(need), what: asked.split("\n")[0] ?? "" }) : needText(need);
   }
@@ -55,14 +60,14 @@ function Card(props: { goal: OverviewGoal; workspace: WorkspaceSummary | undefin
         <span class="t-meta tabular-nums text-ink-3"><Show when={props.where && props.workspace}><bdi>{props.workspace?.name}</bdi> · </Show><span class="text-ink-2">{money(goal().microUsd)}</span></span>
       </div>
       <h3 class="t-head text-ink">
-        <A href={href()} class="page-start line-clamp-2 after:absolute after:inset-0 after:rounded-card focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-accent" dir="auto">{goal().title}</A>
+        <A href={href()} class="page-start line-clamp-2 after:absolute after:inset-0 after:rounded-card focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-accent" dir="auto">{goalName(goal())}</A>
       </h3>
       <Show when={goal().links.length > 0}>
         <p class="flex flex-wrap items-center gap-x-3 gap-y-1"><ChainProgress links={goal().links} others={others()} class="max-w-full" /><span class="t-meta tabular-nums text-ink-3">{checked()}</span></p>
       </Show>
       <Show when={line(goal(), props.needs)}>{(text) => <p class={`line-clamp-2 t-text ${goal().state === "needs_you" ? "text-ink" : "text-ink-2"}`} dir="auto">{text()}</p>}</Show>
       <Show when={acts() && asked()}>
-        {(need) => <div class="relative z-10 mt-1"><Button variant="solid" theme="blue" size="md" route={`${href()}?link=${need().taskId}`}>{t(`home.act.${need().need.kind}`)}</Button></div>}
+        {(need) => <div class="relative z-10 mt-1"><Button variant="solid" theme="blue" size="md" route={`${href()}?link=${need().taskId}`}>{t(changesFiles(goal(), props.needs) ? "home.act.change" : `home.act.${need().need.kind}`)}</Button></div>}
       </Show>
     </li>
   );

@@ -1,21 +1,27 @@
-import type { Actor, AttemptFailure, SnapshotManifest } from "@brain/contracts";
+import type { Actor, ApprovalSubject, AttemptFailure, SnapshotManifest } from "@brain/contracts";
 import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { currentText } from "../tools/fix";
 import { outcomeSaid } from "../tools/schema";
 import { activeManifest, getWorkspace } from "../workspace/store";
-import { insertTask, isReplay, taskOf, utcDay, type TaskRow, NOTE_FROM_BRAIN, writeNote } from "./store";
+import { fixesOf, insertTask, isReplay, taskOf, utcDay, type TaskRow, NOTE_FROM_BRAIN, writeNote } from "./store";
+import { learnedBy } from "./learn";
+import { readArtifact } from "../trust/artifacts";
 
 /**
  * Healing (docs/model.md, "When a task fails"): a task that failed all its attempts gets one goal, run by `workspace-healer`, that finds why and proposes a fix.
- * The goal's `created_by` is `heal:<failed task id>`, which is all that links the two.
+ * A task that fails again after a fix of that goal was applied gets another, which is told what did not help. The goal's `created_by` is
+ * `heal:<failed task id>`, which is all that links the two.
  */
 export const HEAL = "heal:";
 const HEALER = "workspace-healer";
 /** The id of the task a heal task heals; undefined for any other task. */
 export const healedBy = (task: Pick<TaskRow, "created_by">): string | undefined => (task.created_by.startsWith(HEAL) ? task.created_by.slice(HEAL.length) : undefined);
 
-const cut = (value: string | null, max: number): string => (value === null ? "" : value.length <= max ? value : `${value.slice(0, max)} [cut: ${value.length - max} more characters]`);
+/** The most heal goals one task gets, each after the fix of the one before did not help. */
+const HEALS_PER_TASK = 3;
+
+export const cut = (value: string | null, max: number): string => (value === null ? "" : value.length <= max ? value : `${value.slice(0, max)} [cut: ${value.length - max} more characters]`);
 const FILE_MAX = 6000;
 const TOTAL_MAX = 40_000;
 
@@ -27,39 +33,45 @@ function note(gov: Gov, failed: TaskRow, text: string): void {
   append(gov.db, { type: "task.noted", workspaceId: failed.workspace_id, subject: `task:${failed.id}`, payload: { rootId: failed.root_id, author: "Brain" }, actor: SYSTEM });
 }
 
-interface Row { readonly [column: string]: string | number | null }
+export interface Row { readonly [column: string]: string | number | null }
 
-/** The evidence of a failure: the chain, every attempt, every call, every check, and the files of the agents, tools and Play involved. */
-function evidenceOf(gov: Gov, failed: TaskRow, manifest: SnapshotManifest): string {
+/** A task's title for people: a step nobody titled is named by its id, read as words. */
+export const inWords = (title: string, stepId: string | null): string => (title === stepId ? title.replace(/[-_]+/gu, " ").replace(/^./u, (first) => first.toUpperCase()) : title);
+
+const TREE = "WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id = tree.id)";
+
+/** The tasks of a goal, one line each, `marked` named beside it. */
+export function chainOf(gov: Gov, rootId: string, marked?: { readonly id: string; readonly said: string }): string {
+  return (gov.db.prepare(`${TREE} SELECT t.id, t.title, t.agent, t.state, t.result FROM tasks t WHERE t.id IN (SELECT id FROM tree) ORDER BY t.rowid LIMIT 40`).all(rootId) as Row[])
+    .map((row) => `- ${row["id"] as string} "${row["title"] as string}" agent ${(row["agent"] as string | null) ?? "none"}, ${row["state"] as string}${marked !== undefined && row["id"] === marked.id ? ` (${marked.said})` : ""}${row["result"] ? `: ${cut(row["result"] as string, 300)}` : ""}`).join("\n");
+}
+
+/**
+ * What a task and everything under it did, for the agent that looks into it: its latest attempts, calls and checks, and which agents and
+ * tools they involve.
+ */
+export function recordOf(gov: Gov, taskId: string, most: { readonly attempts: number; readonly calls: number; readonly checks: number }): { readonly attempts: string; readonly calls: string; readonly checks: string; readonly agents: string[]; readonly tools: string[] } {
   const { db } = gov;
-  const tree = "WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id = tree.id)";
-  const root = taskOf(db, failed.root_id);
-  const chain = (db.prepare(`${tree} SELECT t.id, t.title, t.agent, t.state, t.result FROM tasks t WHERE t.id IN (SELECT id FROM tree) ORDER BY t.rowid LIMIT 40`).all(root.id) as Row[])
-    .map((row) => `- ${row["id"] as string} "${row["title"] as string}" agent ${(row["agent"] as string | null) ?? "none"}, ${row["state"] as string}${row["id"] === failed.id ? " (THE FAILED TASK)" : ""}${row["result"] ? `: ${cut(row["result"] as string, 300)}` : ""}`);
-  const below = (db.prepare(`${tree} SELECT id FROM tree`).all(failed.id) as Array<{ id: string }>).map((row) => row.id);
+  const below = (db.prepare(`${TREE} SELECT id FROM tree`).all(taskId) as Array<{ id: string }>).map((row) => row.id);
   const marks = below.map(() => "?").join(",");
-  const attempts = (db.prepare(`SELECT id, task_id, kind, agent, state, round, failure_json, result FROM attempts WHERE task_id IN (${marks}) ORDER BY rowid DESC LIMIT 12`).all(...below) as Row[]).reverse();
-  const calls = (db.prepare(`SELECT tool, effect, outcome, input_json, output_json FROM tool_calls WHERE task_id IN (${marks}) ORDER BY rowid DESC LIMIT 20`).all(...below) as Row[]).reverse();
-  const checks = db.prepare(`SELECT round, by_id, pass, findings FROM checks WHERE task_id IN (${marks}) ORDER BY id DESC LIMIT 6`).all(...below) as Row[];
-  const lines = [
-    `## The failed task\nid ${failed.id}, "${failed.title}", agent ${failed.agent ?? "none"}, round ${failed.round}, Play ${root.play ?? "none"}${failed.step_id ? `, step ${failed.step_id}` : ""}\nGoal:\n${cut(failed.goal, 4000)}\nHow it ended: ${cut(failed.result, 1500)}`,
-    `## The goal's tasks\n${chain.join("\n")}`,
-    `## Attempts, oldest first\n${attempts.map((row) => {
+  const attempts = (db.prepare(`SELECT id, task_id, kind, agent, state, round, failure_json, result FROM attempts WHERE task_id IN (${marks}) ORDER BY rowid DESC LIMIT ${most.attempts}`).all(...below) as Row[]).reverse();
+  const calls = (db.prepare(`SELECT tool, effect, outcome, input_json, output_json FROM tool_calls WHERE task_id IN (${marks}) ORDER BY rowid DESC LIMIT ${most.calls}`).all(...below) as Row[]).reverse();
+  const checks = db.prepare(`SELECT round, by_id, pass, findings FROM checks WHERE task_id IN (${marks}) ORDER BY id DESC LIMIT ${most.checks}`).all(...below) as Row[];
+  return {
+    attempts: attempts.map((row) => {
       const failure = row["failure_json"] ? (JSON.parse(row["failure_json"] as string) as AttemptFailure) : undefined;
       return `- ${row["id"] as string} ${row["kind"] as string} by ${row["agent"] as string} on task ${row["task_id"] as string}, ${row["state"] as string}${failure ? `, failure ${failure.reason}${failure.infrastructure ? " (infrastructure)" : ""}: ${cut(failure.detail, 1500)}` : ""}${row["result"] ? `\n  said: ${cut(row["result"] as string, 800)}` : ""}`;
-    }).join("\n") || "none"}`,
-    `## Tool calls, oldest first\n${calls.map((row) => `- ${row["tool"] as string} (${row["effect"] as string}) ${outcomeSaid(row["outcome"] as string, row["output_json"] as string | null)}\n  input: ${cut(row["input_json"] as string, 800)}\n  output: ${cut(row["output_json"] as string | null, 1500)}`).join("\n") || "none"}`,
-    `## Checks\n${checks.map((row) => `- round ${row["round"] as number} by ${row["by_id"] as string}: ${row["pass"] === 1 ? "passed" : "failed"}: ${cut(row["findings"] as string, 1000)}`).join("\n") || "none"}`,
-  ];
-  // The files the failure may come from: the agents that attempted, their tools that were called, the Play, and brain.toml.
-  const agents = [...new Set([...(failed.agent ? [failed.agent] : []), ...attempts.map((row) => row["agent"] as string)])].filter((name) => manifest.agents[name]);
-  const tools = [...new Set(calls.map((row) => row["tool"] as string))].filter((name) => manifest.tools[name]);
-  const paths = [
-    "brain.toml", ...(root.play && manifest.plays[root.play] ? [`plays/${root.play}.toml`] : []),
-    ...agents.flatMap((name) => [`agents/${name}/agent.toml`, `agents/${name}/prompt.md`]),
-    ...tools.flatMap((name) => [`tools/${name}/tool.toml`, ...(manifest.tools[name]?.files ?? []).map((file) => `tools/${name}/${file.path}`)]),
-  ];
-  const slug = getWorkspace(db, failed.workspace_id).slug;
+    }).join("\n") || "none",
+    calls: calls.map((row) => `- ${row["tool"] as string} (${row["effect"] as string}) ${outcomeSaid(row["outcome"] as string, row["output_json"] as string | null)}\n  input: ${cut(row["input_json"] as string, 800)}\n  output: ${cut(row["output_json"] as string | null, 1500)}`).join("\n") || "none",
+    checks: checks.map((row) => `- round ${row["round"] as number} by ${row["by_id"] as string}: ${row["pass"] === 1 ? "passed" : "failed"}: ${cut(row["findings"] as string, 1000)}`).join("\n") || "none",
+    agents: [...new Set(attempts.map((row) => row["agent"] as string))],
+    tools: [...new Set(calls.map((row) => row["tool"] as string))],
+  };
+}
+
+/** The current text of the workspace files named, cut to what the evidence may hold. */
+export function filesOf(gov: Gov, workspaceId: string, manifest: SnapshotManifest, paths: readonly string[]): string {
+  const slug = getWorkspace(gov.db, workspaceId).slug;
   let budget = TOTAL_MAX;
   const files: string[] = [];
   for (const path of [...new Set(paths)]) {
@@ -69,17 +81,66 @@ function evidenceOf(gov: Gov, failed: TaskRow, manifest: SnapshotManifest): stri
     budget -= shown.length;
     files.push(`### ${path}${shown !== content ? " (CUT: do not rewrite this file; ask a person instead)" : ""}\n\`\`\`\n${shown}\n\`\`\``);
   }
-  return `${lines.join("\n\n")}\n\n## The workspace files involved, as they are now\n${files.join("\n\n")}`;
+  return `## The workspace files involved, as they are now\n${files.join("\n\n")}`;
+}
+
+/** The files of the agents named and of the tools named, as a manifest holds them. */
+export const pathsOf = (manifest: SnapshotManifest, agents: readonly string[], tools: readonly string[]): string[] => [
+  ...agents.filter((name) => manifest.agents[name]).flatMap((name) => [`agents/${name}/agent.toml`, `agents/${name}/prompt.md`]),
+  ...tools.filter((name) => manifest.tools[name]).flatMap((name) => [`tools/${name}/tool.toml`, ...(manifest.tools[name]?.files ?? []).map((file) => `tools/${name}/${file.path}`)]),
+];
+
+/** The fixes of earlier heals of a task that did not help, with what each changed. */
+function failedFixes(gov: Gov, failed: TaskRow): string {
+  const said = fixesOf(gov.db, failed.id).filter((fix) => fix.outcome === "failed").map((fix) => {
+    const row = gov.db.prepare("SELECT subject_json AS subject FROM approvals WHERE id=?").get(fix.approvalId) as { subject: string } | undefined;
+    const subject = row ? (JSON.parse(row.subject) as ApprovalSubject) : undefined;
+    const input = (subject?.input ?? {}) as { message?: string; why?: string };
+    const patch = subject?.patchDigest === undefined ? "" : new TextDecoder().decode(readArtifact(gov, subject.patchDigest));
+    return `### ${cut(input.message ?? "A change", 200)} (commit ${fix.commit.slice(0, 12)})\nReason given: ${cut(input.why ?? "", 800)}\n\`\`\`diff\n${cut(patch, FILE_MAX)}\n\`\`\``;
+  });
+  return said.length === 0 ? "" : `## Fixes already applied that did not help\nThe task failed again after each of these. Do not propose the same change again: find what they missed, or ask a person.\n\n${said.join("\n\n")}\n\n`;
+}
+
+/** The evidence of a failure: the chain, every attempt, every call, every check, and the files of the agents, tools and Play involved. */
+function evidenceOf(gov: Gov, failed: TaskRow, manifest: SnapshotManifest): string {
+  const root = taskOf(gov.db, failed.root_id);
+  const record = recordOf(gov, failed.id, { attempts: 12, calls: 20, checks: 6 });
+  const lines = [
+    `## The failed task\nid ${failed.id}, "${failed.title}", agent ${failed.agent ?? "none"}, round ${failed.round}, Play ${root.play ?? "none"}${failed.step_id ? `, step ${failed.step_id}` : ""}\nGoal:\n${cut(failed.goal, 4000)}\nHow it ended: ${cut(failed.result, 1500)}`,
+    `## The goal's tasks\n${chainOf(gov, root.id, { id: failed.id, said: "THE FAILED TASK" })}`,
+    `## Attempts, oldest first\n${record.attempts}`,
+    `## Tool calls, oldest first\n${record.calls}`,
+    `## Checks\n${record.checks}`,
+  ];
+  // The files the failure may come from: the agents that attempted, their tools that were called, the Play, and brain.toml.
+  const paths = [
+    "brain.toml", ...(root.play && manifest.plays[root.play] ? [`plays/${root.play}.toml`] : []),
+    ...pathsOf(manifest, [...new Set([...(failed.agent ? [failed.agent] : []), ...record.agents])], record.tools),
+  ];
+  return `${failedFixes(gov, failed)}${lines.join("\n\n")}\n\n${filesOf(gov, failed.workspace_id, manifest, paths)}`;
 }
 
 /**
- * Called in the transaction that failed a task. Starts its heal task, unless healing is off or the workspace has no healer, the task is itself a heal task or was
- * healed, the day's heal tasks are used up, or only infrastructure failed it (the failed task's goal says so).
+ * Whether a task that failed may be looked into: never looked into before, or the fix of its latest heal goal was applied and did not help,
+ * up to `HEALS_PER_TASK`.
+ */
+function mayHeal(gov: Gov, failed: TaskRow): boolean {
+  const heals = gov.db.prepare("SELECT id FROM tasks INDEXED BY tasks_created_by WHERE created_by=? AND parent_id IS NULL ORDER BY rowid").all(`${HEAL}${failed.id}`) as Array<{ id: string }>;
+  if (heals.length === 0) return true;
+  const fix = fixesOf(gov.db, failed.id).at(-1);
+  return heals.length < HEALS_PER_TASK && fix?.outcome === "failed" && fix.heal === heals.at(-1)!.id;
+}
+
+/**
+ * Called in the transaction that failed a task. Starts its heal task, unless healing is off or the workspace has no healer, the task is itself a heal or learning
+ * task or was healed (`mayHeal`), the day's heal tasks are used up, or only infrastructure failed it (the failed task's goal says so).
  */
 export function healFailed(gov: Gov, failed: TaskRow): void {
   const { db } = gov;
   // A replay that fails is the answer an evaluation asked for: nothing is looked into.
-  if (isReplay(failed) || healedBy(taskOf(db, failed.root_id)) !== undefined || db.prepare("SELECT 1 FROM tasks INDEXED BY tasks_created_by WHERE created_by=? AND parent_id IS NULL").get(`${HEAL}${failed.id}`)) return;
+  const root = taskOf(db, failed.root_id);
+  if (isReplay(failed) || healedBy(root) !== undefined || learnedBy(root) !== undefined || !mayHeal(gov, failed)) return;
   const workspace = getWorkspace(db, failed.workspace_id);
   const active = activeManifest(gov, workspace.id);
   if (active.healing.mode === "off" || !active.agents[HEALER]) return;
@@ -89,9 +150,16 @@ export function healFailed(gov: Gov, failed: TaskRow): void {
   const today = db.prepare("SELECT COUNT(*) AS n FROM tasks WHERE workspace_id=? AND parent_id IS NULL AND created_by LIKE 'heal:%' AND created_at_ms>=?").get(workspace.id, Date.parse(utcDay(gov.clock.nowMs()))) as { n: number };
   if (active.healing.per_day > 0 && today.n >= active.healing.per_day) return note(gov, failed, `"${failed.title}" was not analysed: the workspace already started ${active.healing.per_day} heal tasks today (healing.per_day in brain.toml).`);
   insertTask(gov, SYSTEM, {
-    workspaceId: workspace.id, parent: null, snapshotDigest: workspace.snapshotDigest, title: `Heal: ${failed.title}`.slice(0, 200), agent: HEALER, state: "ready", createdBy: `${HEAL}${failed.id}`,
+    workspaceId: workspace.id, parent: null, snapshotDigest: workspace.snapshotDigest, title: healTitle(root, failed).slice(0, 200), agent: HEALER, state: "ready", createdBy: `${HEAL}${failed.id}`,
     goal: `The task "${failed.title}" (id ${failed.id}) failed all its attempts. Find the cause of the repeated failure and either propose a fix with workspace.fix (task: "${failed.id}") or ask a person with task.ask. A task that is retried or healed runs on the workspace snapshot recorded when the task started, unless workspace.fix moved it; the files below are the workspace as it is now, so an older snapshot may have differed (for example a task started before the workspace had a model).\n\n${evidenceOf(gov, failed, active)}`,
   });
+}
+
+/** "Heal: Import · Weekly report": the failed task as people call it, with its goal where it is a step nobody titled that the goal's name does not say. */
+function healTitle(root: TaskRow, failed: TaskRow): string {
+  const task = inWords(failed.title, failed.step_id);
+  const goal = failed.title === failed.step_id && root.id !== failed.id && root.title.toLowerCase() !== task.toLowerCase() ? ` · ${root.title}` : "";
+  return `Heal: ${task}${goal}`;
 }
 
 /**

@@ -12,7 +12,7 @@ import { storageHeld } from "./storage";
 import { reconcileWait } from "./reconcile";
 import { waitBlock } from "./wait";
 import { replanHolds } from "./replan";
-import { ACTIVE_ATTEMPT, doingOf, needOf, ofEvaluation, payloadOf, taskOf, usesModel, type AttemptRow, type TaskRow } from "./store";
+import { ACTIVE_ATTEMPT, doingOf, needOf, namedByBrain, payloadOf, taskOf, usesModel, type AttemptRow, type TaskRow } from "./store";
 
 /**
  * The queue (docs/model.md, "The queue"): the one order in which queued attempts start, the reasons they have not, and what a person sees of it.
@@ -243,7 +243,7 @@ export function queueOf(gov: Gov, user: User, only?: string): Queue {
   const item = (placedItem: Placed, workspace: { id: string; slug: string; name: string; role: Role }): QueueItem => {
     const { entry } = placedItem;
     return {
-      taskId: entry.task.id, rootId: entry.task.root_id, title: entry.task.title, stepId: entry.task.step_id, goalTitle: (titles.get(entry.task.root_id) as { goal: string }).goal, ...ofEvaluation(entry.task), workspaceId: workspace.id, workspaceSlug: workspace.slug, workspaceName: workspace.name,
+      taskId: entry.task.id, rootId: entry.task.root_id, title: entry.task.title, stepId: entry.task.step_id, goalTitle: (titles.get(entry.task.root_id) as { goal: string }).goal, ...namedByBrain(entry.task), workspaceId: workspace.id, workspaceSlug: workspace.slug, workspaceName: workspace.name,
       agent: entry.attempt.agent, kind: entry.attempt.kind, ...verifies(entry.attempt), priority: entry.steer.priority, paused: entry.steer.paused, rank: placedItem.rank, since: entry.attempt.created_at_ms, wait: placedItem.wait, startsAt: placedItem.startsAt,
       canSteer: roleAtLeast(workspace.role, "member"),
     };
@@ -260,7 +260,7 @@ export function queueOf(gov: Gov, user: User, only?: string): Queue {
   const resting = (row: TaskRow, workspace: { id: string; slug: string; name: string; role: Role }, wait: Wait): QueueItem => {
     const steer = steerOf(db, row);
     return {
-      taskId: row.id, rootId: row.root_id, title: row.title, stepId: row.step_id, goalTitle: (titles.get(row.root_id) as { goal: string }).goal, ...ofEvaluation(row), workspaceId: workspace.id, workspaceSlug: workspace.slug, workspaceName: workspace.name, agent: row.agent, kind: "work",
+      taskId: row.id, rootId: row.root_id, title: row.title, stepId: row.step_id, goalTitle: (titles.get(row.root_id) as { goal: string }).goal, ...namedByBrain(row), workspaceId: workspace.id, workspaceSlug: workspace.slug, workspaceName: workspace.name, agent: row.agent, kind: "work",
       priority: steer.priority, paused: steer.paused, rank: null, since: wait.kind === "person" ? row.updated_at_ms : row.created_at_ms, wait, startsAt: null, canSteer: roleAtLeast(workspace.role, "member"),
     };
   };
@@ -289,7 +289,7 @@ export function queueOf(gov: Gov, user: User, only?: string): Queue {
     const workspace = seen(row.workspace_id);
     if (!workspace) { lane.hidden += 1; continue; }
     running += 1;
-    lane.runs.push({ doing: doingOf(db, row.id), attemptId: row.id, taskId: row.task_id, rootId: row.root_id, title: row.title, stepId: row.step_id, goalTitle: row.goal_title, ...ofEvaluation(row), agent: row.agent, kind: row.kind, ...verifies(row), workspaceSlug: workspace.slug, workspaceName: workspace.name, startedAt: row.started_at_ms, tokens: row.tokens, microUsd: row.micro });
+    lane.runs.push({ doing: doingOf(db, row.id), attemptId: row.id, taskId: row.task_id, rootId: row.root_id, title: row.title, stepId: row.step_id, goalTitle: row.goal_title, ...namedByBrain(row), agent: row.agent, kind: row.kind, ...verifies(row), workspaceSlug: workspace.slug, workspaceName: workspace.name, startedAt: row.started_at_ms, tokens: row.tokens, microUsd: row.micro });
   }
   const lane = (id: string) => lanes.get(id) ?? { runs: [] as QueueRun[], hidden: 0 };
   const shownRunners: QueueRunner[] = runners.map((runner) => ({

@@ -2,13 +2,14 @@ import {
   approvalSubjectDigest, boundedEventValue, BrainError, domainDigest, effectOf, type AnsweredCall, type Approval, type ApprovalState, type ApprovalSubject, type BrainFile, type Digest, type Effect, type JsonValue, type SnapshotManifest, type ToolOutcome,
 } from "@brain/contracts";
 import type { Governor } from "../app";
-import { tx, type Db } from "../db";
+import { tx } from "../db";
 import { log } from "../log";
 import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { attemptEnded } from "../tasks/orchestrator";
 import { attemptOf, needOf, newId, payloadOf, queueAttempt, setState, taskOf, utcDay, type AttemptRow, type TaskRow } from "../tasks/store";
 import { manifestOf } from "../workspace/store";
+import { proposalEvaluation, stopProposal } from "../evaluation/proposal";
 import { callOf, doneBefore, isIdempotent, isUnknownCall, openTwin, replayedBefore, resolveUnknown, type CallRow } from "../tasks/reconcile";
 
 /**
@@ -179,6 +180,7 @@ export function expireApprovals(gov: Gov, of: { attemptId: string } | { taskId: 
     db.prepare("UPDATE approvals SET state='expired', reason=?, decided_at_ms=?, version=version+1 WHERE id=?").run(reason, gov.clock.nowMs(), row.id);
     db.prepare("UPDATE tool_calls SET outcome='rejected', output_json=?, finished_at_ms=? WHERE approval_id=? AND outcome IN ('pending','held')").run(JSON.stringify({ error: reason }), gov.clock.nowMs(), row.id);
     append(db, { type: "approval.expired", workspaceId: row.workspace_id, subject: `approval:${row.id}`, payload: { taskId: row.task_id, reason }, actor: SYSTEM });
+    if (row.tool === "workspace.fix") stopProposal(gov, row.id, SYSTEM);
     // Decided by time: the task that waited for it moves on, as after a rejection.
     if (!("dueAt" in of)) continue;
     if (attemptOf(db, row.attempt_id).state === "held") attemptEnded(gov, row.attempt_id);
@@ -188,23 +190,29 @@ export function expireApprovals(gov: Gov, of: { attemptId: string } | { taskId: 
 
 const VIEW = `SELECT a.*, t.title AS task_title, t.root_id AS root_task_id, r.title AS goal_title, x.agent AS agent, u.name AS decided_name FROM approvals a JOIN tasks t ON t.id = a.task_id JOIN tasks r ON r.id = t.root_id JOIN attempts x ON x.id = a.attempt_id LEFT JOIN "user" u ON u.id = a.decided_by`;
 type ViewRow = ApprovalRow & { readonly task_title: string; readonly root_task_id: string; readonly goal_title: string; readonly agent: string; readonly decided_name: string | null };
-const view = (row: ViewRow): Approval => ({
+/** How a change of the workspace's files did on past work, and how the task it healed ended once it was applied. */
+function ofFix(gov: Gov, row: ViewRow): Pick<Approval, "evaluation" | "fixed"> {
+  if (row.tool !== "workspace.fix") return {};
+  const ended = gov.db.prepare("SELECT type, created_at_ms AS at FROM events WHERE subject=? AND type IN ('fix.verified','fix.failed') ORDER BY seq DESC LIMIT 1").get(`approval:${row.id}`) as { type: string; at: number } | undefined;
+  return { evaluation: proposalEvaluation(gov, row.id), ...(ended ? { fixed: { outcome: ended.type === "fix.verified" ? "verified" as const : "failed" as const, at: ended.at } } : {}) };
+}
+const view = (row: ViewRow): Omit<Approval, "evaluation" | "fixed"> => ({
   id: row.id, workspaceId: row.workspace_id, taskId: row.task_id, taskTitle: row.task_title, rootTaskId: row.root_task_id, goalTitle: row.goal_title, attemptId: row.attempt_id, agent: row.agent, tool: row.tool, effect: row.effect,
   subject: JSON.parse(row.subject_json) as ApprovalSubject, subjectDigest: row.subject_digest, state: row.state, standing: row.standing === 1, requestedAt: row.created_at_ms, expiresAt: row.expires_at_ms,
   decidedBy: row.decided_by ? { id: row.decided_by, name: row.decided_name ?? row.decided_by } : null, decidedAt: row.decided_at_ms, reason: row.reason, version: row.version,
 });
 /** Approvals as the screens show them: `where` is a condition on `approvals a`. */
-export function approvalsWhere(db: Db, where: string, ...values: unknown[]): Approval[] {
-  return (db.prepare(`${VIEW} WHERE ${where}`).all(...values) as ViewRow[]).map(view);
+export function approvalsWhere(gov: Gov, where: string, ...values: unknown[]): Approval[] {
+  return (gov.db.prepare(`${VIEW} WHERE ${where}`).all(...values) as ViewRow[]).map((row) => ({ ...view(row), ...ofFix(gov, row) }));
 }
 
 export function registerApprovals(governor: Governor): void {
   const { gov } = governor;
   gov.registry.query("approvals.list", (ctx, input) => ({
-    approvals: approvalsWhere(ctx.db, "a.workspace_id=? AND (? IS NULL OR a.state=?) ORDER BY a.created_at_ms DESC, a.rowid DESC LIMIT ?", input.workspaceId, input.state ?? null, input.state ?? null, input.limit),
+    approvals: approvalsWhere(ctx.gov, "a.workspace_id=? AND (? IS NULL OR a.state=?) ORDER BY a.created_at_ms DESC, a.rowid DESC LIMIT ?", input.workspaceId, input.state ?? null, input.state ?? null, input.limit),
   }));
   gov.registry.query("approval.get", (ctx, input) => {
-    const [approval] = approvalsWhere(ctx.db, "a.workspace_id=? AND a.id=?", input.workspaceId, input.approvalId);
+    const [approval] = approvalsWhere(ctx.gov, "a.workspace_id=? AND a.id=?", input.workspaceId, input.approvalId);
     if (!approval) throw new BrainError("NOT_FOUND", "Approval not found");
     return approval;
   });
@@ -222,8 +230,14 @@ export function registerApprovals(governor: Governor): void {
       throw new BrainError("STALE_VERSION", "The call is not the one you were shown; read the approval again");
     }
     const state: ApprovalState = input.decision === "approve" ? "approved" : "rejected";
+    // A change of the files is decided on what it did on past work: not before that is known, and, where it did worse, only with a reason.
+    const tried = row.tool === "workspace.fix" ? proposalEvaluation(ctx.gov, row.id) : undefined;
+    if (state === "approved" && tried?.verdict === "running") throw new BrainError("CONFLICT", "This change is still being tried on past work: wait for the result, or reject it");
+    const worse = state === "approved" && tried?.verdict === "regressed";
+    if (worse && input.reason === "") throw new BrainError("INVALID_INPUT", "This change did worse than before: say why you approve it anyway", [{ path: "reason", message: "give the reason" }]);
     db.prepare("UPDATE approvals SET state=?, decided_by=?, decided_at_ms=?, reason=?, version=version+1 WHERE id=?").run(state, ctx.actor.id, ctx.now(), input.reason, row.id);
-    append(db, { type: `approval.${state}`, workspaceId: row.workspace_id, subject: `approval:${row.id}`, payload: { taskId: row.task_id, tool: row.tool, subjectDigest: row.subject_digest, reason: input.reason }, actor: ctx.actor });
+    append(db, { type: `approval.${state}`, workspaceId: row.workspace_id, subject: `approval:${row.id}`, payload: { taskId: row.task_id, tool: row.tool, subjectDigest: row.subject_digest, reason: input.reason, ...(tried ? { evaluation: tried.verdict } : {}), ...(worse ? { despiteRegression: true } : {}) }, actor: ctx.actor });
+    if (state === "rejected" && tried) stopProposal(ctx.gov, row.id, ctx.actor);
     const call = db.prepare("SELECT id, input_json FROM tool_calls WHERE approval_id=?").get(row.id) as { id: string; input_json: string };
     if (state === "rejected") finishCall(ctx.gov, call.id, "rejected", { error: input.reason === "" ? "A person declined this call" : `A person declined this call: ${input.reason}` });
     const attempt = attemptOf(db, row.attempt_id);

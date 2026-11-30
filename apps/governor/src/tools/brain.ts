@@ -13,6 +13,7 @@ import { insertTask, isReplay, taskOf, type AttemptRow, type TaskRow, writeNote 
 import { assertSameCall, authorizeCall, callRowId, finishCall, openCall, type PullRequestChange } from "../trust/approvals";
 import { getWorkspace, manifestOf, type Committed } from "../workspace/store";
 import { applyFix, commitFix, planFix, WorkspaceChanged, type FixPlan } from "./fix";
+import { isTrying, startProposal } from "../evaluation/proposal";
 import { runPlatform } from "./platform";
 import { ToolRefusal, UnknownOutcome } from "./schema";
 import { errorFields, log } from "../log";
@@ -134,7 +135,7 @@ export function runBrainTool(gov: Gov, attempt: AttemptRow, request: Omit<BrainT
         });
       }
     }
-    const first = tx(db, (): BrainToolResponse | { change: PullRequestChange } => {
+    const first = tx(db, (): BrainToolResponse | { change: PullRequestChange; approvalId?: string } => {
       // Looked at again: another request under this id may have been recorded while the fix was planned.
       same();
       const known = callOf(db, rowId);
@@ -153,14 +154,19 @@ export function runBrainTool(gov: Gov, attempt: AttemptRow, request: Omit<BrainT
         const change = !asked && request.tool === "git.open-pr" ? pullRequestChange(gov, attempt, task, input["project"] as string, request.baseCommits, request.stateCommits) : fix ?? {};
         const decision = authorizeCall(gov, attempt, { callId: request.callId, tool: request.tool, effect: tool.effect, input: request.input, ...change }, () => prerequisites(gov, task, request.tool, input));
         if (decision.answered) return { state: "answered", ...decision.answered };
-        if (decision.state === "pending") return { state: "pending", approvalId: decision.approvalId as string };
+        if (decision.state === "pending") {
+          const approvalId = decision.approvalId as string;
+          // A proposal asked for the first time is tried on past work while it waits for its approval.
+          if (!asked && fix) startProposal(gov, { kind: "agent", id: attempt.agent, attemptId: attempt.id }, task, approvalId, (request.input as { message: string }).message.trim().slice(0, 160), fix.proposal);
+          return { state: "pending", approvalId, ...(request.tool === "workspace.fix" && isTrying(gov, approvalId) ? { evaluating: true as const } : {}) };
+        }
         if (decision.state !== "approved") return { state: "rejected", reason: decision.reason ?? "The call was not approved" };
         // What is opened is what was approved: the state and the commit of the subject, whoever asks again and whenever.
         if (request.tool === "git.open-pr" || request.tool === "message.send" || request.tool === "workspace.fix") {
           // Said before it is carried out: should Brain stop now, the record knows the call may have happened.
           db.prepare("UPDATE tool_calls SET output_json=? WHERE id=? AND outcome IN ('pending','held')").run(JSON.stringify({ executing: gov.clock.nowMs() }), rowId);
           running.add(db, rowId);
-          return { change: { patchDigest: decision.subject?.patchDigest, stateCommit: decision.subject?.stateCommit, baseCommit: decision.subject?.baseCommit } };
+          return { change: { patchDigest: decision.subject?.patchDigest, stateCommit: decision.subject?.stateCommit, baseCommit: decision.subject?.baseCommit }, ...(decision.approvalId ? { approvalId: decision.approvalId } : {}) };
         }
         // In a transaction of its own inside this one: a tool that fails half-way leaves nothing behind.
         return finish("succeeded", tx(db, () => runNow(gov, attempt, task, request.tool, input)));
@@ -182,7 +188,7 @@ export function runBrainTool(gov: Gov, attempt: AttemptRow, request: Omit<BrainT
       if (request.tool === "workspace.fix") {
         committed = await commitFix(gov, task, request.input, first.change.baseCommit);
         const applied = committed;
-        return ended(() => finish("succeeded", applyFix(gov, attempt, task, applied)));
+        return ended(() => finish("succeeded", applyFix(gov, attempt, task, applied, first.approvalId as string)));
       }
       const output = await runOutside(gov, attempt, task, request.tool, input, first.change);
       return ended(() => finish("succeeded", output));

@@ -35,6 +35,8 @@ export class FakeGovernor {
   readonly approvals = new Map<string, ApprovalPollResponse>();
   readonly toolCalls: ToolCallRequest[] = [];
   readonly brainCalls: BrainToolRequest[] = [];
+  /** The approvals the runner asked after, in order. */
+  readonly approvalPolls: string[] = [];
   readonly secretRequests: SecretRequest[] = [];
   readonly heartbeats: HeartbeatRequest[] = [];
   readonly hellos: HelloRequest[] = [];
@@ -175,7 +177,7 @@ export class FakeGovernor {
         return answer(200, { digest, bytes: bytes.length });
       }
       case "tool-call": { const request = json<ToolCallRequest>(); this.toolCalls.push(request); return answer(200, this.onToolCall(request)); }
-      case "approvals": return answer(200, this.approvals.get(path[3] ?? "") ?? { state: "pending" });
+      case "approvals": this.approvalPolls.push(path[3] ?? ""); return answer(200, this.approvals.get(path[3] ?? "") ?? { state: "pending" });
       case "brain-tool": { const request = json<BrainToolRequest>(); this.brainCalls.push(request); return answer(200, this.onBrainTool(request)); }
       case "secret": {
         const request = json<SecretRequest>();

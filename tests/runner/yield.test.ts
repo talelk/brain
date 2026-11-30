@@ -29,6 +29,17 @@ describe("an attempt that waits", () => {
     expect(session).not.toContain('"type":"done"');
   });
 
+  it("does not wait at all for a change still being tried on past work, whose replays may need its slot", async () => {
+    const { gov, runner } = await runnerWorld();
+    gov.onBrainTool = () => ({ state: "pending", approvalId: "approval-1", evaluating: true });
+    const offer = gov.offer({ tools: [gov.tool("workspace.fix", { runs: "brain", effect: "write", inputSchema: { type: "object" } }), brain(gov, "task.note")], task: { goal: 'FIXTURE tool workspace.fix {"files": []}\nFIXTURE tool task.note {"text": "after"}\nFIXTURE reply done' } });
+    await runner.runOnce();
+    expect(gov.completions.get(offer.attemptId)).toMatchObject({ outcome: "held", yield: { reason: "approval" } });
+    expect(gov.approvalPolls).toEqual([]);
+    expect(gov.brainCalls.map((call) => call.tool)).toEqual(["workspace.fix"]);
+    expect(gov.eventsOf(offer.attemptId, "tool.result")).toEqual([]);
+  });
+
   it("ends right after a question to a person, with the call's answer on record", async () => {
     const { gov, runner } = await runnerWorld();
     gov.onBrainTool = () => ({ state: "done", output: { status: "waiting" } });

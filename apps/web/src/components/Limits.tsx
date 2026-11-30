@@ -16,7 +16,7 @@ import { Icon } from "./ui/Icon";
 import { done } from "./ui/toast";
 import { offline } from "../data/live";
 
-type BrainField = "daily_spend_usd" | "running_tasks" | "per_day" | "goal_spend_usd" | "goal_tokens" | "goal_active_time" | "goal_elapsed_time" | "max_subtasks" | "max_depth" | "goal_storage_mb" | "stagnation_tokens" | "archive_after_days";
+type BrainField = "daily_spend_usd" | "running_tasks" | "per_day" | "learning_per_day" | "goal_spend_usd" | "goal_tokens" | "goal_active_time" | "goal_elapsed_time" | "max_subtasks" | "max_depth" | "goal_storage_mb" | "stagnation_tokens" | "archive_after_days";
 type Where = { kind: "brain"; field: BrainField } | { kind: "agent"; field: "turns" | "tokens" | "spend_usd" };
 /** The limits written as a time (`90m`, `4h`, `7d`); every other one is a number. */
 const timed = (row: Row): boolean => row.where?.field.endsWith("_time") === true;
@@ -77,6 +77,7 @@ export function LimitsPanel(props: { snapshot: SnapshotManifest; agent?: string;
   };
   const rows = (): Row[] => {
     const { limits, healing } = props.snapshot;
+    const { learning } = brainOf(props.snapshot);
     if (props.agent !== undefined) {
       const agent = props.snapshot.agents[props.agent];
       if (!agent) return [];
@@ -97,6 +98,7 @@ export function LimitsPanel(props: { snapshot: SnapshotManifest; agent?: string;
       ...goalRows(limits),
       ...holdRows(limits),
       { id: "healing", label: t("limit.healing"), value: healing.per_day, shown: count(healing.per_day), ...brainFrom(healing.per_day, LIMIT_DEFAULTS.healing_per_day), where: { kind: "brain", field: "per_day" } },
+      { id: "learning", label: t("limit.learning"), value: learning.per_day, shown: count(learning.per_day), ...brainFrom(learning.per_day, LIMIT_DEFAULTS.learning_per_day), where: { kind: "brain", field: "learning_per_day" } },
       { id: "slots", label: t("limit.slots"), shown: String(total), ...(total > 0 ? { used: t("limit.used.slots", { used, total }) } : {}), from: t("limits.in.runner") },
       { id: "step.max_rounds", label: t("limit.step.max_rounds"), shown: String(LIMIT_DEFAULTS.max_rounds), from: t("limits.in.play") },
       { id: "attempts", label: t("limit.attempts"), shown: String(MAX_ATTEMPTS), from: t("limits.in.fixed") },
@@ -113,7 +115,9 @@ export function LimitsPanel(props: { snapshot: SnapshotManifest; agent?: string;
     if (row.where.kind === "brain") {
       const brain = brainOf(props.snapshot);
       const written = timed(row) ? text : priced(row) ? value : Math.round(value);
-      const next = row.where.field === "per_day" ? { ...brain, healing: { ...brain.healing, per_day: Math.round(value) } } : { ...brain, limits: { ...brain.limits, [row.where.field]: written } };
+      const next = row.where.field === "per_day" ? { ...brain, healing: { ...brain.healing, per_day: Math.round(value) } }
+        : row.where.field === "learning_per_day" ? { ...brain, learning: { ...brain.learning, per_day: Math.round(value) } }
+          : { ...brain, limits: { ...brain.limits, [row.where.field]: written } };
       await command("file.write", { workspaceId: place.id(), files: [{ path: paths.brain, content: brainToml(next) }], message: `Change ${row.label}` });
     } else {
       const name = props.agent as string;

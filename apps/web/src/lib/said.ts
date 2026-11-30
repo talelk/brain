@@ -69,6 +69,12 @@ const SAID: readonly (readonly [string, RegExp])[] = [
   ["noQuestion", /^This task has no question waiting for an answer\.?$/u],
   ["noPlanWaiting", /^This task has no plan waiting to be confirmed\.?$/u],
   ["expired", /^This approval expired; the call did not happen\.?$/u],
+  ["proposalTrying", /^This change is still being tried on past work: wait for the result, or reject it\.?$/u],
+  ["proposalWorse", /^This change did worse than before: say why you approve it anyway\.?$/u],
+  ["tried.improved", /^The change did better on past work\.?$/u],
+  ["tried.unchanged", /^Nothing did worse with the change\.?$/u],
+  ["tried.regressed", /^The change did worse than before\.?$/u],
+  ["tried.unverified", /^Nothing of the change could be tried\.?$/u],
   ["archived", /^The workspace is archived\.?$/u],
   ["shownOnce", /^The answer to this command was shown once; send it again with a new key\.?$/u],
   ["idempotency", /^This idempotency key was used for a different command\.?$/u],
@@ -151,11 +157,15 @@ const SAID: readonly (readonly [string, RegExp])[] = [
 
 /** The names Brain gives the goals of an evaluation, in the interface's words; the case's or the pack's own name stands in them. */
 const EVALUATION_NAMES: readonly (readonly [string, RegExp])[] = [
-  ["eval.name.pack", /^Test of the pack (?<pack>\S+)$/u], ["eval.name.cases", /^Evaluation: (?<n>\d+) cases$/u], ["eval.name.run", /^Evaluation: (?<title>.+)$/u], ["eval.name.replay", /^Replay: (?<title>.+)$/u],
+  ["eval.name.pack", /^Test of the pack (?<pack>\S+)$/u], ["eval.name.proposal", /^Evaluation of a proposal: (?<title>.+)$/u], ["eval.name.cases", /^Evaluation: (?<n>\d+) cases$/u], ["eval.name.run", /^Evaluation: (?<title>.+)$/u], ["eval.name.replay", /^Replay: (?<title>.+)$/u],
 ];
-export function goalName(task: { readonly title: string; readonly evaluation?: "run" | "case" | true | undefined }): string {
-  if (!task.evaluation) return task.title;
-  for (const [key, pattern] of EVALUATION_NAMES) {
+/** The names of the goals Brain starts to look into a failed task or to learn from a goal. */
+const MADE_NAMES: readonly (readonly [string, RegExp])[] = [["heal.name", /^Heal: (?<title>.+)$/u], ["learn.name", /^Learn: (?<title>.+)$/u]];
+type Named = { readonly title: string; readonly evaluation?: "run" | "case" | true | undefined; readonly made?: true | undefined; readonly heals?: unknown; readonly learns?: unknown };
+/** A goal's name for people: one Brain gave it is said in the page's language, any other as it was written. */
+export function goalName(task: Named): string {
+  const names = task.evaluation ? EVALUATION_NAMES : task.made || task.heals || task.learns ? MADE_NAMES : [];
+  for (const [key, pattern] of names) {
     const found = pattern.exec(task.title);
     if (found) return tKey(key, task.title, Object.fromEntries(Object.entries(found.groups ?? {}).map(([name, value]) => [name, isolate(value)])));
   }
@@ -163,7 +173,7 @@ export function goalName(task: { readonly title: string; readonly evaluation?: "
 }
 
 /** The same of an entry of a list that names the goal beside the task. */
-export const goalNameOf = (item: { readonly goalTitle: string; readonly evaluation?: true | undefined }): string => goalName({ title: item.goalTitle, evaluation: item.evaluation });
+export const goalNameOf = (item: { readonly goalTitle: string; readonly evaluation?: true | undefined; readonly made?: true | undefined }): string => goalName({ title: item.goalTitle, evaluation: item.evaluation, made: item.made });
 
 /** The sentences of a change of a plan, whose parts are another sentence of the Governor or words that keep their own direction. */
 const OF_CHANGE = new Set(["planStays", "planNoChange", "planUnusable", "planSilent", "dropped", "handed"]);

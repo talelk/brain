@@ -61,7 +61,7 @@ describe("a task that failed all its attempts", () => {
 
     const [heal, ...others] = await heals(member, workspaceId);
     expect(others).toEqual([]);
-    expect(heal).toMatchObject({ title: "Heal: do", agent: "workspace-healer", state: "needs_you", heals: { id: failed.id, title: "do" } });
+    expect(heal).toMatchObject({ title: "Heal: Do · Job: Summarise the log", agent: "workspace-healer", state: "needs_you", heals: { id: failed.id, title: "Do" } });
     const healTask = await getTask(member, workspaceId, (heal as TaskSummary).id);
     for (const evidence of ["Out of turns while reading the log", "Summarise the log", "agents/dev/prompt.md", "You are the dev.", failed.id]) expect(healTask.goal).toContain(evidence);
     expect((await getTask(member, workspaceId, failed.id)).heal).toEqual({ taskId: healTask.id, state: "needs_you" });

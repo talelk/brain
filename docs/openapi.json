@@ -982,6 +982,28 @@
           },
           "version": {
             "type": "number"
+          },
+          "evaluation": {
+            "$ref": "#/components/schemas/ProposalEvaluation"
+          },
+          "fixed": {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "failed",
+                  "verified"
+                ]
+              },
+              "at": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "at",
+              "outcome"
+            ]
           }
         },
         "required": [
@@ -1993,6 +2015,9 @@
           },
           "unmatched": {
             "type": "number"
+          },
+          "comparison": {
+            "$ref": "#/components/schemas/ProposalEvaluation"
           }
         },
         "required": [
@@ -3098,6 +3123,9 @@
           "title": {
             "type": "string"
           },
+          "made": {
+            "const": true
+          },
           "state": {
             "type": "string",
             "enum": [
@@ -3668,6 +3696,21 @@
               "title"
             ]
           },
+          "learns": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ]
+          },
           "links": {
             "type": "array",
             "items": {
@@ -3743,6 +3786,9 @@
             "type": "string"
           },
           "evaluation": {
+            "const": true
+          },
+          "made": {
             "const": true
           },
           "title": {
@@ -4415,6 +4461,183 @@
           "waived"
         ]
       },
+      "ProposalCase": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "failed",
+              "succeeded"
+            ]
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProposalOutcome"
+              }
+            ]
+          },
+          "after": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProposalOutcome"
+              }
+            ]
+          }
+        },
+        "required": [
+          "after",
+          "before",
+          "name",
+          "title"
+        ]
+      },
+      "ProposalEvaluation": {
+        "type": "object",
+        "properties": {
+          "run": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/ProposalVerdict"
+          },
+          "proofs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ToolProof"
+            }
+          },
+          "cases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProposalCase"
+            }
+          },
+          "causes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RegressionCause"
+            }
+          },
+          "unverified": {
+            "type": "string",
+            "enum": [
+              "nothing",
+              "stopped",
+              "unreadable"
+            ]
+          },
+          "detail": {
+            "type": "string"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "unit": {
+                    "type": "string",
+                    "enum": [
+                      "tokens",
+                      "usd"
+                    ]
+                  },
+                  "before": {
+                    "type": "number"
+                  },
+                  "after": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "after",
+                  "before",
+                  "unit"
+                ]
+              }
+            ]
+          }
+        },
+        "required": [
+          "cases",
+          "causes",
+          "cost",
+          "proofs",
+          "run",
+          "verdict"
+        ]
+      },
+      "ProposalOutcome": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "failed",
+              "passed",
+              "running"
+            ]
+          },
+          "runs": {
+            "type": "number"
+          },
+          "passed": {
+            "type": "number"
+          },
+          "tokens": {
+            "type": "number"
+          },
+          "microUsd": {
+            "type": "number"
+          },
+          "recorded": {
+            "const": true
+          },
+          "why": {
+            "$ref": "#/components/schemas/ReplayFailure"
+          }
+        },
+        "required": [
+          "microUsd",
+          "passed",
+          "runs",
+          "state",
+          "tokens"
+        ]
+      },
+      "ProposalVerdict": {
+        "type": "string",
+        "enum": [
+          "improved",
+          "regressed",
+          "running",
+          "unchanged",
+          "unverified"
+        ]
+      },
       "PullRequest": {
         "type": "object",
         "properties": {
@@ -4588,6 +4811,9 @@
           "evaluation": {
             "const": true
           },
+          "made": {
+            "const": true
+          },
           "workspaceId": {
             "type": "string"
           },
@@ -4703,6 +4929,9 @@
             "type": "string"
           },
           "evaluation": {
+            "const": true
+          },
+          "made": {
             "const": true
           },
           "agent": {
@@ -4890,6 +5119,15 @@
             }
           }
         }
+      },
+      "RegressionCause": {
+        "type": "string",
+        "enum": [
+          "case",
+          "cost",
+          "invalid",
+          "proof"
+        ]
       },
       "Replan": {
         "type": "object",
@@ -5690,6 +5928,21 @@
               "title"
             ]
           },
+          "learns": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ]
+          },
           "links": {
             "type": "array",
             "items": {
@@ -6114,6 +6367,37 @@
               }
             ]
           },
+          "learned": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "taskId": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "done",
+                      "failed",
+                      "needs_you",
+                      "ready",
+                      "running",
+                      "stopped",
+                      "waiting"
+                    ]
+                  }
+                },
+                "required": [
+                  "state",
+                  "taskId"
+                ]
+              }
+            ]
+          },
           "version": {
             "type": "number"
           },
@@ -6485,6 +6769,21 @@
               "title"
             ]
           },
+          "learns": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ]
+          },
           "links": {
             "type": "array",
             "items": {
@@ -6521,6 +6820,7 @@
           "handover",
           "heal",
           "id",
+          "learned",
           "microUsd",
           "needs",
           "notes",
@@ -7896,6 +8196,21 @@
             "required": [
               "id",
               "rootId",
+              "title"
+            ]
+          },
+          "learns": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
               "title"
             ]
           },

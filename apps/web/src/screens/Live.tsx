@@ -11,7 +11,7 @@ import { Feed, Lane, reduced, Ring, River, Tick, Ticker, Tile, useTick, visible,
 import type { Station, WorldRun } from "../components/World";
 import { Page } from "../components/ui/Page";
 import { hrefOf } from "../lib/destinations";
-import { goalNameOf } from "../lib/said";
+import { goalName, goalNameOf } from "../lib/said";
 import { Failure, Loading, Empty } from "../components/ui/states";
 import { Icon } from "../components/ui/Icon";
 
@@ -207,7 +207,7 @@ export default function LiveScreen(): JSX.Element {
               <span class="live-dot size-2.5 rounded-full bg-needs" aria-hidden="true" />
               <p class="t-text font-medium text-ink"><A href={hrefOf("inbox", params.slug)} class="hover:underline">{t("live.need.title", { n: waitingCount() })}</A></p>
               <ul class="flex min-w-0 flex-1 flex-wrap gap-x-4 gap-y-1 t-text">
-                <For each={needs().slice(0, 3)}>{(need) => <li class="min-w-0 max-w-full"><A href={`/w/${need.workspaceSlug}/tasks/${need.rootId}?link=${need.id}`} class="block max-w-[22rem] truncate text-needs-text hover:underline" dir="auto">{need.goalTitle}</A></li>}</For>
+                <For each={needs().slice(0, 3)}>{(need) => <li class="min-w-0 max-w-full"><A href={`/w/${need.workspaceSlug}/tasks/${need.rootId}?link=${need.id}`} class="block max-w-[22rem] truncate text-needs-text hover:underline" dir="auto">{goalName({ ...need, title: need.goalTitle })}</A></li>}</For>
               </ul>
             </section>
           </Show>

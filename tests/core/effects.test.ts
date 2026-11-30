@@ -370,6 +370,8 @@ describe("a call Brain carries out", () => {
       const request = { callId: "fix-1", tool: "workspace.fix", input };
       expect(await post<BrainToolResponse>(healer, "brain-tool", request)).toMatchObject({ state: "pending" });
       const [approval] = (await member.query("approvals.list", { workspaceId, state: "pending" })).approvals;
+      // Approval waits for the proposal to be tried on past work; a person who stops that leaves it unverified.
+      await member.command("task.stop", { workspaceId, taskId: approval?.id as string });
       await harness.admin.command("approval.decide", { workspaceId, approvalId: approval?.id as string, decision: "approve", subjectDigest: approval?.subjectDigest as `sha256:${string}` });
       const healTask = healer.task.id;
       const rowId = (await task(healTask)).toolCalls[0]?.id as string;

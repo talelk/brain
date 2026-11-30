@@ -233,7 +233,7 @@ export function settle(gov: Gov, workspaceId: string): void {
   const held = holdBudgets(gov, workspaceId, (attempt, hit) => cutByGoal(gov, attempt, hit));
   if (holdStorage(gov, workspaceId) || held) rest(gov, workspaceId);
   // A replay asks no person and its run is scored once all of it has ended; each answer may bring a next one.
-  for (let pass = 0; pass < 100 && settleReplays(gov, workspaceId, stopTask); pass += 1) rest(gov, workspaceId);
+  for (let pass = 0; pass < 100 && settleReplays(gov, workspaceId, stopTask, (goal) => startPlan(gov, goal)); pass += 1) rest(gov, workspaceId);
 }
 
 /**

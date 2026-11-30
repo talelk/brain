@@ -16,7 +16,8 @@ import { runScriptTool, runToolProof, type ToolRunResult } from "./script";
  * - a Brain-run tool is carried out by the Governor.
  * A `read` call runs at once. A `write` or `privileged` call is first asked for: approved, it runs; pending, the runner waits a minute for a
  * person, then runs it, or tells the agent why not. Still pending, an engine that yields ends there, and so does it after a question to a
- * person or a wait for something outside Brain; any other is told that the call is held, and finishes its session. The Governor may answer a call itself, from its record. A call
+ * person or a wait for something outside Brain; a proposal still being tried on past work is not waited for at all. Any other engine is told
+ * that the call is held, and finishes its session. The Governor may answer a call itself, from its record. A call
  * with an effect whose end cannot be told (a timeout, a lost sandbox) is reported `unknown`, and its report reaches the Governor before the
  * agent reads the answer.
  */
@@ -273,7 +274,8 @@ export class ToolCalls {
     const request = { fence: offer.fence, callId, tool: tool.name, input, baseCommits: this.deps.baseCommits(), stateCommits: this.deps.stateCommits() };
     const first = await client.brainTool(offer.attemptId, request);
     if (first.state !== "pending") return this.brainAnswer(first, tool.name);
-    const verdict = await this.wait(first.approvalId);
+    // A proposal being tried on past work cannot be approved for a while, and its replays may need this very slot: the wait is not begun.
+    const verdict: ApprovalVerdict = first.evaluating ? { state: "held" } : await this.wait(first.approvalId);
     return verdict.state === "approved" ? this.brainAnswer(await client.brainTool(offer.attemptId, request), tool.name) : this.notApproved(verdict, first.approvalId);
   }
 }

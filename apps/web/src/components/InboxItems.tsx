@@ -5,6 +5,7 @@ import { show } from "../lib/format";
 import { askedText } from "./bits";
 import { NeedsMark } from "./ui/StateWord";
 import { said as inWords } from "../lib/said";
+import { ProposalWord } from "./ProposalEvidence";
 
 /** How an item of the inbox is named and summed up, in the list and on Home. */
 
@@ -35,7 +36,13 @@ export function ItemSummary(props: { item: InboxItem }): JSX.Element {
   return (
     <Switch>
       {/* A call is code: it reads from the tool's name, left to right, and is cut at its end, in every language. */}
-      <Match when={props.item.approval && wordsOf(props.item.approval)}>{(words) => <span class={line} dir="auto" data-testid="call-words">{words()}</span>}</Match>
+      <Match when={props.item.approval && wordsOf(props.item.approval)}>{(words) => (
+        <>
+          <span class={line} dir="auto" data-testid="call-words">{words()}</span>
+          {/* A change of the files says how its trial stands, so a person sees what can be decided now. */}
+          <Show when={props.item.approval?.evaluation}>{(evaluation) => <ProposalWord verdict={evaluation().verdict} class="t-meta" />}</Show>
+        </>
+      )}</Match>
       <Match when={props.item.approval}>{(approval) => <span class={`${line} text-start`} dir="ltr" data-testid="call-line"><code class="t-code font-medium">{approval().tool}</code> <code class="t-code text-ink-3">{inputsOf(approval().subject.input)}</code></span>}</Match>
       <Match when={props.item.proposal}>{(proposal) => <span class={line} dir="auto">{proposal().body.split("\n").find((text) => text.trim() !== "") ?? proposal().type}</span>}</Match>
       <Match when={need()?.kind === "answer" && (need() as Extract<TaskNeed, { kind: "answer" }>)}>{(asked) => <span class={line} dir="auto">{asked().question}</span>}</Match>

@@ -9,7 +9,7 @@ conventions the pack files rely on, so the code that loads and runs them matches
 
 | Pack | Requires | Agents | Tools | Plays |
 |---|---|---|---|---|
-| `base` | | planner, checker, worker, workspace-healer, grill-partner, translator-fr-ar | doc.extract, doc.build, chart.make, sheet.build, task.create, task.note, task.ask, task.wait, memory.search, memory.propose, git.open-pr, message.send, workspace.fix, web.fetch, web.render | hello |
+| `base` | | planner, checker, worker, workspace-healer, distiller, grill-partner, translator-fr-ar | doc.extract, doc.build, chart.make, sheet.build, task.create, task.note, task.ask, task.wait, memory.search, memory.propose, git.open-pr, message.send, workspace.fix, web.fetch, web.render | hello |
 | `software-factory` | base | analyst, developer, reviewer, release-manager, triager, doc-writer, security-reviewer | github.issue-read, github.issue-comment, github.label, github.pr-status | fix-issue, build-feature, review-pull-request, dependency-check, triage-new-issues |
 | `sre` | base | sre-operator, incident-analyst, evaluator | host.status, host.logs, host.disk, host.cert-expiry, host.backup-status, http.check, host.restart, host.redeploy | keep-healthy, incident-triage, weekly-report |
 | `platform` | base | capitalizer, syncer | platform.workspaces, platform.tasks, platform.task, platform.file, platform.repeats, platform.tool-drift | capitalize, sync-tools |
@@ -189,9 +189,10 @@ repeats it**:
 
 A step whose result another step reads by field declares it (`outputs`), as `keep-healthy`
 (`check`), `handle-request` (`route`) and `build-feature` (`plan`) do. A prompt says what the
-fields mean; the step says their types. The `workspace-healer` answers in free text and
-ends with one of three: a `workspace.fix` call, a `task.ask` call, or a final text saying
-there is no configuration cause, with the evidence. The drafting agents of
+fields mean; the step says their types. The `workspace-healer` and the `distiller` answer in free
+text. The healer ends with one of three: a `workspace.fix` call, a `task.ask` call, or a final text
+saying there is no configuration cause, with the evidence; the distiller with a `workspace.fix` call
+or a final text saying nothing is worth keeping. The drafting agents of
 `customer-operations` return Markdown with two headings, `## Reply` and `## Notes for the
 team`; only the Reply section is sent.
 
@@ -211,10 +212,12 @@ Implemented by the Governor. Each declares its inputs and outputs in its `tool.t
   entry. A text document of the workspace under `docs/` is found too, with its path as
   `name` and `source` `document` (a memory entry's is `memory`). A concept also has `type`,
   `trust`, and `status` and `stale` when they apply.
-- `workspace.fix` is for a heal task (`workspace-healer`) and for the admin workspace. `files` hold the whole new content of each file, not a patch; `message`
-  becomes the commit message and `why` is shown to the approver. The healer's context holds, in its goal, the current
-  text of the files involved (a file cut short is marked, and must not be rewritten).
-- In the admin workspace a task that is not a heal task may also call `workspace.fix`, for files under `packs/` only,
+- `workspace.fix` is for a heal task (`workspace-healer`), for a learning task (`distiller`, which writes only
+  `skills/<name>/` and the `skills` list of the agent its goal names) and for the admin workspace. `files` hold the whole new content of each file, not a patch; `message`
+  becomes the commit message and `why` is shown to the approver. The healer's and the distiller's goals hold the current
+  text of the files involved (a file cut short is marked, and must not be rewritten). Each proposal is tried on past work
+  before an admin decides (docs/model.md); the call may be told it is held while that runs.
+- In the admin workspace a task that is not a heal or learning task may also call `workspace.fix`, for files under `packs/` only,
   at most 10 times; see the `platform` pack below.
 - For a `write` call that is not approved in time, the agent is told the call is held, has
   not happened and must not be repeated. Some prompts say the same of held, declined and
@@ -239,7 +242,8 @@ workspace, and each call is audited. `platform.tool-drift` works in the admin wo
 memory in its `io.github.talelk.brain/`), each approved on its own; the
 packs are then released and workspaces update. `capitalizer` calls `platform.repeats`, reads the evidence with `platform.tasks`,
 `platform.task` and `platform.file` (including the analyses of `workspace-healer`), and for each candidate worth it proposes a new
-tool (`tool.toml`, `run.sh`, `test.sh` and the agents' `tools` lists), an update of a tool, agent or Play, or a memory note.
+tool (`tool.toml`, `run.sh`, `test.sh` and the agents' `tools` lists), an update of a tool, agent or Play, a skill, a memory
+note or an evaluation case. Each is tried on the pack's cases and tool tests before an admin decides.
 `syncer` calls `platform.tool-drift` and, for each copy worth adopting, reads it with `platform.file` and proposes it into the pack
 that holds that name (or the pack it belongs in when new); an adopted tool keeps its `run.sh` and has a `test.sh`. Each final
 answer lists what was proposed and left, with the reason.

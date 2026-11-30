@@ -76,6 +76,10 @@ proof_days = 365            # the proof and what it lists (the default)
 mode = "auto"              # or "off"
 per_day = 5                 # heal tasks a day; 0 means no cap
 
+[learning]                  # what happens when a goal succeeds at the first try; see When a goal succeeds
+mode = "auto"              # or "off"
+per_day = 1                 # learning tasks a day (the default); 0 means no cap
+
 [cleanup]
 superseded_after_hours = 24 # close a goal waiting for a person once a newer identical one has a result; 0 means never
 
@@ -566,7 +570,7 @@ admin workspace made (`base@2`). A file in the workspace with the same name as a
 pack's file replaces it, as a pack's file replaces that of a pack it requires; two packs that hold
 the same file, neither requiring the other, cannot be used together. `base` holds the task,
 memory, pull request, message, fix, web and office-file tools, the agents `planner`, `checker`,
-`worker`, `workspace-healer`, `grill-partner` and `translator-fr-ar`, and the Play `hello`; the
+`worker`, `workspace-healer`, `distiller`, `grill-partner` and `translator-fr-ar`, and the Play `hello`; the
 other packs build on it. The shape (four agent roles, tools named `<system>.<verb>`, three Play
 shapes, `template-*` memory) lets a new domain be written from the same parts.
 
@@ -821,8 +825,9 @@ snapshot = "sha256:…"
 The loader checks it (the Play, its inputs, the agent and what `verify` names must exist). **No
 agent is ever shown a case**: `memory.search`, the copy of the workspace an agent reads, a step's
 `requires` and `platform.file` leave it out, no agent proposes one, and a `workspace.fix` never
-changes or removes one (a platform agent may propose a new one, which an admin approves). What
-a case expects is what judges a change, so only a person changes it.
+changes or removes one. A heal or learning task adds none either, since it would write what judges
+it; the platform's agents may propose a new one, which an admin approves and which judges only
+later changes. What a case expects is what judges a change, so only a person changes it.
 
 **Drawing one.** Reading `work/<task>/evaluation.md` for a task that ended gives a draft written
 from the record: what to replay, the answers its calls got (a question with the answer a person
@@ -856,6 +861,47 @@ A replay **passes** when its goal is done (its checks passed), what `expect.veri
 what it left, and it used no more than `max_tokens` and `max_usd`. The report says each case's runs
 passed, tokens, cost and **unmatched** calls (calls no recording had the input of), and the audit
 log keeps it (`eval.finished`).
+
+## A proposal is tried before it is approved
+
+No change an agent proposes with `workspace.fix` is made because a model believes in it: Brain
+tries it on past work, shows what came of it, and an admin decides. The proposal is staged as a
+**candidate** snapshot; the folder and what runs stay as they are. The loader has checked it
+already (a change that would leave the workspace invalid is refused before anyone is asked).
+
+What is tried, found by code:
+
+- **Tool tests.** The `test.sh` of every script tool the change adds or alters, offline in a tool
+  sandbox with no secret. One that fails ends the trial there, before any model is called.
+- **The task it is about**, for a fix of a failed task or a skill learned from a goal: replayed from
+  a case drawn from its record (in the candidate only, as `eval-failed-task` or
+  `eval-source-task`). How it did without the change is the record itself.
+- **Saved cases** of what the change reaches (the agents whose definition, tools or skills it
+  alters, the Plays it alters), at most five, only those that existed before it, unchanged. How one
+  did without the change is its latest run on the same files; a case with none is run on them too.
+- A change of the admin workspace's **pack sources** is tried on a workspace of the packs it
+  touches alone, as a pack test is, with those packs' cases and tool tests. Packs that load as they
+  are and not with the change count as doing worse.
+
+The trial is a goal of its own, "Evaluation of a proposal: *message*", which runs as any
+evaluation does (nothing real, nobody asked) and whose use counts against the goal the proposal was
+made for. The approval exists at once and shows the trial as it goes; the attempt that asked does
+not hold its runner while it waits. **Approval is refused while the trial runs**; rejecting stops
+it, and so does an approval that expires.
+
+The verdict, read live from the trial's goals:
+
+| Verdict | When | To approve |
+|---|---|---|
+| Did better | a case that failed passes, and nothing did worse | approve |
+| Nothing got worse | everything tried did as before | approve |
+| **Did worse** | a case that passed fails, a tool test fails, the packs would not load, or no case gets better and the cases cost over a quarter more | approve **with a written reason**, kept in the audit log as approved despite a regression |
+| Not verified | nothing could be tried, or a person stopped the trial | approve, knowing nothing shows how it does |
+
+Nothing activates by itself, whatever the verdict. For a fix of a failed task, how that task ends
+when it runs again is recorded on the approval (`fix.verified` or `fix.failed`) and shown beside the
+decision; a failure only the infrastructure caused, or a result a person passed over a failed check,
+says nothing of the fix.
 
 ## Progress
 
@@ -1125,8 +1171,9 @@ A goal as a whole may be limited: `goal_spend_usd`, `goal_tokens`, `goal_active_
 attempts run; waiting, in the queue or for a person, is none of it) and `goal_elapsed_time` (since
 it started), in `[limits]` of `brain.toml` or in a Play's `[budget]`; where both name one, the
 stricter holds. 0, the default, is no limit. Everything done for the goal counts against it:
-planning, work, retries, sub-tasks, checks, judgements, and the goals that heal one of its tasks.
-A retry, a heal or a changed goal never starts the count again. The goal's page shows each limit and
+planning, work, retries, sub-tasks, checks, judgements, the goals that heal one of its tasks or learn
+from it, and the trials of what they propose. A retry, a heal or a changed goal never starts the
+count again. The goal's page shows each limit and
 what is used.
 
 When an attempt is claimed it is given its share: of what is left of each limit, divided over the
@@ -1252,7 +1299,9 @@ goal that failed or was stopped offers **Retry**. An ended goal offers an admin 
 evaluation case** (see Evaluation cases): Brain's draft, the few lines a person decides, the whole
 text, and a check that it was read. A goal of an evaluation offers only Stop: its page is the
 report (each tool's test, each case's runs with why one did not pass), and a replay's page says it
-is one and leads back to that report. The bar fills only for finished work; a step under
+is one and leads back to that report. The trial of a proposal reads as its comparison: the verdict,
+each case without the change and with it, the tool tests and the cost of both. A goal that Brain
+writes down as a skill leads to that learning task. The bar fills only for finished work; a step under
 way, one that needs a person and one that failed differ in shape as well as colour. **Evidence** is
 a view behind its tab, the one way to it. The head, the tabs and the cost and time stand in the same
 place on every view; the plan and the timeline widen below the tabs only. It has four views
@@ -1296,6 +1345,9 @@ change of the workspace's files (`workspace.fix`); an admin that too, and the pr
 entries. What waits for someone else is counted, not listed. What ends within a day comes first (an
 approval that expires, a scheduled checkpoint that stops its goal), then by priority, then what has
 waited longest.
+
+A change of the workspace's files is decided where its trial's result is read (see A proposal is
+tried before it is approved): the list says how the trial stands, and approval waits for it.
 
 Every decision is taken where it is listed, with everything it needs: the call as it will run, the
 result under check with its files, the plan to change, the candidates, the checkpoint's figures, the
@@ -1392,6 +1444,7 @@ and no money cap is set unless a person sets one.
 | `running_tasks` | a workspace | 0 (no cap; runner slots set the pace) | `brain.toml [limits]` |
 | `paused` | a workspace | false | `brain.toml [limits]` |
 | `healing.per_day` | heal tasks of a workspace, per day | 5 | `brain.toml [healing]` |
+| `learning.per_day` | learning tasks of a workspace, per day | 1 (0: no cap) | `brain.toml [learning]` |
 | `goal_spend_usd`, `goal_tokens` | a goal, everything done for it | 0 (no limit) | `brain.toml [limits]` or a Play's `[budget]` |
 | `goal_active_time`, `goal_elapsed_time` | a goal | 0 (no limit) | `brain.toml [limits]` or a Play's `[budget]` |
 | `max_subtasks`, `max_depth` | a goal's sub-tasks | 50, 4 (0: no cap) | `brain.toml [limits]` |
@@ -1472,15 +1525,17 @@ recorded for every task (attempts, tool calls, approvals, checks, usage).
 ## When a task fails
 
 A task that has failed all its attempts is not left to a person alone. Brain starts one
-goal for it, "Heal: *title*", run by the base pack's `workspace-healer` agent. The healer
+goal for it, "Heal: *title*" (a Play's step nobody titled is named by its words and its goal:
+"Heal: Read log · Weekly report"), run by the base pack's `workspace-healer` agent. The healer
 is given the evidence (the goal, the sub-task chain, every attempt's failure, the tool
 calls with their inputs and outputs, the checks) and the workspace files involved, and
 finds the cause of the repeated failure. It then does one of two things:
 
 - The cause is in the configuration (a prompt too vague, a wrong limit, a tool's missing
   network host, a tool script): it calls the tool `workspace.fix` with the
-  minimal change to the workspace's files. That call is a `write`: an admin sees the
-  files as a diff with the reason, and approves exactly that change. The change is
+  minimal change to the workspace's files. That call is a `write`: the change is tried on past
+  work (above), and an admin sees the files as a diff with the reason and what the trial found,
+  and approves exactly that change. The change is
   committed like any edit of the folder, and the failed task, and only it, runs again on
   that new commit. A rejection ends the goal; the failed task shows the healer's analysis
   and the proposal. When the workspace changed after the proposal was made, the approval no
@@ -1489,7 +1544,9 @@ finds the cause of the repeated failure. It then does one of two things:
   or the healer cannot tell: it asks a person a question with `task.ask`. The person's
   answer comes back to the healer, which may then call `workspace.fix`.
 
-A task is healed once, a heal task is never healed, and a failure that only infrastructure
+A task is healed once; when a fix was applied and the task failed again, it is healed again, told
+what did not help (the change, its reason and its diff), up to three heals in all. A heal or learning
+task is never healed, and a failure that only infrastructure
 caused (model unreachable or refusing for quota, runner lost, a connection that dropped, a model that says its window overflowed when no turn of the conversation came near it, a reply that spent its whole output limit) is not healed: it is tried again by itself for about seven hours (see Recovering from a failure), and the failed task says so
 when that is not enough. A bad answer or changes that do not merge go to a person instead, and work
 a budget holds waits. A heal task that waits for a person is stopped when the task it heals is done, whoever made it so. The healer knows Brain's own rules (a workspace with no model of its own uses the
@@ -1503,11 +1560,37 @@ admin may approve it. Of `brain.toml` it never changes what an admin decides in 
 (`limits.goal_spend_usd`, `limits.goal_tokens`, `limits.goal_active_time`,
 `limits.goal_elapsed_time`, `limits.max_subtasks`, `limits.max_depth`, and a Play's `[budget]`), how
 long work is kept (`retention`), when idle or circling work stops and what its files may take
-(`limits.stagnation_tokens`, `limits.archive_after_days`, `limits.goal_storage_mb`). Nor does it
+(`limits.stagnation_tokens`, `limits.archive_after_days`, `limits.goal_storage_mb`) and how Brain
+learns from success (`learning`). Nor does it
 change what proves a Play's work, its `[outcome]` and its steps' `verify`: a fix that could would make any
 failure pass, or run a command of its own. So a project's missing network host, a broken setup command or
 a wrong verification is a question to a person. No fix, a platform's included, changes or removes
-an evaluation case.
+an evaluation case, and a heal adds none.
+
+## When a goal succeeds
+
+Brain learns from work that went well too. A goal that succeeded **at the first try** after much
+work gets one goal, "Learn: *title*", run by the base pack's `distiller` agent, which writes down
+how it was done as a skill. Code alone decides whether a goal qualifies:
+
+- it is done, a person's or an agent's check passed it, and nothing of it went wrong: no failed
+  check, no second round, no attempt that failed other than for infrastructure, nothing stopped,
+  retried, waived or rejected, and no person changed its plan or gave it a direction;
+- its attempts made at least **15 calls**, workspace tools and the engine's own together;
+- Brain did not start it itself (no heal, learning or evaluation);
+- the agent that did most of its calls can read files (`native` is `read` or `all`), since a skill
+  is files it reads;
+- no learning task was started before for that agent and the same words of the goal (a Play is one
+  job whatever its inputs);
+- the workspace has the `distiller`, `[learning]` is on (`mode = "auto"`) and the day's learning
+  tasks are not used up (`per_day`, 1 by default).
+
+The distiller reads the evidence (the goal and its tasks, the calls, the checks, the skills the
+workspace has) and either says nothing is worth keeping, or calls `workspace.fix` with a skill:
+files under `skills/<name>/` and, so the agent is given it, the `skills` list of that agent's
+`agent.toml`, with nothing else of it changed. It may write nothing else. The proposal is tried on
+the goal replayed from its record and on the agent's saved cases, and **an admin approves it**;
+nothing activates by itself and nothing runs again. The goal's page leads to it.
 
 ## When a newer identical task made a waiting one useless
 
@@ -1564,7 +1647,7 @@ Its agents **read everything and change only their own workspace**:
   or answer, escaped or not, is hidden before anything is cut, as is the key of a model the
   workspace takes from the admin workspace; and a search matches only what can be shown), and every answer is
   cut to a size.
-- **Write.** A task of the admin workspace (not a heal task) may call `workspace.fix`, as
+- **Write.** A task of the admin workspace (not a heal or learning task) may call `workspace.fix`, as
   a heal task does, but only for files under `packs/` of its own workspace: the change is
   checked, shown as a diff with the reason, and applied only once an admin approves exactly
   it. Nothing in another workspace is ever written by a platform workspace.
@@ -1636,7 +1719,12 @@ sources of the admin workspace, one of:
    limit, a missing step, a fixed script);
 3. a **memory note** of a pack, when the lesson needs neither;
 4. an **evaluation case** of a pack for repeated work worth testing (see Evaluation cases), from
-   the tasks `platform.repeats` names.
+   the tasks `platform.repeats` names;
+5. a **skill** of a pack, when the steps take judgement a script cannot, listed by the agent that
+   does the work.
+
+Each proposal is tried on the pack's cases and tool tests before an admin decides (A proposal is
+tried before it is approved).
 
 It may also read the analyses the `workspace-healer` made (`platform.tasks` with that agent),
 since a failure that was healed is something learned. Once the proposals are approved and the

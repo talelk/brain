@@ -39,6 +39,7 @@ interface Workspace {
   readonly memory?: readonly string[];
   readonly limits?: { readonly daily_spend_usd: number; readonly running_tasks: number };
   readonly healing?: "off";
+  readonly learning?: "off";
   /** The platform workspace: reads every other and proposes changes to them, which their admins approve (docs/model.md). */
   readonly platform?: "admin" | "read";
 }
@@ -51,7 +52,7 @@ const NPM = ["registry.npmjs.org"];
 const PRISMA = [...NPM, "binaries.prisma.sh"];
 const PYTHON = [...NPM, "pypi.org", "files.pythonhosted.org"];
 const PLAYGROUND: readonly Workspace[] = [
-  { slug: "sandbox", name: "Sandbox", description: "Where to try agents, tools and Plays safely: a throwaway repository, low spend caps, no healing.", packs: ["base", "software-factory", "frontend-qa"], projects: [{ repo: GH("talelk/playground-scratch"), network: NPM }], limits: { daily_spend_usd: 2, running_tasks: 1 }, healing: "off" },
+  { slug: "sandbox", name: "Sandbox", description: "Where to try agents, tools and Plays safely: a throwaway repository, low spend caps, no healing or learning.", packs: ["base", "software-factory", "frontend-qa"], projects: [{ repo: GH("talelk/playground-scratch"), network: NPM }], limits: { daily_spend_usd: 2, running_tasks: 1 }, healing: "off", learning: "off" },
   { slug: "brain-dev", name: "Brain development", description: "Brain on itself: issues triaged, ready-for-agent work built, changes reviewed.", packs: ["base", "software-factory"], projects: [{ repo: GH("talelk/brain"), setup: "pnpm install --frozen-lockfile", network: NPM }] },
   { slug: "telco-orange", name: "Telco Orange", description: "The Orange customer 360 and selfcare work.", packs: ["base", "software-factory", "customer-operations"], projects: [{ repo: GH("keyrustunisie/of-vue360-ai"), setup: "bun install", network: NPM }, { repo: GH("keyrustunisie/selfcare-obf"), network: NPM }] },
   { slug: "presales-rfp", name: "Presales and RFP", description: "Tenders, terms of reference, responses and leads. Documents only: its memory holds what it has learned, and the tender sources to watch.", packs: ["base", "presales"], memory: ["tender-sources"] },
@@ -90,6 +91,7 @@ for (const entry of WITH_STARTER) {
   config["packs"] = [...entry.packs];
   config["limits"] = { ...(config["limits"] as object | undefined), ...(entry.limits ?? { daily_spend_usd: 0, running_tasks: 0 }) };
   if (entry.healing) config["healing"] = { ...(config["healing"] as object | undefined), mode: entry.healing };
+  if (entry.learning) config["learning"] = { ...(config["learning"] as object | undefined), mode: entry.learning };
   if (entry.platform) config["platform"] = entry.platform;
   config["timezone"] = env("BRAIN_TIMEZONE", "Africa/Tunis");
   for (const one of config.model ?? []) {

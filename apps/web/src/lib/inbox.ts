@@ -1,4 +1,5 @@
 import type { InboxItem, InboxKind, TaskSummary } from "@brain/contracts";
+import { goalName } from "./said";
 import { titleOf } from "./format";
 
 /** How the Inbox sorts what waits: the filters a person chooses, and what each item is called. */
@@ -13,7 +14,7 @@ export const kindsOf = (filter: Filter): readonly InboxKind[] | undefined => (fi
 export const filterOf = (value: string | undefined): Filter => ((FILTERS as readonly string[]).includes(value ?? "") ? (value as Filter) : "all");
 
 /** The goal an item is asked in, or the entry it proposes. */
-export const itemTitle = (item: InboxItem): string => (item.kind === "memory" ? (item.proposal?.title ?? "") : (item.task?.goalTitle ?? ""));
+export const itemTitle = (item: InboxItem): string => (item.kind === "memory" ? (item.proposal?.title ?? "") : item.task ? goalName({ ...item.task, title: item.task.goalTitle }) : "");
 /** The task of its goal that asks, when it is not the goal itself and its title says more than the goal's. */
 export const stepOfItem = (item: InboxItem): TaskSummary | undefined => {
   const task = item.kind !== "memory" ? item.task : undefined;

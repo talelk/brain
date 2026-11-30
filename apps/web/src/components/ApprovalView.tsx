@@ -1,6 +1,6 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
 import { Button, Textarea } from "@talelk/newui-atoms";
-import type { Approval, JsonValue } from "@brain/contracts";
+import type { Approval, JsonValue, ProposalVerdict } from "@brain/contracts";
 import { command, useAction } from "../data/api";
 import { invalidate, offline } from "../data/live";
 import { t } from "../i18n";
@@ -8,6 +8,8 @@ import { ago, dateTime, shortHash, show } from "../lib/format";
 import { ArtifactDiff } from "./Diff";
 import { Failure } from "./ui/states";
 import { Disclosure } from "./ui/Disclosure";
+import { Icon } from "./ui/Icon";
+import { ProposalEvidence, ProposalWord } from "./ProposalEvidence";
 import { done } from "./ui/toast";
 
 const fields = (input: JsonValue): Array<[string, JsonValue]> => (input !== null && typeof input === "object" && !Array.isArray(input) ? Object.entries(input) : [["input", input]]);
@@ -19,9 +21,11 @@ const fields = (input: JsonValue): Array<[string, JsonValue]> => (input !== null
 export function ApprovalView(props: { approval: Approval; workspaceId: string; canDecide: boolean }): JSX.Element {
   const [rejecting, setRejecting] = createSignal(false);
   const [reason, setReason] = createSignal("");
+  /** Why a change that did worse is approved all the same: its own words, apart from why it is rejected. */
+  const [despite, setDespite] = createSignal("");
   const decide = useAction(async (decision: "approve" | "reject") => {
     try {
-      await command("approval.decide", { workspaceId: props.workspaceId, approvalId: props.approval.id, decision, subjectDigest: props.approval.subjectDigest, reason: reason() });
+      await command("approval.decide", { workspaceId: props.workspaceId, approvalId: props.approval.id, decision, subjectDigest: props.approval.subjectDigest, reason: decision === "reject" ? reason() : worse() ? despite() : "" });
       done(t(decision === "approve" ? "toast.approved" : "toast.rejected"));
     } catch (error) {
       invalidate(true);
@@ -29,10 +33,21 @@ export function ApprovalView(props: { approval: Approval; workspaceId: string; c
     }
   });
   const approval = (): Approval => props.approval;
-  /** A change of the workspace's own files, proposed by a healer. */
+  /** A change of the workspace's own files, proposed by a healer, a distiller or the platform. */
   const fix = (): boolean => approval().tool === "workspace.fix";
+  const paths = (): string[] => ((approval().subject.input as { files?: Array<{ path?: string }> } | null)?.files ?? []).flatMap((file) => (typeof file.path === "string" ? [file.path] : []));
   /** The platform workspace changing its own pack sources: nothing is run again afterwards. */
-  const packs = (): boolean => fix() && ((approval().subject.input as { files?: Array<{ path?: string }> } | null)?.files ?? []).every((file) => file.path?.startsWith("packs/") === true);
+  const packs = (): boolean => fix() && paths().every((path) => path.startsWith("packs/"));
+  /** A skill learned from a goal that succeeded: nothing is run again either. */
+  const skill = (): boolean => fix() && paths().some((path) => path.startsWith("skills/")) && paths().every((path) => path.startsWith("skills/") || path.startsWith("agents/"));
+  /** Approval waits while the change is tried on past work, and takes a reason where it did worse. */
+  const verdict = (): ProposalVerdict | undefined => approval().evaluation?.verdict;
+  const worse = (): boolean => verdict() === "regressed";
+  const approveWords = (): string => {
+    if (worse()) return t("approval.approve.worse");
+    if (!fix()) return t(approval().subject.patchDigest ? "approval.approve.pr" : "approval.approve");
+    return t(packs() ? "approval.approve.packs" : skill() ? "approval.approve.skill" : "approval.approve.fix");
+  };
   return (
     <div class="flex flex-col gap-3">
       <p class="t-text text-ink">
@@ -48,6 +63,16 @@ export function ApprovalView(props: { approval: Approval; workspaceId: string; c
       <Show when={approval().subject.patchDigest}>
         {(digest) => <div><p class="mb-2 t-text font-medium text-ink-2">{t(fix() ? "approval.diff.title.fix" : "approval.diff.title")}</p><ArtifactDiff digest={digest()} /></div>}
       </Show>
+      <Show when={approval().evaluation}>
+        {(evaluation) => (
+          <Show when={approval().state === "pending"} fallback={<Disclosure id="proposal" summary={<span class="t-text font-medium">{t("proposal.was")} <ProposalWord verdict={evaluation().verdict} class="ms-1 t-text" /></span>}><ProposalEvidence evaluation={evaluation()} workspaceId={props.workspaceId} pending={false} titled /></Disclosure>}>
+            <ProposalEvidence evaluation={evaluation()} workspaceId={props.workspaceId} pending />
+          </Show>
+        )}
+      </Show>
+      <Show when={approval().fixed}>
+        {(fixed) => <p class={`inline-flex items-start gap-2 t-text ${fixed().outcome === "verified" ? "text-ok" : "text-bad"}`} data-testid="fix-outcome"><Icon name={fixed().outcome === "verified" ? "lucide-badge-check" : "lucide-circle-x"} class="mt-0.5 size-4 shrink-0" /><span>{t(`proposal.fixed.${fixed().outcome}`, { when: dateTime(fixed().at) })}</span></p>}
+      </Show>
       <Show when={approval().state === "pending"} fallback={
         <p class="t-text text-ink-2">
           {approval().standing ? t("approval.standing") : t(`approval.was.${approval().state}`, { name: approval().decidedBy?.name ?? "", when: approval().decidedAt ? dateTime(approval().decidedAt ?? 0) : "" })}
@@ -58,10 +83,13 @@ export function ApprovalView(props: { approval: Approval; workspaceId: string; c
           <Show when={rejecting()}>
             <Textarea size="md" label={t("approval.reject.reason")} description={t("approval.reject.help")} value={reason()} onInput={(event) => setReason(event.currentTarget.value)} rows={2} autofocus />
           </Show>
+          <Show when={!rejecting() && worse()}>
+            <Textarea size="md" label={t("approval.worse.reason")} description={t("approval.worse.help")} value={despite()} onInput={(event) => setDespite(event.currentTarget.value)} rows={2} required />
+          </Show>
           <Failure error={decide.error()} />
           <div class="flex flex-wrap items-center gap-2">
             <Show when={rejecting()} fallback={<>
-              <Button variant="solid" theme="blue" size="md" loading={decide.busy()} disabled={offline()} onClick={() => void decide.run("approve")}>{fix() ? t(packs() ? "approval.approve.packs" : "approval.approve.fix") : approval().subject.patchDigest ? t("approval.approve.pr") : t("approval.approve")}</Button>
+              <Button variant="solid" theme="blue" size="md" loading={decide.busy()} disabled={offline() || verdict() === "running" || (worse() && despite().trim() === "")} onClick={() => void decide.run("approve")}>{approveWords()}</Button>
               <Button variant="outline" size="md" disabled={offline() || decide.busy()} onClick={() => setRejecting(true)}>{t("approval.reject")}</Button>
             </>}>
               <Button variant="solid" theme="red" size="md" loading={decide.busy()} disabled={offline()} onClick={() => void decide.run("reject")}>{t("approval.reject.confirm")}</Button>

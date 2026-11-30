@@ -196,6 +196,23 @@ function Result(props: { record: Task }): JSX.Element {
   );
 }
 
+/** For a goal that succeeded and that Brain writes down as a skill: where that stands, and the way to it. */
+function Learned(props: { record: Task }): JSX.Element {
+  const place = usePlace();
+  /** Nothing is said of a learning goal that ended without coming to anything. */
+  const learned = () => { const found = props.record.learned; return found && found.state !== "failed" && found.state !== "stopped" ? found : undefined; };
+  return (
+    <Show when={learned()}>
+      {(found) => (
+        <p class="flex items-start gap-3 rounded-card border border-rule bg-sheet px-4 py-3 t-text text-ink" data-testid="goal-learned">
+          <Icon name="lucide-graduation-cap" class="mt-0.5 size-4 shrink-0 text-accent-text" />
+          <A class="link" href={place.to(`/tasks/${found().taskId}`)}>{t(found().state === "needs_you" ? "learn.proposes" : found().state === "done" ? "learn.done" : "learn.looking")}</A>
+        </p>
+      )}
+    </Show>
+  );
+}
+
 /** The goal in the words it was given, what the planner made of it, and what must be true when it is done. */
 function Understood(props: { record: Task }): JSX.Element {
   const place = usePlace();
@@ -204,11 +221,12 @@ function Understood(props: { record: Task }): JSX.Element {
   const waiting = (): boolean => { const need = record().needs; return need?.kind === "confirm-plan" && !need.replan && place.can("member"); };
   /** What done means is said of a goal whose work is that of its sub-tasks. */
   const editable = (): boolean => !hasEnded(record()) && record().agent === null && place.can("member");
-  const outcomeShown = (): boolean => !waiting() && (record().outcome !== null || (editable() && record().heals === undefined));
+  const outcomeShown = (): boolean => !waiting() && (record().outcome !== null || (editable() && record().heals === undefined && record().learns === undefined));
   return (
     <Part title={t("goal.understood")} testid="goal-understood">
       <div class="flex flex-col gap-4 rounded-card border border-rule bg-sheet p-4 sm:p-5">
         <Show when={record().heals}>{(failed) => <p class="t-text text-ink-2">{t("heal.for")} <A href={`${place.to(`/tasks/${failed().rootId}`)}?link=${failed().id}`} class="link"><bdi>{failed().title}</bdi></A></p>}</Show>
+        <Show when={record().learns}>{(source) => <p class="t-text text-ink-2">{t("learn.from")} <A href={place.to(`/tasks/${source().id}`)} class="link"><bdi>{source().title}</bdi></A></p>}</Show>
         <GoalText text={record().goal} breaks />
         <Show when={record().settings.when}><p class="t-meta text-ink-3">{t("task.when", { when: record().settings.when ?? "" })}</p></Show>
         <Show when={!waiting() && record().plan?.summary}>
@@ -379,7 +397,7 @@ export function GoalReading(props: { record: Task; onSelect: (id: string) => voi
     // The goal of an evaluation has no work of its own to read: its report is what there is.
     <Show when={props.record.evaluation !== "run"} fallback={
       <div class="flex min-w-0 flex-col gap-8">
-        <Show when={props.record.report}>{(report) => <EvaluationCard report={report()} />}</Show>
+        <Show when={props.record.report}>{(report) => <EvaluationCard report={report()} workspaceId={props.record.workspaceId} />}</Show>
         <Details record={props.record} onPlan={props.onPlan} />
       </div>
     }>
@@ -388,6 +406,7 @@ export function GoalReading(props: { record: Task; onSelect: (id: string) => voi
       <Show when={props.record.proof}>{(proof) => <ProofCard task={props.record} proof={proof()} />}</Show>
       <Needs record={props.record} onSelect={props.onSelect} />
       <Result record={props.record} />
+      <Learned record={props.record} />
       <Understood record={props.record} />
       <Progress record={props.record} onSelect={props.onSelect} onEvidence={props.onEvidence} />
       <Activity notes={props.record.notes} />

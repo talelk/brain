@@ -1,15 +1,15 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "base",
-  "description": "The task, memory, pull request, message and fix tools, web and office-file tools, and agents that plan, check, do general work, heal failures, question a plan and translate. Every workspace uses it.",
+  "description": "The task, memory, pull request, message and fix tools, web and office-file tools, and agents that plan, check, do general work, heal failures, keep what worked as a skill, question a plan and translate. Every workspace uses it.",
   "extensions": {
     "io.github.talelk.brain": {
       "translations": {
         "fr": {
-          "description": "Les outils de tâche, de mémoire, de pull request, de message et de correction, des outils web et de fichiers bureautiques, et des agents qui planifient, vérifient, font le travail courant, réparent les échecs, questionnent un plan et traduisent. Chaque espace de travail l'utilise."
+          "description": "Les outils de tâche, de mémoire, de pull request, de message et de correction, des outils web et de fichiers bureautiques, et des agents qui planifient, vérifient, font le travail courant, réparent les échecs, gardent ce qui a marché sous forme de compétence, questionnent un plan et traduisent. Chaque espace de travail l'utilise."
         },
         "ar": {
-          "description": "أدوات المهام والذاكرة وطلبات السحب (pull request) والرسائل والتصحيح، وأدوات الويب وملفات المكتب، ووكلاء يخطّطون ويدقّقون وينجزون العمل العام ويعالجون الإخفاقات ويستجوبون الخطط ويترجمون. تستخدمها كل مساحة عمل."
+          "description": "أدوات المهام والذاكرة وطلبات السحب (pull request) والرسائل والتصحيح، وأدوات الويب وملفات المكتب، ووكلاء يخطّطون ويدقّقون وينجزون العمل العام ويعالجون الإخفاقات ويحفظون ما نجح في صورة مهارة ويستجوبون الخطط ويترجمون. تستخدمها كل مساحة عمل."
         }
       }
     }

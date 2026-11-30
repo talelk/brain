@@ -94,7 +94,7 @@ function itemsOf(gov: Gov, waiting: readonly Waiting[], workspaces: ReadonlyMap<
   const { db } = gov;
   const list = (pick: (one: Waiting) => string | null): string => JSON.stringify(waiting.flatMap((one) => pick(one) ?? []));
   const tasks = new Map(summaries(db, "t.id IN (SELECT value FROM json_each(?))", list((one) => one.taskId)).map((task) => [task.id, task]));
-  const approvals = new Map(approvalsWhere(db, "a.id IN (SELECT value FROM json_each(?))", list((one) => one.approvalId)).map((approval) => [approval.id, approval]));
+  const approvals = new Map(approvalsWhere(gov, "a.id IN (SELECT value FROM json_each(?))", list((one) => one.approvalId)).map((approval) => [approval.id, approval]));
   const proposals = new Map(proposalsWhere(db, "id IN (SELECT value FROM json_each(?))", list((one) => one.proposalId)).map((proposal) => [proposal.id, proposal]));
   return waiting.map((one): InboxItem => {
     const { id, slug, name, role } = workspaces.get(one.workspaceId) as Seen;

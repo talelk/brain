@@ -365,7 +365,8 @@ export type BrainToolResponse =
   /** It was started and Brain cannot tell whether it happened. */
   | { readonly state: "unknown"; readonly error: string }
   | ({ readonly state: "answered" } & AnsweredCall)
-  | { readonly state: "pending"; readonly approvalId: string }
+  /** `evaluating`: no answer can come soon, as the proposal is still being tried on past work: the attempt stops waiting at once. */
+  | { readonly state: "pending"; readonly approvalId: string; readonly evaluating?: true }
   | { readonly state: "rejected"; readonly reason: string };
 
 /** Leases one named secret: for a tool that declares it, or as the credential of a project. */

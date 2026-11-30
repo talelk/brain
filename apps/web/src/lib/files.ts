@@ -24,6 +24,7 @@ export interface Brain {
   packs: readonly string[];
   limits: SnapshotManifest["limits"];
   healing: SnapshotManifest["healing"];
+  learning: SnapshotManifest["learning"];
   cleanup: SnapshotManifest["cleanup"];
   retention: SnapshotManifest["retention"];
   models: readonly Model[];
@@ -38,10 +39,12 @@ export interface Brain {
 
 export function brainOf(snapshot: SnapshotManifest): Brain {
   const { name, description, packs, limits, healing, cleanup, models, projects, github, git, teams, webhook, approvals } = snapshot;
+  // A snapshot made before `[learning]` existed has none.
+  const learning = (snapshot as Partial<SnapshotManifest>).learning ?? { mode: "auto" as const, per_day: LIMIT_DEFAULTS.learning_per_day };
   // A snapshot made before `[retention]` existed has none.
   const retention = (snapshot as Partial<SnapshotManifest>).retention ?? { ...RETENTION_DEFAULTS };
   const pins = snapshot.pins ?? {};
-  return { name, description, timezone: snapshot.timezone, visibility: snapshot.visibility, ...(snapshot.platform ? { platform: snapshot.platform } : {}), ...(snapshot.runner_domain ? { runner_domain: snapshot.runner_domain } : {}), packs: packs.map((pack) => (pins[pack] ? `${pack}@${pins[pack]}` : pack)), limits, healing, cleanup, retention, models, projects, github, git, teams, ...(webhook ? { webhook } : {}), approvals };
+  return { name, description, timezone: snapshot.timezone, visibility: snapshot.visibility, ...(snapshot.platform ? { platform: snapshot.platform } : {}), ...(snapshot.runner_domain ? { runner_domain: snapshot.runner_domain } : {}), packs: packs.map((pack) => (pins[pack] ? `${pack}@${pins[pack]}` : pack)), limits, healing, learning, cleanup, retention, models, projects, github, git, teams, ...(webhook ? { webhook } : {}), approvals };
 }
 
 const differs = <T>(value: T, standard: T): T | undefined => (value === standard ? undefined : value);
@@ -63,6 +66,7 @@ export function brainToml(brain: Brain): string {
       stagnation_tokens: differs(brain.limits.stagnation_tokens, LIMIT_DEFAULTS.stagnation_tokens), goal_storage_mb: differs(brain.limits.goal_storage_mb, LIMIT_DEFAULTS.goal_storage_mb), archive_after_days: differs(brain.limits.archive_after_days, LIMIT_DEFAULTS.archive_after_days),
     },
     healing: { mode: differs(brain.healing.mode, "auto"), per_day: differs(brain.healing.per_day, LIMIT_DEFAULTS.healing_per_day) },
+    learning: { mode: differs(brain.learning.mode, "auto"), per_day: differs(brain.learning.per_day, LIMIT_DEFAULTS.learning_per_day) },
     cleanup: { superseded_after_hours: differs(brain.cleanup.superseded_after_hours, 24) },
     retention: { bytes_days: differs(brain.retention.bytes_days, RETENTION_DEFAULTS.bytes_days), proof_days: differs(brain.retention.proof_days, RETENTION_DEFAULTS.proof_days) },
     model: brain.models.map((model) => ({ ...model })),

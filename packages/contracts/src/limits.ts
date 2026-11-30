@@ -5,6 +5,7 @@ export const LIMIT_DEFAULTS = {
   daily_spend_usd: 0,
   running_tasks: 0,
   healing_per_day: 5,
+  learning_per_day: 1,
   turns: 100,
   tokens: 2_000_000,
   spend_usd: 0,

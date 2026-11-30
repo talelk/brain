@@ -479,6 +479,12 @@ export function SettingsForm(props: { snapshot: SnapshotManifest; readOnly: bool
           <NumberField label={t("settings.healing.perDay")} description={t("field.zeroNoCap")} min={0} step={1} value={brain.healing.per_day} onChange={(value) => set("healing", "per_day", value ?? 0)} disabled={props.readOnly} />
         </div>
       </Group>
+      <Group title={t("settings.learning")} text={t("settings.learning.text")}>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <Choice label={t("settings.learning.mode")} value={brain.learning.mode} onChange={(value) => set("learning", "mode", value)} disabled={props.readOnly} options={[{ value: "auto", label: t("settings.learning.auto"), help: t("settings.learning.auto.help") }, { value: "off", label: t("settings.learning.off"), help: t("settings.learning.off.help") }]} />
+          <NumberField label={t("settings.learning.perDay")} description={t("field.zeroNoCap")} min={0} step={1} value={brain.learning.per_day} onChange={(value) => set("learning", "per_day", value ?? 0)} disabled={props.readOnly} />
+        </div>
+      </Group>
       <Group title={t("settings.cleanup")} text={t("settings.cleanup.text")}>
         <NumberField label={t("settings.cleanup.hours")} description={t("settings.cleanup.never")} min={0} step={1} value={brain.cleanup.superseded_after_hours} onChange={(value) => set("cleanup", "superseded_after_hours", value ?? 0)} disabled={props.readOnly} />
       </Group>

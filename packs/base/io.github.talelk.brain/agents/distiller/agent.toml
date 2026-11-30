@@ -1,0 +1,12 @@
+description = "Writes down how a goal that succeeded at the first try was done, as a skill an admin approves. Started by Brain, never given other work."
+native = "none"
+tools = ["workspace.fix", "memory.search"]
+
+[limits]
+spend_usd = 0.50
+
+[translations.fr]
+description = "Note comment un objectif réussi du premier coup a été mené à bien, sous forme de compétence qu'un admin approuve. Lancé par Brain, jamais chargé d'autre travail."
+
+[translations.ar]
+description = "يدوّن كيف أُنجز هدف نجح من المحاولة الأولى، في صورة مهارة يوافق عليها مشرف. يشغّله Brain ولا يُكلَّف بعمل آخر."

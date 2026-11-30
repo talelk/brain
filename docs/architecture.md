@@ -37,7 +37,7 @@ apps/governor/src/
   workspace/   folders, TOML loading, validation, skills, packs and pack import, platform workspaces,
                git commits and push, snapshots
   tasks/       tasks, Plays to tasks, orchestrator, checks, notes, queue order, triggers, checkpoints,
-               healing, superseded goals, Home's overview, Insights
+               healing, learning, superseded goals, Home's overview, Insights
   attempts/    claim, offer, lease, completion, runner registry, placement, model gateway
   trust/       approvals, standing approvals, usage ledger, audit service, artifacts (CAS), secrets, retention, proofs
   tools/       Brain-run tools (task.*, memory.*, git.open-pr, message.send, workspace.fix, platform.*)
@@ -144,7 +144,7 @@ the fixture engine instead, with no Docker and no model. `scripts/brain.ts` list
   list in an earlier step's JSON result (`steps.<id>.result.<field>`), and inside that
   step `{{item}}` (or `{{item.<field>}}`) is the current item.
 - The result is a **snapshot**: one JSON manifest (name, description, time zone, visibility, platform, packs, pins and closure,
-  limits, healing, cleanup, models with their prices, projects, GitHub, git remote, Teams, webhook, approvals settings,
+  limits, healing, learning, cleanup, models with their prices, projects, GitHub, git remote, Teams, webhook, approvals settings,
   agents with prompt text digest, tools with file digests, Plays, skills, memory entry list (each with its Open Knowledge
   Format facts: `type`, `trust`, `description`, `status`, `staleAfter`), documents) whose bytes go to the CAS. Its sha256 is the snapshot digest. Same folder
   content gives the same digest.
@@ -498,8 +498,10 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   failure of its own, or a stop), leaving out failures tried again for the infrastructure. An attempt the Governor ends
   (`closeAttempt`) reports nothing: its turns are those of its latest save point.
 - **Goal limits** (`tasks/budget.ts`). The goal a task counts for (`budgetRootOf`) is its own, or the one whose task a
-  `heal:`, `learn:` or `eval:` goal was started for; its scope is that goal and, recursively, every goal started so for one
-  of its tasks, found by the partial index `tasks_created_by` (`ON tasks(created_by) WHERE parent_id IS NULL`). Limits are
+  `heal:`, `learn:` or `eval:` goal was started for (the trial of a proposal, whose id is the approval's, for the goal of
+  the task that proposed); its scope is that goal and, recursively, every goal started so for one of its tasks, found by
+  the partial index `tasks_created_by` (`ON tasks(created_by) WHERE parent_id IS NULL`), and the trials of its tasks'
+  proposals, found along `approvals_task`. Limits are
   those of the active `brain.toml` and of the root's Play `[budget]`, the stricter non-zero value, plus the
   `task.budget_raised` events of the root. `usageOfGoal` sums the usage rows and run times of the scope (`used`), and the
   same with each offered or running attempt counted for its whole allowance (`held`); it is read once per goal and queue
@@ -559,6 +561,26 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   `/metrics` goal counts, Home's goals and events, `tasks.list` (replay goals, not the run), Teams and webhooks (`evaluation`
   on their state events). `task.get.report` is the run's report for every task of a run; every command that answers or changes
   a task refuses a replay (CONFLICT) but `task.stop`, which stops a run with its replays.
+- **Trials of proposals** (`evaluation/proposal.ts`; docs/model.md, "A proposal is tried before it is approved"). `planFix`
+  works out what is tried while it checks the proposal, before the approval's transaction: for a change of the workspace's
+  files a candidate snapshot (`candidateSnapshot`) holding also a case drawn from the failed or learned-from task
+  (`evaluationDraft`, left out when the record makes no valid case of it), the saved cases the change reaches (the agents,
+  Plays, tools and skills whose definition differs between the two manifests), each with its baseline from the latest
+  `eval.finished` on the base snapshot (`baselineOf`), and the changed script tools with a `test.sh`; for the platform's
+  pack sources, `packSnapshot` of the touched packs as the folder has them and as the proposal makes them. In the
+  transaction that creates the pending approval, `startProposal` makes the run: a root whose **id is the approval's**,
+  `created_by = eval:<approval>`, `inputs.evaluation = {cases, proposal: {base?, tried, invalid?, unreadable?}}`, its
+  tool tests queued. `settleReplays` starts its replays only once those pass (`startCases`: `eval:<approval>:<case>` on
+  the candidate, `eval:<approval>:<case>:base` on the base for a case with no recorded baseline). `comparisonOf` reads the
+  verdict from rows each time; nothing of it is part of the approval's subject. `Approval.evaluation` carries it for every
+  `workspace.fix` approval and `Approval.fixed` the recorded outcome. The tool call answers `pending` with `evaluating`,
+  and the runner then does not wait: an engine that yields ends at once (`yield: approval`), another is told the call is
+  held. `approval.decide` refuses `approve` (CONFLICT) while the run has not ended and, on `regressed`, without a reason
+  (INVALID_INPUT); its event carries `evaluation` and `despiteRegression`. A rejection and an expiry stop the run. The
+  run's `eval.finished` carries `proposal`, the verdict and the base replays' results, and `lastCases` leaves it out.
+- **Fix outcomes** (`tasks/store.ts`). `applyFix` appends `fix.applied {approvalId, heal, commit}` on the healed task; the
+  first time that task then ends `done` or `failed`, `setState` appends `fix.verified` or `fix.failed` on
+  `approval:<id>`, unless every failure since was the infrastructure's or a person waived a check.
 - **Storage** (`tasks/storage.ts`). Before an upload is stored, the goal's bytes (the sizes of the distinct digests linked
   to its tasks) plus a new one are compared with `goal_storage_mb` plus the `task.budget_raised {storageMb}` of the goal.
   An upload past it answers `STORAGE_LIMIT` and, when it is larger than any file refused and not yet answered, appends
@@ -665,13 +687,25 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
 - A task that fails (a work or plan attempt ended and no retry is left) is healed (`tasks/heal.ts`), in the transaction
   that failed it, when the active snapshot has a `workspace-healer` agent and `[healing] mode` is `auto`. The heal task is
   a goal with that agent whose `created_by` is `heal:<failed task id>`: that is its only link to the failed task, which is
-  what makes "once per task" (no goal with that `created_by` yet), "never a heal task" (the root of the failed task is not
-  one) and the daily cap (heal tasks created since 00:00 UTC against `per_day`) plain queries. A failure that every failed
+  what makes "once per task, and again only after its latest heal's fix did not help, three at most" (`mayHeal`), "never a
+  heal or learning task" (the root of the failed task is neither) and the daily cap (heal tasks created since 00:00 UTC
+  against `per_day`) plain queries. A later heal's goal text starts with the fixes that did not help (message, reason,
+  diff). Its title is `Heal: <task>`, a step nobody titled read as words with its goal's title. A failure that every failed
   attempt of the task marks `infrastructure` is not healed and says so in a note of the failed task's goal. The goal text
   holds the evidence, each part cut to a size, and the files of the agents, tools, Play and `brain.toml` involved, read from
-  the workspace folder or the pack. `task.get` carries `heal` (the heal task's id and state) on the failed task, and a
+  the workspace folder or the pack. `task.get` carries `heal` (the latest heal task's id and state) on the failed task, and a
   task summary carries `heals` (id, title and goal of the failed task) on a heal task, which is how the screens link the two.
   A heal task that waits for a person is stopped when the task it heals is `done` (`tasks/heal.ts`, in `settle`).
+- **Learning** (`tasks/learn.ts`; docs/model.md, "When a goal succeeds"). `setState` of a root to `done` leaves
+  `learnFrom` for the end of the transaction (`beforeCommit`, in a savepoint of its own: a failure is logged and never
+  keeps the goal from ending). Code decides: no `heal:`, `learn:` or `eval:` origin; the snapshot's `distiller` and
+  `[learning] mode`; no task past round 1, failed check, own failure, rejected approval or `task.failed`, `task.stopped`,
+  `task.edited`, `task.instructed`, `task.replanned`, `task.handed_over` or `task.waived` event in the tree, and a passed
+  check; 15 `tool_calls` and `native.call` events of its work; the busiest agent that reads files. The key is
+  `domainDigest` of that agent and the goal's words (`wordsOf`), kept with the agent in the learning goal's
+  `inputs.learn`; "once per job" and `per_day` are range reads of `learn:` goals on `tasks_created_by`. The goal is
+  `created_by = learn:<goal id>`, queued at once. `task.get.learned` links the source goal to it, a summary's `learns`
+  back.
 - Closing a waiting goal that a newer identical one superseded (`tasks/superseded.ts`, docs/model.md) runs at the end of
   `settle`, so after every change and on its timer, which also visits workspaces whose only open tasks wait for a person.
   Candidates are `needs_you` tasks of kind `check`, `answer`, `approval`, `confirm-plan` or `failed-subtask` whose
@@ -947,28 +981,31 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   on a changed subject is refused. The requester of a task may approve; the deciding
   person must be a `member` or `admin` of the workspace.
 - `workspace.fix` takes `task`, `files` (`path`, `content`), `message` and `why`. Before it asks for approval the Governor
-  checks the paths (`brain.toml`, `agents/`, `tools/`, `plays/`, `memory/`, `docs/`), that the folder would still be valid
-  and that nothing of `FIX_LOCKED` (`contracts/src/files.ts`: `approvals`, `github`, `git`, `teams`, `webhook`,
-  `platform`, `models`, `projects`, `visibility`, `runner_domain`, and under `limits` the goal limits, `max_subtasks` and
-  `max_depth`) changed, nor the `[budget]`, `[outcome]` or steps' `verify` of any Play, nor the definition or a file of a tool such a `verify`
+  checks the paths (a heal: `brain.toml`, `agents/`, `tools/`, `plays/`, `memory/`, `docs/`; a learning task:
+  `skills/<name>/` and the producer's `agent.toml`, of which only `skills` may change, adding the skills written), that the
+  folder would still be valid, that neither a heal nor a learning task adds an evaluation case, and that nothing of `FIX_LOCKED` (`contracts/src/files.ts`: `approvals`, `github`, `git`, `teams`, `webhook`,
+  `platform`, `models`, `projects`, `visibility`, `runner_domain`, `learning`, `retention`, and under `limits` the goal
+  limits, `max_subtasks`, `max_depth`, `stagnation_tokens`, `goal_storage_mb` and `archive_after_days`) changed, nor the `[budget]`, `[outcome]` or steps' `verify` of any Play, nor the definition or a file of a tool such a `verify`
   asks; the tool's description names each. It stores the change as a unified diff whose
   digest is the approval's `patchDigest`; the subject's `baseCommit` is the workspace's commit. A standing approval never
   covers it, only an admin decides it, and it is refused when the workspace's commit is no longer `baseCommit`. When it is
   approved the Governor commits (as `file.write` does, the message ending with the failed task's id), activates the
   snapshot, moves the failed task and its sub-tasks to it and queues the task again (`reviveTask`), in one transaction with
-  the call's outcome. A heal task makes one fix.
+  the call's outcome. A heal task makes one fix, a learning task one proposal; a learned skill is committed ending
+  `Learned from task <id>` and revives nothing. Each proposal is tried before it is decided (section 5, Trials of
+  proposals).
 - **Brain-run tools** (`runs = "brain"`), executed by the Governor as the attempt:
   `task.create` (add a sub-task), `task.note` (write the shared board), `task.ask`
   (question to a person: it returns `{"status": "waiting"}`, the attempt ends (at once on an engine that yields, with a
   save point), the task is `needs_you`, and the answer is in the next attempt), `task.wait` (section 5, Waits; effect
   `read`), `memory.search`,
   `memory.propose`, `git.open-pr` (effect `write`), `message.send` (Teams; effect
-  `write`), `workspace.fix` (effect `write`, for the agent of a heal task and the task it heals, or for a task of the admin
-  workspace, below), and the six `platform.*` tools. `task.create`, `task.ask` and `task.wait` are only for the attempt that does a
+  `write`), `workspace.fix` (effect `write`, for the agent of a heal task and the task it heals, of a learning task, or for
+  a task of the admin workspace, below), and the six `platform.*` tools. `task.create`, `task.ask` and `task.wait` are only for the attempt that does a
   task's work, not for one of several candidates. A
   Brain-run call with an effect answers `pending` until its approval is decided;
   the runner then sends the same call again.
-- **`workspace.fix` in the platform workspace**: a task of the admin workspace that is not a heal task may call it with no failed task. It
+- **`workspace.fix` in the platform workspace**: a task of the admin workspace that is not a heal or learning task may call it with no failed task. It
   changes only files under `packs/` (any other path is refused), at most 10 proposals a task, each its own approval, decided by an admin of the
   platform workspace; the commit message ends with `Proposed by platform task <id>`. Nothing else differs from a heal's fix, and there is no input
   that names another workspace: no tool writes to a workspace but its own.
@@ -982,7 +1019,7 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   No secret is ever read otherwise, and every text is cut to a size. Inputs and outputs are in
   `packs/README.md`. `platform.repeats` reads `tasks`, `attempts` and `tool_calls` of every workspace on `gov.clock`:
   a task counts when it is `done`, was created within the last `days` (30), has a `work` attempt, is not a heal task or a task of
-  `workspace-healer`, `capitalizer` or `syncer`. Its job is the agent's name plus the ordered names of its calls that `succeeded`, leaving out
+  `workspace-healer`, `distiller`, `capitalizer` or `syncer`. Its job is the agent's name plus the ordered names of its calls that `succeeded`, leaving out
   the board and bookkeeping tools (`task.note`, `task.ask`, `task.create`, `memory.search`, `memory.propose`; a job with no call left is a
   native-tools job and counts too). A goal is normalized to its set of words: lower case, URLs and any word with a digit removed, only
   letters, at least 3 of them, without a short list of English and French stop words. Within one job, tasks are taken oldest first and
@@ -1303,6 +1340,15 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   Test (`task.create` with `evaluate`, for a pack with a tool test or a case) with the latest result and whether it is
   current, "Release <pack> first" while a required pack has no release, and, where the gate would refuse, a dialog that
   takes the reason (`override`).
+- **Trials in the app** (`components/ProposalEvidence.tsx`). `ApprovalView` shows a `workspace.fix` approval's
+  `evaluation` above its buttons, in the Inbox, on the goal's page and in a step's sheet alike: the verdict as an icon and
+  a word, what it means, each case without the change and with it (a table, blocks on a phone), the tool tests, the cost,
+  and the way to the trial's goal, whose page is the same comparison. Approve is disabled while it runs; where it did
+  worse a reason field opens and "Approve despite this" waits for words. A decided approval keeps what the trial found
+  under a disclosure, and an applied fix says how the task ran again (`fixed`). Inbox rows say the verdict. A goal that
+  succeeded links to what Brain writes down of it (`task.get.learned`); Settings, General and the limits list set
+  `[learning]` beside `[healing]`. Names Brain gives healing and learning goals are said in the page's language
+  (`goalName`, flagged by `heals`, `learns` or `made`).
 - **Evaluations in the app** (`components/Evaluation.tsx`, `KeepCase.tsx`, `lib/casedraft.ts`). Memory lists cases under
   their own heading (`memory.list` entries with `evaluation`, which carry the case's facts and last result) and reads one
   as what it expects, its file under Details. `KeepCase` (an admin, an ended goal) reads `work/<task>/evaluation.md`,
@@ -1488,7 +1534,7 @@ platform administrator, and Health's Add a runner takes the domains of the token
   and the real runner on the fixture engine, in the test process (`stack.ts`). It acts as a first-time user: setup link to
   a checked result with its cost; a typed goal, its plan changed and confirmed; an approval approved and one rejected with
   a reason; an agent's prompt edited (pack file to workspace file) and a broken file refused on its line; a workspace made
-  from a pack with its first goal; Files (browse, edit and save a document, a broken `brain.toml` refused, upload with an overwrite confirmation and a size refusal, download, delete; a pack's file listed and a copy edited; selection by box, range and key, copy, move, bulk download and delete, and a dropped file; axe light and dark at 390; Arabic); Work's Scheduled tab (the list in words, the form with its live check and preview, pause and remove); users (invite, accept, sign in, deactivate); sharing (adding a person by email, the private and public switch, the invited person's grouped switcher and a public workspace read only); Home and the Inbox across several workspaces (the five destinations, goals as cards, a call decided in the Inbox, a jump into a task, global goals and search, Insights' workspace table); every decision taken in the Inbox by keyboard and pointer, on a phone as a list and a page, and a viewer told what waits for others; a goal steered, paused, resumed and stopped while it runs; Home's goal box, project chips, suggested Plays and a card with what is checked, and a viewer's Home without a member's controls; Settings on all workspaces, no jargon before details, and no Compare for a member; the Live view (the runner lane and its slots, the numbers of the flow, a need that pulses, the Village toggle, axe in light, dark and reduced motion); axe on Home, Knowledge and Task (light and dark) and an Arabic right-to-left check; a goal's plan, a step's sheet and Team; a failed goal healed; the Timeline and Insights; the Queue tab; saved files shown by type; a pack released and a workspace updated; a superseded goal; every screen in every language, theme and width, 1180×760 included (no sideways or document scroll, no axe violation (contrast in dark), French and Arabic with no English of the interface, Arabic tabs on the right, a goal's reading column between 515 and 760 px with its rail beside it only on the wide screen, a step's sheet, the badge of ten or more decisions and a team of four columns). It is not
+  from a pack with its first goal; Files (browse, edit and save a document, a broken `brain.toml` refused, upload with an overwrite confirmation and a size refusal, download, delete; a pack's file listed and a copy edited; selection by box, range and key, copy, move, bulk download and delete, and a dropped file; axe light and dark at 390; Arabic); Work's Scheduled tab (the list in words, the form with its live check and preview, pause and remove); users (invite, accept, sign in, deactivate); sharing (adding a person by email, the private and public switch, the invited person's grouped switcher and a public workspace read only); Home and the Inbox across several workspaces (the five destinations, goals as cards, a call decided in the Inbox, a jump into a task, global goals and search, Insights' workspace table); every decision taken in the Inbox by keyboard and pointer, on a phone as a list and a page, and a viewer told what waits for others; a goal steered, paused, resumed and stopped while it runs; Home's goal box, project chips, suggested Plays and a card with what is checked, and a viewer's Home without a member's controls; Settings on all workspaces, no jargon before details, and no Compare for a member; the Live view (the runner lane and its slots, the numbers of the flow, a need that pulses, the Village toggle, axe in light, dark and reduced motion); axe on Home, Knowledge and Task (light and dark) and an Arabic right-to-left check; a goal's plan, a step's sheet and Team; a failed goal healed, its fix tried on past work before it is approved; a skill learned from a goal proposed and approved; the Timeline and Insights; the Queue tab; saved files shown by type; a pack released and a workspace updated; a superseded goal; every screen in every language, theme and width, 1180×760 included (no sideways or document scroll, no axe violation (contrast in dark), French and Arabic with no English of the interface, Arabic tabs on the right, a goal's reading column between 515 and 760 px with its rail beside it only on the wide screen, a step's sheet, the badge of ten or more decisions and a team of four columns). It is not
   part of `pnpm verify`.
 
 - `tests/unit/mcp.test.ts`: the MCP server against a stub Brain (the tool list and read-only mode with no human gate offered, the request each tool sends, sign-in again when the session ends, a refusal reported with its problems).

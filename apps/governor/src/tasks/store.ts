@@ -9,6 +9,7 @@ import { append } from "../events";
 import { dropLinks } from "../trust/artifacts";
 import { manifestOf } from "../workspace/store";
 import { writeProof } from "../trust/proof";
+import { learnFrom } from "./learn";
 import type { Allowance } from "./budget";
 import type { Progress } from "./progress";
 import { type AgentCaps, renderGoal, type PlannedTask, type Scope, type StepSettings } from "./decide";
@@ -147,8 +148,9 @@ export function replayOf(task: Pick<TaskRow, "created_by">): { readonly run: str
 }
 /** Whether a task is the goal that holds the report of a run. */
 export const isRunGoal = (task: Pick<TaskRow, "id" | "created_by">): boolean => task.created_by === `${EVALUATION}${task.id}`;
-/** What a list says of a task of an evaluation, beside the title of its goal. */
-export const ofEvaluation = (task: Pick<TaskRow, "created_by">): { readonly evaluation?: true } => (isReplay(task) ? { evaluation: true } : {});
+/** What a list says beside the title of a goal Brain named itself: one of an evaluation, or one that looks into or learns from another. */
+export const namedByBrain = (task: Pick<TaskRow, "created_by">): { readonly evaluation?: true; readonly made?: true } =>
+  (isReplay(task) ? { evaluation: true } : /^(?:heal|learn):/u.test(task.created_by) ? { made: true } : {});
 /** Whether a task is of real work, as a condition on its `created_by` column. */
 export const REAL_WORK = (column: string): string => `${column} NOT GLOB '${EVALUATION}*'`;
 
@@ -247,6 +249,9 @@ export function setState(gov: Gov, task: TaskRow, state: TaskState, change: { re
     dropSessions(gov, task.id);
     cancelWaits(gov.db, task.id);
   }
+  if ((state === "done" || state === "failed") && state !== task.state) noteFixOutcome(gov, task, state);
+  // A goal that succeeds may be worth writing down (tasks/learn.ts): looked at once the transaction that ends it has said all there is to say.
+  if (state === "done" && state !== task.state && task.parent_id === null) beforeCommit(gov.db, `learn:${task.id}`, () => learnFrom(gov, task.id));
   // A goal that ends leaves its proof, written once the transaction that ends it has said all there is to say.
   // The goal of an evaluation does no work: its report, which the audit log holds, is what it leaves.
   if (TERMINAL.includes(state) && task.parent_id === null && !isRunGoal(task)) beforeCommit(gov.db, `proof:${task.id}`, () => writeProof(gov, task.id));
@@ -258,6 +263,39 @@ export function setState(gov: Gov, task: TaskRow, state: TaskState, change: { re
     });
   }
   return taskOf(gov.db, task.id);
+}
+
+/** The event on a healed task that says an approved fix was applied to it: `{approvalId, heal, commit}`. */
+export const FIX_APPLIED = "fix.applied";
+export interface AppliedFix { readonly approvalId: string; readonly heal: string; readonly commit: string; readonly at: number; /** How the task ended when it ran again, once that is known. */ readonly outcome?: "verified" | "failed" }
+
+/** The fixes applied to a task, oldest first, each with how the task ended after it. Read along `events_subject`. */
+export function fixesOf(db: Db, taskId: string): AppliedFix[] {
+  const rows = db.prepare(`SELECT payload_json AS payload, created_at_ms AS at FROM events WHERE subject=? AND type='${FIX_APPLIED}' ORDER BY seq`).all(`task:${taskId}`) as Array<{ payload: string; at: number }>;
+  return rows.map((row) => {
+    const applied = JSON.parse(row.payload) as { approvalId: string; heal: string; commit: string };
+    const ended = db.prepare("SELECT type FROM events WHERE subject=? AND type IN ('fix.verified','fix.failed') ORDER BY seq DESC LIMIT 1").get(`approval:${applied.approvalId}`) as { type: string } | undefined;
+    return { ...applied, at: row.at, ...(ended ? { outcome: ended.type === "fix.verified" ? "verified" as const : "failed" as const } : {}) };
+  });
+}
+
+/**
+ * When a task a fix was applied to ends, how it ended is recorded on the fix's approval (`fix.verified|fix.failed`), once. A failure only the
+ * infrastructure caused, and a result a person passed over a failed check, say nothing of the fix.
+ */
+function noteFixOutcome(gov: Gov, task: TaskRow, state: "done" | "failed"): void {
+  const { db } = gov;
+  const fix = fixesOf(db, task.id).at(-1);
+  if (!fix || fix.outcome !== undefined) return;
+  if (state === "done" && db.prepare("SELECT 1 FROM events WHERE subject=? AND type='task.waived' AND created_at_ms>=? LIMIT 1").get(`task:${task.id}`, fix.at)) return;
+  if (state === "failed") {
+    const failures = (db.prepare("SELECT failure_json AS failure FROM attempts WHERE task_id=? AND created_at_ms>=? AND failure_json IS NOT NULL").all(task.id, fix.at) as Array<{ failure: string }>).map((row) => JSON.parse(row.failure) as AttemptFailure);
+    if (failures.length > 0 && failures.every((failure) => failure.infrastructure)) return;
+  }
+  append(db, {
+    type: state === "done" ? "fix.verified" : "fix.failed", workspaceId: task.workspace_id, subject: `approval:${fix.approvalId}`,
+    payload: { taskId: task.id, heal: fix.heal, commit: fix.commit }, actor: { kind: "system", id: "governor" },
+  });
 }
 
 /** A task that ended, was done again or went to another agent waits for nothing outside any more (`tasks/wait.ts`). */

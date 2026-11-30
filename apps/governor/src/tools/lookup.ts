@@ -86,7 +86,7 @@ async function fix(gov: Gov, task: TaskRow, call: CallRow): Promise<() => boolea
     const still = callOf(gov.db, call.id);
     if (!still || !isUnknownCall(still)) return false;
     if (!committed) return resolveUnknown(gov, call.id, { happened: false, by: "brain", findings: "The workspace's folder holds no commit of this change." }, undefined, actor(gov, call));
-    const result = applyFix(gov, attemptOf(gov.db, call.attempt_id), taskOf(gov.db, task.id), committed);
+    const result = applyFix(gov, attemptOf(gov.db, call.attempt_id), taskOf(gov.db, task.id), committed, call.approval_id as string);
     return resolveUnknown(gov, call.id, { happened: true, by: "brain" }, result, actor(gov, call));
   };
 }

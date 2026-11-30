@@ -21,7 +21,7 @@ interface Ended { readonly id: string; readonly workspace: string; readonly agen
 type Chosen = { readonly workspace: string; readonly id: string };
 
 /** A goal as its set of words: lower case, no URL, no word with a digit, only letters, three or more of them, no stop word. */
-function wordsOf(goal: string): ReadonlySet<string> {
+export function wordsOf(goal: string): ReadonlySet<string> {
   const text = goal.toLowerCase().replace(/https?:\/\/\S+/gu, " ");
   return new Set((text.match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => /^\p{L}{3,}$/u.test(word) && !STOP.has(word)));
 }
@@ -74,10 +74,10 @@ function groupRepeats(jobs: readonly Job[], ended: readonly Ended[], min = MIN_R
   });
 }
 
-/** The done jobs of every workspace in the last `days` days, with the tools each called and its goal with its workspace's secrets hidden. Heal tasks and the platform's own agents are not work to repeat. */
+/** The done jobs of every workspace in the last `days` days, with the tools each called and its goal with its workspace's secrets hidden. Healing, learning and the platform's own agents are not work to repeat. */
 export function repeatsOf(gov: Gov, days: number, hidden = hiderOf(gov)): JsonValue {
   const since = gov.clock.nowMs() - days * DAY_MS;
-  const worked = `FROM tasks t JOIN workspaces w ON w.id = t.workspace_id WHERE t.agent IS NOT NULL AND t.agent NOT IN ('workspace-healer','capitalizer','syncer') AND t.created_at_ms >= ? AND ${REAL_WORK("t.created_by")}
+  const worked = `FROM tasks t JOIN workspaces w ON w.id = t.workspace_id WHERE t.agent IS NOT NULL AND t.agent NOT IN ('workspace-healer','distiller','capitalizer','syncer') AND t.created_at_ms >= ? AND ${REAL_WORK("t.created_by")}
     AND (SELECT created_by FROM tasks r WHERE r.id = t.root_id) NOT LIKE 'heal:%' AND EXISTS (SELECT 1 FROM attempts a WHERE a.task_id = t.id AND a.kind = 'work')`;
   const eligible = `${worked} AND t.state='done'`;
   const tasks = gov.db.prepare(`SELECT t.id, t.workspace_id AS workspaceId, w.slug AS workspace, t.agent, t.goal, t.created_at_ms AS at ${eligible} ORDER BY t.created_at_ms, t.rowid`).all(since) as Array<Omit<Job, "tools"> & { workspaceId: string }>;

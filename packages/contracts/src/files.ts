@@ -192,6 +192,11 @@ export const BrainFile = z.strictObject({
   retention: z.strictObject({ bytes_days: z.int().min(0).max(36_500).default(RETENTION_DEFAULTS.bytes_days), proof_days: z.int().min(0).max(36_500).default(RETENTION_DEFAULTS.proof_days) }).prefault({}),
   /** What happens when a task has failed all its attempts: a heal task analyses it. `per_day` is the heal tasks of a UTC day; 0 is no cap. */
   healing: z.strictObject({ mode: z.enum(["auto", "off"]).default("auto"), per_day: z.int().min(0).default(LIMIT_DEFAULTS.healing_per_day) }).prefault({}),
+  /**
+   * What happens when a goal succeeds at the first try after much work: Brain's distiller writes down how, as a skill an admin approves.
+   * `per_day` is the learning goals of a UTC day; 0 is no cap.
+   */
+  learning: z.strictObject({ mode: z.enum(["auto", "off"]).default("auto"), per_day: z.int().min(0).default(LIMIT_DEFAULTS.learning_per_day) }).prefault({}),
   /** A goal waiting for a person is closed when a newer identical one has a result and it has waited this many hours; 0 is never. */
   cleanup: z.strictObject({ superseded_after_hours: z.int().min(0).default(24) }).prefault({}),
   model: z.array(z.strictObject({
@@ -239,7 +244,7 @@ export type BrainFile = z.infer<typeof BrainFile>;
 export const FIX_LOCKED = [
   "approvals", "github", "git", "teams", "webhook", "platform", "models", "projects", "visibility", "runner_domain",
   "limits.goal_spend_usd", "limits.goal_tokens", "limits.goal_active_time", "limits.goal_elapsed_time", "limits.max_subtasks", "limits.max_depth",
-  "retention", "limits.stagnation_tokens", "limits.goal_storage_mb", "limits.archive_after_days",
+  "retention", "limits.stagnation_tokens", "limits.goal_storage_mb", "limits.archive_after_days", "learning",
 ] as const satisfies ReadonlyArray<keyof SnapshotManifest | `limits.${keyof BrainFile["limits"] & string}`>;
 
 // --- agents/<name>/agent.toml ---
@@ -510,6 +515,7 @@ export interface SnapshotManifest {
   readonly closure: Readonly<Record<string, PackPin>>;
   readonly limits: BrainFile["limits"];
   readonly healing: BrainFile["healing"];
+  readonly learning: BrainFile["learning"];
   readonly cleanup: BrainFile["cleanup"];
   readonly retention: BrainFile["retention"];
   readonly models: BrainFile["model"];

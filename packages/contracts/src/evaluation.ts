@@ -79,7 +79,57 @@ export interface EvaluationReport {
   readonly tokens: number;
   readonly microUsd: number;
   readonly unmatched: number;
+  /** Of the run that tries a proposal: how the workspace did without the change and with it. */
+  readonly comparison?: ProposalEvaluation;
 }
+
+/**
+ * How a proposal of `workspace.fix` did on past work (docs/model.md, "A proposal is tried before it is approved"). `running`: approval waits
+ * for it. `improved`: a case that failed passes now. `unchanged`: nothing did worse and no case got better. `regressed`: approving needs a
+ * written reason. `unverified`: nothing could be tried.
+ */
+export type ProposalVerdict = "running" | "improved" | "unchanged" | "regressed" | "unverified";
+/** Why a proposal did worse: a case that passed fails, a tool's test fails, it costs a quarter more and nothing got better, or a pack would not load. */
+export type RegressionCause = "case" | "proof" | "cost" | "invalid";
+
+/** What a case came to on one side. `recorded`: read from the record of earlier work, not run for this proposal. */
+export interface ProposalOutcome {
+  readonly state: "running" | "passed" | "failed";
+  readonly runs: number;
+  readonly passed: number;
+  readonly tokens: number;
+  readonly microUsd: number;
+  readonly recorded?: true;
+  readonly why?: ReplayFailure;
+}
+
+/** One case tried both ways. `source`: the task the proposal is about, replayed from its record. A side not started yet is null. */
+export interface ProposalCase {
+  readonly name: string;
+  readonly title: string;
+  readonly source?: "failed" | "succeeded";
+  readonly before: ProposalOutcome | null;
+  readonly after: ProposalOutcome | null;
+}
+
+export interface ProposalEvaluation {
+  /** The goal that runs it; null when nothing could be tried. */
+  readonly run: string | null;
+  readonly verdict: ProposalVerdict;
+  readonly proofs: readonly ToolProof[];
+  readonly cases: readonly ProposalCase[];
+  readonly causes: readonly RegressionCause[];
+  /** Why nothing, or not everything, could be tried: a person stopped it, or the packs could not be read (`detail`). */
+  readonly unverified?: "nothing" | "stopped" | "unreadable";
+  readonly detail?: string;
+  /** What the cases tried both ways used, in money when both sides cost some, else in tokens. */
+  readonly cost: { readonly unit: "usd" | "tokens"; readonly before: number; readonly after: number } | null;
+}
+
+/** The share of cost above which a proposal that gets no case better did worse. */
+export const REGRESSION_COST = 1.25;
+/** The most saved cases tried for a proposal, besides the task it is about. */
+export const PROPOSAL_CASES = 5;
 
 /** The latest test of a pack, for its place in the Packs tab. `current`: it tested exactly what a release would hold now. */
 export interface PackEvaluation {
