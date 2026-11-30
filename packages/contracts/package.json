@@ -9,6 +9,7 @@
     "./slug": "./src/slug.ts",
     "./limits": "./src/limits.ts",
     "./effects": "./src/effects.ts",
+    "./data": "./src/data.ts",
     "./launcher": "./src/launcher.ts",
     "./packs": "./src/packs.ts",
     "./engines": "./src/engines.ts",

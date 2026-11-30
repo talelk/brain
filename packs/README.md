@@ -229,15 +229,18 @@ Implemented by the Governor. Each declares its inputs and outputs in its `tool.t
 
 Only a platform workspace (`platform = "admin"` or `"read"`) may list it. Its tools are read-only Brain-run tools; each is refused for a task of any other
 workspace, and each call is audited. `platform.tool-drift` works in the admin workspace only. Texts are cut (a cut text ends with `[cut: N more characters]`); a secret value is shown as `[secret]`.
+What a call returns reaches the calling agent's model, so a workspace or task that holds data a model which may answer the attempt may
+not be sent (docs/model.md, "What a model may receive") is refused (`platform.task`, `platform.file`, naming the level) or left out and
+named in `withheld`, a list of `{"workspace", "data", "count"}` (the tasks left out of it; 1 for its files) that is absent when nothing was.
 
 | Tool | Inputs (`*` required) | Output |
 |---|---|---|
-| `platform.workspaces` | `days` (integer, 30 by default, at most 90) | `{"workspaces": [{"slug", "name", "packs", "platform", "agents", "tools", "plays", "tasks": {"done", "failed", "needs_you", "running"}, "spend_usd"}]}`, goals created (by state) and spend within `days` |
-| `platform.tasks` | `workspace`, `state`, `agent`, `query` (words of the title or goal), `days` (30), `limit` (20, at most 50) | `{"tasks": [{"id", "workspace", "title", "agent", "state", "goal", "result", "created", "cost_usd", "heals"}]}`, newest first; `heals` is the failed task a heal task analyses |
+| `platform.workspaces` | `days` (integer, 30 by default, at most 90) | `{"workspaces": [{"slug", "name", "data", "readable", "packs", "platform", "agents", "tools", "plays", "tasks": {"done", "failed", "needs_you", "running"}, "spend_usd"}]}`, goals created (by state) and spend within `days`; every workspace is counted, whatever it holds |
+| `platform.tasks` | `workspace`, `state`, `agent`, `query` (words of the title or goal), `days` (30), `limit` (20, at most 50) | `{"tasks": [{"id", "workspace", "title", "agent", "state", "goal", "result", "created", "cost_usd", "heals"}]}`, newest first; `heals` is the failed task a heal task analyses; `withheld` (see below) |
 | `platform.task` | `workspace`*, `id`* | the task (with its `play` and `step`) with its sub-tasks `tasks`, `attempts`, `toolCalls` (input and output), `checks`, `cost_usd`, `tokens` |
 | `platform.file` | `workspace`*, `path`* | `{"path", "content", "truncated"}` (text files only) |
-| `platform.repeats` | `days` (30, at most 90) | `{"days", "min": 4, "candidates": [{"agent", "tools", "count", "workspaces": [{"slug", "count"}], "goals", "cost": {"unit": "usd"\|"tokens", "median", "min", "max"}, "spread"?, "wasted_tokens", "best"?, "worst", "tasks": [job], "cases": {"cheapest"?, "costliest"?, "failed"?, "rejected"?, "approval"?}, "traces": [{"workspace", "id", "calls": [{"tool", "native"?, "input", "ok"?, "output"?}], "more_calls"?}], "varies": [{"tool", "nth", "fields"}], "first", "last"}]}`, most wasted tokens first; a job is `{"workspace", "id", "tokens", "usd", "active_s", "model", "engine", "first_pass"}` |
-| `platform.tool-drift` | (none) | `{"drift": [{"kind": "tool" or "agent" or "play", "name", "status": "differs" or "new", "pack", "workspaces", "files": [{"path", "workspace"}], "hasTest"}]}`; `pack` is the platform pack holding the same name (none for `new`) |
+| `platform.repeats` | `days` (30, at most 90) | `{"days", "min": 4, "candidates": [{"agent", "tools", "count", "workspaces": [{"slug", "count"}], "goals", "cost": {"unit": "usd"\|"tokens", "median", "min", "max"}, "spread"?, "wasted_tokens", "best"?, "worst", "tasks": [job], "cases": {"cheapest"?, "costliest"?, "failed"?, "rejected"?, "approval"?}, "traces": [{"workspace", "id", "calls": [{"tool", "native"?, "input", "ok"?, "output"?}], "more_calls"?}], "varies": [{"tool", "nth", "fields"}], "first", "last"}]}`, most wasted tokens first; `withheld` (see below); a job is `{"workspace", "id", "tokens", "usd", "active_s", "model", "engine", "first_pass"}` |
+| `platform.tool-drift` | (none) | `{"drift": [{"kind": "tool" or "agent" or "play", "name", "status": "differs" or "new", "pack", "workspaces", "files": [{"path", "workspace"}], "hasTest"}]}`; `pack` is the platform pack holding the same name (none for `new`); `withheld` (see below) |
 
 `capitalizer` and `syncer` (free text, ending with their proposals): the platform workspace changes only itself. Each proposal is a
 `workspace.fix` call (no `task` input) for files under `packs/<pack>/` of the platform workspace (agents, tools, Plays and

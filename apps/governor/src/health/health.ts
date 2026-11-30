@@ -1,8 +1,9 @@
+import { modelsAt } from "../attempts/cleared";
 import { modelsOf } from "../workspace/platform";
 import { routesAmong } from "../attempts/offer";
 import { updatesOf } from "../workspace/packs";
 import { readiness } from "./readiness";
-import { secretName, type AuditVerifyResult, type Health } from "@brain/contracts";
+import { dataOf, secretName, type AuditVerifyResult, type Health } from "@brain/contracts";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Governor } from "../app";
@@ -160,6 +161,8 @@ export function registerHealth({ gov, app, atStart, every }: Governor): void {
     const now = ctx.now();
     const manifest = activeManifest(gov, input.workspaceId);
     const own = modelsOf(gov, input.workspaceId, manifest);
+    const level = dataOf(manifest);
+    const usable = modelsAt(gov, input.workspaceId, manifest, level).allowed;
     const inherited = own.from ? { inherited: { workspace: ctx.user?.instanceAdmin ? own.from.slug : "" } } : {};
     const holder = own.from?.id ?? input.workspaceId;
     const models = await Promise.all(own.models.map(async (model) => ({ ...(await modelAnswer(gov, holder, model, now, MODEL_WAIT_MS) ?? { name: model.name, reachable: false, detail: "", pending: true as const }), model: model.model, ...inherited, priced: model.input_usd_per_mtok !== undefined || model.output_usd_per_mtok !== undefined })));
@@ -171,7 +174,7 @@ export function registerHealth({ gov, app, atStart, every }: Governor): void {
     return {
       version: commit() ? `${VERSION}+${commit().slice(0, 12)}` : VERSION, runners: runners.map((runner) => (ctx.user?.instanceAdmin ? runner : { ...runner, engines: [], capabilities: [] })), models,
       readiness: readiness({
-        manifest, models, routes: (named) => routesAmong(own.models, named), runners, now, admin: ctx.role === "admin",
+        manifest, models, routes: (named) => routesAmong(usable, named), level, cleared: new Set(usable.map((model) => model.name)), runners, now, admin: ctx.role === "admin",
         modelKeysUnset: new Map(own.models.flatMap((model) => (model.key && !hasSecret(gov, holder, secretName(model.key)) ? [[model.name, secretName(model.key)] as const] : []))),
         hasSecret: (name) => hasSecret(gov, input.workspaceId, name),
         triggers: ctx.db.prepare("SELECT play, next_run_at_ms AS nextRunAtMs FROM triggers WHERE workspace_id=?").all(input.workspaceId) as Array<{ play: string; nextRunAtMs: number | null }>,

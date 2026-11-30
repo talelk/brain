@@ -679,7 +679,7 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
 - **Evaluations** (`evaluation/run.ts`; docs/model.md, "Evaluation cases"). `task.create`'s `prepare` reads what is run and
   stores its snapshot: the active one, a candidate (`candidateSnapshot`: the folder with the change applied, validated and
   stored, nothing committed), or for a pack a synthetic folder whose `brain.toml` names only that pack, with the admin
-  workspace's models, projects, limits and trust domain, its content read from the copy (`loadWorkspace`'s `held`). The run
+  workspace's models, projects, limits, data level and trust domain, its content read from the copy (`loadWorkspace`'s `held`). The run
   is a root with no agent and `created_by = eval:<own id>`; each repeat of a case is a root `eval:<run>:<case>` (a Play as
   `createFromPlay`; an agent's work as a goal with one sub-task, which takes the reviewer, rounds, target score and
   outputs of the case's `step` from the snapshot, kept as the goal's `inputs.replayedStep` for `stepOf`; else a planned goal), its outcome the case's `expect`; every
@@ -1058,6 +1058,18 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   an agent with `model_in_commands` are given `/model/v1/commands` as their address, the same two endpoints under it, which
   refuse from `WRAP_UP_SHARE` (80%) of either. At `complete` the larger of the gateway's cost and the runner's is
   settled; the gateway's token counts stand when it measured any.
+- **What a model may receive** (`attempts/cleared.ts`; levels and their order in `contracts/src/data.ts`, browser-safe).
+  The manifest carries a workspace's `data` only when it is not `internal`, and a project's and a model's as written, so files that
+  name no level keep their snapshot digests. `levelOf(task)` is the highest of `dataOf` (the workspace and its projects) over the
+  task's snapshot and the active one, and, for a platform workspace, over `payload.read` of the goal's attempts (and of the goal a
+  `heal:` or `learn:` goal looks into), read along `tasks_root` and `attempts_task`. `modelsAt(workspace, manifest, level)` splits
+  `modelsOf` into allowed and withheld; a model's clearance is its `data` (`internal` when none), and the lower of that and the same
+  name's in the active snapshot (inherited models are read from the admin workspace's active one anyway). Everything that chooses a
+  model asks it: `missing` and `unready` (a new problem `data-class`, with the level), `buildOffer`'s routes, the claim's usage row,
+  the gateway (which filters before it orders, and refuses with 403 naming the level when the API has models and none is cleared),
+  the unpriced bounds and readiness (`data-class`, `model-withheld`, `restricted-network`). The queue's cached `lacks` and
+  `unready` answers are per goal for a platform workspace. At `restricted`, `buildOffer` takes `"*"` out of every project's and
+  tool's `network` and names whose in `offer.withheldHosts`; the runner says it in a status event.
 - **The repeat guard** (`engines/repeats.ts`). A session counts each call with its answer, the engine's own tools and the
   workspace's: a pair not seen before starts every count again (but for `task.note` and `task.ask`). At `REPEAT_WARN` (4)
   the answer of a workspace tool carries a warning (for an engine's own call the record says it); at `REPEAT_STOP` (8)
@@ -1202,7 +1214,7 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   checks the paths (a heal or a set-up: `brain.toml`, `agents/`, `tools/`, `plays/`, `memory/`, `docs/`; a learning task:
   `skills/<name>/` and the producer's `agent.toml`, of which only `skills` may change, adding the skills written), that the
   folder would still be valid, that no heal, learning or set-up task adds an evaluation case, and that nothing of `FIX_LOCKED` (`contracts/src/files.ts`: `approvals`, `github`, `git`, `teams`, `webhook`,
-  `platform`, `models`, `projects`, `visibility`, `runner_domain`, `learning`, `retention`, and under `limits` the goal
+  `platform`, `models`, `projects`, `visibility`, `runner_domain`, `data`, `learning`, `retention`, and under `limits` the goal
   limits, `max_subtasks`, `max_depth`, `stagnation_tokens`, `goal_storage_mb` and `archive_after_days`) changed, nor the `[budget]`, `[outcome]` or steps' `verify` of any Play, nor the definition or a file of a tool such a `verify`
   asks; the tool's description names each. A `run.sh` the change adds or alters (of the workspace or of a pack's sources) must have
   a `test.sh` that is not empty, sent with it or already held, and an agent to run it as. It stores the change as a unified diff whose
@@ -1240,7 +1252,10 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   `platform.repeats`) is replaced by `[secret]` (`tools/hider.ts`), as it is and as it reads escaped inside JSON
   (`scrubText` of the contracts, which the runner uses too), as are the keys of the models a workspace takes from the
   admin workspace; a text is scrubbed whole and then cut, and `platform.tasks` `query` matches only the scrubbed text.
-  No secret is ever read otherwise, and every text is cut to a size. Inputs and outputs are in
+  No secret is ever read otherwise, and every text is cut to a size. Nothing is returned that holds a higher level than the lowest
+  clearance of the models that may answer the calling attempt (`reachableModels` of its allowed ones): a task's level is
+  `levelOf`, a file's the target's active `dataOf`; one thing asked for is refused, a list leaves it out and names the workspace in
+  `withheld`. The highest level read is kept as `payload.read` of the attempt, in the same transaction. Inputs and outputs are in
   `packs/README.md`. `platform.repeats` (`tools/repeats.ts`) reads `tasks`, `attempts`, `usage` and `tool_calls` of every workspace on `gov.clock`:
   a task counts when it is `done`, was created within the last `days` (30), has a `work` attempt, is not a heal task or a task of
   `workspace-healer`, `distiller`, `capitalizer` or `syncer`. Its job is the agent's name plus the ordered names of its calls that `succeeded`
@@ -1803,6 +1818,7 @@ platform administrator, and Health's Add a runner takes the domains of the token
   brain-sandbox-engine-test .`; run it when the engine image, Pi or the container's shape changes.
 - `tests/unit/live.test.ts`: the shaping of Live (stage counts, flow widths, the feed built from tasks and grouped so equal events become one line with a count, activity buckets, token samples, goals that just finished).
 - `tests/browser/new-workspace.test.ts`: a workspace made on one page, ending with its readiness and set-up box; with no model, its own or the admin workspace's, its Home asks for one in the goal box's place until one is connected; a set-up in plain words previews agents, tools with effects, hosts and secrets, Plays and next times, is asked for changes, rejected and approved, and is offered to no member.
+- `tests/core/data-levels.test.ts`: routes, gateway fallback and refusal only among cleared models; unready and readiness; a tightening for queued and running work; `"*"` at `restricted`; `platform.*` reads skipped or refused, what was read raising the goal's level; inherited models.
 - `tests/core/set-up.test.ts`, `readiness.test.ts` and `suggestions.test.ts`: who may set a workspace up, the preview and its binding to the approval, the revisions and a rejection; every blocker and warning with its fix, secret names to admins only, an invalid folder after a restart; repeated goals and weekly habits, admins only, at most three.
 - `tests/browser/knowledge.test.ts`: memory, skills and Plays read as pages (names with underscores whole, no frontmatter, trust chips), the source behind Edit, a proposal accepted, nothing of an admin's offered to a viewer, a skill made, and where each pack stands in words; an ended goal kept as an evaluation case, run from Memory and read as its report and its replay, and a pack with a case released first on its required pack, tested from the release question, and released all the same with a reason.
 - `tests/unit/home.test.ts` and `tests/unit/markdown.test.ts`: the order of suggested Plays, what Home says of readiness and where each fix leads, the Play offered while typing, the workspace Home works in, the parts of Knowledge and Settings, skill and page text, the team drawing's columns and counts; intraword underscores kept.

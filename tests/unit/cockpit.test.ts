@@ -17,7 +17,7 @@ const attempt = (id: string, taskId: string, state: Attempt["state"], more: Part
 });
 const check = (taskId: string, pass: boolean, by = "checker", round = 1): Check => ({ id: 1, taskId, round, by: { kind: "agent", id: by, name: by }, pass, score: null, findings: "", at: 1 });
 const goal = (more: Partial<Task> = {}): Task => ({
-  ...sub("g", "running", { parentId: null, agent: null }), result: null, output: null, snapshotDigest: "sha256:0" as Task["snapshotDigest"], createdBy: "u", steer: { priority: "normal", paused: false }, queued: null,
+  ...sub("g", "running", { parentId: null, agent: null }), result: null, output: null, snapshotDigest: "sha256:0" as Task["snapshotDigest"], data: "internal", createdBy: "u", steer: { priority: "normal", paused: false }, queued: null,
   settings: { reviewBy: null, maxRounds: 3, targetScore: null, approve: false, when: null, candidates: null, judge: null }, subtasks: [], attempts: [], checks: [], approvals: [], toolCalls: [], toolCallCount: 0,
   unknownCalls: [], plan: null, notes: [], artifacts: [], pullRequests: [], usage: { microUsd: 0, inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 }, budget: null, outcome: null, progress: null, proof: null, heal: null, learned: null, handoff: null, handover: null, report: null, version: 1, ...more,
 });

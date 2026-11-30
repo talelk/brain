@@ -36,6 +36,15 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]{0,62}$"
     },
+    "data": {
+      "type": "string",
+      "enum": [
+        "public",
+        "internal",
+        "confidential",
+        "restricted"
+      ]
+    },
     "packs": {
       "default": [],
       "type": "array",
@@ -253,6 +262,15 @@
             "type": "number",
             "minimum": 0.3,
             "maximum": 0.95
+          },
+          "data": {
+            "type": "string",
+            "enum": [
+              "public",
+              "internal",
+              "confidential",
+              "restricted"
+            ]
           }
         },
         "required": [
@@ -314,6 +332,15 @@
               "minLength": 1,
               "maxLength": 2000
             }
+          },
+          "data": {
+            "type": "string",
+            "enum": [
+              "public",
+              "internal",
+              "confidential",
+              "restricted"
+            ]
           }
         },
         "required": [

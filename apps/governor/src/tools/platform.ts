@@ -1,4 +1,6 @@
-import { pathProblem, type AttemptFailure, type JsonValue } from "@brain/contracts";
+import { dataOf, highestData, lowestData, mayReceive, pathProblem, type AttemptFailure, type DataLevel, type Digest, type JsonValue } from "@brain/contracts";
+import { levelOf, modelsAt, type LeveledTask } from "../attempts/cleared";
+import { reachableModels } from "../attempts/offer";
 import type { Gov } from "../dispatch";
 import { append } from "../events";
 import { healedBy } from "../tasks/heal";
@@ -41,6 +43,42 @@ export function runPlatform(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: 
       append(db, { type: "platform.read", workspaceId: target.id, subject: `workspace:${target.id}`, payload: { source: platform.slug, target: target.slug, tool, taskId: task.id, what }, actor: { kind: "agent", id: attempt.agent, attemptId: attempt.id } });
     }
   };
+  /**
+   * What the caller's models may be sent: the least any model that may answer this attempt may receive, its fallbacks among them
+   * (docs/model.md, "What a model may receive"). What is read of another workspace goes to them.
+   */
+  const own = manifestOf(gov, task.snapshot_digest);
+  const answering = reachableModels(modelsAt(gov, task.workspace_id, own, levelOf(gov, task)).allowed, own.agents[attempt.agent]?.model);
+  const clearance = answering.length === 0 ? "public" : lowestData(...answering.map((model) => model.data));
+  const activeOf = (workspaceId: string) => manifestOf(gov, (db.prepare("SELECT active_snapshot AS s FROM workspaces WHERE id=?").get(workspaceId) as { s: string }).s as never);
+  /** What a task of any workspace holds: of its own files and of those of now, answered once for each snapshot read. */
+  const levels = new Map<string, DataLevel>();
+  const holds = (row: LeveledTask): DataLevel => {
+    const active = activeOf(row.workspace_id);
+    const key = `${row.workspace_id} ${row.snapshot_digest} ${active.platform === undefined ? "" : row.root_id}`;
+    return levels.get(key) ?? levels.set(key, levelOf(gov, row, active)).get(key)!;
+  };
+  /** The workspaces something was left out of, with what they hold and how many things were left out (tasks, or the workspace's files): said in the answer. */
+  const withheld = new Map<string, { data: DataLevel; ids: Set<string> }>();
+  const readable = (slug: string, level: DataLevel, id = slug): boolean => {
+    if (mayReceive(clearance, level)) return true;
+    const said = withheld.get(slug) ?? withheld.set(slug, { data: level, ids: new Set() }).get(slug)!;
+    said.data = highestData(said.data, level);
+    said.ids.add(id);
+    return false;
+  };
+  const left = (): { readonly withheld?: Array<{ workspace: string; data: DataLevel; count: number }> } =>
+    (withheld.size === 0 ? {} : { withheld: [...withheld].sort(([a], [b]) => a.localeCompare(b)).map(([workspace, said]) => ({ workspace, data: said.data, count: said.ids.size })) });
+  /** What this attempt has read of other workspaces raises what its goal holds: whoever reads its record must be cleared for it too. */
+  const brought = (...read: DataLevel[]): void => {
+    if (read.length === 0) return;
+    const level = highestData(...read, (db.prepare("SELECT json_extract(payload_json, '$.read') AS level FROM attempts WHERE id=?").get(attempt.id) as { level: DataLevel | null }).level ?? undefined);
+    db.prepare("UPDATE attempts SET payload_json=json_set(payload_json, '$.read', ?) WHERE id=?").run(level, attempt.id);
+  };
+  /** Refuses a read of one thing the caller's models may not be sent, naming the level. */
+  const refuse = (what: string, level: DataLevel): void => {
+    if (!mayReceive(clearance, level)) throw new ToolRefusal(`Brain does not show ${what}: it holds ${level} data, and a model that may answer this attempt may be sent ${clearance} data at most. An admin says what a model may receive with data on its [[model]] entry in brain.toml`);
+  };
   const hidden = hiderOf(gov);
   const since = gov.clock.nowMs() - days(input) * DAY_MS;
   const cost = (where: string, value: string): number => (db.prepare(`SELECT COALESCE(SUM(COALESCE(settled_micro_usd, metered_micro_usd)), 0) AS micro FROM usage WHERE ${where}=? AND created_at_ms>=?`).get(value, since) as { micro: number }).micro;
@@ -52,8 +90,9 @@ export function runPlatform(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: 
       workspaces: rows.map((row) => {
         const manifest = manifestOf(gov, row.snapshot as never);
         const counts = Object.fromEntries((db.prepare(`SELECT state, COUNT(*) AS n FROM tasks WHERE workspace_id=? AND parent_id IS NULL AND created_at_ms>=? AND ${REAL_WORK("created_by")} GROUP BY state`).all(row.id, since) as Array<{ state: string; n: number }>).map((count) => [count.state, count.n]));
+        const data = holds({ workspace_id: row.id, root_id: "", snapshot_digest: row.snapshot as never });
         return {
-          slug: row.slug, name: row.name, packs: manifest.packs, platform: manifest.platform ?? null, agents: Object.keys(manifest.agents).length, tools: Object.keys(manifest.tools).length, plays: Object.keys(manifest.plays).length,
+          slug: row.slug, name: row.name, data, readable: mayReceive(clearance, data), packs: manifest.packs, platform: manifest.platform ?? null, agents: Object.keys(manifest.agents).length, tools: Object.keys(manifest.tools).length, plays: Object.keys(manifest.plays).length,
           tasks: { done: counts["done"] ?? 0, failed: counts["failed"] ?? 0, needs_you: counts["needs_you"] ?? 0, running: counts["running"] ?? 0 }, spend_usd: dollars(cost("workspace_id", row.id)),
         };
       }),
@@ -63,13 +102,22 @@ export function runPlatform(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: 
   if (tool === "platform.tasks") {
     const only = input["workspace"] === undefined ? undefined : workspaceNamed(input["workspace"] as string);
     const query = ((input["query"] as string | undefined) ?? "").toLowerCase();
-    const rows = db.prepare(`SELECT t.id, t.workspace_id AS wid, w.slug AS workspace, t.title, t.agent, t.state, t.goal, t.result, t.created_by, t.created_at_ms AS at FROM tasks t JOIN workspaces w ON w.id = t.workspace_id
+    const rows = db.prepare(`SELECT t.id, t.workspace_id AS wid, t.root_id, t.snapshot_digest, w.slug AS workspace, t.title, t.agent, t.state, t.goal, t.result, t.created_by, t.created_at_ms AS at FROM tasks t JOIN workspaces w ON w.id = t.workspace_id
       WHERE t.agent IS NOT NULL AND t.created_at_ms>=? AND (? IS NULL OR t.workspace_id=?) AND (? IS NULL OR t.state=?) AND (? IS NULL OR t.agent=?) AND (?='' OR instr(lower(t.title || ' ' || t.goal), ?)>0) AND ${REAL_WORK("t.created_by")}
-      ORDER BY t.created_at_ms DESC, t.rowid DESC LIMIT ?`).all(since, only?.id ?? null, only?.id ?? null, (input["state"] as string | undefined) ?? null, (input["state"] as string | undefined) ?? null, (input["agent"] as string | undefined) ?? null, (input["agent"] as string | undefined) ?? null, query, query, Math.min(50, Math.max(1, (input["limit"] as number | undefined) ?? 20))) as Array<{ id: string; wid: string; workspace: string; title: string; agent: string; state: string; goal: string; result: string | null; created_by: string; at: number }>;
+      ORDER BY t.created_at_ms DESC, t.rowid DESC LIMIT ?`).all(since, only?.id ?? null, only?.id ?? null, (input["state"] as string | undefined) ?? null, (input["state"] as string | undefined) ?? null, (input["agent"] as string | undefined) ?? null, (input["agent"] as string | undefined) ?? null, query, query, Math.min(50, Math.max(1, (input["limit"] as number | undefined) ?? 20))) as Array<{ id: string; wid: string; root_id: string; snapshot_digest: Digest; workspace: string; title: string; agent: string; state: string; goal: string; result: string | null; created_by: string; at: number }>;
+    const read: DataLevel[] = [];
     // A search is answered only by what can be shown: otherwise asking for a part of a secret would say whether it is there.
-    const found = rows.map((row) => ({ ...row, title: hidden(row.wid, row.title), goal: hidden(row.wid, row.goal) })).filter((row) => `${row.title} ${row.goal}`.toLowerCase().includes(query));
+    const found = rows.map((row) => ({ ...row, title: hidden(row.wid, row.title), goal: hidden(row.wid, row.goal) })).filter((row) => `${row.title} ${row.goal}`.toLowerCase().includes(query))
+      .filter((row) => {
+        const level = holds({ workspace_id: row.wid, root_id: row.root_id, snapshot_digest: row.snapshot_digest });
+        if (!readable(row.workspace, level, row.id)) return false;
+        read.push(level);
+        return true;
+      });
     audit(found.map((row) => ({ id: row.wid, slug: row.workspace })), `tasks ${found.map((row) => row.id).join(" ")}`);
+    brought(...read);
     return {
+      ...left(),
       tasks: found.map((row) => ({
         id: row.id, workspace: row.workspace, title: row.title, agent: row.agent, state: row.state, goal: cut(row.goal, 500), result: cut(row.result === null ? null : hidden(row.wid, row.result), 500), created: new Date(row.at).toISOString(),
         cost_usd: dollars((db.prepare("SELECT COALESCE(SUM(COALESCE(settled_micro_usd, metered_micro_usd)), 0) AS micro FROM usage WHERE task_id=?").get(row.id) as { micro: number }).micro), ...(healedBy(row) ? { heals: healedBy(row) as string } : {}),
@@ -85,7 +133,9 @@ export function runPlatform(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: 
       throw new ToolRefusal(`${target.slug} has no task ${input["id"] as string}; a task id is the full id that platform.tasks lists${recent.length > 0 ? ` (the latest of ${target.slug}: ${recent.join(", ")})` : ""}`);
     }
     if (isReplay(row)) throw new ToolRefusal(`${row.id} replays an evaluation case: it is no work of ${target.slug}, and what a replay expects is shown to no agent`);
+    refuse(`the task ${row.id} of ${target.slug}`, holds(row));
     audit([target], `task ${row.id}`);
+    brought(holds(row));
     /** Hidden whole, then cut: a secret across the cut would otherwise show its start. */
     const shown = (text: string | null, max: number): string => cut(text === null ? null : hidden(target.id, text), max);
     const named = <T extends { title: string }>(one: T): T => ({ ...one, title: hidden(target.id, one.title) });
@@ -112,26 +162,38 @@ export function runPlatform(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: 
     const path = input["path"] as string;
     const problem = pathProblem(path);
     if (problem !== undefined) throw new ToolRefusal(`${path} is not a file of a workspace: ${problem}`);
-    const content = currentText(gov, target.slug, manifestOf(gov, (db.prepare("SELECT active_snapshot AS s FROM workspaces WHERE id=?").get(target.id) as { s: string }).s as never), path);
+    const active = activeOf(target.id);
+    refuse(`the files of ${target.slug}`, dataOf(active));
+    const content = currentText(gov, target.slug, active, path);
     if (content === undefined) throw new ToolRefusal(`${target.slug} has no file ${path}`);
     if (content.includes("\0")) throw new ToolRefusal(`${path} is not a text file`);
     if (isCaseFile(path, content)) throw new ToolRefusal(`${path} is an evaluation case: what a replay expects is shown to no agent`);
     audit([target], `file ${path}`);
+    brought(dataOf(active));
     const text = hidden(target.id, content);
     return { path, content: cut(text, FILE_MAX), truncated: text.length > FILE_MAX };
   }
 
   if (tool === "platform.tool-drift") {
     if (platform.kind !== "admin") throw new ToolRefusal("platform.tool-drift compares workspaces with the pack sources, which only the admin workspace keeps");
-    const drift = driftOf(gov, platform);
+    const drift = driftOf(gov, platform, (slug, active) => readable(slug, dataOf(active)));
     audit(drift.workspaces.map(workspaceNamed), "tool-drift");
-    return { drift: drift.entries };
+    brought(...drift.workspaces.map((slug) => dataOf(activeOf(workspaceNamed(slug).id))));
+    return { drift: drift.entries, ...left() };
   }
 
   // platform.repeats
   type Named = { workspace: string };
-  const found = repeatsOf(gov, days(input), hidden) as { candidates: Array<{ workspaces: Array<{ slug: string }>; cases: Record<string, Named> }> };
+  const read = new Map<string, DataLevel>();
+  const found = repeatsOf(gov, days(input), hidden, (row) => {
+    const level = holds(row);
+    if (!readable(row.workspace, level, row.id)) return false;
+    read.set(row.workspace, highestData(level, read.get(row.workspace)));
+    return true;
+  }) as { candidates: Array<{ workspaces: Array<{ slug: string }>; cases: Record<string, Named> }> };
   // Every workspace a candidate counts is read: its goals, its costs, its tasks and their calls.
-  audit([...new Set(found.candidates.flatMap((candidate) => [...candidate.workspaces.map((one) => one.slug), ...Object.values(candidate.cases).map((one) => one.workspace)]))].map(workspaceNamed), "repeats");
-  return found as unknown as JsonValue;
+  const counted = [...new Set(found.candidates.flatMap((candidate) => [...candidate.workspaces.map((one) => one.slug), ...Object.values(candidate.cases).map((one) => one.workspace)]))];
+  audit(counted.map(workspaceNamed), "repeats");
+  brought(...counted.flatMap((slug) => read.get(slug) ?? []));
+  return { ...(found as unknown as { [key: string]: JsonValue }), ...left() };
 }

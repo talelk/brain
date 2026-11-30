@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isCron } from "./cron";
 import { EFFECTS } from "./effects";
+import { DATA_LEVELS, type DataLevel } from "./data";
 import { CASE_KINDS, type CaseFacts } from "./evaluation";
 import { BUNDLED_ENGINES, MODEL_PROVIDERS } from "./engines";
 import { PROFILES } from "./resources";
@@ -163,6 +164,8 @@ export const BrainFile = z.strictObject({
   platform: z.enum(PLATFORM_KINDS).optional(),
   /** The trust domain its work runs in (docs/model.md, "Trust domains"): only a runner enrolled for it takes it. Only a platform administrator may set it. */
   runner_domain: slug("a trust domain").optional(),
+  /** How sensitive what the workspace holds is (docs/model.md, "What a model may receive"); `internal` when left out. */
+  data: z.enum(DATA_LEVELS).optional(),
   /** `<name>` is the shipped pack, `<name>@<n>` release `n` of it (docs/model.md, "The platform workspace"). */
   packs: z.array(packRef).default([]),
   limits: z.strictObject({
@@ -213,6 +216,8 @@ export const BrainFile = z.strictObject({
     context_tokens: z.int().min(8192).optional(),
     /** The share of the window at which the conversation is compacted (default 0.7): the rest is room for the next tool result and reply. */
     compact_at: z.number().min(0.3).max(0.95).optional(),
+    /** The most sensitive content the model may be sent (docs/model.md, "What a model may receive"); `internal` when left out. */
+    data: z.enum(DATA_LEVELS).optional(),
   })).default([]),
   project: z.array(z.strictObject({
     name: slug("a project name"),
@@ -225,6 +230,8 @@ export const BrainFile = z.strictObject({
     network: z.array(networkHost).default([]),
     /** Commands that prove a change of this project, run in it after any work that changed it (docs/model.md, "Verification"). */
     verify: z.array(command).max(10).optional(),
+    /** How sensitive its code is: it raises what the whole workspace holds (docs/model.md, "What a model may receive"). */
+    data: z.enum(DATA_LEVELS).optional(),
   })).default([]),
   github: z.strictObject({ credential: secretRef, webhook_secret: secretRef.optional() }).optional(),
   /** A git remote that receives the workspace folder after every commit (docs/model.md, "A workspace folder"). `credential` defaults to the GitHub one. */
@@ -245,7 +252,7 @@ export type BrainFile = z.infer<typeof BrainFile>;
 export const FIX_LOCKED = [
   "approvals", "github", "git", "teams", "webhook", "platform", "models", "projects", "visibility", "runner_domain",
   "limits.goal_spend_usd", "limits.goal_tokens", "limits.goal_active_time", "limits.goal_elapsed_time", "limits.max_subtasks", "limits.max_depth",
-  "retention", "limits.stagnation_tokens", "limits.goal_storage_mb", "limits.archive_after_days", "learning",
+  "retention", "limits.stagnation_tokens", "limits.goal_storage_mb", "limits.archive_after_days", "learning", "data",
 ] as const satisfies ReadonlyArray<keyof SnapshotManifest | `limits.${keyof BrainFile["limits"] & string}`>;
 
 // --- agents/<name>/agent.toml ---
@@ -525,6 +532,8 @@ export interface SnapshotManifest {
   readonly platform?: PlatformKind;
   /** Left out when the workspace names no trust domain: any runner enrolled without one may take its work. */
   readonly runner_domain?: string;
+  /** What the workspace says it holds; left out when it says nothing or `internal`, the default. */
+  readonly data?: Exclude<DataLevel, "internal">;
   /** Every pack in use, required packs first. */
   readonly packs: readonly string[];
   /** The release each pinned pack is used at; left out when none is pinned. */

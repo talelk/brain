@@ -2,7 +2,7 @@ import type { Wait } from "@brain/contracts";
 import { HOST_CAPABILITY } from "@brain/contracts/launcher";
 import { t, tn } from "../i18n";
 import { amount, cpus, memory } from "./amounts";
-import { dateTime, isolate, money, titleOf } from "./format";
+import { dateTime, isolate, levelWord, money, titleOf } from "./format";
 
 /** The GitHub events a wait usually asks for, said in words; any other is named as GitHub names it. */
 const EVENTS = ["check_suite_completed", "check_run_completed", "workflow_run_completed", "pull_request_opened", "pull_request_closed", "pull_request_review_submitted", "issues_opened", "issue_comment_created", "push", "deployment_status"] as const;
@@ -27,7 +27,7 @@ export function waitText(wait: Wait): string {
     case "task": return t("queue.wait.task", { title: isolate(titleOf(wait)) });
     case "paused-workspace": return t("queue.wait.paused-workspace");
     case "paused-task": return t("queue.wait.paused-task");
-    case "unready": return t(`queue.wait.unready.${wait.problem}`, { name: wait.name });
+    case "unready": return t(`queue.wait.unready.${wait.problem}`, { name: wait.problem === "data-class" ? levelWord(wait.name) : wait.name });
     case "replan": return t("queue.wait.replan");
     case "external": return t(`queue.wait.external.${wait.on}`, { why: isolate(wait.why), until: dateTime(wait.until), name: wait.on === "event" ? eventWords(wait.name ?? "") : isolate(wait.name ?? ""), next: dateTime(wait.next ?? wait.until) });
     case "backoff": return t(wait.cause && wait.cause !== "budget" && wait.cause !== "conflict" && wait.cause !== "stalled" ? `queue.wait.backoff.${wait.cause}` : "queue.wait.backoff", { time: dateTime(wait.until), tries: wait.tries });

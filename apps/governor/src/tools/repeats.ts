@@ -1,4 +1,4 @@
-import { SET_UP_AGENT, similar, wordsOf, type JsonValue } from "@brain/contracts";
+import { SET_UP_AGENT, similar, wordsOf, type Digest, type JsonValue } from "@brain/contracts";
 import { scrubPrivate, scrubPrivateValue } from "../evaluation/scrub";
 import type { Gov } from "../dispatch";
 import { hiderOf } from "./hider";
@@ -204,7 +204,7 @@ function callsOf(gov: Gov, taskId: string): TracedCall[] {
 }
 
 /** The done jobs of every workspace in the last `days` days, with the tools each called and its goal with its workspace's secrets hidden. Healing, learning and the platform's own agents are not work to repeat. */
-export function repeatsOf(gov: Gov, days: number, hidden = hiderOf(gov)): JsonValue {
+export function repeatsOf(gov: Gov, days: number, hidden = hiderOf(gov), readable: (row: { readonly id: string; readonly workspace: string; readonly workspace_id: string; readonly root_id: string; readonly snapshot_digest: Digest }) => boolean = () => true): JsonValue {
   const since = gov.clock.nowMs() - days * DAY_MS;
   const worked = `FROM tasks t JOIN workspaces w ON w.id = t.workspace_id WHERE t.agent IS NOT NULL AND t.agent NOT IN (${BRAINS_OWN.map((agent) => `'${agent}'`).join(",")}) AND t.created_at_ms >= ? AND ${REAL_WORK("t.created_by")}
     AND (SELECT created_by FROM tasks r WHERE r.id = t.root_id) NOT LIKE 'heal:%' AND EXISTS (SELECT 1 FROM attempts a WHERE a.task_id = t.id AND a.kind = 'work')`;
@@ -212,21 +212,25 @@ export function repeatsOf(gov: Gov, days: number, hidden = hiderOf(gov)): JsonVa
   const used = `(SELECT COALESCE(SUM(${COST}), 0) FROM usage u WHERE u.task_id = t.id) AS micro, (SELECT COALESCE(SUM(u.input_tokens + u.output_tokens), 0) FROM usage u WHERE u.task_id = t.id) AS tokens`;
   /** Of the latest work attempt of a task: the one its result came from. */
   const latest = (column: string): string => `(SELECT ${column} FROM attempts a LEFT JOIN usage u ON u.attempt_id = a.id WHERE a.task_id = t.id AND a.kind = 'work' ORDER BY a.rowid DESC LIMIT 1)`;
-  type Found = Omit<Job, "tools" | "firstPass"> & { readonly workspaceId: string; readonly firstPass: number };
-  const tasks = gov.db.prepare(`SELECT t.id, t.workspace_id AS workspaceId, w.slug AS workspace, t.agent, t.goal, t.created_at_ms AS at, ${used},
+  /** What says which data a task holds: a task its reader may not be sent is left out before anything is counted. */
+  type Held = { readonly workspace_id: string; readonly root_id: string; readonly snapshot_digest: Digest };
+  type Found = Omit<Job, "tools" | "firstPass"> & Held & { readonly workspaceId: string; readonly firstPass: number };
+  const held = "t.workspace_id, t.root_id, t.snapshot_digest";
+  const tasks = (gov.db.prepare(`SELECT t.id, ${held}, t.workspace_id AS workspaceId, w.slug AS workspace, t.agent, t.goal, t.created_at_ms AS at, ${used},
       (SELECT COALESCE(SUM(a.finished_at_ms - a.started_at_ms), 0) FROM attempts a WHERE a.task_id = t.id) AS activeMs, ${latest("u.model")} AS model, ${latest("a.engine")} AS engine,
       (t.round = 1 AND NOT EXISTS (SELECT 1 FROM checks c WHERE c.task_id = t.id AND c.pass = 0) AND NOT EXISTS (SELECT 1 FROM approvals p WHERE p.task_id = t.id AND p.state = 'rejected')
-        AND NOT EXISTS (SELECT 1 FROM events e WHERE e.subject = 'task:' || t.id AND e.type = 'task.waived')) AS firstPass ${eligible} ORDER BY t.created_at_ms, t.rowid`).all(since) as Found[];
+        AND NOT EXISTS (SELECT 1 FROM events e WHERE e.subject = 'task:' || t.id AND e.type = 'task.waived')) AS firstPass ${eligible} ORDER BY t.created_at_ms, t.rowid`).all(since) as Found[]).filter(readable);
   const calls = new Map<string, string[]>();
   // Of the round that was accepted: a job sent back and done again is the same job, however much more it cost.
   for (const row of gov.db.prepare(`SELECT c.task_id AS id, c.tool FROM tool_calls c JOIN attempts a ON a.id = c.attempt_id JOIN tasks x ON x.id = c.task_id AND x.round = a.round
       WHERE c.outcome='succeeded' AND c.task_id IN (SELECT t.id ${eligible}) ORDER BY c.rowid`).all(since) as Array<{ id: string; tool: string }>) {
     if (!NOISE.has(row.tool)) calls.set(row.id, [...(calls.get(row.id) ?? []), row.tool]);
   }
-  const ended = (gov.db.prepare(`SELECT t.id, t.workspace_id AS workspaceId, w.slug AS workspace, t.agent, t.goal, t.state, ${used},
+  const ended = (gov.db.prepare(`SELECT t.id, ${held}, t.workspace_id AS workspaceId, w.slug AS workspace, t.agent, t.goal, t.state, ${used},
       (EXISTS (SELECT 1 FROM checks c WHERE c.task_id = t.id AND c.by_kind='person' AND c.pass=0) OR EXISTS (SELECT 1 FROM approvals p WHERE p.task_id = t.id AND p.state='rejected')) AS rejected,
-      EXISTS (SELECT 1 FROM approvals p WHERE p.task_id = t.id) AS approved ${worked} AND t.state IN ('done','failed') ORDER BY t.created_at_ms, t.rowid`).all(since) as Array<Omit<Ended, "rejected" | "approved"> & { workspaceId: string; rejected: number; approved: number }>)
-    .map(({ workspaceId, rejected, approved, ...task }): Ended => ({ ...task, goal: hidden(workspaceId, task.goal), rejected: rejected === 1, approved: approved === 1 }));
+      EXISTS (SELECT 1 FROM approvals p WHERE p.task_id = t.id) AS approved ${worked} AND t.state IN ('done','failed') ORDER BY t.created_at_ms, t.rowid`).all(since) as Array<Omit<Ended, "rejected" | "approved"> & Held & { workspaceId: string; rejected: number; approved: number }>)
+    .filter(readable)
+    .map(({ workspaceId, workspace_id: _ws, root_id: _root, snapshot_digest: _snapshot, rejected, approved, ...task }): Ended => ({ ...task, goal: hidden(workspaceId, task.goal), rejected: rejected === 1, approved: approved === 1 }));
   const ids = new Map(tasks.map((task) => [task.workspace, task.workspaceId] as const));
   const reader: Reader = {
     calls: (taskId) => callsOf(gov, taskId),
@@ -239,5 +243,5 @@ export function repeatsOf(gov: Gov, days: number, hidden = hiderOf(gov)): JsonVa
     },
   };
   // Hidden before the jobs are grouped, so before a goal is cut.
-  return { days, min: MIN_REPEATS, candidates: groupRepeats(tasks.map(({ workspaceId, firstPass, ...task }) => ({ ...task, firstPass: firstPass === 1, goal: hidden(workspaceId, task.goal), tools: calls.get(task.id) ?? [] })), ended, reader) };
+  return { days, min: MIN_REPEATS, candidates: groupRepeats(tasks.map(({ workspaceId, workspace_id: _ws, root_id: _root, snapshot_digest: _snapshot, firstPass, ...task }) => ({ ...task, firstPass: firstPass === 1, goal: hidden(workspaceId, task.goal), tools: calls.get(task.id) ?? [] })), ended, reader) };
 }

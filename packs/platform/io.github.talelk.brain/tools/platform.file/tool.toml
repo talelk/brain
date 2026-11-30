@@ -2,7 +2,7 @@ description = """
 Reads one text file of any workspace as it is now, from its own folder or from its packs: \
 brain.toml, an agent's agent.toml or prompt.md, a tool's files, a Play, a memory entry or a \
 document. Read only; only for the platform workspace. A file holds only secret references \
-(secret:name), never a value. Returns {"path", "content", "truncated"}."""
+(secret:name), never a value. Returns {"path", "content", "truncated"}. A file of a workspace that holds data a model that may answer you may not be sent is refused, naming the level."""
 runs = "brain"
 effect = "read"
 
@@ -32,7 +32,7 @@ description = "Whether it was cut."
 required = true
 
 [translations.fr]
-description = "Lit un fichier texte de n'importe quel espace de travail tel qu'il est maintenant, dans son propre dossier ou dans ses packs : brain.toml, agent.toml ou prompt.md d'un agent, les fichiers d'un outil, une Play, une entrée de mémoire ou un document. Lecture seule ; uniquement pour l'espace de travail de plateforme. Un fichier ne contient que des références de secret (secret:nom), jamais une valeur. Renvoie {\"path\", \"content\", \"truncated\"}."
+description = "Lit un fichier texte de n'importe quel espace de travail tel qu'il est maintenant, dans son propre dossier ou dans ses packs : brain.toml, agent.toml ou prompt.md d'un agent, les fichiers d'un outil, une Play, une entrée de mémoire ou un document. Lecture seule ; uniquement pour l'espace de travail de plateforme. Un fichier ne contient que des références de secret (secret:nom), jamais une valeur. Renvoie {\"path\", \"content\", \"truncated\"}. Un fichier d’un espace qui contient des données qu’un modèle pouvant vous répondre ne peut pas recevoir est refusé, avec son niveau."
 
 [translations.fr.inputs.workspace]
 description = "L'adresse de l'espace de travail."
@@ -41,7 +41,7 @@ description = "L'adresse de l'espace de travail."
 description = "Le chemin du fichier dans l'espace de travail, par exemple agents/worker/prompt.md."
 
 [translations.ar]
-description = "يقرأ ملفًا نصيًا من أي مساحة عمل كما هو الآن، من مجلدها أو من حزمها: brain.toml أو agent.toml أو prompt.md لوكيل، أو ملفات أداة، أو Play، أو إدخال ذاكرة، أو مستند. للقراءة فقط؛ ولمساحة عمل المنصّة وحدها. لا يحوي الملف إلا مراجع أسرار (secret:name) ولا قيمة أبدًا. يعيد {\"path\", \"content\", \"truncated\"}."
+description = "يقرأ ملفًا نصيًا من أي مساحة عمل كما هو الآن، من مجلدها أو من حزمها: brain.toml أو agent.toml أو prompt.md لوكيل، أو ملفات أداة، أو Play، أو إدخال ذاكرة، أو مستند. للقراءة فقط؛ ولمساحة عمل المنصّة وحدها. لا يحوي الملف إلا مراجع أسرار (secret:name) ولا قيمة أبدًا. يعيد {\"path\", \"content\", \"truncated\"}. ويُرفض ملف من مساحة تحوي بيانات لا يجوز إرسالها إلى نموذج قد يجيبك، مع ذكر مستواها."
 
 [translations.ar.inputs.workspace]
 description = "عنوان مساحة العمل."

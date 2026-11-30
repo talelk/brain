@@ -1,5 +1,5 @@
 import { readCapped } from "../body-limit";
-import { secretName, WRAP_UP_SHARE, type AttemptUsage, type SnapshotManifest } from "@brain/contracts";
+import { secretName, WRAP_UP_SHARE, type AttemptUsage } from "@brain/contracts";
 import type { Context } from "hono";
 import type { Governor } from "../app";
 import type { Gov } from "../dispatch";
@@ -7,7 +7,7 @@ import { markChanged } from "../events";
 import { errorFields, log } from "../log";
 import { payloadOf, taskOf } from "../tasks/store";
 import { readSecret } from "../trust/secrets";
-import { modelsOf } from "../workspace/platform";
+import { levelOf, modelsAt, type ClearedModel } from "./cleared";
 import { candidatesOf } from "./offer";
 import { capOf, meterUsage, spentBesides } from "../trust/usage";
 import { activeManifest, manifestOf } from "../workspace/store";
@@ -18,14 +18,14 @@ import { attemptOfModelToken } from "./routes";
  * here, with the token of the attempt: OpenAI-style at
  * `/model/v1/chat/completions`, Anthropic-style at `/model/v1/messages`, and for commands the same two under `/model/v1/commands`, which
  * stop earlier. The Governor forwards to the workspace's models of that kind in
- * order (the agent's own first), moves to the next when one refuses for quota or is not available, keeps the keys to itself, and adds the
+ * order (the agent's own first), of those that may be sent what the goal holds, moves to the next when one refuses for quota or is not
+ * available, keeps the keys to itself, and adds the
  * token counts and the cost of each answer to the attempt's usage: the cost the model server reports, or else the token counts at the
  * model's prices in `brain.toml` (nothing when it has none). It keeps no request and no answer.
  */
 const MAX_REQUEST_BYTES = 32 * 1024 * 1024;
 const CALL_TIMEOUT_MS = 10 * 60_000;
 type Provider = "openai-compatible" | "anthropic";
-type Model = SnapshotManifest["models"][number];
 type Reported = { usage?: Record<string, unknown>; message?: { usage?: Record<string, unknown> } } | null;
 const usageOf = (value: unknown): Record<string, unknown> | undefined => (value as Reported)?.usage ?? (value as Reported)?.message?.usage;
 const refusal = (status: number, message: string): Response => Response.json({ error: { message, type: status === 401 ? "invalid_api_key" : "gateway_refused", code: null } }, { status });
@@ -59,7 +59,8 @@ async function forward(gov: Gov, c: Context, provider: Provider, fromCommand = f
   const token = /^Bearer (.+)$/u.exec(request.headers.get("authorization") ?? "")?.[1] ?? request.headers.get("x-api-key") ?? "";
   const attempt = attemptOfModelToken(gov, token);
   if (!attempt) return refusal(401, "The model token is not valid: its attempt is not running any more");
-  const manifest = manifestOf(gov, taskOf(gov.db, attempt.task_id).snapshot_digest);
+  const task = taskOf(gov.db, attempt.task_id);
+  const manifest = manifestOf(gov, task.snapshot_digest);
   // The gateway itself holds the two money limits, because an engine may report no cost at all.
   const cap = capOf(activeManifest(gov, attempt.workspace_id));
   if (cap > 0 && spentBesides(gov, attempt.workspace_id, attempt.id) >= cap) return refusal(403, "The workspace's daily spend cap is used up; this call was not sent");
@@ -76,9 +77,14 @@ async function forward(gov: Gov, c: Context, provider: Provider, fromCommand = f
     return refusal(403, `The commands of this attempt have used their ${WRAP_UP_SHARE * 100}% of the tokens or money it may use; this call was not sent. The rest is left for the agent to write its answer`);
   }
   const preferred = agent?.model;
-  const { models: available, from } = modelsOf(gov, attempt.workspace_id, manifest);
-  const models = candidatesOf(available, provider, preferred);
-  if (models.length === 0) return refusal(404, `This workspace has no ${provider} model`);
+  // Only the models that may be sent what the goal holds are tried: a call never falls back to a less cleared one.
+  const level = levelOf(gov, task);
+  const { allowed, withheld, from } = modelsAt(gov, attempt.workspace_id, manifest, level);
+  const models = candidatesOf(allowed, provider, preferred);
+  if (models.length === 0) {
+    if (!withheld.some((model) => model.provider === provider)) return refusal(404, `This workspace has no ${provider} model`);
+    return refusal(403, `No ${provider} model of this workspace may be sent ${level} data, which this work holds; this call was not sent. An admin says what a model may receive with data = "${level}" on its [[model]] entry in brain.toml`);
+  }
   const raw = await readCapped(request, MAX_REQUEST_BYTES);
   let call: Record<string, unknown>;
   try {
@@ -134,7 +140,7 @@ async function forward(gov: Gov, c: Context, provider: Provider, fromCommand = f
 }
 
 /** Hands the model's answer on as it arrives, reading only its usage figures on the way. */
-function relay(gov: Gov, upstream: Response, attemptId: string, workspaceId: string, model: Model): Response {
+function relay(gov: Gov, upstream: Response, attemptId: string, workspaceId: string, model: ClearedModel): Response {
   const headers = new Headers();
   for (const name of ["content-type", "retry-after"]) if (upstream.headers.get(name)) headers.set(name, upstream.headers.get(name) as string);
   const streaming = (upstream.headers.get("content-type") ?? "").includes("text/event-stream");

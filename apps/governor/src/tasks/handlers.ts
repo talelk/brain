@@ -29,6 +29,7 @@ import { isArchived, lookAgain, lostChanges } from "../trust/retention";
 import { approvalsOf, artifactsOf, attemptsOf, callsOf, checksOf, notesOf, omittedOf, pullRequestsOf, TREE } from "./record";
 import { prepareEvaluation, reportOf, startEvaluation, type Prepared } from "../evaluation/run";
 import { isSetUp, onlyAdminSetsUp } from "./setup";
+import { levelOf } from "../attempts/cleared";
 import { ACTIVE_ATTEMPT, agentCapsOf, createFromPlay, insertTask, isReplay, json, needOf, replayOf, scopeOf, setState, taskIn, taskOf, TERMINAL, writeOutcome, type AttemptRow, type TaskRow } from "./store";
 import { schemaProblem } from "@brain/contracts/validate";
 import { COST } from "../sql";
@@ -467,7 +468,7 @@ export function registerTasks(governor: Governor): void {
     const evaluation = replayOf(row);
     return {
       report: evaluation ? reportOf(ctx.gov, taskOf(db, evaluation.run)) : null,
-      ...summary(row), goal: row.goal, result: row.result, output: json<JsonValue>(row.output_json), snapshotDigest: row.snapshot_digest, createdBy: row.created_by,
+      ...summary(row), goal: row.goal, result: row.result, output: json<JsonValue>(row.output_json), snapshotDigest: row.snapshot_digest, data: levelOf(ctx.gov, row), createdBy: row.created_by,
       waitsFor: waitsFor(db, row.id),
       steer: (({ priority, paused }) => ({ priority, paused }))(steerOf(db, row)), queued: queuedOf(ctx.gov, row.id),
       settings: { reviewBy: row.review_by, maxRounds: row.max_rounds, targetScore: row.target_score, approve: row.approve === 1, when: row.when_expr, candidates: json<number | string[]>(row.candidates_json), judge: row.judge },

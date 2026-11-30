@@ -25,6 +25,7 @@ import { PushStatus } from "./bits";
 import { Empty, Failure } from "./ui/states";
 import { offline } from "../data/live";
 import { AnyHostBadge, NetworkField } from "./Trust";
+import { DataBadge, DataSelect } from "./DataLevel";
 import { ScheduleEditor } from "./Schedule";
 import { Disclosure } from "./ui/Disclosure";
 
@@ -443,12 +444,13 @@ export function ProjectsForm(props: { snapshot: SnapshotManifest; readOnly: bool
           <div class="flex flex-col gap-4">
             <TextInput size="md" class="t-code" label={t("projects.repo")} placeholder="https://github.com/acme/shop.git" value={project().repo} onInput={(event) => change(typed(project(), event.currentTarget.value))} required disabled={props.readOnly} />
             <Switch label={t("new.repo.write")} description={t("new.repo.write.help")} checked={project().access === "write"} onCheckedChange={(on) => change({ ...project(), access: on ? "write" : "read" })} disabled={props.readOnly} />
-            <Disclosure summary={<span>{t("form.more")} <span class="t-text font-normal text-ink-2">({t("projects.inferred", { name: project().name || "…", branch: project().branch, credential: project().credential ?? t("fields.none") })}<Show when={!project().network.includes("*")}>{project().network.length === 0 ? t("projects.network.closed") : t("projects.network.named", { hosts: project().network.join(", ") })}</Show>)</span> <AnyHostBadge network={project().network} /></span>}>
+            <Disclosure summary={<span>{t("form.more")} <span class="t-text font-normal text-ink-2">({t("projects.inferred", { name: project().name || "…", branch: project().branch, credential: project().credential ?? t("fields.none") })}<Show when={!project().network.includes("*")}>{project().network.length === 0 ? t("projects.network.closed") : t("projects.network.named", { hosts: project().network.join(", ") })}</Show>)</span> <AnyHostBadge network={project().network} /> <DataBadge level={project().data} /></span>}>
               <div class="grid gap-4 sm:grid-cols-2">
                 <TextInput size="md" class="t-code" label={t("field.name")} placeholder={projectNameOf(project().repo)} value={project().name} onInput={(event) => change({ ...project(), name: event.currentTarget.value })} required disabled={props.readOnly} />
                 <TextInput size="md" class="t-code" label={t("projects.branch")} value={project().branch} onInput={(event) => change({ ...project(), branch: event.currentTarget.value })} required disabled={props.readOnly} />
                 <SecretField label={t("projects.credential")} description={t("projects.credential.help")} value={project().credential} onChange={(credential) => change({ ...project(), credential })} disabled={props.readOnly} />
                 <TextInput size="md" class="t-code" dir="ltr" label={t("projects.setup")} description={t("projects.setup.help")} placeholder="pnpm install --frozen-lockfile" value={project().setup ?? ""} onInput={(event) => change({ ...project(), setup: event.currentTarget.value || undefined })} disabled={props.readOnly} />
+                <DataSelect label={t("data.project")} description={t("data.project.help")} inherit={t("data.project.same")} value={project().data} onChange={(data) => change({ ...project(), data })} disabled={props.readOnly} />
               </div>
               <LinesField label={t("projects.verify")} description={t("projects.verify.help")} placeholder="pnpm test" rows={2} code value={project().verify ?? []} onChange={(verify) => change({ ...project(), verify: verify.length > 0 ? verify : undefined })} disabled={props.readOnly} />
               <NetworkField label={t("projects.network")} placeholder="registry.npmjs.org" value={project().network} onChange={(network) => change({ ...project(), network })} disabled={props.readOnly} />
@@ -492,6 +494,7 @@ export function SettingsForm(props: { snapshot: SnapshotManifest; readOnly: bool
         <Choice label={t("visibility.title")} value={brain.visibility ?? "private"} onChange={(value) => set("visibility", value)} disabled={props.readOnly}
           options={[{ value: "private", label: t("visibility.private"), help: t("visibility.private.help") }, { value: "public", label: t("visibility.public"), help: t("visibility.public.help") }]} />
         <div class="max-w-sm"><NumberField label={t("settings.limits.spend")} description={t("field.zeroNoCap")} min={0} value={brain.limits.daily_spend_usd} onChange={(value) => set("limits", "daily_spend_usd", value ?? 0)} disabled={props.readOnly} /></div>
+        <div class="max-w-sm"><DataSelect label={t("data.title")} description={t("data.help")} value={brain.data} onChange={(level) => set("data", level === "internal" ? undefined : level)} disabled={props.readOnly} /></div>
       </div>
       <More id="models" summary={<>{t("settings.models")}<span class="min-w-0 truncate font-normal text-ink-3">· <bdi>{modelsLine()}</bdi></span></>}>
         <p class="max-w-[62ch] t-text text-ink-2">{t("settings.models.text")}</p>
@@ -503,6 +506,7 @@ export function SettingsForm(props: { snapshot: SnapshotManifest; readOnly: bool
               <TextInput size="md" class="t-code" type="url" label={t("first.model.url")} placeholder="https://models.example/v1" value={model().url} onInput={(event) => change({ ...model(), url: event.currentTarget.value })} required />
               <TextInput size="md" class="t-code" label={t("first.model.name")} value={model().model} onInput={(event) => change({ ...model(), model: event.currentTarget.value })} required />
               <SecretField label={t("settings.models.key")} value={model().key} onChange={(key) => change({ ...model(), key })} disabled={props.readOnly} />
+              <DataSelect label={t("data.model")} description={t("data.model.help")} value={model().data} onChange={(data) => change({ ...model(), data: data === "internal" ? undefined : data })} disabled={props.readOnly} />
               <div class="grid grid-cols-2 gap-3">
                 <NumberField label={t("settings.models.inputPrice")} min={0} value={model().input_usd_per_mtok} onChange={(value) => change({ ...model(), input_usd_per_mtok: value })} />
                 <NumberField label={t("settings.models.outputPrice")} min={0} value={model().output_usd_per_mtok} onChange={(value) => change({ ...model(), output_usd_per_mtok: value })} />

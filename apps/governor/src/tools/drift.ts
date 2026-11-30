@@ -27,7 +27,8 @@ function itemsOf(manifest: SnapshotManifest): Item[] {
   return items;
 }
 
-export function driftOf(gov: Gov, platform: PlatformWorkspace): { readonly entries: JsonValue[]; readonly workspaces: string[] } {
+/** `readable` says whether the caller may be shown a workspace's files; what it may not see is compared with nothing. */
+export function driftOf(gov: Gov, platform: PlatformWorkspace, readable: (slug: string, active: SnapshotManifest) => boolean = () => true): { readonly entries: JsonValue[]; readonly workspaces: string[] } {
   const platformDir = workspaceDir(gov, platform.slug);
   const packs = existsSync(join(platformDir, "packs")) ? readdirSync(join(platformDir, "packs"), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort() : [];
   /** The platform's copy of a path: the first pack that has it. */
@@ -42,7 +43,10 @@ export function driftOf(gov: Gov, platform: PlatformWorkspace): { readonly entri
   const involved = new Set<string>();
   for (const row of gov.db.prepare("SELECT id, slug, active_snapshot AS snapshot FROM workspaces WHERE id != ? AND status='active' AND active_snapshot != '' ORDER BY slug").all(platform.id) as Array<{ id: string; slug: string; snapshot: string }>) {
     const dir = workspaceDir(gov, row.slug);
-    for (const item of itemsOf(manifestOf(gov, row.snapshot as never))) {
+    const active = manifestOf(gov, row.snapshot as never);
+    const items = itemsOf(active);
+    if (items.length === 0 || !readable(row.slug, active)) continue;
+    for (const item of items) {
       const own = item.paths.map((path) => ({ path, text: textOf(join(dir, path)) }));
       if (own.some((file) => file.text === undefined)) continue;
       const theirs = item.paths.map((path) => inPacks(path));

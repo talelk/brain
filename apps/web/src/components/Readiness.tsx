@@ -4,7 +4,7 @@ import type { Health, ReadinessItem } from "@brain/contracts";
 import { useQuery, type Loaded } from "../data/api";
 import { usePlace } from "../data/session";
 import { t, tKey, tn } from "../i18n";
-import { isolate } from "../lib/format";
+import { isolate, levelWord } from "../lib/format";
 import { modelLabel } from "../lib/model";
 import { fixHref, homeItems } from "../lib/readiness";
 import { said } from "../lib/said";
@@ -30,6 +30,9 @@ function words(item: ReadinessItem): string {
     case "no-domain-runner": return p["domain"] ? t("ready.no-domain-runner", { domain: one(p["domain"]) }) : t("ready.no-domain-runner.none");
     case "agent-runner": return t(p["what"] === "engine" ? "ready.agent-runner.engine" : "ready.agent-runner", { agents: several(p["agents"]), need: one(p["need"]) });
     case "agent-model": return t("ready.agent-model", { agents: several(p["agents"]) });
+    case "data-class": return t("ready.data-class", { level: levelWord(String(p["level"])) });
+    case "model-withheld": return t("ready.model-withheld", { agents: several(p["agents"]), level: levelWord(String(p["level"])) });
+    case "restricted-network": return t("ready.restricted-network", { names: several(p["names"]) });
     case "no-agent": return t("ready.no-agent", { agent: one(p["agent"]) });
     case "record": return t("ready.record");
     case "secret": {

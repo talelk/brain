@@ -2,6 +2,7 @@ import { createSignal, For, onCleanup, Show, type JSX } from "solid-js";
 import { Button } from "@talelk/newui-atoms";
 import type { ProofSummary, Task, TaskProof, Uncertainty } from "@brain/contracts";
 import { artifactText, artifactUrl, command, useAction } from "../data/api";
+import { DataBadge } from "./DataLevel";
 import { offline } from "../data/live";
 import { usePlace } from "../data/session";
 import { t, tn, type PluralBase } from "../i18n";
@@ -123,6 +124,7 @@ export function ProofCard(props: { task: Task; proof: TaskProof }): JSX.Element 
       <div class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <div class="min-w-0">
           <h2 id="proof-title" class="t-head text-ink">{t("proof.title")}</h2>
+          <DataBadge level={proof().summary?.data} />
           <p class="t-meta text-ink-3">{t("proof.written", { when: dateTime(proof().at) })}</p>
           <p class="proof-print hidden t-text font-semibold text-ink"><bdi>{props.task.title}</bdi></p>
         </div>

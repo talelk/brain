@@ -196,8 +196,10 @@ const sort = ({ attempt, task }: Entry): string => {
 
 /** What a runner lacks to take an attempt (`missing`), worked out once for the attempts that need the same of it. */
 export function lacks(gov: Gov, entry: Entry, runner: { readonly id: string; readonly places: Placeable }, at: Standing): ReturnType<typeof missing> {
-  return at.once(`lacks ${runner.id} ${sort(entry)}`, () => missing(gov, at.active(entry.attempt.workspace_id), manifestOf(gov, entry.task.snapshot_digest), entry.attempt, entry.task, runner.places));
+  return at.once(`lacks ${runner.id} ${sort(entry)} ${reading(entry, at)}`, () => missing(gov, at.active(entry.attempt.workspace_id), manifestOf(gov, entry.task.snapshot_digest), entry.attempt, entry.task, runner.places));
 }
+/** A platform goal holds what it has read of other workspaces, so which models it may use is its own: the answers above are not shared between its goals. */
+const reading = ({ attempt, task }: Entry, at: Standing): string => (at.active(attempt.workspace_id).platform === undefined ? "" : task.root_id);
 
 /** The wait of an attempt whose workspace runs as many tasks as it may, or has no room under its daily cap; null when neither holds it. */
 function workspaceFull(gov: Gov, { attempt, task }: Entry, at: Standing): Wait | null {
@@ -234,7 +236,7 @@ export function blockOf(gov: Gov, entry: Entry, at: Standing): Wait | null {
     const cause = payloadOf(attempt).recovery?.cause;
     return { kind: "backoff", until: attempt.available_at_ms, tries: attempt.tries, ...(cause ? { cause } : {}) };
   }
-  const cannot = at.once(`unready ${sort(entry)}`, () => unready(gov, attempt, task));
+  const cannot = at.once(`unready ${sort(entry)} ${reading(entry, at)}`, () => unready(gov, attempt, task, at.active(attempt.workspace_id)));
   if (cannot) return cannot;
   // What calls no model waits for no budget: an approved call, which the person who approved it decided happens, and verifications.
   const goal = usesModel(attempt) ? goalOf(gov, task, at.now, at.goals, at) : null;

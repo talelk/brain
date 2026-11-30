@@ -1,3 +1,4 @@
+import type { DataLevel } from "./data";
 import type { CriterionState, VerificationRow } from "./outcome";
 import type { Digest } from "./protocol";
 
@@ -30,6 +31,8 @@ export interface ProofSummary {
   /** Done, every task of it that does work passed its last check, and nothing was waived. */
   readonly verified: boolean;
   readonly waived: boolean;
+  /** The level of data the goal held, when it is not `internal` (docs/model.md, "What a model may receive"). */
+  readonly data?: DataLevel;
   /** The start of the goal's result; empty when it has none. */
   readonly result: string;
   /** The start of what was measured before the work; absent when nothing says. */

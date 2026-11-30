@@ -275,6 +275,7 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
       if (context) await placeContext(client, offer.context.referenced!, join(attemptDir, "work", ".workspace", "context"));
       const prompt = new TextDecoder().decode(await client.blob({ digest: offer.agent.promptDigest }));
       const model = { baseUrl: offer.model.gatewayUrl, token: picked.id === "fixture" ? "" : (await client.modelToken(attemptId, { fence })).token, name: picked.route?.route ?? "", ...(picked.route ? { contextTokens: picked.route.contextTokens, compactAt: picked.route.compactAt } : {}) };
+      if (offer.withheldHosts) emit({ kind: "status", phase: "setup", detail: `this goal holds restricted data, so "*" (any public host) is not granted to ${offer.withheldHosts.join(", ")}: only the hosts named by name are reachable` });
 
       hidden.push(model.token);
       if (sandboxed) {

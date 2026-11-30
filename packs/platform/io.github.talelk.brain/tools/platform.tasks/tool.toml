@@ -4,7 +4,7 @@ the analyses of the workspace-healer (agent "workspace-healer": its result is th
 and "heals" names the failed task), or the tasks of one agent. Read only; only for the \
 platform workspace. Returns {"tasks": [{"id", "workspace", "title", "agent", "state", "goal", \
 "result", "created", "cost_usd", "heals"}]} with goal and result cut short; read one in full \
-with platform.task."""
+with platform.task. Tasks that hold data a model that may answer you may not be sent are left out, and "withheld" says of which workspaces."""
 runs = "brain"
 effect = "read"
 
@@ -45,8 +45,14 @@ description = "The tasks, newest first."
 required = true
 items = { type = "object" }
 
+[outputs.withheld]
+type = "array"
+description = "The workspaces something was left out of: {\"workspace\", \"data\", \"count\"}. Absent when nothing was."
+required = false
+items = { type = "object" }
+
 [translations.fr]
-description = "Cherche dans les tâches de tous les espaces de travail, les plus récentes d'abord. Sert à lister les échecs (état \"failed\"), les analyses du workspace-healer (agent \"workspace-healer\" : son résultat est l'analyse, et \"heals\" désigne la tâche en échec), ou les tâches d'un agent. Lecture seule ; uniquement pour l'espace de travail de plateforme. Renvoie {\"tasks\": [{\"id\", \"workspace\", \"title\", \"agent\", \"state\", \"goal\", \"result\", \"created\", \"cost_usd\", \"heals\"}]} avec l'objectif et le résultat tronqués ; lisez-en une en entier avec platform.task."
+description = "Cherche dans les tâches de tous les espaces de travail, les plus récentes d'abord. Sert à lister les échecs (état \"failed\"), les analyses du workspace-healer (agent \"workspace-healer\" : son résultat est l'analyse, et \"heals\" désigne la tâche en échec), ou les tâches d'un agent. Lecture seule ; uniquement pour l'espace de travail de plateforme. Renvoie {\"tasks\": [{\"id\", \"workspace\", \"title\", \"agent\", \"state\", \"goal\", \"result\", \"created\", \"cost_usd\", \"heals\"}]} avec l'objectif et le résultat tronqués ; lisez-en une en entier avec platform.task. Les tâches qui contiennent des données qu’un modèle pouvant vous répondre ne peut pas recevoir sont écartées, et « withheld » dit de quels espaces."
 
 [translations.fr.inputs.workspace]
 description = "L'adresse d'un espace de travail. Omis, tous les espaces."
@@ -67,7 +73,7 @@ description = "Sur combien de jours remonter. 30 si omis ; 90 au plus."
 description = "Le nombre maximal de tâches. 20 si omis ; 50 au plus."
 
 [translations.ar]
-description = "يبحث في مهام كل مساحات العمل، الأحدث أولًا. يُستخدم لعرض الإخفاقات (الحالة \"failed\") وتحليلات workspace-healer (الوكيل \"workspace-healer\": نتيجته هي التحليل، و\"heals\" يسمّي المهمة الفاشلة) أو مهام وكيل معيّن. للقراءة فقط؛ ولمساحة عمل المنصّة وحدها. يعيد {\"tasks\": [{\"id\", \"workspace\", \"title\", \"agent\", \"state\", \"goal\", \"result\", \"created\", \"cost_usd\", \"heals\"}]} مع اقتطاع الهدف والنتيجة؛ واقرأ إحداها كاملة بـ platform.task."
+description = "يبحث في مهام كل مساحات العمل، الأحدث أولًا. يُستخدم لعرض الإخفاقات (الحالة \"failed\") وتحليلات workspace-healer (الوكيل \"workspace-healer\": نتيجته هي التحليل، و\"heals\" يسمّي المهمة الفاشلة) أو مهام وكيل معيّن. للقراءة فقط؛ ولمساحة عمل المنصّة وحدها. يعيد {\"tasks\": [{\"id\", \"workspace\", \"title\", \"agent\", \"state\", \"goal\", \"result\", \"created\", \"cost_usd\", \"heals\"}]} مع اقتطاع الهدف والنتيجة؛ واقرأ إحداها كاملة بـ platform.task. وتُستبعد المهام التي تحوي بيانات لا يجوز إرسالها إلى نموذج قد يجيبك، ويذكر \"withheld\" من أي مساحات."
 
 [translations.ar.inputs.workspace]
 description = "عنوان مساحة عمل واحدة. إن حُذف فكل المساحات."

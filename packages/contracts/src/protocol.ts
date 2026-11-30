@@ -179,6 +179,8 @@ export interface JobOffer {
     readonly review?: ReadonlyArray<{ readonly attemptId: string; readonly agent: string; readonly result: string; readonly output?: JsonValue; readonly toolCalls: ReadonlyArray<OfferToolCall>; /** Set when the result or its calls were cut; `callsLeft` counts the calls not listed. */ readonly cut?: CutText; readonly callsLeft?: number; /** What the reviewed attempt changed, as a diff to read (the attempt's `working-copy.patch`). */ readonly diff?: BlobRef; /** The files the reviewed attempt kept as results (its `out/`), so a check can read what it checks. */ readonly files: ReadonlyArray<BlobRef & { readonly name: string }> }>;
   };
   readonly snapshotDigest: Digest;
+  /** For a goal that holds restricted data: whose network lists name `"*"`, which is not granted (docs/model.md, "What a model may receive"). */
+  readonly withheldHosts?: ReadonlyArray<string>;
   readonly agent: {
     readonly name: string;
     readonly promptDigest: Digest;

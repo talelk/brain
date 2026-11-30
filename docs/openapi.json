@@ -4861,6 +4861,15 @@
           "waived": {
             "type": "boolean"
           },
+          "data": {
+            "type": "string",
+            "enum": [
+              "confidential",
+              "internal",
+              "public",
+              "restricted"
+            ]
+          },
           "result": {
             "type": "string"
           },
@@ -6756,6 +6765,15 @@
           "snapshotDigest": {
             "type": "string"
           },
+          "data": {
+            "type": "string",
+            "enum": [
+              "confidential",
+              "internal",
+              "public",
+              "restricted"
+            ]
+          },
           "createdBy": {
             "type": "string"
           },
@@ -7561,6 +7579,7 @@
           "checks",
           "createdAt",
           "createdBy",
+          "data",
           "finishedAt",
           "goal",
           "goalTitle",
@@ -9502,6 +9521,7 @@
                 "type": "string",
                 "enum": [
                   "credential",
+                  "data-class",
                   "engine-model",
                   "model-key",
                   "no-model",

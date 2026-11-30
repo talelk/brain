@@ -1,10 +1,10 @@
-import type { Wait } from "@brain/contracts";
+import type { SnapshotManifest, Wait } from "@brain/contracts";
 import { MODEL_DEFAULTS, secretName, speaks } from "@brain/contracts";
 import type { Gov } from "../dispatch";
 import { isReplay, payloadOf, type AttemptRow, type TaskRow } from "../tasks/store";
 import { hasSecret } from "../trust/secrets";
-import { modelsOf } from "../workspace/platform";
-import { manifestOf } from "../workspace/store";
+import { levelOf, modelsAt, type LeveledTask } from "./cleared";
+import { activeManifest, manifestOf } from "../workspace/store";
 import { credentialOf, routesOf } from "./offer";
 
 /** A prompt takes about a token in four bytes. */
@@ -14,7 +14,7 @@ const BYTES_PER_TOKEN = 4;
  * Why an attempt cannot work yet, or null (docs/model.md, "The queue"): what the Governor can see without leaving itself. A tool run (`act`) needs no model and
  * no credential; a check that runs verifications needs the projects' credentials and no model. Nothing is stored; a fixed file or secret is seen on the next look.
  */
-export function unready(gov: Gov, attempt: AttemptRow, task: Pick<TaskRow, "snapshot_digest" | "created_by">): Extract<Wait, { kind: "unready" }> | null {
+export function unready(gov: Gov, attempt: AttemptRow, task: LeveledTask & Pick<TaskRow, "created_by">, active?: SnapshotManifest): Extract<Wait, { kind: "unready" }> | null {
   const problem = (what: Extract<Wait, { kind: "unready" }>["problem"], name = ""): Extract<Wait, { kind: "unready" }> => ({ kind: "unready", problem: what, name });
   if (payloadOf(attempt).act) return null;
   const manifest = manifestOf(gov, task.snapshot_digest);
@@ -30,12 +30,14 @@ export function unready(gov: Gov, attempt: AttemptRow, task: Pick<TaskRow, "snap
     return null;
   };
   if (payloadOf(attempt).verify) return credential();
-  const { models, from } = modelsOf(gov, attempt.workspace_id, manifest);
-  if (models.length === 0) return problem("no-model");
+  const now = active ?? activeManifest(gov, attempt.workspace_id);
+  const level = levelOf(gov, task, now);
+  const { allowed: models, withheld, from } = modelsAt(gov, attempt.workspace_id, manifest, level, now);
+  if (models.length === 0) return withheld.length === 0 ? problem("no-model") : problem("data-class", level);
   const holder = from?.id ?? attempt.workspace_id;
   const keyless = models.filter((model) => model.key && !hasSecret(gov, holder, secretName(model.key)));
   if (keyless.length === models.length) return problem("model-key", keyless[0]?.name ?? "");
-  const routes = routesOf(gov, attempt.workspace_id, manifest, agent.model);
+  const routes = routesOf(gov, attempt.workspace_id, manifest, agent.model, level, now);
   if (!agent.engine.some((engine) => speaks(engine, routes))) return problem("engine-model", attempt.agent);
   const missing = credential();
   if (missing) return missing;

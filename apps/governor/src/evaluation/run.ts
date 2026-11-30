@@ -48,7 +48,7 @@ export function caseIn(gov: Gov, manifest: SnapshotManifest, name: string): Chos
 
 /**
  * Packs as a folder of the admin workspace holds them (`head`: as committed, or as a proposal would make it), with the releases of what they
- * require, in a workspace that has nothing but those packs: the admin workspace's models, projects and limits, and none of its own files,
+ * require, in a workspace that has nothing but those packs: the admin workspace's models, projects, limits and data level, and none of its own files,
  * which would replace a pack's.
  */
 export function packSnapshot(gov: Gov, head: { readonly files: Files; readonly commit: string }, names: readonly string[]): { readonly snapshotDigest: Digest; readonly commit: string; readonly contentDigest: Digest; readonly manifest: SnapshotManifest } {
@@ -60,7 +60,7 @@ export function packSnapshot(gov: Gov, head: { readonly files: Files; readonly c
     return { name, content };
   });
   const brain = parseToml(decode(head.files.get("brain.toml") ?? new Uint8Array()));
-  const kept = Object.fromEntries(["timezone", "limits", "model", "project", "runner_domain", "retention", "cleanup"].flatMap((key) => (brain[key] === undefined ? [] : [[key, brain[key]]])));
+  const kept = Object.fromEntries(["timezone", "limits", "model", "project", "runner_domain", "retention", "cleanup", "data"].flatMap((key) => (brain[key] === undefined ? [] : [[key, brain[key]]])));
   const platform = contents.some(({ name, content }) => name === PLATFORM_PACK || content.manifest.requires.some((ref) => ref.startsWith(PLATFORM_PACK)));
   const title = `Test of ${names.join(", ")}`;
   const files: Files = new Map([["brain.toml", encode(stringify({ name: title.slice(0, 60), ...(platform ? { platform: "admin" } : {}), packs: [...names], healing: { mode: "off" }, learning: { mode: "off" }, ...kept }))]]);

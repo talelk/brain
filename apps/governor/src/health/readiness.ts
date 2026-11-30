@@ -1,4 +1,4 @@
-import { secretName, speaks, type FolderPush, type Health, type ModelRoute, type Problem, type ReadinessFix, type ReadinessItem, type Runner, type SnapshotManifest } from "@brain/contracts";
+import { secretName, speaks, type DataLevel, type FolderPush, type Health, type ModelRoute, type Problem, type ReadinessFix, type ReadinessItem, type Runner, type SnapshotManifest } from "@brain/contracts";
 import { hostCapability } from "@brain/contracts/launcher";
 import { agentLacks, credentialOf, placeable, serves } from "../attempts/offer";
 import { GOAL_CHECKER } from "../tasks/outcome";
@@ -13,8 +13,11 @@ export interface ReadinessInput {
   readonly models: Health["models"];
   /** The models whose key their holder has not set, each with the name of that secret. */
   readonly modelKeysUnset: ReadonlyMap<string, string>;
-  /** The routes an agent may call, by the model it names. */
+  /** The routes an agent may call, by the model it names: of the models that may be sent what the workspace holds. */
   readonly routes: (named: string | undefined) => readonly ModelRoute[];
+  /** What the workspace holds, and the names of its models that may be sent it. */
+  readonly level: DataLevel;
+  readonly cleared: ReadonlySet<string>;
   readonly hasSecret: (name: string) => boolean;
   readonly runners: readonly Runner[];
   /** Whether the caller administers the workspace: only then is a secret named. */
@@ -64,15 +67,21 @@ export function readiness(input: ReadinessInput): ReadinessItem[] {
     return inherited.workspace === "" ? null : { screen, workspace: inherited.workspace, ...(screen === "general" ? { anchor: "models" } : {}) };
   };
   const keyless = input.modelKeysUnset;
+  // Only a model that may be sent what the workspace holds does its work.
+  const usable = models.filter((model) => input.cleared.has(model.name));
   if (models.length === 0) add("blocker", "no-model", {}, { screen: "general", anchor: "models" });
-  else if (keyless.size > 0 && keyless.size === models.length) add("blocker", "model-key", { count: keyless.size, ...(admin ? { secrets: [...new Set(keyless.values())].sort() } : {}) }, modelFix("people"));
+  else if (usable.length === 0) add("blocker", "data-class", { level: input.level }, modelFix("general"));
+  else if (usable.every((model) => keyless.has(model.name))) add("blocker", "model-key", { count: usable.length, ...(admin ? { secrets: [...new Set(usable.map((model) => keyless.get(model.name) as string))].sort() } : {}) }, modelFix("people"));
   else {
-    const answering = models.filter((model) => !keyless.has(model.name) && model.reachable);
-    const silent = models.filter((model) => !keyless.has(model.name) && !model.reachable && !model.pending);
-    const none = answering.length === 0 && !models.some((model) => !keyless.has(model.name) && model.pending);
+    const answering = usable.filter((model) => !keyless.has(model.name) && model.reachable);
+    const silent = usable.filter((model) => !keyless.has(model.name) && !model.reachable && !model.pending);
+    const none = answering.length === 0 && !usable.some((model) => !keyless.has(model.name) && model.pending);
     for (const model of silent) add(none ? "blocker" : "warning", none ? "model-unreachable" : "model-silent", { name: model.name, model: model.model, detail: model.detail, ...(model.inherited ? { inherited: model.inherited.workspace } : {}) }, modelFix("general"));
     if (answering[0]) add("ok", "model", { name: answering[0].name, model: answering[0].model }, null);
     for (const [name, secret] of keyless) add("warning", "secret", { use: "model", name, ...named(secret) }, modelFix("people"));
+    // An agent that names a model which may not be sent this data is given another: say so, so that nobody thinks the named one runs.
+    const instead = Object.entries(manifest.agents).filter(([, agent]) => agent.model !== undefined && models.some((model) => model.name === agent.model) && !input.cleared.has(agent.model)).map(([name]) => name).sort();
+    if (instead.length > 0) add("warning", "model-withheld", { agents: instead, level: input.level }, { screen: "agents", ...(instead.length === 1 ? { anchor: instead[0] as string } : {}) });
   }
 
   for (const project of manifest.projects) {
@@ -94,7 +103,7 @@ export function readiness(input: ReadinessInput): ReadinessItem[] {
   const unspoken: string[] = [];
   for (const [name, agent] of Object.entries(manifest.agents).sort(([a], [b]) => a.localeCompare(b))) {
     const routes = input.routes(agent.model);
-    if (models.length > 0 && !agent.engine.some((engine) => speaks(engine, routes))) { unspoken.push(name); continue; }
+    if (usable.length > 0 && !agent.engine.some((engine) => speaks(engine, routes))) { unspoken.push(name); continue; }
     if (serving.length === 0) continue;
     const hosts = agent.tools.flatMap((tool) => { const command = manifest.tools[tool]?.host_command; return command === undefined ? [] : [hostCapability(command)]; });
     const lacks = serving.map((runner) => agentLacks(manifest, agent, routes, placeable(runner)) ?? ((missing) => (missing === undefined ? null : { what: "capability" as const, name: missing }))(hosts.find((host) => !runner.capabilities.includes(host as Runner["capabilities"][number]))));
@@ -134,14 +143,21 @@ export function readiness(input: ReadinessInput): ReadinessItem[] {
   const plays = Object.entries(manifest.plays).sort(([a], [b]) => a.localeCompare(b));
   const unsigned = plays.filter(([, play]) => play.trigger?.webhook !== undefined && manifest.github?.webhook_secret === undefined).map(([name]) => name);
   if (unsigned.length > 0) add("warning", "webhook-secret", { plays: unsigned }, { screen: "general", anchor: "connections" });
+  // With restricted data "*" is not granted at all: what names it, a pack's web tools among them, reaches fewer hosts than it says.
+  const restricted = input.level === "restricted";
   for (const project of manifest.projects) {
     if (project.setup !== undefined && project.network.length === 0) add("warning", "setup-network", { project: project.name }, { screen: "projects" });
-    if (project.network.includes("*")) add("warning", "open-network", { project: project.name }, { screen: "projects" });
+    if (!restricted && project.network.includes("*")) add("warning", "open-network", { project: project.name }, { screen: "projects" });
   }
   // A pack's web tools are open by design and say so; a workspace's own tool that reaches any host is the workspace's choice to look at.
   for (const tool of [...used].sort()) {
     const spec = manifest.tools[tool];
-    if (spec?.source === "workspace" && spec.network.includes("*")) add("warning", "open-network", { tool }, { screen: "tools", anchor: tool });
+    if (!restricted && spec?.source === "workspace" && spec.network.includes("*")) add("warning", "open-network", { tool }, { screen: "tools", anchor: tool });
+  }
+  if (restricted) {
+    const projects = manifest.projects.filter((project) => project.network.includes("*")).map((project) => project.name);
+    const tools = [...used].sort().filter((tool) => manifest.tools[tool]?.network.includes("*"));
+    if (projects.length + tools.length > 0) add("warning", "restricted-network", { names: [...projects, ...tools] }, { screen: projects.length > 0 ? "projects" : "tools" });
   }
   const commands = manifest.projects.some((project) => (project.verify?.length ?? 0) > 0) || plays.some(([, play]) => play.step.some((step) => step.verify?.some((entry) => entry.command !== undefined)));
   if (commands && serving.length > 0 && !serving.some((runner) => runner.capabilities.includes("native-tools") && runner.engines.some((engine) => engine !== "fixture"))) add("warning", "sandbox", {}, { screen: "health", anchor: "runners" });

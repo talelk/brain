@@ -49,6 +49,8 @@ timezone = "Africa/Tunis"   # schedules are read in it; UTC when not given
 visibility = "private"      # or "public": see People
 # platform = "admin"      # or "read": only a platform workspace; see The platform workspace
 # runner_domain = "prod"  # optional: only runners enrolled for this trust domain do its work; see Trust domains
+data = "internal"           # how sensitive what it holds is: "public", "internal" (the default), "confidential"
+                            # or "restricted"; see What a model may receive
 packs = ["base", "software-factory"]   # "base@2" uses release 2 of a pack (see The platform workspace)
 
 [limits]
@@ -94,6 +96,7 @@ input_usd_per_mtok = 0.40   # optional prices per million tokens, used when
 output_usd_per_mtok = 1.60  # the model server reports no cost itself
 context_tokens = 262144       # optional: the model's context window (default 200000). A long conversation is
 compact_at = 0.7            # compacted at this share of it (default 0.7), never left to overflow
+data = "confidential"       # the most sensitive content it may be sent (default "internal")
 
 [[project]]
 name = "kios-newrh"
@@ -104,6 +107,7 @@ credential = "secret:github"
 setup = "pnpm install --frozen-lockfile"
 network = ["registry.npmjs.org"]  # the only hosts its sandbox reaches; left out: no network
 verify = ["pnpm test"]      # optional: run after any work that changed this project; see Verification
+# data = "confidential"     # optional: how sensitive its code is; it raises what the whole workspace holds
 
 [github]
 credential = "secret:github"
@@ -184,7 +188,8 @@ hands work to or checks whom.
 `engine` lists the engines that may run the agent, the preferred one first. Each speaks one
 model API: `pi`, `opencode` and `codex` the OpenAI one, `claude` the Anthropic one. An
 attempt goes to the first engine of the list that a runner has and that can call a model of
-the workspace: the agent's own `model` when it names one, any of them otherwise.
+the workspace that may be sent what the goal holds (see What a model may receive): the agent's own
+`model` when it names one that may, any of them otherwise.
 
 An agent has two kinds of tools:
 
@@ -806,7 +811,7 @@ counts. It holds:
 
 | Row | What it says |
 |---|---|
-| Objective | the goal's words and its constraints |
+| Objective | the goal's words and its constraints, and the level of data it held when that is not `internal` |
 | Baseline | what was measured before the work: the file `baseline.md` that accepted work saved in `/out` (of the first task of the plan that left one, the task named). Without one the proof says "not recorded"; nothing is made up |
 | Result | the goal's result |
 | Verification | each criterion with its state and the checker's evidence, and every check with what it verified |
@@ -1255,6 +1260,47 @@ in the queue, and tasks ahead of one and its estimated start are counted among t
 take it. This decides where work runs; it proves nothing about what a runner did (a receipt
 says that this enrolled runner signed what it sent).
 
+## What a model may receive
+
+Not everything may go to every model. A workspace says how sensitive what it holds is, and each
+model says the most sensitive content it may be sent. The levels, from the least: `public`,
+`internal`, `confidential`, `restricted`.
+
+- `data` at the top of `brain.toml` is what the workspace holds (`internal` when left out).
+- `data` on a `[[project]]` is how sensitive its code is. It can only raise what the workspace
+  holds: every attempt works with all of the workspace's projects.
+- `data` on a `[[model]]` is the most it may be sent (`internal` when left out). A model of the
+  admin workspace, which a workspace with none of its own calls, says it there.
+
+A goal **holds** the highest of the workspace's level and its projects', both in the files it runs
+on and in the files as they are now, so raising a level holds at once for work already queued. In
+the same way a model may be sent no more than the files it runs on say, nor than the files say now.
+Files that name no level change nothing: everything is `internal` and every model may be sent it.
+
+What follows holds for every way a model is reached:
+
+- **Choosing.** An attempt is offered only models that may be sent what its goal holds. An agent
+  whose `model` may not is given the workspace's first one that may, of an API its engines speak.
+- **The gateway** tries only those models, the agent's own first. It never falls back to a model
+  cleared for less: with none left it refuses the call and names the level.
+- **Waiting.** Work that no model may be sent waits in the queue, saying so, until an admin clears a
+  model for it. Readiness says it before any work starts.
+- **Restricted data and the network.** In a goal that holds `restricted` data, `"*"` in a project's or
+  a tool's `network` is not granted: only hosts named by name are reached. The attempt says what was
+  left out.
+- **Reading other workspaces.** The `platform.*` tools send what they read to the calling agent's
+  model, so they show an attempt nothing that is higher than the least any model that may answer it
+  may be sent. `platform.task` and `platform.file` refuse and name the level; searches leave such
+  work out and name the workspaces they left it out of; `platform.workspaces` still counts every
+  workspace and says which of them it can show. What an attempt has read this way becomes part of
+  what its goal holds: whoever checks it, and a goal that heals or learns from it, must be cleared
+  too.
+
+The goal's page and its proof show the level when it is not `internal`. A fix, a skill or a set-up
+never changes `data` (see When a task fails). A level decides which models Brain sends content to; it
+is no data-loss filter: an agent whose sandbox or tools reach a host can send that host what it
+holds, so name only the hosts the work needs.
+
 ## Where work runs
 
 A runner holds a number of attempts at once (its **slots**) and a certain memory and CPU. Not all
@@ -1529,8 +1575,8 @@ not running yet.
 - **A task that cannot work is not started, and does not fail later.** Before an attempt is
   offered, Brain checks what it can see without leaving the Governor, and the task waits with
   the sentence of the first thing that is wrong: the workspace has no model (its own or the
-  admin workspace's); the keys of every
-  model are not set; none of the agent's engines speaks the API of a model it can call; a project's credential (its own, or the workspace's `[github]` one) is not
+  admin workspace's); no model of it may be sent
+  what the goal holds; the keys of every model that may are not set; none of the agent's engines speaks the API of a model it can call; a project's credential (its own, or the workspace's `[github]` one) is not
   set; the agent's prompt alone is larger than the model's window before compaction. A secret set
   later is seen at once and the task starts; a file fixed later reaches a task when it runs on the
   new snapshot. Nothing is stored for it.
@@ -1696,7 +1742,7 @@ turns this off or caps the heal tasks a workspace starts in a UTC day. `workspac
 changes only `brain.toml`, `agents/`, `tools/`, `plays/`, `memory/` and `docs/`, and only an
 admin may approve it. Of `brain.toml` it never changes what an admin decides in Settings:
 `approvals`, `github`, `git`, `teams`, `webhook`, `platform`, `models`, `projects` (the
-`[[model]]` and `[[project]]` entries), `visibility`, `runner_domain` and what a goal may use
+`[[model]]` and `[[project]]` entries), `visibility`, `runner_domain`, `data` and what a goal may use
 (`limits.goal_spend_usd`, `limits.goal_tokens`, `limits.goal_active_time`,
 `limits.goal_elapsed_time`, `limits.max_subtasks`, `limits.max_depth`, and a Play's `[budget]`), how
 long work is kept (`retention`), when idle or circling work stops and what its files may take
@@ -1792,15 +1838,17 @@ last backup, and each item says where it is put right:
 
 - **Blockers**: a folder that is not valid while Brain goes on with the files of an earlier commit
   (after a version of Brain tightens a rule, this is how a workspace would silently keep the older,
-  looser behaviour); no model; no model's key set; no model that answers; a project's credential not
+  looser behaviour); no model; no model that may be sent what the workspace holds; no model's key
+  set; no model that answers; a project's credential not
   set; no runner online, or none of its trust domain; an agent no online runner can take (an engine,
   a capability or a host command none offers) or whose engines speak none of its models' APIs; no
   `planner` or `checker`; no git store for a workspace with projects.
 - **Warnings**: first, a record that does not verify (only whoever runs this Brain can look into it,
-  and Home says it too); one model of several that does not answer; a secret a tool, a model, Teams, a
-  webhook or the folder's remote names and that is not set; a webhook Play without a webhook secret;
-  a project with a setup command and no network; a project, or a workspace's own tool, open to any
-  host; commands to verify work and no sandbox to run them; a model with no price; no daily cap; a
+  and Home says it too); one model of several that does not answer; an agent whose model may not be
+  sent what the workspace holds; a secret a tool, a model, Teams, a webhook or the folder's remote
+  names and that is not set; a webhook Play without a webhook secret; a project with a setup command
+  and no network; a project, or a workspace's own tool, open to any host, or, with `restricted` data,
+  what names `"*"` and so reaches less than it says; commands to verify work and no sandbox to run them; a model with no price; no daily cap; a
   standing approval that expired or ends within seven days; a paused or overdue schedule; a paused
   queue; no backup in two days; a newer pack release; a failed folder push.
 
@@ -1863,7 +1911,8 @@ Its agents **read everything and change only their own workspace**:
   references exist in files; a value that a record repeats, in a title, a goal, or a tool's input
   or answer, escaped or not, is hidden before anything is cut, as is the key of a model the
   workspace takes from the admin workspace; and a search matches only what can be shown), and every answer is
-  cut to a size.
+  cut to a size. Nothing is shown that the caller's models may not be sent (see What a model may
+  receive).
 - **Write.** A task of the admin workspace (not a heal, learning or set-up task) may call `workspace.fix`, as
   a heal task does, but only for files under `packs/` of its own workspace: the change is
   checked, shown as a diff with the reason, and applied only once an admin approves exactly

@@ -1,5 +1,5 @@
-import { modelsOf } from "../workspace/platform";
-import { effectOf, hostCapability, MODEL_DEFAULTS, secretName, signStoreGrant, type VerifyItem, type BlobRef, type Digest, type JobOffer, type JsonValue, type OfferProject, type OfferTool, type OfferToolCall, type SnapshotManifest, type ToolOutcome, type ModelRoute, speaks, fieldSchema, type Reconciled, type Size, wordsOf } from "@brain/contracts";
+import { levelOf, modelsAt, type LeveledTask } from "./cleared";
+import { effectOf, hostCapability, MODEL_DEFAULTS, secretName, signStoreGrant, type VerifyItem, type BlobRef, type Digest, type JobOffer, type JsonValue, type OfferProject, type OfferTool, type OfferToolCall, type SnapshotManifest, type ToolOutcome, type ModelRoute, speaks, fieldSchema, type Reconciled, type Size, wordsOf, type DataLevel } from "@brain/contracts";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { repoPath } from "../integrations/github";
@@ -44,7 +44,7 @@ export const serves = (domains: ReadonlySet<string>, domain: string | undefined)
  * runner's host offers. A check that runs verifications needs what its tools need and, for a command, a sandbox of one of the agent's
  * engines (`native-tools`); it calls no model.
  */
-export function missing(gov: Gov, now: SnapshotManifest, manifest: SnapshotManifest, attempt: AttemptRow, task: Pick<TaskRow, "created_by">, runner: Placeable): { what: "domain" | "agent" | "engine" | "capability"; name: string } | null {
+export function missing(gov: Gov, now: SnapshotManifest, manifest: SnapshotManifest, attempt: AttemptRow, task: LeveledTask & Pick<TaskRow, "created_by">, runner: Placeable): { what: "domain" | "agent" | "engine" | "capability"; name: string } | null {
   if (!serves(runner.domains, now.runner_domain)) return { what: "domain", name: now.runner_domain ?? "" };
   const agent = manifest.agents[attempt.agent];
   if (!agent) return { what: "agent", name: attempt.agent };
@@ -60,7 +60,7 @@ export function missing(gov: Gov, now: SnapshotManifest, manifest: SnapshotManif
     if (runsCommands && !agent.engine.some((engine) => runner.engines.has(engine))) return { what: "engine", name: agent.engine.join(" or ") };
     return capability(lacks([...(runsCommands ? ["native-tools"] : []), ...verifyTools(verify.items).flatMap(toolNeeds)]));
   }
-  return agentLacks(manifest, agent, routesOf(gov, attempt.workspace_id, manifest, agent.model), runner, replayed);
+  return agentLacks(manifest, agent, routesOf(gov, attempt.workspace_id, manifest, agent.model, levelOf(gov, task, now), now), runner, replayed);
 }
 
 /**
@@ -78,22 +78,22 @@ export function agentLacks(manifest: SnapshotManifest, agent: SnapshotManifest["
 const verifyTools = (items: readonly VerifyItem[]): string[] => items.flatMap((item) => (item.kind === "tool" || item.kind === "proof" ? [item.tool] : []));
 type Model = SnapshotManifest["models"][number];
 /** The models an agent is offered: the one it names, or else the workspace's first model of each API, in the order of `brain.toml`. */
-function offeredModels(all: readonly Model[], named: string | undefined): readonly Model[] {
+function offeredModels<M extends Model>(all: readonly M[], named: string | undefined): readonly M[] {
   const own = all.find((model) => model.name === named);
   return own ? [own] : all.filter((model, index) => all.findIndex((other) => other.provider === model.provider) === index);
 }
 /** The models the gateway tries for a call of one API: the agent's own first, then every other of that API, as one that refuses is followed by the next. */
-export const candidatesOf = (all: readonly Model[], provider: Model["provider"], named: string | undefined): Model[] =>
+export const candidatesOf = <M extends Model>(all: readonly M[], provider: Model["provider"], named: string | undefined): M[] =>
   all.filter((model) => model.provider === provider).sort((a, b) => Number(b.name === named) - Number(a.name === named));
 /** Every model that may answer an agent: the candidates of each API it is offered a route of. */
-export const reachableModels = (all: readonly Model[], named: string | undefined): Model[] => offeredModels(all, named).flatMap((model) => candidatesOf(all, model.provider, named));
+export const reachableModels = <M extends Model>(all: readonly M[], named: string | undefined): M[] => offeredModels(all, named).flatMap((model) => candidatesOf(all, model.provider, named));
 
 /** The routes an agent may call among a workspace's models: of the model it names, or else of the first of each API. */
 export const routesAmong = (models: readonly Model[], named: string | undefined): ModelRoute[] =>
   offeredModels(models, named).map((model) => ({ provider: model.provider, route: model.name, contextTokens: model.context_tokens ?? MODEL_DEFAULTS.context_tokens, compactAt: model.compact_at ?? MODEL_DEFAULTS.compact_at }));
-/** The model routes an agent may call. */
-export function routesOf(gov: Gov, workspaceId: string, manifest: SnapshotManifest, named: string | undefined): ModelRoute[] {
-  return routesAmong(modelsOf(gov, workspaceId, manifest).models, named);
+/** The model routes an agent may call in a goal that holds data of `level`: only of models that may be sent it. */
+export function routesOf(gov: Gov, workspaceId: string, manifest: SnapshotManifest, named: string | undefined, level: DataLevel, active?: SnapshotManifest): ModelRoute[] {
+  return routesAmong(modelsAt(gov, workspaceId, manifest, level, active).allowed, named);
 }
 
 const capability = (name: string | undefined): { what: "capability"; name: string } | null => (name === undefined ? null : { what: "capability", name });
@@ -299,12 +299,20 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
   const own = attempt.kind === "work" || attempt.kind === "act" ? earlierState(db, task, attempt) : undefined;
   if (own) inherited.push(own);
   const commits = baseCommits(db, taskOf(db, task.root_id), manifest);
+  const level = levelOf(gov, task);
+  /** Restricted data goes to named hosts only: `"*"` is not granted, and whose lists named it is said. */
+  const withheldHosts = new Set<string>();
+  const granted = <T extends readonly string[]>(whose: string, network: T): T => {
+    if (level !== "restricted" || !network.includes("*")) return network;
+    withheldHosts.add(whose);
+    return network.filter((host) => host !== "*") as unknown as T;
+  };
   // An `act` that settles a call may run its tool's check, which the agent itself may not have.
   const tools: OfferTool[] = [...new Set([...agent.tools, ...(payload.act ? [payload.act.tool] : []), ...verifyTools(payload.verify?.items ?? [])])].filter((name) => manifest.tools[name]).map((name) => {
     const tool = manifest.tools[name] as SnapshotManifest["tools"][string];
     return {
       name, description: tool.description, effect: effectOf(name, tool.effect), inputSchema: tool.input_schema, ...(tool.output_schema ? { outputSchema: tool.output_schema } : {}), files: tool.files.map((file) => ({ path: file.path, digest: file.digest, bytes: file.bytes })),
-      network: tool.network, secrets: tool.secrets, needs: tool.needs, timeoutSeconds: tool.timeout_seconds, ...(tool.runs ? { runs: tool.runs } : {}), ...(tool.host_command ? { hostCommand: tool.host_command } : {}), ...(tool.mcp ? { mcp: tool.mcp } : {}), ...(tool.cache !== undefined ? { cached: true as const } : {}),
+      network: granted(`tool ${name}`, tool.network), secrets: tool.secrets, needs: tool.needs, timeoutSeconds: tool.timeout_seconds, ...(tool.runs ? { runs: tool.runs } : {}), ...(tool.host_command ? { hostCommand: tool.host_command } : {}), ...(tool.mcp ? { mcp: tool.mcp } : {}), ...(tool.cache !== undefined ? { cached: true as const } : {}),
     };
   });
   const replay = isReplay(task);
@@ -315,7 +323,7 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
   const projects: OfferProject[] = given.map((project) => {
     const credential = credentialOf(manifest, project);
     return {
-      name: project.name, repo: project.repo, branch: project.branch, access: project.access, network: project.network, ...(project.setup ? { setup: project.setup } : {}),
+      name: project.name, repo: project.repo, branch: project.branch, access: project.access, network: granted(`project ${project.name}`, project.network), ...(project.setup ? { setup: project.setup } : {}),
       ...(credential ? { credential: secretName(credential) } : {}), ...(commits[project.name] ? { baseCommit: commits[project.name] as string } : {}),
     };
   });
@@ -363,7 +371,8 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
     tools, projects, inheritedStates: looksOnly || proves ? [] : replay ? inherited.map((state) => ({ ...state, commits: Object.fromEntries(Object.entries(state.commits).filter(([name]) => given.some((project) => project.name === name))) })).filter((state) => Object.keys(state.commits).length > 0) : inherited,
     ...(mocks ? { mocks } : {}),
     ...(gov.store && manifest.projects.length > 0 ? { store: { url: gov.store.url, goalId: task.root_id, token: signStoreGrant({ workspaceId: attempt.workspace_id, goalId: task.root_id, attemptId: attempt.id, expiresAt: Math.floor(gov.clock.nowMs() / 1000) + STORE_TOKEN_SECONDS }, gov.store.privateKeyPem) } } : {}),
-    model: { gatewayUrl: `${gov.gatewayUrl}/model/v1`, routes: routesOf(gov, attempt.workspace_id, manifest, agent.model) },
+    model: { gatewayUrl: `${gov.gatewayUrl}/model/v1`, routes: routesOf(gov, attempt.workspace_id, manifest, agent.model, level) },
+    ...(withheldHosts.size > 0 ? { withheldHosts: [...withheldHosts].sort() } : {}),
     ...(payload.verify ? { verify: payload.verify.items } : {}),
     ...(payload.act ? { act: { callId: payload.act.callId, ...(payload.act.approvalId ? { approvalId: payload.act.approvalId } : {}), tool: payload.act.tool, input: payload.act.input, operationId: payload.act.operationId ?? operationIdOf(db, payload.act.callId) } } : {}),
     ...(saved ? { resume: payload.recovery?.compact ? { ...saved.resume, compact: true as const } : saved.resume } : {}),

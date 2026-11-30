@@ -11,6 +11,7 @@ import { TaskGraph } from "../components/TaskGraph";
 import { Timeline } from "../components/Timeline";
 import { GoalRail, GoalReading, GoalStatus } from "../components/Cockpit";
 import { Controls } from "../components/Controls";
+import { DataBadge } from "../components/DataLevel";
 import { LeftOut } from "../components/Records";
 import { EvidenceView, StepSheet } from "../components/Steps";
 import { PlanEditor } from "../components/PlanEditor";
@@ -83,6 +84,7 @@ export default function TaskScreen(): JSX.Element {
                   description={<>
                     {task().createdByName ? t("task.started.by", { name: task().createdByName ?? "", when: ago(task().createdAt) }) : t("task.started", { when: ago(task().createdAt) })}
                     <Show when={task().play}> {t("task.started.play", { play: playName(task().play ?? "") })}</Show>
+                    <Show when={task().data !== "internal"}> <DataBadge level={task().data} /></Show>
                   </>} />
               </div>
               <GoalStatus record={task()} />

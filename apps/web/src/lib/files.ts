@@ -1,5 +1,5 @@
 import { LIMIT_DEFAULTS, RETENTION_DEFAULTS } from "@brain/contracts/limits";
-import type { AgentFile, PlatformKind, PlayFile, SnapshotManifest, StepSpec, ToolFile } from "@brain/contracts";
+import type { DataLevel, AgentFile, PlatformKind, PlayFile, SnapshotManifest, StepSpec, ToolFile } from "@brain/contracts";
 import { BUNDLED_ENGINES } from "@brain/contracts/engines";
 import { compact, toToml, type TomlTable, type TomlValue } from "./toml";
 
@@ -21,6 +21,8 @@ export interface Brain {
   platform?: PlatformKind;
   /** The trust domain its work runs in: kept as it is read, set only by a platform administrator. */
   runner_domain?: string | undefined;
+  /** What the workspace holds; left out for `internal`. */
+  data?: DataLevel | undefined;
   packs: readonly string[];
   limits: SnapshotManifest["limits"];
   healing: SnapshotManifest["healing"];
@@ -44,7 +46,7 @@ export function brainOf(snapshot: SnapshotManifest): Brain {
   // A snapshot made before `[retention]` existed has none.
   const retention = (snapshot as Partial<SnapshotManifest>).retention ?? { ...RETENTION_DEFAULTS };
   const pins = snapshot.pins ?? {};
-  return { name, description, timezone: snapshot.timezone, visibility: snapshot.visibility, ...(snapshot.platform ? { platform: snapshot.platform } : {}), ...(snapshot.runner_domain ? { runner_domain: snapshot.runner_domain } : {}), packs: packs.map((pack) => (pins[pack] ? `${pack}@${pins[pack]}` : pack)), limits, healing, learning, cleanup, retention, models, projects, github, git, teams, ...(webhook ? { webhook } : {}), approvals };
+  return { name, description, timezone: snapshot.timezone, visibility: snapshot.visibility, ...(snapshot.platform ? { platform: snapshot.platform } : {}), ...(snapshot.runner_domain ? { runner_domain: snapshot.runner_domain } : {}), ...(snapshot.data ? { data: snapshot.data } : {}), packs: packs.map((pack) => (pins[pack] ? `${pack}@${pins[pack]}` : pack)), limits, healing, learning, cleanup, retention, models, projects, github, git, teams, ...(webhook ? { webhook } : {}), approvals };
 }
 
 const differs = <T>(value: T, standard: T): T | undefined => (value === standard ? undefined : value);
@@ -56,6 +58,7 @@ export function brainToml(brain: Brain): string {
     visibility: brain.visibility === "public" ? "public" : undefined,
     platform: brain.platform,
     runner_domain: brain.runner_domain,
+    data: differs<string>(brain.data ?? "internal", "internal"),
     packs: brain.packs,
     // A value that is the default is not written: the file says only what was chosen.
     limits: {
@@ -69,7 +72,7 @@ export function brainToml(brain: Brain): string {
     learning: { mode: differs(brain.learning.mode, "auto"), per_day: differs(brain.learning.per_day, LIMIT_DEFAULTS.learning_per_day) },
     cleanup: { superseded_after_hours: differs(brain.cleanup.superseded_after_hours, 24) },
     retention: { bytes_days: differs(brain.retention.bytes_days, RETENTION_DEFAULTS.bytes_days), proof_days: differs(brain.retention.proof_days, RETENTION_DEFAULTS.proof_days) },
-    model: brain.models.map((model) => ({ ...model })),
+    model: brain.models.map((model) => ({ ...model, data: differs<string>(model.data ?? "internal", "internal") })),
     github: brain.github ? { ...brain.github } : undefined,
     git: brain.git ? { ...brain.git } : undefined,
     teams: brain.teams ? { ...brain.teams } : undefined,

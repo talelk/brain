@@ -7,6 +7,7 @@ import { append, SYSTEM } from "../events";
 import { HEAL } from "../tasks/heal";
 import { outcomeView, verificationsOf } from "../tasks/outcome";
 import { payloadOf, replayOf, taskOf, TERMINAL, failureOf, usesModel, type AttemptRow, type TaskRow } from "../tasks/store";
+import { levelOf } from "../attempts/cleared";
 import { hiderOf } from "../tools/hider";
 import { manifestOf } from "../workspace/store";
 import { dropLinks, linkArtifact, putArtifact, readArtifact } from "./artifacts";
@@ -232,8 +233,9 @@ function proofOf(gov: Gov, root: TaskRow): { readonly record: ProofRecord; reado
   });
   const ran = attempts.filter((attempt) => attempt.started_at_ms !== null);
   const passed = checks.filter((check) => check.pass === 1);
+  const level = levelOf(gov, root);
   const summary: ProofSummary = {
-    state, waived, verified: state === "done" && !waived && leaves.every(passedNow), result: cut(hidden(root.result ?? ""), QUOTED), ...(replay ? { replay: true as const } : {}),
+    ...(level === "internal" ? {} : { data: level }), state, waived, verified: state === "done" && !waived && leaves.every(passedNow), result: cut(hidden(root.result ?? ""), QUOTED), ...(replay ? { replay: true as const } : {}),
     ...(baseline ? { baseline: { task: baseline.task, measured: cut(hidden(baseline.measured), QUOTED) } } : {}),
     criteria: { met: criteria.filter((one) => one.state === "met").length, total: criteria.filter((one) => one.state !== "na").length },
     verifications: { passing: latestRows.filter((one) => one.row.pass).length, total: latestRows.length },
@@ -318,7 +320,7 @@ export function proofMarkdown(proof: ProofRecord): string {
   ];
   const file = (one: ProofFile): string => `- ${line(one.name)} (${line(one.task)}), ${one.bytes} bytes, ${one.digest}`;
   const parts: Array<[string, string[]]> = [
-    ["Objective", [quoted(proof.objective.text), ...(proof.objective.constraints.length > 0 ? ["", "Constraints:", ...proof.objective.constraints.map((one) => `- ${line(one)}`)] : [])]],
+    ["Objective", [quoted(proof.objective.text), ...(proof.objective.constraints.length > 0 ? ["", "Constraints:", ...proof.objective.constraints.map((one) => `- ${line(one)}`)] : []), ...(summary.data ? ["", `Data held: ${summary.data}. Only models that may be sent it did the work.`] : [])]],
     ["Baseline", proof.baseline ? [`Saved by ${line(proof.baseline.task)} as ${BASELINE_FILE}:`, "", quoted(proof.baseline.measured)] : [`Not recorded: no task saved what it measured before the work, as ${BASELINE_FILE}.`]],
     ["Result", [proof.result ? quoted(proof.result) : "No result was written."]],
     ["Verification", [

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { AuditVerifyResult } from "./audit-chain";
+import type { DataLevel } from "./data";
 import { MAX_REPLAYS, type CaseFacts, type CaseLast, type EvaluationReport, type PackEvaluation, type ProposalEvaluation } from "./evaluation";
 import { isSlug, MAX_FILE_BYTES, networkHost, PLATFORM_KINDS, type PlatformKind, type Language, type PlayFile, type Problem, type SnapshotManifest, packRef, isRemoteAddress, OutcomeInput } from "./files";
 import type { TaskOutcome, VerificationRow } from "./outcome";
@@ -480,6 +481,8 @@ export interface Task extends TaskSummary {
   readonly result: string | null;
   readonly output: JsonValue | null;
   readonly snapshotDigest: Digest;
+  /** What the task holds (docs/model.md, "What a model may receive"): only a model that may be sent it works on it. */
+  readonly data: DataLevel;
   readonly createdBy: string;
   readonly waitsFor: readonly string[];
   /** The task's priority and pause (its own, else its goal's), and for a task that is queued why it is not running: see `Wait`. */
@@ -612,7 +615,7 @@ export type Wait =
   | { readonly kind: "task"; readonly taskId: string; readonly title: string; readonly stepId: string | null }
   | { readonly kind: "paused-workspace" }
   | { readonly kind: "paused-task" }
-  | { readonly kind: "unready"; readonly problem: "no-model" | "model-key" | "engine-model" | "credential" | "prompt"; readonly name: string }
+  | { readonly kind: "unready"; readonly problem: "no-model" | "data-class" | "model-key" | "engine-model" | "credential" | "prompt"; readonly name: string }
   | { readonly kind: "backoff"; readonly until: number; readonly tries: number; readonly cause?: FailureCause }
   /**
    * It waits for something outside Brain (`task.wait`), with no runner in use: `why` is the agent's words, `until` when it is woken at the
@@ -999,7 +1002,7 @@ export type ReadinessId =
   | "invalid-folder" | "no-model" | "model-key" | "model-unreachable" | "credential" | "no-runner" | "no-domain-runner" | "agent-runner" | "agent-model" | "no-agent" | "record"
   | "model-silent" | "secret" | "webhook-secret" | "setup-network" | "sandbox" | "unpriced" | "no-cap" | "open-network" | "approval-expired" | "approval-ending"
   | "schedule-paused" | "schedule-overdue" | "backup" | "pack-update" | "push-failed" | "queue-paused" | "no-store"
-  | "model" | "runner" | "agents";
+  | "model" | "runner" | "agents" | "data-class" | "model-withheld" | "restricted-network";
 /** Where an item is put right: a part of the workspace's pages, with the thing to open there, in this workspace or the one named by its address. */
 export interface ReadinessFix { readonly screen: "general" | "people" | "projects" | "agents" | "tools" | "health" | "files" | "scheduled" | "queue"; readonly anchor?: string; readonly workspace?: string }
 export interface ReadinessItem {

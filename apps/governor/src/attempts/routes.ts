@@ -1,4 +1,4 @@
-import { modelsOf } from "../workspace/platform";
+import { levelOf, modelsAt } from "./cleared";
 import {
   ATTEMPT_COMPLETED_EVENT, BrainError, fits, hmacSha256Hex, isDigest, MAX_ATTEMPTS, receiptShapeProblem, receiptSignatureOk, REPLAY_LIVE_TOOLS, resultDigest, RUNNER_REQUESTS, RUNNER_ROUTES, secretName,
   type AckResponse, type ApprovalPollResponse, type AttemptEventBody, type ArtifactUploadResponse, type AttemptFailure, type ClaimResponse, type CompleteResponse, type EventsResponse, type JsonValue, type LeaseResponse, type ModelTokenResponse,
@@ -219,7 +219,10 @@ function take(gov: Gov, { attempt, task }: Entry, runnerId: string, reserve: Siz
   const { allowance, reserveMicroUsd } = allowanceFor(gov, attempt, manifest, goalOf(gov, task, at.now, at.goals, at), () => at.spent(attempt.workspace_id));
   // What was asked of an earlier offer is moot: this one is built with every direction given until now.
   db.prepare("UPDATE attempts SET state='offered', runner_id=?, fence=fence+1, offer_expires_at_ms=?, payload_json=json_remove(json_set(payload_json, '$.allowance', json(?), '$.reserve', json(?)), '$.asked', '$.direct', '$.heard') WHERE id=?").run(runnerId, at.now + OFFER_FOR_MS, JSON.stringify(allowance), JSON.stringify(reserve), attempt.id);
-  reserveUsage(gov, attempt, agent.model ?? modelsOf(gov, attempt.workspace_id, manifest).models[0]?.name ?? null, reserveMicroUsd);
+  // The usage row names the model the attempt is offered until the gateway says which one answered: never one that may not be sent its work.
+  const active = at.active(attempt.workspace_id);
+  const { allowed } = modelsAt(gov, attempt.workspace_id, manifest, levelOf(gov, task, active), active);
+  reserveUsage(gov, attempt, (allowed.find((model) => model.name === agent.model) ?? allowed[0])?.name ?? null, reserveMicroUsd);
   db.prepare("UPDATE tasks SET started_at_ms=COALESCE(started_at_ms, ?) WHERE id=?").run(at.now, task.id);
   if (attempt.kind === "work" && task.state === "ready") setState(gov, taskOf(db, task.id), "running");
   append(db, { type: "attempt.offered", workspaceId: attempt.workspace_id, subject: `attempt:${attempt.id}`, payload: { taskId: task.id, runnerId, fence: attempt.fence + 1 }, actor: { kind: "runner", id: runnerId } });
