@@ -1,4 +1,4 @@
-import { REPLAY_LIVE_TOOLS, type ArtifactLink, type Attempt, type AttemptContext, type AttemptFailure, type JsonValue, type Note, type Omitted, type PullRequest, type Reconciled, type ToolCall } from "@brain/contracts";
+import { type AttemptRoute, REPLAY_LIVE_TOOLS, type ArtifactLink, type Attempt, type AttemptContext, type AttemptFailure, type JsonValue, type Note, type Omitted, type PullRequest, type Reconciled, type ToolCall } from "@brain/contracts";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { approvalsWhere } from "../trust/approvals";
@@ -31,7 +31,7 @@ export const LISTED_ATTEMPTS = `${TREE}, mine AS (SELECT a.rowid AS n, a.task_id
 const ids = (rows: unknown[]): string => JSON.stringify((rows as Array<{ n: number }>).map((row) => row.n));
 
 type AttemptRow = { id: string; task_id: string; kind: Attempt["kind"]; agent: string; state: Attempt["state"]; round: number; runner: string | null; engine: string | null; model: string | null;
-  result: string | null; failure_json: string | null; input_tokens: number | null; output_tokens: number | null; cached_input_tokens: number | null; micro_usd: number | null; created_at_ms: number; started_at_ms: number | null; finished_at_ms: number | null; saved_at_ms: number | null; yielded: Attempt["yield"]; verifies: number; replans: number; reserved_mb: number | null; reserved_cpu: number | null; given: string | null };
+  result: string | null; failure_json: string | null; input_tokens: number | null; output_tokens: number | null; cached_input_tokens: number | null; micro_usd: number | null; created_at_ms: number; started_at_ms: number | null; finished_at_ms: number | null; saved_at_ms: number | null; yielded: Attempt["yield"]; verifies: number; replans: number; reserved_mb: number | null; reserved_cpu: number | null; given: string | null; route: string | null };
 
 export interface Listed<T> { readonly list: readonly T[]; readonly omitted: number }
 
@@ -40,7 +40,7 @@ export function attemptsOf(gov: Gov, task: TaskRow, now: number, view: "summary"
   const { models } = manifestOf(gov, task.snapshot_digest);
   const priced = (model: string | null): boolean => models.some((one) => one.name === model && (one.input_usd_per_mtok ?? one.output_usd_per_mtok) !== undefined);
   const listed = ids(db.prepare(LISTED_ATTEMPTS).all(task.id));
-  const rows = db.prepare(`SELECT a.*, json_type(a.payload_json, '$.replan') IS NOT NULL AS replans, json_type(a.payload_json, '$.verify') IS NOT NULL AS verifies, json_extract(a.payload_json, '$.savepoint.at') AS saved_at_ms, json_extract(a.payload_json, '$.yield.reason') AS yielded, json_extract(a.payload_json, '$.reserve.memoryMb') AS reserved_mb, json_extract(a.payload_json, '$.reserve.cpuMillicores') AS reserved_cpu, CASE WHEN ? THEN json_extract(a.payload_json, '$.context') END AS given, r.name AS runner, u.model, u.input_tokens, u.output_tokens, u.cached_input_tokens, ${COST} AS micro_usd
+  const rows = db.prepare(`SELECT a.*, json_type(a.payload_json, '$.replan') IS NOT NULL AS replans, json_type(a.payload_json, '$.verify') IS NOT NULL AS verifies, json_extract(a.payload_json, '$.savepoint.at') AS saved_at_ms, json_extract(a.payload_json, '$.yield.reason') AS yielded, json_extract(a.payload_json, '$.reserve.memoryMb') AS reserved_mb, json_extract(a.payload_json, '$.reserve.cpuMillicores') AS reserved_cpu, json_extract(a.payload_json, '$.route') AS route, CASE WHEN ? THEN json_extract(a.payload_json, '$.context') END AS given, r.name AS runner, u.model, u.input_tokens, u.output_tokens, u.cached_input_tokens, ${COST} AS micro_usd
     FROM attempts a LEFT JOIN runners r ON r.id = a.runner_id LEFT JOIN usage u ON u.attempt_id = a.id WHERE a.rowid IN (SELECT value FROM json_each(?)) ORDER BY a.rowid`).all(view === "full" ? 1 : 0, listed) as AttemptRow[];
   /** What the runs left out came to, by task and model: how many, how many worked or planned, how long, and whether one used tokens and reported no cost. */
   const rest = db.prepare(`${TREE} SELECT a.task_id AS task, u.model, COUNT(*) AS n, SUM(a.kind IN ('work', 'plan')) AS work, COALESCE(SUM(MAX(a.finished_at_ms - a.started_at_ms, 0)), 0) AS ms, COALESCE(SUM(COALESCE(${COST}, 0) = 0 AND u.input_tokens + u.output_tokens > 0), 0) AS free
@@ -54,7 +54,7 @@ export function attemptsOf(gov: Gov, task: TaskRow, now: number, view: "summary"
       return {
         priced: (a.micro_usd ?? 0) > 0 || (a.input_tokens ?? 0) + (a.output_tokens ?? 0) === 0 || priced(a.model),
         id: a.id, taskId: a.task_id, kind: a.kind, agent: a.agent, state: a.state, round: a.round, runner: a.runner, engine: a.engine, model: a.model, result: a.result, failure: json<AttemptFailure>(a.failure_json),
-        usage: { microUsd: a.micro_usd ?? 0, inputTokens: a.input_tokens ?? 0, outputTokens: a.output_tokens ?? 0, cachedInputTokens: a.cached_input_tokens ?? 0 }, createdAt: a.created_at_ms, startedAt: a.started_at_ms, finishedAt: a.finished_at_ms, savepointAt: a.saved_at_ms, yield: a.yielded, ...(a.reserved_mb ? { reserve: { memoryMb: a.reserved_mb, cpuMillicores: a.reserved_cpu ?? 0 } } : {}), ...(a.given === null ? {} : { context: json<AttemptContext>(a.given) as AttemptContext }), ...(a.verifies === 1 ? { verify: true as const } : {}), ...(a.replans === 1 ? { replan: true as const } : {}),
+        usage: { microUsd: a.micro_usd ?? 0, inputTokens: a.input_tokens ?? 0, outputTokens: a.output_tokens ?? 0, cachedInputTokens: a.cached_input_tokens ?? 0 }, createdAt: a.created_at_ms, startedAt: a.started_at_ms, finishedAt: a.finished_at_ms, savepointAt: a.saved_at_ms, yield: a.yielded, ...(a.reserved_mb ? { reserve: { memoryMb: a.reserved_mb, cpuMillicores: a.reserved_cpu ?? 0 } } : {}), ...(a.given === null ? {} : { context: json<AttemptContext>(a.given) as AttemptContext }), ...(a.verifies === 1 ? { verify: true as const } : {}), ...(a.replans === 1 ? { replan: true as const } : {}), ...(a.route === null ? {} : { route: json<AttemptRoute>(a.route) as AttemptRoute }),
         ...(a.state === "running" ? { doing: doingOf(db, a.id) } : {}), ...(wait ? { wait } : {}),
       };
     }),

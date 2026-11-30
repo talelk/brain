@@ -13,6 +13,7 @@ import { Verifications } from "./Verifications";
 import { Keyed } from "./bits";
 import { Failure, Loading } from "./ui/states";
 import { Icon } from "./ui/Icon";
+import { routeWords } from "../lib/route";
 
 /** The parts of a task's record that its page, its steps and its evidence show alike. */
 
@@ -65,7 +66,8 @@ export function RunsTable(props: { attempts: readonly Attempt[]; earlier?: numbe
           <tbody>
             <For each={shown()}>
               {(attempt, index) => (
-                <tr class="border-b border-rule last:border-b-0">
+                <>
+                <tr class={attempt.route ? "" : "border-b border-rule last:border-b-0"}>
                   <td class="whitespace-nowrap py-1.5 pe-3 font-medium text-ink">{t("task.run", { n: (props.earlier ?? 0) + first() + index() + 1 })}</td>
                   <td class="whitespace-nowrap py-1.5 pe-3 text-ink-2">{t(`attempt.kind.${attempt.verify ? "verify" : attempt.replan ? "replan" : attempt.kind}`)}<Show when={!attempt.verify}>, <bdi>{attempt.agent}</bdi></Show></td>
                   <td class="whitespace-nowrap py-1.5 pe-3 text-ink-3">{attempt.verify ? t("attempt.noModel") : <bdi>{[attempt.engine, attempt.model].filter(Boolean).join(", ")}</bdi>}</td>
@@ -73,6 +75,9 @@ export function RunsTable(props: { attempts: readonly Attempt[]; earlier?: numbe
                   <td class="whitespace-nowrap py-1.5 pe-3 text-ink-3">{tokens(attempt.usage)}</td>
                   <td class="whitespace-nowrap py-1.5 text-end tabular-nums text-ink">{attempt.priced ? money(attempt.usage.microUsd) : t("cost.unpriced")}</td>
                 </tr>
+                {/* Why a routed run was given its model: said under its line, across it. */}
+                <Show when={attempt.route}>{(route) => <tr class="border-b border-rule last:border-b-0"><td colSpan={6} class="max-w-0 pb-2 t-meta text-ink-2" data-testid="route-why">{routeWords(route())}</td></tr>}</Show>
+                </>
               )}
             </For>
           </tbody>

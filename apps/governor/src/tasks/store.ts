@@ -1,6 +1,6 @@
 import {
   BrainError, LIMIT_DEFAULTS, type Actor, type AttemptFailure, type AttemptKind, type AttemptState, type Digest, type FailureCause, type JsonValue, type SavePoint, type SnapshotManifest, type StepSpec, type TaskNeed, type TaskState,
-  type Yield, type Criterion, type VerificationRow, type VerifyItem, type Outcome, type OutcomeInput, type QueueAction, isEmptyOutcome, outcomeOf, OUTCOME_LINE_CHARS, type Size, type AttemptContext } from "@brain/contracts";
+  type Yield, type Criterion, type VerificationRow, type VerifyItem, type Outcome, type OutcomeInput, type QueueAction, isEmptyOutcome, outcomeOf, OUTCOME_LINE_CHARS, type Size, type AttemptContext, type AttemptRoute } from "@brain/contracts";
 import { createHash, randomBytes } from "node:crypto";
 import { beforeCommit, type Db } from "../db";
 import type { Gov } from "../dispatch";
@@ -74,6 +74,8 @@ export interface AttemptPayload {
   readonly context?: AttemptContext;
   /** What the runner it was given to holds for it, fixed when it is claimed (`attempts/placement.ts`). */
   readonly reserve?: Size;
+  /** Which model its agent's `[routing]` gave it, and why, fixed when it is claimed (`tasks/routing.ts`). */
+  readonly route?: AttemptRoute;
   /** It is asked to yield (`tasks/steer.ts`): its task was done again, paused or handed over. Its runner is told when it renews its lease. */
   readonly asked?: "redo" | "pause" | "handoff";
   /** Directions were given to the goal while it was under way: its runner is told them when it renews its lease. */
@@ -105,7 +107,7 @@ export interface AttemptPayload {
 interface Recovering { readonly cause?: FailureCause; readonly badAnswers?: number; readonly compacted?: boolean; readonly compact?: boolean; readonly savepoint?: number; readonly losses?: number; readonly over?: number }
 /** What an attempt that does the same work again is given of the one before: what it is to do, and nothing its run left. */
 export function carried(payload: AttemptPayload): AttemptPayload {
-  const { stateCommits: _pushed, changed: _changed, offered: _offered, savepoint: _saved, run: _run, lost: _lost, allowance: _allowed, reserve: _reserved, context: _given, reused: _reused, asked: _asked, direct: _direct, said: _said, heard: _heard, yield: _yielded, turns: _turns, moved: _moved, progress: _found, native: _native, recovery: _tried, limited: _limited, retried: _retried, wait: _waited, ...rest } = payload;
+  const { stateCommits: _pushed, changed: _changed, offered: _offered, savepoint: _saved, run: _run, lost: _lost, allowance: _allowed, reserve: _reserved, context: _given, reused: _reused, asked: _asked, direct: _direct, said: _said, heard: _heard, yield: _yielded, turns: _turns, moved: _moved, progress: _found, native: _native, recovery: _tried, limited: _limited, retried: _retried, wait: _waited, route: _routed, ...rest } = payload;
   return rest;
 }
 /** A save point as the Governor keeps it: its number within the attempt, when it was recorded and the last event before it. */

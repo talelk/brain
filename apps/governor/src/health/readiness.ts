@@ -13,8 +13,8 @@ export interface ReadinessInput {
   readonly models: Health["models"];
   /** The models whose key their holder has not set, each with the name of that secret. */
   readonly modelKeysUnset: ReadonlyMap<string, string>;
-  /** The routes an agent may call, by the model it names: of the models that may be sent what the workspace holds. */
-  readonly routes: (named: string | undefined) => readonly ModelRoute[];
+  /** The routes an agent may call, of the models that may be sent what the workspace holds. */
+  readonly routes: (agent: SnapshotManifest["agents"][string]) => readonly ModelRoute[];
   /** What the workspace holds, and the names of its models that may be sent it. */
   readonly level: DataLevel;
   readonly cleared: ReadonlySet<string>;
@@ -80,7 +80,8 @@ export function readiness(input: ReadinessInput): ReadinessItem[] {
     if (answering[0]) add("ok", "model", { name: answering[0].name, model: answering[0].model }, null);
     for (const [name, secret] of keyless) add("warning", "secret", { use: "model", name, ...named(secret) }, modelFix("people"));
     // An agent that names a model which may not be sent this data is given another: say so, so that nobody thinks the named one runs.
-    const instead = Object.entries(manifest.agents).filter(([, agent]) => agent.model !== undefined && models.some((model) => model.name === agent.model) && !input.cleared.has(agent.model)).map(([name]) => name).sort();
+    const barred = (name: string): boolean => models.some((model) => model.name === name) && !input.cleared.has(name);
+    const instead = Object.entries(manifest.agents).filter(([, agent]) => [...(agent.model === undefined ? [] : [agent.model]), ...(agent.routing?.models ?? [])].some(barred)).map(([name]) => name).sort();
     if (instead.length > 0) add("warning", "model-withheld", { agents: instead, level: input.level }, { screen: "agents", ...(instead.length === 1 ? { anchor: instead[0] as string } : {}) });
   }
 
@@ -102,7 +103,7 @@ export function readiness(input: ReadinessInput): ReadinessItem[] {
   const lacking = new Map<string, { what: string; need: string; agents: string[] }>();
   const unspoken: string[] = [];
   for (const [name, agent] of Object.entries(manifest.agents).sort(([a], [b]) => a.localeCompare(b))) {
-    const routes = input.routes(agent.model);
+    const routes = input.routes(agent);
     if (usable.length > 0 && !agent.engine.some((engine) => speaks(engine, routes))) { unspoken.push(name); continue; }
     if (serving.length === 0) continue;
     const hosts = agent.tools.flatMap((tool) => { const command = manifest.tools[tool]?.host_command; return command === undefined ? [] : [hostCapability(command)]; });

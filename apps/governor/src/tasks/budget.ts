@@ -1,6 +1,7 @@
 import { durationMs, GOAL_FLOORS, UNPRICED_BOUNDS, type AttemptFailure, type DataLevel, type GoalBudget, type GoalLimitName, type SnapshotManifest, type TaskNeed } from "@brain/contracts";
 import { levelOf, modelsAt } from "../attempts/cleared";
 import { reachableModels } from "../attempts/offer";
+import { namedModel } from "./routing";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { capOf, microUsd, spentToday } from "../trust/usage";
@@ -75,10 +76,10 @@ function raisesOf(db: Db, rootIds: readonly string[]): ReadonlyMap<string, Amoun
   return sums;
 }
 
-/** Whether a model that has no price may answer one of these agents, each by the model it names (undefined: it names none): money cannot bound it then. */
-function unpriced(gov: Gov, workspaceId: string, manifest: SnapshotManifest, level: DataLevel, named: ReadonlyArray<string | undefined>, active?: SnapshotManifest): boolean {
+/** Whether a model that has no price may answer one of these agents, each by the model it names or its route trusts: money cannot bound it then. */
+function unpriced(gov: Gov, workspaceId: string, manifest: SnapshotManifest, level: DataLevel, agents: ReadonlyArray<SnapshotManifest["agents"][string]>, active?: SnapshotManifest): boolean {
   const { allowed: models } = modelsAt(gov, workspaceId, manifest, level, active);
-  return [...new Set(named)].some((model) => reachableModels(models, model).some((one) => one.input_usd_per_mtok === undefined && one.output_usd_per_mtok === undefined));
+  return [...new Set(agents.map((agent) => namedModel(agent, models)))].some((model) => reachableModels(models, model).some((one) => one.input_usd_per_mtok === undefined && one.output_usd_per_mtok === undefined));
 }
 
 /** The stricter of two limits, where 0 is none. */
@@ -98,7 +99,7 @@ function declared(gov: Gov, root: GoalTask, active: SnapshotManifest): Amounts |
   if (spend > 0 && tokens === 0) {
     // Any agent of the goal's snapshot may work on it.
     const manifest = manifestOf(gov, root.snapshot_digest);
-    if (unpriced(gov, root.workspace_id, manifest, levelOf(gov, root, active), Object.values(manifest.agents).map((agent) => agent.model), active)) tokens = UNPRICED_BOUNDS.goalTokens;
+    if (unpriced(gov, root.workspace_id, manifest, levelOf(gov, root, active), Object.values(manifest.agents), active)) tokens = UNPRICED_BOUNDS.goalTokens;
   }
   const limits = { microUsd: spend, tokens, activeMs: of((one) => durationMs(one.goal_active_time ?? "0")), elapsedMs: of((one) => durationMs(one.goal_elapsed_time ?? "0")) };
   return Object.values(limits).every((value) => value === 0) ? null : limits;
@@ -243,7 +244,7 @@ export function roundUse(db: Db, attempt: AttemptRow, through = false): { readon
 /** An agent's limits as its attempt may still use them: what the round has left, with the token bound a model with no price makes mandatory. */
 export function agentRemainder(gov: Gov, attempt: AttemptRow, manifest: SnapshotManifest): { turns: number | null; tokens: number | null; microUsd: number | null; limits: { turns: number; tokens: number; spend_usd: number } } {
   const agent = manifest.agents[attempt.agent] as SnapshotManifest["agents"][string];
-  const tokens = agent.limits.tokens === 0 && unpriced(gov, attempt.workspace_id, manifest, levelOf(gov, taskOf(gov.db, attempt.task_id)), [agent.model]) ? UNPRICED_BOUNDS.agentTokens : agent.limits.tokens;
+  const tokens = agent.limits.tokens === 0 && unpriced(gov, attempt.workspace_id, manifest, levelOf(gov, taskOf(gov.db, attempt.task_id)), [agent]) ? UNPRICED_BOUNDS.agentTokens : agent.limits.tokens;
   const limits = { turns: agent.limits.turns, tokens, spend_usd: agent.limits.spend_usd };
   const used = roundUse(gov.db, attempt);
   // Null is no cap; 0 or less is a cap that is used up.

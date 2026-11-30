@@ -164,7 +164,11 @@ description = "Checks a change against the project's conventions and tests."
 engine = ["pi", "claude"]   # these two when not written
 native = "all"              # the engine's own tools: "none" (when not written), "read" or "all"
 tools = ["git.open-pr", "task.note"]    # workspace and pack tools, by name
-model = "main"              # optional; the workspace's first model otherwise
+model = "main"              # optional; the workspace's first model otherwise. Or, instead of `model`:
+# [routing]                # choose by results (see Choosing a model by results); never beside `model`
+# models = ["small", "main"] # cheapest first; the last is the trusted one
+# min_acceptance = 0.8       # the share a cheaper model must have accepted at the first check (the default)
+# min_samples = 10           # after at least this many judged results (the default)
 model_in_commands = false   # true: the commands it runs may call the model (see below)
 tool_discovery = "auto"     # "auto" (when not written) or "all": see Finding tools
 
@@ -200,6 +204,36 @@ An agent has two kinds of tools:
   An agent that runs commands is told in its task which hosts they reach.
 - **Workspace tools** are the files under `tools/` and in packs. An effect that needs a secret
   or an approval (a pull request, a restart, a message) is a workspace tool.
+
+**Choosing a model by results.** An agent with `[routing]` is given the cheapest of its models
+that has proved itself. `models` lists two to eight of the workspace's models, cheapest first; the
+last is the **trusted** one. Brain computes from the record, over the last 90 days and at most the
+1,000 newest tasks of the agent, with no model: for each model the tasks it began that ended, how
+many a check judged and how many were **accepted at the first check** (a person who later sent one
+back counts it as not accepted), how many were done and checked, what one cost and how long it ran
+(the median), how often a person was asked, how many of those with a failure recovered and how many
+failed more than once. Replays of evaluation cases count nowhere.
+
+When a runner is given work of the agent:
+
+- Only models that may be sent what the goal holds are candidates (see What a model may receive),
+  and only those of the trusted one's API: routing never changes the engine.
+- A first round goes to the cheapest candidate with at least `min_samples` judged results of which
+  `min_acceptance` were accepted. Where the results of **similar work** (the same Play's step, or the
+  same words) are enough, they are the ones counted. Where none qualifies, the trusted model does it.
+- Cheapest is by the median cost measured; where a candidate has no price, by the list's order.
+- A **later round**, or a try after a run that failed other than for infrastructure, goes to the
+  trusted model. A run that goes on from a save point keeps its model.
+- **One task in ten** that someone reviews, chosen by its id, tries the least tried candidate, so a
+  new model earns results. Replays never explore.
+- Plans, checks and judgements go to the trusted model.
+
+The attempt records the model and why ("small, because 23 of 25 similar results were accepted at a
+median $0.02"), which the runs table of a goal shows. The gateway tries the chosen model first, then
+the trusted one, then the others, as ever. A planner's catalogue says of each agent how often its
+work was accepted the first time and what it cost. Engines are shown beside the models in Insights
+but never chosen: absent `[routing]`, model and engine are chosen as above. A pack's agent sets no
+model and no `[routing]`.
 
 **Finding tools.** The form of every tool is sent to the model with each turn, so an agent with many
 tools (an imported MCP server may bring dozens) pays for tools it never calls. With more than 20
@@ -1704,7 +1738,9 @@ recorded for every task (attempts, tool calls, approvals, checks, usage).
   trend each, and time and calls by tool, with how many failed and how many are unknown (money is
   recorded per attempt, so it is not split by tool); how long goals of each Play take and attempts of each agent run (p50 and p90, the
   nearest rank); how long attempts waited in the queue, by day; why tasks failed (limits,
-  setup, engine, checks, other) with the failing tasks one click away; and work started again with
+  setup, engine, checks, other) with the failing tasks one click away; the **routes**: each agent's
+  work by model and engine over the 90 days routing reads, with its measures (see An agent) and,
+  for an agent with `[routing]`, which model its next task is given; and work started again with
   the same Play and inputs or the same words. Everything is computed from the existing rows when
   asked and kept for a minute (it may be shown that much behind); nothing new is stored.
 

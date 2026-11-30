@@ -5,7 +5,7 @@ import { DATA_LEVELS, type DataLevel } from "./data";
 import { CASE_KINDS, type CaseFacts } from "./evaluation";
 import { BUNDLED_ENGINES, MODEL_PROVIDERS } from "./engines";
 import { PROFILES } from "./resources";
-import { DURATION, durationMs, LIMIT_DEFAULTS, MAX_CACHE_MS, RETENTION_DEFAULTS, TOOL_DISCOVERY } from "./limits";
+import { DURATION, durationMs, LIMIT_DEFAULTS, MAX_CACHE_MS, RETENTION_DEFAULTS, ROUTING_DEFAULTS, TOOL_DISCOVERY } from "./limits";
 import { MAX_CRITERIA, MAX_OUTCOME_LINES, OUTCOME_LINE_CHARS } from "./outcome";
 import type { Digest, JsonValue } from "./protocol";
 import { isSlug, SLUG } from "./slug";
@@ -266,6 +266,15 @@ export const AgentFile = z.strictObject({
   /** Skills it is given, by folder name: procedures it reads, with whatever scripts they carry, inside its sandbox. */
   skills: z.array(z.string().refine(isSkillName, "a skill name is lower-case letters, digits and single dashes, at most 64")).optional(),
   model: slug("a model name").optional(),
+  /**
+   * Chooses the model by what has worked (docs/model.md, "Choosing a model by results"): `models` cheapest first, the last the trusted one; a
+   * cheaper one is used once `min_samples` of its results were judged and `min_acceptance` of them accepted at the first check.
+   */
+  routing: z.strictObject({
+    models: z.array(slug("a model name")).min(2).max(8).refine((names) => new Set(names).size === names.length, "names each model once"),
+    min_acceptance: z.number().min(0).max(1).default(ROUTING_DEFAULTS.min_acceptance),
+    min_samples: z.int().min(1).max(1000).default(ROUTING_DEFAULTS.min_samples),
+  }).optional(),
   /** `auto`: an agent with many tools is shown the ones its task asks for and finds the others (docs/model.md, "An agent"); `all`: every one. */
   tool_discovery: z.enum(TOOL_DISCOVERY).default("auto"),
   /** The commands the agent runs may call the model through the gateway, with the attempt's token (docs/model.md, "An agent"). */
@@ -283,6 +292,7 @@ export const AgentFile = z.strictObject({
   }).prefault({}),
   translations: translations({ description: z.string().min(1).optional() }),
 }).superRefine((agent, ctx) => {
+  if (agent.model !== undefined && agent.routing !== undefined) ctx.addIssue({ code: "custom", path: ["routing"], message: "name `model` or [routing], not both: [routing] chooses the model" });
   if (!agent.model_in_commands) return;
   if (agent.native !== "all") ctx.addIssue({ code: "custom", path: ["model_in_commands"], message: 'needs native = "all": an agent that runs no command has nothing to call the model with' });
   if (agent.limits.spend_usd === 0) ctx.addIssue({ code: "custom", path: ["model_in_commands"], message: "needs a spend limit: set [limits] spend_usd, which also caps what the commands spend" });

@@ -340,6 +340,8 @@ CREATE TABLE usage (
 -- Holds what a day's spend is summed from, so that the sum reads no row of the table.
 CREATE INDEX usage_workspace_day ON usage(workspace_id, day, settled_micro_usd, reserved_micro_usd, metered_micro_usd);
 CREATE INDEX usage_task ON usage(task_id);
+-- What an agent's work came to, by day: model routing and strategy detection read the last 90 days of one agent (tasks/stats.ts).
+CREATE INDEX usage_agent ON usage(workspace_id, agent, day);
 
 CREATE TABLE artifacts (
   digest TEXT PRIMARY KEY,

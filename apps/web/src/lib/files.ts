@@ -1,4 +1,4 @@
-import { LIMIT_DEFAULTS, RETENTION_DEFAULTS } from "@brain/contracts/limits";
+import { LIMIT_DEFAULTS, ROUTING_DEFAULTS, RETENTION_DEFAULTS } from "@brain/contracts/limits";
 import type { DataLevel, AgentFile, PlatformKind, PlayFile, SnapshotManifest, StepSpec, ToolFile } from "@brain/contracts";
 import { BUNDLED_ENGINES } from "@brain/contracts/engines";
 import { compact, toToml, type TomlTable, type TomlValue } from "./toml";
@@ -85,9 +85,9 @@ export function brainToml(brain: Brain): string {
 }
 
 export function agentToml(agent: AgentFile): string {
-  const { description, engine, native, tools, skills, model, model_in_commands, tool_discovery, resources, limits, translations } = agent;
+  const { description, engine, native, tools, skills, model, routing, model_in_commands, tool_discovery, resources, limits, translations } = agent;
   const standard = engine.join() === BUNDLED_ENGINES.join();
-  return toToml(compact({ description, engine: standard ? undefined : engine, native: differs(native, "none"), tools, skills, model, model_in_commands: model_in_commands || undefined, tool_discovery: differs(tool_discovery ?? "auto", "auto"), resources: resources ? { ...resources } : undefined, limits: { turns: differs(limits.turns, LIMIT_DEFAULTS.turns), tokens: differs(limits.tokens, LIMIT_DEFAULTS.tokens), spend_usd: differs(limits.spend_usd, LIMIT_DEFAULTS.spend_usd) }, translations: translations as TomlTable | undefined }));
+  return toToml(compact({ description, engine: standard ? undefined : engine, native: differs(native, "none"), tools, skills, model, routing: routing ? { models: [...routing.models], min_acceptance: differs<number>(routing.min_acceptance, ROUTING_DEFAULTS.min_acceptance), min_samples: differs<number>(routing.min_samples, ROUTING_DEFAULTS.min_samples) } : undefined, model_in_commands: model_in_commands || undefined, tool_discovery: differs(tool_discovery ?? "auto", "auto"), resources: resources ? { ...resources } : undefined, limits: { turns: differs(limits.turns, LIMIT_DEFAULTS.turns), tokens: differs(limits.tokens, LIMIT_DEFAULTS.tokens), spend_usd: differs(limits.spend_usd, LIMIT_DEFAULTS.spend_usd) }, translations: translations as TomlTable | undefined }));
 }
 
 const inputsTable = (inputs: ToolFile["inputs"]): TomlTable => Object.fromEntries(Object.entries(inputs).map(([name, spec]) => [name, { type: spec.type, description: spec.description || undefined, required: spec.required, enum: spec.enum, items: spec.items ? { ...spec.items } : undefined }]));

@@ -9,6 +9,7 @@ import { payloadOf, taskOf } from "../tasks/store";
 import { readSecret } from "../trust/secrets";
 import { levelOf, modelsAt, type ClearedModel } from "./cleared";
 import { candidatesOf } from "./offer";
+import { namedModel } from "../tasks/routing";
 import { capOf, meterUsage, spentBesides } from "../trust/usage";
 import { activeManifest, manifestOf } from "../workspace/store";
 import { attemptOfModelToken } from "./routes";
@@ -76,11 +77,11 @@ async function forward(gov: Gov, c: Context, provider: Provider, fromCommand = f
   if (fromCommand && agent?.model_in_commands && ((tokens > 0 && used.tokens >= tokens * WRAP_UP_SHARE) || (limit > 0 && used.micro >= limit * WRAP_UP_SHARE))) {
     return refusal(403, `The commands of this attempt have used their ${WRAP_UP_SHARE * 100}% of the tokens or money it may use; this call was not sent. The rest is left for the agent to write its answer`);
   }
-  const preferred = agent?.model;
   // Only the models that may be sent what the goal holds are tried: a call never falls back to a less cleared one.
   const level = levelOf(gov, task);
   const { allowed, withheld, from } = modelsAt(gov, attempt.workspace_id, manifest, level);
-  const models = candidatesOf(allowed, provider, preferred);
+  // The model the attempt was given first, then the one its agent's route trusts, then the rest in the order of brain.toml.
+  const models = candidatesOf(allowed, provider, payloadOf(attempt).route?.model, agent && namedModel(agent, allowed));
   if (models.length === 0) {
     if (!withheld.some((model) => model.provider === provider)) return refusal(404, `This workspace has no ${provider} model`);
     return refusal(403, `No ${provider} model of this workspace may be sent ${level} data, which this work holds; this call was not sent. An admin says what a model may receive with data = "${level}" on its [[model]] entry in brain.toml`);

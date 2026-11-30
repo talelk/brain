@@ -63,6 +63,7 @@ function Body(props: { item: PreviewItem; present: Present; admin: boolean }): J
                 item().facts.limits.tokens > 0 ? t("changes.limit.tokens", { n: count(item().facts.limits.tokens) }) : ""].filter(Boolean).join(" · ")}
             </Fact>
             <Show when={item().facts.model}>{(model) => <Fact label={t("changes.agent.model")}><Code text={model()} /></Fact>}</Show>
+            <Show when={item().facts.routing}>{(routing) => <Fact label={t("changes.agent.routing")}><span class="flex flex-col gap-0.5"><Codes items={routing().models} /><span class="t-meta text-ink-2">{t("changes.agent.routing.when", { percent: Math.round(routing().minAcceptance * 100), n: routing().minSamples })}</span></span></Fact>}</Show>
             <Show when={item().facts.skills.length > 0}><Fact label={t("changes.agent.skills")}><Codes items={item().facts.skills} /></Fact></Show>
             <Show when={item().facts.commandsCallModel}><Fact label={t("changes.agent.commands")}>{t("changes.yes")}</Fact></Show>
           </Facts>

@@ -45,6 +45,36 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]{0,62}$"
     },
+    "routing": {
+      "type": "object",
+      "properties": {
+        "models": {
+          "minItems": 2,
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          }
+        },
+        "min_acceptance": {
+          "default": 0.8,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "min_samples": {
+          "default": 10,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      },
+      "required": [
+        "models"
+      ],
+      "additionalProperties": false
+    },
     "tool_discovery": {
       "default": "auto",
       "type": "string",

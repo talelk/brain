@@ -266,7 +266,7 @@ Everything else:
 | `approvals` | task, attempt, tool, subject JSON and its digest, state, standing flag, expiry, who decided, reason, version |
 | `standing_uses` | workspace, tool, day, count |
 | `checks` | task, round, by (agent or person), the attempt whose result was checked, pass (after the target score), score, findings |
-| `usage` | one row per attempt: reserved, metered (by the model gateway) and settled cost, tokens, model, agent, day |
+| `usage` | one row per attempt: reserved, metered (by the model gateway) and settled cost, tokens, model, agent, day; `usage_agent` for what an agent's work came to |
 | `artifacts`, `artifact_links` | CAS entries and what they belong to (task, attempt) with a name and a kind: `output`, `patch`, `log`, `session` (a save point's, never served), `proof` (a goal's `proof.json` and `proof.md`) and `proven` (what its proof lists) |
 | `events` | the audit chain: sequence, type, subject, payload and its digest, actor, previous and chain digest |
 | `audit_keys`, `audit_checkpoints` | signing keys and signed checkpoints |
@@ -1058,6 +1058,19 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   an agent with `model_in_commands` are given `/model/v1/commands` as their address, the same two endpoints under it, which
   refuse from `WRAP_UP_SHARE` (80%) of either. At `complete` the larger of the gateway's cost and the runner's is
   settled; the gateway's token counts stand when it measured any.
+- **Choosing a model by results** (`tasks/stats.ts`, pure and loaded by the reading worker too; `tasks/routing.ts`).
+  `runsOf(workspace, agent)` is one statement over the tasks the agent's work attempts began in the last 90 days, the 1,000
+  newest, read along `usage_agent(workspace_id, agent, day)`: each with the model of its first run not lost to the
+  infrastructure, its first and latest check, a waiver, its cost and active time over all its runs, whether a person was asked
+  and its failures. `resultsOf` keeps it for 10 minutes per agent. `claim` (`take`) calls `routeOf` for a work attempt of an
+  agent with `routing`: `chooseModel` over the candidates (allowed, of the trusted one's API), the trusted one when the task is
+  past round 1 or a run of it failed other than for infrastructure, the least tried one when the task is reviewed, is no replay
+  and `sha256(task id) mod 10 = 0`; a run that goes on keeps the route of the latest run of its round and candidate that did not
+  fail. The route is `payload.route {model, why, trusted, samples, accepted, acceptance, medianMicroUsd, similar, unpriced}`;
+  `buildOffer` offers that model's route alone, the usage row names it and the gateway tries it first, then the trusted one.
+  `missing`, `unready`, the unpriced bounds, readiness and the platform reads take the trusted one as the agent's model
+  (`namedModel`). A plan attempt's catalogue adds each agent's "accepted first time n of m, median $c" (from three judged).
+  `insights.routes` is computed in the reading worker from the same statement, per agent, model and engine (60 rows at most).
 - **What a model may receive** (`attempts/cleared.ts`; levels and their order in `contracts/src/data.ts`, browser-safe).
   The manifest carries a workspace's `data` only when it is not `internal`, and a project's and a model's as written, so files that
   name no level keep their snapshot digests. `levelOf(task)` is the highest of `dataOf` (the workspace and its projects) over the
@@ -1818,6 +1831,7 @@ platform administrator, and Health's Add a runner takes the domains of the token
   brain-sandbox-engine-test .`; run it when the engine image, Pi or the container's shape changes.
 - `tests/unit/live.test.ts`: the shaping of Live (stage counts, flow widths, the feed built from tasks and grouped so equal events become one line with a count, activity buckets, token samples, goals that just finished).
 - `tests/browser/new-workspace.test.ts`: a workspace made on one page, ending with its readiness and set-up box; with no model, its own or the admin workspace's, its Home asks for one in the goal box's place until one is connected; a set-up in plain words previews agents, tools with effects, hosts and secrets, Plays and next times, is asked for changes, rejected and approved, and is offered to no member.
+- `tests/unit/stats.test.ts` and `tests/core/routing.test.ts`: the measures, the choice (proven, unproven, exploring, escalated, priced and unpriced, similar work), the route recorded and offered, the gateway preference, a failed round back to the trusted model, replays left out, the planner's catalogue and the routes table.
 - `tests/core/data-levels.test.ts`: routes, gateway fallback and refusal only among cleared models; unready and readiness; a tightening for queued and running work; `"*"` at `restricted`; `platform.*` reads skipped or refused, what was read raising the goal's level; inherited models.
 - `tests/core/set-up.test.ts`, `readiness.test.ts` and `suggestions.test.ts`: who may set a workspace up, the preview and its binding to the approval, the revisions and a rejection; every blocker and warning with its fix, secret names to admins only, an invalid folder after a restart; repeated goals and weekly habits, admins only, at most three.
 - `tests/browser/knowledge.test.ts`: memory, skills and Plays read as pages (names with underscores whole, no frontmatter, trust chips), the source behind Edit, a proposal accepted, nothing of an admin's offered to a viewer, a skill made, and where each pack stands in words; an ended goal kept as an evaluation case, run from Memory and read as its report and its replay, and a pack with a case released first on its required pack, tested from the release question, and released all the same with a reason.

@@ -22,7 +22,7 @@ export function packShapeProblems(manifest: SnapshotManifest, source: string): P
     const path = `agents/${name}/agent.toml`;
     const spend = agent.limits.spend_usd;
     const most = agent.native === "all" ? MOST_WITH_ALL_NATIVE : MOST_OTHERWISE;
-    if (agent.model !== undefined) say(path, "an agent of a pack sets no model: the workspace that uses it chooses");
+    if (agent.model !== undefined || agent.routing !== undefined) say(path, "an agent of a pack sets no model and no [routing]: the workspace that uses it chooses");
     if (spend <= 0 || spend > most) say(path, `an agent of a pack has a spend limit of at most ${most.toFixed(2)} with native = "${agent.native}"`);
     const changing = agent.tools.filter((tool) => manifest.tools[tool] !== undefined && manifest.tools[tool].effect !== "read");
     if (critics.has(name)) {

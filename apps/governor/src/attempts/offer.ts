@@ -1,5 +1,6 @@
 import { levelOf, modelsAt, type LeveledTask } from "./cleared";
-import { effectOf, hostCapability, MODEL_DEFAULTS, secretName, signStoreGrant, type VerifyItem, type BlobRef, type Digest, type JobOffer, type JsonValue, type OfferProject, type OfferTool, type OfferToolCall, type SnapshotManifest, type ToolOutcome, type ModelRoute, speaks, fieldSchema, type Reconciled, type Size, wordsOf, type DataLevel } from "@brain/contracts";
+import { namedModel, resultsSaid } from "../tasks/routing";
+import { effectOf, hostCapability, MODEL_DEFAULTS, secretName, signStoreGrant, type VerifyItem, type BlobRef, type Digest, type JobOffer, type JsonValue, type OfferProject, type OfferTool, type OfferToolCall, type SnapshotManifest, type ToolOutcome, type ModelRoute, speaks, fieldSchema, type Reconciled, type Size, wordsOf } from "@brain/contracts";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { repoPath } from "../integrations/github";
@@ -60,7 +61,8 @@ export function missing(gov: Gov, now: SnapshotManifest, manifest: SnapshotManif
     if (runsCommands && !agent.engine.some((engine) => runner.engines.has(engine))) return { what: "engine", name: agent.engine.join(" or ") };
     return capability(lacks([...(runsCommands ? ["native-tools"] : []), ...verifyTools(verify.items).flatMap(toolNeeds)]));
   }
-  return agentLacks(manifest, agent, routesOf(gov, attempt.workspace_id, manifest, agent.model, levelOf(gov, task, now), now), runner, replayed);
+  const { allowed } = modelsAt(gov, attempt.workspace_id, manifest, levelOf(gov, task, now), now);
+  return agentLacks(manifest, agent, routesAmong(allowed, namedModel(agent, allowed)), runner, replayed);
 }
 
 /**
@@ -82,20 +84,20 @@ function offeredModels<M extends Model>(all: readonly M[], named: string | undef
   const own = all.find((model) => model.name === named);
   return own ? [own] : all.filter((model, index) => all.findIndex((other) => other.provider === model.provider) === index);
 }
-/** The models the gateway tries for a call of one API: the agent's own first, then every other of that API, as one that refuses is followed by the next. */
-export const candidatesOf = <M extends Model>(all: readonly M[], provider: Model["provider"], named: string | undefined): M[] =>
-  all.filter((model) => model.provider === provider).sort((a, b) => Number(b.name === named) - Number(a.name === named));
+/**
+ * The models the gateway tries for a call of one API: those preferred first, in their order (the one the attempt was given, then the one its
+ * route trusts), then every other of that API, as one that refuses is followed by the next.
+ */
+export function candidatesOf<M extends Model>(all: readonly M[], provider: Model["provider"], ...preferred: ReadonlyArray<string | undefined>): M[] {
+  const place = (model: Model): number => { const at = preferred.indexOf(model.name); return at < 0 ? preferred.length : at; };
+  return all.filter((model) => model.provider === provider).sort((a, b) => place(a) - place(b));
+}
 /** Every model that may answer an agent: the candidates of each API it is offered a route of. */
 export const reachableModels = <M extends Model>(all: readonly M[], named: string | undefined): M[] => offeredModels(all, named).flatMap((model) => candidatesOf(all, model.provider, named));
 
 /** The routes an agent may call among a workspace's models: of the model it names, or else of the first of each API. */
 export const routesAmong = (models: readonly Model[], named: string | undefined): ModelRoute[] =>
   offeredModels(models, named).map((model) => ({ provider: model.provider, route: model.name, contextTokens: model.context_tokens ?? MODEL_DEFAULTS.context_tokens, compactAt: model.compact_at ?? MODEL_DEFAULTS.compact_at }));
-/** The model routes an agent may call in a goal that holds data of `level`: only of models that may be sent it. */
-export function routesOf(gov: Gov, workspaceId: string, manifest: SnapshotManifest, named: string | undefined, level: DataLevel, active?: SnapshotManifest): ModelRoute[] {
-  return routesAmong(modelsAt(gov, workspaceId, manifest, level, active).allowed, named);
-}
-
 const capability = (name: string | undefined): { what: "capability"; name: string } | null => (name === undefined ? null : { what: "capability", name });
 
 const blob = (db: Db, digest: Digest): BlobRef => ({ digest, bytes: (db.prepare("SELECT bytes FROM artifacts WHERE digest=?").get(digest) as { bytes: number }).bytes });
@@ -300,6 +302,7 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
   if (own) inherited.push(own);
   const commits = baseCommits(db, taskOf(db, task.root_id), manifest);
   const level = levelOf(gov, task);
+  const { allowed } = modelsAt(gov, attempt.workspace_id, manifest, level);
   /** Restricted data goes to named hosts only: `"*"` is not granted, and whose lists named it is said. */
   const withheldHosts = new Set<string>();
   const granted = <T extends readonly string[]>(whose: string, network: T): T => {
@@ -341,7 +344,12 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
     results, notes: said.notes.map(({ byAgent: _by, ...note }) => note), directions: directions.map(plain), answers, ...(waits.length > 0 ? { waits } : {}), ...(handed ? { handoff: handed } : {}), ...(payload.replan ? { replan: replanOffer(gov, task, attempt) } : {}),
     ...(outcome ? { outcome } : {}), ...(payload.verification ? { verification: payload.verification } : {}), ...(review.length > 0 ? { review } : {}), ...(memory.length > 0 ? { memory } : {}),
   };
-  const catalog = { agents: describe(manifest.agents), tools: describe(manifest.tools), plays: describe(manifest.plays) };
+  const agents = describe(manifest.agents);
+  // A planner chooses among agents by what their work has come to, where there is enough to say.
+  const catalog = {
+    agents: attempt.kind === "plan" ? agents.map((one) => { const said = resultsSaid(gov, attempt.workspace_id, one.name); return said === "" ? one : { ...one, description: `${one.description} (${said})` }; }) : agents,
+    tools: describe(manifest.tools), plays: describe(manifest.plays),
+  };
   const assembly = composed ? assembleContext({
     kind: attempt.kind, agent: attempt.agent, tools: agent.tools, readsFiles: agent.native !== "none", goalCheck: payload.goal !== undefined,
     task: { title: task.title, goal: task.goal }, findings, notes: said.notes, earlierNotes: said.earlier, rest: gathered, catalog,
@@ -371,7 +379,8 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
     tools, projects, inheritedStates: looksOnly || proves ? [] : replay ? inherited.map((state) => ({ ...state, commits: Object.fromEntries(Object.entries(state.commits).filter(([name]) => given.some((project) => project.name === name))) })).filter((state) => Object.keys(state.commits).length > 0) : inherited,
     ...(mocks ? { mocks } : {}),
     ...(gov.store && manifest.projects.length > 0 ? { store: { url: gov.store.url, goalId: task.root_id, token: signStoreGrant({ workspaceId: attempt.workspace_id, goalId: task.root_id, attemptId: attempt.id, expiresAt: Math.floor(gov.clock.nowMs() / 1000) + STORE_TOKEN_SECONDS }, gov.store.privateKeyPem) } } : {}),
-    model: { gatewayUrl: `${gov.gatewayUrl}/model/v1`, routes: routesOf(gov, attempt.workspace_id, manifest, agent.model, level) },
+    // A routed attempt is offered the model it was given alone; the gateway still falls back, the trusted one first.
+    model: { gatewayUrl: `${gov.gatewayUrl}/model/v1`, routes: routesAmong(allowed, payload.route?.model ?? namedModel(agent, allowed)) },
     ...(withheldHosts.size > 0 ? { withheldHosts: [...withheldHosts].sort() } : {}),
     ...(payload.verify ? { verify: payload.verify.items } : {}),
     ...(payload.act ? { act: { callId: payload.act.callId, ...(payload.act.approvalId ? { approvalId: payload.act.approvalId } : {}), tool: payload.act.tool, input: payload.act.input, operationId: payload.act.operationId ?? operationIdOf(db, payload.act.callId) } } : {}),

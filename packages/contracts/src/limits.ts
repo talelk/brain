@@ -24,6 +24,9 @@ export const LIMIT_DEFAULTS = {
   /** Days with nothing happening after which an unfinished goal is archived; 0 never. */
   archive_after_days: 90,
 } as const;
+/** What `[routing]` of an agent asks of a cheaper model before it is used, where the file says nothing. */
+export const ROUTING_DEFAULTS = { min_acceptance: 0.8, min_samples: 10 } as const;
+
 /** How many days Brain keeps what is large of an ended goal, and then its proof (`brain.toml [retention]`); 0 keeps for good. */
 export const RETENTION_DEFAULTS = { bytes_days: 7, proof_days: 365 } as const;
 export const MEGABYTE = 1_048_576;

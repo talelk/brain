@@ -1,6 +1,9 @@
-import { BrainError, type Insights } from "@brain/contracts";
+import { BrainError, dataOf, type Insights } from "@brain/contracts";
 import { accessOf, visibleWorkspaces } from "../access";
 import type { Governor } from "../app";
+import { modelsAt } from "../attempts/cleared";
+import type { RoutingAsked } from "../reader/insights";
+import { candidatesFor } from "./routing";
 import type { Gov } from "../dispatch";
 import { markChanged } from "../events";
 import { knownIn, lately, type Known } from "../lately";
@@ -13,6 +16,17 @@ import { activeManifest } from "../workspace/store";
 const CACHE_MAX = 64;
 /** An answer older than this is not shown while a newer one is on its way. */
 const TOO_OLD_MS = 5 * 60_000;
+
+/** What each agent with `[routing]` of these workspaces may choose now: only models cleared for what the workspace holds. */
+function routingOf(gov: Gov, ids: readonly string[]): RoutingAsked[] {
+  return ids.flatMap((workspaceId) => {
+    const manifest = activeManifest(gov, workspaceId);
+    const routed = Object.entries(manifest.agents).filter(([, agent]) => agent.routing !== undefined);
+    if (routed.length === 0) return [];
+    const { allowed } = modelsAt(gov, workspaceId, manifest, dataOf(manifest), manifest);
+    return routed.map(([agent, spec]) => ({ workspaceId, agent, candidates: candidatesFor(spec, allowed), minSamples: spec.routing!.min_samples, minAcceptance: spec.routing!.min_acceptance }));
+  });
+}
 
 /** What people call each Play of these workspaces: the title the first of them that has the Play gives it. */
 function playTitles(gov: Gov, ids: readonly string[]): Map<string, string> {
@@ -37,7 +51,7 @@ export function registerInsights({ gov }: Governor): void {
     const known = knownIn(kept, key);
     return lately(known, {
       now, stale: now - known.at >= TOO_OLD_MS,
-      ask: () => gov.reader.run("insights", { ids, names: new Map(ids.map((id) => [id, mine.get(id) as { name: string; slug: string }])), days: input.days, zone: input.timeZone, plays: playTitles(gov, ids) }),
+      ask: () => gov.reader.run("insights", { ids, names: new Map(ids.map((id) => [id, mine.get(id) as { name: string; slug: string }])), days: input.days, zone: input.timeZone, plays: playTitles(gov, ids), routing: routingOf(gov, ids) }),
       changed: () => { if (gov.db.open) { revisionsOf(gov.db).touch(); for (const id of ids) markChanged(gov.db, id); } },
     });
   });

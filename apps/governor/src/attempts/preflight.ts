@@ -5,7 +5,8 @@ import { isReplay, payloadOf, type AttemptRow, type TaskRow } from "../tasks/sto
 import { hasSecret } from "../trust/secrets";
 import { levelOf, modelsAt, type LeveledTask } from "./cleared";
 import { activeManifest, manifestOf } from "../workspace/store";
-import { credentialOf, routesOf } from "./offer";
+import { credentialOf, routesAmong } from "./offer";
+import { namedModel } from "../tasks/routing";
 
 /** A prompt takes about a token in four bytes. */
 const BYTES_PER_TOKEN = 4;
@@ -37,11 +38,12 @@ export function unready(gov: Gov, attempt: AttemptRow, task: LeveledTask & Pick<
   const holder = from?.id ?? attempt.workspace_id;
   const keyless = models.filter((model) => model.key && !hasSecret(gov, holder, secretName(model.key)));
   if (keyless.length === models.length) return problem("model-key", keyless[0]?.name ?? "");
-  const routes = routesOf(gov, attempt.workspace_id, manifest, agent.model, level, now);
+  const named = namedModel(agent, models);
+  const routes = routesAmong(models, named);
   if (!agent.engine.some((engine) => speaks(engine, routes))) return problem("engine-model", attempt.agent);
   const missing = credential();
   if (missing) return missing;
-  const routed = models.find((model) => model.name === agent.model) ?? models[0];
+  const routed = models.find((model) => model.name === named) ?? models[0];
   const window = (routed?.context_tokens ?? MODEL_DEFAULTS.context_tokens) * (routed?.compact_at ?? MODEL_DEFAULTS.compact_at);
   if (agent.prompt.bytes / BYTES_PER_TOKEN > window) return problem("prompt", attempt.agent);
   return null;

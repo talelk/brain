@@ -1,4 +1,5 @@
 import { modelsAt } from "../attempts/cleared";
+import { namedModel } from "../tasks/routing";
 import { modelsOf } from "../workspace/platform";
 import { routesAmong } from "../attempts/offer";
 import { updatesOf } from "../workspace/packs";
@@ -174,7 +175,7 @@ export function registerHealth({ gov, app, atStart, every }: Governor): void {
     return {
       version: commit() ? `${VERSION}+${commit().slice(0, 12)}` : VERSION, runners: runners.map((runner) => (ctx.user?.instanceAdmin ? runner : { ...runner, engines: [], capabilities: [] })), models,
       readiness: readiness({
-        manifest, models, routes: (named) => routesAmong(usable, named), level, cleared: new Set(usable.map((model) => model.name)), runners, now, admin: ctx.role === "admin",
+        manifest, models, routes: (agent) => routesAmong(usable, namedModel(agent, usable)), level, cleared: new Set(usable.map((model) => model.name)), runners, now, admin: ctx.role === "admin",
         modelKeysUnset: new Map(own.models.flatMap((model) => (model.key && !hasSecret(gov, holder, secretName(model.key)) ? [[model.name, secretName(model.key)] as const] : []))),
         hasSecret: (name) => hasSecret(gov, input.workspaceId, name),
         triggers: ctx.db.prepare("SELECT play, next_run_at_ms AS nextRunAtMs FROM triggers WHERE workspace_id=?").all(input.workspaceId) as Array<{ play: string; nextRunAtMs: number | null }>,

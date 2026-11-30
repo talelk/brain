@@ -392,7 +392,9 @@ export function loadWorkspace(workspace: Files, packsDir: string, releasedDir?: 
     const agent = file ? readToml(AgentFile, file.bytes, shown(path), problems) : undefined;
     if (!agent || !file || !prompt) continue;
     for (const tool of agent.tools) if (!toolFiles.has(tool)) problems.push({ path: shown(path), message: `tool "${tool}" does not exist` });
-    if (agent.model !== undefined && !modelNames.has(agent.model)) problems.push({ path: shown(path), message: `model "${agent.model}" is not a [[model]] of brain.toml` });
+    for (const model of [...(agent.model === undefined ? [] : [agent.model]), ...(agent.routing?.models ?? [])]) {
+      if (!modelNames.has(model)) problems.push({ path: shown(path), message: `model "${model}" is not a [[model]] of brain.toml` });
+    }
     agents[name] = { ...agent, source: file.source, ...(file.source !== "workspace" && prompt.source === "workspace" ? { overridden: true as const } : {}), prompt: blob(prompt.bytes) };
   }
 

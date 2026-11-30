@@ -1,6 +1,7 @@
-import type { FailureBucket, InsightFailure, InsightPercentiles, InsightRank, InsightTool, Insights } from "@brain/contracts";
+import type { FailureBucket, InsightFailure, InsightPercentiles, InsightRank, InsightRoute, InsightTool, Insights } from "@brain/contracts";
 import type { Db } from "../db";
 import { COST, REAL_WORK } from "../sql";
+import { chooseModel, measuresOf, runsOf, STATS_DAYS, type Run } from "../tasks/stats";
 import { dayWindow, offsetSql } from "../tasks/zone";
 
 /**
@@ -10,7 +11,37 @@ import { dayWindow, offsetSql } from "../tasks/zone";
 const TOP = 8;
 
 /** What is asked of one computation: the workspaces, by id with the name and address each is shown by, over how many days of which time zone; and what people call each Play of them. */
-export interface InsightsAsked { readonly ids: readonly string[]; readonly names: ReadonlyMap<string, { readonly name: string; readonly slug: string }>; readonly days: number; readonly zone: string; readonly plays: ReadonlyMap<string, string> }
+export interface InsightsAsked { readonly ids: readonly string[]; readonly names: ReadonlyMap<string, { readonly name: string; readonly slug: string }>; readonly days: number; readonly zone: string; readonly plays: ReadonlyMap<string, string>; readonly routing: readonly RoutingAsked[] }
+/** The `[routing]` of an agent of a workspace: the models it may choose now, cheapest first, and what it asks of a cheaper one. */
+export interface RoutingAsked { readonly workspaceId: string; readonly agent: string; readonly candidates: readonly string[]; readonly minSamples: number; readonly minAcceptance: number }
+
+const ROUTES_SHOWN = 60;
+/** The agents that worked in a workspace over the days routing reads, along `usage_agent`. */
+const ROUTED_AGENTS = "SELECT DISTINCT agent FROM usage INDEXED BY usage_agent WHERE workspace_id = ? AND day >= ?";
+
+function routesOf(db: Db, wanted: InsightsAsked, now: number): InsightRoute[] {
+  const day = new Date(now - STATS_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const rows: InsightRoute[] = [];
+  for (const workspaceId of wanted.ids) {
+    const named = wanted.names.get(workspaceId);
+    if (!named) continue;
+    for (const { agent } of db.prepare(ROUTED_AGENTS).all(workspaceId, day) as Array<{ agent: string }>) {
+      const runs = runsOf(db, workspaceId, agent, now);
+      const routing = wanted.routing.find((one) => one.workspaceId === workspaceId && one.agent === agent);
+      const chosen = routing && routing.candidates.length > 0 ? chooseModel({ candidates: routing.candidates, runs, kind: "", minSamples: routing.minSamples, minAcceptance: routing.minAcceptance, escalate: false, explore: false }).model : undefined;
+      const groups = new Map<string, Run[]>();
+      for (const run of runs) { const key = `${run.model}\n${run.engine ?? ""}`; (groups.get(key) ?? groups.set(key, []).get(key)!).push(run); }
+      for (const group of groups.values()) {
+        const { model, engine } = group[0]!;
+        rows.push({
+          workspaceId, workspaceSlug: named.slug, workspace: named.name, agent, model, engine, ...measuresOf(group),
+          routing: routing?.candidates.at(-1) === model ? "trusted" : routing?.candidates.includes(model) ? "candidate" : null, ...(chosen === model ? { chosen: true as const } : {}),
+        });
+      }
+    }
+  }
+  return rows.sort((a, b) => b.tasks - a.tasks || a.workspace.localeCompare(b.workspace) || a.agent.localeCompare(b.agent) || a.model.localeCompare(b.model)).slice(0, ROUTES_SHOWN);
+}
 
 const marks = (values: readonly unknown[]): string => values.map(() => "?").join(",");
 const all = <T>(db: Db, sql: string, ...values: unknown[]): T[] => db.prepare(sql).all(...values) as T[];
@@ -114,6 +145,7 @@ export function computeInsights(db: Db, wanted: InsightsAsked, now: number): Ins
     queueWait: list.map((day) => { const row = waits.get(day); return { n: row?.n ?? 0, p50: row?.p50 ?? 0, p90: row?.p90 ?? 0 }; }),
     failures: [...buckets.values()],
     repeats: repeats.map((row) => ({ label: row.play === null ? row.title : playTitle(row.play), play: row.play, count: row.n, microUsd: row.micro, lastTaskId: row.id, workspaceSlug: names.get(row.workspace_id)?.slug ?? "", lastAt: row.at })),
+    routes: routesOf(db, wanted, now),
   };
 }
 

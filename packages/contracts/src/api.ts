@@ -305,6 +305,46 @@ export interface TaskSummary {
 export interface SubtaskSummary extends TaskSummary { readonly goal: string; readonly waitsFor: readonly string[] }
 export interface Usage { readonly microUsd: number; readonly inputTokens: number; readonly outputTokens: number; readonly cachedInputTokens: number }
 export type AttemptState = "queued" | "offered" | "running" | "succeeded" | "failed" | "held" | "stopped";
+/**
+ * Why an agent with `[routing]` was given a model (docs/model.md, "Choosing a model by results"). `proven`: the cheapest that enough results
+ * were accepted with; `unproven`: none has enough, so the trusted one; `exploring`: this task tries the least tried one; `escalated`: a later
+ * round or a try after a failure goes to the trusted one; `only`: one model may be chosen.
+ */
+export type RouteWhy = "proven" | "unproven" | "exploring" | "escalated" | "only";
+export interface AttemptRoute {
+  readonly model: string;
+  readonly why: RouteWhy;
+  /** The model the route trusts: the last of the agent's list that may be sent the goal's data. */
+  readonly trusted: string;
+  /** The results of the chosen model that were judged, how many of them were accepted at the first check, and what one cost (null: not priced, or none yet). */
+  readonly samples: number;
+  readonly accepted: number;
+  readonly acceptance: number | null;
+  readonly medianMicroUsd: number | null;
+  /** The figures are of work of the same kind: a Play's step, or the same words. */
+  readonly similar: boolean;
+  /** A candidate has no price, so the order of the agent's list said which is cheapest. */
+  readonly unpriced?: true;
+}
+/** What came of some tasks, as ratios between 0 and 1 (null where nothing says). */
+export interface RouteMeasures {
+  /** Tasks that ended, and those among them a check judged. */
+  readonly tasks: number;
+  readonly samples: number;
+  readonly accepted: number;
+  /** Accepted at the first check, of those judged. */
+  readonly acceptance: number | null;
+  /** Done and checked, of those that ended. */
+  readonly verified: number | null;
+  /** What a verified one cost, and how long its runs ran: the median. */
+  readonly medianMicroUsd: number | null;
+  readonly medianActiveMs: number | null;
+  /** A person was asked or stepped in. */
+  readonly asked: number | null;
+  /** Of those with a failed check or run, how many were done in the end; and how many failed more than once. */
+  readonly recovered: number | null;
+  readonly failedAgain: number | null;
+}
 export interface Attempt {
   readonly id: string;
   readonly taskId: string;
@@ -315,6 +355,8 @@ export interface Attempt {
   readonly runner: string | null;
   readonly engine: string | null;
   readonly model: string | null;
+  /** Why it was given that model, for the work of an agent with `[routing]`. */
+  readonly route?: AttemptRoute;
   readonly result: string | null;
   readonly failure: AttemptFailure | null;
   readonly usage: Usage;
@@ -358,7 +400,7 @@ export type PreviewChange = "added" | "changed" | "removed";
 interface Previewed<K extends string, F> { readonly kind: K; readonly name: string; readonly change: PreviewChange; readonly fields: readonly string[]; readonly facts: F }
 export interface PreviewAgent {
   readonly description: string; readonly tools: ReadonlyArray<{ readonly name: string; readonly effect: Effect }>; readonly native: "none" | "read" | "all";
-  readonly limits: { readonly turns: number; readonly tokens: number; readonly spendUsd: number }; readonly engines: readonly string[]; readonly model?: string; readonly skills: readonly string[]; readonly commandsCallModel?: true;
+  readonly limits: { readonly turns: number; readonly tokens: number; readonly spendUsd: number }; readonly engines: readonly string[]; readonly model?: string; /** `[routing]`: the models it chooses among, cheapest first, and what it asks of a cheaper one. */ readonly routing?: { readonly models: readonly string[]; readonly minAcceptance: number; readonly minSamples: number }; readonly skills: readonly string[]; readonly commandsCallModel?: true;
 }
 export interface PreviewTool {
   readonly description: string; readonly effect: Effect; readonly hosts: readonly string[];
@@ -736,6 +778,19 @@ export interface InsightFailure {
   /** The five most recent. */
   readonly tasks: ReadonlyArray<{ readonly id: string; readonly rootId: string; readonly title: string; readonly goalTitle: string; readonly workspaceSlug: string; readonly at: number }>;
 }
+/** How an agent's work came out with one model on one engine, over the 90 days routing reads (docs/model.md, "Choosing a model by results"). */
+export interface InsightRoute extends RouteMeasures {
+  readonly workspaceId: string;
+  readonly workspaceSlug: string;
+  readonly workspace: string;
+  readonly agent: string;
+  readonly model: string;
+  readonly engine: string | null;
+  /** For an agent with `[routing]`: the model it trusts, another it may choose, or neither. */
+  readonly routing: "trusted" | "candidate" | null;
+  /** The model the route gives the next task of no particular kind, outside its exploring tenth. */
+  readonly chosen?: true;
+}
 /** What a person who steers asks of the past: see docs/model.md, "The timeline and Insights". Days are the caller's own (`timeZone`, an IANA name). */
 export interface Insights {
   readonly now: number;
@@ -761,6 +816,8 @@ export interface Insights {
   readonly failures: readonly InsightFailure[];
   /** Goals started more than once with the same Play and inputs, or the same words. */
   readonly repeats: ReadonlyArray<{ readonly label: string; readonly play: string | null; readonly count: number; readonly microUsd: number; readonly lastTaskId: string; readonly workspaceSlug: string; readonly lastAt: number }>;
+  /** The routes table: the agents' results by model, of the last 90 days whatever the window; at most 60 rows, the most used first. */
+  readonly routes: readonly InsightRoute[];
 }
 /** One day of a workspace's work, UTC: goals finished (done) and what the day cost. */
 export interface OverviewDay { readonly day: string; readonly done: number; readonly microUsd: number }

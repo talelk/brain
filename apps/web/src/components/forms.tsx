@@ -5,7 +5,7 @@ import { Button, Switch, Textarea, TextInput } from "@talelk/newui-atoms";
 import { Select, toast } from "@talelk/newui-molecules";
 import type { AgentFile, InputSpec, PlayFile, Problem, SnapshotManifest, StepSpec, ToolFile, VerifySpec } from "@brain/contracts";
 import { EFFECT_FLOOR, EFFECTS, effectOf } from "@brain/contracts/effects";
-import { DISCOVERY_ABOVE, durationMs, LIMIT_DEFAULTS, TOOL_DISCOVERY, type ToolDiscovery } from "@brain/contracts/limits";
+import { DISCOVERY_ABOVE, durationMs, LIMIT_DEFAULTS, ROUTING_DEFAULTS, TOOL_DISCOVERY, type ToolDiscovery } from "@brain/contracts/limits";
 import { span } from "../lib/amounts";
 import { DEFAULT_SANDBOX, PROFILES, profileOfNative, sandboxOf, type Profile } from "@brain/contracts/resources";
 import { type ApiFailure, command, useAction, useQuery, type Action } from "../data/api";
@@ -124,8 +124,8 @@ export function AgentForm(props: { name: string; initial: AgentFile; isNew: bool
       <div class="flex flex-col gap-2 border-t border-rule pt-4">
         <Disclosure id="agent-more" summary={t("form.settings.more")}>
           <PickMany label={t("agent.engines")} description={t("agent.engines.help")} options={engines().map((name) => ({ value: name, label: name }))} value={agent.engine} onChange={(value) => setAgent("engine", value)} disabled={props.readOnly} />
-          <Show when={props.snapshot.models.length > 1}>
-            <Select size="md" label={t("agent.model")} description={t("agent.model.help")} options={[{ label: t("agent.model.default"), value: "" }, ...props.snapshot.models.map((model) => ({ label: `${model.name} (${model.model})`, value: model.name }))]} value={agent.model ?? ""} onValueChange={(value) => setAgent("model", value || undefined)} disabled={props.readOnly} />
+          <Show when={props.snapshot.models.length > 1 || agent.routing}>
+            <ModelChoice agent={agent} models={props.snapshot.models} disabled={props.readOnly} onModel={(model) => { setAgent("routing", undefined); setAgent("model", model); }} onRouting={(routing) => { setAgent("model", undefined); setAgent("routing", reconcile(routing)); }} />
           </Show>
           <ResourcesField agent={agent} onChange={(resources) => setAgent("resources", reconcile(resources))} disabled={props.readOnly} />
           <Select size="md" label={t("agent.discovery")} description={t("agent.discovery.help", { n: DISCOVERY_ABOVE })} options={TOOL_DISCOVERY.map((mode) => ({ label: t(`agent.discovery.${mode}`), value: mode }))} value={agent.tool_discovery} onValueChange={(value) => { if (value) setAgent("tool_discovery", value as ToolDiscovery); }} disabled={props.readOnly} />
@@ -147,6 +147,66 @@ export function AgentForm(props: { name: string; initial: AgentFile; isNew: bool
       </div>
       <Show when={!props.readOnly}><SaveBar write={write} onSave={save} shown={[paths.agent(props.name), paths.prompt(props.name)]} disabled={prompt() === undefined} /></Show>
     </form>
+  );
+}
+
+/** The value of the model choice that chooses by results: no model's name, since a name holds no space. */
+const BY_RESULTS = "by results";
+type Routing = NonNullable<AgentFile["routing"]>;
+/** What a model costs for ranking: its two prices together, and none last. */
+const price = (model: SnapshotManifest["models"][number]): number => (model.input_usd_per_mtok === undefined && model.output_usd_per_mtok === undefined ? Number.POSITIVE_INFINITY : (model.input_usd_per_mtok ?? 0) + (model.output_usd_per_mtok ?? 0));
+
+/** Which model does an agent's work: the workspace's first, one it names, or the cheapest of a list that has proved itself (`[routing]`). */
+function ModelChoice(props: { agent: AgentFile; models: SnapshotManifest["models"]; disabled: boolean; onModel: (model: string | undefined) => void; onRouting: (routing: Routing) => void }): JSX.Element {
+  const routing = (): Routing | undefined => props.agent.routing;
+  const choose = (value: string | null): void => {
+    if (value === null) return;
+    if (value !== BY_RESULTS) return props.onModel(value || undefined);
+    // Cheapest first, by price: the dearest is the one trusted until another has proved itself.
+    const ordered = [...props.models].sort((a, b) => price(a) - price(b)).map((model) => model.name);
+    props.onRouting({ models: ordered, min_acceptance: ROUTING_DEFAULTS.min_acceptance, min_samples: ROUTING_DEFAULTS.min_samples });
+  };
+  const set = (change: Partial<Routing>): void => props.onRouting({ ...(unwrap(routing()) as Routing), ...change });
+  const move = (at: number, by: number): void => { const models = [...routing()!.models]; const [one] = models.splice(at, 1); models.splice(at + by, 0, one!); set({ models }); };
+  const label = (name: string): string => { const model = props.models.find((one) => one.name === name); return model ? `${model.name} (${model.model})` : name; };
+  const others = (): string[] => props.models.map((model) => model.name).filter((name) => !routing()?.models.includes(name));
+  return (
+    <div class="flex flex-col gap-4">
+      <Select size="md" label={t("agent.model")} description={t(routing() ? "agent.routing.help" : "agent.model.help")} options={[{ label: t("agent.model.default"), value: "" }, ...props.models.map((model) => ({ label: label(model.name), value: model.name })), ...(props.models.length > 1 ? [{ label: t("agent.routing.choice"), value: BY_RESULTS }] : [])]}
+        value={routing() ? BY_RESULTS : props.agent.model ?? ""} onValueChange={choose} disabled={props.disabled} />
+      <Show when={routing()}>
+        {(route) => (
+          <fieldset class="flex min-w-0 flex-col gap-3" disabled={props.disabled}>
+            <legend class="mb-1.5 t-text font-medium text-ink-2">{t("agent.routing.models")}</legend>
+            <ol class="flex flex-col divide-y divide-rule rounded-card border border-rule bg-paper" data-testid="route-models">
+              <For each={route().models}>
+                {(name, at) => (
+                  <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 pe-2 ps-3.5">
+                    <span class="t-meta tabular-nums text-ink-3">{at() + 1}</span>
+                    <span class="min-w-0 flex-1 truncate t-code text-ink" dir="ltr">{label(name)}</span>
+                    <Show when={at() === route().models.length - 1}><span class="whitespace-nowrap rounded-full bg-wash px-2 py-0.5 t-meta text-ink-2">{t("agent.routing.trusted")}</span></Show>
+                    <Show when={!props.disabled}>
+                      <span class="flex gap-1">
+                        <Button variant="ghost" size="sm" icon="lucide-arrow-up" aria-label={t("agent.routing.cheaper", { name })} disabled={at() === 0} onClick={() => move(at(), -1)} />
+                        <Button variant="ghost" size="sm" icon="lucide-arrow-down" aria-label={t("agent.routing.dearer", { name })} disabled={at() === route().models.length - 1} onClick={() => move(at(), 1)} />
+                        <Button variant="ghost" size="sm" icon="lucide-trash-2" aria-label={t("agent.routing.remove", { name })} disabled={route().models.length <= 2} onClick={() => set({ models: route().models.filter((one) => one !== name) })} />
+                      </span>
+                    </Show>
+                  </li>
+                )}
+              </For>
+            </ol>
+            <Show when={!props.disabled && others().length > 0}>
+              <div class="max-w-sm"><Select size="md" label={t("agent.routing.add")} options={[{ label: t("agent.routing.add.choose"), value: "" }, ...others().map((name) => ({ label: label(name), value: name }))]} value="" onValueChange={(name) => { if (name) set({ models: [name, ...route().models] }); }} /></div>
+            </Show>
+            <div class="grid gap-4 sm:grid-cols-2">
+              <NumberField label={t("agent.routing.acceptance")} description={t("agent.routing.acceptance.help")} min={0} max={100} step={1} value={Math.round(route().min_acceptance * 100)} onChange={(value) => set({ min_acceptance: Math.min(100, Math.max(0, value ?? 80)) / 100 })} disabled={props.disabled} />
+              <NumberField label={t("agent.routing.samples")} description={t("agent.routing.samples.help")} min={1} max={1000} step={1} value={route().min_samples} onChange={(value) => set({ min_samples: value ?? ROUTING_DEFAULTS.min_samples })} disabled={props.disabled} />
+            </div>
+          </fieldset>
+        )}
+      </Show>
+    </div>
   );
 }
 

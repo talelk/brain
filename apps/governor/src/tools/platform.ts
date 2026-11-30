@@ -1,6 +1,7 @@
 import { dataOf, highestData, lowestData, mayReceive, pathProblem, type AttemptFailure, type DataLevel, type Digest, type JsonValue } from "@brain/contracts";
 import { levelOf, modelsAt, type LeveledTask } from "../attempts/cleared";
 import { reachableModels } from "../attempts/offer";
+import { namedModel } from "../tasks/routing";
 import type { Gov } from "../dispatch";
 import { append } from "../events";
 import { healedBy } from "../tasks/heal";
@@ -48,7 +49,9 @@ export function runPlatform(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: 
    * (docs/model.md, "What a model may receive"). What is read of another workspace goes to them.
    */
   const own = manifestOf(gov, task.snapshot_digest);
-  const answering = reachableModels(modelsAt(gov, task.workspace_id, own, levelOf(gov, task)).allowed, own.agents[attempt.agent]?.model);
+  const cleared = modelsAt(gov, task.workspace_id, own, levelOf(gov, task)).allowed;
+  const reader = own.agents[attempt.agent];
+  const answering = reachableModels(cleared, reader && namedModel(reader, cleared));
   const clearance = answering.length === 0 ? "public" : lowestData(...answering.map((model) => model.data));
   const activeOf = (workspaceId: string) => manifestOf(gov, (db.prepare("SELECT active_snapshot AS s FROM workspaces WHERE id=?").get(workspaceId) as { s: string }).s as never);
   /** What a task of any workspace holds: of its own files and of those of now, answered once for each snapshot read. */

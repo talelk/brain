@@ -42,7 +42,7 @@ const agentItem = (after: SnapshotManifest, name: string, change: PreviewChange,
   kind: "agent", name, change, fields: fieldsOf(change, was as Held | undefined, is as unknown as Held, { prompt: "instructions", overridden: "instructions", model_in_commands: "commandsCallModel" }),
   facts: {
     description: is.description, tools: is.tools.map((tool) => ({ name: tool, effect: (manifest.tools[tool] ?? after.tools[tool])?.effect ?? "privileged" })), native: is.native,
-    limits: { turns: is.limits.turns, tokens: is.limits.tokens, spendUsd: is.limits.spend_usd }, engines: [...is.engine], ...(is.model === undefined ? {} : { model: is.model }), skills: [...(is.skills ?? [])],
+    limits: { turns: is.limits.turns, tokens: is.limits.tokens, spendUsd: is.limits.spend_usd }, engines: [...is.engine], ...(is.model === undefined ? {} : { model: is.model }), ...(is.routing ? { routing: { models: [...is.routing.models], minAcceptance: is.routing.min_acceptance, minSamples: is.routing.min_samples } } : {}), skills: [...(is.skills ?? [])],
     ...(is.model_in_commands === true ? { commandsCallModel: true as const } : {}),
   },
 });

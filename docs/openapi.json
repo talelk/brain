@@ -1188,6 +1188,9 @@
               }
             ]
           },
+          "route": {
+            "$ref": "#/components/schemas/AttemptRoute"
+          },
           "result": {
             "anyOf": [
               {
@@ -1800,6 +1803,62 @@
           "judge",
           "plan",
           "work"
+        ]
+      },
+      "AttemptRoute": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "why": {
+            "$ref": "#/components/schemas/RouteWhy"
+          },
+          "trusted": {
+            "type": "string"
+          },
+          "samples": {
+            "type": "number"
+          },
+          "accepted": {
+            "type": "number"
+          },
+          "acceptance": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "medianMicroUsd": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "similar": {
+            "type": "boolean"
+          },
+          "unpriced": {
+            "const": true
+          }
+        },
+        "required": [
+          "acceptance",
+          "accepted",
+          "medianMicroUsd",
+          "model",
+          "samples",
+          "similar",
+          "trusted",
+          "why"
         ]
       },
       "AttemptState": {
@@ -2672,6 +2731,151 @@
           "tokens"
         ]
       },
+      "InsightRoute": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "workspaceSlug": {
+            "type": "string"
+          },
+          "workspace": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "engine": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "routing": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "candidate",
+                  "trusted"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "chosen": {
+            "const": true
+          },
+          "tasks": {
+            "type": "number"
+          },
+          "samples": {
+            "type": "number"
+          },
+          "accepted": {
+            "type": "number"
+          },
+          "acceptance": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "verified": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "medianMicroUsd": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "medianActiveMs": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "asked": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "recovered": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "failedAgain": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          }
+        },
+        "required": [
+          "acceptance",
+          "accepted",
+          "agent",
+          "asked",
+          "engine",
+          "failedAgain",
+          "medianActiveMs",
+          "medianMicroUsd",
+          "model",
+          "recovered",
+          "routing",
+          "samples",
+          "tasks",
+          "verified",
+          "workspace",
+          "workspaceId",
+          "workspaceSlug"
+        ]
+      },
       "Insights": {
         "type": "object",
         "properties": {
@@ -2869,6 +3073,12 @@
                 "workspaceSlug"
               ]
             }
+          },
+          "routes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InsightRoute"
+            }
           }
         },
         "required": [
@@ -2886,6 +3096,7 @@
           "playDurations",
           "queueWait",
           "repeats",
+          "routes",
           "totals"
         ]
       },
@@ -4747,6 +4958,28 @@
           "model": {
             "type": "string"
           },
+          "routing": {
+            "type": "object",
+            "properties": {
+              "models": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "minAcceptance": {
+                "type": "number"
+              },
+              "minSamples": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "minAcceptance",
+              "minSamples",
+              "models"
+            ]
+          },
           "skills": {
             "type": "array",
             "items": {
@@ -5907,6 +6140,16 @@
           "rejected",
           "succeeded",
           "unknown"
+        ]
+      },
+      "RouteWhy": {
+        "type": "string",
+        "enum": [
+          "escalated",
+          "exploring",
+          "only",
+          "proven",
+          "unproven"
         ]
       },
       "RunnerUse": {
