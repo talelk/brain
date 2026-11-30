@@ -32,8 +32,9 @@
 #   2. Take the commit out of git and sync it. To go back, deploy the earlier commit: BRAIN_DEPLOY_REF=<commit>.
 #   3. Install docker-compose.yml, .env and /etc/brain/host-commands.json (deploy/demo/host-commands.json of the commit).
 #   4. Build the Governor image and the sandbox images.
-#   5. Start the Governor and wait for /health/ready. (The metrics token is made in step 3 and handed to it; a vmagent job for /metrics
-#      is added to the host's /srv/demos/victoria/vmagent.yml between marker lines, only when that stack is there.)
+#   5. Move a release folder of data/released that has no release.digest to archive/released-<time>/, start the Governor (which
+#      writes it again from its tag) and wait for /health/ready. (The metrics token is made in step 3 and handed to it; a vmagent job
+#      for /metrics is added to the host's /srv/demos/victoria/vmagent.yml between marker lines, only when that stack is there.)
 #   6. Node and the dependencies of the launcher and the runner on the host.
 #   7. The users brain-launcher, brain-runner and brain-store and the group brain, and the ownership of their folders (a host of an
 #      earlier version, where all three ran as the deploy user, changes hands here: ownership only, nothing is moved or deleted).
@@ -261,6 +262,16 @@ SCRIPT
 # ---- 5. the Governor ----
 on_host "Start the Governor and wait for /health/ready" <<'SCRIPT'
 cd "$REMOTE_DIR"
+# A release folder without the digest of its files (release.digest) is used by nothing: it is moved aside, never deleted, and the
+# Governor writes it again from its tag as it starts.
+ASIDE="archive/released-$(date -u +%Y%m%dT%H%M%SZ)"
+for release in data/released/*@*; do
+  if [ -d "$release" ] && [ ! -e "$release/release.digest" ]; then
+    mkdir -p "$ASIDE"
+    mv "$release" "$ASIDE/"
+    echo "    moved $release to $ASIDE: the Governor writes it again from its tag"
+  fi
+done
 docker compose up -d governor
 for try in $(seq 1 60); do
   if curl -fsS -o /dev/null --max-time 3 http://127.0.0.1:3100/health/ready; then echo "    the Governor is ready"; exit 0; fi
