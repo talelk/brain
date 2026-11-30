@@ -158,6 +158,8 @@ test("a person steers, pauses, resumes and stops a goal that runs: verified work
   const { taskId } = await api.command("task.create", { workspaceId: workspace.id, play: "investigate", inputs: {} });
   const read = () => api.query("task.get", { workspaceId: workspace.id, taskId });
   await expect.poll(async () => { const task = await read(); const database = task.subtasks.find((sub) => sub.stepId === "database"); return task.attempts.some((attempt) => attempt.taskId === database?.id && attempt.state === "running"); }, { timeout: 45_000 }).toBe(true);
+  // A word fading in or out is read at part of its contrast: the page is checked at rest.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await signIn(page, stack);
   await openWorkspace(page, "Starter");
   await page.goto(`${page.url().replace(/\/$/u, "")}/tasks/${taskId}`);
