@@ -94,6 +94,8 @@ describe("a wait", () => {
     const waiting = await goal(taskId);
     expect(step(waiting, "work").state).toBe("ready");
     expect(waiting.queued?.wait).toEqual({ kind: "external", on: "time", why: "The nightly export", until: clock.now + 2 * HOUR });
+    // Home says what the goal waits for, not that it waits for its turn.
+    expect((await member.query("overview", { workspaceId })).goals.find((one) => one.taskId === taskId)?.doing).toEqual({ kind: "outside", why: "The nightly export", until: clock.now + 2 * HOUR });
     expect(waitKinds(harness.governor.gov).get("external")).toBe(1);
     expect(await driver.claim()).toBeNull();
     await harness.restart();

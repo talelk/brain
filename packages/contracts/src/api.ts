@@ -850,6 +850,8 @@ export type OverviewDoing =
   | { readonly kind: "needs"; readonly taskId: string; readonly need: TaskNeed; readonly mine: boolean }
   /** The attempt of it that started last and still runs. */
   | { readonly kind: "running"; readonly agent: string; readonly attempt: AttemptKind; /** The check runs verifications, with no model. */ readonly verify?: true; readonly title: string; readonly stepId: string | null }
+  /** Nothing of it runs: it waits for something outside Brain, in the agent's words, until then at the latest. */
+  | { readonly kind: "outside"; readonly why: string; readonly until: number }
   /** The first line of what came back, or of why it failed (200 characters at most). */
   | { readonly kind: "result" | "failure"; readonly text: string };
 /** A goal as Home shows it: one that waits for a person, one under way, or one that ended in the last 48 hours. */

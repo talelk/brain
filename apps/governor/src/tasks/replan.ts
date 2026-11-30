@@ -64,8 +64,9 @@ export const replanNeed = (replan: Replan): Extract<TaskNeed, { kind: "confirm-p
 
 /** Sets aside what an API token asked of a goal that ends before a person allowed it: it is never read by a later run. */
 export function setAsideHeld(gov: Gov, root: TaskRow, actor: Actor): void {
-  const held = [...withheld(gov.db, root.id)];
-  if (held.length === 0 || gov.db.prepare("SELECT 1 FROM events d, json_each(d.payload_json, '$.directions') j WHERE d.subject = ? AND d.type = 'task.discarded' AND j.value IN (SELECT value FROM json_each(?)) LIMIT 1").get(`task:${root.id}`, JSON.stringify(held))) return;
+  const aside = new Set((gov.db.prepare("SELECT j.value AS id FROM events d, json_each(d.payload_json, '$.directions') j WHERE d.subject = ? AND d.type = 'task.discarded'").all(`task:${root.id}`) as Array<{ id: number }>).map((row) => row.id));
+  const held = [...withheld(gov.db, root.id)].filter((id) => !aside.has(id));
+  if (held.length === 0) return;
   append(gov.db, { type: "task.discarded", workspaceId: root.workspace_id, subject: `task:${root.id}`, payload: { title: root.title, directions: held }, actor });
   writeNote(gov, root, NOTE_FROM_BRAIN, null, "A direction an API token gave was set aside: the goal ended before a person allowed it.");
 }

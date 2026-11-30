@@ -36,18 +36,22 @@ const same = (one: unknown, other: unknown): boolean => Buffer.compare(canonical
 
 const canonical = (value: unknown): string => Buffer.from(canonicalJsonBytes((value ?? null) as JsonValue)).toString();
 
-/** The agents whose word says whether work was done well: the checker, the planner that says what done means, and every reviewer and judge a Play names. */
+/** The agents whose word says whether work was done well: the checker, and every reviewer and judge a Play names. */
 const judgesOf = (manifest: SnapshotManifest): string[] =>
-  [...new Set(["checker", "planner", ...Object.values(manifest.plays).flatMap((play) => play.step.flatMap((step) => [step.review_by, step.judge]))])].filter((name): name is string => name !== undefined && manifest.agents[name] !== undefined);
+  [...new Set(["checker", ...Object.values(manifest.plays).flatMap((play) => play.step.flatMap((step) => [step.review_by, step.judge]))])].filter((name): name is string => name !== undefined && manifest.agents[name] !== undefined);
 
-/** The judging agents of `before` that a change rewrites: their definition, or a skill they read. */
-export function judgesChanged(before: SnapshotManifest, after: SnapshotManifest): string[] {
-  const held = (manifest: SnapshotManifest, name: string): string => {
+/** Whether a change rewrites an agent of `before`: its definition, or a skill it reads. */
+function rewrites(before: SnapshotManifest, after: SnapshotManifest, name: string): boolean {
+  const held = (manifest: SnapshotManifest): string => {
     const { source: _source, overridden: _overridden, replaces: _replaces, ...agent } = (manifest.agents[name] ?? {}) as SnapshotManifest["agents"][string] & { replaces?: string };
     return canonical({ agent, skills: (agent.skills ?? []).map((skill) => manifest.skills?.[skill] ?? null) });
   };
-  return judgesOf(before).filter((name) => held(before, name) !== held(after, name));
+  return held(before) !== held(after);
 }
+/** The judging agents of `before` that a change rewrites. */
+export const judgesChanged = (before: SnapshotManifest, after: SnapshotManifest): string[] => judgesOf(before).filter((name) => rewrites(before, after, name));
+/** The planner says what done means where nobody did: a change of it is tried as any other, and the approver is told. */
+const planning = (before: SnapshotManifest, after: SnapshotManifest): Pick<ProposalSpec, "planner"> => (before.agents["planner"] && rewrites(before, after, "planner") ? { planner: true } : {});
 
 /** The names of `after` whose definition differs from the one in `before`, new ones included. */
 const changed = <T>(before: Readonly<Record<string, T>> | undefined, after: Readonly<Record<string, T>> | undefined): string[] =>
@@ -136,7 +140,7 @@ export async function workspaceProposal(gov: Gov, workspaceId: string, source: {
     ...(drawn && source && name ? [{ name, title: said(source.task), source: source.kind, recorded: recordOf(gov, source.task, source.kind) }] : []),
     ...savedCases(gov, workspace.id, base, candidate.manifest, reached),
   ];
-  return { snapshotDigest: candidate.snapshotDigest, commit: candidate.commit, spec: { base: base.digest, tried, ...scripts(tools) }, proofs: Object.keys(candidate.manifest.agents).length > 0 ? reached.proofs : [] };
+  return { snapshotDigest: candidate.snapshotDigest, commit: candidate.commit, spec: { base: base.digest, tried, ...scripts(tools), ...planning(base.manifest, candidate.manifest) }, proofs: Object.keys(candidate.manifest.agents).length > 0 ? reached.proofs : [] };
 }
 
 /** A change of the admin workspace's pack sources, tried on the saved cases of what it changes in the packs it touches. */
@@ -162,7 +166,7 @@ export async function packProposal(gov: Gov, workspaceId: string, write: Readonl
   const proofs = reached.proofs.filter((tool) => names.includes(after.manifest.tools[tool]!.source));
   return {
     snapshotDigest: after.snapshotDigest, commit: head.commit,
-    spec: { ...(base ? { base: base.digest } : {}), tried: base ? savedCases(gov, workspace.id, base, after.manifest, reached) : [], ...scripts(tools), ...(base && judgesChanged(base.manifest, after.manifest).length > 0 ? { judges: true as const } : {}) },
+    spec: { ...(base ? { base: base.digest } : {}), tried: base ? savedCases(gov, workspace.id, base, after.manifest, reached) : [], ...scripts(tools), ...(base && judgesChanged(base.manifest, after.manifest).length > 0 ? { judges: true as const } : {}), ...(base ? planning(base.manifest, after.manifest) : {}) },
     proofs: Object.keys(after.manifest.agents).length > 0 ? proofs : [],
   };
 }

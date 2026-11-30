@@ -322,7 +322,8 @@ chain. A goal of `goals` carries its workspace, title, state (`needs_you` while 
 whether it is paused, its chain (`links`) and `steps` (`total`, `done`, `verified`: a step is verified only when a check
 of its current round passed, so a skipped step never is), `doing` (the task that has waited longest for a person and its
 need, with `mine`: whether the caller can decide it, from the whole of `waitingIn`, not only the 50 `needsYou`
-names; else the attempt that started last and still runs; else the first line of its result or of why it failed), its cost
+names; else the attempt that started last and still runs; else what it waits for outside Brain, from a queued attempt
+that carries a wait; else the first line of its result or of why it failed), its cost
 and when it changed. They are chosen from three bounded reads (the roots of tasks in `needs_you`; open roots; roots that
 ended in the last 48 hours: along `tasks_workspace_state` and `tasks_workspace_finished`, never every goal ever started),
 in that order, and only the 12 chosen are read further, along `tasks_root`, `checks_task` and the attempts' indexes; a public workspace's goals are among them only when it is the one named. It is declared `public` like `me` and answers
@@ -609,7 +610,7 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   `eval.finished` on the base snapshot (`baselineOf`), and the changed script tools with a `test.sh`; for the platform's
   pack sources, `packSnapshot` of the touched packs as the folder has them and as the proposal makes them. In the
   transaction that creates the pending approval, `startProposal` makes the run: a root whose **id is the approval's**,
-  `created_by = eval:<approval>`, `inputs.evaluation = {cases, proposal: {base?, tried, mustProve?, retested?, judges?, invalid?, unreadable?}}`, its
+  `created_by = eval:<approval>`, `inputs.evaluation = {cases, proposal: {base?, tried, mustProve?, retested?, judges?, planner?, invalid?, unreadable?}}`, its
   tool tests queued. `settleReplays` starts its replays only once those pass (a skipped test holds them back only where
   `mustProve` names its tool) (`startCases`: `eval:<approval>:<case>` on
   the candidate, `eval:<approval>:<case>:base` on the base for a case with no recorded baseline). `comparisonOf` reads the

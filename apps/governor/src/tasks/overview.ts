@@ -11,9 +11,10 @@ import { waitingIn } from "./inbox";
 import { COST, capOf, hasUnpricedModel, spentToday } from "../trust/usage";
 import { activeManifest } from "../workspace/store";
 import { linksOf, summaries } from "./handlers";
-import { json, namedByBrain, REAL_WORK, utcDay } from "./store";
+import { json, namedByBrain, REAL_WORK, utcDay, type AttemptRow } from "./store";
 import { suggestionsOf } from "./suggestions";
 import { isTokenId } from "../auth/tokens";
+import { waitBlock } from "./wait";
 
 /** The Overview (docs/architecture.md section 10): what every workspace the caller belongs to is doing, in one answer. */
 const DAYS = 14;
@@ -86,6 +87,12 @@ function homeGoals(db: Db, ids: readonly string[], now: number, mine: ReadonlySe
   const first = <T extends { root: string }>(list: readonly T[]): Map<string, T> => new Map([...list].reverse().map((row) => [row.root, row]));
   const needs = first(rows<{ root: string; id: string; needs_json: string }>(db, `SELECT root_id AS root, id, needs_json FROM tasks WHERE root_id ${inChosen} AND state='needs_you' AND needs_json IS NOT NULL ORDER BY updated_at_ms, rowid`, wanted));
   const running = first(rows<{ root: string; agent: string; kind: AttemptKind; verifies: number; title: string; step_id: string | null }>(db, `SELECT t.root_id AS root, a.agent, a.kind, json_type(a.payload_json, '$.verify') IS NOT NULL AS verifies, t.title, t.step_id FROM tasks t JOIN attempts a ON a.task_id = t.id WHERE t.root_id ${inChosen} AND a.state='running' ORDER BY a.started_at_ms DESC, a.rowid DESC`, wanted));
+  // A goal none of whose work runs may be waiting for something outside: the queued attempt that carries the wait says what.
+  const waits = new Map<string, { why: string; until: number }>();
+  for (const attempt of rows<AttemptRow & { root: string }>(db, `SELECT t.root_id AS root, a.* FROM tasks t JOIN attempts a ON a.task_id = t.id WHERE t.root_id ${inChosen} AND a.state='queued' AND json_type(a.payload_json, '$.wait') IS NOT NULL ORDER BY a.rowid`, wanted)) {
+    const wait = waits.has(attempt.root) ? null : waitBlock(db, attempt, now);
+    if (wait) waits.set(attempt.root, { why: wait.why, until: wait.until });
+  }
   const done = JSON.stringify(chosen.filter((id) => summary.get(id)?.state === "done"));
   const failed = JSON.stringify(chosen.filter((id) => summary.get(id)?.state === "failed"));
   // What came back: the goal's own result, else that of the task of it that finished last.
@@ -100,9 +107,11 @@ function homeGoals(db: Db, ids: readonly string[], now: number, mine: ReadonlySe
     const run = running.get(id);
     const came = results.get(id);
     const why = failures.get(id);
+    const outside = waits.get(id);
     const doing: OverviewDoing | null =
       need ? { kind: "needs", taskId: need.id, need: json<TaskNeed>(need.needs_json) as TaskNeed, mine: mine.has(need.id) } :
       run ? { kind: "running", agent: run.agent, attempt: run.kind, ...(run.verifies === 1 ? { verify: true as const } : {}), title: run.title, stepId: run.step_id } :
+      outside ? { kind: "outside", ...outside } :
       came ? { kind: "result", text: firstLine(came.result) } :
       why ? { kind: "failure", text: firstLine((json<AttemptFailure>(why.failure_json) as AttemptFailure).detail) } : null;
     return [{

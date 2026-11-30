@@ -39,7 +39,8 @@ test("a failed goal gets an analysis and a proposed fix, tried on past work; the
 
   // The Inbox lists it as a fix to decide, not as a bare approval.
   await goTo(page, "Inbox");
-  await expect(page.getByText("A fix is proposed for Summarise the release notes").first()).toBeVisible();
+  // The row's title names the goal, so its headline does not say it again.
+  await expect(page.getByTestId("inbox-list").getByRole("button", { name: /A fix is proposed.*Summarise the release notes/u })).toBeVisible();
 
   // The change was tried on the failed goal before anyone decides: without it the plan crashed, with it the goal is done.
   await expect(page.getByTestId("inbox-list").getByText("Did better")).toBeVisible({ timeout: 60_000 });
@@ -48,6 +49,7 @@ test("a failed goal gets an analysis and a proposed fix, tried on past work; the
   const detail = page.getByTestId("inbox-detail");
   const trial = detail.getByTestId("proposal-evidence");
   await expect(trial.getByText("Work that failed before passes with this change.")).toBeVisible();
+  await expect(trial.getByTestId("proposal-planner")).toBeVisible();
   const cases = trial.getByRole("table", { name: "Past work, without the change and with it" });
   await expect(cases.getByRole("row").nth(1)).toContainText(/Summarise the release notes.*The task that failed.*Failed.*from the record.*Passed/u);
   expect((await new AxeBuilder({ page }).analyze()).violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).slice(0, 3).join(" | ")}`)).toEqual([]);

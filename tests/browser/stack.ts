@@ -43,14 +43,14 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-async function startStack(): Promise<{ stack: Stack; stop(): Promise<void> }> {
+async function startStack(storeUrl: string | undefined): Promise<{ stack: Stack; stop(): Promise<void> }> {
   const base = join(process.env["TMPDIR"] ?? join(homedir(), ".cache", "brain-tmp"));
   mkdirSync(base, { recursive: true });
   const home = mkdtempSync(join(base, "brain-browser-"));
   const port = await freePort();
   const url = `http://127.0.0.1:${port}`;
   const tokenFile = join(home, "runner.token");
-  const governor: Governor = await createGovernor({ dataDir: join(home, "data"), baseUrl: url, localRunnerTokenFile: tokenFile });
+  const governor: Governor = await createGovernor({ dataDir: join(home, "data"), baseUrl: url, localRunnerTokenFile: tokenFile, ...(storeUrl ? { storeUrl } : {}) });
   const server: Server = serve({ fetch: governor.app.fetch, port, hostname: "127.0.0.1" }) as Server;
   await new Promise((done) => server.once("listening", done));
   governor.startTimers();
@@ -98,9 +98,11 @@ async function startStack(): Promise<{ stack: Stack; stop(): Promise<void> }> {
   };
 }
 
-export const test = base.extend<{ stack: Stack }>({
-  stack: async ({}, use) => {
-    const running = await startStack();
+/** `storeUrl`: the git store the Governor is told of; none unless a test says one. */
+export const test = base.extend<{ stack: Stack; storeUrl: string | undefined }>({
+  storeUrl: [undefined, { option: true }],
+  stack: async ({ storeUrl }, use) => {
+    const running = await startStack(storeUrl);
     try { await use(running.stack); } finally { await running.stop(); }
   },
 });

@@ -1,9 +1,9 @@
 import { Show, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
 import { Button } from "@talelk/newui-atoms";
-import type { OverviewGoal, OverviewNeed, WorkspaceSummary } from "@brain/contracts";
+import type { OverviewGoal, OverviewNeed, WorkspaceSummary, TaskNeed } from "@brain/contracts";
 import { t, tn } from "../../i18n";
-import { money, titleOf } from "../../lib/format";
+import { dateTime, isolate, money, titleOf } from "../../lib/format";
 import { roleAtLeast } from "../../lib/model";
 import { allVerified } from "../../lib/progress";
 import { Keyed, needText } from "../bits";
@@ -16,6 +16,9 @@ const open = (goal: OverviewGoal): boolean => goal.state === "waiting" || goal.s
 /** Whether the call a goal waits on is a change of the workspace's files, proposed by Brain's own agents. */
 const changesFiles = (goal: OverviewGoal, needs: readonly OverviewNeed[]): boolean => goal.doing?.kind === "needs" && needs.find((one) => one.id === (goal.doing as { taskId: string }).taskId)?.approval?.tool === "workspace.fix";
 
+/** Whether what waits is only an answer to read: a set-up that changed nothing. */
+const readsOnly = (need: TaskNeed): boolean => need.kind === "check" && need.cause === "unchanged";
+
 /** One line: what the goal needs from a person, what it is doing now, or what came of it. */
 function line(goal: OverviewGoal, needs: readonly OverviewNeed[]): string {
   const doing = goal.doing;
@@ -23,6 +26,7 @@ function line(goal: OverviewGoal, needs: readonly OverviewNeed[]): string {
     const need = doing.need;
     // Brain's own words about a checkpoint are said in the page's language, once; an agent's question stays as asked.
     if (need.kind === "checkpoint") return t(`need.checkpoint.${need.reason}.short`);
+    if (doing.mine && readsOnly(need)) return t("inbox.line.unchanged");
     // Where the card's button already names the decision, the line says what taking it means.
     if (doing.mine && need.kind === "confirm-plan" && need.replan) return t("inbox.line.replan");
     if (doing.mine && (need.kind === "confirm-plan" || need.kind === "check" || need.kind === "sign-off" || need.kind === "failed-subtask")) return t(`inbox.line.${need.kind}`);
@@ -37,6 +41,7 @@ function line(goal: OverviewGoal, needs: readonly OverviewNeed[]): string {
     const kind = doing.verify ? "verify" : doing.attempt;
     return t(step === goal.title ? `home.doing.${kind}` : `home.doing.${kind}.step`, { agent: doing.agent, step });
   }
+  if (doing?.kind === "outside") return t("step.outside.for", { why: isolate(doing.why), until: dateTime(doing.until) });
   // A result Brain itself wrote (an archived goal) is said in the page's language.
   if (doing) return said(doing.text);
   if (goal.paused) return t("home.goal.paused");
@@ -67,7 +72,7 @@ function Card(props: { goal: OverviewGoal; workspace: WorkspaceSummary | undefin
       </Show>
       <Show when={line(goal(), props.needs)}>{(text) => <p class={`line-clamp-2 t-text ${goal().state === "needs_you" ? "text-ink" : "text-ink-2"}`} dir="auto">{text()}</p>}</Show>
       <Show when={acts() && asked()}>
-        {(need) => <div class="relative z-10 mt-1"><Button variant="solid" theme="blue" size="md" route={`${href()}?link=${need().taskId}`}>{t(changesFiles(goal(), props.needs) ? "home.act.change" : `home.act.${need().need.kind}`)}</Button></div>}
+        {(need) => <div class="relative z-10 mt-1"><Button variant="solid" theme="blue" size="md" route={`${href()}?link=${need().taskId}`}>{t(changesFiles(goal(), props.needs) ? "home.act.change" : readsOnly(need().need) ? "home.act.unchanged" : `home.act.${need().need.kind}`)}</Button></div>}
       </Show>
     </li>
   );

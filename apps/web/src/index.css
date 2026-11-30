@@ -248,12 +248,6 @@ body {
 
 /* The mark of a segmented choice is measured from the left edge, so it starts there in right-to-left too. */
 [data-slot="tab-buttons"] [data-slot="tab-indicator"] { left: 0; right: auto; }
-/* On a phone the two ways of the goal box share the width and wrap their words: neither is cut off. */
-@media (max-width: 479px) {
-  .goal-mode { align-self: stretch; max-width: 100%; }
-  .goal-mode, .goal-mode * { white-space: normal; }
-  .goal-mode button { flex: 1 1 0; min-width: 0; height: auto; min-height: 2rem; padding-block: 0.25rem; }
-}
 
 /* The help under a checkbox starts where its words do, not under the box. */
 [data-slot="field"]:has(> [data-slot="checkbox-root"]) > [data-slot="description"] { padding-inline-start: 1.5rem; }

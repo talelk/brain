@@ -133,6 +133,8 @@ export interface ProposalEvaluation {
   readonly unverified?: "nothing" | "stopped" | "unreadable" | "judge" | "unmatched";
   /** The tools whose `test.sh` the change rewrites: the test that judges them changed too. */
   readonly retested?: readonly string[];
+  /** The change rewrites the planner, which says what done means where nobody did: the trial cannot tell whether it asks less. */
+  readonly planner?: true;
   readonly detail?: string;
   /** What the cases tried both ways used, in money when both sides cost some, else in tokens. */
   readonly cost: { readonly unit: "usd" | "tokens"; readonly before: number; readonly after: number } | null;

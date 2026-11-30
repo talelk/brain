@@ -441,7 +441,7 @@ export function comparisonOf(gov: Gov, run: TaskRow): ProposalEvaluation {
   // A test that failed, or one a changed script needs that never passed (stopped, or never run): either keeps the change from being approved.
   const passed = new Set(proofsOf(gov, run).filter((proof) => proof.state === "passed").map((proof) => proof.tool));
   const blocked = ended ? [...new Set([...proofs.filter((proof) => proof.state === "failed").map((proof) => proof.tool), ...(proposal.mustProve ?? []).filter((tool) => !passed.has(tool))])] : [];
-  return { run: run.id, verdict, proofs, cases, causes: ended ? causes : [], ...(blocked.length > 0 ? { blocked } : {}), ...(ended && verdict === "unverified" && unverified ? { unverified } : {}), ...(detail !== undefined ? { detail } : {}), ...(proposal.retested ? { retested: proposal.retested } : {}), cost };
+  return { run: run.id, verdict, proofs, cases, causes: ended ? causes : [], ...(blocked.length > 0 ? { blocked } : {}), ...(ended && verdict === "unverified" && unverified ? { unverified } : {}), ...(detail !== undefined ? { detail } : {}), ...(proposal.retested ? { retested: proposal.retested } : {}), ...(proposal.planner ? { planner: true as const } : {}), cost };
 }
 
 /** What the goal of a proposal's run ends with, in the record's words. */

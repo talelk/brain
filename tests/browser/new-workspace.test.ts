@@ -197,6 +197,16 @@ test("an admin sets a workspace up in plain words: a preview of what changes, as
 
   // Rejecting says that nothing changes, and stops the goal.
   await propose();
+  // By keyboard: rejecting takes the focus to the word that confirms it, and cancelling gives it back.
+  await page.getByRole("button", { name: "Reject", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Reject and stop" })).toBeFocused();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("button", { name: "Reject", exact: true })).toBeFocused();
+  await page.getByRole("button", { name: "Ask for changes" }).click();
+  await expect(page.getByRole("textbox", { name: "What should be different" })).toBeFocused();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("button", { name: "Ask for changes" })).toBeFocused();
   await page.getByRole("button", { name: "Reject", exact: true }).click();
   await expect(page.getByTestId("reject-ends")).toContainText("Rejecting changes nothing and stops this goal.");
   await page.getByRole("button", { name: "Reject and stop" }).click();

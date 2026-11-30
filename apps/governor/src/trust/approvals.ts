@@ -245,7 +245,7 @@ export function registerApprovals(governor: Governor): void {
     // A tool whose test did not pass is never taken, whatever reason is given: a new proposal may fix it.
     if (state === "approved" && tried?.blocked) throw new BrainError("CONFLICT", `The test of ${tried.blocked.join(", ")} did not pass, so this change cannot be approved: reject it, and a new proposal can fix it`, [{ path: "evaluation", message: "proof" }]);
     const worse = state === "approved" && tried?.verdict === "regressed";
-    if (worse && input.reason === "") throw new BrainError("INVALID_INPUT", "This change did worse than before: say why you approve it anyway", [{ path: "reason", message: "give the reason" }]);
+    if (worse && input.reason === "") throw new BrainError("INVALID_INPUT", tried?.causes.every((cause) => cause === "test") ? "This change rewrites the test that judges it: say why you approve it" : "This change did worse than before: say why you approve it anyway", [{ path: "reason", message: "give the reason" }]);
     db.prepare("UPDATE approvals SET state=?, decided_by=?, decided_at_ms=?, reason=?, version=version+1 WHERE id=?").run(state, ctx.actor.id, ctx.now(), input.reason, row.id);
     append(db, { type: `approval.${state}`, workspaceId: row.workspace_id, subject: `approval:${row.id}`, payload: { taskId: row.task_id, tool: row.tool, subjectDigest: row.subject_digest, reason: input.reason, ...(tried ? { evaluation: tried.verdict } : {}), ...(worse ? { despiteRegression: true } : {}) }, actor: ctx.actor });
     if (state === "rejected" && tried) stopProposal(ctx.gov, row.id, ctx.actor);

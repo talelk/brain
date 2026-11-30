@@ -896,10 +896,11 @@ What is tried, found by code:
 **Only what is shown is written.** A file sent as the workspace already has it, from a pack
 included, changes nothing and is not written, so a pack's file never becomes the workspace's own
 unseen; a file that would hold the value of a secret is refused. A heal, a learning task and a set-up
-change no agent that judges work or says what done means (`checker`, `planner`, a Play's `review_by`
-and `judge`), nor the `review_by`, `judge`, `target_score` or `approve` of a step: an admin does that
-in the files. A change of pack sources that rewrites such an agent is tried, and reads **Not
-verified**, since the agent it changes judged it.
+change no agent that judges work (`checker`, a Play's `review_by` and `judge`), nor the `review_by`,
+`judge`, `target_score` or `approve` of a step: an admin does that in the files. A change of pack
+sources that rewrites such an agent is tried, and reads **Not verified**, since the agent it changes
+judged it. The `planner` judges nothing and may be changed; since it says what done means where nobody
+did, the approval says that the trial cannot tell whether it asks less.
 
 The trial is a goal of its own, "Evaluation of a proposal: *message*", which runs as any
 evaluation does (nothing real, nobody asked) and whose use counts against the goal the proposal was
@@ -1095,7 +1096,7 @@ tool `task.wait` says what it waits for, and why in a few words a person reads: 
 waits for one thing at a time, and only the work of a task may wait, not one of several candidates.
 The attempt ends there (it yields); with a callback it first goes on to give the address to the
 system that will call it. Nothing runs and no model is asked while the task waits, no timer is kept,
-and waiting is no active time of the goal. A check is a run of that one tool, with no working copy
+and waiting is no active time of the goal. Home and the goal's page say what such a goal waits for. A check is a run of that one tool, with no working copy
 and no project: it sees only its input, its secrets and its network. Five failures of it in a row
 end the wait with the error. Each wait ends **once**: at its time, when what it waits for arrives, or
 when a member chooses **Wake now** (`task.steer` with `wake`); an event that arrives while the task is

@@ -55,11 +55,12 @@ function Answer(props: Deciding & { question: string }): JSX.Element {
 }
 
 /** What a person is asked to judge: a result as it reads, and the files kept with it. */
-function Judged(props: { result: string | null; files: Task["artifacts"] }): JSX.Element {
+function Judged(props: { result: string | null; files: Task["artifacts"]; /** What it is called, where it is not a result to judge. */ heading?: string }): JSX.Element {
+  const heading = (): string => props.heading ?? t("need.result");
   return (
     <Show when={props.result || props.files.length > 0}>
-      <section class="mb-4 flex flex-col gap-2" aria-label={t("need.result")} data-testid="judged">
-        <h3 class="t-meta font-semibold text-ink-3">{t("need.result")}</h3>
+      <section class="mb-4 flex flex-col gap-2" aria-label={heading()} data-testid="judged">
+        <h3 class="t-meta font-semibold text-ink-3">{heading()}</h3>
         <Show when={props.result}>{(text) => <div class="max-h-80 overflow-auto rounded-card bg-paper px-4 py-3" tabindex="0"><Markdown text={said(text())} /></div>}</Show>
         <Show when={props.files.length > 0}><Outputs files={props.files.map((file) => ({ name: file.name, bytes: file.bytes, url: artifactUrl(file.digest) }))} /></Show>
       </section>
@@ -231,7 +232,7 @@ function Body(props: Deciding): JSX.Element {
       </Match>
       <Match when={props.need.kind === "check" && props.need.cause === "unchanged"}>
         <p class="mb-3 t-text text-ink-2" data-testid="nothing-changed">{t("need.unchanged.text")}</p>
-        <Judged result={props.record.result ?? answerOf(props.record)} files={resultFiles(props.record)} />
+        <Judged result={props.record.result ?? answerOf(props.record)} files={resultFiles(props.record)} heading={t("need.unchanged.answer")} />
         <Verdict workspaceId={props.workspaceId} taskId={props.record.id} passLabel={t("need.unchanged.accept")} back={{ label: t("need.unchanged.again"), help: t("need.unchanged.help") }} />
       </Match>
       <Match when={props.need.kind === "check" && props.need}>

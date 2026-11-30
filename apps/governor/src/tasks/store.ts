@@ -259,7 +259,7 @@ export function setState(gov: Gov, task: TaskRow, state: TaskState, change: { re
   }
   if ((state === "done" || state === "failed") && state !== task.state) noteFixOutcome(gov, task, state);
   // Work a fix revived that needs a person because its check failed has not been helped by it either.
-  else if (need?.kind === "check" && gov.db.prepare("SELECT 1 FROM checks WHERE task_id=? AND pass=0 AND created_at_ms >= ? LIMIT 1").get(task.id, fixesOf(gov.db, task.id).at(-1)?.at ?? Number.MAX_SAFE_INTEGER)) noteFixOutcome(gov, task, "failed");
+  else if (need?.kind === "check" && gov.db.prepare("SELECT 1 FROM checks WHERE task_id=? AND pass=0 AND created_at_ms >= ? LIMIT 1").get(task.id, fixesOf(gov.db, task.id).at(-1)?.at ?? Number.MAX_SAFE_INTEGER)) noteFixOutcome(gov, task, "failed", true);
   // A goal that succeeds may be worth writing down (tasks/learn.ts): looked at once the transaction that ends it has said all there is to say.
   if (state === "done" && state !== task.state && task.parent_id === null) beforeCommit(gov.db, `learn:${task.id}`, () => learnFrom(gov, task.id));
   // A goal that ends leaves its proof, written once the transaction that ends it has said all there is to say.
@@ -293,12 +293,13 @@ export function fixesOf(db: Db, taskId: string): AppliedFix[] {
  * When a task a fix was applied to ends, how it ended is recorded on the fix's approval (`fix.verified|fix.failed`), once. A failure only the
  * infrastructure caused, and a result a person passed over a failed check, say nothing of the fix.
  */
-function noteFixOutcome(gov: Gov, task: TaskRow, state: "done" | "failed"): void {
+function noteFixOutcome(gov: Gov, task: TaskRow, state: "done" | "failed", byCheck = false): void {
   const { db } = gov;
   const fix = fixesOf(db, task.id).at(-1);
   if (!fix || fix.outcome !== undefined) return;
   if (state === "done" && db.prepare("SELECT 1 FROM events WHERE subject=? AND type='task.waived' AND created_at_ms>=? LIMIT 1").get(`task:${task.id}`, fix.at)) return;
-  if (state === "failed") {
+  // A check that failed says something of the fix, whatever else the infrastructure did.
+  if (state === "failed" && !byCheck) {
     const failures = (db.prepare("SELECT failure_json AS failure FROM attempts WHERE task_id=? AND created_at_ms>=? AND failure_json IS NOT NULL").all(task.id, fix.at) as Array<{ failure: string }>).map((row) => JSON.parse(row.failure) as AttemptFailure);
     if (failures.length > 0 && failures.every((failure) => failure.infrastructure)) return;
   }

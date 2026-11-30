@@ -217,7 +217,7 @@ export async function planFix(gov: Gov, attempt: AttemptRow, task: TaskRow, rowI
   // Nor does one that looks into a task, learns or sets the workspace up change who judges work, a trial of its own change included.
   if (failed || learning || setup) {
     const [judge] = judgesChanged(active, manifest);
-    if (judge !== undefined) throw new ToolRefusal(`A fix does not change the agent ${judge}, which judges work or says what done means: an admin decides what it does`);
+    if (judge !== undefined) throw new ToolRefusal(`A fix does not change the agent ${judge}, which judges work: an admin decides what it does`);
     for (const name of Object.keys(active.plays)) {
       if (manifest.plays[name] && differs(judgingOf(manifest.plays[name]), judgingOf(active.plays[name]))) throw new ToolRefusal(`A fix does not change who judges the steps of the Play ${name}: their review_by, judge, target_score and approve are decided by an admin`);
     }

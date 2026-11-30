@@ -62,6 +62,8 @@ export function ApprovalView(props: { approval: Approval; workspaceId: string; c
   /** A tool whose test did not pass: nothing is to be approved, only rejected. */
   const blocked = (): readonly string[] => approval().evaluation?.blocked ?? [];
   const worse = (): boolean => verdict() === "regressed" && blocked().length === 0;
+  /** Nothing did worse, and a reason is asked all the same: the change rewrites the test that judges it. */
+  const retested = (): boolean => approval().evaluation?.causes.every((cause) => cause === "test") === true;
   /** A change an admin asked for in plain words: they may ask for changes of it, a few times. */
   const setup = (): Approval["setup"] => approval().setup;
   const approveWords = (): string => {
@@ -126,7 +128,7 @@ export function ApprovalView(props: { approval: Approval; workspaceId: string; c
             <Textarea size="md" label={t("approval.setup.ask.label")} description={tn("approval.setup.left", setup()?.revisionsLeft ?? 0)} value={reason()} onInput={(event) => setReason(event.currentTarget.value)} rows={3} autofocus />
           </Show>
           <Show when={!rejecting() && !asking() && worse()}>
-            <Textarea size="md" label={t("approval.worse.reason")} description={t("approval.worse.help")} value={despite()} onInput={(event) => setDespite(event.currentTarget.value)} rows={2} required />
+            <Textarea size="md" label={t(retested() ? "approval.worse.reason.test" : "approval.worse.reason")} description={t("approval.worse.help")} value={despite()} onInput={(event) => setDespite(event.currentTarget.value)} rows={2} required />
           </Show>
           <Failure error={decide.error()} />
           <Show when={setup() && setup()?.revisionsLeft === 0}><p class="t-meta text-ink-2">{t("approval.setup.noMore")}</p></Show>

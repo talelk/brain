@@ -102,7 +102,8 @@ export function GoalBox(props: {
   return (
     <div class="flex flex-col gap-2">
       <Show when={props.setup && !props.only}>
-        <TabButtons class="goal-mode self-start" label={t("goal.mode")} value={mode()} onValueChange={(value) => { setSwitched(value as Mode); if (props.play) props.onClear(); start.clear(); focus(); }}
+        {/* On a narrow screen the second way goes under the first: neither is cut off. */}
+        <TabButtons wrap class="justify-start self-start" label={t("goal.mode")} value={mode()} onValueChange={(value) => { setSwitched(value as Mode); if (props.play) props.onClear(); start.clear(); focus(); }}
           options={[{ value: "work", label: t("goal.mode.work") }, { value: "setup", label: t("goal.mode.setup") }]} />
       </Show>
       <form ref={form} class="goal-box px-4 pb-4 pt-4 sm:px-6 sm:pt-5" onSubmit={(event) => { event.preventDefault(); submit(); }}>

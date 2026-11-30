@@ -105,64 +105,69 @@ const still = (page: Page): Promise<boolean> => page.evaluate(() => { const plac
 const step = (id: string, goal: string): string => `[[step]]\nid = "${id}"\nagent = "worker"\ngoal = """${goal}"""\n`;
 const plays = Object.fromEntries(["alpha", "bravo", "charlie", "delta", "echo"].map((name) => [`plays/${name}.toml`, `title = "${name[0]?.toUpperCase()}${name.slice(1)} review"\ndescription = "Reads the ${name} change."\n[inputs.change]\ntype = "string"\ndescription = "The change to read"\nrequired = true\n${step("read", "Read {{change}}.\nFIXTURE @work reply Read it.")}`]));
 
-test("Home starts a goal: the workspace and its projects, four Plays and all of them, then the goal as a card with what is checked @phone", async ({ page, stack }) => {
-  const api = await stack.setUp();
-  const workspace = await starter(api);
-  await workspace.connectModel();
-  const { content } = await api.query("file.read", { workspaceId: workspace.id, path: "brain.toml" });
-  await workspace.write({ ...plays, "brain.toml": `${content}\n[[project]]\nname = "shop"\nrepo = "https://example.com/shop.git"\n[[project]]\nname = "docs"\nrepo = "https://example.com/docs.git"\naccess = "read"\n` });
-  await signIn(page, stack);
+test.describe("on a Brain that keeps repositories", () => {
+  // Nothing answers at the address: the goal started here has no project, so nothing is asked of the store.
+  test.use({ storeUrl: "http://127.0.0.1:9" });
 
-  // The goal box, where it starts and what its projects allow; a model nothing answers at is the one warning.
-  await expect(page.getByRole("textbox", { name: "Your goal" })).toBeVisible();
-  await expect(page.getByRole("combobox", { name: "In" })).toHaveValue(workspace.id);
-  await expect(page.getByTestId("home-chips")).toContainText("shopcan open pull requests");
-  await expect(page.getByTestId("home-chips")).toContainText("docsread only");
-  await expect(page.getByTestId("home-warning")).toContainText("The model main (fixture-model) is not answering.");
-  await expect(page.getByTestId("home-warning")).toContainText("The model server did not answer.");
-  // It leads to where the model is changed, opened at that group.
-  await page.getByTestId("home-warning").getByRole("link", { name: "Change the model" }).click();
-  await expect(page).toHaveURL(/\/w\/starter\/settings\/general\?open=models$/u);
-  await expect(page.getByRole("textbox", { name: "Address" })).toBeVisible();
-  await page.goBack();
-  // Only runners and the record lead to Health.
-  await expect(page.getByTestId("home-warning").getByRole("link", { name: "Open Health" })).toHaveCount(0);
-  // The chips only say what the files say; this Brain keeps no repositories, so the goal started below has none.
-  await workspace.write({ "brain.toml": content });
-  await expect(page.getByTestId("home-chips")).not.toContainText("shop");
-  // Before the first goal, the sample goal is offered under the box.
-  await expect(page.getByTestId("sample-goal")).toContainText("The model main (fixture-model) is set up but not answering.");
+  test("Home starts a goal: the workspace and its projects, four Plays and all of them, then the goal as a card with what is checked @phone", async ({ page, stack }) => {
+    const api = await stack.setUp();
+    const workspace = await starter(api);
+    await workspace.connectModel();
+    const { content } = await api.query("file.read", { workspaceId: workspace.id, path: "brain.toml" });
+    await workspace.write({ ...plays, "brain.toml": `${content}\n[[project]]\nname = "shop"\nrepo = "https://example.com/shop.git"\n[[project]]\nname = "docs"\nrepo = "https://example.com/docs.git"\naccess = "read"\n` });
+    await signIn(page, stack);
 
-  // Four suggestions at most, and every Play behind one button, searched by name.
-  const suggested = page.getByTestId("suggested");
-  await expect(suggested.getByRole("listitem")).toHaveCount(4);
-  await suggested.getByRole("button", { name: "All Plays" }).click();
-  const sheet = page.getByRole("dialog");
-  await sheet.getByRole("searchbox", { name: "Search Plays" }).fill("echo");
-  await expect(sheet.getByRole("listitem")).toHaveCount(1);
-  await sheet.getByRole("button", { name: /Echo review/u }).click();
-  await expect(sheet).toBeHidden();
-  await expect(page.getByTestId("chosen-play")).toContainText("Echo review");
-  await expect(page).toHaveURL(/play=echo/u);
-  await page.getByRole("textbox", { name: "change" }).fill("the release notes");
-  expect(await still(page)).toBe(true);
-  expect(await violations(page)).toEqual([]);
-  await page.getByRole("button", { name: "Start", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 1, name: /^Echo review/u })).toBeVisible();
+    // The goal box, where it starts and what its projects allow; a model nothing answers at is the one warning.
+    await expect(page.getByRole("textbox", { name: "Your goal" })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "In" })).toHaveValue(workspace.id);
+    await expect(page.getByTestId("home-chips")).toContainText("shopcan open pull requests");
+    await expect(page.getByTestId("home-chips")).toContainText("docsread only");
+    await expect(page.getByTestId("home-warning")).toContainText("The model main (fixture-model) is not answering.");
+    await expect(page.getByTestId("home-warning")).toContainText("The model server did not answer.");
+    // It leads to where the model is changed, opened at that group.
+    await page.getByTestId("home-warning").getByRole("link", { name: "Change the model" }).click();
+    await expect(page).toHaveURL(/\/w\/starter\/settings\/general\?open=models$/u);
+    await expect(page.getByRole("textbox", { name: "Address" })).toBeVisible();
+    await page.goBack();
+    // Only runners and the record lead to Health.
+    await expect(page.getByTestId("home-warning").getByRole("link", { name: "Open Health" })).toHaveCount(0);
+    // The chips only say what the files say; this Brain keeps no repositories, so the goal started below has none.
+    await workspace.write({ "brain.toml": content });
+    await expect(page.getByTestId("home-chips")).not.toContainText("shop");
+    // Before the first goal, the sample goal is offered under the box.
+    await expect(page.getByTestId("sample-goal")).toContainText("The model main (fixture-model) is set up but not answering.");
 
-  // Back on Home the goal is a card that says how much of it is checked, what it cost and what came of it; the Play just started leads.
-  await goTo(page, "Home");
-  const card = page.getByTestId("goal-card").filter({ hasText: "Echo review" });
-  await expect(card).toContainText("1 of 1 step checked");
-  await expect(card).toContainText("Checked");
-  await expect(card).toContainText("Read it.");
-  await expect(card).toContainText("$0.00");
-  await expect(card.getByRole("button")).toHaveCount(0);
-  await expect(page.getByTestId("sample-goal")).toHaveCount(0);
-  await expect(suggested.getByRole("listitem").first()).toContainText("Echo review");
-  await expect(page.getByRole("link", { name: "See all work" })).toHaveAttribute("href", "/w/starter/work");
-  expect(await still(page)).toBe(true);
-  expect(await violations(page)).toEqual([]);
+    // Four suggestions at most, and every Play behind one button, searched by name.
+    const suggested = page.getByTestId("suggested");
+    await expect(suggested.getByRole("listitem")).toHaveCount(4);
+    await suggested.getByRole("button", { name: "All Plays" }).click();
+    const sheet = page.getByRole("dialog");
+    await sheet.getByRole("searchbox", { name: "Search Plays" }).fill("echo");
+    await expect(sheet.getByRole("listitem")).toHaveCount(1);
+    await sheet.getByRole("button", { name: /Echo review/u }).click();
+    await expect(sheet).toBeHidden();
+    await expect(page.getByTestId("chosen-play")).toContainText("Echo review");
+    await expect(page).toHaveURL(/play=echo/u);
+    await page.getByRole("textbox", { name: "change" }).fill("the release notes");
+    expect(await still(page)).toBe(true);
+    expect(await violations(page)).toEqual([]);
+    await page.getByRole("button", { name: "Start", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: /^Echo review/u })).toBeVisible();
+
+    // Back on Home the goal is a card that says how much of it is checked, what it cost and what came of it; the Play just started leads.
+    await goTo(page, "Home");
+    const card = page.getByTestId("goal-card").filter({ hasText: "Echo review" });
+    await expect(card).toContainText("1 of 1 step checked");
+    await expect(card).toContainText("Checked");
+    await expect(card).toContainText("Read it.");
+    await expect(card).toContainText("$0.00");
+    await expect(card.getByRole("button")).toHaveCount(0);
+    await expect(page.getByTestId("sample-goal")).toHaveCount(0);
+    await expect(suggested.getByRole("listitem").first()).toContainText("Echo review");
+    await expect(page.getByRole("link", { name: "See all work" })).toHaveAttribute("href", "/w/starter/work");
+    expect(await still(page)).toBe(true);
+    expect(await violations(page)).toEqual([]);
+  });
 });
 
 for (const scheme of ["light", "dark"] as const) {
@@ -210,7 +215,9 @@ test("Home says what stops work, offers a Play for a goal typed again and again 
 
   // What stops work stands above the box, with the way to put it right; the secret is named to an admin.
   const warning = page.getByTestId("home-warning");
-  await expect(warning).toContainText("2 things stop work");
+  await expect(warning).toContainText("3 things stop work");
+  // This Brain keeps no repositories, so no work on a project can run, and it says so.
+  await expect(warning).toContainText("This Brain has no git store, so work on a project cannot run.");
   await expect(warning).toContainText("The model main (fixture-model) is not answering.");
   await expect(warning).toContainText("The project shop needs the secret shop-token, which is not set.");
   await warning.getByRole("link", { name: /^Fix: The project shop/u }).click();
@@ -220,7 +227,7 @@ test("Home says what stops work, offers a Play for a goal typed again and again 
   // Settings, Health leads with the same report.
   await page.goto(`${stack.url}/w/starter/settings/health`);
   const report = page.getByTestId("readiness");
-  await expect(report.getByRole("heading")).toContainText("1 thing stops work");
+  await expect(report.getByRole("heading")).toContainText("2 things stop work");
   await expect(report).toContainText("The model main (fixture-model) is not answering.");
   await expect(report).toContainText("No daily spend cap.");
   expect(await violations(page)).toEqual([]);

@@ -3316,6 +3316,25 @@
                 "type": "object",
                 "properties": {
                   "kind": {
+                    "const": "outside"
+                  },
+                  "why": {
+                    "type": "string"
+                  },
+                  "until": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "until",
+                  "why"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
                     "type": "string",
                     "enum": [
                       "failure",
@@ -4879,6 +4898,9 @@
             "items": {
               "type": "string"
             }
+          },
+          "planner": {
+            "const": true
           },
           "detail": {
             "type": "string"
