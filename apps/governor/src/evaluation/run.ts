@@ -434,14 +434,14 @@ export function comparisonOf(gov: Gov, run: TaskRow): ProposalEvaluation {
   if ((proposal.retested?.length ?? 0) > 0) causes.push("test");
   const ended = TERMINAL.includes(run.state);
   const unverified = run.state === "stopped" ? "stopped" as const : proposal.unreadable !== undefined ? "unreadable" as const
-    : proposal.judges ? "judge" as const : tried.length > both.length && !improved ? "unmatched" as const : both.length === 0 && proofs.every((proof) => proof.state !== "passed") && !proofs.some((proof) => proof.state === "failed") ? "nothing" as const : undefined;
+    : proposal.judges ? "judge" as const : proposal.planner ? "planner" as const : tried.length > both.length && !improved ? "unmatched" as const : both.length === 0 && proofs.every((proof) => proof.state !== "passed") && !proofs.some((proof) => proof.state === "failed") ? "nothing" as const : undefined;
   const verdict: ProposalVerdict = !ended ? "running" : causes.length > 0 ? "regressed" : unverified ? "unverified" : improved ? "improved" : "unchanged";
   const cost = costOf(measured);
   const detail = proposal.invalid ?? proposal.unreadable;
   // A test that failed, or one a changed script needs that never passed (stopped, or never run): either keeps the change from being approved.
   const passed = new Set(proofsOf(gov, run).filter((proof) => proof.state === "passed").map((proof) => proof.tool));
   const blocked = ended ? [...new Set([...proofs.filter((proof) => proof.state === "failed").map((proof) => proof.tool), ...(proposal.mustProve ?? []).filter((tool) => !passed.has(tool))])] : [];
-  return { run: run.id, verdict, proofs, cases, causes: ended ? causes : [], ...(blocked.length > 0 ? { blocked } : {}), ...(ended && verdict === "unverified" && unverified ? { unverified } : {}), ...(detail !== undefined ? { detail } : {}), ...(proposal.retested ? { retested: proposal.retested } : {}), ...(proposal.planner ? { planner: true as const } : {}), cost };
+  return { run: run.id, verdict, proofs, cases, causes: ended ? causes : [], ...(blocked.length > 0 ? { blocked } : {}), ...(ended && verdict === "unverified" && unverified ? { unverified } : {}), ...(detail !== undefined ? { detail } : {}), ...(proposal.retested ? { retested: proposal.retested } : {}), cost };
 }
 
 /** What the goal of a proposal's run ends with, in the record's words. */

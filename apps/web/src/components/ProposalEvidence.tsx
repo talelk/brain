@@ -107,7 +107,6 @@ export function ProposalEvidence(props: { evaluation: ProposalEvaluation; worksp
           </div>
         </Show>
         <For each={explained(props.evaluation, props.pending)}>{(line) => <p class="t-text text-ink">{line}</p>}</For>
-        <Show when={props.evaluation.planner}><p class="t-text text-ink" data-testid="proposal-planner">{t("proposal.planner")}</p></Show>
         <Show when={props.evaluation.detail}>{(detail) => <p class="break-words t-meta text-ink-2" dir="auto">{said(detail())}</p>}</Show>
       </div>
       <Tried evaluation={props.evaluation} />

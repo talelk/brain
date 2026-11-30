@@ -43,13 +43,13 @@ test("a failed goal gets an analysis and a proposed fix, tried on past work; the
   await expect(page.getByTestId("inbox-list").getByRole("button", { name: /A fix is proposed.*Summarise the release notes/u })).toBeVisible();
 
   // The change was tried on the failed goal before anyone decides: without it the plan crashed, with it the goal is done.
-  await expect(page.getByTestId("inbox-list").getByText("Did better")).toBeVisible({ timeout: 60_000 });
+  // It rewrites the planner, which says what done means: what the trial found is shown, and proves nothing.
+  await expect(page.getByTestId("inbox-list").getByText("Not verified")).toBeVisible({ timeout: 60_000 });
   const row = page.getByTestId("inbox-list").getByRole("button", { name: /A fix is proposed/u });
   if (onPhone(page)) await row.click();
   const detail = page.getByTestId("inbox-detail");
   const trial = detail.getByTestId("proposal-evidence");
-  await expect(trial.getByText("Work that failed before passes with this change.")).toBeVisible();
-  await expect(trial.getByTestId("proposal-planner")).toBeVisible();
+  await expect(trial.getByText("The change rewrites the planner, which says what done means where nobody did")).toBeVisible();
   const cases = trial.getByRole("table", { name: "Past work, without the change and with it" });
   await expect(cases.getByRole("row").nth(1)).toContainText(/Summarise the release notes.*The task that failed.*Failed.*from the record.*Passed/u);
   expect((await new AxeBuilder({ page }).analyze()).violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).slice(0, 3).join(" | ")}`)).toEqual([]);

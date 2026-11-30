@@ -50,7 +50,7 @@ function rewrites(before: SnapshotManifest, after: SnapshotManifest, name: strin
 }
 /** The judging agents of `before` that a change rewrites. */
 export const judgesChanged = (before: SnapshotManifest, after: SnapshotManifest): string[] => judgesOf(before).filter((name) => rewrites(before, after, name));
-/** The planner says what done means where nobody did: a change of it is tried as any other, and the approver is told. */
+/** The planner says what done means where nobody did: a change of it may be proposed, and its trial proves nothing. */
 const planning = (before: SnapshotManifest, after: SnapshotManifest): Pick<ProposalSpec, "planner"> => (before.agents["planner"] && rewrites(before, after, "planner") ? { planner: true } : {});
 
 /** The names of `after` whose definition differs from the one in `before`, new ones included. */

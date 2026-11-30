@@ -272,7 +272,7 @@ describe("what a proposal cannot do to be believed", () => {
     expect(await content(workspaceId, "agents/dev/prompt.md")).toBe(BETTER);
   });
 
-  it("changes no agent that judges work, and no reviewer, score or sign-off of a step; a changed planner is told to the approver", async () => {
+  it("changes no agent that judges work, and no reviewer, score or sign-off of a step; a changed planner proves nothing by its trial", async () => {
     const { workspaceId, member } = await workspace("Judged");
     await harness.admin.command("file.write", { workspaceId, files: [{ path: "agents/planner/agent.toml", content: 'description = "Plans."\nengine = ["fixture"]\nnative = "none"\ntools = []\n' }, { path: "agents/planner/prompt.md", content: "You plan.\n" }] });
     const answers: BrainToolResponse[] = [];
@@ -296,7 +296,7 @@ describe("what a proposal cannot do to be believed", () => {
       expect.stringContaining("the agent checker"), expect.stringContaining("who judges the steps of the Play job"), expect.stringContaining("who judges the steps of the Play job"), "pending",
     ]);
     const [approval] = await pending(workspaceId);
-    expect(approval!.evaluation).toMatchObject({ planner: true });
+    expect(approval!.evaluation).toMatchObject({ verdict: "unverified", unverified: "planner" });
     await decide(workspaceId, approval!, "reject", "No.");
     await driver.drain();
   });

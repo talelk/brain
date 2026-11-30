@@ -4888,6 +4888,7 @@
             "enum": [
               "judge",
               "nothing",
+              "planner",
               "stopped",
               "unmatched",
               "unreadable"
@@ -4898,9 +4899,6 @@
             "items": {
               "type": "string"
             }
-          },
-          "planner": {
-            "const": true
           },
           "detail": {
             "type": "string"

@@ -899,8 +899,8 @@ unseen; a file that would hold the value of a secret is refused. A heal, a learn
 change no agent that judges work (`checker`, a Play's `review_by` and `judge`), nor the `review_by`,
 `judge`, `target_score` or `approve` of a step: an admin does that in the files. A change of pack
 sources that rewrites such an agent is tried, and reads **Not verified**, since the agent it changes
-judged it. The `planner` judges nothing and may be changed; since it says what done means where nobody
-did, the approval says that the trial cannot tell whether it asks less.
+judged it. The `planner` judges nothing and may be changed, but it says what done means where nobody
+did: a change of it is tried and reads **Not verified**.
 
 The trial is a goal of its own, "Evaluation of a proposal: *message*", which runs as any
 evaluation does (nothing real, nobody asked) and whose use counts against the goal the proposal was
@@ -916,7 +916,7 @@ The verdict, read live from the trial's goals:
 | Nothing got worse | everything tried did as before | approve |
 | **Did worse** | a case that passed fails, a tool test fails, the packs would not load, or a case that did as well as before, or those cases together, cost over a quarter more | approve **with a written reason**, kept in the audit log as approved despite a regression |
 | Needs your reason | the change rewrites a `test.sh` that was there, so the test that judges it changed too | approve with a written reason |
-| Not verified | nothing could be tried, a person stopped the trial, the change rewrites an agent that judges it, or every pass rests on a call that changes something and has no recording | approve, knowing nothing shows how it does |
+| Not verified | nothing could be tried, a person stopped the trial, the change rewrites an agent that judges it or the planner, or every pass rests on a call that changes something and has no recording | approve, knowing nothing shows how it does |
 
 Cost is compared between runs measured the same way: the record of a failed task, with every attempt
 and retry, is no measure of its replay.
