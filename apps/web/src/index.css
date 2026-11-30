@@ -248,6 +248,12 @@ body {
 
 /* The mark of a segmented choice is measured from the left edge, so it starts there in right-to-left too. */
 [data-slot="tab-buttons"] [data-slot="tab-indicator"] { left: 0; right: auto; }
+/* On a phone the two ways of the goal box share the width and wrap their words: neither is cut off. */
+@media (max-width: 479px) {
+  .goal-mode { align-self: stretch; max-width: 100%; }
+  .goal-mode, .goal-mode * { white-space: normal; }
+  .goal-mode button { flex: 1 1 0; min-width: 0; height: auto; min-height: 2rem; padding-block: 0.25rem; }
+}
 
 /* The help under a checkbox starts where its words do, not under the box. */
 [data-slot="field"]:has(> [data-slot="checkbox-root"]) > [data-slot="description"] { padding-inline-start: 1.5rem; }
@@ -324,21 +330,21 @@ body {
 .chain-link {
   position: relative;
   z-index: 1;
-  display: block;
-  width: 1.375rem;
-  height: 2.25rem;
-  margin: 0.5rem auto 0;
+  margin: 0.75rem auto 0;
 }
-.chain-link svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  fill: none;
-}
-.chain-link .ring {
-  stroke: var(--ink-3);
-  stroke-width: 3;
+.chain-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 999px;
+  background: var(--sheet);
+  box-shadow: inset 0 0 0 2px var(--ink-3);
+  color: var(--ink);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .prose-table { margin: 0 0 1rem; overflow-x: auto; border: 1px solid var(--rule); border-radius: var(--radius-card); }
@@ -603,6 +609,9 @@ details[open] > summary > .details-mark { transform: rotate(90deg); }
 /* Each link overlaps the one before it, parted by a ring of the sheet, so a chain reads as links and not as one bar. */
 .links > i { position: relative; display: block; flex: none; width: 1.125rem; height: 0.75rem; margin-inline-start: -0.1875rem; border-radius: 999px; border: 2px solid var(--ink-3); background: var(--sheet); box-shadow: 0 0 0 1.5px var(--sheet); }
 .links > i:first-child { margin-inline-start: 0; }
+/* A chain of one link is drawn as a segment: alone, a rounded outline reads as the digit 0. */
+.links[data-single] > i { width: 3rem; height: 0.5rem; border-radius: 2px; box-shadow: none; }
+.links[data-single] > i[data-link="needs_you"] { box-shadow: none; }
 .links[data-dense] { gap: 2px; width: 100%; max-width: 10rem; }
 .links[data-dense] > i { flex: 1 1 0; width: auto; min-width: 0; height: 0.5rem; margin: 0; border-width: 1px; border-radius: 2px; box-shadow: none; }
 .links > i[data-link="verified"] { border-color: var(--ok-mark); background: var(--ok-mark); }

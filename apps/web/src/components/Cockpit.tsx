@@ -147,7 +147,6 @@ export function GoalRail(props: { record: Task; more: boolean }): JSX.Element {
         </section>
       </Show>
       <Show when={!hasEnded(props.record)}><SavedProgress task={props.record} /></Show>
-      <Show when={props.record.parentId === null && !props.record.evaluation}><DownloadHandoff task={props.record} /></Show>
       </div>
       </Show>
     </>
@@ -389,6 +388,7 @@ function Details(props: { record: Task; onPlan: () => void }): JSX.Element {
       <Show when={props.record.usage.inputTokens + props.record.usage.outputTokens > 0}><p class="t-meta text-ink-3" data-testid="goal-tokens">{tokens(props.record.usage)}</p></Show>
       <Show when={props.record.attempts.length > 0}><RunsTable attempts={props.record.attempts} /></Show>
       <Show when={props.record.subtasks.length > 0}><div><Button variant="outline" size="md" iconLeft="lucide-workflow" onClick={props.onPlan}>{t("goal.openPlan")}</Button></div></Show>
+      <Show when={props.record.parentId === null && !props.record.evaluation}><DownloadHandoff task={props.record} /></Show>
     </Disclosure>
   );
 }

@@ -10,7 +10,7 @@ import { ProposalWord } from "./ProposalEvidence";
 /** How an item of the inbox is named and summed up, in the list and on Home. */
 
 export function ItemLabel(props: { item: InboxItem }): JSX.Element {
-  const label = (): string => (props.item.kind === "memory" ? t("need.memory") : props.item.task ? askedText(props.item.task, props.item.approval) : t("link.needsYou"));
+  const label = (): string => (props.item.kind === "memory" ? t("need.memory") : props.item.task ? askedText(props.item.task, props.item.approval, true) : t("link.needsYou"));
   return <span class="inline-flex items-center gap-2 t-text font-semibold text-needs-text"><NeedsMark />{label()}</span>;
 }
 
@@ -50,6 +50,7 @@ export function ItemSummary(props: { item: InboxItem }): JSX.Element {
       <Match when={need()?.kind === "checkpoint" && (need() as Extract<TaskNeed, { kind: "checkpoint" }>)}>{(point) => <span class={line}>{t(`need.checkpoint.${point().reason}.short`)}</span>}</Match>
       <Match when={need()?.kind === "judge" && (need() as Extract<TaskNeed, { kind: "judge" }>)}>{(asked) => <span class={line}>{tn("inbox.candidates", asked().attemptIds.length)}</span>}</Match>
       <Match when={need()?.kind === "confirm-plan" && (need() as Extract<TaskNeed, { kind: "confirm-plan" }>).replan}>{(replan) => <span class={line} dir="auto">{replan().summary ? inWords(replan().summary) : t("inbox.line.replan")}</span>}</Match>
+      <Match when={need()?.kind === "check" && (need() as Extract<TaskNeed, { kind: "check" }>).cause === "unchanged"}><span class={line}>{t("inbox.line.unchanged")}</span></Match>
       <Match when={need()}>{(asked) => <Show when={asked().kind !== "approval"}><span class={line}>{t(`inbox.line.${asked().kind as "confirm-plan" | "check" | "sign-off" | "failed-subtask"}`)}</span></Show>}</Match>
     </Switch>
   );

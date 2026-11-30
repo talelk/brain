@@ -252,9 +252,11 @@ export function PacksTab(): JSX.Element {
                       <Show when={(pack.working?.tests ?? 0) + (pack.working?.cases ?? 0) > 0 && releasedFirst(pack, loaded().packs).length === 0}>
                         <Button variant="outline" size="md" iconLeft="lucide-flask-conical" loading={evaluate.busy()} disabled={offline() || pack.evaluation?.state === "running"} onClick={() => evaluate.start({ pack: pack.name })}>{t("packs.test")}</Button>
                       </Show>
-                      {/* A release names the releases it requires: those without one are released first. */}
+                      {/* A release names the releases it requires: those without one are released first. Without a change a sentence says why there is no button. */}
                       <Show when={pack.working && releasedFirst(pack, loaded().packs)[0]} fallback={
-                        <Button variant="solid" theme="blue" size="md" loading={release.busy()} disabled={offline() || !pack.working || (pack.working.changed === false && pack.version > 0)} onClick={() => releaseOf(pack.name)}>{t("packs.release")}</Button>
+                        <Show when={pack.working && (pack.working.changed !== false || pack.version === 0)} fallback={<Show when={pack.working && pack.version > 0}><span class="t-meta text-ink-3" data-testid="pack-unchanged">{t("packs.unchanged", { version: `v${pack.version}` })}</span></Show>}>
+                          <Button variant="solid" theme="blue" size="md" loading={release.busy()} disabled={offline()} onClick={() => releaseOf(pack.name)}>{t("packs.release")}</Button>
+                        </Show>
                       }>
                         {(first) => <Button variant="outline" size="md" loading={release.busy()} disabled={offline()} onClick={() => releaseOf(first())}>{t("packs.release.first", { name: first() })}</Button>}
                       </Show>

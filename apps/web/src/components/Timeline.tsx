@@ -12,6 +12,8 @@ import { buildTimeline, elapsedLabel, fractionOf, pan, SHORT_SPAN_MS, ticks, zoo
  * logical, percentage offsets, so a bar is a real button that takes the focus, and right-to-left mirrors the whole axis. The list of attempts is behind it as a table.
  */
 const KINDS = ["work", "plan", "check", "judge", "act"] as const;
+/** Whom a run that ended unfinished waits for: a person (its call or question), or nobody, as it goes on by itself. */
+const heldFor = (bar: TimelineBar): "person" | "own" | undefined => (bar.state !== "held" ? undefined : bar.yield === null || bar.yield === "approval" || bar.yield === "question" ? "person" : "own");
 const LANE = 28;
 /** The strip above a row's bars that holds the waits for a person: as tall as the least a finger or a pointer can hit. */
 const STRIP = 24;
@@ -174,7 +176,7 @@ export function Timeline(props: { record: Task; selected: string; onSelect: (id:
                           {(bar) => (
                             <Show when={inView(bar().queuedAt, bar().end)}>
                               <Show when={bar().start - bar().queuedAt > 0}><span class="tl-queued" aria-hidden="true" style={{ "inset-inline-start": at(bar().queuedAt), "inline-size": wide(bar().queuedAt, bar().start), top: `${top(row(), bar().lane)}px` }} /></Show>
-                              <button type="button" class="tl-bar" data-kind={bar().kind} data-state={bar().state} data-selected={props.selected === row().taskId} title={describe(bar())} aria-label={`${label(row().taskId)}: ${describe(bar())}`}
+                              <button type="button" class="tl-bar" data-kind={bar().kind} data-state={bar().state} data-held={heldFor(bar())} data-selected={props.selected === row().taskId} title={describe(bar())} aria-label={`${label(row().taskId)}: ${describe(bar())}`}
                                 style={{ "inset-inline-start": at(bar().start), "inline-size": wide(bar().start, bar().end), top: `${top(row(), bar().lane)}px` }}
                                 onClick={() => props.onSelect(row().taskId)} onPointerEnter={() => setFocus(bar().id)} onPointerLeave={() => setFocus(undefined)} onFocus={() => setFocus(bar().id)} onBlur={() => setFocus(undefined)}>
                                 <span class="tl-bar-text">{kindOf(bar())}{bar().round > 1 ? ` ${t("timeline.round.short", { round: bar().round })}` : ""}<Show when={bar().retry}> <span class="lucide-rotate-cw" aria-hidden="true" /></Show></span>
@@ -206,6 +208,7 @@ export function Timeline(props: { record: Task; selected: string; onSelect: (id:
       <ul class="mt-2 flex flex-wrap gap-x-4 gap-y-1.5 t-meta text-ink-3" aria-label={t("timeline.legend")}>
         <For each={KINDS.filter((kind) => bars().some((bar) => bar.kind === kind))}>{(kind) => <li class="flex items-center gap-1.5"><span class="tl-swatch" data-kind={kind} aria-hidden="true" />{t(`attempt.kind.${kind}`)}</li>}</For>
         <Show when={bars().some((bar) => bar.state === "failed")}><li class="flex items-center gap-1.5"><span class="tl-swatch" data-kind="work" data-state="failed" aria-hidden="true" />{t("attempt.state.failed")}</li></Show>
+        <For each={(["person", "own"] as const).filter((held) => bars().some((bar) => heldFor(bar) === held))}>{(held) => <li class="flex items-center gap-1.5"><span class="tl-swatch" data-kind="work" data-held={held} aria-hidden="true" />{t(`timeline.legend.held.${held}`)}</li>}</For>
         <Show when={waited((kind) => kind !== "outside")}><li class="flex items-center gap-1.5"><span class="tl-swatch tl-swatch-wait" aria-hidden="true" />{t("timeline.legend.person")}</li></Show>
         <Show when={waited((kind) => kind === "outside")}><li class="flex items-center gap-1.5"><span class="tl-swatch tl-swatch-outside" aria-hidden="true" />{t("timeline.legend.outside")}</li></Show>
         <Show when={bars().some((bar) => bar.start > bar.queuedAt)}><li class="flex items-center gap-1.5"><span class="tl-swatch tl-swatch-queued" aria-hidden="true" />{t("timeline.legend.queued")}</li></Show>

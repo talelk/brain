@@ -245,8 +245,8 @@ export type TaskNeed =
   | { readonly kind: "approval"; readonly approvalId: string }
   | { readonly kind: "answer"; readonly question: string }
   | { readonly kind: "check"; readonly findings: string; /** The reviewer asked for the same thing as the round before, so no further round was started. */ readonly repeated?: boolean;
-      /** The work failed in a way another run would not mend: its answer was not the JSON asked for three times, or what it starts from does not merge. */
-      readonly cause?: "bad-answer" | "conflict" }
+      /** The work failed in a way another run would not mend: its answer was not the JSON asked for three times, or what it starts from does not merge. `unchanged`: a set-up changed nothing, and its answer is for the admin to read. */
+      readonly cause?: "bad-answer" | "conflict" | "unchanged" }
   /** Whether a call with an effect happened is not known, and neither its tool nor a check can tell: a person says (`task.check`, pass = it happened). */
   | { readonly kind: "reconcile"; readonly callId: string; readonly tool: string; readonly since: number }
   | { readonly kind: "sign-off" }

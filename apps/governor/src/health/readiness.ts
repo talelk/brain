@@ -110,9 +110,13 @@ export function readiness(input: ReadinessInput): ReadinessItem[] {
   for (const needed of [PLANNER, GOAL_CHECKER]) if (!manifest.agents[needed]) add("blocker", "no-agent", { agent: needed }, { screen: "agents" });
   if (serving.length > 0 && unspoken.length === 0 && lacking.size === 0 && Object.keys(manifest.agents).length > 0) add("ok", "agents", { count: Object.keys(manifest.agents).length }, null);
 
-  if (input.auditProblem !== null) add("blocker", "record", { problem: input.auditProblem }, { screen: "health", anchor: "record" });
+  // Every attempt on a project hands its work on through the git store: without one it cannot run.
+  if (!input.store && manifest.projects.length > 0) add("blocker", "no-store", { count: manifest.projects.length }, { screen: "health" });
 
   // --- warnings ---
+
+  // A record that does not verify stops no work, and is said first: only whoever runs this Brain can look into it.
+  if (input.auditProblem !== null) add("warning", "record", { problem: input.auditProblem }, { screen: "health", anchor: "record" });
 
   const used = new Set(Object.values(manifest.agents).flatMap((agent) => agent.tools));
   const refs: Array<{ secret: string; use: string; tool?: string }> = [
@@ -159,7 +163,6 @@ export function readiness(input: ReadinessInput): ReadinessItem[] {
   if (input.updates > 0) add("warning", "pack-update", { count: input.updates }, { screen: "general" });
   if (input.push && !input.push.ok) add("warning", "push-failed", { detail: input.push.message }, { screen: "general", anchor: "connections" });
   if (manifest.limits.paused) add("warning", "queue-paused", {}, { screen: "queue" });
-  if (!input.store && manifest.projects.some((project) => project.access === "write")) add("warning", "no-store", {}, { screen: "health" });
 
   const rank: Record<Level, number> = { blocker: 0, warning: 1, ok: 2 };
   return items.sort((a, b) => rank[a.level] - rank[b.level]);

@@ -295,7 +295,7 @@ export function PlayForm(props: { name: string; initial: PlayFile; isNew: boolea
               const earlier = (): string[] => play.step.slice(0, index).map((other) => other.id).filter((id) => id !== "");
               return (
                 <li class="chain-item">
-                  <span class="chain-link" aria-hidden="true"><svg viewBox="0 0 28 44"><rect class="ring" x="2.5" y="2.5" width="23" height="39" rx="11.5" /></svg></span>
+                  <span class="chain-link" aria-hidden="true">{index + 1}</span>
                   <div class="min-w-0 pb-5 ps-2">
                     <div class="flex flex-wrap items-end gap-3">
                       <div class="w-48"><Select size="md" label={t("play.step.agent", { n: index + 1 })} options={agents()} value={current().agent ?? null} onValueChange={(value) => { if (inferred(index)) infer(index, value ?? undefined); else step(index, { agent: value ?? undefined }); }} disabled={props.readOnly} /></div>

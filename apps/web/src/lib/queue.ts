@@ -4,6 +4,13 @@ import { t, tn } from "../i18n";
 import { amount } from "./amounts";
 import { dateTime, isolate, money, titleOf } from "./format";
 
+/** The GitHub events a wait usually asks for, said in words; any other is named as GitHub names it. */
+const EVENTS = ["check_suite_completed", "check_run_completed", "workflow_run_completed", "pull_request_opened", "pull_request_closed", "pull_request_review_submitted", "issues_opened", "issue_comment_created", "push", "deployment_status"] as const;
+function eventWords(name: string): string {
+  const known = EVENTS.find((event) => event === name.replace(/^github\./u, "").replaceAll(".", "_"));
+  return known ? t(`github.event.${known}`) : t("github.event.other", { name: isolate(name) });
+}
+
 /** Why a task is not running yet, in words. */
 export function waitText(wait: Wait): string {
   switch (wait.kind) {
@@ -21,7 +28,7 @@ export function waitText(wait: Wait): string {
     case "paused-task": return t("queue.wait.paused-task");
     case "unready": return t(`queue.wait.unready.${wait.problem}`, { name: wait.name });
     case "replan": return t("queue.wait.replan");
-    case "external": return t(`queue.wait.external.${wait.on}`, { why: isolate(wait.why), until: dateTime(wait.until), name: isolate(wait.name ?? ""), next: dateTime(wait.next ?? wait.until) });
+    case "external": return t(`queue.wait.external.${wait.on}`, { why: isolate(wait.why), until: dateTime(wait.until), name: wait.on === "event" ? eventWords(wait.name ?? "") : isolate(wait.name ?? ""), next: dateTime(wait.next ?? wait.until) });
     case "backoff": return t(wait.cause && wait.cause !== "budget" && wait.cause !== "conflict" && wait.cause !== "stalled" ? `queue.wait.backoff.${wait.cause}` : "queue.wait.backoff", { time: dateTime(wait.until), tries: wait.tries });
   }
 }

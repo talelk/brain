@@ -90,7 +90,7 @@ describe("readiness", () => {
     await runner.heartbeat([]);
     const first = await health(harness.admin, workspaceId);
     expect(find(first, "model-silent")).toMatchObject([{ level: "warning", params: { name: "spare" } }]);
-    for (const id of ["secret", "webhook-secret", "setup-network", "open-network", "sandbox", "unpriced", "no-cap", "approval-expired", "approval-ending", "schedule-paused", "backup", "no-store"] as const) expect(of(first, "warning")).toContain(id);
+    for (const id of ["secret", "webhook-secret", "setup-network", "open-network", "sandbox", "unpriced", "no-cap", "approval-expired", "approval-ending", "schedule-paused", "backup"] as const) expect(of(first, "warning")).toContain(id);
     expect(find(first, "secret").map((item) => item.params)).toEqual([{ use: "tool", tool: "ticket.post", secret: "tickets-token" }, { use: "teams", secret: "teams-webhook" }]);
     expect(find(first, "open-network").map((item) => item.params)).toEqual([{ project: "open" }, { tool: "fetch.any" }]);
     expect(find(first, "setup-network")[0]).toMatchObject({ params: { project: "shop" }, fix: { screen: "projects" } });
@@ -118,7 +118,7 @@ describe("readiness", () => {
       manifest: snapshot, models: [], modelKeysUnset: new Map(), routes: () => [], hasSecret: () => true, runners: [], admin: true, now: clock.now, triggers: [], backupAt: clock.now,
       auditProblem: "Event 3 does not chain to the one before", invalid: undefined, updates: 2, push: { ok: false, atMs: clock.now, commit: "abc", message: "the remote refused" }, unpriced: false, store: true,
     });
-    expect(items.filter((item) => item.level === "blocker").map((item) => item.id)).toContain("record");
+    expect(items.filter((item) => item.level === "warning")[0]?.id).toBe("record");
     expect(items.find((item) => item.id === "pack-update")).toMatchObject({ level: "warning", params: { count: 2 }, fix: { screen: "general" } });
     expect(items.find((item) => item.id === "push-failed")).toMatchObject({ level: "warning", params: { detail: "the remote refused" }, fix: { screen: "general", anchor: "connections" } });
   });

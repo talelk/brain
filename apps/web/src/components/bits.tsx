@@ -27,18 +27,20 @@ export function Keyed<T>(props: { each: readonly T[]; by: (item: T) => string | 
 }
 
 /** Why a task needs a person, as the action it asks for. */
-export const needText = (need: TaskNeed): string => t(need.kind === "checkpoint" ? `need.checkpoint.${need.reason}` : need.kind === "confirm-plan" && need.replan ? "need.replan" : `need.${need.kind}`);
+export const needText = (need: TaskNeed): string => t(need.kind === "checkpoint" ? `need.checkpoint.${need.reason}` : need.kind === "confirm-plan" && need.replan ? "need.replan" : need.kind === "check" && need.cause === "unchanged" ? "need.unchanged" : `need.${need.kind}`);
 
 /**
  * What a task asks of a person, said of the task it looks into when it is a heal task, of the goal it learns from, or as the change a set-up
- * proposes (`approval`, the call it asks about).
+ * proposes (`approval`, the call it asks about). `brief`: where the goal's title stands beside it and names that task already.
  */
-export function askedText(task: Pick<TaskSummary, "needs" | "heals" | "learns">, approval?: Pick<Approval, "setup"> | null): string {
+export function askedText(task: Pick<TaskSummary, "needs" | "heals" | "learns">, approval?: Pick<Approval, "setup"> | null, brief?: boolean): string {
   const need = task.needs;
   if (!need) return t("link.needsYou");
   if (need.kind === "approval" && approval?.setup) return t("need.setup");
-  if (task.learns && need.kind === "approval") return t("need.learn.skill", { task: task.learns.title });
-  return task.heals ? t(need.kind === "approval" ? "need.heal.fix" : "need.heal.ask", { task: task.heals.title }) : needText(need);
+  if (task.learns && need.kind === "approval") return brief ? t("need.learn.skill.brief") : t("need.learn.skill", { task: task.learns.title });
+  if (!task.heals) return needText(need);
+  const key = need.kind === "approval" ? "need.heal.fix" : "need.heal.ask";
+  return brief ? t(`${key}.brief`) : t(key, { task: task.heals.title });
 }
 
 /** A block of real code or file content. */

@@ -93,7 +93,14 @@ function Audit(props: { audit: Answer["audit"]; admin: boolean }): JSX.Element {
         </p>
         <Show when={props.admin}><Button variant="outline" size="md" loading={verify.busy()} onClick={() => void verify.run()}>{t("health.audit.verify")}</Button></Show>
       </div>
-      <Show when={props.audit.problem}><p class="mt-3 rounded-card bg-bad-soft px-4 py-3 t-text text-bad" role="alert">{said(props.audit.problem ?? "")}</p></Show>
+      <Show when={props.audit.problem}>
+        {(problem) => (
+          <div class="mt-3 rounded-card bg-bad-soft px-4 py-3 t-text text-bad" role="alert">
+            <p>{t("ready.record")}</p>
+            <Disclosure class="mt-1" summary={t("ready.details")}><p class="break-words t-meta" dir="auto">{said(problem())}</p></Disclosure>
+          </div>
+        )}
+      </Show>
       <Failure error={verify.error()} class="mt-3" />
       <Show when={result()}>
         {(verified) => (

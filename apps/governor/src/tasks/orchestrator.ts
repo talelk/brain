@@ -329,7 +329,7 @@ function check(gov: Gov, task: TaskRow, work: AttemptRow): void {
     return passed(gov, held);
   }
   // One that changed nothing is read by the admin who asked: no model can say whether nothing was the right answer to their words.
-  if (task.agent === SET_UP_AGENT && isSetUp(gov.db, task)) return needsPerson(gov, held, { kind: "check", findings: NOTHING_CHANGED });
+  if (task.agent === SET_UP_AGENT && isSetUp(gov.db, task)) return needsPerson(gov, held, { kind: "check", cause: "unchanged", findings: NOTHING_CHANGED });
   const wanted = verificationOf(gov, held, work);
   const verifies = wanted.files.length + wanted.items.length > 0;
   // Of several candidates a judge already kept this one; that judgement is its check unless the step also names a reviewer or something to verify.

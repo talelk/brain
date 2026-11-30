@@ -200,7 +200,7 @@ export function savedAt(record: Pick<Task, "attempts">): number | undefined {
 }
 
 /** Whether the decision a task waits for shows the result and the files it is about, to be judged: they are not shown a second time beside it. */
-export const judgesResult = (need: TaskNeed | null): boolean => need?.kind === "sign-off" || (need?.kind === "check" && !need.cause);
+export const judgesResult = (need: TaskNeed | null): boolean => need?.kind === "sign-off" || (need?.kind === "check" && (!need.cause || need.cause === "unchanged"));
 
 /** The files a goal and what is under it kept as results: a name saved by several attempts once, as the last left it. */
 export const resultFiles = (record: Pick<Task, "artifacts">): Task["artifacts"][number][] =>

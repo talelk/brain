@@ -102,7 +102,7 @@ export function RolloutDialog(props: { pack: PackInfo; onDone: () => void; onClo
               {(use) => (
                 <Checkbox
                   size="md" disabled={use.pin === target()} checked={picked().includes(use.slug)}
-                  label={<span class="flex min-w-0 flex-wrap items-baseline gap-x-2"><span class="font-medium" dir="auto">{use.name}</span><span class="t-text text-ink-2">{use.pin === target() ? t("packs.roll.there") : t("packs.roll.on", { version: versionName(use.pin) })}</span></span>}
+                  label={<span class="flex min-w-0 flex-wrap items-baseline gap-x-2"><span class="font-medium" dir="auto">{use.name}</span><span class="t-text text-ink-2">{use.pin === target() ? t("packs.roll.there") : use.pin === 0 ? t("packs.roll.on.shipped") : t("packs.roll.on", { version: versionName(use.pin) })}</span></span>}
                   onCheckedChange={(on) => { setChosen(on ? [...chosen(), use.slug] : chosen().filter((slug) => slug !== use.slug)); roll.clear(); }}
                 />
               )}

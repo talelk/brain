@@ -10,7 +10,7 @@ export function ChainProgress(props: { links: readonly ChainLink[]; /** Writes t
   return (
     <Show when={props.links.length > 0}>
       <span class={`flex min-w-0 items-center gap-2 ${props.class ?? ""}`}>
-        <span class="links" role="img" aria-label={words()} title={words()} data-dense={props.links.length >= DENSE_FROM ? "" : undefined} data-others={props.others ? "" : undefined}>
+        <span class="links" role="img" aria-label={words()} title={words()} data-dense={props.links.length >= DENSE_FROM ? "" : undefined} data-single={props.links.length === 1 ? "" : undefined} data-others={props.others ? "" : undefined}>
           <For each={props.links}>{(link) => <i data-link={link} class={link === "running" ? "working" : undefined} />}</For>
         </span>
         <Show when={props.count}><span class="t-meta whitespace-nowrap text-ink-3 tabular-nums" aria-hidden="true" dir="ltr">{progress().done}/{progress().total}</span></Show>

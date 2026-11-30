@@ -31,7 +31,7 @@ function words(item: ReadinessItem): string {
     case "agent-runner": return t(p["what"] === "engine" ? "ready.agent-runner.engine" : "ready.agent-runner", { agents: several(p["agents"]), need: one(p["need"]) });
     case "agent-model": return t("ready.agent-model", { agents: several(p["agents"]) });
     case "no-agent": return t("ready.no-agent", { agent: one(p["agent"]) });
-    case "record": return t("ready.record", { problem: said(String(p["problem"] ?? "")) });
+    case "record": return t("ready.record");
     case "secret": {
       const said = tKey(`ready.secret.${String(p["use"])}`, "", { tool: one(p["tool"]), name: one(p["name"]) });
       return p["secret"] ? `${said} ${t("ready.secret.name", { secret: one(p["secret"]) })}` : said;
@@ -66,6 +66,8 @@ function Item(props: { item: ReadinessItem; models: Health["models"]; here?: boo
         <div class="min-w-0 flex-1 basis-60 t-text text-ink">
           <p class="break-words"><span class="sr-only">{t(`ready.level.${item().level}`)}: </span>{words(item())}</p>
           <Show when={silent()?.detail}>{(detail) => <p class="text-ink-2" dir="auto">{said(detail())}</p>}</Show>
+          {/* What the verifier found is for whoever runs this Brain: it stands under Details. */}
+          <Show when={item().id === "record"}><Disclosure id="record-detail" summary={t("ready.details")}><p class="break-words t-meta text-ink-2" dir="auto">{said(String(item().params["problem"] ?? ""))}</p></Disclosure></Show>
           <Show when={silent()}>{(model) => <p><ModelFix model={model()} /></p>}</Show>
         </div>
         <Show when={!silent() && place.can("admin") && item().level !== "ok"}>
@@ -90,7 +92,7 @@ export function Blockers(): JSX.Element {
   const stopping = (): number => shown().filter((item) => item.level === "blocker").length;
   return (
     <Show when={shown().length > 0}>
-      <div class="rounded-card border border-bad bg-bad-soft px-4 py-2" role="status" data-testid="home-warning">
+      <div class={`rounded-card border px-4 py-2 ${stopping() > 0 || shown().some((item) => item.id === "record") ? "border-bad bg-bad-soft" : "border-rule bg-sheet"}`} role="status" data-testid="home-warning">
         <Show when={stopping() > 0}><p class="pt-1 t-text font-semibold text-ink">{tn("ready.stop", stopping())}</p></Show>
         <Items items={shown()} models={health.data()?.models ?? []} label={t("ready.title")} />
         <Show when={!place.can("admin")}><p class="pb-1 t-meta text-ink-2">{t("ready.askAdmin")}</p></Show>

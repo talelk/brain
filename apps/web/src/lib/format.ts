@@ -1,4 +1,5 @@
 import type { QueueAction, TaskState, Usage } from "@brain/contracts";
+import { SET_UP_AGENT } from "@brain/contracts/setup";
 import { human, intlLocale, locale, t, tn } from "../i18n";
 
 /** How the app writes money, time, sizes and hashes. Money arrives in micro-USD, times in milliseconds. */
@@ -71,8 +72,10 @@ export const translated = (translations: unknown, english: string): string | und
 export const firstSentence = (text: string): string => /^[\s\S]*?[.!?؟](?=\s|$)/u.exec(text.trim())?.[0] ?? text.trim();
 
 /** A task's title for people. A Play's step is titled by its id (`open-pr`), shown as words ("Open pr"). */
-export function titleOf(task: { readonly title: string; readonly stepId: string | null }): string {
+export function titleOf(task: { readonly title: string; readonly stepId: string | null; readonly agent?: string | null }): string {
   if (task.title !== task.stepId) return task.title;
+  // The one step of Brain's set-up has a name a person reads, in their language: its id reads as a button.
+  if (task.stepId === "propose" && task.agent === SET_UP_AGENT) return t("setup.step");
   const words = task.title.replace(/[-_]+/gu, " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }

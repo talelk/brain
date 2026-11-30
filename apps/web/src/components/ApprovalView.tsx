@@ -26,6 +26,19 @@ export function ApprovalView(props: { approval: Approval; workspaceId: string; c
   const [reason, setReason] = createSignal("");
   /** Why a change that did worse is approved all the same: its own words, apart from why it is rejected. */
   const [despite, setDespite] = createSignal("");
+  /** The keyboard stays where the person is: it goes to what the mode asks, and back to the button that opened it. */
+  let actions: HTMLDivElement | undefined;
+  const focusOn = (act: string): void => queueMicrotask(() => actions?.querySelector<HTMLElement>(`[data-act="${act}"]`)?.focus());
+  const open = (mode: "reject" | "ask"): void => {
+    (mode === "reject" ? setRejecting : setAsking)(true);
+    // A question to answer takes the keyboard to its field; one that only confirms, to the button that confirms.
+    queueMicrotask(() => (actions?.querySelector<HTMLElement>("textarea") ?? actions?.querySelector<HTMLElement>('[data-act="confirm"]'))?.focus());
+  };
+  const cancel = (mode: "reject" | "ask"): void => {
+    if (mode === "reject") setRejecting(false);
+    else { setAsking(false); setReason(""); }
+    focusOn(mode);
+  };
   const decide = useAction(async (decision: "approve" | "reject") => {
     try {
       const why = decision === "approve" ? (worse() ? despite() : "") : setup() && !asking() ? "" : reason();
@@ -104,6 +117,7 @@ export function ApprovalView(props: { approval: Approval; workspaceId: string; c
         </p>
       }>
         <Show when={props.canDecide} fallback={<p class="t-text text-ink-2">{t(fix() ? "approval.viewer.fix" : "approval.viewer")}</p>}>
+          <div ref={actions} class="flex flex-col gap-3">
           <Show when={rejecting() && !setup()}>
             <Textarea size="md" label={t("approval.reject.reason")} description={t("approval.reject.help")} value={reason()} onInput={(event) => setReason(event.currentTarget.value)} rows={2} autofocus />
           </Show>
@@ -124,19 +138,20 @@ export function ApprovalView(props: { approval: Approval; workspaceId: string; c
               <Show when={blocked().length === 0}>
                 <Button variant="solid" theme="blue" size="md" loading={decide.busy()} disabled={offline() || verdict() === "running" || (worse() && despite().trim() === "")} onClick={() => void decide.run("approve")}>{approveWords()}</Button>
               </Show>
-              <Show when={(setup()?.revisionsLeft ?? 0) > 0}><Button variant="outline" size="md" disabled={offline() || decide.busy()} onClick={() => setAsking(true)}>{t("approval.setup.ask")}</Button></Show>
-              <Button variant="outline" size="md" disabled={offline() || decide.busy()} onClick={() => setRejecting(true)}>{t("approval.reject")}</Button>
+              <Show when={(setup()?.revisionsLeft ?? 0) > 0}><Button data-act="ask" variant="outline" size="md" disabled={offline() || decide.busy()} onClick={() => open("ask")}>{t("approval.setup.ask")}</Button></Show>
+              <Button data-act="reject" variant="outline" size="md" disabled={offline() || decide.busy()} onClick={() => open("reject")}>{t("approval.reject")}</Button>
             </>}>
               <Match when={rejecting()}>
-                <Button variant="solid" theme="red" size="md" loading={decide.busy()} disabled={offline()} onClick={() => void decide.run("reject")}>{t(setup() ? "approval.setup.reject.confirm" : "approval.reject.confirm")}</Button>
-                <Button variant="ghost" size="md" disabled={decide.busy()} onClick={() => setRejecting(false)}>{t("action.cancel")}</Button>
+                <Button data-act="confirm" variant="solid" theme="red" size="md" loading={decide.busy()} disabled={offline()} onClick={() => void decide.run("reject")}>{t(setup() ? "approval.setup.reject.confirm" : "approval.reject.confirm")}</Button>
+                <Button variant="ghost" size="md" disabled={decide.busy()} onClick={() => cancel("reject")}>{t("action.cancel")}</Button>
               </Match>
               <Match when={asking()}>
                 <Button variant="solid" theme="blue" size="md" loading={decide.busy()} disabled={offline() || reason().trim() === ""} onClick={() => void decide.run("reject")}>{t("approval.setup.ask.send")}</Button>
-                <Button variant="ghost" size="md" disabled={decide.busy()} onClick={() => { setAsking(false); setReason(""); }}>{t("action.cancel")}</Button>
+                <Button variant="ghost" size="md" disabled={decide.busy()} onClick={() => cancel("ask")}>{t("action.cancel")}</Button>
               </Match>
             </Switch>
             <span class="ms-auto t-meta text-ink-3">{t("approval.requested", { when: ago(approval().requestedAt) })}<Show when={approval().expiresAt}>{(at) => <> {t("approval.expires", { when: dateTime(at()) })}</>}</Show></span>
+          </div>
           </div>
         </Show>
       </Show>

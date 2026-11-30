@@ -208,6 +208,9 @@ const unproven = (task: Task): boolean => {
   return failed || (ran !== undefined && ran.state !== "succeeded");
 };
 
+/** What the latest run of a task answered. */
+const answerOf = (task: Task): string | null => task.attempts.filter((attempt) => attempt.taskId === task.id && attempt.kind === "work" && attempt.result).at(-1)?.result ?? null;
+
 /** Whether what waits is the check of a whole goal against what done means. */
 const ofGoal = (need: TaskNeed, task: Task): boolean => need.kind === "check" && task.parentId === null && task.outcome !== null;
 
@@ -226,9 +229,14 @@ function Body(props: Deciding): JSX.Element {
       <Match when={ofGoal(props.need, props.record) && props.need.kind === "check" && props.need}>
         {(failed) => <GoalVerdict workspaceId={props.workspaceId} record={props.record} findings={failed().findings} repeated={failed().repeated === true} />}
       </Match>
+      <Match when={props.need.kind === "check" && props.need.cause === "unchanged"}>
+        <p class="mb-3 t-text text-ink-2" data-testid="nothing-changed">{t("need.unchanged.text")}</p>
+        <Judged result={props.record.result ?? answerOf(props.record)} files={resultFiles(props.record)} />
+        <Verdict workspaceId={props.workspaceId} taskId={props.record.id} passLabel={t("need.unchanged.accept")} back={{ label: t("need.unchanged.again"), help: t("need.unchanged.help") }} />
+      </Match>
       <Match when={props.need.kind === "check" && props.need}>
         {(failed) => (<>
-          <p class="mb-2 t-text text-ink-2">{t(failed().cause ? `need.check.${failed().cause!}.text` : "need.check.text")}</p>
+          <p class="mb-2 t-text text-ink-2">{t(failed().cause ? `need.check.${failed().cause as "bad-answer" | "conflict"}.text` : "need.check.text")}</p>
           <Show when={failed().repeated}><p class="mb-2 t-text text-ink-2" data-testid="check-repeated">{t("need.check.repeated")}</p></Show>
           <Show when={unproven(props.record)}><p class="mb-2 t-text text-ink-2" data-testid="check-waives">{t("need.check.waives")}</p></Show>
           <Show when={failed().findings}><div class="mb-4"><Found record={props.record} findings={failed().findings} /></div></Show>

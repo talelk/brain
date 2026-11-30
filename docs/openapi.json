@@ -3521,7 +3521,8 @@
                     "type": "string",
                     "enum": [
                       "bad-answer",
-                      "conflict"
+                      "conflict",
+                      "unchanged"
                     ]
                   }
                 },
@@ -6011,7 +6012,8 @@
                     "type": "string",
                     "enum": [
                       "bad-answer",
-                      "conflict"
+                      "conflict",
+                      "unchanged"
                     ]
                   }
                 },
@@ -6966,7 +6968,8 @@
                     "type": "string",
                     "enum": [
                       "bad-answer",
-                      "conflict"
+                      "conflict",
+                      "unchanged"
                     ]
                   }
                 },
@@ -7866,7 +7869,8 @@
                 "type": "string",
                 "enum": [
                   "bad-answer",
-                  "conflict"
+                  "conflict",
+                  "unchanged"
                 ]
               }
             },
@@ -8402,7 +8406,8 @@
                     "type": "string",
                     "enum": [
                       "bad-answer",
-                      "conflict"
+                      "conflict",
+                      "unchanged"
                     ]
                   }
                 },

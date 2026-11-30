@@ -1,5 +1,5 @@
 import {
-  BrainError, GOAL_LIMITS, REPLAY_LIVE_TOOLS, MEGABYTE, type CommandInput, isEmptyOutcome, outcomeOf, type ChainLink, type TaskPlan, type TaskState, type Reconciled, type ArtifactLink, type Attempt, type AttemptEvent, type AttemptFailure, type Check, type JsonValue, type Note, type PullRequest, type PlayFile, type SubtaskSummary, type Task, type TaskSummary, type ToolCall, fieldSchema, SET_UP_PLAY } from "@brain/contracts";
+  BrainError, GOAL_LIMITS, REPLAY_LIVE_TOOLS, MEGABYTE, type CommandInput, isEmptyOutcome, outcomeOf, type ChainLink, type TaskPlan, type TaskState, type Reconciled, type ArtifactLink, type Attempt, type AttemptEvent, type AttemptFailure, type Check, type JsonValue, type Note, type PullRequest, type PlayFile, type SubtaskSummary, type Task, type TaskSummary, type ToolCall, fieldSchema, SET_UP_INPUT, SET_UP_PLAY } from "@brain/contracts";
 import type { Governor } from "../app";
 import { tx, type Db } from "../db";
 import { log } from "../log";
@@ -219,7 +219,9 @@ function createGoal(ctx: Ctx, input: CommandInput<"task.create">): TaskRow {
     if (max > 0 && play.step.length > max) throw new BrainError("INVALID_INPUT", `${input.play} has ${play.step.length} steps, and a goal has at most ${max} sub-tasks (max_subtasks in brain.toml)`);
     const problem = schemaProblem(fieldSchema(play.inputs, "inputs"), input.inputs as JsonValue);
     if (problem) throw new BrainError("INVALID_INPUT", `The inputs of ${input.play} are not valid: ${problem}`, [{ path: "inputs", message: problem }]);
-    return createFromPlay(ctx.gov, ctx.actor, { workspaceId: workspace.id, snapshotDigest: workspace.snapshotDigest, play: input.play, inputs: input.inputs as Record<string, JsonValue>, title: input.title ?? playTitle(play, input.inputs as Record<string, JsonValue>), goal: input.goal, createdBy, outcome });
+    // A set-up's own words are what was asked, whoever started it: the person compares the proposal with them.
+    const asked = input.play === SET_UP_PLAY ? (input.inputs as Record<string, JsonValue>)[SET_UP_INPUT] : undefined;
+    return createFromPlay(ctx.gov, ctx.actor, { workspaceId: workspace.id, snapshotDigest: workspace.snapshotDigest, play: input.play, inputs: input.inputs as Record<string, JsonValue>, title: input.title ?? playTitle(play, input.inputs as Record<string, JsonValue>), goal: input.goal ?? (typeof asked === "string" && asked.trim() !== "" ? asked : undefined), createdBy, outcome });
   }
   const goal = input.goal as string;
   const root = insertTask(ctx.gov, ctx.actor, { workspaceId: workspace.id, parent: null, snapshotDigest: workspace.snapshotDigest, title: input.title ?? titleOf(goal), goal, agent: null, state: "running", createdBy });

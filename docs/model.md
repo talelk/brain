@@ -1696,14 +1696,14 @@ last backup, and each item says where it is put right:
   looser behaviour); no model; no model's key set; no model that answers; a project's credential not
   set; no runner online, or none of its trust domain; an agent no online runner can take (an engine,
   a capability or a host command none offers) or whose engines speak none of its models' APIs; no
-  `planner` or `checker`; a record that does not verify.
-- **Warnings**: one model of several that does not answer; a secret a tool, a model, Teams, a
+  `planner` or `checker`; no git store for a workspace with projects.
+- **Warnings**: first, a record that does not verify (only whoever runs this Brain can look into it,
+  and Home says it too); one model of several that does not answer; a secret a tool, a model, Teams, a
   webhook or the folder's remote names and that is not set; a webhook Play without a webhook secret;
   a project with a setup command and no network; a project, or a workspace's own tool, open to any
   host; commands to verify work and no sandbox to run them; a model with no price; no daily cap; a
   standing approval that expired or ends within seven days; a paused or overdue schedule; a paused
-  queue; no backup in two days; a newer pack release; a failed folder push; no git store for a
-  project agents may change.
+  queue; no backup in two days; a newer pack release; a failed folder push.
 
 Home shows the blockers above the goal box, Health leads with "Ready to work" or how many things
 stop work, each with its **Fix** button, and New workspace ends with the list. A secret is named to

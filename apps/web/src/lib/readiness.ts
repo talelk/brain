@@ -17,7 +17,7 @@ export function fixHref(fix: ReadinessFix, slug: string): string {
 }
 
 /**
- * What Home says above the goal box: whatever stops work, and a model that does not answer. A workspace with no model is not told twice: the
- * card that connects one stands in the box's place.
+ * What Home says above the goal box: whatever stops work, a record that does not verify and a model that does not answer. A workspace with
+ * no model is not told twice: the card that connects one stands in the box's place.
  */
-export const homeItems = (items: readonly ReadinessItem[]): ReadinessItem[] => items.filter((item) => (item.level === "blocker" && item.id !== "no-model") || item.id === "model-silent");
+export const homeItems = (items: readonly ReadinessItem[]): ReadinessItem[] => items.filter((item) => (item.level === "blocker" && item.id !== "no-model") || item.id === "record" || item.id === "model-silent");

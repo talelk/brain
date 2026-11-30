@@ -90,11 +90,10 @@ export function DownloadHandoff(props: { task: Task }): JSX.Element {
     save(`handoff-${slug || "goal"}.md`, record.handoff);
   });
   return (
-    <section class="rounded-card border border-rule bg-sheet px-4 py-3" aria-label={t("handoff.title")} data-testid="goal-handoff">
-      <h2 class="mb-1 t-text font-semibold text-ink-2">{t("handoff.title")}</h2>
-      <p class="mb-2 t-meta text-ink-3">{t("handoff.help")}</p>
-      <Button variant="outline" size="sm" iconLeft="lucide-file-down" loading={download.busy()} disabled={offline()} onClick={() => void download.run()}>{t("handoff.download")}</Button>
-      <Failure error={download.error()} class="mt-2" />
-    </section>
+    <div class="flex flex-col items-start gap-1" data-testid="goal-handoff">
+      <Button variant="outline" size="md" iconLeft="lucide-file-down" loading={download.busy()} disabled={offline()} onClick={() => void download.run()}>{t("handoff.download")}</Button>
+      <p class="t-meta text-ink-3">{t("handoff.help")}</p>
+      <Failure error={download.error()} />
+    </div>
   );
 }

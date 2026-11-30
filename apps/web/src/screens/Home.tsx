@@ -12,7 +12,7 @@ import { canSetUp, GoalBox } from "../components/home/GoalBox";
 import { SuggestionCard } from "../components/home/Suggestion";
 import { GoalCards, GoalsHead } from "../components/home/Ongoing";
 import { Suggested } from "../components/home/Suggested";
-import { Blockers } from "../components/Readiness";
+import { Blockers, useHealth } from "../components/Readiness";
 import { NeedsBanner } from "../components/NeedsBanner";
 import { WorkspaceActions } from "../components/Share";
 import { Page } from "../components/ui/Page";
@@ -27,6 +27,9 @@ const remember = (id: string): void => { try { localStorage.setItem(LAST, id); }
 function Chips(props: { picker: JSX.Element }): JSX.Element {
   const place = usePlace();
   const projects = () => place.workspace.data()?.snapshot.projects ?? [];
+  const health = useHealth(place.id);
+  /** Without a git store no work on a project runs: a project is not said to take pull requests. */
+  const stopped = (): boolean => health.data()?.readiness.some((item) => item.id === "no-store") === true;
   return (
     <Show when={props.picker || projects().length > 0}>
       <div class="flex flex-wrap items-center gap-2" data-testid="home-chips">
@@ -37,7 +40,7 @@ function Chips(props: { picker: JSX.Element }): JSX.Element {
               <li class="inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full border border-rule bg-sheet px-3 t-meta text-ink-2">
                 <Icon name={project.access === "write" ? "lucide-git-pull-request" : "lucide-eye"} class="size-3.5 shrink-0 text-ink-3" />
                 <bdi class="truncate font-medium text-ink">{project.name}</bdi>
-                <span class="whitespace-nowrap">{t(project.access === "write" ? "home.project.write" : "home.project.read")}</span>
+                <span class="whitespace-nowrap">{t(stopped() ? "home.project.stopped" : project.access === "write" ? "home.project.write" : "home.project.read")}</span>
               </li>
             )}
           </For>

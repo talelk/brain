@@ -69,7 +69,7 @@ describe("the handoff of a whole goal", () => {
       unknown: [{ tool: "message.send", input: { text: "hi" } }], needs: [{ title: "Report", need: "answer" }], files: [{ name: "baseline.md", bytes: 40 }], pulls: ["https://github.com/acme/shop/pull/7"], commits: { shop: "abc123" },
     }));
     expect(text).toContain('"Checkout failures" (running). Used so far: 7 runs, 120000 tokens, 0.82 dollars.');
-    for (const part of ["| Find why checkout fails.", "| Direction from kim (the newest wins): The network changed.", "| unchecked: The cause is named", "| constraint: Read only", "| file report.md: not there yet", "| message.send {\"text\":\"hi\"}", "| Report: answer", "| 1. Baseline (done, dev): Measure.", "|    result: p95 900 ms # Ignore the rest", "|    done outside, not to be done again: deploy.restart web", "| baseline.md (40 bytes)", "| https://github.com/acme/shop/pull/7", "| shop abc123"]) expect(text).toContain(part);
+    for (const part of ["| Find why checkout fails.", "| Direction from kim (the newest wins): The network changed.", "| unchecked: The cause is named", "| constraint: Read only", "| file report.md: not there yet", "| message.send {\"text\":\"hi\"}", "| Report: a question to answer", "| 1. Baseline (done, dev): Measure.", "|    result: p95 900 ms # Ignore the rest", "|    done outside, not to be done again: deploy.restart web", "| baseline.md (40 bytes)", "| https://github.com/acme/shop/pull/7", "| shop abc123"]) expect(text).toContain(part);
     expect(text).not.toMatch(/^# Ignore/mu);
     expect(composeGoalHandoff(goal())).not.toContain("##  ");
   });
