@@ -27,8 +27,8 @@ packages/contracts/src/   shared types and zod schemas (the only shared package)
   validate.ts   the one check of a value against a JSON Schema (a subpath of its own: the web app does not carry it)
   audit-chain.ts hash.ts run-receipt.ts   pure
   live.ts       which queries read one workspace only (what a change makes a page read again)
-  slug.ts packs.ts plugin.ts okf.ts limits.ts cron.ts media.ts   shared rules: addresses, pack pins and layout,
-                plugin.json, memory concepts, limits, schedules, file types
+  slug.ts packs.ts plugin.ts okf.ts limits.ts resources.ts cron.ts media.ts   shared rules: addresses, pack pins and
+                layout, plugin.json, memory concepts, limits, sandbox sizes, schedules, file types
   ports.ts store-token.ts git-auth.ts index.ts   engine port, git store tokens, git authorization, the entry
 apps/governor/src/
   main.ts  app.ts (HTTP)  db.ts (SQLite + schema.sql)  events.ts (append + audit chain)
@@ -42,9 +42,10 @@ apps/governor/src/
                git commits and push, snapshots
   tasks/       tasks, Plays to tasks, orchestrator, checks, notes, queue order, triggers, checkpoints,
                healing, learning, superseded goals, Home's overview, Insights
-  attempts/    claim, offer, lease, completion, runner registry, placement, model gateway
+  attempts/    claim, offer, context (what an attempt is given), lease, completion, runner registry, placement,
+               model gateway
   trust/       approvals, standing approvals, usage ledger, audit service, artifacts (CAS), secrets, retention, proofs
-  tools/       Brain-run tools (task.*, memory.*, git.open-pr, message.send, workspace.fix, platform.*)
+  tools/       Brain-run tools (task.*, memory.*, git.open-pr, message.send, workspace.fix, platform.*), reused results
   integrations/ git + pull requests, GitHub webhooks, Teams, the outgoing webhook
   memory/      search index, proposals
   health/      runners, model reachability, backups, metrics
@@ -1823,6 +1824,45 @@ platform administrator, and Health's Add a runner takes the domains of the token
 `pnpm verify` = lint (ESLint, Biome and knip), typecheck, unit, runner (which runs every pack tool's `test.sh`), core and e2e tests, and `scripts/complexity.mjs`,
 which fails when tables, commands plus queries, glossary terms, step fields, screens or primary destinations (the
 entries of `DESTINATIONS`) exceed the budget written in `docs/complexity.json`.
+
+### Sizing a deployment
+
+What a host needs is the control plane, plus what its runners may hold (docs/model.md, "Where work runs"), plus
+headroom. It does not include the model's inference nor the systems the work reaches.
+
+**Objectives that wait cost no runner.** A goal waiting for a person, a time or an event holds no slot, no sandbox, no
+process and no timer (measured at 10,000 waiting and 10,000 finished goals on one SQLite file: Governor 221 MB
+resident three minutes after start, under 0.3 % of one core while idle).
+
+| Part | Memory | Kind |
+|---|---|---|
+| Governor, idle on an empty Brain | 224 MB | measured: 2 minutes after start, Node 24 under tsx |
+| Runner, idle | 123 MB | measured the same way |
+| Git store, idle | 109 MB | measured the same way |
+| Launcher, its modules loaded | 124 MB | measured the same way, without starting it |
+| Engine sandbox, Pi session of shell commands | 187 to 281 MB at its peak | measured: cgroup peak, scripted model, in 512 MB and 4 GB |
+| Engine sandbox, Claude session of shell commands | 288 to 338 MB at its peak | measured the same way |
+| Sandbox reservation, `light` | 512 MB, 0.5 CPU | configured (`contracts/src/resources.ts`) |
+| Sandbox reservation, `standard`; every tool sandbox | 1 GB, 1 CPU | configured |
+| Sandbox reservation, `build` | 4 GB, 2 CPUs | configured: `BRAIN_RUNNER_SANDBOX_*` |
+
+A project's build or test takes what the project takes, whatever the engine: the measured figures are what an engine
+itself needs, and why `light` is enough for an agent that runs no command.
+
+With the control plane at 0.6 GB, memory held and CPU reserved by the attempts that run at once:
+
+| Attempts at once | all `light` | all `standard` | all `build` |
+|---|---|---|---|
+| 1 | 1.1 GB, 0.5 CPU | 1.6 GB, 1 CPU | 4.6 GB, 2 CPUs |
+| 2 | 1.6 GB, 1 CPU | 2.6 GB, 2 CPUs | 8.6 GB, 4 CPUs |
+| 4 | 2.6 GB, 2 CPUs | 4.6 GB, 4 CPUs | 16.6 GB, 8 CPUs |
+| 8 | 4.6 GB, 4 CPUs | 8.6 GB, 8 CPUs | 32.6 GB, 16 CPUs |
+| 16 | 8.6 GB, 8 CPUs | 16.6 GB, 16 CPUs | 64.6 GB, 32 CPUs |
+
+Headroom to add: the operating system, Docker and the egress proxy, the file cache, the tool sandboxes that run while
+an agent calls a script tool (1 GB each, for the call only, and not reserved), and the disk of stored files, repository
+mirrors and the tasks that are suspended. Set a runner's `BRAIN_RUNNER_MEMORY_MB` and `BRAIN_RUNNER_CPU_MILLICORES` to
+what is left: work then waits for room instead of competing for it.
 
 ## 12. MCP server (`apps/mcp`)
 

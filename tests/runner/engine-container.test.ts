@@ -43,7 +43,10 @@ function containers(attemptsRoot: () => string): Launcher & { names: string[] } 
       const child = spawn("docker", args, { stdio: ["pipe", "pipe", "inherit"] });
       child.stdin.on("error", () => undefined);
       child.stdout.setEncoding("utf8");
+      let exit: number | undefined;
+      child.on("close", (code) => { if (code !== null) exit = code; });
       return {
+        exitCode: () => exit,
         send: async (line) => { child.stdin.write(line); },
         lines: () => (async function* () { let rest = ""; for await (const chunk of child.stdout) { rest += String(chunk); const lines = rest.split("\n"); rest = lines.pop() ?? ""; yield* lines; } })(),
         close: async () => { child.stdin.end(); await remove(name); },
@@ -79,6 +82,19 @@ describe.skipIf(!IMAGE)("a check that verifies, in an engine sandbox", () => {
       { pass: true, exit: 0, tail: "/work/app\n42\nready\n# Report" }, { pass: false, exit: 3, tail: "one test failed" }, { pass: true, exit: 0, tail: "app" },
     ] } });
     expect(runner.launcher.names).toHaveLength(1);
+    expect(execFileSync("docker", ["ps", "-aq", "--filter", `name=brain-test-${process.pid}-`], { encoding: "utf8" })).toBe("");
+  });
+});
+
+describe.skipIf(!IMAGE)("an engine sandbox that is full", () => {
+  /** Asks for memory until the kernel steps in. */
+  const HOG = "node -e 'const held = []; for (;;) held.push(Buffer.alloc(32e6, 1))'";
+
+  it("has its command killed, and the verification fails the attempt with the memory limit and what the sandbox had", { timeout: 180_000 }, async () => {
+    const runner = await sandboxedRunner();
+    const offer = runner.gov.offer({ kind: "check", agent: { name: "dev", engines: ["pi"], native: "all" }, reserve: { memoryMb: 256, cpuMillicores: 500 }, verify: [{ kind: "command", name: "build", command: HOG }] });
+    await runner.runner.runOnce();
+    expect(runner.gov.completions.get(offer.attemptId)).toMatchObject({ outcome: "failed", failure: { reason: "limit", cause: "memory", limit: { name: "agent.memory_mb", value: 256 } } });
     expect(execFileSync("docker", ["ps", "-aq", "--filter", `name=brain-test-${process.pid}-`], { encoding: "utf8" })).toBe("");
   });
 });

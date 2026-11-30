@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { constants } from "node:os";
 import { createInterface } from "node:readline";
 import type { Readable } from "node:stream";
 import type { EngineAdapter } from "./port";
@@ -27,7 +28,8 @@ function exec(command: string, cwd: string, timeoutMs: number, signal: AbortSign
     const timer = setTimeout(() => { timedOut = true; killGroup(); }, timeoutMs);
     signal.addEventListener("abort", killGroup, { once: true });
     child.on("error", (error) => { clearTimeout(timer); resolve({ exitCode: 127, output: error.message, timedOut }); });
-    child.on("close", (code) => { clearTimeout(timer); resolve({ exitCode: code ?? 1, output, timedOut }); });
+    // A command a signal ended has no exit code: it is told as a shell tells it, 128 and the signal's number, so one the kernel killed for memory reads 137.
+    child.on("close", (code, killedBy) => { clearTimeout(timer); resolve({ exitCode: code ?? (killedBy ? 128 + constants.signals[killedBy] : 1), output, timedOut }); });
   });
 }
 
