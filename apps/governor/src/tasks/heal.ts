@@ -1,4 +1,4 @@
-import { SET_UP_PLAY, type Actor, type ApprovalSubject, type AttemptFailure, type SnapshotManifest } from "@brain/contracts";
+import { OPTIMIZE_PLAY, SET_UP_PLAY, type Actor, type ApprovalSubject, type AttemptFailure, type SnapshotManifest } from "@brain/contracts";
 import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { currentText } from "../tools/fix";
@@ -7,6 +7,7 @@ import { outcomeSaid } from "../tools/schema";
 import { activeManifest, getWorkspace } from "../workspace/store";
 import { fixesOf, insertTask, isReplay, taskOf, utcDay, type TaskRow, NOTE_FROM_BRAIN, writeNote } from "./store";
 import { learnedBy } from "./learn";
+import { revertedBy } from "./optimize";
 import { readArtifact } from "../trust/artifacts";
 
 /**
@@ -150,8 +151,9 @@ export function healFailed(gov: Gov, failed: TaskRow): void {
   const { db } = gov;
   // A replay that fails is the answer an evaluation asked for: nothing is looked into.
   const root = taskOf(db, failed.root_id);
-  // A set-up is an admin's own conversation about the files: a healer proposing others beside it would not help them.
-  if (isReplay(failed) || healedBy(root) !== undefined || learnedBy(root) !== undefined || root.play === SET_UP_PLAY || !mayHeal(gov, failed)) return;
+  // A set-up is an admin's own conversation about the files, and a goal of the optimizer proposes changes of its own: a healer proposing
+  // others beside them would not help.
+  if (isReplay(failed) || healedBy(root) !== undefined || learnedBy(root) !== undefined || revertedBy(root) !== undefined || root.play === SET_UP_PLAY || root.play === OPTIMIZE_PLAY || !mayHeal(gov, failed)) return;
   const workspace = getWorkspace(db, failed.workspace_id);
   const active = activeManifest(gov, workspace.id);
   if (active.healing.mode === "off" || !active.agents[HEALER]) return;

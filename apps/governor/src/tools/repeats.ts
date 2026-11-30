@@ -1,4 +1,4 @@
-import { SET_UP_AGENT, similar, wordsOf, type Digest, type JsonValue } from "@brain/contracts";
+import { OPTIMIZER_AGENT, SET_UP_AGENT, similar, wordsOf, type Digest, type JsonValue } from "@brain/contracts";
 import { scrubPrivate, scrubPrivateValue } from "../evaluation/scrub";
 import type { Gov } from "../dispatch";
 import { hiderOf } from "./hider";
@@ -13,7 +13,7 @@ import { COST, NOISE, REAL_WORK } from "../sql";
 const MIN_REPEATS = 4;
 const DAY_MS = 86_400_000;
 /** The agents that look after Brain itself: what they do is no work to repeat, and none of it is written down as a skill. */
-export const BRAINS_OWN: readonly string[] = ["workspace-healer", "distiller", "capitalizer", "syncer", SET_UP_AGENT];
+export const BRAINS_OWN: readonly string[] = ["workspace-healer", "distiller", "capitalizer", "syncer", SET_UP_AGENT, OPTIMIZER_AGENT];
 /** The calls that are bookkeeping of a task, not what it did. */
 
 /** What bounds a trace: the calls shown of one task, the characters of a call, and of all traces of one answer together. */

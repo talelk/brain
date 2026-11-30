@@ -32,11 +32,12 @@ export function ProposalWord(props: { evaluation: ProposalEvaluation; class?: st
 }
 
 /** What the verdict means, and what it asks of the person who decides. */
-function explained(evaluation: ProposalEvaluation, pending: boolean): string[] {
+function explained(evaluation: ProposalEvaluation, pending: boolean, cases_: boolean): string[] {
   const { verdict, causes, unverified, cases, proofs } = evaluation;
   if (verdict === "running") return [t(pending ? "proposal.running" : "proposal.running.short")];
   if (verdict === "regressed") return causes.map((cause) => (cause === "test" ? t("proposal.cause.test", { tools: (evaluation.retested ?? []).join(", ") }) : t(`proposal.cause.${cause}`)));
-  if (verdict === "unverified") return [t(`proposal.unverified.${unverified ?? "nothing"}`)];
+  // A change of how work is done is tried on saved cases only: with none, it is said so.
+  if (verdict === "unverified") return [t(cases_ && (unverified ?? "nothing") === "nothing" ? "proposal.unverified.cases" : `proposal.unverified.${unverified ?? "nothing"}`)];
   if (verdict === "improved") return [t("proposal.improved")];
   if (cases.length === 0) return [t("proposal.unchanged.tools")];
   return [t(cases.every((one) => one.after?.state === "failed") && proofs.length === 0 ? "proposal.unchanged.failing" : "proposal.unchanged")];
@@ -94,7 +95,7 @@ function Tried(props: { evaluation: ProposalEvaluation }): JSX.Element {
   );
 }
 
-export function ProposalEvidence(props: { evaluation: ProposalEvaluation; workspaceId: string; /** The change waits for a decision. */ pending: boolean; /** Said on the page of the trial itself: no link to it. */ here?: boolean; /** What stands above it already says the verdict. */ titled?: boolean }): JSX.Element {
+export function ProposalEvidence(props: { evaluation: ProposalEvaluation; workspaceId: string; /** The change waits for a decision. */ pending: boolean; /** Said on the page of the trial itself: no link to it. */ here?: boolean; /** What stands above it already says the verdict. */ titled?: boolean; /** A change that only saved cases try (the optimizer's). */ cases?: boolean }): JSX.Element {
   const session = useSession();
   const slug = (): string => session.workspaces().find((workspace) => workspace.id === props.workspaceId)?.slug ?? "";
   return (
@@ -106,7 +107,7 @@ export function ProposalEvidence(props: { evaluation: ProposalEvaluation; worksp
             <ProposalWord evaluation={props.evaluation} />
           </div>
         </Show>
-        <For each={explained(props.evaluation, props.pending)}>{(line) => <p class="t-text text-ink">{line}</p>}</For>
+        <For each={explained(props.evaluation, props.pending, props.cases === true)}>{(line) => <p class="t-text text-ink">{line}</p>}</For>
         <Show when={props.evaluation.detail}>{(detail) => <p class="break-words t-meta text-ink-2" dir="auto">{said(detail())}</p>}</Show>
       </div>
       <Tried evaluation={props.evaluation} />

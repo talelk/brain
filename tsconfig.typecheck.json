@@ -12,6 +12,8 @@
       "@brain/contracts/engines": ["./packages/contracts/src/engines.ts"],
       "@brain/contracts/validate": ["./packages/contracts/src/validate.ts"],
       "@brain/contracts/setup": ["./packages/contracts/src/setup.ts"],
+      "@brain/contracts/strategy": ["./packages/contracts/src/strategy.ts"],
+      "@brain/contracts/data": ["./packages/contracts/src/data.ts"],
       "@brain/contracts/words": ["./packages/contracts/src/words.ts"],
       "@brain/contracts/live": ["./packages/contracts/src/live.ts"],
       "@brain/contracts/resources": ["./packages/contracts/src/resources.ts"]

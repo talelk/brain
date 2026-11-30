@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { AuditVerifyResult } from "./audit-chain";
 import type { DataLevel } from "./data";
+import type { Improvement, StrategyFinding } from "./strategy";
 import { MAX_REPLAYS, type CaseFacts, type CaseLast, type EvaluationReport, type PackEvaluation, type ProposalEvaluation } from "./evaluation";
 import { isSlug, MAX_FILE_BYTES, networkHost, PLATFORM_KINDS, type PlatformKind, type Language, type PlayFile, type Problem, type SnapshotManifest, packRef, isRemoteAddress, OutcomeInput } from "./files";
 import type { TaskOutcome, VerificationRow } from "./outcome";
@@ -442,6 +443,10 @@ export interface ApprovalSubject {
   readonly baseCommit?: string;
   /** For a change of a workspace's files: what it adds, changes and removes, and the files it changes that no item accounts for. */
   readonly preview?: readonly PreviewItem[];
+  /** For a change the `optimizer` proposes: what it is expected to do, as Brain found it in the record. */
+  readonly expected?: readonly StrategyFinding[];
+  /** For one, the files as they were before it: what a revert writes back. */
+  readonly replaces?: ReadonlyArray<{ readonly path: string; readonly content: string }>;
   readonly unexplained?: readonly string[];
 }
 export interface Approval {
@@ -818,6 +823,8 @@ export interface Insights {
   readonly repeats: ReadonlyArray<{ readonly label: string; readonly play: string | null; readonly count: number; readonly microUsd: number; readonly lastTaskId: string; readonly workspaceSlug: string; readonly lastAt: number }>;
   /** The routes table: the agents' results by model, of the last 90 days whatever the window; at most 60 rows, the most used first. */
   readonly routes: readonly InsightRoute[];
+  /** The changes Brain proposed about how work is done, the newest first, 20 at most. */
+  readonly improvements: readonly Improvement[];
 }
 /** One day of a workspace's work, UTC: goals finished (done) and what the day cost. */
 export interface OverviewDay { readonly day: string; readonly done: number; readonly microUsd: number }

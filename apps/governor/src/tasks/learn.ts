@@ -79,7 +79,7 @@ function learn(gov: Gov, rootId: string): void {
   const { db } = gov;
   const root = taskOf(db, rootId);
   // What Brain started itself, a replay among it, teaches nothing here.
-  if (root.state !== "done" || /^(?:heal|learn|eval):/u.test(root.created_by)) return;
+  if (root.state !== "done" || /^(?:heal|learn|eval|revert):/u.test(root.created_by)) return;
   const workspace = getWorkspace(db, root.workspace_id);
   if (workspace.status !== "active") return;
   const active = activeManifest(gov, workspace.id);

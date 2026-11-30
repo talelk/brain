@@ -49,7 +49,7 @@ const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u, "must be a date written YYY
 
 export const NATIVE_LEVELS = ["none", "read", "all"] as const;
 /** The tools the Governor runs itself (`runs = "brain"`). */
-export const BRAIN_TOOLS = ["task.create", "task.note", "task.ask", "task.wait", "memory.search", "memory.propose", "git.open-pr", "message.send", "workspace.fix", "platform.workspaces", "platform.tasks", "platform.task", "platform.file", "platform.repeats", "platform.tool-drift"] as const;
+export const BRAIN_TOOLS = ["task.create", "task.note", "task.ask", "task.wait", "memory.search", "memory.propose", "git.open-pr", "message.send", "workspace.fix", "workspace.stats", "platform.workspaces", "platform.tasks", "platform.task", "platform.file", "platform.repeats", "platform.tool-drift"] as const;
 /** The pack only the platform workspace may list, and the prefix of the Brain-run tools it holds. */
 export const PLATFORM_PACK = "platform";
 /** `admin`: the one workspace that keeps, edits and releases the packs and also reads the others. `read`: reads the others and nothing more. */

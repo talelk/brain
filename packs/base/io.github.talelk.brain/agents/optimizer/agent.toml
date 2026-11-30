@@ -1,0 +1,12 @@
+description = "Reads what the record says about how work was done and proposes the change that would make it cheaper or send it back less, for an admin to approve. Started by the Play optimize and by Brain, never given other work."
+native = "none"
+tools = ["workspace.stats", "workspace.fix"]
+
+[limits]
+spend_usd = 0.50
+
+[translations.fr]
+description = "Lit ce que l'enregistrement dit de la façon dont le travail a été fait et propose la modification qui le rendrait moins cher ou le ferait moins souvent renvoyer, à faire approuver par un admin. Lancé par le Play optimize et par Brain, jamais chargé d'autre travail."
+
+[translations.ar]
+description = "يقرأ ما يقوله السجل عن كيفية إنجاز العمل ويقترح التعديل الذي يجعله أقل كلفة أو أقل إرجاعًا، ليوافق عليه مشرف. يشغّله Play المسمّى optimize وBrain، ولا يُكلَّف بعمل آخر."

@@ -13,6 +13,7 @@ import { noteProgress, startCountAgain } from "./progress";
 import { judgeSlice, roundSpent, slicesSpent } from "./slices";
 import { closeSuperseded } from "./superseded";
 import { approvedBy, isSetUp } from "./setup";
+import { revertedBy } from "./optimize";
 import { afterCheck, missingMemory, blockedReason, claimedFiles, unkeptClaim, afterPersonCheck, afterWork, checkerOf, doers, groupOutcome, promote, readJudgement, readPlan, readVerdict, passes, renderGoal, recoveryOf, judgeGoal, readRows, repeats, unchanged, verificationFindings, ANSWER_TRIES, SKIPPED, type RecoveryHistory, type Verdict, type WorkFacts, type WorkState } from "./decide";
 import { advanceReconcile, endCalls, openCalls, resolveUnknown, settledBy } from "./reconcile";
 import {
@@ -37,6 +38,7 @@ import { replaysOf, settleReplays, verifyExpected } from "../evaluation/run";
 const REPLANS = 2;
 const PLANNER = "planner";
 const NOTHING_CHANGED = "No change of the workspace's files was made. Read the answer, then accept it or say what you want instead.";
+const NOT_REVERTED = "The change that made work worse was not taken back. Read the answer, then accept it or change the files yourself.";
 /** A goal whose work is that of its sub-tasks: what is checked as a whole. */
 const isGroupGoal = (task: TaskRow): boolean => task.parent_id === null && task.agent === null;
 
@@ -355,6 +357,8 @@ function check(gov: Gov, task: TaskRow, work: AttemptRow): void {
   }
   // One that changed nothing is read by the admin who asked: no model can say whether nothing was the right answer to their words.
   if (task.agent === SET_UP_AGENT && isSetUp(gov.db, task)) return needsPerson(gov, held, { kind: "check", cause: "unchanged", findings: NOTHING_CHANGED });
+  // A revert that was not made is a person's to look at: work got worse and nothing took it back.
+  if (revertedBy(taskOf(gov.db, task.root_id)) !== undefined) return needsPerson(gov, held, { kind: "check", cause: "unchanged", findings: NOT_REVERTED });
   const wanted = verificationOf(gov, held, work);
   const verifies = wanted.files.length + wanted.items.length > 0;
   // Of several candidates a judge already kept this one; that judgement is its check unless the step also names a reviewer or something to verify.

@@ -37,7 +37,7 @@ const same = (one: unknown, other: unknown): boolean => Buffer.compare(canonical
 const canonical = (value: unknown): string => Buffer.from(canonicalJsonBytes((value ?? null) as JsonValue)).toString();
 
 /** The agents whose word says whether work was done well: the checker, and every reviewer and judge a Play names. */
-const judgesOf = (manifest: SnapshotManifest): string[] =>
+export const judgesOf = (manifest: SnapshotManifest): string[] =>
   [...new Set(["checker", ...Object.values(manifest.plays).flatMap((play) => play.step.flatMap((step) => [step.review_by, step.judge]))])].filter((name): name is string => name !== undefined && manifest.agents[name] !== undefined);
 
 /** Whether a change rewrites an agent of `before`: its definition, or a skill it reads. */

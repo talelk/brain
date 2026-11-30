@@ -3,6 +3,7 @@ import { accessOf } from "../access";
 import { isTokenId } from "../auth/tokens";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
+import { revertedBy } from "./optimize";
 import { taskOf, type TaskRow } from "./store";
 
 /**
@@ -43,9 +44,9 @@ export function mayRevise(db: Db, taskId: string, reason: string | null): boolea
   return reason !== null && reason !== "" && said.refused === 0 && said.asked <= SET_UP_REVISIONS;
 }
 
-/** Who approved the change a set-up task made, when its approved change was applied: that approval is the check of the task. */
+/** Who approved the change a set-up task, or a revert, made, when its approved change was applied: that approval is the check of the task. */
 export function approvedBy(db: Db, task: Pick<TaskRow, "id" | "root_id">): string | undefined {
-  if (!isSetUp(db, task)) return undefined;
+  if (!isSetUp(db, task) && revertedBy(taskOf(db, task.root_id)) === undefined) return undefined;
   return (db.prepare(`SELECT p.decided_by AS user FROM approvals p INDEXED BY approvals_task JOIN tool_calls c ON c.approval_id = p.id
     WHERE p.task_id=? AND p.tool='workspace.fix' AND p.state='approved' AND c.outcome='succeeded' ORDER BY p.rowid DESC LIMIT 1`).get(task.id) as { user: string } | undefined)?.user;
 }

@@ -9,7 +9,7 @@ conventions the pack files rely on, so the code that loads and runs them matches
 
 | Pack | Requires | Agents | Tools | Plays |
 |---|---|---|---|---|
-| `base` | | planner, checker, worker, workspace-builder, workspace-healer, distiller, grill-partner, translator-fr-ar | doc.extract, doc.build, chart.make, sheet.build, task.create, task.note, task.ask, task.wait, memory.search, memory.propose, git.open-pr, message.send, workspace.fix, web.fetch, web.render | hello, set-up |
+| `base` | | planner, checker, worker, workspace-builder, workspace-healer, distiller, optimizer, grill-partner, translator-fr-ar | doc.extract, doc.build, chart.make, sheet.build, task.create, task.note, task.ask, task.wait, memory.search, memory.propose, git.open-pr, message.send, workspace.fix, workspace.stats, web.fetch, web.render | hello, set-up, optimize (weekly, shipped paused) |
 | `software-factory` | base | analyst, developer, reviewer, release-manager, triager, doc-writer, security-reviewer | github.issue-read, github.issue-comment, github.label, github.pr-status | fix-issue, build-feature, review-pull-request, dependency-check, triage-new-issues |
 | `sre` | base | sre-operator, incident-analyst, evaluator | host.status, host.logs, host.disk, host.cert-expiry, host.backup-status, http.check, host.restart, host.redeploy | keep-healthy, incident-triage, weekly-report |
 | `platform` | base | capitalizer, syncer | platform.workspaces, platform.tasks, platform.task, platform.file, platform.repeats, platform.tool-drift | capitalize, sync-tools |
@@ -193,7 +193,8 @@ fields mean; the step says their types. The `workspace-healer` and the `distille
 text. The `workspace-builder` answers in Markdown, after the `workspace.fix` call of its one step (or a question with
 `task.ask`). The healer ends with one of three: a `workspace.fix` call, a `task.ask` call, or a final text
 saying there is no configuration cause, with the evidence; the distiller with a `workspace.fix` call
-or a final text saying nothing is worth keeping. The drafting agents of
+or a final text saying nothing is worth keeping; the optimizer with a `workspace.fix` call or what it found and why it
+proposes nothing. The drafting agents of
 `customer-operations` return Markdown with two headings, `## Reply` and `## Notes for the
 team`; only the Reply section is sent.
 
@@ -215,12 +216,17 @@ Implemented by the Governor. Each declares its inputs and outputs in its `tool.t
   `trust`, and `status` and `stale` when they apply.
 - `workspace.fix` is for a heal task (`workspace-healer`), for a goal of the Play `set-up` that an admin started
   (`workspace-builder`, which may propose again when asked for changes), for a learning task (`distiller`, which writes only
-  `skills/<name>/` and the `skills` list of the agent its goal names) and for the admin workspace. `files` hold the whole new content of each file, not a patch; `message`
+  `skills/<name>/` and the `skills` list of the agent its goal names), for a goal of the Play `optimize` or one that takes a
+  change back (`optimizer`, which writes only the `routing`, `limits` and `resources` of an `agent.toml` and a step's `goal`
+  and `max_rounds`, as a fixable finding of `workspace.stats` backs them) and for the admin workspace. `files` hold the whole new content of each file, not a patch; `message`
   becomes the commit message and `why` is shown to the approver. The healer's and the distiller's goals hold the current
   text of the files involved (a file cut short is marked, and must not be rewritten). Each proposal is tried on past work
   before an admin decides (docs/model.md); the call may be told it is held while that runs.
 - In the admin workspace a task that is not a heal or learning task may also call `workspace.fix`, for files under `packs/` only,
   at most 10 times; see the `platform` pack below.
+- `workspace.stats` takes nothing and answers, of the calling task's workspace only, what its record shows could be done
+  better: `{"days", "minimum", "kinds", "findings", "routes", "files"}`, money in millionths of a dollar (docs/model.md,
+  "Improving how work is done").
 - For a `write` call that is not approved in time, the agent is told the call is held, has
   not happened and must not be repeated. Some prompts say the same of held, declined and
   refused calls.

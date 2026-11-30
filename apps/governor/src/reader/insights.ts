@@ -1,4 +1,4 @@
-import type { FailureBucket, InsightFailure, InsightPercentiles, InsightRank, InsightRoute, InsightTool, Insights } from "@brain/contracts";
+import type { ApprovalSubject, FailureBucket, Improvement, InsightFailure, InsightPercentiles, InsightRank, InsightRoute, InsightTool, Insights, StrategyMeasure } from "@brain/contracts";
 import type { Db } from "../db";
 import { COST, REAL_WORK } from "../sql";
 import { chooseModel, measuresOf, runsOf, STATS_DAYS, type Run } from "../tasks/stats";
@@ -53,6 +53,42 @@ const PERCENTILES = (inner: string): string => `WITH x AS (SELECT g, v, ROW_NUMB
 // A limit that ended a task's work is kept on its last attempt, one that ended held included.
 const BUCKET = `CASE WHEN la.id IS NULL THEN 'other' WHEN json_extract(la.failure_json, '$.reason') = 'stalled' THEN 'stalled' WHEN json_extract(la.failure_json, '$.reason') = 'limit' THEN 'limits' WHEN la.state = 'succeeded' THEN 'checks' WHEN la.state != 'failed' THEN 'other' ELSE CASE json_extract(la.failure_json, '$.reason')
   WHEN 'setup' THEN 'setup' WHEN 'engine' THEN 'engine' WHEN 'model-refused' THEN 'engine' WHEN 'timeout' THEN 'engine' WHEN 'runner' THEN 'engine' ELSE 'other' END END`;
+
+const IMPROVEMENTS_SHOWN = 20;
+
+/**
+ * The changes Brain proposed about how work is done: those that wait for an admin (along `approvals_workspace_state`), and those applied, with
+ * what came of them, from the audit log (subject `strategy:<workspace>`) and the watches still open (`instance`).
+ */
+function improvementsOf(db: Db, wanted: InsightsAsked): Improvement[] {
+  const out: Improvement[] = [];
+  for (const workspaceId of wanted.ids) {
+    const named = wanted.names.get(workspaceId);
+    if (!named) continue;
+    const of = { workspaceId, workspaceSlug: named.slug };
+    for (const row of all<{ id: string; task: string; subject: string; at: number }>(db, "SELECT id, task_id AS task, subject_json AS subject, created_at_ms AS at FROM approvals WHERE workspace_id = ? AND state = 'pending' AND tool = 'workspace.fix' AND json_type(subject_json, '$.expected') IS NOT NULL ORDER BY created_at_ms DESC LIMIT ?", workspaceId, IMPROVEMENTS_SHOWN)) {
+      const subject = JSON.parse(row.subject) as ApprovalSubject;
+      out.push({ ...of, approvalId: row.id, taskId: row.task, message: String((subject.input as { message?: unknown }).message ?? ""), state: "proposed", at: row.at, expected: subject.expected ?? [] });
+    }
+    const events = all<{ type: string; payload: string; at: number }>(db, "SELECT type, payload_json AS payload, created_at_ms AS at FROM events WHERE subject = ? AND type IN ('strategy.applied', 'strategy.watched') ORDER BY seq DESC LIMIT ?", `strategy:${workspaceId}`, IMPROVEMENTS_SHOWN * 2);
+    if (events.length === 0) continue;
+    const open = db.prepare("SELECT value FROM instance WHERE key = ?").get(`strategy:${workspaceId}`) as { value: string } | undefined;
+    const seen = new Map((open ? (JSON.parse(open.value) as Array<{ approvalId: string; seen: number }>) : []).map((watch) => [watch.approvalId, watch.seen]));
+    type Judged = { approvalId: string; verdict: "kept" | "regressed"; after: StrategyMeasure; revertTaskId?: string };
+    const judged = new Map(events.filter((event) => event.type === "strategy.watched").map((event) => { const said = JSON.parse(event.payload) as Judged; return [said.approvalId, said] as const; }));
+    for (const event of events) {
+      if (event.type !== "strategy.applied") continue;
+      const applied = JSON.parse(event.payload) as Pick<Improvement, "approvalId" | "taskId" | "message" | "expected"> & { before: StrategyMeasure };
+      const verdict = judged.get(applied.approvalId);
+      out.push({
+        ...of, approvalId: applied.approvalId, taskId: applied.taskId, message: applied.message, expected: applied.expected, before: applied.before, at: event.at,
+        state: verdict?.verdict ?? "watching", after: verdict?.after ?? { goals: seen.get(applied.approvalId) ?? 0, acceptance: null, medianMicroUsd: null },
+        ...(verdict?.revertTaskId ? { revertTaskId: verdict.revertTaskId } : {}),
+      });
+    }
+  }
+  return out.sort((a, b) => b.at - a.at).slice(0, IMPROVEMENTS_SHOWN);
+}
 
 export function computeInsights(db: Db, wanted: InsightsAsked, now: number): Insights {
   const { names, days, zone, plays } = wanted;
@@ -146,6 +182,7 @@ export function computeInsights(db: Db, wanted: InsightsAsked, now: number): Ins
     failures: [...buckets.values()],
     repeats: repeats.map((row) => ({ label: row.play === null ? row.title : playTitle(row.play), play: row.play, count: row.n, microUsd: row.micro, lastTaskId: row.id, workspaceSlug: names.get(row.workspace_id)?.slug ?? "", lastAt: row.at })),
     routes: routesOf(db, wanted, now),
+    improvements: improvementsOf(db, wanted),
   };
 }
 

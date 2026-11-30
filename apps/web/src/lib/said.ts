@@ -167,7 +167,7 @@ const EVALUATION_NAMES: readonly (readonly [string, RegExp])[] = [
   ["eval.name.pack", /^Test of the pack (?<pack>\S+)$/u], ["eval.name.proposal", /^Evaluation of a proposal: (?<title>.+)$/u], ["eval.name.cases", /^Evaluation: (?<n>\d+) cases$/u], ["eval.name.run", /^Evaluation: (?<title>.+)$/u], ["eval.name.replay", /^Replay: (?<title>.+)$/u],
 ];
 /** The names of the goals Brain starts to look into a failed task or to learn from a goal. */
-const MADE_NAMES: readonly (readonly [string, RegExp])[] = [["heal.name", /^Heal: (?<title>.+)$/u], ["learn.name", /^Learn: (?<title>.+)$/u]];
+const MADE_NAMES: readonly (readonly [string, RegExp])[] = [["heal.name", /^Heal: (?<title>.+)$/u], ["learn.name", /^Learn: (?<title>.+)$/u], ["revert.name", /^Revert: (?<title>.+)$/u]];
 type Named = { readonly title: string; readonly evaluation?: "run" | "case" | true | undefined; readonly made?: true | undefined; readonly heals?: unknown; readonly learns?: unknown };
 /** A goal's name for people: one Brain gave it is said in the page's language, any other as it was written. */
 export function goalName(task: Named): string {

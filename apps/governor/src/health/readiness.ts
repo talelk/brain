@@ -173,7 +173,8 @@ export function readiness(input: ReadinessInput): ReadinessItem[] {
   for (const [name, play] of plays) {
     if (play.trigger?.schedule === undefined) continue;
     const row = input.triggers.find((trigger) => trigger.play === name);
-    if (play.trigger.paused) add("warning", "schedule-paused", { play: name, title: play.title }, { screen: "scheduled" });
+    // A pack may ship a schedule paused, for a person to turn on (base's optimize); one of the workspace's own files that is paused is said.
+    if (play.trigger.paused) { if (play.source === "workspace") add("warning", "schedule-paused", { play: name, title: play.title }, { screen: "scheduled" }); }
     else if (!manifest.limits.paused && row?.nextRunAtMs != null && now - row.nextRunAtMs > OVERDUE_MS) add("warning", "schedule-overdue", { play: name, title: play.title }, { screen: "scheduled" });
   }
   if (input.backupAt === null || now - input.backupAt > BACKUP_MS) add("warning", "backup", input.backupAt === null ? {} : { days: Math.floor((now - input.backupAt) / DAY_MS) }, { screen: "health", anchor: "record" });

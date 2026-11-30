@@ -1,0 +1,45 @@
+description = """
+Says what this workspace's record shows about how work was done over the last 90 days, computed \
+without a model. Returns {"days", "minimum", "kinds": [{"work", "goals", "verified"}] (kinds of \
+goals with at least ten verified ones), "findings": [{"kind", "fixable", "work", "goals", "cases", \
+"agent", "play", "step", ...}], "routes": [{"agent", "model", "tasks", "samples", "accepted", \
+"acceptance", "verified", "medianMicroUsd", "medianActiveMs", "asked", "recovered", \
+"failedAgain"}], "files": [{"path", "content"}]}. A finding's kind is "model" (a cheaper model's \
+results are accepted enough: "current", "model", "beforeMicroUsd", "afterMicroUsd", "acceptance"), \
+"limits" (far above use: "limits" with "before", "used", "after"), "check" (the same finding sends \
+a step back: "text", "times"), "reviewer" (a costly reviewer on a step that always passes: \
+"reviewer", "share") or "sequence" (the same "tools" in the same order every time). Only a fixable \
+one may be answered with workspace.fix; "files" holds the current text of the files they are about. \
+Money is in millionths of a dollar. Read only, and only of this workspace."""
+runs = "brain"
+effect = "read"
+
+[outputs.findings]
+type = "array"
+description = "What was found, those that may be answered first."
+required = true
+items = { type = "object" }
+
+[outputs.kinds]
+type = "array"
+description = "The kinds of goals looked at."
+required = true
+items = { type = "object" }
+
+[outputs.routes]
+type = "array"
+description = "Each agent's results by model."
+required = true
+items = { type = "object" }
+
+[outputs.files]
+type = "array"
+description = "The current text of the files the fixable findings are about."
+required = true
+items = { type = "object" }
+
+[translations.fr]
+description = "Dit ce que montre l'enregistrement de cet espace de travail sur la façon dont le travail a été fait ces 90 derniers jours, calculé sans modèle. Renvoie {\"days\", \"minimum\", \"kinds\": [{\"work\", \"goals\", \"verified\"}] (les genres d'objectifs avec au moins dix objectifs vérifiés), \"findings\": [{\"kind\", \"fixable\", \"work\", \"goals\", \"cases\", \"agent\", \"play\", \"step\", ...}], \"routes\": [{\"agent\", \"model\", \"tasks\", \"samples\", \"accepted\", \"acceptance\", \"verified\", \"medianMicroUsd\", \"medianActiveMs\", \"asked\", \"recovered\", \"failedAgain\"}], \"files\": [{\"path\", \"content\"}]}. Le genre d'un constat est « model » (les résultats d'un modèle moins cher sont assez acceptés : « current », « model », « beforeMicroUsd », « afterMicroUsd », « acceptance »), « limits » (bien au-dessus de l'usage : « limits » avec « before », « used », « after »), « check » (le même constat renvoie une étape : « text », « times »), « reviewer » (un relecteur coûteux sur une étape qui réussit toujours : « reviewer », « share ») ou « sequence » (les mêmes « tools » dans le même ordre à chaque fois). Seul un constat « fixable » peut recevoir une réponse avec workspace.fix ; « files » contient le texte actuel des fichiers concernés. L'argent est en millionièmes de dollar. Lecture seule, et de cet espace de travail uniquement."
+
+[translations.ar]
+description = "يذكر ما يبيّنه سجل مساحة العمل هذه عن كيفية إنجاز العمل خلال آخر 90 يومًا، محسوبًا دون نموذج. يعيد {\"days\", \"minimum\", \"kinds\": [{\"work\", \"goals\", \"verified\"}] (أنواع الأهداف التي فيها عشرة أهداف مُتحقَّق منها على الأقل), \"findings\": [{\"kind\", \"fixable\", \"work\", \"goals\", \"cases\", \"agent\", \"play\", \"step\", ...}], \"routes\": [{\"agent\", \"model\", \"tasks\", \"samples\", \"accepted\", \"acceptance\", \"verified\", \"medianMicroUsd\", \"medianActiveMs\", \"asked\", \"recovered\", \"failedAgain\"}], \"files\": [{\"path\", \"content\"}]}. نوع النتيجة \"model\" (نتائج نموذج أرخص مقبولة بما يكفي: \"current\" و\"model\" و\"beforeMicroUsd\" و\"afterMicroUsd\" و\"acceptance\") أو \"limits\" (أعلى بكثير من الاستعمال: \"limits\" مع \"before\" و\"used\" و\"after\") أو \"check\" (النتيجة نفسها تُرجع خطوة: \"text\" و\"times\") أو \"reviewer\" (مُراجع مكلف لخطوة تنجح دائمًا: \"reviewer\" و\"share\") أو \"sequence\" (الأدوات \"tools\" نفسها بالترتيب نفسه كل مرة). لا تُجاب بـ workspace.fix إلا النتيجة \"fixable\"؛ وتحوي \"files\" النص الحالي للملفات المعنية. المبالغ بأجزاء من مليون من الدولار. للقراءة فقط، ولمساحة العمل هذه وحدها."

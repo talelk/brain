@@ -14,6 +14,7 @@ import { Ready, Empty } from "../components/ui/states";
 import { DayBars, Heat, RankList, Spread, type RankRow } from "../components/InsightCharts";
 import { Now } from "../components/InsightWorkspaces";
 import { Routes } from "../components/Routes";
+import { Improvements } from "../components/Improvements";
 
 /** Insights: what happened over the last 7, 30 or 90 days, for the workspaces a person sees or for one (docs/model.md, "The timeline and Insights"). */
 const UTC = { timeZone: "UTC" } as const;
@@ -260,6 +261,7 @@ export default function InsightsScreen(): JSX.Element {
               <Section title={t("insights.when")} description={t("insights.when.text")} headingLevel={2}><When data={data()} /></Section>
               <Section title={t("insights.outcomes")} description={t("insights.outcomes.text")} headingLevel={2}><Outcomes data={data()} /><PerDay data={data()} /></Section>
               <Section title={t("insights.goes")} description={t("insights.goes.text")} headingLevel={2}><Goes data={data()} shared={params.slug === undefined && data().byWorkspace.length > 1} /></Section>
+              <Section title={t("insights.improvements")} description={t("insights.improvements.text")} headingLevel={2}><Improvements data={data()} slug={params.slug} /></Section>
               <Section title={t("insights.routes")} description={t("insights.routes.text")} headingLevel={2}><Routes rows={data().routes} shared={params.slug === undefined && data().byWorkspace.length > 1} /></Section>
               <Section title={t("insights.slow")} description={t("insights.slow.text")} headingLevel={2}><Slow data={data()} /></Section>
               <Section title={t("insights.fail")} description={t("insights.fail.text")} headingLevel={2}><Failures data={data()} /></Section>

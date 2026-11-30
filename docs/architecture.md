@@ -853,9 +853,30 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   the workspace folder or the pack. `task.get` carries `heal` (the latest heal task's id and state) on the failed task, and a
   task summary carries `heals` (id, title and goal of the failed task) on a heal task, which is how the screens link the two.
   A heal task that waits for a person is stopped when the task it heals is `done` (`tasks/heal.ts`, in `settle`).
+- **Improving how work is done** (docs/model.md; constants and types in `contracts/src/strategy.ts`).
+  `findingsOf(workspace)` (`tasks/strategy.ts`) reads, with no model, the 1,000 newest ended goals of 90 days that are real
+  work (along `tasks_workspace_finished`), groups them into kinds (the Play, else `kind_key`; the 20 with the most verified
+  goals, 10 or more), and makes the findings: `model` and `limits` per agent not of `BRAINS_OWN` (results from `runsOf`,
+  rounds along `attempts_task`), `check` (findings of failed checks, figures and case taken out, secrets hidden),
+  `reviewer` and `sequence`. `workspace.stats` (Brain-run, `read`) answers them with each agent's results by model and the
+  current text of the files the fixable ones are about. `planFix` takes a call of the Play `optimize`'s `optimizer` only
+  when `backedBy` accepts every written file against the findings as they are then (only `agents/*/agent.toml` and
+  `plays/*.toml`; `routing`, `model`, `limits`, `resources`; a step's `goal` and `max_rounds`), with the judging, proof,
+  budget, case and `FIX_LOCKED` rules of a heal; the subject carries `expected` (the findings answered) and `replaces`
+  (the files before), bound by its digest, and the trial is a workspace proposal with no source. `applyFix` then
+  `startWatch`: the watch (agents, plays, what was written and replaced, the `measure` of the 50 goals before) is kept in
+  `instance` under `strategy:<workspace>`, with the audit events `strategy.applied` and `strategy.watched` on subject
+  `strategy:<workspace>`. `setState` of a goal to `done` or `failed` leaves `watchStrategy` for the end of the
+  transaction (a savepoint of its own; a failure is logged): with open watches it counts, along `usage_agent` and
+  `tasks_workspace_created`, the first 20 goals started after each, and judges `worse` (acceptance down 0.10 or median
+  cost up 5%); a regression opens a goal `created_by = revert:<approval>` for the optimizer, whose `workspace.fix` is
+  taken only for exactly `replaces` while the files are still as written (`checkRevert`), and whose approval is its check
+  (`approvedBy`); one that changes nothing becomes a `check` need with `cause: unchanged`. Reverts and optimize goals are
+  not healed, learned from, superseding or watched. `insights.improvements` reads pending approvals with `expected`, the
+  events and the open watches in the reading worker.
 - **Learning** (`tasks/learn.ts`; docs/model.md, "When a goal succeeds"). `setState` of a root to `done` leaves
   `learnFrom` for the end of the transaction (`beforeCommit`, in a savepoint of its own: a failure is logged and never
-  keeps the goal from ending). Code decides: no `heal:`, `learn:` or `eval:` origin and none of `BRAINS_OWN`
+  keeps the goal from ending). Code decides: no `heal:`, `learn:`, `eval:` or `revert:` origin and none of `BRAINS_OWN`
   (`tools/repeats.ts`) at work; the snapshot's `distiller` and `[learning] mode`; no task past round 1, failed check, own
   failure, rejected approval or `task.failed`, `task.stopped`, `task.edited`, `task.instructed`, `task.replanned`,
   `task.handed_over` or `task.waived` event in the tree, no open call with an effect (`leavesCallsOpen`, the proof's
@@ -1250,11 +1271,12 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   `read`), `memory.search`,
   `memory.propose`, `git.open-pr` (effect `write`), `message.send` (Teams; effect
   `write`), `workspace.fix` (effect `write`, for the agent of a heal task and the task it heals, of a learning task, of a
-  set-up goal, or for a task of the admin workspace, below), and the six `platform.*` tools. `task.create`, `task.ask` and `task.wait` are only for the attempt that does a
+  set-up goal, of an optimize or revert goal, or for a task of the admin workspace, below), `workspace.stats` (section 5,
+  Improving how work is done), and the six `platform.*` tools. `task.create`, `task.ask` and `task.wait` are only for the attempt that does a
   task's work, not for one of several candidates. A
   Brain-run call with an effect answers `pending` until its approval is decided;
   the runner then sends the same call again.
-- **`workspace.fix` in the platform workspace**: a task of the admin workspace that is not a heal, learning or set-up task may call it with no failed task. It
+- **`workspace.fix` in the platform workspace**: a task of the admin workspace that is not a heal, learning, set-up, optimize or revert task may call it with no failed task. It
   changes only files under `packs/` (any other path is refused), at most 10 proposals a task, each its own approval, decided by an admin of the
   platform workspace; the commit message ends with `Proposed by platform task <id>`. Nothing else differs from a heal's fix, and there is no input
   that names another workspace: no tool writes to a workspace but its own.
@@ -1832,6 +1854,7 @@ platform administrator, and Health's Add a runner takes the domains of the token
 - `tests/unit/live.test.ts`: the shaping of Live (stage counts, flow widths, the feed built from tasks and grouped so equal events become one line with a count, activity buckets, token samples, goals that just finished).
 - `tests/browser/new-workspace.test.ts`: a workspace made on one page, ending with its readiness and set-up box; with no model, its own or the admin workspace's, its Home asks for one in the goal box's place until one is connected; a set-up in plain words previews agents, tools with effects, hosts and secrets, Plays and next times, is asked for changes, rejected and approved, and is offered to no member.
 - `tests/unit/stats.test.ts` and `tests/core/routing.test.ts`: the measures, the choice (proven, unproven, exploring, escalated, priced and unpriced, similar work), the route recorded and offered, the gateway preference, a failed round back to the trusted model, replays left out, the planner's catalogue and the routes table.
+- `tests/core/strategy.test.ts`: findings only from ten verified goals of a kind, the stats tool, what the optimizer may write and the expected effect bound to the approval, the trial's verdict, the watch over 20 goals, a revert on regression and none without.
 - `tests/core/data-levels.test.ts`: routes, gateway fallback and refusal only among cleared models; unready and readiness; a tightening for queued and running work; `"*"` at `restricted`; `platform.*` reads skipped or refused, what was read raising the goal's level; inherited models.
 - `tests/core/set-up.test.ts`, `readiness.test.ts` and `suggestions.test.ts`: who may set a workspace up, the preview and its binding to the approval, the revisions and a rejection; every blocker and warning with its fix, secret names to admins only, an invalid folder after a restart; repeated goals and weekly habits, admins only, at most three.
 - `tests/browser/knowledge.test.ts`: memory, skills and Plays read as pages (names with underscores whole, no frontmatter, trust chips), the source behind Edit, a proposal accepted, nothing of an admin's offered to a viewer, a skill made, and where each pack stands in words; an ended goal kept as an evaluation case, run from Memory and read as its report and its replay, and a pack with a case released first on its required pack, tested from the release question, and released all the same with a reason.

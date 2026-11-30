@@ -10,6 +10,7 @@ import { Failure } from "./ui/states";
 import { Disclosure } from "./ui/Disclosure";
 import { Icon } from "./ui/Icon";
 import { ProposalEvidence, ProposalWord } from "./ProposalEvidence";
+import { findingWords } from "../lib/strategy";
 import { done } from "./ui/toast";
 import { ChangePreview } from "./ChangePreview";
 
@@ -97,6 +98,15 @@ export function ApprovalView(props: { approval: Approval; workspaceId: string; c
           <p class="t-head break-words text-ink" dir="auto">{said("message")}</p>
           <p class="t-text whitespace-pre-wrap break-words text-ink-2" dir="auto">{said("why")}</p>
         </div>
+        {/* What the optimizer's change is expected to do, as Brain found it in the record, never in the agent's words. */}
+        <Show when={approval().subject.expected}>
+          {(expected) => (
+            <div class="rounded-card border border-rule bg-wash px-3.5 py-3" data-testid="expected-effect">
+              <p class="mb-1 t-meta font-semibold text-ink-3">{t("improve.expected")}</p>
+              <ul class="flex flex-col gap-1"><For each={expected().flatMap(findingWords)}>{(line) => <li class="t-text text-ink">{line}</li>}</For></ul>
+            </div>
+          )}
+        </Show>
         <ChangePreview approval={approval()} />
         <Show when={approval().subject.patchDigest}>
           {(digest) => <Disclosure id="changes" summary={t("changes.exact")}><ArtifactDiff digest={digest()} /></Disclosure>}
@@ -105,7 +115,7 @@ export function ApprovalView(props: { approval: Approval; workspaceId: string; c
       <Show when={approval().evaluation}>
         {(evaluation) => (
           <Show when={approval().state === "pending"} fallback={<Disclosure id="proposal" summary={<span class="t-text font-medium">{t("proposal.was")} <ProposalWord evaluation={evaluation()} class="ms-1 t-text" /></span>}><ProposalEvidence evaluation={evaluation()} workspaceId={props.workspaceId} pending={false} titled /></Disclosure>}>
-            <ProposalEvidence evaluation={evaluation()} workspaceId={props.workspaceId} pending />
+            <ProposalEvidence evaluation={evaluation()} workspaceId={props.workspaceId} pending cases={approval().subject.expected !== undefined} />
           </Show>
         )}
       </Show>

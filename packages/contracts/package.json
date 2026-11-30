@@ -10,6 +10,7 @@
     "./limits": "./src/limits.ts",
     "./effects": "./src/effects.ts",
     "./data": "./src/data.ts",
+    "./strategy": "./src/strategy.ts",
     "./launcher": "./src/launcher.ts",
     "./packs": "./src/packs.ts",
     "./engines": "./src/engines.ts",

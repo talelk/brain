@@ -880,6 +880,14 @@
       }
     },
     "schemas": {
+      "AgentLimit": {
+        "type": "string",
+        "enum": [
+          "spend_usd",
+          "tokens",
+          "turns"
+        ]
+      },
       "Approval": {
         "type": "object",
         "properties": {
@@ -1081,6 +1089,30 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PreviewItem"
+            }
+          },
+          "expected": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StrategyFinding"
+            }
+          },
+          "replaces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "content": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "content",
+                "path"
+              ]
             }
           },
           "unexplained": {
@@ -2496,6 +2528,16 @@
           "source"
         ]
       },
+      "FindingKind": {
+        "type": "string",
+        "enum": [
+          "check",
+          "limits",
+          "model",
+          "reviewer",
+          "sequence"
+        ]
+      },
       "GoalBudget": {
         "type": "object",
         "properties": {
@@ -2607,6 +2649,63 @@
           "storage",
           "tokensSinceEvidence",
           "verifications"
+        ]
+      },
+      "Improvement": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "workspaceSlug": {
+            "type": "string"
+          },
+          "approvalId": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "kept",
+              "proposed",
+              "regressed",
+              "watching"
+            ]
+          },
+          "at": {
+            "type": "number"
+          },
+          "expected": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StrategyFinding"
+            }
+          },
+          "before": {
+            "$ref": "#/components/schemas/StrategyMeasure"
+          },
+          "after": {
+            "$ref": "#/components/schemas/StrategyMeasure"
+          },
+          "revertTaskId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "approvalId",
+          "at",
+          "expected",
+          "message",
+          "state",
+          "taskId",
+          "workspaceId",
+          "workspaceSlug"
         ]
       },
       "InsightFailure": {
@@ -3079,6 +3178,12 @@
             "items": {
               "$ref": "#/components/schemas/InsightRoute"
             }
+          },
+          "improvements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Improvement"
+            }
           }
         },
         "required": [
@@ -3090,6 +3195,7 @@
           "calendar",
           "days",
           "failures",
+          "improvements",
           "load",
           "now",
           "outcomes",
@@ -6422,6 +6528,134 @@
           "capMicroUsd",
           "todayMicroUsd",
           "unpriced"
+        ]
+      },
+      "StrategyFinding": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/FindingKind"
+          },
+          "fixable": {
+            "type": "boolean"
+          },
+          "work": {
+            "type": "string"
+          },
+          "goals": {
+            "type": "number"
+          },
+          "cases": {
+            "type": "number"
+          },
+          "agent": {
+            "type": "string"
+          },
+          "play": {
+            "type": "string"
+          },
+          "step": {
+            "type": "string"
+          },
+          "current": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "acceptance": {
+            "type": "number"
+          },
+          "beforeMicroUsd": {
+            "type": "number"
+          },
+          "afterMicroUsd": {
+            "type": "number"
+          },
+          "limits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "$ref": "#/components/schemas/AgentLimit"
+                },
+                "before": {
+                  "type": "number"
+                },
+                "used": {
+                  "type": "number"
+                },
+                "after": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "after",
+                "before",
+                "name",
+                "used"
+              ]
+            }
+          },
+          "text": {
+            "type": "string"
+          },
+          "times": {
+            "type": "number"
+          },
+          "reviewer": {
+            "type": "string"
+          },
+          "share": {
+            "type": "number"
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "cases",
+          "fixable",
+          "goals",
+          "kind",
+          "work"
+        ]
+      },
+      "StrategyMeasure": {
+        "type": "object",
+        "properties": {
+          "goals": {
+            "type": "number"
+          },
+          "acceptance": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "medianMicroUsd": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          }
+        },
+        "required": [
+          "acceptance",
+          "goals",
+          "medianMicroUsd"
         ]
       },
       "SubtaskSummary": {

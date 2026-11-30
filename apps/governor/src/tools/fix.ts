@@ -1,4 +1,4 @@
-import { packContents, canonicalJsonBytes, FIX_LOCKED, MAX_FILE_BYTES, PACK_NAMESPACE, pathProblem, SET_UP_AGENT, SET_UP_PLAY, SET_UP_REVISIONS, type Digest, type JsonSchema, type JsonValue, type SnapshotManifest } from "@brain/contracts";
+import { packContents, canonicalJsonBytes, FIX_LOCKED, MAX_FILE_BYTES, OPTIMIZE_PLAY, OPTIMIZER_AGENT, PACK_NAMESPACE, pathProblem, SET_UP_AGENT, SET_UP_PLAY, SET_UP_REVISIONS, type ApprovalSubject, type Digest, type JsonSchema, type JsonValue, type SnapshotManifest } from "@brain/contracts";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Gov } from "../dispatch";
@@ -6,6 +6,7 @@ import { reviveTask, settle } from "../tasks/orchestrator";
 import { healedBy } from "../tasks/heal";
 import { learnedBy, learnerOf } from "../tasks/learn";
 import { decidedOf, isSetUp, mayPropose } from "../tasks/setup";
+import { checkOptimization, checkRevert, optimizes, replacedBy, revertedBy, startWatch } from "../tasks/optimize";
 import { hasSecret } from "../trust/secrets";
 import { hiderOf } from "./hider";
 import { parse as parseToml } from "smol-toml";
@@ -34,6 +35,8 @@ const MAX_PROPOSALS = 10;
 const WRITABLE = /^(?:brain\.toml|(?:agents|tools|plays|memory|docs)\/.+)$/u;
 /** What a task of the platform workspace that is not a heal task may change: the pack sources it keeps. */
 const PLATFORM_WRITABLE = /^packs\/[a-z][a-z0-9-]*\/.+$/u;
+/** What a goal of the optimizer, or a revert of one, may write. */
+const TUNABLE = /^(?:agents\/[^/]+\/agent\.toml|plays\/[^/]+\.toml)$/u;
 /** The tool a path is a file of, where a workspace holds it or a pack's sources do (`packs/<pack>/<namespace>/tools/<name>/<file>`). */
 function toolFileOf(path: string): { readonly tool: string; readonly dir: string; readonly file: string } | undefined {
   const parts = path.split("/");
@@ -57,7 +60,7 @@ const bytes = (value: string): Uint8Array => new TextEncoder().encode(value);
 
 interface FixInput { readonly task?: string | undefined; readonly files: ReadonlyArray<{ readonly path: string; readonly content: string }>; readonly message: string; readonly why: string }
 /** What a proposal is bound to, the diff the approver reads and the commit it was made on, and what it is tried on before they decide. */
-export interface FixPlan extends Preview { readonly patchDigest: Digest; readonly baseCommit: string; readonly proposal: ProposalPlan }
+export interface FixPlan extends Preview, Pick<ApprovalSubject, "expected" | "replaces"> { readonly patchDigest: Digest; readonly baseCommit: string; readonly proposal: ProposalPlan }
 
 function inputOf(input: JsonValue): FixInput {
   const value = input as { readonly [name: string]: JsonValue };
@@ -152,7 +155,13 @@ export async function planFix(gov: Gov, attempt: AttemptRow, task: TaskRow, rowI
   const healed = healedBy(root);
   const learned = learnedBy(root);
   const setup = root.play === SET_UP_PLAY;
-  if (setup) {
+  const optimizing = optimizes(root, task, attempt.agent);
+  const reverting = revertedBy(root);
+  if (root.play === OPTIMIZE_PLAY || reverting !== undefined) {
+    if (!optimizing && !(reverting !== undefined && attempt.agent === OPTIMIZER_AGENT && task.id === root.id)) throw new ToolRefusal(`In this goal only the agent ${OPTIMIZER_AGENT} may call workspace.fix`);
+    if (input.task !== undefined) throw new ToolRefusal('"task" is only for the task that heals a failed task: leave it out');
+    if (earlier.n > 0) throw new ToolRefusal("One change was already proposed in this goal; make no other");
+  } else if (setup) {
     if (!mayPropose(gov, attempt.agent, task)) throw new ToolRefusal(`In a goal of the Play ${SET_UP_PLAY} only its agent ${SET_UP_AGENT} may call workspace.fix, and only when an admin of the workspace started the goal`);
     if (input.task !== undefined) throw new ToolRefusal('"task" is only for the task that heals a failed task: leave it out');
     if (earlier.n > 0) throw new ToolRefusal("A change was already proposed and not refused: propose no other");
@@ -176,8 +185,10 @@ export async function planFix(gov: Gov, attempt: AttemptRow, task: TaskRow, rowI
     if (earlier.n >= MAX_PROPOSALS) throw new ToolRefusal(`A task makes at most ${MAX_PROPOSALS} proposals`);
   }
   const own = learning && `agents/${learning.agent}/agent.toml`;
-  const mayWrite = (path: string): boolean => (failed || setup ? WRITABLE.test(path) : learning ? SKILL_FILE.test(path) || path === own : PLATFORM_WRITABLE.test(path));
-  const allowedSaid = failed || setup ? "only brain.toml and files under agents/, tools/, plays/, memory/ and docs/" : learning ? `only files under skills/<name>/, and ${own} to list the new skill` : "only the pack sources under packs/<pack>/";
+  /** The goals that change how work is done: they write agents' settings and Plays, never brain.toml. */
+  const tuning = optimizing || reverting !== undefined;
+  const mayWrite = (path: string): boolean => (tuning ? TUNABLE.test(path) : failed || setup ? WRITABLE.test(path) : learning ? SKILL_FILE.test(path) || path === own : PLATFORM_WRITABLE.test(path));
+  const allowedSaid = tuning ? "only agents/<name>/agent.toml and plays/<name>.toml" : failed || setup ? "only brain.toml and files under agents/, tools/, plays/, memory/ and docs/" : learning ? `only files under skills/<name>/, and ${own} to list the new skill` : "only the pack sources under packs/<pack>/";
   const seen = new Set<string>();
   for (const { path } of input.files) {
     if (!mayWrite(path) || !classifyPath(path) || pathProblem(path) !== undefined) throw new ToolRefusal(`${path} is not a file you may change: ${allowedSaid}`);
@@ -214,8 +225,8 @@ export async function planFix(gov: Gov, attempt: AttemptRow, task: TaskRow, rowI
   for (const name of verifying) {
     if (differs(manifest.tools[name], active.tools[name]) || [...write.keys()].some((path) => path.startsWith(`tools/${name}/`))) throw new ToolRefusal(`A fix does not change the tool ${name}: Plays ask it to verify their work, so an admin decides what it does`);
   }
-  // Nor does one that looks into a task, learns or sets the workspace up change who judges work, a trial of its own change included.
-  if (failed || learning || setup) {
+  // Nor does one that looks into a task, learns, optimizes or sets the workspace up change who judges work, a trial of its own change included.
+  if (failed || learning || setup || optimizing) {
     const [judge] = judgesChanged(active, manifest);
     if (judge !== undefined) throw new ToolRefusal(`A fix does not change the agent ${judge}, which judges work: an admin decides what it does`);
     for (const name of Object.keys(active.plays)) {
@@ -229,11 +240,15 @@ export async function planFix(gov: Gov, attempt: AttemptRow, task: TaskRow, rowI
   const lost = active.memory.find((entry) => isCase(entry) && kept.get(entry.name) !== entry.digest);
   if (lost) throw new ToolRefusal(`A fix does not change or remove the evaluation case ${lost.name}: an admin decides what a replay expects`);
   // Nor does one that looks into a task, or sets the workspace up, add a case: it would write what judges it.
-  if (failed || learning || setup) {
+  if (failed || learning || setup || tuning) {
     const held = new Set(active.memory.filter(isCase).map((entry) => entry.name));
     const added = manifest.memory.find((entry) => isCase(entry) && !held.has(entry.name))?.name;
     if (added !== undefined) throw new ToolRefusal(`A fix does not add the evaluation case ${added}: an admin decides what a replay expects`);
   }
+  // The optimizer changes only what Brain's findings back, and what it is expected to do is Brain's to say; a revert only writes back.
+  if (reverting !== undefined) checkRevert(gov, root, input.files);
+  const expected = optimizing ? checkOptimization(gov, task.workspace_id, manifest, [...write.keys()]) : undefined;
+  const replaces = optimizing ? replacedBy(gov, task.workspace_id, [...write.keys()]) : undefined;
   const parts: string[] = [];
   const altered = [...write.keys()];
   const heldNow = (path: string): string | undefined => (checked.before.has(path) ? text(checked.before.get(path) as Uint8Array) : currentText(gov, workspace.slug, active, path));
@@ -264,21 +279,21 @@ export async function planFix(gov: Gov, attempt: AttemptRow, task: TaskRow, rowI
   const tools = { mustProve: [...mustProve].sort(), retested: [...retested].sort() };
   const proposal = failed ? await workspaceProposal(gov, workspace.id, { task: failed, kind: "failed", agent: failed.agent }, write, tools)
     : learning ? await workspaceProposal(gov, workspace.id, { task: learning.source, kind: "succeeded", agent: learning.agent }, write)
-    : setup ? await workspaceProposal(gov, workspace.id, undefined, write, tools)
+    : setup || tuning ? await workspaceProposal(gov, workspace.id, undefined, write, tools)
     : await packProposal(gov, task.workspace_id, write, tools);
   const unproved = proposal.spec.invalid === undefined && proposal.spec.unreadable === undefined ? [...tools.mustProve, ...tools.retested].find((tool) => !proposal.proofs.includes(tool)) : undefined;
   if (unproved !== undefined) throw new ToolRefusal(`The test of ${unproved} cannot be run: no agent runs where the tool is. A pack with tools requires a pack with an agent, such as "base"`);
   const patchDigest = putArtifact(gov, bytes(`${parts.join("\n")}\n`));
   linkArtifact(db, { digest: patchDigest, workspaceId: task.workspace_id, taskId: task.id, attemptId: attempt.id, name: "workspace-fix.patch", kind: "patch", mediaType: "text/x-diff" }, gov.clock.nowMs());
   // What it adds, changes and removes: of the workspace's own files, or of the pack sources it touches, as they load before and after.
-  const packs = !failed && !learning && !setup;
+  const packs = !failed && !learning && !setup && !tuning;
   const broken = packs && (proposal.spec.invalid !== undefined || proposal.spec.unreadable !== undefined);
   const said = previewOf({
     before: packs ? (proposal.spec.base === undefined ? undefined : manifestOf(gov, proposal.spec.base)) : active,
     after: broken ? undefined : packs ? manifestOf(gov, proposal.snapshotDigest) : manifest,
     written: altered, nowMs: gov.clock.nowMs(), ...(packs ? {} : { secretSet: (name: string) => hasSecret(gov, workspace.id, name) }),
   });
-  return { patchDigest, baseCommit: commitOf(db, workspace.id, workspace.snapshotDigest), proposal, ...said };
+  return { patchDigest, baseCommit: commitOf(db, workspace.id, workspace.snapshotDigest), proposal, ...said, ...(expected ? { expected, replaces: replaces! } : {}) };
 }
 
 /** A learning task changes one thing of an agent: the skills it lists, adding ones it writes and dropping none. */
@@ -308,7 +323,9 @@ function changedFiles(gov: Gov, slug: string, manifest: SnapshotManifest, input:
 const messageOf = (db: Gov["db"], task: TaskRow, input: FixInput): string => {
   const healed = healedBy(task);
   const learned = learnedBy(task);
-  const why = healed !== undefined ? `Heals task ${healed}` : learned !== undefined ? `Learned from task ${learned}` : isSetUp(db, task) ? `Sets up the workspace for task ${task.root_id}` : `Proposed by platform task ${task.id}`;
+  const root = taskOf(db, task.root_id);
+  const why = healed !== undefined ? `Heals task ${healed}` : learned !== undefined ? `Learned from task ${learned}` : isSetUp(db, task) ? `Sets up the workspace for task ${task.root_id}`
+    : root.play === OPTIMIZE_PLAY ? `Optimizes how work is done, for task ${task.root_id}` : revertedBy(root) !== undefined ? `Takes back a change, for task ${task.root_id}` : `Proposed by platform task ${task.id}`;
   return `${input.message.slice(0, 160)}\n\n${why}`;
 };
 
@@ -340,6 +357,8 @@ export async function commitFix(gov: Gov, task: TaskRow, rawInput: JsonValue, ba
  */
 export function applyFix(gov: Gov, attempt: AttemptRow, task: TaskRow, committed: Committed, approvalId: string): JsonValue {
   const actor = { kind: "agent" as const, id: attempt.agent, attemptId: attempt.id };
+  // What the change is expected to do is watched from now on, against the goals before it (tasks/optimize.ts).
+  if (taskOf(gov.db, task.root_id).play === OPTIMIZE_PLAY) startWatch(gov, task, approvalId, committed.commit);
   activate(gov, gov.db, task.workspace_id, committed, actor, "workspace.changed");
   const healed = healedBy(task);
   if (healed === undefined) return { commit: committed.commit, requeued: false };

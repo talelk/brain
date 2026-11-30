@@ -9,6 +9,7 @@ import { dropLinks } from "../trust/artifacts";
 import { manifestOf } from "../workspace/store";
 import { writeProof } from "../trust/proof";
 import { learnFrom } from "./learn";
+import { watchStrategy } from "./optimize";
 import { ACTIVE_ATTEMPT } from "./states";
 import type { Allowance } from "./budget";
 import type { Progress } from "./progress";
@@ -161,7 +162,7 @@ export function replayOf(task: Pick<TaskRow, "created_by">): { readonly run: str
 export const isRunGoal = (task: Pick<TaskRow, "id" | "created_by">): boolean => task.created_by === `${EVALUATION}${task.id}`;
 /** What a list says beside the title of a goal Brain named itself: one of an evaluation, or one that looks into or learns from another. */
 export const namedByBrain = (task: Pick<TaskRow, "created_by">): { readonly evaluation?: true; readonly made?: true } =>
-  (isReplay(task) ? { evaluation: true } : /^(?:heal|learn):/u.test(task.created_by) ? { made: true } : {});
+  (isReplay(task) ? { evaluation: true } : /^(?:heal|learn|revert):/u.test(task.created_by) ? { made: true } : {});
 
 /** Brain writes on a goal's shared board under this name, in any casing; every other note with no attempt is a person's direction. */
 export const NOTE_FROM_BRAIN = "Brain";
@@ -247,7 +248,7 @@ function canonical(value: unknown): string {
  * words, as a digest on its root. A sub-task has none, and neither has a heal goal or a replay, which supersede nothing and are not superseded.
  */
 function kindKeyOf(input: NewTask): string | null {
-  if (input.parent !== null || /^(?:heal|eval):/u.test(input.createdBy)) return null;
+  if (input.parent !== null || /^(?:heal|eval|revert):/u.test(input.createdBy)) return null;
   const said = input.play === undefined ? [null, input.goal] : [input.play, input.inputs ?? {}];
   return createHash("sha256").update(canonical(said)).digest("hex");
 }
@@ -301,6 +302,8 @@ export function setState(gov: Gov, task: TaskRow, state: TaskState, change: { re
   else if (need?.kind === "check" && gov.db.prepare("SELECT 1 FROM checks WHERE task_id=? AND pass=0 AND created_at_ms >= ? LIMIT 1").get(task.id, fixesOf(gov.db, task.id).at(-1)?.at ?? Number.MAX_SAFE_INTEGER)) noteFixOutcome(gov, task, "failed", true);
   // A goal that succeeds may be worth writing down (tasks/learn.ts): looked at once the transaction that ends it has said all there is to say.
   if (state === "done" && state !== task.state && task.parent_id === null) beforeCommit(gov.db, `learn:${task.id}`, () => learnFrom(gov, task.id));
+  // A goal that ended may be the one a watched change waited for (tasks/optimize.ts), once everything of its ending is said.
+  if ((state === "done" || state === "failed") && state !== task.state && task.parent_id === null) beforeCommit(gov.db, `watch:${task.workspace_id}`, () => watchStrategy(gov, task.id));
   // A goal that ends leaves its proof, written once the transaction that ends it has said all there is to say.
   // The goal of an evaluation does no work: its report, which the audit log holds, is what it leaves.
   if (TERMINAL.includes(state) && task.parent_id === null && !isRunGoal(task)) beforeCommit(gov.db, `proof:${task.id}`, () => writeProof(gov, task.id));

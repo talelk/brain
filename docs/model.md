@@ -642,8 +642,8 @@ admin workspace made (`base@2`). A file in the workspace with the same name as a
 pack's file replaces it, as a pack's file replaces that of a pack it requires; two packs that hold
 the same file, neither requiring the other, cannot be used together. `base` holds the task,
 memory, pull request, message, fix, web and office-file tools, the agents `planner`, `checker`,
-`worker`, `workspace-builder`, `workspace-healer`, `distiller`, `grill-partner` and `translator-fr-ar`, and the
-Plays `hello` and `set-up`; the other packs build on it. The shape (four agent roles, tools named `<system>.<verb>`, three Play
+`worker`, `workspace-builder`, `workspace-healer`, `distiller`, `optimizer`, `grill-partner` and `translator-fr-ar`, and the
+Plays `hello`, `set-up` and `optimize` (weekly, shipped paused); the other packs build on it. The shape (four agent roles, tools named `<system>.<verb>`, three Play
 shapes, `template-*` memory) lets a new domain be written from the same parts.
 
 ## How work runs
@@ -1803,7 +1803,7 @@ how it was done as a skill. Code alone decides whether a goal qualifies:
   (as its proof says), and no person changed its plan or gave it a direction;
 - at least **15 calls** of its attempts went through, workspace tools and the engine's own together;
 - Brain did not start it itself (no heal, learning or evaluation), and none of the agents that look
-  after Brain (`capitalizer`, `syncer`, the healer, the distiller) worked on it;
+  after Brain (`capitalizer`, `syncer`, the healer, the distiller, the optimizer) worked on it;
 - the agent that did most of its calls can read files (`native` is `read` or `all`), since a skill
   is files it reads;
 - no learning task was started before for that agent and the same words of the goal (a Play is one
@@ -1817,6 +1817,48 @@ files under `skills/<name>/` and, so the agent is given it, the `skills` list of
 `agent.toml`, with nothing else of it changed. It may write nothing else. The proposal is tried on
 the goal replayed from its record and on the agent's saved cases, and **an admin approves it**;
 nothing activates by itself and nothing runs again. The goal's page leads to it.
+
+## Improving how work is done
+
+Brain also looks at how work went on the whole, and proposes to do it better. It never changes
+anything by itself: what it proposes, an admin approves, and what it applied it watches.
+
+The `base` pack's Play `optimize` is run by its agent `optimizer`. It ships with its weekly
+schedule **paused**; an admin turns it on under Work, Scheduled, and anyone who may start work can
+run it from Insights with **Look for improvements now**. The optimizer reads one tool,
+`workspace.stats`, which Brain computes from the record of the last 90 days with no model: the
+workspace's agents' results by model, and what could be done better on each **kind** of goal (a
+Play, whatever its inputs, else the same words) that has at least **10 verified goals**:
+
+| Finding | When | Who may change it |
+|---|---|---|
+| a cheaper model passes | another model of the same API, which the workspace's own files name and which may be sent its data, has at least 10 judged results of the agent, at least 80% of them accepted at the first check and no more than ten points less than the model in use, at a lower median cost | the optimizer: `[routing]` of the agent, the cheaper model first and the one in use trusted |
+| limits far above use | a limit of an agent's `[limits]` is at least five times what 95 in 100 of its rounds of verified goals used (10 rounds at least) | the optimizer: that limit lowered, never under what a round used, never raised or removed |
+| a finding comes back | the same finding (figures and case apart) sent back at least 3 goals of the kind, and a fifth of them | the optimizer, for a Play: what that step is told (`goal`) and its `max_rounds` |
+| a costly reviewer | a step's `review_by` passed all of 10 or more results and its checks take at least 30% of what the step costs | a person |
+| the same tools every time | every verified goal of the kind made the same two or more calls in the same order | a person (the capitalizer proposes the tool) |
+
+Who judges work is never the optimizer's to change, nor a prompt, a tool, `brain.toml`, what proves a
+Play done or an evaluation case. With `workspace.fix` it may write only `agents/<name>/agent.toml` and
+`plays/<name>.toml`, changing only `routing` (in place of `model`), `limits` and `resources` of an
+agent a fixable finding names and the `goal` and `max_rounds` of the step a finding names; anything
+else is refused, and so is a change when nothing is found. The proposal is tried like any other on the
+saved cases it reaches (see A proposal is tried before it is approved); with none it is shown as
+**not verified on cases**. The approval says what it is **expected** to do, in Brain's own figures
+("developer: median cost $0.12 → $0.04 with small instead of main, over 23 results").
+
+**Watched.** Once approved and applied, the goals worked on what it changed (the agents it changed,
+the Play whose step it changed) are counted. After 20 of them ended, Brain compares them with the 50
+before: the share done without a failed check or a waiver, and the median cost. If the share fell by
+ten points or more, or the median cost rose by more than 5%, Brain opens the goal "Revert: *the
+change*" for the optimizer, whose `workspace.fix` may write back only the files exactly as they
+were, while nobody changed them since; an admin decides. Its approval is the goal's check, and a
+revert that proposes nothing is left to a person. A revert is never watched itself.
+
+Insights lists the **improvements**: the proposals waiting for an admin, those applied with how
+many goals are counted so far, and what came of each (kept, or did worse with its revert). The
+optimizer's goals and reverts are Brain's own upkeep: they are not healed, learned from or counted
+as repeated work.
 
 ## Setting up in plain words
 
@@ -1885,7 +1927,7 @@ last backup, and each item says where it is put right:
   names and that is not set; a webhook Play without a webhook secret; a project with a setup command
   and no network; a project, or a workspace's own tool, open to any host, or, with `restricted` data,
   what names `"*"` and so reaches less than it says; commands to verify work and no sandbox to run them; a model with no price; no daily cap; a
-  standing approval that expired or ends within seven days; a paused or overdue schedule; a paused
+  standing approval that expired or ends within seven days; an overdue schedule, or one of the workspace's own files that is paused (a pack may ship one paused for a person to turn on); a paused
   queue; no backup in two days; a newer pack release; a failed folder push.
 
 Home shows the blockers above the goal box, Health leads with "Ready to work" or how many things
@@ -1949,7 +1991,7 @@ Its agents **read everything and change only their own workspace**:
   workspace takes from the admin workspace; and a search matches only what can be shown), and every answer is
   cut to a size. Nothing is shown that the caller's models may not be sent (see What a model may
   receive).
-- **Write.** A task of the admin workspace (not a heal, learning or set-up task) may call `workspace.fix`, as
+- **Write.** A task of the admin workspace (not a heal, learning, set-up, optimize or revert task) may call `workspace.fix`, as
   a heal task does, but only for files under `packs/` of its own workspace: the change is
   checked, shown as a diff with the reason, and applied only once an admin approves exactly
   it. Nothing in another workspace is ever written by a platform workspace.

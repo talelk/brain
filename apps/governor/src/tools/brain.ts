@@ -16,6 +16,7 @@ import { applyFix, commitFix, planFix, WorkspaceChanged, type FixPlan } from "./
 import { isSetUp, mayRevise } from "../tasks/setup";
 import { isTrying, startProposal } from "../evaluation/proposal";
 import { runPlatform } from "./platform";
+import { statsAnswer } from "../tasks/strategy";
 import { ToolRefusal, UnknownOutcome } from "./schema";
 import { errorFields, log } from "../log";
 import { schemaProblem } from "@brain/contracts/validate";
@@ -42,6 +43,8 @@ function runNow(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: string, inpu
     return { id: proposeMemory(gov, attempt, { name: input["name"] as string, title: input["title"] as string, ...(typeof input["type"] === "string" ? { type: input["type"] } : {}), text: input["text"] as string }), status: "proposed" };
   }
   if (tool.startsWith("platform.")) return runPlatform(gov, attempt, task, tool, input);
+  // What the workspace's own record says could be done better.
+  if (tool === "workspace.stats") return statsAnswer(gov, task.workspace_id);
   // The three below change the course of the task itself, so only its own work may use them.
   if (attempt.kind !== "work" || attempt.candidate !== null) throw new ToolRefusal(`${tool} is only for the attempt that does a task's work, and not for one of several candidates`);
   if (tool === "task.ask") return { status: "waiting" };

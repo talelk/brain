@@ -1,0 +1,22 @@
+title = "Optimize"
+description = "Looks at how work was done over the last 90 days and proposes one change that would make it cheaper or send it back less, for an admin to approve. Ships paused: turn its weekly schedule on under Work, Scheduled."
+
+[trigger]
+schedule = "0 6 * * 0"
+paused = true
+
+[[step]]
+id = "optimize"
+agent = "optimizer"
+goal = """
+Look at how this workspace's work was done with workspace.stats, and propose with one workspace.fix \
+call the change that answers its most valuable fixable findings. When nothing is fixable, say what \
+was found, or that there is nothing yet, and stop."""
+
+[translations.fr]
+title = "Optimiser"
+description = "Examine la façon dont le travail a été fait ces 90 derniers jours et propose une modification qui le rendrait moins cher ou le ferait moins souvent renvoyer, à faire approuver par un admin. Livré en pause : activez sa planification hebdomadaire dans Travail, Planifié."
+
+[translations.ar]
+title = "التحسين"
+description = "يفحص كيف أُنجز العمل خلال آخر 90 يومًا ويقترح تعديلًا واحدًا يجعله أقل كلفة أو أقل إرجاعًا، ليوافق عليه مشرف. يأتي متوقفًا: شغّل جدوله الأسبوعي من العمل، المجدول."
