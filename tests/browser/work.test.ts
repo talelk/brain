@@ -146,13 +146,15 @@ test("a person reads what done means with the plan, changes it, and sees what th
 });
 
 const slow = `title = "Investigate"\n[[step]]\nid = "baseline"\nagent = "worker"\nreview_by = "checker"\ngoal = """Measure.\nFIXTURE @work reply Measured."""\n[[step]]\nid = "database"\nagent = "worker"\nafter = ["baseline"]\ngoal = """Read the queries.\n${"FIXTURE @work sleep 500\n".repeat(90)}FIXTURE @work reply Read."""\n`;
+/** The planner's change after the direction: the database step is done again, with new words that take a while. */
+const redirected = `You are the planner.\nFIXTURE @replan json {"summary": "Look at the network instead of the queries.", "redo": [{"id": "%task:database%", "why": "The network changed, not the queries.", "goal": "Read the network logs.\\\\n${"FIXTURE @work sleep 500\\\\n".repeat(90)}FIXTURE @work reply Read."}]}\n`;
 
 test("a person steers, pauses, resumes and stops a goal that runs: verified work is kept, and the direction reaches the work @phone", async ({ page, stack }) => {
   test.setTimeout(120_000);
   const api = await stack.setUp();
   const workspace = await starter(api);
   await workspace.connectModel();
-  await workspace.write({ "plays/investigate.toml": slow });
+  await workspace.write({ "plays/investigate.toml": slow, "agents/planner/prompt.md": redirected });
   const { taskId } = await api.command("task.create", { workspaceId: workspace.id, play: "investigate", inputs: {} });
   const read = () => api.query("task.get", { workspaceId: workspace.id, taskId });
   await expect.poll(async () => { const task = await read(); const database = task.subtasks.find((sub) => sub.stepId === "database"); return task.attempts.some((attempt) => attempt.taskId === database?.id && attempt.state === "running"); }, { timeout: 45_000 }).toBe(true);
@@ -169,14 +171,24 @@ test("a person steers, pauses, resumes and stops a goal that runs: verified work
   // Steer: what is kept is said before anything is sent.
   await page.getByRole("button", { name: "Steer" }).click();
   const steer = page.getByRole("dialog", { name: "Steer this goal" });
-  await expect(steer.getByTestId("steer-preview")).toContainText("1 checked step is kept.");
-  await expect(steer.getByTestId("steer-preview")).toContainText("1 running step saves where it is");
+  await expect(steer.getByTestId("steer-preview")).toContainText("1 checked step: kept unless the direction changes it.");
+  await expect(steer.getByTestId("steer-preview")).toContainText("What was done outside Brain is never undone.");
   expect((await new AxeBuilder({ page }).analyze()).violations.map((violation) => violation.id)).toEqual([]);
   await steer.getByLabel("Your direction").fill("The network changed yesterday. Concentrate on that.");
   await steer.getByRole("button", { name: "Send the direction" }).click();
   await expect(page.getByTestId("goal-activity")).toContainText("The network changed yesterday. Concentrate on that.");
   await expect(page.getByTestId("goal-activity").getByText("Direction", { exact: true })).toBeVisible();
-  // The running work yields and goes on with it; what was verified is not done again.
+  // The planner proposes what is kept and what is done again; nothing is changed before a person confirms.
+  const change = page.getByTestId("replan");
+  await expect(change).toContainText("Look at the network instead of the queries.", { timeout: 30_000 });
+  await expect(change.getByTestId("replan-redo")).toContainText("Database");
+  await expect(change.getByTestId("replan-redo")).toContainText("The network changed, not the queries.");
+  await expect(change.getByTestId("replan-keep")).toContainText("Baseline");
+  await expect(change.getByTestId("replan-effects")).toContainText("Nothing these steps did outside their sandbox.");
+  expect((await new AxeBuilder({ page }).analyze()).violations.map((violation) => violation.id)).toEqual([]);
+  expect((await read()).attempts.filter((attempt) => attempt.yield === "steer")).toHaveLength(0);
+  await change.getByRole("button", { name: "Make this change" }).click();
+  // The running work saves and ends, then is done again with the new words; what was verified is not done again.
   await expect.poll(async () => (await read()).attempts.filter((attempt) => attempt.yield === "steer").length, { timeout: 30_000 }).toBe(1);
   await expect.poll(async () => (await read()).attempts.some((attempt) => attempt.state === "running"), { timeout: 30_000 }).toBe(true);
   expect((await read()).attempts.filter((attempt) => attempt.kind === "work")).toHaveLength(3);

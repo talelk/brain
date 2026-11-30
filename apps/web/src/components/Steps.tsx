@@ -8,7 +8,7 @@ import { offline } from "../data/live";
 import { usePlace } from "../data/session";
 import { t } from "../i18n";
 import { money, titleOf } from "../lib/format";
-import { hasEnded, judgesResult, partOf, stepsOf, type Step } from "../lib/progress";
+import { hasEnded, judgesResult, partOf, stateShown, stepsOf, type Step } from "../lib/progress";
 import { isVerified, recordVerified } from "../lib/verified";
 import { ApprovalView } from "./ApprovalView";
 import { TaskDecision } from "./Decision";
@@ -52,7 +52,7 @@ function StepRecord(props: { task: Task; onSelect: (id: string) => void }): JSX.
   return (
     <div class="flex flex-col gap-4" data-testid="step-record">
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <StateWord state={task().state} paused={task().paused} verified={recordVerified(task())} others={!place.can("member")} />
+        <StateWord state={stateShown(task(), task())} paused={task().paused} verified={recordVerified(task())} others={!place.can("member")} />
         <Show when={task().agent}><span class="t-text text-ink-2">{t("task.agent", { agent: task().agent ?? "" })}</span></Show>
         <Show when={task().microUsd > 0}><span class="t-text tabular-nums text-ink-3">{money(task().microUsd)}</span></Show>
         <Show when={place.can("member")}>
@@ -78,7 +78,7 @@ function StepRecord(props: { task: Task; onSelect: (id: string) => void }): JSX.
       </Part>
       <Show when={children().length > 0}>
         <Part title={t("task.subtasks")}>
-          <ul><For each={children()}>{(sub) => <li><button type="button" class="flex min-h-11 w-full items-center gap-3 rounded-control px-2 py-2 text-start hover:bg-wash" onClick={() => props.onSelect(sub.id)}><StateWord state={sub.state} paused={sub.paused} verified={isVerified(task().checks, sub)} /><span class="min-w-0 truncate t-text text-ink" dir="auto">{titleOf(sub)}</span></button></li>}</For></ul>
+          <ul><For each={children()}>{(sub) => <li><button type="button" class="flex min-h-11 w-full items-center gap-3 rounded-control px-2 py-2 text-start hover:bg-wash" onClick={() => props.onSelect(sub.id)}><StateWord state={stateShown(task(), sub)} paused={sub.paused} verified={isVerified(task().checks, sub)} /><span class="min-w-0 truncate t-text text-ink" dir="auto">{titleOf(sub)}</span></button></li>}</For></ul>
         </Part>
       </Show>
       <Show when={task().checks.length > 0}>
@@ -135,7 +135,7 @@ function StepEvidence(props: { record: Task; step: Step; onSelect: (id: string) 
   const name = (): string => (props.step.task.id === props.record.id ? t("graph.goal") : titleOf(props.step.task));
   return (
     <section class="rounded-card border border-rule bg-sheet px-4 py-2" aria-label={name()}>
-      <Disclosure open={props.open} summary={<span class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5"><StateWord state={props.step.task.state} paused={props.step.task.paused} verified={props.step.state === "verified"} others={!place.can("member")} /><span class="min-w-0 truncate font-semibold text-ink" dir="auto">{name()}</span></span>}>
+      <Disclosure open={props.open} summary={<span class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5"><StateWord state={stateShown(props.record, props.step.task)} paused={props.step.task.paused} verified={props.step.state === "verified"} others={!place.can("member")} /><span class="min-w-0 truncate font-semibold text-ink" dir="auto">{name()}</span></span>}>
         <div class="flex flex-col gap-4 pb-3">
           <Show when={!nothing()} fallback={<p class="t-meta text-ink-3">{t("evidence.none")}</p>}>
             <Show when={part().checks.length > 0}><Part title={t("evidence.verdicts")}><CheckList checks={part().checks} record={props.record} /></Part></Show>

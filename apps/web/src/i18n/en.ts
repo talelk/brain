@@ -2355,4 +2355,6 @@ export const en = {
   "said.change.added": "Added: {what}.",
   "said.change.effects": "Done outside and not undone: {what}.",
 
+  "said.planUnusable": "The planner’s change could not be used: {why}",
+  "said.planSilent": "The planner did not answer: {why}",
 } as const;

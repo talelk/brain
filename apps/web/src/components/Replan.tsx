@@ -5,6 +5,7 @@ import { command, useAction } from "../data/api";
 import { offline } from "../data/live";
 import { t, tn } from "../i18n";
 import { titleOf } from "../lib/format";
+import { said } from "../lib/said";
 import { GoalText } from "./GoalText";
 import { Disclosure } from "./ui/Disclosure";
 import { Failure } from "./ui/states";
@@ -39,7 +40,7 @@ function Changed(props: { step: ReplanStep; again: boolean }): JSX.Element {
   return (
     <li class="rounded-card bg-paper px-3 py-2">
       <p class="page-start t-text font-semibold text-ink [overflow-wrap:anywhere]" dir="auto">{name(props.step)}</p>
-      <Show when={why()}><p class="t-text text-ink-2" dir="auto">{why()}</p></Show>
+      <Show when={why()}><p class="page-start t-text text-ink-2" dir="auto">{why()}</p></Show>
       <Show when={props.again && !props.step.started}><p class="t-meta text-ink-3">{t("replan.notStarted")}</p></Show>
       <Show when={props.step.to}><p class="t-meta text-ink-3">{t("replan.to", { from: props.step.agent ?? "", to: props.step.to ?? "" })}</p></Show>
       <Show when={props.step.goal}>{(goal) => <Disclosure class="mt-1" summary={t("replan.newWords")}><GoalText text={goal()} /></Disclosure>}</Show>
@@ -75,7 +76,7 @@ export function ReplanDecision(props: { workspaceId: string; record: Task; repla
         </ul>
       </Show>
       <Show when={replan().byToken}><p class="flex gap-2 t-text text-ink-2" data-testid="replan-token"><Icon name="lucide-key-round" class="mt-0.5 size-4 shrink-0 text-ink-3" />{t("replan.token")}</p></Show>
-      <Show when={replan().summary}><p class="t-text text-ink" dir="auto">{replan().summary}</p></Show>
+      <Show when={replan().summary}><p class="page-start t-text text-ink" dir="auto">{said(replan().summary)}</p></Show>
       <Show when={!alone()}>
         <Show when={!changesNothing(replan())} fallback={<p class="t-text text-ink-2">{t("replan.none")}</p>}>
           <Group title={t("replan.redo")} icon="lucide-rotate-ccw" count={replan().redo.length} testid="replan-redo"><ul class="flex flex-col gap-2"><For each={replan().redo}>{(step) => <Changed step={step} again />}</For></ul></Group>
@@ -84,10 +85,10 @@ export function ReplanDecision(props: { workspaceId: string; record: Task; repla
             <ul class="flex flex-col gap-2">
               <For each={replan().add}>
                 {(task) => (
-                  <li class="rounded-card bg-paper px-3 py-2">
+                  <li class="rounded-card border border-rule-2 px-3 py-2">
                     <p class="page-start t-text font-semibold text-ink [overflow-wrap:anywhere]" dir="auto">{task.title}</p>
                     <p class="t-meta text-ink-3"><bdi>{task.agent}</bdi><Show when={task.after.length > 0}> · {t("plan.after", { names: task.after.join(", ") })}</Show></p>
-                    <GoalText text={task.goal} />
+                    <div class="mt-2"><GoalText text={task.goal} /></div>
                   </li>
                 )}
               </For>

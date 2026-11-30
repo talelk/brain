@@ -68,6 +68,10 @@ export function inOrder<T extends { readonly id: string; readonly waitsFor: read
   return order;
 }
 
+/** The state a task of a record is shown in: one whose queued run waits for something outside Brain is waiting, as its row says, not ready. */
+export const stateShown = (record: Task, task: Pick<Task, "id" | "state">): Task["state"] =>
+  task.state === "ready" && record.attempts.some((attempt) => attempt.taskId === task.id && attempt.wait) ? "waiting" : task.state;
+
 function stepOf(record: Task, task: SubtaskSummary | Task, depth: number): Step {
   const mine = record.attempts.filter((attempt) => attempt.taskId === task.id);
   const running = mine.filter((attempt) => attempt.state === "running").at(-1);

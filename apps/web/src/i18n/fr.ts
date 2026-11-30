@@ -2357,4 +2357,6 @@ export const fr: Catalog = {
   "said.change.added": "Ajoutées : {what}.",
   "said.change.effects": "Fait hors de Brain et non annulé : {what}.",
 
+  "said.planUnusable": "Le changement du planificateur est inutilisable : {why}",
+  "said.planSilent": "Le planificateur n’a pas répondu : {why}",
 };

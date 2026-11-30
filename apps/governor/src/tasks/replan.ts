@@ -104,7 +104,10 @@ export function effectsOf(db: Db, taskId: string): string[] {
   const calls = (db.prepare("SELECT tool, input_json AS input, outcome FROM tool_calls WHERE task_id=? AND effect != 'read' AND (outcome='succeeded' OR (outcome='failed' AND json_extract(output_json, '$.unknown')=1)) ORDER BY rowid LIMIT ?")
     .all(taskId, EFFECTS_SHOWN) as Array<{ tool: string; input: string; outcome: string }>).map((call) => `${call.tool} ${madeOn(call.input)}${call.outcome === "succeeded" ? "" : " (it may have happened)"}`);
   const pulls = (db.prepare("SELECT url FROM pull_requests WHERE task_id=? ORDER BY id").all(taskId) as Array<{ url: string }>).map((pull) => pull.url);
-  return [...calls, ...pulls];
+  // The same call made more than once is said once, with how often.
+  const times = new Map<string, number>();
+  for (const call of calls) times.set(call, (times.get(call) ?? 0) + 1);
+  return [...[...times].map(([call, n]) => (n > 1 ? `${call} ×${n}` : call)), ...pulls];
 }
 
 const tasksUnder = (db: Db, rootId: string): TaskRow[] => db.prepare(`${TREE} SELECT t.* FROM tasks t JOIN tree ON tree.id = t.id WHERE t.id != ? ORDER BY t.rowid`).all(rootId, rootId) as TaskRow[];

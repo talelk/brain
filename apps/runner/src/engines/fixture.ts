@@ -14,7 +14,8 @@ import { answerFor, engineToolName, ToolRequests } from "./tool-calls";
  *
  *   FIXTURE [@<kind>] [#<round>] <command> <arguments>
  *
- * `@<kind>` keeps the line for attempts of that kind only (`@work`, `@plan`, `@check`, `@judge`). A goal is shown to the agent that
+ * `@<kind>` keeps the line for attempts of that kind only (`@work`, `@plan`, `@check`, `@judge`, and `@replan` for a plan that changes a
+ * goal's plan, where `@plan` lines do not apply). A goal is shown to the agent that
  * checks the result as well, so a line in a goal that is meant for the worker is written `FIXTURE @work ...`.
  * `@correction` keeps the line for the corrective session: a plan, check or judge answer that is not the required JSON gets one more
  * session that must return it. That session sees the agent's prompt but not the goal, so a `@correction` line goes in the prompt; no
@@ -33,8 +34,8 @@ import { answerFor, engineToolName, ToolRequests } from "./tool-calls";
  *   sleep <ms>              Waits (a long attempt, a stop, a lease renewal, the end of a slice).
  *   fail <reason>           Ends the session as an engine failure with that reason.
  *
- * In `<text>`, `\n` is a line break and `\\` a backslash; `%last%` is the text the last `tool` or `read` returned and `%round%`
- * the round (written with `%` because `{{ }}` in a Play's goal belongs to the Play). `write`, `delete`, `read` and `tool` each count as
+ * In `<text>`, `\n` is a line break and `\\` a backslash; `%last%` is the text the last `tool` or `read` returned, `%round%`
+ * the round and, in a change of a plan, `%task:<title>%` the id of the goal's task of that title (written with `%` because `{{ }}` in a Play's goal belongs to the Play). `write`, `delete`, `read` and `tool` each count as
  * one turn.
  *
  * It yields as a real engine does: asked to, it ends before its next command, and the session that goes on runs the rest. Words given while
@@ -61,13 +62,14 @@ import { answerFor, engineToolName, ToolRequests } from "./tool-calls";
 interface Command { readonly name: string; readonly args: string }
 
 const LINE = /^[ \t>*-]*FIXTURE[ \t]+(.*)$/gmu;
-const KINDS = new Set(["work", "plan", "check", "judge", "correction"]);
+const KINDS = new Set(["work", "plan", "replan", "check", "judge", "correction"]);
 
 /** The attempt's kind and round, as the first line of the composed task text states them. */
 function attemptHeader(task: string): { kind: string; round: number } {
   if (task.startsWith(CORRECTION_HEADER)) return { kind: "correction", round: 1 };
   const header = /^\[(work|plan|check|judge) attempt, round (\d+)\]/mu.exec(task);
-  return { kind: header?.[1] ?? "work", round: header ? Number(header[2]) : 1 };
+  const kind = header?.[1] === "plan" && task.includes("\n# Change the plan\n") ? "replan" : (header?.[1] ?? "work");
+  return { kind, round: header ? Number(header[2]) : 1 };
 }
 
 /** The commands of a text that apply to an attempt of this kind and round, in order. */
@@ -104,7 +106,7 @@ function defaultAnswer(kind: string, task: string): string {
     return JSON.stringify({ pass: true, score: 1, findings: "fixture check", ...(criteria.length > 0 ? { criteria, uncertainty: [] } : {}) });
   }
   if (kind === "judge") return JSON.stringify({ keep: /^## Candidate (\S+)/mu.exec(task)?.[1] ?? "", findings: "fixture judge" });
-  if (kind === "plan" && task.includes("\n# Change the plan\n")) return JSON.stringify({ summary: "fixture: nothing changes", keep: [], redo: [], drop: [], add: [] });
+  if (kind === "replan") return JSON.stringify({ summary: "fixture: nothing changes", keep: [], redo: [], drop: [], add: [] });
   if (kind === "plan") {
     const lines = task.split("\n");
     const agents: string[] = [];
@@ -180,7 +182,9 @@ export class FixtureEngine implements EngineAdapter {
     // A command a cancelled session cut off is not done.
     const finished = (): void => { if (!signal.aborted) keep({ type: "done", index, last, usage }); };
     const report = (): void => push({ kind: "usage", ...usage } satisfies EngineEvent & EngineUsage);
-    const text = (raw: string): string => unescaped(raw).replaceAll("%last%", last).replaceAll("%round%", String(round));
+    /** The id of a task listed in a change of a plan, by its title: its heading is `## <id>: <title>`. */
+    const idOf = (title: string): string | undefined => spec.task.split("\n").find((line) => line.startsWith("## t_") && line.endsWith(`: ${title}`))?.slice(3).split(":")[0];
+    const text = (raw: string): string => unescaped(raw).replaceAll("%last%", last).replaceAll("%round%", String(round)).replace(/%task:([^%\n]+)%/gu, (whole, title: string) => idOf(title) ?? whole);
     /** A path of the script, kept inside the directory it is relative to. */
     const inside = (root: string | undefined, path: string, what: string): string => {
       if (!root) throw new Error(`the script uses ${what} but this attempt has no working copy`);

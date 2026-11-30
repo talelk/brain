@@ -1,4 +1,5 @@
 import { tKey, tn } from "../i18n";
+import { isolate } from "./format";
 
 /**
  * Sentences the Governor sends as fixed strings, in the interface's language. An answer that matches one is shown through `said.<id>`;
@@ -131,8 +132,14 @@ const SAID: readonly (readonly [string, RegExp])[] = [
   ["planStays", /^The plan stays as it is: (?<why>.+)\.$/su],
   ["planNoChange", /^The plan stays as it is\. (?<why>.+)\.$/su],
   ["dropped", /^Dropped "(?<title>.+)": (?<why>.+)\.$/su],
+  ["planUnusable", /^The planner's change could not be used: (?<why>.+)$/su],
+  ["planSilent", /^The planner did not answer: (?<why>.+)$/su],
   ["closed", /^Closed for good after it was archived$/u],
 ];
+
+/** The sentences of a change of a plan, whose parts are another sentence of the Governor or words that keep their own direction. */
+const OF_CHANGE = new Set(["planStays", "planNoChange", "planUnusable", "planSilent", "dropped", "handed"]);
+const part = (value: string): string => isolate(said(value));
 
 /** A state word inside a sentence, translated: a task state, or an approval or proposal state. */
 const word = (value: string): string => tKey(`state.${value}`, tKey(`said.word.${value}`, value));
@@ -146,7 +153,7 @@ function changeNote(message: string): string | undefined {
   if (!message.startsWith("The plan was changed.")) return undefined;
   return message.split("\n").map((line) => {
     const found = CHANGE.map(([id, pattern]) => [id, pattern.exec(line)] as const).find(([, match]) => match);
-    return found ? tKey(`said.${found[0]}`, line, { what: (found[1]?.groups?.["what"] ?? "").trim() }).trim() : line;
+    return found ? tKey(`said.${found[0]}`, line, { what: isolate((found[1]?.groups?.["what"] ?? "").trim()) }).trim() : line;
   }).join("\n");
 }
 
@@ -159,7 +166,7 @@ export function knownSentence(message: string): string | undefined {
     if (!found) continue;
     if (id === "idle") return tn("said.idle", Number(found.groups?.["days"]));
     if (id === "problemToml") return tKey("said.problemToml", message, { at: /\d+/u.exec(found.groups?.["at"] ?? "")?.[0] ? tKey("said.problemToml.at", found.groups?.["at"] ?? "", { line: /\d+/u.exec(found.groups?.["at"] ?? "")?.[0] ?? "" }) : "", why: found.groups?.["why"] ?? "" });
-    const params = Object.fromEntries(Object.entries(found.groups ?? {}).map(([name, value]) => [name, name === "state" ? word(value) : value]));
+    const params = Object.fromEntries(Object.entries(found.groups ?? {}).map(([name, value]) => [name, name === "state" ? word(value) : OF_CHANGE.has(id) ? part(value) : value]));
     return tKey(`said.${id}`, message, params);
   }
   return undefined;

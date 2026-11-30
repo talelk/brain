@@ -196,8 +196,8 @@ function Result(props: { record: Task }): JSX.Element {
 function Understood(props: { record: Task }): JSX.Element {
   const place = usePlace();
   const record = (): Task => props.record;
-  /** A plan that waits to be confirmed is read, with what done means, where it is confirmed: by those who can confirm it. */
-  const waiting = (): boolean => record().needs?.kind === "confirm-plan" && place.can("member");
+  /** A plan that waits to be confirmed is read, with what done means, where it is confirmed: by those who can confirm it. A change of a plan shows only what changes, so these stay here. */
+  const waiting = (): boolean => { const need = record().needs; return need?.kind === "confirm-plan" && !need.replan && place.can("member"); };
   /** What done means is said of a goal whose work is that of its sub-tasks. */
   const editable = (): boolean => !hasEnded(record()) && record().agent === null && place.can("member");
   const outcomeShown = (): boolean => !waiting() && (record().outcome !== null || (editable() && record().heals === undefined));
@@ -293,10 +293,6 @@ function Progress(props: { record: Task; onSelect: (id: string) => void; onEvide
   return (
     <Part title={t("goal.progress")} testid="goal-progress">
       <div class="flex flex-col gap-3">
-        <Show when={!hasEnded(props.record) && !saidAbove()}><ProgressNote task={props.record} /></Show>
-        <QueuedNotice task={props.record} />
-        <LimitNotice task={props.record} />
-        <UnknownCalls task={props.record} />
         <Show when={replanning(props.record)}>
           {(plan) => (
             <p class="flex items-start gap-2 rounded-card border border-accent bg-accent-soft px-4 py-3 t-text text-ink" data-testid="replanning">
@@ -305,6 +301,10 @@ function Progress(props: { record: Task; onSelect: (id: string) => void; onEvide
             </p>
           )}
         </Show>
+        <Show when={!hasEnded(props.record) && !saidAbove()}><ProgressNote task={props.record} /></Show>
+        <QueuedNotice task={props.record} />
+        <LimitNotice task={props.record} />
+        <UnknownCalls task={props.record} />
         <Switch>
           <Match when={planning()}>
             {(plan) => (

@@ -2573,7 +2573,7 @@ export const ar: Catalog = {
   "queue.wake.help": "يُستأنف العمل فورًا ويُبلَّغ بأنك أيقظته.",
   "toast.woken": "أُوقظ: يُستأنف العمل",
   "goal.status.outside": "في انتظار أمر خارج Brain.",
-  "step.outside.for": "{why}، حتى {until}",
+  "step.outside.for": "\u200F{why}، حتى {until}",
   "timeline.wait.outside": "في انتظار {tool}",
   "timeline.legend.outside": "انتظار خارج Brain",
   "need.replan": "تغيير في الخطة",
@@ -2649,4 +2649,6 @@ export const ar: Catalog = {
   "steer.kept.planned_two": "خطوتان تم التحقق منهما: تبقيان ما لم يغيّرهما التوجيه.",
   "steer.kept.planned_few": "{n} خطوات تم التحقق منها: تبقى ما لم يغيّرها التوجيه.",
   "steer.kept.planned_many": "{n} خطوة تم التحقق منها: تبقى ما لم يغيّرها التوجيه.",
+  "said.planUnusable": "تعذّر استخدام تغيير المخطِّط: {why}",
+  "said.planSilent": "لم يردّ المخطِّط: {why}",
 };
