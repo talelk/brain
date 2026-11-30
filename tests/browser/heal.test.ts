@@ -32,6 +32,8 @@ test("a failed goal gets an analysis and a proposed fix, tried on past work; the
   await why.getByRole("link", { name: "Open the analysis" }).click();
   await page.getByTestId("step").getByRole("button").first().click();
   await expect(page).toHaveURL(/view=evidence/u);
+  // The proposed change is read with its decision, and is not listed as a change of a project.
+  await expect(page.getByText("Changes to the projects")).toHaveCount(0);
 
   // The Inbox lists it as a fix to decide, not as a bare approval.
   await goTo(page, "Inbox");

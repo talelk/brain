@@ -128,7 +128,8 @@ export function Evidence(props: { task: Task; /** The files are shown elsewhere 
   const [activity, setActivity] = createSignal(ACTIVITY_SHOWN);
   const runs = (): Attempt[] => props.task.attempts.filter((attempt) => attempt.kind === "work" || attempt.kind === "plan");
   const files = () => resultFiles(props.task);
-  const patch = () => props.task.artifacts.filter((artifact) => artifact.kind === "patch").at(-1);
+  // A proposed change of the workspace's own files is no change of a project: it is read with the approval that decides it.
+  const patch = () => props.task.artifacts.filter((artifact) => artifact.kind === "patch" && artifact.name !== "workspace-fix.patch").at(-1);
   const empty = (): boolean => props.task.toolCalls.length === 0 && runs().length === 0 && files().length === 0 && !patch();
   return (
     <Show when={!empty()} fallback={<p class="t-meta text-ink-3">{t("evidence.none")}</p>}>

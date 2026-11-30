@@ -51,7 +51,8 @@ test("the queue shows the runner's slots, the waiting tasks in order with the re
 
   // The task's own page says the same, with the way to the queue.
   await rows.nth(0).getByRole("link", { name: "Third job" }).click();
-  await expect(page.getByTestId("queued-notice")).toContainText("No runner has the capability docker.");
+  // The link names the step, whose sheet is open over the goal's page: each says why it waits.
+  await expect(page.getByTestId("step-record").getByTestId("queued-notice")).toContainText("No runner has the capability docker.");
 
   // A task a limit stopped says which, and its button opens the form that holds the limit with the editor open.
   const failing = (await api.query("task.get", { workspaceId: workspace.id, taskId: (await api.query("tasks.list", { workspaceId: workspace.id, rootsOnly: true })).tasks.find((task) => task.title === "Second job")?.id ?? "" }));
