@@ -265,3 +265,38 @@ describe("a change that does no worse", () => {
     expect(goal.goal).toContain("These were the files before it.");
   });
 });
+
+describe("the other findings", () => {
+  const read = 'description = "Reads."\neffect = "read"\n';
+  const tidy = 'title = "Tidy"\n[[step]]\nid = "sweep"\nagent = "dev"\nreview_by = "checker"\ngoal = "Tidy up."\n';
+
+  it("a finding that comes back is the optimizer's to put in the step's words; a costly reviewer and an unchanging sequence are a person's", async () => {
+    const { workspaceId } = await makeWorkspace(harness, "Findings", {
+      packs: ["base"], agents: { dev: { tools: ["lint.run", "count.run"] } }, tools: { "lint.run": read, "count.run": read }, plays: { report: play, tidy }, brain: model("main", 2),
+    });
+    await reports(workspaceId, 12, 1000, 4);
+    driver.script({
+      dev: async ({ tool }) => { await tool("lint.run", {}, { ok: true }); await tool("count.run", {}, { n: 1 }); return { result: "Tidy.", usage: { microUsd: 1000 } }; },
+      checker: () => ({ ...pass(), usage: { microUsd: 900 } }),
+    });
+    for (let at = 0; at < 10; at += 1) { await harness.admin.command("task.create", { workspaceId, play: "tidy" }); await driver.drain(); clock.advance(1000); }
+    driver.script({ checker: () => verdicts.shift() ?? pass() });
+    clock.advance(11 * 60_000);
+    const answers: BrainToolResponse[] = [];
+    let found: Stats | undefined;
+    await optimize(workspaceId, async ({ brain }, stats) => {
+      found = stats;
+      const was = stats.files.find((file) => file.path === "plays/report.toml")!.content;
+      answers.push(await brain("workspace.fix", change([{ path: "plays/report.toml", content: was.replace('review_by = "checker"\n', "") }], "Ask for the figures")));
+      answers.push(await brain("workspace.fix", change([{ path: "plays/tidy.toml", content: tidy.replace("Tidy up.", "Tidy up well.") }], "Ask for the figures")));
+      answers.push(await brain("workspace.fix", change([{ path: "plays/report.toml", content: was.replace("Write the report.", "Write the report, with every figure in its table.") }], "Ask for the figures")));
+    });
+    expect(found?.findings.find((one) => one.kind === "check")).toMatchObject({ fixable: true, play: "report", step: "write", times: 4, cases: 12, text: "Figure 0 is missing from the table." });
+    expect(found?.findings.find((one) => one.kind === "reviewer")).toMatchObject({ fixable: false, play: "tidy", step: "sweep", reviewer: "checker", cases: 10 });
+    expect(found?.findings.find((one) => one.kind === "reviewer")?.share).toBeCloseTo(900 / 1900);
+    expect(found?.findings.find((one) => one.kind === "sequence")).toMatchObject({ fixable: false, play: "tidy", tools: ["lint.run", "count.run"], cases: 10 });
+    expect(answers.map((answer) => answer.state)).toEqual(["failed", "failed", "pending"]);
+    expect(refusal(answers[1]!)).toContain("No finding comes back at the step sweep");
+    expect((await pending(workspaceId))[0]!.subject.expected).toMatchObject([{ kind: "check", play: "report", step: "write" }]);
+  });
+});
