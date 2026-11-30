@@ -183,8 +183,8 @@ export function linkArtifact(tx: Db, link: ArtifactLinkInput, atMs: number): voi
 
 /** The link under which this person may read the bytes: one in a workspace they can see. */
 export function readableLink(gov: Gov, digest: Digest, userId: string): { name: string; mediaType: string } | undefined {
-  // A save point's session is never served to a person, whoever they are.
-  const links = gov.db.prepare("SELECT l.workspace_id AS workspaceId, l.name, l.media_type AS mediaType FROM artifact_links l WHERE l.digest=? AND l.kind != 'session' ORDER BY l.id").all(digest) as Array<{ workspaceId: string; name: string; mediaType: string }>;
+  // A save point's session is never served to a person, whoever they are; what an offer cut is a copy of what the record shows whole.
+  const links = gov.db.prepare("SELECT l.workspace_id AS workspaceId, l.name, l.media_type AS mediaType FROM artifact_links l WHERE l.digest=? AND l.kind NOT IN ('session','context') ORDER BY l.id").all(digest) as Array<{ workspaceId: string; name: string; mediaType: string }>;
   return links.find((link) => accessOf(gov, userId, link.workspaceId));
 }
 

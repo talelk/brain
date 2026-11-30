@@ -676,6 +676,25 @@ half an hour, so a Brain that was away longer still takes it, unless it has give
 another run. Stored files are checked each time they are read: content
 that no longer matches its fingerprint is refused.
 
+## What an agent is given
+
+An attempt is given what its work needs, not everything the record holds: every part is sent to the
+model again with each of its turns. Brain chooses it with plain rules, no model and no search
+beyond words, so the same record gives the same text.
+
+| Part | What it holds |
+|---|---|
+| Required | The goal, what done means, the findings of earlier checks and of earlier calls, the answers to its questions, what people said to the goal, and the form of the final answer. None of it is ever cut |
+| Earlier work | The results of the tasks it waits for share 48,000 characters, each at least 4,000: short ones are whole, longer ones are cut. Every note of Brain's and the newest 20 notes of agents. For a check, the result under it (12,000 characters; a goal's check shares 60,000 among its tasks) and its first 60 calls |
+| Knowledge | The three entries of memory and documents whose words best match the task's title and goal, a part of each; `memory.search` finds more |
+| The workspace | A plan and a set-up are given its agents, tools and Plays; work whose agent adds sub-tasks (`task.create`), its agents; any other attempt none of them (its own tools come with their forms) |
+
+**Nothing is lost by being left out.** An agent that reads files finds what was cut, whole, under
+`/work/.workspace/context/`, and its task says where beside the cut; one that reads none is told how
+long the whole was. The goal's page shows, for each attempt, **what the agent was given**: the size
+of each part, what was left out and why. The cut copies are dropped when the task ends; the record
+keeps everything.
+
 ## What done means
 
 A goal may have an **outcome**: what must be true when it is done. It is part of the goal, not a
@@ -1157,8 +1176,9 @@ to start is not started: it is `needs you` with the need `checkpoint`, carrying 
 person chooses **Continue** (the clock restarts), **Change the goal** (the new text is written as a
 direction of the goal, and it continues) or **Stop** (the goal is stopped). A checkpoint nobody answers in
 `checkpoint_timeout` stops the goal, with the reason recorded as a note and on the goal's result.
-The notes of a goal (`task.note`, and Brain's own) and the directions people gave it are given to every
-attempt when it starts, so they are the progress the agent re-reads after a pause. Every task that comes to need a person, a
+The directions people gave a goal, Brain's notes and the newest notes of its agents (`task.note`) are
+given to every attempt when it starts (see What an agent is given), so they are the progress the agent
+re-reads after a pause. Every task that comes to need a person, a
 checkpoint included, and every goal that is done or failed is sent to the workspace's `[teams]`
 webhook: one short message with the task's link.
 

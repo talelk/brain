@@ -1,9 +1,12 @@
 import { modelsOf } from "../workspace/platform";
-import { effectOf, hostCapability, MODEL_DEFAULTS, secretName, signStoreGrant, type VerifyItem, type BlobRef, type Digest, type JobOffer, type JsonValue, type OfferProject, type OfferTool, type OfferToolCall, type SnapshotManifest, type ToolOutcome, type ModelRoute, speaks, fieldSchema, type Reconciled, type Size } from "@brain/contracts";
+import { effectOf, hostCapability, MODEL_DEFAULTS, secretName, signStoreGrant, type VerifyItem, type BlobRef, type Digest, type JobOffer, type JsonValue, type OfferProject, type OfferTool, type OfferToolCall, type SnapshotManifest, type ToolOutcome, type ModelRoute, speaks, fieldSchema, type Reconciled, type Size, wordsOf } from "@brain/contracts";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { repoPath } from "../integrations/github";
-import { attemptOf, json, payloadOf, taskOf, type AttemptRow, type TaskRow, stepOf, IS_DIRECTION, IS_DISCARDED, isReplay, replayOf } from "../tasks/store";
+import { attemptOf, json, payloadOf, taskOf, type AttemptRow, type TaskRow, stepOf, IS_DIRECTION, IS_DISCARDED, isReplay, replayOf, NOTE_FROM_BRAIN } from "../tasks/store";
+import { searchMemory } from "../memory/memory";
+import { linkArtifact, putArtifact } from "../trust/artifacts";
+import { assembleContext, MEMORY_HITS } from "./context";
 import { mocksOf } from "../evaluation/run";
 import { outcomeOfGoal } from "../tasks/outcome";
 import { manifestOf } from "../workspace/store";
@@ -22,7 +25,9 @@ export const OFFER_FOR_MS = 30_000;
 /** How long a git store token lasts: longer than any slice an attempt runs for. */
 const STORE_TOKEN_SECONDS = 7 * 86_400;
 const MAX_SHOWN = 8_000;
-const clip = (text: string): string => (text.length > MAX_SHOWN ? `${text.slice(0, MAX_SHOWN)}\n[cut: ${text.length - MAX_SHOWN} more characters]` : text);
+const clip = (text: string, limit = MAX_SHOWN): string => (text.length > limit ? `${text.slice(0, limit)}\n[cut: ${text.length - limit} more characters]` : text);
+/** What an answer of one of the engine's own tools weighs at most, in the file that holds a result under check whole. */
+const NATIVE_KEPT = 64_000;
 
 /** What of a runner decides which attempts it may take. */
 export interface Placeable { readonly capabilities: ReadonlySet<string>; readonly engines: ReadonlySet<string>; readonly domains: ReadonlySet<string> }
@@ -163,10 +168,29 @@ function baseCommits(db: Db, root: TaskRow, manifest: SnapshotManifest): Record<
 }
 export const baseCommitOf = (gov: Gov, task: TaskRow, project: string): string | undefined => baseCommits(gov.db, taskOf(gov.db, task.root_id), manifestOf(gov, task.snapshot_digest))[project];
 
-/** The most calls of an attempt, notes of a goal and directions among them an offer carries: the newest. The record keeps them all. */
+/** The most calls of an attempt an offer reads, and the agent notes of a goal it keeps whole: the newest. The record keeps them all. */
 const CALLS_OFFERED = 200;
-const NOTES_OFFERED = 200;
-const DIRECTIONS_OFFERED = 100;
+const AGENT_NOTES_READ = 1_000;
+const NOTE_FIELDS = "n.id, n.author, n.text, n.created_at_ms AS at";
+type NoteRow = { id: number; author: string; text: string; at: number };
+
+/**
+ * The shared board of a goal as an offer reads it, along `notes_root`: what people said to it (every one), and of the other notes all of
+ * Brain's and the newest of the agents, with how many agent notes there are beyond those.
+ */
+function boardOf(db: Db, rootId: string) {
+  const root = { root: rootId };
+  const board = `FROM notes n WHERE n.root_id = @root AND NOT ${IS_DIRECTION} AND NOT ${IS_DISCARDED}`;
+  const byAgent = `lower(n.author) != '${NOTE_FROM_BRAIN.toLowerCase()}'`;
+  const directions = db.prepare(`SELECT ${NOTE_FIELDS} FROM notes n WHERE n.root_id = @root AND ${IS_DIRECTION} AND NOT ${IS_DISCARDED} ORDER BY n.id`).all(root) as NoteRow[];
+  const fromBrain = db.prepare(`SELECT ${NOTE_FIELDS} ${board} AND NOT ${byAgent} ORDER BY n.id`).all(root) as NoteRow[];
+  const fromAgents = (db.prepare(`SELECT ${NOTE_FIELDS} ${board} AND ${byAgent} ORDER BY n.id DESC LIMIT ${AGENT_NOTES_READ}`).all(root) as NoteRow[]).reverse();
+  const earlier = fromAgents.length < AGENT_NOTES_READ ? { count: 0, chars: 0 }
+    : db.prepare(`SELECT COUNT(*) AS count, COALESCE(SUM(length(n.text)), 0) AS chars ${board} AND ${byAgent} AND n.id < @from`).get({ ...root, from: fromAgents[0]?.id }) as { count: number; chars: number };
+  const notes = [...fromBrain.map((note) => ({ ...note, byAgent: false })), ...fromAgents.map((note) => ({ ...note, byAgent: true }))]
+    .sort((a, b) => a.id - b.id).map(({ author, text, at, byAgent: agents }) => ({ author, text, at, byAgent: agents }));
+  return { directions, notes, earlier };
+}
 
 /** The latest calls an attempt made, in order: workspace and Brain-run tools from the record, the engine's own from its events. */
 function callsOf(db: Db, attemptId: string): OfferToolCall[] {
@@ -180,7 +204,7 @@ function callsOf(db: Db, attemptId: string): OfferToolCall[] {
     const body = JSON.parse(event.body) as { kind: string; callId: string; name?: string; input?: JsonValue; ok?: boolean; output?: string };
     if (body.kind === "native.call") native.set(body.callId, { name: body.name ?? "", input: body.input ?? null, at: event.at });
     const call = native.get(body.callId);
-    if (body.kind === "native.result" && call) calls.push({ tool: call.name, effect: "read", input: call.input, output: clip(body.output ?? ""), outcome: body.ok ? "succeeded" : "failed", at: call.at });
+    if (body.kind === "native.result" && call) calls.push({ tool: call.name, effect: "read", input: call.input, output: clip(body.output ?? "", NATIVE_KEPT), outcome: body.ok ? "succeeded" : "failed", at: call.at });
   }
   return calls.sort((a, b) => a.at - b.at).slice(-CALLS_OFFERED).map(({ at: _at, ...call }) => call);
 }
@@ -249,11 +273,9 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
     .map((row) => ({ taskId: row.id, title: row.title, result: row.result ?? "", ...(row.output_json !== null ? { output: JSON.parse(row.output_json) as JsonValue } : {}) }));
   // A direction set aside reaches no one; one an API token gave that waits to be allowed reaches only the planner that answers it.
   const kept = payload.replan ? new Set<number>() : withheld(db, task.root_id);
-  const board = (db.prepare(`SELECT n.id, n.author, n.text, n.created_at_ms AS at, ${IS_DIRECTION} AS direction FROM notes n WHERE n.id IN (
-      SELECT id FROM (SELECT n.id FROM notes n WHERE n.root_id = @root AND NOT ${IS_DISCARDED} ORDER BY n.id DESC LIMIT ${NOTES_OFFERED})
-      UNION SELECT id FROM (SELECT n.id FROM notes n WHERE n.root_id = @root AND ${IS_DIRECTION} AND NOT ${IS_DISCARDED} ORDER BY n.id DESC LIMIT ${DIRECTIONS_OFFERED})) ORDER BY n.id`).all({ root: task.root_id }) as Array<{ id: number; author: string; text: string; at: number; direction: number }>)
-    .filter((note) => note.direction === 0 || !kept.has(note.id));
-  const said = (direction: number): Array<{ author: string; text: string; at: number }> => board.filter((note) => note.direction === direction).map(({ author, text, at }) => ({ author, text, at }));
+  const said = boardOf(db, task.root_id);
+  const directions = said.directions.filter((note) => !kept.has(note.id));
+  const plain = ({ author, text, at }: NoteRow): { author: string; text: string; at: number } => ({ author, text, at });
   const answers = (db.prepare("SELECT input_json, output_json FROM tool_calls WHERE task_id=? AND tool='task.ask' AND json_extract(output_json, '$.status')='answered' ORDER BY rowid").all(task.id) as Array<{ input_json: string; output_json: string }>)
     .map((row) => ({ question: (JSON.parse(row.input_json) as { question: string }).question, ...(JSON.parse(row.output_json) as { answer: string; by: string; at: number }) }))
     .map(({ question, answer, by, at }) => ({ question, answer, by, at }));
@@ -301,13 +323,35 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
   const waits = endedWaits(db, task.id);
   const saved = resumeOf(gov, task, attempt);
   const handed = saved ? undefined : handedTo(gov, task, attempt);
-  const offered = [...review.flatMap((entry) => [...(entry.diff ? [entry.diff.digest] : []), ...entry.files.map((file) => file.digest)]), ...(saved?.digests ?? [])];
-  const latest = Math.max(0, ...board.filter((note) => note.direction === 1).map((note) => note.id));
-  db.prepare("UPDATE attempts SET payload_json=? WHERE id=?").run(JSON.stringify({ ...payload, offered, said: latest, run: runStart(db, attempt, saved?.resume) }), attempt.id);
+  const findings = findingsOf(db, task);
+  // An approved call and a check that runs verifications run no engine session: nothing is chosen for a model.
+  const composed = payload.act === undefined && payload.verify === undefined;
+  const words = composed ? [...wordsOf(`${task.title} ${task.goal}`)].join(" ") : "";
+  const memory = searchMemory(gov, attempt.workspace_id, words, MEMORY_HITS).map(({ name, title, text }) => ({ name, title, text }));
+  const gathered = {
+    results, notes: said.notes.map(({ byAgent: _by, ...note }) => note), directions: directions.map(plain), answers, ...(waits.length > 0 ? { waits } : {}), ...(handed ? { handoff: handed } : {}), ...(payload.replan ? { replan: replanOffer(gov, task, attempt) } : {}),
+    ...(outcome ? { outcome } : {}), ...(payload.verification ? { verification: payload.verification } : {}), ...(review.length > 0 ? { review } : {}), ...(memory.length > 0 ? { memory } : {}),
+  };
+  const catalog = { agents: describe(manifest.agents), tools: describe(manifest.tools), plays: describe(manifest.plays) };
+  const assembly = composed ? assembleContext({
+    kind: attempt.kind, agent: attempt.agent, tools: agent.tools, readsFiles: agent.native !== "none", goalCheck: payload.goal !== undefined,
+    task: { title: task.title, goal: task.goal }, findings, notes: said.notes, earlierNotes: said.earlier, rest: gathered, catalog,
+  }) : undefined;
+  // What was cut is stored whole, for as long as the task runs, and named in the offer.
+  const referenced = (assembly?.files ?? []).map((file) => {
+    const bytes = new TextEncoder().encode(file.text);
+    const digest = putArtifact(gov, bytes);
+    linkArtifact(db, { digest, workspaceId: attempt.workspace_id, taskId: attempt.task_id, attemptId: attempt.id, name: `context/${file.name}`, kind: "context", mediaType: "text/markdown" }, gov.clock.nowMs());
+    return { name: file.name, digest, bytes: bytes.length };
+  });
+  const context: JobOffer["context"] = assembly ? { ...assembly.context, ...(referenced.length > 0 ? { referenced } : {}) } : { ...gathered, notes: [], catalog: { agents: [], tools: [], plays: [] } };
+  const offered = [...review.flatMap((entry) => [...(entry.diff ? [entry.diff.digest] : []), ...entry.files.map((file) => file.digest)]), ...(saved?.digests ?? []), ...referenced.map((file) => file.digest)];
+  const latest = Math.max(0, ...directions.map((note) => note.id));
+  db.prepare("UPDATE attempts SET payload_json=? WHERE id=?").run(JSON.stringify({ ...payload, offered, said: latest, run: runStart(db, attempt, saved?.resume), ...(assembly ? { context: assembly.record } : {}) }), attempt.id);
   return {
     attemptId: attempt.id, fence: attempt.fence, kind: attempt.kind, workspaceId: attempt.workspace_id, offerExpiresAt: attempt.offer_expires_at_ms ?? 0, reserve: payload.reserve as Size,
-    task: { id: task.id, title: task.title, goal: task.goal, round: task.round, findings: findingsOf(db, task), ...(attempt.kind === "work" && declared ? { outputSchema: fieldSchema(declared, "outputs") } : {}), ...(whole ? { goalCheck: true as const } : {}), ...(payload.followUp ? { followUp: true as const } : {}) },
-    context: { results, notes: said(0), directions: said(1), answers, ...(waits.length > 0 ? { waits } : {}), ...(handed ? { handoff: handed } : {}), ...(payload.replan ? { replan: replanOffer(gov, task, attempt) } : {}), catalog: { agents: describe(manifest.agents), tools: describe(manifest.tools), plays: describe(manifest.plays) }, ...(outcome ? { outcome } : {}), ...(payload.verification ? { verification: payload.verification } : {}), ...(review.length > 0 ? { review } : {}) },
+    task: { id: task.id, title: task.title, goal: task.goal, round: task.round, findings, ...(attempt.kind === "work" && declared ? { outputSchema: fieldSchema(declared, "outputs") } : {}), ...(whole ? { goalCheck: true as const } : {}), ...(payload.followUp ? { followUp: true as const } : {}) },
+    context,
     snapshotDigest: task.snapshot_digest,
     agent: {
       name: attempt.agent, promptDigest: agent.prompt.digest, engines: agent.engine, native: agent.native, modelInCommands: agent.model_in_commands,

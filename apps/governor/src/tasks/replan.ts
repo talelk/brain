@@ -24,8 +24,6 @@ const REFUSALS = 2;
 const PLANNER = "planner";
 const TREE = "WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tree CROSS JOIN tasks t ON t.parent_id = tree.id)";
 /** What a goal's tasks are shown with, cut: enough to judge by, never the whole record. */
-const SHOWN_GOAL = 2_000;
-const SHOWN_RESULT = 2_000;
 const EFFECTS_SHOWN = 12;
 
 /** Whether a goal has tasks under it: only such a goal has a plan to change. */
@@ -176,9 +174,9 @@ export function replanOffer(gov: Gov, root: TaskRow, attempt: AttemptRow): Repla
   const asked = payloadOf(attempt).replan as NonNullable<ReturnType<typeof payloadOf>["replan"]>;
   const hidden = hiderOf(gov);
   const tasks = tasksUnder(db, root.id).map((task): ReplanOfferTask => ({
-    id: task.id, title: task.title, goal: clip(task.goal, SHOWN_GOAL), agent: task.agent, ...(task.parent_id === root.id || task.parent_id === null ? {} : { parent: task.parent_id }),
+    id: task.id, title: task.title, goal: task.goal, agent: task.agent, ...(task.parent_id === root.id || task.parent_id === null ? {} : { parent: task.parent_id }),
     after: waitsFor(db, task.id).filter((id) => id !== task.id), state: task.result === SKIPPED ? "skipped" : started(db, task) ? task.state : "not started",
-    ...(task.result !== null && task.result !== SKIPPED ? { result: clip(task.result, SHOWN_RESULT) } : {}), effects: effectsOf(gov, task, hidden).map(effectSaid),
+    ...(task.result !== null && task.result !== SKIPPED ? { result: task.result } : {}), effects: effectsOf(gov, task, hidden).map(effectSaid),
   }));
   return { reason: asked.reason, ...(asked.summary ? { summary: asked.summary } : {}), play: root.play !== null, tasks };
 }

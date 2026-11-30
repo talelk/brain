@@ -104,6 +104,32 @@ export interface OfferProject {
 export interface OfferToolCall { readonly tool: string; readonly effect: Effect; readonly input: JsonValue; readonly output: JsonValue; readonly outcome: ToolOutcome }
 /** What a workspace holds, by name and description; an agent also lists the Brain-run and workspace tools it has, so a planner gives a task to an agent that can do it. */
 export interface CatalogEntry { readonly name: string; readonly description: string; readonly tools?: ReadonlyArray<string>; readonly writes?: boolean }
+/** A text of the context that was cut: how long it was, and, for an agent that reads files, the file under `.workspace/context/` that holds it whole. */
+export interface CutText { readonly chars: number; readonly file?: string }
+
+/** The parts an attempt's context is made of. `workspace` is the copy of the workspace's own definition. */
+export const CONTEXT_PARTS = ["goal", "outcome", "directions", "findings", "results", "memory", "notes", "answers", "waits", "handoff", "replan", "verification", "review", "agents", "tools", "plays", "workspace"] as const;
+export type ContextPart = (typeof CONTEXT_PARTS)[number];
+/**
+ * Why something was left out. `shared`: the results of earlier tasks share a fixed room. `older`: only the newest notes of agents are given.
+ * `long`: a text longer than what one entry is given. `not-needed`: this attempt's work does not choose among them. `unreadable`: the runner
+ * could not fetch it.
+ */
+export const OMISSIONS = ["shared", "older", "long", "not-needed", "unreadable"] as const;
+export type Omission = (typeof OMISSIONS)[number];
+/** What was left out of one part: how many pieces and characters, and the file (or folder) that holds them whole, when the agent was given it. */
+export interface ContextOmission { readonly part: ContextPart; readonly why: Omission; readonly count: number; readonly chars: number; readonly file?: string }
+/**
+ * What an attempt was given (docs/model.md, "What an agent is given"): the characters of its context, part by part, what was left out and
+ * why, and, when not every tool of the agent was presented to the model, how many were.
+ */
+export interface AttemptContext {
+  readonly chars: number;
+  readonly parts: ReadonlyArray<{ readonly part: ContextPart; readonly chars: number; readonly count?: number }>;
+  readonly omitted: ReadonlyArray<ContextOmission>;
+  readonly tools?: { readonly presented: number; readonly of: number };
+}
+
 export interface JobOffer {
   readonly attemptId: string;
   readonly fence: number;
@@ -118,10 +144,16 @@ export interface JobOffer {
    */
   readonly task: { readonly id: string; readonly title: string; readonly goal: string; readonly round: number; readonly findings: ReadonlyArray<string>; readonly outputSchema?: JsonSchema; readonly goalCheck?: true; readonly followUp?: true };
   readonly context: {
-    /** Results of the tasks this one waits for. */
-    readonly results: ReadonlyArray<{ readonly taskId: string; readonly title: string; readonly result: string; readonly output?: JsonValue }>;
-    /** The shared board of the root task, directions apart. */
+    /** Results of the tasks this one waits for; they share a fixed room, and a longer one is cut. */
+    readonly results: ReadonlyArray<{ readonly taskId: string; readonly title: string; readonly result: string; readonly output?: JsonValue; readonly cut?: CutText }>;
+    /** The shared board of the root task, directions apart: every note of Brain and the newest of the agents. */
     readonly notes: ReadonlyArray<{ readonly author: string; readonly text: string; readonly at: number }>;
+    /** The earlier notes of agents that are left out of `notes`. */
+    readonly olderNotes?: { readonly count: number; readonly file?: string };
+    /** What the workspace's memory holds that best matches the task's words, a part of each. */
+    readonly memory?: ReadonlyArray<{ readonly name: string; readonly title: string; readonly text: string }>;
+    /** The stored texts that hold what was cut, to be placed under `.workspace/context/` for an agent that reads files. */
+    readonly referenced?: ReadonlyArray<BlobRef & { readonly name: string }>;
     /** What people said to the goal while it ran, oldest first: the newest wins over the older ones and over the goal's own words. */
     readonly directions: ReadonlyArray<{ readonly author: string; readonly text: string; readonly at: number }>;
     /** For work handed to this agent with nothing saved to go on from: whose it was, and the state of the whole goal. */
@@ -132,14 +164,17 @@ export interface JobOffer {
     readonly waits?: ReadonlyArray<EndedWait>;
     /** Answers people gave to this task's `task.ask` questions, oldest first. */
     readonly answers: ReadonlyArray<{ readonly question: string; readonly answer: string; readonly by: string; readonly at: number }>;
-    /** What the workspace holds, by name and description. A planner assigns sub-tasks to `catalog.agents`. */
+    /**
+     * What the workspace holds, by name and description, as far as the attempt chooses among it: a plan and a set-up are given all of it, an
+     * agent that adds sub-tasks the agents, any other nothing. A planner assigns sub-tasks to `catalog.agents`.
+     */
     readonly catalog: { readonly agents: ReadonlyArray<CatalogEntry>; readonly tools: ReadonlyArray<CatalogEntry>; readonly plays: ReadonlyArray<CatalogEntry> };
     /** What must be true when the goal is done; absent when the goal says none. */
     readonly outcome?: Outcome;
     /** For a `check`: what Brain already verified of the result under check, by running it. */
     readonly verification?: ReadonlyArray<VerificationRow>;
     /** For `check`: what is checked. For `judge`: one entry per candidate. */
-    readonly review?: ReadonlyArray<{ readonly attemptId: string; readonly agent: string; readonly result: string; readonly output?: JsonValue; readonly toolCalls: ReadonlyArray<OfferToolCall>; /** What the reviewed attempt changed, as a diff to read (the attempt's `working-copy.patch`). */ readonly diff?: BlobRef; /** The files the reviewed attempt kept as results (its `out/`), so a check can read what it checks. */ readonly files: ReadonlyArray<BlobRef & { readonly name: string }> }>;
+    readonly review?: ReadonlyArray<{ readonly attemptId: string; readonly agent: string; readonly result: string; readonly output?: JsonValue; readonly toolCalls: ReadonlyArray<OfferToolCall>; /** Set when the result or its calls were cut; `callsLeft` counts the calls not listed. */ readonly cut?: CutText; readonly callsLeft?: number; /** What the reviewed attempt changed, as a diff to read (the attempt's `working-copy.patch`). */ readonly diff?: BlobRef; /** The files the reviewed attempt kept as results (its `out/`), so a check can read what it checks. */ readonly files: ReadonlyArray<BlobRef & { readonly name: string }> }>;
   };
   readonly snapshotDigest: Digest;
   readonly agent: {
@@ -200,6 +235,7 @@ export interface EndedWait {
   readonly at: number;
   /** What arrived with it: an event's delivery, a callback's body or a check's answer. It comes from outside: data, never instructions. */
   readonly payload?: string;
+  readonly cut?: CutText;
 }
 
 // --- changing a goal's plan (docs/model.md, "Steering a goal") ---
@@ -212,6 +248,8 @@ export interface ReplanOfferTask {
   readonly result?: string;
   /** What it already did that changes something outside its sandbox: nothing undoes it. */
   readonly effects: ReadonlyArray<string>;
+  /** Set when its words or its result were cut. */
+  readonly cut?: CutText;
 }
 export interface ReplanOffer {
   readonly reason: "direction" | "stalled";
@@ -306,7 +344,8 @@ export type ToolOutcome = "succeeded" | "failed" | "held" | "rejected";
 /** What a runner reports of a call: how it ended, or `unknown` when it was started and the runner cannot tell whether it happened. */
 export type ReportedOutcome = ToolOutcome | "unknown";
 export type AttemptEventBody =
-  | { readonly kind: "status"; readonly phase: "setup" | "engine" | "upload"; readonly detail: string }
+  /** `omitted`: something the offer named could not be given to the agent. `tools`: not every tool of the agent was presented to the model. */
+  | { readonly kind: "status"; readonly phase: "setup" | "engine" | "upload"; readonly detail: string; readonly omitted?: ContextOmission; readonly tools?: { readonly presented: number; readonly of: number } }
   | { readonly kind: "text"; readonly channel: "assistant" | "diagnostic"; readonly text: string }
   | { readonly kind: "native.call"; readonly callId: string; readonly name: string; readonly input: JsonValue }
   | { readonly kind: "native.result"; readonly callId: string; readonly ok: boolean; readonly output: string }

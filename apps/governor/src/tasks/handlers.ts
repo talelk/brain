@@ -454,7 +454,7 @@ export function registerTasks(governor: Governor): void {
     const { db } = ctx;
     const row = db.prepare(`${SUMMARY} WHERE t.id=? AND t.workspace_id=?`).get(input.taskId, input.workspaceId) as SummaryRow | undefined;
     if (!row) throw new BrainError("NOT_FOUND", "Task not found");
-    const runs = attemptsOf(ctx.gov, row, ctx.now());
+    const runs = attemptsOf(ctx.gov, row, ctx.now(), input.view);
     const checked = checksOf(db, row);
     const checks = checked.list.map((c): Check => ({ id: c.id, taskId: c.task_id, round: c.round, by: { kind: c.by_kind, id: c.by_id, name: c.name ?? (c.by_kind === "agent" && c.by_id === "brain" ? "Brain" : c.by_id) }, pass: c.pass === 1, score: c.score, findings: c.findings, at: c.created_at_ms }));
     const byBrain = checks.filter((check) => check.by.id === "brain").map((check) => check.id);

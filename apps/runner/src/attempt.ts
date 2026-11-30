@@ -18,7 +18,7 @@ import { OutOfMemory, runDirectlyForTests, runVerification, SETUP_TIMEOUT_MS } f
 import { restoreOutputs, restoreSession, SavePoints } from "./savepoint";
 import { ToolCalls } from "./tools/calls";
 import { redacted } from "./tools/script";
-import { placeSkills, placeWorkspaceFiles } from "./workspace-files";
+import { placeContext, placeSkills, placeWorkspaceFiles } from "./workspace-files";
 import { collectOutputs, prepareWorkingCopy, SetupError, type WorkingCopy } from "./working-copy";
 import { schemaProblem } from "@brain/contracts/validate";
 
@@ -237,7 +237,11 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
         for (const file of entry.files) {
           const name = file.name.split("/").filter((part) => part && part !== "..").join("/") || "file";
           const text = new TextDecoder().decode(await client.blob(file));
-          if (!seesFiles) { reviewedFiles.set(`${entry.attemptId}/${file.name}`, { inline: text.length > INLINE_PATCH_CHARS ? `${text.slice(0, INLINE_PATCH_CHARS)}\n[cut: ${text.length} characters in all]` : text }); continue; }
+          if (!seesFiles) {
+            if (text.length > INLINE_PATCH_CHARS) emit({ kind: "status", phase: "setup", detail: `${file.name} is longer than an agent that reads no files is given`, omitted: { part: "review", why: "long", count: 1, chars: text.length - INLINE_PATCH_CHARS } });
+            reviewedFiles.set(`${entry.attemptId}/${file.name}`, { inline: text.length > INLINE_PATCH_CHARS ? `${text.slice(0, INLINE_PATCH_CHARS)}\n[cut: ${text.length} characters in all]` : text });
+            continue;
+          }
           const target = join(attemptDir, "work", ".brain", entry.attemptId, "files", name);
           mkdirSync(dirname(target), { recursive: true });
           writeFileSync(target, text);
@@ -247,15 +251,27 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
         // The diff is `git diff` text with every path under its project's folder, as the files lie in the working copy.
         const text = new TextDecoder().decode(await client.blob(entry.diff));
         if (!text) continue;
-        if (!seesFiles) { reviewed.set(entry.attemptId, { inline: text.length > INLINE_PATCH_CHARS ? `${text.slice(0, INLINE_PATCH_CHARS)}\n[cut: ${text.length} characters in all]` : text }); continue; }
+        if (!seesFiles) {
+          if (text.length > INLINE_PATCH_CHARS) emit({ kind: "status", phase: "setup", detail: "the changes under check are longer than an agent that reads no files is given", omitted: { part: "review", why: "long", count: 1, chars: text.length - INLINE_PATCH_CHARS } });
+          reviewed.set(entry.attemptId, { inline: text.length > INLINE_PATCH_CHARS ? `${text.slice(0, INLINE_PATCH_CHARS)}\n[cut: ${text.length} characters in all]` : text });
+          continue;
+        }
         mkdirSync(join(attemptDir, "work", ".brain"), { recursive: true });
         writeFileSync(join(attemptDir, "work", ".brain", `${entry.attemptId}.patch`), text);
         reviewed.set(entry.attemptId, { path: `${paths.work}/.brain/${entry.attemptId}.patch` });
       }
       // Its skills stand beside the workspace's own files, which are never part of the working copy and never kept.
       if (seesFiles) await placeSkills(client, offer.skills, join(attemptDir, "work", ".workspace", "skills"));
-      // An agent that reads files is given the workspace's own definition to read, beside the working copy and never part of it.
-      const workspace = seesFiles && (await placeWorkspaceFiles(client, offer.snapshotDigest, join(attemptDir, "work", ".workspace")).then(() => true, () => false)) ? `${paths.work}/.workspace` : undefined;
+      // An agent that reads files is given the workspace's own definition to read, beside the working copy and never part of it. One that
+      // cannot be written is said in the attempt's record: the agent works without it.
+      const workspace = seesFiles && (await placeWorkspaceFiles(client, offer.snapshotDigest, join(attemptDir, "work", ".workspace")).then(() => true, (error: unknown) => {
+        const why = error instanceof Error ? error.message.slice(0, 300) : "unknown error";
+        emit({ kind: "status", phase: "setup", detail: `the workspace's definition files could not be given to the agent: ${why}`, omitted: { part: "workspace", why: "unreadable", count: 1, chars: 0 } });
+        return false;
+      })) ? `${paths.work}/.workspace` : undefined;
+      // What the offer cut is placed beside them, whole.
+      const context = seesFiles && offer.context.referenced ? `${paths.work}/.workspace/context` : undefined;
+      if (context) await placeContext(client, offer.context.referenced!, join(attemptDir, "work", ".workspace", "context"));
       const prompt = new TextDecoder().decode(await client.blob({ digest: offer.agent.promptDigest }));
       const model = { baseUrl: offer.model.gatewayUrl, token: picked.id === "fixture" ? "" : (await client.modelToken(attemptId, { fence })).token, name: picked.route?.route ?? "", ...(picked.route ? { contextTokens: picked.route.contextTokens, compactAt: picked.route.compactAt } : {}) };
 
@@ -322,7 +338,7 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
       emit({ kind: "status", phase: "engine", detail: `${picked.id} runs agent ${offer.agent.name}` });
       const offered = offer.tools.filter((tool) => offer.agent.tools.includes(tool.name));
       const commandEnv = modelCommands(offer) ? { BRAIN_MODEL_URL: `${model.baseUrl}/commands`, BRAIN_MODEL_TOKEN: model.token, BRAIN_MODEL_NAME: model.name, BRAIN_MODEL_API: picked.route?.provider ?? "openai-compatible" } : undefined;
-      const places = { ...(seesFiles ? { work: paths.work } : {}), ...(workspace ? { workspace } : {}), ...(seesFiles && offer.skills.length > 0 ? { skills: `${paths.work}/.workspace/skills` } : {}), out: paths.out };
+      const places = { ...(seesFiles ? { work: paths.work } : {}), ...(workspace ? { workspace } : {}), ...(context ? { context } : {}), ...(seesFiles && offer.skills.length > 0 ? { skills: `${paths.work}/.workspace/skills` } : {}), out: paths.out };
       const conflicts = copy && copy.conflicts.length > 0 ? `\n\n# Resolve these first\nThe changes of the tasks you wait for conflict in these files, which hold conflict markers (lines starting <<<<<<<, ======= and >>>>>>>). Resolve every one before anything else, keeping what each side meant, and leave no marker:\n${copy.conflicts.slice(0, 100).map((path) => `- ${paths.work}/${path}`).join("\n")}` : "";
       if (conflicts) emit({ kind: "status", phase: "setup", detail: `the changes this task starts from conflict in ${copy!.conflicts.slice(0, 20).join(", ")}: the agent resolves them first` });
       const setupFailed = setupNotes.length > 0 ? `\n\n# Setup did not finish\n${setupNotes.join("\n")}\nDependencies may be missing; run what you need yourself, or say so in your result if you cannot.` : "";

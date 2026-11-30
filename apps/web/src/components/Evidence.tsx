@@ -12,6 +12,7 @@ import { Code, Grid, Keyed } from "./bits";
 import { Failure, Loading } from "./ui/states";
 import { Outputs } from "./Outputs";
 import { Disclosure } from "./ui/Disclosure";
+import { GivenRuns } from "./Given";
 
 const OUTCOME_TONE: Record<ToolCall["outcome"], string> = { succeeded: "text-ink-2", failed: "text-bad", rejected: "text-bad", held: "text-needs-text", pending: "text-ink-3" };
 
@@ -132,7 +133,7 @@ export function Evidence(props: { task: Task; /** The files are shown elsewhere 
   const files = () => resultFiles(props.task);
   // A proposed change of the workspace's own files is no change of a project: it is read with the approval that decides it.
   const patch = () => props.task.artifacts.filter((artifact) => artifact.kind === "patch" && artifact.name !== "workspace-fix.patch").at(-1);
-  const empty = (): boolean => props.task.toolCalls.length === 0 && runs().length === 0 && files().length === 0 && !patch();
+  const empty = (): boolean => props.task.toolCalls.length === 0 && runs().length === 0 && files().length === 0 && !patch() && props.task.attempts.every((attempt) => attempt.context === undefined);
   return (
     <Show when={!empty()} fallback={<p class="t-meta text-ink-3">{t("evidence.none")}</p>}>
       <div class="flex flex-col gap-5">
@@ -170,6 +171,7 @@ export function Evidence(props: { task: Task; /** The files are shown elsewhere 
             </Keyed>
           </div>
         </Show>
+        <GivenRuns attempts={props.task.attempts} />
       </div>
     </Show>
   );

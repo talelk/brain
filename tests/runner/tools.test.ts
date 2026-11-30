@@ -204,6 +204,36 @@ describe("the task text", () => {
   });
 });
 
+describe("what was cut", () => {
+  it("is placed whole beside the workspace for an agent that reads files, and the task says where; one that reads none is told the sizes", async () => {
+    const { gov, runner } = await runnerWorld();
+    const whole = gov.blob("the whole result, to the end: sentinel-end\n");
+    const context = {
+      results: [{ taskId: "t0", title: "Investigate", result: "the whole", cut: { chars: 44, file: "results/t0.md" } }],
+      memory: [{ name: "releases", title: "How a release is announced", text: "Every release\nlists its changes." }], olderNotes: { count: 7, file: "notes.md" },
+      referenced: [{ name: "results/t0.md", ...whole }, { name: "notes.md", ...gov.blob("- writer: early\n") }],
+    };
+    const offer = gov.offer({ agent: { native: "read" }, context, task: { goal: "FIXTURE read .workspace/context/results/t0.md\nFIXTURE reply %last%" } });
+    await runner.runOnce();
+    expect(gov.completions.get(offer.attemptId)).toMatchObject({ outcome: "succeeded", result: expect.stringContaining("sentinel-end") as string });
+    const text = composeTask(offer, { work: "/work", out: "/out", context: "/work/.workspace/context" });
+    expect(text).toContain("the whole\n[cut: 44 characters in all; the whole text is in /work/.workspace/context/results/t0.md]");
+    expect(text).toContain("[7 earlier notes of agents are not shown, in /work/.workspace/context/notes.md]");
+    expect(text).toContain("# From this workspace's memory\nFound by the words of this task: check that an entry applies before you rely on it.\n- How a release is announced (releases): Every release lists its changes.");
+    const blind = composeTask(offer, { out: "/out" });
+    expect(blind).toContain("the whole\n[cut: 44 characters in all]\n");
+    expect(blind).toContain("[7 earlier notes of agents are not shown]");
+  });
+
+  it("says in the attempt's record that the definition files could not be given", async () => {
+    const { gov, runner } = await runnerWorld();
+    const offer = gov.offer({ agent: { native: "read" }, snapshotDigest: `sha256:${"0".repeat(64)}`, task: { goal: "FIXTURE reply ran" } });
+    await runner.runOnce();
+    expect(gov.completions.get(offer.attemptId)).toMatchObject({ outcome: "succeeded" });
+    expect(gov.eventsOf(offer.attemptId, "status").flatMap((event) => (event.omitted ? [event.omitted] : []))).toEqual([{ part: "workspace", why: "unreadable", count: 1, chars: 0 }]);
+  });
+});
+
 describe("an agent's skills", () => {
   it("stand read-only where the agent reads, are named in its task, and are no part of its work", async () => {
     const { gov, runner } = await runnerWorld();

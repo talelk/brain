@@ -787,10 +787,20 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   task that failed or was stopped, and with it its sub-tasks that did; it also takes a task that needs a person because a
   sub-task failed or was stopped. A revived task loses its old result, a revived goal starts its stall count again, and a
   goal whose last state before it ended was waiting for its plan to be confirmed waits for that again.
-- Each task receives as context: its goal, the results of the tasks it waits for (the copies of a `for_each` step each
-  on their own), the shared notes of its root, the answers to its questions, what happened to it before (findings of
-  failed checks, the outcome of calls a person decided after an attempt ended), the names and descriptions of the
-  workspace's agents, tools and Plays, and the workspace's memory through `memory.search`.
+- **Context** (`attempts/context.ts`, a pure function; `offer.ts` reads the record; docs/model.md, "What an agent is
+  given"). A task's offer holds its goal, what done means, what happened to it before (findings of failed checks, the
+  outcome of calls a person decided after an attempt ended), the answers to its questions and every direction of its
+  root, never cut; the results of the tasks it waits for (the copies of a `for_each` step each on their own) sharing
+  48,000 characters, at least 4,000 each; every note of Brain on its root and the newest 20 of agents; the three best
+  `memory_index` matches of the words of its title and goal; and the agents, tools and Plays only for a plan and a
+  set-up, the agents alone for work with `task.create`. What it cuts (results, older agent notes, results under review
+  and their calls, a wait's payload, a replanned task's words) it stores whole for an agent that reads files, as
+  artifacts of kind `context` linked to the attempt (never served to people or listed, dropped when the task ends),
+  and names in `context.referenced`; the runner writes them under `/work/.workspace/context/` and the task text says
+  where beside each cut. The attempt's payload keeps `context {chars, parts, omitted, tools?}` of its latest offer, to
+  which the runner's status events add what it could not place (`omitted`) and how many tools it presented (`tools`);
+  `task.get` returns it with `view: "full"`. An `act` and a check that verifies by running are given no context. The
+  newest 1,000 agent notes are read; older ones are counted only.
 - What the screens read is answered by the Governor, not worked out by the web app. A task summary carries
   `createdByName` (the person or API token that started it; absent for a goal a trigger or Brain started), `goalTitle` (the goal it belongs to) and `waitingForYou` (the
   tasks of its tree, itself included, in `needs_you`); a goal with `waitingForYou` above zero is shown as needing a
@@ -803,7 +813,7 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   under way, the latest attempt of each task by kind and candidate and its latest failure, the latest check of each round,
   every call whose outcome is unknown, the latest file of each name, the newest 100 directions and every pending approval.
   `omitted` counts what is left out, with the active time of the runs left out, whether one used an unpriced model and how
-  many runs of each task they are; the record keeps it all. A job offer likewise carries the newest 200 calls of an attempt, 200 notes and 100 directions.
+  many runs of each task they are; the record keeps it all. A job offer reads the newest 200 calls of an attempt.
   An approval carries `rootTaskId` and `goalTitle`; a note and a pull request carry the `taskId` they belong to.
   `tasks.list` takes `rootsOnly` and `search` (title or goal text, case-insensitive), both applied before `limit`, and
   `order` (`newest`, the default, or `oldest`), so a page holds the newest or oldest matches (a search of words reads the
@@ -981,7 +991,7 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   where the run started, and how long it ran until its runner was last heard of. `ack` notes when a run started
   (`run.startedAt`); a goal's active time is `lost.ms` and that, to the attempt's end or now.
 - JobOffer: attempt id, fence, kind, workspace id, offer expiry, task (id, title, goal, round, prior findings), context
-  (prerequisite results, notes, answers, catalog, and for `check` and `judge` the results under review with their tool
+  (see Context, section 5: prerequisite results, notes, answers, memory matches, the catalog as far as needed, and for `check` and `judge` the results under review with their tool
   calls, diffs and saved files), snapshot digest, agent (name, prompt digest, engine list, native level, `modelInCommands`,
   limits, tool names), the agent's skills (name, description, file digests), tools (per tool: description, effect, input
   schema, output schema when it declares outputs, file digests, network hosts, secret names, needs, timeout, `runs`,
@@ -1242,7 +1252,7 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   attempts/<attempt>/work/<project>/   working copy at the project's branch head
   attempts/<attempt>/state/            engine state; a reopened session is put at <engine>/sessions/resume.jsonl
   attempts/<attempt>/out/              files the agent wants kept as artifacts
-  attempts/<attempt>/work/.workspace/  the workspace's files and the agent's skills, to read
+  attempts/<attempt>/work/.workspace/  the workspace's files, the agent's skills and, under context/, what the offer cut, to read
   attempts/<attempt>/work/.brain/      diffs and files of the results under review
   attempts/<attempt>/git/              the runner's own index and objects for the diff and state commit
   attempts/<attempt>/tools/<tool>/     a tool's files, mounted at /tools
@@ -1754,6 +1764,8 @@ platform administrator, and Health's Add a runner takes the domains of the token
   of a goal, `tests/core/retention.test.ts` both stages of retention and keeping a proof, `tests/core/storage.test.ts` and
   `tests/core/archive.test.ts` a goal's storage and archiving, `tests/unit/progress.test.ts` and `proof.test.ts` the pure
   parts, and `tests/runner/repeats.test.ts` the repeat guard.
+- `tests/unit/context.test.ts` and `tests/core/context.test.ts`: what an attempt is given, what is cut and kept whole,
+  and its record.
 - `tests/core/placement.test.ts` (admission by memory and CPU, smaller work passing and the ten-minute hold, the clamp, the
   step up after a sandbox ran out of memory, places ahead per set of runners), `tests/unit/resources.test.ts` (profiles and
   reservations) and `tests/runner/sandbox.test.ts` (what a sandbox is given, a container killed for memory).

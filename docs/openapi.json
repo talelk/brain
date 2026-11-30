@@ -1247,6 +1247,9 @@
               }
             ]
           },
+          "context": {
+            "$ref": "#/components/schemas/AttemptContext"
+          },
           "reserve": {
             "$ref": "#/components/schemas/Size"
           },
@@ -1340,6 +1343,80 @@
           "yield"
         ]
       },
+      "AttemptContext": {
+        "type": "object",
+        "properties": {
+          "chars": {
+            "type": "number"
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "part": {
+                  "type": "string",
+                  "enum": [
+                    "agents",
+                    "answers",
+                    "directions",
+                    "findings",
+                    "goal",
+                    "handoff",
+                    "memory",
+                    "notes",
+                    "outcome",
+                    "plays",
+                    "replan",
+                    "results",
+                    "review",
+                    "tools",
+                    "verification",
+                    "waits",
+                    "workspace"
+                  ]
+                },
+                "chars": {
+                  "type": "number"
+                },
+                "count": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "chars",
+                "part"
+              ]
+            }
+          },
+          "omitted": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContextOmission"
+            }
+          },
+          "tools": {
+            "type": "object",
+            "properties": {
+              "presented": {
+                "type": "number"
+              },
+              "of": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "of",
+              "presented"
+            ]
+          }
+        },
+        "required": [
+          "chars",
+          "omitted",
+          "parts"
+        ]
+      },
       "AttemptEvent": {
         "anyOf": [
           {
@@ -1358,6 +1435,24 @@
               },
               "detail": {
                 "type": "string"
+              },
+              "omitted": {
+                "$ref": "#/components/schemas/ContextOmission"
+              },
+              "tools": {
+                "type": "object",
+                "properties": {
+                  "presented": {
+                    "type": "number"
+                  },
+                  "of": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "of",
+                  "presented"
+                ]
               },
               "seq": {
                 "type": "number"
@@ -1977,6 +2072,58 @@
           "round",
           "score",
           "taskId"
+        ]
+      },
+      "ContextOmission": {
+        "type": "object",
+        "properties": {
+          "part": {
+            "type": "string",
+            "enum": [
+              "agents",
+              "answers",
+              "directions",
+              "findings",
+              "goal",
+              "handoff",
+              "memory",
+              "notes",
+              "outcome",
+              "plays",
+              "replan",
+              "results",
+              "review",
+              "tools",
+              "verification",
+              "waits",
+              "workspace"
+            ]
+          },
+          "why": {
+            "type": "string",
+            "enum": [
+              "long",
+              "not-needed",
+              "older",
+              "shared",
+              "unreadable"
+            ]
+          },
+          "count": {
+            "type": "number"
+          },
+          "chars": {
+            "type": "number"
+          },
+          "file": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "chars",
+          "count",
+          "part",
+          "why"
         ]
       },
       "CriterionState": {

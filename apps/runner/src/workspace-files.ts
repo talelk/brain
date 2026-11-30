@@ -50,6 +50,15 @@ export async function placeWorkspaceFiles(client: { blob(ref: Pick<BlobRef, "dig
   return written;
 }
 
+/** Writes under `dir` the texts that hold whole what the offer cut, each at the name the task text gives it. */
+export async function placeContext(client: { blob(ref: BlobRef): Promise<Uint8Array> }, referenced: NonNullable<JobOffer["context"]["referenced"]>, dir: string): Promise<void> {
+  for (const file of referenced) {
+    const target = join(dir, safe(file.name) || "text");
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, await client.blob(file));
+  }
+}
+
 /**
  * Writes the agent's skills under `dir`, one folder each, read-only; scripts keep the right to run. All of a skill is written, whatever its
  * size: a procedure with a part missing would be followed wrong.

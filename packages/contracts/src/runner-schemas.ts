@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isDigest } from "./hash";
 import { LIMIT_NAMES } from "./limits";
-import { FAILURE_CAUSES, MAX_SESSION_BYTES, YIELD_REASONS } from "./protocol";
+import { CONTEXT_PARTS, FAILURE_CAUSES, MAX_SESSION_BYTES, OMISSIONS, YIELD_REASONS } from "./protocol";
 import type {
   AckRequest, ArtifactUpload, AttemptEvent, BlobRef, CallRequest, ChallengeRequest, ClaimRequest, CompleteRequest, EnrollRequest, EventsRequest, Fenced, HeartbeatRequest, HelloRequest, SecretRequest,
   JsonValue,
@@ -33,7 +33,11 @@ const seen = { seq: count, at: z.number() };
 const digest = z.string().refine(isDigest);
 const used = { inputTokens: count, outputTokens: count, cachedInputTokens: count, microUsd: count };
 const event = z.discriminatedUnion("kind", [
-  z.object({ ...seen, kind: z.literal("status"), phase: z.enum(["setup", "engine", "upload"]), detail: text }),
+  z.object({
+    ...seen, kind: z.literal("status"), phase: z.enum(["setup", "engine", "upload"]), detail: text,
+    omitted: z.strictObject({ part: z.enum(CONTEXT_PARTS), why: z.enum(OMISSIONS), count, chars: count, file: z.string().max(300).optional() }).optional(),
+    tools: z.strictObject({ presented: count, of: count }).optional(),
+  }),
   z.object({ ...seen, kind: z.literal("text"), channel: z.enum(["assistant", "diagnostic"]), text }),
   z.object({ ...seen, kind: z.literal("native.call"), callId: z.string().max(200), name: z.string().max(200), input: z.json() }),
   z.object({ ...seen, kind: z.literal("native.result"), callId: z.string().max(200), ok: z.boolean(), output: text }),

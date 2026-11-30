@@ -1,7 +1,7 @@
 import { modelsOf } from "../workspace/platform";
 import {
   ATTEMPT_COMPLETED_EVENT, BrainError, fits, hmacSha256Hex, isDigest, MAX_ATTEMPTS, receiptShapeProblem, receiptSignatureOk, REPLAY_LIVE_TOOLS, resultDigest, RUNNER_REQUESTS, RUNNER_ROUTES, secretName,
-  type AckResponse, type ApprovalPollResponse, type ArtifactUploadResponse, type AttemptFailure, type ClaimResponse, type CompleteResponse, type EventsResponse, type JsonValue, type LeaseResponse, type ModelTokenResponse,
+  type AckResponse, type ApprovalPollResponse, type AttemptEventBody, type ArtifactUploadResponse, type AttemptFailure, type ClaimResponse, type CompleteResponse, type EventsResponse, type JsonValue, type LeaseResponse, type ModelTokenResponse,
   type ReportedOutcome, type RunReceipt, type SavePoint, type SecretResponse, type ToolCallResponse, type JobOffer, type Size,
 } from "@brain/contracts";
 import type { Context } from "hono";
@@ -93,6 +93,13 @@ function runnerResult(gov: Gov, attempt: AttemptRow, callId: string, outcome: Re
   }
   const said = reported(call.effect, outcome, output);
   finishCall(gov, callId, said.outcome, said.output);
+}
+
+/** What only the runner knows of what the agent was given: something it could not place, and how many of its tools the model was presented. */
+function noteGiven(gov: Gov, attemptId: string, { omitted, tools }: Extract<AttemptEventBody, { kind: "status" }>): void {
+  const set = (change: string, value: object): void => void gov.db.prepare(`UPDATE attempts SET payload_json=${change} WHERE id=? AND json_type(payload_json, '$.context') IS NOT NULL`).run(JSON.stringify(value), attemptId);
+  if (omitted) set("json_insert(payload_json, '$.context.omitted[#]', json(?))", omitted);
+  if (tools) set("json_set(payload_json, '$.context.tools', json(?))", tools);
 }
 
 /** The last event of an attempt the Governor holds; 0 for none. */
@@ -279,6 +286,7 @@ export function registerAttempts(governor: Governor): void {
         if (event.kind === "tool.call") openCall(gov, attempt, event.callId, event);
         else if (event.kind === "tool.result") runnerResult(gov, attempt, callRowId(attempt, event.callId), event.outcome, event.output);
         else if (event.kind === "savepoint") { const { kind: _kind, ...point } = event; noteSavepoint(gov, attempt, seq, point as SavePoint); }
+        else if (event.kind === "status") noteGiven(gov, attempt.id, event as Extract<AttemptEventBody, { kind: "status" }>);
       }
       markChanged(db, attempt.workspace_id);
       return { through: lastSeq(gov, attempt.id) };

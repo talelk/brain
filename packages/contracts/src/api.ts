@@ -7,7 +7,7 @@ import type { PackExtension } from "./plugin";
 import type { TaskProof } from "./proof";
 import { PRIORITIES, type GoalLimitName, type LimitName, type Priority } from "./limits";
 import type { RunnerResources, Size } from "./resources";
-import type { ApprovalState, AttemptEvent, AttemptFailure, AttemptKind, Digest, Effect, FailureCause, JsonValue, RunnerCapability, ToolOutcome, YieldReason, WaitOn } from "./protocol";
+import type { ApprovalState, AttemptContext, AttemptEvent, AttemptFailure, AttemptKind, Digest, Effect, FailureCause, JsonValue, RunnerCapability, ToolOutcome, YieldReason, WaitOn } from "./protocol";
 import type { ConceptFacts } from "./okf";
 
 /**
@@ -324,6 +324,8 @@ export interface Attempt {
   readonly finishedAt: number | null;
   /** When its latest save point was recorded: a lost runner loses nothing saved by then. */
   readonly savepointAt: number | null;
+  /** What it was given, once offered, for an attempt that reads a task; left out of the summary view. */
+  readonly context?: AttemptContext;
   /** What its runner held for it, once it was given to one that runs a sandbox for it. */
   readonly reserve?: Size;
   /** A check attempt that runs a step's or a project's verifications, with no model. */
