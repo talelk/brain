@@ -356,7 +356,7 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
     agent: {
       name: attempt.agent, promptDigest: agent.prompt.digest, engines: agent.engine, native: agent.native, modelInCommands: agent.model_in_commands,
       // What was fixed at the claim: what is left of the agent's limits for the round, and its share of the goal's.
-      limits: { turns: allowance.turns, tokens: allowance.tokens, spendMicroUsd: allowance.microUsd, ...(allowance.activeMs > 0 ? { activeMs: allowance.activeMs } : {}) }, tools: agent.tools,
+      limits: { turns: allowance.turns, tokens: allowance.tokens, spendMicroUsd: allowance.microUsd, ...(allowance.activeMs > 0 ? { activeMs: allowance.activeMs } : {}) }, tools: agent.tools, toolDiscovery: agent.tool_discovery,
     },
     skills: (agent.skills ?? []).flatMap((name) => { const skill = manifest.skills?.[name]; return skill ? [{ name, description: skill.description, files: skill.files.map((file) => ({ path: file.path, digest: file.digest, bytes: file.bytes })) }] : []; }),
     tools, projects, inheritedStates: looksOnly || proves ? [] : replay ? inherited.map((state) => ({ ...state, commits: Object.fromEntries(Object.entries(state.commits).filter(([name]) => given.some((project) => project.name === name))) })).filter((state) => Object.keys(state.commits).length > 0) : inherited,

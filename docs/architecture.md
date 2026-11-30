@@ -1064,6 +1064,14 @@ and `blobs/:digest` (snapshot manifest and the files it names).
 
 ## 7. Tools
 
+- **Discovery** (`apps/runner/src/tools/discovery.ts`; docs/model.md, "Finding tools"). The offer's
+  `agent.toolDiscovery` is the agent's `tool_discovery`. With `auto` and more than `DISCOVERY_ABOVE` (20) tools the
+  session's `tools` are `task.*`, `memory.*`, those named in title or goal, the `DISCOVERY_MATCHES` (12) best by shared
+  words, and the runner's `tools_find {query}` (name, description, effect and input schema of at most 8 others) and
+  `tools_call {name, input}`; the instructions end with the names of the rest. The runner answers both before
+  `ToolCalls`: `tools_call` goes to `ToolCalls.call` with the tool's own name, so validation, the agent's tool list,
+  approval and the record are the direct call's. No engine registers a tool during a session, the MCP bridge lists the
+  same set, and the status event carries `tools {presented, of}` for the attempt's record.
 - **Native tools** are the engine's own. The runner enables them at the agent's `native`
   level and only when the engine runs in its sandbox (or is the fixture). Their calls
   are recorded as attempt events. The fixture engine runs no model: it answers from `FIXTURE`
@@ -1764,6 +1772,7 @@ platform administrator, and Health's Add a runner takes the domains of the token
   of a goal, `tests/core/retention.test.ts` both stages of retention and keeping a proof, `tests/core/storage.test.ts` and
   `tests/core/archive.test.ts` a goal's storage and archiving, `tests/unit/progress.test.ts` and `proof.test.ts` the pure
   parts, and `tests/runner/repeats.test.ts` the repeat guard.
+- `tests/runner/discovery.test.ts`: what a session lists, searching, and calls by name with their checks and approvals.
 - `tests/unit/context.test.ts` and `tests/core/context.test.ts`: what an attempt is given, what is cut and kept whole,
   and its record.
 - `tests/core/placement.test.ts` (admission by memory and CPU, smaller work passing and the ten-minute hold, the clamp, the

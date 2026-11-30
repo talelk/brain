@@ -48,6 +48,18 @@ export const MAX_ATTEMPTS = RETRY_DELAYS_MS.length + 1;
 export const MODEL_DEFAULTS = { context_tokens: 200_000, compact_at: 0.7 } as const;
 /** The share of its allowance an attempt may use before it is to write its answer: engines refuse further tool calls, and the gateway refuses the calls of an agent's commands. */
 export const WRAP_UP_SHARE = 0.8;
+/**
+ * Progressive tool discovery (docs/model.md, "An agent"): a session lists every tool of an agent with no more than this many; above it, the
+ * ones its task names, the board's, memory's and the best `DISCOVERY_MATCHES` by words, and the model finds the others, at most
+ * `DISCOVERY_FOUND` at a search.
+ */
+export const DISCOVERY_ABOVE = 20;
+export const DISCOVERY_MATCHES = 12;
+export const DISCOVERY_FOUND = 8;
+export const TOOL_DISCOVERY = ["auto", "all"] as const;
+export type ToolDiscovery = (typeof TOOL_DISCOVERY)[number];
+/** The names whose engine form a session's two tools of discovery take, so no tool of a workspace may have them. */
+export const DISCOVERY_NAMES: readonly string[] = ["tools.find", "tools.call"];
 /** The longest reply a model may write in one call, unless the agent's `tokens` is smaller. */
 export const MAX_REPLY_TOKENS = 32_768;
 

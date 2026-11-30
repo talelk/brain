@@ -1,5 +1,5 @@
 import {
-  AgentFile, BRAIN_TOOLS, BrainFile, effectOf, fieldSchema, isIndexedDocument, MAX_INDEXED_BYTES, MemoryTranslation, isReserved, readConcept, PACK_MANIFEST, packContents, packPath, readPackManifest, parseRef, parseWhen, PLATFORM_PACK, PlayFile, splitPackRef, secretName, sha256Digest, splitTitle, templateRefs, ToolFile,
+  AgentFile, BRAIN_TOOLS, BrainFile, DISCOVERY_NAMES, effectOf, fieldSchema, isIndexedDocument, MAX_INDEXED_BYTES, MemoryTranslation, isReserved, readConcept, PACK_MANIFEST, packContents, packPath, readPackManifest, parseRef, parseWhen, PLATFORM_PACK, PlayFile, splitPackRef, secretName, sha256Digest, splitTitle, templateRefs, ToolFile,
   EVALUATION_TYPE, type Digest, type EvaluationFile, type JsonSchema, type JsonValue, type Language, type PackPin, type Problem, type Ref, type SnapshotManifest, type StepSpec, type VerifySpec } from "@brain/contracts";
 import { parse as parseToml } from "smol-toml";
 import type { z } from "zod";
@@ -332,6 +332,7 @@ export function loadWorkspace(workspace: Files, packsDir: string, releasedDir?: 
     if (!tool) continue;
     // A tool that changes something outside the task keeps that effect whatever its file says: raised, never refused, so that no folder is left on an older, freer snapshot.
     tool.effect = effectOf(name, tool.effect);
+    if (DISCOVERY_NAMES.includes(name)) problems.push({ path: shown(path), message: `${name} is taken: a session of an agent with many tools finds and calls them through tools_find and tools_call` });
     const others = beside.filter((entry) => entry !== "tool.toml");
     const hasScript = others.includes("run.sh");
     /** A schema file of an MCP tool: a JSON Schema of an object, as the server gave it. */

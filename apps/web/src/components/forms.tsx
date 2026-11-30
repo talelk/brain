@@ -5,7 +5,7 @@ import { Button, Switch, Textarea, TextInput } from "@talelk/newui-atoms";
 import { Select, toast } from "@talelk/newui-molecules";
 import type { AgentFile, InputSpec, PlayFile, Problem, SnapshotManifest, StepSpec, ToolFile, VerifySpec } from "@brain/contracts";
 import { EFFECT_FLOOR, EFFECTS, effectOf } from "@brain/contracts/effects";
-import { LIMIT_DEFAULTS } from "@brain/contracts/limits";
+import { DISCOVERY_ABOVE, LIMIT_DEFAULTS, TOOL_DISCOVERY, type ToolDiscovery } from "@brain/contracts/limits";
 import { DEFAULT_SANDBOX, PROFILES, profileOfNative, sandboxOf, type Profile } from "@brain/contracts/resources";
 import { type ApiFailure, command, useAction, useQuery, type Action } from "../data/api";
 import { usePlace, useSession } from "../data/session";
@@ -126,6 +126,7 @@ export function AgentForm(props: { name: string; initial: AgentFile; isNew: bool
             <Select size="md" label={t("agent.model")} description={t("agent.model.help")} options={[{ label: t("agent.model.default"), value: "" }, ...props.snapshot.models.map((model) => ({ label: `${model.name} (${model.model})`, value: model.name }))]} value={agent.model ?? ""} onValueChange={(value) => setAgent("model", value || undefined)} disabled={props.readOnly} />
           </Show>
           <ResourcesField agent={agent} onChange={(resources) => setAgent("resources", reconcile(resources))} disabled={props.readOnly} />
+          <Select size="md" label={t("agent.discovery")} description={t("agent.discovery.help", { n: DISCOVERY_ABOVE })} options={TOOL_DISCOVERY.map((mode) => ({ label: t(`agent.discovery.${mode}`), value: mode }))} value={agent.tool_discovery} onValueChange={(value) => { if (value) setAgent("tool_discovery", value as ToolDiscovery); }} disabled={props.readOnly} />
           <Show when={agent.native === "all"}>
             <Switch label={t("agent.modelInCommands")} description={t("agent.modelInCommands.help")} checked={agent.model_in_commands} onCheckedChange={(on) => setAgent("model_in_commands", on)} disabled={props.readOnly} />
           </Show>

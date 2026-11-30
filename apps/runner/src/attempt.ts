@@ -17,6 +17,7 @@ import { asksOutcome, CHECK_SHAPE, composeTask, GOAL_CHECK_SHAPE, JUDGE_SHAPE, P
 import { OutOfMemory, runDirectlyForTests, runVerification, SETUP_TIMEOUT_MS } from "./verify";
 import { restoreOutputs, restoreSession, SavePoints } from "./savepoint";
 import { ToolCalls } from "./tools/calls";
+import { discover } from "./tools/discovery";
 import { redacted } from "./tools/script";
 import { placeContext, placeSkills, placeWorkspaceFiles } from "./workspace-files";
 import { collectOutputs, prepareWorkingCopy, SetupError, type WorkingCopy } from "./working-copy";
@@ -337,6 +338,10 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
 
       emit({ kind: "status", phase: "engine", detail: `${picked.id} runs agent ${offer.agent.name}` });
       const offered = offer.tools.filter((tool) => offer.agent.tools.includes(tool.name));
+      // An agent with many tools is shown those its task asks for, and finds the others (tools/discovery.ts).
+      const discovery = discover(offered, offer.agent.toolDiscovery, offer.task, offer.agent.native);
+      const shown = discovery?.shown ?? offered;
+      if (discovery) emit({ kind: "status", phase: "setup", detail: `${shown.length} tools presented of ${offered.length}: the model finds the others with tools_find`, tools: { presented: shown.length, of: offered.length } });
       const commandEnv = modelCommands(offer) ? { BRAIN_MODEL_URL: `${model.baseUrl}/commands`, BRAIN_MODEL_TOKEN: model.token, BRAIN_MODEL_NAME: model.name, BRAIN_MODEL_API: picked.route?.provider ?? "openai-compatible" } : undefined;
       const places = { ...(seesFiles ? { work: paths.work } : {}), ...(workspace ? { workspace } : {}), ...(context ? { context } : {}), ...(seesFiles && offer.skills.length > 0 ? { skills: `${paths.work}/.workspace/skills` } : {}), out: paths.out };
       const conflicts = copy && copy.conflicts.length > 0 ? `\n\n# Resolve these first\nThe changes of the tasks you wait for conflict in these files, which hold conflict markers (lines starting <<<<<<<, ======= and >>>>>>>). Resolve every one before anything else, keeping what each side meant, and leave no marker:\n${copy.conflicts.slice(0, 100).map((path) => `- ${paths.work}/${path}`).join("\n")}` : "";
@@ -345,10 +350,10 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
       const resumed: EngineResume | undefined = reopened && offer.resume && restored
         ? { sessionFile: `${paths.state}/${reopened.file}`, calls: offer.resume.calls, note: resumeNote(offer, places, restored) + setupFailed + conflicts, ...(offer.resume.from === attemptId ? { used: offer.resume.usage } : {}), ...(offer.resume.compact ? { compact: true } : {}) } : undefined;
       const spec: EngineSessionSpec = {
-        attemptId, instructions: prompt + toolNameNote(offered), model, native: offer.agent.native, outDir: paths.out, stateDir: paths.state, ...(commandEnv ? { commandEnv } : {}), ...(resumed ? { resume: resumed } : {}),
+        attemptId, instructions: prompt + toolNameNote(shown) + (discovery?.note ?? ""), model, native: offer.agent.native, outDir: paths.out, stateDir: paths.state, ...(commandEnv ? { commandEnv } : {}), ...(resumed ? { resume: resumed } : {}),
         task: composeTask(offer, places, reviewed, reviewedFiles, restored) + setupFailed + conflicts,
         ...(seesFiles ? { workDir: paths.work } : {}),
-        tools: offered.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema, effect: tool.effect })),
+        tools: [...shown.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema, effect: tool.effect })), ...(discovery?.meta ?? [])],
         // One session is one slice of the work: the runner's time for it, or less where the goal limits its active time.
         limits: { timeoutMs: Math.min(cfg.attemptTimeoutMs, offer.agent.limits.activeMs ?? Number.POSITIVE_INFINITY), maxTokens: offer.agent.limits.tokens, maxMicroUsd: offer.agent.limits.spendMicroUsd, maxTurns: offer.agent.limits.turns, ...(offer.kind === "check" || offer.kind === "judge" ? { maxOutputTokens: VERDICT_OUTPUT_TOKENS } : {}) },
       };
@@ -359,7 +364,11 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
       const found = await save?.fingerprint();
       const changed = async (): Promise<boolean> => (await save?.fingerprint()) !== found;
       session = await runEngine({
-        engine, spec, emit: counted, signal: abort.signal, executeTool: (tool, input, signal, engineCallId) => tools.call(tool, input, signal, engineCallId),
+        engine, spec, emit: counted, signal: abort.signal,
+        executeTool: (tool, input, signal, engineCallId) => {
+          const call = (name: string, given: JsonValue): Promise<string> => tools.call(name, given, signal, engineCallId);
+          return discovery ? discovery.execute(tool, input, call) : call(tool, input);
+        },
         yields, steering, seal: async () => { await save?.seal(); }, unfinished: () => tools.waitingForPerson || tools.subtasks || tools.parked !== undefined,
         ...(save ? { slice: { progressed: async () => succeeded > 0 || await changed() } } : {}),
         onSession: (file, compacted) => save?.session(file, compacted), onTurn: (used) => save?.turn(used),

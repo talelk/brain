@@ -13,7 +13,7 @@ import { LimitsPanel } from "../Limits";
 import { Things, ThingPane, type Creation, type Thing } from "../things/Things";
 import { FileEditor, ModeSwitch } from "../things/FileEditor";
 
-const NEW_AGENT: AgentFile = { description: "", engine: [...BUNDLED_ENGINES], native: "read", tools: [], model_in_commands: false, limits: { turns: LIMIT_DEFAULTS.turns, tokens: LIMIT_DEFAULTS.tokens, spend_usd: LIMIT_DEFAULTS.spend_usd } };
+const NEW_AGENT: AgentFile = { description: "", engine: [...BUNDLED_ENGINES], native: "read", tools: [], model_in_commands: false, tool_discovery: "auto", limits: { turns: LIMIT_DEFAULTS.turns, tokens: LIMIT_DEFAULTS.tokens, spend_usd: LIMIT_DEFAULTS.spend_usd } };
 const creation: Creation = { name: slugify, valid: isSlug, path: paths.agent, rule: "workspace.new.name.slug" };
 
 function Agent(props: { name: string; isNew: boolean; workspace: Workspace; files: readonly FileEntry[]; back: string }): JSX.Element {

@@ -45,6 +45,14 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]{0,62}$"
     },
+    "tool_discovery": {
+      "default": "auto",
+      "type": "string",
+      "enum": [
+        "auto",
+        "all"
+      ]
+    },
     "model_in_commands": {
       "default": false,
       "type": "boolean"

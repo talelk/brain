@@ -4,7 +4,7 @@ import { EFFECTS } from "./effects";
 import { CASE_KINDS, type CaseFacts } from "./evaluation";
 import { BUNDLED_ENGINES, MODEL_PROVIDERS } from "./engines";
 import { PROFILES } from "./resources";
-import { DURATION, LIMIT_DEFAULTS, RETENTION_DEFAULTS } from "./limits";
+import { DURATION, LIMIT_DEFAULTS, RETENTION_DEFAULTS, TOOL_DISCOVERY } from "./limits";
 import { MAX_CRITERIA, MAX_OUTCOME_LINES, OUTCOME_LINE_CHARS } from "./outcome";
 import type { Digest, JsonValue } from "./protocol";
 import { isSlug, SLUG } from "./slug";
@@ -259,6 +259,8 @@ export const AgentFile = z.strictObject({
   /** Skills it is given, by folder name: procedures it reads, with whatever scripts they carry, inside its sandbox. */
   skills: z.array(z.string().refine(isSkillName, "a skill name is lower-case letters, digits and single dashes, at most 64")).optional(),
   model: slug("a model name").optional(),
+  /** `auto`: an agent with many tools is shown the ones its task asks for and finds the others (docs/model.md, "An agent"); `all`: every one. */
+  tool_discovery: z.enum(TOOL_DISCOVERY).default("auto"),
   /** The commands the agent runs may call the model through the gateway, with the attempt's token (docs/model.md, "An agent"). */
   model_in_commands: z.boolean().default(false),
   /**

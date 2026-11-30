@@ -162,6 +162,7 @@ native = "all"              # the engine's own tools: "none" (when not written),
 tools = ["git.open-pr", "task.note"]    # workspace and pack tools, by name
 model = "main"              # optional; the workspace's first model otherwise
 model_in_commands = false   # true: the commands it runs may call the model (see below)
+tool_discovery = "auto"     # "auto" (when not written) or "all": see Finding tools
 
 [resources]                # optional: how large its sandbox is (see Where work runs)
 profile = "standard"       # "light", "standard" or "build"; or memory_mb and cpus of its own
@@ -194,6 +195,17 @@ An agent has two kinds of tools:
   An agent that runs commands is told in its task which hosts they reach.
 - **Workspace tools** are the files under `tools/` and in packs. An effect that needs a secret
   or an approval (a pull request, a restart, a message) is a workspace tool.
+
+**Finding tools.** The form of every tool is sent to the model with each turn, so an agent with many
+tools (an imported MCP server may bring dozens) pays for tools it never calls. With more than 20
+workspace tools, a session lists only the task board's and memory's tools, those the task names and
+the 12 that best match its words, and two of Brain's own: `tools_find` describes others of the
+agent's tools, at most 8 for a search, and `tools_call` calls any of them by name. Such a call is
+checked against the tool's inputs, held to the agent's permissions and approvals, and recorded under
+the tool's own name, like any other; neither of the two reaches a tool the agent does not have. The
+agent's instructions name the tools that are not listed. The attempt's record says how many tools
+were listed. `tool_discovery = "all"` lists every tool every time, for a model that does not search
+well. `tools.find` and `tools.call` are names no tool may take.
 
 A command the agent runs cannot call a model through Brain unless the agent says
 `model_in_commands = true`, for code that needs one, such as an agent of a project run on its

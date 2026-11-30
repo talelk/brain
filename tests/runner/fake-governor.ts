@@ -86,7 +86,7 @@ export class FakeGovernor {
       attemptId: `attempt-${++this.attempts}`, fence: 1, kind: "work", workspaceId: "ws1", offerExpiresAt: Date.now() + 60_000, reserve: { memoryMb: 4096, cpuMillicores: 2000 }, snapshotDigest: this.blob(JSON.stringify({ agents: {}, tools: {}, memory: [], documents: [], definitions: [] })).digest,
       task: { id: "task-1", title: "The task", goal: "Do the thing.", round: 1, findings: [], ...task },
       context: { results: [], notes: [], directions: [], answers: [], catalog: { agents: [], tools: [], plays: [] }, ...context },
-      agent: { name: "worker", promptDigest: this.blob(prompt).digest, engines: ["fixture"], native: "none", modelInCommands: false, limits: { turns: 20, tokens: 200_000, spendMicroUsd: 0 }, tools: tools.map((tool) => tool.name), ...agent },
+      agent: { name: "worker", promptDigest: this.blob(prompt).digest, engines: ["fixture"], native: "none", modelInCommands: false, limits: { turns: 20, tokens: 200_000, spendMicroUsd: 0 }, tools: tools.map((tool) => tool.name), toolDiscovery: "auto", ...agent },
       skills: [], tools, projects: [], inheritedStates: [], model: { gatewayUrl: `${this.url}/model/v1`, routes: [{ provider: "openai-compatible", route: "main", contextTokens: 200_000, compactAt: 0.7 }] },
       ...rest,
     };

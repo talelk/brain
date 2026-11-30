@@ -1,5 +1,5 @@
 import type { JsonSchema } from "./files";
-import type { LimitHit } from "./limits";
+import type { LimitHit, ToolDiscovery } from "./limits";
 import type { SignedRunReceipt } from "./run-receipt";
 import type { ModelProvider } from "./engines";
 import type { ReplayMock } from "./evaluation";
@@ -190,6 +190,7 @@ export interface JobOffer {
      */
     readonly limits: { readonly turns: number; readonly tokens: number; readonly spendMicroUsd: number; readonly activeMs?: number };
     readonly tools: ReadonlyArray<string>;
+    readonly toolDiscovery: ToolDiscovery;
   };
   /** The agent's skills: each a folder of files the runner puts where the agent reads, and never keeps. */
   readonly skills: ReadonlyArray<{ readonly name: string; readonly description: string; readonly files: ReadonlyArray<OfferFile> }>;
