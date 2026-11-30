@@ -101,6 +101,16 @@ describe("a goal that succeeds at the first try", () => {
       await driver.drain();
     });
     await quiet("Off", async (workspaceId, member) => { driver.script({ dev: busy(15) }); await start(member, workspaceId, "off"); await driver.drain(); }, '[learning]\nmode = "off"\n');
+    // The platform's own upkeep is not written down, however well it went.
+    await quiet("Upkeep", async (workspaceId, member) => {
+      await harness.admin.command("file.write", { workspaceId, files: [
+        { path: "agents/syncer/agent.toml", content: devFile("").replace("The dev.", "The syncer.") }, { path: "agents/syncer/prompt.md", content: "You are the syncer.\n" },
+        { path: "plays/report.toml", content: play.replace('agent = "dev"', 'agent = "syncer"') },
+      ] });
+      driver.script({ syncer: busy(15) });
+      await start(member, workspaceId, "upkeep");
+      await driver.drain();
+    });
     // An agent that reads no files could not be given the skill.
     await quiet("Mute", async (workspaceId, member) => {
       await harness.admin.command("file.write", { workspaceId, files: [{ path: "plays/report.toml", content: play.replace('agent = "dev"', 'agent = "mute"') }] });

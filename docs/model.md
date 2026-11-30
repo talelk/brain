@@ -1577,7 +1577,8 @@ how it was done as a skill. Code alone decides whether a goal qualifies:
   check, no second round, no attempt that failed other than for infrastructure, nothing stopped,
   retried, waived or rejected, and no person changed its plan or gave it a direction;
 - its attempts made at least **15 calls**, workspace tools and the engine's own together;
-- Brain did not start it itself (no heal, learning or evaluation);
+- Brain did not start it itself (no heal, learning or evaluation), and none of the agents that look
+  after Brain (`capitalizer`, `syncer`, the healer, the distiller) worked on it;
 - the agent that did most of its calls can read files (`native` is `read` or `all`), since a skill
   is files it reads;
 - no learning task was started before for that agent and the same words of the goal (a Play is one

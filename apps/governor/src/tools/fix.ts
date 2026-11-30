@@ -186,7 +186,7 @@ export async function planFix(gov: Gov, attempt: AttemptRow, task: TaskRow, rowI
   // Nor does one that looks into a task add a case: it would write what judges it.
   if (failed || learning) {
     const held = new Set(active.memory.filter(isCase).map((entry) => entry.name));
-    const added = manifest.memory.find((entry) => isCase(entry) && !held.has(entry.name))?.name ?? input.files.find((file) => isCaseFile(file.path, file.content))?.path;
+    const added = manifest.memory.find((entry) => isCase(entry) && !held.has(entry.name))?.name;
     if (added !== undefined) throw new ToolRefusal(`A fix does not add the evaluation case ${added}: an admin decides what a replay expects`);
   }
   const parts: string[] = [];

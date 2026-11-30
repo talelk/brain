@@ -698,10 +698,10 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   A heal task that waits for a person is stopped when the task it heals is `done` (`tasks/heal.ts`, in `settle`).
 - **Learning** (`tasks/learn.ts`; docs/model.md, "When a goal succeeds"). `setState` of a root to `done` leaves
   `learnFrom` for the end of the transaction (`beforeCommit`, in a savepoint of its own: a failure is logged and never
-  keeps the goal from ending). Code decides: no `heal:`, `learn:` or `eval:` origin; the snapshot's `distiller` and
-  `[learning] mode`; no task past round 1, failed check, own failure, rejected approval or `task.failed`, `task.stopped`,
-  `task.edited`, `task.instructed`, `task.replanned`, `task.handed_over` or `task.waived` event in the tree, and a passed
-  check; 15 `tool_calls` and `native.call` events of its work; the busiest agent that reads files. The key is
+  keeps the goal from ending). Code decides: no `heal:`, `learn:` or `eval:` origin and none of `BRAINS_OWN`
+  (`tools/repeats.ts`) at work; the snapshot's `distiller` and `[learning] mode`; no task past round 1, failed check, own
+  failure, rejected approval or `task.failed`, `task.stopped`, `task.edited`, `task.instructed`, `task.replanned`,
+  `task.handed_over` or `task.waived` event in the tree, and a passed check; 15 `tool_calls` and `native.call` events of its work; the busiest agent that reads files. The key is
   `domainDigest` of that agent and the goal's words (`wordsOf`), kept with the agent in the learning goal's
   `inputs.learn`; "once per job" and `per_day` are range reads of `learn:` goals on `tasks_created_by`. The goal is
   `created_by = learn:<goal id>`, queued at once. `task.get.learned` links the source goal to it, a summary's `learns`

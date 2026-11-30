@@ -3,7 +3,7 @@ import { tx, type Db } from "../db";
 import type { Gov } from "../dispatch";
 import { errorFields, log } from "../log";
 import { SYSTEM } from "../events";
-import { wordsOf } from "../tools/repeats";
+import { BRAINS_OWN, wordsOf } from "../tools/repeats";
 import { activeManifest, getWorkspace } from "../workspace/store";
 import { chainOf, cut, filesOf, pathsOf, recordOf, type Row } from "./heal";
 import { insertTask, queueAttempt, taskOf, utcDay, type TaskRow } from "./store";
@@ -81,7 +81,8 @@ function learn(gov: Gov, rootId: string): void {
   if (active.learning.mode === "off" || !active.agents[DISTILLER] || !firstTime(db, rootId)) return;
   const calls = callsOfGoal(db, rootId);
   if (calls.total < LEARN_MIN_CALLS) return;
-  // The busiest agent that can read the skill it would be given.
+  // The platform's upkeep is Brain's own, however well it went. Otherwise, the busiest agent that can read the skill it would be given.
+  if (calls.agents.some((one) => BRAINS_OWN.includes(one.agent))) return;
   const agent = calls.agents.find((one) => active.agents[one.agent] !== undefined && active.agents[one.agent]!.native !== "none")?.agent;
   if (agent === undefined) return;
   const key = domainDigest("brain:learn:v1", { agent, words: [...wordsOf(root.goal)].sort() });

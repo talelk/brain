@@ -215,6 +215,27 @@ describe("the capitalizer's proposals", () => {
   });
 });
 
+describe("a proposal nothing can try", () => {
+  it("is not verified, runs no trial, and an admin may approve it all the same", async () => {
+    driver.script({
+      capitalizer: async (turn) => {
+        if (turn.offer.act) return act(turn);
+        if (turn.offer.task.findings.length > 0) return "Proposed one note.";
+        await turn.brain("workspace.fix", { files: [{ path: "packs/base/io.github.talelk.brain/memory/lint-first.md", content: "---\ntype: Lesson\ntitle: Lint first\n---\n\nLint before a review.\n" }], message: "Keep the lint lesson", why: "Reviews waited for lint." });
+        return { outcome: "held", result: "I proposed a note and stopped." };
+      },
+    });
+    await harness.admin.command("task.create", { workspaceId: platformId, play: "capitalize" });
+    await driver.drain();
+    const pending = [...(await harness.admin.query("approvals.list", { workspaceId: platformId, state: "pending" })).approvals];
+    expect(pending).toMatchObject([{ evaluation: { run: null, verdict: "unverified", unverified: "nothing", cases: [], proofs: [] } }]);
+    await expect(harness.admin.query("task.get", { workspaceId: platformId, taskId: pending[0]!.id })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await decide(harness.admin, platformId, pending[0] as Approval, "approve");
+    await driver.drain();
+    expect((await harness.admin.query("file.read", { workspaceId: platformId, path: "packs/base/io.github.talelk.brain/memory/lint-first.md" })).content).toContain("Lint before a review.");
+  });
+});
+
 describe("releases and pins", () => {
   const packs = (client: Client, workspaceId: string) => client.query("workspace.get", { workspaceId });
   const setPacks = async (client: Client, workspaceId: string, list: string[]) => {
