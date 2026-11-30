@@ -1386,7 +1386,7 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   `Suggested` (`orderedPlays`, never `set-up`, four and an "All Plays" sheet searched with `lib/commands.ts`);
   `NeedsBanner` (`inbox` with `limit: 2`); `Ongoing` (cards of `overview.goals` with `ChainProgress`, split by
   `splitGoals` into six under way and four ended lately, the queue line and "See all work"). Above the box
-  `Blockers` (`components/Readiness.tsx`) lists `health.readiness` blockers and silent models (`lib/readiness.ts`), each
+  `Blockers` (`components/Readiness.tsx`) lists `health.readiness` blockers, a record that does not verify and silent models (`lib/readiness.ts`), each
   with its Fix link or, for a model, `components/ModelFix.tsx` (`health.models` names each entry's model and, for an
   inherited one, the admin workspace to an instance admin). A person who may not start work gets no box. Plays are
   ordered from `tasks.list` of the workspace's last 50 goals.
