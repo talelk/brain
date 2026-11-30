@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { verifyLog } from "../../apps/governor/src/health/health";
 import { checkpoint } from "../../apps/governor/src/trust/audit";
 import { createHarness, type Harness } from "./harness";
 
@@ -33,6 +34,31 @@ describe("audit.verify", () => {
     expect(await harness.admin.query("audit.verify", {})).toMatchObject({ ok: true, events: 6, checkpoints: 1 });
     await harness.restart();
     expect(await harness.admin.query("audit.verify", {})).toMatchObject({ ok: true, events: 6, checkpoints: 1 });
+  });
+
+  it("goes on from where it got to: what is added since is judged, and a record changed behind it is found by a pass over the whole log", async () => {
+    const gov = harness.governor.gov;
+    const problem = async (): Promise<string | null> => (await harness.admin.query("health", { workspaceId })).audit.problem;
+    expect([await problem(), (await verifyLog(gov, false)).ok]).toEqual([null, true]);
+    await harness.admin.command("secret.set", { workspaceId, name: "second", value: "another-secret-value" });
+    expect(await verifyLog(gov, false)).toMatchObject({ ok: true, events: 7, head: { seq: 7 } });
+    // A record from before is not read again by a pass that goes on, and is found by the next pass over the whole log, which Health then says.
+    gov.db.exec("UPDATE events SET actor_id = 'someone-else' WHERE seq = 3");
+    expect((await verifyLog(gov, false)).ok).toBe(true);
+    expect(await verifyLog(gov, true)).toMatchObject({ ok: false, break: { kind: "event-edited", seq: 3 } });
+    expect(await problem()).toContain("event 3");
+  });
+
+  it.each<[string, string, string, number]>([
+    ["an event added since", "UPDATE events SET actor_id = 'someone-else' WHERE seq = 7", "event-edited", 7],
+    ["the last event it had read", "UPDATE events SET payload_json = '{}' WHERE seq = 6", "event-edited", 6],
+    ["the end it had read, cut off", "DELETE FROM events WHERE seq >= 6", "tail-truncated", 6],
+  ])("a pass that goes on finds a change of %s, and says so until the whole log is read again", async (_name, tamper, kind, seq) => {
+    const gov = harness.governor.gov;
+    expect((await verifyLog(gov, false)).ok).toBe(true);
+    await harness.admin.command("secret.set", { workspaceId, name: "second", value: "another-secret-value" });
+    gov.db.exec(tamper);
+    for (let pass = 0; pass < 2; pass += 1) expect(await verifyLog(gov, false)).toMatchObject({ ok: false, break: { kind, seq } });
   });
 
   it.each<[string, string, string, number]>([

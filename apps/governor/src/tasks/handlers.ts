@@ -1,11 +1,10 @@
 import {
-  BrainError, GOAL_LIMITS, REPLAY_LIVE_TOOLS, MEGABYTE, type CommandInput, isEmptyOutcome, outcomeOf, type ChainLink, type TaskPlan, type TaskState, type Reconciled, type ArtifactLink, type Attempt, type AttemptEvent, type AttemptFailure, type Check, type JsonValue, type Note, type PullRequest, type PlayFile, type SubtaskSummary, type Task, type TaskSummary, type ToolCall, fieldSchema, SET_UP_INPUT, SET_UP_PLAY } from "@brain/contracts";
+  BrainError, GOAL_LIMITS, MEGABYTE, type CommandInput, isEmptyOutcome, outcomeOf, type ChainLink, type TaskPlan, type TaskState, type AttemptEvent, type Check, type JsonValue, type PlayFile, type SubtaskSummary, type Task, type TaskSummary, fieldSchema, SET_UP_INPUT, SET_UP_PLAY } from "@brain/contracts";
 import type { Governor } from "../app";
 import type { Db } from "../db";
 import type { Ctx, Gov } from "../dispatch";
 import { append } from "../events";
-import { approvalsWhere } from "../trust/approvals";
-import { COST, usageWhere } from "../trust/usage";
+import { usageWhere } from "../trust/usage";
 import { getWorkspace, manifestOf } from "../workspace/store";
 import { accessOf, visibleWorkspaces } from "../access";
 import { HEAL, inWords } from "./heal";
@@ -20,18 +19,19 @@ import { noteActivated, settleAll, tick } from "./tick";
 import { outcomeView, verificationsOf } from "./outcome";
 import { progressOf } from "./progress";
 import { direct, pauseWork } from "./steer";
-import { waitBlock, wakeTree } from "./wait";
+import { wakeTree } from "./wait";
 import { decideReplan } from "./replan";
 import { handOver, handoverOf } from "./handover";
 import { readGoalHandoff } from "./handoff";
 import { megabytes, storageHeld } from "./storage";
 import { taskProof } from "../trust/proof";
 import { isArchived, lookAgain, lostChanges } from "../trust/retention";
-import { UNKNOWN_CALL } from "./reconcile";
+import { approvalsOf, artifactsOf, attemptsOf, callsOf, checksOf, notesOf, omittedOf, pullRequestsOf, TREE } from "./record";
 import { prepareEvaluation, reportOf, startEvaluation, type Prepared } from "../evaluation/run";
 import { isSetUp, onlyAdminSetsUp } from "./setup";
-import { ACTIVE_ATTEMPT, agentCapsOf, attemptOf, createFromPlay, doingOf, insertTask, IS_DIRECTION, IS_DISCARDED, isReplay, json, needOf, replayOf, scopeOf, setState, taskIn, taskOf, TERMINAL, writeOutcome, type AttemptRow, type TaskRow } from "./store";
+import { ACTIVE_ATTEMPT, agentCapsOf, createFromPlay, insertTask, isReplay, json, needOf, replayOf, scopeOf, setState, taskIn, taskOf, TERMINAL, writeOutcome, type AttemptRow, type TaskRow } from "./store";
 import { schemaProblem } from "@brain/contracts/validate";
+import { COST } from "../sql";
 
 /** The commands a person steers work with and the queries of the Work and goal screens (docs/architecture.md sections 4 and 10). */
 
@@ -39,17 +39,35 @@ import { schemaProblem } from "@brain/contracts/validate";
 /** Which limit of a goal each part of a raise adds to. */
 const RAISED = { spendUsd: "microUsd", tokens: "tokens", activeMinutes: "activeMs", elapsedHours: "elapsedMs" } as const;
 
+/** The tasks of a workspace that wait for a person, and every task above one: those listed as needing a person. */
+const NEEDING = `WITH RECURSIVE up(id) AS (SELECT id FROM tasks INDEXED BY tasks_needs_you WHERE workspace_id = @workspace AND state = 'needs_you'
+  UNION SELECT t.parent_id FROM up CROSS JOIN tasks t ON t.id = up.id WHERE t.parent_id IS NOT NULL)`;
+/** The goals among them, which each waiting task names: no walk up is needed. */
+const NEEDING_GOALS = `WITH up(id) AS (SELECT DISTINCT root_id FROM tasks INDEXED BY tasks_needs_you WHERE workspace_id = @workspace AND state = 'needs_you')`;
+/**
+ * The newest (or oldest) tasks of one workspace that `tasks.list` asks for, so that a list of every workspace reads only that end of each.
+ * A goal with something that waits under it is listed as needing a person, not as running, and both are read from the work that is not over,
+ * never through history. The tasks of another state are read along `tasks_workspace_state_created`, those of any along `tasks_workspace_created`.
+ */
+export function listSql(ask: { readonly state: TaskState | null; readonly roots: boolean; readonly parent: boolean; readonly oldest: boolean }): string {
+  const way = ask.oldest ? "ASC" : "DESC";
+  const where = [
+    ask.parent ? "t.parent_id = @parent" : ask.roots ? "t.parent_id IS NULL" : undefined,
+    ask.parent ? undefined : "t.created_by NOT GLOB 'eval:*:*'",
+    "(@before IS NULL OR t.created_at_ms < @before)",
+    "(@search IS NULL OR t.title LIKE @search ESCAPE '\\' OR t.goal LIKE @search ESCAPE '\\')",
+  ].filter(Boolean).join(" AND ");
+  // The sub-tasks of one task are read along it; any other list names the index of its order, since the planner would take that of the roots.
+  const along = (index: string): string => `tasks t${ask.parent ? "" : ` INDEXED BY ${index}`}`;
+  const needing = `${ask.roots && !ask.parent ? NEEDING_GOALS : NEEDING} `;
+  const from = ask.state === "needs_you" ? { head: needing, tables: "up CROSS JOIN tasks t ON t.id = up.id", state: "t.workspace_id = @workspace" }
+    : ask.state === "running" ? { head: needing, tables: along("tasks_workspace_state_created"), state: "t.workspace_id = @workspace AND t.state = 'running' AND t.id NOT IN up" }
+      : ask.state === null ? { head: "", tables: along("tasks_workspace_created"), state: "t.workspace_id = @workspace" }
+        : { head: "", tables: along("tasks_workspace_state_created"), state: `t.workspace_id = @workspace AND t.state = '${ask.state}'` };
+  return `${from.head}SELECT t.id, t.created_at_ms AS at, t.rowid AS seq FROM ${from.tables} WHERE ${from.state} AND ${where} ORDER BY t.created_at_ms ${way}, t.rowid ${way} LIMIT @limit`;
+}
 /** How many tasks of a task's tree, itself included, wait for a person. */
 const WAITING_FOR_YOU = "(WITH RECURSIVE tree(id) AS (SELECT t.id UNION ALL SELECT c.id FROM tree CROSS JOIN tasks c ON c.parent_id = tree.id) SELECT COUNT(*) FROM tree CROSS JOIN tasks x ON x.id = tree.id WHERE x.state = 'needs_you')";
-/**
- * The newest (or oldest) tasks of one workspace that `tasks.list` asks for, read along `tasks_workspace_created` so that a list of every
- * workspace reads only that end of each. A goal with something that waits under it is listed as needing a person, not as running.
- */
-const endOf = (way: "DESC" | "ASC"): string => `SELECT t.id, t.created_at_ms AS at, t.rowid AS seq FROM tasks t WHERE t.workspace_id = @workspace AND (@parent IS NULL OR t.parent_id = @parent) AND (@roots = 0 OR t.parent_id IS NULL)
-  AND (@parent IS NOT NULL OR t.created_by NOT GLOB 'eval:*:*') AND (@state IS NULL OR CASE @state WHEN 'needs_you' THEN (t.state = 'needs_you' OR ${WAITING_FOR_YOU} > 0) WHEN 'running' THEN (t.state = 'running' AND ${WAITING_FOR_YOU} = 0) ELSE t.state = @state END)
-  AND (@before IS NULL OR t.created_at_ms < @before) AND (@search IS NULL OR t.title LIKE @search ESCAPE '\\' OR t.goal LIKE @search ESCAPE '\\') ORDER BY t.created_at_ms ${way}, t.rowid ${way} LIMIT @limit`;
-export const NEWEST = endOf("DESC");
-export const OLDEST = endOf("ASC");
 /** Whether a task, or one it is under, is paused: the latest \`task.steered\` of each, read along \`events_subject\` (as \`steerOf\` reads it). */
 const PAUSED = "EXISTS (WITH RECURSIVE up(id, parent) AS (SELECT t.id, t.parent_id UNION ALL SELECT p.id, p.parent_id FROM tasks p JOIN up ON p.id = up.parent) SELECT 1 FROM up WHERE (SELECT json_extract(e.payload_json, '$.paused') FROM events e WHERE e.subject = 'task:' || up.id AND e.type = 'task.steered' ORDER BY e.seq DESC LIMIT 1) = 1)";
 /** Whether a person accepted a task of this round although its check had not passed: done, never verified. Read along `events_subject`. */
@@ -87,8 +105,6 @@ const startedFor = (db: Db, createdBy: string): { taskId: string; state: Task["s
   (db.prepare("SELECT id AS taskId, state FROM tasks INDEXED BY tasks_created_by WHERE created_by=? AND parent_id IS NULL ORDER BY rowid DESC LIMIT 1").get(createdBy) as { taskId: string; state: Task["state"] } | undefined) ?? null;
 const waitsFor = (db: Db, taskId: string): string[] => (db.prepare("SELECT waits_for FROM task_deps WHERE task_id=?").all(taskId) as Array<{ waits_for: string }>).map((dep) => dep.waits_for);
 
-/** A task and everything under it, as a condition on a task id column. */
-const TREE = "WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tree CROSS JOIN tasks t ON t.parent_id = tree.id)";
 /** `text` cut to `max` characters at a word, with an ellipsis, when it is longer. */
 function shorten(text: string, max: number): string {
   if (text.length <= max) return text;
@@ -166,33 +182,6 @@ function raiseStorage(ctx: Ctx, root: TaskRow, raise: Readonly<Record<string, un
     if (short > 0) throw new BrainError("CONFLICT", `The goal has no room yet for a file of ${megabytes(full.bytes)}: add at least ${Math.ceil((full.used + full.bytes - full.limit) / MEGABYTE)} MB, or raise goal_storage_mb in brain.toml`);
   }
   if (mb !== undefined) append(ctx.db, { type: "task.budget_raised", workspaceId: root.workspace_id, subject: `task:${root.id}`, payload: { storageMb: mb, title: root.title }, actor: ctx.actor });
-}
-
-type CallRow = { id: string; attempt_id: string; tool: string; effect: ToolCall["effect"]; input_json: string; output_json: string | null; outcome: ToolCall["outcome"]; approval_id: string | null; created_at_ms: number; finished_at_ms: number | null };
-
-/** The calls of a task and what is under it as a view asks for them: all of them, or only how many and those whose outcome is unknown. */
-function callsOf(gov: Gov, task: TaskRow, view: "summary" | "full"): { calls: ToolCall[]; count: number; unknown: ToolCall[] } {
-  const { db } = gov;
-  const inTree = `IN (${TREE} SELECT id FROM tree)`;
-  const rows = db.prepare(`SELECT * FROM tool_calls WHERE task_id ${inTree}${view === "summary" ? ` AND ${UNKNOWN_CALL}` : ""} ORDER BY rowid`).all(task.id) as CallRow[];
-  /** The calls an `act` made again to settle them: their result says how it went. */
-  const repeated = new Set((db.prepare(`SELECT json_extract(payload_json, '$.act.reconciles') AS id FROM attempts WHERE task_id ${inTree} AND kind='act' AND json_extract(payload_json, '$.act.how')='repeat'`).all(task.id) as Array<{ id: string }>).map((one) => one.id));
-  const { tools } = manifestOf(gov, task.snapshot_digest);
-  const replay = replayOf(task)?.name !== undefined;
-  const shown = rows.map((c): ToolCall => {
-    const output = c.outcome === "pending" ? null : json<{ unknown?: unknown; reconciled?: Reconciled; replayed?: unknown }>(c.output_json);
-    const unknown = c.outcome === "failed" && output?.unknown === true;
-    const reconciled = output?.reconciled ?? (repeated.has(c.id) && c.outcome === "succeeded" ? { happened: true, by: "repeat" as const, at: c.finished_at_ms ?? c.created_at_ms } : undefined);
-    const compensate = tools[c.tool]?.compensate;
-    return {
-      id: c.id, attemptId: c.attempt_id, tool: c.tool, effect: c.effect, input: JSON.parse(c.input_json) as JsonValue, output: output as JsonValue, outcome: c.outcome, approvalId: c.approval_id, at: c.created_at_ms,
-      ...(replay && !REPLAY_LIVE_TOOLS.includes(c.tool) ? { mocked: true as const } : {}),
-      ...(unknown ? { unknown: true as const } : {}), ...(output?.replayed === undefined ? {} : { replayed: true as const }), ...(reconciled ? { reconciled } : {}), ...(compensate === undefined ? {} : { compensate }),
-    };
-  });
-  const unknown = shown.filter((call) => call.unknown === true);
-  if (view === "full") return { calls: shown, count: shown.length, unknown };
-  return { calls: [], count: (db.prepare(`SELECT COUNT(*) AS n FROM tool_calls WHERE task_id ${inTree}`).get(task.id) as { n: number }).n, unknown };
 }
 
 /** What the planner said of the goal in its latest plan that was used; null when it was never planned. */
@@ -450,9 +439,9 @@ export function registerTasks(governor: Governor): void {
 
   registry.query("tasks.list", (ctx, input) => {
     const oldest = input.order === "oldest";
-    const first = ctx.db.prepare(oldest ? OLDEST : NEWEST);
+    const first = ctx.db.prepare(listSql({ state: input.state ?? null, roots: input.rootsOnly === true, parent: input.parentId !== undefined, oldest }));
     const way = oldest ? 1 : -1;
-    const wanted = { parent: input.parentId ?? null, roots: input.rootsOnly ? 1 : 0, state: input.state ?? null, before: input.before ?? null, search: input.search === undefined ? null : like(input.search), limit: input.limit };
+    const wanted = { ...(input.parentId === undefined ? {} : { parent: input.parentId }), before: input.before ?? null, search: input.search === undefined ? null : like(input.search), limit: input.limit };
     // That end of each workspace, then that end of those: only the rows that are answered are summed up.
     const ids = listed(ctx, input.workspaceId).flatMap((workspace) => first.all({ ...wanted, workspace }) as Array<{ id: string; at: number; seq: number }>)
       .sort((a, b) => way * (a.at - b.at || a.seq - b.seq)).slice(0, input.limit).map((row) => row.id);
@@ -465,27 +454,16 @@ export function registerTasks(governor: Governor): void {
     const { db } = ctx;
     const row = db.prepare(`${SUMMARY} WHERE t.id=? AND t.workspace_id=?`).get(input.taskId, input.workspaceId) as SummaryRow | undefined;
     if (!row) throw new BrainError("NOT_FOUND", "Task not found");
-    const inTree = `IN (${TREE} SELECT id FROM tree)`;
-    const { models } = manifestOf(ctx.gov, row.snapshot_digest);
-    /** What a queued attempt waits for outside Brain; read only for the queued ones, which are few. */
-    const outsideOf = (attempt: { id: string; state: Attempt["state"] }): Pick<Attempt, "wait"> => {
-      const wait = attempt.state === "queued" ? waitBlock(db, attemptOf(db, attempt.id), ctx.now()) : null;
-      return wait ? { wait } : {};
-    };
-    const attempts = (db.prepare(`SELECT a.*, json_type(a.payload_json, '$.replan') IS NOT NULL AS replans, json_type(a.payload_json, '$.verify') IS NOT NULL AS verifies, json_extract(a.payload_json, '$.savepoint.at') AS saved_at_ms, json_extract(a.payload_json, '$.yield.reason') AS yielded, r.name AS runner, u.model, u.input_tokens, u.output_tokens, u.cached_input_tokens, ${COST} AS micro_usd FROM attempts a LEFT JOIN runners r ON r.id = a.runner_id LEFT JOIN usage u ON u.attempt_id = a.id
-      WHERE a.task_id ${inTree} ORDER BY a.rowid`).all(row.id) as Array<{ id: string; task_id: string; kind: Attempt["kind"]; agent: string; state: Attempt["state"]; round: number; runner: string | null; engine: string | null; model: string | null;
-      result: string | null; failure_json: string | null; input_tokens: number | null; output_tokens: number | null; cached_input_tokens: number | null; micro_usd: number | null; created_at_ms: number; started_at_ms: number | null; finished_at_ms: number | null; saved_at_ms: number | null; yielded: Attempt["yield"]; verifies: number; replans: number }>)
-      .map((a): Attempt => ({
-        priced: (a.micro_usd ?? 0) > 0 || (a.input_tokens ?? 0) + (a.output_tokens ?? 0) === 0 || models.some((model) => model.name === a.model && (model.input_usd_per_mtok ?? model.output_usd_per_mtok) !== undefined),
-        id: a.id, taskId: a.task_id, kind: a.kind, agent: a.agent, state: a.state, round: a.round, runner: a.runner, engine: a.engine, model: a.model, result: a.result, failure: json<AttemptFailure>(a.failure_json),
-        usage: { microUsd: a.micro_usd ?? 0, inputTokens: a.input_tokens ?? 0, outputTokens: a.output_tokens ?? 0, cachedInputTokens: a.cached_input_tokens ?? 0 }, createdAt: a.created_at_ms, startedAt: a.started_at_ms, finishedAt: a.finished_at_ms, savepointAt: a.saved_at_ms, yield: a.yielded, ...(a.verifies === 1 ? { verify: true as const } : {}), ...(a.replans === 1 ? { replan: true as const } : {}),
-        ...(a.state === "running" ? { doing: doingOf(db, a.id) } : {}), ...outsideOf(a),
-      }));
-    const checks = (db.prepare(`SELECT c.*, u.name FROM checks c LEFT JOIN "user" u ON u.id = c.by_id AND c.by_kind='person' WHERE c.task_id ${inTree} ORDER BY c.id`).all(row.id) as
-      Array<{ id: number; task_id: string; round: number; by_kind: "agent" | "person"; by_id: string; name: string | null; pass: number; score: number | null; findings: string; created_at_ms: number }>)
-      .map((c): Check => ({ id: c.id, taskId: c.task_id, round: c.round, by: { kind: c.by_kind, id: c.by_id, name: c.name ?? (c.by_kind === "agent" && c.by_id === "brain" ? "Brain" : c.by_id) }, pass: c.pass === 1, score: c.score, findings: c.findings, at: c.created_at_ms }));
-    const verified = new Map(checks.some((check) => check.by.id === "brain") ? verificationsOf(db, row.id).map((one) => [one.checkId, one.rows] as const) : []);
-    const { calls: toolCalls, count: toolCallCount, unknown: unknownCalls } = callsOf(ctx.gov, row, input.view);
+    const runs = attemptsOf(ctx.gov, row, ctx.now());
+    const checked = checksOf(db, row);
+    const checks = checked.list.map((c): Check => ({ id: c.id, taskId: c.task_id, round: c.round, by: { kind: c.by_kind, id: c.by_id, name: c.name ?? (c.by_kind === "agent" && c.by_id === "brain" ? "Brain" : c.by_id) }, pass: c.pass === 1, score: c.score, findings: c.findings, at: c.created_at_ms }));
+    const byBrain = checks.filter((check) => check.by.id === "brain").map((check) => check.id);
+    const verified = new Map(byBrain.length > 0 ? verificationsOf(db, row.id, byBrain).map((one) => [one.checkId, one.rows] as const) : []);
+    const { calls: toolCalls, count: toolCallCount, unknown: unknownCalls, omitted: callsLeft } = callsOf(ctx.gov, row, input.view);
+    const approvals = approvalsOf(ctx.gov, row.id);
+    const notes = notesOf(db, row.root_id);
+    const artifacts = artifactsOf(db, row.id);
+    const omitted = omittedOf({ attempts: runs.omitted, checks: checked.omitted, toolCalls: callsLeft, approvals: approvals.omitted, notes: notes.omitted, artifacts: artifacts.omitted }, runs);
     const evaluation = replayOf(row);
     return {
       report: evaluation ? reportOf(ctx.gov, taskOf(db, evaluation.run)) : null,
@@ -493,15 +471,11 @@ export function registerTasks(governor: Governor): void {
       waitsFor: waitsFor(db, row.id),
       steer: (({ priority, paused }) => ({ priority, paused }))(steerOf(db, row)), queued: queuedOf(ctx.gov, row.id),
       settings: { reviewBy: row.review_by, maxRounds: row.max_rounds, targetScore: row.target_score, approve: row.approve === 1, when: row.when_expr, candidates: json<number | string[]>(row.candidates_json), judge: row.judge },
-      subtasks: (db.prepare(`${SUMMARY} WHERE t.id ${inTree} AND t.id != ? ORDER BY t.rowid`).all(row.id, row.id) as SummaryRow[]).map((sub): SubtaskSummary => ({ ...summary(sub), goal: sub.goal, waitsFor: waitsFor(db, sub.id) })),
-      attempts, checks: checks.map((check) => { const verification = verified.get(check.id); return verification ? { ...check, verification } : check; }), toolCalls, toolCallCount, unknownCalls,
+      subtasks: (db.prepare(`${SUMMARY} WHERE t.id IN (${TREE} SELECT id FROM tree) AND t.id != ? ORDER BY t.rowid`).all(row.id, row.id) as SummaryRow[]).map((sub): SubtaskSummary => ({ ...summary(sub), goal: sub.goal, waitsFor: waitsFor(db, sub.id) })),
+      attempts: runs.list, checks: checks.map((check) => { const verification = verified.get(check.id); return verification ? { ...check, verification } : check; }), toolCalls, toolCallCount, unknownCalls,
       plan: row.parent_id === null ? planOf(ctx.gov, row) : null,
-      approvals: approvalsWhere(ctx.gov, `a.task_id ${inTree} ORDER BY a.rowid`, row.id),
-      notes: (db.prepare(`SELECT n.id, COALESCE((SELECT task_id FROM attempts WHERE id = n.attempt_id), n.root_id) AS taskId, n.author, n.text, n.created_at_ms AS at, ${IS_DIRECTION} AS direction, ${IS_DISCARDED} AS discarded FROM notes n WHERE n.root_id=? ORDER BY n.id`).all(row.root_id) as Array<Omit<Note, "direction" | "discarded"> & { direction: number; discarded: number }>)
-        .map(({ direction, discarded, ...note }): Note => ({ ...note, ...(direction === 1 ? { direction: true as const } : {}), ...(discarded === 1 ? { discarded: true as const } : {}) })),
-      artifacts: db.prepare(`SELECT l.digest, l.name, l.kind, l.media_type AS mediaType, a.bytes, l.attempt_id AS attemptId FROM artifact_links l JOIN artifacts a ON a.digest = l.digest WHERE l.task_id ${inTree} AND l.kind NOT IN ('session','proof','proven') ORDER BY l.id`).all(row.id) as ArtifactLink[],
-      pullRequests: db.prepare(`SELECT task_id AS taskId, project, branch, url, number, state, created_at_ms AS at FROM pull_requests WHERE task_id ${inTree} ORDER BY id`).all(row.id) as PullRequest[],
-      usage: usageWhere(db, `u.task_id ${inTree}`, row.id), version: row.version,
+      approvals: approvals.list, notes: notes.list, artifacts: artifacts.list, pullRequests: pullRequestsOf(db, row.id), ...(omitted ? { omitted } : {}),
+      usage: usageWhere(db, `u.task_id IN (${TREE} SELECT id FROM tree)`, row.id), version: row.version,
       budget: budgetView(goalOf(ctx.gov, row, ctx.now(), new Map())),
       outcome: row.parent_id === null ? outcomeView(db, row) : null,
       progress: row.parent_id === null ? progressOf(ctx.gov, row) : null,

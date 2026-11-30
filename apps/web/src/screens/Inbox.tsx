@@ -33,7 +33,7 @@ function useDecisions(workspaceId: () => string | undefined, filter: () => Filte
       items.push(...answer.items);
     }
     return { ...answer, items, of };
-  });
+  }, workspaceId);
   /** While more of the same list is on its way, what is shown stays. */
   const kept = createMemo<(Inbox & { readonly of: string }) | undefined>((before) => loaded.data() ?? (before?.of === `${workspaceId() ?? "*"}:${filter()}` ? before : undefined), undefined);
   return { data: kept, error: loaded.error, refetch: loaded.refetch };

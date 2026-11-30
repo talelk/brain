@@ -1,5 +1,6 @@
 import { createRenderEffect, createSignal, on, onCleanup, type Accessor } from "solid-js";
 import type { ApiError, ApiResponse, CommandOutputs, CommandRequest, CommandType, ErrorCode, Problem, QueryOutputs, QueryRequest, QueryType } from "@brain/contracts";
+import { ONE_WORKSPACE } from "@brain/contracts/live";
 import { invalidate, markFresh, reached, subscribe } from "./live";
 
 /** A refusal from the Governor, or a request that never reached it (`NETWORK`). */
@@ -7,27 +8,33 @@ export class ApiFailure extends Error {
   constructor(readonly code: ErrorCode | "NETWORK", message: string, readonly problems: readonly Problem[] = []) { super(message); }
 }
 
-async function post<O>(path: string, body: unknown): Promise<O> {
+/** An answer and the name the Governor gave it, or that the answer the page holds under `have` still stands. */
+type Answer<O> = { readonly output: O; readonly name: string | undefined } | "unchanged";
+
+async function post<O>(path: string, body: unknown, have?: string): Promise<Answer<O>> {
   let response: Response;
   try {
-    response = await fetch(path, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    response = await fetch(path, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json", ...(have === undefined ? {} : { "if-none-match": have }) }, body: JSON.stringify(body) });
   } catch {
     reached(false);
     throw new ApiFailure("NETWORK", "");
   }
   reached(true);
+  if (response.status === 304) return "unchanged";
   const answer = (await response.json().catch(() => ({ error: { code: "INTERNAL", message: "" } satisfies ApiError }))) as ApiResponse<O>;
   if ("error" in answer) throw new ApiFailure(answer.error.code, answer.error.message, answer.error.problems);
-  return answer.output;
+  return { output: answer.output, name: response.headers.get("etag") ?? undefined };
 }
+/** The output of a request that held no earlier answer, so that it is never told "unchanged". */
+const outputOf = async <O>(answer: Promise<Answer<O>>): Promise<O> => (await answer as Exclude<Answer<O>, "unchanged">).output;
 
 export function query<T extends QueryType>(type: T, input: QueryRequest<T>): Promise<QueryOutputs[T]> {
-  return post("/v1/query", { type, input });
+  return outputOf(post("/v1/query", { type, input }));
 }
 
 /** Sends a command, then has every screen read again at once. */
 export async function command<T extends CommandType>(type: T, input: CommandRequest<T>): Promise<CommandOutputs[T]> {
-  const output = await post<CommandOutputs[T]>("/v1/command", { type, input, idempotencyKey: crypto.randomUUID() });
+  const output = await outputOf(post<CommandOutputs[T]>("/v1/command", { type, input, idempotencyKey: crypto.randomUUID() }));
   invalidate(true);
   return output;
 }
@@ -39,21 +46,31 @@ export interface Loaded<T> {
   readonly refetch: () => void;
 }
 
-/** Reads `load` now, again whenever `key` changes, and again on every live change. `key` undefined means "nothing to read yet". */
-export function useLive<T>(key: Accessor<string | undefined>, load: () => Promise<T>): Loaded<T> {
+/**
+ * Reads now, again whenever `key` changes, and again on each live change that may touch it (`of`: the one workspace it reads; every change
+ * without it). `ask` is told the name of the answer on screen, and may answer that it still stands. `key` undefined means "nothing to read
+ * yet".
+ */
+function useRead<T>(key: Accessor<string | undefined>, ask: (have: string | undefined) => Promise<Answer<T>>, of?: () => string | undefined): Loaded<T> {
   const [data, setData] = createSignal<T>();
   const [error, setError] = createSignal<ApiFailure>();
   let generation = 0;
   let seen = "";
+  /** The answer on screen: what it answers and the name the Governor gave it. */
+  let held: { readonly key: string; readonly name: string } | undefined;
   const read = (): void => {
-    if (key() === undefined) return;
+    const asked = key();
+    if (asked === undefined) return;
     const mine = ++generation;
-    load().then(
-      (value) => {
+    ask(held?.key === asked && data() !== undefined ? held.name : undefined).then(
+      (answer) => {
         if (mine !== generation) return;
-        // An answer equal to the one on screen changes nothing, so a quiet refresh never redraws the page.
-        const text = JSON.stringify(value);
-        if (text !== seen || data() === undefined) { seen = text; setData(() => value); }
+        if (answer !== "unchanged") {
+          held = answer.name === undefined ? undefined : { key: asked, name: answer.name };
+          // An answer equal to the one on screen changes nothing, so a quiet refresh never redraws the page.
+          const text = JSON.stringify(answer.output);
+          if (text !== seen || data() === undefined) { seen = text; setData(() => answer.output); }
+        }
         setError(undefined);
         markFresh(Date.now());
       },
@@ -65,14 +82,23 @@ export function useLive<T>(key: Accessor<string | undefined>, load: () => Promis
     if (before !== undefined && now !== before) setData(undefined);
     read();
   }));
-  onCleanup(subscribe(read));
+  onCleanup(subscribe({ read, ...(of ? { of } : {}) }));
   return { data, error, refetch: read };
 }
 
-/** One query, kept fresh. */
+/** Something read by more than one query, or none, kept fresh as a query is. */
+export const useLive = <T>(key: Accessor<string | undefined>, load: () => Promise<T>, of?: () => string | undefined): Loaded<T> =>
+  useRead(key, async () => ({ output: await load(), name: undefined }), of);
+
+/**
+ * One query, kept fresh. A read tells the Governor which answer the page holds, so an unchanged one is neither worked out nor sent again.
+ * `input` undefined means "nothing to read yet".
+ */
 export function useQuery<T extends QueryType>(type: T, input: Accessor<QueryRequest<T> | undefined>): Loaded<QueryOutputs[T]> {
   const key = (): string | undefined => { const value = input(); return value === undefined ? undefined : JSON.stringify(value); };
-  return useLive(key, () => query(type, input() as QueryRequest<T>));
+  // A query that can show something of another workspace reads again on a change anywhere; an unchanged answer then costs one short request.
+  const of = (): string | undefined => (ONE_WORKSPACE.has(type) ? (input() as { workspaceId?: string } | undefined)?.workspaceId : undefined);
+  return useRead(key, (have) => post<QueryOutputs[T]>("/v1/query", { type, input: input() }, have), of);
 }
 
 export interface Action<A extends unknown[]> {

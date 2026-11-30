@@ -127,6 +127,8 @@ export function Evidence(props: { task: Task; /** The files are shown elsewhere 
   const [calls, setCalls] = createSignal(CALLS_SHOWN);
   const [activity, setActivity] = createSignal(ACTIVITY_SHOWN);
   const runs = (): Attempt[] => props.task.attempts.filter((attempt) => attempt.kind === "work" || attempt.kind === "plan");
+  /** The runs of a long record that are not listed, which came before those that are. */
+  const unlisted = (): number => Object.values(props.task.omitted?.runsOf ?? {}).reduce((sum, of) => sum + of.work, 0);
   const files = () => resultFiles(props.task);
   // A proposed change of the workspace's own files is no change of a project: it is read with the approval that decides it.
   const patch = () => props.task.artifacts.filter((artifact) => artifact.kind === "patch" && artifact.name !== "workspace-fix.patch").at(-1);
@@ -148,7 +150,7 @@ export function Evidence(props: { task: Task; /** The files are shown elsewhere 
         </Show>
         <Show when={props.task.toolCalls.length > 0}>
           <div>
-            <Heading>{tn("evidence.calls", props.task.toolCalls.length)}</Heading>
+            <Heading>{tn("evidence.calls", props.task.toolCalls.length + (props.task.omitted?.toolCalls ?? 0))}</Heading>
             <Keyed each={props.task.toolCalls.slice(0, calls())} by={(call) => call.id}>
               {(call) => <Call name={call().tool} meta={`${t(`effect.${call().effect}`)}, ${dateTime(call().at)}`} outcome={outcomeOf(call()).label} tone={outcomeOf(call()).tone} note={settled(call())} input={show(call().input)} output={outputOf(call()) === null ? null : show(outputOf(call()))} />}
             </Keyed>
@@ -161,7 +163,7 @@ export function Evidence(props: { task: Task; /** The files are shown elsewhere 
             <Show when={runs().length > activity()}><Button variant="ghost" size="sm" class="mb-1" onClick={() => setActivity(runs().length)}>{t("evidence.earlier", { n: runs().length - activity() })}</Button></Show>
             <Keyed each={runs().slice(-activity())} by={(attempt) => attempt.id}>
               {(attempt) => (
-                <Disclosure class="border-b border-rule py-2 last:border-b-0" open={attempt().state === "running"} onOpen={() => setOpened([...opened(), attempt().id])} summary={<span class="font-normal text-ink">{t("evidence.native.run", { n: runs().findIndex((run) => run.id === attempt().id) + 1, agent: attempt().agent })}</span>}>
+                <Disclosure class="border-b border-rule py-2 last:border-b-0" open={attempt().state === "running"} onOpen={() => setOpened([...opened(), attempt().id])} summary={<span class="font-normal text-ink">{t("evidence.native.run", { n: unlisted() + runs().findIndex((run) => run.id === attempt().id) + 1, agent: attempt().agent })}</span>}>
                   <Show when={opened().includes(attempt().id)}><Activity attempt={attempt()} /></Show>
                 </Disclosure>
               )}

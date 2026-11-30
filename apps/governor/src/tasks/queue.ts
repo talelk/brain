@@ -6,7 +6,7 @@ import { unready } from "../attempts/preflight";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { errorFields, log } from "../log";
-import { capOf, COST, microUsd, overCap, spentToday } from "../trust/usage";
+import { capOf, microUsd, overCap, spentToday } from "../trust/usage";
 import { activeManifest, manifestOf } from "../workspace/store";
 import { exhausted, goalOf, readGoals, type Goal } from "./budget";
 import { storageHeld } from "./storage";
@@ -15,6 +15,7 @@ import { waitBlock } from "./wait";
 import { replanHolds } from "./replan";
 import { ACTIVE_ATTEMPT, SPENT } from "./states";
 import { doingOf, isReplay, needOf, namedByBrain, payloadOf, replayOf, taskOf, usesModel, type AttemptRow, type TaskRow } from "./store";
+import { COST } from "../sql";
 
 /**
  * The queue (docs/model.md, "The queue"): the one order in which queued attempts start, the reasons they have not, and what a person sees of it.

@@ -4,8 +4,8 @@ import { Button } from "@talelk/newui-atoms";
 import type { Attempt, Check, PullRequest, Task } from "@brain/contracts";
 import { useQuery } from "../data/api";
 import { usePlace } from "../data/session";
-import { t } from "../i18n";
-import { ago, dateTime, duration, money, tokens } from "../lib/format";
+import { t, tn } from "../i18n";
+import { ago, count, dateTime, duration, listed, money, tokens } from "../lib/format";
 import { said } from "../lib/said";
 import { TaskDecision } from "./Decision";
 import { Markdown } from "./Markdown";
@@ -41,8 +41,19 @@ export function CheckList(props: { checks: readonly Check[]; record: Task }): JS
 /** How many rows a long table shows before the person asks for the rest. */
 const RUNS_SHOWN = 20;
 
-/** Every attempt, as a table: what it was, on what, how it ended, what it read and wrote, and what it cost. */
-export function RunsTable(props: { attempts: readonly Attempt[] }): JSX.Element {
+/** What a record too long to be listed whole leaves out, in words; nothing for any other. */
+export function LeftOut(props: { record: Pick<Task, "omitted">; class?: string }): JSX.Element {
+  const left = (): string[] => {
+    const omitted = props.record.omitted;
+    if (!omitted) return [];
+    return LEFT_OUT.flatMap(([part, words]) => (omitted[part] > 0 ? [tn(words, omitted[part], { n: count(omitted[part]) })] : []));
+  };
+  return <Show when={left().length > 0}><p class={`t-meta text-ink-3 ${props.class ?? ""}`} data-testid="left-out">{t("record.leftOut", { what: listed(left()) })}</p></Show>;
+}
+const LEFT_OUT = [["attempts", "record.runs"], ["toolCalls", "record.calls"], ["checks", "record.checks"], ["approvals", "record.approvals"], ["artifacts", "record.files"], ["notes", "record.notes"]] as const;
+
+/** Every attempt, as a table: what it was, on what, how it ended, what it read and wrote, and what it cost. `earlier` counts those before them. */
+export function RunsTable(props: { attempts: readonly Attempt[]; earlier?: number | undefined }): JSX.Element {
   const [all, setAll] = createSignal(false);
   const shown = (): readonly Attempt[] => (all() ? props.attempts : props.attempts.slice(-RUNS_SHOWN));
   const first = (): number => props.attempts.length - shown().length;
@@ -55,7 +66,7 @@ export function RunsTable(props: { attempts: readonly Attempt[] }): JSX.Element 
             <For each={shown()}>
               {(attempt, index) => (
                 <tr class="border-b border-rule last:border-b-0">
-                  <td class="whitespace-nowrap py-1.5 pe-3 font-medium text-ink">{t("task.run", { n: first() + index() + 1 })}</td>
+                  <td class="whitespace-nowrap py-1.5 pe-3 font-medium text-ink">{t("task.run", { n: (props.earlier ?? 0) + first() + index() + 1 })}</td>
                   <td class="whitespace-nowrap py-1.5 pe-3 text-ink-2">{t(`attempt.kind.${attempt.verify ? "verify" : attempt.replan ? "replan" : attempt.kind}`)}<Show when={!attempt.verify}>, <bdi>{attempt.agent}</bdi></Show></td>
                   <td class="whitespace-nowrap py-1.5 pe-3 text-ink-3">{attempt.verify ? t("attempt.noModel") : <bdi>{[attempt.engine, attempt.model].filter(Boolean).join(", ")}</bdi>}</td>
                   <td class="whitespace-nowrap py-1.5 pe-3 text-ink-3">{attempt.yield ? t(`yield.${attempt.yield}`) : t(`attempt.state.${attempt.state}`)}<Show when={attempt.startedAt && attempt.finishedAt}> ({duration((attempt.finishedAt ?? 0) - (attempt.startedAt ?? 0))})</Show></td>

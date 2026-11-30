@@ -3,7 +3,7 @@ import type { Gov } from "../dispatch";
 import { blobSize, lastCommits, listHead, readBlobAt } from "./git";
 import { readPack, releasedDirOf } from "./files";
 import { getWorkspace, manifestOf, workspaceDir } from "./store";
-import { readArtifact } from "../trust/artifacts";
+import { startOfArtifact } from "../trust/artifacts";
 import { evaluationDraft } from "../evaluation/draft";
 
 /** The source of a file that is a task's result, not part of the folder: read only, listed under `out/` and `work/`. */
@@ -63,14 +63,23 @@ const keptAt = (gov: Gov, workspaceId: string, path: string) => (/^(?:out|work)\
 /** The stored bytes behind a listed path, when it is a file a goal kept: they are sent from the store. */
 export const keptDigest = (gov: Gov, workspaceId: string, path: string): Digest | undefined => keptAt(gov, workspaceId, path)?.digest as Digest | undefined;
 
-/** One file's bytes, where it comes from and, for a folder file, its last commit; the folder's own file wins over a pack's. */
+/**
+ * One file as it is shown: at most its first `max` bytes, how many it has, where it comes from and its last commit. A file a goal kept can
+ * be large and is never held whole.
+ */
+export async function startOfFile(gov: Gov, workspaceId: string, path: string, max: number): Promise<{ bytes: number; start: Uint8Array } & FileEntryOrigin> {
+  const kept = keptAt(gov, workspaceId, path);
+  if (kept) return { ...(await startOfArtifact(gov, kept.digest as Digest, max)), source: RESULTS, lastCommit: { message: kept.title, atMs: kept.atMs } };
+  const { bytes, ...origin } = await readFileOf(gov, workspaceId, path);
+  return { bytes: bytes.length, start: bytes.subarray(0, max), ...origin };
+}
+
+/** One file of the folder or a pack (small files): its bytes, where it comes from and, for a folder file, its last commit; the folder's own file wins over a pack's. */
 export async function readFileOf(gov: Gov, workspaceId: string, path: string): Promise<{ bytes: Uint8Array } & FileEntryOrigin> {
   const workspace = getWorkspace(gov.db, workspaceId);
   // Written from the record each time it is read, and kept nowhere (evaluation/draft.ts).
   const drafted = /^work\/(t_[A-Za-z0-9]+)\/evaluation\.md$/u.exec(path)?.[1];
   if (drafted !== undefined) return { bytes: new TextEncoder().encode(evaluationDraft(gov, workspaceId, drafted)), source: RESULTS };
-  const kept = keptAt(gov, workspaceId, path);
-  if (kept) return { bytes: readArtifact(gov, kept.digest as Digest), source: RESULTS, lastCommit: { message: kept.title, atMs: kept.atMs } };
   const dir = workspaceDir(gov, workspace.slug);
   const head = await listHead(dir);
   let pack: { source: string; bytes: Uint8Array } | undefined;

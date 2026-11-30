@@ -1,12 +1,14 @@
 /**
- * The one live connection: `GET /v1/events` says "something changed in this workspace" and every mounted query reads again, together.
- * Changes are coalesced, so a busy task costs one round of reads a second at most. While the stream is down a slow pulse keeps screens fresh.
+ * The one live connection: `GET /v1/events` says "something changed in this workspace" and the mounted queries that read it (its own, and
+ * those that read every workspace) read again, together. Changes are coalesced, so a busy task costs one round of reads a second at most.
+ * While the stream is down a slow pulse keeps screens fresh.
  * `link()` says whether the screen is current (lib/link.ts): the top bar shows it and, offline, nothing is submitted.
  */
 import { createMemo, createRoot, createSignal } from "solid-js";
 import { linkState, silent, type LinkState, type Signals } from "../lib/link";
 
-type Listener = () => void;
+/** A mounted query: how it reads again, and the one workspace it reads; undefined when a change anywhere may change its answer. */
+interface Listener { readonly read: () => void; readonly of?: () => string | undefined }
 
 const MIN_GAP_MS = 1000;
 const COALESCE_MS = 250;
@@ -32,15 +34,27 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let pulse: ReturnType<typeof setInterval> | undefined;
 let check: ReturnType<typeof setInterval> | undefined;
 let lastFlush = 0;
+/** What changed since the last round of reads: some workspaces, or anything. */
+let changed: Set<string> | "anything" = new Set();
 
 function flush(): void {
   timer = undefined;
   lastFlush = Date.now();
-  for (const listener of [...listeners]) listener();
+  const what = changed;
+  changed = new Set();
+  for (const listener of [...listeners]) {
+    const workspace = listener.of?.();
+    if (what === "anything" || workspace === undefined || what.has(workspace)) listener.read();
+  }
 }
 
-/** Ask every mounted query to read again. `now` skips the wait (after a command the person just sent). */
-export function invalidate(now = false): void {
+/**
+ * Ask the mounted queries to read again: those a change of `workspaceId` may touch, or all of them. `now` skips the wait (after a command
+ * the person just sent).
+ */
+export function invalidate(now = false, workspaceId?: string): void {
+  if (workspaceId === undefined) changed = "anything";
+  else if (changed !== "anything") changed.add(workspaceId);
   if (now) { clearTimeout(timer); flush(); return; }
   timer ??= setTimeout(flush, Math.max(COALESCE_MS, lastFlush + MIN_GAP_MS - Date.now()));
 }
@@ -68,7 +82,7 @@ export function connectLive(enabled: boolean): void {
   }, CHECK_MS);
   source = new EventSource("/v1/events", { withCredentials: true });
   const heard = (): void => patch({ open: true, heardAt: Date.now() });
-  source.addEventListener("changed", () => { heard(); invalidate(); });
+  source.addEventListener("changed", (event) => { heard(); invalidate(false, (JSON.parse((event as MessageEvent<string>).data) as { workspaceId: string }).workspaceId); });
   source.addEventListener("ping", heard);
   // The Governor ends a stream every few minutes; the browser reconnects by itself, and one read covers the gap.
   let opened = false;

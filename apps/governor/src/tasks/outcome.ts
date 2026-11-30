@@ -38,11 +38,14 @@ export const deliverableRows = (deliverables: TaskOutcome["deliverables"]): Veri
 
 /**
  * What the checks Brain made by code verified, oldest first, of a task and everything under it: the rows each `task.checked` event keeps, with
- * the end of what each printed, which the attempt that ran it holds.
+ * the end of what each printed, which the attempt that ran it holds. `only` names the checks wanted; `latest` asks for the newest of each task.
  */
-export function verificationsOf(db: Db, taskId: string): ReadonlyArray<{ readonly checkId: number; readonly taskId: string; readonly rows: readonly VerificationRow[] }> {
-  const events = db.prepare(`WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tree CROSS JOIN tasks t ON t.parent_id = tree.id)
-    SELECT e.subject, e.payload_json AS payload FROM events e WHERE e.subject IN (SELECT 'task:' || id FROM tree) AND e.type = 'task.checked' AND json_type(e.payload_json, '$.verification') IS NOT NULL ORDER BY e.seq`).all(taskId) as Array<{ subject: string; payload: string }>;
+export function verificationsOf(db: Db, taskId: string, only?: readonly number[] | "latest"): ReadonlyArray<{ readonly checkId: number; readonly taskId: string; readonly rows: readonly VerificationRow[] }> {
+  const wanted = Array.isArray(only) ? " AND json_extract(e.payload_json, '$.checkId') IN (SELECT value FROM json_each(@only))" : "";
+  const from = `FROM events e WHERE e.subject IN (SELECT 'task:' || id FROM tree) AND e.type = 'task.checked' AND json_type(e.payload_json, '$.verification') IS NOT NULL${wanted}`;
+  const events = db.prepare(`WITH RECURSIVE tree(id) AS (SELECT @task UNION ALL SELECT t.id FROM tree CROSS JOIN tasks t ON t.parent_id = tree.id)
+    SELECT e.subject, e.payload_json AS payload ${from}${only === "latest" ? ` AND e.seq IN (SELECT MAX(e.seq) ${from} GROUP BY e.subject)` : ""} ORDER BY e.seq`)
+    .all({ task: taskId, ...(Array.isArray(only) ? { only: JSON.stringify(only) } : {}) }) as Array<{ subject: string; payload: string }>;
   return events.map(({ subject, payload }) => {
     const { checkId, verification, verifyAttempt } = JSON.parse(payload) as { checkId: number; verification: VerificationRow[]; verifyAttempt?: string };
     const ran = verifyAttempt === undefined ? undefined : db.prepare("SELECT output_json AS output FROM attempts WHERE id=?").get(verifyAttempt) as { output: string | null } | undefined;

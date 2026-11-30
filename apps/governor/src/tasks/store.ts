@@ -14,6 +14,7 @@ import { ACTIVE_ATTEMPT } from "./states";
 import type { Allowance } from "./budget";
 import type { Progress } from "./progress";
 import { type AgentCaps, renderGoal, type PlannedTask, type Scope, type StepSettings } from "./decide";
+import { EVALUATION } from "../sql";
 
 /** Tasks and attempts as rows, and the few writes every part of the work side shares. */
 export interface TaskRow {
@@ -142,7 +143,6 @@ export const needOf = (task: TaskRow): TaskNeed | null => json<TaskNeed>(task.ne
  * An evaluation (docs/model.md, "Evaluation cases"): `eval:<run>` marks the goal that holds a run's report, `eval:<run>:<case>` every task of a
  * goal that replays a case of it. Nothing of them is real: no effect, no person asked, nothing learned from or told.
  */
-const EVALUATION = "eval:";
 export const isReplay = (task: Pick<TaskRow, "created_by">): boolean => task.created_by.startsWith(EVALUATION);
 /** The run a task of an evaluation belongs to, and the case it replays (none for the goal of the run itself). */
 export function replayOf(task: Pick<TaskRow, "created_by">): { readonly run: string; readonly name?: string } | undefined {
@@ -155,8 +155,6 @@ export const isRunGoal = (task: Pick<TaskRow, "id" | "created_by">): boolean => 
 /** What a list says beside the title of a goal Brain named itself: one of an evaluation, or one that looks into or learns from another. */
 export const namedByBrain = (task: Pick<TaskRow, "created_by">): { readonly evaluation?: true; readonly made?: true } =>
   (isReplay(task) ? { evaluation: true } : /^(?:heal|learn):/u.test(task.created_by) ? { made: true } : {});
-/** Whether a task is of real work, as a condition on its `created_by` column. */
-export const REAL_WORK = (column: string): string => `${column} NOT GLOB '${EVALUATION}*'`;
 
 /** Brain writes on a goal's shared board under this name, in any casing; every other note with no attempt is a person's direction. */
 export const NOTE_FROM_BRAIN = "Brain";

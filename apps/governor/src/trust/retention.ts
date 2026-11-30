@@ -1,9 +1,10 @@
-import { signStoreGrant, STORE_RETENTION_ATTEMPT, RETENTION_DEFAULTS, type Digest, type Health, type SnapshotManifest, gitAuthorization } from "@brain/contracts";
+import { signStoreGrant, STORE_RETENTION_ATTEMPT, RETENTION_DEFAULTS, type Digest, type SnapshotManifest, gitAuthorization } from "@brain/contracts";
 import type { Governor } from "../app";
 import { getInstance, setInstance, tx, type Db } from "../db";
 import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { log } from "../log";
+import { ARCHIVED } from "../sql";
 import { activeManifest } from "../workspace/store";
 import { forgetUnnamed, removeFiles } from "./artifacts";
 
@@ -30,11 +31,6 @@ export function retentionOf(gov: Gov, workspaceId: string): { readonly bytesMs: 
 /** Whether an event of this type says something of a goal since it last ended, which wrote its proof. */
 const since = (type: string): string => `EXISTS (SELECT 1 FROM events e WHERE e.subject = 'task:' || tasks.id AND e.type = '${type}'
   AND e.seq > COALESCE((SELECT MAX(p.seq) FROM events p WHERE p.subject = 'task:' || tasks.id AND p.type = 'task.proved'), 0))`;
-/**
- * Whether a goal ended because Brain archived it and nobody has taken it up or closed it since: the latest of that, of its going on and of its
- * being stopped by a person, along `events_subject` (archiving stops the goal first and says so after).
- */
-const ARCHIVED = `(SELECT a.type FROM events a WHERE a.subject = 'task:' || tasks.id AND a.type IN ('task.archived','task.waiting','task.ready','task.running','task.needs_you','task.done','task.failed','task.stopped') ORDER BY a.seq DESC LIMIT 1) IS 'task.archived'`;
 /**
  * A place in the order retention takes a workspace's ended goals in, by when they ended: every goal before it is done with. A stage reads
  * from its place, so that what it forgot long ago is never read again.
@@ -74,17 +70,6 @@ interface Link { readonly id: number; readonly digest: Digest }
 
 /** Whether Brain archived a goal that nobody took up since, so that nothing of it is forgotten. */
 export const isArchived = (db: Db, rootId: string): boolean => db.prepare(`SELECT 1 FROM tasks WHERE id=? AND ${ARCHIVED}`).get(rootId) !== undefined;
-
-/** The most archived goals named; `count` says how many there are. */
-const NAMED = 5;
-/** The goals of a workspace that are archived, the longest kept first, and the bytes they hold in the content store, each stored thing once. */
-export function archivedGoals(db: Db, workspaceId: string): Health["archived"] {
-  const goals = db.prepare(`SELECT id AS taskId, title FROM tasks WHERE workspace_id=? AND state='stopped' AND parent_id IS NULL AND ${ARCHIVED} ORDER BY finished_at_ms`)
-    .all(workspaceId) as Array<{ taskId: string; title: string }>;
-  const bytes = goals.length === 0 ? 0 : (db.prepare(`SELECT COALESCE(SUM(a.bytes), 0) AS n FROM artifacts a WHERE a.digest IN
-    (SELECT l.digest FROM tasks t JOIN artifact_links l ON l.task_id = t.id WHERE t.root_id IN (SELECT value FROM json_each(?)))`).get(JSON.stringify(goals.map((goal) => goal.taskId))) as { n: number }).n;
-  return { count: goals.length, bytes, goals: goals.slice(0, NAMED) };
-}
 
 /**
  * Whether trying an ended goal again would go on without changes its tasks had made: retention forgot what it held since it ended, and some

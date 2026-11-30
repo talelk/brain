@@ -1376,6 +1376,10 @@ place on every view; the plan and the timeline widen below the tabs only. It has
 A step opens beside the page (`?link=<task>`, the whole screen on a phone) with its decision, its
 result, what it was asked and its evidence; the address of a step opens its goal there.
 
+A goal that ran very long lists the newest of its runs, calls, checks, approvals, files and notes,
+with every decision that waits, every call whose outcome is unknown and how each step stands, and
+says how many earlier entries it leaves out: the record keeps them all.
+
 ### The inbox
 
 The **Inbox** is the one list of the decisions that wait for a person: a call to approve, a question
@@ -1563,7 +1567,7 @@ recorded for every task (attempts, tool calls, approvals, checks, usage).
   nearest rank); how long attempts waited in the queue, by day; why tasks failed (limits,
   setup, engine, checks, other) with the failing tasks one click away; and work started again with
   the same Play and inputs or the same words. Everything is computed from the existing rows when
-  asked and kept for a minute; nothing new is stored.
+  asked and kept for a minute (it may be shown that much behind); nothing new is stored.
 
 ## When a task fails
 
@@ -1849,7 +1853,7 @@ cannot look sound.
 
 Compare shows two releases side by side, so that a change meant to save work is seen to: fewer tool
 calls and tokens, with no fewer goals checked. Nothing is stored; the figures are read from the record
-and kept for a minute.
+and kept for a minute (they may be shown that much behind; a rollout reads them anew).
 
 ### A release is rolled out step by step
 
@@ -1923,7 +1927,9 @@ adopted tool includes its `run.sh` and a `test.sh` that proves it. Then the pack
   known says so, and how it was settled and by whom.
 - **Cost**: tokens and money per attempt, against the workspace's daily cap.
 - **Progress and proof**: the evidence digests of each attempt, and the proof of each goal that ended.
-- **Audit**: one append-only, hash-chained log of every change and decision.
+- **Audit**: one append-only, hash-chained log of every change and decision. Brain verifies it from
+  its first event when it starts and once a day, and what was added as it grows; **Verify now** reads
+  all of it at once.
 
 ## What runs
 

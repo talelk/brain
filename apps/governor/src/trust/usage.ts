@@ -3,6 +3,7 @@ import type { Governor } from "../app";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { utcDay, type AttemptRow } from "../tasks/store";
+import { COST } from "../sql";
 import { modelsOf } from "../workspace/platform";
 import { activeManifest } from "../workspace/store";
 
@@ -11,8 +12,6 @@ import { activeManifest } from "../workspace/store";
  * call used as it happens; the end of the attempt settles the row, after which the reservation no longer counts. The workspace's daily cap
  * is judged on settled cost plus what open attempts hold.
  */
-/** What an attempt is known to have cost so far. */
-export const COST = "COALESCE(u.settled_micro_usd, u.metered_micro_usd)";
 /** What an attempt counts for against the daily cap: its cost once settled, until then the larger of its reservation and what the gateway measured. */
 const HELD = "COALESCE(u.settled_micro_usd, MAX(u.reserved_micro_usd, u.metered_micro_usd))";
 

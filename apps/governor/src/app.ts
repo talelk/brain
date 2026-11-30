@@ -16,7 +16,7 @@ import { registerUsers } from "./auth/users";
 import { idleCheckpoint, openDb, optimize } from "./db";
 import { noteSlow } from "./slow";
 import { errorFields, log } from "./log";
-import { Registry, runCommand, runQuery, type Gov } from "./dispatch";
+import { prepareQuery, Registry, runCommand, type Gov } from "./dispatch";
 import { dateEventsBy, onChanged } from "./events";
 import { registerHealth } from "./health/health";
 import { observe } from "./health/metrics";
@@ -35,6 +35,7 @@ import { registerLookups } from "./tools/lookup";
 import { registerRetention } from "./trust/retention";
 import { clearIncoming, fileResponse, openArtifact, readableLink } from "./trust/artifacts";
 import { readCapped } from "./body-limit";
+import { createReader } from "./reader/reader";
 import { checkpoint, ensureAuditKey } from "./trust/audit";
 import { registerTrust } from "./trust/handlers";
 import { instanceKeys, storeKey } from "./trust/secrets";
@@ -129,9 +130,11 @@ export async function createGovernor(options: GovernorOptions): Promise<Governor
   const origin = new URL(baseUrl).origin;
   const db = openDb(dataDir);
   const keys = instanceKeys(dataDir);
+  const packsDir = resolve(options.packsDir ?? repo("packs"));
+  const clock = options.clock ?? systemClock;
   const gov: Gov = {
-    db, dataDir, baseUrl, gatewayUrl: (options.gatewayUrl ?? baseUrl).replace(/\/+$/u, ""), keys, ...(options.storeUrl ? { store: { url: options.storeUrl.replace(/\/+$/u, ""), privateKeyPem: storeKey(dataDir) } } : {}), packsDir: resolve(options.packsDir ?? repo("packs")), clock: options.clock ?? systemClock, fetch: options.fetch ?? ((input, init) => fetch(input, init)),
-    auth: createAuth(db, { secret: hmacSha256Hex(keys.digests, Buffer.from("better-auth")), baseUrl }), registry: new Registry(), onActivate: [], onSignedOut: [],
+    db, dataDir, baseUrl, gatewayUrl: (options.gatewayUrl ?? baseUrl).replace(/\/+$/u, ""), keys, ...(options.storeUrl ? { store: { url: options.storeUrl.replace(/\/+$/u, ""), privateKeyPem: storeKey(dataDir) } } : {}), packsDir, clock, fetch: options.fetch ?? ((input, init) => fetch(input, init)),
+    auth: createAuth(db, { secret: hmacSha256Hex(keys.digests, Buffer.from("better-auth")), baseUrl }), registry: new Registry(), reader: createReader(dataDir, clock), onActivate: [], onSignedOut: [],
   };
   dateEventsBy(db, gov.clock);
   const app = new Hono();
@@ -162,6 +165,7 @@ export async function createGovernor(options: GovernorOptions): Promise<Governor
     close() {
       for (const timer of running) clearInterval(timer);
       for (const end of [...streams.keys()]) end();
+      gov.reader.close();
       if (!db.open) return;
       try { optimize(db); } catch (e) { log("warn", "db.optimize_failed", errorFields(e)); }
       db.close();
@@ -216,7 +220,15 @@ export async function createGovernor(options: GovernorOptions): Promise<Governor
     for (const cookie of who.cookies) c.header("set-cookie", cookie, { append: true });
     return c.json({ output });
   });
-  app.post("/v1/query", async (c) => c.json({ output: await runQuery(gov, await caller(c), await readJson(c.req.raw)) }));
+  // An answer carries its name as an ETag; a page that sends the name it holds is told 304, with nothing read, while it still stands.
+  app.post("/v1/query", async (c) => {
+    const query = prepareQuery(gov, await caller(c), await readJson(c.req.raw));
+    const tag = query.revision === undefined ? undefined : `"${query.revision}"`;
+    if (tag !== undefined && c.req.header("if-none-match") === tag) return c.body(null, 304, { etag: tag });
+    const output = await query.read();
+    if (tag !== undefined) c.header("etag", tag);
+    return c.json({ output });
+  });
 
   // One stream per signed-in page: a `changed` frame names a workspace that has something new, and the page reads it again. A `ping` frame
   // every 15 seconds lets the page tell a quiet stream from a dead one.
@@ -231,8 +243,9 @@ export async function createGovernor(options: GovernorOptions): Promise<Governor
           try { controller.enqueue(encoder.encode(frame)); } catch { end(); }
         };
         const stop = onChanged(db, (workspaceIds) => {
-          const mine = new Set(visibleWorkspaces(gov, user.id).map((workspace) => workspace.id));
-          for (const workspaceId of workspaceIds) if (mine.has(workspaceId)) send(`event: changed\ndata: ${JSON.stringify({ workspaceId })}\n\n`);
+          // Worked out again only once who may see what changed.
+          const mine = visibleWorkspaces(gov, user.id);
+          for (const workspaceId of workspaceIds) if (mine.some((workspace) => workspace.id === workspaceId)) send(`event: changed\ndata: ${JSON.stringify({ workspaceId })}\n\n`);
         });
         const keepalive = setInterval(() => send("event: ping\ndata: {}\n\n"), 15_000);
         // The stream ends after a while so the page reconnects and its session is checked again.

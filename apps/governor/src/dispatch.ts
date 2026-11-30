@@ -1,5 +1,5 @@
 import {
-  BrainError, canonicalJsonBytes, commands, hmacSha256Hex, MAX_UPLOAD_STRING, queries, roleAtLeast, TOKEN_MAY,
+  BrainError, canonicalJsonBytes, commands, hmacSha256Hex, MAX_UPLOAD_STRING, ONE_WORKSPACE, queries, roleAtLeast, TOKEN_MAY,
   type Actor, type ApiRole, type Clock, type CommandInput, type CommandOutputs, type CommandType, type JsonValue, type Problem, type QueryInput, type QueryOutputs, type QueryType,
   type Role, type SnapshotManifest, type User,
 } from "@brain/contracts";
@@ -7,7 +7,9 @@ import { z } from "zod";
 import type { Auth } from "./auth/auth";
 import { isTokenId } from "./auth/tokens";
 import { accessOf } from "./access";
+import type { Reader } from "./reader/reader";
 import { tx, type Db } from "./db";
+import { revisionsOf } from "./revisions";
 
 /** Everything a module of the Governor works with. One per process (or per test). */
 export interface Gov {
@@ -26,6 +28,8 @@ export interface Gov {
   readonly store?: { readonly url: string; readonly privateKeyPem: string };
   readonly auth: Auth;
   readonly registry: Registry;
+  /** The worker that does the long reads beside the Governor. */
+  readonly reader: Reader;
   /** Called inside the transaction that activates a snapshot (memory index, triggers). */
   readonly onActivate: Array<(workspaceId: string, manifest: SnapshotManifest) => void>;
   /** Called when a person's sessions end or they are deactivated: their open event streams end too. */
@@ -161,8 +165,32 @@ export async function runCommand(gov: Gov, caller: Caller, body: unknown): Promi
   return output;
 }
 
-/** `POST /v1/query`: validate, authorize, read. */
-export async function runQuery(gov: Gov, caller: Caller, body: unknown): Promise<unknown> {
+// --- queries, and whether an answer a page holds still stands ---
+
+/**
+ * How long an answer to a query can stand with nothing written: what it says also moves with time alone (a runner that goes quiet, a try
+ * that comes due, a new day). Queries not named stand a minute.
+ */
+const STANDS_MS: Partial<Record<QueryType, number>> = { queue: 5_000, overview: 15_000, inbox: 15_000, health: 15_000, "task.get": 15_000, "schedules.list": 15_000 };
+/** Queries answered anew each time: they read git and files on disk, which change with no write to the database, or verify anew. */
+const ALWAYS_READ: ReadonlySet<QueryType> = new Set(["audit.verify", "workspace.files", "file.read", "pack.files", "packs.list"]);
+
+/**
+ * Names the answer a query would give now: it is the same name for as long as nothing the answer may be read from was written
+ * (revisions.ts) and no longer than the answer stands. A caller who holds the answer of that name is told it is unchanged, and nothing is
+ * read. It is made before anything is read, so a write during a read leaves a name that no longer matches.
+ */
+function revisionOf(gov: Gov, ctx: Ctx, type: QueryType, input: unknown): string | undefined {
+  if (ALWAYS_READ.has(type) || !ctx.user) return undefined;
+  const revisions = revisionsOf(gov.db);
+  const workspaceId = (input as { workspaceId?: string }).workspaceId;
+  const written = workspaceId !== undefined && ONE_WORKSPACE.has(type) ? `${revisions.of(workspaceId)} ${revisions.shared()}` : revisions.any();
+  const bucket = Math.floor(ctx.now() / (STANDS_MS[type] ?? 60_000));
+  return hmacSha256Hex(gov.keys.digests, Buffer.from(JSON.stringify([type, input, ctx.user.id, written, bucket]))).slice(0, 32);
+}
+
+/** `POST /v1/query`: validated and authorized, with the name of the answer as it is now (`revision`) and the read that gives it. */
+export function prepareQuery(gov: Gov, caller: Caller, body: unknown): { readonly revision: string | undefined; read(): Promise<unknown> } {
   const { type, input: rawInput } = parse(queryBody, body, "The query");
   const definition = (queries as Record<string, { role: ApiRole; input: z.ZodType }>)[type];
   if (!definition) throw new BrainError("INVALID_INPUT", `There is no query ${type}`);
@@ -171,5 +199,5 @@ export async function runQuery(gov: Gov, caller: Caller, body: unknown): Promise
   const ctx = context(gov, caller, authorize(gov, definition.role, caller.user, input, false));
   const handler = gov.registry.queries.get(type);
   if (!handler) throw new BrainError("NOT_IMPLEMENTED", `The query ${type} is not implemented yet`);
-  return handler(ctx, input);
+  return { revision: revisionOf(gov, ctx, type as QueryType, input), read: async () => handler(ctx, input) };
 }

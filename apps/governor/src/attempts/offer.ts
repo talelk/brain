@@ -163,19 +163,26 @@ function baseCommits(db: Db, root: TaskRow, manifest: SnapshotManifest): Record<
 }
 export const baseCommitOf = (gov: Gov, task: TaskRow, project: string): string | undefined => baseCommits(gov.db, taskOf(gov.db, task.root_id), manifestOf(gov, task.snapshot_digest))[project];
 
-/** The calls an attempt made, in order: workspace and Brain-run tools from the record, the engine's own from its events. */
+/** The most calls of an attempt, notes of a goal and directions among them an offer carries: the newest. The record keeps them all. */
+const CALLS_OFFERED = 200;
+const NOTES_OFFERED = 200;
+const DIRECTIONS_OFFERED = 100;
+
+/** The latest calls an attempt made, in order: workspace and Brain-run tools from the record, the engine's own from its events. */
 function callsOf(db: Db, attemptId: string): OfferToolCall[] {
-  const calls: Array<OfferToolCall & { at: number }> = (db.prepare("SELECT tool, effect, input_json, output_json, outcome, created_at_ms AS at FROM tool_calls WHERE attempt_id=? AND outcome != 'pending' ORDER BY rowid").all(attemptId) as
+  const calls: Array<OfferToolCall & { at: number }> = (db.prepare("SELECT tool, effect, input_json, output_json, outcome, created_at_ms AS at FROM tool_calls WHERE attempt_id=? AND outcome != 'pending' ORDER BY rowid DESC LIMIT ?").all(attemptId, CALLS_OFFERED) as
     Array<{ tool: string; effect: OfferToolCall["effect"]; input_json: string; output_json: string | null; outcome: ToolOutcome; at: number }>)
-    .map((row) => ({ tool: row.tool, effect: row.effect, input: JSON.parse(row.input_json) as JsonValue, output: json<JsonValue>(row.output_json), outcome: row.outcome, at: row.at }));
+    .reverse().map((row) => ({ tool: row.tool, effect: row.effect, input: JSON.parse(row.input_json) as JsonValue, output: json<JsonValue>(row.output_json), outcome: row.outcome, at: row.at }));
   const native = new Map<string, { name: string; input: JsonValue; at: number }>();
-  for (const event of db.prepare("SELECT at_ms AS at, body_json AS body FROM attempt_events WHERE attempt_id=? AND kind IN ('native.call','native.result') ORDER BY seq").all(attemptId) as Array<{ at: number; body: string }>) {
+  // Twice as many events and a half more: a call and its result are two, and some are cut off before theirs.
+  const events = db.prepare("SELECT at_ms AS at, body_json AS body FROM attempt_events WHERE attempt_id=? AND kind IN ('native.call','native.result') ORDER BY seq DESC LIMIT ?").all(attemptId, CALLS_OFFERED * 3) as Array<{ at: number; body: string }>;
+  for (const event of events.reverse()) {
     const body = JSON.parse(event.body) as { kind: string; callId: string; name?: string; input?: JsonValue; ok?: boolean; output?: string };
     if (body.kind === "native.call") native.set(body.callId, { name: body.name ?? "", input: body.input ?? null, at: event.at });
     const call = native.get(body.callId);
     if (body.kind === "native.result" && call) calls.push({ tool: call.name, effect: "read", input: call.input, output: clip(body.output ?? ""), outcome: body.ok ? "succeeded" : "failed", at: call.at });
   }
-  return calls.sort((a, b) => a.at - b.at).slice(-200).map(({ at: _at, ...call }) => call);
+  return calls.sort((a, b) => a.at - b.at).slice(-CALLS_OFFERED).map(({ at: _at, ...call }) => call);
 }
 
 /** What happened before on this task, for the agent that works on it next: the findings of failed checks, and what became of the calls an earlier attempt left for a person or left unknown. */
@@ -242,7 +249,9 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
     .map((row) => ({ taskId: row.id, title: row.title, result: row.result ?? "", ...(row.output_json !== null ? { output: JSON.parse(row.output_json) as JsonValue } : {}) }));
   // A direction set aside reaches no one; one an API token gave that waits to be allowed reaches only the planner that answers it.
   const kept = payload.replan ? new Set<number>() : withheld(db, task.root_id);
-  const board = (db.prepare(`SELECT n.id, n.author, n.text, n.created_at_ms AS at, ${IS_DIRECTION} AS direction FROM notes n WHERE n.root_id=? AND NOT ${IS_DISCARDED} ORDER BY n.id`).all(task.root_id) as Array<{ id: number; author: string; text: string; at: number; direction: number }>)
+  const board = (db.prepare(`SELECT n.id, n.author, n.text, n.created_at_ms AS at, ${IS_DIRECTION} AS direction FROM notes n WHERE n.id IN (
+      SELECT id FROM (SELECT n.id FROM notes n WHERE n.root_id = @root AND NOT ${IS_DISCARDED} ORDER BY n.id DESC LIMIT ${NOTES_OFFERED})
+      UNION SELECT id FROM (SELECT n.id FROM notes n WHERE n.root_id = @root AND ${IS_DIRECTION} AND NOT ${IS_DISCARDED} ORDER BY n.id DESC LIMIT ${DIRECTIONS_OFFERED})) ORDER BY n.id`).all({ root: task.root_id }) as Array<{ id: number; author: string; text: string; at: number; direction: number }>)
     .filter((note) => note.direction === 0 || !kept.has(note.id));
   const said = (direction: number): Array<{ author: string; text: string; at: number }> => board.filter((note) => note.direction === direction).map(({ author, text, at }) => ({ author, text, at }));
   const answers = (db.prepare("SELECT input_json, output_json FROM tool_calls WHERE task_id=? AND tool='task.ask' AND json_extract(output_json, '$.status')='answered' ORDER BY rowid").all(task.id) as Array<{ input_json: string; output_json: string }>)

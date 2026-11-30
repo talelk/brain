@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { NEWEST, OLDEST } from "../../apps/governor/src/tasks/handlers";
+import { listSql } from "../../apps/governor/src/tasks/handlers";
 import { enrolRunner, type Driver } from "./driver";
 import { createHarness, type Client, type Harness } from "./harness";
 import { makeWorkspace, pass } from "./work";
@@ -77,8 +77,8 @@ describe("tasks.list", () => {
   });
 
   it("reads either end of a workspace along its index", () => {
-    for (const query of [NEWEST, OLDEST]) {
-      const plan = harness.governor.gov.db.prepare(`EXPLAIN QUERY PLAN ${query}`).all({ workspace: mine, parent: null, roots: 1, state: null, before: null, search: null, limit: 50 }) as Array<{ detail: string }>;
+    for (const oldest of [false, true]) {
+      const plan = harness.governor.gov.db.prepare(`EXPLAIN QUERY PLAN ${listSql({ state: null, roots: true, parent: false, oldest })}`).all({ workspace: mine, before: null, search: null, limit: 50 }) as Array<{ detail: string }>;
       expect(plan[0]?.detail).toContain("USING INDEX tasks_workspace_created (workspace_id=?)");
       expect(plan.some((row) => row.detail.includes("USE TEMP B-TREE"))).toBe(false);
     }

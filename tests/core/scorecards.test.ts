@@ -1,7 +1,8 @@
 import type { JsonValue, PackInfo, PackScore } from "@brain/contracts";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { healsSql, scoresNow, workSql } from "../../apps/governor/src/workspace/scores";
+import { healsSql, workSql } from "../../apps/governor/src/reader/scores";
+import { scoresNow } from "../../apps/governor/src/workspace/scores";
 import { enrolRunner, type Driver, type Reply, type Script } from "./driver";
 import { createHarness, type Harness } from "./harness";
 import { fail, getTask, makeWorkspace, pass, step, testClock } from "./work";
@@ -190,6 +191,6 @@ describe("a rollout", () => {
     expect(all.held.map((one) => `${one.pack}@${one.release}`)).toEqual(["base@2"]);
     const brain = await brainToml("factory");
     expect(brain).not.toContain("base@2");
-    expect(scoresNow(harness.governor.gov, ["base"]).get("base")![0]).toMatchObject({ release: 2, enough: true });
+    expect((await scoresNow(harness.governor.gov, ["base"])).get("base")![0]).toMatchObject({ release: 2, enough: true });
   });
 });

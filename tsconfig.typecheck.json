@@ -12,7 +12,8 @@
       "@brain/contracts/engines": ["./packages/contracts/src/engines.ts"],
       "@brain/contracts/validate": ["./packages/contracts/src/validate.ts"],
       "@brain/contracts/setup": ["./packages/contracts/src/setup.ts"],
-      "@brain/contracts/words": ["./packages/contracts/src/words.ts"]
+      "@brain/contracts/words": ["./packages/contracts/src/words.ts"],
+      "@brain/contracts/live": ["./packages/contracts/src/live.ts"]
     }
   },
   "include": ["packages/contracts/src", "apps/governor/src", "apps/governor/scripts", "apps/runner/src", "apps/launcher/src", "apps/store/src", "apps/mcp/src", "tests", "scripts/*.ts", "vitest.config.ts", "playwright.config.ts"],

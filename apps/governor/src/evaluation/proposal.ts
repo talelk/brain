@@ -4,7 +4,6 @@ import {
 import type { Gov } from "../dispatch";
 import { settle, stopTask } from "../tasks/orchestrator";
 import { taskOf, TERMINAL, type TaskRow } from "../tasks/store";
-import { COST } from "../trust/usage";
 import type { Files } from "../workspace/files";
 import { readHead } from "../workspace/git";
 import { candidateSnapshot, getWorkspace, manifestOf, workspaceDir } from "../workspace/store";
@@ -12,6 +11,7 @@ import { isCase } from "./case";
 import { evaluationDraft } from "./draft";
 import { baselineOf, type ProposalSpec, type TriedCase } from "./results";
 import { caseIn, comparisonOf, packSnapshot, startRun } from "./run";
+import { COST } from "../sql";
 
 /**
  * Trying a proposal of `workspace.fix` on past work before it is approved (docs/model.md, "A proposal is tried before it is approved"). What

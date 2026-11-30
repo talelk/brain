@@ -12,8 +12,8 @@ function lines(progress: GoalProgress): string[] {
   return [
     ...(criteria.total > 0 ? [t("proof.criteria", { met: criteria.met, total: criteria.total })] : []),
     ...(verifications.total > 0 ? [t("proof.verifications", { passing: verifications.passing, total: verifications.total })] : []),
-    tn("progress.evidence", evidence),
-    fresh > 0 ? tn("progress.fresh", fresh) : t("progress.fresh.none"),
+    tn("progress.evidence", evidence, { n: count(evidence) }),
+    fresh > 0 ? tn("progress.fresh", fresh, { n: count(fresh) }) : t("progress.fresh.none"),
     // Said once it matters: a tenth of the room taken.
     ...(storage.limitBytes !== null && storage.bytes >= storage.limitBytes / 10 ? [t("progress.storage", { used: amount("storage", storage.bytes), limit: amount("storage", storage.limitBytes) })] : []),
   ];

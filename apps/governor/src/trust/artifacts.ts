@@ -91,28 +91,43 @@ export interface Streamed { readonly bytes: number; readonly stream: ReadableStr
 const PIECE = 256 * 1024;
 
 /**
- * The stored bytes of a digest as a stream; NOT_FOUND, as `readArtifact` says it, when they are absent or no longer match it. They are read
- * through once, a piece at a time, and checked before the first byte is sent, then streamed from the file that was checked.
+ * Opens the stored bytes of a digest and reads them through once, a piece at a time, keeping at most their first `keep` bytes; NOT_FOUND, as
+ * `readArtifact` says it, when they are absent or no longer match it.
  */
-export async function openArtifact(gov: Gov, digest: Digest): Promise<Streamed> {
+async function checked(gov: Gov, digest: Digest, keep: number): Promise<{ readonly file: FileHandle; readonly bytes: number; readonly start: Uint8Array }> {
   let file: FileHandle;
   try { file = await open(casPath(gov.dataDir, digest), "r"); }
   catch { throw new BrainError("NOT_FOUND", `Stored content ${digest} is missing`); }
   const hash = createHash("sha256");
   const piece = Buffer.allocUnsafe(PIECE);
+  const kept: Buffer[] = [];
   let bytes = 0;
   for (;;) {
     const { bytesRead } = await file.read(piece, 0, PIECE, bytes);
     if (bytesRead === 0) break;
     hash.update(piece.subarray(0, bytesRead));
+    if (bytes < keep) kept.push(Buffer.from(piece.subarray(0, Math.min(bytesRead, keep - bytes))));
     bytes += bytesRead;
   }
   if (`sha256:${hash.digest("hex")}` !== digest) {
     await file.close();
     throw new BrainError("NOT_FOUND", `Stored content ${digest} no longer matches its digest`);
   }
+  return { file, bytes, start: Buffer.concat(kept) };
+}
+
+/** The stored bytes of a digest as a stream: checked before the first byte is sent, then streamed from the file that was checked. */
+export async function openArtifact(gov: Gov, digest: Digest): Promise<Streamed> {
+  const { file, bytes } = await checked(gov, digest, 0);
   // The stream closes the file when it ends or is given up.
   return { bytes, stream: Readable.toWeb(file.createReadStream({ start: 0 })) as ReadableStream<Uint8Array> };
+}
+
+/** The first `max` bytes of what is stored under a digest and how many there are in all, with no more than that kept in memory. */
+export async function startOfArtifact(gov: Gov, digest: Digest, max: number): Promise<{ readonly bytes: number; readonly start: Uint8Array }> {
+  const { file, bytes, start } = await checked(gov, digest, max);
+  await file.close();
+  return { bytes, start };
 }
 
 /** Inside a transaction: forgets the rows of those digests that nothing names any more. `removeFiles` takes their files once it is committed. */

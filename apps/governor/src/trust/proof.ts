@@ -11,7 +11,7 @@ import { hiderOf } from "../tools/hider";
 import { manifestOf } from "../workspace/store";
 import { dropLinks, linkArtifact, putArtifact, readArtifact } from "./artifacts";
 import { isArchived, retentionOf } from "./retention";
-import { COST } from "./usage";
+import { COST } from "../sql";
 
 /**
  * The proof of a goal (docs/model.md, "The proof of a goal"): what happened, why it can be trusted and what is open, assembled from the

@@ -11,7 +11,6 @@ import {
   ACTIVE_ATTEMPT, attemptOf, createFromPlay, insertTask, json, needOf, newId, payloadOf, queueAttempt, replayOf, setState, taskOf, TERMINAL, writeOutcome, type AttemptRow, type TaskRow,
 } from "../tasks/store";
 import { readArtifact } from "../trust/artifacts";
-import { COST } from "../trust/usage";
 import { loadWorkspace } from "../workspace/load";
 import { releasedDirOf, type Files } from "../workspace/files";
 import { readHead } from "../workspace/git";
@@ -19,6 +18,7 @@ import { releaseContent, releaseFirst } from "../workspace/pack-content";
 import { candidateSnapshot, manifestOf, storeSnapshot, workspaceDir, type WorkspaceRow } from "../workspace/store";
 import { isCase, readCase } from "./case";
 import { specOf, type ProposalSpec, type RunSpec } from "./results";
+import { COST } from "../sql";
 
 /**
  * Evaluations (docs/model.md, "Evaluation cases"): a run replays cases on a snapshot and, for a pack, runs each script tool's `test.sh`. The

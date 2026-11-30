@@ -3,10 +3,10 @@ import type { Gov } from "../dispatch";
 import { outcomeOfGoal } from "../tasks/outcome";
 import { isReplay, json, payloadOf, scopeOf, stepOf, taskOf, TERMINAL, type AttemptRow, type TaskRow } from "../tasks/store";
 import { fillInput, renderGoal, SKIPPED } from "../tasks/decide";
-import { COST } from "../trust/usage";
 import { hiderOf } from "../tools/hider";
 import { manifestOf } from "../workspace/store";
 import { scrubPrivate, scrubPrivateValue } from "./scrub";
+import { COST } from "../sql";
 
 /**
  * The draft of an evaluation case, written from the record of an ended task when `work/<task>/evaluation.md` is read

@@ -2,6 +2,7 @@ import Database from "better-sqlite3";
 import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { watchRevisions } from "./revisions";
 import { noteSlow } from "./slow";
 
 export type Db = Database.Database;
@@ -60,12 +61,21 @@ export function openDb(dataDir: string): Db {
       const row = known ? (db.prepare("SELECT value FROM instance WHERE key='schema_digest'").get() as { value: string } | undefined) : undefined;
       if (row?.value !== digest) throw new Error(`${join(dataDir, "brain.db")} was made by another version of Brain; it is kept as it is and not opened`);
     }
+    watchRevisions(db);
     cacheStatements(db);
     return db;
   } catch (e) {
     db.close();
     throw e;
   }
+}
+
+/** A second connection that only reads, for the worker that does the long reads beside the Governor (reader/worker.ts). */
+export function openReadOnly(dataDir: string): Db {
+  const db = new Database(join(dataDir, "brain.db"), { readonly: true, fileMustExist: true });
+  db.pragma("busy_timeout = 5000");
+  cacheStatements(db);
+  return db;
 }
 
 /** Gathers the statistics the query planner chooses indexes by, for the tables that want them: once a day and before the database is closed. */

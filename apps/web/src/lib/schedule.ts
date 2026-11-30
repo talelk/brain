@@ -1,4 +1,5 @@
 import { nextCron } from "@brain/contracts/cron";
+import { listed } from "./format";
 import { direction, intlLocale, t, tn } from "../i18n";
 
 /** Schedules as people say them: the presets of the form, the plain-words reading of a cron expression, and the next times in a time zone. */
@@ -79,7 +80,6 @@ export function shapeOf(cron: string): Shape | undefined {
 }
 
 /** A list in the language of the page: "Monday, Wednesday and Friday". */
-const listed = (items: readonly string[]): string => new Intl.ListFormat(intlLocale(), { type: "conjunction" }).format(items);
 
 /** "Every Monday at 08:00, Africa/Tunis": a schedule in words, once; the expression itself is never part of the sentence. */
 export function words(cron: string, timeZone: string): string {

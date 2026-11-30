@@ -176,9 +176,9 @@ export function nowOf(record: Task): Now | undefined {
   return other ? { step: null, agent: other.agent, verify: other.verify === true, deed: lastDeed(other), more: 0 } : undefined;
 }
 
-/** The time agents and checks ran for a goal, runs that are under way counted until now. */
-export const activeMs = (record: Pick<Task, "attempts">, now: number): number =>
-  record.attempts.reduce((sum, attempt) => sum + (attempt.startedAt === null ? 0 : Math.max(0, (attempt.finishedAt ?? (attempt.state === "running" ? now : attempt.startedAt)) - attempt.startedAt)), 0);
+/** The time agents and checks ran for a goal, runs that are under way counted until now, and those the record leaves out by their sum. */
+export const activeMs = (record: Pick<Task, "attempts" | "omitted">, now: number): number =>
+  record.attempts.reduce((sum, attempt) => sum + (attempt.startedAt === null ? 0 : Math.max(0, (attempt.finishedAt ?? (attempt.state === "running" ? now : attempt.startedAt)) - attempt.startedAt)), record.omitted?.activeMs ?? 0);
 
 /** Everything under a task, itself included, that waits for a person, the longest waiting first. */
 export const needsOf = (record: Task): (SubtaskSummary | Task)[] =>
@@ -208,10 +208,14 @@ export const resultFiles = (record: Pick<Task, "artifacts">): Task["artifacts"][
 
 /** A record narrowed to what one task of it did itself: its attempts, and what they and their checks left. */
 export function partOf(record: Task, taskId: string): Task {
+  // What a long record leaves out is said of the goal; of one task of it only how many earlier runs there were, which numbers the rest.
+  const { omitted, ...whole } = record;
+  const earlier = omitted?.runsOf[taskId];
   const attempts = record.attempts.filter((attempt) => attempt.taskId === taskId);
   const mine = new Set(attempts.map((attempt) => attempt.id));
   return {
-    ...record, id: taskId, subtasks: [], attempts,
+    ...whole, id: taskId, subtasks: [], attempts,
+    ...(earlier ? { omitted: { attempts: earlier.all, checks: 0, toolCalls: 0, approvals: 0, notes: 0, artifacts: 0, activeMs: 0, unpriced: false, runsOf: { [taskId]: earlier } } } : {}),
     checks: record.checks.filter((check) => check.taskId === taskId), approvals: record.approvals.filter((approval) => approval.taskId === taskId),
     toolCalls: record.toolCalls.filter((call) => mine.has(call.attemptId)), unknownCalls: record.unknownCalls.filter((call) => mine.has(call.attemptId)),
     artifacts: record.artifacts.filter((artifact) => artifact.attemptId !== null && mine.has(artifact.attemptId)), pullRequests: record.pullRequests.filter((pull) => pull.taskId === taskId),

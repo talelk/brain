@@ -2210,6 +2210,9 @@
           "binary": {
             "type": "boolean"
           },
+          "cut": {
+            "const": true
+          },
           "path": {
             "type": "string"
           },
@@ -2912,6 +2915,64 @@
           "id",
           "taskId",
           "text"
+        ]
+      },
+      "Omitted": {
+        "type": "object",
+        "properties": {
+          "attempts": {
+            "type": "number"
+          },
+          "checks": {
+            "type": "number"
+          },
+          "toolCalls": {
+            "type": "number"
+          },
+          "approvals": {
+            "type": "number"
+          },
+          "notes": {
+            "type": "number"
+          },
+          "artifacts": {
+            "type": "number"
+          },
+          "activeMs": {
+            "type": "number"
+          },
+          "unpriced": {
+            "type": "boolean"
+          },
+          "runsOf": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "all": {
+                  "type": "number"
+                },
+                "work": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "all",
+                "work"
+              ]
+            }
+          }
+        },
+        "required": [
+          "activeMs",
+          "approvals",
+          "artifacts",
+          "attempts",
+          "checks",
+          "notes",
+          "runsOf",
+          "toolCalls",
+          "unpriced"
         ]
       },
       "OutsideEffect": {
@@ -6684,6 +6745,9 @@
           },
           "toolCallCount": {
             "type": "number"
+          },
+          "omitted": {
+            "$ref": "#/components/schemas/Omitted"
           },
           "unknownCalls": {
             "type": "array",

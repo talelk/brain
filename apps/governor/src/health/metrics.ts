@@ -7,8 +7,8 @@ import type { Gov } from "../dispatch";
 import { listRunners } from "../attempts/runners";
 import { slowCounts } from "../slow";
 import { waitKinds } from "../tasks/queue";
-import { REAL_WORK, utcDay } from "../tasks/store";
-import { COST } from "../trust/usage";
+import { utcDay } from "../tasks/store";
+import { COST, REAL_WORK } from "../sql";
 
 /** `GET /metrics` (docs/architecture.md section 9): what the Governor is doing, in Prometheus text, for the VictoriaMetrics beside it. */
 const CACHE_MS = 15_000;

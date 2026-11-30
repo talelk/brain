@@ -75,6 +75,11 @@ export function markChanged(db: Db, workspaceId: string): void {
   entry.pending.add(workspaceId);
 }
 
+/** Says the same of every active workspace, for what shows in each: a runner that came or went, an audit log found broken. */
+export function markEveryWorkspace(db: Db): void {
+  for (const { id } of db.prepare("SELECT id FROM workspaces WHERE status='active'").all() as Array<{ id: string }>) markChanged(db, id);
+}
+
 /** Hears every change until the returned function is called. */
 export function onChanged(db: Db, listener: Listener): () => void {
   const entry = watcher(db);

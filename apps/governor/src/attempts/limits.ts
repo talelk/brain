@@ -3,8 +3,9 @@ import type { Gov } from "../dispatch";
 import { agentRemainder, goalOf, roundUse } from "../tasks/budget";
 import { storageOf } from "../tasks/storage";
 import { payloadOf, taskOf, type AttemptRow } from "../tasks/store";
-import { capOf, COST, spentBesides } from "../trust/usage";
+import { capOf, spentBesides } from "../trust/usage";
 import { activeManifest, manifestOf } from "../workspace/store";
+import { COST } from "../sql";
 
 /** The share of a bound at which an attempt that failed is taken to have run into it: the wrap-up and the last call end near it, not on it. */
 const NEAR = { tokens: 0.9, microUsd: 0.98, activeMs: 0.9 } as const;

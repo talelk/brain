@@ -48,14 +48,16 @@ export function receiptShapeProblem(value: unknown): string | undefined {
   return undefined;
 }
 
+/** What the receipt check holds of the events it read: the keys of the runners enrolled at that point, and the runs it saw a receipt of. */
+export interface ReceiptsRead { readonly keys: Map<string, string>; readonly receipted: Set<string> }
+
 /**
  * The receipt check of the audit verifier. It is stateful: it reads the runner keys the chain recorded and the removals that ended them, in
  * chain order, and judges each completion that carries a receipt against what was true at its position: the runner was enrolled and not
- * removed, its key signed exactly this receipt, and the receipt is for the attempt the event is about. Make one per verification.
+ * removed, its key signed exactly this receipt, and the receipt is for the attempt the event is about. Make one per verification, with
+ * what an earlier one read of the same chain when it is gone on with.
  */
-export function createReceiptCheck(): (event: AuditEvent, payload: JsonValue) => string | undefined {
-  const keys = new Map<string, string>();
-  const receipted = new Set<string>();
+export function createReceiptCheck({ keys, receipted }: ReceiptsRead = { keys: new Map(), receipted: new Set() }): (event: AuditEvent, payload: JsonValue) => string | undefined {
   return (event, payload) => {
     if (event.type !== RUNNER_ENROLLED_EVENT && event.type !== RUNNER_REMOVED_EVENT && event.type !== ATTEMPT_COMPLETED_EVENT) return undefined;
     const p = (payload ?? {}) as { runnerId?: unknown; publicKeyPem?: unknown; receipt?: unknown; signature?: unknown };

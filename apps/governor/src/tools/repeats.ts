@@ -2,9 +2,9 @@ import { SET_UP_AGENT, similar, wordsOf, type JsonValue } from "@brain/contracts
 import { scrubPrivate, scrubPrivateValue } from "../evaluation/scrub";
 import type { Gov } from "../dispatch";
 import { hiderOf } from "./hider";
-import { COST } from "../trust/usage";
 import { callRowId } from "../trust/approvals";
-import { REAL_WORK, type AttemptRow } from "../tasks/store";
+import type { AttemptRow } from "../tasks/store";
+import { COST, NOISE, REAL_WORK } from "../sql";
 
 /**
  * `platform.repeats` (docs/architecture.md section 7): work that was done the same way, found without a model, with what each time cost and,
@@ -15,7 +15,6 @@ const DAY_MS = 86_400_000;
 /** The agents that look after Brain itself: what they do is no work to repeat, and none of it is written down as a skill. */
 export const BRAINS_OWN: readonly string[] = ["workspace-healer", "distiller", "capitalizer", "syncer", SET_UP_AGENT];
 /** The calls that are bookkeeping of a task, not what it did. */
-export const NOISE: ReadonlySet<string> = new Set(["task.note", "task.ask", "task.create", "memory.search", "memory.propose"]);
 
 /** What bounds a trace: the calls shown of one task, the characters of a call, and of all traces of one answer together. */
 const TRACES = 3;

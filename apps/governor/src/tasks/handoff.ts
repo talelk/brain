@@ -2,12 +2,12 @@ import { BrainError, type AttemptUsage, type JsonValue, type SavedOutputs, type 
 import type { Gov } from "../dispatch";
 import { savedFiles, stateOfCall } from "../attempts/savepoint";
 import { IS_DIRECTION, IS_DISCARDED, needOf, stepOf, type AttemptRow, type SavedProgress, type TaskRow } from "./store";
-import { COST } from "../trust/usage";
 import { SKIPPED } from "./decide";
 import { acceptedOfGoal, outcomeView } from "./outcome";
 import { openCalls } from "./reconcile";
 import { effectSaid, effectsOf, withheld } from "./replan";
 import { hiddenValue, hiderOf } from "../tools/hider";
+import { COST } from "../sql";
 
 /**
  * The handoff (docs/architecture.md section 6): what the record holds of a task's earlier work in this round, as one text an agent of any

@@ -1,7 +1,7 @@
 import { createHash, createPublicKey, verify as edVerify } from "node:crypto";
 import { canonicalJsonBytes, domainDigest } from "./hash";
 import type { Digest, JsonValue } from "./protocol";
-import { createReceiptCheck } from "./run-receipt";
+import { createReceiptCheck, type ReceiptsRead } from "./run-receipt";
 
 /**
  * Tamper-evident audit. The Governor's event log is one hash chain: each event stores the digest of the event before it and its own chain
@@ -71,55 +71,97 @@ export interface AuditVerifyResult {
 }
 
 /**
- * Verifies the log: every event in order (position, link, payload digest, chain digest, run receipts), then the keys against the keys the
- * chain recorded, then every checkpoint (a known key, a valid signature, the digest the chain has at that position, not beyond the end).
+ * Everything a verifier holds of the chain it read, as plain values: another verifier made with it goes on from there, in this process or
+ * another. A verifier changes it as it reads.
  */
-export function verifyAudit(input: { readonly events: Iterable<AuditEvent>; readonly keys: readonly AuditKey[]; readonly checkpoints: readonly AuditCheckpoint[] }): AuditVerifyResult {
-  const wanted = new Set(input.checkpoints.map((c) => c.throughSeq));
-  const digestAt = new Map<number, Digest>([[0, AUDIT_GENESIS]]);
-  const recordedKeys = new Map<string, string>();
-  const receipts = createReceiptCheck();
-  let lastSeq = 0;
-  let lastDigest = AUDIT_GENESIS;
-  const result = (problem?: AuditBreak, checkpoints = 0): AuditVerifyResult => ({
-    ok: problem === undefined, events: lastSeq, checkpoints, head: lastSeq > 0 ? { seq: lastSeq, digest: lastDigest } : null, ...(problem ? { break: problem } : {}),
-  });
+export interface AuditRead {
+  last: { readonly seq: number; readonly digest: Digest };
+  /** The first break, once one was found; nothing after it is judged. */
+  broken?: AuditBreak;
+  /** How many checkpoints were verified. */
+  signed: number;
+  /** The chain digest at the positions a checkpoint signs. */
+  readonly digestAt: Map<number, Digest>;
+  readonly recordedKeys: Map<string, string>;
+  readonly receipts: ReceiptsRead;
+}
+export const nothingRead = (): AuditRead => ({ last: { seq: 0, digest: AUDIT_GENESIS }, signed: 0, digestAt: new Map([[0, AUDIT_GENESIS]]), recordedKeys: new Map(), receipts: { keys: new Map(), receipted: new Set() } });
 
-  for (const e of input.events) {
+/**
+ * Verifies the log event by event: position, link, payload digest, chain digest and run receipts of each event pushed, then the keys against
+ * the keys the chain recorded, then checkpoints (a known key, a valid signature, the digest the chain has at that position, not beyond the
+ * end). One verifier reads one chain from its first event; it may be pushed more events later and finished again, so a log that was verified
+ * once is gone on with and not read again.
+ */
+export interface AuditVerifier {
+  /** Judges the next event of the chain; false once the chain is broken. */
+  push(event: AuditEvent): boolean;
+  /** The last event that passed. */
+  head(): { readonly seq: number; readonly digest: Digest } | null;
+  /**
+   * What the events pushed so far and these checkpoints say. Only checkpoints not verified before need to be given. `chainAt` answers the
+   * chain digest the log holds at a position that was read before it was known to be signed.
+   */
+  finish(input: { readonly keys: readonly AuditKey[]; readonly checkpoints: readonly AuditCheckpoint[]; readonly chainAt?: (seq: number) => Digest | undefined }): AuditVerifyResult;
+}
+
+export function createAuditVerifier(
+  /** The positions whose chain digest is remembered as they are read: those the checkpoints known beforehand sign. */
+  wanted: ReadonlySet<number> = new Set(),
+  read: AuditRead = nothingRead(),
+): AuditVerifier {
+  const receipts = createReceiptCheck(read.receipts);
+  const head = () => (read.last.seq > 0 ? read.last : null);
+  const result = (problem?: AuditBreak): AuditVerifyResult => ({ ok: problem === undefined, events: read.last.seq, checkpoints: read.signed, head: head(), ...(problem ? { break: problem } : {}) });
+
+  const judge = (e: AuditEvent): AuditBreak | undefined => {
     const at = `event ${e.seq} (${e.type})`;
-    if (e.seq !== lastSeq + 1) return result({ kind: "sequence-gap", seq: e.seq, detail: `${at} is where position ${lastSeq + 1} was expected: an event was removed, added or moved` });
-    if (e.prevDigest !== lastDigest) return result({ kind: "broken-link", seq: e.seq, detail: `${at} does not continue the event before it: the chain was cut or rebuilt here` });
+    if (e.seq !== read.last.seq + 1) return { kind: "sequence-gap", seq: e.seq, detail: `${at} is where position ${read.last.seq + 1} was expected: an event was removed, added or moved` };
+    if (e.prevDigest !== read.last.digest) return { kind: "broken-link", seq: e.seq, detail: `${at} does not continue the event before it: the chain was cut or rebuilt here` };
     let payload: JsonValue;
-    try { payload = JSON.parse(e.payloadJson) as JsonValue; } catch { return result({ kind: "payload-edited", seq: e.seq, detail: `${at} has a payload that is not valid JSON` }); }
-    if (payloadDigest(payload) !== e.payloadDigest) return result({ kind: "payload-edited", seq: e.seq, detail: `${at} was edited: its payload no longer matches the digest recorded with it` });
-    if (auditChainDigest(e.prevDigest, e) !== e.chainDigest) return result({ kind: "event-edited", seq: e.seq, detail: `${at} was edited: what it records no longer matches its chain digest` });
+    try { payload = JSON.parse(e.payloadJson) as JsonValue; } catch { return { kind: "payload-edited", seq: e.seq, detail: `${at} has a payload that is not valid JSON` }; }
+    if (payloadDigest(payload) !== e.payloadDigest) return { kind: "payload-edited", seq: e.seq, detail: `${at} was edited: its payload no longer matches the digest recorded with it` };
+    if (auditChainDigest(e.prevDigest, e) !== e.chainDigest) return { kind: "event-edited", seq: e.seq, detail: `${at} was edited: what it records no longer matches its chain digest` };
     const receiptProblem = receipts(e, payload);
-    if (receiptProblem) return result({ kind: "receipt", seq: e.seq, detail: receiptProblem });
+    if (receiptProblem) return { kind: "receipt", seq: e.seq, detail: receiptProblem };
     if (e.type === KEY_RECORDED_EVENT) {
       const p = payload as { keyId?: unknown; publicKey?: unknown };
-      if (typeof p.keyId === "string" && typeof p.publicKey === "string") recordedKeys.set(p.keyId, p.publicKey);
+      if (typeof p.keyId === "string" && typeof p.publicKey === "string") read.recordedKeys.set(p.keyId, p.publicKey);
     }
-    lastSeq = e.seq;
-    lastDigest = e.chainDigest;
-    if (wanted.has(e.seq)) digestAt.set(e.seq, e.chainDigest);
-  }
+    return undefined;
+  };
 
-  const trusted = new Map<string, string>();
-  for (const key of input.keys) {
-    if (auditKeyId(key.publicKey) !== key.keyId) return result({ kind: "key-mismatch", seq: null, detail: `key ${key.keyId} is not the key its id was derived from` });
-    const recorded = recordedKeys.get(key.keyId);
-    if (recorded !== undefined && recorded !== key.publicKey) return result({ kind: "key-mismatch", seq: null, detail: `key ${key.keyId} differs from the key the audit log recorded under that id` });
-    trusted.set(key.keyId, key.publicKey);
-  }
-  let verified = 0;
-  for (const c of [...input.checkpoints].sort((a, b) => a.throughSeq - b.throughSeq)) {
-    const where = `the checkpoint at position ${c.throughSeq} (${new Date(c.createdAtMs).toISOString()})`;
-    const key = trusted.get(c.keyId);
-    if (key === undefined) return result({ kind: "checkpoint-unknown-key", seq: c.throughSeq, detail: `${where} was signed by key ${c.keyId}, which is not an audit key of this Governor` }, verified);
-    if (!signatureOk(key, checkpointSigningBytes(c), c.signature)) return result({ kind: "checkpoint-unsigned", seq: c.throughSeq, detail: `${where} does not carry a valid signature from key ${c.keyId}` }, verified);
-    if (c.throughSeq > lastSeq) return result({ kind: "tail-truncated", seq: c.throughSeq, detail: `${where} covers events beyond the last one present (${lastSeq}): the end of the log was cut` }, verified);
-    if (digestAt.get(c.throughSeq) !== c.chainDigest) return result({ kind: "checkpoint-mismatch", seq: c.throughSeq, detail: `${where} signed a different history than the log now holds at that position: the log was rebuilt` }, verified);
-    verified += 1;
-  }
-  return result(undefined, verified);
+  return {
+    head,
+    push(e) {
+      if (read.broken) return false;
+      const problem = judge(e);
+      if (problem) { read.broken = problem; return false; }
+      read.last = { seq: e.seq, digest: e.chainDigest };
+      if (wanted.has(e.seq)) read.digestAt.set(e.seq, e.chainDigest);
+      return true;
+    },
+    finish({ keys, checkpoints, chainAt }) {
+      if (read.broken) return result(read.broken);
+      /** A break found here holds as one found in an event does. */
+      const fail = (problem: AuditBreak): AuditVerifyResult => result((read.broken = problem));
+      const trusted = new Map<string, string>();
+      for (const key of keys) {
+        if (auditKeyId(key.publicKey) !== key.keyId) return fail({ kind: "key-mismatch", seq: null, detail: `key ${key.keyId} is not the key its id was derived from` });
+        const recorded = read.recordedKeys.get(key.keyId);
+        if (recorded !== undefined && recorded !== key.publicKey) return fail({ kind: "key-mismatch", seq: null, detail: `key ${key.keyId} differs from the key the audit log recorded under that id` });
+        trusted.set(key.keyId, key.publicKey);
+      }
+      for (const c of [...checkpoints].sort((a, b) => a.throughSeq - b.throughSeq)) {
+        const where = `the checkpoint at position ${c.throughSeq} (${new Date(c.createdAtMs).toISOString()})`;
+        const key = trusted.get(c.keyId);
+        if (key === undefined) return fail({ kind: "checkpoint-unknown-key", seq: c.throughSeq, detail: `${where} was signed by key ${c.keyId}, which is not an audit key of this Governor` });
+        if (!signatureOk(key, checkpointSigningBytes(c), c.signature)) return fail({ kind: "checkpoint-unsigned", seq: c.throughSeq, detail: `${where} does not carry a valid signature from key ${c.keyId}` });
+        if (c.throughSeq > read.last.seq) return fail({ kind: "tail-truncated", seq: c.throughSeq, detail: `${where} covers events beyond the last one present (${read.last.seq}): the end of the log was cut` });
+        if ((read.digestAt.get(c.throughSeq) ?? chainAt?.(c.throughSeq)) !== c.chainDigest) return fail({ kind: "checkpoint-mismatch", seq: c.throughSeq, detail: `${where} signed a different history than the log now holds at that position: the log was rebuilt` });
+        read.signed += 1;
+      }
+      return result();
+    },
+  };
 }

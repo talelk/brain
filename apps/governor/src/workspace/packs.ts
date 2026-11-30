@@ -92,7 +92,7 @@ async function infos(gov: Gov): Promise<PackInfo[]> {
       return summary ? [summary] : [];
     });
   const all = [...shipped, ...others];
-  const scores = scoresOf(gov, all.map((pack) => pack.name));
+  const scores = await scoresOf(gov, all.map((pack) => pack.name));
   return all.map((pack): PackInfo => {
     const released = releasedVersions(releasedDirOf(gov.dataDir), pack.name);
     const working = folder ? packOf(folder, `packs/${pack.name}/`) : undefined;
@@ -194,9 +194,9 @@ async function planRollout(gov: Gov, input: CommandInput<"packs.updateAll">): Pr
   const rows = gov.db.prepare("SELECT id, slug, name, active_snapshot AS snapshot FROM workspaces WHERE status = 'active' AND active_snapshot != '' ORDER BY slug").all() as Array<{ id: string; slug: string; name: string; snapshot: Digest }>;
   const asked = input.workspaces && new Set(input.workspaces);
   for (const slug of asked ?? []) if (!rows.some((row) => row.slug === slug)) throw new BrainError("NOT_FOUND", `There is no active workspace ${slug}`);
-  let scores: ReturnType<typeof scoresNow> | undefined;
-  const dropped = (name: string, release: number): PackHeld | undefined => {
-    scores ??= scoresNow(gov, [...new Set([...shipped, ...releasedNames(released)])]);
+  let scores: Awaited<ReturnType<typeof scoresNow>> | undefined;
+  const dropped = async (name: string, release: number): Promise<PackHeld | undefined> => {
+    scores ??= await scoresNow(gov, [...new Set([...shipped, ...releasedNames(released)])]);
     return dropOf(name, scores.get(name) ?? [], release);
   };
   const planned: Planned[] = [];
@@ -237,7 +237,8 @@ async function planRollout(gov: Gov, input: CommandInput<"packs.updateAll">): Pr
         if (pack !== undefined && input.to !== undefined && pinOf(next, pack) !== input.to) {
           throw new BrainError("CONFLICT", `Another pack of the workspace requires ${pack}@${pinOf(next, pack)}, so it cannot be put on ${versionSaid(input.to)}`);
         }
-        const worse = moves.filter((move) => move.to > move.from).flatMap((move) => dropped(move.pack, move.to) ?? []);
+        const worse: PackHeld[] = [];
+        for (const move of moves) { const found = move.to > move.from ? await dropped(move.pack, move.to) : undefined; if (found) worse.push(found); }
         for (const one of worse) held.set(`${one.pack}@${one.release}`, one);
         if (worse.length > 0 && input.override === undefined && pack === undefined) {
           // Without the packs that did worse; where one moves all the same, the workspace is left as it is.

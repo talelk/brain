@@ -18,7 +18,7 @@ import { GoalText } from "./GoalText";
 import { HandOverButton } from "./HandOver";
 import { ProgressNote } from "./Progress";
 import { ProofCard } from "./Proof";
-import { CheckList, hasResult, PullList, ResultText, resultTitle, RunsTable, Superseded } from "./Records";
+import { CheckList, hasResult, LeftOut, PullList, ResultText, resultTitle, RunsTable, Superseded } from "./Records";
 import { SavedProgress } from "./SavedProgress";
 import { UnknownCalls } from "./UnknownCalls";
 import { Waiting } from "./Waiting";
@@ -96,8 +96,9 @@ function StepRecord(props: { task: Task; onSelect: (id: string) => void }): JSX.
       </Show>
       <Show when={task().pullRequests.length > 0}><Part title={t("task.pullRequests")}><PullList pulls={task().pullRequests} /></Part></Show>
       <Show when={task().attempts.length > 0}>
-        <Disclosure summary={t("task.cost.runs", { n: task().attempts.length })}><RunsTable attempts={task().attempts} /></Disclosure>
+        <Disclosure summary={t("task.cost.runs", { n: task().attempts.length + (task().omitted?.attempts ?? 0) })}><RunsTable attempts={task().attempts} earlier={task().omitted?.attempts} /></Disclosure>
       </Show>
+      <LeftOut record={task()} />
     </div>
   );
 }
@@ -149,7 +150,7 @@ function StepEvidence(props: { record: Task; step: Step; onSelect: (id: string) 
             <Show when={part().pullRequests.length > 0}><Part title={t("task.pullRequests")}><PullList pulls={part().pullRequests} /></Part></Show>
             <Show when={part().attempts.length > 0}>
               <Part title={t("task.evidence")}><Evidence task={part()} /></Part>
-              <Disclosure summary={t("task.cost.runs", { n: part().attempts.length })}><RunsTable attempts={part().attempts} /></Disclosure>
+              <Disclosure summary={t("task.cost.runs", { n: part().attempts.length + (part().omitted?.attempts ?? 0) })}><RunsTable attempts={part().attempts} earlier={part().omitted?.attempts} /></Disclosure>
             </Show>
           </Show>
           <Show when={props.step.task.id !== props.record.id}><div><Button variant="ghost" size="sm" iconLeft="lucide-panel-right-open" onClick={() => props.onSelect(props.step.task.id)}>{t("goal.step.open")}</Button></div></Show>
@@ -177,6 +178,7 @@ export function EvidenceView(props: { record: Task; onSelect: (id: string) => vo
         {(step) => <StepEvidence record={props.record} step={step()} onSelect={props.onSelect} open={own().length === 1} />}
       </Keyed>
       <Show when={own().length === 0}><p class="t-text text-ink-3">{t("evidence.none")}</p></Show>
+      <LeftOut record={props.record} />
       <p class="t-meta text-ink-3"><A class="link" href={place.to("/settings/files")}>{t("evidence.allFiles")}</A></p>
     </div>
   );

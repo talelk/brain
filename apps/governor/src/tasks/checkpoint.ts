@@ -2,7 +2,6 @@ import { CHECKPOINT, GOAL_LIMITS, type TaskNeed } from "@brain/contracts";
 import { SPENT } from "./states";
 import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
-import { COST } from "../trust/usage";
 import { manifestOf } from "../workspace/store";
 import { amount, budgetNeed, budgetRootOf, exhausted, GOAL_SCOPE, goalOf, oneGoal, type Goal, type Hit } from "./budget";
 import { progressOf, progressWords, stagnationOf, startCountAgain } from "./progress";
@@ -10,6 +9,7 @@ import { advanceReconcile } from "./reconcile";
 import { storageNeed, storageStop } from "./storage";
 import { mayReplanStalled, openReplan, replanOpen } from "./replan";
 import { ACTIVE_ATTEMPT, NOTE_FROM_BRAIN, directionAuthor, isReplay, MODEL_ATTEMPT, needOf, setState, taskOf, writeNote, type AttemptRow, type TaskRow } from "./store";
+import { COST } from "../sql";
 
 /**
  * A goal pauses for a person (docs/model.md, "Checkpoints"): as its Play or `[limits]` says, when one of its limits or its storage is used up,
@@ -20,7 +20,7 @@ const WAITING = "state='needs_you' AND json_extract(needs_json, '$.kind')='check
 /** The tasks `t` of the goals named by a JSON list of root ids, read goal by goal along `tasks_root`. */
 const OF_GOALS = "json_each(?) j CROSS JOIN tasks t ON t.root_id = j.value";
 /** The goals with a checkpoint nobody answered in time: what the timer looks for, along `tasks_needs_you`. */
-export const DUE_CHECKPOINTS = `SELECT DISTINCT root_id AS id FROM tasks WHERE ${WAITING} AND json_extract(needs_json, '$.until') <= ?`;
+export const DUE_CHECKPOINTS = `SELECT DISTINCT root_id AS id FROM tasks INDEXED BY tasks_needs_you WHERE ${WAITING} AND json_extract(needs_json, '$.until') <= ?`;
 const spentNeed = (need: TaskNeed | null): boolean => need?.kind === "checkpoint" && need.reason === "budget" && (GOAL_LIMITS as readonly string[]).includes(need.limit ?? "");
 /** A checkpoint for want of room for the goal's files. */
 const FULL = "json_extract(needs_json, '$.limit')='storage'";

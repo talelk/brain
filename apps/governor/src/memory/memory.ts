@@ -73,6 +73,13 @@ export function proposalsWhere(db: Db, where: string, ...values: unknown[]): Mem
     .map((row) => ({ ...row, ...proposed(row.body) }));
 }
 
+const PROPOSALS_LISTED = 200;
+/** The proposals `memory.list` answers: those that wait first, then those decided, newest first, each state read from its end along `memory_proposals_workspace`. */
+function listedProposals(db: Db, workspaceId: string): MemoryProposal[] {
+  const of = (state: MemoryProposal["state"]): MemoryProposal[] => proposalsWhere(db, "workspace_id=? AND state=? ORDER BY created_at_ms DESC, rowid DESC LIMIT ?", workspaceId, state, PROPOSALS_LISTED);
+  return [...of("pending"), ...[...of("accepted"), ...of("rejected")].sort((a, b) => b.at - a.at)].slice(0, PROPOSALS_LISTED);
+}
+
 export function registerMemory({ gov }: Governor): void {
   const { registry } = gov;
   gov.onActivate.push((workspaceId, manifest) => indexMemory(gov, workspaceId, manifest));
@@ -85,7 +92,7 @@ export function registerMemory({ gov }: Governor): void {
         const run = last?.get(entry.name);
         return { name: entry.name, title: entry.title, titles: entry.titles, ...(entry.concept ? { concept: entry.concept } : {}), source: entry.source, ...(entry.evaluation ? { evaluation: { ...entry.evaluation, ...(run ? { last: run } : {}) } } : {}) };
       }),
-      proposals: proposalsWhere(ctx.db, "workspace_id=? ORDER BY state='pending' DESC, created_at_ms DESC LIMIT 200", input.workspaceId),
+      proposals: listedProposals(ctx.db, input.workspaceId),
     };
   });
 

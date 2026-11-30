@@ -98,6 +98,8 @@ export interface FileEntry {
 export interface FileContent extends FileEntry {
   readonly content: string;
   readonly binary: boolean;
+  /** `content` is only the start of the file's text, of a result larger than any file of the folder may be (5 MB); `bytes` counts the whole file, which is downloaded whole. */
+  readonly cut?: true;
 }
 export interface PackSummary {
   readonly name: string;
@@ -451,8 +453,18 @@ export interface Note { readonly id: number; readonly taskId: string; readonly a
 export interface ArtifactLink { readonly digest: Digest; readonly name: string; readonly kind: string; readonly mediaType: string; readonly bytes: number; readonly attemptId: string | null }
 export interface PullRequest { readonly taskId: string; readonly project: string; readonly branch: string; readonly url: string; readonly number: number; readonly state: string; readonly at: number }
 /**
+ * What a task's lists leave out, for a task with more than they hold: how many earlier entries of each, and for the runs left out how long
+ * they worked, whether one of them used a model with no price, and per task how many they are, and how many of those worked or planned. The
+ * record keeps them all.
+ */
+export interface Omitted {
+  readonly attempts: number; readonly checks: number; readonly toolCalls: number; readonly approvals: number; readonly notes: number; readonly artifacts: number; readonly activeMs: number; readonly unpriced: boolean;
+  readonly runsOf: Readonly<Record<string, { readonly all: number; readonly work: number }>>;
+}
+/**
  * Everything a goal's page shows of a task and of what is under it. `task.get` with `view: "summary"` leaves out the tool calls, whose
  * inputs and outputs grow with the work, and answers `toolCalls` empty; `toolCallCount` and `unknownCalls` are the same in both views.
+ * Each list is bounded: it holds the newest entries and what is needed to read the task as it stands (`Omitted` counts the rest).
  */
 export interface Task extends TaskSummary {
   /** For the goal of an evaluation and for the goals that replay its cases: the evaluation as it stands. */
@@ -474,6 +486,8 @@ export interface Task extends TaskSummary {
   readonly toolCalls: readonly ToolCall[];
   /** How many calls were recorded for the task and what is under it. */
   readonly toolCallCount: number;
+  /** For a task with more than the lists hold: what each leaves out. */
+  readonly omitted?: Omitted;
   /** The calls of them whose outcome is not known yet. */
   readonly unknownCalls: readonly ToolCall[];
   /** What the planner made of the goal, from its latest plan that was used; null for a task nothing planned. */

@@ -9,6 +9,10 @@ import { idleCheckpoint, optimize, tx } from "../../apps/governor/src/db";
 import { DUE_CHECKPOINTS } from "../../apps/governor/src/tasks/checkpoint";
 import { settle } from "../../apps/governor/src/tasks/orchestrator";
 import { BLOCKED_COUNT, BLOCKED_LISTED, DURATIONS, FOR_A_PERSON, QUEUED_UNDER, REFUSED, REPLANNING, SPENT_OUT, STEERED } from "../../apps/governor/src/tasks/queue";
+import { listSql } from "../../apps/governor/src/tasks/handlers";
+import { PRIORITIES_OF, WAITING } from "../../apps/governor/src/tasks/inbox";
+import { BEFORE, ENDED_GOALS, ENDED_TASKS, OPEN_GOALS } from "../../apps/governor/src/tasks/overview";
+import { LISTED_ATTEMPTS, LISTED_CHECKS, LISTED_LINKS } from "../../apps/governor/src/tasks/record";
 import { EXECUTING, OPEN_TASKS } from "../../apps/governor/src/tasks/startup";
 import { CANDIDATES, NEWER_MATCH, OLDER_WAITING } from "../../apps/governor/src/tasks/superseded";
 import { PARKED_SINCE, settleAll, tick, UNDER_WAY } from "../../apps/governor/src/tasks/tick";
@@ -129,7 +133,26 @@ describe("statements", () => {
     await limits("running_tasks = 0");
     await driver.ack(taken!);
     await driver.complete(taken!, "Done.");
-    return { refused, claim, full, idle, queued, timer, answer, settled };
+    return { refused, claim, full, idle, queued, timer, answer, settled, ...await pages(goal) };
+  }
+
+  /**
+   * The statements of each read a page makes, with nothing kept from before the last change: after one read of each, which settles what is
+   * asked for once in a while, a task changes and the same reads are counted.
+   */
+  async function pages(goal: string): Promise<Record<string, number>> {
+    const reads = {
+      overview: () => harness.admin.query("overview", {}), here: () => harness.admin.query("overview", { workspaceId }), inbox: () => harness.admin.query("inbox", {}),
+      needing: () => member.query("tasks.list", { workspaceId, rootsOnly: true, state: "needs_you" }), going: () => member.query("tasks.list", { workspaceId, rootsOnly: true, state: "running" }),
+      health: () => member.query("health", { workspaceId }), approvals: () => member.query("approvals.list", { workspaceId }), memory: () => member.query("memory.list", { workspaceId }),
+    };
+    const counts: Record<string, number> = {};
+    for (const [name, read] of Object.entries(reads)) {
+      await read();
+      db().prepare("UPDATE tasks SET version=version WHERE id=?").run(goal);
+      counts[name] = await statements(read);
+    }
+    return counts;
   }
 
   /** The workspace's limits, beside a limit of tokens and of elapsed time that every goal has. */
@@ -138,7 +161,7 @@ describe("statements", () => {
     await harness.admin.command("file.write", { workspaceId, files: [{ path: "brain.toml", content: `${content.replace(/\n\[limits\][^[]*/u, "")}\n[limits]\ngoal_tokens = 10000000\ngoal_elapsed_time = "30d"\n${more}\n` }] });
   };
 
-  it("do not grow between 200 and 400 goals, for a settle, a claim, the timer and the queue's part of a task", async () => {
+  it("do not grow between 200 and 400 goals, for a settle, a claim, the timer, a task and what a page reads", async () => {
     await limits("running_tasks = 0");
     const small = await measured(200);
     const large = await measured(400);
@@ -237,6 +260,22 @@ describe("indexes", () => {
     expect(plan(DURATIONS)).toContain("attempts_succeeded");
     expect(plan(FOR_A_PERSON, workspaceId)).toContain("tasks_workspace_state");
     expect(plan(STEERED, "[]")).toContain("events_steered");
+    // What a page reads goes along what is open or the newest of a state, never through what ended.
+    expect(plan(WAITING, workspaceId)).toContain("tasks_needs_you");
+    expect(plan(PRIORITIES_OF, "[]")).toContain("events_steered");
+    expect(plan(OPEN_GOALS, workspaceId)).toContain("tasks_workspace_state_created");
+    for (const query of [ENDED_GOALS, ENDED_TASKS]) expect(plan(query, workspaceId, 1)).toContain("COVERING INDEX tasks_workspace_finished");
+    const list = (state: "needs_you" | "running" | "failed" | null, roots = true): string => plan(listSql({ state, roots, parent: false, oldest: false }), { workspace: workspaceId, before: null, search: null, limit: 50 });
+    for (const query of [list("failed"), list("failed", false)]) {
+      expect(query).toContain("tasks_workspace_state_created");
+      expect(query).not.toContain("USE TEMP B-TREE");
+    }
+    expect(list("needs_you")).toContain("tasks_needs_you");
+    expect(list("running")).toContain("tasks_workspace_state_created");
+    expect(list("needs_you", false)).toContain("tasks_needs_you");
+    expect(list(null)).toContain("tasks_workspace_created");
+    const long = [plan(LISTED_ATTEMPTS, "t"), plan(LISTED_CHECKS, "t"), plan(LISTED_LINKS, "t"), plan(BEFORE, { cut: 1 })];
+    for (const query of long) expect(query).not.toMatch(/SCAN (t|a|c|l|tasks|attempts|checks|artifact_links|events)\b/u);
     expect(plan(EXECUTING)).toContain("tool_calls_unfinished");
     expect(plan(OPEN_WAITS, workspaceId)).toContain("tool_calls_waiting");
     expect(plan("SELECT COALESCE(SUM(COALESCE(settled_micro_usd, MAX(reserved_micro_usd, metered_micro_usd))), 0) FROM usage WHERE workspace_id=? AND day=?", workspaceId, "2026-01-01")).toContain("COVERING INDEX usage_workspace_day");

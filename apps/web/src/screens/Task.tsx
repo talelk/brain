@@ -11,6 +11,7 @@ import { TaskGraph } from "../components/TaskGraph";
 import { Timeline } from "../components/Timeline";
 import { GoalRail, GoalReading, GoalStatus } from "../components/Cockpit";
 import { Controls } from "../components/Controls";
+import { LeftOut } from "../components/Records";
 import { EvidenceView, StepSheet } from "../components/Steps";
 import { PlanEditor } from "../components/PlanEditor";
 import { PageHeader } from "../components/ui/Page";
@@ -105,7 +106,7 @@ export default function TaskScreen(): JSX.Element {
                     </Show>
                   </div>
                 </Match>
-                <Match when={view() === "timeline"}>{full((read) => <div class="rounded-card border border-rule bg-sheet p-4 sm:p-5"><Timeline record={read()} selected={link() ?? ""} onSelect={select} /></div>)}</Match>
+                <Match when={view() === "timeline"}>{full((read) => <div class="rounded-card border border-rule bg-sheet p-4 sm:p-5"><Timeline record={read()} selected={link() ?? ""} onSelect={select} /><LeftOut record={read()} class="mt-3" /></div>)}</Match>
               </Switch>
             </Tabs>
             {/* After the column in the page, so that a keyboard and a screen reader meet what needs the person first; the grid places it. */}

@@ -180,9 +180,10 @@ export function progressOf(gov: Gov, root: TaskRow): GoalProgress {
   const criteria = outcomeView(db, root)?.acceptance.filter((criterion) => criterion.state !== "na") ?? [];
   // The latest verification of each task is what passes now.
   const latest = new Map<string, readonly VerificationRow[]>();
-  for (const check of verificationsOf(db, root.id)) latest.set(check.taskId, check.rows);
+  for (const check of verificationsOf(db, root.id, "latest")) latest.set(check.taskId, check.rows);
   const rows = [...latest.values()].flat();
-  const evidence = (db.prepare("SELECT COUNT(DISTINCT j.value) AS n FROM tasks t JOIN attempts a ON a.task_id = t.id, json_each(a.payload_json, '$.progress.set') j WHERE t.root_id=?").get(root.id) as { n: number }).n;
+  // Each attempt counted what it found that nothing before it had: their sum is what the goal has, with no evidence read again.
+  const evidence = (db.prepare("SELECT COALESCE(SUM(json_extract(a.payload_json, '$.progress.new')), 0) AS n FROM tasks t JOIN attempts a ON a.task_id = t.id WHERE t.root_id=?").get(root.id) as { n: number }).n;
   const last = latestOf(db, root.id);
   return {
     criteria: { met: criteria.filter((criterion) => criterion.state === "met").length, total: criteria.length },

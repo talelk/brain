@@ -26,11 +26,15 @@ packages/contracts/src/   shared types and zod schemas (the only shared package)
   env.ts        every environment variable; docs/environment.md is written from it (pnpm docs:gen)
   validate.ts   the one check of a value against a JSON Schema (a subpath of its own: the web app does not carry it)
   audit-chain.ts hash.ts run-receipt.ts   pure
+  live.ts       which queries read one workspace only (what a change makes a page read again)
   slug.ts packs.ts plugin.ts okf.ts limits.ts cron.ts media.ts   shared rules: addresses, pack pins and layout,
                 plugin.json, memory concepts, limits, schedules, file types
   ports.ts store-token.ts git-auth.ts index.ts   engine port, git store tokens, git authorization, the entry
 apps/governor/src/
   main.ts  app.ts (HTTP)  db.ts (SQLite + schema.sql)  events.ts (append + audit chain)
+  revisions.ts (what changed in the database since the start)  lately.ts (answers asked for once a minute)
+  sql.ts       the SQL fragments both the Governor and its reading worker use; it imports nothing
+  reader/      the worker thread, with its own read-only connection, that does the reads that grow with history
   access.ts (who sees a workspace, as what)  body-limit.ts  log.ts
   dispatch.ts  commands and queries: input, role, idempotency, one transaction
   auth/        sign-in (better-auth), members, roles, users, groups, invitations, API tokens, mail
@@ -121,13 +125,14 @@ the fixture engine instead, with no Docker and no model. `scripts/brain.ts` list
 - **Scorecards** (`workspace/scores.ts`; docs/model.md, "Scorecards"). `packs.list` gives each pack `scores`, one per release that did
   work in the last 30 days, is in use or is the latest, and per content of the shipped version (`closure`'s digest, `current` marking
   today's). A goal counts once its tasks of the release have ended, or while it needs a person after a failed check
-  (`waiting`, never verified). One grouped query per workspace along `tasks_workspace_created`, by `(snapshot_digest, agent, root_id)`, over work tasks of
+  (`waiting`, never verified). One grouped query per workspace along `tasks_workspace_created`, run in the reading worker
+  (`reader/scores.ts`), by `(snapshot_digest, agent, root_id)`, over work tasks of
   real goals (no replay, heal or learning goal), with correlated lookups along `checks_task`, `usage_task`, `attempts_task`,
   `tool_calls_task`, `approvals_task` and `events_subject`; heals are read along `tasks_created_by`. A group is mapped in memory to the
   pack and pin of its agent in that snapshot (an agent of the workspace, or `overridden`, to none). The engine's own calls are counted
   when an attempt ends (`attempts.payload_json.native`), since retention forgets its events. Medians are per goal. A release's `evaluation`
-  is the latest `pack.evaluated` of the `contentDigest` its `pack.released` holds. Figures are kept for the minute of the Governor's
-  clock; a rollout works them out afresh. `dropOf` compares a release with the newest earlier one of five goals or more (the shipped
+  is the latest `pack.evaluated` of the `contentDigest` its `pack.released` holds. Figures are asked for at most once a
+  minute of the Governor's clock (an older answer is shown while a newer one is on its way); a rollout works them out afresh. `dropOf` compares a release with the newest earlier one of five goals or more (the shipped
   version before the first): more than 10 points fewer verified, both with five goals or more.
   **Testing** is `task.create` with `evaluate = {pack}` (section 5, Evaluations): `releaseContent` (`workspace/pack-content.ts`)
   reads the copy as a release would write it, with the latest releases it requires, and takes its digest with the manifest's
@@ -242,7 +247,7 @@ Everything else:
 
 | Table | Holds |
 |---|---|
-| `instance` | key/value: setup state, schema digest, audit key id, how far the audit log was read for Teams and the webhook (`cards_through`), each channel's cursor (`teams_cursor:<workspace>`, `webhook_cursor:<workspace>`: last event delivered or given up, tries, next try, first failure, last error), and the place each stage of retention got to (`retention_forget:<workspace>`, `retention_expire:<workspace>`) |
+| `instance` | key/value: setup state, schema digest, audit key id, how far the audit log was read for Teams and the webhook (`cards_through`), each channel's cursor (`teams_cursor:<workspace>`, `webhook_cursor:<workspace>`: last event delivered or given up, tries, next try, first failure, last error), and the place each stage of retention got to (`retention_forget:<workspace>`, `retention_expire:<workspace>`), and the verdict of the latest audit verification (`audit_problem`) |
 | `workspaces` | id, slug, name, status, active snapshot digest |
 | `members` | workspace, user, role (`viewer`, `member`, `admin`); `instance_admins` lists the Brain's admins: admin of every workspace, and the only ones who create workspaces and manage runners, users and groups |
 | `groups`, `group_members`, `group_grants` | a named set of users and the role it gives on a workspace (`group_grants`); `access.ts` takes the highest of a person's own and their groups' roles |
@@ -286,8 +291,35 @@ open goals by kind (`tasks_kind_open`), what waits for a person (`tasks_needs_yo
 (`tool_calls_unfinished`), open waits (`tool_calls_waiting`), a task's latest steering (`events_steered`), and a day's
 spend from its index alone (`usage_workspace_day`). A walk down a task tree drives its joins from the tree
 (`CROSS JOIN`), so none reads a table through. `tests/core/scale.test.ts` holds the plans, with statistics gathered, and
-that a claim, a settle, the timer and the queue's part of `task.get` run as many statements with 400 goals as with 200.
-`scripts/bench/measure.ts` times a Governor on 10,000 waiting and 10,000 finished goals made by `scripts/bench/seed.ts`.
+that a claim, a settle, the timer, `task.get` and what a page reads (`overview`, `inbox`, `tasks.list`, `health`,
+`approvals.list`, `memory.list`) run as many statements with 400 goals as with 200. A list is bounded in the database: the
+goals needing a person or running are found from the work that is open (`tasks_needs_you`, `tasks_workspace_state`), those
+of one state along `tasks_workspace_state_created`, and approvals and memory proposals from the newest of each state.
+`scripts/bench/measure.ts` times a Governor on 10,000 waiting and 10,000 finished goals, and one goal of 2,000 runs, made
+by `scripts/bench/seed.ts`.
+
+**What changed** (`revisions.ts`). Temporary triggers of the Governor's connection count every row written, by workspace
+(its tasks, attempts, calls, events and the rest), for what belongs to none (people, groups, runners, checkpoints) and for
+who may see what; the schema is untouched and no caller has to say anything. What a read keeps in memory is named by these
+counts, so it is never used after something it was read from was written: the list of what waits in each workspace
+(`tasks/inbox.ts`, which the inbox, every count and Home read), a workspace's counts for its card in `overview` (also by
+the minute), and who sees which workspace (`access.ts`, until a member, a group, an instance admin, a token or a
+workspace changes). Nothing is kept inside a transaction.
+
+**The reading worker** (`reader/`). What costs by how much history there is runs on a thread of its own with a read-only
+connection, so that the Governor goes on answering: verifying the audit log, Insights, and the bytes of a workspace's
+proofs and its archived goals for Health, and the scorecards of packs. The thread starts with the first of these and ends after two idle minutes,
+handing what it verified of the log to the next one. Their
+answers are asked for at most once a minute (`lately.ts`): the first reader waits, a later one takes the answer there is
+and waits 50 ms at most for a newer one.
+
+**The audit log** is verified from its first event when the Governor starts to serve, once a day and on `audit.verify`;
+in between, a pass that goes on from the last event verified (checking that this one is still what was read) takes only
+what was added and the checkpoints signed since (`trust/audit.ts`, the resumable verifier of `audit-chain.ts`). A break
+once found is answered until a pass over the whole log. A change of an event behind the last one verified is found by the
+next whole pass, not by one that goes on. The verdict is kept (`instance`), so a Brain that starts again answers it while
+it verifies anew; one that never verified waits 1.5 s at most for the first pass. A verdict that changes says `changed` for
+every workspace.
 
 **Stored files** (`trust/artifacts.ts`) are never held in memory on their way in or out. An upload is written under
 `<data>/incoming/` as it arrives while its digest is worked out, then renamed into the content store in the transaction
@@ -306,8 +338,20 @@ from the TypeScript types by the compiler; `tests/core/openapi.test.ts` checks r
 dispatcher lets a token call only what `TOKEN_MAY` names, all of it published and none of it a human gate, before the role check;
 `access.ts` gives it its one role in its one workspace; a request carrying a token that no longer holds is refused even beside a
 session cookie. Its audit actor is `token`, id `token:<id>`. `GET /v1/events` is server-sent events: one
-`changed` frame per workspace when anything changed (the client refetches), and a `ping` frame every 15 seconds, so
-a page tells a quiet stream from a dead one.
+`changed` frame per workspace when anything changed (the client reads again what may show it), and a `ping` frame every
+15 seconds, so a page tells a quiet stream from a dead one. A runner enrolled or removed says `changed` for every active
+workspace.
+
+A query's answer carries a name as its `ETag`: a keyed digest of the query, its input, the caller, the counts of
+`revisions.ts` it may be read from (the named workspace's and the shared ones for the queries of `ONE_WORKSPACE`,
+`contracts/src/live.ts`: `tasks.list`, `inbox`, approvals, memory, members, secrets, tokens and `task.events`; else all,
+since an answer such as a workspace's models or Home's card can come from another workspace) and a
+bucket of the Governor's clock (5 s for the queue; 15 s for `overview`, `inbox`, `health`, `task.get` and
+`schedules.list`; a minute for the others), since what an answer says also moves with time. A request whose
+`If-None-Match` is that name is answered 304 and nothing is read; the name is made before the read, so a write during a
+read leaves it behind. `audit.verify`, `packs.list` and the queries that read git and files (`workspace.files`,
+`file.read`, `pack.files`) carry none. An answer worked out beside the request (a model's probe, Insights, what Health
+reads in the worker) that comes out different changes the counts and says `changed`.
 `GET /v1/artifacts/:digest` streams bytes, as a download, to a signed-in person who sees a workspace the bytes belong to;
 with `?view=1` a page (sandboxed), image, PDF or video is shown.
 
@@ -330,7 +374,9 @@ by kind of all of it; `forOthers`, what waits there that someone else decides; a
 (`limit` 50, at most 100; `kind` narrows the items). One function, `waitingIn`, says who decides what (a viewer, and one
 who sees a workspace only because it is public, nothing; a member the tasks in `needs_you`, an approval of `workspace.fix`
 excepted, as is anything of a set-up goal; an admin those and the pending memory proposals) and orders it (due within 24 hours, then priority, then
-`since`). It reads along `tasks_workspace_state` and `memory_proposals_workspace` and sums up only the page it answers.
+`since`). What waits in each workspace is read in two statements (along `tasks_needs_you` and
+`memory_proposals_workspace`), kept until the workspace's tasks, approvals, proposals or events change, and the priority of
+each waiting task is read once and kept until a task of the workspace is steered; only the page answered is summed up.
 `overview` counts and lists with the same function, so every count in the app is the inbox's.
 `overview` answers for the active
 workspaces the caller sees, or for the one it names (NOT_FOUND for one they do not see): per-workspace counts (needs you, running, done and
@@ -350,15 +396,20 @@ ended in the last 48 hours: along `tasks_workspace_state` and `tasks_workspace_f
 in that order, and only the 12 chosen are read further, along `tasks_root`, `checks_task` and the attempts' indexes; a public workspace's goals are among them only when it is the one named. It is declared `public` like `me` and answers
 UNAUTHENTICATED without a session; a person never sees a workspace they may not see, and one they see only because it is public adds nothing that waits
 for them. A client refetches it on
-any `changed` frame, since the stream already carries every workspace of the caller.
+any `changed` frame it reads (all of them without a workspace). The waiting list, a workspace's running and finished counts
+and the goals it shows are read along what is open or what ended lately; the start of the six-hour window of events is
+found by halving the chain, never walked.
 
 `insights` (declared `public` like `queue`: UNAUTHENTICATED without a session, only workspaces the caller sees, or the one named) takes
 `days` (7, 30 or 90) and `timeZone` (the caller's IANA time zone, so days and hours are theirs; the offset is taken at every instant of the window, so a daylight-saving change inside it is exact: `tasks/zone.ts`) and answers, in one pass of grouped SQL over `tasks`, `attempts`, `usage`, `tool_calls` and `approvals` (reached through
 `tasks_workspace_updated` and `attempts_task`, so no new index): the calendar and weekday-by-hour counts, the per-day outcomes, the top
 eight by time and by money for workspace, agent and Play with a per-day series, tools by calls and time, p50 and p90 (nearest rank, by window functions) of goal
 duration per Play, attempt duration per agent and queue wait per day, the failed tasks bucketed by the reason of their last attempt (up to five of each
-listed) and repeated work (same Play and inputs, or same words, started more than once). The result is kept in memory for the minute of the Governor's clock,
-under the caller's visible workspaces, the window and the time zone. The Timeline needs no query: `task.get` already carries every attempt, approval, call and check of the goal's tree.
+listed) and repeated work (same Play and inputs, or same words, started more than once). It is computed in the reading
+worker and kept for each choice of the caller's visible workspaces, the window and the time zone: asked for again at most
+once a minute, the answer there is shown while a newer one is on its way, and one older than five minutes is waited for. It
+is the one answer that may be a minute behind a change. The Timeline needs no query: `task.get` already carries the
+attempts, approvals, calls and checks of the goal's tree, up to its bounds (section 5).
 
 `packs.list` also says, for each pack, its `version` (the last release, 0 when none) and whether the platform workspace's copy differs from its last release (`working`, when the platform
 workspace holds a copy), its `released` versions and `usedBy` (workspace address, name and pin). `pack.files` (an admin of the workspace) answers the text of
@@ -401,7 +452,8 @@ status. Besides the three workspace roles an entry is `public` (`setup.status`,
 `encoding: "base64"` for a document of any kind; a write may also name `remove` paths, so a rename is one commit.
 A file is at most 5 MB and a write 20 MB (decoded), refused with INVALID_INPUT naming the file. `file.read` answers
 `binary: true` and no content for a file that is not text, and adds the message and time of the last commit that
-changed the file. `GET /v1/workspaces/:id/files/<path>` streams the bytes of a workspace file to a person who sees the
+changed the file; of a result a goal kept that is larger than 5 MB it answers the first 5 MB of text with `cut: true` and
+the whole size (the file is read through and checked, never held whole), and the download gives all of it. `GET /v1/workspaces/:id/files/<path>` streams the bytes of a workspace file to a person who sees the
 workspace (anyone else is told it does not exist). It is an attachment, `nosniff` and `sandbox`; with `?view=1` a page,
 image, PDF or video is shown inline. A page runs as `sandbox allow-scripts`, never with Brain's origin, and a PDF has no
 sandbox header. Accounts are made
@@ -744,10 +796,16 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   `goal` and `waitsFor`. `task.get` also answers `plan` (the summary and the changed agents of the latest plan used), each
   note's `direction`, the last actions of each running attempt (`attempts[].doing`), `toolCallCount` and `unknownCalls`;
   with `view: "summary"` it leaves `toolCalls` empty, whose inputs and outputs grow with the work (`full`, the default,
-  is what tokens and the MCP server read).
+  is what tokens and the MCP server read). Each list is bounded in the database (`tasks/record.ts`): the newest 500 attempts,
+  checks, calls and stored files, 300 notes and 200 approvals, together with what reading the task needs however old: attempts
+  under way, the latest attempt of each task by kind and candidate and its latest failure, the latest check of each round,
+  every call whose outcome is unknown, the latest file of each name, the newest 100 directions and every pending approval.
+  `omitted` counts what is left out, with the active time of the runs left out and whether one used an unpriced model; the
+  record keeps it all. A job offer likewise carries the newest 200 calls of an attempt, 200 notes and 100 directions.
   An approval carries `rootTaskId` and `goalTitle`; a note and a pull request carry the `taskId` they belong to.
   `tasks.list` takes `rootsOnly` and `search` (title or goal text, case-insensitive), both applied before `limit`, and
-  `order` (`newest`, the default, or `oldest`), so a page holds the newest or oldest matches. With no `workspaceId` it lists
+  `order` (`newest`, the default, or `oldest`), so a page holds the newest or oldest matches (a search of words reads the
+  goals of the workspaces until the page is full). With no `workspaceId` it lists
   every active workspace the caller sees (a token: its own), reading that end of each along `tasks_workspace_created` and
   summing up only the rows it answers; it checks the caller
   itself (no session: UNAUTHENTICATED; a workspace they do not see: NOT_FOUND). Each goal it lists carries `links`, its chain: one per task of it with no sub-task, the task's state or
@@ -1333,7 +1391,7 @@ still runs ends that run first.
 - Health: `GET /health/ready` answers when the process and its database do. The `health` query reports runners, whether
   each model's server answers (asked at most once a minute, waited for at most 1.5 s, else `pending`; each with what the entry calls and, when inherited, from where), the audit log's verification, and the time of the last
   backup: the modification time of `<data>/backup.marker`, which the backup command leaves; also `proofBytes` (what the
-  workspace's proofs hold, read at most once a minute), `archived` (how many goals are archived, the bytes they hold and the
+  workspace's proofs hold, read in the reading worker at most once a minute), `archived` (how many goals are archived, the bytes they hold and the
   five kept longest; found among the workspace's stopped goals along `tasks_workspace_state` with one look at each one's
   events, so read at most once a minute, and anew once a goal it names is no longer archived), `unknownCalls` (the calls of tasks that have not ended whose
   outcome is unknown; Health shows the count when there are any), the version and, for a
@@ -1414,7 +1472,9 @@ workspaces (My workspaces, Shared with me, Public workspaces) with the Platform 
 waits in each, and offers New workspace to an instance admin. The top bar says whether the page is current
 (`data/live.ts`, `lib/link.ts`: live while the stream is heard, reconnecting when it is closed or silent for 40 seconds,
 offline when the browser says so or a request did not arrive) and opens search; offline, a banner says so, submit
-buttons are disabled and the goal box keeps its words per workspace (`lib/draft.ts`). Search (`components/Palette.tsx`,
+buttons are disabled and the goal box keeps its words per workspace (`lib/draft.ts`). A `changed` frame has the mounted
+queries read again, those of `ONE_WORKSPACE` only when it names their workspace; each sends the name of the answer it
+holds and keeps it when told 304 (`data/api.ts`). Search (`components/Palette.tsx`,
 Cmd-K) is a combobox of actions (New goal, Open inbox), pages, the open workspace's sections and workspaces, matched by
 `lib/commands.ts`, and goals found by the server (`tasks.list` with `search`, every workspace).
 

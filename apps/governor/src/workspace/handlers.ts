@@ -14,7 +14,7 @@ import { fileResponse, openArtifact } from "../trust/artifacts";
 import { setSecret } from "../trust/secrets";
 import { classifyPath, readPack } from "./files";
 import type { Author } from "./git";
-import { keptDigest, listFiles, readFileOf } from "./listing";
+import { keptDigest, listFiles, readFileOf, startOfFile } from "./listing";
 import { lastPush, pushFolderSoon } from "./push";
 import { updatesOf } from "./packs";
 import { activate, baselineChanges, commitFolder, commitOf, getWorkspace, manifestOf, workspaceDir, type Committed } from "./store";
@@ -102,6 +102,15 @@ function textOf(path: string, bytes: Uint8Array): string | undefined {
   try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return undefined; }
 }
 
+/** The start of a longer text up to its last character that is whole (a UTF-8 character is up to four bytes). */
+function wholeCharacters(start: Uint8Array): Uint8Array {
+  let at = start.length - 1;
+  while (at > 0 && at > start.length - 4 && ((start[at] as number) & 0xc0) === 0x80) at -= 1;
+  const lead = start[at] as number;
+  const needs = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1;
+  return start.length - at < needs ? start.subarray(0, at) : start;
+}
+
 /** The bytes of a written file. Documents may arrive as base64; the limits are on the bytes, and are checked here whatever the caller. */
 function bytesOf(files: CommandInput<"file.write">["files"]): Map<string, Uint8Array> {
   const bytes = new Map<string, Uint8Array>();
@@ -170,9 +179,10 @@ export function registerWorkspace({ gov: { registry }, gov, app }: Governor): vo
 
   registry.query("workspace.files", async (ctx, input) => ({ files: await listFiles(ctx.gov, input.workspaceId) }));
   registry.query("file.read", async (ctx, input) => {
-    const { bytes, ...origin } = await readFileOf(ctx.gov, input.workspaceId, input.path);
-    const text = textOf(input.path, bytes);
-    return { path: input.path, bytes: bytes.length, ...origin, content: text ?? "", binary: text === undefined };
+    const { bytes, start, ...origin } = await startOfFile(ctx.gov, input.workspaceId, input.path, MAX_FILE_BYTES);
+    const cut = start.length < bytes;
+    const text = textOf(input.path, cut ? wholeCharacters(start) : start);
+    return { path: input.path, bytes, ...origin, content: text ?? "", binary: text === undefined, ...(cut && text !== undefined ? { cut: true as const } : {}) };
   });
   // The bytes of a file, for a member of the workspace. Always a download, never a page of Brain: what is stored comes from people and agents.
   app.get("/v1/workspaces/:id/files/*", async (c) => {

@@ -1,4 +1,4 @@
-import { auditKeyId, checkpointSigningBytes, KEY_RECORDED_EVENT, verifyAudit, type AuditCheckpoint, type AuditKey, type AuditVerifyResult } from "@brain/contracts";
+import { auditChainDigest, auditKeyId, checkpointSigningBytes, createAuditVerifier, KEY_RECORDED_EVENT, nothingRead, payloadDigest, type AuditBreak, type AuditCheckpoint, type AuditKey, type AuditRead, type AuditVerifyResult, type Digest, type JsonValue } from "@brain/contracts";
 import { createPrivateKey, generateKeyPairSync, sign as edSign } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -50,8 +50,46 @@ export function checkpoint(gov: Pick<Gov, "db" | "dataDir" | "clock">): AuditChe
   });
 }
 
-/** Verifies the whole log from the database, from the first event: the chain, the run receipts, the keys and every checkpoint. */
-export function verify(db: Db): AuditVerifyResult {
-  const keys = db.prepare("SELECT key_id AS keyId, public_key AS publicKey, created_at_ms AS createdAtMs, retired_at_ms AS retiredAtMs FROM audit_keys ORDER BY created_at_ms").all() as AuditKey[];
-  return verifyAudit({ events: readEvents(db), keys, checkpoints: checkpoints(db) });
+const keysOf = (db: Db): AuditKey[] => db.prepare("SELECT key_id AS keyId, public_key AS publicKey, created_at_ms AS createdAtMs, retired_at_ms AS retiredAtMs FROM audit_keys ORDER BY created_at_ms").all() as AuditKey[];
+
+/**
+ * A verification of the log that can be gone on with: what it read, and how far the checkpoints it verified reach. Plain values, so that
+ * one made on one thread is gone on with on another.
+ */
+export interface LogCheck { readonly read: AuditRead; signedThrough: number; moved?: AuditVerifyResult }
+export const newLogCheck = (): LogCheck => ({ read: nothingRead(), signedThrough: -1 });
+
+/** The event it had got to is still what it read: a log cut or written over behind a verification is found by the next one that goes on. */
+function movedUnder(db: Db, head: { readonly seq: number; readonly digest: string }): AuditBreak | undefined {
+  const [row] = readEvents(db, head.seq - 1);
+  if (!row || row.seq !== head.seq) return { kind: "tail-truncated", seq: head.seq, detail: `event ${head.seq} was verified and is no longer there: the end of the log was cut` };
+  const { payloadJson, prevDigest, chainDigest, ...columns } = row;
+  let payload: string | undefined;
+  try { payload = payloadDigest(JSON.parse(payloadJson) as JsonValue); } catch { /* not JSON any more */ }
+  if (chainDigest !== head.digest || payload !== columns.payloadDigest || auditChainDigest(prevDigest, columns) !== chainDigest) return { kind: "event-edited", seq: head.seq, detail: `event ${head.seq} (${row.type}) was edited after it was verified` };
+  return undefined;
 }
+
+/**
+ * Goes on verifying the log from where `check` got to: the events after it, the keys, and the checkpoints signed since. What it reads is one
+ * state of the database, however much is written meanwhile. A break once found is answered until the log is verified from its start again.
+ */
+export function verifyOn(db: Db, check: LogCheck): AuditVerifyResult {
+  return db.transaction((): AuditVerifyResult => {
+    if (check.moved) return check.moved;
+    const all = checkpoints(db);
+    const verifier = createAuditVerifier(new Set(all.map((one) => one.throughSeq)), check.read);
+    const head = verifier.head();
+    const moved = head && !check.read.broken ? movedUnder(db, head) : undefined;
+    if (head && moved) return (check.moved = { ok: false, events: head.seq, checkpoints: check.read.signed, head, break: moved });
+    for (const event of readEvents(db, head?.seq ?? 0)) if (!verifier.push(event)) break;
+    const signed = all.filter((one) => one.throughSeq > check.signedThrough);
+    const chain = db.prepare("SELECT chain_digest AS digest FROM events WHERE seq=?");
+    const result = verifier.finish({ keys: keysOf(db), checkpoints: signed, chainAt: (seq) => (chain.get(seq) as { digest: Digest } | undefined)?.digest });
+    if (result.ok) check.signedThrough = signed.at(-1)?.throughSeq ?? check.signedThrough;
+    return result;
+  })();
+}
+
+/** Verifies the whole log from the database, from the first event: the chain, the run receipts, the keys and every checkpoint. */
+export const verify = (db: Db): AuditVerifyResult => verifyOn(db, newLogCheck());

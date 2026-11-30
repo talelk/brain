@@ -13,10 +13,11 @@ import { Choice } from "./fields";
 
 const bytesOf = async (workspaceId: string, path: string): Promise<{ content: string; encoding?: "base64" }> => {
   const file = await query("file.read", { workspaceId, path });
-  if (!file.binary) return { content: file.content };
+  if (!file.binary && !file.cut) return { content: file.content };
   const response = await fetch(downloadUrl(workspaceId, path), { credentials: "same-origin" });
   if (!response.ok) throw new ApiFailure(response.status === 404 ? "NOT_FOUND" : "INTERNAL", "");
-  return { content: base64Of(await response.arrayBuffer()), encoding: "base64" };
+  // A text too long to be read whole at once is downloaded: what is written is the whole file or nothing.
+  return file.binary ? { content: base64Of(await response.arrayBuffer()), encoding: "base64" } : { content: await response.text() };
 };
 
 /** Where to put the selection: a folder picked in a tree or typed, and what to do with a name that is taken. */

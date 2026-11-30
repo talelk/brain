@@ -18,6 +18,7 @@ import { callOf, doneBefore, isIdempotent, isUnknownCall, openTwin, replayedBefo
  * and its snapshot. A standing approval of `brain.toml` covers it at once; otherwise a person decides, on exactly the subject they were shown.
  */
 const PENDING_FOR_MS = 7 * 86_400_000;
+const APPROVAL_STATES: readonly ApprovalState[] = ["pending", "approved", "rejected", "expired"];
 
 /**
  * What a call carries besides its input: the diff to read, the state commit whose tree a pull request becomes, the commit it is made on when
@@ -217,9 +218,13 @@ export function approvalsWhere(gov: Gov, where: string, ...values: unknown[]): A
 
 export function registerApprovals(governor: Governor): void {
   const { gov } = governor;
-  gov.registry.query("approvals.list", (ctx, input) => ({
-    approvals: approvalsWhere(ctx.gov, "a.workspace_id=? AND (? IS NULL OR a.state=?) ORDER BY a.created_at_ms DESC, a.rowid DESC LIMIT ?", input.workspaceId, input.state ?? null, input.state ?? null, input.limit),
-  }));
+  gov.registry.query("approvals.list", (ctx, input) => {
+    // The newest of each state, each read from its end along `approvals_workspace_state`, then the newest of those: never every approval.
+    const newest = ctx.db.prepare("SELECT rowid AS n, created_at_ms AS at FROM approvals WHERE workspace_id=? AND state=? ORDER BY created_at_ms DESC, rowid DESC LIMIT ?");
+    const listed = (input.state ? [input.state] : APPROVAL_STATES).flatMap((state) => newest.all(input.workspaceId, state, input.limit) as Array<{ n: number; at: number }>)
+      .sort((a, b) => b.at - a.at || b.n - a.n).slice(0, input.limit).map((row) => row.n);
+    return { approvals: approvalsWhere(ctx.gov, "a.rowid IN (SELECT value FROM json_each(?)) ORDER BY a.created_at_ms DESC, a.rowid DESC", JSON.stringify(listed)) };
+  });
   gov.registry.query("approval.get", (ctx, input) => {
     const [approval] = approvalsWhere(ctx.gov, "a.workspace_id=? AND a.id=?", input.workspaceId, input.approvalId);
     if (!approval) throw new BrainError("NOT_FOUND", "Approval not found");

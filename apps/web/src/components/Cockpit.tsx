@@ -20,7 +20,7 @@ import { OutcomePanel } from "./Outcome";
 import { Outputs } from "./Outputs";
 import { ProgressNote } from "./Progress";
 import { ProofCard } from "./Proof";
-import { hasResult, PullList, ResultText, resultTitle, RunsTable, Superseded } from "./Records";
+import { hasResult, LeftOut, PullList, ResultText, resultTitle, RunsTable, Superseded } from "./Records";
 import { SavedProgress } from "./SavedProgress";
 import { UnknownCalls } from "./UnknownCalls";
 import { Waiting } from "./Waiting";
@@ -122,7 +122,7 @@ export function GoalRail(props: { record: Task; more: boolean }): JSX.Element {
   return (
     <>
       <div class="goal-stats grid grid-cols-2 gap-3">
-        <Cell label={t("task.cost")} value={money(run()?.microUsd ?? props.record.usage.microUsd)} note={props.record.attempts.some((attempt) => !attempt.priced) ? t("goal.cost.unpriced") : undefined} />
+        <Cell label={t("task.cost")} value={money(run()?.microUsd ?? props.record.usage.microUsd)} note={props.record.attempts.some((attempt) => !attempt.priced) || props.record.omitted?.unpriced ? t("goal.cost.unpriced") : undefined} />
         <Show when={run()} fallback={<Cell label={t("goal.time")} value={duration(activeMs(props.record, now()))} note={elapsed()} />}>{(report) => <Cell label={t("eval.tokens")} value={count(report().tokens)} note={elapsed()} />}</Show>
       </div>
       <Show when={props.more && !run()}>
@@ -386,7 +386,8 @@ function Details(props: { record: Task; onPlan: () => void }): JSX.Element {
     <Disclosure id="goal-details" class="border-t border-rule pt-3">
       <p class="t-meta text-ink-3">{t("task.files", { hash: shortHash(props.record.snapshotDigest) })}</p>
       <Show when={props.record.usage.inputTokens + props.record.usage.outputTokens > 0}><p class="t-meta text-ink-3" data-testid="goal-tokens">{tokens(props.record.usage)}</p></Show>
-      <Show when={props.record.attempts.length > 0}><RunsTable attempts={props.record.attempts} /></Show>
+      <Show when={props.record.attempts.length > 0}><RunsTable attempts={props.record.attempts} earlier={props.record.omitted?.attempts} /></Show>
+      <LeftOut record={props.record} />
       <Show when={props.record.subtasks.length > 0}><div><Button variant="outline" size="md" iconLeft="lucide-workflow" onClick={props.onPlan}>{t("goal.openPlan")}</Button></div></Show>
       <Show when={props.record.parentId === null && !props.record.evaluation}><DownloadHandoff task={props.record} /></Show>
     </Disclosure>

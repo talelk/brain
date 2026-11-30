@@ -97,8 +97,10 @@ CREATE TABLE tasks (
 -- Tasks of a workspace by state, and within it by when they last changed: who waits long enough, which goals nothing happened to.
 CREATE INDEX tasks_workspace_state ON tasks(workspace_id, state, updated_at_ms);
 CREATE INDEX tasks_workspace_created ON tasks(workspace_id, created_at_ms);
--- The Overview: goals finished per day, and when a workspace last did anything.
-CREATE INDEX tasks_workspace_finished ON tasks(workspace_id, finished_at_ms);
+-- The tasks of one state, newest or oldest first (`tasks.list`), and the goals not over.
+CREATE INDEX tasks_workspace_state_created ON tasks(workspace_id, state, created_at_ms);
+-- The Overview: goals finished per day and tasks ended lately, counted from the index alone, and when a workspace last did anything.
+CREATE INDEX tasks_workspace_finished ON tasks(workspace_id, finished_at_ms, parent_id, state, created_by);
 CREATE INDEX tasks_workspace_updated ON tasks(workspace_id, updated_at_ms);
 CREATE INDEX tasks_parent ON tasks(parent_id, position);
 CREATE INDEX tasks_root ON tasks(root_id);

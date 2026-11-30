@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, type 
 import { A, useSearchParams } from "@solidjs/router";
 import { Button, Checkbox } from "@talelk/newui-atoms";
 import type { TaskState, TaskSummary } from "@brain/contracts";
-import { command, query, useAction, useLive } from "../../data/api";
+import { command, useAction, useQuery } from "../../data/api";
 import { useSession } from "../../data/session";
 import { intlLocale, t, tn } from "../../i18n";
 import { ago, money, shownState } from "../../lib/format";
@@ -89,7 +89,7 @@ export function Goals(props: { scope: WorkScope }): JSX.Element {
   createEffect(on(() => [state(), words(), props.scope.workspace()?.id, end()].join("\n"), () => { setLimit(PAGE); setSelected(new Set<string>()); }, { defer: true }));
   const workspaceId = (): string | undefined => props.scope.workspace()?.id;
   /** Goals only: a sub-task is reached through its goal. */
-  const list = useLive(() => `${workspaceId() ?? "all"}:${state() ?? "all"}:${words()}:${end()}:${limit()}`, () => query("tasks.list", { ...(workspaceId() ? { workspaceId: workspaceId() as string } : {}), rootsOnly: true, ...(state() ? { state: state() as TaskState } : {}), ...(words() !== "" ? { search: words() } : {}), order: end(), limit: limit() }));
+  const list = useQuery("tasks.list", () => ({ ...(workspaceId() ? { workspaceId: workspaceId() as string } : {}), rootsOnly: true, ...(state() ? { state: state() as TaskState } : {}), ...(words() !== "" ? { search: words() } : {}), order: end(), limit: limit() }));
   // While another filter or page is on its way the last answer of this workspace stays, so the list keeps its place.
   const kept = createMemo<{ key: string; data: NonNullable<ReturnType<typeof list.data>> } | undefined>((last) => { const data = list.data(); const key = workspaceId() ?? "all"; return data ? { key, data } : last?.key === key ? last : undefined; }, undefined);
   const place = (id: string) => session.workspaces().find((workspace) => workspace.id === id);

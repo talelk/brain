@@ -13,6 +13,9 @@ export function money(microUsd: number): string {
   return new Intl.NumberFormat(intlLocale(), { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol", minimumFractionDigits: 2, maximumFractionDigits: digits }).format(usd);
 }
 
+/** Several things in one phrase, joined as the page's language joins them. */
+export const listed = (items: readonly string[]): string => new Intl.ListFormat(intlLocale(), { type: "conjunction" }).format(items);
+
 export function count(value: number): string {
   return new Intl.NumberFormat(intlLocale(), { notation: value >= 10_000 ? "compact" : "standard", maximumFractionDigits: 1 }).format(value);
 }

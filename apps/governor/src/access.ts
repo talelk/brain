@@ -1,6 +1,7 @@
 import type { PlatformKind, Role, WorkspaceSummary } from "@brain/contracts";
 import { isTokenId, tokenGrant } from "./auth/tokens";
 import type { Gov } from "./dispatch";
+import { remember, revisionsOf } from "./revisions";
 import { manifestOf } from "./workspace/store";
 
 /**
@@ -38,8 +39,16 @@ export function accessOf(gov: Gov, userId: string, workspaceId: string): Access 
   return isPublic(gov, row) ? { role: "viewer", status: "active", viaPublic: true } : undefined;
 }
 
-/** The workspaces a person sees: those they are a member of, and the public active ones; an instance admin sees all of them. */
+/**
+ * The workspaces a person sees: those they are a member of, and the public active ones; an instance admin sees all of them. Kept until a
+ * member, a group, an instance admin or a workspace (its snapshot included) changes; a token's grant ends by time, so it is read each time.
+ */
 export function visibleWorkspaces(gov: Gov, userId: string): WorkspaceSummary[] {
+  if (isTokenId(userId)) return readVisible(gov, userId);
+  return remember(gov.db, `visible ${userId}`, revisionsOf(gov.db).access(), () => readVisible(gov, userId));
+}
+
+function readVisible(gov: Gov, userId: string): WorkspaceSummary[] {
   const rows = gov.db.prepare(`${SELECT} ORDER BY w.status, w.name, w.id`).all({ user: userId }) as Row[];
   if (isTokenId(userId)) {
     return rows.flatMap((row): WorkspaceSummary[] => {

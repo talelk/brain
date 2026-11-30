@@ -7,7 +7,7 @@ import type { z } from "zod";
 import { readJson, type Governor } from "../app";
 import { tx, type Db } from "../db";
 import type { Gov } from "../dispatch";
-import { append, SYSTEM } from "../events";
+import { append, markEveryWorkspace, SYSTEM } from "../events";
 import { newId } from "../tasks/store";
 import { releaseAttempt } from "./routes";
 
@@ -84,6 +84,8 @@ export function registerRunners({ gov, app }: Governor): void {
     if (db.prepare("UPDATE runners SET state='removed', removed_at_ms=? WHERE id=? AND state='active'").run(ctx.now(), input.runnerId).changes === 0) throw new BrainError("NOT_FOUND", "Runner not found");
     db.prepare("DELETE FROM runner_tokens WHERE runner_id=? AND kind='session'").run(input.runnerId);
     append(db, { type: RUNNER_REMOVED_EVENT, subject: `runner:${input.runnerId}`, payload: { runnerId: input.runnerId }, actor: ctx.actor });
+    // Runners take the work of every workspace.
+    markEveryWorkspace(db);
     // What it was running goes back to the queue for another runner.
     for (const { id } of db.prepare("SELECT id FROM attempts WHERE runner_id=? AND state IN ('offered','running')").all(input.runnerId) as Array<{ id: string }>) releaseAttempt(gov, id, "Its runner was removed");
     return {};
@@ -103,6 +105,7 @@ export function registerRunners({ gov, app }: Governor): void {
       db.prepare("INSERT INTO runners(id, name, public_key_pem, domains_json, created_at_ms) VALUES (?,?,?,?,?)").run(runnerId, input.name, input.publicKeyPem, used.domains, now);
       db.prepare("UPDATE runner_tokens SET runner_id=? WHERE token_digest=?").run(runnerId, digestOf(gov, "enroll", input.token));
       append(db, { type: RUNNER_ENROLLED_EVENT, subject: `runner:${runnerId}`, payload: { runnerId, name: input.name, publicKeyPem: input.publicKeyPem, domains: JSON.parse(used.domains) as string[] }, actor: { kind: "runner", id: runnerId } });
+      markEveryWorkspace(db);
       return { runnerId };
     }));
   });

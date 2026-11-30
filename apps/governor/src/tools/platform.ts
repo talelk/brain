@@ -2,7 +2,7 @@ import { pathProblem, type AttemptFailure, type JsonValue } from "@brain/contrac
 import type { Gov } from "../dispatch";
 import { append } from "../events";
 import { healedBy } from "../tasks/heal";
-import { isReplay, REAL_WORK, type AttemptRow, type TaskRow } from "../tasks/store";
+import { isReplay, type AttemptRow, type TaskRow } from "../tasks/store";
 import { platformOf } from "../workspace/platform";
 import { manifestOf } from "../workspace/store";
 import { currentText } from "./fix";
@@ -11,6 +11,7 @@ import { isCaseFile } from "../evaluation/case";
 import { hiderOf } from "./hider";
 import { repeatsOf } from "./repeats";
 import { outcomeSaid, ToolRefusal } from "./schema";
+import { REAL_WORK } from "../sql";
 
 /**
  * The platform workspace's read-only tools (docs/architecture.md section 7; inputs and outputs in packs/README.md). They run inside the transaction that

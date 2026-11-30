@@ -3,18 +3,20 @@ import { visibleWorkspaces } from "../access";
 import type { Governor } from "../app";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
-import { auditProblem, modelHealth } from "../health/health";
+import { remember, revisionsOf } from "../revisions";
+import { auditProblem, modelAnswer } from "../health/health";
 import { listRunners } from "../attempts/runners";
 import { updatesOf } from "../workspace/packs";
 import { approvalsWhere } from "../trust/approvals";
-import { waitingIn } from "./inbox";
-import { COST, capOf, hasUnpricedModel, spentToday } from "../trust/usage";
+import { waitingIn, waitingOf } from "./inbox";
+import { capOf, hasUnpricedModel, spentToday } from "../trust/usage";
 import { activeManifest } from "../workspace/store";
 import { linksOf, summaries } from "./handlers";
-import { json, namedByBrain, REAL_WORK, utcDay, type AttemptRow } from "./store";
+import { json, namedByBrain, utcDay, type AttemptRow } from "./store";
 import { suggestionsOf } from "./suggestions";
 import { isTokenId } from "../auth/tokens";
 import { waitBlock } from "./wait";
+import { COST, REAL_WORK } from "../sql";
 
 /** The Overview (docs/architecture.md section 10): what every workspace the caller belongs to is doing, in one answer. */
 const DAYS = 14;
@@ -36,6 +38,13 @@ const EVENT_TYPES = ["task.done", "task.failed", "task.stopped", "task.running",
 /** How long the Overview waits for a model's answer; a model that has not answered by then is left out of the count (its probe goes on and is kept). */
 const MODEL_WAIT_MS = 1500;
 
+/** The position of the latest event dated before `@cut` (the Governor dates events as it appends them, so later positions are never older). */
+export const BEFORE = `WITH RECURSIVE halve(low, high) AS (
+    SELECT 0, COALESCE((SELECT MAX(seq) FROM events), 0)
+    UNION ALL SELECT CASE WHEN (SELECT created_at_ms FROM events WHERE seq = (low + high + 1) / 2) < @cut THEN (low + high + 1) / 2 ELSE low END,
+      CASE WHEN (SELECT created_at_ms FROM events WHERE seq = (low + high + 1) / 2) < @cut THEN high ELSE (low + high + 1) / 2 - 1 END
+    FROM halve WHERE low < high)
+  SELECT low AS seq FROM halve WHERE low = high`;
 const marks = (values: readonly unknown[]): string => values.map(() => "?").join(",");
 const rows = <T>(db: Db, sql: string, ...values: unknown[]): T[] => db.prepare(sql).all(...values) as T[];
 
@@ -44,17 +53,12 @@ const windowOf = (now: number): string[] => Array.from({ length: DAYS }, (_, ind
 
 async function healthOf(gov: Gov, now: number): Promise<OverviewHealth> {
   const runners = listRunners(gov);
-  const answers = (gov.db.prepare("SELECT id FROM workspaces WHERE status='active'").all() as Array<{ id: string }>).flatMap(({ id }) => activeManifest(gov, id).models.map((model) => modelHealth(gov, id, model, now).catch(() => ({ reachable: false }))));
-  let waiting = true;
-  const settled: Array<{ reachable: boolean }> = [];
-  await Promise.race([
-    Promise.all(answers.map((answer) => answer.then((result) => { if (waiting) settled.push(result); }))),
-    new Promise<void>((done) => setTimeout(done, MODEL_WAIT_MS).unref()),
-  ]);
-  waiting = false;
+  const answers = await Promise.all((gov.db.prepare("SELECT id FROM workspaces WHERE status='active'").all() as Array<{ id: string }>)
+    .flatMap(({ id }) => activeManifest(gov, id).models.map((model) => modelAnswer(gov, id, model, now, MODEL_WAIT_MS).catch(() => ({ reachable: false })))));
+  const settled = answers.filter((answer) => answer !== undefined);
   return {
     runnersOnline: runners.filter((runner) => runner.online).length, runnersTotal: runners.length,
-    modelsReachable: settled.filter((answer) => answer.reachable).length, modelsTotal: settled.length, auditProblem: auditProblem(gov, now),
+    modelsReachable: settled.filter((answer) => answer.reachable).length, modelsTotal: settled.length, auditProblem: await auditProblem(gov, now),
   };
 }
 
@@ -66,18 +70,57 @@ function firstLine(text: string): string {
   return line.length > LINE ? `${line.slice(0, LINE - 1).trimEnd()}…` : line;
 }
 
+/** The goals of a workspace that are not over, of real work. */
+export const OPEN_GOALS = `SELECT COUNT(*) AS n FROM tasks INDEXED BY tasks_workspace_state_created WHERE workspace_id = ? AND state IN ('waiting','ready','running') AND parent_id IS NULL AND ${REAL_WORK("created_by")}`;
+/** The tasks under a goal, and the goals, that ended since a time, counted from an index alone. */
+export const ENDED_TASKS = `SELECT state, COUNT(*) AS n FROM tasks INDEXED BY tasks_workspace_finished WHERE workspace_id = ? AND finished_at_ms >= ? AND parent_id IS NOT NULL AND state IN ('done','failed') AND ${REAL_WORK("created_by")} GROUP BY state`;
+export const ENDED_GOALS = `SELECT finished_at_ms / ${DAY_MS} AS day, state, COUNT(*) AS n FROM tasks INDEXED BY tasks_workspace_finished WHERE workspace_id = ? AND finished_at_ms >= ? AND parent_id IS NULL AND state IN ('done','failed') AND ${REAL_WORK("created_by")} GROUP BY day, state`;
+
+/** What of a workspace's card is counted over many tasks: read anew only once its tasks changed, or a minute passed. */
+interface Counted { readonly running: number; readonly finished: ReadonlyArray<{ day: string; state: string; n: number }>; readonly hour: { readonly done: number; readonly failed: number } }
+function counted(db: Db, workspaceId: string, since: number, now: number): Counted {
+  return remember(db, `counted ${workspaceId}`, `${revisionsOf(db).work(workspaceId)} ${since} ${Math.floor(now / 60_000)}`, () => {
+    const hour = rows<{ state: string; n: number }>(db, ENDED_TASKS, workspaceId, now - HOUR_MS);
+    const of = (state: string): number => hour.find((row) => row.state === state)?.n ?? 0;
+    return {
+      // The goals started or running that wait for nothing from a person: those not over, but for those with a task that waits.
+      running: (db.prepare(OPEN_GOALS).get(workspaceId) as { n: number }).n - waitingOf(db, workspaceId).openGoals.size,
+      // Counted by the number of the day, and named once for each day: naming the day of every goal costs more than counting them.
+      finished: rows<{ day: number; state: string; n: number }>(db, ENDED_GOALS, workspaceId, since).map((row) => ({ ...row, day: utcDay(row.day * DAY_MS) })),
+      hour: { done: of("done"), failed: of("failed") },
+    };
+  });
+}
+
+/** The goals of a workspace with a task that waits for a person, the one that changed last first, as many as Home may show. */
+function asking(db: Db, workspaceId: string): Array<{ id: string; at: number }> {
+  const found = new Map<string, number>();
+  // Read from the newest waiting task back, and no further than the goals that are shown.
+  for (const row of db.prepare(`SELECT root_id AS id, updated_at_ms AS at FROM tasks INDEXED BY tasks_workspace_state WHERE workspace_id = ? AND state = 'needs_you' AND ${REAL_WORK("created_by")} ORDER BY updated_at_ms DESC`).iterate(workspaceId) as IterableIterator<{ id: string; at: number }>) {
+    if (!found.has(row.id)) found.set(row.id, row.at);
+    if (found.size === HOME_GOALS) break;
+  }
+  return [...found].map(([id, at]) => ({ id, at }));
+}
+
+/** The goals of a workspace under way, running ones first, each state read from the one that changed last. */
+function underWay(db: Db, workspaceId: string, limit: number): Array<{ id: string; at: number; running: number }> {
+  return (["running", "ready", "waiting"] as const).flatMap((state) => rows<{ id: string; at: number; running: number }>(db, `SELECT id, updated_at_ms AS at, state = 'running' AS running FROM tasks INDEXED BY tasks_workspace_state
+    WHERE workspace_id = ? AND state = ? AND parent_id IS NULL AND ${REAL_WORK("created_by")} ORDER BY updated_at_ms DESC, rowid DESC LIMIT ?`, workspaceId, state, limit));
+}
+
 /**
  * The goals Home shows, of these workspaces: those with a task that waits for a person first, then those under way, then those that ended
- * in the last two days, twelve in all. Only those twelve are read further, along `tasks_root`, `checks_task` and the attempts' indexes.
+ * in the last two days, twelve in all. Each workspace is asked for its own few of each, and only those twelve are read further, along
+ * `tasks_root`, `checks_task` and the attempts' indexes.
  */
 function homeGoals(db: Db, ids: readonly string[], now: number, mine: ReadonlySet<string>): OverviewGoal[] {
-  if (ids.length === 0) return [];
-  const inIds = `IN (${marks(ids)})`;
-  const asking = rows<{ id: string }>(db, `SELECT root_id AS id FROM tasks WHERE workspace_id ${inIds} AND state='needs_you' AND ${REAL_WORK("created_by")} GROUP BY root_id ORDER BY MAX(updated_at_ms) DESC, root_id LIMIT ?`, ...ids, HOME_GOALS);
-  // Read from the open tasks, never from every goal ever started.
-  const open = rows<{ id: string }>(db, `SELECT id FROM tasks INDEXED BY tasks_workspace_state WHERE workspace_id ${inIds} AND state IN ('waiting','ready','running') AND parent_id IS NULL AND ${REAL_WORK("created_by")} ORDER BY state='running' DESC, updated_at_ms DESC, rowid DESC LIMIT ?`, ...ids, HOME_GOALS + asking.length);
-  const ended = rows<{ id: string }>(db, `SELECT id FROM tasks INDEXED BY tasks_workspace_finished WHERE workspace_id ${inIds} AND finished_at_ms >= ? AND parent_id IS NULL AND state IN ('done','failed','stopped') AND ${REAL_WORK("created_by")} ORDER BY finished_at_ms DESC, rowid DESC LIMIT ?`, ...ids, now - ENDED_MS, HOME_GOALS + asking.length);
-  const chosen = [...new Set([...asking, ...open, ...ended].map((row) => row.id))].slice(0, HOME_GOALS);
+  const waiting = ids.flatMap((id) => asking(db, id)).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1)).slice(0, HOME_GOALS);
+  const most = HOME_GOALS + waiting.length;
+  const open = ids.flatMap((id) => underWay(db, id, most)).sort((a, b) => b.running - a.running || b.at - a.at).slice(0, most);
+  const ended = ids.flatMap((id) => rows<{ id: string; at: number }>(db, `SELECT id, finished_at_ms AS at FROM tasks INDEXED BY tasks_workspace_finished WHERE workspace_id = ? AND finished_at_ms >= ? AND parent_id IS NULL AND state IN ('done','failed','stopped') AND ${REAL_WORK("created_by")} ORDER BY finished_at_ms DESC, rowid DESC LIMIT ?`, id, now - ENDED_MS, most))
+    .sort((a, b) => b.at - a.at).slice(0, most);
+  const chosen = [...new Set([...waiting, ...open, ...ended].map((row) => row.id))].slice(0, HOME_GOALS);
   if (chosen.length === 0) return [];
   const wanted = JSON.stringify(chosen);
   const inChosen = "IN (SELECT value FROM json_each(?))";
@@ -149,21 +192,16 @@ export function registerOverview({ gov }: Governor): void {
     const { mine: waiting } = waitingIn(gov, mine, now);
     const decisions = new Map<string, number>();
     for (const one of waiting) decisions.set(one.workspaceId, (decisions.get(one.workspaceId) ?? 0) + 1);
-    // The goals Today lists as running: started, and no task under them waits for a person.
-    const running = new Map(rows<{ workspace_id: string; n: number }>(db, `SELECT t.workspace_id, COUNT(*) AS n FROM tasks t WHERE t.workspace_id ${inMine} AND t.parent_id IS NULL AND t.state IN ('waiting','ready','running') AND ${REAL_WORK("t.created_by")}
-      AND NOT EXISTS (SELECT 1 FROM tasks x WHERE x.root_id = t.id AND x.state='needs_you') GROUP BY t.workspace_id`, ...ids).map((row) => [row.workspace_id, row.n]));
     // An attempt that waits for its next try waits for no runner yet, so it is not counted as queued.
     const attemptCounts = byWorkspace(rows<{ workspace_id: string; state: string; n: number }>(db, `SELECT workspace_id, state, COUNT(*) AS n FROM attempts WHERE workspace_id ${inMine} AND state IN ('queued','offered','running') AND (state != 'queued' OR available_at_ms <= ?) GROUP BY workspace_id, state`, ...ids, now));
-    const finished = byWorkspace(rows<{ workspace_id: string; day: string; state: string; n: number }>(db, `SELECT workspace_id, date(finished_at_ms / 1000, 'unixepoch') AS day, state, COUNT(*) AS n FROM tasks
-      WHERE workspace_id ${inMine} AND parent_id IS NULL AND state IN ('done','failed') AND finished_at_ms >= ? AND ${REAL_WORK("created_by")} GROUP BY workspace_id, day, state`, ...ids, since));
-    const hour = byWorkspace(rows<{ workspace_id: string; state: string; n: number }>(db, `SELECT workspace_id, state, COUNT(*) AS n FROM tasks WHERE workspace_id ${inMine} AND parent_id IS NOT NULL AND state IN ('done','failed') AND updated_at_ms >= ? AND finished_at_ms >= ? AND ${REAL_WORK("created_by")} GROUP BY workspace_id, state`, ...ids, now - HOUR_MS, now - HOUR_MS));
     const spent = byWorkspace(rows<{ workspace_id: string; day: string; micro: number }>(db, `SELECT u.workspace_id, u.day, COALESCE(SUM(${COST}), 0) AS micro FROM usage u WHERE u.workspace_id ${inMine} AND u.day >= ? GROUP BY u.workspace_id, u.day`, ...ids, days[0]));
     const last = new Map(ids.map((id) => [id, (db.prepare("SELECT MAX(updated_at_ms) AS at FROM tasks WHERE workspace_id=?").get(id) as { at: number | null }).at]));
 
     const workspaces = mine.map((workspace): OverviewWorkspace => {
+      const { running, finished, hour } = counted(db, workspace.id, since, now);
       const done = new Map<string, number>();
       let failedToday = 0;
-      for (const row of finished.get(workspace.id) ?? []) {
+      for (const row of finished) {
         if (row.state === "done") done.set(row.day, row.n);
         else if (row.day === today) failedToday = row.n;
       }
@@ -171,9 +209,8 @@ export function registerOverview({ gov }: Governor): void {
       const series = days.map((day): OverviewDay => ({ day, done: done.get(day) ?? 0, microUsd: cost.get(day) ?? 0 }));
       const manifest = activeManifest(gov, workspace.id);
       return {
-        id: workspace.id, slug: workspace.slug, name: workspace.name, role: workspace.role, visibility: workspace.visibility, platform: workspace.platform, updates: updatesOf(gov, manifest).length, viaPublic: workspace.viaPublic, projects: manifest.projects.map((project) => project.name), needsYou: decisions.get(workspace.id) ?? 0, running: running.get(workspace.id) ?? 0,
-        doneToday: done.get(today) ?? 0, failedToday,
-        lastHour: { done: (hour.get(workspace.id) ?? []).find((row) => row.state === "done")?.n ?? 0, failed: (hour.get(workspace.id) ?? []).find((row) => row.state === "failed")?.n ?? 0 },
+        id: workspace.id, slug: workspace.slug, name: workspace.name, role: workspace.role, visibility: workspace.visibility, platform: workspace.platform, updates: updatesOf(gov, manifest).length, viaPublic: workspace.viaPublic, projects: manifest.projects.map((project) => project.name), needsYou: decisions.get(workspace.id) ?? 0, running,
+        doneToday: done.get(today) ?? 0, failedToday, lastHour: hour,
         attemptsRunning: (attemptCounts.get(workspace.id) ?? []).filter((row) => row.state !== "queued").reduce((sum, row) => sum + row.n, 0), attemptsWaiting: (attemptCounts.get(workspace.id) ?? []).find((row) => row.state === "queued")?.n ?? 0, spend: { todayMicroUsd: spentToday(gov, workspace.id), capMicroUsd: capOf(manifest), unpriced: hasUnpricedModel(gov, workspace.id, manifest) }, lastActivityAt: last.get(workspace.id) ?? null, days: series,
       };
     });
@@ -198,10 +235,10 @@ export function registerOverview({ gov }: Governor): void {
     }));
 
     // The Live feed: what happened to tasks lately, from the audit events; and every goal that finished in the last hour.
-    // The floor is found by walking back from the end of the chain through the window only, so the read never touches older history.
-    const floor = (db.prepare("SELECT seq FROM events WHERE created_at_ms < ? ORDER BY seq DESC LIMIT 1").get(gov.clock.nowMs() - EVENT_WINDOW_MS) as { seq: number } | undefined)?.seq ?? 0;
+    // The floor is found by halving the chain, whose positions have no gaps, so that neither history nor the window is walked.
+    const floor = (db.prepare(BEFORE).get({ cut: gov.clock.nowMs() - EVENT_WINDOW_MS }) as { seq: number } | undefined)?.seq ?? 0;
     const happened = rows<{ seq: number; type: OverviewEvent["type"]; workspace_id: string; subject: string; at: number; payload: string }>(db,
-      `SELECT seq, type, workspace_id, subject, created_at_ms AS at, payload_json AS payload FROM events WHERE seq > ? AND workspace_id ${inMine} AND type IN (${marks(EVENT_TYPES)}) ORDER BY seq DESC LIMIT ?`, floor, ...ids, ...EVENT_TYPES, EVENT_LIMIT);
+      `SELECT seq, type, workspace_id, subject, created_at_ms AS at, payload_json AS payload FROM events NOT INDEXED WHERE seq > ? AND workspace_id ${inMine} AND type IN (${marks(EVENT_TYPES)}) ORDER BY seq DESC LIMIT ?`, floor, ...ids, ...EVENT_TYPES, EVENT_LIMIT);
     const taskOf = (row: { subject: string; payload: string }): string => (row.subject.startsWith("task:") ? row.subject.slice(5) : (JSON.parse(row.payload) as { taskId?: string }).taskId ?? "");
     const tasks = new Map(summaries(db, `t.id IN (${marks(happened)})`, ...happened.map(taskOf)).map((task) => [task.id, task]));
     const events = happened.flatMap((row): OverviewEvent[] => {
@@ -210,7 +247,9 @@ export function registerOverview({ gov }: Governor): void {
       const payload = JSON.parse(row.payload) as { need?: { kind?: OverviewEvent["need"] }; pass?: boolean };
       return [{ id: row.seq, at: row.at, type: row.type, workspaceId: row.workspace_id, taskId: task.id, rootId: task.rootId, goalTitle: task.goalTitle, title: task.title, stepId: task.stepId, agent: task.agent, goal: task.parentId === null, need: row.type === "task.needs_you" ? (payload.need?.kind ?? null) : null, pass: row.type === "task.checked" ? (payload.pass ?? null) : null }];
     });
-    const goalsDone = summaries(db, `t.workspace_id ${inMine} AND t.parent_id IS NULL AND t.state='done' AND t.updated_at_ms >= ? AND t.finished_at_ms >= ? ORDER BY t.finished_at_ms DESC LIMIT ?`, ...ids, now - HOUR_MS, now - HOUR_MS, GOALS_LIMIT).filter((task) => !task.evaluation).map((task) => ({ id: task.id, title: task.title, workspaceId: task.workspaceId, at: task.finishedAt ?? task.updatedAt }));
+    // The latest of each workspace, read from the newest back and no further than are shown: a busy hour holds far more.
+    const goalsDone = ids.flatMap((id) => rows<{ id: string; title: string; at: number }>(db, `SELECT id, title, finished_at_ms AS at FROM tasks INDEXED BY tasks_workspace_finished WHERE workspace_id = ? AND finished_at_ms >= ? AND parent_id IS NULL AND state = 'done' AND ${REAL_WORK("created_by")} ORDER BY finished_at_ms DESC LIMIT ?`, id, now - HOUR_MS, GOALS_LIMIT)
+      .map((row) => ({ id: row.id, title: row.title, workspaceId: id, at: row.at }))).sort((a, b) => b.at - a.at).slice(0, GOALS_LIMIT);
     // Every decision the caller can take, not only the first listed: a card says whose its own is.
     const goals = homeGoals(db, input.workspaceId === undefined ? actionable : ids, now, new Set(waiting.flatMap((one) => one.taskId ?? [])));
     // What an admin could save as a Play or a schedule; only they may write the files. A token is offered none.

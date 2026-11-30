@@ -7,25 +7,26 @@ import { parseArgs } from "node:util";
 import { createGovernor, type Governor } from "../../apps/governor/src/app";
 import { tx } from "../../apps/governor/src/db";
 import { settle } from "../../apps/governor/src/tasks/orchestrator";
+import { noteProgress } from "../../apps/governor/src/tasks/progress";
 import { takeDue } from "../../apps/governor/src/tasks/store";
 import { settleAll, tick } from "../../apps/governor/src/tasks/tick";
-import { seed } from "./seed";
+import { seed, seedLongGoal } from "./seed";
 
 /**
  * Times a Governor on a seeded database (docs/architecture.md section 5): settle after a command, commands and queries, the timer, a claim
  * with many attempts queued, and the processor and memory of an idle Governor with one runner asking for work. Usage:
  *
- *   pnpm exec tsx scripts/bench/measure.ts --dir <empty folder> [--suspended 10000] [--finished 10000] [--queued 1000] [--idle 120] [--port 3173]
+ *   pnpm exec tsx scripts/bench/measure.ts --dir <empty folder> [--suspended 10000] [--finished 10000] [--queued 1000] [--runs 2000] [--idle 120] [--port 3173]
  *
  * It makes its own Brain in the folder, calls no model and starts no sandbox. The folder is removed first.
  */
-const { values } = parseArgs({ options: { dir: { type: "string" }, suspended: { type: "string", default: "10000" }, finished: { type: "string", default: "10000" }, queued: { type: "string", default: "1000" }, idle: { type: "string", default: "120" }, port: { type: "string", default: "3173" } } });
+const { values } = parseArgs({ options: { dir: { type: "string" }, suspended: { type: "string", default: "10000" }, finished: { type: "string", default: "10000" }, queued: { type: "string", default: "1000" }, runs: { type: "string", default: "2000" }, idle: { type: "string", default: "120" }, port: { type: "string", default: "3173" } } });
 if (!values.dir) throw new Error("--dir names the folder to make the Brain in");
 const dir = resolve(values.dir);
 if (existsSync(dir) && readdirSync(dir).length > 0 && !existsSync(join(dir, "brain.db"))) throw new Error(`${dir} holds something else than a Brain: name another folder`);
 rmSync(dir, { recursive: true, force: true });
 mkdirSync(dir, { recursive: true });
-const [suspended, finished, queued, idleSeconds, port] = [values.suspended, values.finished, values.queued, values.idle, values.port].map(Number) as [number, number, number, number, number];
+const [suspended, finished, queued, runsOfLong, idleSeconds, port] = [values.suspended, values.finished, values.queued, values.runs, values.idle, values.port].map(Number) as [number, number, number, number, number, number];
 const base = `http://127.0.0.1:${port}`;
 const repo = (path: string): string => fileURLToPath(new URL(`../../${path}`, import.meta.url));
 
@@ -81,7 +82,8 @@ const wait = (ms: number): Promise<void> => new Promise((done) => setTimeout(don
 
 // --- set up and seed ---
 
-const options = { dataDir: dir, baseUrl: base };
+// No model is called: every address the Governor asks answers at once.
+const options = { dataDir: dir, baseUrl: base, fetch: (async () => Response.json({ data: [] })) as typeof fetch };
 let governor = await createGovernor(options);
 let send = inProcess(governor);
 await api(send, "command", "setup.create", { token: readFileSync(join(dir, "setup.token"), "utf8").trim(), name: "Maya", email: "maya@example.com", password: "correct horse battery" });
@@ -92,9 +94,10 @@ const runnerId = await enrol(send, "bench");
 const me = await api<{ user: { id: string } }>(send, "query", "me", {});
 const person = me.user.id;
 const began = performance.now();
-const made = seed(governor.gov, { workspaceId, person, agent: "worker", suspended, finished });
+const made = seed(governor.gov, { workspaceId, person, agent: "worker", suspended, finished, approvals: 100 });
+const long = runsOfLong > 0 ? seedLongGoal(governor.gov, { workspaceId, person, agent: "worker" }, runsOfLong) : undefined;
 takeDue(governor.gov.db);
-console.log(`seeded ${suspended} suspended and ${finished} finished goals in ${((performance.now() - began) / 1000).toFixed(1)} s`);
+console.log(`seeded ${suspended} suspended, ${finished} finished, 100 to approve and one goal of ${runsOfLong} runs in ${((performance.now() - began) / 1000).toFixed(1)} s`);
 governor.close();
 
 // --- an idle Governor, its own process, with a runner asking for work ---
@@ -167,19 +170,59 @@ class Back extends Error {}
 const suspendedGoals = made.suspended;
 await time("settle of one goal", Math.min(200, suspendedGoals.length), (at) => { try { tx(gov.db, () => { settle(gov, suspendedGoals[at * 7 % suspendedGoals.length] as string); throw new Back(); }); } catch (error) { if (!(error instanceof Back)) throw error; } });
 
-const waiting = gov.db.prepare("SELECT id FROM tasks WHERE workspace_id=? AND state='needs_you' AND agent='worker' ORDER BY rowid DESC LIMIT 100").all(workspaceId) as Array<{ id: string }>;
+const waiting = gov.db.prepare("SELECT id FROM tasks WHERE workspace_id=? AND state='needs_you' AND agent='worker' AND json_extract(needs_json, '$.kind')='answer' AND root_id IS NOT ? ORDER BY rowid DESC LIMIT 100").all(workspaceId, long ?? null) as Array<{ id: string }>;
 await time("command task.answer", Math.min(50, waiting.length), (at) => api(send, "command", "task.answer", { workspaceId, taskId: (waiting[at] as { id: string }).id, answer: "This one." }));
 const created: string[] = [];
 await time("command task.create", 50, async (at) => { created.push((await api<{ taskId: string }>(send, "command", "task.create", { workspaceId, goal: `A new goal ${at}` })).taskId); });
 await time("command task.steer", 50, (at) => api(send, "command", "task.steer", { workspaceId, taskId: created[at], priority: "high" }));
 await time("command task.stop", 50, (at) => api(send, "command", "task.stop", { workspaceId, taskId: created[at] }));
 
+const pending = (await api<{ approvals: Array<{ id: string; subjectDigest: string }> }>(send, "query", "approvals.list", { workspaceId, state: "pending", limit: 100 })).approvals;
+await time("command approval.decide", Math.min(30, pending.length), (at) => api(send, "command", "approval.decide", { workspaceId, approvalId: pending[at]!.id, subjectDigest: pending[at]!.subjectDigest, decision: "reject" }));
+await time("command task.retry", 30, (at) => api(send, "command", "task.retry", { workspaceId, taskId: created[at] }));
+
 const root = suspendedGoals[0] as string;
 const queries: ReadonlyArray<readonly [string, object, string?]> = [
-  ["overview", {}], ["inbox", {}], ["queue", {}], ["tasks.list", { workspaceId, rootsOnly: true, limit: 50 }], ["tasks.list", { workspaceId, rootsOnly: true, state: "needs_you", limit: 50 }, "tasks.list needs_you"],
-  ["task.get", { workspaceId, taskId: root }], ["schedules.list", {}], ["approvals.list", { workspaceId }], ["health", { workspaceId }], ["insights", { days: 30, timeZone: "UTC" }],
+  ["me", {}], ["overview", {}], ["overview", { workspaceId }, "overview of a workspace"], ["inbox", {}], ["inbox", { workspaceId, kind: ["answer"], limit: 2 }, "inbox of a kind"], ["queue", {}],
+  ["tasks.list", { workspaceId, rootsOnly: true, limit: 50 }], ["tasks.list", { rootsOnly: true, order: "oldest", limit: 200 }, "tasks.list oldest of all"],
+  ...(["needs_you", "running", "done", "failed", "waiting"] as const).map((state) => ["tasks.list", { workspaceId, rootsOnly: true, state, limit: 50 }, `tasks.list ${state}`] as const),
+  ["tasks.list", { workspaceId, search: "item 77", limit: 50 }, "tasks.list search"],
+  ["task.get", { workspaceId, taskId: root }], ["schedules.list", {}], ["approvals.list", { workspaceId }], ["memory.list", { workspaceId }], ["usage.summary", { workspaceId, days: 90 }],
+  ["workspace.get", { workspaceId }], ["workspace.files", { workspaceId }], ["file.read", { workspaceId, path: "brain.toml" }], ["packs.list", {}], ["health", { workspaceId }], ["runners.list", {}],
+  ["secrets.list", { workspaceId }], ["tokens.list", { workspaceId }], ["members.list", { workspaceId }], ["users.list", {}], ["user.get", {}], ["setup.status", {}], ["insights", { days: 30, timeZone: "UTC" }],
 ];
 for (const [type, input, name] of queries) await time(`query ${name ?? type}`, 20, () => api(send, "query", type, input));
+// The same reads once a task changed, so that nothing kept from the one before answers them.
+const touched = (): void => { gov.db.prepare("UPDATE tasks SET version=version WHERE id=?").run(root); };
+for (const [type, input, name] of [["overview", {}], ["inbox", {}], ["task.get", { workspaceId, taskId: root }], ["health", { workspaceId }]] as ReadonlyArray<readonly [string, object, string?]>) {
+  await time(`query ${name ?? type}, after a change`, 20, () => { touched(); return api(send, "query", type, input); });
+}
+{
+  const held = await send("/v1/query", { method: "POST", headers: { "content-type": "application/json", origin: base, cookie }, body: JSON.stringify({ type: "overview", input: {} }) });
+  const tag = held.headers.get("etag") as string;
+  await time("query overview, unchanged", 20, async () => { const answer = await send("/v1/query", { method: "POST", headers: { "content-type": "application/json", origin: base, cookie, "if-none-match": tag }, body: JSON.stringify({ type: "overview", input: {} }) }); await answer.arrayBuffer(); });
+}
+if (long) {
+  for (const view of ["summary", "full"] as const) await time(`query task.get of the long goal, ${view}`, 20, () => api(send, "query", "task.get", { workspaceId, taskId: long, view }));
+  const answered = await send("/v1/query", { method: "POST", headers: { "content-type": "application/json", origin: base, cookie }, body: JSON.stringify({ type: "task.get", input: { workspaceId, taskId: long } }) });
+  console.log(`the full answer of the long goal is ${((await answered.arrayBuffer()).byteLength / 1024 / 1024).toFixed(1)} MB`);
+  const last = gov.db.prepare("SELECT a.id FROM attempts a JOIN tasks t ON t.id = a.task_id WHERE t.root_id=? ORDER BY a.rowid DESC LIMIT 1").get(long) as { id: string };
+  await time("query task.events", 20, () => api(send, "query", "task.events", { workspaceId, taskId: long, attemptId: last.id, limit: 200 }));
+  await time("noting what a run of the long goal found", 20, () => { try { tx(gov.db, () => { gov.db.prepare("UPDATE attempts SET payload_json=json_remove(payload_json, '$.progress') WHERE id=?").run(last.id); noteProgress(gov, last.id); throw new Back(); }); } catch (error) { if (!(error instanceof Back)) throw error; } });
+  // Last of all that reads it, since it ends the goal: the proof is written from every run of it, and then read.
+  await time("command task.stop of the long goal, which writes its proof", 1, () => api(send, "command", "task.stop", { workspaceId, taskId: long }));
+  await time("query task.get of the long goal, ended", 20, () => api(send, "query", "task.get", { workspaceId, taskId: long, view: "summary" }));
+}
+await time("verification of the whole log, in the worker", 3, () => api(send, "query", "audit.verify", {}));
+// How long the Governor is held while the worker reads the whole log: what a request waits behind it.
+{
+  const held: number[] = [];
+  let reading = true;
+  const reads = api(send, "query", "audit.verify", {}).finally(() => { reading = false; });
+  while (reading) { const began = performance.now(); await api(send, "query", "tasks.list", { workspaceId, rootsOnly: true, limit: 50 }); held.push(performance.now() - began); await wait(20); }
+  await reads;
+  report("query tasks.list while the log is verified", held);
+}
 
 if (queued > 0) {
   const lined = seed(gov, { workspaceId, person, agent: "worker", queued });
