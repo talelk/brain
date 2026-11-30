@@ -496,7 +496,7 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   set-up goal is not healed, and `workspace-builder` is one of `BRAINS_OWN`.
 - **Suggestions** (`tasks/suggestions.ts`). For each active workspace the caller administers (no token; the 20 worked in
   last), kept in memory per workspace for ten minutes and anew when its snapshot changes, at most three workspaces looked
-  at anew by one answer (the rest by the next ones): goals with no Play done in 30
+  at anew by one answer, those looked at longest ago first (the rest by the next ones): goals with no Play done in 30
   days (500 newest, along `tasks_workspace_finished`) grouped by `wordsOf`/`similar` (`contracts/src/words.ts`, the same
   `platform.repeats` uses), three or more not covered by a Play's title, description or step goals, with the steps of the
   newest's planned tasks; and Plays without a trigger or required input started by a person (along

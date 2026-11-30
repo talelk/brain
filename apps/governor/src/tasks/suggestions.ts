@@ -99,7 +99,10 @@ const ANEW = 3;
 /** The suggestions of these workspaces, each named with its snapshot; what is not looked at anew this time stands as it was last found. */
 export function suggestionsFor(gov: Gov, workspaces: ReadonlyArray<{ readonly id: string; readonly digest: string }>, now: number): Suggestion[] {
   const left = { anew: ANEW };
-  return workspaces.flatMap((workspace) => suggestionsOf(gov, workspace.id, workspace.digest, now, left));
+  const looked = (id: string): number => kept.get(gov)?.get(id)?.at ?? 0;
+  // Those looked at longest ago are looked at first, so that every workspace has its turn.
+  const found = new Map([...workspaces].sort((a, b) => looked(a.id) - looked(b.id)).map((workspace) => [workspace.id, suggestionsOf(gov, workspace.id, workspace.digest, now, left)]));
+  return workspaces.flatMap((workspace) => found.get(workspace.id) ?? []);
 }
 
 /** The suggestions of one workspace, most frequent first; found anew when its files changed, else at most every ten minutes. */
