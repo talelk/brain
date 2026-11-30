@@ -41,7 +41,7 @@ function line(goal: OverviewGoal, needs: readonly OverviewNeed[]): string {
     const kind = doing.verify ? "verify" : doing.attempt;
     return t(step === goal.title ? `home.doing.${kind}` : `home.doing.${kind}.step`, { agent: doing.agent, step });
   }
-  if (doing?.kind === "outside") return t("step.outside.for", { why: isolate(doing.why), until: dateTime(doing.until) });
+  if (doing?.kind === "outside") return t("queue.wait.external.time", { why: isolate(doing.why), until: dateTime(doing.until) });
   // A result Brain itself wrote (an archived goal) is said in the page's language.
   if (doing) return said(doing.text);
   if (goal.paused) return t("home.goal.paused");
