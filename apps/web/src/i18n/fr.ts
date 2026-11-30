@@ -3043,4 +3043,7 @@ export const fr: Catalog = {
   "improve.check_many": "{work}, étape {step} : le même constat a renvoyé {times} objectifs sur {n} : « {text} »",
   "improve.reviewer_many": "{work}, étape {step} : {reviewer} représente {share} du coût de l'étape et a validé les {n} résultats. Un admin peut choisir qui la relit.",
   "improve.sequence_many": "{work} : les mêmes outils dans le même ordre dans les {n} objectifs vérifiés ({tools}). Cela pourrait devenir une étape de Play ou un outil.",
+  "approval.approve.optimize": "Approuver ce changement",
+  "approval.approve.revert": "Approuver et revenir en arrière",
+  "changes.field.routing": "modèles selon les résultats",
 };

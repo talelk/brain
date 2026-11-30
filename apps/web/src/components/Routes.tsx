@@ -34,9 +34,7 @@ export function Routes(props: { rows: readonly InsightRoute[]; shared: boolean }
   ];
   return (
     <Show when={props.rows.length > 0} fallback={<p class="t-text text-ink-3">{t("routes.none")}</p>}>
-      <div class="routes rounded-card border border-rule bg-sheet px-3 py-1" data-testid="routes">
-        <Table label={t("insights.routes")} rows={props.rows} by={key} columns={columns()} />
-      </div>
+      <div data-testid="routes"><Table label={t("insights.routes")} rows={props.rows} by={key} columns={columns()} /></div>
     </Show>
   );
 }

@@ -8,6 +8,7 @@ import { offline } from "../data/live";
 import { usePlace } from "../data/session";
 import { t } from "../i18n";
 import { money, titleOf } from "../lib/format";
+import { routeWords } from "../lib/route";
 import { hasEnded, judgesResult, partOf, stateShown, stepsOf, type Step } from "../lib/progress";
 import { isVerified, recordVerified } from "../lib/verified";
 import { ApprovalView } from "./ApprovalView";
@@ -65,6 +66,7 @@ function StepRecord(props: { task: Task; onSelect: (id: string) => void }): JSX.
           </span>
         </Show>
       </div>
+      <Show when={task().attempts.findLast((attempt) => attempt.route)?.route}>{(route) => <p class="-mt-2 t-text text-ink-2" data-testid="step-route">{routeWords(route())}</p>}</Show>
       <Failure error={stop.error() ?? retry.error()} />
       <Waiting task={task()} />
       <Superseded task={task()} />

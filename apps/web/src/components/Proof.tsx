@@ -124,7 +124,6 @@ export function ProofCard(props: { task: Task; proof: TaskProof }): JSX.Element 
       <div class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <div class="min-w-0">
           <h2 id="proof-title" class="t-head text-ink">{t("proof.title")}</h2>
-          <DataBadge level={proof().summary?.data} />
           <p class="t-meta text-ink-3">{t("proof.written", { when: dateTime(proof().at) })}</p>
           <p class="proof-print hidden t-text font-semibold text-ink"><bdi>{props.task.title}</bdi></p>
         </div>
@@ -142,7 +141,7 @@ export function ProofCard(props: { task: Task; proof: TaskProof }): JSX.Element 
         {(summary) => (
           <div class="mt-4 grid gap-x-8 gap-y-5 border-t border-rule pt-4 md:grid-cols-3">
             <Column title={t("proof.happened")}>
-              <p class="mb-1"><StateWord state={summary().state} verified={summary().verified && summary().calls === undefined} /></p>
+              <p class="mb-1 flex flex-wrap items-center gap-x-2.5 gap-y-1"><StateWord state={summary().state} verified={summary().verified && summary().calls === undefined} /><DataBadge level={summary().data} /></p>
               <p class="t-text text-ink">{happened(summary())}</p>
               <Show when={summary().baseline}>
                 {(baseline) => (

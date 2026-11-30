@@ -994,6 +994,13 @@
           "evaluation": {
             "$ref": "#/components/schemas/ProposalEvaluation"
           },
+          "tuning": {
+            "type": "string",
+            "enum": [
+              "optimize",
+              "revert"
+            ]
+          },
           "setup": {
             "type": "object",
             "properties": {

@@ -1,5 +1,5 @@
 import {
-  approvalSubjectDigest, boundedEventValue, BrainError, domainDigest, effectOf, type AnsweredCall, type Approval, type ApprovalState, type ApprovalSubject, type BrainFile, type Digest, type Effect, type JsonValue, type SnapshotManifest, type ToolOutcome,
+  approvalSubjectDigest, boundedEventValue, BrainError, domainDigest, effectOf, OPTIMIZE_PLAY, type AnsweredCall, type Approval, type ApprovalState, type ApprovalSubject, type BrainFile, type Digest, type Effect, type JsonValue, type SnapshotManifest, type ToolOutcome,
 } from "@brain/contracts";
 import type { Governor } from "../app";
 import { tx } from "../db";
@@ -7,6 +7,7 @@ import { log } from "../log";
 import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { attemptEnded, stopTask } from "../tasks/orchestrator";
+import { revertedBy } from "../tasks/optimize";
 import { isSetUp, revisionsLeft } from "../tasks/setup";
 import { attemptOf, needOf, newId, payloadOf, queueAttempt, setState, taskOf, utcDay, type AttemptRow, type TaskRow } from "../tasks/store";
 import { manifestOf } from "../workspace/store";
@@ -199,15 +200,17 @@ export function expireApprovals(gov: Gov, of: { attemptId: string } | { taskId: 
 const VIEW = `SELECT a.*, t.title AS task_title, t.root_id AS root_task_id, r.title AS goal_title, x.agent AS agent, u.name AS decided_name FROM approvals a JOIN tasks t ON t.id = a.task_id JOIN tasks r ON r.id = t.root_id JOIN attempts x ON x.id = a.attempt_id LEFT JOIN "user" u ON u.id = a.decided_by`;
 type ViewRow = ApprovalRow & { readonly task_title: string; readonly root_task_id: string; readonly goal_title: string; readonly agent: string; readonly decided_name: string | null };
 /** How a change of the workspace's files did on past work, what may still be asked of a set-up's, and how the task it healed ended once it was applied. */
-function ofFix(gov: Gov, row: ViewRow): Pick<Approval, "evaluation" | "fixed" | "setup"> {
+function ofFix(gov: Gov, row: ViewRow): Pick<Approval, "evaluation" | "fixed" | "setup" | "tuning"> {
   if (row.tool !== "workspace.fix") return {};
+  const root = taskOf(gov.db, row.root_task_id);
+  const tuning = root.play === OPTIMIZE_PLAY ? "optimize" as const : revertedBy(root) !== undefined ? "revert" as const : undefined;
   const ended = gov.db.prepare("SELECT type, created_at_ms AS at FROM events WHERE subject=? AND type IN ('fix.verified','fix.failed') ORDER BY seq DESC LIMIT 1").get(`approval:${row.id}`) as { type: string; at: number } | undefined;
   return {
-    evaluation: proposalEvaluation(gov, row.id), ...(ended ? { fixed: { outcome: ended.type === "fix.verified" ? "verified" as const : "failed" as const, at: ended.at } } : {}),
+    evaluation: proposalEvaluation(gov, row.id), ...(tuning ? { tuning } : {}), ...(ended ? { fixed: { outcome: ended.type === "fix.verified" ? "verified" as const : "failed" as const, at: ended.at } } : {}),
     ...(isSetUp(gov.db, { root_id: row.root_task_id }) ? { setup: { revisionsLeft: revisionsLeft(gov.db, row.task_id) } } : {}),
   };
 }
-const view = (row: ViewRow): Omit<Approval, "evaluation" | "fixed" | "setup"> => ({
+const view = (row: ViewRow): Omit<Approval, "evaluation" | "fixed" | "setup" | "tuning"> => ({
   id: row.id, workspaceId: row.workspace_id, taskId: row.task_id, taskTitle: row.task_title, rootTaskId: row.root_task_id, goalTitle: row.goal_title, attemptId: row.attempt_id, agent: row.agent, tool: row.tool, effect: row.effect,
   subject: JSON.parse(row.subject_json) as ApprovalSubject, subjectDigest: row.subject_digest, state: row.state, standing: row.standing === 1, requestedAt: row.created_at_ms, expiresAt: row.expires_at_ms,
   decidedBy: row.decided_by ? { id: row.decided_by, name: row.decided_name ?? row.decided_by } : null, decidedAt: row.decided_at_ms, reason: row.reason, version: row.version,

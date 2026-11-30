@@ -70,6 +70,8 @@ export function ApprovalView(props: { approval: Approval; workspaceId: string; c
   const approveWords = (): string => {
     if (worse()) return t("approval.approve.worse");
     if (!fix()) return t(approval().subject.patchDigest ? "approval.approve.pr" : "approval.approve");
+    const tuning = approval().tuning;
+    if (tuning) return t(`approval.approve.${tuning}`);
     return t(setup() ? "approval.approve.setup" : packs() ? "approval.approve.packs" : skill() ? "approval.approve.skill" : "approval.approve.fix");
   };
   /** What the proposer says of a change, in its own words. */
@@ -115,7 +117,7 @@ export function ApprovalView(props: { approval: Approval; workspaceId: string; c
       <Show when={approval().evaluation}>
         {(evaluation) => (
           <Show when={approval().state === "pending"} fallback={<Disclosure id="proposal" summary={<span class="t-text font-medium">{t("proposal.was")} <ProposalWord evaluation={evaluation()} class="ms-1 t-text" /></span>}><ProposalEvidence evaluation={evaluation()} workspaceId={props.workspaceId} pending={false} titled /></Disclosure>}>
-            <ProposalEvidence evaluation={evaluation()} workspaceId={props.workspaceId} pending cases={approval().subject.expected !== undefined} />
+            <ProposalEvidence evaluation={evaluation()} workspaceId={props.workspaceId} pending cases={approval().tuning !== undefined} />
           </Show>
         )}
       </Show>

@@ -474,6 +474,8 @@ export interface Approval {
   readonly version: number;
   /** Of a change of the workspace's files (`workspace.fix`): how it did on past work. Approval waits while it runs. */
   readonly evaluation?: ProposalEvaluation;
+  /** Of a change proposed to how work is done: by the optimizer, or taking one back. Approving it runs no task again. */
+  readonly tuning?: "optimize" | "revert";
   /** Of a change proposed by a set-up goal: how often the admin may still ask for changes. */
   readonly setup?: { readonly revisionsLeft: number };
   /** Of an applied fix of a failed task: how that task ended when it ran again. */

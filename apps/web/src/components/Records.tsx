@@ -66,8 +66,7 @@ export function RunsTable(props: { attempts: readonly Attempt[]; earlier?: numbe
           <tbody>
             <For each={shown()}>
               {(attempt, index) => (
-                <>
-                <tr class={attempt.route ? "" : "border-b border-rule last:border-b-0"}>
+                <tr class="border-b border-rule last:border-b-0">
                   <td class="whitespace-nowrap py-1.5 pe-3 font-medium text-ink">{t("task.run", { n: (props.earlier ?? 0) + first() + index() + 1 })}</td>
                   <td class="whitespace-nowrap py-1.5 pe-3 text-ink-2">{t(`attempt.kind.${attempt.verify ? "verify" : attempt.replan ? "replan" : attempt.kind}`)}<Show when={!attempt.verify}>, <bdi>{attempt.agent}</bdi></Show></td>
                   <td class="whitespace-nowrap py-1.5 pe-3 text-ink-3">{attempt.verify ? t("attempt.noModel") : <bdi>{[attempt.engine, attempt.model].filter(Boolean).join(", ")}</bdi>}</td>
@@ -75,15 +74,18 @@ export function RunsTable(props: { attempts: readonly Attempt[]; earlier?: numbe
                   <td class="whitespace-nowrap py-1.5 pe-3 text-ink-3">{tokens(attempt.usage)}</td>
                   <td class="whitespace-nowrap py-1.5 text-end tabular-nums text-ink">{attempt.priced ? money(attempt.usage.microUsd) : t("cost.unpriced")}</td>
                 </tr>
-                {/* Why a routed run was given its model: said under its line, across it. */}
-                <Show when={attempt.route}>{(route) => <tr class="border-b border-rule last:border-b-0"><td colSpan={6} class="max-w-0 pb-2 t-meta text-ink-2" data-testid="route-why">{routeWords(route())}</td></tr>}</Show>
-                </>
               )}
             </For>
           </tbody>
         </table>
       </div>
       <Show when={first() > 0}><Button variant="ghost" size="sm" onClick={() => setAll(true)}>{t("evidence.more", { n: first() })}</Button></Show>
+      {/* Why each routed run was given its model: under the table, where a sentence can wrap. */}
+      <Show when={shown().some((attempt) => attempt.route)}>
+        <ul class="flex flex-col gap-1">
+          <For each={shown()}>{(attempt, index) => <Show when={attempt.route}>{(route) => <li class="t-meta text-ink-2" data-testid="route-why"><span class="font-medium text-ink">{t("task.run", { n: (props.earlier ?? 0) + first() + index() + 1 })}</span> · {routeWords(route())}</li>}</Show>}</For>
+        </ul>
+      </Show>
     </div>
   );
 }
