@@ -16,11 +16,13 @@ const PLANNED_TASKS = '"tasks": [{"title": "string", "goal": "string", "agent": 
 export const PLAN_SHAPE = `{"summary": "string", ${PLANNED_TASKS}}`;
 /** The plan of a goal that does not say yet what done means: the planner may say it. */
 export const PLAN_OUTCOME_SHAPE = `{"summary": "string", "outcome": {"acceptance": ["what must be true when the goal is done"], "constraints": ["what must hold while it is worked on"], "deliverables": ["the name of a file the goal leaves in /out"]}, ${PLANNED_TASKS}}`;
+/** The answer to a change of a plan (docs/model.md, "Steering a goal"). */
+export const REPLAN_SHAPE = '{"summary": "string", "keep": ["a task id"], "redo": [{"id": "a task id", "why": "string", "goal": "string, only to rewrite its words", "agent": "string, only to give it to another"}], "drop": [{"id": "a task id", "why": "string"}], "add": [{"title": "string", "goal": "string", "agent": "string", "after": ["a task id or the title of an earlier added task"], "needs": ["a tool the task calls, or files.write"]}]}';
 export const CHECK_SHAPE = '{"pass": true, "score": 0.9, "findings": "string"}';
 /** The check of a whole goal also says what it found of each criterion, and what it could not settle. */
 export const GOAL_CHECK_SHAPE = '{"pass": true, "score": 0.9, "findings": "string", "criteria": [{"id": "c1", "status": "met | unmet | unknown | na", "evidence": "string"}], "uncertainty": ["string"]}';
 /** Whether the planner is asked what done means: not when the goal says it already, and not for a follow-up. */
-export const asksOutcome = (offer: JobOffer): boolean => offer.kind === "plan" && !offer.context.outcome && !offer.task.followUp;
+export const asksOutcome = (offer: JobOffer): boolean => offer.kind === "plan" && !offer.context.outcome && !offer.task.followUp && !offer.context.replan;
 export const JUDGE_SHAPE = '{"keep": "<the attempt id of the one candidate to keep>", "findings": "string"}';
 
 const RESULT_CHARS = 12_000;
@@ -73,6 +75,7 @@ function finalAnswer(offer: JobOffer): string | undefined {
   const json = "Reply with one JSON object and nothing else, no code fence:";
   const after = '"after" holds titles of earlier tasks of the list, [] when a task waits for none.';
   if (asksOutcome(offer)) return `${json}\n${PLAN_OUTCOME_SHAPE}\n${after}\n"outcome" says what done means for the goal as a whole: at most 12 acceptance criteria, each one a claim that can be judged true or false from the results and the files. When it has any, or deliverables, the goal is checked against it once its tasks are done. Leave it out when the checks of the tasks are enough.`;
+  if (offer.kind === "plan" && offer.context.replan) return `${json}\n${REPLAN_SHAPE}\nName each task at most once; a task you name in none of "keep", "redo" and "drop" is kept unless it builds on one done again or dropped.`;
   if (offer.kind === "plan") return `${json}\n${PLAN_SHAPE}\n${after}`;
   if (offer.kind === "check" && offer.task.goalCheck) return `${json}\n${GOAL_CHECK_SHAPE}\n"pass", "score" and "findings" are always there, "score" from 0 to 1, and "criteria" holds every criterion above, by its id. "uncertainty" is [] when nothing is left open.`;
   if (offer.kind === "check") return `${json}\n${CHECK_SHAPE}\nAll three are always there. "score" is from 0 to 1.`;
@@ -109,6 +112,22 @@ const verifiedPart = (rows: ReadonlyArray<VerificationRow>): string =>
   `# Already verified by Brain\nThese were looked up or run on the work itself. Do not redo them; judge what they do not show.\n${rows.map((row) => `- ${row.pass ? "passed" : "FAILED"}: ${row.kind} ${row.name}${row.tail ? `\n\n\`\`\`\n${row.tail}\n\`\`\`` : ""}`).join("\n")}`;
 
 const FOLLOW_UP = "# A follow-up plan\nThe tasks whose results are above are done. The goal was then checked against what done means and does not meet it yet: the findings say what is missing. Plan only the tasks that close those gaps, with titles no earlier task has. Each starts from what the done tasks changed.";
+
+/** A goal's tasks as they stand, for the planner that changes its plan (docs/model.md, "Steering a goal"). */
+function changeThePlan(replan: NonNullable<JobOffer["context"]["replan"]>): string {
+  const why = replan.reason === "direction" ? "People gave this goal a direction after it was planned (above)." : `The goal has stopped finding anything new. ${replan.summary ?? ""}`.trim();
+  const tasks = replan.tasks.map((task) => [
+    `## ${task.id}: ${task.title}`,
+    `${task.state}${task.agent ? `, agent ${task.agent}` : ""}${task.parent ? `, under ${task.parent}` : ""}${task.after.length > 0 ? `, after ${task.after.join(", ")}` : ""}`,
+    task.goal,
+    ...(task.result === undefined ? [] : [`Result:\n${task.result}`]),
+    ...(task.effects.length === 0 ? [] : [`Done outside the sandbox, and not undone by any change:\n${bullets(task.effects)}`]),
+  ].join("\n"));
+  return [
+    `# Change the plan\n${why} Say of each task below whether it is kept, done again or dropped, and add only what is missing. A task that is kept stands as it is; one done again starts from the work it left, with your reason; a dropped one ends and what it changed is handed to nobody. Brain also does again every task that builds on one you do again or drop and has started, unless you keep it by name. Nothing done outside a sandbox is undone: where a task done again did something there, say in "why" not to repeat it. Change as little as the direction needs.${replan.play ? " This goal runs a Play: add no task and give none to another agent." : ""}`,
+    ...tasks,
+  ].join("\n\n");
+}
 
 /** What a run that goes on from a save point was given back. */
 export interface Restored {
@@ -174,6 +193,8 @@ export function composeTask(offer: JobOffer, paths: AttemptPaths, patches: Reado
   if (context.answers.length > 0) parts.push(answered(context.answers));
   if (context.waits) parts.push(waited(context.waits));
   if (task.followUp) parts.push(FOLLOW_UP);
+  if (context.replan) parts.push(changeThePlan(context.replan));
+  if (context.handoff) parts.push(`# You take this task over\nIt was ${context.handoff.from}'s until now. What it left is in the working copy; the state of the goal follows. Go on from it, with your own tools, and do not do again what is done.\n\n${context.handoff.text}`);
   if (context.verification && context.verification.length > 0) parts.push(verifiedPart(context.verification));
   if (offer.resume && restored) parts.push([`# Earlier work on this task\nThis task was worked on before and did not finish; you go on from there in a new session. The working copy and ${paths.out} hold what was saved. Continue: do not start over, and verify what you rely on. ${DO_NOT_REPEAT}`, ...restoredParts(restored, offer.resume.handoff)].join("\n\n"));
   const { agents, tools, plays } = context.catalog;

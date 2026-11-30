@@ -28,6 +28,8 @@ export interface Reply {
   readonly stateCommits?: Readonly<Record<string, string>>;
   /** The projects the run changed; by default those it pushed a commit of. */
   readonly changed?: readonly string[];
+  /** The latest direction a renewal gave that the session took. */
+  readonly heard?: number;
 }
 /** What a script is given for one attempt: the offer, and the calls an engine's tools would make. */
 export interface Turn {
@@ -125,7 +127,7 @@ export async function enrolRunner(harness: Harness, script: Script = {}, options
         fence, outcome: reply.outcome ?? (reply.yield ? "held" : "succeeded"), ...(reply.yield ? { yield: reply.yield } : {}), result, ...(reply.output !== undefined ? { output: reply.output } : {}), ...(reply.failure ? { failure: reply.failure } : {}),
         usage: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, microUsd: 0, turns: 0, ...reply.usage }, engine: offer.agent.engines[0] ?? "fixture", ...(workingCopy ? { workingCopy } : {}),
         baseCommits: reply.baseCommits ?? {},
-        stateCommits, ...(offer.kind === "work" ? { changed: reply.changed ?? Object.keys(stateCommits) } : {}),
+        stateCommits, ...(offer.kind === "work" ? { changed: reply.changed ?? Object.keys(stateCommits) } : {}), ...(reply.heard === undefined ? {} : { heard: reply.heard }),
         receipt: { receipt, signature: signReceipt(receipt, privateKeyPem) },
       };
       return fetch(at(offer, "complete"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });

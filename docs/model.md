@@ -575,7 +575,8 @@ shapes, `template-*` memory) lets a new domain be written from the same parts.
 2. The goal becomes a **task**. With a Play, its steps become sub-tasks. Without one, the
    `planner` agent proposes sub-tasks, and may say what done means for the goal, and a person
    confirms them (or the workspace confirms automatically). Until a sub-task starts, a person who can steer may change its words
-   or agent, reorder it, remove it, or add one.
+   or agent, reorder it, remove it, or add one; once the goal is under way, a direction has the plan
+   changed (see Steering a goal).
 3. The Governor starts every task whose prerequisites are done, on a **runner**, in the order
    of **the queue** (below). Each run of a task is an **attempt**. Agents never start each other; an agent that needs help
    adds a sub-task through the `task.create` tool.
@@ -787,7 +788,8 @@ many the latest run added, the tokens used since the last new one, and the room 
 The same sentence goes into a checkpoint's summary and into the messages sent to Teams and the
 webhook. The digests stay with the attempts when the files are forgotten.
 
-**A goal that goes on without finding anything new asks a person.** When a work attempt adds no
+**A goal that goes on without finding anything new asks a person** (where the workspace confirms plans
+by itself, a planned goal has its plan changed once first, see Steering a goal). When a work attempt adds no
 new evidence and the goal has used `stagnation_tokens` (300,000; 0 never asks) since it last did,
 its next task that would start is `needs you` with the checkpoint "stalled", saying how many tokens
 and where the goal stands: continue (the count starts again), change the goal, or stop. New
@@ -799,7 +801,7 @@ A task may take days. It holds a runner only while it computes, and its work is 
 follow one another. An attempt may end on purpose, its work unfinished: it **yields**, saving where
 it stands, and the work goes on in a later attempt from that save point. Work yields at the end of its
 slice, while it waits for a person or its sub-tasks, when its runner stops, and when a person pauses it
-or gives its goal a direction (see The queue), and when it waits for something outside (below). A yield is not a failure: it uses no try, heals nothing
+or changes its goal's plan (see Steering a goal), and when it waits for something outside (below). A yield is not a failure: it uses no try, heals nothing
 and is checked by nobody; the goal's page says why each one ended.
 
 **Waiting holds no runner.** An attempt that asks a person a question (`task.ask`) ends right after
@@ -839,6 +841,76 @@ its tool lets it take (an hour at most), and the runner exits after it. Each oth
 and given back, and Brain queues its work again at once with no try used. A second signal stops the
 runner at once. `pnpm brain stop` and the deploy of a server stop the runner first, so a new version
 loses no work.
+
+## Steering a goal
+
+A person changes the course of a goal that is under way without losing the work that still holds.
+**A direction** is words (1 to 4000 characters) given to a goal that has not ended, such as "the
+network changed yesterday: concentrate on that". It is written on the goal's shared notes, recorded as
+`task.instructed`, and every later attempt of the goal reads it under "Directions from people (newest
+wins)", above the other notes: where it differs from the goal or an earlier direction, the newest
+wins.
+
+**A goal with tasks has its plan changed.** The `planner` is asked about each task, with its state, its
+result and what it already did outside its sandbox, and answers which are **kept**, which are **done
+again** (why, and new words or another agent where needed), which are **dropped** and what is
+**added**. Brain then adds to those done again every task that builds on one done again or dropped and
+has started, unless the planner keeps it by name. A Play's goal keeps its steps: it may do again, drop
+and rewrite them, never add one or give one to another agent. While the change is open nothing new of
+the goal starts; what is under way goes on, and a task that finishes meanwhile is judged as the change
+says once it is made. A direction given while one is open replaces the question with one that answers
+both; a plan not yet confirmed, a check of the whole goal and a follow-up plan give way to it.
+
+**The change is confirmed** like a plan (`task.confirm`, with `discard` to set it aside), on the goal's
+page and in the Inbox, which show what is kept, done again, dropped and added, and **what was already
+done outside and is not undone**. Where the workspace confirms plans by itself it is made at once, and
+so is one that changes no task; **a direction an API token gave always waits for a person**, and until
+then no work is given it. Setting a change aside keeps the plan as it was and sets its directions
+aside: no run reads them. A change that cannot be used is asked for again, twice; then the plan stays,
+Brain says why, and the work that runs is told the direction.
+
+**Making it** reads each task as it is then. A task done again goes on from the work it last pushed,
+as a new round that is given why (its earlier results stay on its attempts, and the round costs none of
+its check's rounds); its running work saves and ends first, and what it asked a person is over. A
+dropped task that never started leaves the plan; one that started ends as skipped, its record kept,
+and what it changed is handed to nobody (one holding a call whose outcome is unknown ends once that is
+settled). **Nothing done outside a sandbox is ever undone**: the effects stay on record, the goal's
+notes list them, and a call already made is not made again unasked (see A tool).
+
+**A goal that is one agent's work** has no plan to change: the work that runs is told the direction
+while it runs, at its next turn (Pi takes words while it runs; an engine that cannot, such as Claude or
+an ACP agent, saves, ends and goes on with them), and work that ran to its end without having heard it
+is followed by one more run that has it, whose result is the one checked. A plan being made is made
+again with it, and a wait for something outside ends so the work reads it. A direction a token gave to
+such a goal waits for a person too; one that already waits for a person takes none. A workspace with no
+planner changes no plan and tells the running work.
+
+**A goal that stops finding anything new** (see Progress) is planned again once, with what the record
+shows, where it is a planned goal of a workspace that confirms plans by itself; it asks a person when
+that changes nothing, or when it stops again before a person looked.
+
+## Handing work to another agent
+
+A task one agent does, started, not done, with no tasks under it and not one of several candidates,
+may be **handed to another agent** of its snapshot (`task.edit` with `agent`; **Hand off to another
+agent** on a step or a one-agent goal) while its goal has not ended. An agent that lacks what the task
+needs (the tools its plan declared, those it already asked to change something with, and writing files
+once its work changed a project or its agent left files) is refused in words, naming the agents that
+have it. The new agent goes on from the work the task left, in the same round: the running work saves
+and ends, a check or judgement of it stops, and a question, approval or wait of the old agent is over.
+It starts a new session of its own, never the other's, with the changes and files left, a handoff
+written from the record that begins with the state of the whole goal, its own tools and its own limits,
+on any runner the workspace's trust domain allows; what the goal used stays the goal's. A task that
+failed or was stopped is tried again with the new agent, and one holding a call of unknown outcome is
+handed over once that is settled.
+
+A goal's whole state is also a text anyone can take with them: `task.get` answers it in its full view
+(`handoff`: the objective and directions, what done means and how it stands, each task with its state,
+result and what it did outside, calls of unknown outcome, what waits for a person, files, pull
+requests, commits and spend; quoted, at most 16,000 characters, no model asked), and a goal's page
+offers it as **Download handoff**. Moving work between two Brains is not done by Brain: a person
+pastes the handoff into the other as a new goal. Its projects' changes are not in it, only their
+commits in the git store of the Brain that made them.
 
 ## Waiting for something outside
 
@@ -1083,7 +1155,7 @@ A goal's page leads with how it stands, not with its drawing. At its head: the t
 (its state, how many steps are checked, its cost and time at work), a bar with one segment for each
 step, while it runs a line saying what Brain does now (the step, who is on it and what it uses or
 says; nothing of work that waits for a person, which the sentence and the decision say) and, for
-members, **Steer**, **Pause** or **Resume** and **Stop** (which keeps finished steps and files); a
+members, **Steer** (which says what will happen to the work that is kept and the plan), **Pause** or **Resume** and **Stop** (which keeps finished steps and files); a
 goal that failed or was stopped offers **Retry**. The bar fills only for finished work; a step under
 way, one that needs a person and one that failed differ in shape as well as colour. **Evidence** is
 a view behind its tab, the one way to it. The head, the tabs and the cost and time stand in the same
@@ -1120,7 +1192,7 @@ result, what it was asked and its evidence; the address of a step opens its goal
 ### The inbox
 
 The **Inbox** is the one list of the decisions that wait for a person: a call to approve, a question
-to answer, a plan to confirm, a result to check, to sign off or to choose among candidates, a
+to answer, a plan or a change of a plan to confirm, a result to check, to sign off or to choose among candidates, a
 checkpoint, a call whose outcome only a person can tell ("Did this happen?"), a sub-task that failed,
 and a memory entry an agent proposes. Each person is listed only what they can decide: a viewer, and
 anyone who sees a workspace only because it is public, nothing; a member what tasks need, except a
@@ -1163,7 +1235,7 @@ not running yet.
   spend cap has no room for what the attempt would hold (the agent's `spend_usd`, or 5 cents for an
   agent with no spend limit, which holds a share of what is left of the day, at most a tenth of the
   cap, so that attempts started together cannot pass it; it waits for the next day's budget);
-  another task it waits for (named); something outside Brain (what, and until when; **Wake now** ends
+  another task it waits for (named); a change of its goal's plan that is open; something outside Brain (what, and until when; **Wake now** ends
   it); a call of the task whose outcome is not known yet; the
   workspace's queue is paused; the task is paused; the time of the next try and why (a lost runner,
   the model's rate limit, a model that did not answer, a setup, a bad answer); or **it cannot work
@@ -1193,19 +1265,11 @@ not running yet.
 yield: it saves where it stands and goes on from there once resumed, with no try used. A paused goal
 is said to be **Paused** wherever it is listed.
 
-**A direction** is words (1 to 4000 characters) a person gives a goal that has not ended, such as
-"the network changed yesterday: concentrate on that". It is written on the goal's shared notes, and
-every later attempt of the goal reads it under "Directions from people (newest wins)", above the
-other notes: where it differs from the goal or an earlier direction, the newest wins. The work that
-runs when it is given is asked to yield and goes on with it, in the same round, from its save point;
-an engine that cannot stop in the middle of a session is ended where it is and its work given back;
-work that ran to its end without having heard it is followed by one more run that has it, and only
-that result is checked. Steps already verified stay done, and the app says how many are kept before
-anything is sent.
-
-The runner hears of a pause or a direction when it next renews its lease, within a quarter of a
-minute. A call that carries out an approval is never ended or repeated for either, nor is a call with
-an effect that is being made cut short; plans, checks and judgements run to their end.
+A priority, a pause and a **direction** (words to a goal, see Steering a goal) are the controls of a
+goal. The runner hears of a pause, a direction or a change of the plan when it next renews its lease,
+within a quarter of a minute. A call that carries out an approval is never ended or repeated for any of
+them, nor is a call with an effect that is being made cut short; plans, checks and judgements run to
+their end.
 
 The queue is also shown as a short line on Home, beside its ongoing work ("3 running, 5 waiting"), and as a count beside
 Work in the navigation, for all workspaces or the one chosen. The runners and their slots are a

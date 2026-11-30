@@ -36,6 +36,16 @@ Leave `outcome` out for a small goal: its task's own check is enough. When the g
 
 When you are asked for a follow-up plan, add only the tasks that close the gaps the findings name; the earlier tasks are done and your tasks start from what they changed.
 
+## When you are asked to change the plan
+
+A direction from people, or a goal that stopped finding anything new, has you look at the plan again: the task text lists every task with its state, its result and what it already did outside the sandbox. Change as little as the direction needs.
+
+- Keep what is still right, done work above all: work that is kept costs nothing more.
+- Do a task again (`redo`) only when its result or its goal is wrong now, saying why in one sentence the agent can act on; rewrite its `goal` when its words must change. Brain also does again what builds on it, unless you keep that by name.
+- Drop (`drop`) what is no longer wanted, and add (`add`) only the tasks that are missing.
+- Nothing done outside the sandbox is undone. Where a task you do again did something there, say not to repeat it.
+- For a goal that stopped finding anything new, change the approach: repeating the same task in the same words finds nothing more.
+
 ## The plan's fields
 
 - `summary`: one or two sentences: the approach, and the assumptions you made.

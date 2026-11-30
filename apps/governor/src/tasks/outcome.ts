@@ -20,7 +20,7 @@ export function outcomeOfGoal(db: Db, rootId: string): Outcome | null {
 export const acceptedOfGoal = (db: Db, rootId: string): string[] =>
   (db.prepare(`WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id = tree.id)
     SELECT c.attempt_id AS id FROM tasks t JOIN checks c ON c.id = (SELECT x.id FROM checks x WHERE x.task_id = t.id AND x.pass = 1 AND x.attempt_id IS NOT NULL ORDER BY x.id DESC LIMIT 1)
-    WHERE t.id IN (SELECT id FROM tree) AND t.id != ? AND t.state = 'done' ORDER BY t.rowid`).all(rootId, rootId) as Array<{ id: string }>).map((row) => row.id);
+    WHERE t.id IN (SELECT id FROM tree) AND t.id != ? AND t.state = 'done' AND t.result IS NOT 'skipped' ORDER BY t.rowid`).all(rootId, rootId) as Array<{ id: string }>).map((row) => row.id);
 
 type Kept = NonNullable<TaskOutcome["deliverables"][number]["file"]>;
 /** Each deliverable with the file of these attempts that is it, the newest where two kept the same name. */

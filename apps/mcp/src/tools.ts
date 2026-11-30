@@ -55,7 +55,7 @@ const READ_TOOLS: readonly ToolSpec[] = [
 
 const WRITE_TOOLS: readonly ToolSpec[] = [
   write("brain_task_create", "task.create", "Starts work: a goal in words, or a Play with its inputs. Returns the task id; follow it with brain_task_get."),
-  write("brain_task_steer", "task.steer", "Sets a task's priority and/or whether it is paused (work under way saves and waits), with instruction gives a goal that has not ended a direction that every later run reads and the running work goes on with (the newest wins), and with keep whether a goal's proof is kept past its retention."),
+  write("brain_task_steer", "task.steer", "Sets a task's priority and/or whether it is paused (work under way saves and waits); with instruction gives a goal that has not ended a direction (the newest wins): a goal with tasks is replanned, keeping what still holds, and a person confirms the change; work under way is told. With wake ends the task's waits for something outside Brain now, and with keep says whether a goal's proof is kept past its retention."),
   write("brain_task_stop", "task.stop", "Stops a task and what is running for it."),
   write("brain_task_retry", "task.retry", "Runs a failed or stopped task again."),
   write("brain_task_check", "task.check", "Records a person's check: pass or fail with findings (a fail sends the work back for another round)."),

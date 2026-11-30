@@ -16,6 +16,7 @@ import { OutcomePanel } from "./Outcome";
 import { Outputs } from "./Outputs";
 import { PlanEditor } from "./PlanEditor";
 import { Reconcile } from "./Reconcile";
+import { ReplanDecision } from "./Replan";
 import { Verifications } from "./Verifications";
 import { askedText } from "./bits";
 import { Failure, Loading } from "./ui/states";
@@ -205,6 +206,7 @@ function Body(props: Deciding): JSX.Element {
       </Match>
       <Match when={!roleAtLeast(props.role, "member")}><p class="t-text text-ink-2">{t("need.viewer")}</p></Match>
       <Match when={props.need.kind === "answer" && props.need}>{(asked) => <Answer {...props} question={asked().question} />}</Match>
+      <Match when={props.need.kind === "confirm-plan" && props.need.replan}>{(replan) => <ReplanDecision workspaceId={props.workspaceId} record={props.record} replan={replan()} />}</Match>
       <Match when={props.need.kind === "confirm-plan"}><Plan workspaceId={props.workspaceId} record={props.record} /></Match>
       <Match when={props.need.kind === "reconcile" && props.need}>{(asked) => <Reconcile workspaceId={props.workspaceId} task={props.record} need={asked()} />}</Match>
       <Match when={ofGoal(props.need, props.record) && props.need.kind === "check" && props.need}>

@@ -56,7 +56,7 @@ export function RunsTable(props: { attempts: readonly Attempt[] }): JSX.Element 
               {(attempt, index) => (
                 <tr class="border-b border-rule last:border-b-0">
                   <td class="whitespace-nowrap py-1.5 pe-3 font-medium text-ink">{t("task.run", { n: first() + index() + 1 })}</td>
-                  <td class="whitespace-nowrap py-1.5 pe-3 text-ink-2">{t(`attempt.kind.${attempt.verify ? "verify" : attempt.kind}`)}<Show when={!attempt.verify}>, <bdi>{attempt.agent}</bdi></Show></td>
+                  <td class="whitespace-nowrap py-1.5 pe-3 text-ink-2">{t(`attempt.kind.${attempt.verify ? "verify" : attempt.replan ? "replan" : attempt.kind}`)}<Show when={!attempt.verify}>, <bdi>{attempt.agent}</bdi></Show></td>
                   <td class="whitespace-nowrap py-1.5 pe-3 text-ink-3">{attempt.verify ? t("attempt.noModel") : <bdi>{[attempt.engine, attempt.model].filter(Boolean).join(", ")}</bdi>}</td>
                   <td class="whitespace-nowrap py-1.5 pe-3 text-ink-3">{attempt.yield ? t(`yield.${attempt.yield}`) : t(`attempt.state.${attempt.state}`)}<Show when={attempt.startedAt && attempt.finishedAt}> ({duration((attempt.finishedAt ?? 0) - (attempt.startedAt ?? 0))})</Show></td>
                   <td class="whitespace-nowrap py-1.5 pe-3 text-ink-3">{tokens(attempt.usage)}</td>

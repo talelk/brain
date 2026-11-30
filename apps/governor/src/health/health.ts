@@ -7,6 +7,7 @@ import { listRunners } from "../attempts/runners";
 import type { Gov } from "../dispatch";
 import { deliveryHealth } from "../integrations/outbox";
 import { UNKNOWN_CALL } from "../tasks/reconcile";
+import type { Db } from "../db";
 import { verify } from "../trust/audit";
 import { archivedGoals, isArchived } from "../trust/retention";
 import { readSecret } from "../trust/secrets";
@@ -46,8 +47,8 @@ function archived(gov: Gov, workspaceId: string, now: number): Health["archived"
 }
 
 /** The unknown calls of a workspace's tasks that have not ended: those of an ended task are only on its record. */
-const UNSETTLED = `SELECT COUNT(*) AS n FROM tool_calls
-  WHERE task_id IN (SELECT id FROM tasks WHERE workspace_id=? AND state IN ('waiting','ready','running','needs_you')) AND ${UNKNOWN_CALL}`;
+const unsettled = (db: Db, workspaceId: string): number => (db.prepare(`SELECT COUNT(*) AS n FROM tool_calls
+  WHERE task_id IN (SELECT id FROM tasks WHERE workspace_id=? AND state IN ('waiting','ready','running','needs_you')) AND ${UNKNOWN_CALL}`).get(workspaceId) as { n: number }).n;
 
 /** Asks a model server for its list of models: any answer but a refusal of the key or a server error means it is reachable. */
 async function probe(gov: Gov, workspaceId: string, model: ReturnType<typeof activeManifest>["models"][number]): Promise<ModelHealth> {
@@ -112,7 +113,7 @@ export function registerHealth({ gov, app }: Governor): void {
       backup: { lastAt: existsSync(marker) ? Math.round(statSync(marker).mtimeMs) : null },
       proofBytes: proofBytes(gov, input.workspaceId, now),
       archived: archived(gov, input.workspaceId, now),
-      unknownCalls: (ctx.db.prepare(UNSETTLED).get(input.workspaceId) as { n: number }).n,
+      unknownCalls: unsettled(ctx.db, input.workspaceId),
       deliveries: deliveryHealth(gov, input.workspaceId),
       ...(manifest.git ? { folderPush: lastPush(gov, input.workspaceId) } : {}),
     };

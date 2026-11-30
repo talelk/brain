@@ -6,6 +6,7 @@ import { repeatedNote, Repeats, warns } from "./repeats";
 import type { EngineAdapter, EngineSessionSpec } from "./port";
 import { SANDBOX_REFUSAL } from "./sandboxed";
 import type { Yields } from "./yields";
+import { directionText, type Steering } from "./steering";
 
 /** Why the runner aborted an attempt or ended its session; carried as the reason of the abort signal. `yield`: the session was ended on purpose, which aborts no attempt. */
 export type AbortCause = "stopped" | "lease" | "timeout" | "yield";
@@ -29,6 +30,8 @@ export interface SessionRequest {
   readonly usedBefore?: AttemptUsage & { readonly turns: number };
   /** How the session is asked to end before its work does. */
   readonly yields?: Yields;
+  /** The directions given while it runs, for an engine that takes words. */
+  readonly steering?: Steering;
   /** Takes the save point of a session ended where it is: before it is cancelled, so that nothing the cancelling writes is saved. */
   readonly seal?: () => Promise<void>;
   /**
@@ -126,6 +129,7 @@ async function runSession(request: SessionRequest): Promise<SessionResult> {
   };
   try {
     await engine.start(spec, session.signal);
+    request.steering?.attach((direction) => void engine.steer(direction.id, directionText(direction)).catch(() => undefined));
     yields?.asked.addEventListener("abort", asked, { once: true });
     if (yields?.asked.aborted) asked();
     yields?.forced.addEventListener("abort", forced, { once: true });
@@ -151,6 +155,7 @@ async function runSession(request: SessionRequest): Promise<SessionResult> {
           break;
         }
         case "session": request.onSession?.(event.file, event.compacted === true); break;
+        case "heard": request.steering?.took(event.id); emit({ kind: "text", channel: "diagnostic", text: "A direction given while it works was taken." }); break;
         case "usage":
           turnTokens = Math.max(turnTokens, event.inputTokens - totalSeen);
           totalSeen = event.inputTokens;
@@ -165,6 +170,7 @@ async function runSession(request: SessionRequest): Promise<SessionResult> {
   } catch (error) {
     failure ??= engineFailure(error instanceof Error ? error.message : "the engine failed", turnTokens, window);
   } finally {
+    request.steering?.detach();
     clearTimeout(timer);
     clearTimeout(askAt);
     yields?.asked.removeEventListener("abort", asked);
@@ -231,7 +237,7 @@ export async function runEngine(request: SessionRequest, format?: AnswerFormat):
   if (request.signal.aborted || (allowance > 0 && used > allowance * 0.8)) return { ...first, ok: false, failure: wrong(judged.problems) };
   // The correction is a session of its own, never resumed and never the one saved.
   const { resume: _resume, ...spec } = request.spec;
-  const { onSession: _onSession, slice: _slice, ...rest } = request;
+  const { onSession: _onSession, slice: _slice, steering: _steering, ...rest } = request;
   const second = await runSession({
     ...rest, usedBefore: first.usage,
     spec: { ...spec, task: correctiveTask(first.text, format, judged.problems), tools: [], native: "none" },

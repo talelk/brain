@@ -68,6 +68,8 @@ export interface EngineCapabilities {
   readonly nativeResume: boolean;
   /** It ends a session at its next turn boundary when asked (`yield`). */
   readonly yields: boolean;
+  /** It takes words while a session runs (`steer`), before the model is next called. */
+  readonly steers: boolean;
 }
 
 /** What a session has used so far: totals, never deltas. `turns` counts the model's replies. */
@@ -84,6 +86,8 @@ export type EngineEvent =
   | { readonly kind: "native.result"; readonly callId: string; readonly ok: boolean; readonly output: string }
   /** The model called a workspace or Brain-run tool: the runner carries it out and answers with `toolResult`. `engineCallId` is the id the session holds the call under. */
   | { readonly kind: "tool.request"; readonly callId: string; readonly tool: string; readonly input: JsonValue; readonly engineCallId?: string }
+  /** The session took the words given to it with `steer` under this number. */
+  | { readonly kind: "heard"; readonly id: number }
   /** The file the session is kept in, relative to the state directory; again, with `compacted`, each time the conversation was compacted. */
   | { readonly kind: "session"; readonly file: string; readonly compacted?: boolean }
   | ({ readonly kind: "usage" } & EngineUsage)
@@ -108,6 +112,11 @@ export interface EngineAdapter {
    * Nothing for an engine without `yields`.
    */
   yield(): Promise<void>;
+  /**
+   * Gives the running session words to take before the model is next called; it says `heard` with the number once it has. A session about to
+   * end goes on to take them. Nothing for an engine without `steers`.
+   */
+  steer(id: number, text: string): Promise<void>;
   cancel(): Promise<void>;
   dispose(): Promise<void>;
 }

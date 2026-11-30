@@ -20,6 +20,7 @@ export function waitText(wait: Wait): string {
     case "paused-workspace": return t("queue.wait.paused-workspace");
     case "paused-task": return t("queue.wait.paused-task");
     case "unready": return t(`queue.wait.unready.${wait.problem}`, { name: wait.name });
+    case "replan": return t("queue.wait.replan");
     case "external": return t(`queue.wait.external.${wait.on}`, { why: isolate(wait.why), until: dateTime(wait.until), name: isolate(wait.name ?? ""), next: dateTime(wait.next ?? wait.until) });
     case "backoff": return t(wait.cause && wait.cause !== "budget" && wait.cause !== "conflict" && wait.cause !== "stalled" ? `queue.wait.backoff.${wait.cause}` : "queue.wait.backoff", { time: dateTime(wait.until), tries: wait.tries });
   }

@@ -266,10 +266,6 @@ export function endedWaits(db: Db, taskId: string): EndedWait[] {
   });
 }
 
-/** A task that ended, was redone or went to another agent waits for nothing any more. */
-export const cancelWaits = (db: Db, taskId: string): void =>
-  void db.prepare(`UPDATE tool_calls AS c SET output_json=json_set(c.output_json, '$.status', 'cancelled') WHERE c.task_id=? AND ${OPEN}`).run(taskId);
-
 /** Wakes the waits of a workspace that a GitHub delivery matches. Read along the attempts of the workspace that are not over. */
 export function wakeByEvent(gov: Gov, workspaceId: string, names: readonly string[], delivery: JsonValue): number {
   const rows = gov.db.prepare(`SELECT DISTINCT c.id, c.attempt_id, c.task_id, c.output_json FROM attempts a INDEXED BY attempts_workspace_state JOIN tool_calls c ON c.task_id = a.task_id AND ${OPEN}

@@ -68,7 +68,7 @@ export const RUNNER_REQUESTS = {
   complete: wire<CompleteRequest>()(z.strictObject({
     fence, outcome: z.enum(["succeeded", "failed", "held"]), result: text, output: z.json().optional(), failure: failure.optional(),
     yield: z.strictObject({ reason: z.enum(YIELD_REASONS), changed: z.boolean().optional() }).optional(),
-    usage: z.strictObject({ ...used, turns: count }), engine: z.string().max(100), workingCopy: blobRef.optional(), baseCommits: commits, stateCommits: stateIds, changed: names.optional(),
+    usage: z.strictObject({ ...used, turns: count }), engine: z.string().max(100), workingCopy: blobRef.optional(), baseCommits: commits, stateCommits: stateIds, changed: names.optional(), heard: count.optional(),
     receipt: z.strictObject({ receipt: z.custom<SignedRunReceipt["receipt"]>(), signature: z.string().min(1).max(500) }),
   })),
 } as const;

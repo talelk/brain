@@ -417,11 +417,37 @@ export function readPlan(result: string, output: JsonValue | null | undefined, a
   const list = value?.["tasks"];
   if (!value || !Array.isArray(list)) return { problem: "The plan is not a JSON object with a list of tasks" };
   if (list.length === 0) return { problem: "The plan has no tasks" };
-  const has = (agent: string, need: string): boolean => need === WRITE_FILES ? agents.get(agent)?.writes === true : agents.get(agent)?.tools.includes(need) === true;
-  const weight = (agent: string): number => (agents.get(agent)?.tools.length ?? 0) + (agents.get(agent)?.writes ? 1 : 0);
+  const read = readTasks(list as readonly JsonValue[], agents, tools);
+  if ("problem" in read) return read;
+  const { tasks, moved } = read;
+  let outcome: Outcome | undefined;
+  if (value["outcome"] !== undefined && value["outcome"] !== null) {
+    const read = PlannedOutcome.safeParse(value["outcome"]);
+    if (!read.success) return { problem: `The outcome of the plan is not {"acceptance": [at most 12 criteria], "constraints": [lines], "deliverables": [file names]}: ${read.error.issues.slice(0, 3).map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")}` };
+    const made = outcomeOf(read.data);
+    if (!isEmptyOutcome(made)) outcome = made;
+  }
+  return { summary: typeof value["summary"] === "string" ? value["summary"] : "", tasks, moved, ...(outcome ? { outcome } : {}) };
+}
+
+/** What an agent lacks of what a task needs, and the agents that have all of it, the ones with the fewest capabilities first. */
+export function fitting(agents: ReadonlyMap<string, AgentCaps>, agent: string, needs: readonly string[]): { readonly lacking: readonly string[]; readonly fit: readonly string[]; readonly owners: string } {
+  const has = (name: string, need: string): boolean => (need === WRITE_FILES ? agents.get(name)?.writes === true : agents.get(name)?.tools.includes(need) === true);
+  const weight = (name: string): number => (agents.get(name)?.tools.length ?? 0) + (agents.get(name)?.writes ? 1 : 0);
+  const lacking = needs.filter((need) => !has(agent, need));
+  const fit = [...agents.keys()].filter((name) => needs.every((need) => has(name, need))).sort((x, y) => weight(x) - weight(y) || x.localeCompare(y));
+  const owners = lacking.map((need) => `${need} (agents that have it: ${[...agents.keys()].filter((name) => has(name, need)).join(", ") || "none"})`).join("; ");
+  return { lacking, fit, owners };
+}
+
+/**
+ * The tasks of a plan, or the ones a change of a plan adds: each with a title, a goal, an agent and its needs, waiting for earlier ones of
+ * the list or, in a change, for tasks the goal has (`existing`: their ids and titles). `after` is answered as it was written.
+ */
+function readTasks(list: readonly JsonValue[], agents: ReadonlyMap<string, AgentCaps>, tools: readonly string[], existing: ReadonlySet<string> = new Set()): { readonly tasks: readonly PlannedTask[]; readonly moved: readonly string[] } | { readonly problem: string } {
   const tasks: PlannedTask[] = [];
   const moved: string[] = [];
-  for (const [index, entry] of (list as readonly JsonValue[]).entries()) {
+  for (const [index, entry] of list.entries()) {
     const at = `Task ${index + 1} of the plan`;
     const task = entry !== null && typeof entry === "object" && !Array.isArray(entry) ? (entry as { readonly [key: string]: JsonValue }) : {};
     const { title, goal } = task;
@@ -432,30 +458,143 @@ export function readPlan(result: string, output: JsonValue | null | undefined, a
     const unknown = declared.find((need) => typeof need !== "string" || (need !== WRITE_FILES && !tools.includes(need)));
     if (unknown !== undefined) return { problem: `${at} needs "${String(unknown)}", which is neither a tool of this workspace nor ${WRITE_FILES}` };
     const needs = [...new Set(declared as readonly string[])];
-    const lacking = needs.filter((need) => !has(agent as string, need));
+    const { lacking, fit, owners } = fitting(agents, agent, needs);
     if (lacking.length > 0) {
-      const fit = [...agents.keys()].filter((name) => needs.every((need) => has(name, need))).sort((x, y) => weight(x) - weight(y) || x.localeCompare(y))[0];
-      if (fit === undefined) {
-        const owners = lacking.map((need) => `${need} (agents that have it: ${[...agents.keys()].filter((name) => has(name, need)).join(", ") || "none"})`).join("; ");
-        return { problem: `${at} gives a goal that needs ${lacking.join(", ")}, which the agent "${agent}" does not have, and no one agent has all of its needs: ${owners}` };
-      }
-      moved.push(`"${title.trim()}" goes to ${fit} instead of ${agent}: it has ${lacking.join(", ")}`);
-      agent = fit;
+      const [taker] = fit;
+      if (taker === undefined) return { problem: `${at} gives a goal that needs ${lacking.join(", ")}, which the agent "${agent}" does not have, and no one agent has all of its needs: ${owners}` };
+      moved.push(`"${title.trim()}" goes to ${taker} instead of ${agent}: it has ${lacking.join(", ")}`);
+      agent = taker;
     }
-    if (tasks.some((earlier) => earlier.title === title)) return { problem: `${at} repeats the title "${title}"` };
+    if (tasks.some((earlier) => earlier.title === title) || existing.has(title.trim())) return { problem: `${at} repeats the title "${title}"` };
     const after = Array.isArray(task["after"]) ? (task["after"] as readonly JsonValue[]) : [];
-    const missing = after.find((name) => typeof name !== "string" || !tasks.some((earlier) => earlier.title === name));
+    const missing = after.find((name) => typeof name !== "string" || (!tasks.some((earlier) => earlier.title === name) && !existing.has(name)));
     if (missing !== undefined) return { problem: `${at} waits for "${String(missing)}", which is not an earlier task of the plan` };
-    tasks.push({ title: title.trim().slice(0, 200), goal, agent, after: after as readonly string[] });
+    tasks.push({ title: title.trim().slice(0, 200), goal, agent: agent as string, after: after as readonly string[] });
   }
-  let outcome: Outcome | undefined;
-  if (value["outcome"] !== undefined && value["outcome"] !== null) {
-    const read = PlannedOutcome.safeParse(value["outcome"]);
-    if (!read.success) return { problem: `The outcome of the plan is not {"acceptance": [at most 12 criteria], "constraints": [lines], "deliverables": [file names]}: ${read.error.issues.slice(0, 3).map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")}` };
-    const made = outcomeOf(read.data);
-    if (!isEmptyOutcome(made)) outcome = made;
+  return { tasks, moved };
+}
+
+// --- a change of a plan (docs/model.md, "Steering a goal") ---
+
+/** A task of a goal as a change of its plan is read against: `parent` null is a step of the goal itself; `after` holds the ids it waits for. */
+export interface ReplanTask {
+  readonly id: string; readonly title: string; readonly parent: string | null;
+  /** It groups the tasks under it and does no work of its own. */
+  readonly group: boolean;
+  /** Anything of it ran, or it came to an end: doing it again is work lost. */
+  readonly started: boolean;
+  readonly after: readonly string[];
+  /** The tools it is said to need, as its plan declared them. */
+  readonly needs?: readonly string[];
+}
+interface Redone { readonly id: string; readonly why: string; readonly goal?: string; readonly agent?: string; /** Done again because it builds on this task. */ readonly because?: string }
+export interface Replanned {
+  readonly summary: string;
+  readonly keep: readonly string[];
+  readonly redo: readonly Redone[];
+  readonly drop: ReadonlyArray<{ readonly id: string; readonly why: string }>;
+  readonly add: readonly PlannedTask[];
+  readonly moved: readonly string[];
+}
+
+const entries = (value: JsonValue | undefined): ReadonlyArray<{ readonly [key: string]: JsonValue }> | undefined =>
+  (value === undefined || value === null ? [] : Array.isArray(value) ? (value as readonly JsonValue[]).map(record) : undefined);
+
+/**
+ * A planner's answer to a change of a plan, `{summary, keep: [id], redo: [{id, why, goal?, agent?}], drop: [{id, why}], add: [task]}`, checked
+ * against the goal's tasks. Doing a task again does again every task under a group it names and every task that builds on a task done again or
+ * dropped and has started, unless the planner keeps it by name; dropping one drops what is under it. A Play's goal keeps its steps: none is
+ * added and none changes hands. Pure.
+ */
+export function readReplan(result: string, output: JsonValue | null | undefined, facts: { readonly tasks: readonly ReplanTask[]; readonly play: boolean; readonly agents: ReadonlyMap<string, AgentCaps>; readonly tools: readonly string[] }): Replanned | { readonly problem: string } {
+  const value = output !== null && typeof output === "object" && !Array.isArray(output) ? (output as { readonly [key: string]: JsonValue }) : resultObject(result);
+  const kept = value?.["keep"] ?? [];
+  const redone = entries(value?.["redo"]);
+  const dropped = entries(value?.["drop"]);
+  const added = value?.["add"] ?? [];
+  if (!value || !Array.isArray(kept) || !redone || !dropped || !Array.isArray(added)) return { problem: 'The change is not {"summary", "keep": [ids], "redo": [{"id", "why"}], "drop": [{"id", "why"}], "add": [tasks]}' };
+  const byId = new Map(facts.tasks.map((task) => [task.id, task]));
+  const named = new Map<string, "keep" | "redo" | "drop">();
+  const name = (id: JsonValue | undefined, as: "keep" | "redo" | "drop"): string | undefined => {
+    if (typeof id !== "string" || !byId.has(id)) return `"${String(id)}" is no task of this goal`;
+    const before = named.get(id);
+    if (before !== undefined) return `The change names "${byId.get(id)?.title}" twice (${before} and ${as}): each task is named once`;
+    named.set(id, as);
+    return undefined;
+  };
+  for (const id of kept as readonly JsonValue[]) { const problem = name(id, "keep"); if (problem) return { problem }; }
+  const redo = new Map<string, Redone>();
+  for (const entry of redone) {
+    const problem = name(entry["id"], "redo");
+    if (problem) return { problem };
+    const id = entry["id"] as string;
+    const { why, goal, agent } = entry;
+    const task = byId.get(id) as ReplanTask;
+    if (typeof why !== "string" || why.trim() === "") return { problem: `"${task.title}" is done again for no reason: say why` };
+    if (agent !== undefined && agent !== null) {
+      if (facts.play) return { problem: `"${task.title}" is a step of a Play: its agent stays` };
+      if (typeof agent !== "string" || !facts.agents.has(agent)) return { problem: `"${task.title}" goes to "${String(agent)}", which is no agent of this workspace` };
+      const { lacking, owners } = fitting(facts.agents, agent, task.needs ?? []);
+      if (lacking.length > 0) return { problem: `"${task.title}" cannot go to ${agent}: it lacks ${lacking.join(", ")}, which the task needs: ${owners}` };
+    }
+    redo.set(id, { id, why: why.trim().slice(0, 2000), ...(typeof goal === "string" && goal.trim() !== "" ? { goal } : {}), ...(typeof agent === "string" ? { agent } : {}) });
   }
-  return { summary: typeof value["summary"] === "string" ? value["summary"] : "", tasks, moved, ...(outcome ? { outcome } : {}) };
+  const drop = new Map<string, { id: string; why: string }>();
+  for (const entry of dropped) {
+    const problem = name(entry["id"], "drop");
+    if (problem) return { problem };
+    const why = typeof entry["why"] === "string" ? entry["why"].trim().slice(0, 2000) : "";
+    drop.set(entry["id"] as string, { id: entry["id"] as string, why });
+  }
+  if (facts.play && (added as unknown[]).length > 0) return { problem: "A Play's goal keeps its steps: add no task" };
+  const read = readTasks(added as readonly JsonValue[], facts.agents, facts.tools, new Set(facts.tasks.flatMap((task) => [task.id, task.title])));
+  if ("problem" in read) return read;
+
+  const under = (id: string): ReplanTask[] => facts.tasks.filter((task) => task.parent === id);
+  // What is under a dropped task goes with it.
+  for (const entry of [...drop.values()]) {
+    const walk = (parent: string): string | undefined => {
+      for (const child of under(parent)) {
+        const as = named.get(child.id);
+        if (as === "keep" || as === "redo") return `The change drops "${byId.get(entry.id)?.title}" but ${as === "keep" ? "keeps" : "does again"} "${child.title}", which is under it`;
+        if (!drop.has(child.id)) drop.set(child.id, { id: child.id, why: entry.why });
+        const problem = walk(child.id);
+        if (problem) return problem;
+      }
+      return undefined;
+    };
+    const problem = walk(entry.id);
+    if (problem) return { problem };
+  }
+  /** The tasks whose work is no longer theirs to build on, still to be followed. */
+  const changed: string[] = [...redo.keys(), ...drop.keys()].filter((id) => byId.get(id)?.started);
+  const again = (task: ReplanTask, entry: Redone): void => {
+    if (named.get(task.id) === "keep" || drop.has(task.id) || redo.has(task.id)) return;
+    redo.set(task.id, entry);
+    changed.push(task.id);
+  };
+  const followed = new Set<string>();
+  // A group named to be done again does again what is under it.
+  const groups = [...redo.values()].filter((entry) => byId.get(entry.id)?.group && under(entry.id).length > 0);
+  for (const entry of groups) {
+    redo.delete(entry.id);
+    for (const child of under(entry.id)) again(child, { id: child.id, why: entry.why, because: entry.id });
+  }
+  for (let at = 0; at < changed.length; at += 1) {
+    const id = changed[at] as string;
+    // What builds on this task, or on a group it is part of.
+    for (let from: string | null = id; from !== null; from = byId.get(from)?.parent ?? null) {
+      if (followed.has(from)) continue;
+      followed.add(from);
+      for (const task of facts.tasks) {
+        if (!task.after.includes(from) || !task.started) continue;
+        if (task.group && under(task.id).length > 0) for (const child of under(task.id)) { if (child.started) again(child, { id: child.id, why: "", because: id }); }
+        else again(task, { id: task.id, why: "", because: id });
+      }
+    }
+  }
+  const keep = facts.tasks.filter((task) => !redo.has(task.id) && !drop.has(task.id) && !(task.group && under(task.id).length > 0)).map((task) => task.id);
+  return { summary: typeof value["summary"] === "string" ? value["summary"] : "", keep, redo: [...redo.values()], drop: [...drop.values()], add: read.tasks, moved: read.moved };
 }
 
 // --- a task with sub-tasks ---

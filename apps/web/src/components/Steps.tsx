@@ -15,6 +15,7 @@ import { TaskDecision } from "./Decision";
 import { Evidence } from "./Evidence";
 import { LimitNotice, QueuedNotice } from "./Limits";
 import { GoalText } from "./GoalText";
+import { HandOverButton } from "./HandOver";
 import { ProgressNote } from "./Progress";
 import { ProofCard } from "./Proof";
 import { CheckList, hasResult, PullList, ResultText, resultTitle, RunsTable, Superseded } from "./Records";
@@ -57,6 +58,7 @@ function StepRecord(props: { task: Task; onSelect: (id: string) => void }): JSX.
         <Show when={place.can("member")}>
           <span class="ms-auto flex flex-wrap items-center gap-2">
             <Show when={retriable()}><Button variant="outline" size="md" iconLeft="lucide-rotate-cw" loading={retry.busy()} disabled={offline()} onClick={() => void retry.run()}>{t("task.retry")}</Button></Show>
+            <HandOverButton task={task()} />
             <Show when={!hasEnded(task())}><ConfirmButton label={t("task.stop")} confirm={t("task.stop.confirm")} busy={stop.busy()} onConfirm={() => void stop.run()} icon="lucide-square" /></Show>
           </span>
         </Show>

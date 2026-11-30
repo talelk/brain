@@ -21,6 +21,7 @@ function line(goal: OverviewGoal, needs: readonly OverviewNeed[]): string {
     // Brain's own words about a checkpoint are said in the page's language, once; an agent's question stays as asked.
     if (need.kind === "checkpoint") return t(`need.checkpoint.${need.reason}.short`);
     // Where the card's button already names the decision, the line says what taking it means.
+    if (doing.mine && need.kind === "confirm-plan" && need.replan) return t("inbox.line.replan");
     if (doing.mine && (need.kind === "confirm-plan" || need.kind === "check" || need.kind === "sign-off" || need.kind === "failed-subtask")) return t(`inbox.line.${need.kind}`);
     if (doing.mine && need.kind === "judge") return tn("inbox.candidates", need.attemptIds.length);
     const asked = need.kind === "answer" ? need.question : need.kind === "approval" ? needs.find((one) => one.id === doing.taskId)?.approval?.tool : need.kind === "reconcile" ? need.tool : undefined;

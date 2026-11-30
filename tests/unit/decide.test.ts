@@ -1,8 +1,8 @@
 import { expectHolds, MAX_ATTEMPTS, MAX_SLICES, parseExpect, type TaskNeed } from "@brain/contracts";
 import { describe, expect, it } from "vitest";
 import {
-  afterCheck, afterPersonCheck, afterWork, repeats, fillInput, judgeGoal, passes, readRows, unchanged, verificationFindings, backoffMs, checkerOf, doers, forEachItems, groupOutcome, promote, readJudgement, readPlan, readVerdict, blockedReason, claimedFiles, missingMemory, unkeptClaim, renderGoal, resultObject, recoveryOf, whenHolds,
-  type Scope, type StepSettings, type WorkFacts,
+  afterCheck, afterPersonCheck, afterWork, repeats, fillInput, judgeGoal, passes, readRows, unchanged, verificationFindings, backoffMs, checkerOf, doers, forEachItems, groupOutcome, promote, readJudgement, readPlan, readReplan, readVerdict, blockedReason, claimedFiles, missingMemory, unkeptClaim, renderGoal, resultObject, recoveryOf, whenHolds,
+  type ReplanTask, type Scope, type StepSettings, type WorkFacts,
 } from "../../apps/governor/src/tasks/decide";
 
 const step: StepSettings = { agent: "writer", reviewBy: null, maxRounds: 2, targetScore: null, approve: false, candidates: null, judge: null };
@@ -307,5 +307,52 @@ describe("what Brain verifies by running", () => {
     expect(expectHolds("result.ok == true", { ok: "true" })).toBe(false);
     expect(expectHolds('result == "up"', "up")).toBe(true);
     expect(parseExpect("ok == true")).toBeUndefined();
+  });
+});
+
+describe("a change of a plan", () => {
+  const task = (id: string, after: string[] = [], more: Partial<ReplanTask> = {}): ReplanTask => ({ id, title: `Task ${id}`, parent: null, group: false, started: true, after, ...more });
+  // a -> b -> c; d stands alone; g groups g1 and g2 and waits for a; e waits for g and has not started.
+  const tasks = [task("a"), task("b", ["a"]), task("c", ["b"]), task("d"), task("g", ["a"], { group: true }), task("g1", [], { parent: "g" }), task("g2", [], { parent: "g" }), task("e", ["g"], { started: false })];
+  const agents = new Map([["dev", { tools: ["deploy.restart"], writes: true }], ["reader", { tools: [], writes: false }]]);
+  const facts = { tasks, play: false, agents, tools: ["deploy.restart"] };
+  const read = (answer: object, more: Partial<typeof facts> = {}) => readReplan(JSON.stringify(answer), null, { ...facts, ...more });
+  const redone = (answer: object): string[] => { const found = read(answer); return "problem" in found ? [found.problem] : found.redo.map((entry) => `${entry.id}${entry.because ? `<${entry.because}` : ""}`).sort(); };
+
+  it("does again every started task that builds on one done again or dropped, groups included, unless it is kept by name", () => {
+    expect(redone({ redo: [{ id: "a", why: "wrong" }] })).toEqual(["a", "b<a", "c<b", "g1<a", "g2<a"]);
+    // Kept by name, a task stands, and so does what builds only on it.
+    expect(redone({ redo: [{ id: "a", why: "wrong" }], keep: ["b", "g1"] })).toEqual(["a", "g2<a"]);
+    expect(redone({ drop: [{ id: "b", why: "no" }] })).toEqual(["c<b"]);
+    // A task of a group changes what the group came to; what builds on the group and has not started is left as it is.
+    expect(redone({ redo: [{ id: "g1", why: "again" }] })).toEqual(["g1"]);
+    // Naming a group does again what is under it.
+    expect(redone({ redo: [{ id: "g", why: "again" }], keep: ["g2"] })).toEqual(["g1<g"]);
+    const answer = read({ summary: "s", redo: [{ id: "d", why: "again", goal: "Look elsewhere.", agent: "reader" }] });
+    expect(answer).toMatchObject({ summary: "s", redo: [{ id: "d", goal: "Look elsewhere.", agent: "reader" }], drop: [], add: [] });
+    expect("keep" in answer && [...answer.keep].sort()).toEqual(["a", "b", "c", "e", "g1", "g2"]);
+  });
+
+  it("drops what is under a dropped task, and adds tasks that wait for tasks the goal has or earlier added ones", () => {
+    expect(read({ drop: [{ id: "g", why: "no" }] })).toMatchObject({ drop: [{ id: "g" }, { id: "g1", why: "no" }, { id: "g2", why: "no" }] });
+    expect(read({ add: [{ title: "New", goal: "x", agent: "dev", after: ["d", "Task a"] }, { title: "Next", goal: "y", agent: "reader", after: ["New"], needs: ["deploy.restart"] }] }))
+      .toMatchObject({ add: [{ title: "New", after: ["d", "Task a"] }, { title: "Next", agent: "dev" }], moved: [expect.stringContaining("goes to dev instead of reader")] });
+  });
+
+  it("is refused in words when it cannot be made", () => {
+    const refused = (answer: object, more: Partial<typeof facts> = {}): string => { const found = read(answer, more); return "problem" in found ? found.problem : "taken"; };
+    expect(refused({ redo: [{ id: "zz", why: "x" }] })).toContain("no task of this goal");
+    expect(refused({ keep: ["a"], redo: [{ id: "a", why: "x" }] })).toContain("named once");
+    expect(refused({ redo: [{ id: "a" }] })).toContain("say why");
+    expect(refused({ drop: [{ id: "g" }], keep: ["g1"] })).toContain("under it");
+    expect(refused({ redo: [{ id: "a", why: "x", agent: "nobody" }] })).toContain("no agent of this workspace");
+    expect(refused({ redo: [{ id: "a", why: "x", agent: "reader" }] }, { tasks: [task("a", [], { needs: ["files.write"] })] })).toContain("it lacks files.write");
+    expect(refused({ add: [{ title: "Task a", goal: "x", agent: "dev", after: [] }] })).toContain("repeats the title");
+    expect(refused({ add: [{ title: "New", goal: "x", agent: "dev", after: ["nothing"] }] })).toContain("is not an earlier task");
+    expect(refused({ add: [{ title: "New", goal: "x", agent: "dev" }] }, { play: true })).toContain("add no task");
+    expect(refused({ redo: [{ id: "a", why: "x", agent: "dev" }] }, { play: true })).toContain("its agent stays");
+    expect(refused({ keep: "a" })).toContain("The change is not");
+    // A Play's goal may still rewrite words, do again and drop.
+    expect(refused({ redo: [{ id: "a", why: "x", goal: "Other." }], drop: [{ id: "d" }] }, { play: true })).toBe("taken");
   });
 });

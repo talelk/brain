@@ -190,7 +190,7 @@ export type TaskState = (typeof TASK_STATES)[number];
 export type ChainLink = TaskState | "verified";
 /** Why a task needs a person, and what answers it. */
 export type TaskNeed =
-  | { readonly kind: "confirm-plan" }
+  | { readonly kind: "confirm-plan"; readonly replan?: Replan }
   | { readonly kind: "approval"; readonly approvalId: string }
   | { readonly kind: "answer"; readonly question: string }
   | { readonly kind: "check"; readonly findings: string; /** The reviewer asked for the same thing as the round before, so no further round was started. */ readonly repeated?: boolean;
@@ -272,6 +272,8 @@ export interface Attempt {
   readonly yield: YieldReason | null;
   /** While it runs: the last few things it did, oldest first (at most five). */
   readonly doing?: readonly QueueAction[];
+  /** A plan attempt that changes the goal's plan. */
+  readonly replan?: true;
   /** While it is queued for a wait for something outside Brain that has not ended: what it waits for. */
   readonly wait?: Extract<Wait, { kind: "external" }>;
 }
@@ -345,7 +347,7 @@ export interface ToolCall {
 }
 /** How an unknown call was settled: by making it again (`repeat`), by the tool's `check`, by looking at the other side (`brain`) or by a person. */
 export interface Reconciled { readonly happened: boolean; readonly by: "repeat" | "check" | "brain" | "person"; readonly name?: string; readonly findings?: string; readonly at: number }
-export interface Note { readonly id: number; readonly taskId: string; readonly author: string; readonly text: string; readonly at: number; /** A person said it to the goal: every later run reads it as a direction. */ readonly direction?: true }
+export interface Note { readonly id: number; readonly taskId: string; readonly author: string; readonly text: string; readonly at: number; /** A person said it to the goal: every later run reads it as a direction. */ readonly direction?: true; /** A direction a person set aside with the change it asked for: no run reads it. */ readonly discarded?: true }
 export interface ArtifactLink { readonly digest: Digest; readonly name: string; readonly kind: string; readonly mediaType: string; readonly bytes: number; readonly attemptId: string | null }
 export interface PullRequest { readonly taskId: string; readonly project: string; readonly branch: string; readonly url: string; readonly number: number; readonly state: string; readonly at: number }
 /**
@@ -386,12 +388,50 @@ export interface Task extends TaskSummary {
   readonly progress: GoalProgress | null;
   /** For a goal that ended: its proof of work, as long as it is kept, and until when. Null for a sub-task and for a goal that has not ended. */
   readonly proof: TaskProof | null;
+  /** For a goal, in the full view: its whole state as one text that another agent, or another goal, can go on from (docs/model.md, "Handing work to another agent"). */
+  readonly handoff: string | null;
+  /** For a task that may be handed to another agent: the other agents of its snapshot, each with what it lacks of what the task needs. */
+  readonly handover: { readonly agents: ReadonlyArray<{ readonly name: string; readonly lacks: readonly string[] }> } | null;
   /** For a failed task: the heal task that looks into it, once there is one. */
   readonly heal: { readonly taskId: string; readonly state: TaskState } | null;
   readonly version: number;
 }
 /** What the planner said it understood and will do (`summary`), and the agents it was given other than it asked for. */
 export interface TaskPlan { readonly summary: string; readonly moved: readonly string[] }
+/** A task of a goal in a proposed change of its plan. */
+export interface ReplanStep {
+  readonly id: string; readonly title: string; readonly stepId: string | null; readonly agent: string | null; readonly started: boolean;
+  /** Why it is done again or dropped. */
+  readonly why?: string;
+  /** Its new words, when the change rewrites them. */
+  readonly goal?: string;
+  /** The agent it goes to, when the change gives it to another. */
+  readonly to?: string;
+  /** Done again because it builds on this task, which the change does again or drops. */
+  readonly because?: string;
+  /** What it already did that changes something outside its sandbox: nothing undoes it. */
+  readonly effects: readonly string[];
+}
+/**
+ * A change of a goal's plan after a direction, or when the goal stopped finding anything new (docs/model.md, "Steering a goal"): what is
+ * kept, done again, dropped and added. For a goal that is one agent's work with a direction a person must allow, all four are empty.
+ */
+export interface Replan {
+  readonly reason: "direction" | "stalled";
+  /** What the planner says the change comes to; empty when no planner was asked. */
+  readonly summary: string;
+  /** The notes of the directions it answers: kept from the work until confirmed when an API token gave one, set aside when discarded. */
+  readonly directions: readonly number[];
+  readonly byToken?: true;
+  /** The goal's first plan was not confirmed yet: confirming this confirms the goal. */
+  readonly initial?: true;
+  readonly keep: readonly ReplanStep[];
+  readonly redo: readonly ReplanStep[];
+  readonly drop: readonly ReplanStep[];
+  readonly add: ReadonlyArray<{ readonly title: string; readonly goal: string; readonly agent: string; readonly after: readonly string[] }>;
+  /** Agents the change names that were replaced by one that can do the task. */
+  readonly moved: readonly string[];
+}
 /**
  * One limit of a goal: its `value` (the file's and what was added to it) and what its tasks have `used`, heals included. Dollars, tokens or
  * milliseconds.
@@ -445,6 +485,8 @@ export type Wait =
    * It waits for something outside Brain (`task.wait`), with no runner in use: `why` is the agent's words, `until` when it is woken at the
    * latest, `name` the check's tool or the event, and `next` when its check runs next.
    */
+  /** Its goal's plan is being changed: nothing new of the goal starts until the change is made or set aside. */
+  | { readonly kind: "replan" }
   | { readonly kind: "external"; readonly on: WaitOn; readonly why: string; readonly until: number; readonly name?: string; readonly next?: number };
 /** One task waiting to start. `rank` is its place in dispatch order (from 1); null for one that waits for another task or is held. */
 export interface QueueItem {
@@ -863,8 +905,8 @@ export const commands = table({
   "token.revoke": ["admin", z.strictObject({ ...inWorkspace, tokenId: id })],
   /** A goal, or a Play with its inputs. */
   "task.create": ["member", z.strictObject({ ...inWorkspace, goal: text.optional(), title: z.string().trim().min(1).max(200).optional(), play: name("a Play name").optional(), inputs: z.record(z.string(), z.json()).default({}), outcome: OutcomeInput.optional() }).refine((input) => input.goal !== undefined || input.play !== undefined, "give a goal or a Play")],
-  /** Accepts the plan proposed for a root task. */
-  "task.confirm": ["member", z.strictObject({ ...inWorkspace, taskId: id })],
+  /** Accepts the plan proposed for a root task, or the change of it; `discard` sets a proposed change aside and keeps the plan as it was. */
+  "task.confirm": ["member", z.strictObject({ ...inWorkspace, taskId: id, discard: z.literal(true).optional() })],
   /** Changes, adds or removes sub-tasks that have not started. The whole list is one edit: it is checked as it ends up, whatever the order of its changes. */
   "task.edit": ["member", z.strictObject({ ...inWorkspace, taskId: id, changes: z.array(z.discriminatedUnion("op", [
     z.strictObject({ op: z.literal("add"), ...subtask }),

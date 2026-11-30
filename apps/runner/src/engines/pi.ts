@@ -95,7 +95,10 @@ function answerOpenCalls(session: PiSessionFile, calls: readonly ResumeCall[]): 
 
 export class PiEngine implements EngineAdapter {
   readonly id = "pi";
-  readonly capabilities = { nativeResume: true, yields: true };
+  readonly capabilities = { nativeResume: true, yields: true, steers: true };
+  /** Words given while the session runs that it has not taken yet, by their text, and the ones that wait for it to open. */
+  private readonly steered = new Map<string, number>();
+  private listening = false;
   /** Asked to end before the model is next called, and whether it did. */
   private yielding = false;
   private yielded = false;
@@ -229,6 +232,7 @@ export class PiEngine implements EngineAdapter {
     const native = event.toolName !== undefined && PI_NATIVE[spec.native].includes(event.toolName);
     if (event.type === "tool_execution_start" && native) this.push({ kind: "native.call", callId: event.toolCallId ?? "", name: event.toolName!, input: (event.args ?? {}) as JsonValue });
     if (event.type === "tool_execution_end" && native) this.push({ kind: "native.result", callId: event.toolCallId ?? "", ok: event.isError !== true, output: boundedToolText(resultText(event.result)) });
+    if (event.type === "message_end" && event.message?.role === "user") this.took(event.message.content);
     if (event.type !== "message_end" || event.message?.role !== "assistant") return;
     if (this.yielded) { this.unasked += 1; return; }
     const message = event.message;
@@ -241,6 +245,15 @@ export class PiEngine implements EngineAdapter {
     if (text) this.push({ kind: "text", channel: narration ? "diagnostic" : "assistant", text });
     // A reasoning model can spend its whole output allowance thinking and never write the answer; say so instead of "no output".
     if (message.stopReason === "length" && !this.output.trim()) this.failure = { reason: "error", detail: "the model used its whole output limit before writing an answer" };
+  }
+
+  /** A user message the session now holds: when it is words given while it ran, they were taken. */
+  private took(content: Array<{ type: string; text?: string }> | undefined): void {
+    const text = (content ?? []).filter((part) => part.type === "text").map((part) => part.text ?? "").join("");
+    const id = this.steered.get(text);
+    if (id === undefined) return;
+    this.steered.delete(text);
+    this.push({ kind: "heard", id });
   }
 
   /**
@@ -331,6 +344,9 @@ export class PiEngine implements EngineAdapter {
       // What a reopened conversation holds already is no turn of this run: the first look at the limits counts on from it.
       this.tokensAtLastCheck = this.usage().total;
       if (this.reopened && spec.resume!.compact) await this.compactOrStartAnew(spec);
+      // Words given while the session was opening are queued before the model is first asked.
+      this.listening = true;
+      for (const text of this.steered.keys()) await this.session!.steer(text);
       // The instructions are the session's system prompt already; sending them again as the first message would send them every turn.
       await this.session!.prompt(this.reopened ? spec.resume!.note : spec.task);
       // What was used is reported whether or not the attempt succeeded: a stopped attempt spent its tokens too.
@@ -360,6 +376,8 @@ export class PiEngine implements EngineAdapter {
     this.yielding = false;
     this.yielded = false;
     this.unasked = 0;
+    this.steered.clear();
+    this.listening = false;
     this.base = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, microUsd: 0, turns: 0, total: 0 };
     this.stream = new EngineEventStream();
     signal.addEventListener("abort", () => { void this.cancel(); }, { once: true });
@@ -369,6 +387,12 @@ export class PiEngine implements EngineAdapter {
   events(signal: AbortSignal): AsyncIterable<EngineEvent> { return this.stream.read(signal); }
 
   async yield(): Promise<void> { this.yielding = true; }
+
+  async steer(id: number, text: string): Promise<void> {
+    this.steered.set(text, id);
+    // One that is not open yet is given them when it is.
+    if (this.listening) await this.session?.steer(text);
+  }
 
   async toolResult(callId: string, text: string): Promise<void> {
     if (!this.requests) throw new Error("no Pi session is running");

@@ -150,6 +150,7 @@ export class SandboxedEngine implements EngineAdapter {
 
   async toolResult(callId: string, text: string): Promise<void> { await this.call({ op: "toolResult", callId, text }); }
   async yield(): Promise<void> { if (this.channel && !this.lost) await this.call({ op: "yield" }); }
+  async steer(id: number, text: string): Promise<void> { if (this.channel && !this.lost) await this.call({ op: "steer", direction: id, text }); }
   async cancel(): Promise<void> { if (this.channel && !this.lost) await this.call({ op: "cancel" }); }
   async dispose(): Promise<void> { if (this.channel && !this.lost) await this.call({ op: "dispose" }); }
 

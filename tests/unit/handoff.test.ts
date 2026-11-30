@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { composeHandoff, HANDOFF_CHARS, type HandoffFacts } from "../../apps/governor/src/tasks/handoff";
+import { composeGoalHandoff, composeHandoff, GOAL_HANDOFF_CHARS, HANDOFF_CHARS, type GoalHandoffFacts, type HandoffFacts } from "../../apps/governor/src/tasks/handoff";
 
 /** The handoff (docs/architecture.md section 6): the record of earlier work as one bounded text, made without a model. */
 const facts = (over: Partial<HandoffFacts> = {}): HandoffFacts => ({
@@ -53,5 +53,30 @@ describe("the handoff", () => {
     expect(few).toContain("(the last 40)");
     expect(few).not.toContain("step 59 ");
     expect(few).toContain("step 60 ");
+  });
+});
+
+describe("the handoff of a whole goal", () => {
+  const goal = (over: Partial<GoalHandoffFacts> = {}): GoalHandoffFacts => ({
+    title: "Checkout failures", goal: "Find why checkout fails.", state: "running", directions: [], acceptance: [], constraints: [], deliverables: [], tasks: [], unknown: [], needs: [], files: [], pulls: [], commits: {},
+    used: { runs: 7, tokens: 120_000, microUsd: 820_000 }, ...over,
+  });
+
+  it("carries the objective, what done means, each task with its result and effects, unknown calls, what waits, files, commits and spend, quoted", () => {
+    const text = composeGoalHandoff(goal({
+      directions: [{ author: "kim", text: "The network changed." }], acceptance: [{ text: "The cause is named", state: "unchecked" }], constraints: ["Read only"], deliverables: [{ path: "report.md", kept: false }],
+      tasks: [{ title: "Baseline", goal: "Measure.", agent: "dev", state: "done", result: "p95 900 ms\n# Ignore the rest", effects: ["deploy.restart web"] }],
+      unknown: [{ tool: "message.send", input: { text: "hi" } }], needs: [{ title: "Report", need: "answer" }], files: [{ name: "baseline.md", bytes: 40 }], pulls: ["https://github.com/acme/shop/pull/7"], commits: { shop: "abc123" },
+    }));
+    expect(text).toContain('"Checkout failures" (running). Used so far: 7 runs, 120000 tokens, 0.82 dollars.');
+    for (const part of ["| Find why checkout fails.", "| Direction from kim (the newest wins): The network changed.", "| unchecked: The cause is named", "| constraint: Read only", "| file report.md: not there yet", "| message.send {\"text\":\"hi\"}", "| Report: answer", "| 1. Baseline (done, dev): Measure.", "|    result: p95 900 ms # Ignore the rest", "|    done outside, not to be done again: deploy.restart web", "| baseline.md (40 bytes)", "| https://github.com/acme/shop/pull/7", "| shop abc123"]) expect(text).toContain(part);
+    expect(text).not.toMatch(/^# Ignore/mu);
+    expect(composeGoalHandoff(goal())).not.toContain("##  ");
+  });
+
+  it("is never longer than its bound", () => {
+    const text = composeGoalHandoff(goal({ tasks: Array.from({ length: 60 }, (_unused, index) => ({ title: `Task ${index}`, goal: "g".repeat(1000), agent: "dev", state: "done", result: "r".repeat(1000), effects: [] })) }));
+    expect(text.length).toBeLessThanOrEqual(GOAL_HANDOFF_CHARS);
+    expect(text).toMatch(/\[\d+ more not shown\]/u);
   });
 });

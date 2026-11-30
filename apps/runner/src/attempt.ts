@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { CRITERION_STATUSES, isAttemptId, MAX_CRITERIA, resultDigest, signReceipt, routeOf, speaks } from "@brain/contracts";
-import type { AttemptEventBody, AttemptFailure, BlobRef, CompleteRequest, JobOffer, JsonValue, ModelRoute, Yield } from "@brain/contracts";
+import type { AttemptEventBody, AttemptFailure, BlobRef, CompleteRequest, JobOffer, JsonValue, LeaseResponse, ModelRoute, Yield } from "@brain/contracts";
 import type { RunnerConfig } from "./config";
 import { isJsonObject } from "./engines/json-reply";
 import type { EngineAdapter, EngineResume, EngineSessionSpec } from "./engines/port";
@@ -10,9 +10,10 @@ import { SANDBOX_PATHS, SandboxedEngine } from "./engines/sandboxed";
 import { capabilitiesOf, createEngine, type EngineHosting, engineHosting, nativeToolsAllowed } from "./engines/select";
 import { boundedToolText, toolNameNote } from "./engines/tool-calls";
 import { Yields } from "./engines/yields";
+import { Steering } from "./engines/steering";
 import { type GovernorClient, isLeaseLost, isStorageFull } from "./governor-client";
 import { EventSpool } from "./spool";
-import { asksOutcome, CHECK_SHAPE, composeTask, GOAL_CHECK_SHAPE, JUDGE_SHAPE, PLAN_OUTCOME_SHAPE, PLAN_SHAPE, type Restored, resumeNote, type ReviewPatch, modelCommands } from "./task-text";
+import { asksOutcome, CHECK_SHAPE, composeTask, GOAL_CHECK_SHAPE, JUDGE_SHAPE, PLAN_OUTCOME_SHAPE, PLAN_SHAPE, REPLAN_SHAPE, type Restored, resumeNote, type ReviewPatch, modelCommands } from "./task-text";
 import { runDirectlyForTests, runVerification, SETUP_TIMEOUT_MS } from "./verify";
 import { restoreOutputs, restoreSession, SavePoints } from "./savepoint";
 import { ToolCalls } from "./tools/calls";
@@ -69,6 +70,10 @@ function criteriaProblems(value: { readonly [key: string]: JsonValue }, asked: r
 
 /** The final answers that must be JSON, by kind (packs/README.md, "Final-answer formats"). */
 function answerFormat(offer: JobOffer): AnswerFormat | undefined {
+  if (offer.kind === "plan" && offer.context.replan) return { shape: REPLAN_SHAPE, problems: (value) => (!isJsonObject(value) ? ["the answer is not an object"] : [
+    ...(typeof value["summary"] === "string" ? [] : ['"summary" must be a string']),
+    ...["keep", "redo", "drop", "add"].filter((key) => value[key] !== undefined && !Array.isArray(value[key])).map((key) => `"${key}" must be a list`),
+  ]) };
   if (offer.kind === "plan") return { shape: asksOutcome(offer) ? PLAN_OUTCOME_SHAPE : PLAN_SHAPE, problems: (value) => {
     if (!isJsonObject(value)) return ["the answer is not an object"];
     const problems: string[] = [];
@@ -129,15 +134,23 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
   const picked = offer.kind === "act" || offer.verify ? undefined : pickEngine(offer, cfg.engines, context.sandboxAvailable, cfg.fixtureFor);
   const engineName = picked?.id ?? "none";
   const stop = (cause: AbortCause): void => { if (!abort.signal.aborted) abort.abort(cause); };
-  /** A person's steering asks the work to end where it stands: at its next turn boundary, or at once in an engine that has none. */
-  const steered = (reason: "steer" | "pause" | undefined): void => {
-    if (!reason || offer.kind !== "work") return;
-    if (picked && !capabilitiesOf(picked.standsFor ?? picked.id).yields) yields.force(reason); else yields.ask(reason);
+  const steering = new Steering();
+  /**
+   * What a renewal asks of the work: to end where it stands, at its next turn boundary or at once in an engine that has none, or to hear the
+   * directions given since it was offered, which an engine that cannot take words while it runs does by ending and going on with them.
+   */
+  const steered = (asked: Pick<LeaseResponse, "yield" | "steer">): void => {
+    if (offer.kind !== "work") return;
+    const can = picked ? capabilitiesOf(picked.standsFor ?? picked.id) : undefined;
+    const reason = asked.yield ?? (asked.steer && !can?.steers ? "steer" as const : undefined);
+    if (asked.steer && !reason) return steering.give(asked.steer);
+    if (!reason) return;
+    if (can && !can.yields) yields.force(reason); else yields.ask(reason);
   };
 
   const lease = await client.ack(attemptId, { fence, engine: engineName });
   if (lease.stop) stop("stopped");
-  steered(lease.yield);
+  steered(lease);
   let deadline = performance.now() + (lease.leaseExpiresAt - Date.now()) - LEASE_MARGIN_MS;
   // An attempt offered again numbers its events on from the last one the Governor holds, so none of this run is taken for one of the old.
   const spool = new EventSpool((events) => client.events(attemptId, { fence, events }).catch((error: unknown) => { if (isLeaseLost(error)) { spool.discard(); stop("lease"); } throw error; }), lease.lastSeq);
@@ -148,7 +161,7 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
     void client.renew(attemptId, { fence }).then((renewed) => {
       deadline = performance.now() + (renewed.leaseExpiresAt - Date.now()) - LEASE_MARGIN_MS;
       if (renewed.stop) stop("stopped");
-      steered(renewed.yield);
+      steered(renewed);
     }, (error: unknown) => { if (isLeaseLost(error)) { spool.discard(); stop("lease"); } });
   }, cfg.renewEveryMs ?? RENEW_MS);
   // The lease is the attempt's right to run: when no renewal got through before it ends, the attempt stops instead of running on unowned.
@@ -321,7 +334,7 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
       const changed = async (): Promise<boolean> => (await save?.fingerprint()) !== found;
       session = await runEngine({
         engine, spec, emit: counted, signal: abort.signal, executeTool: (tool, input, signal, engineCallId) => tools.call(tool, input, signal, engineCallId),
-        yields, seal: async () => { await save?.seal(); }, unfinished: () => tools.waitingForPerson || tools.subtasks || tools.parked !== undefined,
+        yields, steering, seal: async () => { await save?.seal(); }, unfinished: () => tools.waitingForPerson || tools.subtasks || tools.parked !== undefined,
         ...(save ? { slice: { progressed: async () => succeeded > 0 || await changed() } } : {}),
         onSession: (file, compacted) => save?.session(file, compacted), onTurn: (used) => save?.turn(used),
         // A reopened session was told what the attempt had used; a new session of the same attempt is told it here, so that its total stands.
@@ -384,7 +397,7 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
     const receipt = { attemptId, fence, snapshotDigest: offer.snapshotDigest, resultDigest: resultDigest(result, output ?? null) };
     await client.complete(attemptId, {
       fence, outcome: ended.outcome, result, usage, engine: engineName, ...(ended.yield ? { yield: ended.yield } : {}), baseCommits: copy?.baseCommits ?? {}, stateCommits: ended.stateCommits ?? {},
-      ...(offer.kind === "work" && copy ? { changed: copy.touched() } : {}),
+      ...(offer.kind === "work" && copy ? { changed: copy.touched() } : {}), ...(steering.heard === undefined ? {} : { heard: steering.heard }),
       ...(output !== undefined ? { output } : {}), ...(ended.failure ? { failure: ended.failure } : {}), ...(ended.workingCopy ? { workingCopy: ended.workingCopy } : {}),
       receipt: { receipt, signature: signReceipt(receipt, context.privateKeyPem) },
     }).catch((error: unknown) => { if (!isLeaseLost(error)) throw error; });

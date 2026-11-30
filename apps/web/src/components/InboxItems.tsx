@@ -41,6 +41,7 @@ export function ItemSummary(props: { item: InboxItem }): JSX.Element {
       <Match when={need()?.kind === "reconcile" && (need() as Extract<TaskNeed, { kind: "reconcile" }>)}>{(asked) => <span class={line} dir="ltr"><code class="t-code">{asked().tool}</code></span>}</Match>
       <Match when={need()?.kind === "checkpoint" && (need() as Extract<TaskNeed, { kind: "checkpoint" }>)}>{(point) => <span class={line}>{t(`need.checkpoint.${point().reason}.short`)}</span>}</Match>
       <Match when={need()?.kind === "judge" && (need() as Extract<TaskNeed, { kind: "judge" }>)}>{(asked) => <span class={line}>{tn("inbox.candidates", asked().attemptIds.length)}</span>}</Match>
+      <Match when={need()?.kind === "confirm-plan" && (need() as Extract<TaskNeed, { kind: "confirm-plan" }>).replan}>{(replan) => <span class={line} dir="auto">{replan().summary || t("inbox.line.replan")}</span>}</Match>
       <Match when={need()}>{(asked) => <Show when={asked().kind !== "approval"}><span class={line}>{t(`inbox.line.${asked().kind as "confirm-plan" | "check" | "sign-off" | "failed-subtask"}`)}</span></Show>}</Match>
     </Switch>
   );

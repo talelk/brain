@@ -69,7 +69,7 @@ export function Timeline(props: { record: Task; selected: string; onSelect: (id:
     change(pan(drag.from, whole(), by));
   };
 
-  const kindOf = (bar: TimelineBar): string => t(`attempt.kind.${bar.verify ? "verify" : bar.kind}`);
+  const kindOf = (bar: TimelineBar): string => t(`attempt.kind.${bar.verify ? "verify" : bar.replan ? "replan" : bar.kind}`);
   const stateOf = (bar: TimelineBar): string => (bar.yield ? t(`yield.${bar.yield}`) : t(`attempt.state.${bar.state}`));
   const describe = (bar: TimelineBar): string => {
     const waited = bar.start - bar.queuedAt;

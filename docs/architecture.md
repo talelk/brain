@@ -425,12 +425,42 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   writes a note with no attempt under the person's or token's name and the audit event `task.instructed`; it never writes
   `task.steered`, whose latest row orders Run next. A note with no attempt and not Brain's own is a direction (the changed
   goal of a checkpoint included): offers carry them apart (`context.directions`), `task.get` marks them, and the task text
-  and a reopened session's note give them under "Directions from people (newest wins)", above the shared notes.
-- **Asking work to yield.** A direction asks every `work` attempt offered or running in the goal, a pause those of the
-  task and under it (`payload.asked`, `steer` over `pause`; a resume takes a pause back). `ack` and `renew` answer `yield`
-  until the attempt ends; a claim clears it, since its offer already holds every direction. Attempts of other kinds are
-  never asked, so an approved call (`act`) is never ended or repeated. Work that completes `succeeded` although a
-  direction was asked of it never read it: its task is `ready` again and only the run that follows is checked.
+  and a reopened session's note give them under "Directions from people (newest wins)", above the shared notes. One set
+  aside (`task.discarded {directions}`) reaches no attempt, and one a token gave that no person has allowed (`withheld`)
+  only the planner that answers it. A goal with sub-tasks and a `planner` is replanned (below). Any other goal is told: the
+  `work` attempts under way get `payload.direct`, a goal's plan attempt that runs is stopped and queued again, and the
+  waits of a one-agent goal are woken; a token's direction to such a goal first makes it `needs_you` (`confirm-plan` with
+  an empty `replan`), and while that is open no attempt that ends moves it on (`resumeOwnWork` takes it up).
+- **Live delivery** (`engines/steering.ts`). `ack` and `renew` answer `steer: [{id, author, text}]`, the directions after
+  the offer's latest (`payload.said`), for an attempt with `payload.direct`, until it ends. The runner gives each once to
+  a session whose engine `steers` (`EngineAdapter.steer`; Pi queues it as a steering message, which a session about to end
+  takes first, and says `heard`), else it ends and goes on with them (`yield: steer`). `complete` carries `heard`; work
+  that completes `succeeded` with a direction after both `said` and `heard` is queued again and only that run checked.
+- **Asking work to yield.** A pause asks the task and under it, a replan the tasks done again and a hand-over the task
+  (`payload.asked`: `pause`, `redo` answered as `steer`, `handoff`; the last two stand over a pause); a resume takes a
+  pause back. A claim clears `asked` and `direct`, since its offer holds every direction. Attempts of other kinds are never
+  asked, so an approved call (`act`) is never ended or repeated.
+- **Replanning** (`tasks/replan.ts`). `openReplan` queues a `plan` attempt on the root with `payload.replan {reason:
+  direction|stalled, directions, byToken?, initial?, summary?, refusals?}`, merging an open one and stopping plan and
+  goal-check attempts. While it is open (`replanOpen`: such an attempt, or the need `confirm-plan` with `replan`),
+  `startReady` and `blockOf` (wait `replan`) hold every sub-task with no started attempt in its round, `advanceWaiting`
+  and `followSubtasks` move nothing, and work under way goes on. The offer carries `context.replan` (every task under the
+  root: id, title, goal, agent, state, clipped result, effects that succeeded or may have). `readReplan` (pure) reads
+  `{summary, keep, redo: [{id, why, goal?, agent?}], drop, add}`: unknown or twice-named ids refused, drops take what is
+  under them, a redone group its children, dependants of what is redone or dropped (and of their groups) that started
+  are redone unless kept; a Play's goal takes no `add` and no agent change; a redo's agent must meet the task's declared
+  needs. Two refusals ask again, then `noChange`. It is applied at once when `confirm_plans = "auto"` (never for
+  `byToken`) or nothing changes (never for `byToken` or `initial`), else the root is `needs_you` `confirm-plan` with the
+  `replan` proposal (kept, redone, dropped and added with `effects`). `task.confirm` applies it (`applyReplan`, which
+  reads each task again) or, with `discard`, appends `task.discarded`. Applying: a redone task ends its queued, check and
+  judge attempts, asks its running work to yield, expires its approvals, drops its question and wait, records a failed
+  check with the reason (by the confirming person or the planner), gains a round and the room for it, and is `waiting`;
+  an attempt of a round a task has left decides nothing (`attemptEnded`). A dropped task never started is deleted, else it
+  is stopped and `done` `skipped` (held by `task.dropped` until its unknown calls are settled); skipped tasks hand no
+  state commits or accepted results on. Groups over them run again; added tasks are inserted; `task.replanned` and a note
+  of Brain's say what changed and what was done outside and is not undone. A stall of a planned goal under `auto` opens a
+  `stalled` replan once between checkpoints (`mayReplanStalled`), and a change that changes nothing opens the stalled
+  checkpoint.
 - **Yields** (`afterWork`, `attemptEnded`). An attempt completes `held` with `yield {reason, changed?}` when it ends on
   purpose: `slice`, `drain`, `approval`, `question`, `subtasks`, `steer`, `pause`, `wait` or `handoff`; the reason and the replies it counted (`turns`) are kept
   on its payload. A held work attempt is followed by what holds it (a pending approval, a running `act`, a question, open
@@ -475,7 +505,7 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   before it, `counted` started again by a checkpoint's Continue and by a retry. A work attempt that leaves `new` 0 with
   `counted` at or past `stagnation_tokens` appends `task.stagnation {stalled: true, tokens, threshold}` on the goal; new
   evidence or Continue appends `stalled: false`. `startReady` reads only that event (`holdForCheckpoint`), never the
-  attempts. A replan before asking a person belongs where that branch raises the need. `task.get.progress` counts criteria,
+  attempts. A replan, where one may be made without asking (section 5, Replanning), goes before that need. `task.get.progress` counts criteria,
   the latest verification of each task, distinct digests, the latest record and the storage; `progressWords` is the
   sentence of checkpoint summaries, Teams cards and webhook `data.progress`.
 - **Proof** (`trust/proof.ts`). `setState` of a root to `done`, `failed` or `stopped` leaves `writeProof` for the end of
@@ -517,6 +547,17 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   attempt yields `subtasks` once its session is over, and the task is `waiting` until its sub-tasks are done and then goes
   on with their results. A `task.ask` question makes the task `needs_you` when the attempt ends (at once, `question`, on an
   engine that yields); the answer is in the next attempt's context and in the call's recorded output.
+- **Hand-over** (`tasks/handover.ts`). `task.edit` `change` with only `agent` on a started task (a sub-task, or the
+  one-agent goal itself; other fields refused) calls `handOver`: `fitting` refuses an agent that lacks a need
+  (declared plan needs, tools asked with an effect, `files.write` after changes or a writer's files), queued work and
+  check and judge attempts are stopped, running work is asked `handoff`, approvals, question and wait are dropped,
+  `task.handed_over {from, to}` and a note are written, and a failed or stopped task is revived. Attempts of the old
+  agent decide nothing (`handedAway`, which `workFacts`, `attemptEnded` and `continueAfter` read); `roundUse` counts
+  only the claiming agent's work. `resumeOf` drops the session of another agent and puts the goal handoff before the
+  task's when the agent changed or none of its engines is the save point's; with nothing saved the offer carries
+  `context.handoff {from, text}` until the new agent has run once. `task.get` answers `handover` (the other agents with
+  what each lacks) for a task that may be handed over, and in its full view `handoff` for a goal (`composeGoalHandoff`,
+  `GOAL_HANDOFF_CHARS` 16,000).
 - **Waits** (`tasks/wait.ts`). A `task.wait` call stores its wait as its output (`{status: "waiting", on, why, untilMs,
   check?, every?, event?}`; `readWait` is the pure reading of the input): that row is the one record of the wait, and
   `openWait` reads it along `tool_calls_task`. The runner ends the session (`yield: wait`; with `callback` once the
@@ -641,7 +682,7 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   one that `blockOf` finds over a limit of its goal, one whose spend of the day plus what the attempt would hold would pass the daily cap. A runner fits when `missing` (below, Placement) names nothing it lacks. `claim` returns a **JobOffer** whose `agent.limits` are the attempt's allowance (above, Goal limits; `activeMs` when the goal limits active time): what is left of the agent's limits for the round, never 0 for a cap that is set, and 0 for no cap. A model with no price that may answer the attempt bounds an agent's `tokens = 0` at 2,000,000. An
   offer not acknowledged in 30 s is taken back; a Governor that starts gives every offered and running attempt a fresh
   offer or lease (`renewLeases`); `ack` starts a 60 s lease that `renew` extends (`renew` answers `stop`
-  for an attempt whose task was stopped, and `yield` for one a person's direction or pause asks to end); an expired lease (or the removal of the runner) requeues the attempt, and its next
+  for an attempt whose task was stopped, `yield` for one asked to end and `steer` for one given directions, section 5); an expired lease (or the removal of the runner) requeues the attempt, and its next
   offer moves the fence. A lost runner is retried at once the first time, then after the growing waits; a save point newer
   than the one noted at the last loss starts the count of tries afresh, and the 100th loss (`MAX_SLICES`) or the 13th try
   without progress fails it. One exception (`releaseAttempt`): an `act` attempt that is `running` and whose call is not
@@ -759,7 +800,9 @@ and `blobs/:digest` (snapshot manifest and the files it names).
 - **Engine port** (`apps/runner/src/engines/port.ts`). An adapter states `capabilities.yields`: asked with `yield()`, it
   ends its session before the model is next called, with the stopped reason `yielded` (Pi aborts in
   `prepareNextTurnWithContext`, Claude once a reply's tools have answered, the fixture before its next command; one writing
-  its answer finishes). ACP agents do not. It states `capabilities.nativeResume`: it names its session
+  its answer finishes). ACP agents do not. It states `capabilities.steers`: words given with `steer(id, text)` while a
+  session runs are taken before the model is next called, and it says `heard {id}` (Pi's steering messages, which a session
+  about to end takes first; the fixture before its next command); Claude and ACP agents do not. It states `capabilities.nativeResume`: it names its session
   file (the event `session {file}`, relative to the state folder; again with `compacted` after a compaction) and reopens one
   given as `resume {sessionFile, calls, note, used?}`. Pi and the fixture can; Claude, OpenCode and Codex cannot,
   and go on from the handoff. A fixture standing in for an engine has that engine's capabilities. Pi opens the saved file
@@ -916,9 +959,9 @@ and `blobs/:digest` (snapshot manifest and the files it names).
 ```
 
 **Ending on purpose** (`engines/yields.ts`, `engines/run.ts`). An attempt is asked to end at the next turn boundary (a
-slice at 90% of its time, a drain, a person's direction or pause heard on `ack` or `renew`, every 15 s), at once (a wait
-for a person) or where it is (the drain time or the slice is over; a direction or a pause in an engine with no turn
-boundary). At
+slice at 90% of its time, a drain, a change of the plan, a pause or a hand-over heard on `ack` or `renew`, every 15 s,
+and a direction in an engine that takes no words while it runs), at once (a wait for a person or for something outside) or
+where it is (the drain time or the slice is over; any of those in an engine with no turn boundary). At
 once and where it is, the runner takes a save point first and reads the session no more (`SavePoints.seal`), so nothing the
 cancelling writes there is saved; then it ends the session. A session that ended on purpose saves its work, its diff and its
 state commits (not the files of `/out` as results, which go on with the save point) and completes `held` with the `yield`.

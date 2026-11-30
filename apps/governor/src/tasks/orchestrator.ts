@@ -20,6 +20,8 @@ import {
 import { acceptedOfGoal, deliverableRows, deliverablesOf, lastCheck, outcomeOfGoal, outcomeView } from "./outcome";
 import { verificationOf } from "./verify";
 import { checkEnded, openWait, queueWaiting } from "./wait";
+import { dropPending, finishDropped, hasSteps, replanEnded, replanHolds, replanOpen } from "./replan";
+import { directionsAfter } from "./steer";
 
 /**
  * The orchestrator (docs/architecture.md section 5): it reads the facts, asks `decide.ts` what follows, and writes that. `settle` runs
@@ -42,6 +44,8 @@ const activeAttempts = (gov: Gov, taskId: string, kind?: string): number =>
 /** A waiting task: needs a person when a sub-task of it broke, and moves on once everything it waits for is done. True when it changed. */
 function advanceWaiting(gov: Gov, task: TaskRow): boolean {
   const { db } = gov;
+  // While the plan of its goal is being changed, nothing of it moves on.
+  if (task.parent_id !== null && replanOpen(db, task.root_id)) return false;
   if (task.parent_id !== null) {
     const parent = taskOf(db, task.parent_id);
     if (TERMINAL.includes(parent.state) || needOf(parent)?.kind === "confirm-plan") return false;
@@ -91,6 +95,8 @@ function advanceWaiting(gov: Gov, task: TaskRow): boolean {
 function followSubtasks(gov: Gov, task: TaskRow): boolean {
   const need = needOf(task);
   if (task.state === "needs_you" && need?.kind !== "failed-subtask") return false;
+  // Nor is a goal judged done, or checked, while its plan is being changed.
+  if (replanOpen(gov.db, task.root_id)) return false;
   if (task.agent !== null) {
     if (task.state !== "needs_you" || gov.db.prepare(brokenChild).get(task.id)) return false;
     setState(gov, task, "waiting");
@@ -168,7 +174,7 @@ const givenBack = (reason: YieldReason | undefined): boolean => reason === "drai
 function startReady(gov: Gov, ready: readonly TaskRow[]): void {
   const latest = gov.db.prepare("SELECT * FROM attempts WHERE task_id=? AND kind='work' AND round=? AND candidate IS ? ORDER BY rowid DESC LIMIT 1");
   for (const task of ready) {
-    if (activeAttempts(gov, task.id) > 0 || holdForCheckpoint(gov, task)) continue;
+    if (activeAttempts(gov, task.id) > 0 || replanHolds(gov.db, task) || holdForCheckpoint(gov, task)) continue;
     const settings = settingsOf(task);
     // A task that waits for something outside is queued for when its wait ends, or as the check that looks for it.
     const wait = openWait(gov.db, task.id);
@@ -257,7 +263,7 @@ const needsPerson = (gov: Gov, task: TaskRow, why: TaskNeed): void => void setSt
 function workFacts(gov: Gov, task: TaskRow): { facts: WorkFacts; latest: AttemptRow[] } {
   const { db } = gov;
   const byCandidate = new Map<number, AttemptRow>();
-  for (const attempt of db.prepare("SELECT * FROM attempts WHERE task_id=? AND kind='work' AND round=? ORDER BY rowid").all(task.id, task.round) as AttemptRow[]) byCandidate.set(attempt.candidate ?? 0, attempt);
+  for (const attempt of db.prepare("SELECT * FROM attempts WHERE task_id=? AND kind='work' AND round=? ORDER BY rowid").all(task.id, task.round) as AttemptRow[]) if (!handedAway(task, attempt)) byCandidate.set(attempt.candidate ?? 0, attempt);
   const latest = [...byCandidate.values()];
   const state = (attempt: AttemptRow): WorkState => (attempt.state === "queued" || attempt.state === "offered" || attempt.state === "running" ? "active" : attempt.state);
   const question = db.prepare("SELECT json_extract(input_json, '$.question') AS question FROM tool_calls WHERE task_id=? AND tool='task.ask' AND json_extract(output_json, '$.status')='waiting' ORDER BY rowid DESC LIMIT 1").get(task.id) as { question: string } | undefined;
@@ -282,7 +288,7 @@ function passed(gov: Gov, task: TaskRow): void {
   else finish(gov, task);
 }
 
-function recordCheck(gov: Gov, task: TaskRow, check: { by: { kind: "agent" | "person"; id: string }; attemptId: string | null; pass: boolean; score: number | null; findings: string }, actor: Actor, verified?: { readonly rows: readonly VerificationRow[]; readonly attempt?: string }): number {
+export function recordCheck(gov: Gov, task: TaskRow, check: { by: { kind: "agent" | "person"; id: string }; attemptId: string | null; pass: boolean; score: number | null; findings: string }, actor: Actor, verified?: { readonly rows: readonly VerificationRow[]; readonly attempt?: string }): number {
   const checkId = Number(gov.db.prepare("INSERT INTO checks(task_id, round, by_kind, by_id, attempt_id, pass, score, findings, created_at_ms) VALUES (?,?,?,?,?,?,?,?,?)")
     .run(task.id, task.round, check.by.kind, check.by.id, check.attemptId, check.pass ? 1 : 0, check.score, check.findings, gov.clock.nowMs()).lastInsertRowid);
   // What was verified is named here and what it printed is not: that stays with the attempt that ran it.
@@ -360,6 +366,8 @@ function afterWorkEnded(gov: Gov, task: TaskRow): void {
   if (needOf(task)?.kind === "checkpoint") return;
   // Nothing of a task goes on to its check or its end while a call of it is unknown.
   if (advanceReconcile(gov, task)) return;
+  const dropped = dropPending(gov.db, task.id);
+  if (dropped !== undefined) return finishDropped(gov, task, dropped);
   const { facts, latest } = workFacts(gov, task);
   const decision = afterWork(settingsOf(task), facts);
   if (decision.next === "wait") return;
@@ -456,6 +464,7 @@ function afterJudgeEnded(gov: Gov, task: TaskRow, attempt: AttemptRow): void {
 }
 
 function afterPlanEnded(gov: Gov, task: TaskRow, attempt: AttemptRow): void {
+  if (payloadOf(attempt).replan) return replanEnded(gov, task, attempt);
   const more = payloadOf(attempt).followUp === true;
   /** A goal whose work is done never fails because no more of it could be planned: a person looks at what the check found. */
   const giveUpPlan = (why: string): void => {
@@ -531,6 +540,18 @@ function recover(gov: Gov, task: TaskRow, attempt: AttemptRow, failure: AttemptF
   return false;
 }
 
+/** Whether work ran to its end without a direction that was given while it ran: neither its offer nor its session held the latest one. */
+function unheard(gov: Gov, task: TaskRow, attempt: AttemptRow): boolean {
+  const { direct, said, heard } = payloadOf(attempt);
+  return direct === true && directionsAfter(gov.db, task.root_id, Math.max(said ?? 0, heard ?? 0)).length > 0;
+}
+
+/** Whether a direction of an API token waits for a person to allow it before one agent's work goes on. */
+const awaitsAllowing = (gov: Gov, task: TaskRow): boolean => { const need = needOf(task); return need?.kind === "confirm-plan" && need.replan !== undefined && !hasSteps(gov.db, task.id); };
+
+/** Whether work was done by an agent its task no longer belongs to: it was handed to another, and what the earlier one came to decides nothing. */
+const handedAway = (task: TaskRow, attempt: AttemptRow): boolean => attempt.kind === "work" && task.agent !== null && task.candidates_json === null && attempt.agent !== task.agent;
+
 /** Called in the transaction that gave an attempt its final state: recovers a failure, lets work that yielded go on, or moves the task on. */
 export function attemptEnded(gov: Gov, attemptId: string): void {
   const attempt = attemptOf(gov.db, attemptId);
@@ -542,13 +563,21 @@ export function attemptEnded(gov: Gov, attemptId: string): void {
   }
   noteProgress(gov, attemptId);
   const yielded = attempt.state === "held" ? payloadOf(attempt).yield?.reason : undefined;
+  // An attempt of a round the task has left (a change of the plan did it again), or one that ended while a person is asked to allow a
+  // direction, decides nothing: the task goes on from where it is.
+  if (attempt.kind !== "act" && (attempt.round < task.round || awaitsAllowing(gov, task))) return settle(gov, attempt.workspace_id);
+  if (!TERMINAL.includes(task.state) && handedAway(task, attempt)) {
+    // The new agent goes on, once any call of unknown outcome is settled.
+    if (!advanceReconcile(gov, task) && (task.state === "running" || task.state === "needs_you")) setState(gov, task, "ready");
+    return settle(gov, attempt.workspace_id);
+  }
   if (!TERMINAL.includes(task.state) && payloadOf(attempt).act?.reconciles !== undefined) {
     settledBy(gov, attempt);
     continueAfter(gov, task.id);
   } else if (!TERMINAL.includes(task.state)) {
     const failure = attempt.state === "failed" && attempt.kind !== "act" ? failureOf(attempt) : null;
     // Work that ran to its end after a direction was given never read it: it goes on with it, and only then is its result taken.
-    if ((yielded === "drain" && attempt.kind !== "work") || (attempt.kind === "work" && attempt.state === "succeeded" && payloadOf(attempt).asked === "steer")) goOn(gov, task, attempt);
+    if ((yielded === "drain" && attempt.kind !== "work") || (attempt.kind === "work" && attempt.state === "succeeded" && unheard(gov, task, attempt))) goOn(gov, task, attempt);
     else {
       const slice = yielded === "slice" ? judgeSlice(gov, task, attempt) : null;
       // An approved call is never repeated on its own: whether it happened is settled apart (tasks/reconcile.ts).
@@ -575,12 +604,17 @@ export function attemptEnded(gov: Gov, attemptId: string): void {
 export function continueAfter(gov: Gov, taskId: string): void {
   let task = taskOf(gov.db, taskId);
   if (TERMINAL.includes(task.state) || advanceReconcile(gov, task)) return;
+  const dropped = dropPending(gov.db, task.id);
+  if (dropped !== undefined) {
+    finishDropped(gov, task, dropped);
+    return settle(gov, task.workspace_id);
+  }
   const queued = gov.db.prepare(`SELECT kind FROM attempts WHERE task_id=? AND state IN ${ACTIVE_ATTEMPT} LIMIT 1`).get(task.id) as { kind: string } | undefined;
   if (needOf(task)?.kind === "reconcile") task = setState(gov, task, queued?.kind === "work" ? "ready" : "running");
   if (!queued && task.state === "running" && task.agent !== null) {
     const last = gov.db.prepare("SELECT * FROM attempts WHERE task_id=? AND kind != 'act' ORDER BY rowid DESC LIMIT 1").get(task.id) as AttemptRow | undefined;
     // Work a budget ended while a call of it was unknown goes on as any ready work: a checkpoint or the daily cap holds it until there is room.
-    if (last?.kind === "work" && last.state !== "succeeded" && waitsForBudget(failureOf(last))) setState(gov, task, "ready");
+    if (last?.kind === "work" && (handedAway(task, last) || (last.state !== "succeeded" && waitsForBudget(failureOf(last))))) setState(gov, task, "ready");
     else if (last?.kind === "plan") afterPlanEnded(gov, task, last);
     else if (last) afterWorkEnded(gov, task);
     const ended = taskOf(gov.db, task.id);
@@ -636,7 +670,8 @@ export function reviveTask(gov: Gov, task: TaskRow, actor: Actor): void {
 
 /** Whether the last thing a goal did before it ended was to wait for its plan to be confirmed. */
 function unconfirmed(gov: Gov, task: TaskRow): boolean {
-  const last = gov.db.prepare("SELECT type, json_extract(payload_json, '$.need.kind') AS need FROM events WHERE subject=? AND type IN ('task.running','task.needs_you','task.done','task.failed') ORDER BY seq DESC LIMIT 1")
+  // A change of a plan that waited is not a first plan: it is asked again only where it was.
+  const last = gov.db.prepare("SELECT type, CASE WHEN json_type(payload_json, '$.need.replan') IS NULL OR json_extract(payload_json, '$.need.replan.initial') THEN json_extract(payload_json, '$.need.kind') END AS need FROM events WHERE subject=? AND type IN ('task.running','task.needs_you','task.done','task.failed') ORDER BY seq DESC LIMIT 1")
     .get(`task:${task.id}`) as { type: string; need: string | null } | undefined;
   return last?.need === "confirm-plan" && manifestOf(gov, task.snapshot_digest).limits.confirm_plans !== "auto";
 }

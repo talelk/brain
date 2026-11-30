@@ -50,7 +50,7 @@ const blockText = (content: ContentBlock["content"]): string => (typeof content 
  */
 export class ClaudeEngine implements EngineAdapter {
   readonly id = "claude";
-  readonly capabilities = { nativeResume: false, yields: true };
+  readonly capabilities = { nativeResume: false, yields: true, steers: false };
   /** Asked to end before the model is next called. */
   private yielding = false;
   private abort: AbortController | null = null;
@@ -151,6 +151,8 @@ export class ClaudeEngine implements EngineAdapter {
   }
 
   async yield(): Promise<void> { this.yielding = true; }
+
+  async steer(): Promise<void> { /* The SDK session takes no words while it runs: it is ended and goes on with them. */ }
 
   async start(spec: EngineSessionSpec, signal: AbortSignal): Promise<void> {
     this.yielding = false;

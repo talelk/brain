@@ -16,6 +16,7 @@ import { advanceReconcile, callOf, endCalls, isExecuting, isIdempotent, markUnkn
 import { withLimit } from "./limits";
 import { attemptEnded, closeAttempt, settle } from "../tasks/orchestrator";
 import { refuseUpload } from "../tasks/storage";
+import { directionsAfter } from "../tasks/steer";
 import { attemptOf, payloadOf, queueAttempt, setState, taskOf, type AttemptRow } from "../tasks/store";
 import { runBrainTool } from "../tools/brain";
 import { authorizeCall, callRowId, expireApprovals, finishCall, openCall } from "../trust/approvals";
@@ -153,8 +154,14 @@ export function sweepAttempts(gov: Gov): void {
   }
 }
 
-/** What a person's steering asks of an attempt, for the answer that gives or keeps its lease. */
-const askedOf = (attempt: AttemptRow): { yield?: "steer" | "pause" } => { const asked = payloadOf(attempt).asked; return asked ? { yield: asked } : {}; };
+/** What steering asks of an attempt, for the answer that gives or keeps its lease: to yield, or to hear the directions given since its offer. */
+function askedOf(gov: Gov, attempt: AttemptRow): Pick<LeaseResponse, "yield" | "steer"> {
+  const { asked, direct, said } = payloadOf(attempt);
+  if (asked) return { yield: asked === "redo" ? "steer" : asked };
+  if (!direct) return {};
+  const directions = directionsAfter(gov.db, taskOf(gov.db, attempt.task_id).root_id, said ?? 0);
+  return directions.length > 0 ? { steer: directions } : {};
+}
 
 /** The first queued attempt, in the order of `dispatchOrder` (tasks/queue.ts), that nothing holds back (`blockOf`) and the runner has what it needs for. */
 function claim(gov: Gov, runnerId: string): AttemptRow | undefined {
@@ -171,7 +178,7 @@ function claim(gov: Gov, runnerId: string): AttemptRow | undefined {
     // What it may use is fixed here, in the transaction that gives it away: two claims never give away the same remainder.
     const { allowance, reserveMicroUsd } = allowanceFor(gov, attempt, manifest, goalOf(gov, task, at.now, at.goals));
     // What was asked of an earlier offer is moot: this one is built with every direction given until now.
-    db.prepare("UPDATE attempts SET state='offered', runner_id=?, fence=fence+1, offer_expires_at_ms=?, payload_json=json_remove(json_set(payload_json, '$.allowance', json(?)), '$.asked') WHERE id=?").run(runnerId, now + OFFER_FOR_MS, JSON.stringify(allowance), attempt.id);
+    db.prepare("UPDATE attempts SET state='offered', runner_id=?, fence=fence+1, offer_expires_at_ms=?, payload_json=json_remove(json_set(payload_json, '$.allowance', json(?)), '$.asked', '$.direct', '$.heard') WHERE id=?").run(runnerId, now + OFFER_FOR_MS, JSON.stringify(allowance), attempt.id);
     reserveUsage(gov, attempt, agent.model ?? modelsOf(gov, attempt.workspace_id, manifest).models[0]?.name ?? null, reserveMicroUsd);
     db.prepare("UPDATE tasks SET started_at_ms=COALESCE(started_at_ms, ?) WHERE id=?").run(now, task.id);
     if (attempt.kind === "work" && task.state === "ready") setState(gov, task, "running");
@@ -213,7 +220,7 @@ export function registerAttempts(governor: Governor): void {
     const leaseExpiresAt = gov.clock.nowMs() + LEASE_MS;
     db.prepare("UPDATE attempts SET state='running', engine=?, lease_expires_at_ms=?, offer_expires_at_ms=NULL, started_at_ms=COALESCE(started_at_ms, ?), payload_json=CASE WHEN json_type(payload_json, '$.run') IS NULL OR json_type(payload_json, '$.run.startedAt') IS NOT NULL THEN payload_json ELSE json_set(payload_json, '$.run.startedAt', ?) END WHERE id=?").run(input.engine, leaseExpiresAt, gov.clock.nowMs(), gov.clock.nowMs(), attempt.id);
     markChanged(db, attempt.workspace_id);
-    return c.json({ leaseExpiresAt, stop: false, ...askedOf(attempt), lastSeq: lastSeq(gov, attempt.id) } satisfies AckResponse);
+    return c.json({ leaseExpiresAt, stop: false, ...askedOf(gov, attempt), lastSeq: lastSeq(gov, attempt.id) } satisfies AckResponse);
   });
 
   app.post(RUNNER_ROUTES.renew, async (c) => {
@@ -224,7 +231,7 @@ export function registerAttempts(governor: Governor): void {
     if (attempt.state !== "running") throw new BrainError("CONFLICT", "Acknowledge the offer first");
     const leaseExpiresAt = gov.clock.nowMs() + LEASE_MS;
     db.prepare("UPDATE attempts SET lease_expires_at_ms=? WHERE id=?").run(leaseExpiresAt, attempt.id);
-    return c.json({ leaseExpiresAt, stop: false, ...askedOf(attempt) } satisfies LeaseResponse);
+    return c.json({ leaseExpiresAt, stop: false, ...askedOf(gov, attempt) } satisfies LeaseResponse);
   });
 
   app.post(RUNNER_ROUTES.events, async (c) => {
@@ -363,6 +370,7 @@ export function registerAttempts(governor: Governor): void {
         Object.keys(input.baseCommits).length > 0 ? JSON.stringify(input.baseCommits) : null, input.engine, now, attempt.id,
       );
       db.prepare("UPDATE attempts SET payload_json=json_set(payload_json, '$.turns', ?) WHERE id=?").run(input.usage.turns, attempt.id);
+      if (input.heard !== undefined) db.prepare("UPDATE attempts SET payload_json=json_set(payload_json, '$.heard', ?) WHERE id=?").run(input.heard, attempt.id);
       if (input.yield) db.prepare("UPDATE attempts SET payload_json=json_set(payload_json, '$.yield', json(?)) WHERE id=?").run(JSON.stringify(input.yield), attempt.id);
       // Work that came to its end says what it left, and nothing when it left no change; one that failed keeps what it had pushed. So does
       // one that yielded before it saved anything: what the work goes on from is still what was there before it.

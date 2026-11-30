@@ -37,7 +37,8 @@ import { answerFor, engineToolName, ToolRequests } from "./tool-calls";
  * the round (written with `%` because `{{ }}` in a Play's goal belongs to the Play). `write`, `delete`, `read` and `tool` each count as
  * one turn.
  *
- * It yields as a real engine does: asked to, it ends before its next command, and the session that goes on runs the rest.
+ * It yields as a real engine does: asked to, it ends before its next command, and the session that goes on runs the rest. Words given while
+ * it runs (`steer`) are taken before its next command or its answer: it says so, and runs the FIXTURE lines they hold.
  *
  * It keeps a session file as a real engine does (`<state>/fixture/sessions/`): a header, a line when it calls a tool and a line when a
  * command is done. A resumed session (`resume`) runs no command it holds as done, and a tool call it holds without a result is answered
@@ -103,6 +104,7 @@ function defaultAnswer(kind: string, task: string): string {
     return JSON.stringify({ pass: true, score: 1, findings: "fixture check", ...(criteria.length > 0 ? { criteria, uncertainty: [] } : {}) });
   }
   if (kind === "judge") return JSON.stringify({ keep: /^## Candidate (\S+)/mu.exec(task)?.[1] ?? "", findings: "fixture judge" });
+  if (kind === "plan" && task.includes("\n# Change the plan\n")) return JSON.stringify({ summary: "fixture: nothing changes", keep: [], redo: [], drop: [], add: [] });
   if (kind === "plan") {
     const lines = task.split("\n");
     const agents: string[] = [];
@@ -143,7 +145,9 @@ function savedSession(file: string): { done: Map<number, Done>; calling: Set<num
 
 export class FixtureEngine implements EngineAdapter {
   readonly id = "fixture";
-  readonly capabilities = { nativeResume: true, yields: true };
+  readonly capabilities = { nativeResume: true, yields: true, steers: true };
+  /** Words given while the session runs, waiting for its next command. */
+  private directions: Array<{ readonly id: number; readonly text: string }> = [];
   /** Asked to end before its next command. */
   private yielding = false;
   private stream = new EngineEventStream();
@@ -158,6 +162,7 @@ export class FixtureEngine implements EngineAdapter {
     this.stream = stream;
     this.abort = abort;
     this.yielding = false;
+    this.directions = [];
     signal.addEventListener("abort", () => abort.abort(), { once: true });
     this.requests = new ToolRequests(spec.tools, (event) => stream.push(event));
     void this.run(spec, stream, abort.signal, this.requests);
@@ -216,8 +221,20 @@ export class FixtureEngine implements EngineAdapter {
         writeFileSync(sessionFile, `${JSON.stringify({ type: "session", engine: "fixture", version: 1 })}\n`);
       }
       push({ kind: "session", file: relative(spec.stateDir, sessionFile) });
-      for (const command of [...fixtureCommands(spec.instructions, kind, round), ...fixtureCommands(spec.task, kind, round)]) {
+      const commands = [...fixtureCommands(spec.instructions, kind, round), ...fixtureCommands(spec.task, kind, round)];
+      /** Takes what was said while it ran, as a model reads it before it goes on. */
+      const hear = (): void => {
+        for (const direction of this.directions.splice(0)) {
+          push({ kind: "heard", id: direction.id });
+          push({ kind: "text", channel: "diagnostic", text: `heard: ${direction.text}` });
+          commands.push(...fixtureCommands(direction.text.replace(/^- [^:]*: /gmu, ""), kind, round));
+        }
+      };
+      for (let at = 0; ; at += 1) {
         if (signal.aborted) break;
+        if (!this.yielding) hear();
+        const command = commands[at];
+        if (!command) break;
         // The turn boundary: a session asked to yield ends before the next command.
         if (this.yielding) { report(); push({ kind: "stopped", reason: "yielded" }); return; }
         index += 1;
@@ -284,6 +301,8 @@ export class FixtureEngine implements EngineAdapter {
   events(signal: AbortSignal): AsyncIterable<EngineEvent> { return this.stream.read(signal); }
 
   async yield(): Promise<void> { this.yielding = true; }
+
+  async steer(id: number, text: string): Promise<void> { this.directions.push({ id, text }); }
 
   async toolResult(callId: string, text: string): Promise<void> {
     if (!this.requests) throw new Error("no fixture session is running");

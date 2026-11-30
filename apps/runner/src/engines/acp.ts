@@ -52,7 +52,7 @@ type PermissionOutcome = { outcome: "selected"; optionId: string } | { outcome: 
 
 export class AcpEngine implements EngineAdapter {
   readonly id: string;
-  readonly capabilities = { nativeResume: false, yields: false };
+  readonly capabilities = { nativeResume: false, yields: false, steers: false };
   private proc: ChildProcess | null = null;
   private buffer = "";
   private nextId = 1;
@@ -330,6 +330,7 @@ export class AcpEngine implements EngineAdapter {
 
   /** Asks the agent to stop, gives it a moment to say so, then ends the process. */
   /** An ACP agent reports no turn boundary: it declares no `yields`, and is ended where it is. */
+  async steer(): Promise<void> { /* An ACP session takes no words while it runs: it is ended and goes on with them. */ }
   async yield(): Promise<void> { /* nothing to ask it */ }
 
   async cancel(): Promise<void> {

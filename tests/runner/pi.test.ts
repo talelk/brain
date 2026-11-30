@@ -360,6 +360,27 @@ describe("a Pi attempt that yields", () => {
     expect(world.gov.brainCalls).toHaveLength(1);
   });
 
+  it("takes words given while it runs before the model is next called, says it did, and goes on when it was about to end", async () => {
+    // Two replies that end the work: the first is answered while words wait, so the session goes on to take them.
+    const { baseUrl, seen } = await gateway([{ tool: "task_note", args: { text: "one" } }, { text: "Done." }, { text: "Followed." }]);
+    const dir = tempDir("pi-steer");
+    const engine = new PiEngine();
+    const signal = new AbortController().signal;
+    const events: EngineEvent[] = [];
+    await engine.start({
+      attemptId: "a1", instructions: "You are a test agent.", task: "Do the scripted work.", model: { baseUrl, token: "attempt-token", name: "main" }, native: "none", outDir: dir, stateDir: dir,
+      tools: [{ name: "task.note", description: "Writes a note.", inputSchema: { type: "object", properties: { text: { type: "string" } } }, effect: "read" }], limits: { timeoutMs: 60_000, maxTokens: 100_000, maxMicroUsd: 0, maxTurns: 20 },
+    }, signal);
+    for await (const event of engine.events(signal)) {
+      events.push(event);
+      if (event.kind === "tool.request") { await engine.steer(7, "Look at the network."); await engine.toolResult(event.callId, '{"id":"note-1"}'); }
+    }
+    await engine.dispose();
+    expect(events.filter((event) => event.kind === "heard")).toEqual([{ kind: "heard", id: 7 }]);
+    expect(seen[1]!.messages.filter((message) => message.role === "user").map(textOf)).toContain("Look at the network.");
+    expect(events.at(-1)).toEqual({ kind: "stopped", reason: "completed" });
+  });
+
   it("asked to at a turn boundary, ends before the model is called again, and goes on in the same conversation", async () => {
     const steps: Step[] = [{ tool: "task_note", args: { text: "one" } }, { tool: "task_note", args: { text: "two" } }, { text: "Not reached." }];
     const { baseUrl, seen } = await gateway(steps);

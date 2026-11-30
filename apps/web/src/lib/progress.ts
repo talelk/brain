@@ -129,10 +129,12 @@ export const underWay = (record: Pick<Task, "attempts">): Attempt[] => record.at
 export const workUnderWay = (record: Pick<Task, "attempts">): Attempt[] => underWay(record).filter((attempt) => attempt.kind === "work");
 
 /**
- * The one thing a goal's status says first. `outside`: nothing runs, and what is queued waits for something outside Brain. `finishing`: paused, with work still saving. `others`: a decision waits that the reader cannot
+ * The one thing a goal's status says first. `replanning`: the planner is changing its plan. `outside`: nothing runs, and what is queued waits for something outside Brain. `finishing`: paused, with work still saving. `others`: a decision waits that the reader cannot
  * take. `unmade`: done, with a call that had an effect and did not go through.
  */
-export type Headline = "planning" | "running" | "queued" | "outside" | "finishing" | "paused" | "needs" | "others" | "done" | "verified" | "waived" | "unmade" | "failed" | "stopped";
+export type Headline = "planning" | "replanning" | "running" | "queued" | "outside" | "finishing" | "paused" | "needs" | "others" | "done" | "verified" | "waived" | "unmade" | "failed" | "stopped";
+/** The plan attempt of a goal that is changing its plan, while it is queued or runs. */
+export const replanning = (record: Pick<Task, "attempts">): Attempt | undefined => record.attempts.find((attempt) => attempt.replan && (attempt.state === "queued" || UNDER_WAY.includes(attempt.state)));
 export function headlineOf(record: Task, canDecide: boolean): Headline {
   if (record.state === "done") {
     if (record.waived || record.subtasks.some((sub) => sub.waived)) return "waived";
@@ -142,6 +144,7 @@ export function headlineOf(record: Task, canDecide: boolean): Headline {
   if (record.state === "failed" || record.state === "stopped") return record.state;
   if (record.state === "needs_you" || record.waitingForYou > 0) return canDecide ? "needs" : "others";
   if (record.paused) return underWay(record).length > 0 ? "finishing" : "paused";
+  if (replanning(record)) return "replanning";
   if (underWay(record).length === 0) {
     const queued = record.attempts.filter((attempt) => attempt.state === "queued");
     return queued.length > 0 && queued.every((attempt) => attempt.wait) ? "outside" : "queued";

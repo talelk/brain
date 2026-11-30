@@ -27,7 +27,7 @@ export function Keyed<T>(props: { each: readonly T[]; by: (item: T) => string | 
 }
 
 /** Why a task needs a person, as the action it asks for. */
-export const needText = (need: TaskNeed): string => t(need.kind === "checkpoint" ? `need.checkpoint.${need.reason}` : `need.${need.kind}`);
+export const needText = (need: TaskNeed): string => t(need.kind === "checkpoint" ? `need.checkpoint.${need.reason}` : need.kind === "confirm-plan" && need.replan ? "need.replan" : `need.${need.kind}`);
 
 /** What a task asks of a person, said of the task it looks into when it is a heal task. */
 export function askedText(task: Pick<TaskSummary, "needs" | "heals">): string {

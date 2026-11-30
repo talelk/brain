@@ -169,15 +169,16 @@ export const waitsForBudget = (failure: AttemptFailure | null): boolean => failu
 export const gaveUp = (failure: AttemptFailure | null, retried = false): boolean => failure !== null && !retried && failure.infrastructure !== true && !waitsForBudget(failure);
 
 /**
- * What the work of a task's round has used before an attempt (`through` it, when given), back to where it was last given up: what is left of
- * the agent's limits is for the work that goes on. An attempt that was tried again for the infrastructure's sake costs the round nothing.
+ * What an agent's work of a task's round has used before an attempt (`through` it, when given), back to where it was last given up: what is
+ * left of its limits is for the work that goes on. An attempt that was tried again for the infrastructure's sake costs the round nothing, and
+ * what another agent used before the task was handed to this one counts against that agent's limits, not these.
  */
 export function roundUse(db: Db, attempt: AttemptRow, through = false): { readonly turns: number; readonly tokens: number; readonly microUsd: number } {
   const sum = { turns: 0, tokens: 0, microUsd: 0 };
   if (attempt.kind !== "work") return sum;
   const rows = db.prepare(`SELECT a.failure_json, json_extract(a.payload_json, '$.retried') AS retried, json_extract(a.payload_json, '$.turns') AS turns, u.input_tokens + u.output_tokens AS tokens, COALESCE(u.settled_micro_usd, u.metered_micro_usd) AS micro
-    FROM attempts a LEFT JOIN usage u ON u.attempt_id = a.id WHERE a.task_id=? AND a.kind='work' AND a.candidate IS ? AND a.round=? AND a.rowid ${through ? "<=" : "<"} (SELECT rowid FROM attempts WHERE id=?) ORDER BY a.rowid DESC`)
-    .all(attempt.task_id, attempt.candidate, attempt.round, attempt.id) as Array<{ failure_json: string | null; retried: number | null; turns: number | null; tokens: number | null; micro: number | null }>;
+    FROM attempts a LEFT JOIN usage u ON u.attempt_id = a.id WHERE a.task_id=? AND a.kind='work' AND a.candidate IS ? AND a.round=? AND a.agent=? AND a.rowid ${through ? "<=" : "<"} (SELECT rowid FROM attempts WHERE id=?) ORDER BY a.rowid DESC`)
+    .all(attempt.task_id, attempt.candidate, attempt.round, attempt.agent, attempt.id) as Array<{ failure_json: string | null; retried: number | null; turns: number | null; tokens: number | null; micro: number | null }>;
   for (const row of rows) {
     const failure = json<AttemptFailure>(row.failure_json);
     if (gaveUp(failure, row.retried === 1)) break;

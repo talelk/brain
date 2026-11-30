@@ -6,8 +6,10 @@ import { createHarness, type Client, type Harness } from "./harness";
 import { getTask, makeWorkspace, pass, step } from "./work";
 
 /**
- * Steering a goal that is under way (docs/model.md, "The queue"): a direction reaches the work that runs, which goes on with it from its
- * save point and keeps what was verified; a pause ends the work where it stands and holds it until the goal is resumed. Neither uses a try.
+ * Steering a goal that is under way (docs/model.md, "Steering a goal" and "The queue") in a workspace with no planner, where nothing of a
+ * plan changes: a direction is given to the work that runs, which hears it while it runs, or ends and goes on with it from its save point;
+ * work that ran past it is run once more. A pause ends the work where it stands and holds it until the goal is resumed. Neither uses a try.
+ * Changing a goal's plan is `replan.test.ts`.
  */
 const two = 'title = "Two steps"\n[[step]]\nid = "first"\nagent = "dev"\ngoal = "Look."\n[[step]]\nid = "second"\nagent = "dev"\ngoal = "Fix."\nafter = ["first"]\n';
 const one = 'title = "One step"\n[[step]]\nid = "work"\nagent = "dev"\ngoal = "Do the work."\n';
@@ -30,6 +32,8 @@ const claim = async (): Promise<JobOffer> => {
 const renew = async (offer: JobOffer): Promise<LeaseResponse> => (await (await driver.fetch(`/runner/v1/attempts/${offer.attemptId}/renew`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fence: offer.fence }) })).json()) as LeaseResponse;
 const steer = (taskId: string, change: { instruction?: string; paused?: boolean }) => member.command("task.steer", { workspaceId, taskId, ...change });
 const row = (attemptId: string) => harness.governor.gov.db.prepare("SELECT tries, state FROM attempts WHERE id=?").get(attemptId) as { tries: number; state: string };
+/** The latest direction a renewal gives the attempt to hear. */
+const given = async (offer: JobOffer): Promise<number> => (await renew(offer)).steer?.at(-1)?.id ?? 0;
 const events = (taskId: string): string[] => (harness.governor.gov.db.prepare("SELECT type FROM events WHERE subject=? AND type IN ('task.steered','task.instructed') ORDER BY seq").all(`task:${taskId}`) as Array<{ type: string }>).map((event) => event.type);
 /** A save point of the running attempt: a session the next run goes on from. */
 async function save(turn: Turn): Promise<void> {
@@ -58,12 +62,15 @@ describe("a direction", () => {
     expect(step(await goal(taskId), "first").state).toBe("done");
     const running = await claim();
     expect(running.kind).toBe("work");
-    expect(await renew(running)).not.toHaveProperty("yield");
+    expect(await renew(running)).not.toHaveProperty("steer");
 
     await steer(taskId, { instruction: SAID });
     expect(events(taskId)).toEqual(["task.instructed"]);
     expect((await goal(taskId)).notes.filter((note) => note.direction)).toMatchObject([{ author: "kim", text: SAID, taskId }]);
-    expect(await renew(running)).toMatchObject({ yield: "steer", stop: false });
+    // The words themselves, again at every renewal until the attempt ends: the runner gives them to its session once.
+    expect(await renew(running)).toMatchObject({ steer: [{ author: "kim", text: SAID }], stop: false });
+    expect(await renew(running)).not.toHaveProperty("yield");
+    // An engine that cannot take words while it runs ends and goes on with them.
     driver.script({ dev: async (turn) => { await save(turn); return { yield: { reason: "steer" } }; } });
     await driver.finish(running);
 
@@ -72,7 +79,7 @@ describe("a direction", () => {
     expect(next.context.notes.map((note) => note.text)).not.toContain(SAID);
     expect(row(next.attemptId).tries).toBe(0);
     // The new run was told: nothing more is asked of it.
-    expect(await renew(next)).not.toHaveProperty("yield");
+    expect(await renew(next)).not.toHaveProperty("steer");
     driver.script({ dev: () => "Done." });
     await driver.finish(next);
     await driver.drain();
@@ -96,11 +103,24 @@ describe("a direction", () => {
     driver.script({ dev: () => "Done." });
   });
 
+  it("a run that took it while it ran keeps its result", async () => {
+    const taskId = await start("one");
+    const running = await claim();
+    await steer(taskId, { instruction: SAID });
+    const heard = await given(running);
+    driver.script({ dev: () => ({ result: "Followed it as I worked.", heard }) });
+    await driver.finish(running);
+    await driver.drain();
+    expect(await goal(taskId)).toMatchObject({ state: "done", result: "Followed it as I worked." });
+    expect((await goal(taskId)).attempts.filter((attempt) => attempt.kind === "work")).toHaveLength(1);
+    driver.script({ dev: () => "Done." });
+  });
+
   it("an attempt offered but not yet acknowledged hears it when it is", async () => {
     const taskId = await start("one");
     const offer = (await driver.claim()) as JobOffer;
     await steer(taskId, { instruction: SAID });
-    expect(await driver.ack(offer) satisfies AckResponse).toMatchObject({ yield: "steer" });
+    expect(await driver.ack(offer) satisfies AckResponse).toMatchObject({ steer: [{ text: SAID }] });
     await stopOpen();
   });
 
@@ -115,6 +135,7 @@ describe("a direction", () => {
     await steer(taskId, { instruction: SAID });
     await steer(taskId, { paused: true });
     expect(await renew(act)).not.toHaveProperty("yield");
+    expect(await renew(act)).not.toHaveProperty("steer");
     await stopOpen();
     driver.script({ dev: () => "Done." });
   });
@@ -180,9 +201,11 @@ describe("a pause", () => {
     const running = await claim();
     await steer(taskId, { instruction: SAID });
     await steer(taskId, { paused: true });
-    expect(await renew(running)).toMatchObject({ yield: "steer" });
+    expect(await renew(running)).toMatchObject({ yield: "pause" });
     await steer(taskId, { paused: false });
-    expect(await renew(running)).toMatchObject({ yield: "steer" });
+    expect(await renew(running)).toMatchObject({ steer: [{ text: SAID }] });
+    await driver.finish(running);
+    expect(step(await goal(taskId), "work")).toMatchObject({ state: "ready" });
     await stopOpen();
   });
 });

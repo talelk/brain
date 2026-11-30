@@ -43,8 +43,9 @@ export class FakeGovernor {
   readonly secrets: Record<string, string> = {};
   /** While set, no event can be delivered. */
   eventsDown = false;
-  /** What a person's steering asks of the attempts that renew. */
+  /** What a person's steering asks of the attempts that renew, and the directions it gives them. */
   asked: "steer" | "pause" | undefined;
+  directions: Array<{ id: number; author: string; text: string }> = [];
   /** Attempts the next heartbeat tells the runner to stop. */
   stop: string[] = [];
   /** Attempts whose fence has moved: every request about them answers LEASE_LOST. */
@@ -157,7 +158,7 @@ export class FakeGovernor {
     const lease = { leaseExpiresAt: Date.now() + 60_000, stop: false };
     switch (action) {
       case "ack": this.acks.set(attemptId, json<{ engine: string }>().engine); return answer(200, { ...lease, lastSeq: Math.max(0, ...(this.events.get(attemptId) ?? []).map((event) => event.seq)) });
-      case "renew": return answer(200, { ...lease, ...(this.asked ? { yield: this.asked } : {}) });
+      case "renew": return answer(200, { ...lease, ...(this.asked ? { yield: this.asked } : {}), ...(this.directions.length > 0 ? { steer: this.directions } : {}) });
       case "events": {
         if (this.eventsDown) return answer(500, { error: { code: "INTERNAL", message: "no" } });
         const { events } = json<{ events: AttemptEvent[] }>();

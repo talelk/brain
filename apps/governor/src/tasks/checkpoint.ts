@@ -7,6 +7,7 @@ import { amount, budgetNeed, budgetRootOf, exhausted, GOAL_SCOPE, goalOf, type G
 import { progressOf, progressWords, stagnationOf, startCountAgain } from "./progress";
 import { advanceReconcile } from "./reconcile";
 import { storageNeed, storageStop } from "./storage";
+import { mayReplanStalled, openReplan } from "./replan";
 import { ACTIVE_ATTEMPT, NOTE_FROM_BRAIN, directionAuthor, MODEL_ATTEMPT, needOf, setState, taskOf, writeNote, type AttemptRow, type TaskRow } from "./store";
 
 /**
@@ -56,9 +57,15 @@ export function holdForCheckpoint(gov: Gov, task: TaskRow): boolean {
     return true;
   }
   const stalled = stagnationOf(gov, root);
-  // The one place a stalled goal is stopped before more of it runs: what could change its course without a person goes here, before the need.
+  // The one place a stalled goal is stopped before more of it runs: a planned goal that confirms plans by itself has its plan changed first.
   if (stalled) {
-    const summary = `The goal has used ${stalled.tokens.toLocaleString("en-US")} tokens since it last found anything new: no file changed, no call answered with anything new and no check passed. ${progressWords(progressOf(gov, root))} Continue, change the goal or stop it.${latestNote(gov, root)}`;
+    const found = `The goal has used ${stalled.tokens.toLocaleString("en-US")} tokens since it last found anything new: no file changed, no call answered with anything new and no check passed. ${progressWords(progressOf(gov, root))}`;
+    if (mayReplanStalled(gov, root)) {
+      startCountAgain(gov, root);
+      openReplan(gov, root, { reason: "stalled", directions: [], summary: `${found}${latestNote(gov, root)}` });
+      return true;
+    }
+    const summary = `${found} Continue, change the goal or stop it.${latestNote(gov, root)}`;
     setState(gov, task, "needs_you", { need: { kind: "checkpoint", reason: "stalled", summary, until: null, value: stalled.threshold, used: stalled.tokens } });
     return true;
   }

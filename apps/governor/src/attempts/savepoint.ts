@@ -1,8 +1,9 @@
 import { BrainError, isDigest, type AttemptUsage, type Digest, type JsonValue, type Resume, type ResumeCall, type SavedOutputs, type SavePoint, type ToolOutcome } from "@brain/contracts";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
-import { readHandoff } from "../tasks/handoff";
-import { json, payloadOf, type AttemptRow, type SavedProgress, type TaskRow } from "../tasks/store";
+import { readGoalHandoff, readHandoff } from "../tasks/handoff";
+import { attemptOf, json, payloadOf, taskOf, type AttemptRow, type SavedProgress, type TaskRow } from "../tasks/store";
+import { manifestOf } from "../workspace/store";
 import { dropLinks, readArtifact } from "../trust/artifacts";
 
 /**
@@ -131,12 +132,20 @@ function source(db: Db, attempt: AttemptRow): { id: string; point: SavedProgress
   return earlier?.point ? { id: earlier.id, point: JSON.parse(earlier.point) as SavedProgress } : undefined;
 }
 
-/** What a work attempt is offered to go on from, and the stored bytes that names; nothing for another kind, or with no save point. */
+/**
+ * What a work attempt is offered to go on from, and the stored bytes that names; nothing for another kind, or with no save point. Work handed
+ * to another agent keeps its files and goes on from the record, never in the other agent's session; with another agent, or an engine none of
+ * the agent's is, the record begins with the state of the whole goal.
+ */
 export function resumeOf(gov: Gov, task: TaskRow, attempt: AttemptRow): { resume: Resume; digests: Digest[] } | undefined {
   if (attempt.kind !== "work") return undefined;
   const found = source(gov.db, attempt);
   if (!found) return undefined;
-  const { point } = found;
+  const handed = attemptOf(gov.db, found.id).agent !== attempt.agent;
+  const { session, ...unspoken } = found.point;
+  const point: SavedProgress = !handed && session ? { ...unspoken, session } : unspoken;
+  const moved = handed || !(manifestOf(gov, task.snapshot_digest).agents[attempt.agent]?.engine ?? []).includes(point.engine);
+  const goal = moved ? `${readGoalHandoff(gov, taskOf(gov.db, task.root_id))}\n\n## The work of this task\n` : "";
   const digests = [...(point.session ? [point.session.digest] : []), ...(point.outputs ? [point.outputs.digest] : [])];
   // A list that cannot be read any more is still named: the runner is refused it and says what it could not restore.
   if (point.outputs) try { digests.push(...savedFiles(gov, point.outputs.digest).map((file) => file.digest)); } catch (error) { if (!(error instanceof BrainError || error instanceof SyntaxError)) throw error; }
@@ -145,7 +154,7 @@ export function resumeOf(gov: Gov, task: TaskRow, attempt: AttemptRow): { resume
     resume: {
       from: found.id, seq: point.seq, at: point.at, engine: point.engine, ...(point.engineVersion ? { engineVersion: point.engineVersion } : {}),
       ...(point.session ? { session: point.session } : {}), ...(point.outputs ? { outputs: point.outputs } : {}), usage: point.usage,
-      handoff: readHandoff(gov, task, attempt, found.id, point), calls: callsOf(gov.db, found.id),
+      handoff: `${goal}${readHandoff(gov, task, attempt, found.id, point)}`, calls: callsOf(gov.db, found.id),
     },
   };
 }

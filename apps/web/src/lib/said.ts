@@ -119,14 +119,41 @@ const SAID: readonly (readonly [string, RegExp])[] = [
   ["workspaceInvalid", /^The workspace would not be valid, so nothing was changed$/u],
   ["auditUnverifiedDetail", /^The audit log does not verify$/u],
   ["idle", /^Archived: nothing happened for (?<days>\d+) days?\. Retry to continue$/u],
+  ["noChangeWaiting", /^This is the goal's first plan, with no change to set aside: change it, or stop the goal\.?$/u],
+  ["nothingWaits", /^Nothing of this task waits for something outside Brain\.?$/u],
+  ["needsPersonFirst", /^This goal waits for a person: a direction from an API token needs one to allow it, so give it once they have answered$/u],
+  ["goalEnded", /^The goal has ended: try it again first$/u],
+  ["handLacks", /^"(?<title>.+)" cannot go to (?<agent>\S+): it lacks (?<needs>.+), which the task needs: .+$/u],
+  ["handNot", /^"(?<title>.+)" cannot be handed over: .+$/u],
+  ["handAlready", /^"(?<title>.+)" is (?<agent>\S+)'s already$/u],
+  ["handed", /^(?<by>.+) handed "(?<title>.+)" from (?<from>\S+) to (?<to>\S+)\. \S+ goes on from the work \S+ left\.$/u],
+  ["setAside", /^(?<by>.+) set the proposed change aside: the plan stays as it was\.$/u],
+  ["planStays", /^The plan stays as it is: (?<why>.+)\.$/su],
+  ["planNoChange", /^The plan stays as it is\. (?<why>.+)\.$/su],
+  ["dropped", /^Dropped "(?<title>.+)": (?<why>.+)\.$/su],
   ["closed", /^Closed for good after it was archived$/u],
 ];
 
 /** A state word inside a sentence, translated: a task state, or an approval or proposal state. */
 const word = (value: string): string => tKey(`state.${value}`, tKey(`said.word.${value}`, value));
 
+/** The lines of the note a change of a plan leaves, each said in the interface's words: its start names what the line lists. */
+const CHANGE: readonly (readonly [string, RegExp])[] = [
+  ["change.made", /^The plan was changed\.(?<what>.*)$/u], ["change.kept", /^Kept: (?<what>.+)\.$/u], ["change.again", /^Done again: (?<what>.+)\.$/u], ["change.dropped", /^Dropped: (?<what>.+)\.$/u],
+  ["change.added", /^Added: (?<what>.+)\.$/u], ["change.effects", /^Done already and not undone: (?<what>.+)\.$/u],
+];
+function changeNote(message: string): string | undefined {
+  if (!message.startsWith("The plan was changed.")) return undefined;
+  return message.split("\n").map((line) => {
+    const found = CHANGE.map(([id, pattern]) => [id, pattern.exec(line)] as const).find(([, match]) => match);
+    return found ? tKey(`said.${found[0]}`, line, { what: (found[1]?.groups?.["what"] ?? "").trim() }).trim() : line;
+  }).join("\n");
+}
+
 /** The interface's own sentence for the Governor's words; undefined when it has none. */
 export function knownSentence(message: string): string | undefined {
+  const change = changeNote(message);
+  if (change !== undefined) return change;
   for (const [id, pattern] of SAID) {
     const found = pattern.exec(message.trim());
     if (!found) continue;

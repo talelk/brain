@@ -8,6 +8,7 @@ import { usePlace } from "../data/session";
 import { t, tn } from "../i18n";
 import { hasEnded, keptVerified, workUnderWay } from "../lib/progress";
 import { ConfirmButton } from "./bits";
+import { HandOverButton } from "./HandOver";
 import { Failure } from "./ui/states";
 import { Icon } from "./ui/Icon";
 import { done } from "./ui/toast";
@@ -27,7 +28,9 @@ function SteerDialog(props: { task: Task; open: boolean; onClose: () => void }):
   });
   const kept = (): number => keptVerified(props.task);
   const running = (): number => workUnderWay(props.task).length;
-  const happens = (): string => (props.task.paused ? t("steer.paused") : running() > 0 ? tn("steer.running", running()) : t("steer.next"));
+  /** A goal with tasks has its plan changed; one that is one agent's work is told. */
+  const planned = (): boolean => props.task.subtasks.length > 0;
+  const happens = (): string => (props.task.paused ? t("steer.paused") : planned() ? t("steer.plan") : running() > 0 ? tn("steer.running", running()) : t("steer.next"));
   return (
     <Dialog.Root open={props.open} onOpenChange={(open) => { if (!open) props.onClose(); }}>
       <Dialog.Content size="lg">
@@ -35,8 +38,9 @@ function SteerDialog(props: { task: Task; open: boolean; onClose: () => void }):
           <Dialog.Header><Dialog.Title>{t("steer.title")}</Dialog.Title><Dialog.Description>{t("steer.help")}</Dialog.Description></Dialog.Header>
           <Textarea size="md" label={t("steer.label")} placeholder={t("steer.placeholder")} rows={4} maxlength={MOST} value={text()} onInput={(event) => setText(event.currentTarget.value)} autofocus />
           <ul class="flex flex-col gap-2 rounded-card bg-paper px-4 py-3 t-text text-ink-2" data-testid="steer-preview">
-            <li class="flex gap-2"><Icon name="lucide-badge-check" class={`mt-0.5 size-4 shrink-0 ${kept() > 0 ? "text-ok" : "text-ink-3"}`} /><span>{kept() > 0 ? tn("steer.kept", kept()) : t("steer.kept.none")}</span></li>
+            <li class="flex gap-2"><Icon name="lucide-badge-check" class={`mt-0.5 size-4 shrink-0 ${kept() > 0 ? "text-ok" : "text-ink-3"}`} /><span>{kept() > 0 ? tn(planned() ? "steer.kept.planned" : "steer.kept", kept()) : t("steer.kept.none")}</span></li>
             <li class="flex gap-2"><Icon name="lucide-milestone" class="mt-0.5 size-4 shrink-0 text-ink-3" /><span>{happens()}</span></li>
+            <Show when={planned() && !props.task.paused}><li class="flex gap-2"><Icon name="lucide-lock" class="mt-0.5 size-4 shrink-0 text-ink-3" /><span>{t("steer.effects")}</span></li></Show>
           </ul>
           <Failure error={send.error()} />
           <div class="flex flex-wrap justify-end gap-2">
@@ -72,6 +76,7 @@ export function Controls(props: { task: Task }): JSX.Element {
           <Button variant="outline" size="md" iconLeft={paused() ? "lucide-play" : "lucide-pause"} loading={pause.busy()} disabled={offline()} onClick={() => void pause.run(!paused())}>{t(paused() ? "control.resume" : "control.pause")}</Button>
         </Show>
         <Show when={place.can("member") && retriable()}><Button variant="solid" theme="blue" size="md" iconLeft="lucide-rotate-cw" loading={retry.busy()} disabled={offline()} onClick={() => void retry.run()}>{t("task.retry")}</Button></Show>
+        <Show when={place.can("member")}><HandOverButton task={props.task} /></Show>
         <Show when={place.can("member") && open()}><span class="sm:ms-auto"><ConfirmButton label={t("control.stop")} confirm={t("control.stop.confirm")} busy={stop.busy()} onConfirm={() => void stop.run()} icon="lucide-square" /></span></Show>
         <Show when={place.can("member") && props.task.proof?.archived}><span class="sm:ms-auto"><ConfirmButton label={t("control.close")} confirm={t("control.close.confirm")} busy={close.busy()} onConfirm={() => void close.run()} icon="lucide-archive-x" /></span></Show>
       </div>

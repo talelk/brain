@@ -14,6 +14,7 @@ export type HostRequest =
   | { readonly id: number; readonly op: "start"; readonly spec: EngineSessionSpec }
   | { readonly id: number; readonly op: "abort"; readonly target: number }
   | { readonly id: number; readonly op: "toolResult"; readonly callId: string; readonly text: string }
+  | { readonly id: number; readonly op: "steer"; readonly direction: number; readonly text: string }
   | { readonly id: number; readonly op: "exec"; readonly command: string; readonly cwd: string; readonly timeoutMs: number };
 
 export interface ExecResult { readonly exitCode: number; readonly output: string; readonly timedOut: boolean }

@@ -1232,6 +1232,9 @@
               "$ref": "#/components/schemas/QueueAction"
             }
           },
+          "replan": {
+            "const": true
+          },
           "wait": {
             "type": "object",
             "properties": {
@@ -2726,6 +2729,9 @@
           },
           "direction": {
             "const": true
+          },
+          "discarded": {
+            "const": true
           }
         },
         "required": [
@@ -3227,6 +3233,9 @@
                 "properties": {
                   "kind": {
                     "const": "confirm-plan"
+                  },
+                  "replan": {
+                    "$ref": "#/components/schemas/Replan"
                   }
                 },
                 "required": [
@@ -4687,6 +4696,156 @@
           }
         }
       },
+      "Replan": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "direction",
+              "stalled"
+            ]
+          },
+          "summary": {
+            "type": "string"
+          },
+          "directions": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "byToken": {
+            "const": true
+          },
+          "initial": {
+            "const": true
+          },
+          "keep": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReplanStep"
+            }
+          },
+          "redo": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReplanStep"
+            }
+          },
+          "drop": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReplanStep"
+            }
+          },
+          "add": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "goal": {
+                  "type": "string"
+                },
+                "agent": {
+                  "type": "string"
+                },
+                "after": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "after",
+                "agent",
+                "goal",
+                "title"
+              ]
+            }
+          },
+          "moved": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "add",
+          "directions",
+          "drop",
+          "keep",
+          "moved",
+          "reason",
+          "redo",
+          "summary"
+        ]
+      },
+      "ReplanStep": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "stepId": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "started": {
+            "type": "boolean"
+          },
+          "why": {
+            "type": "string"
+          },
+          "goal": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "because": {
+            "type": "string"
+          },
+          "effects": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "agent",
+          "effects",
+          "id",
+          "started",
+          "stepId",
+          "title"
+        ]
+      },
       "ReportedOutcome": {
         "type": "string",
         "enum": [
@@ -4996,6 +5155,9 @@
                 "properties": {
                   "kind": {
                     "const": "confirm-plan"
+                  },
+                  "replan": {
+                    "$ref": "#/components/schemas/Replan"
                   }
                 },
                 "required": [
@@ -5634,6 +5796,52 @@
               }
             ]
           },
+          "handoff": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "handover": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "agents": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "lacks": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "lacks",
+                        "name"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "agents"
+                ]
+              }
+            ]
+          },
           "heal": {
             "anyOf": [
               {
@@ -5725,6 +5933,9 @@
                 "properties": {
                   "kind": {
                     "const": "confirm-plan"
+                  },
+                  "replan": {
+                    "$ref": "#/components/schemas/Replan"
                   }
                 },
                 "required": [
@@ -6058,6 +6269,8 @@
           "finishedAt",
           "goal",
           "goalTitle",
+          "handoff",
+          "handover",
           "heal",
           "id",
           "microUsd",
@@ -6536,6 +6749,9 @@
             "properties": {
               "kind": {
                 "const": "confirm-plan"
+              },
+              "replan": {
+                "$ref": "#/components/schemas/Replan"
               }
             },
             "required": [
@@ -7066,6 +7282,9 @@
                 "properties": {
                   "kind": {
                     "const": "confirm-plan"
+                  },
+                  "replan": {
+                    "$ref": "#/components/schemas/Replan"
                   }
                 },
                 "required": [
@@ -7880,6 +8099,17 @@
               "kind",
               "tries",
               "until"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "replan"
+              }
+            },
+            "required": [
+              "kind"
             ]
           },
           {

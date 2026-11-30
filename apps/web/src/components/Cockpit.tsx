@@ -8,11 +8,12 @@ import { usePlace } from "../data/session";
 import { t, tn } from "../i18n";
 import { useNow } from "../lib/clock";
 import { ago, bytes, dateTime, deedText, duration, isolate, money, shortHash, titleOf, tokens } from "../lib/format";
-import { activeMs, hasEnded, headlineOf, judgesResult, lastDeed, leafSteps, needsOf, nowOf, resultFiles, segmentOf, stepsOf, tally, underWay, type Segment, type Step } from "../lib/progress";
+import { activeMs, hasEnded, headlineOf, judgesResult, lastDeed, leafSteps, needsOf, nowOf, replanning, resultFiles, segmentOf, stepsOf, tally, underWay, type Segment, type Step } from "../lib/progress";
 import { said } from "../lib/said";
 import { mayDecide, TaskDecision } from "./Decision";
 import { GoalLimits } from "./GoalLimits";
 import { GoalText } from "./GoalText";
+import { DownloadHandoff } from "./HandOver";
 import { LimitNotice, QueuedNotice } from "./Limits";
 import { OutcomePanel } from "./Outcome";
 import { Outputs } from "./Outputs";
@@ -141,6 +142,7 @@ export function GoalRail(props: { record: Task; more: boolean }): JSX.Element {
         </section>
       </Show>
       <Show when={!hasEnded(props.record)}><SavedProgress task={props.record} /></Show>
+      <Show when={props.record.parentId === null}><DownloadHandoff task={props.record} /></Show>
       </div>
       </Show>
     </>
@@ -295,6 +297,14 @@ function Progress(props: { record: Task; onSelect: (id: string) => void; onEvide
         <QueuedNotice task={props.record} />
         <LimitNotice task={props.record} />
         <UnknownCalls task={props.record} />
+        <Show when={replanning(props.record)}>
+          {(plan) => (
+            <p class="flex items-start gap-2 rounded-card border border-accent bg-accent-soft px-4 py-3 t-text text-ink" data-testid="replanning">
+              <Icon name="lucide-map" class={`mt-0.5 size-4 shrink-0 text-accent-text ${plan().state === "running" ? "working" : ""}`} />
+              <span>{t("replan.working")}<Show when={lastDeed(plan())}>{(action) => <span class="block t-meta text-ink-3"><bdi>{deedText(action())}</bdi></span>}</Show></span>
+            </p>
+          )}
+        </Show>
         <Switch>
           <Match when={planning()}>
             {(plan) => (
@@ -329,13 +339,14 @@ function Activity(props: { notes: readonly Note[] }): JSX.Element {
         <ul class="flex flex-col gap-3">
           <Keyed each={all() ? newest() : newest().slice(0, SHOWN)} by={(note) => note.id}>
             {(note) => (
-              <li class={`t-text ${note().direction ? "rounded-card border border-accent bg-accent-soft px-3 py-2" : "px-3"}`}>
+              <li class={`t-text ${note().discarded ? "rounded-card border border-dashed border-rule-2 px-3 py-2" : note().direction ? "rounded-card border border-accent bg-accent-soft px-3 py-2" : "px-3"}`}>
                 <p class="flex flex-wrap items-center gap-x-2 t-meta text-ink-3">
                   <span class="font-semibold text-ink-2"><bdi>{note().author}</bdi></span>
-                  <Show when={note().direction}><span class="inline-flex items-center gap-1 font-semibold text-accent-text"><Icon name="lucide-navigation" class="size-3" />{t("goal.activity.direction")}</span></Show>
+                  <Show when={note().direction && !note().discarded}><span class="inline-flex items-center gap-1 font-semibold text-accent-text"><Icon name="lucide-navigation" class="size-3" />{t("goal.activity.direction")}</span></Show>
+                  <Show when={note().discarded}><span class="inline-flex items-center gap-1 font-semibold text-ink-3"><Icon name="lucide-circle-slash-2" class="size-3" />{t("goal.activity.setAside")}</span></Show>
                   <time datetime={new Date(note().at).toISOString()} title={dateTime(note().at)}>{ago(note().at)}</time>
                 </p>
-                <p class="whitespace-pre-wrap break-words text-ink" dir="auto">{said(note().text)}</p>
+                <p class={`whitespace-pre-wrap break-words ${note().discarded ? "text-ink-3 line-through" : "text-ink"}`} dir="auto">{said(note().text)}</p>
               </li>
             )}
           </Keyed>

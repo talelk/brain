@@ -1,7 +1,7 @@
 import type { YieldReason } from "@brain/contracts";
 
-/** Why a session is asked to end from outside: the time of its slice, a stopping runner, a person's direction or pause. */
-type Asked = "slice" | "drain" | "steer" | "pause";
+/** Why a session is asked to end from outside: the time of its slice, a stopping runner, a change of its goal's plan or a direction it cannot hear, a pause, another agent taking the task. */
+type Asked = "slice" | "drain" | "steer" | "pause" | "handoff";
 
 /**
  * How an attempt is brought to end on purpose, its work unfinished (docs/architecture.md section 8). `ask`: the session ends at its next turn

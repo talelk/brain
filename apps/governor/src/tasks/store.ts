@@ -9,7 +9,6 @@ import { append } from "../events";
 import { dropLinks } from "../trust/artifacts";
 import { manifestOf } from "../workspace/store";
 import { writeProof } from "../trust/proof";
-import { cancelWaits } from "./wait";
 import type { Allowance } from "./budget";
 import type { Progress } from "./progress";
 import { type AgentCaps, renderGoal, type PlannedTask, type Scope, type StepSettings } from "./decide";
@@ -64,8 +63,15 @@ export interface AttemptPayload {
   readonly lost?: { readonly tokens: number; readonly microUsd: number; readonly ms: number };
   /** What this attempt may use, fixed when it is claimed (`tasks/budget.ts`). */
   readonly allowance?: Allowance;
-  /** A person's steering asks it to yield (`tasks/steer.ts`): its runner is told when it renews its lease. */
-  readonly asked?: "steer" | "pause";
+  /** It is asked to yield (`tasks/steer.ts`): its task was done again, paused or handed over. Its runner is told when it renews its lease. */
+  readonly asked?: "redo" | "pause" | "handoff";
+  /** Directions were given to the goal while it was under way: its runner is told them when it renews its lease. */
+  readonly direct?: true;
+  /** The number of the latest direction its offer held, and of the latest one its session said it took. */
+  readonly said?: number;
+  readonly heard?: number;
+  /** A plan that changes the goal's plan (`tasks/replan.ts`): why, the directions it answers, and how often its answer was refused. */
+  readonly replan?: { readonly reason: "direction" | "stalled"; readonly directions: readonly number[]; readonly byToken?: boolean; readonly initial?: boolean; readonly summary?: string; readonly refusals?: number };
   /** Why it ended on purpose before its work did, and the replies it counted. */
   readonly yield?: Yield;
   readonly turns?: number;
@@ -86,7 +92,7 @@ export interface AttemptPayload {
 interface Recovering { readonly cause?: FailureCause; readonly badAnswers?: number; readonly compacted?: boolean; readonly compact?: boolean; readonly savepoint?: number; readonly losses?: number }
 /** What an attempt that does the same work again is given of the one before: what it is to do, and nothing its run left. */
 export function carried(payload: AttemptPayload): AttemptPayload {
-  const { stateCommits: _pushed, changed: _changed, offered: _offered, savepoint: _saved, run: _run, lost: _lost, allowance: _allowed, asked: _asked, yield: _yielded, turns: _turns, moved: _moved, progress: _found, recovery: _tried, limited: _limited, retried: _retried, wait: _waited, ...rest } = payload;
+  const { stateCommits: _pushed, changed: _changed, offered: _offered, savepoint: _saved, run: _run, lost: _lost, allowance: _allowed, asked: _asked, direct: _direct, said: _said, heard: _heard, yield: _yielded, turns: _turns, moved: _moved, progress: _found, recovery: _tried, limited: _limited, retried: _retried, wait: _waited, ...rest } = payload;
   return rest;
 }
 /** A save point as the Governor keeps it: its number within the attempt, when it was recorded and the last event before it. */
@@ -129,6 +135,8 @@ export const needOf = (task: TaskRow): TaskNeed | null => json<TaskNeed>(task.ne
 export const NOTE_FROM_BRAIN = "Brain";
 /** A person's name as the author of a note: never Brain's own, however it is written. */
 export const directionAuthor = (name: string): string => (name.trim().toLowerCase() === NOTE_FROM_BRAIN.toLowerCase() ? `${name} (person)` : name);
+/** Whether a row of `notes` (as `n`) is a direction a person set aside with the change it asked for (`task.discarded`). */
+export const IS_DISCARDED = "EXISTS (SELECT 1 FROM events d, json_each(d.payload_json, '$.directions') j WHERE d.subject = 'task:' || n.root_id AND d.type = 'task.discarded' AND j.value = n.id)";
 /** Whether a row of `notes` (as `n`) is a person's direction to its goal. */
 export const IS_DIRECTION = `(n.attempt_id IS NULL AND lower(n.author) != '${NOTE_FROM_BRAIN.toLowerCase()}')`;
 /** Writes a note on the shared board of the goal a task belongs to. */
@@ -227,6 +235,10 @@ export function setState(gov: Gov, task: TaskRow, state: TaskState, change: { re
   }
   return taskOf(gov.db, task.id);
 }
+
+/** A task that ended, was done again or went to another agent waits for nothing outside any more (`tasks/wait.ts`). */
+export const cancelWaits = (db: Db, taskId: string): void =>
+  void db.prepare("UPDATE tool_calls SET output_json=json_set(output_json, '$.status', 'cancelled') WHERE task_id=? AND tool='task.wait' AND outcome='succeeded' AND json_extract(output_json, '$.status') = 'waiting'").run(taskId);
 
 /** A task that ended keeps no engine session and no saved copy of `/out`: only that its attempts had saved, and when. */
 function dropSessions(gov: Gov, taskId: string): void {

@@ -11,6 +11,7 @@ import { exhausted, goalOf, type Goal } from "./budget";
 import { storageHeld } from "./storage";
 import { reconcileWait } from "./reconcile";
 import { waitBlock } from "./wait";
+import { replanHolds } from "./replan";
 import { ACTIVE_ATTEMPT, doingOf, needOf, payloadOf, taskOf, usesModel, type AttemptRow, type TaskRow } from "./store";
 
 /**
@@ -110,6 +111,7 @@ export function blockOf(gov: Gov, entry: Entry, at: Standing): Wait | null {
   // A snapshot made before `paused` existed has none.
   if ((manifest.limits as { paused?: boolean }).paused === true) return { kind: "paused-workspace" };
   if (steer.paused) return { kind: "paused-task" };
+  if (attempt.kind === "work" && replanHolds(gov.db, task)) return { kind: "replan" };
   const unknown = reconcileWait(gov, attempt, task);
   if (unknown) return unknown;
   const outside = waitBlock(gov.db, attempt, at.now);
@@ -146,7 +148,7 @@ const median = (values: readonly number[]): number => [...values].sort((a, b) =>
 const SAMPLES = 3;
 
 /** The reasons that hold an attempt back whatever slot is free: it has no place in line. */
-const HELD: ReadonlyArray<Wait["kind"]> = ["paused-workspace", "paused-task", "reconcile", "external", "backoff", "unready", "goal-budget"];
+const HELD: ReadonlyArray<Wait["kind"]> = ["paused-workspace", "paused-task", "replan", "reconcile", "external", "backoff", "unready", "goal-budget"];
 
 interface Placed { readonly entry: Entry; readonly wait: Wait; readonly rank: number | null; readonly startsAt: number | null }
 

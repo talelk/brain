@@ -3,12 +3,14 @@ import { effectOf, hostCapability, MODEL_DEFAULTS, secretName, signStoreGrant, t
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { repoPath } from "../integrations/github";
-import { attemptOf, json, payloadOf, taskOf, type AttemptRow, type TaskRow, stepOf, IS_DIRECTION } from "../tasks/store";
+import { attemptOf, json, payloadOf, taskOf, type AttemptRow, type TaskRow, stepOf, IS_DIRECTION, IS_DISCARDED } from "../tasks/store";
 import { outcomeOfGoal } from "../tasks/outcome";
 import { manifestOf } from "../workspace/store";
 import { resumeOf, runStart } from "./savepoint";
 import { operationIdOf } from "../tasks/reconcile";
 import { endedWaits, reachWait } from "../tasks/wait";
+import { replanOffer, withheld } from "../tasks/replan";
+import { readGoalHandoff } from "../tasks/handoff";
 
 /** What a claimed attempt is handed (docs/architecture.md section 6): the JobOffer, built from the task, its snapshot and the record so far. */
 /** The secret that fetches and pushes a project: its own `credential`, or the workspace's `[github]` one when it names none (docs/model.md). */
@@ -123,7 +125,8 @@ function earlierState(db: Db, task: TaskRow, attempt: AttemptRow): { attemptId: 
 function inheritedStates(db: Db, task: TaskRow, whole: boolean): Array<{ attemptId: string; commits: Record<string, string> }> {
   const states: Array<{ attemptId: string; commits: Record<string, string> }> = [];
   for (const id of inheritedTasks(db, task, whole)) {
-    const attempt = db.prepare("SELECT a.id, a.working_copy AS patch, a.payload_json AS payload FROM checks c JOIN attempts a ON a.id = c.attempt_id WHERE c.task_id=? AND c.pass=1 ORDER BY c.id DESC LIMIT 1").get(id) as { id: string; patch: Digest | null; payload: string } | undefined;
+    // What a dropped (or skipped) task changed is handed to nobody.
+    const attempt = db.prepare("SELECT a.id, a.working_copy AS patch, a.payload_json AS payload FROM checks c JOIN attempts a ON a.id = c.attempt_id JOIN tasks t ON t.id = c.task_id WHERE c.task_id=? AND c.pass=1 AND t.result IS NOT 'skipped' ORDER BY c.id DESC LIMIT 1").get(id) as { id: string; patch: Digest | null; payload: string } | undefined;
     const commits = attempt?.patch ? stateOf(attempt.payload) : undefined;
     if (attempt && commits && !states.some((state) => state.attemptId === attempt.id)) states.push({ attemptId: attempt.id, commits });
   }
@@ -186,6 +189,17 @@ function findingsOf(db: Db, task: TaskRow): string[] {
   return [...refused, ...checks, ...calls];
 }
 
+/**
+ * What an agent that takes a task over with nothing saved to go on from is told: whose it was, and the state of the goal. Only until it has
+ * run once: from then on it goes on from its own work.
+ */
+function handedTo(gov: Gov, task: TaskRow, attempt: AttemptRow): { from: string; text: string } | undefined {
+  if (attempt.kind !== "work") return undefined;
+  const last = gov.db.prepare("SELECT json_extract(payload_json, '$.from') AS sender, json_extract(payload_json, '$.to') AS taker FROM events WHERE subject=? AND type='task.handed_over' ORDER BY seq DESC LIMIT 1").get(`task:${task.id}`) as { sender: string; taker: string } | undefined;
+  if (last?.taker !== attempt.agent || gov.db.prepare("SELECT 1 FROM attempts WHERE task_id=? AND kind='work' AND agent=? AND id != ? AND started_at_ms IS NOT NULL LIMIT 1").get(task.id, attempt.agent, attempt.id)) return undefined;
+  return { from: last.sender, text: readGoalHandoff(gov, taskOf(gov.db, task.root_id)) };
+}
+
 /** Builds the offer of an attempt that was just given to a runner, and notes on the attempt which stored bytes it names. */
 export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
   const { db } = gov;
@@ -209,7 +223,10 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
     OR t.parent_id IN (SELECT d.waits_for FROM task_deps d JOIN tasks g ON g.id = d.waits_for WHERE d.task_id=? AND g.for_each IS NOT NULL) OR (? AND t.parent_id=? AND t.state='done')) ORDER BY t.rowid`).all(task.id, task.id, payload.followUp ? 1 : 0, task.id) as
     Array<{ id: string; title: string; result: string | null; output_json: string | null }>)
     .map((row) => ({ taskId: row.id, title: row.title, result: row.result ?? "", ...(row.output_json !== null ? { output: JSON.parse(row.output_json) as JsonValue } : {}) }));
-  const board = db.prepare(`SELECT n.author, n.text, n.created_at_ms AS at, ${IS_DIRECTION} AS direction FROM notes n WHERE n.root_id=? ORDER BY n.id`).all(task.root_id) as Array<{ author: string; text: string; at: number; direction: number }>;
+  // A direction set aside reaches no one; one an API token gave that waits to be allowed reaches only the planner that answers it.
+  const kept = payload.replan ? new Set<number>() : withheld(db, task.root_id);
+  const board = (db.prepare(`SELECT n.id, n.author, n.text, n.created_at_ms AS at, ${IS_DIRECTION} AS direction FROM notes n WHERE n.root_id=? AND NOT ${IS_DISCARDED} ORDER BY n.id`).all(task.root_id) as Array<{ id: number; author: string; text: string; at: number; direction: number }>)
+    .filter((note) => note.direction === 0 || !kept.has(note.id));
   const said = (direction: number): Array<{ author: string; text: string; at: number }> => board.filter((note) => note.direction === direction).map(({ author, text, at }) => ({ author, text, at }));
   const answers = (db.prepare("SELECT input_json, output_json FROM tool_calls WHERE task_id=? AND tool='task.ask' AND json_extract(output_json, '$.status')='answered' ORDER BY rowid").all(task.id) as Array<{ input_json: string; output_json: string }>)
     .map((row) => ({ question: (JSON.parse(row.input_json) as { question: string }).question, ...(JSON.parse(row.output_json) as { answer: string; by: string; at: number }) }))
@@ -252,12 +269,14 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
 
   const waits = endedWaits(db, task.id);
   const saved = resumeOf(gov, task, attempt);
+  const handed = saved ? undefined : handedTo(gov, task, attempt);
   const offered = [...review.flatMap((entry) => [...(entry.diff ? [entry.diff.digest] : []), ...entry.files.map((file) => file.digest)]), ...(saved?.digests ?? [])];
-  db.prepare("UPDATE attempts SET payload_json=? WHERE id=?").run(JSON.stringify({ ...payload, offered, run: runStart(db, attempt, saved?.resume) }), attempt.id);
+  const latest = Math.max(0, ...board.filter((note) => note.direction === 1).map((note) => note.id));
+  db.prepare("UPDATE attempts SET payload_json=? WHERE id=?").run(JSON.stringify({ ...payload, offered, said: latest, run: runStart(db, attempt, saved?.resume) }), attempt.id);
   return {
     attemptId: attempt.id, fence: attempt.fence, kind: attempt.kind, workspaceId: attempt.workspace_id, offerExpiresAt: attempt.offer_expires_at_ms ?? 0,
     task: { id: task.id, title: task.title, goal: task.goal, round: task.round, findings: findingsOf(db, task), ...(attempt.kind === "work" && declared ? { outputSchema: fieldSchema(declared, "outputs") } : {}), ...(whole ? { goalCheck: true as const } : {}), ...(payload.followUp ? { followUp: true as const } : {}) },
-    context: { results, notes: said(0), directions: said(1), answers, ...(waits.length > 0 ? { waits } : {}), catalog: { agents: describe(manifest.agents), tools: describe(manifest.tools), plays: describe(manifest.plays) }, ...(outcome ? { outcome } : {}), ...(payload.verification ? { verification: payload.verification } : {}), ...(review.length > 0 ? { review } : {}) },
+    context: { results, notes: said(0), directions: said(1), answers, ...(waits.length > 0 ? { waits } : {}), ...(handed ? { handoff: handed } : {}), ...(payload.replan ? { replan: replanOffer(gov, task, attempt) } : {}), catalog: { agents: describe(manifest.agents), tools: describe(manifest.tools), plays: describe(manifest.plays) }, ...(outcome ? { outcome } : {}), ...(payload.verification ? { verification: payload.verification } : {}), ...(review.length > 0 ? { review } : {}) },
     snapshotDigest: task.snapshot_digest,
     agent: {
       name: attempt.agent, promptDigest: agent.prompt.digest, engines: agent.engine, native: agent.native, modelInCommands: agent.model_in_commands,

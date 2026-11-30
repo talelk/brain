@@ -220,6 +220,26 @@ describe("a person's steering", () => {
     expect(existsSync(join(stateDir, "restarted"))).toBe(true);
   });
 
+  it("gives a direction to a session that takes words while it runs, once, and says which it took", async () => {
+    const { gov, runner } = await runnerWorld({ renewEveryMs: 30 });
+    const offer = gov.offer({ task: { goal: `${"FIXTURE sleep 100\n".repeat(12)}FIXTURE reply never heard` } });
+    setTimeout(() => { gov.directions = [{ id: 4, author: "kim", text: "FIXTURE reply followed the direction" }]; }, 200);
+    await runner.runOnce();
+    const done = gov.completions.get(offer.attemptId)!;
+    expect(done).toMatchObject({ outcome: "succeeded", result: "followed the direction", heard: 4 });
+    expect(gov.eventsOf(offer.attemptId, "text").filter((event) => event.text.startsWith("heard:"))).toHaveLength(1);
+  });
+
+  it("ends the session of an engine that takes no words while it runs, to go on with them", async () => {
+    const { gov, runner } = await runnerWorld({ renewEveryMs: 50, savepointEveryMs: 0, fixtureFor: ["opencode"] });
+    const offer = gov.offer({ agent: { engines: ["opencode"] }, task: { goal: "FIXTURE out a.txt a\nFIXTURE sleep 30000\nFIXTURE reply never" } });
+    setTimeout(() => { gov.directions = [{ id: 4, author: "kim", text: "Look at the network." }]; }, 300);
+    await runner.runOnce();
+    const done = gov.completions.get(offer.attemptId)!;
+    expect(done).toMatchObject({ outcome: "held", yield: { reason: "steer" } });
+    expect(done.heard).toBeUndefined();
+  });
+
   it("tells the next run what was said, above the shared notes, in a new session and in a reopened one", async () => {
     const { gov } = await runnerWorld();
     const said = { directions: [{ author: "kim", text: "Stop at the database.", at: 1 }, { author: "kim", text: "Look at the network.", at: 2 }], notes: [{ author: "dev", text: "The database is fine.", at: 1 }] };

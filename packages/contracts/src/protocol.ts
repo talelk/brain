@@ -118,6 +118,10 @@ export interface JobOffer {
     readonly notes: ReadonlyArray<{ readonly author: string; readonly text: string; readonly at: number }>;
     /** What people said to the goal while it ran, oldest first: the newest wins over the older ones and over the goal's own words. */
     readonly directions: ReadonlyArray<{ readonly author: string; readonly text: string; readonly at: number }>;
+    /** For work handed to this agent with nothing saved to go on from: whose it was, and the state of the whole goal. */
+    readonly handoff?: { readonly from: string; readonly text: string };
+    /** For a `plan` that changes a goal's plan after a direction, or when the goal stopped finding anything new: its tasks as they stand. */
+    readonly replan?: ReplanOffer;
     /** The waits of this task (`task.wait`) that ended, oldest first: what it waited for and how it ended. */
     readonly waits?: ReadonlyArray<EndedWait>;
     /** Answers people gave to this task's `task.ask` questions, oldest first. */
@@ -187,6 +191,26 @@ export interface EndedWait {
   readonly payload?: string;
 }
 
+// --- changing a goal's plan (docs/model.md, "Steering a goal") ---
+
+/** One task of a goal as the planner that changes the plan is given it. `parent` and `after` are ids of this list. */
+export interface ReplanOfferTask {
+  readonly id: string; readonly title: string; readonly goal: string; readonly agent: string | null; readonly parent?: string; readonly after: ReadonlyArray<string>;
+  /** Where it stands: `not started`, or its state. */
+  readonly state: string;
+  readonly result?: string;
+  /** What it already did that changes something outside its sandbox: nothing undoes it. */
+  readonly effects: ReadonlyArray<string>;
+}
+export interface ReplanOffer {
+  readonly reason: "direction" | "stalled";
+  /** For `stalled`: what the record shows of the goal. */
+  readonly summary?: string;
+  /** The goal runs a Play: its steps stay, none is added and none changes hands. */
+  readonly play: boolean;
+  readonly tasks: ReadonlyArray<ReplanOfferTask>;
+}
+
 // --- save points (docs/architecture.md section 6) ---
 
 /** The largest engine session a save point holds; a longer one is left out, and the work goes on from the record. */
@@ -233,7 +257,7 @@ export interface Resume {
   readonly session?: BlobRef;
   readonly outputs?: BlobRef;
   readonly usage: AttemptUsage & { readonly turns: number };
-  /** What the record holds of the earlier work, as a text an agent can go on from. */
+  /** What the record holds of the earlier work, as a text an agent can go on from; for another agent or engine, the state of the goal first. */
   readonly handoff: string;
   /** The workspace-tool calls of the earlier work, oldest first. */
   readonly calls: ReadonlyArray<ResumeCall>;
@@ -253,8 +277,14 @@ export interface ModelRoute { readonly provider: ModelProvider; readonly route: 
 /** Every attempt-scoped request names the fence it was offered; a moved fence answers LEASE_LOST. */
 export interface Fenced { readonly fence: number }
 export interface AckRequest extends Fenced { readonly engine: string }
-/** `yield`: a person asked the work to end where it stands, so that it goes on later (docs/model.md, "The queue"). Only a `work` attempt is asked. */
-export interface LeaseResponse { readonly leaseExpiresAt: number; readonly stop: boolean; readonly yield?: "steer" | "pause" }
+/** A direction a person gave the goal while the attempt ran, by the number of its note. */
+export interface Direction { readonly id: number; readonly author: string; readonly text: string }
+/**
+ * `yield`: the work is to end where it stands, so that it goes on later (docs/model.md, "Steering a goal"): its plan was changed, it was
+ * paused, or its task was handed to another agent. `steer`: the directions given since its offer, to hear while it runs; an engine that
+ * cannot hear them yields instead. Only a `work` attempt is asked either.
+ */
+export interface LeaseResponse { readonly leaseExpiresAt: number; readonly stop: boolean; readonly yield?: "steer" | "pause" | "handoff"; readonly steer?: ReadonlyArray<Direction> }
 /**
  * `lastSeq` is the number of the last event of the attempt the Governor holds, 0 for none: an attempt that is offered again numbers its
  * events on from it, so none of the new run is taken for one of the old.
@@ -396,6 +426,8 @@ export interface CompleteRequest extends Fenced {
   readonly stateCommits: Readonly<Record<string, string>>;
   /** The projects this run changed, compared with what it started from. */
   readonly changed?: ReadonlyArray<string>;
+  /** The number of the latest direction of a renewal that the session was given and took. */
+  readonly heard?: number;
   readonly receipt: SignedRunReceipt;
 }
 export interface CompleteResponse { readonly accepted: true }

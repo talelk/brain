@@ -143,7 +143,7 @@ function proofOf(gov: Gov, root: TaskRow): { readonly record: ProofRecord; reado
   const attemptsOf = byTask(attempts);
   const passedNow = (task: TaskRow): boolean => checksOf.get(task.id)?.findLast((check) => check.round === task.round)?.pass === 1;
   /** The tasks a person accepted although what was to prove their work had not: done, never verified. */
-  const accepted = new Set(all<{ id: string }>(db, `SELECT t.id FROM tasks t WHERE t.root_id=? AND t.state='done' AND EXISTS (SELECT 1 FROM events e WHERE e.subject = 'task:' || t.id AND e.type = 'task.waived')`, root.id).map((row) => row.id));
+  const accepted = new Set(all<{ id: string }>(db, `SELECT t.id FROM tasks t WHERE t.root_id=? AND t.state='done' AND EXISTS (SELECT 1 FROM events e JOIN checks w ON w.id = json_extract(e.payload_json, '$.checkId') AND w.round = t.round WHERE e.subject = 'task:' || t.id AND e.type = 'task.waived')`, root.id).map((row) => row.id));
   const verified = verificationsOf(db, root.id);
   const rowsOf = new Map(verified.map((check) => [check.checkId, check.rows]));
   /** The latest verification of each task: what holds now. */
