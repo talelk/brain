@@ -214,6 +214,8 @@ describe("a change that does no worse", () => {
     expect(answers.map((answer) => answer.state)).toEqual(["failed", "failed", "pending"]);
     expect(refusal(answers[0]!)).toContain("at least the 150 a round used");
     const [approval] = await pending(workspaceId);
+    // What is expected says the values this change sets.
+    expect(approval!.subject.expected).toMatchObject([{ kind: "limits", limits: [{ name: "turns", before: 100, after: 10 }, { name: "tokens", before: 2_000_000, after: 20_000 }] }]);
     await decide(workspaceId, approval!, "approve");
     await driver.drain();
     await reports(workspaceId, 20, 5000);
@@ -222,12 +224,15 @@ describe("a change that does no worse", () => {
     expect(roots.filter((task) => task.title.startsWith("Revert:"))).toEqual([]);
   });
 
-  it("is judged on cost too, and a revert that proposes nothing is left to a person", async () => {
+  it("replays the saved cases it reaches, is judged on cost too, and a revert that proposes nothing is left to a person", async () => {
     const workspaceId = await workspace("Dearer");
+    await write(workspaceId, "memory/eval-short-report.md", '---\ntype: Evaluation\ntitle: A short report\n---\n\n```toml\ndescription = "A short report."\nkind = "success-cheap"\nagent = "dev"\ngoal = "Write a short report."\n```\n');
     await reports(workspaceId, 10, 5000);
     clock.advance(11 * 60_000);
     await optimize(workspaceId, async ({ brain }) => { await brain("workspace.fix", change([{ path: "agents/dev/agent.toml", content: dev('model = "main"\n[limits]\nturns = 10') }], "Bound the dev's turns")); });
     const [approval] = await pending(workspaceId);
+    // The saved case of the agent it changes is run without the change and with it, before anyone decides.
+    expect(approval!.evaluation).toMatchObject({ verdict: "unchanged", cases: [{ name: "eval-short-report", before: { state: "passed" }, after: { state: "passed" } }] });
     await decide(workspaceId, approval!, "approve");
     await driver.drain();
     driver.script({ optimizer: () => "Left as it is." });

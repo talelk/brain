@@ -41,7 +41,7 @@ const omit = (shape: z.ZodRawShape, ...names: string[]): z.ZodRawShape => Object
 const READ_TOOLS: readonly ToolSpec[] = [
   read("brain_overview", "overview", "What every workspace you can see is doing now: counts of tasks by state, what needs you, recent events. Start here."),
   read("brain_queue", "queue", "Runners, their slots and the waiting list in dispatch order, for all workspaces or one."),
-  read("brain_insights", "insights", "What happened over the last 7, 30 or 90 days: outcomes per day, durations, queue wait, failure reasons, repeated work, cost. The main input to optimising."),
+  read("brain_insights", "insights", "What happened over the last 7, 30 or 90 days: outcomes per day, durations, queue wait, failure reasons, repeated work, cost, each agent's results by model (routes) and the changes Brain proposed about how work is done (improvements). The main input to optimising."),
   read("brain_workspaces", "me", "Who you are signed in as and the workspaces you can reach (id, slug, name, role). Use the id as workspaceId."),
   read("brain_workspace_files", "workspace.files", "Every file of a workspace folder and its packs (path, size, source, last commit), without content."),
   read("brain_file_read", "file.read", "The text of one file of a workspace (agent.toml, a prompt, a Play, brain.toml, memory). Long files are truncated.", { format: fileText }),

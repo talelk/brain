@@ -1669,12 +1669,15 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
 - **Settings** (across all workspaces, cards, and for an instance admin the people of this Brain, New workspace and the
   health strip): a list of parts beside the page, one choice above it on a phone: General, Agents, Team, Tools, Projects,
   People and secrets (admins), Health, Files. **General** shows name, description, visibility and the daily cap, with
-  models, how work runs, connections, standing approvals and the rest each behind a line, then Limits and the file; a
+  models, how work runs, connections, standing approvals and the rest each behind a line, then Limits and the file; the
+  data classification stands at the first level, a model's "may receive" in its row and a project's level behind its row
+  (`components/DataLevel.tsx`, whose badge a goal's head, its proof and a project row show where it is not `internal`); a
   workspace with `updates` shows "Update available" and, to its admin only, Compare, the workspace's own copies the new
   release changes, and "Update to vN", which writes the pin through `file.write`. `workspace.baselines` shows "Shipped
   version changed" for each pack used as shipped whose content a new version changed. **Agents** and **Tools** are lists
   beside a form, each also as its files: an agent shows its purpose, tools, what it may do in its sandbox, skills and
-  instructions, with engines and model under More settings and its limits closed; a tool shows its description, effect,
+  instructions, with engines and model under More settings (a model, or **By results**: the ordered list of `[routing]`
+  with its two thresholds) and its limits closed; a tool shows its description, effect,
   inputs, hosts and secrets, with the unknown-outcome keys, the sandbox and the script closed. **Team**
   (`TeamGraph.tsx`, `lib/team.ts`) draws the connected agents in columns by who hands over to whom, shrunk to its place or
   drawn with narrower boxes, and read as the list of handoffs where even that would be cut; counts stand clear of the
@@ -1713,7 +1716,10 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   workspaces with their 14-day lines), then 7, 30 or 90 days from `insights`; hand-built SVG with the design tokens, no
   chart library: calendar and weekday-by-hour heatmaps, small multiples of outcomes per day, ranked bars with sparklines,
   percentiles, queue wait, failure reasons with links, repeated work; every chart has its table and heatmap cells are
-  reached with the arrow keys.
+  reached with the arrow keys. **Improvements** (`components/Improvements.tsx`, with **Look for improvements now**, which
+  starts the Play `optimize` in a workspace's own Insights) and the **Routes** table (`components/Routes.tsx`) stand
+  between them. A run of a routed agent says why it got its model under its line in the runs table (`lib/route.ts`), and
+  a change the optimizer proposes shows its expected effect above the preview (`lib/strategy.ts`).
 - **Live** (`/live`, a view of Work, with the Village at `?view=village`): a calm picture of the data the Overview and the
   Queue already answer, with no query of its own (`overview` carries, besides its counts, `lastHour` per workspace,
   `events`, the last 80 task events of six hours, and `goalsDone`). A flow counts Queued, Running, Checking, Needs you,

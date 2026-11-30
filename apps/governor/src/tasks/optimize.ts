@@ -57,6 +57,7 @@ const said = (agent: SnapshotManifest["agents"][string]): Record<string, unknown
 };
 const AGENT_PATH = /^agents\/([^/]+)\/agent\.toml$/u;
 const PLAY_PATH = /^plays\/([^/]+)\.toml$/u;
+const LISTED = "workspace.stats lists what Brain found; propose only what answers a finding that is fixable";
 /** What of a file the optimizer may change: how an agent is routed, what it may use and how large it is; what a step is told and how many rounds it gets. */
 const AGENT_KEYS = ["routing", "model", "limits", "resources"];
 
@@ -68,10 +69,11 @@ const AGENT_KEYS = ["routing", "model", "limits", "resources"];
 function backedBy(active: SnapshotManifest, after: SnapshotManifest, written: readonly string[], findings: readonly StrategyFinding[]): StrategyFinding[] {
   const fixable = findings.filter((finding) => finding.fixable);
   if (fixable.length === 0) throw new ToolRefusal(`Brain finds nothing it may change: optimize proposes only from at least ${STRATEGY_MIN_GOALS} verified goals of one kind. Say what you found and stop`);
-  const answered = new Set<StrategyFinding>();
+  /** The findings the change answers, each as the change answers it. */
+  const answered = new Map<StrategyFinding, StrategyFinding>();
   const backed = (found: StrategyFinding | undefined, why: string): StrategyFinding => {
-    if (!found) throw new ToolRefusal(`${why}. workspace.stats lists what Brain found; propose only what answers a finding that is fixable`);
-    answered.add(found);
+    if (!found) throw new ToolRefusal(`${why}. ${LISTED}`);
+    if (!answered.has(found)) answered.set(found, found);
     return found;
   };
   for (const path of written) {
@@ -94,12 +96,15 @@ function backedBy(active: SnapshotManifest, after: SnapshotManifest, written: re
       }
       if (keys.includes("limits")) {
         const found = mine.find((finding) => finding.kind === "limits");
-        for (const limit of differing(was.limits, is.limits) as Array<keyof typeof is.limits>) {
-          const one = backed(found, `No finding says the limits of ${agent} are far above use`) && found!.limits!.find((entry) => entry.name === limit);
-          if (!one || is.limits[limit] < one.used || is.limits[limit] >= one.before || is.limits[limit] <= 0) {
-            throw new ToolRefusal(one ? `limits.${limit} of ${agent} is lowered only: to at least the ${one.used} a round used, and under ${one.before}` : `No finding says limits.${limit} of ${agent} is far above use: keep it`);
-          }
+        if (!found) throw new ToolRefusal(`No finding says the limits of ${agent} are far above use. ${LISTED}`);
+        const changed = differing(was.limits, is.limits) as Array<keyof typeof is.limits>;
+        for (const limit of changed) {
+          const one = found.limits!.find((entry) => entry.name === limit);
+          if (!one) throw new ToolRefusal(`No finding says limits.${limit} of ${agent} is far above use: keep it`);
+          if (is.limits[limit] < one.used || is.limits[limit] >= one.before || is.limits[limit] <= 0) throw new ToolRefusal(`limits.${limit} of ${agent} is lowered only: to at least the ${one.used} a round used, and under ${one.before}`);
         }
+        // What is expected is what this change sets, not what Brain would have set.
+        answered.set(found, { ...found, limits: found.limits!.filter((entry) => changed.includes(entry.name)).map((entry) => ({ ...entry, after: is.limits[entry.name] })) });
       }
       if (keys.includes("resources")) backed(mine[0], `No finding concerns ${agent}`);
     } else if (play !== undefined) {
@@ -112,7 +117,7 @@ function backedBy(active: SnapshotManifest, after: SnapshotManifest, written: re
       for (const step of steps) backed(fixable.find((finding) => finding.kind === "check" && finding.play === play && finding.step === step.id), `No finding comes back at the step ${step.id} of ${play}`);
     } else throw new ToolRefusal(`${path} is not a file optimize may change: only agents/<name>/agent.toml and plays/<name>.toml`);
   }
-  return [...answered];
+  return [...answered.values()];
 }
 
 /** The files a change writes over, as they were: what a revert writes back. */
