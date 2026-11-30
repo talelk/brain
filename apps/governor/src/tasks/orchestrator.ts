@@ -79,11 +79,13 @@ function advanceWaiting(gov: Gov, task: TaskRow): boolean {
       setState(gov, task, "needs_you", { need: budgetNeed(capped, `"${task.title}" would make one task for each of ${next.items.length} items. ${capped.said}. Raise it in brain.toml and continue, or stop the goal.`) });
       return true;
     }
+    // Words a person or a change of the plan gave the step stand for every copy, in place of the Play's.
+    const words = step.goal !== undefined && renderGoal(step.goal, scope, true) === task.goal ? step.goal : task.goal;
     for (const [index, value] of next.items.entries()) {
       const named = value !== null && typeof value === "object" && !Array.isArray(value) ? (value as { readonly [key: string]: JsonValue })["title"] : undefined;
       insertTask(gov, SYSTEM, {
         workspaceId: task.workspace_id, parent: task, snapshotDigest: task.snapshot_digest, title: typeof named === "string" && named.trim() !== "" ? named.slice(0, 200) : `${step.id} ${index + 1}`,
-        goal: renderGoal(step.goal ?? task.goal, { ...scope, item: value }), agent: step.agent ?? null, state: "waiting", createdBy: task.created_by, position: index, step, item: { index, value }, after,
+        goal: renderGoal(words, { ...scope, item: value }), agent: step.agent ?? null, state: "waiting", createdBy: task.created_by, position: index, step, item: { index, value }, after,
       });
     }
     setState(gov, task, "running");

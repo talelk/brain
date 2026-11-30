@@ -14,6 +14,7 @@ const restart = 'description = "Restarts a container."\neffect = "privileged"\n[
 const standing = '[approvals."deploy.restart"]\ntargets = ["web"]\nper_day = 100\nuntil = "2099-01-01"\n';
 const SAID = "Stop looking at the database: the network changed yesterday.";
 const play = 'title = "Two steps"\n[[step]]\nid = "first"\nagent = "dev"\ngoal = "Look."\n[[step]]\nid = "second"\nagent = "dev"\ngoal = "Fix."\nafter = ["first"]\n';
+const many = 'title = "Many"\n[[step]]\nid = "list"\nagent = "dev"\ngoal = "List."\noutputs = { items = { type = "array", required = true } }\n[[step]]\nid = "each"\nagent = "dev"\nafter = ["list"]\nfor_each = "steps.list.result.items"\ngoal = "Read {{item}}."\n';
 const PLAN = [
   { title: "Baseline", goal: "Measure the latency.", agent: "dev", after: [] },
   { title: "Endpoints", goal: "Find the slow endpoints.", agent: "dev", after: ["Baseline"] },
@@ -87,7 +88,7 @@ const stopOpen = async (): Promise<void> => {
 beforeAll(async () => {
   harness = await createHarness({ clock });
   driver = await enrolRunner(harness);
-  const files = { agents: { planner: {}, dev: { tools: ["deploy.restart"] } }, tools: { "deploy.restart": restart }, plays: { two: play } };
+  const files = { agents: { planner: {}, dev: { tools: ["deploy.restart"] } }, tools: { "deploy.restart": restart }, plays: { two: play, many } };
   manual = (await makeWorkspace(harness, "Replanning", { ...files, brain: standing })).workspaceId;
   auto = (await makeWorkspace(harness, "Replanning by itself", { ...files, brain: `${standing}[limits]\nconfirm_plans = "auto"\nstagnation_tokens = 1000\n` })).workspaceId;
   workspace = manual;
@@ -214,6 +215,37 @@ describe("a direction to a goal with tasks", () => {
     expect(await renew(running)).toMatchObject({ steer: [{ text: SAID }] });
     await driver.finish(running);
     await driver.drain();
+  });
+
+  it("gives a for_each step its new words in every copy, and does the copies again when the step is named", async () => {
+    await stopOpen();
+    scripts();
+    const { taskId } = await member.command("task.create", { workspaceId: workspace, play: "many" });
+    const listing = await until("work", "list");
+    await steer(member, taskId);
+    answer = (replan) => ({ redo: [{ id: idOf(replan, "each"), why: "Look at the network.", goal: "Trace {{item}}." }] });
+    await driver.finish(await until("plan"));
+    await member.command("task.confirm", { workspaceId: workspace, taskId });
+    await driver.complete(listing, { output: { items: ["a", "b"] } });
+    const copies = [await until("work"), await until("work")];
+    expect(copies.map((copy) => copy.task.goal.split("\n")[0]).sort()).toEqual(["Trace a.", "Trace b."]);
+    for (const copy of copies) await driver.finish(copy);
+    await driver.drain();
+    expect(titled(await goal(taskId), "each").state).toBe("done");
+    await stopOpen();
+
+    const again = (await member.command("task.create", { workspaceId: workspace, play: "many" })).taskId;
+    await driver.complete(await until("work", "list"), { output: { items: ["a", "b"] } });
+    const [first, second] = [await until("work"), await until("work")];
+    await driver.finish(first);
+    await steer(member, again);
+    answer = (replan) => ({ redo: [{ id: idOf(replan, "each"), why: "Everything again." }] });
+    await driver.finish(await until("plan"));
+    expect(proposal(await goal(again))?.redo.map((step) => step.title).sort()).toEqual([first.task.title, second.task.title].sort());
+    await member.command("task.confirm", { workspaceId: workspace, taskId: again });
+    expect(titled(await goal(again), "each").state).toBe("running");
+    expect(titled(await goal(again), first.task.title).round).toBe(2);
+    await stopOpen();
   });
 
   it("whose first plan nobody confirmed changes that plan, and setting the change aside asks for the plan again", async () => {

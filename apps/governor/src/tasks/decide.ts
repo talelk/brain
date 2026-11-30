@@ -531,6 +531,8 @@ export function readReplan(result: string, output: JsonValue | null | undefined,
     const { why, goal, agent } = entry;
     const task = byId.get(id) as ReplanTask;
     if (typeof why !== "string" || why.trim() === "") return { problem: `"${task.title}" is done again for no reason: say why` };
+    // A task made of others has no work of its own: its words and its agent are theirs.
+    if (task.group && facts.tasks.some((other) => other.parent === id) && ((typeof goal === "string" && goal.trim() !== "") || (agent !== undefined && agent !== null))) return { problem: `"${task.title}" is made of the tasks under it: give new words or another agent to those` };
     if (agent !== undefined && agent !== null) {
       if (facts.play) return { problem: `"${task.title}" is a step of a Play: its agent stays` };
       if (typeof agent !== "string" || !facts.agents.has(agent)) return { problem: `"${task.title}" goes to "${String(agent)}", which is no agent of this workspace` };

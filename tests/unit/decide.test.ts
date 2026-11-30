@@ -352,6 +352,7 @@ describe("a change of a plan", () => {
     expect(refused({ add: [{ title: "New", goal: "x", agent: "dev" }] }, { play: true })).toContain("add no task");
     expect(refused({ redo: [{ id: "a", why: "x", agent: "dev" }] }, { play: true })).toContain("its agent stays");
     expect(refused({ keep: "a" })).toContain("The change is not");
+    expect(refused({ redo: [{ id: "g", why: "x", goal: "Other." }] })).toContain("made of the tasks under it");
     // A Play's goal may still rewrite words, do again and drop.
     expect(refused({ redo: [{ id: "a", why: "x", goal: "Other." }], drop: [{ id: "d" }] }, { play: true })).toBe("taken");
   });

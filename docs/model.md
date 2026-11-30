@@ -856,7 +856,9 @@ result and what it already did outside its sandbox, and answers which are **kept
 again** (why, and new words or another agent where needed), which are **dropped** and what is
 **added**. Brain then adds to those done again every task that builds on one done again or dropped and
 has started, unless the planner keeps it by name. A Play's goal keeps its steps: it may do again, drop
-and rewrite them, never add one or give one to another agent. While the change is open nothing new of
+and rewrite them, never add one or give one to another agent. A task made of other tasks has no words
+or agent of its own to change: doing it again does them again. New words given to a `for_each` step
+before its copies are made stand for every copy. While the change is open nothing new of
 the goal starts; what is under way goes on, and a task that finishes meanwhile is judged as the change
 says once it is made. A direction given while one is open replaces the question with one that answers
 both; a plan not yet confirmed, a check of the whole goal and a follow-up plan give way to it.

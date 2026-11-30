@@ -134,7 +134,7 @@ function replanFacts(gov: Gov, root: TaskRow): ReplanTask[] {
   const { db } = gov;
   const needs = declaredNeeds(db, root.id);
   return tasksUnder(db, root.id).map((task) => ({
-    id: task.id, title: task.title, parent: task.parent_id === root.id ? null : task.parent_id, group: task.agent === null, started: started(db, task),
+    id: task.id, title: task.title, parent: task.parent_id === root.id ? null : task.parent_id, group: task.agent === null || task.for_each !== null, started: started(db, task),
     after: waitsFor(db, task.id), needs: needs.get(task.title) ?? [],
   }));
 }
@@ -309,7 +309,7 @@ function applyReplan(gov: Gov, root: TaskRow, proposal: Replan, actor: Actor): v
   // A group over a task that is done again goes on until its tasks are done again.
   for (const id of touched) {
     for (let task = find(id); task && task.parent_id !== null; task = find(task.parent_id)) {
-      if (task.agent === null && (task.state === "done" || task.state === "needs_you")) {
+      if ((task.agent === null || task.for_each !== null) && (task.state === "done" || task.state === "needs_you")) {
         db.prepare("UPDATE tasks SET result=NULL, output_json=NULL WHERE id=?").run(task.id);
         setState(gov, taskOf(db, task.id), "running", {}, actor);
       }
