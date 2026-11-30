@@ -180,7 +180,8 @@ type NoteRow = { id: number; author: string; text: string; at: number };
  */
 function boardOf(db: Db, rootId: string) {
   const root = { root: rootId };
-  const board = `FROM notes n WHERE n.root_id = @root AND NOT ${IS_DIRECTION} AND NOT ${IS_DISCARDED}`;
+  // Only a direction is ever set aside, so the other notes need no such look.
+  const board = `FROM notes n WHERE n.root_id = @root AND NOT ${IS_DIRECTION}`;
   const byAgent = `lower(n.author) != '${NOTE_FROM_BRAIN.toLowerCase()}'`;
   const directions = db.prepare(`SELECT ${NOTE_FIELDS} FROM notes n WHERE n.root_id = @root AND ${IS_DIRECTION} AND NOT ${IS_DISCARDED} ORDER BY n.id`).all(root) as NoteRow[];
   const fromBrain = db.prepare(`SELECT ${NOTE_FIELDS} ${board} AND NOT ${byAgent} ORDER BY n.id`).all(root) as NoteRow[];
