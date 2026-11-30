@@ -111,7 +111,7 @@ describe("what is under check, and what arrived", () => {
     };
     const { context, files } = assembleContext(gathered({ kind: "plan", agent: "planner", rest }));
     expect(context.waits?.[0]).toMatchObject({ payload: "p".repeat(4_000), cut: { chars: 9_000, file: "waits/1.txt" } });
-    expect(context.replan?.tasks[0]).toMatchObject({ goal: "g".repeat(2_000), result: "short", cut: { file: "plan/_.._etc.md" } });
+    expect(context.replan?.tasks[0]).toMatchObject({ goal: `${"g".repeat(2_000)} [cut]`, result: "short", cut: { file: "plan/_.._etc.md" } });
     expect(files.map((file) => file.name)).toEqual(["waits/1.txt", "plan/_.._etc.md"]);
   });
 });

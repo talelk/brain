@@ -594,7 +594,8 @@ export interface UsageSummary {
 export type Wait =
   | { readonly kind: "slot"; readonly ahead: number }
   /** A slot is free, and no runner that can take it has the memory or the CPU it needs: `needMb` of them, `freeMb` the most one has free. */
-  | { readonly kind: "resources"; readonly needMb: number; readonly freeMb: number; readonly needMillicores: number; readonly freeMillicores: number }
+  /** `over`: its sandbox ran out of that much memory and no runner online gives one more. */
+  | { readonly kind: "resources"; readonly needMb: number; readonly freeMb: number; readonly needMillicores: number; readonly freeMillicores: number; readonly over?: number }
   | { readonly kind: "running-tasks"; readonly used: number; readonly limit: number }
   /** `until` is the start of the next UTC day, when the cap's count starts again. */
   | { readonly kind: "daily-cap"; readonly spentMicroUsd: number; readonly capMicroUsd: number; readonly until: number }

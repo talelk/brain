@@ -15,7 +15,7 @@ function eventWords(name: string): string {
 export function waitText(wait: Wait): string {
   switch (wait.kind) {
     case "slot": return wait.ahead === 0 ? t("queue.wait.next") : tn("queue.wait.ahead", wait.ahead);
-    case "resources": return wait.needMb > wait.freeMb ? t("queue.wait.resources.memory", { need: memory(wait.needMb), free: memory(wait.freeMb) }) : t("queue.wait.resources.cpu", { need: cpus(wait.needMillicores), free: cpus(wait.freeMillicores) });
+    case "resources": return wait.over !== undefined ? t("queue.wait.resources.over", { over: memory(wait.over) }) : wait.needMb > wait.freeMb ? t("queue.wait.resources.memory", { need: memory(wait.needMb), free: memory(wait.freeMb) }) : t("queue.wait.resources.cpu", { need: cpus(wait.needMillicores), free: cpus(wait.freeMillicores) });
     case "running-tasks": return t("queue.wait.running-tasks", { used: wait.used, limit: wait.limit });
     case "daily-cap": return t("queue.wait.daily-cap", { spent: money(wait.spentMicroUsd), cap: money(wait.capMicroUsd), time: dateTime(wait.until) });
     case "reconcile": return t("queue.wait.reconcile", { tool: wait.tool });

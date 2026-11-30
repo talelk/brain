@@ -910,7 +910,8 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   runners of the domain lack. The queue view then fills the online runners in dispatch order (`placeOn`,
   `tasks/queue.ts`): each entry takes a slot, memory and CPU of one that can take it; `ahead` and the estimated start
   count the entries before it that wait for any of the same runners and those runners' slots; with a free slot and no
-  room anywhere it waits `{kind: "resources", needMb, freeMb, needMillicores, freeMillicores}`.
+  room anywhere it waits `{kind: "resources", needMb, freeMb, needMillicores, freeMillicores}`, with `over` when it ran
+  out of that much memory and no runner online that could take it gives a sandbox more.
 - **Resources** (`attempts/placement.ts`; docs/model.md, "Where work runs"). `hello` and `heartbeat` report `resources`
   `{memoryMb, cpuMillicores, sandbox}`: what the runner may hold and the most one sandbox gets, kept in
   `runners.resources_json`. `reservationOf` says what an attempt takes on a runner: the agent's `[resources]` (else the

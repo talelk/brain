@@ -337,10 +337,13 @@ function placeOn(gov: Gov, entry: Entry, at: Standing, pool: Pool): { wait: Wait
   if (found) {
     found.room.slotsLeft -= 1;
     found.room.left = freeOf(found.room.left, found.need);
+  } else if (needs.length === 0 && able.length > 0) {
+    // Its sandbox ran out of memory, and every runner that could take it gives one no more than that.
+    const over = payloadOf(entry.attempt).recovery?.over ?? 0;
+    wait = { kind: "resources", needMb: over + 1, freeMb: Math.max(...able.map((room) => room.resources.sandbox.memoryMb)), needMillicores: 0, freeMillicores: 0, over };
   } else {
-    // The runners that could take it now but for their room, the roomiest first; or, for work a runner cannot grow enough for, every one.
-    const short = (needs.length > 0 ? needs : able.map((room) => ({ room, need: room.resources.sandbox }))).filter(({ room, need }) => room.slotsLeft > 0 && !fits(need, room.left))
-      .sort((a, b) => b.room.left.memoryMb - a.room.left.memoryMb);
+    // The runners that could take it now but for their room, the roomiest first.
+    const short = needs.filter(({ room, need }) => room.slotsLeft > 0 && !fits(need, room.left)).sort((a, b) => b.room.left.memoryMb - a.room.left.memoryMb);
     const roomiest = short[0];
     if (roomiest) {
       wait = { kind: "resources", needMb: roomiest.need.memoryMb, freeMb: Math.max(0, roomiest.room.left.memoryMb), needMillicores: roomiest.need.cpuMillicores, freeMillicores: Math.max(0, roomiest.room.left.cpuMillicores) };

@@ -128,6 +128,17 @@ describe("a runner", () => {
     expect((await task(big)).state).toBe("failed");
   });
 
+  it("says that work whose sandbox ran out of memory waits for a runner that gives one more, when none online does", async () => {
+    const large = await enrol({ memoryMb: 64_000, cpuMillicores: 32_000 }, { slots: 8, name: "large" });
+    const id = await start("think");
+    await finish(large, await claim(large), { outcome: "failed", result: "", failure: { reason: "limit", cause: "memory", infrastructure: false, detail: "the sandbox ran out of memory: it had 512 MB", limit: { name: "agent.memory_mb", value: 512, used: null, agent: "thinker" } } });
+    await harness.admin.command("runner.remove", { runnerId: drivers.pop()!.runnerId });
+    const small = await enrolRunner(harness, script, { name: "small", resources: { memoryMb: 512, cpuMillicores: 500, sandbox: { memoryMb: 512, cpuMillicores: 500 } } });
+    drivers.push(small);
+    expect((await itemOf(id)).wait).toEqual({ kind: "resources", needMb: 513, freeMb: 512, needMillicores: 0, freeMillicores: 0, over: 512 });
+    expect(await small.claim()).toBeNull();
+  });
+
   it("counts ahead of an entry only what waits for a runner that could take that entry", async () => {
     await harness.admin.command("file.write", { workspaceId, files: [
       { path: "tools/disk.use/tool.toml", content: 'description = "Needs docker."\neffect = "read"\nneeds = ["docker"]\n' },

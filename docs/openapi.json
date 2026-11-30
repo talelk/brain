@@ -9257,6 +9257,9 @@
               },
               "freeMillicores": {
                 "type": "number"
+              },
+              "over": {
+                "type": "number"
               }
             },
             "required": [

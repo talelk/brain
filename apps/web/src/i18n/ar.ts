@@ -1432,6 +1432,7 @@ export const ar: Catalog = {
   "queue.wait.next": "التالية في الدور للحصول على خانة فارغة.",
   "queue.wait.resources.memory": "ينتظر متسعًا: يحتاج إلى {need} من الذاكرة، وأكثر المشغّلات فراغًا لديه {free} فقط.",
   "queue.wait.resources.cpu": "ينتظر متسعًا: يحتاج إلى {need}، وأكثر المشغّلات فراغًا لديه {free} فقط.",
+  "queue.wait.resources.over": "نفدت ذاكرة بيئة العزل عند {over}: ينتظر مشغّلًا يتيح بيئة أكبر.",
   "queue.wait.ahead_one": "تنتظر خانة فارغة: مهمة واحدة قبلها.",
   "queue.wait.ahead_other": "تنتظر خانة فارغة: {n} مهام قبلها.",
   "queue.wait.running-tasks": "تشغّل مساحة العمل هذه {limit} مهام على الأكثر في وقت واحد ({used} من {limit}).",

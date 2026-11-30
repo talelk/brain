@@ -1310,6 +1310,7 @@ export const fr: Catalog = {
   "queue.wait.next": "Prochaine à recevoir une place libre.",
   "queue.wait.resources.memory": "Attend de la place : il lui faut {need} de mémoire, et le runner qui en a le plus n'a que {free} de libre.",
   "queue.wait.resources.cpu": "Attend de la place : il lui faut {need}, et le runner qui en a le plus n'a que {free} de libre.",
+  "queue.wait.resources.over": "Son bac à sable a manqué de mémoire à {over} : il attend un runner qui en donne un plus grand.",
   "queue.wait.ahead_one": "Attend une place libre : {n} tâche passe avant elle.",
   "queue.wait.ahead_other": "Attend une place libre : {n} tâches passent avant elle.",
   "queue.wait.running-tasks": "Cet espace de travail exécute au plus {limit} tâches à la fois ({used} sur {limit}).",

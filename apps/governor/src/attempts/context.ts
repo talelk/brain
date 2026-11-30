@@ -155,7 +155,9 @@ export function assembleContext(gathered: Gathered): Assembly {
     plannedCut += 1;
     plannedLeft += lost;
     const file = keep(`plan/${fileName(task.id)}.md`, () => `# ${task.title}\n\n${task.goal}\n${task.result === undefined ? "" : `\n## Result\n\n${task.result}\n`}`);
-    return { ...task, goal: task.goal.slice(0, REPLAN_CHARS), ...(task.result === undefined ? {} : { result: task.result.slice(0, REPLAN_CHARS) }), cut: cut(task.goal.length + (task.result?.length ?? 0), file) };
+    // Each text that was cut says so where it ends, so a planner knows which of them it has not read whole.
+    const short = (text: string): string => (text.length > REPLAN_CHARS ? `${text.slice(0, REPLAN_CHARS)} [cut]` : text);
+    return { ...task, goal: short(task.goal), ...(task.result === undefined ? {} : { result: short(task.result) }), cut: cut(task.goal.length + (task.result?.length ?? 0), file) };
   }) };
   left("replan", "long", plannedCut, plannedLeft, readsFiles && plannedCut > 0 ? "plan/" : undefined);
 

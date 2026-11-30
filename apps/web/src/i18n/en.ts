@@ -1308,6 +1308,7 @@ export const en = {
   "queue.wait.next": "Next in line for a free slot.",
   "queue.wait.resources.memory": "Waits for room: it needs {need} of memory, and the runner with the most to spare has {free} free.",
   "queue.wait.resources.cpu": "Waits for room: it needs {need}, and the runner with the most to spare has {free} free.",
+  "queue.wait.resources.over": "Its sandbox ran out of memory at {over}: it waits for a runner that gives a larger one.",
   "queue.wait.ahead_one": "Waiting for a free slot: {n} task is ahead of it.",
   "queue.wait.ahead_other": "Waiting for a free slot: {n} tasks are ahead of it.",
   "queue.wait.running-tasks": "This workspace runs at most {limit} tasks at once ({used} of {limit}).",
