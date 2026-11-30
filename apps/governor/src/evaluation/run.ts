@@ -18,7 +18,7 @@ import { readHead } from "../workspace/git";
 import { releaseContent, releaseFirst } from "../workspace/pack-content";
 import { candidateSnapshot, manifestOf, storeSnapshot, workspaceDir, type WorkspaceRow } from "../workspace/store";
 import { isCase, readCase } from "./case";
-import { openRuns, specOf, type ProposalSpec, type RunSpec } from "./results";
+import { specOf, type ProposalSpec, type RunSpec } from "./results";
 
 /**
  * Evaluations (docs/model.md, "Evaluation cases"): a run replays cases on a snapshot and, for a pack, runs each script tool's `test.sh`. The
@@ -250,14 +250,15 @@ function giveUp(gov: Gov, goal: TaskRow, why: ReplayFailure, result: string, sto
 }
 
 /**
- * Brings the replays of a workspace to rest: where a person would only have allowed what comes next (a plan, a sign-off) it goes on, anything
- * else a person would be asked ends the replay as failed, and a run whose replays and tool tests have all ended is scored. True when
- * something changed.
+ * Brings the replays among these goals to rest: where a person would only have allowed what comes next (a plan, a sign-off) it goes on,
+ * anything else a person would be asked ends the replay as failed, and a run among them whose replays and tool tests have all ended is
+ * scored. `goals` holds a run together with its replays, which count against its budget. True when something changed.
  */
-export function settleReplays(gov: Gov, workspaceId: string, stop: (gov: Gov, task: TaskRow, actor: Actor) => number, plan: (goal: TaskRow) => void): boolean {
+export function settleReplays(gov: Gov, goals: readonly string[], stop: (gov: Gov, task: TaskRow, actor: Actor) => number, plan: (goal: TaskRow) => void): boolean {
   const { db } = gov;
   let changed = false;
-  const waiting = db.prepare("SELECT id FROM tasks INDEXED BY tasks_workspace_state WHERE workspace_id=? AND state='needs_you' AND created_by >= 'eval:' AND created_by < 'eval;' ORDER BY rowid").all(workspaceId) as Array<{ id: string }>;
+  const named = JSON.stringify(goals);
+  const waiting = db.prepare("SELECT t.id FROM json_each(?) j CROSS JOIN tasks t ON t.root_id = j.value WHERE t.state='needs_you' AND t.created_by >= 'eval:' AND t.created_by < 'eval;' ORDER BY t.rowid").all(named) as Array<{ id: string }>;
   for (const { id } of waiting) {
     const task = taskOf(db, id);
     const need = needOf(task);
@@ -278,7 +279,8 @@ export function settleReplays(gov: Gov, workspaceId: string, stop: (gov: Gov, ta
     }
     changed = true;
   }
-  for (const run of openRuns(db, workspaceId)) {
+  const runs = db.prepare("SELECT t.* FROM json_each(?) j CROSS JOIN tasks t ON t.id = j.value WHERE t.state IN ('waiting','ready','running','needs_you') AND t.created_by = 'eval:' || t.id ORDER BY t.rowid").all(named) as TaskRow[];
+  for (const run of runs) {
     if (run.state !== "running" || db.prepare(`SELECT 1 FROM attempts WHERE task_id=? AND state IN ${ACTIVE_ATTEMPT} LIMIT 1`).get(run.id)) continue;
     const replays = replaysOf(gov, run.id);
     if (replays.some((goal) => !TERMINAL.includes(goal.state))) continue;

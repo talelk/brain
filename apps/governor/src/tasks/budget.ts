@@ -18,9 +18,11 @@ export interface Amounts { readonly microUsd: number; readonly tokens: number; r
 type Kind = keyof Amounts;
 const KINDS: ReadonlyArray<readonly [Kind, GoalLimitName]> = [["microUsd", "goal.spend_usd"], ["tokens", "goal.tokens"], ["activeMs", "goal.active_time"], ["elapsedMs", "goal.elapsed_time"]];
 
+/** What the limits of a goal read of its own task. */
+export type GoalTask = Pick<TaskRow, "id" | "workspace_id" | "root_id" | "title" | "play" | "snapshot_digest" | "created_by" | "created_at_ms">;
 export interface Goal {
   /** The goal whose limits apply. */
-  readonly root: TaskRow;
+  readonly root: GoalTask;
   readonly limits: Amounts;
   /** What its attempts have used, those that run up to now. */
   readonly used: Amounts;
@@ -29,43 +31,48 @@ export interface Goal {
 }
 
 /**
- * The goals whose use counts for the goal `?`: itself, those that look into one of its tasks, the evaluations that try a proposal its tasks
- * made (a goal whose id is the approval's), and, of an evaluation, the goals that replay its cases, and so on. Uses the index `tasks_created_by` (`;` is the character after `:`, so the range is every goal of one run).
+ * The goals whose use counts for each goal of a JSON list (`seed`): itself, those that look into one of its tasks, the evaluations that try a
+ * proposal its tasks made (a goal whose id is the approval's), and, of an evaluation, the goals that replay its cases, and so on. Uses the
+ * index `tasks_created_by` (`;` is the character after `:`, so the range is every goal of one run).
  */
-export const GOAL_SCOPE = `WITH RECURSIVE goals(id) AS (
-  SELECT ?
+export const GOAL_SCOPE = `WITH RECURSIVE goals(seed, id) AS (
+  SELECT value, value FROM json_each(?)
   UNION
-  SELECT g.id FROM goals s JOIN tasks t ON t.root_id = s.id JOIN tasks g INDEXED BY tasks_created_by ON g.parent_id IS NULL AND g.created_by IN ('heal:' || t.id, 'learn:' || t.id)
+  SELECT s.seed, g.id FROM goals s CROSS JOIN tasks t ON t.root_id = s.id CROSS JOIN tasks g INDEXED BY tasks_created_by ON g.parent_id IS NULL AND g.created_by IN ('heal:' || t.id, 'learn:' || t.id)
   UNION
-  SELECT g.id FROM goals s JOIN tasks t ON t.root_id = s.id JOIN approvals p ON p.task_id = t.id JOIN tasks g ON g.id = p.id
+  SELECT s.seed, g.id FROM goals s CROSS JOIN tasks t ON t.root_id = s.id CROSS JOIN approvals p ON p.task_id = t.id CROSS JOIN tasks g ON g.id = p.id
   UNION
-  SELECT g.id FROM goals s JOIN tasks g INDEXED BY tasks_created_by ON g.parent_id IS NULL AND g.created_by >= 'eval:' || s.id || ':' AND g.created_by < 'eval:' || s.id || ';'
+  SELECT s.seed, g.id FROM goals s CROSS JOIN tasks g INDEXED BY tasks_created_by ON g.parent_id IS NULL AND g.created_by >= 'eval:' || s.id || ':' AND g.created_by < 'eval:' || s.id || ';'
 )`;
+/** `GOAL_SCOPE`'s parameter for one goal. */
+export const oneGoal = (rootId: string): string => JSON.stringify([rootId]);
 
 /** The goal a task's use counts for: its own, or the one a goal that looks into another's task was started for. */
-export function budgetRootOf(db: Db, task: Pick<TaskRow, "root_id">): TaskRow {
-  const root = taskOf(db, task.root_id);
+export function budgetRootOf(db: Db, task: Pick<TaskRow, "root_id">, known?: ReadonlyMap<string, GoalTask>): GoalTask {
+  const root = known?.get(task.root_id) ?? taskOf(db, task.root_id);
   // A healing or learning goal counts for the goal of the task it looks into; a replay for its evaluation; the evaluation of a proposal for the
   // goal of the task that proposed.
   const proposed = root.created_by === `eval:${root.id}` ? (db.prepare("SELECT task_id AS id FROM approvals WHERE id=?").get(root.id) as { id: string } | undefined)?.id : undefined;
   const looked = proposed ?? /^(?:(?:heal|learn):(.+)|eval:([^:]+):.+)$/u.exec(root.created_by)?.slice(1).find((id) => id !== undefined);
   if (looked === undefined) return root;
   const named = db.prepare("SELECT root_id FROM tasks WHERE id=?").get(looked) as { root_id: string } | undefined;
-  return named && named.root_id !== root.id ? budgetRootOf(db, named) : root;
+  return named && named.root_id !== root.id ? budgetRootOf(db, named, known) : root;
 }
 
-/** What people added to a goal's limits at its checkpoints. */
-function raisesOf(db: Db, rootId: string): Amounts {
-  const rows = db.prepare("SELECT payload_json AS payload FROM events WHERE subject=? AND type='task.budget_raised'").all(`task:${rootId}`) as Array<{ payload: string }>;
-  const sum = { microUsd: 0, tokens: 0, activeMs: 0, elapsedMs: 0 };
+/** What people added to the limits of each of these goals at their checkpoints, read along `events_subject`. */
+function raisesOf(db: Db, rootIds: readonly string[]): ReadonlyMap<string, Amounts> {
+  const rows = db.prepare("SELECT j.value AS id, e.payload_json AS payload FROM json_each(?) j CROSS JOIN events e ON e.subject = 'task:' || j.value AND e.type = 'task.budget_raised'")
+    .all(JSON.stringify(rootIds)) as Array<{ id: string; payload: string }>;
+  const sums = new Map<string, { microUsd: number; tokens: number; activeMs: number; elapsedMs: number }>();
   for (const row of rows) {
     const raise = JSON.parse(row.payload) as { spendUsd?: number; tokens?: number; activeMinutes?: number; elapsedHours?: number };
+    const sum = sums.get(row.id) ?? sums.set(row.id, { microUsd: 0, tokens: 0, activeMs: 0, elapsedMs: 0 }).get(row.id)!;
     sum.microUsd += microUsd(raise.spendUsd ?? 0);
     sum.tokens += raise.tokens ?? 0;
     sum.activeMs += (raise.activeMinutes ?? 0) * 60_000;
     sum.elapsedMs += (raise.elapsedHours ?? 0) * 3_600_000;
   }
-  return sum;
+  return sums;
 }
 
 /** Whether a model that has no price may answer one of these agents, each by the model it names (undefined: it names none): money cannot bound it then. */
@@ -78,11 +85,10 @@ function unpriced(gov: Gov, workspaceId: string, manifest: SnapshotManifest, nam
 const stricter = (a: number, b: number): number => (a === 0 ? b : b === 0 ? a : Math.min(a, b));
 
 /**
- * The limits of a goal: those of `brain.toml` as the workspace is now and of its Play's `[budget]`, the stricter of the two, with what people
- * added. A goal that limits money and may call a model with no price is also limited in tokens. Null when none applies.
+ * The limits a goal's files declare: those of `brain.toml` as the workspace is now and of its Play's `[budget]`, the stricter of the two. A
+ * goal that limits money and may call a model with no price is also limited in tokens. Null when none applies.
  */
-export function limitsOf(gov: Gov, root: TaskRow): Amounts | null {
-  const active = activeManifest(gov, root.workspace_id);
+function declared(gov: Gov, root: GoalTask, active: SnapshotManifest): Amounts | null {
   // A snapshot made before these limits existed has none.
   const file = active.limits as Partial<SnapshotManifest["limits"]>;
   const play = root.play === null ? undefined : manifestOf(gov, root.snapshot_digest).plays[root.play]?.budget;
@@ -95,26 +101,39 @@ export function limitsOf(gov: Gov, root: TaskRow): Amounts | null {
     if (unpriced(gov, root.workspace_id, manifest, Object.values(manifest.agents).map((agent) => agent.model))) tokens = UNPRICED_BOUNDS.goalTokens;
   }
   const limits = { microUsd: spend, tokens, activeMs: of((one) => durationMs(one.goal_active_time ?? "0")), elapsedMs: of((one) => durationMs(one.goal_elapsed_time ?? "0")) };
-  if (Object.values(limits).every((value) => value === 0)) return null;
-  const raised = raisesOf(gov.db, root.id);
-  const plus = (kind: Kind): number => (limits[kind] === 0 ? 0 : limits[kind] + raised[kind]);
+  return Object.values(limits).every((value) => value === 0) ? null : limits;
+}
+/** Declared limits with what people added: a limit that does not exist is not raised into one. */
+function raised(limits: Amounts, added: Amounts | undefined): Amounts {
+  const plus = (kind: Kind): number => (limits[kind] === 0 ? 0 : limits[kind] + (added?.[kind] ?? 0));
   return { microUsd: plus("microUsd"), tokens: plus("tokens"), activeMs: plus("activeMs"), elapsedMs: plus("elapsedMs") };
 }
 
+/** The limits of a goal: what its files declare, with what people added. Null when none applies. */
+export function limitsOf(gov: Gov, root: GoalTask, active: SnapshotManifest = activeManifest(gov, root.workspace_id)): Amounts | null {
+  const limits = declared(gov, root, active);
+  return limits && raised(limits, raisesOf(gov.db, [root.id]).get(root.id));
+}
+
 interface Row {
-  readonly state: string; readonly tokens: number | null; readonly settled: number | null; readonly metered: number | null; readonly reserved: number | null;
+  readonly seed: string; readonly state: string; readonly tokens: number | null; readonly settled: number | null; readonly metered: number | null; readonly reserved: number | null;
   readonly allowed_tokens: number | null; readonly allowed_ms: number | null; readonly lost_ms: number | null; readonly run_at: number | null; readonly finished_at_ms: number | null;
 }
 
-/** What a goal's attempts have used and hold, summed over its scope. */
-function usageOfGoal(db: Db, root: TaskRow, now: number): { used: Amounts; held: Amounts } {
-  const rows = db.prepare(`${GOAL_SCOPE} SELECT a.state, u.input_tokens + u.output_tokens AS tokens, u.settled_micro_usd AS settled, u.metered_micro_usd AS metered, u.reserved_micro_usd AS reserved,
+type Sum = { -readonly [kind in keyof Amounts]: number };
+
+/** What the attempts of each of these goals have used and hold, summed over its scope. */
+function usageOfGoals(db: Db, roots: readonly GoalTask[], now: number): ReadonlyMap<string, { used: Amounts; held: Amounts }> {
+  const rows = db.prepare(`${GOAL_SCOPE} SELECT goals.seed, a.state, u.input_tokens + u.output_tokens AS tokens, u.settled_micro_usd AS settled, u.metered_micro_usd AS metered, u.reserved_micro_usd AS reserved,
     json_extract(a.payload_json, '$.allowance.tokens') AS allowed_tokens, json_extract(a.payload_json, '$.allowance.activeMs') AS allowed_ms,
     json_extract(a.payload_json, '$.lost.ms') AS lost_ms, json_extract(a.payload_json, '$.run.startedAt') AS run_at, a.finished_at_ms
-    FROM goals JOIN tasks t ON t.root_id = goals.id JOIN attempts a ON a.task_id = t.id LEFT JOIN usage u ON u.attempt_id = a.id`).all(root.id) as Row[];
-  const used = { microUsd: 0, tokens: 0, activeMs: 0, elapsedMs: Math.max(0, now - root.created_at_ms) };
-  const held = { ...used };
+    FROM goals CROSS JOIN tasks t ON t.root_id = goals.id CROSS JOIN attempts a ON a.task_id = t.id LEFT JOIN usage u ON u.attempt_id = a.id`).all(JSON.stringify(roots.map((root) => root.id))) as Row[];
+  const sums = new Map<string, { used: Sum; held: Sum }>(roots.map((root) => {
+    const used = { microUsd: 0, tokens: 0, activeMs: 0, elapsedMs: Math.max(0, now - root.created_at_ms) };
+    return [root.id, { used, held: { ...used } }];
+  }));
   for (const row of rows) {
+    const { used, held } = sums.get(row.seed)!;
     const open = row.state === "offered" || row.state === "running";
     const tokens = row.tokens ?? 0;
     const cost = row.settled ?? row.metered ?? 0;
@@ -127,22 +146,43 @@ function usageOfGoal(db: Db, root: TaskRow, now: number): { used: Amounts; held:
     held.microUsd += open ? Math.max(row.reserved ?? 0, cost) : cost;
     held.activeMs += open ? Math.max(row.allowed_ms ?? 0, ms) : ms;
   }
-  return { used, held };
+  return sums;
+}
+
+/** What a pass over many tasks has read already, so that a goal costs it no statement of its own. */
+export interface Read { readonly roots: ReadonlyMap<string, GoalTask>; readonly active: (workspaceId: string) => SnapshotManifest }
+
+/**
+ * Adds to `known`, for the goal of each of these tasks, the goal it counts for, or null when no limit applies to it. The raises and the use
+ * of all of them are read at once.
+ */
+export function readGoals(gov: Gov, tasks: ReadonlyArray<Pick<TaskRow, "root_id">>, now: number, known: Map<string, Goal | null>, read?: Read): void {
+  const asked = new Map<string, GoalTask>();
+  for (const { root_id } of tasks) if (!known.has(root_id) && !asked.has(root_id)) asked.set(root_id, budgetRootOf(gov.db, { root_id }, read?.roots));
+  if (asked.size === 0) return;
+  const limited = new Map<string, { root: GoalTask; limits: Amounts }>();
+  // Goals of one snapshot and Play declare the same limits.
+  const declaredBy = new Map<string, Amounts | null>();
+  for (const root of asked.values()) {
+    if (known.has(root.id) || limited.has(root.id)) continue;
+    const key = `${root.workspace_id} ${root.snapshot_digest} ${root.play ?? ""}`;
+    let limits = declaredBy.get(key);
+    if (limits === undefined) declaredBy.set(key, (limits = declared(gov, root, read?.active(root.workspace_id) ?? activeManifest(gov, root.workspace_id))));
+    if (limits) limited.set(root.id, { root, limits });
+    else known.set(root.id, null);
+  }
+  if (limited.size > 0) {
+    const added = raisesOf(gov.db, [...limited.keys()]);
+    const used = usageOfGoals(gov.db, [...limited.values()].map((one) => one.root), now);
+    for (const [id, { root, limits }] of limited) known.set(id, { root, limits: raised(limits, added.get(id)), ...used.get(id)! });
+  }
+  for (const [rootId, root] of asked) known.set(rootId, known.get(root.id) ?? null);
 }
 
 /** The goal a task counts for, when a limit applies to it; one reading for each goal is kept in `known`. */
-export function goalOf(gov: Gov, task: Pick<TaskRow, "root_id">, now: number, known: Map<string, Goal | null>): Goal | null {
-  let found = known.get(task.root_id);
-  if (found !== undefined) return found;
-  const root = budgetRootOf(gov.db, task);
-  found = known.get(root.id);
-  if (found === undefined) {
-    const limits = limitsOf(gov, root);
-    found = limits ? { root, limits, ...usageOfGoal(gov.db, root, now) } : null;
-    known.set(root.id, found);
-  }
-  known.set(task.root_id, found);
-  return found;
+export function goalOf(gov: Gov, task: Pick<TaskRow, "root_id">, now: number, known: Map<string, Goal | null>, read?: Read): Goal | null {
+  readGoals(gov, [task], now, known, read);
+  return known.get(task.root_id) ?? null;
 }
 
 const floorOf = (kind: Kind, limit: number): number => Math.min(GOAL_FLOORS[kind], limit);
@@ -215,7 +255,7 @@ export function agentRemainder(gov: Gov, attempt: AttemptRow, manifest: Snapshot
 const WAITING_OUTSIDE = "json_type(a.payload_json, '$.wait') IS NOT NULL AND a.available_at_ms > ?";
 /** How many attempts of a goal's scope wait to be claimed, this one among them. What calls no model takes no share. */
 const queuedIn = (db: Db, rootId: string, now: number): number =>
-  (db.prepare(`${GOAL_SCOPE} SELECT COUNT(*) AS n FROM goals JOIN tasks t ON t.root_id = goals.id JOIN attempts a ON a.task_id = t.id WHERE a.state='queued' AND ${MODEL_ATTEMPT} AND NOT (${WAITING_OUTSIDE})`).get(rootId, now) as { n: number }).n;
+  (db.prepare(`${GOAL_SCOPE} SELECT COUNT(*) AS n FROM goals CROSS JOIN tasks t ON t.root_id = goals.id CROSS JOIN attempts a ON a.task_id = t.id WHERE +a.state='queued' AND ${MODEL_ATTEMPT} AND NOT (${WAITING_OUTSIDE})`).get(oneGoal(rootId), now) as { n: number }).n;
 
 /** The most of a daily cap one attempt of an agent with no spend limit holds while it runs. */
 const DAILY_SHARE = 0.1;
@@ -225,7 +265,7 @@ const DAILY_SHARE = 0.1;
  * a fair share of what the goal's limit has left over the attempts that wait (never less than the floor). Under a daily cap an agent with no
  * spend limit holds a share of what is left of the day, so that attempts started together cannot pass the cap unseen.
  */
-export function allowanceFor(gov: Gov, attempt: AttemptRow, manifest: SnapshotManifest, goal: Goal | null): { allowance: Allowance; reserveMicroUsd: number } {
+export function allowanceFor(gov: Gov, attempt: AttemptRow, manifest: SnapshotManifest, goal: Goal | null, spent: () => number = () => spentToday(gov, attempt.workspace_id)): { allowance: Allowance; reserveMicroUsd: number } {
   const own = (gov.db.prepare("SELECT input_tokens + output_tokens AS tokens, metered_micro_usd AS micro FROM usage WHERE attempt_id=?").get(attempt.id) as { tokens: number; micro: number } | undefined) ?? { tokens: 0, micro: 0 };
   const ranBefore = (payloadOf(attempt).lost?.ms ?? 0);
   const agent = agentRemainder(gov, attempt, manifest);
@@ -249,7 +289,7 @@ export function allowanceFor(gov: Gov, attempt: AttemptRow, manifest: SnapshotMa
   const cap = capOf(activeManifest(gov, attempt.workspace_id));
   if (money > 0 || cap === 0 || !usesModel(attempt)) return { allowance, reserveMicroUsd: usesModel(attempt) ? money : 0 };
   const queued = (gov.db.prepare(`SELECT COUNT(*) AS n FROM attempts a WHERE a.workspace_id=? AND a.state='queued' AND ${MODEL_ATTEMPT} AND NOT (${WAITING_OUTSIDE})`).get(attempt.workspace_id, gov.clock.nowMs()) as { n: number }).n;
-  const left = Math.max(0, cap - spentToday(gov, attempt.workspace_id));
+  const left = Math.max(0, cap - spent());
   const floor = Math.min(GOAL_FLOORS.microUsd, cap);
   // Whole millionths, as the ledger keeps them: a share rounded down never passes what is left.
   return { allowance, reserveMicroUsd: own.micro + Math.floor(Math.min(left, Math.max(floor, Math.min(left / Math.max(1, queued), cap * DAILY_SHARE)))) };

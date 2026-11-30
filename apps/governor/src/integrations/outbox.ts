@@ -182,5 +182,5 @@ export function registerOutbox(governor: Governor): void {
     for (const channel of CHANNELS) if (!manifest[channel]) drop(gov, keyOf(channel, workspaceId));
     retryNow(gov, workspaceId);
   });
-  governor.every(3_000, () => deliverNotifications(gov));
+  governor.every("notifications.deliver", 3_000, () => deliverNotifications(gov));
 }

@@ -2,7 +2,7 @@ import {
   BrainError, LIMIT_DEFAULTS, type Actor, type AttemptFailure, type AttemptKind, type AttemptState, type Digest, type FailureCause, type JsonValue, type SavePoint, type SnapshotManifest, type StepSpec, type TaskNeed, type TaskState,
   type Yield, type Criterion, type VerificationRow, type VerifyItem, type Outcome, type OutcomeInput, type QueueAction, isEmptyOutcome, outcomeOf, OUTCOME_LINE_CHARS,
 } from "@brain/contracts";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { beforeCommit, type Db } from "../db";
 import type { Gov } from "../dispatch";
 import { append } from "../events";
@@ -10,6 +10,7 @@ import { dropLinks } from "../trust/artifacts";
 import { manifestOf } from "../workspace/store";
 import { writeProof } from "../trust/proof";
 import { learnFrom } from "./learn";
+import { ACTIVE_ATTEMPT } from "./states";
 import type { Allowance } from "./budget";
 import type { Progress } from "./progress";
 import { type AgentCaps, renderGoal, type PlannedTask, type Scope, type StepSettings } from "./decide";
@@ -23,6 +24,7 @@ export interface TaskRow {
   readonly approve: number; readonly candidates_json: string | null; readonly judge: string | null; readonly round: number;
   readonly result: string | null; readonly output_json: string | null; readonly needs_json: string | null; readonly created_by: string;
   readonly created_at_ms: number; readonly updated_at_ms: number; readonly started_at_ms: number | null; readonly finished_at_ms: number | null; readonly version: number;
+  readonly kind_key: string | null;
 }
 export interface AttemptRow {
   readonly id: string; readonly workspace_id: string; readonly task_id: string; readonly kind: AttemptKind; readonly agent: string; readonly state: AttemptState;
@@ -107,7 +109,7 @@ export const newId = (prefix: string): string => `${prefix}_${randomBytes(9).toS
 /** The UTC day a moment falls on, `YYYY-MM-DD`: the day spend and standing approvals are counted by. */
 export const utcDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 export const TERMINAL: readonly TaskState[] = ["done", "failed", "stopped"];
-export const ACTIVE_ATTEMPT = "('queued','offered','running')";
+export { ACTIVE_ATTEMPT };
 export const json = <T>(text: string | null): T | null => (text === null ? null : (JSON.parse(text) as T));
 /**
  * Whether an attempt calls a model: not an approved call (`act`), and not a check that only runs verifications. What uses none waits for no
@@ -215,6 +217,36 @@ export function scopeOf(db: Db, task: TaskRow): Scope {
   return { inputs: json<Record<string, JsonValue>>(root.inputs_json) ?? {}, steps, ...(item === null ? {} : { item }) };
 }
 
+/** The goals whose tasks or attempts changed since the timer last looked, by database: what no change settled at once is settled at its next tick. */
+const changed = new WeakMap<Db, Set<string>>();
+export function markDue(db: Db, rootId: string): void {
+  const due = changed.get(db);
+  if (due) due.add(rootId);
+  else changed.set(db, new Set([rootId]));
+}
+/** The goals marked since the last call; they are forgotten. A goal of a change that was rolled back may be among them, and costs one look. */
+export function takeDue(db: Db): string[] {
+  const due = [...(changed.get(db) ?? [])];
+  changed.delete(db);
+  return due;
+}
+
+/** JSON with its keys in order, so two values are equal when their text is. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (value !== null && typeof value === "object") return `{${Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, item]) => `${JSON.stringify(key)}:${canonical(item)}`).join(",")}}`;
+  return JSON.stringify(value);
+}
+/**
+ * What makes two goals the same (docs/model.md, "When a newer identical task made a waiting one useless"): a goal's Play and inputs, else its
+ * words, as a digest on its root. A sub-task has none, and neither has a heal goal or a replay, which supersede nothing and are not superseded.
+ */
+function kindKeyOf(input: NewTask): string | null {
+  if (input.parent !== null || /^(?:heal|eval):/u.test(input.createdBy)) return null;
+  const said = input.play === undefined ? [null, input.goal] : [input.play, input.inputs ?? {}];
+  return createHash("sha256").update(canonical(said)).digest("hex");
+}
+
 export interface NewTask {
   readonly workspaceId: string; readonly parent: TaskRow | null; readonly snapshotDigest: Digest; readonly title: string; readonly goal: string; readonly agent: string | null;
   readonly state: TaskState; readonly createdBy: string; readonly position?: number; readonly play?: string; readonly inputs?: Readonly<Record<string, JsonValue>>;
@@ -232,13 +264,14 @@ export function insertTask(gov: Gov, actor: Actor, input: NewTask): TaskRow {
   const group = forEach !== undefined;
   const position = input.position ?? (parent ? (db.prepare("SELECT COALESCE(MAX(position), -1) + 1 AS next FROM tasks WHERE parent_id=?").get(parent.id) as { next: number }).next : 0);
   db.prepare(`INSERT INTO tasks(id, workspace_id, parent_id, root_id, position, title, goal, agent, state, snapshot_digest, play, inputs_json, step_id, item_index, item_json, for_each, when_expr,
-      review_by, max_rounds, target_score, approve, candidates_json, judge, created_by, created_at_ms, updated_at_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      review_by, max_rounds, target_score, approve, candidates_json, judge, created_by, created_at_ms, updated_at_ms, kind_key) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
     id, input.workspaceId, parent?.id ?? null, parent?.root_id ?? id, position, input.title.replace(/\p{Surrogate}/gu, "\uFFFD"), input.goal, group ? null : input.agent, input.state, input.snapshotDigest,
     input.play ?? null, input.inputs ? JSON.stringify(input.inputs) : null, step?.id ?? null, input.item?.index ?? null, input.item ? JSON.stringify(input.item.value) : null,
     forEach ?? null, input.item === undefined ? (step?.when ?? null) : null,
     group ? null : (step?.review_by ?? null), step?.max_rounds ?? LIMIT_DEFAULTS.max_rounds, group ? null : (step?.target_score ?? null), !group && step?.approve ? 1 : 0,
-    !group && step?.candidates !== undefined ? JSON.stringify(step.candidates) : null, group ? null : (step?.judge ?? null), input.createdBy, now, now,
+    !group && step?.candidates !== undefined ? JSON.stringify(step.candidates) : null, group ? null : (step?.judge ?? null), input.createdBy, now, now, kindKeyOf(input),
   );
+  markDue(db, parent?.root_id ?? id);
   for (const waitsFor of input.after ?? []) db.prepare("INSERT OR IGNORE INTO task_deps(task_id, waits_for) VALUES (?,?)").run(id, waitsFor);
   append(db, { type: "task.created", workspaceId: input.workspaceId, subject: `task:${id}`, payload: { title: input.title, agent: input.agent, parentId: parent?.id ?? null, play: input.play ?? null, stepId: step?.id ?? null }, actor });
   return taskOf(db, id);
@@ -253,6 +286,7 @@ export function setState(gov: Gov, task: TaskRow, state: TaskState, change: { re
     state, need ? JSON.stringify(need) : null, change.result ?? null, change.result !== undefined ? 1 : 0, change.output === undefined || change.output === null ? null : JSON.stringify(change.output),
     change.round ?? task.round, change.goal ?? task.goal, now, TERMINAL.includes(state) ? now : null, task.id,
   );
+  markDue(gov.db, task.root_id);
   if (TERMINAL.includes(state)) {
     dropSessions(gov, task.id);
     cancelWaits(gov.db, task.id);
@@ -326,6 +360,7 @@ export function queueAttempt(gov: Gov, input: NewAttempt): string {
   const { task } = input;
   gov.db.prepare("INSERT INTO attempts(id, workspace_id, task_id, kind, agent, state, round, candidate, tries, available_at_ms, payload_json, created_at_ms) VALUES (?,?,?,?,?,'queued',?,?,?,?,?,?)")
     .run(id, task.workspace_id, task.id, input.kind, input.agent, task.round, input.candidate ?? null, input.tries ?? 0, now + (input.delayMs ?? 0), JSON.stringify(input.payload ?? {}), now);
+  markDue(gov.db, task.root_id);
   append(gov.db, { type: "attempt.queued", workspaceId: task.workspace_id, subject: `attempt:${id}`, payload: { taskId: task.id, kind: input.kind, agent: input.agent, round: task.round }, actor: { kind: "system", id: "governor" } });
   return id;
 }

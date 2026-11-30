@@ -17,7 +17,7 @@ import { wakeTree } from "./wait";
  * task is asked: a call that carries out an approval, a plan, a check and a judgement run to their end.
  */
 
-const TREE = "WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id = tree.id)";
+const TREE = "WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tree CROSS JOIN tasks t ON t.parent_id = tree.id)";
 const UNDER_WAY = "kind='work' AND state IN ('offered','running')";
 
 /**

@@ -28,15 +28,10 @@ export function spentBesides(gov: Pick<Gov, "db" | "clock">, workspaceId: string
   return spentToday(gov, workspaceId) - (own?.held ?? 0) + (own?.metered ?? 0);
 }
 /**
- * True when the workspace's daily cap leaves no room for `more`: also when the day has reached it and nothing more would be held, since the
- * model gateway refuses a call then. A cap of 0 is no cap.
+ * True when a daily cap leaves no room for `more` after what was spent: also when the day has reached it and nothing more would be held, since
+ * the model gateway refuses a call then. A cap of 0 is no cap.
  */
-export function overCap(gov: Gov, workspaceId: string, manifest: SnapshotManifest, more: number): boolean {
-  const cap = capOf(manifest);
-  if (cap === 0) return false;
-  const spent = spentToday(gov, workspaceId);
-  return spent >= cap || spent + more > cap;
-}
+export const overCap = (cap: number, spent: number, more: number): boolean => cap !== 0 && (spent >= cap || spent + more > cap);
 
 /** Reserves what the attempt may spend, on the day it is claimed. An attempt claimed again keeps what the gateway already measured. */
 export function reserveUsage(gov: Gov, attempt: AttemptRow, model: string | null, reservedMicroUsd: number): void {

@@ -1,8 +1,7 @@
 import {
   BrainError, GOAL_LIMITS, REPLAY_LIVE_TOOLS, MEGABYTE, type CommandInput, isEmptyOutcome, outcomeOf, type ChainLink, type TaskPlan, type TaskState, type Reconciled, type ArtifactLink, type Attempt, type AttemptEvent, type AttemptFailure, type Check, type JsonValue, type Note, type PullRequest, type PlayFile, type SubtaskSummary, type Task, type TaskSummary, type ToolCall, fieldSchema, SET_UP_INPUT, SET_UP_PLAY } from "@brain/contracts";
 import type { Governor } from "../app";
-import { tx, type Db } from "../db";
-import { log } from "../log";
+import type { Db } from "../db";
 import type { Ctx, Gov } from "../dispatch";
 import { append } from "../events";
 import { approvalsWhere } from "../trust/approvals";
@@ -17,6 +16,7 @@ import { archiveIdle, closeArchived } from "./archive";
 import { continueCheckpoint, spentSummary } from "./checkpoint";
 import { forEachItems, readPlan } from "./decide";
 import { closeAttempt, personCheck, reviveTask, settle, startPlan, stopTask } from "./orchestrator";
+import { noteActivated, settleAll, tick } from "./tick";
 import { outcomeView, verificationsOf } from "./outcome";
 import { progressOf } from "./progress";
 import { direct, pauseWork } from "./steer";
@@ -26,7 +26,7 @@ import { handOver, handoverOf } from "./handover";
 import { readGoalHandoff } from "./handoff";
 import { megabytes, storageHeld } from "./storage";
 import { taskProof } from "../trust/proof";
-import { isArchived, lostChanges } from "../trust/retention";
+import { isArchived, lookAgain, lostChanges } from "../trust/retention";
 import { UNKNOWN_CALL } from "./reconcile";
 import { prepareEvaluation, reportOf, startEvaluation, type Prepared } from "../evaluation/run";
 import { isSetUp, onlyAdminSetsUp } from "./setup";
@@ -40,7 +40,7 @@ import { schemaProblem } from "@brain/contracts/validate";
 const RAISED = { spendUsd: "microUsd", tokens: "tokens", activeMinutes: "activeMs", elapsedHours: "elapsedMs" } as const;
 
 /** How many tasks of a task's tree, itself included, wait for a person. */
-const WAITING_FOR_YOU = "(WITH RECURSIVE tree(id) AS (SELECT t.id UNION ALL SELECT c.id FROM tasks c JOIN tree ON c.parent_id = tree.id) SELECT COUNT(*) FROM tasks x WHERE x.state = 'needs_you' AND x.id IN (SELECT id FROM tree))";
+const WAITING_FOR_YOU = "(WITH RECURSIVE tree(id) AS (SELECT t.id UNION ALL SELECT c.id FROM tree CROSS JOIN tasks c ON c.parent_id = tree.id) SELECT COUNT(*) FROM tree CROSS JOIN tasks x ON x.id = tree.id WHERE x.state = 'needs_you')";
 /**
  * The newest (or oldest) tasks of one workspace that `tasks.list` asks for, read along `tasks_workspace_created` so that a list of every
  * workspace reads only that end of each. A goal with something that waits under it is listed as needing a person, not as running.
@@ -88,7 +88,7 @@ const startedFor = (db: Db, createdBy: string): { taskId: string; state: Task["s
 const waitsFor = (db: Db, taskId: string): string[] => (db.prepare("SELECT waits_for FROM task_deps WHERE task_id=?").all(taskId) as Array<{ waits_for: string }>).map((dep) => dep.waits_for);
 
 /** A task and everything under it, as a condition on a task id column. */
-const TREE = "WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id = tree.id)";
+const TREE = "WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tree CROSS JOIN tasks t ON t.parent_id = tree.id)";
 /** `text` cut to `max` characters at a word, with an ellipsis, when it is longer. */
 function shorten(text: string, max: number): string {
   if (text.length <= max) return text;
@@ -233,17 +233,13 @@ function createGoal(ctx: Ctx, input: CommandInput<"task.create">): TaskRow {
 export function registerTasks(governor: Governor): void {
   const { gov } = governor;
   const { registry } = gov;
-  // Besides after every change, the orchestrator runs on a timer: a limit that was raised, or a day that began, lets waiting work start, a goal can pass a limit of time while its attempts run, and a wait for a person can reach the age at which a newer identical goal closes it.
-  governor.every(15_000, () => {
-    // One workspace at a time, each in its own transaction: one that cannot settle must not hold back the others.
-    for (const { id } of gov.db.prepare("SELECT DISTINCT workspace_id AS id FROM tasks WHERE state IN ('waiting','ready','running','needs_you')").all() as Array<{ id: string }>) {
-      try { tx(gov.db, () => settle(gov, id)); }
-      catch (error) { log("error", "task.settle_failed", { workspaceId: id, error: String(error) }); }
-    }
-  });
+  // Besides after every change, the orchestrator runs on a timer, for the goals something is due for (tick.ts), and once over every open goal at start.
+  governor.atStart("tasks.settle_all", () => settleAll(gov));
+  governor.every("tasks.tick", 15_000, () => tick(gov));
+  gov.onActivate.push((workspaceId) => noteActivated(gov, workspaceId));
 
   // Once an hour, the goals nothing happened to for too long are archived (tasks/archive.ts).
-  governor.every(3_600_000, () => void archiveIdle(gov));
+  governor.every("tasks.archive", 3_600_000, () => archiveIdle(gov));
 
   /** A replay is answered by nobody and changed by nobody: it is run again. A person may stop it, or have it give way. */
   const real = (task: TaskRow): TaskRow => {
@@ -259,7 +255,7 @@ export function registerTasks(governor: Governor): void {
     },
     run(ctx, input, prepared) {
       const goal = prepared ? startEvaluation(ctx.gov, ctx.actor, input.workspaceId, prepared, (replay) => startPlan(ctx.gov, replay)) : createGoal(ctx, input);
-      settle(ctx.gov, input.workspaceId);
+      settle(ctx.gov, goal.id);
       return { taskId: goal.id };
     },
   });
@@ -278,7 +274,7 @@ export function registerTasks(governor: Governor): void {
     if (input.discard && !need.replan) throw new BrainError("CONFLICT", "This is the goal's first plan, with no change to set aside: change it, or stop the goal");
     if (need.replan) decideReplan(ctx.gov, task, need.replan, input.discard === true, ctx.user?.name ?? "a person", ctx.actor);
     else setState(ctx.gov, task, "running", {}, ctx.actor);
-    settle(ctx.gov, input.workspaceId);
+    settle(ctx.gov, task.root_id);
     return {};
   });
 
@@ -296,7 +292,7 @@ export function registerTasks(governor: Governor): void {
     for (const one of handed) handOver(ctx.gov, taskOf(db, one.row.id), one.agent, ctx.user?.name ?? "a person", ctx.actor);
     const changes = input.changes.filter((change) => !handed.some((one) => one.change === change));
     if (changes.length === 0) {
-      settle(ctx.gov, input.workspaceId);
+      settle(ctx.gov, parent.root_id);
       return {};
     }
     if (parent.agent !== null || TERMINAL.includes(parent.state)) throw new BrainError("CONFLICT", "Sub-tasks can be changed on a task that groups them and has not ended");
@@ -340,7 +336,7 @@ export function registerTasks(governor: Governor): void {
       }
     }
     assertAcyclic(db, parent);
-    settle(ctx.gov, input.workspaceId);
+    settle(ctx.gov, parent.root_id);
     return {};
   });
 
@@ -352,7 +348,7 @@ export function registerTasks(governor: Governor): void {
       closeArchived(ctx.gov, task, ctx.actor);
     } else if (TERMINAL.includes(task.state)) throw new BrainError("CONFLICT", `This task is already ${task.state}`);
     else stopTask(ctx.gov, task, ctx.actor);
-    settle(ctx.gov, input.workspaceId);
+    settle(ctx.gov, task.root_id);
     return {};
   });
   registry.command("task.checkpoint", (ctx, input) => {
@@ -380,7 +376,7 @@ export function registerTasks(governor: Governor): void {
       if (capped) throw new BrainError("CONFLICT", `${capped.said}. Raise it in brain.toml first.`);
     }
     continueCheckpoint(ctx.gov, task, ctx.user?.name ?? "a person", input.goal);
-    settle(ctx.gov, input.workspaceId);
+    settle(ctx.gov, task.root_id);
     return {};
   });
   registry.command("task.steer", (ctx, input) => {
@@ -395,10 +391,12 @@ export function registerTasks(governor: Governor): void {
       if (task.parent_id !== null) throw new BrainError("INVALID_INPUT", "A proof is kept of a goal, not of a sub-task", [{ path: "keep", message: "name the goal" }]);
       if (input.keep && taskProof(ctx.gov, task)?.forgotten) throw new BrainError("CONFLICT", "The proof of this goal was forgotten already: the audit log keeps its digest");
       append(ctx.db, { type: "task.kept", workspaceId: task.workspace_id, subject: `task:${task.id}`, payload: { keep: input.keep, title: task.title }, actor: ctx.actor });
+      // A proof no longer kept may be due already: retention looks at it again.
+      if (!input.keep) lookAgain(ctx.db, task);
     }
     if (input.wake) {
       if (wakeTree(ctx.gov, task.id, "person", ctx.actor) === 0) throw new BrainError("CONFLICT", "Nothing of this task waits for something outside Brain");
-      settle(ctx.gov, input.workspaceId);
+      settle(ctx.gov, task.root_id);
     }
     if (input.instruction !== undefined) direct(ctx.gov, task, input.instruction, ctx.user?.name ?? "a person", ctx.actor);
     if (steers) {
@@ -421,13 +419,14 @@ export function registerTasks(governor: Governor): void {
     // Done steps stay done, so a goal whose saved changes are gone would go on without them.
     if (lostChanges(ctx.db, task.root_id)) throw new BrainError("CONFLICT", "This goal cannot be tried again: its saved changes to the projects were forgotten, as the workspace's retention says. Start it again as a new goal");
     reviveTask(ctx.gov, task, ctx.actor);
-    settle(ctx.gov, input.workspaceId);
+    settle(ctx.gov, task.root_id);
     return {};
   });
 
   registry.command("task.check", (ctx, input) => {
-    personCheck(ctx.gov, directing(ctx, taskIn(ctx.db, input.workspaceId, input.taskId)), input, ctx.actor, ctx.user?.name);
-    settle(ctx.gov, input.workspaceId);
+    const task = directing(ctx, taskIn(ctx.db, input.workspaceId, input.taskId));
+    personCheck(ctx.gov, task, input, ctx.actor, ctx.user?.name);
+    settle(ctx.gov, task.root_id);
     return {};
   });
 
@@ -438,7 +437,7 @@ export function registerTasks(governor: Governor): void {
     ctx.db.prepare("UPDATE tool_calls SET output_json=? WHERE task_id=? AND tool='task.ask' AND json_extract(output_json, '$.status')='waiting'").run(JSON.stringify({ status: "answered", answer: input.answer, by: ctx.user?.name ?? "a person", at: ctx.now() }), task.id);
     append(ctx.db, { type: "task.answered", workspaceId: task.workspace_id, subject: `task:${task.id}`, payload: { answer: input.answer }, actor: ctx.actor });
     setState(ctx.gov, task, "ready", {}, ctx.actor);
-    settle(ctx.gov, input.workspaceId);
+    settle(ctx.gov, task.root_id);
     return {};
   });
 

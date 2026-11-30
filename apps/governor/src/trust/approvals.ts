@@ -263,7 +263,7 @@ export function registerApprovals(governor: Governor): void {
     return { state };
   });
 
-  governor.every(60_000, () => expireDue(gov));
+  governor.every("approvals.expire", 60_000, () => expireDue(gov));
 }
 
 /** Expires the approvals nobody decided in time. */

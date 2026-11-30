@@ -27,7 +27,7 @@ export const learnedBy = (task: Pick<TaskRow, "created_by">): string | undefined
 /** The agent whose way of working a learning goal writes down. */
 export const learnerOf = (goal: Pick<TaskRow, "inputs_json">): string => (JSON.parse(goal.inputs_json ?? "{}") as { learn?: { agent?: string } }).learn?.agent ?? "";
 
-const TREE = "WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id = tree.id)";
+const TREE = "WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tree CROSS JOIN tasks t ON t.parent_id = tree.id)";
 
 /**
  * Whether a goal succeeded at the first try and by itself: every task of it was checked in its first round, no check failed, nothing failed,
@@ -35,12 +35,12 @@ const TREE = "WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM ta
  */
 function firstTime(db: Db, rootId: string): boolean {
   const found = db.prepare(`${TREE} SELECT
-    EXISTS (SELECT 1 FROM tree JOIN checks c ON c.task_id = tree.id WHERE c.pass = 1) AS checked,
-    EXISTS (SELECT 1 FROM tree JOIN tasks t ON t.id = tree.id WHERE t.round > 1) OR
-    EXISTS (SELECT 1 FROM tree JOIN checks c ON c.task_id = tree.id WHERE c.pass = 0) OR
-    EXISTS (SELECT 1 FROM tree JOIN events e ON e.subject = 'task:' || tree.id WHERE e.type IN ('task.failed','task.stopped','task.edited','task.instructed','task.replanned','task.handed_over','task.waived')) OR
-    EXISTS (SELECT 1 FROM tree JOIN approvals p ON p.task_id = tree.id WHERE p.state = 'rejected') OR
-    EXISTS (SELECT 1 FROM tree JOIN attempts a ON a.task_id = tree.id WHERE a.state = 'failed' AND NOT COALESCE(json_extract(a.failure_json, '$.infrastructure'), 0)) AS corrected`).get(rootId) as { checked: number; corrected: number };
+    EXISTS (SELECT 1 FROM tree CROSS JOIN checks c ON c.task_id = tree.id WHERE c.pass = 1) AS checked,
+    EXISTS (SELECT 1 FROM tree CROSS JOIN tasks t ON t.id = tree.id WHERE t.round > 1) OR
+    EXISTS (SELECT 1 FROM tree CROSS JOIN checks c ON c.task_id = tree.id WHERE c.pass = 0) OR
+    EXISTS (SELECT 1 FROM tree CROSS JOIN events e ON e.subject = 'task:' || tree.id WHERE e.type IN ('task.failed','task.stopped','task.edited','task.instructed','task.replanned','task.handed_over','task.waived')) OR
+    EXISTS (SELECT 1 FROM tree CROSS JOIN approvals p ON p.task_id = tree.id WHERE p.state = 'rejected') OR
+    EXISTS (SELECT 1 FROM tree CROSS JOIN attempts a ON a.task_id = tree.id WHERE a.state = 'failed' AND NOT COALESCE(json_extract(a.failure_json, '$.infrastructure'), 0)) AS corrected`).get(rootId) as { checked: number; corrected: number };
   return found.checked === 1 && found.corrected === 0 && !leavesCallsOpen(db, rootId);
 }
 
@@ -48,7 +48,7 @@ function firstTime(db: Db, rootId: string): boolean {
 function callsOfGoal(db: Db, rootId: string): { readonly total: number; readonly agents: ReadonlyArray<{ readonly agent: string; readonly calls: number }> } {
   const agents = db.prepare(`${TREE} SELECT a.agent, SUM(
       (SELECT COUNT(*) FROM tool_calls c WHERE c.attempt_id = a.id AND c.outcome = 'succeeded') + (SELECT COUNT(*) FROM attempt_events e WHERE e.attempt_id = a.id AND e.kind = 'native.result' AND json_extract(e.body_json, '$.ok'))) AS calls
-    FROM tree JOIN attempts a ON a.task_id = tree.id WHERE a.kind IN ('work', 'act') GROUP BY a.agent ORDER BY calls DESC, a.agent`).all(rootId) as Array<{ agent: string; calls: number }>;
+    FROM tree CROSS JOIN attempts a ON a.task_id = tree.id WHERE a.kind IN ('work', 'act') GROUP BY a.agent ORDER BY calls DESC, a.agent`).all(rootId) as Array<{ agent: string; calls: number }>;
   return { total: agents.reduce((sum, one) => sum + one.calls, 0), agents };
 }
 
@@ -58,7 +58,7 @@ function evidenceOf(gov: Gov, root: TaskRow, agent: string, manifest: SnapshotMa
   // Secrets leave every value before it is cut: the goal is read by a model, and what it writes down may be committed.
   const hide = <T>(value: T): T => hiddenValue(value, (text) => hidden(root.workspace_id, text));
   const record = recordOf(gov, root.id, { attempts: 12, calls: 40, checks: 8 }, hidden);
-  const native = (gov.db.prepare(`${TREE} SELECT e.body_json AS body FROM tree JOIN attempts a ON a.task_id = tree.id JOIN attempt_events e ON e.attempt_id = a.id AND e.kind = 'native.call'
+  const native = (gov.db.prepare(`${TREE} SELECT e.body_json AS body FROM tree CROSS JOIN attempts a ON a.task_id = tree.id CROSS JOIN attempt_events e ON e.attempt_id = a.id AND e.kind = 'native.call'
     WHERE a.kind = 'work' ORDER BY a.rowid, e.seq LIMIT ${NATIVE_SHOWN}`).all(root.id) as Row[]).map((row) => {
     const call = JSON.parse(row["body"] as string) as { name?: string; input?: unknown };
     return `- ${call.name ?? "?"} ${cut(JSON.stringify(hide(call.input ?? null)), 300)}`;

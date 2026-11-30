@@ -249,18 +249,31 @@ function checkAnswer(output: JsonValue | undefined): { done?: unknown; result?: 
 }
 
 /**
- * Why a queued attempt of a task waits for an unknown call: nothing of the task but the act that settles it runs while one is open, and an
- * approved call waits while an identical one is open.
+ * For each of these tasks that holds a call not known to have ended, or an act that settles one, the tool of the oldest: read for all of them
+ * at once, along the indexes of a task's calls and attempts.
  */
-export function reconcileWait(gov: Gov, attempt: AttemptRow, task: TaskRow): Wait | null {
+export function openToolsOf(db: Db, taskIds: readonly string[]): ReadonlyMap<string, string> {
+  const named = JSON.stringify(taskIds);
+  const rows = db.prepare(`SELECT task, tool FROM (
+      SELECT c.task_id AS task, c.tool, 0 AS rank, c.rowid AS at FROM json_each(@tasks) j CROSS JOIN tool_calls c ON c.task_id = j.value WHERE ${OPEN}
+      UNION ALL SELECT a.task_id, json_extract(a.payload_json, '$.act.tool'), 1, a.rowid FROM json_each(@tasks) j CROSS JOIN attempts a ON a.task_id = j.value
+        WHERE +a.state IN ${ACTIVE_ATTEMPT} AND a.kind='act' AND json_extract(a.payload_json, '$.act.reconciles') IS NOT NULL)
+    ORDER BY rank, at`).all({ tasks: named }) as Array<{ task: string; tool: string }>;
+  const tools = new Map<string, string>();
+  for (const { task, tool } of rows) if (!tools.has(task)) tools.set(task, tool);
+  return tools;
+}
+
+/**
+ * Why a queued attempt of a task waits for an unknown call: nothing of the task but the act that settles it runs while one is open, and an
+ * approved call waits while an identical one is open. `open` is what `openToolsOf` says of the task.
+ */
+export function reconcileWait(gov: Gov, attempt: AttemptRow, task: Pick<TaskRow, "id">, open: string | undefined): Wait | null {
   const { db } = gov;
   const act = payloadOf(attempt).act;
-  if (act) {
-    if (act.reconciles !== undefined) return null;
-    const own = callOf(db, act.callId);
-    const twin = own && openTwin(db, task.id, own.tool, own.input_digest, own.id);
-    return twin ? { kind: "reconcile", tool: twin.tool } : null;
-  }
-  const open = openCalls(db, task.id)[0]?.tool ?? settling(db, task.id)?.tool;
-  return open === undefined ? null : { kind: "reconcile", tool: open };
+  if (open === undefined || act?.reconciles !== undefined) return null;
+  if (!act) return { kind: "reconcile", tool: open };
+  const own = callOf(db, act.callId);
+  const twin = own && openTwin(db, task.id, own.tool, own.input_digest, own.id);
+  return twin ? { kind: "reconcile", tool: twin.tool } : null;
 }

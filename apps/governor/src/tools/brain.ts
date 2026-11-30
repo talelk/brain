@@ -61,7 +61,7 @@ function runNow(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: string, inpu
   });
   // The calling task waits for its sub-task: when its attempt ends it is run again, with the sub-task's result in its context.
   db.prepare("INSERT INTO task_deps(task_id, waits_for) VALUES (?,?)").run(task.id, child.id);
-  settle(gov, task.workspace_id);
+  settle(gov, task.root_id);
   return { id: child.id };
 }
 

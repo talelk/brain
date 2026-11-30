@@ -58,13 +58,18 @@ export async function listFiles(gov: Gov, workspaceId: string): Promise<FileEntr
   return entries.sort((a, b) => a.path.localeCompare(b.path));
 }
 
+/** What a goal kept that is listed under `path`; none for a path of the folder or a pack. */
+const keptAt = (gov: Gov, workspaceId: string, path: string) => (/^(?:out|work)\//u.test(path) ? keptBy(gov, workspaceId).find((entry) => entry.path === path) : undefined);
+/** The stored bytes behind a listed path, when it is a file a goal kept: they are sent from the store. */
+export const keptDigest = (gov: Gov, workspaceId: string, path: string): Digest | undefined => keptAt(gov, workspaceId, path)?.digest as Digest | undefined;
+
 /** One file's bytes, where it comes from and, for a folder file, its last commit; the folder's own file wins over a pack's. */
 export async function readFileOf(gov: Gov, workspaceId: string, path: string): Promise<{ bytes: Uint8Array } & FileEntryOrigin> {
   const workspace = getWorkspace(gov.db, workspaceId);
   // Written from the record each time it is read, and kept nowhere (evaluation/draft.ts).
   const drafted = /^work\/(t_[A-Za-z0-9]+)\/evaluation\.md$/u.exec(path)?.[1];
   if (drafted !== undefined) return { bytes: new TextEncoder().encode(evaluationDraft(gov, workspaceId, drafted)), source: RESULTS };
-  const kept = /^(?:out|work)\//u.test(path) ? keptBy(gov, workspaceId).find((entry) => entry.path === path) : undefined;
+  const kept = keptAt(gov, workspaceId, path);
   if (kept) return { bytes: readArtifact(gov, kept.digest as Digest), source: RESULTS, lastCommit: { message: kept.title, atMs: kept.atMs } };
   const dir = workspaceDir(gov, workspace.slug);
   const head = await listHead(dir);

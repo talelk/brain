@@ -346,11 +346,11 @@ export function applyFix(gov: Gov, attempt: AttemptRow, task: TaskRow, committed
   const failed = taskOf(gov.db, healed);
   const requeued = failed.state === "failed";
   if (requeued) {
-    gov.db.prepare(`WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id = tree.id)
+    gov.db.prepare(`WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tree CROSS JOIN tasks t ON t.parent_id = tree.id)
       UPDATE tasks SET snapshot_digest=? WHERE id IN (SELECT id FROM tree) AND state IN ('failed','stopped')`).run(failed.id, committed.snapshotDigest);
     append(gov.db, { type: FIX_APPLIED, workspaceId: failed.workspace_id, subject: `task:${failed.id}`, payload: { approvalId, heal: task.id, commit: committed.commit }, actor });
     reviveTask(gov, taskOf(gov.db, failed.id), actor);
-    settle(gov, task.workspace_id);
+    settle(gov, failed.root_id);
   }
   return { commit: committed.commit, requeued };
 }

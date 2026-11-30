@@ -1,0 +1,81 @@
+import { tx } from "../../apps/governor/src/db";
+import type { Gov } from "../../apps/governor/src/dispatch";
+import { SYSTEM } from "../../apps/governor/src/events";
+import { insertTask, queueAttempt, setState, taskOf } from "../../apps/governor/src/tasks/store";
+
+/**
+ * Fills a workspace with goals for measurements and tests of scale, through the Governor's own writes, so that the audit chain is whole and
+ * every row is what real work would leave. Each goal is one root with one task of an agent, with an attempt, its usage, its events and its
+ * calls. `scripts/bench/measure.ts` times the Governor on what this writes.
+ */
+export interface Seed {
+  readonly workspaceId: string;
+  /** The user the goals are of. */
+  readonly person: string;
+  /** The agent every task is for; the workspace's snapshot must hold it. */
+  readonly agent: string;
+  /** Goals that wait for a person's answer, holding no runner. */
+  readonly suspended?: number;
+  /** Goals that are done. */
+  readonly finished?: number;
+  /** Goals with one attempt that waits in the queue. */
+  readonly queued?: number;
+  /** Goals with one attempt that waits in the queue for a time ten days ahead. */
+  readonly parked?: number;
+  /** Gives every goal of a kind seeded here the same words, so that they count as the same goal. */
+  readonly alike?: boolean;
+  /** How long four of five waiting goals have waited, so that they are old enough to give way to a newer identical one; 0 leaves all new. */
+  readonly waitedHours?: number;
+  /** How many events each seeded attempt reported. */
+  readonly events?: number;
+}
+type Kind = "suspended" | "finished" | "queued" | "parked";
+export type Seeded = Readonly<Record<Kind, readonly string[]>>;
+
+const HOUR_MS = 3_600_000;
+const AT_ONCE = 500;
+
+export function seed(gov: Gov, input: Seed): Seeded {
+  const { db } = gov;
+  const { digest } = db.prepare("SELECT active_snapshot AS digest FROM workspaces WHERE id=?").get(input.workspaceId) as { digest: `sha256:${string}` };
+  const waitedHours = input.waitedHours ?? 30;
+  const reports = input.events ?? 10;
+  const from = (db.prepare("SELECT COUNT(*) AS n FROM tasks WHERE parent_id IS NULL AND workspace_id=?").get(input.workspaceId) as { n: number }).n;
+  const made: Record<Kind, string[]> = { suspended: [], finished: [], queued: [], parked: [] };
+
+  const goal = (at: number, kind: Kind): void => {
+    const waits = kind === "queued" || kind === "parked";
+    const common = { workspaceId: input.workspaceId, snapshotDigest: digest, createdBy: input.person };
+    const root = insertTask(gov, SYSTEM, { ...common, parent: null, title: `Seeded goal ${at}, ${kind}`, goal: `Look into seeded item ${input.alike ? "" : at} (${kind}).`, agent: null, state: "running" });
+    made[kind].push(root.id);
+    const task = insertTask(gov, SYSTEM, { ...common, parent: root, title: `Step ${at}`, goal: `Do seeded item ${at}.`, agent: input.agent, state: waits ? "ready" : "waiting" });
+    const attempt = queueAttempt(gov, { task, kind: "work", agent: input.agent, delayMs: kind === "parked" ? 240 * HOUR_MS : 0 });
+    if (waits) return;
+    const began = gov.clock.nowMs() - 3_000_000;
+    db.prepare("UPDATE attempts SET state='succeeded', result='Done.', engine='fixture', started_at_ms=?, finished_at_ms=? WHERE id=?").run(began, began + 60_000, attempt);
+    db.prepare("INSERT INTO usage(attempt_id, workspace_id, task_id, agent, model, day, metered_micro_usd, settled_micro_usd, input_tokens, output_tokens, created_at_ms) VALUES (?,?,?,?,'main',?,1000,1000,5000,500,?)")
+      .run(attempt, input.workspaceId, task.id, input.agent, new Date(began).toISOString().slice(0, 10), began);
+    const report = db.prepare("INSERT INTO attempt_events(attempt_id, seq, at_ms, kind, body_json) VALUES (?,?,?,'text',?)");
+    const said = JSON.stringify({ kind: "text", channel: "assistant", text: "Seeded words of an attempt event. ".repeat(8) });
+    for (let n = 1; n <= reports; n += 1) report.run(attempt, n, began + n, said);
+    db.prepare("INSERT INTO tool_calls(id, workspace_id, task_id, attempt_id, tool, effect, input_json, input_digest, output_json, outcome, created_at_ms, finished_at_ms) VALUES (?,?,?,?,?,'read',?,?,?,'succeeded',?,?)")
+      .run(`${attempt}:q`, input.workspaceId, task.id, attempt, kind === "suspended" ? "task.ask" : "task.note", JSON.stringify({ question: "Which one?" }), "sha256:seed", JSON.stringify({ status: "waiting" }), began, began);
+    if (kind === "suspended") {
+      setState(gov, task, "needs_you", { need: { kind: "answer", question: `Which one for item ${at}?` } });
+      // Four in five have waited long enough to give way to a newer identical goal.
+      if (at % 5 !== 0 && waitedHours > 0) db.prepare("UPDATE tasks SET updated_at_ms=? WHERE id IN (?,?)").run(gov.clock.nowMs() - waitedHours * HOUR_MS, task.id, root.id);
+    } else {
+      setState(gov, task, "done", { result: "Seeded result. ".repeat(40) });
+      setState(gov, taskOf(db, root.id), "done", { result: "Seeded result. ".repeat(40) });
+    }
+  };
+
+  const kinds: readonly Kind[] = ["suspended", "finished", "queued", "parked"];
+  let at = from;
+  for (const kind of kinds) {
+    for (let left = input[kind] ?? 0; left > 0; left -= AT_ONCE) {
+      tx(db, () => { for (let n = 0; n < Math.min(left, AT_ONCE); n += 1) goal(at++, kind); }, "seed");
+    }
+  }
+  return made;
+}

@@ -23,15 +23,18 @@ export function getWorkspace(db: Db, workspaceId: string): WorkspaceRow {
   return row;
 }
 
+/** The manifests read lately, least recently used first out: every queued attempt asks for that of its task's snapshot. */
 const manifests = new Map<Digest, SnapshotManifest>();
+const MANIFESTS = 512;
 /** The manifest a snapshot digest names. Work created on a snapshot keeps reading it through this, whatever the workspace becomes. */
 export function manifestOf(gov: Gov, digest: Digest): SnapshotManifest {
   let manifest = manifests.get(digest);
-  if (!manifest) {
+  if (manifest) manifests.delete(digest);
+  else {
     manifest = JSON.parse(new TextDecoder().decode(readArtifact(gov, digest))) as SnapshotManifest;
-    if (manifests.size >= 64) manifests.delete(manifests.keys().next().value as Digest);
-    manifests.set(digest, manifest);
+    if (manifests.size >= MANIFESTS) manifests.delete(manifests.keys().next().value as Digest);
   }
+  manifests.set(digest, manifest);
   return manifest;
 }
 export const activeManifest = (gov: Gov, workspaceId: string): SnapshotManifest => manifestOf(gov, getWorkspace(gov.db, workspaceId).snapshotDigest);

@@ -1,6 +1,9 @@
 import { BrainError, isDigest, mediaTypeOf, PAGE_SANDBOX, previewOf, sha256Digest, shownInline, type Digest } from "@brain/contracts";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { open, type FileHandle } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { Readable } from "node:stream";
 import { accessOf } from "../access";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
@@ -30,6 +33,86 @@ export function putArtifact(gov: Gov, bytes: Uint8Array, forGood = false): Diges
   }
   gov.db.prepare(`INSERT INTO artifacts(digest, bytes, created_at_ms) VALUES (?,?,?) ON CONFLICT(digest) DO ${forGood ? "UPDATE SET created_at_ms=0" : "NOTHING"}`).run(digest, bytes.length, forGood ? 0 : gov.clock.nowMs());
   return digest;
+}
+
+/** Where bytes on their way in are written until their digest is known. Not under `cas/`: nothing there is ever incomplete. */
+const incomingDir = (dataDir: string): string => join(dataDir, "incoming");
+/** Removes what uploads a stopped Governor was receiving left behind. Called at start. */
+export const clearIncoming = (dataDir: string): void => rmSync(incomingDir(dataDir), { recursive: true, force: true });
+
+/** Bytes received and not yet kept: the file that holds them, their digest and their length. */
+export interface Staged { readonly digest: Digest; readonly bytes: number; readonly path: string }
+
+/**
+ * Writes a stream of bytes to a file as it arrives, working out its digest, so that no upload is held in memory. Undefined when it passes
+ * `max` bytes: the rest is not read and nothing is left. `keepStaged` keeps what this returns, and `discardStaged` removes it.
+ */
+export async function stageStream(dataDir: string, body: ReadableStream<Uint8Array> | null, max: number): Promise<Staged | undefined> {
+  mkdirSync(incomingDir(dataDir), { recursive: true, mode: 0o700 });
+  const path = join(incomingDir(dataDir), randomUUID());
+  const hash = createHash("sha256");
+  let bytes = 0;
+  const file = await open(path, "wx", 0o600);
+  const reader = body?.getReader();
+  try {
+    for (let part = await reader?.read(); part && !part.done; part = await reader?.read()) {
+      bytes += part.value.length;
+      if (bytes > max) break;
+      hash.update(part.value);
+      await file.writeFile(part.value);
+    }
+  } catch (e) {
+    await file.close();
+    rmSync(path, { force: true });
+    throw e;
+  }
+  await file.close();
+  if (bytes <= max) return { digest: `sha256:${hash.digest("hex")}`, bytes, path };
+  await reader?.cancel().catch(() => undefined);
+  rmSync(path, { force: true });
+  return undefined;
+}
+export const discardStaged = (staged: Staged): void => rmSync(staged.path, { force: true });
+/** Inside a transaction: keeps staged bytes under their digest, as `putArtifact` keeps bytes. */
+export function keepStaged(gov: Gov, staged: Staged): Digest {
+  const path = casPath(gov.dataDir, staged.digest);
+  if (existsSync(path)) discardStaged(staged);
+  else {
+    mkdirSync(dirname(path), { recursive: true });
+    renameSync(staged.path, path);
+  }
+  gov.db.prepare("INSERT INTO artifacts(digest, bytes, created_at_ms) VALUES (?,?,?) ON CONFLICT(digest) DO NOTHING").run(staged.digest, staged.bytes, gov.clock.nowMs());
+  return staged.digest;
+}
+
+/** Stored bytes ready to be sent: how many they are, and a stream of them. */
+export interface Streamed { readonly bytes: number; readonly stream: ReadableStream<Uint8Array> }
+/** The most of a stored file that is in memory while it is read through. */
+const PIECE = 256 * 1024;
+
+/**
+ * The stored bytes of a digest as a stream; NOT_FOUND, as `readArtifact` says it, when they are absent or no longer match it. They are read
+ * through once, a piece at a time, and checked before the first byte is sent, then streamed from the file that was checked.
+ */
+export async function openArtifact(gov: Gov, digest: Digest): Promise<Streamed> {
+  let file: FileHandle;
+  try { file = await open(casPath(gov.dataDir, digest), "r"); }
+  catch { throw new BrainError("NOT_FOUND", `Stored content ${digest} is missing`); }
+  const hash = createHash("sha256");
+  const piece = Buffer.allocUnsafe(PIECE);
+  let bytes = 0;
+  for (;;) {
+    const { bytesRead } = await file.read(piece, 0, PIECE, bytes);
+    if (bytesRead === 0) break;
+    hash.update(piece.subarray(0, bytesRead));
+    bytes += bytesRead;
+  }
+  if (`sha256:${hash.digest("hex")}` !== digest) {
+    await file.close();
+    throw new BrainError("NOT_FOUND", `Stored content ${digest} no longer matches its digest`);
+  }
+  // The stream closes the file when it ends or is given up.
+  return { bytes, stream: Readable.toWeb(file.createReadStream({ start: 0 })) as ReadableStream<Uint8Array> };
 }
 
 /** Inside a transaction: forgets the rows of those digests that nothing names any more. `removeFiles` takes their files once it is committed. */
@@ -94,16 +177,16 @@ export function readableLink(gov: Gov, digest: Digest, userId: string): { name: 
  * Stored bytes come from agents, so they are a download and never a page of Brain. Only with `view`, and only a page (which runs sandboxed, with no
  * origin of its own), an image, a PDF or a video is sent to be shown, with the type its name gives; the stored type is never trusted.
  */
-export function fileResponse(bytes: Uint8Array, name: string, view: boolean): Response {
+export function fileResponse(content: Uint8Array | Streamed, name: string, view: boolean): Response {
   const inline = view && shownInline(name);
   const kind = previewOf(name);
   const type = mediaTypeOf(name);
   const headers: Record<string, string> = {
     "content-type": inline || type !== "text/html" ? type : "application/octet-stream",
     "content-disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(name.split("/").at(-1) ?? "file")}`,
-    "x-content-type-options": "nosniff", "cache-control": "private, no-store",
+    "x-content-type-options": "nosniff", "cache-control": "private, no-store", "content-length": String(content instanceof Uint8Array ? content.length : content.bytes),
   };
   // A PDF runs nothing of its own, and browsers do not open one under a sandbox.
   if (!(inline && kind === "pdf")) headers["content-security-policy"] = inline && kind === "html" ? PAGE_SANDBOX : "sandbox";
-  return new Response(Buffer.from(bytes), { headers });
+  return new Response(content instanceof Uint8Array ? Buffer.from(content) : content.stream, { headers });
 }

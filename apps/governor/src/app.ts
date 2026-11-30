@@ -13,7 +13,8 @@ import { createAuth } from "./auth/auth";
 import { ensureSetupToken, registerAuth } from "./auth/handlers";
 import { registerTokens, tokenUser } from "./auth/tokens";
 import { registerUsers } from "./auth/users";
-import { openDb } from "./db";
+import { idleCheckpoint, openDb, optimize } from "./db";
+import { noteSlow } from "./slow";
 import { errorFields, log } from "./log";
 import { Registry, runCommand, runQuery, type Gov } from "./dispatch";
 import { dateEventsBy, onChanged } from "./events";
@@ -32,7 +33,7 @@ import { registerTriggers } from "./tasks/triggers";
 import { registerApprovals } from "./trust/approvals";
 import { registerLookups } from "./tools/lookup";
 import { registerRetention } from "./trust/retention";
-import { fileResponse, readableLink, readArtifact } from "./trust/artifacts";
+import { clearIncoming, fileResponse, openArtifact, readableLink } from "./trust/artifacts";
 import { readCapped } from "./body-limit";
 import { checkpoint, ensureAuditKey } from "./trust/audit";
 import { registerTrust } from "./trust/handlers";
@@ -61,8 +62,10 @@ export interface GovernorOptions {
 export interface Governor {
   readonly gov: Gov;
   readonly app: Hono;
-  /** Registers work to repeat while the Governor serves (`startTimers`). */
-  every(ms: number, work: () => void | Promise<void>): void;
+  /** Registers work to repeat while the Governor serves (`startTimers`), under the name it is logged by. */
+  every(name: string, ms: number, work: () => unknown): void;
+  /** Registers work to do once when the Governor starts to serve. */
+  atStart(name: string, work: () => unknown): void;
   startTimers(): void;
   close(): void;
 }
@@ -132,20 +135,36 @@ export async function createGovernor(options: GovernorOptions): Promise<Governor
   };
   dateEventsBy(db, gov.clock);
   const app = new Hono();
-  const timers: Array<{ ms: number; work: () => void | Promise<void> }> = [];
+  const timers: Array<{ name: string; ms: number; work: () => unknown }> = [];
+  const starts: Array<{ name: string; work: () => unknown }> = [];
+  /** Runs one piece of timed work; a failure of it is logged under its name. */
+  const run = (name: string, work: () => unknown): Promise<unknown> => Promise.resolve().then(work).catch((e: unknown) => log("error", "timer.failed", { name, ...errorFields(e) }));
   const running = new Set<NodeJS.Timeout>();
   /** The open event streams, each with the person it belongs to. */
   const streams = new Map<() => void, string>();
   const governor: Governor = {
     gov, app,
-    every: (ms, work) => void timers.push({ ms, work }),
+    every: (name, ms, work) => void timers.push({ name, ms, work }),
+    atStart: (name, work) => void starts.push({ name, work }),
     startTimers() {
-      for (const { ms, work } of timers) running.add(setInterval(() => void Promise.resolve().then(work).catch((e: unknown) => log("error", "timer.failed", errorFields(e))), ms));
+      for (const { name, work } of starts) void run(name, work);
+      for (const { name, ms, work } of timers) {
+        // One run of a timer at a time: a run that takes longer than its period is not piled upon.
+        let busy = false;
+        running.add(setInterval(() => {
+          if (busy) return;
+          busy = true;
+          const began = performance.now();
+          void run(name, work).finally(() => { busy = false; noteSlow("timer", name, performance.now() - began); });
+        }, ms));
+      }
     },
     close() {
       for (const timer of running) clearInterval(timer);
       for (const end of [...streams.keys()]) end();
-      if (db.open) db.close();
+      if (!db.open) return;
+      try { optimize(db); } catch (e) { log("warn", "db.optimize_failed", errorFields(e)); }
+      db.close();
     },
   };
   app.onError((e, c) => refusal(c, e));
@@ -240,14 +259,17 @@ export async function createGovernor(options: GovernorOptions): Promise<Governor
     const digest = c.req.param("digest");
     const link = isDigest(digest) ? readableLink(gov, digest, user.id) : undefined;
     if (!link) throw new BrainError("NOT_FOUND", "No such file");
-    return fileResponse(readArtifact(gov, digest), link.name, c.req.query("view") === "1");
+    return fileResponse(await openArtifact(gov, digest), link.name, c.req.query("view") === "1");
   });
 
   // Each module registers its commands, queries, routes and timers here, before the web app's catch-all route below.
   for (const register of [registerAuth, registerUsers, registerTokens, registerWorkspace, registerPacks, registerTrust, registerUsage, registerApprovals, registerRetention, registerMemory, registerTriggers, registerTasks, registerInbox, registerOverview, registerInsights, registerRunners, registerAttempts, registerGateway, registerGithub, registerWake, registerOutbox, registerHealth, registerLookups]) register(governor);
-  governor.every(15 * 60_000, () => void checkpoint(gov));
+  governor.every("audit.checkpoint", 15 * 60_000, () => checkpoint(gov));
+  governor.every("db.checkpoint", 60_000, idleCheckpoint(db));
+  governor.every("db.optimize", 24 * 3_600_000, () => optimize(db));
 
   ensureAuditKey(gov);
+  clearIncoming(dataDir);
   ensureSetupToken(db, dataDir);
   if (options.localRunnerTokenFile) offerLocalRunnerToken(gov, resolve(options.localRunnerTokenFile));
   await restoreReleases(gov);

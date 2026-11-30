@@ -3,7 +3,7 @@ import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { activeManifest } from "../workspace/store";
-import { taskOf, type TaskRow } from "./store";
+import { markDue, taskOf, type TaskRow } from "./store";
 
 /**
  * The storage of a goal (docs/model.md, "The limits of a goal"): the bytes its tasks hold, each stored thing once, may not pass
@@ -17,7 +17,7 @@ export const GOAL_BYTES = "SELECT COALESCE(SUM(a.bytes), 0) AS n FROM artifacts 
 const bytesOf = (db: Db, rootId: string): number => (db.prepare(GOAL_BYTES).get(rootId) as { n: number }).n;
 
 /** The most a goal may hold: the file's value as the workspace is now and what admins added at checkpoints; null for no limit. */
-function limitOf(gov: Gov, root: TaskRow): number | null {
+function limitOf(gov: Gov, root: Pick<TaskRow, "id" | "workspace_id">): number | null {
   const mb = (activeManifest(gov, root.workspace_id).limits as Partial<SnapshotManifest["limits"]>).goal_storage_mb ?? LIMIT_DEFAULTS.goal_storage_mb;
   if (mb === 0) return null;
   const raised = gov.db.prepare("SELECT COALESCE(SUM(json_extract(payload_json, '$.storageMb')), 0) AS n FROM events WHERE subject=? AND type='task.budget_raised'").get(`task:${root.id}`) as { n: number };
@@ -37,7 +37,7 @@ function refusalOf(db: Db, rootId: string): { readonly used: number; readonly by
 }
 
 /** Whether a goal waits for room: an upload was refused and the limit still has none for it. With what it holds, the file and the limit. */
-export function storageHeld(gov: Gov, root: TaskRow): { readonly used: number; readonly bytes: number; readonly limit: number } | null {
+export function storageHeld(gov: Gov, root: Pick<TaskRow, "id" | "workspace_id">): { readonly used: number; readonly bytes: number; readonly limit: number } | null {
   const refused = refusalOf(gov.db, root.id);
   if (!refused) return null;
   const limit = limitOf(gov, root);
@@ -77,5 +77,7 @@ export function refuseUpload(gov: Gov, taskId: string, digest: Digest, size: num
   const used = bytesOf(db, root.id);
   if (used + size <= limit) return null;
   if (size > (refusalOf(db, root.id)?.bytes ?? -1)) append(db, { type: "task.storage_refused", workspaceId: root.workspace_id, subject: `task:${root.id}`, payload: { used, bytes: size, limit, title: root.title }, actor: SYSTEM });
+  // The timer holds the goal if nothing else of it changes first.
+  markDue(db, root.id);
   return `The goal has no storage left for this file: its files take ${megabytes(used)} of ${megabytes(limit)} (goal_storage_mb in brain.toml), and this one is ${megabytes(size)}.`;
 }

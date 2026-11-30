@@ -10,11 +10,11 @@ import type { Db } from "../db";
 import type { Ctx, Gov } from "../dispatch";
 import { append } from "../events";
 import { httpOver } from "../integrations/pull-request";
-import { fileResponse } from "../trust/artifacts";
+import { fileResponse, openArtifact } from "../trust/artifacts";
 import { setSecret } from "../trust/secrets";
 import { classifyPath, readPack } from "./files";
 import type { Author } from "./git";
-import { listFiles, readFileOf } from "./listing";
+import { keptDigest, listFiles, readFileOf } from "./listing";
 import { lastPush, pushFolderSoon } from "./push";
 import { updatesOf } from "./packs";
 import { activate, baselineChanges, commitFolder, commitOf, getWorkspace, manifestOf, workspaceDir, type Committed } from "./store";
@@ -182,8 +182,9 @@ export function registerWorkspace({ gov: { registry }, gov, app }: Governor): vo
     if (!accessOf(gov, user.id, workspaceId)) throw new BrainError("NOT_FOUND", "Workspace not found");
     let path: string;
     try { path = decodeURIComponent(c.req.path.slice(`/v1/workspaces/${workspaceId}/files/`.length)); } catch { throw new BrainError("INVALID_INPUT", "The file path is not valid"); }
-    const file = await readFileOf(gov, workspaceId, path);
-    return fileResponse(file.bytes, path, c.req.query("view") === "1");
+    // What a goal kept is streamed from the store; a file of the folder or a pack is small and read whole.
+    const kept = keptDigest(gov, workspaceId, path);
+    return fileResponse(kept ? await openArtifact(gov, kept) : (await readFileOf(gov, workspaceId, path)).bytes, path, c.req.query("view") === "1");
   });
 
 }

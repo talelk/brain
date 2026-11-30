@@ -5,7 +5,7 @@ import { expireApprovals } from "../trust/approvals";
 import { linkArtifact, putArtifact } from "../trust/artifacts";
 import { settleUsage } from "../trust/usage";
 import { manifestOf } from "../workspace/store";
-import { budgetNeed, capProblem, waitsForBudget, type Hit } from "./budget";
+import { budgetNeed, budgetRootOf, capProblem, GOAL_SCOPE, oneGoal, waitsForBudget, type Hit } from "./budget";
 import { expireCheckpoints, holdBudgets, holdForCheckpoint, holdStorage } from "./checkpoint";
 import { closeHealed, healFailed } from "./heal";
 import { noteProgress, startCountAgain } from "./progress";
@@ -28,7 +28,8 @@ import { replaysOf, settleReplays, verifyExpected } from "../evaluation/run";
 
 /**
  * The orchestrator (docs/architecture.md section 5): it reads the facts, asks `decide.ts` what follows, and writes that. `settle` runs
- * inside the transaction of every change to a workspace's work, and on a timer; `attemptEnded` runs when an attempt reaches its end.
+ * inside the transaction of every change to a goal's work, and on a timer for the goals something is due for (tick.ts); `attemptEnded` runs
+ * when an attempt reaches its end.
  */
 
 /** How many times a plan that cannot be used is made again before the goal fails. */
@@ -210,30 +211,53 @@ function startReady(gov: Gov, ready: readonly TaskRow[]): void {
   }
 }
 
-/** Brings a workspace's tasks to rest, closing the goals a newer identical one made useless (superseded.ts): promotes what can start, makes the copies of `for_each` steps, follows sub-tasks up to their parents, and queues work. */
-function rest(gov: Gov, workspaceId: string): void {
-  const open = (): TaskRow[] => gov.db.prepare("SELECT * FROM tasks WHERE workspace_id=? AND state IN ('waiting','ready','running','needs_you') ORDER BY rowid").all(workspaceId) as TaskRow[];
-  for (let pass = 0; pass < 10_000; pass += 1) {
+/** The tasks of one goal that have not ended, oldest first, read along `tasks_root`. */
+const openTasks = (gov: Gov, rootId: string): TaskRow[] =>
+  gov.db.prepare("SELECT * FROM tasks WHERE root_id=? AND state IN ('waiting','ready','running','needs_you') ORDER BY +rowid").all(rootId) as TaskRow[];
+
+/** Brings one goal's tasks to rest: promotes what can start, makes the copies of `for_each` steps, follows sub-tasks up to their parents, and queues work. */
+function restGoal(gov: Gov, rootId: string): void {
+  let open = openTasks(gov, rootId);
+  for (let pass = 0; pass < 10_000 && open.length > 0; pass += 1) {
     let changed = false;
     // Sub-tasks are older than what waits for them and younger than their parent: deepest first lets one pass carry a result all the way up.
-    for (const { id } of open().reverse()) {
+    for (const { id } of [...open].reverse()) {
       const task = taskOf(gov.db, id);
       if (task.state === "waiting") changed = advanceWaiting(gov, task) || changed;
       else if (task.state === "needs_you" || (task.state === "running" && task.agent === null)) changed = followSubtasks(gov, task) || changed;
     }
     if (!changed) break;
+    open = openTasks(gov, rootId);
   }
-  startReady(gov, open().filter((task) => task.state === "ready" && task.agent !== null));
+  startReady(gov, openTasks(gov, rootId).filter((task) => task.state === "ready" && task.agent !== null));
+}
+const rest = (gov: Gov, goals: readonly string[]): void => { for (const goal of goals) restGoal(gov, goal); };
+
+/** The goal whose limits a goal counts against, and every goal that counts against them with it: what a change of one of them can move. */
+function goalsWith(gov: Gov, rootId: string): string[] {
+  const budget = budgetRootOf(gov.db, taskOf(gov.db, rootId));
+  return (gov.db.prepare(`${GOAL_SCOPE} SELECT id FROM goals`).all(oneGoal(budget.id)) as Array<{ id: string }>).map((row) => row.id);
 }
 
-export function settle(gov: Gov, workspaceId: string): void {
-  rest(gov, workspaceId);
-  const expired = expireCheckpoints(gov, workspaceId, (root) => void stopTask(gov, root, SYSTEM));
-  if (closeSuperseded(gov, workspaceId, stopTask) + closeHealed(gov, workspaceId, stopTask) + expired > 0) rest(gov, workspaceId);
-  const held = holdBudgets(gov, workspaceId, (attempt, hit) => cutByGoal(gov, attempt, hit));
-  if (holdStorage(gov, workspaceId) || held) rest(gov, workspaceId);
+/**
+ * Brings one goal to rest after something of it changed, with the goals that count against the same limits (those that look into it, replay
+ * for it or try its proposals, and the one it looks into), and closes the older identical goals its results made useless. It reads those goals
+ * alone, never the workspace's other work. Returns the goals it looked at.
+ */
+export function settle(gov: Gov, rootId: string): readonly string[] {
+  const workspaceId = taskOf(gov.db, rootId).workspace_id;
+  let goals = goalsWith(gov, rootId);
+  rest(gov, goals);
+  const expired = expireCheckpoints(gov, goals, (root) => void stopTask(gov, root, SYSTEM));
+  if (closeSuperseded(gov, workspaceId, goals, stopTask) + closeHealed(gov, goals, stopTask) + expired > 0) rest(gov, goals);
+  const held = holdBudgets(gov, goals, (attempt, hit) => cutByGoal(gov, attempt, hit));
+  if (holdStorage(gov, goals) || held) rest(gov, goals);
   // A replay asks no person and its run is scored once all of it has ended; each answer may bring a next one.
-  for (let pass = 0; pass < 100 && settleReplays(gov, workspaceId, stopTask, (goal) => startPlan(gov, goal)); pass += 1) rest(gov, workspaceId);
+  for (let pass = 0; pass < 100 && settleReplays(gov, goals, stopTask, (goal) => startPlan(gov, goal)); pass += 1) {
+    goals = goalsWith(gov, rootId);
+    rest(gov, goals);
+  }
+  return goals;
 }
 
 /**
@@ -581,23 +605,23 @@ export function attemptEnded(gov: Gov, attemptId: string): void {
   // A check of a wait ran: code reads its answer, and nothing else of the task moves unless the wait is over.
   if (attempt.kind === "act" && payloadOf(attempt).wait) {
     if (!TERMINAL.includes(task.state)) checkEnded(gov, attempt);
-    return settle(gov, attempt.workspace_id);
+    return void settle(gov, task.root_id);
   }
   noteProgress(gov, attemptId);
   const yielded = attempt.state === "held" ? payloadOf(attempt).yield?.reason : undefined;
   // An attempt of a round the task has left (a change of the plan did it again), or one that ended while a person is asked to allow a
   // direction, decides nothing: the task goes on from where it is.
-  if (attempt.kind !== "act" && (attempt.round < task.round || awaitsAllowing(gov, task))) return settle(gov, attempt.workspace_id);
+  if (attempt.kind !== "act" && (attempt.round < task.round || awaitsAllowing(gov, task))) return void settle(gov, task.root_id);
   if (!TERMINAL.includes(task.state) && handedAway(task, attempt)) {
     // The new agent goes on, once any call of unknown outcome is settled.
     if (!advanceReconcile(gov, task) && (task.state === "running" || task.state === "needs_you")) setState(gov, task, "ready");
-    return settle(gov, attempt.workspace_id);
+    return void settle(gov, task.root_id);
   }
   // The goal of an evaluation has no work of its own, only the tests of tools: one that fails to run is tried again, and the run's score reads the rest.
   if (isRunGoal(task)) {
     const failure = attempt.state === "failed" ? failureOf(attempt) : null;
     if (failure && !TERMINAL.includes(task.state)) recover(gov, task, attempt, failure);
-    return settle(gov, attempt.workspace_id);
+    return void settle(gov, task.root_id);
   }
   if (!TERMINAL.includes(task.state) && payloadOf(attempt).act?.reconciles !== undefined) {
     settledBy(gov, attempt);
@@ -622,7 +646,7 @@ export function attemptEnded(gov: Gov, attemptId: string): void {
     const ended = taskOf(gov.db, task.id);
     if (ended.state === "failed") healFailed(gov, ended);
   }
-  settle(gov, attempt.workspace_id);
+  settle(gov, task.root_id);
 }
 
 /**
@@ -635,7 +659,7 @@ export function continueAfter(gov: Gov, taskId: string): void {
   const dropped = dropPending(gov.db, task.id);
   if (dropped !== undefined) {
     finishDropped(gov, task, dropped);
-    return settle(gov, task.workspace_id);
+    return void settle(gov, task.root_id);
   }
   const queued = gov.db.prepare(`SELECT kind FROM attempts WHERE task_id=? AND state IN ${ACTIVE_ATTEMPT} LIMIT 1`).get(task.id) as { kind: string } | undefined;
   if (needOf(task)?.kind === "reconcile") task = setState(gov, task, queued?.kind === "work" ? "ready" : "running");
@@ -648,7 +672,7 @@ export function continueAfter(gov: Gov, taskId: string): void {
     const ended = taskOf(gov.db, task.id);
     if (ended.state === "failed") healFailed(gov, ended);
   }
-  settle(gov, task.workspace_id);
+  settle(gov, task.root_id);
 }
 
 /** Ends an attempt from the Governor's side (its runner is gone, or its task was stopped), with no receipt. */
@@ -672,8 +696,8 @@ export function stopTask(gov: Gov, task: TaskRow, actor: Actor): number {
   if (task.parent_id === null) setAsideHeld(gov, task, actor);
   // Stopping an evaluation stops its replays, which are goals of their own.
   const replays = isRunGoal(task) ? replaysOf(gov, task.id).filter((goal) => !TERMINAL.includes(goal.state)).reduce((sum, goal) => sum + stopTask(gov, goal, actor), 0) : 0;
-  const tree = db.prepare(`WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id = tree.id)
-    SELECT t.* FROM tasks t JOIN tree ON tree.id = t.id WHERE t.state NOT IN ('done','failed','stopped')`).all(task.id) as TaskRow[];
+  const tree = db.prepare(`WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tree CROSS JOIN tasks t ON t.parent_id = tree.id)
+    SELECT t.* FROM tree CROSS JOIN tasks t ON t.id = tree.id WHERE t.state NOT IN ('done','failed','stopped') ORDER BY t.rowid`).all(task.id) as TaskRow[];
   for (const open of tree) {
     for (const attempt of db.prepare(`SELECT * FROM attempts WHERE task_id=? AND state IN ${ACTIVE_ATTEMPT}`).all(open.id) as AttemptRow[]) {
       closeAttempt(gov, attempt, "stopped", { reason: "stopped", detail: "The task was stopped", infrastructure: false });

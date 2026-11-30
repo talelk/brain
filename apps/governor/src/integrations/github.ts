@@ -43,10 +43,10 @@ export function registerGithub({ gov, app }: Governor): void {
         .run(workspace.id, deliveryId, action ? `${event}.${action}` : event, `sha256:${createHash("sha256").update(raw).digest("hex")}`, gov.clock.nowMs()).changes > 0;
       if (!first || typeof repository !== "string" || !manifest.projects.some((project) => repoPath(project.repo) === repository.toLowerCase())) return [];
       const names = [`github.${event}`, `github.${event}.${action ?? ""}`] as const;
-      wakeByEvent(gov, workspace.id, names, delivery);
+      const woken = wakeByEvent(gov, workspace.id, names, delivery);
       const plays = db.prepare("SELECT play FROM triggers WHERE workspace_id=? AND kind='webhook' AND spec IN (?, ?) ORDER BY play").all(workspace.id, ...names) as Array<{ play: string }>;
       const ids = plays.map(({ play }) => createFromPlay(gov, SYSTEM, { workspaceId: workspace.id, snapshotDigest: workspace.digest, play, inputs: { delivery }, createdBy: `trigger:${play}` }).id);
-      settle(gov, workspace.id);
+      for (const goal of [...woken, ...ids]) settle(gov, goal);
       return ids;
     });
     return c.json({ started });

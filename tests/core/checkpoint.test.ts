@@ -1,5 +1,6 @@
 import type { Task } from "@brain/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { tick } from "../../apps/governor/src/tasks/tick";
 import { enrolRunner } from "./driver";
 import { createHarness, type Client, type Harness } from "./harness";
 import { getTask, makeWorkspace, pass, step, testClock } from "./work";
@@ -42,9 +43,8 @@ describe("a goal with a checkpoint", () => {
     await drain();
     expect(step(await getTask(member, workspaceId, goal.id), "then").needs?.kind).toBe("checkpoint");
     clock.advance(25 * HOUR);
-    // The Governor settles a workspace every few seconds; creating a goal does it at once.
-    await start();
-    await drain();
+    // The Governor's timer looks every few seconds.
+    tick(harness.governor.gov);
     const stopped = await getTask(member, workspaceId, goal.id);
     expect(stopped.state).toBe("stopped");
     expect(stopped.notes.some((note) => note.text.includes("nobody answered the checkpoint within 24h"))).toBe(true);

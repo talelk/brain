@@ -61,10 +61,10 @@ export function waitingIn(gov: Gov, workspaces: readonly Seen[], now: number): {
     if (!mayDecide(named.get(item.workspaceId) as Seen, item.kind, admins)) { forOthers += 1; return; }
     mine.push({ ...item, order: [item.dueAt !== null && item.dueAt - now <= DUE_SOON_MS ? 0 : 1, priority(), item.since, item.key] });
   };
-  const tasks = db.prepare(`SELECT t.id, t.workspace_id AS workspace, t.parent_id AS parent, t.needs_json AS need, t.updated_at_ms AS at, a.tool, a.state AS asked_state, a.expires_at_ms AS expires, a.created_at_ms AS asked,
+  const tasks = db.prepare(`SELECT t.id, t.workspace_id AS workspace, t.needs_json AS need, t.updated_at_ms AS at, a.tool, a.state AS asked_state, a.expires_at_ms AS expires, a.created_at_ms AS asked,
     (SELECT r.play FROM tasks r WHERE r.id = t.root_id) AS play
     FROM tasks t INDEXED BY tasks_workspace_state LEFT JOIN approvals a ON a.id = json_extract(t.needs_json, '$.approvalId')
-    WHERE t.workspace_id IN (SELECT value FROM json_each(?)) AND t.state = 'needs_you'`).all(ids) as Array<{ id: string; workspace: string; parent: string | null; need: string | null; at: number; tool: string | null; asked_state: string | null; expires: number | null; asked: number | null; play: string | null }>;
+    WHERE t.workspace_id IN (SELECT value FROM json_each(?)) AND t.state = 'needs_you'`).all(ids) as Array<{ id: string; workspace: string; need: string | null; at: number; tool: string | null; asked_state: string | null; expires: number | null; asked: number | null; play: string | null }>;
   for (const row of tasks) {
     const need = json<TaskNeed>(row.need);
     // A call that was decided a moment ago asks nothing any more.
@@ -72,7 +72,7 @@ export function waitingIn(gov: Gov, workspaces: readonly Seen[], now: number): {
     const dueAt = need.kind === "approval" ? row.expires : need.kind === "checkpoint" ? need.until : null;
     const since = need.kind === "approval" ? (row.asked ?? row.at) : need.kind === "reconcile" ? need.since : row.at;
     add({ key: `task:${row.id}`, kind: KIND[need.kind], workspaceId: row.workspace, taskId: row.id, approvalId: need.kind === "approval" ? need.approvalId : null, proposalId: null, since, dueAt },
-      () => RANK[steerOf(db, { id: row.id, parent_id: row.parent }, steers).priority], row.play === SET_UP_PLAY || (need.kind === "approval" && row.tool === "workspace.fix"));
+      () => RANK[steerOf(db, row, steers).priority], row.play === SET_UP_PLAY || (need.kind === "approval" && row.tool === "workspace.fix"));
   }
   for (const row of db.prepare(`SELECT id, workspace_id AS workspace, task_id AS task, created_at_ms AS at FROM memory_proposals INDEXED BY memory_proposals_workspace
     WHERE workspace_id IN (SELECT value FROM json_each(?)) AND state = 'pending'`).all(ids) as Array<{ id: string; workspace: string; task: string | null; at: number }>) {

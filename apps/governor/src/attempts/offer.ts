@@ -39,12 +39,12 @@ export const serves = (domains: ReadonlySet<string>, domain: string | undefined)
  * runner's host offers. A check that runs verifications needs what its tools need and, for a command, a sandbox of one of the agent's
  * engines (`native-tools`); it calls no model.
  */
-export function missing(gov: Gov, now: SnapshotManifest, manifest: SnapshotManifest, attempt: AttemptRow, runner: Placeable): { what: "domain" | "agent" | "engine" | "capability"; name: string } | null {
+export function missing(gov: Gov, now: SnapshotManifest, manifest: SnapshotManifest, attempt: AttemptRow, task: Pick<TaskRow, "created_by">, runner: Placeable): { what: "domain" | "agent" | "engine" | "capability"; name: string } | null {
   if (!serves(runner.domains, now.runner_domain)) return { what: "domain", name: now.runner_domain ?? "" };
   const agent = manifest.agents[attempt.agent];
   if (!agent) return { what: "agent", name: attempt.agent };
   // A replay makes no call of a tool, so nothing a tool needs is needed of its runner.
-  const replayed = replayOf(taskOf(gov.db, attempt.task_id))?.name !== undefined;
+  const replayed = replayOf(task)?.name !== undefined;
   const lacks = (needs: readonly string[] | undefined): string | undefined => (needs ?? []).find((capability) => !runner.capabilities.has(capability));
   const act = payloadOf(attempt).act;
   const toolNeeds = (name: string): string[] => { const tool = manifest.tools[name]; return replayed ? [] : [...(tool?.needs ?? []), ...(tool?.host_command === undefined ? [] : [hostCapability(tool.host_command)])]; };

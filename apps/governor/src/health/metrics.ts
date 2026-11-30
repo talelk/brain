@@ -5,12 +5,13 @@ import { join } from "node:path";
 import type { Context } from "hono";
 import type { Gov } from "../dispatch";
 import { listRunners } from "../attempts/runners";
+import { slowCounts } from "../slow";
 import { waitKinds } from "../tasks/queue";
 import { REAL_WORK, utcDay } from "../tasks/store";
 import { COST } from "../trust/usage";
 
 /** `GET /metrics` (docs/architecture.md section 9): what the Governor is doing, in Prometheus text, for the VictoriaMetrics beside it. */
-const CACHE_MS = 5_000;
+const CACHE_MS = 15_000;
 const BUCKETS = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30];
 /** A schedule that has not started this long after its time is overdue. */
 const OVERDUE_MS = 5 * 60_000;
@@ -57,6 +58,10 @@ class Page {
     this.head(name, help, "gauge");
     this.lines.push(`${name}${Object.keys(pairs).length ? labels(pairs) : ""} ${value}`);
   }
+  counter(name: string, help: string, value: number, pairs: Record<string, string>): void {
+    this.head(name, help, "counter");
+    this.lines.push(`${name}${labels(pairs)} ${value}`);
+  }
   raw(line: string): void { this.lines.push(line); }
   text(): string { return `${this.lines.join("\n")}\n`; }
 }
@@ -84,13 +89,14 @@ function collect(gov: Gov, build: Build, now: number): string {
   for (const row of db.prepare("SELECT workspace_id AS w, state, COUNT(*) AS n FROM tasks GROUP BY workspace_id, state").all() as Array<{ w: string; state: string; n: number }>) {
     page.gauge("brain_tasks", "Tasks now, by workspace and state.", row.n, { workspace: named(row.w), state: row.state });
   }
-  for (const [result, column, where] of [["started", "created_at_ms", ""], ["done", "finished_at_ms", "AND state='done'"], ["failed", "finished_at_ms", "AND state='failed'"]] as const) {
-    page.gauge("brain_goals_today", "Goals (root tasks) started, done or failed since 00:00 UTC.", one(gov, `SELECT COUNT(*) AS n FROM tasks WHERE parent_id IS NULL AND ${column} >= ? ${where} AND ${REAL_WORK("created_by")}`, startOfDay), { result });
+  // Today's rows are read workspace by workspace along the index of their moment, however long the history before it.
+  for (const [result, column, where] of [["started", "created_at_ms", ""], ["done", "finished_at_ms", "AND t.state='done'"], ["failed", "finished_at_ms", "AND t.state='failed'"]] as const) {
+    page.gauge("brain_goals_today", "Goals (root tasks) started, done or failed since 00:00 UTC.", one(gov, `SELECT COUNT(*) AS n FROM workspaces w CROSS JOIN tasks t ON t.workspace_id = w.id AND t.${column} >= ? WHERE t.parent_id IS NULL ${where} AND ${REAL_WORK("t.created_by")}`, startOfDay), { result });
   }
   for (const row of db.prepare("SELECT kind, state, COUNT(*) AS n FROM attempts WHERE created_at_ms >= ? GROUP BY kind, state").all(startOfDay) as Array<{ kind: string; state: string; n: number }>) {
     page.gauge("brain_attempts_today", "Attempts made since 00:00 UTC, by kind and state.", row.n, { kind: row.kind, state: row.state });
   }
-  for (const row of db.prepare(`SELECT workspace_id AS w, COALESCE(SUM(u.input_tokens),0) AS input, COALESCE(SUM(u.output_tokens),0) AS output, COALESCE(SUM(u.cached_input_tokens),0) AS cached, COALESCE(SUM(${COST}),0) AS micro FROM usage u WHERE u.day=? GROUP BY workspace_id`).all(day) as Array<{ w: string; input: number; output: number; cached: number; micro: number }>) {
+  for (const row of db.prepare(`SELECT w.id AS w, COALESCE(SUM(u.input_tokens),0) AS input, COALESCE(SUM(u.output_tokens),0) AS output, COALESCE(SUM(u.cached_input_tokens),0) AS cached, COALESCE(SUM(${COST}),0) AS micro FROM workspaces w CROSS JOIN usage u ON u.workspace_id = w.id AND u.day=? GROUP BY w.id`).all(day) as Array<{ w: string; input: number; output: number; cached: number; micro: number }>) {
     const workspace = named(row.w);
     page.gauge("brain_tokens_today", "Model tokens used today (UTC), by workspace and direction.", row.input, { workspace, direction: "input" });
     page.gauge("brain_tokens_today", "", row.output, { workspace, direction: "output" });
@@ -115,6 +121,7 @@ function collect(gov: Gov, build: Build, now: number): string {
   page.gauge("brain_sqlite_bytes", "Size of the SQLite file and of its write-ahead log.", sizeOf(file), { file: "db" });
   page.gauge("brain_sqlite_bytes", "", sizeOf(`${file}-wal`), { file: "wal" });
   page.gauge("brain_audit_events", "Length of the audit chain.", one(gov, "SELECT MAX(seq) AS n FROM events"));
+  for (const [kind, n] of Object.entries(slowCounts())) page.counter("brain_slow_total", "Timers and transactions that took over a second since the Governor started.", n, { kind });
 
   page.head("brain_http_request_duration_seconds", "Time to answer a request, by route class and status class.", "histogram");
   for (const [key, series] of [...requests].sort(([a], [b]) => a.localeCompare(b))) {

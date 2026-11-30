@@ -48,7 +48,7 @@ function refresh(gov: Gov, workspaceId: string, manifest: SnapshotManifest): voi
 function stillRuns(gov: Gov, taskId: string): boolean {
   const root = gov.db.prepare("SELECT state FROM tasks WHERE id=?").get(taskId) as Pick<TaskRow, "state"> | undefined;
   if (!root || TERMINAL.includes(root.state)) return false;
-  const below = (gov.db.prepare("WITH RECURSIVE tree(id) AS (SELECT id FROM tasks WHERE parent_id = ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id = tree.id) SELECT t.state FROM tasks t JOIN tree ON t.id = tree.id").all(taskId) as Array<Pick<TaskRow, "state">>).map((row) => row.state);
+  const below = (gov.db.prepare("WITH RECURSIVE tree(id) AS (SELECT id FROM tasks WHERE parent_id = ? UNION ALL SELECT t.id FROM tree CROSS JOIN tasks t ON t.parent_id = tree.id) SELECT t.state FROM tree CROSS JOIN tasks t ON t.id = tree.id").all(taskId) as Array<Pick<TaskRow, "state">>).map((row) => row.state);
   return !(below.includes("needs_you") && !below.some((state) => state === "running" || state === "ready"));
 }
 
@@ -68,8 +68,8 @@ export function runSchedules(gov: Gov): void {
         }
         const root = createFromPlay(gov, SYSTEM, { workspaceId: trigger.workspace_id, snapshotDigest: trigger.active_snapshot, play: trigger.play, inputs: {}, createdBy: `trigger:${trigger.play}` });
         gov.db.prepare("UPDATE triggers SET next_run_at_ms=?, last_run_at_ms=?, last_task_id=? WHERE workspace_id=? AND play=?").run(next, now, root.id, trigger.workspace_id, trigger.play);
-        settle(gov, trigger.workspace_id);
-      });
+        settle(gov, root.id);
+      }, "schedule");
     } catch (error) { log("error", "schedule.run_failed", { workspaceId: trigger.workspace_id, play: trigger.play, error: String(error) }); }
   }
 }
@@ -105,5 +105,5 @@ export function registerTriggers(governor: Governor): void {
     return { schedules: schedules.sort((a, b) => (a.nextRunAt ?? Infinity) - (b.nextRunAt ?? Infinity) || a.workspaceName.localeCompare(b.workspaceName) || a.play.localeCompare(b.play)) };
   });
   gov.onActivate.push((workspaceId, manifest) => refresh(gov, workspaceId, manifest));
-  governor.every(20_000, () => runSchedules(gov));
+  governor.every("schedules", 20_000, () => runSchedules(gov));
 }

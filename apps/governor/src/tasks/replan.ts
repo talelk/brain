@@ -22,7 +22,7 @@ import { ACTIVE_ATTEMPT, agentCapsOf, cancelWaits, carried, insertTask, needOf, 
 /** How many times an answer that cannot be used is asked for again. */
 const REFUSALS = 2;
 const PLANNER = "planner";
-const TREE = "WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id = tree.id)";
+const TREE = "WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tree CROSS JOIN tasks t ON t.parent_id = tree.id)";
 /** What a goal's tasks are shown with, cut: enough to judge by, never the whole record. */
 const SHOWN_GOAL = 2_000;
 const SHOWN_RESULT = 2_000;
@@ -141,11 +141,11 @@ export function effectSaid(effect: OutsideEffect): string {
   return `${effect.tool} ${effect.on}${effect.unsure ? " (it may have happened)" : ""}${effect.times > 1 ? ` ×${effect.times}` : ""}`;
 }
 
-const tasksUnder = (db: Db, rootId: string): TaskRow[] => db.prepare(`${TREE} SELECT t.* FROM tasks t JOIN tree ON tree.id = t.id WHERE t.id != ? ORDER BY t.rowid`).all(rootId, rootId) as TaskRow[];
+const tasksUnder = (db: Db, rootId: string): TaskRow[] => db.prepare(`${TREE} SELECT t.* FROM tree CROSS JOIN tasks t ON tree.id = t.id WHERE t.id != ? ORDER BY t.rowid`).all(rootId, rootId) as TaskRow[];
 const waitsFor = (db: Db, taskId: string): string[] => (db.prepare("SELECT waits_for FROM task_deps WHERE task_id=?").all(taskId) as Array<{ waits_for: string }>).map((row) => row.waits_for);
 /** Whether anything of a task ran, or it came to an end. */
 const started = (db: Db, task: TaskRow): boolean =>
-  task.state !== "waiting" && task.state !== "ready" || db.prepare(`${TREE} SELECT 1 FROM attempts a JOIN tree ON tree.id = a.task_id WHERE a.started_at_ms IS NOT NULL LIMIT 1`).get(task.id) !== undefined;
+  task.state !== "waiting" && task.state !== "ready" || db.prepare(`${TREE} SELECT 1 FROM tree CROSS JOIN attempts a ON tree.id = a.task_id WHERE a.started_at_ms IS NOT NULL LIMIT 1`).get(task.id) !== undefined;
 
 /** The needs each task of a goal's plans declared, by title (`needs` of the planner's answers that were used). */
 export function declaredNeeds(db: Db, rootId: string): ReadonlyMap<string, readonly string[]> {

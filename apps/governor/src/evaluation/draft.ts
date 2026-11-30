@@ -53,14 +53,14 @@ function recordedOf(call: Call): Recorded | undefined {
   return { tool: call.tool, input, output, outcome: call.outcome as Recorded["outcome"] };
 }
 
-const tree = "WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id = tree.id)";
+const tree = "WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tree CROSS JOIN tasks t ON t.parent_id = tree.id)";
 
 /** Which of the cases worth keeping a task looks like; a person says otherwise. */
 function kindOf(gov: Gov, task: TaskRow, spent: { micro: number; tokens: number }): CaseKind {
   const { db } = gov;
-  if (db.prepare(`${tree} SELECT 1 FROM tree JOIN checks c ON c.task_id = tree.id WHERE c.by_kind='person' AND c.pass=0 UNION ALL SELECT 1 FROM tree JOIN approvals p ON p.task_id = tree.id WHERE p.state='rejected' LIMIT 1`).get(task.id)) return "rejected";
+  if (db.prepare(`${tree} SELECT 1 FROM tree CROSS JOIN checks c ON c.task_id = tree.id WHERE c.by_kind='person' AND c.pass=0 UNION ALL SELECT 1 FROM tree CROSS JOIN approvals p ON p.task_id = tree.id WHERE p.state='rejected' LIMIT 1`).get(task.id)) return "rejected";
   if (task.state !== "done") return "failure";
-  if (db.prepare(`${tree} SELECT 1 FROM tree JOIN approvals p ON p.task_id = tree.id LIMIT 1`).get(task.id)) return "security";
+  if (db.prepare(`${tree} SELECT 1 FROM tree CROSS JOIN approvals p ON p.task_id = tree.id LIMIT 1`).get(task.id)) return "security";
   // Costly: more than most goals of its kind that were done, by the same Play or agent.
   const others = db.prepare(`SELECT (SELECT COALESCE(SUM(COALESCE(u.settled_micro_usd, u.metered_micro_usd)), 0) * 1000000 + COALESCE(SUM(u.input_tokens + u.output_tokens), 0) FROM tasks x JOIN usage u ON u.task_id = x.id WHERE x.root_id = t.id) AS cost
     FROM tasks t WHERE t.workspace_id=? AND t.parent_id IS NULL AND t.state='done' AND t.id != ? AND COALESCE(t.play, '') = ? AND COALESCE(t.agent, '') = ? ORDER BY t.created_at_ms DESC LIMIT 20`)
@@ -81,7 +81,7 @@ export function evaluationDraft(gov: Gov, workspaceId: string, taskId: string): 
   const hide = hiderOf(gov);
   const hidden = (text: string): string => hide(workspaceId, text);
   const clean = (text: string): string => scrubPrivate(hidden(text));
-  const spent = db.prepare(`${tree} SELECT COALESCE(SUM(${COST}), 0) AS micro, COALESCE(SUM(u.input_tokens + u.output_tokens), 0) AS tokens FROM tree JOIN usage u ON u.task_id = tree.id`).get(task.id) as { micro: number; tokens: number };
+  const spent = db.prepare(`${tree} SELECT COALESCE(SUM(${COST}), 0) AS micro, COALESCE(SUM(u.input_tokens + u.output_tokens), 0) AS tokens FROM tree CROSS JOIN usage u ON u.task_id = tree.id`).get(task.id) as { micro: number; tokens: number };
   const kind = kindOf(gov, task, spent);
   const calls = (db.prepare(`${tree} SELECT c.tool, c.input_json, c.output_json, c.outcome FROM tool_calls c WHERE c.task_id IN (SELECT id FROM tree) ORDER BY c.rowid`).all(task.id) as Call[])
     .filter((call) => !REPLAY_LIVE_TOOLS.includes(call.tool)).flatMap((call) => recordedOf(call) ?? []);
@@ -99,7 +99,7 @@ export function evaluationDraft(gov: Gov, workspaceId: string, taskId: string): 
 
   const contract = task.parent_id === null ? outcomeOfGoal(db, task.id) : outcomeOfGoal(db, root.id);
   // What a person sent the work back for is what the next run is not to do again.
-  const rejected = (db.prepare(`${tree} SELECT c.findings FROM tree JOIN checks c ON c.task_id = tree.id WHERE c.by_kind='person' AND c.pass=0 AND c.findings != '' ORDER BY c.id`).all(task.id) as Array<{ findings: string }>)
+  const rejected = (db.prepare(`${tree} SELECT c.findings FROM tree CROSS JOIN checks c ON c.task_id = tree.id WHERE c.by_kind='person' AND c.pass=0 AND c.findings != '' ORDER BY c.id`).all(task.id) as Array<{ findings: string }>)
     .map((row) => `This was sent back before and holds no more: ${row.findings}`);
   const acceptance = [...(task.parent_id === null ? (contract?.acceptance ?? []).map((criterion) => criterion.text) : []), ...rejected].map((line) => cut(clean(line).replace(/\s+/gu, " ").trim(), CRITERION)).slice(0, MOST_CRITERIA);
   const lines = (list: readonly string[]): string[] => list.map((line) => cut(clean(line), CRITERION));

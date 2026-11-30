@@ -242,7 +242,7 @@ Everything else:
 
 | Table | Holds |
 |---|---|
-| `instance` | key/value: setup state, schema digest, audit key id, how far the audit log was read for Teams and the webhook (`cards_through`), and each channel's cursor (`teams_cursor:<workspace>`, `webhook_cursor:<workspace>`: last event delivered or given up, tries, next try, first failure, last error) |
+| `instance` | key/value: setup state, schema digest, audit key id, how far the audit log was read for Teams and the webhook (`cards_through`), each channel's cursor (`teams_cursor:<workspace>`, `webhook_cursor:<workspace>`: last event delivered or given up, tries, next try, first failure, last error), and the place each stage of retention got to (`retention_forget:<workspace>`, `retention_expire:<workspace>`) |
 | `workspaces` | id, slug, name, status, active snapshot digest |
 | `members` | workspace, user, role (`viewer`, `member`, `admin`); `instance_admins` lists the Brain's admins: admin of every workspace, and the only ones who create workspaces and manage runners, users and groups |
 | `groups`, `group_members`, `group_grants` | a named set of users and the role it gives on a workspace (`group_grants`); `access.ts` takes the highest of a person's own and their groups' roles |
@@ -251,7 +251,7 @@ Everything else:
 | `snapshots` | digest, workspace, commit, created at |
 | `secrets` | workspace, name, encrypted value |
 | `api_tokens` | workspace, name, role (viewer or member), keyed digest of the token, creator, expiry, revocation |
-| `tasks` | id, workspace, parent, root, title, goal, agent, state, snapshot digest, origin (Play + step id, `for_each` item), step settings (review_by, max_rounds, target_score, approve, when, candidates, judge), round, result, needs (why it needs a person), timestamps, version |
+| `tasks` | id, workspace, parent, root, title, goal, agent, state, snapshot digest, origin (Play + step id, `for_each` item), step settings (review_by, max_rounds, target_score, approve, when, candidates, judge), round, result, needs (why it needs a person), timestamps, version, and on a root its `kind_key`: the digest of its Play and inputs, else of its goal's words, by which identical goals are found (none for a heal goal or a replay) |
 | `task_deps` | task, the task it waits for |
 | `notes` | the shared board of a root task: author, text |
 | `attempts` | id, task, kind (`work`, `plan`, `check`, `judge`, `act`), agent, state, round, candidate, runner, engine, fence, lease and offer expiry, retries, payload (what the attempt reviews or carries out, the state commits pushed, the latest save point, what lost runs had used), result, failure, receipt, working-copy artifact, base commits |
@@ -273,6 +273,27 @@ Everything else:
 
 Every state change goes through `events.append(...)` in the same transaction as the
 change; that function extends the hash chain (`audit-chain.ts`). There is one chain.
+
+**The database** (`db.ts`). One connection writes: WAL with `synchronous=FULL`, a write-ahead log cut to 64 MB when it is
+checkpointed (`journal_size_limit`), and 512 compiled statements kept. Every minute in which nothing was recorded and no
+runner holds an attempt, the log is moved into the database and emptied (`wal_checkpoint(TRUNCATE)`, waiting for no
+reader). `PRAGMA optimize` (sampling 400 rows an index) runs daily and before the database is closed. A transaction that
+holds the database over a second is logged and counted (section 8).
+
+**Reads grow with what is asked, not with history.** What a pass reads has an index of its own, most of them partial:
+open goals by kind (`tasks_kind_open`), what waits for a person (`tasks_needs_you`) or for another task
+(`tasks_waiting`), ended goals in order (`tasks_finished_roots`), pending approvals, calls not ended
+(`tool_calls_unfinished`), open waits (`tool_calls_waiting`), a task's latest steering (`events_steered`), and a day's
+spend from its index alone (`usage_workspace_day`). A walk down a task tree drives its joins from the tree
+(`CROSS JOIN`), so none reads a table through. `tests/core/scale.test.ts` holds the plans, with statistics gathered, and
+that a claim, a settle, the timer and the queue's part of `task.get` run as many statements with 400 goals as with 200.
+`scripts/bench/measure.ts` times a Governor on 10,000 waiting and 10,000 finished goals made by `scripts/bench/seed.ts`.
+
+**Stored files** (`trust/artifacts.ts`) are never held in memory on their way in or out. An upload is written under
+`<data>/incoming/` as it arrives while its digest is worked out, then renamed into the content store in the transaction
+that links it, or removed (too large, refused, failed); what a stopped Governor was receiving is removed at start. A
+download, and a runner's blob, is read through once, a piece at a time, and checked against its digest before the first
+byte is sent, then streamed from the same open file; bytes that no longer match read as missing.
 
 ## 4. API (`packages/contracts/src/api.ts`)
 
@@ -467,8 +488,11 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   is final and, where the latest check had failed, or a goal check was queued and none passed, appends
   `task.waived {checkId, criteria, deliverables}`; their
   findings queue another follow-up plan.
-- The orchestrator runs after every change and on a timer. For each workspace it makes `ready` every `waiting` task
-  whose prerequisites are `done` and whose `when` holds (a task whose `when` is false is `done` with result `skipped`),
+- **The orchestrator** (`tasks/orchestrator.ts`). `settle(goal)` runs in the transaction of every change to a goal's
+  work, and on the timer. It reads the goals that count against the same limits as that one (`GOAL_SCOPE`, under Goal
+  limits: those that look into its tasks, replay for it or try its proposals, and the one it looks into) and no other
+  work of the workspace, so what it costs grows with the goal and not with how much waits. It makes `ready` every
+  `waiting` task whose prerequisites are `done` and whose `when` holds (a task whose `when` is false is `done` with result `skipped`),
   and queues a `work` attempt for each `ready` task. A step whose `requires` names a memory entry the snapshot lacks is
   `done` with result `skipped`, with a note. A goal due a **checkpoint** (its Play's `checkpoint`, or `[limits] checkpoint`
   for a goal with no Play) queues nothing: a ready task needs a person (`checkpoint` with `reason: "scheduled"`,
@@ -478,6 +502,18 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   goal while a checkpoint of its schedule, of a used-up limit or its storage, or of a goal-wide stall is open. `running_tasks`, the daily cap,
   a goal's limits, pauses and priorities are not applied here but at `claim` (section 6), so every
   attempt that waits is a `queued` row and the queue is one list. A task is `running` from the moment a runner claims its work.
+  `settle` then stops the goals whose checkpoint nobody answered, closes superseded goals and finished heal tasks,
+  holds or lets go goals at a limit or without room, and settles replays, each over those goals alone.
+- **The timer** (`tasks/tick.ts`, every 15 s) settles only the goals something is due for with no change of their own:
+  those whose tasks or attempts changed since its last look (`markDue`, from `setState`, `insertTask`, `queueAttempt`
+  and a refused upload); those with a checkpoint past its `until` (`tasks_needs_you`); those with a limit of which a
+  runner holds an attempt; those whose elapsed time ran out while their work is queued, now or for a later time (looked
+  for only in a workspace that limits elapsed time); those that have come to have waited long enough to give way to a
+  newer identical goal since the last look; and, after a workspace's snapshot changed, its goals with work due or at a
+  checkpoint, with every old waiting goal looked at again. It reads what is under way, never what ended or what only
+  waits for a person. When the Governor starts to serve, every goal that has not ended is settled once, 50 at a time,
+  each in its own transaction, letting other work in between (`settleAll`); a goal that cannot settle is logged and holds
+  back no other.
 - A **priority** (`low`, `normal`, `high`) and a **pause** of a task are the audit event `task.steered` (`{priority, paused}`, the latest of the task wins; the schema has no column for them).
   A task's priority is its own, else that of the nearest ancestor that has one; it is paused when it or any ancestor is. `tasks/queue.ts` reads them and holds the one function that orders the queue; a task summary's `paused` reads the same events in SQL.
 - **Directions** (`tasks/steer.ts`). `task.steer {instruction}` on a goal that has not ended (INVALID_INPUT for a sub-task)
@@ -545,13 +581,14 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   those of the active `brain.toml` and of the root's Play `[budget]`, the stricter non-zero value, plus the
   `task.budget_raised` events of the root. `usageOfGoal` sums the usage rows and run times of the scope (`used`), and the
   same with each offered or running attempt counted for its whole allowance (`held`); it is read once per goal and queue
-  pass (`Standing.goals`), only for goals with a limit. At `claim` the attempt's allowance (`payload.allowance`: turns,
+  pass (`Standing.goals`), only for goals with a limit, and the queue view reads the raises and the use of all its goals
+  together (`readGoals`). At `claim` the attempt's allowance (`payload.allowance`: turns,
   tokens, microUsd, activeMs, and which of them the goal bounds) is fixed in the claiming transaction: per limit the smaller
   of what the agent's round has left and a share of the goal's remainder over its queued attempts (at least `GOAL_FLOORS`),
   plus what this attempt already used in earlier runs. The money of it is reserved in `usage`; under a daily cap an agent
   with no spend limit reserves a share of the day's remainder (at least 5 cents, at most a tenth of the cap). A requeued
   attempt's reservation is dropped until it is claimed again. `blockOf` answers `goal-budget` when less than a floor is left
-  of what is held. `holdBudgets` (in `settle`, which the 15 s timer also runs for workspaces with running tasks) puts one
+  of what is held. `holdBudgets` (in `settle`) puts one
   task of a goal whose limit is used up and that has work waiting into `needs_you` (`budget`), cuts running attempts past a
   limit of time (stopped, and their work queued again), and resumes the held tasks once the limit is no longer used up.
   `task.checkpoint` with `raise {spendUsd?, tokens?, activeMinutes?, elapsedHours?}` records the raise (money needs
@@ -635,8 +672,9 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   or Continue, and one let go for want of nothing any more appends `task.storage_freed`. `holdStorage` and `holdForCheckpoint` put a task of a
   held goal into `needs_you` (`budget`, `storage`), and `blockOf` answers `goal-budget` with `limit: "storage"`.
   `task.checkpoint` with `raise.storageMb` (admin) must make room for what was refused.
-- **Archiving** (`tasks/archive.ts`, hourly). The open roots of each active workspace older than `archive_after_days`
-  (along `tasks_workspace_state`) are stopped when no task of them was updated, no attempt created or finished, no event or
+- **Archiving** (`tasks/archive.ts`, hourly). The open roots of each active workspace that have not changed for
+  `archive_after_days` (along `tasks_workspace_state`, which holds when each task last changed), at most 20 a workspace
+  an hour, are stopped when no task of them was updated, no attempt created or finished, no event or
   note written since, nothing runs or is queued for later and no call is unknown: result "Archived: nothing happened for N
   days. Retry to continue", event `task.archived`. `task.retry` clears the old result, and a plan that was never confirmed
   waits to be confirmed again. Events are dated by the Governor's clock (`dateEventsBy`).
@@ -677,8 +715,8 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   approval, offered with no projects and no inherited states, as every check act) after `every`. `attemptEnded` reads a
   check's answer in code (`checkEnded`): met, five failures in a row or the deadline end the wait; else the same row is
   queued again with a new call id and twice the delay, at most an hour (or `every`, if longer), never past the deadline.
-  An event (`wakeByEvent`, from the GitHub hook, along the workspace's unended tasks on `tasks_workspace_state`, so a
-  task held with no attempt queued hears it too), a callback (`POST
+  An event (`wakeByEvent`, from the GitHub hook, along the workspace's open waits on `tool_calls_waiting`, whatever
+  their tasks have queued, so a task held with no attempt queued hears it too), a callback (`POST
   /hooks/wake/<attempt>.<HMAC of the attempt with the digest key>`, 64 KB, each body once in `webhook_deliveries`) and
   `task.steer {wake}` end it at once (`wake`): the queued work becomes due, a queued or running check is stopped. Due
   work resolves its wait in the transaction that offers it (`reachWait`). Ending a wait writes `status`, `by`, `at` and
@@ -756,11 +794,13 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   `inputs.learn`; "once per job" and `per_day` are range reads of `learn:` goals on `tasks_created_by`. The goal is
   `created_by = learn:<goal id>`, queued at once. `task.get.learned` links the source goal to it, a summary's `learns`
   back.
-- Closing a waiting goal that a newer identical one superseded (`tasks/superseded.ts`, docs/model.md) runs at the end of
-  `settle`, so after every change and on its timer, which also visits workspaces whose only open tasks wait for a person.
-  Candidates are `needs_you` tasks of kind `check`, `answer`, `approval`, `confirm-plan` or `failed-subtask` whose
-  `updated_at_ms` is at least `[cleanup] superseded_after_hours` old. The newer match is a task created later, in
-  another goal of the workspace, with the same Play and deep-equal inputs (or, without a Play, the same goal text), and
+- Closing a waiting goal that a newer identical one superseded (`tasks/superseded.ts`, docs/model.md) looks from both
+  sides and never through the history. `settle` looks at each of its goals that has waited long enough and, for one that
+  has a result, at the older open goals of its kind that wait (`tasks_kind_open`). The timer looks at the goals that came
+  to have waited long enough since its last look and have a newer identical goal with a result (one query that looks at
+  each kind once, `CANDIDATES`): at every old one at start and after the workspace's files changed. Candidates are `needs_you` tasks of kind `check`, `answer`, `approval`, `confirm-plan` or `failed-subtask` whose
+  `updated_at_ms` is at least `[cleanup] superseded_after_hours` old. The newer match is a task of a goal made later with
+  the same `kind_key` (the same Play and deep-equal inputs or, without a Play, the same goal text), and
   for a sub-task the same `step_id`, `item_index`, agent and title (and goal when it has no step), in state `done` or
   `needs_you` with kind `check`. The goal is stopped with `stopTask` only when no task of it that has an agent is
   `ready` or `running`, none has an attempt queued, offered or running, and every `needs_you` task of it is superseded; each stopped task, and the heal goals of any of them, gets a
@@ -813,6 +853,18 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   `read` and not carried out by Brain is failed and its call recorded as unknown (section 7); it is never offered again as
   it was. An `act` whose call Brain carries out is offered again, since Brain carries each call out once however often it
   is asked. An `act` offer never acknowledged ran nothing and is offered again.
+- **What a claim reads** (`standing`, `tasks/queue.ts`). What is true of many queued attempts is read at once: their
+  tasks, their goals' tasks and their steering, a level of the tree at a time (`events_steered`), the calls not known to
+  have ended, and the goals with a change of plan open, once refused for storage or at a checkpoint for a used-up limit.
+  An answer that depends only on a workspace, a snapshot or an agent is worked out once (`lacks`, `unready`), the day's
+  spend once per workspace. So a claim runs as many statements with a long queue as with a short one. It passes over a
+  workspace whole when it is paused or the runner does not serve its trust domain, and, before reading anything of its
+  goal, over an entry that `running_tasks`, the daily cap or its goal's checkpoint holds (`heldAtOnce`). It stops at the
+  first it can give. An entry that cannot be read or offered is passed over, in a savepoint, and logged once
+  (`queue.entry_failed`), so it holds back none after it. The queue as people and `/metrics` see it places every entry the
+  same way and is kept until the database is written to, 2 s at most; a claim never uses it, and `task.get` of a task
+  with nothing queued under it reads no queue. An estimated start is the median of the last 200 successful runs of the
+  attempt's kind, a verification counted apart from a check, read at most once a minute (`attempts_succeeded`).
 - **Offered again.** `ack` answers `lastSeq`, the number of the last event the Governor holds of the attempt (0 for none),
   and the runner numbers its events on from it. A call id is `<attempt>-f<fence>-call-<n>` and names one call: `tool-call`,
   `brain-tool` and the call's approval refuse (`CONFLICT`) a known id with another tool or input digest (a call its event
@@ -869,7 +921,7 @@ and `blobs/:digest` (snapshot manifest and the files it names).
 - `events` appends to `attempt_events`; a `tool.call` and its `tool.result` also record the call in `tool_calls`, and a
   `savepoint` records a save point. An event
   whose number is held is kept once when it is the same, and refused (`CONFLICT`) when it is another.
-  `artifacts` stores bytes in the CAS, linked to the attempt and its task (an upload repeated right after itself adds no
+  `artifacts` stores bytes in the CAS (received as section 3, Stored files, says), linked to the attempt and its task (an upload repeated right after itself adds no
   second link; one the goal has no storage for is refused `STORAGE_LIMIT`). `blobs/:digest` serves only what the
   snapshots of the attempts the runner holds name (manifest, prompts, tool and skill files, memory entries, documents)
   and what their offers named.
@@ -1181,7 +1233,9 @@ still runs ends that run first.
   `info`): startup, 5xx and unhandled errors with a request id (also the `x-request-id`
   header), runner rejections and lost leases, model gateway upstream failures, mail delivery, workspace reconciles, ignored
   fields of an imported pack, and background work that failed (tool calls, timers, schedules, sweeps, retention,
-  deliveries; a receiver that does not take an event is Health's to show). A line never holds a secret, a prompt or a result. A runner whose Governor is unreachable logs one
+  deliveries; a receiver that does not take an event is Health's to show), and a timer or transaction that took over a
+  second (`governor.slow` with its kind, its name and the time; counted in `/metrics`). Each timer has a name its lines
+  carry, and one run of it at a time. A line never holds a secret, a prompt or a result. A runner whose Governor is unreachable logs one
   line with the cause code and attempt id, backs off, and logs one line when it reconnects.
 - A state commit the offer names that the store no longer holds fails the setup, saying that the work does not go on from
   a guessed tree; it is not retried. A store that cannot be reached is retried as infrastructure.
@@ -1225,7 +1279,9 @@ still runs ends that run first.
   or a request to open one that was sent and brought no answer leaves the call unknown; a refusal is a failure. Nothing
   merges.
 - **Retention** (`trust/retention.ts`, looked at every hour). For each workspace, with `[retention]` of its active
-  snapshot (read along `tasks_workspace_finished`; what was done since the goal last ended is read from its events):
+  snapshot (its ended goals read in the order they ended along `tasks_finished_roots`, each stage from the place it got
+  to, so that what it dealt with long ago is not read again: a goal it could not forget stays ahead of the place, and a
+  person who no longer keeps a proof moves it back; what was done since the goal last ended is read from its events):
   stage one, `bytes_days` after a goal ended, asks the store to forget the goal's refs (`DELETE /<workspace>/_goals/<goal>`
   with a token made for `retention`; the store then collects what nothing holds), and then, in one transaction, deletes the
   events of the goal's attempts and the links and stored bytes (those nothing else names) that its proof does not hold
@@ -1293,13 +1349,14 @@ still runs ends that run first.
   HTTP route like `/health/ready`, not a command or query. It asks for `Authorization: Bearer <BRAIN_METRICS_TOKEN>`
   (compared in constant time; 401 otherwise). It answers 404, as if absent, while `BRAIN_METRICS_TOKEN` is unset and to any request that carries
   `X-Forwarded-For` or `X-Real-IP`, so the public reverse proxy, which sets both, cannot expose it even to someone who has the token.
-  The answer is built from cheap queries and kept 5 seconds. Labels are few: workspace slug, state, kind, route class; never an id.
+  The answer is built from indexed queries (today's rows are read from today's end of an index) and kept 15 seconds. Labels are few: workspace slug, state, kind, route class; never an id.
   All names start `brain_`: `build_info{version,commit,node}` (the commit is `BRAIN_COMMIT`, which the deploy and `pnpm brain start` set from git; the `health` query shows it after the version), `uptime_seconds`, `process_resident_memory_bytes`,
   `event_loop_lag_seconds{quantile}` (since the last scrape), `workspaces`, `tasks{workspace,state}`, `goals_today{result=started|done|failed}`
   (root tasks, since 00:00 UTC), `attempts_today{kind,state}`, `tokens_today{workspace,direction}`, `micro_usd_today{workspace}`,
   `approvals_pending`, `tasks_waiting{wait}` (the kinds of `Wait`: slot, daily-cap, task, no-runner, domain, capability, backoff, ...),
   `oldest_queued_seconds` (of the attempts that are due), `schedules_overdue` (a scheduled Play more than 5 minutes past its time and not started), `runners{state=enrolled|online}`,
-  `runner_slots`, `runner_free_slots`, `sqlite_bytes{file=db|wal}`, `audit_events` (length of the chain) and the histogram
+  `runner_slots`, `runner_free_slots`, `sqlite_bytes{file=db|wal}`, `audit_events` (length of the chain),
+  `slow_total{kind=timer|transaction}` (those that took over a second since the process started) and the histogram
   `http_request_duration_seconds{route,status}` (route class: `v1/command`, `v1/query`, `v1/events`, `v1/artifacts`, `runner`, `model`, `hooks`,
   `api/auth`, `health`, `metrics`, `web`; status class `2xx`..`5xx`). `tests/core/metrics.test.ts` covers the token, the 404s and the presence of the metrics.
 - Backup (`health/backup.ts`, run by `pnpm brain backup [file]`): one `.tar.gz`, readable by its owner only, with a

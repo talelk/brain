@@ -1,9 +1,10 @@
 import { CHECKPOINT, GOAL_LIMITS, type TaskNeed } from "@brain/contracts";
+import { SPENT } from "./states";
 import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { COST } from "../trust/usage";
 import { manifestOf } from "../workspace/store";
-import { amount, budgetNeed, budgetRootOf, exhausted, GOAL_SCOPE, goalOf, type Goal, type Hit } from "./budget";
+import { amount, budgetNeed, budgetRootOf, exhausted, GOAL_SCOPE, goalOf, oneGoal, type Goal, type Hit } from "./budget";
 import { progressOf, progressWords, stagnationOf, startCountAgain } from "./progress";
 import { advanceReconcile } from "./reconcile";
 import { storageNeed, storageStop } from "./storage";
@@ -16,8 +17,10 @@ import { ACTIVE_ATTEMPT, NOTE_FROM_BRAIN, directionAuthor, isReplay, MODEL_ATTEM
  */
 const HOUR_MS = 3_600_000;
 const WAITING = "state='needs_you' AND json_extract(needs_json, '$.kind')='checkpoint'";
-/** A checkpoint a used-up limit of the goal opened. One that a cap on sub-tasks opened holds only the task that met it. */
-const SPENT = `json_extract(needs_json, '$.reason')='budget' AND json_extract(needs_json, '$.limit') IN (${GOAL_LIMITS.map((name) => `'${name}'`).join(",")})`;
+/** The tasks `t` of the goals named by a JSON list of root ids, read goal by goal along `tasks_root`. */
+const OF_GOALS = "json_each(?) j CROSS JOIN tasks t ON t.root_id = j.value";
+/** The goals with a checkpoint nobody answered in time: what the timer looks for, along `tasks_needs_you`. */
+export const DUE_CHECKPOINTS = `SELECT DISTINCT root_id AS id FROM tasks WHERE ${WAITING} AND json_extract(needs_json, '$.until') <= ?`;
 const spentNeed = (need: TaskNeed | null): boolean => need?.kind === "checkpoint" && need.reason === "budget" && (GOAL_LIMITS as readonly string[]).includes(need.limit ?? "");
 /** A checkpoint for want of room for the goal's files. */
 const FULL = "json_extract(needs_json, '$.limit')='storage'";
@@ -86,7 +89,7 @@ export function holdForCheckpoint(gov: Gov, task: TaskRow): boolean {
 }
 
 const spentOn = (gov: Gov, root: TaskRow): number => (gov.db.prepare(`SELECT COALESCE(SUM(${COST}), 0) AS n FROM usage u JOIN tasks t ON t.id=u.task_id WHERE t.root_id=?`).get(root.id) as { n: number }).n;
-export const latestNote = (gov: Gov, root: TaskRow): string => {
+export const latestNote = (gov: Gov, root: Pick<TaskRow, "id">): string => {
   const note = gov.db.prepare("SELECT text FROM notes WHERE root_id=? ORDER BY id DESC LIMIT 1").get(root.id) as { text: string } | undefined;
   return note ? ` Latest note: ${note.text.slice(0, 400)}` : "";
 };
@@ -104,7 +107,7 @@ function resume(gov: Gov, task: TaskRow): void {
 
 /** The tasks of a goal's scope that wait at a checkpoint its used-up limit opened. */
 const spentIn = (gov: Gov, rootId: string): TaskRow[] =>
-  gov.db.prepare(`${GOAL_SCOPE} SELECT t.* FROM goals JOIN tasks t ON t.root_id = goals.id WHERE ${SPENT.replaceAll("needs_json", "t.needs_json")} AND t.state='needs_you'`).all(rootId) as TaskRow[];
+  gov.db.prepare(`${GOAL_SCOPE} SELECT t.* FROM goals CROSS JOIN tasks t ON t.root_id = goals.id WHERE ${SPENT} AND t.state='needs_you'`).all(oneGoal(rootId)) as TaskRow[];
 
 /**
  * A person answers a checkpoint: the clock restarts, and a changed goal is written as a note every attempt of the goal reads. One a limit
@@ -121,18 +124,18 @@ export function continueCheckpoint(gov: Gov, task: TaskRow, by: string, goal: st
   for (const held of waiting) resume(gov, held);
 }
 
-/** Stops every goal of the workspace whose checkpoint nobody answered in time, saying why. Returns how many. */
-export function expireCheckpoints(gov: Gov, workspaceId: string, stop: (root: TaskRow) => void): number {
+/** Stops every one of these goals whose checkpoint nobody answered in time, saying why. Returns how many. */
+export function expireCheckpoints(gov: Gov, goals: readonly string[], stop: (root: TaskRow) => void): number {
   const now = gov.clock.nowMs();
   let n = 0;
-  for (const task of gov.db.prepare(`SELECT * FROM tasks WHERE workspace_id=? AND ${WAITING}`).all(workspaceId) as TaskRow[]) {
+  for (const task of gov.db.prepare(`SELECT t.* FROM ${OF_GOALS} WHERE ${WAITING}`).all(JSON.stringify(goals)) as TaskRow[]) {
     const need = needOf(task);
     if (need?.kind !== "checkpoint" || need.until === null || need.until > now) continue;
     const root = taskOf(gov.db, task.root_id);
     if (root.state === "stopped") continue;
     const reason = `Stopped: nobody answered the checkpoint within ${manifestOf(gov, root.snapshot_digest).limits.checkpoint_timeout}.`;
     writeNote(gov, root, NOTE_FROM_BRAIN, null, reason);
-    append(gov.db, { type: "task.checkpoint_expired", workspaceId, subject: `task:${root.id}`, payload: { title: root.title, reason }, actor: SYSTEM });
+    append(gov.db, { type: "task.checkpoint_expired", workspaceId: root.workspace_id, subject: `task:${root.id}`, payload: { title: root.title, reason }, actor: SYSTEM });
     stop(root);
     setState(gov, taskOf(gov.db, root.id), "stopped", { result: reason });
     n += 1;
@@ -141,18 +144,19 @@ export function expireCheckpoints(gov: Gov, workspaceId: string, stop: (root: Ta
 }
 
 /**
- * Holds the goals of a workspace that an upload found no room in and that still have work queued, and lets go those that have room again (an
+ * Holds those of these goals that an upload found no room in and that still have work queued, and lets go those that have room again (an
  * admin raised the limit in the file). True when something changed.
  */
-export function holdStorage(gov: Gov, workspaceId: string): boolean {
+export function holdStorage(gov: Gov, goals: readonly string[]): boolean {
   const { db } = gov;
+  const named = JSON.stringify(goals);
   let changed = false;
-  for (const task of db.prepare(`SELECT * FROM tasks WHERE workspace_id=? AND state='needs_you' AND ${FULL}`).all(workspaceId) as TaskRow[]) {
+  for (const task of db.prepare(`SELECT t.* FROM ${OF_GOALS} WHERE t.state='needs_you' AND ${FULL}`).all(named) as TaskRow[]) {
     if (storageStop(gov, taskOf(db, task.root_id))) continue;
     resume(gov, taskOf(db, task.id));
     changed = true;
   }
-  const queued = db.prepare(`SELECT t.root_id AS root, MIN(t.id) AS task FROM attempts a JOIN tasks t ON t.id = a.task_id WHERE a.workspace_id=? AND a.state='queued' AND ${MODEL_ATTEMPT} AND t.state IN ('ready','running') GROUP BY t.root_id`).all(workspaceId) as Array<{ root: string; task: string }>;
+  const queued = db.prepare(`SELECT t.root_id AS root, MIN(t.id) AS task FROM ${OF_GOALS} CROSS JOIN attempts a ON a.task_id = t.id WHERE +a.state='queued' AND ${MODEL_ATTEMPT} AND t.state IN ('ready','running') GROUP BY t.root_id`).all(named) as Array<{ root: string; task: string }>;
   for (const one of queued) {
     const full = storageStop(gov, taskOf(db, one.root));
     if (!full || db.prepare(`SELECT 1 FROM tasks WHERE root_id=? AND ${WAITING} AND ${HOLDS_GOAL}`).get(one.root)) continue;
@@ -169,15 +173,16 @@ export const spentSummary = (gov: Gov, goal: Goal, hit: Hit): string =>
 interface Open { readonly goal: Goal; readonly queued: AttemptRow[]; readonly running: AttemptRow[] }
 
 /**
- * Holds the goals of a workspace that have used up a limit (docs/model.md, "The limits of a goal"), and lets go those that have not any more.
+ * Holds those of these goals that have used up a limit (docs/model.md, "The limits of a goal"), and lets go those that have not any more.
  * When a limit of time is passed, `cut` ends what still runs. One task of a goal that has work waiting needs a person; each goal with a limit
- * is read once. True when something changed.
+ * is read once. `goals` are all the goals that count against one limit or none (tasks/budget.ts, `GOAL_SCOPE`). True when something changed.
  */
-export function holdBudgets(gov: Gov, workspaceId: string, cut: (attempt: AttemptRow, hit: Hit) => void): boolean {
+export function holdBudgets(gov: Gov, goals: readonly string[], cut: (attempt: AttemptRow, hit: Hit) => void): boolean {
   const { db } = gov;
   const now = gov.clock.nowMs();
-  const attempts = db.prepare(`SELECT a.*, t.root_id FROM attempts a JOIN tasks t ON t.id = a.task_id WHERE a.workspace_id=? AND a.state IN ('queued','offered','running') AND ${MODEL_ATTEMPT} ORDER BY a.created_at_ms, a.rowid`).all(workspaceId) as Array<AttemptRow & { root_id: string }>;
-  const held = db.prepare(`SELECT * FROM tasks WHERE workspace_id=? AND state='needs_you' AND ${SPENT}`).all(workspaceId) as TaskRow[];
+  const named = JSON.stringify(goals);
+  const attempts = db.prepare(`SELECT a.*, t.root_id FROM ${OF_GOALS} CROSS JOIN attempts a ON a.task_id = t.id WHERE +a.state IN ${ACTIVE_ATTEMPT} AND ${MODEL_ATTEMPT} ORDER BY a.created_at_ms, a.rowid`).all(named) as Array<AttemptRow & { root_id: string }>;
+  const held = db.prepare(`SELECT t.* FROM ${OF_GOALS} WHERE t.state='needs_you' AND ${SPENT}`).all(named) as TaskRow[];
   const known = new Map<string, Goal | null>();
   const open = new Map<string, Open>();
   for (const attempt of attempts) {

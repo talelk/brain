@@ -1,7 +1,6 @@
 import { MEGABYTE, type JobOffer } from "@brain/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { tx } from "../../apps/governor/src/db";
-import { settle } from "../../apps/governor/src/tasks/orchestrator";
+import { tick } from "../../apps/governor/src/tasks/tick";
 import { GOAL_BYTES } from "../../apps/governor/src/tasks/storage";
 import { enrolRunner, type Driver, type Turn } from "./driver";
 import { createHarness, type Client, type Harness } from "./harness";
@@ -78,7 +77,7 @@ describe("a goal with no room left", () => {
     // An admin raises it in the file: the goal goes on by itself.
     const { content } = await harness.admin.query("file.read", { workspaceId, path: "brain.toml" });
     await harness.admin.command("file.write", { workspaceId, files: [{ path: "brain.toml", content: content.replace("goal_storage_mb = 1", "goal_storage_mb = 0") }] });
-    tx(harness.governor.gov.db, () => settle(harness.governor.gov, workspaceId));
+    tick(harness.governor.gov);
     driver.script({ dev: () => ({ result: "More.", files: { "d.bin": file("d") } }) });
     await driver.drain();
     expect([(await task(taskId)).state, (await task(taskId)).progress?.storage.limitBytes]).toEqual(["done", null]);
@@ -88,7 +87,7 @@ describe("a goal with no room left", () => {
     const limit = async (mb: number): Promise<void> => {
       const { content } = await harness.admin.query("file.read", { workspaceId, path: "brain.toml" });
       await harness.admin.command("file.write", { workspaceId, files: [{ path: "brain.toml", content: content.replace(/goal_storage_mb = \d+/u, `goal_storage_mb = ${mb}`) }] });
-      tx(harness.governor.gov.db, () => settle(harness.governor.gov, workspaceId));
+      tick(harness.governor.gov);
     };
     await limit(1);
     const taskId = (await member.command("task.create", { workspaceId, play: "collect" })).taskId;

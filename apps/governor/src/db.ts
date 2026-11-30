@@ -2,12 +2,17 @@ import Database from "better-sqlite3";
 import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { noteSlow } from "./slow";
 
 export type Db = Database.Database;
 
 const sql = (name: string): string => readFileSync(new URL(name, import.meta.url), "utf8");
 /** The whole schema: the sign-in tables better-auth owns, then everything else. */
 const schema = (): string => `${sql("./auth/auth.sql")}\n${sql("./schema.sql")}`;
+
+const STATEMENTS = 512;
+/** The most the write-ahead log keeps on disk once it is checkpointed. */
+const WAL_BYTES = 64 * 1024 * 1024;
 
 /** Compiling a statement is a large share of every read and command, so the connection keeps the statements it has compiled, least recently used first out. */
 function cacheStatements(db: Db): void {
@@ -21,7 +26,7 @@ function cacheStatements(db: Db): void {
       return hit;
     }
     const statement = prepare(source);
-    if (cache.size >= 256) cache.delete(cache.keys().next().value as string);
+    if (cache.size >= STATEMENTS) cache.delete(cache.keys().next().value as string);
     cache.set(source, statement);
     return statement;
   };
@@ -40,6 +45,9 @@ export function openDb(dataDir: string): Db {
     db.pragma("synchronous = FULL");
     db.pragma("foreign_keys = ON");
     db.pragma("busy_timeout = 5000");
+    db.pragma(`journal_size_limit = ${WAL_BYTES}`);
+    // How many rows of an index `optimize` samples: its statistics cost the same however large the database grows.
+    db.pragma("analysis_limit = 400");
     const source = schema();
     const digest = `sha256:${createHash("sha256").update(source).digest("hex")}`;
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' LIMIT 1").get()) {
@@ -60,6 +68,26 @@ export function openDb(dataDir: string): Db {
   }
 }
 
+/** Gathers the statistics the query planner chooses indexes by, for the tables that want them: once a day and before the database is closed. */
+export const optimize = (db: Db): void => void db.pragma("optimize = 0x10002");
+
+/**
+ * Looks at the database from time to time and, when Brain is idle (no runner holds an attempt and nothing was recorded since the last look),
+ * moves the write-ahead log into the database and empties it. It never waits for another reader: what cannot be done now is done at a later
+ * look.
+ */
+export function idleCheckpoint(db: Db): () => void {
+  let seen = -1;
+  return () => {
+    const { head, held } = db.prepare("SELECT COALESCE(MAX(seq), 0) AS head, EXISTS (SELECT 1 FROM attempts WHERE state IN ('offered','running')) AS held FROM events").get() as { head: number; held: number };
+    if (head === seen && held === 0) {
+      db.pragma("busy_timeout = 0");
+      try { db.pragma("wal_checkpoint(TRUNCATE)"); } finally { db.pragma("busy_timeout = 5000"); }
+    }
+    seen = head;
+  };
+}
+
 /** Work left for the end of the transaction that is open, by key. */
 const pending = new WeakMap<Db, Map<string, () => void>>();
 
@@ -70,11 +98,12 @@ export function beforeCommit(db: Db, key: string, work: () => void): void {
   queued.set(key, work);
 }
 
-/** Runs `fn` in one immediate transaction (a savepoint when one is already open). */
-export function tx<T>(db: Db, fn: () => T): T {
+/** Runs `fn` in one immediate transaction (a savepoint when one is already open). One that holds the database over a second is logged and counted, with its `label`. */
+export function tx<T>(db: Db, fn: () => T, label = "change"): T {
   if (pending.has(db)) return db.transaction(fn).immediate();
   const queued = new Map<string, () => void>();
   pending.set(db, queued);
+  const began = performance.now();
   try {
     return db.transaction(() => {
       const result = fn();
@@ -83,6 +112,7 @@ export function tx<T>(db: Db, fn: () => T): T {
     }).immediate();
   } finally {
     pending.delete(db);
+    noteSlow("transaction", label, performance.now() - began);
   }
 }
 

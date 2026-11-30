@@ -90,9 +90,12 @@ CREATE TABLE tasks (
   updated_at_ms INTEGER NOT NULL,
   started_at_ms INTEGER,
   finished_at_ms INTEGER,
-  version INTEGER NOT NULL DEFAULT 1
+  version INTEGER NOT NULL DEFAULT 1,
+  -- What makes two goals the same (a goal's Play and inputs, else its words), as a digest; on a root that can supersede or be superseded.
+  kind_key TEXT
 ) STRICT;
-CREATE INDEX tasks_workspace_state ON tasks(workspace_id, state);
+-- Tasks of a workspace by state, and within it by when they last changed: who waits long enough, which goals nothing happened to.
+CREATE INDEX tasks_workspace_state ON tasks(workspace_id, state, updated_at_ms);
 CREATE INDEX tasks_workspace_created ON tasks(workspace_id, created_at_ms);
 -- The Overview: goals finished per day, and when a workspace last did anything.
 CREATE INDEX tasks_workspace_finished ON tasks(workspace_id, finished_at_ms);
@@ -101,6 +104,16 @@ CREATE INDEX tasks_parent ON tasks(parent_id, position);
 CREATE INDEX tasks_root ON tasks(root_id);
 -- The goals started for another task (a trigger's, a healer's): found by what started them.
 CREATE INDEX tasks_created_by ON tasks(created_by) WHERE parent_id IS NULL;
+-- The goals that are the same as one another (tasks/superseded.ts).
+CREATE INDEX tasks_kind_key ON tasks(workspace_id, kind_key) WHERE kind_key IS NOT NULL;
+-- Of those, the ones not over: a goal run many times is looked for among its open runs, not through its history.
+CREATE INDEX tasks_kind_open ON tasks(workspace_id, kind_key) WHERE kind_key IS NOT NULL AND state IN ('waiting', 'ready', 'running', 'needs_you');
+-- What waits for a person, which is all the timer looks at for a checkpoint that ran out.
+CREATE INDEX tasks_needs_you ON tasks(workspace_id) WHERE state = 'needs_you';
+-- What waits for another task, oldest first (the queue).
+CREATE INDEX tasks_waiting ON tasks(created_at_ms) WHERE state = 'waiting';
+-- The goals that ended, in the order retention takes them (trust/retention.ts).
+CREATE INDEX tasks_finished_roots ON tasks(workspace_id, finished_at_ms, id) WHERE parent_id IS NULL AND finished_at_ms IS NOT NULL;
 
 CREATE TABLE task_deps (
   task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -211,6 +224,10 @@ CREATE INDEX attempts_queue ON attempts(state, available_at_ms, created_at_ms);
 CREATE INDEX attempts_task ON attempts(task_id, created_at_ms);
 CREATE INDEX attempts_workspace_state ON attempts(workspace_id, state);
 CREATE INDEX attempts_runner ON attempts(runner_id, state);
+-- How long runs lately took (the queue's start estimate).
+CREATE INDEX attempts_succeeded ON attempts(finished_at_ms) WHERE state = 'succeeded';
+CREATE INDEX attempts_working_copy ON attempts(working_copy) WHERE working_copy IS NOT NULL;
+CREATE INDEX attempts_created ON attempts(created_at_ms);
 
 CREATE TABLE attempt_events (
   attempt_id TEXT NOT NULL REFERENCES attempts(id),
@@ -242,6 +259,8 @@ CREATE TABLE approvals (
 ) STRICT;
 CREATE INDEX approvals_workspace_state ON approvals(workspace_id, state, created_at_ms);
 CREATE INDEX approvals_task ON approvals(task_id);
+CREATE INDEX approvals_attempt ON approvals(attempt_id);
+CREATE INDEX approvals_pending ON approvals(expires_at_ms) WHERE state = 'pending';
 
 CREATE TABLE tool_calls (
   id TEXT PRIMARY KEY,
@@ -260,6 +279,11 @@ CREATE TABLE tool_calls (
 ) STRICT;
 CREATE INDEX tool_calls_attempt ON tool_calls(attempt_id, created_at_ms);
 CREATE INDEX tool_calls_task ON tool_calls(task_id, created_at_ms);
+CREATE INDEX tool_calls_approval ON tool_calls(approval_id);
+-- The calls that have not ended: what Brain was carrying out when it stopped is found here at the next start.
+CREATE INDEX tool_calls_unfinished ON tool_calls(task_id) WHERE outcome IN ('pending', 'held');
+-- The waits for something outside that are open: what a GitHub delivery is matched against.
+CREATE INDEX tool_calls_waiting ON tool_calls(workspace_id) WHERE tool = 'task.wait' AND outcome = 'succeeded' AND json_extract(output_json, '$.status') = 'waiting';
 
 CREATE TABLE standing_uses (
   workspace_id TEXT NOT NULL REFERENCES workspaces(id),
@@ -304,7 +328,8 @@ CREATE TABLE usage (
   created_at_ms INTEGER NOT NULL,
   settled_at_ms INTEGER
 ) STRICT, WITHOUT ROWID;
-CREATE INDEX usage_workspace_day ON usage(workspace_id, day);
+-- Holds what a day's spend is summed from, so that the sum reads no row of the table.
+CREATE INDEX usage_workspace_day ON usage(workspace_id, day, settled_micro_usd, reserved_micro_usd, metered_micro_usd);
 CREATE INDEX usage_task ON usage(task_id);
 
 CREATE TABLE artifacts (
@@ -329,6 +354,7 @@ CREATE TABLE artifact_links (
 CREATE INDEX artifact_links_digest ON artifact_links(digest);
 CREATE INDEX artifact_links_task ON artifact_links(task_id);
 CREATE INDEX artifact_links_attempt ON artifact_links(attempt_id);
+CREATE INDEX artifact_links_workspace ON artifact_links(workspace_id, created_at_ms);
 
 -- The audit chain. `seq` has no gaps; every row links to the one before it.
 CREATE TABLE events (
@@ -347,6 +373,8 @@ CREATE TABLE events (
 ) STRICT;
 CREATE INDEX events_workspace ON events(workspace_id, seq);
 CREATE INDEX events_subject ON events(subject, seq);
+-- A task's latest priority and pause: every claim reads them for every queued attempt, without reading the task's other events.
+CREATE INDEX events_steered ON events(subject, seq) WHERE type = 'task.steered';
 
 -- `public_key` is the SPKI DER in base64; the private half is a file under <data>/audit.
 CREATE TABLE audit_keys (

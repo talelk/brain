@@ -103,5 +103,5 @@ export async function lookupsSettled(gov: Gov): Promise<void> {
 
 export function registerLookups(governor: Governor): void {
   const { gov } = governor;
-  governor.every(15_000, () => { for (const callId of of(gov.db).keys()) run(gov, callId); });
+  governor.every("calls.lookup", 15_000, () => { for (const callId of of(gov.db).keys()) run(gov, callId); });
 }

@@ -1,6 +1,6 @@
 import { signStoreGrant, STORE_RETENTION_ATTEMPT, RETENTION_DEFAULTS, type Digest, type Health, type SnapshotManifest, gitAuthorization } from "@brain/contracts";
 import type { Governor } from "../app";
-import { tx, type Db } from "../db";
+import { getInstance, setInstance, tx, type Db } from "../db";
 import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { log } from "../log";
@@ -35,13 +35,39 @@ const since = (type: string): string => `EXISTS (SELECT 1 FROM events e WHERE e.
  * being stopped by a person, along `events_subject` (archiving stops the goal first and says so after).
  */
 const ARCHIVED = `(SELECT a.type FROM events a WHERE a.subject = 'task:' || tasks.id AND a.type IN ('task.archived','task.waiting','task.ready','task.running','task.needs_you','task.done','task.failed','task.stopped') ORDER BY a.seq DESC LIMIT 1) IS 'task.archived'`;
-/** The goals of a workspace that ended before a moment, read along `tasks_workspace_finished`. */
-const ENDED = `SELECT id FROM tasks WHERE workspace_id=? AND finished_at_ms < ? AND parent_id IS NULL AND state IN ('done','failed','stopped') AND NOT ${ARCHIVED}`;
+/**
+ * A place in the order retention takes a workspace's ended goals in, by when they ended: every goal before it is done with. A stage reads
+ * from its place, so that what it forgot long ago is never read again.
+ */
+interface Place { readonly at: number; readonly id: string }
+/** The goals of a workspace that ended from `@at, @id` on and before `@before`, in that order, read along `tasks_finished_roots`. */
+const ENDED = `SELECT id, finished_at_ms AS at FROM tasks INDEXED BY tasks_finished_roots WHERE workspace_id = @workspace AND parent_id IS NULL AND finished_at_ms IS NOT NULL
+  AND (finished_at_ms, id) >= (@at, @id) AND finished_at_ms < @before AND state IN ('done','failed','stopped') AND NOT ${ARCHIVED}`;
+const IN_ORDER = "ORDER BY finished_at_ms, id";
 /** Stage one is still to do. */
-export const TO_FORGET = `${ENDED} AND NOT ${since("retention.forgot")} ORDER BY finished_at_ms LIMIT ${PER_ROUND}`;
-/** Stage two is due: stage one is done, and the last word of a person is not to keep the proof. */
-export const TO_EXPIRE = `${ENDED} AND ${since("retention.forgot")} AND NOT ${since("retention.expired")}
-  AND COALESCE((SELECT json_extract(k.payload_json, '$.keep') FROM events k WHERE k.subject = 'task:' || tasks.id AND k.type = 'task.kept' ORDER BY k.seq DESC LIMIT 1), 0) = 0 ORDER BY finished_at_ms LIMIT ${PER_ROUND}`;
+export const TO_FORGET = `${ENDED} AND NOT ${since("retention.forgot")} ${IN_ORDER} LIMIT ${PER_ROUND}`;
+/** Stage two has not come to a goal: it did not forget its proof, and the last word of a person is not to keep it. */
+const UNEXPIRED = `${ENDED} AND NOT ${since("retention.expired")}
+  AND COALESCE((SELECT json_extract(k.payload_json, '$.keep') FROM events k WHERE k.subject = 'task:' || tasks.id AND k.type = 'task.kept' ORDER BY k.seq DESC LIMIT 1), 0) = 0`;
+/** Stage two is due: stage one is done as well. */
+export const TO_EXPIRE = `${UNEXPIRED} AND ${since("retention.forgot")} ${IN_ORDER} LIMIT ${PER_ROUND}`;
+
+type Stage = "forget" | "expire";
+const placeKey = (stage: Stage, workspaceId: string): string => `retention_${stage}:${workspaceId}`;
+const START: Place = { at: 0, id: "" };
+const placeOf = (db: Db, stage: Stage, workspaceId: string): Place => { const kept = getInstance(db, placeKey(stage, workspaceId)); return kept === undefined ? START : JSON.parse(kept) as Place; };
+
+/**
+ * A person no longer keeps the proof of a goal: stage two, which passed it by, reads from where it ended again. Called in the transaction
+ * that records their word.
+ */
+export function lookAgain(db: Db, goal: { readonly id: string; readonly workspace_id: string; readonly finished_at_ms: number | null }): void {
+  if (goal.finished_at_ms === null) return;
+  const place = placeOf(db, "expire", goal.workspace_id);
+  // The stage has not come to it yet.
+  if (goal.finished_at_ms > place.at || (goal.finished_at_ms === place.at && goal.id >= place.id)) return;
+  setInstance(db, placeKey("expire", goal.workspace_id), JSON.stringify({ at: goal.finished_at_ms, id: goal.id } satisfies Place));
+}
 
 const GOAL_LINKS = "SELECT l.id, l.digest FROM tasks t JOIN artifact_links l ON l.task_id = t.id WHERE t.root_id=?";
 interface Link { readonly id: number; readonly digest: Digest }
@@ -105,14 +131,23 @@ function forgetProof(gov: Gov, workspaceId: string, goal: string): void {
   removeFiles(gov, gone);
 }
 
+/** What each stage takes, what it has not done with yet (the first of which is where it reads from next), and how it carries a goal out. */
+const STAGES = [
+  { stage: "forget", due: TO_FORGET, left: TO_FORGET, forget: forgetBulk },
+  { stage: "expire", due: TO_EXPIRE, left: `${UNEXPIRED} ${IN_ORDER} LIMIT 1`, forget: forgetProof },
+] as const;
+
 /** Carries out what each workspace's retention says is due; returns how many stages of goals it carried out. */
 export async function forgetEnded(gov: Gov): Promise<number> {
   let forgot = 0;
   for (const { id: workspace } of gov.db.prepare("SELECT id FROM workspaces ORDER BY id").all() as Array<{ id: string }>) {
     const keptFor = retentionOf(gov, workspace);
-    for (const [limit, due, forget] of [[keptFor.bytesMs, TO_FORGET, forgetBulk], [keptFor.proofMs, TO_EXPIRE, forgetProof]] as const) {
+    for (const { stage, due, left, forget } of STAGES) {
+      const limit = stage === "forget" ? keptFor.bytesMs : keptFor.proofMs;
       if (limit === null) continue;
-      for (const { id: goal } of gov.db.prepare(due).all(workspace, gov.clock.nowMs() - limit) as Array<{ id: string }>) {
+      const before = gov.clock.nowMs() - limit;
+      const from = (): Record<string, string | number> => ({ workspace, before, ...placeOf(gov.db, stage, workspace) });
+      for (const { id: goal } of gov.db.prepare(due).all(from()) as Array<{ id: string }>) {
         try {
           await forget(gov, workspace, goal);
           forgot += 1;
@@ -120,6 +155,12 @@ export async function forgetEnded(gov: Gov): Promise<number> {
           log("warn", "retention.failed", { goal, reason: e instanceof Error ? e.message : "unknown" });
         }
       }
+      if (!gov.db.open) return forgot;
+      // One that could not be carried out stays ahead of the place, to be tried again; a person's word may have moved it back meanwhile.
+      tx(gov.db, () => {
+        const first = gov.db.prepare(left).get(from()) as Place | undefined;
+        setInstance(gov.db, placeKey(stage, workspace), JSON.stringify(first ? { at: first.at, id: first.id } : { at: before, id: "" } satisfies Place));
+      });
     }
   }
   return forgot;
@@ -127,5 +168,5 @@ export async function forgetEnded(gov: Gov): Promise<number> {
 
 /** An hourly look at what is due. */
 export function registerRetention(governor: Governor): void {
-  governor.every(3_600_000, () => void forgetEnded(governor.gov));
+  governor.every("retention", 3_600_000, () => forgetEnded(governor.gov));
 }

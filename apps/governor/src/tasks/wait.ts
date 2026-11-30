@@ -8,7 +8,7 @@ import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { ToolRefusal } from "../tools/schema";
 import { closeAttempt, settle } from "./orchestrator";
-import { ACTIVE_ATTEMPT, attemptOf, payloadOf, queueAttempt, type AttemptRow, type TaskRow } from "./store";
+import { ACTIVE_ATTEMPT, attemptOf, payloadOf, queueAttempt, taskOf, type AttemptRow, type TaskRow } from "./store";
 
 /**
  * Waiting for something outside Brain (docs/model.md, "Waiting for something outside"). A wait is the output of the task's `task.wait` call:
@@ -188,7 +188,7 @@ function wake(gov: Gov, wait: OpenWait, ending: Ending, actor: Actor): boolean {
 
 /** Ends every open wait of a task and of what is under it, by a person or a direction. Returns how many ended. */
 export function wakeTree(gov: Gov, taskId: string, by: "person" | "direction", actor: Actor): number {
-  const tasks = gov.db.prepare(`WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id = tree.id)
+  const tasks = gov.db.prepare(`WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tree CROSS JOIN tasks t ON t.parent_id = tree.id)
     SELECT id FROM tree`).all(taskId) as Array<{ id: string }>;
   let woken = 0;
   for (const { id } of tasks) {
@@ -267,17 +267,20 @@ export function endedWaits(db: Db, taskId: string): EndedWait[] {
 }
 
 /**
- * Wakes the waits of a workspace that a GitHub delivery matches. Read along the workspace's tasks that are not over, not their attempts: a
- * task held at a checkpoint, an approval or an unknown call has none queued, and its event must not be lost.
+ * The open waits of a workspace's tasks that are not over, read along `tool_calls_waiting`, which holds open waits alone. Not their attempts:
+ * a task held at a checkpoint, an approval or an unknown call has none queued, and its event must not be lost.
  */
-export function wakeByEvent(gov: Gov, workspaceId: string, names: readonly string[], delivery: JsonValue): number {
-  const rows = gov.db.prepare(`SELECT c.id, c.attempt_id, c.task_id, c.output_json FROM tasks t INDEXED BY tasks_workspace_state JOIN tool_calls c ON c.task_id = t.id AND ${OPEN}
-    WHERE t.workspace_id = ? AND t.state IN ('waiting','ready','running','needs_you')`).all(workspaceId) as WaitRow[];
-  let woken = 0;
-  for (const wait of rows.map(waitOf)) {
-    if (wait.event && names.includes(wait.event.name) && matches(delivery, wait.event.match) && wake(gov, wait, { status: "woken", by: "event", payload: JSON.stringify(delivery) }, SYSTEM)) woken += 1;
+export const OPEN_WAITS = `SELECT c.id, c.attempt_id, c.task_id, c.output_json, t.root_id AS root FROM tool_calls c INDEXED BY tool_calls_waiting CROSS JOIN tasks t ON t.id = c.task_id
+  WHERE c.workspace_id = ? AND ${OPEN} AND t.state IN ('waiting','ready','running','needs_you')`;
+/** Wakes the waits of a workspace that a GitHub delivery matches. Returns the goals that hold a wait it woke. */
+export function wakeByEvent(gov: Gov, workspaceId: string, names: readonly string[], delivery: JsonValue): string[] {
+  const rows = gov.db.prepare(OPEN_WAITS).all(workspaceId) as Array<WaitRow & { root: string }>;
+  const woken = new Set<string>();
+  for (const row of rows) {
+    const wait = waitOf(row);
+    if (wait.event && names.includes(wait.event.name) && matches(delivery, wait.event.match) && wake(gov, wait, { status: "woken", by: "event", payload: JSON.stringify(delivery) }, SYSTEM)) woken.add(row.root);
   }
-  return woken;
+  return [...woken];
 }
 
 /**
@@ -300,7 +303,7 @@ export function registerWake({ gov, app }: Governor): void {
       const first = gov.db.prepare("INSERT OR IGNORE INTO webhook_deliveries(workspace_id, delivery_id, event, payload_digest, received_at_ms) VALUES (?,?,?,?,?)")
         .run(row.workspace, `wake:${row.id}:${digest}`, "wake.callback", `sha256:${digest}`, gov.clock.nowMs()).changes > 0;
       if (!first || !wake(gov, waitOf(row), { status: "woken", by: "callback", payload: body.toString("utf8") }, SYSTEM)) return false;
-      settle(gov, row.workspace);
+      settle(gov, taskOf(gov.db, row.task_id).root_id);
       return true;
     });
     return c.json({ woken });

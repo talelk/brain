@@ -609,7 +609,6 @@ details[open] > summary > .details-mark { transform: rotate(90deg); }
 .links > i:first-child { margin-inline-start: 0; }
 /* A chain of one link is drawn as a segment: alone, a rounded outline reads as the digit 0. */
 .links[data-single] > i { width: 3rem; height: 0.5rem; border-radius: 2px; box-shadow: none; }
-.links[data-single] > i[data-link="needs_you"] { box-shadow: none; }
 .links[data-dense] { gap: 2px; width: 100%; max-width: 10rem; }
 .links[data-dense] > i { flex: 1 1 0; width: auto; min-width: 0; height: 0.5rem; margin: 0; border-width: 1px; border-radius: 2px; box-shadow: none; }
 .links > i[data-link="verified"] { border-color: var(--ok-mark); background: var(--ok-mark); }
@@ -620,6 +619,7 @@ details[open] > summary > .details-mark { transform: rotate(90deg); }
 .links > i[data-link="failed"] { border-color: var(--bad); background: linear-gradient(var(--bad), var(--bad)) center / 100% 2px no-repeat, var(--bad-soft); }
 .links > i[data-link="waiting"] { border-width: 1.5px; border-style: dashed; }
 .links > i[data-link="stopped"] { border-style: dashed; background: var(--wash-2); }
+.links[data-single] > i[data-link="needs_you"] { box-shadow: none; }
 /* The thin segments of a long chain have no room for a second ring. */
 .links[data-dense] > i[data-link="needs_you"] { border-width: 2px; box-shadow: none; }
 

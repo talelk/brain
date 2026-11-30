@@ -1,5 +1,6 @@
 import type { Task } from "@brain/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { tick } from "../../apps/governor/src/tasks/tick";
 import { enrolRunner, type Driver } from "./driver";
 import { createHarness, type Client, type Harness } from "./harness";
 import { fail, getTask, makeWorkspace, pass, step, testClock } from "./work";
@@ -75,7 +76,7 @@ describe("a goal waiting for a person and a newer identical one", () => {
     strict = false;
   });
 
-  it("is not closed before it has waited the threshold, and is closed at the first change after it when the newer one is done", async () => {
+  it("is not closed before it has waited the threshold, and is closed at the timer's next look after it when the newer one is done", async () => {
     const workspaceId = await workspace();
     strict = true;
     const old = await start(workspaceId, "reviewed");
@@ -87,7 +88,10 @@ describe("a goal waiting for a person and a newer identical one", () => {
     expect(await state(workspaceId, newer)).toBe("done");
     expect(await state(workspaceId, old)).toBe("running");
     clock.advance(24 * HOUR);
+    // Another goal's change looks at its own goal alone; the timer finds that the old one has now waited long enough.
     await start(workspaceId, "plain", "Anything");
+    expect(await state(workspaceId, old)).toBe("running");
+    tick(harness.governor.gov);
     const closed = await getTask(member, workspaceId, old.id);
     expect(closed.state).toBe("stopped");
     expect(closed.supersededBy).toMatchObject({ rootId: newer.id, state: "done", hours: 25 });

@@ -195,8 +195,8 @@ describe("retention", () => {
 
   it("finds what is due along the finished tasks of one workspace and the events of one task", () => {
     for (const query of [TO_FORGET, TO_EXPIRE]) {
-      const plan = (db().prepare(`EXPLAIN QUERY PLAN ${query}`).all(workspaceId, clock.nowMs()) as Array<{ detail: string }>).map((row) => row.detail).join("\n");
-      expect(plan).toContain("USING INDEX tasks_workspace_finished");
+      const plan = (db().prepare(`EXPLAIN QUERY PLAN ${query}`).all({ workspace: workspaceId, before: clock.nowMs(), at: 0, id: "" }) as Array<{ detail: string }>).map((row) => row.detail).join("\n");
+      expect(plan).toContain("INDEX tasks_finished_roots (workspace_id=? AND (finished_at_ms,id)>(?,?)");
       expect(plan).toContain("events_subject");
       expect(plan).not.toMatch(/SCAN (e|p|k|events|tasks)\b/u);
     }

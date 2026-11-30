@@ -156,7 +156,7 @@ export async function runCommand(gov: Gov, caller: Caller, body: unknown): Promi
     ran = true;
     if (actorId) gov.db.prepare("INSERT INTO idempotency(actor_id, key, command, request_digest, response_json, created_at_ms) VALUES (?,?,?,?,?,?)").run(actorId, idempotencyKey, type, requestDigest, handler.secretOutput ? "" : JSON.stringify(made), ctx.now());
     return made;
-  });
+  }, type);
   if (ran) await handler.after?.(ctx, input, prepared);
   return output;
 }

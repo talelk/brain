@@ -11,13 +11,13 @@ import { setState, taskOf, type TaskRow } from "./store";
 /**
  * Archiving (docs/model.md, "The limits of a goal"): an unfinished goal in which nothing happened for `archive_after_days` is stopped, saying
  * so, and a retry takes it up again. A goal is left alone while anything of it runs, waits for a set time, or holds a call whose outcome is
- * not known. Once an hour, along `tasks_workspace_state` and the indexes of one goal's rows.
+ * not known. Once an hour, along `tasks_workspace_state`, which holds when each goal last changed, and the indexes of one goal's rows.
  */
 const DAY_MS = 86_400_000;
 const PER_ROUND = 20;
 
-/** The unfinished goals of a workspace that are old enough to have been idle that long. */
-export const OPEN_GOALS = "SELECT * FROM tasks INDEXED BY tasks_workspace_state WHERE workspace_id=? AND state IN ('waiting','ready','running','needs_you') AND parent_id IS NULL AND created_at_ms < ?";
+/** The unfinished goals of a workspace whose own row has not changed since a moment: only those can have been idle since then. */
+export const OPEN_GOALS = "SELECT * FROM tasks INDEXED BY tasks_workspace_state WHERE workspace_id=? AND state IN ('waiting','ready','running','needs_you') AND updated_at_ms < ? AND parent_id IS NULL";
 
 /** Whether nothing has happened to a goal since a moment and nothing of it is under way or to come. */
 function idle(gov: Gov, root: TaskRow, since: number): boolean {
@@ -49,14 +49,15 @@ export function archiveIdle(gov: Gov): number {
         const since = gov.clock.nowMs() - days * DAY_MS;
         let done = 0;
         for (const root of gov.db.prepare(OPEN_GOALS).all(workspace, since) as TaskRow[]) {
-          if (done >= PER_ROUND || !idle(gov, root, since)) continue;
+          if (done >= PER_ROUND) break;
+          if (!idle(gov, root, since)) continue;
           stopTask(gov, root, SYSTEM);
           const words = `Archived: nothing happened for ${days} day${days === 1 ? "" : "s"}. Retry to continue`;
           setState(gov, taskOf(gov.db, root.id), "stopped", { result: words });
           append(gov.db, { type: "task.archived", workspaceId: workspace, subject: `task:${root.id}`, payload: { title: root.title, days, reason: words }, actor: SYSTEM });
+          settle(gov, root.id);
           done += 1;
         }
-        if (done > 0) settle(gov, workspace);
         return done;
       });
     } catch (error) {

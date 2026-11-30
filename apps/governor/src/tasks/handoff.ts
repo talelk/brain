@@ -186,15 +186,15 @@ export function readHandoff(gov: Gov, task: TaskRow, attempt: AttemptRow, from: 
 /** What the record holds of a goal and everything under it, read for `composeGoalHandoff`. */
 export function readGoalHandoff(gov: Gov, root: TaskRow): string {
   const { db } = gov;
-  const tree = "WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id = tree.id)";
-  const rows = db.prepare(`${tree} SELECT t.* FROM tasks t JOIN tree ON tree.id = t.id ORDER BY t.rowid`).all(root.id) as TaskRow[];
+  const tree = "WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tree CROSS JOIN tasks t ON t.parent_id = tree.id)";
+  const rows = db.prepare(`${tree} SELECT t.* FROM tree CROSS JOIN tasks t ON tree.id = t.id ORDER BY t.rowid`).all(root.id) as TaskRow[];
   const view = outcomeView(db, root);
   const accepted = acceptedOfGoal(db, root.id);
   const commits: Record<string, string> = {};
   for (const row of db.prepare("SELECT payload_json AS payload FROM attempts WHERE id IN (SELECT value FROM json_each(?)) ORDER BY rowid").all(JSON.stringify(accepted)) as Array<{ payload: string }>) {
     Object.assign(commits, (JSON.parse(row.payload) as { stateCommits?: Record<string, string> }).stateCommits);
   }
-  const used = db.prepare(`${tree} SELECT COUNT(a.id) AS runs, COALESCE(SUM(u.input_tokens + u.output_tokens + u.cached_input_tokens), 0) AS tokens, COALESCE(SUM(${COST}), 0) AS micro FROM attempts a JOIN tree ON tree.id = a.task_id LEFT JOIN usage u ON u.attempt_id = a.id`)
+  const used = db.prepare(`${tree} SELECT COUNT(a.id) AS runs, COALESCE(SUM(u.input_tokens + u.output_tokens + u.cached_input_tokens), 0) AS tokens, COALESCE(SUM(${COST}), 0) AS micro FROM tree CROSS JOIN attempts a ON tree.id = a.task_id LEFT JOIN usage u ON u.attempt_id = a.id`)
     .get(root.id) as { runs: number; tokens: number; micro: number };
   const hidden = hiderOf(gov);
   const held = withheld(db, root.id);
@@ -208,7 +208,7 @@ export function readGoalHandoff(gov: Gov, root: TaskRow): string {
     unknown: rows.flatMap((task) => openCalls(db, task.id).map((call) => ({ tool: call.tool, input: JSON.parse(call.input_json) as JsonValue }))),
     needs: rows.flatMap((task) => { const need = needOf(task); return need ? [{ title: task.title, need: need.kind }] : []; }),
     files: db.prepare("SELECT l.name, a.bytes FROM artifact_links l JOIN artifacts a ON a.digest = l.digest WHERE l.attempt_id IN (SELECT value FROM json_each(?)) AND l.kind='output' ORDER BY l.id").all(JSON.stringify(accepted)) as Array<{ name: string; bytes: number }>,
-    pulls: (db.prepare(`${tree} SELECT p.url FROM pull_requests p JOIN tree ON tree.id = p.task_id ORDER BY p.id`).all(root.id) as Array<{ url: string }>).map((pull) => pull.url),
+    pulls: (db.prepare(`${tree} SELECT p.url FROM tree CROSS JOIN pull_requests p ON tree.id = p.task_id ORDER BY p.id`).all(root.id) as Array<{ url: string }>).map((pull) => pull.url),
     commits, used: { runs: used.runs, tokens: used.tokens, microUsd: used.micro },
   } satisfies GoalHandoffFacts, (text) => hidden(root.workspace_id, text)));
 }

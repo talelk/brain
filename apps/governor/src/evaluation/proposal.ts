@@ -97,8 +97,8 @@ function savedCases(gov: Gov, workspaceId: string, before: { digest: Digest; man
 
 /** How the task a proposal is about did, as its record says: what its attempts and those under it used. */
 function recordOf(gov: Gov, task: TaskRow, kind: "failed" | "succeeded"): ProposalOutcome {
-  const used = gov.db.prepare(`WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id = tree.id)
-    SELECT COALESCE(SUM(u.input_tokens + u.output_tokens), 0) AS tokens, COALESCE(SUM(${COST}), 0) AS micro FROM tree JOIN usage u ON u.task_id = tree.id`).get(task.id) as { tokens: number; micro: number };
+  const used = gov.db.prepare(`WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tree CROSS JOIN tasks t ON t.parent_id = tree.id)
+    SELECT COALESCE(SUM(u.input_tokens + u.output_tokens), 0) AS tokens, COALESCE(SUM(${COST}), 0) AS micro FROM tree CROSS JOIN usage u ON u.task_id = tree.id`).get(task.id) as { tokens: number; micro: number };
   return {
     state: kind === "failed" ? "failed" : "passed", runs: 1, passed: kind === "failed" ? 0 : 1, tokens: used.tokens, microUsd: used.micro, recorded: true,
     ...(kind === "failed" && task.result ? { why: { kind: "failed" as const, text: task.result.slice(0, 600) } } : {}),
@@ -180,7 +180,7 @@ export function startProposal(gov: Gov, actor: Actor, task: TaskRow, approvalId:
     snapshotDigest: plan.snapshotDigest, commit: plan.commit, proofs, spec: { cases: spec.tried.map((one) => one.name), proposal: spec },
   });
   // Starts the cases where there is no tool to test first, and ends a run with nothing to run.
-  settle(gov, task.workspace_id);
+  settle(gov, approvalId);
 }
 
 /** The run that tries an approval's proposal. */

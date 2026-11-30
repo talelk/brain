@@ -1443,7 +1443,8 @@ not running yet.
 - **A task that waits for its retry is not in line.** Until its time it holds up nobody, however
   many there are, and it is not counted as waiting for a runner. The queue lists it with the time
   it is tried again (the soonest 100, and how many more there are).
-- **An estimated start** when at least three attempts of that kind finished recently: the
+- **An estimated start** when at least three attempts of that kind finished recently (a
+  verification counts apart from a check): the
   median of their durations, spread over the runners' slots. Otherwise none; it is never invented.
 - **Steering**, for members (and member tokens): set a task's priority (`low`, `normal`, `high`),
   **Run next**, **pause** and resume a task, give a goal a **direction**, stop. For admins: pause and
@@ -1726,7 +1727,8 @@ never deleted, and the audit chain says why) when all of this holds:
 - nothing else of the old goal is running or about to run, and every task of it that
   waits for a person is of the kinds above and superseded the same way.
 
-Its attempts end, its approvals are cancelled, and the heal tasks of its failed tasks are
+Brain looks when the goal itself changes, when a newer identical goal gets a result, and a few
+seconds after the goal has waited long enough. Its attempts end, its approvals are cancelled, and the heal tasks of its failed tasks are
 closed with it. The closed goal's page says which newer goal replaced it, and when. It is
 not reopened; starting the Play again does the work again.
 

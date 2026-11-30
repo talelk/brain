@@ -39,7 +39,7 @@ export interface Row { readonly [column: string]: string | number | null }
 /** A task's title for people: a step nobody titled is named by its id, read as words. */
 export const inWords = (title: string, stepId: string | null): string => (title === stepId ? title.replace(/[-_]+/gu, " ").replace(/^./u, (first) => first.toUpperCase()) : title);
 
-const TREE = "WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id = tree.id)";
+const TREE = "WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tree CROSS JOIN tasks t ON t.parent_id = tree.id)";
 
 /** The tasks of a goal, one line each, `marked` named beside it. */
 export function chainOf(gov: Gov, rootId: string, marked?: { readonly id: string; readonly said: string }, hidden = hiderOf(gov)): string {
@@ -175,15 +175,17 @@ function healTitle(root: TaskRow, failed: TaskRow): string {
 
 /**
  * A heal task that waits for a person (a question, an approval) ends when the task it heals is `done`, whatever made it so (a retry, a person, a fix that came
- * from elsewhere): there is nothing left to find. One that is working finishes by itself. Returns how many it stopped. `stopTask` is the orchestrator's, which ends a goal and everything under it.
+ * from elsewhere): there is nothing left to find. One that is working finishes by itself. Looks at the heal goals among `goals` (a heal goal counts
+ * against the budget of the goal it heals, so the two are looked at together) and returns how many it stopped. `stopTask` is the orchestrator's,
+ * which ends a goal and everything under it.
  */
-export function closeHealed(gov: Gov, workspaceId: string, stopTask: (gov: Gov, task: TaskRow, actor: Actor) => number): number {
+export function closeHealed(gov: Gov, goals: readonly string[], stopTask: (gov: Gov, task: TaskRow, actor: Actor) => number): number {
   const { db } = gov;
-  const heals = db.prepare(`SELECT h.* FROM tasks h WHERE h.workspace_id=? AND h.parent_id IS NULL AND h.created_by LIKE '${HEAL}%' AND h.state = 'needs_you'
-    AND EXISTS (SELECT 1 FROM tasks f WHERE f.id = substr(h.created_by, ${HEAL.length + 1}) AND f.state='done')`).all(workspaceId) as TaskRow[];
+  const heals = db.prepare(`SELECT h.* FROM json_each(?) j CROSS JOIN tasks h ON h.id = j.value WHERE h.parent_id IS NULL AND h.created_by GLOB '${HEAL}*' AND h.state = 'needs_you'
+    AND EXISTS (SELECT 1 FROM tasks f WHERE f.id = substr(h.created_by, ${HEAL.length + 1}) AND f.state='done')`).all(JSON.stringify(goals)) as TaskRow[];
   for (const heal of heals) {
     stopTask(gov, heal, SYSTEM);
-    append(db, { type: "task.heal-closed", workspaceId, subject: `task:${heal.id}`, payload: { healed: healedBy(heal) ?? null }, actor: SYSTEM });
+    append(db, { type: "task.heal-closed", workspaceId: heal.workspace_id, subject: `task:${heal.id}`, payload: { healed: healedBy(heal) ?? null }, actor: SYSTEM });
   }
   return heals.length;
 }

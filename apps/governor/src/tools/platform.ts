@@ -88,7 +88,7 @@ export function runPlatform(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: 
     /** Hidden whole, then cut: a secret across the cut would otherwise show its start. */
     const shown = (text: string | null, max: number): string => cut(text === null ? null : hidden(target.id, text), max);
     const named = <T extends { title: string }>(one: T): T => ({ ...one, title: hidden(target.id, one.title) });
-    const tree = "WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id = tree.id)";
+    const tree = "WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tree CROSS JOIN tasks t ON t.parent_id = tree.id)";
     const ids = (db.prepare(`${tree} SELECT id FROM tree`).all(row.id) as Array<{ id: string }>).map((one) => one.id);
     const marks = ids.map(() => "?").join(",");
     const usage = db.prepare(`SELECT COALESCE(SUM(COALESCE(settled_micro_usd, metered_micro_usd)), 0) AS micro, COALESCE(SUM(input_tokens + output_tokens), 0) AS tokens FROM usage WHERE task_id IN (${marks})`).get(...ids) as { micro: number; tokens: number };

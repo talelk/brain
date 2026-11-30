@@ -1,8 +1,7 @@
 import type { JobOffer, Task } from "@brain/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { GOAL_SCOPE } from "../../apps/governor/src/tasks/budget";
-import { tx } from "../../apps/governor/src/db";
-import { settle } from "../../apps/governor/src/tasks/orchestrator";
+import { tick } from "../../apps/governor/src/tasks/tick";
 import { meterUsage } from "../../apps/governor/src/trust/usage";
 import { enrolRunner, modelTokenOf, type Driver, type Reply } from "./driver";
 import { createHarness, type Client, type Harness } from "./harness";
@@ -110,7 +109,7 @@ describe("a goal's token limit", () => {
     expect((await made.work(taskId)).needs).toMatchObject({ reason: "budget" });
     // A limit raised in brain.toml lets the goal go on by itself.
     await made.brain("goal_tokens = 400000");
-    tx(harness.governor.gov.db, () => settle(harness.governor.gov, made.id));
+    tick(harness.governor.gov);
     expect((await made.work(taskId)).state).toBe("running");
     await driver.drain();
     expect((await made.goal(taskId)).state).toBe("done");
@@ -196,7 +195,7 @@ describe("a goal's time limits", () => {
     expect(second.agent.limits.activeMs).toBe(HOUR - HOUR / 3);
     expect((await made.goal(taskId)).budget).toEqual({ limits: [{ name: "goal.active_time", value: HOUR, used: HOUR / 3 }] });
     clock.advance(HOUR);
-    tx(harness.governor.gov.db, () => settle(harness.governor.gov, made.id));
+    tick(harness.governor.gov);
     const work = await made.work(taskId);
     expect(work.attempts.at(-1)).toMatchObject({ id: second.attemptId, state: "stopped", failure: { reason: "limit", limit: { name: "goal.active_time" } } });
     expect(work).toMatchObject({ state: "needs_you", needs: { reason: "budget", limit: "goal.active_time" } });
@@ -211,7 +210,7 @@ describe("a goal's time limits", () => {
     const made = await workspace('goal_active_time = "1h"', { agents: { dev: { tools: ["deploy.restart"] } }, tools: { "deploy.restart": 'description = "Restarts."\neffect = "privileged"\n' } });
     const taskId = await made.start();
     const offer = await claim();
-    driver.script({ dev: async (turn) => { await turn.tool("deploy.restart", {}); clock.advance(2 * HOUR); await driver.heartbeat([turn.offer.attemptId]); tx(harness.governor.gov.db, () => settle(harness.governor.gov, made.id)); return "never taken"; } });
+    driver.script({ dev: async (turn) => { await turn.tool("deploy.restart", {}); clock.advance(2 * HOUR); await driver.heartbeat([turn.offer.attemptId]); tick(harness.governor.gov); return "never taken"; } });
     await expect(driver.finish(offer)).rejects.toThrow("409");
     driver.script({ dev: () => "Done." });
     const work = await made.work(taskId);
@@ -233,7 +232,7 @@ describe("a goal's time limits", () => {
     await made.member.command("approval.decide", { workspaceId: made.id, approvalId: approval!.id, decision: "approve", subjectDigest: approval!.subjectDigest });
     clock.advance(2 * HOUR);
     await driver.heartbeat([offer.attemptId]);
-    tx(harness.governor.gov.db, () => settle(harness.governor.gov, made.id));
+    tick(harness.governor.gov);
     const cut = await made.work(taskId);
     expect(cut).toMatchObject({ state: "needs_you", needs: { kind: "reconcile" } });
     await made.member.command("task.check", { workspaceId: made.id, taskId: cut.id, pass: true, findings: "" });
@@ -254,7 +253,7 @@ describe("a goal's time limits", () => {
     expect(saved.status).toBe(200);
     clock.advance(2 * HOUR);
     await driver.heartbeat([offer.attemptId]);
-    tx(harness.governor.gov.db, () => settle(harness.governor.gov, made.id));
+    tick(harness.governor.gov);
     const held = await made.work(taskId);
     await made.member.command("task.checkpoint", { workspaceId: made.id, taskId: held.id, raise: { activeMinutes: 120 } });
     expect((await claim()).agent.limits.turns).toBe(10);
@@ -282,7 +281,7 @@ describe("a goal's time limits", () => {
     const taskId = await made.start();
     const offer = await claim();
     clock.advance(25 * HOUR);
-    tx(harness.governor.gov.db, () => settle(harness.governor.gov, made.id));
+    tick(harness.governor.gov);
     const work = await made.work(taskId);
     expect(work).toMatchObject({ state: "needs_you", needs: { reason: "budget", limit: "goal.elapsed_time" } });
     expect(work.attempts.find((attempt) => attempt.id === offer.attemptId)?.state).toBe("stopped");
@@ -372,7 +371,7 @@ describe("how many sub-tasks, and how deep", () => {
 
 describe("what a goal's limits cost to read", () => {
   it("finds the goals that look into another by the index on what started them", () => {
-    const plan = harness.governor.gov.db.prepare(`EXPLAIN QUERY PLAN ${GOAL_SCOPE} SELECT id FROM goals`).all("t") as Array<{ detail: string }>;
+    const plan = harness.governor.gov.db.prepare(`EXPLAIN QUERY PLAN ${GOAL_SCOPE} SELECT id FROM goals`).all('["t"]') as Array<{ detail: string }>;
     expect(plan.map((row) => row.detail).join("\n")).toContain("tasks_created_by");
   });
 });

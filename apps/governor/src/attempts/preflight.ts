@@ -1,7 +1,7 @@
 import type { Wait } from "@brain/contracts";
 import { MODEL_DEFAULTS, secretName, speaks } from "@brain/contracts";
 import type { Gov } from "../dispatch";
-import { isReplay, payloadOf, taskOf, type AttemptRow } from "../tasks/store";
+import { isReplay, payloadOf, type AttemptRow, type TaskRow } from "../tasks/store";
 import { hasSecret } from "../trust/secrets";
 import { modelsOf } from "../workspace/platform";
 import { manifestOf } from "../workspace/store";
@@ -14,15 +14,15 @@ const BYTES_PER_TOKEN = 4;
  * Why an attempt cannot work yet, or null (docs/model.md, "The queue"): what the Governor can see without leaving itself. A tool run (`act`) needs no model and
  * no credential; a check that runs verifications needs the projects' credentials and no model. Nothing is stored; a fixed file or secret is seen on the next look.
  */
-export function unready(gov: Gov, attempt: AttemptRow, snapshot: Parameters<typeof manifestOf>[1]): Extract<Wait, { kind: "unready" }> | null {
+export function unready(gov: Gov, attempt: AttemptRow, task: Pick<TaskRow, "snapshot_digest" | "created_by">): Extract<Wait, { kind: "unready" }> | null {
   const problem = (what: Extract<Wait, { kind: "unready" }>["problem"], name = ""): Extract<Wait, { kind: "unready" }> => ({ kind: "unready", problem: what, name });
   if (payloadOf(attempt).act) return null;
-  const manifest = manifestOf(gov, snapshot);
+  const manifest = manifestOf(gov, task.snapshot_digest);
   const agent = manifest.agents[attempt.agent];
   if (!agent) return null;
   const credential = (): Extract<Wait, { kind: "unready" }> | null => {
     // A replay is given no project that needs a credential, and a tool's test needs none.
-    if (isReplay(taskOf(gov.db, attempt.task_id))) return null;
+    if (isReplay(task)) return null;
     for (const project of manifest.projects) {
       const named = credentialOf(manifest, project);
       if (named && !hasSecret(gov, attempt.workspace_id, secretName(named))) return problem("credential", secretName(named));

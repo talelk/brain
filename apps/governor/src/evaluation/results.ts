@@ -5,7 +5,7 @@ import type { TaskRow } from "../tasks/store";
 /** What evaluations came to, read from the audit log (`eval.finished`, `pack.evaluated`) and the runs that are still under way. */
 
 /** The runs of a workspace that have not ended: the goals marked as holding their own report. Read along `tasks_workspace_state`. */
-export const openRuns = (db: Db, workspaceId: string): TaskRow[] =>
+const openRuns = (db: Db, workspaceId: string): TaskRow[] =>
   db.prepare("SELECT * FROM tasks INDEXED BY tasks_workspace_state WHERE workspace_id=? AND state IN ('waiting','ready','running','needs_you') AND parent_id IS NULL AND created_by = 'eval:' || id ORDER BY rowid").all(workspaceId) as TaskRow[];
 /** One case a proposal is tried on. `recorded` is how it did without the change, where the record says; else it is run on `base`. */
 export interface TriedCase { readonly name: string; readonly title: string; readonly source?: "failed" | "succeeded"; readonly recorded?: ProposalOutcome }

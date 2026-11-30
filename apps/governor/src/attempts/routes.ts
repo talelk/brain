@@ -2,7 +2,7 @@ import { modelsOf } from "../workspace/platform";
 import {
   ATTEMPT_COMPLETED_EVENT, BrainError, hmacSha256Hex, isDigest, MAX_ATTEMPTS, receiptShapeProblem, receiptSignatureOk, REPLAY_LIVE_TOOLS, resultDigest, RUNNER_REQUESTS, RUNNER_ROUTES, secretName,
   type AckResponse, type ApprovalPollResponse, type ArtifactUploadResponse, type AttemptFailure, type ClaimResponse, type CompleteResponse, type EventsResponse, type JsonValue, type LeaseResponse, type ModelTokenResponse,
-  type ReportedOutcome, type RunReceipt, type SavePoint, type SecretResponse, type ToolCallResponse, sha256Digest,
+  type ReportedOutcome, type RunReceipt, type SavePoint, type SecretResponse, type ToolCallResponse, type JobOffer,
 } from "@brain/contracts";
 import type { Context } from "hono";
 import { timingSafeEqual } from "node:crypto";
@@ -22,15 +22,14 @@ import { isCase } from "../evaluation/case";
 import { runBrainTool } from "../tools/brain";
 import { authorizeCall, callRowId, expireApprovals, finishCall, openCall } from "../trust/approvals";
 import { isSetUp, mayRevise } from "../tasks/setup";
-import { linkArtifact, putArtifact, readArtifact } from "../trust/artifacts";
+import { discardStaged, keepStaged, linkArtifact, openArtifact, stageStream } from "../trust/artifacts";
 import { readSecret } from "../trust/secrets";
 import { reserveUsage, settleUsage } from "../trust/usage";
 import { allowanceFor, goalOf } from "../tasks/budget";
-import { activeManifest, manifestOf } from "../workspace/store";
-import { buildOffer, credentialOf, missing, OFFER_FOR_MS, placeable } from "./offer";
+import { manifestOf } from "../workspace/store";
+import { buildOffer, credentialOf, OFFER_FOR_MS, placeable, serves } from "./offer";
 import { noteChanged, noteLost, noteSavepoint } from "./savepoint";
-import { blockOf, dispatchOrder, standing } from "../tasks/queue";
-import { readCapped } from "../body-limit";
+import { blockOf, dispatchOrder, heldAtOnce, isPaused, lacks, passOver, standing, type Entry, type Standing } from "../tasks/queue";
 import { body, runnerOf } from "./runners";
 import { schemaProblem } from "@brain/contracts/validate";
 
@@ -132,7 +131,7 @@ export function releaseAttempt(gov: Gov, attemptId: string, why: string): void {
   const task = taskOf(db, attempt.task_id);
   if (attempt.kind === "work" && (task.state === "running" || task.state === "needs_you")) setState(gov, task, "ready");
   advanceReconcile(gov, taskOf(db, attempt.task_id));
-  settle(gov, attempt.workspace_id);
+  settle(gov, task.root_id);
 }
 
 /**
@@ -165,29 +164,46 @@ function askedOf(gov: Gov, attempt: AttemptRow): Pick<LeaseResponse, "yield" | "
   return directions.length > 0 ? { steer: directions } : {};
 }
 
-/** The first queued attempt, in the order of `dispatchOrder` (tasks/queue.ts), that nothing holds back (`blockOf`) and the runner has what it needs for. */
-function claim(gov: Gov, runnerId: string): AttemptRow | undefined {
+/**
+ * Gives a runner the first queued attempt, in the order of `dispatchOrder` (tasks/queue.ts), that it can take and that nothing holds back
+ * (`blockOf`), and builds its offer. An entry that cannot be read or offered is left out, so that it holds back none after it.
+ */
+function claim(gov: Gov, runnerId: string): JobOffer | null {
   const { db } = gov;
-  const now = gov.clock.nowMs();
+  const order = dispatchOrder(gov);
+  if (order.length === 0) return null;
   const row = db.prepare("SELECT capabilities_json, engines_json, domains_json FROM runners WHERE id=?").get(runnerId) as { capabilities_json: string; engines_json: string; domains_json: string };
-  const runner = placeable({ capabilities: JSON.parse(row.capabilities_json) as string[], engines: JSON.parse(row.engines_json) as string[], domains: JSON.parse(row.domains_json) as string[] });
-  const at = standing(gov);
-  for (const entry of dispatchOrder(gov, now)) {
+  const runner = { id: runnerId, places: placeable({ capabilities: JSON.parse(row.capabilities_json) as string[], engines: JSON.parse(row.engines_json) as string[], domains: JSON.parse(row.domains_json) as string[] }) };
+  const at = standing(gov, order);
+  /** The workspaces this runner is given nothing of, whatever their attempts: those paused and those of a trust domain it does not serve. */
+  const closed = new Set<string>();
+  for (const entry of order) {
     const { attempt, task } = entry;
-    const manifest = manifestOf(gov, task.snapshot_digest);
-    const agent = manifest.agents[attempt.agent];
-    if (!agent || missing(gov, activeManifest(gov, attempt.workspace_id), manifest, attempt, runner) !== null || blockOf(gov, entry, at) !== null) continue;
-    // What it may use is fixed here, in the transaction that gives it away: two claims never give away the same remainder.
-    const { allowance, reserveMicroUsd } = allowanceFor(gov, attempt, manifest, goalOf(gov, task, at.now, at.goals));
-    // What was asked of an earlier offer is moot: this one is built with every direction given until now.
-    db.prepare("UPDATE attempts SET state='offered', runner_id=?, fence=fence+1, offer_expires_at_ms=?, payload_json=json_remove(json_set(payload_json, '$.allowance', json(?)), '$.asked', '$.direct', '$.heard') WHERE id=?").run(runnerId, now + OFFER_FOR_MS, JSON.stringify(allowance), attempt.id);
-    reserveUsage(gov, attempt, agent.model ?? modelsOf(gov, attempt.workspace_id, manifest).models[0]?.name ?? null, reserveMicroUsd);
-    db.prepare("UPDATE tasks SET started_at_ms=COALESCE(started_at_ms, ?) WHERE id=?").run(now, task.id);
-    if (attempt.kind === "work" && task.state === "ready") setState(gov, task, "running");
-    append(db, { type: "attempt.offered", workspaceId: attempt.workspace_id, subject: `attempt:${attempt.id}`, payload: { taskId: task.id, runnerId, fence: attempt.fence + 1 }, actor: { kind: "runner", id: runnerId } });
-    return attemptOf(db, attempt.id);
+    if (closed.has(attempt.workspace_id)) continue;
+    try {
+      const active = at.active(attempt.workspace_id);
+      if (isPaused(active) || !serves(runner.places.domains, active.runner_domain)) { closed.add(attempt.workspace_id); continue; }
+      if (heldAtOnce(gov, entry, at) || !manifestOf(gov, task.snapshot_digest).agents[attempt.agent] || lacks(gov, entry, runner, at) !== null || blockOf(gov, entry, at) !== null) continue;
+      // A savepoint of its own: an offer that cannot be built takes nothing back from the claim but this entry.
+      return tx(db, () => buildOffer(gov, take(gov, entry, runnerId, at)));
+    } catch (error) { passOver(gov, attempt.id, error); }
   }
-  return undefined;
+  return null;
+}
+
+/** Gives one attempt to a runner. What it may use is fixed here, in the transaction that gives it away: two claims never give away the same remainder. */
+function take(gov: Gov, { attempt, task }: Entry, runnerId: string, at: Standing): AttemptRow {
+  const { db } = gov;
+  const manifest = manifestOf(gov, task.snapshot_digest);
+  const agent = manifest.agents[attempt.agent] as NonNullable<(typeof manifest.agents)[string]>;
+  const { allowance, reserveMicroUsd } = allowanceFor(gov, attempt, manifest, goalOf(gov, task, at.now, at.goals, at), () => at.spent(attempt.workspace_id));
+  // What was asked of an earlier offer is moot: this one is built with every direction given until now.
+  db.prepare("UPDATE attempts SET state='offered', runner_id=?, fence=fence+1, offer_expires_at_ms=?, payload_json=json_remove(json_set(payload_json, '$.allowance', json(?)), '$.asked', '$.direct', '$.heard') WHERE id=?").run(runnerId, at.now + OFFER_FOR_MS, JSON.stringify(allowance), attempt.id);
+  reserveUsage(gov, attempt, agent.model ?? modelsOf(gov, attempt.workspace_id, manifest).models[0]?.name ?? null, reserveMicroUsd);
+  db.prepare("UPDATE tasks SET started_at_ms=COALESCE(started_at_ms, ?) WHERE id=?").run(at.now, task.id);
+  if (attempt.kind === "work" && task.state === "ready") setState(gov, taskOf(db, task.id), "running");
+  append(db, { type: "attempt.offered", workspaceId: attempt.workspace_id, subject: `attempt:${attempt.id}`, payload: { taskId: task.id, runnerId, fence: attempt.fence + 1 }, actor: { kind: "runner", id: runnerId } });
+  return attemptOf(db, attempt.id);
 }
 
 /** The stored bytes a runner may fetch: what the snapshots of the attempts it holds name, and what their offers named. */
@@ -212,10 +228,7 @@ export function registerAttempts(governor: Governor): void {
   app.post(RUNNER_ROUTES.claim, async (c) => {
     const runnerId = runnerOf(gov, c);
     const input = await body(c, RUNNER_REQUESTS.claim);
-    return c.json(tx(db, (): ClaimResponse => {
-      const attempt = input.freeSlots > 0 ? claim(gov, runnerId) : undefined;
-      return { offer: attempt ? buildOffer(gov, attempt) : null };
-    }));
+    return c.json(tx(db, (): ClaimResponse => ({ offer: input.freeSlots > 0 ? claim(gov, runnerId) : null }), "claim"));
   });
 
   app.post(RUNNER_ROUTES.ack, async (c) => {
@@ -264,22 +277,29 @@ export function registerAttempts(governor: Governor): void {
     const query = RUNNER_REQUESTS.artifacts.safeParse(c.req.query());
     if (!query.success) throw new BrainError("INVALID_INPUT", "An upload names fence, name, kind and mediaType");
     const attempt = heldAttempt(gov, c, query.data.fence);
-    const bytes = await readCapped(c.req.raw, MAX_ARTIFACT_BYTES);
-    if (!bytes) throw new BrainError("INVALID_INPUT", "The file is too large to keep");
-    const answer = tx(db, (): ArtifactUploadResponse | { refused: string } => {
-      // A file the goal has no room for is not stored: the refusal is recorded here, and the goal waits for a person at its next step.
-      const refused = refuseUpload(gov, attempt.task_id, sha256Digest(bytes), bytes.length);
-      if (refused !== null) { markChanged(db, attempt.workspace_id); return { refused }; }
-      const digest = putArtifact(gov, bytes);
-      // An upload sent again, because its answer was lost, is linked once.
-      const last = db.prepare("SELECT digest, name, kind FROM artifact_links WHERE attempt_id=? ORDER BY id DESC LIMIT 1").get(attempt.id) as { digest: string; name: string; kind: string } | undefined;
-      const again = last?.digest === digest && last.name === query.data.name && last.kind === query.data.kind;
-      if (!again) linkArtifact(db, { digest, workspaceId: attempt.workspace_id, taskId: attempt.task_id, attemptId: attempt.id, name: query.data.name, kind: query.data.kind, mediaType: query.data.mediaType }, gov.clock.nowMs());
-      markChanged(db, attempt.workspace_id);
-      return { digest, bytes: bytes.length };
-    });
-    if ("refused" in answer) throw new BrainError("STORAGE_LIMIT", answer.refused);
-    return c.json(answer);
+    // The file is written as it arrives; it is kept only once the transaction below has taken it.
+    const staged = await stageStream(gov.dataDir, c.req.raw.body, MAX_ARTIFACT_BYTES);
+    if (!staged) throw new BrainError("INVALID_INPUT", "The file is too large to keep");
+    try {
+      // Receiving it took time: the attempt may be another runner's by now.
+      heldAttempt(gov, c, query.data.fence);
+      const answer = tx(db, (): ArtifactUploadResponse | { refused: string } => {
+        // A file the goal has no room for is not stored: the refusal is recorded here, and the goal waits for a person at its next step.
+        const refused = refuseUpload(gov, attempt.task_id, staged.digest, staged.bytes);
+        if (refused !== null) { markChanged(db, attempt.workspace_id); return { refused }; }
+        const digest = keepStaged(gov, staged);
+        // An upload sent again, because its answer was lost, is linked once.
+        const last = db.prepare("SELECT digest, name, kind FROM artifact_links WHERE attempt_id=? ORDER BY id DESC LIMIT 1").get(attempt.id) as { digest: string; name: string; kind: string } | undefined;
+        const again = last?.digest === digest && last.name === query.data.name && last.kind === query.data.kind;
+        if (!again) linkArtifact(db, { digest, workspaceId: attempt.workspace_id, taskId: attempt.task_id, attemptId: attempt.id, name: query.data.name, kind: query.data.kind, mediaType: query.data.mediaType }, gov.clock.nowMs());
+        markChanged(db, attempt.workspace_id);
+        return { digest, bytes: staged.bytes };
+      });
+      if ("refused" in answer) throw new BrainError("STORAGE_LIMIT", answer.refused);
+      return c.json(answer);
+    } finally {
+      discardStaged(staged);
+    }
   });
 
   app.post(RUNNER_ROUTES.toolCall, async (c) => {
@@ -412,11 +432,12 @@ export function registerAttempts(governor: Governor): void {
     return c.json({ accepted: true } satisfies CompleteResponse);
   });
 
-  app.get(RUNNER_ROUTES.blob, (c) => {
+  app.get(RUNNER_ROUTES.blob, async (c) => {
     const digest = c.req.param("digest");
     if (!isDigest(digest) || !mayFetch(gov, runnerOf(gov, c), digest)) throw new BrainError("NOT_FOUND", "No such stored content for this runner");
-    return new Response(Buffer.from(readArtifact(gov, digest)), { headers: { "content-type": "application/octet-stream" } });
+    const { bytes, stream } = await openArtifact(gov, digest);
+    return new Response(stream, { headers: { "content-type": "application/octet-stream", "content-length": String(bytes) } });
   });
 
-  governor.every(5_000, () => sweepAttempts(gov));
+  governor.every("attempts.sweep", 5_000, () => sweepAttempts(gov));
 }
