@@ -261,7 +261,7 @@ Everything else:
 | `notes` | the shared board of a root task: author, text |
 | `attempts` | id, task, kind (`work`, `plan`, `check`, `judge`, `act`), agent, state, round, candidate, runner, engine, fence, lease and offer expiry, retries, payload (what the attempt reviews or carries out, the state commits pushed, the latest save point, what lost runs had used), result, failure, receipt, working-copy artifact, base commits |
 | `attempt_events` | ordered events of an attempt (engine text, native tool calls, usage, save points) |
-| `tool_calls` | every workspace-tool and Brain-tool call: attempt, tool, effect, input, input digest, output, outcome, approval. A `task.ask` call keeps the person's answer in its output |
+| `tool_calls` | every workspace-tool and Brain-tool call: attempt, tool, effect, input, input digest, output, outcome, approval, and for a run of a cached tool its `cache_key` (indexed with the workspace and finish time; allowed effects are indexed by finish time too). A `task.ask` call keeps the person's answer in its output |
 | `approvals` | task, attempt, tool, subject JSON and its digest, state, standing flag, expiry, who decided, reason, version |
 | `standing_uses` | workspace, tool, day, count |
 | `checks` | task, round, by (agent or person), the attempt whose result was checked, pass (after the target score), score, findings |
@@ -1064,6 +1064,16 @@ and `blobs/:digest` (snapshot manifest and the files it names).
 
 ## 7. Tools
 
+- **Reused results** (`tools/cache.ts`; docs/model.md, "A tool"). A tool with `cache` is offered `cached`; the runner
+  runs it with `ToolRun.inputOnly` (the launcher mounts neither `/work` nor `/out`, and the script works in `/tmp`), and
+  a model's call of it asks `tool-call` first. The Governor keys it as `sha256([tool facts, input digest])` over the
+  tool's name, effect, file digests, hosts, needs, timeout, MCP address, schemas and each secret's name with its
+  `updated_at_ms`. A hit is the newest `succeeded` row of the workspace with that key that finished within the time,
+  with no row of an effect that has an approval and ended `succeeded` or `failed` at or after that run started: the call
+  is then recorded `succeeded` with that output and no key, the attempt's payload notes `reused[<row>] = <time of the
+  run>` (`ToolCall.reusedFrom`), and the answer is `{state: "cached", output, at}`; else the row takes the key and the
+  answer is `approved`. An `act` and a verification run the tool without asking. Replays never ask. The model is told
+  that an answer is reused.
 - **Discovery** (`apps/runner/src/tools/discovery.ts`; docs/model.md, "Finding tools"). The offer's
   `agent.toolDiscovery` is the agent's `tool_discovery`. With `auto` and more than `DISCOVERY_ABOVE` (20) tools the
   session's `tools` are `task.*`, `memory.*`, those named in title or goal, the `DISCOVERY_MATCHES` (12) best by shared
@@ -1772,6 +1782,8 @@ platform administrator, and Health's Add a runner takes the domains of the token
   of a goal, `tests/core/retention.test.ts` both stages of retention and keeping a proof, `tests/core/storage.test.ts` and
   `tests/core/archive.test.ts` a goal's storage and archiving, `tests/unit/progress.test.ts` and `proof.test.ts` the pure
   parts, and `tests/runner/repeats.test.ts` the repeat guard.
+- `tests/core/cache.test.ts`: reuse, its time, its invalidation and what refuses it; the runner's side in
+  `tests/runner/tools.test.ts` and the sandbox without mounts in `sandbox.test.ts`.
 - `tests/runner/discovery.test.ts`: what a session lists, searching, and calls by name with their checks and approvals.
 - `tests/unit/context.test.ts` and `tests/core/context.test.ts`: what an attempt is given, what is cut and kept whole,
   and its record.

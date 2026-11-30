@@ -9067,6 +9067,9 @@
           },
           "mocked": {
             "const": true
+          },
+          "reusedFrom": {
+            "type": "number"
           }
         },
         "required": [

@@ -21,7 +21,7 @@ import { runScriptTool, runToolProof, type ToolRunResult } from "./script";
  * with an effect whose end cannot be told (a timeout, a lost sandbox) is reported `unknown`, and its report reaches the Governor before the
  * agent reads the answer.
  */
-export interface CallResult { readonly outcome: ReportedOutcome; readonly output: JsonValue }
+export interface CallResult { readonly outcome: ReportedOutcome; readonly output: JsonValue; /** When the run whose answer is reused gave it. */ readonly reusedFrom?: number }
 
 export interface ToolCallsDeps {
   readonly offer: JobOffer;
@@ -116,7 +116,7 @@ export class ToolCalls {
     let result: CallResult;
     try {
       const problem = this.inputProblem(tool, input);
-      result = problem ? failed(`The input does not fit the tool's inputs: ${problem}`) : recorded ? recorded.answer(tool.name, input) : tool.runs === "brain" ? await this.brain(tool, callId, input) : tool.effect === "read" ? ran(await this.perform(tool, callId, input, signal)) : await this.withApproval(tool, callId, input, signal);
+      result = problem ? failed(`The input does not fit the tool's inputs: ${problem}`) : recorded ? recorded.answer(tool.name, input) : tool.runs === "brain" ? await this.brain(tool, callId, input) : tool.effect !== "read" ? await this.withApproval(tool, callId, input, signal) : tool.cached ? await this.reusing(tool, callId, input, signal) : ran(await this.perform(tool, callId, input, signal));
     } catch (error) {
       if (isLeaseLost(error)) this.deps.leaseLost();
       const said = `The call could not be carried out: ${error instanceof Error ? error.message.slice(0, 300) : "unknown error"}`;
@@ -133,7 +133,17 @@ export class ToolCalls {
       await this.deps.delivered();
       if (!this.deps.yields?.atOnce) await this.deps.saved();
     }
-    return boundedToolText(result.output);
+    const reused = result.reusedFrom === undefined ? "" : `\n[Reused: the same call was answered at ${new Date(result.reusedFrom).toISOString()}, and nothing was run now.]`;
+    return `${boundedToolText(result.output)}${reused}`;
+  }
+
+  /** A `read` tool whose answers are reused: Brain is asked first, and answers from an earlier run of the same call when it may. */
+  private async reusing(tool: OfferTool, callId: string, input: JsonValue, signal: AbortSignal): Promise<CallResult> {
+    const { offer, client } = this.deps;
+    const asked = await client.toolCall(offer.attemptId, { fence: offer.fence, callId, tool: tool.name, input });
+    if (asked.state === "cached") return { outcome: "succeeded", output: asked.output ?? null, reusedFrom: asked.at ?? 0 };
+    if (asked.state !== "approved") return failed(asked.reason ?? "Brain did not allow the call");
+    return ran(await this.perform(tool, callId, input, signal));
   }
 
   /** The one call of an `act` attempt, run exactly as the offer gives it: an approved one, one made again, or a tool's check. */
@@ -259,6 +269,7 @@ export class ToolCalls {
     await this.deps.syncState();
     const asked = await client.toolCall(offer.attemptId, { fence: offer.fence, callId, tool: tool.name, input, baseCommits: this.deps.baseCommits(), stateCommits: this.deps.stateCommits() });
     if (asked.answered) return asked.answered;
+    // An effect is never answered from a cache.
     const verdict: ApprovalVerdict = asked.state === "approved" ? { state: "approved" }
       : asked.state === "pending" && asked.approvalId ? await this.wait(asked.approvalId, signal)
       : { state: "rejected", reason: asked.reason ?? (asked.state === "expired" ? "the approval expired without a decision" : "the call was rejected") };

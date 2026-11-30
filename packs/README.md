@@ -265,6 +265,9 @@ key. Mark `idempotent = true` only when a second call with the same input change
 (`github.label` is: it adds and removes labels; a comment is not). Name a `check` (a read tool with the
 same inputs answering `{"done": true | false | null}`) or leave the question to a person.
 
+A `read` tool may say `cache = "6h"` (docs/model.md, "A tool"): it then runs with no `/work` and no `/out`, so a tool
+that reads the project's files or builds a file cannot. No shipped tool does: what they read changes.
+
 `test.sh` takes no input, uses no network, exits 0 and prints `<tool>: ok` as its last
 line (or `<tool>: skipped (...)` where something the sandbox image carries is missing here:
 a skipped test is shown as skipped and proves nothing, so a change of that tool is not

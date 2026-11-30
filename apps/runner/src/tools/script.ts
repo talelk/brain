@@ -98,8 +98,9 @@ export interface ScriptRun {
 }
 
 /**
- * Runs a tool's `run.sh` on the validated input: in a tool sandbox through the launcher, with the working copy read-only at `/work`,
- * the tool's hosts on the egress proxy and its secrets as environment variables of that run. A runner without a launcher refuses.
+ * Runs a tool's `run.sh` on the validated input: in a tool sandbox through the launcher, with the working copy read-only at `/work` (not
+ * for a tool whose answers are reused: it sees its input only), the tool's hosts on the egress proxy and its secrets as environment
+ * variables of that run. A runner without a launcher refuses.
  */
 export async function runScriptTool(run: ScriptRun): Promise<ToolRunResult> {
   const { tool } = run;
@@ -121,8 +122,8 @@ export async function runScriptTool(run: ScriptRun): Promise<ToolRunResult> {
   const timeoutMs = tool.timeoutSeconds * 1000;
   const operationId = run.operationId;
   try {
-    if (run.launcher) return scriptResult(await run.launcher.runTool({ attemptId: run.attemptId, tool: tool.name, requestId: run.callId, egressHosts: tool.network, input, timeoutMs, secretEnv, ...(operationId ? { operationId } : {}) }, run.signal), values, tool.outputSchema);
-    return scriptResult(await runDirectlyForTests(dir, join(run.attemptDir, "work"), input, timeoutMs, { ...secretEnv, ...(operationId ? { BRAIN_OPERATION_ID: operationId } : {}) }, run.signal), values, tool.outputSchema);
+    if (run.launcher) return scriptResult(await run.launcher.runTool({ attemptId: run.attemptId, tool: tool.name, requestId: run.callId, egressHosts: tool.network, input, timeoutMs, secretEnv, ...(operationId ? { operationId } : {}), ...(tool.cached ? { inputOnly: true } : {}) }, run.signal), values, tool.outputSchema);
+    return scriptResult(await runDirectlyForTests(dir, tool.cached ? dir : join(run.attemptDir, "work"), input, timeoutMs, { ...secretEnv, ...(operationId ? { BRAIN_OPERATION_ID: operationId } : {}) }, run.signal), values, tool.outputSchema);
   } catch (error) {
     const said = scrubSecrets(error instanceof Error ? error.message : "the tool could not be run", values).slice(0, 500);
     // A request the launcher refused ran nothing; one that failed on the way may have run.

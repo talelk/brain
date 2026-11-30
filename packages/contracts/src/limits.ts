@@ -60,6 +60,8 @@ export const TOOL_DISCOVERY = ["auto", "all"] as const;
 export type ToolDiscovery = (typeof TOOL_DISCOVERY)[number];
 /** The names whose engine form a session's two tools of discovery take, so no tool of a workspace may have them. */
 export const DISCOVERY_NAMES: readonly string[] = ["tools.find", "tools.call"];
+/** The longest the answer of a `read` tool may be reused (`tool.toml` `cache`). */
+export const MAX_CACHE_MS = 7 * 86_400_000;
 /** The longest reply a model may write in one call, unless the agent's `tokens` is smaller. */
 export const MAX_REPLY_TOKENS = 32_768;
 

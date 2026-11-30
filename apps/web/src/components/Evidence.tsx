@@ -35,6 +35,7 @@ const outputOf = (call: ToolCall): ToolCall["output"] => {
 const outcomeOf = (call: ToolCall): { readonly label: string; readonly tone: string } => {
   if (call.unknown) return { label: t("outcome.unknown"), tone: OUTCOME_TONE.held };
   if (call.replayed) return { label: t("outcome.replayed"), tone: "text-ink-3" };
+  if (call.reusedFrom !== undefined) return { label: t("outcome.reused"), tone: "text-ink-3" };
   if (call.mocked) return { label: t(call.outcome === "succeeded" ? "outcome.mocked" : "outcome.unrecorded"), tone: "text-ink-3" };
   if (call.reconciled) return call.reconciled.happened ? { label: t("outcome.happened"), tone: "text-ink-2" } : { label: t("outcome.notHappened"), tone: "text-ink-2" };
   return { label: t(`outcome.${call.outcome}`), tone: OUTCOME_TONE[call.outcome] };
@@ -153,7 +154,7 @@ export function Evidence(props: { task: Task; /** The files are shown elsewhere 
           <div>
             <Heading>{tn("evidence.calls", props.task.toolCalls.length + (props.task.omitted?.toolCalls ?? 0))}</Heading>
             <Keyed each={props.task.toolCalls.slice(0, calls())} by={(call) => call.id}>
-              {(call) => <Call name={call().tool} meta={`${t(`effect.${call().effect}`)}, ${dateTime(call().at)}`} outcome={outcomeOf(call()).label} tone={outcomeOf(call()).tone} note={settled(call())} input={show(call().input)} output={outputOf(call()) === null ? null : show(outputOf(call()))} />}
+              {(call) => <Call name={call().tool} meta={`${t(`effect.${call().effect}`)}, ${dateTime(call().at)}`} outcome={outcomeOf(call()).label} tone={outcomeOf(call()).tone} note={call().reusedFrom === undefined ? settled(call()) : t("evidence.reusedFrom", { time: dateTime(call().reusedFrom as number) })} input={show(call().input)} output={outputOf(call()) === null ? null : show(outputOf(call()))} />}
             </Keyed>
             <Show when={props.task.toolCalls.length > calls()}><Button variant="ghost" size="sm" class="mt-1" onClick={() => setCalls(calls() + CALLS_SHOWN * 5)}>{t("evidence.more", { n: props.task.toolCalls.length - calls() })}</Button></Show>
           </div>

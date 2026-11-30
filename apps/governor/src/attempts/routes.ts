@@ -20,6 +20,7 @@ import { directionsAfter } from "../tasks/steer";
 import { attemptOf, isReplay, payloadOf, queueAttempt, setState, taskOf, type AttemptRow } from "../tasks/store";
 import { isCase } from "../evaluation/case";
 import { runBrainTool } from "../tools/brain";
+import { cachedCall } from "../tools/cache";
 import { authorizeCall, callRowId, expireApprovals, finishCall, openCall } from "../trust/approvals";
 import { isSetUp, mayRevise } from "../tasks/setup";
 import { discardStaged, keepStaged, linkArtifact, openArtifact, stageStream } from "../trust/artifacts";
@@ -333,6 +334,7 @@ export function registerAttempts(governor: Governor): void {
     const problem = schemaProblem(tool.input_schema, input.input);
     if (problem) throw new BrainError("INVALID_INPUT", `The input of ${input.tool} is not valid: ${problem}`);
     if (isReplay(taskOf(db, attempt.task_id))) throw new BrainError("FORBIDDEN", "This is a replay: its calls are answered from the recordings and none is made");
+    if (tool.cache !== undefined) return c.json(tx(db, () => cachedCall(gov, attempt, { callId: input.callId, tool: input.tool, input: input.input }, tool)));
     const decision = tx(db, () => authorizeCall(gov, attempt, { callId: input.callId, tool: input.tool, effect: tool.effect, input: input.input }));
     const runs = !decision.answered && (decision.state === "approved" || decision.state === "pending") && tool.effect !== "read";
     return c.json({ callId: input.callId, state: decision.state, ...(decision.approvalId ? { approvalId: decision.approvalId } : {}), ...(decision.reason ? { reason: decision.reason } : {}), ...(decision.answered ? { answered: decision.answered } : {}), ...(runs ? { operationId: operationIdOf(db, decision.rowId) } : {}) } satisfies ToolCallResponse);

@@ -451,6 +451,8 @@ export interface ToolCall {
   readonly replayed?: true;
   /** A call of a replay: answered from the recordings of its evaluation case, and never made. */
   readonly mocked?: true;
+  /** Not run: the tool's answers are reused, and this is the answer a run gave at this time. */
+  readonly reusedFrom?: number;
 }
 /** How an unknown call was settled: by making it again (`repeat`), by the tool's `check`, by looking at the other side (`brain`) or by a person. */
 export interface Reconciled { readonly happened: boolean; readonly by: "repeat" | "check" | "brain" | "person"; readonly name?: string; readonly findings?: string; readonly at: number }

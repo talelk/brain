@@ -68,6 +68,8 @@ export interface AttemptPayload {
   readonly lost?: { readonly tokens: number; readonly microUsd: number; readonly ms: number };
   /** What this attempt may use, fixed when it is claimed (`tasks/budget.ts`). */
   readonly allowance?: Allowance;
+  /** Its calls answered from an earlier run (`tools/cache.ts`): the time that run answered, by call. */
+  readonly reused?: Readonly<Record<string, number>>;
   /** What it was given, as its latest offer was built (`attempts/context.ts`). */
   readonly context?: AttemptContext;
   /** What the runner it was given to holds for it, fixed when it is claimed (`attempts/placement.ts`). */
@@ -103,7 +105,7 @@ export interface AttemptPayload {
 interface Recovering { readonly cause?: FailureCause; readonly badAnswers?: number; readonly compacted?: boolean; readonly compact?: boolean; readonly savepoint?: number; readonly losses?: number; readonly over?: number }
 /** What an attempt that does the same work again is given of the one before: what it is to do, and nothing its run left. */
 export function carried(payload: AttemptPayload): AttemptPayload {
-  const { stateCommits: _pushed, changed: _changed, offered: _offered, savepoint: _saved, run: _run, lost: _lost, allowance: _allowed, reserve: _reserved, context: _given, asked: _asked, direct: _direct, said: _said, heard: _heard, yield: _yielded, turns: _turns, moved: _moved, progress: _found, native: _native, recovery: _tried, limited: _limited, retried: _retried, wait: _waited, ...rest } = payload;
+  const { stateCommits: _pushed, changed: _changed, offered: _offered, savepoint: _saved, run: _run, lost: _lost, allowance: _allowed, reserve: _reserved, context: _given, reused: _reused, asked: _asked, direct: _direct, said: _said, heard: _heard, yield: _yielded, turns: _turns, moved: _moved, progress: _found, native: _native, recovery: _tried, limited: _limited, retried: _retried, wait: _waited, ...rest } = payload;
   return rest;
 }
 /** A save point as the Governor keeps it: its number within the attempt, when it was recorded and the last event before it. */

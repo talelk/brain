@@ -245,6 +245,7 @@ secrets = []                # secret names the tool receives
 idempotent = false          # true: the same call with the same operation id does nothing more
 check = "deploy.status"     # optional: a read tool, same inputs, that says whether a call happened
 compensate = "deploy.start" # optional: the tool a person is shown to undo a call with
+# cache = "6h"              # for a "read" tool only: reuse its answers (see below)
 
 [inputs.container]
 type = "string"
@@ -358,6 +359,21 @@ server itself. The tool's structured result is the result; one that only answers
 call unknown. `pnpm brain mcp-tools <url> --system <name>` writes these folders
 from a server's list of tools, each `privileged` until an admin lowers it: what a server says
 of its own tools is not trusted.
+
+**An answer is reused only where it is safe.** A `read` tool whose file says `cache` (`15m`,
+`6h`, `1d`, at most `7d`) has its answer reused: the same call of the same workspace is answered
+from an earlier run while that run is younger than the time named. So that the answer depends on
+what was asked and nothing else, such a tool runs with **no working copy and no `/out`**. It is run
+again when the tool changes (its files, hosts, inputs, outputs or time limit), when one of its
+secrets is set anew, and once **any change with an approval** (a person's or a standing one) has
+ended in the workspace since that run started. A reused answer is recorded as a call of its own,
+marked **reused** with the time of the run it came from, and answers no later call, so reuse never
+stretches the time. No answer crosses workspaces, nothing is reused unless a tool asks for it, a
+replay is answered from its recordings, and a check that proves work or settles a call always runs
+the tool. Only a script or MCP tool can ask: not one Brain runs, nor a host command. Name it for
+reference data, never for what happens in a live system; no tool Brain ships asks for it. What is
+not reused: the dependencies a setup command installs (a cache every attempt could write would let
+one attempt poison the next) and the model's own answers.
 
 **Nothing is reached that is not named.** A project or a tool with no `network` reaches no host
 (an agent's sandbox still reaches Brain's model gateway). A host is a name, or `name:port`;

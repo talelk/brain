@@ -89,6 +89,8 @@ export function callsOf(gov: Gov, task: TaskRow, view: "summary" | "full"): { ca
   const rows = view === "full" ? [...open.filter((row) => !among.has(row.id)), ...newest] : open;
   /** The calls an `act` made again to settle them: their result says how it went. */
   const repeated = new Set((db.prepare(`${TREE} SELECT json_extract(a.payload_json, '$.act.reconciles') AS id FROM tree CROSS JOIN attempts a ON a.task_id = tree.id WHERE a.kind='act' AND json_extract(a.payload_json, '$.act.how')='repeat'`).all(task.id) as Array<{ id: string }>).map((one) => one.id));
+  /** The listed calls that were answered from an earlier run, as their attempts note it. */
+  const reused = new Map((db.prepare("SELECT r.key AS call, r.value AS at FROM json_each(?) j CROSS JOIN attempts a ON a.id = j.value CROSS JOIN json_each(a.payload_json, '$.reused') r").all(JSON.stringify([...new Set(rows.map((row) => row.attempt_id))])) as Array<{ call: string; at: number }>).map((one) => [one.call, one.at]));
   const { tools } = manifestOf(gov, task.snapshot_digest);
   const replay = replayOf(task)?.name !== undefined;
   const shown = rows.map((c): ToolCall => {
@@ -99,7 +101,7 @@ export function callsOf(gov: Gov, task: TaskRow, view: "summary" | "full"): { ca
     return {
       id: c.id, attemptId: c.attempt_id, tool: c.tool, effect: c.effect, input: JSON.parse(c.input_json) as JsonValue, output: output as JsonValue, outcome: c.outcome, approvalId: c.approval_id, at: c.created_at_ms,
       ...(replay && !REPLAY_LIVE_TOOLS.includes(c.tool) ? { mocked: true as const } : {}),
-      ...(unknown ? { unknown: true as const } : {}), ...(output?.replayed === undefined ? {} : { replayed: true as const }), ...(reconciled ? { reconciled } : {}), ...(compensate === undefined ? {} : { compensate }),
+      ...(unknown ? { unknown: true as const } : {}), ...(output?.replayed === undefined ? {} : { replayed: true as const }), ...(reused.has(c.id) ? { reusedFrom: reused.get(c.id) as number } : {}), ...(reconciled ? { reconciled } : {}), ...(compensate === undefined ? {} : { compensate }),
     };
   });
   const count = countOf(db, "tool_calls", task.id);

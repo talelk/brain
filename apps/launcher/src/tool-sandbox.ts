@@ -5,7 +5,8 @@ import { attemptFolder, egressHosts, hardening, isDirectory, network, refuse, ty
 
 /**
  * The tool sandbox: one container for one run of a tool's `run.sh`, or of its `test.sh` when the run is a proof (no host, no secret). It sees the tool's files read-only at `/tools`, the attempt's working
- * copy read-only at `/work` (its working directory), the attempt's `/out` read-write (a tool that builds a deliverable saves it there), and a small `/tmp`. Its network is the tool's own `network` hosts on the egress
+ * copy read-only at `/work` (its working directory), the attempt's `/out` read-write (a tool that builds a deliverable saves it there), and a small `/tmp`. A run that is `inputOnly` sees neither
+ * `/work` nor `/out` and works in `/tmp`: its answer depends on its input, so it may be reused. Its network is the tool's own `network` hosts on the egress
  * proxy, or none. A call with an effect is given its operation id as `BRAIN_OPERATION_ID`. The tool's leased secrets are environment variables of this one run: named on the docker command line, valued in the
  * docker client's own environment, so they are never on an argv another process can read. The input is the script's standard input.
  */
@@ -18,9 +19,9 @@ const TOOL_PIDS = 512;
 interface ToolSandboxShape {
   readonly name: string;
   readonly requestId: string;
-  /** The host folder of the tool's files and of the attempt's working copy, already checked to be under the operator's root. */
+  /** The host folder of the tool's files and of the attempt's working copy, already checked to be under the operator's root. A run that sees its input only has no working copy. */
   readonly toolDirectory: string;
-  readonly workDirectory: string;
+  readonly workDirectory?: string;
   /** The attempt's `out` folder, when it exists. */
   readonly outDirectory?: string;
   readonly user: string;
@@ -35,7 +36,7 @@ interface ToolSandboxShape {
 function toolSandboxArgs(shape: ToolSandboxShape): string[] {
   return ["run", "-i", "--rm", "--name", shape.name, ...shape.network,
     ...hardening(TOOL_CPU_MILLICORES, TOOL_MEMORY_MB, TOOL_PIDS, shape.user, 64),
-    "-v", `${shape.toolDirectory}:/tools:ro`, "-v", `${shape.workDirectory}:/work:ro`, ...(shape.outDirectory ? ["-v", `${shape.outDirectory}:/out:rw`] : []), "-w", "/work",
+    "-v", `${shape.toolDirectory}:/tools:ro`, ...(shape.workDirectory ? ["-v", `${shape.workDirectory}:/work:ro`] : []), ...(shape.outDirectory ? ["-v", `${shape.outDirectory}:/out:rw`] : []), "-w", shape.workDirectory ? "/work" : "/tmp",
     "-e", "HOME=/tmp", "-e", "TMPDIR=/tmp", "-e", "LANG=C.UTF-8", ...(shape.operationId ? ["-e", `BRAIN_OPERATION_ID=${shape.operationId}`] : []), ...shape.secretNames.flatMap((name) => ["-e", name]),
     "--label", `${TOOL_LABEL}=${shape.requestId}`,
     TOOL_IMAGE, "/bin/bash", shape.proof ? "/tools/test.sh" : "/tools/run.sh"];
@@ -63,21 +64,23 @@ export async function runTool(options: SandboxOptions, body: Record<string, unkn
   if (proof !== undefined && typeof proof !== "boolean") return refuse(422, "proof invalid");
   // A tool proves itself offline: a test run is given no host and no secret, whatever the tool declares.
   if (proof === true && ((Array.isArray(body["egressHosts"]) && body["egressHosts"].length > 0) || Object.keys(secrets).length > 0 || operationId !== undefined)) return refuse(422, "a proof run has no hosts, no secrets and no operation");
+  const inputOnly = body["inputOnly"];
+  if (inputOnly !== undefined && typeof inputOnly !== "boolean") return refuse(422, "inputOnly invalid");
   const hosts = egressHosts(body["egressHosts"], options.egressGrantsDir);
   if (!hosts.ok) return hosts.reply;
   const folder = attemptFolder(options.attemptsRoot, String(body["attemptId"] ?? ""));
   if (!folder.ok) return folder.reply;
   const toolDirectory = join(folder.directory, "tools", tool);
-  const workDirectory = join(folder.directory, "work");
-  const outDirectory = join(folder.directory, "out");
-  if (!isDirectory(toolDirectory) || !isDirectory(workDirectory)) return refuse(409, "the tool's files or the working copy are absent in the attempt's folder");
+  const workDirectory = inputOnly === true ? undefined : join(folder.directory, "work");
+  const outDirectory = inputOnly === true ? undefined : join(folder.directory, "out");
+  if (!isDirectory(toolDirectory) || (workDirectory !== undefined && !isDirectory(workDirectory))) return refuse(409, "the tool's files or the working copy are absent in the attempt's folder");
   const unverified = await options.verifyImage(TOOL_IMAGE);
   if (unverified) return refuse(409, unverified);
 
   const name = `brain-tool-${slug(requestId)}-${Date.now().toString(36)}`;
   const net = await network(hosts.hosts, options.egressGrantsDir);
   try {
-    const args = toolSandboxArgs({ name, requestId, toolDirectory, workDirectory, ...(isDirectory(outDirectory) ? { outDirectory } : {}), user: options.user, network: net.args, secretNames: Object.keys(secrets), ...(typeof operationId === "string" ? { operationId } : {}), ...(proof === true ? { proof } : {}) });
+    const args = toolSandboxArgs({ name, requestId, toolDirectory, ...(workDirectory ? { workDirectory } : {}), ...(outDirectory && isDirectory(outDirectory) ? { outDirectory } : {}), user: options.user, network: net.args, secretNames: Object.keys(secrets), ...(typeof operationId === "string" ? { operationId } : {}), ...(proof === true ? { proof } : {}) });
     const run = execa("docker", args, {
       input, timeout: timeoutMs, maxBuffer: 1024 * 1024, extendEnv: false, reject: false, ...(signal ? { cancelSignal: signal } : {}),
       env: { ...secrets, PATH: process.env["PATH"] ?? "/usr/local/bin:/usr/bin:/bin", HOME: process.env["HOME"] ?? "/tmp", ...(process.env["DOCKER_HOST"] ? { DOCKER_HOST: process.env["DOCKER_HOST"] } : {}) },

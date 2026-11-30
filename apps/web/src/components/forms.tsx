@@ -5,7 +5,8 @@ import { Button, Switch, Textarea, TextInput } from "@talelk/newui-atoms";
 import { Select, toast } from "@talelk/newui-molecules";
 import type { AgentFile, InputSpec, PlayFile, Problem, SnapshotManifest, StepSpec, ToolFile, VerifySpec } from "@brain/contracts";
 import { EFFECT_FLOOR, EFFECTS, effectOf } from "@brain/contracts/effects";
-import { DISCOVERY_ABOVE, LIMIT_DEFAULTS, TOOL_DISCOVERY, type ToolDiscovery } from "@brain/contracts/limits";
+import { DISCOVERY_ABOVE, durationMs, LIMIT_DEFAULTS, TOOL_DISCOVERY, type ToolDiscovery } from "@brain/contracts/limits";
+import { span } from "../lib/amounts";
 import { DEFAULT_SANDBOX, PROFILES, profileOfNative, sandboxOf, type Profile } from "@brain/contracts/resources";
 import { type ApiFailure, command, useAction, useQuery, type Action } from "../data/api";
 import { usePlace, useSession } from "../data/session";
@@ -178,6 +179,9 @@ function ResourcesField(props: { agent: AgentFile; onChange: (resources: AgentFi
   );
 }
 
+/** How long answers are reused, as the form offers it. */
+const CACHE_TIMES = ["15m", "1h", "6h", "1d", "7d"] as const;
+
 interface InputRow { name: string; spec: InputSpec }
 const INPUT_TYPES = ["string", "number", "integer", "boolean", "array", "object"] as const;
 const toRows = (inputs: Readonly<Record<string, InputSpec>>): InputRow[] => Object.entries(inputs).map(([name, spec]) => ({ name, spec }));
@@ -207,8 +211,12 @@ export function ToolForm(props: { name: string; initial: ToolFile; isNew: boolea
   const scripted = (): boolean => tool.runs === undefined && tool.host_command === undefined && tool.mcp === undefined;
   const [script, setScript, scriptError] = useFileText(() => paths.script(props.name), "#!/bin/sh\nset -eu\n\n# The call's input arrives as JSON on standard input; print the result as JSON.\n", props.isNew || !scripted());
   const write = useWrite(props.onSaved);
-  /** A read tool changes nothing: what it would say of an unknown call is left out of its file. */
-  const file = (): ToolFile => ({ ...unwrap(tool), ...(tool.effect === "read" ? { idempotent: undefined, check: undefined, compensate: undefined } : {}), inputs: fromRows(inputs()) });
+  /** A read tool changes nothing: what it would say of an unknown call is left out of its file. Only a read tool's answers are reused. */
+  const file = (): ToolFile => ({ ...unwrap(tool), ...(tool.effect === "read" ? { idempotent: undefined, check: undefined, compensate: undefined } : { cache: undefined }), inputs: fromRows(inputs()) });
+  /** Whether its answers can be reused: it reads, and runs in a sandbox of its own. */
+  const reusable = (): boolean => tool.effect === "read" && tool.runs === undefined && tool.host_command === undefined;
+  /** The times offered, with the one the file says when it is none of them. */
+  const kept = (): string[] => [...new Set([...CACHE_TIMES, ...(start.cache ? [start.cache] : [])])];
   const save = (): void => { const text = script(); if (scripted() && text === undefined) return; void write.run([{ path: paths.tool(props.name), content: toolToml(file()) }, ...(scripted() ? [{ path: paths.script(props.name), content: text ?? "" }] : [])], `${props.isNew ? "Add" : "Change"} the tool ${props.name}`); };
   return (
     <form onSubmit={(event) => { event.preventDefault(); save(); }}>
@@ -218,6 +226,9 @@ export function ToolForm(props: { name: string; initial: ToolFile; isNew: boolea
         <Choice label={t("tool.effect")} value={tool.effect} onChange={(value) => setTool("effect", value)} disabled={props.readOnly} options={EFFECTS.map((effect) => ({ value: effect, label: t(`effect.${effect}`), help: t(`effect.${effect}.help`), disabled: EFFECTS.indexOf(effect) < EFFECTS.indexOf(floor()) }))} />
         <Show when={Object.hasOwn(EFFECT_FLOOR, props.name)}><p class="t-text text-ink-2">{t("tool.effect.floor", { effect: t(`effect.${floor()}`) })}</p></Show>
         <p class="t-text text-ink-2">{tool.runs === "brain" ? t("tool.runs.brain") : tool.host_command !== undefined ? t("tool.runs.host", { command: tool.host_command }) : tool.mcp ? t("tool.runs.mcp", { tool: tool.mcp.tool, url: tool.mcp.url }) : t("tool.runs.script")}</p>
+        <Show when={reusable()}>
+          <Select size="md" label={t("tool.cache")} description={t("tool.cache.help")} options={[{ label: t("tool.cache.off"), value: "off" }, ...kept().map((time) => ({ label: t("tool.cache.for", { time: span(durationMs(time)) }), value: time }))]} value={tool.cache ?? "off"} onValueChange={(value) => { if (value) setTool("cache", value === "off" ? undefined : value); }} disabled={props.readOnly} />
+        </Show>
       </Group>
       {/* An MCP tool's inputs are the server's schema, kept in the file beside it. */}
       <Show when={tool.mcp === undefined}>

@@ -83,6 +83,9 @@
       "minLength": 1,
       "maxLength": 100
     },
+    "cache": {
+      "type": "string"
+    },
     "inputs": {
       "default": {},
       "type": "object",

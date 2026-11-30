@@ -4,7 +4,7 @@ import { EFFECTS } from "./effects";
 import { CASE_KINDS, type CaseFacts } from "./evaluation";
 import { BUNDLED_ENGINES, MODEL_PROVIDERS } from "./engines";
 import { PROFILES } from "./resources";
-import { DURATION, LIMIT_DEFAULTS, RETENTION_DEFAULTS, TOOL_DISCOVERY } from "./limits";
+import { DURATION, durationMs, LIMIT_DEFAULTS, MAX_CACHE_MS, RETENTION_DEFAULTS, TOOL_DISCOVERY } from "./limits";
 import { MAX_CRITERIA, MAX_OUTCOME_LINES, OUTCOME_LINE_CHARS } from "./outcome";
 import type { Digest, JsonValue } from "./protocol";
 import { isSlug, SLUG } from "./slug";
@@ -303,12 +303,18 @@ export const ToolFile = z.strictObject({
   check: z.string().min(1).max(100).optional(),
   /** The tool that undoes a call, shown to the person who decides about one; Brain never runs it. */
   compensate: z.string().min(1).max(100).optional(),
+  /** How long an answer of this `read` tool is reused for the same input (`15m`, `6h`, `1d`, at most `7d`): it then runs with no working copy. */
+  cache: z.string().refine((text) => DURATION.test(text) && durationMs(text) > 0 && durationMs(text) <= MAX_CACHE_MS, "must be minutes, hours or days such as 15m, 6h or 1d, at most 7d").optional(),
   inputs,
   /** What the result holds: it is checked, and told to whoever reads the tool's schema. */
   outputs: outputFields,
   translations: translations({ description: z.string().min(1).optional(), inputs: translatedInputs }),
 }).superRefine((tool, ctx) => {
   translatedInputsExist(tool, ctx);
+  if (tool.cache !== undefined) {
+    if (tool.effect !== "read") ctx.addIssue({ code: "custom", path: ["cache"], message: "only the answer of a read tool is reused" });
+    if (tool.runs !== undefined || tool.host_command !== undefined) ctx.addIssue({ code: "custom", path: ["cache"], message: "only a tool that runs in a sandbox of its own, with no working copy, has answers to reuse: not one Brain runs, nor a host command" });
+  }
   if (tool.runs === "brain") for (const key of ["idempotent", "check", "compensate"] as const) if (tool[key] !== undefined) ctx.addIssue({ code: "custom", path: [key], message: "Brain settles the calls of the tools it runs itself" });
   if (tool.idempotent === true && tool.host_command !== undefined) ctx.addIssue({ code: "custom", path: ["idempotent"], message: "a privileged host command runs once for its call, so it cannot be made again: name a check tool instead" });
   if (tool.runs !== undefined && tool.host_command !== undefined) ctx.addIssue({ code: "custom", path: ["host_command"], message: "a tool is run by Brain or by a host command, not both" });

@@ -83,6 +83,8 @@ export interface OfferTool {
   readonly hostCommand?: string;
   /** A tool of an external MCP server: the runner's own client calls it in the tool sandbox. */
   readonly mcp?: { readonly url: string; readonly tool: string };
+  /** A `read` tool whose answers are reused: it runs with no working copy and no `/out`, and a call asks `tool-call` before it runs. */
+  readonly cached?: true;
 }
 export interface OfferProject {
   readonly name: string;
@@ -388,7 +390,8 @@ export interface CallRequest extends Fenced { readonly callId: string; readonly 
 export type ToolCallRequest = CallRequest;
 export type ApprovalState = "pending" | "approved" | "rejected" | "expired";
 export interface ToolCallResponse {
-  readonly callId: string; readonly state: ApprovalState; readonly approvalId?: string; readonly reason?: string;
+  /** `cached`: an earlier run of the same call answers it (`output`, given `at` that time): nothing is run. */
+  readonly callId: string; readonly state: ApprovalState | "cached"; readonly approvalId?: string; readonly reason?: string; readonly output?: JsonValue; readonly at?: number;
   /** The Governor answers the call itself, from its record: nothing is run. */
   readonly answered?: AnsweredCall;
   /** The logical operation the call is part of, given to the tool (`BRAIN_OPERATION_ID`); set when it may run. */

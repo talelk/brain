@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -7,6 +7,7 @@ import { FixtureEngine } from "../../apps/runner/src/engines/fixture";
 import type { EngineSessionSpec } from "../../apps/runner/src/engines/port";
 import { serveEngineHost } from "../../apps/runner/src/engines/sandbox-host";
 import { EngineSandboxes } from "../../apps/launcher/src/engine-sandbox";
+import { runTool } from "../../apps/launcher/src/tool-sandbox";
 import type { EngineSandboxRequest } from "@brain/contracts";
 import type { EngineChannel } from "../../apps/runner/src/engines/sandboxed";
 import type { Launcher } from "../../apps/runner/src/launcher-client";
@@ -71,6 +72,32 @@ describe("the launcher's engine sandbox", () => {
       const stopped = await open("two");
       await sandboxes.stop(stopped, 100);
       expect((await sandboxes.output(stopped, 0, 100)).body).not.toHaveProperty("exitCode");
+    } finally {
+      process.env["PATH"] = path;
+      for (const folder of [root, bin]) rmSync(folder, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the launcher's tool sandbox", () => {
+  it("mounts neither the working copy nor /out for a run that sees its input only", async () => {
+    const root = mkdtempSync(join(tmpdir(), "brain-launcher-"));
+    mkdirSync(join(root, "a1", "tools", "rate.lookup"), { recursive: true });
+    for (const folder of ["work", "out"]) mkdirSync(join(root, "a1", folder));
+    const bin = mkdtempSync(join(tmpdir(), "brain-docker-"));
+    writeFileSync(join(bin, "docker"), `#!/bin/sh\n[ "$1" = run ] || exit 1\necho "$@" >> ${join(bin, "argv")}\necho '{}'\n`, { mode: 0o755 });
+    const path = process.env["PATH"];
+    process.env["PATH"] = `${bin}:${path}`;
+    try {
+      const options = { attemptsRoot: root, egressGrantsDir: undefined, user: "1000:1000", verifyImage: async () => undefined };
+      const run = { attemptId: "a1", tool: "rate.lookup", egressHosts: [], input: "{}", timeoutMs: 5000, secretEnv: {} };
+      expect((await runTool(options, { ...run, requestId: "one" })).status).toBe(200);
+      expect((await runTool(options, { ...run, requestId: "two", inputOnly: true })).status).toBe(200);
+      const [whole, alone] = readFileSync(join(bin, "argv"), "utf8").trim().split("\n");
+      expect(whole).toContain(":/work:ro");
+      expect(whole).toContain(":/out:rw");
+      expect(alone).not.toMatch(/:\/work|:\/out/u);
+      expect(alone).toContain("-w /tmp");
     } finally {
       process.env["PATH"] = path;
       for (const folder of [root, bin]) rmSync(folder, { recursive: true, force: true });

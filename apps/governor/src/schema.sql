@@ -279,9 +279,14 @@ CREATE TABLE tool_calls (
   outcome TEXT NOT NULL DEFAULT 'pending' CHECK (outcome IN ('pending', 'succeeded', 'failed', 'held', 'rejected')),
   approval_id TEXT REFERENCES approvals(id),
   created_at_ms INTEGER NOT NULL,
-  finished_at_ms INTEGER
+  finished_at_ms INTEGER,
+  -- For a run of a tool whose answers are reused: what another call must share with it to be given this answer.
+  cache_key TEXT
 ) STRICT;
 CREATE INDEX tool_calls_attempt ON tool_calls(attempt_id, created_at_ms);
+CREATE INDEX tool_calls_cache ON tool_calls(workspace_id, cache_key, finished_at_ms) WHERE cache_key IS NOT NULL;
+-- The effects that were allowed, by when they ended: after one, no earlier answer of the workspace is reused.
+CREATE INDEX tool_calls_effects ON tool_calls(workspace_id, finished_at_ms) WHERE effect != 'read' AND approval_id IS NOT NULL;
 CREATE INDEX tool_calls_task ON tool_calls(task_id, created_at_ms);
 CREATE INDEX tool_calls_approval ON tool_calls(approval_id);
 -- The calls that have not ended: what Brain was carrying out when it stopped is found here at the next start.

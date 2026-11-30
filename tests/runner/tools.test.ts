@@ -118,6 +118,43 @@ describe("script tools", () => {
   });
 });
 
+describe("a tool whose answers are reused", () => {
+  const cached = (gov: Awaited<ReturnType<typeof runnerWorld>>["gov"], script: string) => gov.tool("rate.lookup", { script, cached: true });
+  // It says which folder it was run in.
+  const SCRIPT = '#!/bin/sh\ncat > /dev/null\nprintf \'{"in": "%s"}\' "$(basename "$PWD")"\n';
+
+  it("asks Brain before it runs, and gives the model the earlier answer, said to be reused, without running anything", async () => {
+    const { gov, runner, stateDir } = await runnerWorld();
+    gov.onToolCall = (request) => ({ callId: request.callId, state: "cached", output: { rate: 7 }, at: Date.UTC(2026, 10, 30, 8, 0) });
+    const offer = gov.offer({ tools: [cached(gov, markerScript(stateDir, "ran"))], task: { goal: "FIXTURE tool rate.lookup {}\nFIXTURE reply %last%" } });
+    await runner.runOnce();
+    expect(existsSync(join(stateDir, "ran"))).toBe(false);
+    expect(gov.toolCalls.map((call) => call.tool)).toEqual(["rate.lookup"]);
+    expect(gov.eventsOf(offer.attemptId, "tool.result")).toMatchObject([{ outcome: "succeeded", output: { rate: 7 } }]);
+    expect(gov.completions.get(offer.attemptId)!.result).toBe('{"rate":7}\n[Reused: the same call was answered at 2026-11-30T08:00:00.000Z, and nothing was run now.]');
+  });
+
+  it("runs, outside the working copy, when Brain says to; a read tool that is not cached asks nothing and runs in it", async () => {
+    const { gov, runner } = await runnerWorld();
+    const offer = gov.offer({ tools: [cached(gov, SCRIPT), gov.tool("echo.where", { script: SCRIPT })], task: { goal: "FIXTURE tool rate.lookup {}\nFIXTURE tool echo.where {}" } });
+    await runner.runOnce();
+    expect(gov.toolCalls.map((call) => call.tool)).toEqual(["rate.lookup"]);
+    expect(gov.eventsOf(offer.attemptId, "tool.result")).toMatchObject([{ outcome: "succeeded", output: { in: "rate.lookup" } }, { outcome: "succeeded", output: { in: "work" } }]);
+  });
+
+  it("is given to the launcher as a run that sees its input only", async () => {
+    const runs: Array<{ inputOnly?: boolean }> = [];
+    const launcher = {
+      health: async () => ({ docker: false, missingImages: [] }), openEngine: async () => { throw new Error("unused"); }, hostCommand: async () => { throw new Error("unused"); },
+      runTool: async (run: { inputOnly?: boolean }) => { runs.push(run); return { exitCode: 0, stdout: "{}", stderr: "", timedOut: false }; },
+    };
+    const { gov, runner } = await runnerWorld({ launcher });
+    gov.offer({ tools: [cached(gov, SCRIPT), gov.tool("echo.back", { script: ECHO_SCRIPT })], task: { goal: "FIXTURE tool rate.lookup {}\nFIXTURE tool echo.back {}" } });
+    await runner.runOnce();
+    expect(runs.map((run) => run.inputOnly)).toEqual([true, undefined]);
+  });
+});
+
 describe("choosing an engine and naming tools", () => {
   const OPENAI = { provider: "openai-compatible", route: "open", contextTokens: 200_000, compactAt: 0.7 } as const;
   const ANTHROPIC = { provider: "anthropic", route: "opus", contextTokens: 200_000, compactAt: 0.7 } as const;

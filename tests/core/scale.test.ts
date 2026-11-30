@@ -9,6 +9,7 @@ import { idleCheckpoint, optimize, tx } from "../../apps/governor/src/db";
 import { DUE_CHECKPOINTS } from "../../apps/governor/src/tasks/checkpoint";
 import { settle } from "../../apps/governor/src/tasks/orchestrator";
 import { RESERVED } from "../../apps/governor/src/attempts/placement";
+import { CACHED, CHANGED_SINCE } from "../../apps/governor/src/tools/cache";
 import { BLOCKED_COUNT, BLOCKED_LISTED, DURATIONS, FOR_A_PERSON, QUEUED_UNDER, REFUSED, REPLANNING, SPENT_OUT, STEERED } from "../../apps/governor/src/tasks/queue";
 import { listSql } from "../../apps/governor/src/tasks/handlers";
 import { PRIORITIES_OF, WAITING } from "../../apps/governor/src/tasks/inbox";
@@ -261,6 +262,9 @@ describe("indexes", () => {
     expect(plan(DURATIONS)).toContain("attempts_succeeded");
     // What the runners' attempts reserve, read at every claim: only the attempts under way.
     expect(plan(RESERVED)).toMatch(/attempts USING INDEX attempts_(queue|runner)/u);
+    // A cached call is answered, and held against every later effect, along the two indexes made for it.
+    expect(plan(CACHED, workspaceId, "k", 0)).toContain("tool_calls_cache");
+    expect(plan(CHANGED_SINCE, workspaceId, 0)).toContain("tool_calls_effects");
     expect(plan(FOR_A_PERSON, workspaceId)).toContain("tasks_workspace_state");
     expect(plan(STEERED, "[]")).toContain("events_steered");
     // What a page reads goes along what is open or the newest of a state, never through what ended.
