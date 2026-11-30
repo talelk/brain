@@ -1,9 +1,9 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
 import { Button } from "@talelk/newui-atoms";
 import type { Attempt, AttemptContext } from "@brain/contracts";
-import { t, tn } from "../i18n";
+import { t, tKey, tn } from "../i18n";
 import { cpus, memory } from "../lib/amounts";
-import { count } from "../lib/format";
+import { count, listed } from "../lib/format";
 import { Keyed } from "./bits";
 import { Disclosure } from "./ui/Disclosure";
 
@@ -14,6 +14,9 @@ const SHOWN = 6;
 const characters = (n: number): string => tn("given.chars", n, { n: count(n) });
 
 function Given(props: { attempt: Attempt; given: AttemptContext }): JSX.Element {
+  /** What the work had no use for is said in one line; every other omission has its own. */
+  const unneeded = (): AttemptContext["omitted"] => props.given.omitted.filter((one) => one.why === "not-needed");
+  const cut = (): AttemptContext["omitted"] => props.given.omitted.filter((one) => one.why !== "not-needed");
   return (
     <div class="flex flex-col gap-3 pb-2" data-testid="given">
       <Show when={props.attempt.reserve}>{(reserve) => <p class="t-meta text-ink-3">{t("given.sandbox", { memory: memory(reserve().memoryMb), cpus: cpus(reserve().cpuMillicores) })}</p>}</Show>
@@ -35,7 +38,7 @@ function Given(props: { attempt: Attempt; given: AttemptContext }): JSX.Element 
         <h5 class="mb-1 t-meta font-semibold text-ink-3">{t("given.left")}</h5>
         <Show when={props.given.omitted.length > 0} fallback={<p class="t-text text-ink-2">{t("given.left.none")}</p>}>
           <ul class="flex flex-col gap-1.5">
-            <For each={props.given.omitted}>
+            <For each={cut()}>
               {(omitted) => (
                 <li class="t-text text-ink-2">
                   <span class="font-medium text-ink">{t(`given.part.${omitted.part}`)}</span>: {t(`given.why.${omitted.why}`)}
@@ -44,6 +47,9 @@ function Given(props: { attempt: Attempt; given: AttemptContext }): JSX.Element 
                 </li>
               )}
             </For>
+            <Show when={unneeded().length > 0}>
+              <li class="t-text text-ink-2">{t("given.notNeeded", { what: listed(unneeded().map((one) => tKey(`given.short.${one.part}`, one.part, { n: count(one.count) }))) })}</li>
+            </Show>
           </ul>
         </Show>
       </div>

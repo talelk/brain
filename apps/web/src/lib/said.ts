@@ -131,6 +131,7 @@ const SAID: readonly (readonly [string, RegExp])[] = [
   ["teamsStatus", /^Teams answered (?<status>\d+); the message was not posted$/u],
   ["workspaceInvalid", /^The workspace would not be valid, so nothing was changed$/u],
   ["auditUnverifiedDetail", /^The audit log does not verify$/u],
+  ["memory", /^the sandbox ran out of memory: it had (?<mb>\d+) MB$/u],
   ["idle", /^Archived: nothing happened for (?<days>\d+) days?\. Retry to continue$/u],
   ["noChangeWaiting", /^This is the goal's first plan, with no change to set aside: change it, or stop the goal\.?$/u],
   ["nothingWaits", /^Nothing of this task waits for something outside Brain\.?$/u],

@@ -96,7 +96,7 @@ export function LimitsPanel(props: { snapshot: SnapshotManifest; agent?: string;
         { id: "agent.tokens", label: t("limit.agent.tokens"), value: agent.limits.tokens, shown: count(agent.limits.tokens), ...from(agent.limits.tokens, LIMIT_DEFAULTS.tokens), where: { kind: "agent", field: "tokens" } },
         { id: "agent.spend_usd", label: t("limit.agent.spend_usd"), value: agent.limits.spend_usd, shown: agent.limits.spend_usd === 0 ? t("limits.noCap") : money(agent.limits.spend_usd * 1_000_000), ...from(agent.limits.spend_usd, LIMIT_DEFAULTS.spend_usd), where: { kind: "agent", field: "spend_usd" } },
         // 0 follows the agent's size; a number is its own, which takes the place of a named size.
-        { id: "agent.memory_mb", label: t("limit.agent.memory_mb"), field: t("limit.agent.memory_mb.field"), value: agent.resources?.memory_mb ?? 0, shown: agent.resources?.memory_mb ? memory(agent.resources.memory_mb) : sizeName(agent), ...(agent.resources?.memory_mb ? { from: agent.source === "workspace" ? t("limits.in.agent") : t("limits.in.pack", { pack: agent.source }), changed: true } : { from: t("limits.in.default"), changed: false }), where: { kind: "agent", field: "memory_mb" } },
+        { id: "agent.memory_mb", label: t("limit.agent.memory_mb"), field: t("limit.agent.memory_mb.field", { size: t(`agent.resources.size.${agent.resources?.profile ?? profileOfNative(agent.native)}`) }), value: agent.resources?.memory_mb ?? 0, shown: agent.resources?.memory_mb ? memory(agent.resources.memory_mb) : sizeName(agent), ...(agent.resources?.memory_mb ? { from: agent.source === "workspace" ? t("limits.in.agent") : t("limits.in.pack", { pack: agent.source }), changed: true } : { from: t("limits.in.default"), changed: false }), where: { kind: "agent", field: "memory_mb" } },
         { id: "reply", label: t("limit.reply"), shown: t("queue.run.tokens", { n: MAX_REPLY_TOKENS.toLocaleString() }), from: t("limits.in.fixed") },
       ];
     }
@@ -205,7 +205,7 @@ export function LimitNotice(props: { task: Task }): JSX.Element {
       {(h) => (
         <div class="rounded-card border border-rule-2 bg-wash px-4 py-3" role="note" data-testid="limit-notice">
           <p class="flex items-center gap-2 t-text font-medium text-ink"><Icon name="lucide-gauge" class="size-4 text-bad" />{t("limit.hit.title")}</p>
-          <p class="mt-1 t-text text-ink-2" dir="auto">{t(h().name === "step.max_rounds" ? "limit.hit.rounds" : "limit.hit.text", { limit: tKey(`limit.${h().name}`, h().name), value: shown(h().value, h().name), used: shown(h().used, h().name), where: where(h()) })}</p>
+          <p class="mt-1 t-text text-ink-2" dir="auto">{t(h().name === "step.max_rounds" ? "limit.hit.rounds" : h().name === "agent.memory_mb" ? "limit.hit.memory" : "limit.hit.text", { limit: tKey(`limit.${h().name}`, h().name), value: shown(h().value, h().name), used: shown(h().used, h().name), where: where(h()) })}</p>
           <Show when={raise(h())}>{(to) => <Button class="mt-2" variant="solid" theme="blue" size="md" route={to()}>{t("queue.raise")}</Button>}</Show>
         </div>
       )}
