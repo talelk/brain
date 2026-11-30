@@ -1,7 +1,7 @@
 import type { Wait } from "@brain/contracts";
 import { HOST_CAPABILITY } from "@brain/contracts/launcher";
 import { t, tn } from "../i18n";
-import { amount } from "./amounts";
+import { amount, cpus, memory } from "./amounts";
 import { dateTime, isolate, money, titleOf } from "./format";
 
 /** The GitHub events a wait usually asks for, said in words; any other is named as GitHub names it. */
@@ -15,6 +15,7 @@ function eventWords(name: string): string {
 export function waitText(wait: Wait): string {
   switch (wait.kind) {
     case "slot": return wait.ahead === 0 ? t("queue.wait.next") : tn("queue.wait.ahead", wait.ahead);
+    case "resources": return wait.needMb > wait.freeMb ? t("queue.wait.resources.memory", { need: memory(wait.needMb), free: memory(wait.freeMb) }) : t("queue.wait.resources.cpu", { need: cpus(wait.needMillicores), free: cpus(wait.freeMillicores) });
     case "running-tasks": return t("queue.wait.running-tasks", { used: wait.used, limit: wait.limit });
     case "daily-cap": return t("queue.wait.daily-cap", { spent: money(wait.spentMicroUsd), cap: money(wait.capMicroUsd), time: dateTime(wait.until) });
     case "reconcile": return t("queue.wait.reconcile", { tool: wait.tool });

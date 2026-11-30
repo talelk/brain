@@ -14,6 +14,8 @@ import { Failure, Ready, Empty } from "../ui/states";
 import { Deliveries } from "../Deliveries";
 import { auditBreak, said } from "../../lib/said";
 import { DomainBadges } from "../Trust";
+import { Capacity } from "../ui/Capacity";
+import { cpus, memory } from "../../lib/amounts";
 import { ModelFix } from "../ModelFix";
 import { modelLabel } from "../../lib/model";
 import { Disclosure } from "../ui/Disclosure";
@@ -31,6 +33,9 @@ function RunnerRow(props: { runner: Runner; admin: boolean }): JSX.Element {
         <span class="t-text text-ink-2">{t("health.runner.slots", { free: props.runner.freeSlots, all: props.runner.slots })}</span>
       </div>
       <Show when={!props.runner.online && props.runner.lastSeenAt}><p class="t-meta text-ink-3">{t("health.runner.seen", { when: ago(props.runner.lastSeenAt ?? 0) })}</p></Show>
+      <Show when={props.runner.online && props.runner.resources}>
+        {(resources) => <div class="mt-2 flex flex-col gap-1.5"><Capacity runner={props.runner.name} resources={resources()} /><p class="t-meta text-ink-3">{t("capacity.most", { memory: memory(resources().sandbox.memoryMb), cpus: cpus(resources().sandbox.cpuMillicores) })}</p></div>}
+      </Show>
       {/* What a runner has is told to an instance admin only, who may also remove it. */}
       <Show when={props.admin}>
         <Disclosure>

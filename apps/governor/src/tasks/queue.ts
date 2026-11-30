@@ -1,7 +1,8 @@
-import { BrainError, GOAL_FLOORS, PRIORITIES, roleAtLeast, type AttemptKind, type Priority, type Queue, type QueueItem, type QueueRun, type QueueRunner, type Role, type SnapshotManifest, type User, type Wait } from "@brain/contracts";
+import { BrainError, fits, GOAL_FLOORS, PRIORITIES, roleAtLeast, type AttemptKind, type Priority, type Queue, type QueueItem, type QueueRun, type QueueRunner, type Role, type RunnerUse, type Size, type SnapshotManifest, type User, type Wait } from "@brain/contracts";
 import { accessOf, visibleWorkspaces } from "../access";
 import { listRunners } from "../attempts/runners";
-import { missing, placeable, serves, type Placeable } from "../attempts/offer";
+import { missing, placeable, type Placeable } from "../attempts/offer";
+import { freeOf, reservationOf, starved } from "../attempts/placement";
 import { unready } from "../attempts/preflight";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
@@ -290,13 +291,67 @@ const HELD: ReadonlyArray<Wait["kind"]> = ["paused-workspace", "paused-task", "r
 interface Placed { readonly entry: Entry; readonly wait: Wait; readonly rank: number | null; readonly startsAt: number | null }
 
 /** Why none of the runners that are online can take an attempt, or null when one can: none serves its trust domain, or none that does has what it needs. */
-function runnerWait(gov: Gov, entry: Entry, at: Standing, online: ReadonlyArray<{ readonly id: string; readonly places: Placeable }>): Wait | null {
+function runnerWait(gov: Gov, entry: Entry, at: Standing, online: readonly Room[]): Wait | null {
   if (online.length === 0) return { kind: "no-runner" };
   // The runners of its domain are the ones whose lack is worth telling.
   const found = online.map((runner) => lacks(gov, entry, runner, at)).filter((lack) => lack?.what !== "domain");
   if (found.length === 0) return { kind: "domain", domain: at.active(entry.attempt.workspace_id).runner_domain ?? null };
   const [first] = found;
   return first && first.what !== "domain" && found.every((lack) => lack !== null) ? { kind: "capability", what: first.what, missing: first.name } : null;
+}
+
+/** An online runner as one reading of the queue fills it: the slots, memory and CPU left once those ahead in line have theirs. */
+interface Room {
+  readonly id: string;
+  readonly places: Placeable;
+  readonly resources: RunnerUse;
+  readonly slots: number;
+  /** The slots it reported free, before any of the queue is placed. */
+  readonly reported: number;
+  slotsLeft: number;
+  left: Size;
+  /** Work ahead has waited so long for room here that nothing behind it is given to this runner. */
+  held: boolean;
+}
+
+/** What one reading of the queue has placed so far: its runners' room, and who is ahead of whom. */
+interface Pool {
+  readonly rooms: readonly Room[];
+  /** How many ranked attempts wait for each set of runners that can take them. */
+  readonly ahead: Map<string, { readonly ids: ReadonlySet<string>; n: number }>;
+}
+
+/**
+ * The wait of an attempt that some online runner can take: it starts on one with a free slot and room for it, which it takes from those
+ * behind it; with a free slot and no room anywhere it waits for memory or CPU. `ahead` counts those ranked before it that wait for any of
+ * the same runners.
+ */
+function placeOn(gov: Gov, entry: Entry, at: Standing, pool: Pool): { wait: Wait; eligible: readonly Room[]; ahead: number } {
+  const manifest = manifestOf(gov, entry.task.snapshot_digest);
+  const able = pool.rooms.filter((room) => lacks(gov, entry, room, at) === null);
+  const needs = able.flatMap((room) => { const need = reservationOf(manifest, entry.attempt, room.resources); return need ? [{ room, need }] : []; });
+  const eligible = needs.map((one) => one.room);
+  const ahead = [...pool.ahead.values()].filter((others) => eligible.some((room) => others.ids.has(room.id))).reduce((sum, others) => sum + others.n, 0);
+  const found = needs.find(({ room, need }) => room.slotsLeft > 0 && !room.held && fits(need, room.left));
+  let wait: Wait = { kind: "slot", ahead };
+  if (found) {
+    found.room.slotsLeft -= 1;
+    found.room.left = freeOf(found.room.left, found.need);
+  } else {
+    // The runners that could take it now but for their room, the roomiest first; or, for work a runner cannot grow enough for, every one.
+    const short = (needs.length > 0 ? needs : able.map((room) => ({ room, need: room.resources.sandbox }))).filter(({ room, need }) => room.slotsLeft > 0 && !fits(need, room.left))
+      .sort((a, b) => b.room.left.memoryMb - a.room.left.memoryMb);
+    const roomiest = short[0];
+    if (roomiest) {
+      wait = { kind: "resources", needMb: roomiest.need.memoryMb, freeMb: Math.max(0, roomiest.room.left.memoryMb), needMillicores: roomiest.need.cpuMillicores, freeMillicores: Math.max(0, roomiest.room.left.cpuMillicores) };
+      if (starved(entry.attempt, at.now)) for (const { room } of needs) room.held = true;
+    }
+  }
+  const key = eligible.map((room) => room.id).join(" ");
+  const mine = pool.ahead.get(key) ?? { ids: new Set(eligible.map((room) => room.id)), n: 0 };
+  mine.n += 1;
+  pool.ahead.set(key, mine);
+  return { wait, eligible, ahead };
 }
 
 /**
@@ -313,17 +368,9 @@ function place(gov: Gov): { readonly items: Placed[]; readonly runners: ReturnTy
   const order = dispatchOrder(gov);
   const at = standing(gov, order);
   const runners = listRunners(gov);
-  const online = runners.filter((runner) => runner.online).map((runner) => ({ ...runner, places: placeable(runner) }));
-  /** The slots a workspace of each trust domain (or of none) can be given, and the attempts ranked for them so far. */
-  const pools = new Map<string, { readonly free: number; readonly slots: number; ahead: number }>();
-  const poolOf = (domain: string | undefined): { readonly free: number; readonly slots: number; ahead: number } => {
-    let pool = pools.get(domain ?? "");
-    if (!pool) {
-      const its = online.filter((runner) => serves(runner.places.domains, domain));
-      pools.set(domain ?? "", (pool = { free: its.reduce((sum, runner) => sum + runner.freeSlots, 0), slots: its.reduce((sum, runner) => sum + runner.slots, 0), ahead: 0 }));
-    }
-    return pool;
-  };
+  const rooms: Room[] = runners.flatMap((runner) => (runner.online && runner.resources
+    ? [{ id: runner.id, places: placeable(runner), resources: runner.resources, slots: runner.slots, reported: runner.freeSlots, slotsLeft: runner.freeSlots, left: freeOf(runner.resources, { memoryMb: runner.resources.reservedMemoryMb, cpuMillicores: runner.resources.reservedCpuMillicores }), held: false }] : []));
+  const pool: Pool = { rooms, ahead: new Map() };
   const durations = order.length === 0 ? new Map<string, number[]>() : durationsOf(gov, at.now);
   readAllGoals(gov, order, at);
   const ranked: Placed[] = [];
@@ -332,15 +379,21 @@ function place(gov: Gov): { readonly items: Placed[]; readonly runners: ReturnTy
     try {
       const blocked = blockOf(gov, entry, at);
       if (blocked && HELD.includes(blocked.kind)) { held.push({ entry, wait: blocked, rank: null, startsAt: null }); continue; }
-      const pool = poolOf(at.active(entry.attempt.workspace_id).runner_domain);
-      const wait: Wait = blocked ?? runnerWait(gov, entry, at, online) ?? { kind: "slot", ahead: pool.ahead };
+      const found = blocked ?? runnerWait(gov, entry, at, rooms);
+      let wait: Wait;
       let startsAt: number | null = null;
-      if (wait.kind === "slot") {
-        const sample = durations.get(durationKey(entry.attempt.kind, payloadOf(entry.attempt).verify !== undefined)) ?? [];
-        if (pool.ahead >= pool.free && sample.length >= SAMPLES && pool.slots > 0) startsAt = at.now + Math.ceil((pool.ahead + 1 - pool.free) / pool.slots) * median(sample);
-        // It will start; it takes a place in its workspace's running tasks, and a slot, for those behind it.
-        at.running.set(entry.attempt.workspace_id, (at.running.get(entry.attempt.workspace_id) ?? new Set<string>()).add(entry.task.id));
-        pool.ahead += 1;
+      if (found) wait = found;
+      else {
+        const placed = placeOn(gov, entry, at, pool);
+        wait = placed.wait;
+        if (wait.kind === "slot") {
+          const free = placed.eligible.reduce((sum, room) => sum + room.reported, 0);
+          const slots = placed.eligible.reduce((sum, room) => sum + room.slots, 0);
+          const sample = durations.get(durationKey(entry.attempt.kind, payloadOf(entry.attempt).verify !== undefined)) ?? [];
+          if (placed.ahead >= free && sample.length >= SAMPLES && slots > 0) startsAt = at.now + Math.ceil((placed.ahead + 1 - free) / slots) * median(sample);
+          // It will start; it takes a place in its workspace's running tasks for those behind it.
+          at.running.set(entry.attempt.workspace_id, (at.running.get(entry.attempt.workspace_id) ?? new Set<string>()).add(entry.task.id));
+        }
       }
       ranked.push({ entry, wait, rank: ranked.length + 1, startsAt });
     } catch (error) { passOver(gov, entry.attempt.id, error); }
@@ -485,7 +538,7 @@ export function queueOf(gov: Gov, user: User, only?: string): Queue {
   }
   const lane = (id: string) => lanes.get(id) ?? { runs: [] as QueueRun[], hidden: 0 };
   const shownRunners: QueueRunner[] = runners.map((runner) => ({
-    id: runner.id, name: runner.name, online: runner.online, domains: runner.domains, slots: runner.slots, freeSlots: runner.freeSlots,
+    id: runner.id, name: runner.name, online: runner.online, domains: runner.domains, slots: runner.slots, freeSlots: runner.freeSlots, resources: runner.resources,
     engines: user.instanceAdmin ? runner.engines : [], capabilities: user.instanceAdmin ? runner.capabilities : [], occupied: lane(runner.id).runs, hiddenOccupied: lane(runner.id).hidden,
   }));
   const paused = [...mine.values()].filter((workspace) => seen(workspace.id) && isPaused(activeManifest(gov, workspace.id))).map(({ id, slug, name }) => ({ id, slug, name }));

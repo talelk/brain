@@ -49,6 +49,30 @@
       "default": false,
       "type": "boolean"
     },
+    "resources": {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "type": "string",
+          "enum": [
+            "light",
+            "standard",
+            "build"
+          ]
+        },
+        "memory_mb": {
+          "type": "integer",
+          "minimum": 128,
+          "maximum": 262144
+        },
+        "cpus": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 64
+        }
+      },
+      "additionalProperties": false
+    },
     "limits": {
       "default": {},
       "type": "object",

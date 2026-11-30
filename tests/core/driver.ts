@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import {
   resultDigest, signReceipt,
   type AckResponse, type ApprovalPollResponse, type AttemptEventBody, type AttemptFailure, type BlobRef, type BrainToolResponse, type ClaimResponse, type CompleteRequest, type HeartbeatResponse, type HelloResponse,
-  type JobOffer, type JsonValue, type ModelTokenResponse, type ToolCallResponse, type ToolOutcome,
+  type JobOffer, type JsonValue, type ModelTokenResponse, type RunnerResources, type ToolCallResponse, type ToolOutcome,
 } from "@brain/contracts";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { BASE_URL, type Harness } from "./harness";
@@ -65,10 +65,10 @@ export interface Driver {
   fetch(path: string, init?: RequestInit): Promise<Response>;
 }
 
-export async function enrolRunner(harness: Harness, script: Script = {}, options: { capabilities?: string[]; engines?: string[]; name?: string; domains?: string[] } = {}): Promise<Driver> {
+export async function enrolRunner(harness: Harness, script: Script = {}, options: { capabilities?: string[]; engines?: string[]; name?: string; domains?: string[]; resources?: RunnerResources; slots?: number } = {}): Promise<Driver> {
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
   const privateKeyPem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
-  const state = { capabilities: options.capabilities ?? ["bash", "python3", "curl", "native-tools"], engines: options.engines ?? ["fixture", "pi", "claude"], slots: 4, freeSlots: 4, version: "test" };
+  const state = { capabilities: options.capabilities ?? ["bash", "python3", "curl", "native-tools"], engines: options.engines ?? ["fixture", "pi", "claude"], slots: options.slots ?? 4, freeSlots: options.slots ?? 4, version: "test", resources: options.resources ?? { memoryMb: 64_000, cpuMillicores: 32_000, sandbox: { memoryMb: 4096, cpuMillicores: 2000 } } };
   const scripts = { ...script };
   let session = "";
   let runnerId = "";

@@ -53,8 +53,10 @@ Runs attempts (`apps/runner`). It holds no model key.
 | `BRAIN_RUNNER_SLOTS` | 1 | attempts at a time |
 | `BRAIN_RUNNER_ATTEMPT_TIMEOUT_SECONDS` | 3600 | one slice: how long one engine session may run before the work goes on in another attempt |
 | `BRAIN_RUNNER_DRAIN_SECONDS` | 90 | how long a stopping runner gives what it runs to save its progress and yield; a second signal stops it at once |
-| `BRAIN_RUNNER_SANDBOX_CPU_MILLICORES` | 2000 | cpu of an engine sandbox |
-| `BRAIN_RUNNER_SANDBOX_MEMORY_MB` | 4096 | memory of an engine sandbox |
+| `BRAIN_RUNNER_SANDBOX_CPU_MILLICORES` | 2000 | the most cpu one engine sandbox gets |
+| `BRAIN_RUNNER_SANDBOX_MEMORY_MB` | 4096 | the most memory one engine sandbox gets |
+| `BRAIN_RUNNER_MEMORY_MB` | slots x the sandbox memory | the memory the runner may hold at once: it is given no attempt whose sandbox would not fit |
+| `BRAIN_RUNNER_CPU_MILLICORES` | slots x the sandbox cpu | the cpu the runner may hold at once: it is given no attempt whose sandbox would not fit |
 | `BRAIN_LAUNCHER_SOCKET` | launcher: /tmp/brain-launcher/launcher.sock | the launcher's socket; for a runner, unset means no launcher |
 | `BRAIN_LAUNCHER_TOKEN` |  | the launcher's token (for the launcher: use this one instead of a generated one) |
 | `BRAIN_LAUNCHER_TOKEN_FILE` | <socket>.token | the file that holds the launcher's token |

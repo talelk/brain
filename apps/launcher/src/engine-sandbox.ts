@@ -53,6 +53,10 @@ interface EngineSandbox {
   /** The index of `lines[0]` in the whole output: lines the runner has acknowledged are dropped. */
   base: number;
   exited: boolean;
+  /** What the container ended with, when it ended by itself: 137 is one killed for memory. */
+  exitCode?: number;
+  /** The launcher is stopping it: how it ends then says nothing. */
+  stopping?: boolean;
   stderr: string;
   lastSeenMs: number;
   notify: Set<() => void>;
@@ -126,7 +130,7 @@ export class EngineSandboxes {
       });
       child.stderr.on("data", (chunk: Buffer) => { sandbox.stderr = (sandbox.stderr + chunk.toString("utf8")).slice(-2000); });
       child.on("error", (error) => { sandbox.exited = true; sandbox.stderr += error.message; wake(); rejectReady(error); });
-      child.on("close", () => { sandbox.exited = true; wake(); rejectReady(new Error("the engine host exited before it was ready")); });
+      child.on("close", (code) => { sandbox.exited = true; if (code !== null && !sandbox.stopping) sandbox.exitCode = code; wake(); rejectReady(new Error("the engine host exited before it was ready")); });
       child.stdin.on("error", () => undefined);
     });
     const timer = setTimeout(() => child.kill("SIGKILL"), 60_000);
@@ -166,12 +170,14 @@ export class EngineSandboxes {
     const taken: string[] = [];
     let bytes = 0;
     for (const line of sandbox.lines) { if (taken.length > 0 && bytes + line.length > 1024 * 1024) break; taken.push(line); bytes += line.length; }
-    return { status: 200, body: { lines: taken, next: sandbox.base + taken.length, closed: sandbox.exited && taken.length === sandbox.lines.length } };
+    const closed = sandbox.exited && taken.length === sandbox.lines.length;
+    return { status: 200, body: { lines: taken, next: sandbox.base + taken.length, closed, ...(closed && sandbox.exitCode !== undefined ? { exitCode: sandbox.exitCode } : {}) } };
   }
 
   async stop(id: string, graceMs: number): Promise<Reply> {
     const sandbox = this.live.get(id);
     if (!sandbox) return this.finished.has(id) ? { status: 200, body: { sandboxId: id, state: "stopped", terminationConfirmed: true, cleanupConfirmed: true } } : refuse(404, "engine sandbox not found");
+    sandbox.stopping = true;
     sandbox.child.stdin.end();
     await execa("docker", ["stop", "-t", String(Math.min(10, Math.max(0, graceMs / 1000))), sandbox.id], { timeout: 30_000, reject: false });
     await execa("docker", ["rm", "-f", sandbox.id], { timeout: 30_000, reject: false });

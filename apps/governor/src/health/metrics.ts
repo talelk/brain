@@ -116,6 +116,9 @@ function collect(gov: Gov, build: Build, now: number): string {
   page.gauge("brain_runners", "", online.length, { state: "online" });
   page.gauge("brain_runner_slots", "Slots of the online runners.", online.reduce((sum, runner) => sum + runner.slots, 0));
   page.gauge("brain_runner_free_slots", "Free slots of the online runners.", online.reduce((sum, runner) => sum + runner.freeSlots, 0));
+  const memory = (state: "capacity" | "reserved"): number => online.reduce((sum, runner) => sum + (runner.resources ? (state === "capacity" ? runner.resources.memoryMb : runner.resources.reservedMemoryMb) : 0), 0);
+  page.gauge("brain_runner_memory_mb", "Memory of the online runners, in MB: what they may hold at once and what their attempts hold.", memory("capacity"), { state: "capacity" });
+  page.gauge("brain_runner_memory_mb", "", memory("reserved"), { state: "reserved" });
 
   const file = join(gov.dataDir, "brain.db");
   page.gauge("brain_sqlite_bytes", "Size of the SQLite file and of its write-ahead log.", sizeOf(file), { file: "db" });

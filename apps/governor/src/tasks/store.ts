@@ -1,7 +1,6 @@
 import {
   BrainError, LIMIT_DEFAULTS, type Actor, type AttemptFailure, type AttemptKind, type AttemptState, type Digest, type FailureCause, type JsonValue, type SavePoint, type SnapshotManifest, type StepSpec, type TaskNeed, type TaskState,
-  type Yield, type Criterion, type VerificationRow, type VerifyItem, type Outcome, type OutcomeInput, type QueueAction, isEmptyOutcome, outcomeOf, OUTCOME_LINE_CHARS,
-} from "@brain/contracts";
+  type Yield, type Criterion, type VerificationRow, type VerifyItem, type Outcome, type OutcomeInput, type QueueAction, isEmptyOutcome, outcomeOf, OUTCOME_LINE_CHARS, type Size } from "@brain/contracts";
 import { createHash, randomBytes } from "node:crypto";
 import { beforeCommit, type Db } from "../db";
 import type { Gov } from "../dispatch";
@@ -69,6 +68,8 @@ export interface AttemptPayload {
   readonly lost?: { readonly tokens: number; readonly microUsd: number; readonly ms: number };
   /** What this attempt may use, fixed when it is claimed (`tasks/budget.ts`). */
   readonly allowance?: Allowance;
+  /** What the runner it was given to holds for it, fixed when it is claimed (`attempts/placement.ts`). */
+  readonly reserve?: Size;
   /** It is asked to yield (`tasks/steer.ts`): its task was done again, paused or handed over. Its runner is told when it renews its lease. */
   readonly asked?: "redo" | "pause" | "handoff";
   /** Directions were given to the goal while it was under way: its runner is told them when it renews its lease. */
@@ -94,13 +95,13 @@ export interface AttemptPayload {
   readonly wait?: { readonly call: string; readonly runs?: number; readonly failures?: number; readonly delay?: number };
 }
 /**
- * Why an attempt waits to be tried again (`cause`), what was tried already, and for a lost runner the number of the save point at the last
- * loss and how many there were.
+ * Why an attempt waits to be tried again (`cause`), what was tried already, for a lost runner the number of the save point at the last
+ * loss and how many there were, and `over`, the MB its sandbox ran out of: it is tried once with the next size up.
  */
-interface Recovering { readonly cause?: FailureCause; readonly badAnswers?: number; readonly compacted?: boolean; readonly compact?: boolean; readonly savepoint?: number; readonly losses?: number }
+interface Recovering { readonly cause?: FailureCause; readonly badAnswers?: number; readonly compacted?: boolean; readonly compact?: boolean; readonly savepoint?: number; readonly losses?: number; readonly over?: number }
 /** What an attempt that does the same work again is given of the one before: what it is to do, and nothing its run left. */
 export function carried(payload: AttemptPayload): AttemptPayload {
-  const { stateCommits: _pushed, changed: _changed, offered: _offered, savepoint: _saved, run: _run, lost: _lost, allowance: _allowed, asked: _asked, direct: _direct, said: _said, heard: _heard, yield: _yielded, turns: _turns, moved: _moved, progress: _found, native: _native, recovery: _tried, limited: _limited, retried: _retried, wait: _waited, ...rest } = payload;
+  const { stateCommits: _pushed, changed: _changed, offered: _offered, savepoint: _saved, run: _run, lost: _lost, allowance: _allowed, reserve: _reserved, asked: _asked, direct: _direct, said: _said, heard: _heard, yield: _yielded, turns: _turns, moved: _moved, progress: _found, native: _native, recovery: _tried, limited: _limited, retried: _retried, wait: _waited, ...rest } = payload;
   return rest;
 }
 /** A save point as the Governor keeps it: its number within the attempt, when it was recorded and the last event before it. */

@@ -55,7 +55,9 @@
 #   BRAIN_DEPLOY_SUDO_PASSWORD   the deploy user's sudo password; never stored in the repository
 #   BRAIN_DEMO_DOMAIN (brain.mykeyrus.tn)
 #   BRAIN_DEPLOY_ENGINES (pi,claude)  BRAIN_DEPLOY_RUNNER_SLOTS (8)
-#   BRAIN_DEPLOY_SANDBOX_CPU_MILLICORES (2000)  BRAIN_DEPLOY_SANDBOX_MEMORY_MB (4096)
+#   BRAIN_DEPLOY_SANDBOX_CPU_MILLICORES (2000)  BRAIN_DEPLOY_SANDBOX_MEMORY_MB (4096)  the most one sandbox gets
+#   BRAIN_DEPLOY_RUNNER_MEMORY_MB  BRAIN_DEPLOY_RUNNER_CPU_MILLICORES  what the runner may hold at once (slots x the sandbox
+#                            when unset): set the memory on a host with less than that, and work waits for room instead
 #   BRAIN_DEPLOY_PROXY_DNS (1.1.1.1,8.8.8.8)  the resolvers the egress proxy asks: the host's own one drops queries, and
 #                            every address a sandbox asks for then failed or took seconds. Empty: the host's.
 set -euo pipefail
@@ -82,12 +84,15 @@ ENGINES="${BRAIN_DEPLOY_ENGINES:-pi,claude}"
 SLOTS="${BRAIN_DEPLOY_RUNNER_SLOTS:-8}"
 SANDBOX_CPU="${BRAIN_DEPLOY_SANDBOX_CPU_MILLICORES:-2000}"
 SANDBOX_MEMORY="${BRAIN_DEPLOY_SANDBOX_MEMORY_MB:-4096}"
+RUNNER_MEMORY="${BRAIN_DEPLOY_RUNNER_MEMORY_MB:-}"
+RUNNER_CPU="${BRAIN_DEPLOY_RUNNER_CPU_MILLICORES:-}"
 PROXY_DNS="${BRAIN_DEPLOY_PROXY_DNS-1.1.1.1,8.8.8.8}"
 TARGET="$USER_SSH@$HOST"
 
 for value in "$PORT" "$SLOTS" "$SANDBOX_CPU" "$SANDBOX_MEMORY"; do
   [[ "$value" =~ ^[1-9][0-9]*$ ]] || { echo "the port, the slots and the sandbox limits must be positive integers" >&2; exit 1; }
 done
+[[ "$RUNNER_MEMORY" =~ ^([1-9][0-9]*)?$ && "$RUNNER_CPU" =~ ^([1-9][0-9]*)?$ ]] || { echo "the runner's memory and CPU are positive integers" >&2; exit 1; }
 [[ "$REMOTE_DIR" =~ ^/[A-Za-z0-9._/-]+$ && "$DOMAIN" =~ ^[a-z0-9.-]+$ && "$ENGINES" =~ ^[a-z,]+$ && "$USER_SSH" =~ ^[a-z_][a-z0-9_-]*$ ]] || { echo "the deploy directory, the domain, the engines or the user is not written as expected" >&2; exit 1; }
 
 [[ "$PROXY_DNS" =~ ^([0-9]{1,3}(\.[0-9]{1,3}){3}(,[0-9]{1,3}(\.[0-9]{1,3}){3})*)?$ ]] || { echo "the proxy's resolvers are IPv4 addresses separated by commas" >&2; exit 1; }
@@ -110,6 +115,7 @@ fi
 prelude() {
   printf 'set -euo pipefail\n'
   printf 'REMOTE_DIR=%q DOMAIN=%q DEPLOY_USER=%q ENGINES=%q SLOTS=%q SANDBOX_CPU=%q SANDBOX_MEMORY=%q\n' "$REMOTE_DIR" "$DOMAIN" "$USER_SSH" "$ENGINES" "$SLOTS" "$SANDBOX_CPU" "$SANDBOX_MEMORY"
+  printf 'RUNNER_MEMORY=%q RUNNER_CPU=%q\n' "$RUNNER_MEMORY" "$RUNNER_CPU"
   printf 'PROXY_DNS=%q COMMIT=%q\n' "$PROXY_DNS" "$COMMIT"
   printf 'SUDO_PASSWORD=%q\n' "$SUDO_PASSWORD"
   printf 'as_root() { sudo -k -S -p "" "$@" <<<"$SUDO_PASSWORD"; }\n'
@@ -528,6 +534,12 @@ BRAIN_RUNNER_CAPABILITIES=bash,python3,curl,git
 BRAIN_RUNNER_SANDBOX_CPU_MILLICORES=$SANDBOX_CPU
 BRAIN_RUNNER_SANDBOX_MEMORY_MB=$SANDBOX_MEMORY
 ENV
+[ -z "$RUNNER_MEMORY" ] || printf 'BRAIN_RUNNER_MEMORY_MB=%s\n' "$RUNNER_MEMORY" >> "$ENV_FILE"
+[ -z "$RUNNER_CPU" ] || printf 'BRAIN_RUNNER_CPU_MILLICORES=%s\n' "$RUNNER_CPU" >> "$ENV_FILE"
+# A runner that may hold more than the host has would compete for memory instead of making work wait for room.
+HOST_MB="$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)"
+HELD_MB="${RUNNER_MEMORY:-$((SLOTS * SANDBOX_MEMORY))}"
+[ "$HELD_MB" -le "$HOST_MB" ] || echo "!! the runner may hold $HELD_MB MB and this host has $HOST_MB MB: set BRAIN_DEPLOY_RUNNER_MEMORY_MB"
 # The Governor leaves a one-use token while it has no runner (BRAIN_LOCAL_RUNNER_TOKEN_FILE). It lasts fifteen minutes, so one
 # that has aged is made again by restarting the Governor. A credential from an earlier data directory would not be known to it.
 if [ -s "$TOKEN_FILE" ]; then

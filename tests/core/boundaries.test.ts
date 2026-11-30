@@ -148,7 +148,7 @@ describe("trust domains", () => {
     const event = harness.governor.gov.db.prepare("SELECT payload_json AS payload FROM events WHERE type='runner.enrolled' ORDER BY seq DESC LIMIT 1").get() as { payload: string };
     expect(JSON.parse(event.payload)).toMatchObject({ domains: ["prod"] });
     // Nothing a runner says changes its domains: a report that names some is refused, and a capability that looks like one is only a capability.
-    const report = (extra: object) => open.fetch("/runner/v1/heartbeat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ capabilities: ["bash", "native-tools", "host:host.restart", "trust:prod"], engines: ["fixture", "pi", "claude"], slots: 4, freeSlots: 4, version: "test", running: [], ...extra }) });
+    const report = (extra: object) => open.fetch("/runner/v1/heartbeat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ capabilities: ["bash", "native-tools", "host:host.restart", "trust:prod"], engines: ["fixture", "pi", "claude"], slots: 4, freeSlots: 4, version: "test", resources: { memoryMb: 64_000, cpuMillicores: 32_000, sandbox: { memoryMb: 4096, cpuMillicores: 2000 } }, running: [], ...extra }) });
     expect([(await report({ domains: ["prod"] })).status, (await report({})).status]).toEqual([400, 200]);
     expect((await harness.admin.query("runners.list", {})).runners.find((runner) => runner.name === "open")).toMatchObject({ domains: [], capabilities: expect.arrayContaining(["trust:prod"]) as string[] });
 

@@ -2,7 +2,7 @@ import { HOST_CAPABILITY, hostCapability, type RunnerState } from "@brain/contra
 import { join } from "node:path";
 import { type AttemptContext, runAttempt } from "./attempt";
 import { clearStaleLocks, sweepCaches } from "./cache";
-import type { RunnerConfig } from "./config";
+import { resourcesOf, type RunnerConfig } from "./config";
 import type { AbortCause } from "./engines/run";
 import { Yields } from "./engines/yields";
 import { callWithinMs } from "./tools/calls";
@@ -113,7 +113,7 @@ export class Runner {
     const declared = this.cfg.capabilities.filter((name) => name !== NATIVE_TOOLS && !name.startsWith(HOST_CAPABILITY));
     // The Governor takes at most a hundred capabilities: a longer list of host commands is cut rather than refused with the whole heartbeat.
     const capabilities = [...new Set([...declared, ...(native ? [NATIVE_TOOLS] : []), ...launcher.hostCommands.map(hostCapability)])].slice(0, 100);
-    return { capabilities, engines, slots: this.cfg.slots, freeSlots: this.draining ? 0 : Math.max(0, this.cfg.slots - this.running.size), version: RUNNER_VERSION };
+    return { capabilities, engines, slots: this.cfg.slots, freeSlots: this.draining ? 0 : Math.max(0, this.cfg.slots - this.running.size), version: RUNNER_VERSION, resources: resourcesOf(this.cfg) };
   }
 
   /** Proves the enrolled key by challenge and takes a new session token. Running attempts keep running: only the token changes. */

@@ -71,7 +71,7 @@ describe("a runner", () => {
     // Without the key's signature over a fresh challenge there is no session.
     const { runnerId } = (await enrolled.json()) as { runnerId: string };
     const challenge = (await (await harness.anonymous.fetch("/runner/v1/challenge", { method: "POST", body: JSON.stringify({ runnerId }) })).json()) as { challengeId: string };
-    const hello = await harness.anonymous.fetch("/runner/v1/hello", { method: "POST", body: JSON.stringify({ runnerId, challengeId: challenge.challengeId, signature: "AAAA", capabilities: [], engines: [], slots: 1, freeSlots: 1, version: "x" }) });
+    const hello = await harness.anonymous.fetch("/runner/v1/hello", { method: "POST", body: JSON.stringify({ runnerId, challengeId: challenge.challengeId, signature: "AAAA", capabilities: [], engines: [], slots: 1, freeSlots: 1, version: "x", resources: { memoryMb: 1024, cpuMillicores: 1000, sandbox: { memoryMb: 1024, cpuMillicores: 1000 } } }) });
     expect(hello.status).toBe(401);
     expect((await harness.anonymous.fetch("/runner/v1/claim", { method: "POST", body: JSON.stringify({ freeSlots: 1 }) })).status).toBe(401);
     const { runners } = await harness.admin.query("runners.list", {});

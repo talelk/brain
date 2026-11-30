@@ -74,6 +74,17 @@ describe("an attempt that waits", () => {
     expect(sessionOf(gov, offer.attemptId)).not.toContain(address);
   });
 
+  it("gives an engine with no turn boundary a little time once its task waits, then ends it where it is, so its runner is free", async () => {
+    const { gov, runner } = await runnerWorld({ fixtureFor: ["opencode"], heldGraceMs: 300, approval: { pollMs: 5, waitMs: 50 } });
+    gov.onToolCall = (request) => ({ callId: request.callId, state: "pending", approvalId: "approval-1" });
+    const offer = gov.offer({ agent: { engines: ["opencode"] }, tools: [gov.tool("deploy.restart", { effect: "privileged", script: ECHO_SCRIPT, inputSchema: { type: "object" } })], task: { goal: "FIXTURE tool deploy.restart {}\nFIXTURE sleep 30000\nFIXTURE reply never" } });
+    const began = Date.now();
+    await runner.runOnce();
+    expect(Date.now() - began).toBeLessThan(10_000);
+    expect(gov.completions.get(offer.attemptId)).toMatchObject({ outcome: "held", yield: { reason: "approval" } });
+    expect(gov.eventsOf(offer.attemptId, "tool.result")).toMatchObject([{ outcome: "held" }]);
+  });
+
   it("saves and ends once the session is over when the agent made sub-tasks", async () => {
     const { gov, runner } = await runnerWorld();
     gov.onBrainTool = () => ({ state: "done", output: { id: "t-child" } });

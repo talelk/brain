@@ -1,4 +1,5 @@
 import { ATTEMPT_COMPLETED_EVENT, BrainError, hasGoalCheck, MAX_ATTEMPTS, SET_UP_AGENT, type Actor, type AttemptFailure, type JsonValue, type LimitHit, type Outcome, type TaskNeed, type VerificationRow, type YieldReason } from "@brain/contracts";
+import { resourcesOf } from "../attempts/runners";
 import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { expireApprovals } from "../trust/approvals";
@@ -390,7 +391,7 @@ function afterVerification(gov: Gov, task: TaskRow, work: AttemptRow, rows: read
 /** The work failed for good: where another run would not help, a person looks at it; else the task fails. */
 function giveUp(gov: Gov, task: TaskRow, attempt: AttemptRow | undefined, detail: string): void {
   const failure = attempt ? failureOf(attempt) : null;
-  const recovery = failure && attempt ? recoveryOf(failure.cause, attempt, historyOf(failure, attempt)) : undefined;
+  const recovery = failure && attempt ? recoveryOf(failure.cause, attempt, historyOf(gov, failure, attempt)) : undefined;
   if (recovery?.action !== "person" || settingsOf(task).candidates !== null) return void setState(gov, task, "failed", { result: detail });
   const findings = recovery.why === "conflict" ? `The work could not start: ${detail}. Nothing of this task ran. Send it back once the changes it waits for are made to merge (or give it an agent that can edit files), or stop the goal.`
     : badAnswer(detail, attempt?.result ?? "");
@@ -544,19 +545,25 @@ function afterPlanEnded(gov: Gov, task: TaskRow, attempt: AttemptRow): void {
 }
 
 /** What the record says of a failed attempt, for the table of recovery (`recoveryOf`). */
-const historyOf = (failure: AttemptFailure, attempt: AttemptRow): RecoveryHistory => {
+const historyOf = (gov: Gov, failure: AttemptFailure, attempt: AttemptRow): RecoveryHistory => {
   const payload = payloadOf(attempt);
   // The gateway noted when the model may be asked again; else what the engine said of it.
   const noted = payload.limited === undefined ? undefined : payload.limited - (attempt.finished_at_ms ?? payload.limited);
-  return { infrastructure: failure.infrastructure, retryAfterMs: noted ?? failure.retryAfterMs, badAnswers: payload.recovery?.badAnswers ?? 0, compacted: payload.recovery?.compacted === true };
+  return { infrastructure: failure.infrastructure, retryAfterMs: noted ?? failure.retryAfterMs, badAnswers: payload.recovery?.badAnswers ?? 0, compacted: payload.recovery?.compacted === true, ...(failure.cause === "memory" ? { grown: payload.recovery?.over !== undefined, canGrow: couldGrow(gov, attempt, failure.limit?.value ?? 0) } : {}) };
 };
+/** Whether the runner that held an attempt gives a sandbox more than the `over` MB it ran out of. */
+function couldGrow(gov: Gov, attempt: AttemptRow, over: number): boolean {
+  const row = gov.db.prepare("SELECT resources_json AS resources FROM runners WHERE id=?").get(attempt.runner_id) as { resources: string } | undefined;
+  const runner = row && resourcesOf(row.resources);
+  return Boolean(runner) && Math.min(runner!.sandbox.memoryMb, runner!.memoryMb) > over;
+}
 
 /**
  * Recovers an attempt that failed, by the table of `recoveryOf`: tried again later, queued to wait for its budget, or left to the end of its
  * kind (a person, or a failed task). True when the work goes on by itself.
  */
 function recover(gov: Gov, task: TaskRow, attempt: AttemptRow, failure: AttemptFailure): boolean {
-  const recovery = recoveryOf(failure.cause, attempt, historyOf(failure, attempt));
+  const recovery = recoveryOf(failure.cause, attempt, historyOf(gov, failure, attempt));
   if (recovery.action === "wait") {
     goOn(gov, task, attempt);
     return true;
@@ -570,7 +577,9 @@ function recover(gov: Gov, task: TaskRow, attempt: AttemptRow, failure: AttemptF
     }
     const before = payloadOf(attempt).recovery;
     const bad = (before?.badAnswers ?? 0) + (failure.cause === "bad-answer" ? 1 : 0);
-    const kept = { ...(failure.cause ? { cause: failure.cause } : {}), ...(bad > 0 ? { badAnswers: bad } : {}), ...(recovery.compact || before?.compacted ? { compacted: true } : {}), ...(recovery.compact ? { compact: true } : {}) };
+    // A sandbox that ran out of memory stays one size up for the rest of the round.
+    const over = failure.cause === "memory" ? failure.limit?.value : before?.over;
+    const kept = { ...(failure.cause ? { cause: failure.cause } : {}), ...(bad > 0 ? { badAnswers: bad } : {}), ...(recovery.compact || before?.compacted ? { compacted: true } : {}), ...(recovery.compact ? { compact: true } : {}), ...(over === undefined ? {} : { over }) };
     // A failure that is tried again gives nothing up: what the round used still counts.
     gov.db.prepare("UPDATE attempts SET payload_json=json_set(payload_json, '$.retried', json('true')) WHERE id=?").run(attempt.id);
     // What this attempt pushed and saved stays on it: the retry finds it there, until it pushes and saves its own.

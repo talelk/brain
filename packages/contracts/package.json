@@ -19,7 +19,8 @@
     "./evaluation": "./src/evaluation.ts",
     "./setup": "./src/setup.ts",
     "./words": "./src/words.ts",
-    "./live": "./src/live.ts"
+    "./live": "./src/live.ts",
+    "./resources": "./src/resources.ts"
   },
   "dependencies": {
     "ajv": "8.20.0",

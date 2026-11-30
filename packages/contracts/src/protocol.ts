@@ -4,6 +4,7 @@ import type { SignedRunReceipt } from "./run-receipt";
 import type { ModelProvider } from "./engines";
 import type { ReplayMock } from "./evaluation";
 import type { Outcome, VerificationRow, VerifyItem } from "./outcome";
+import type { RunnerResources, Size } from "./resources";
 
 /** Wire types between a runner and the Governor (docs/architecture.md section 6). */
 
@@ -50,6 +51,8 @@ export interface RunnerState {
   readonly slots: number;
   readonly freeSlots: number;
   readonly version: string;
+  /** What it may hold at once, and the most one sandbox of it gets. */
+  readonly resources: RunnerResources;
 }
 /** `signature` is the challenge nonce signed with the enrolled key (base64url). The answer is the bearer token of every later call. */
 export interface HelloRequest extends RunnerState { readonly runnerId: string; readonly challengeId: string; readonly signature: string }
@@ -107,6 +110,8 @@ export interface JobOffer {
   readonly kind: AttemptKind;
   readonly workspaceId: string;
   readonly offerExpiresAt: number;
+  /** What the runner holds for this attempt while it runs, and what its sandbox gets; zeros for an attempt that runs none. */
+  readonly reserve: Size;
   /**
    * `outputSchema`: for the work of a Play step that declares `outputs`, what its final answer must be. `goalCheck`: this check judges the
    * whole goal against its outcome. `followUp`: this plan adds the tasks that a goal check found missing.
@@ -395,9 +400,9 @@ export interface AttemptFailure {
  * `runner-lost`: the runner went away. `rate-limit`: the model's provider refused for quota or rate. `endpoint`: it did not answer.
  * `setup`: the attempt could not be set up for a reason outside the task. `overflow`: the conversation outgrew the model's window.
  * `bad-answer`: the final answer was not the JSON asked for. `budget`: the daily cap or a limit of the goal. `conflict`: the changes the task
- * starts from do not merge. `stalled`: it repeated one call with one result until it was ended.
+ * starts from do not merge. `stalled`: it repeated one call with one result until it was ended. `memory`: its sandbox ran out of memory.
  */
-export const FAILURE_CAUSES = ["runner-lost", "rate-limit", "endpoint", "setup", "overflow", "bad-answer", "budget", "conflict", "stalled"] as const;
+export const FAILURE_CAUSES = ["runner-lost", "rate-limit", "endpoint", "setup", "overflow", "bad-answer", "budget", "conflict", "stalled", "memory"] as const;
 export type FailureCause = (typeof FAILURE_CAUSES)[number];
 /**
  * Why an attempt ended on purpose before its work did: it completes `held` with this. A yield is no failure: it uses no try, heals nothing and

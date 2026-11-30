@@ -250,6 +250,12 @@ describe("an attempt that fails, recovered by its cause", () => {
     expect(recoveryOf("bad-answer", { tries: 2 }, { ...infra, badAnswers: 2 })).toMatchObject({ action: "person", why: "bad-answer" });
   });
 
+  it("tries a sandbox that ran out of memory once more with more, and only when its runner has more to give", () => {
+    expect(recoveryOf("memory", { tries: 0 }, { infrastructure: false, canGrow: true })).toEqual(retry(1, 0));
+    expect(recoveryOf("memory", { tries: 1 }, { infrastructure: false, canGrow: true, grown: true })).toMatchObject({ action: "fail" });
+    expect(recoveryOf("memory", { tries: 0 }, { infrastructure: false, canGrow: false })).toMatchObject({ action: "fail" });
+  });
+
   it("waits for a budget without using a try, and asks a person about a merge conflict", () => {
     expect(recoveryOf("budget", { tries: 4 }, { infrastructure: false })).toEqual({ action: "wait", tries: 4, delayMs: 0, countsAsTry: false });
     expect(recoveryOf("conflict", { tries: 0 }, { infrastructure: false })).toMatchObject({ action: "person", why: "conflict" });

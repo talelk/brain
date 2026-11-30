@@ -2,9 +2,9 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { VERIFY_TAIL_CHARS, type JobOffer, type VerificationRow, type VerifyItem } from "@brain/contracts";
 import { execa } from "execa";
-import type { RunnerConfig } from "./config";
+import { sandboxSize, type RunnerConfig } from "./config";
 import type { ExecResult } from "./engines/sandbox-protocol";
-import { SANDBOX_PATHS, SandboxedEngine } from "./engines/sandboxed";
+import { KILLED_EXIT, SANDBOX_PATHS, SandboxedEngine } from "./engines/sandboxed";
 import { capabilitiesOf } from "./engines/select";
 import type { GovernorClient } from "./governor-client";
 import type { ToolCalls } from "./tools/calls";
@@ -29,6 +29,9 @@ export interface VerifyRun {
 export const SETUP_TIMEOUT_MS = 20 * 60_000;
 const COMMAND_TIMEOUT_MS = 20 * 60_000;
 
+/** The sandbox a verification's commands ran in was killed for memory: the verification is not a failed one, it did not run. */
+export class OutOfMemory extends Error { constructor() { super("the sandbox of the verification ran out of memory"); } }
+
 /** Where commands run: a sandbox, or this host in a test. `cwd` is a project's folder, or the folder that holds them all. */
 interface Shell { run(command: string, project: string | undefined, timeoutMs: number): Promise<ExecResult>; close(): Promise<void> }
 
@@ -46,9 +49,19 @@ function shellOf(run: VerifyRun, projects: ReadonlySet<string>): Shell {
     // A replay reaches nothing but the model gateway: not even a project's hosts.
     const hosts = offer.mocks !== undefined ? [] : offer.projects.filter((project) => projects.has(project.name)).flatMap((project) => project.network.map((host) => host.toLowerCase())).filter((host) => host === "*" || !host.includes("*"));
     const sandbox = new SandboxedEngine(() => launcher.openEngine({
-      engine, attemptId: offer.attemptId, requestId: `verify-${offer.attemptId}-${offer.fence}`, cpuMillicores: cfg.sandbox.cpuMillicores, memoryMb: cfg.sandbox.memoryMb, work: "rw", egressHosts: [...new Set(hosts)],
+      engine, attemptId: offer.attemptId, requestId: `verify-${offer.attemptId}-${offer.fence}`, ...sandboxSize(cfg, offer.reserve), work: "rw", egressHosts: [...new Set(hosts)],
     }), engine, capabilitiesOf(engine));
-    return { run: (command, project, timeoutMs) => sandbox.exec(command, project === undefined ? SANDBOX_PATHS.work : `${SANDBOX_PATHS.work}/${project}`, timeoutMs, signal), close: () => sandbox.close() };
+    return {
+      run: async (command, project, timeoutMs) => {
+        let ran: ExecResult;
+        try { ran = await sandbox.exec(command, project === undefined ? SANDBOX_PATHS.work : `${SANDBOX_PATHS.work}/${project}`, timeoutMs, signal); }
+        catch (error) { throw await sandbox.ranOutOfMemory() ? new OutOfMemory() : error; }
+        // The kernel kills the largest process of a sandbox that is full: often the command, and the sandbox lives on.
+        if (ran.exitCode === KILLED_EXIT && !ran.timedOut) throw new OutOfMemory();
+        return ran;
+      },
+      close: () => sandbox.close(),
+    };
   }
   if (cfg.unsandboxedForTests !== true) throw new SetupError("this runner has no sandbox to run the verification commands in", true);
   return { run: (command, project, timeoutMs) => runDirectlyForTests(command, join(run.attemptDir, "work", project ?? ""), timeoutMs, signal), close: () => Promise.resolve() };

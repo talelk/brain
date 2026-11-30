@@ -2,11 +2,11 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { CRITERION_STATUSES, isAttemptId, MAX_CRITERIA, resultDigest, signReceipt, routeOf, speaks } from "@brain/contracts";
 import type { AttemptEventBody, AttemptFailure, BlobRef, CompleteRequest, JobOffer, JsonValue, LeaseResponse, ModelRoute, Yield } from "@brain/contracts";
-import type { RunnerConfig } from "./config";
+import { sandboxSize, type RunnerConfig } from "./config";
 import { isJsonObject } from "./engines/json-reply";
 import type { EngineAdapter, EngineResume, EngineSessionSpec } from "./engines/port";
 import { type AbortCause, type AnswerFormat, engineFailure, runEngine, type SessionResult } from "./engines/run";
-import { SANDBOX_PATHS, SandboxedEngine } from "./engines/sandboxed";
+import { KILLED_EXIT, SANDBOX_PATHS, SandboxedEngine } from "./engines/sandboxed";
 import { capabilitiesOf, createEngine, type EngineHosting, engineHosting, nativeToolsAllowed } from "./engines/select";
 import { boundedToolText, toolNameNote } from "./engines/tool-calls";
 import { Yields } from "./engines/yields";
@@ -14,7 +14,7 @@ import { Steering } from "./engines/steering";
 import { type GovernorClient, isLeaseLost, isStorageFull } from "./governor-client";
 import { EventSpool } from "./spool";
 import { asksOutcome, CHECK_SHAPE, composeTask, GOAL_CHECK_SHAPE, JUDGE_SHAPE, PLAN_OUTCOME_SHAPE, PLAN_SHAPE, REPLAN_SHAPE, type Restored, resumeNote, type ReviewPatch, modelCommands } from "./task-text";
-import { runDirectlyForTests, runVerification, SETUP_TIMEOUT_MS } from "./verify";
+import { OutOfMemory, runDirectlyForTests, runVerification, SETUP_TIMEOUT_MS } from "./verify";
 import { restoreOutputs, restoreSession, SavePoints } from "./savepoint";
 import { ToolCalls } from "./tools/calls";
 import { redacted } from "./tools/script";
@@ -36,6 +36,8 @@ const RENEW_MS = 15_000;
 const LEASE_MARGIN_MS = 5_000;
 /** A check or judge answers in one short JSON object, but a reasoning model may think at length first: its reply gets room for both. */
 const VERDICT_OUTPUT_TOKENS = 32_768;
+/** How long an engine with no turn boundary may go on writing once its task waits, before its session is ended where it is. */
+const HELD_GRACE_MS = 120_000;
 const INLINE_PATCH_CHARS = 20_000;
 const NO_USAGE: CompleteRequest["usage"] = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, microUsd: 0, turns: 0 };
 
@@ -112,6 +114,9 @@ function answerFormat(offer: JobOffer): AnswerFormat | undefined {
   return { shape: JSON.stringify(schema), blocked: true, problems: (value) => { const problem = schemaProblem(schema, value, "output"); return problem ? [problem] : []; } };
 }
 
+/** A sandbox that was killed for memory: a limit of the agent, which a retry with more may pass and a person may raise. */
+const memoryFailure = (agent: string, memoryMb: number): AttemptFailure => ({ reason: "limit", cause: "memory", infrastructure: false, detail: `the sandbox ran out of memory: it had ${memoryMb} MB`, limit: { name: "agent.memory_mb", value: memoryMb, used: null, agent } });
+
 /** `host` or `host:port` of an address, lower-case, as an egress grant names it. */
 function hostOf(address: string): string | undefined {
   try { return new URL(address).host.toLowerCase() || undefined; } catch { return undefined; }
@@ -181,6 +186,7 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
   let engine: EngineAdapter | undefined;
   let save: SavePoints | undefined;
   let ended: Ended;
+  let outOfMemory = false;
   try {
     // A runner that was stopped in the middle of this attempt left its folders behind; what it had done is in the git store and the record.
     rmSync(attemptDir, { recursive: true, force: true });
@@ -192,6 +198,7 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
     const tools = new ToolCalls({
       offer, client, launcher: cfg.launcher, attemptDir, emit: counted, signal: abort.signal, unsandboxedForTests: cfg.unsandboxedForTests === true, yields, suspends,
       // Before a call with an effect: a save point, and the diff uploaded, so the Governor has both for the call. After it, another.
+      ...(offer.kind === "work" && picked !== undefined && !suspends ? { leavesAfterMs: cfg.heldGraceMs ?? HELD_GRACE_MS } : {}),
       syncState: async () => { await save?.sync(); }, saved: async () => { await save?.keep(); }, delivered: () => spool.drain().catch(() => undefined), leased: (value) => { hidden.push(value); },
       baseCommits: () => copy?.baseCommits ?? {}, stateCommits: () => save?.states ?? {}, leaseLost: () => { spool.discard(); stop("lease"); },
       ...(cfg.approval ? { approval: cfg.approval } : {}),
@@ -261,7 +268,7 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
         const patterns = wanted.filter((host) => host !== "*" && host.includes("*"));
         if (patterns.length > 0) emit({ kind: "status", phase: "setup", detail: `the egress proxy grants exact host names only, so these are not reachable: ${patterns.join(", ")}` });
         const sandbox = new SandboxedEngine(() => launcher.openEngine({
-          engine: picked.id, attemptId, requestId: `engine-${attemptId}-${fence}`, cpuMillicores: cfg.sandbox.cpuMillicores, memoryMb: cfg.sandbox.memoryMb,
+          engine: picked.id, attemptId, requestId: `engine-${attemptId}-${fence}`, ...sandboxSize(cfg, offer.reserve),
           work: offer.agent.native === "all" ? "rw" : offer.agent.native === "read" ? "ro" : "none", egressHosts: [...new Set(wanted.filter((host) => host === "*" || !host.includes("*")))],
         }), picked.id, capabilitiesOf(picked.standsFor ?? picked.id));
         engine = sandbox;
@@ -305,7 +312,8 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
         setting.throwIfAborted();
         if (!ran) emit({ kind: "status", phase: "setup", detail: `the setup command of ${project.name} was not run: the ${picked.id} engine runs outside a sandbox` });
         else if (ran.timedOut || ran.exitCode !== 0) {
-          const note = `The setup command of project ${project.name} (${project.setup}) ${ran.timedOut ? "ran too long and was stopped" : `failed with exit code ${ran.exitCode}`}: ${ran.output.trim().slice(-400)}`;
+          const why = ran.timedOut ? "ran too long and was stopped" : ran.exitCode === KILLED_EXIT ? `was killed, most likely for memory: the sandbox has ${sandboxSize(cfg, offer.reserve).memoryMb} MB` : `failed with exit code ${ran.exitCode}`;
+          const note = `The setup command of project ${project.name} (${project.setup}) ${why}: ${ran.output.trim().slice(-400)}`;
           setupNotes.push(note);
           emit({ kind: "status", phase: "setup", detail: note });
         }
@@ -380,13 +388,20 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
       : error instanceof SetupError ? { reason: "setup", detail: error.message.slice(0, 1000), infrastructure: error.infrastructure, ...(error.conflict ? { cause: "conflict" as const } : error.infrastructure ? { cause: "setup" as const } : {}) }
       : isLeaseLost(error) || cause === "lease" ? { reason: "runner", cause: "runner-lost", detail: "the lease on the attempt was lost", infrastructure: true }
       : engineFailure(error instanceof Error ? error.message : "the runner failed");
+    outOfMemory = error instanceof OutOfMemory;
     ended = asked ? { outcome: "held", result: "", yield: { reason: asked } }
       : { outcome: "failed", result: "", failure: failure.reason === "engine" ? { reason: "runner", cause: "endpoint", detail: failure.detail, infrastructure: true } : failure };
   } finally {
-    if (engine instanceof SandboxedEngine) await engine.close();
+    if (engine instanceof SandboxedEngine) {
+      outOfMemory ||= ended! !== undefined && ended.outcome === "failed" && await engine.ranOutOfMemory();
+      await engine.close();
+    }
     // Nothing is still reading the attempt's folders when its end is reported and they are removed.
     await save?.settled();
   }
+
+  // Whatever the failure looked like, a sandbox that ran out of memory is why; a stop or a lost lease stands.
+  if (outOfMemory && ended.outcome === "failed" && !abort.signal.aborted) ended = { ...ended, failure: memoryFailure(offer.agent.name, sandboxSize(cfg, offer.reserve).memoryMb) };
 
   try {
     // An attempt whose lease is gone belongs to someone else now: nothing more is said about it.
@@ -404,6 +419,7 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
       receipt: { receipt, signature: signReceipt(receipt, context.privateKeyPem) },
     }).catch((error: unknown) => { if (!isLeaseLost(error)) throw error; });
   } finally {
+    yields.over();
     clearInterval(renewing);
     clearInterval(watchdog);
     spool.discard();

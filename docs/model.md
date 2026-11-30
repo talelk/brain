@@ -163,6 +163,9 @@ tools = ["git.open-pr", "task.note"]    # workspace and pack tools, by name
 model = "main"              # optional; the workspace's first model otherwise
 model_in_commands = false   # true: the commands it runs may call the model (see below)
 
+[resources]                # optional: how large its sandbox is (see Where work runs)
+profile = "standard"       # "light", "standard" or "build"; or memory_mb and cpus of its own
+
 [limits]
 turns = 12                 # 0 means no cap; 100 when not written
 tokens = 100000            # 0 means no cap; 2,000,000 when not written
@@ -1127,6 +1130,7 @@ save point; the queue says why a task waits and until when.
 | The work stopped moving, or the goal found nothing new | A person decides (a checkpoint, see Long work and Progress) |
 | The attempt repeated one call with one answer | The task fails, and is healed (see Long work) |
 | A check found the same thing again | A person decides |
+| The sandbox ran out of memory | Tries once more with the next size up (see Where work runs); a second time the task fails, and is healed |
 | Anything else, such as an agent past its limit | The task fails, and is healed |
 
 **Trying again.** A person may try again a goal or task that failed or was stopped: it runs again,
@@ -1202,6 +1206,43 @@ now, so a tightening holds for work already queued, while what runs goes on. A h
 in the queue, and tasks ahead of one and its estimated start are counted among the slots that can
 take it. This decides where work runs; it proves nothing about what a runner did (a receipt
 says that this enrolled runner signed what it sent).
+
+## Where work runs
+
+A runner holds a number of attempts at once (its **slots**) and a certain memory and CPU. Not all
+work is the same size: judging a short answer needs little, building a project needs a lot. Each
+attempt therefore **reserves** what its sandbox is given, and a runner is never given an attempt
+that would take it past its slots, its memory or its CPU.
+
+An agent's size is `[resources]` in its `agent.toml`, either a profile or numbers of its own
+(`memory_mb`, `cpus`):
+
+| Profile | Memory | CPU | An agent that names none gets it when its `native` is |
+|---|---|---|---|
+| `light` | 512 MB | 0.5 | `none` |
+| `standard` | 1 GB | 1 | `read` |
+| `build` | the most the runner gives one sandbox (4 GB by default) | the same (2 by default) | `all` |
+
+No sandbox is larger than what its runner gives one (`BRAIN_RUNNER_SANDBOX_*`), whatever a file
+asks. A runner may hold `BRAIN_RUNNER_MEMORY_MB` and `BRAIN_RUNNER_CPU_MILLICORES` in all; left
+unset, that is a full sandbox for every slot, so a host with less memory than that sets them and
+work waits for room instead of competing for it. An approved call of a script tool, and a check
+that runs a tool, reserve a tool sandbox (1 GB, 1 CPU); a call Brain carries out and a host
+command reserve nothing. The short tool runs an agent makes while it works are not reserved: a host
+keeps room for them.
+
+**Smaller work may pass larger work** that does not fit yet. Once work has waited ten minutes for
+room a runner could give it, that runner takes nothing behind it until the room is made, so large
+work is never put off for ever. The queue says **waits for room**, with what is needed and what is
+free; its runners and Health show how much of each runner's memory and CPU is held.
+
+**A sandbox that runs out of memory** fails the attempt with that limit. It is tried once more with
+the next size up, when its runner has one; a second time, or at the runner's most, the task fails,
+says what it had, and **Raise the limit** opens the agent's sandbox memory.
+
+An engine that cannot stop between two turns (OpenCode, Codex) is given two minutes to write its
+answer once its task waits for a person or for something outside, and is then ended where it is,
+so that nothing waiting holds a runner.
 
 ## The limits of a goal
 
@@ -1405,13 +1446,14 @@ what the Inbox lists.
 
 ## The queue
 
-A task that is ready waits in the **queue** until a runner has a free slot. The queue is the
+A task that is ready waits in the **queue** until a runner has a free slot and room for it (see Where work runs). The queue is the
 **Queue** tab of Work, `/work/queue` (everything the person sees; an instance admin sees
 everything) and `/w/<address>/work/queue` (one workspace), and it answers three questions at once:
 what is running and on which runner, what waits and in which order, and why each waiting task is
 not running yet.
 
-- **Runners as lanes.** Each runner shows its trust domains, its slots (used and free), whether it is online, and
+- **Runners as lanes.** Each runner shows its trust domains, its slots (used and free), how much of its memory and CPU
+  is held, whether it is online, and
   the attempts that occupy its slots: task, agent, workspace, how long, tokens so far, cost. An
   instance admin also sees its engines and capabilities, here and in Health. A slot held by a workspace the person cannot see is
   shown as busy, without a name.
@@ -1422,7 +1464,8 @@ not running yet.
   none); within a workspace, oldest first. A task has a priority, `normal` unless a person who
   can steer sets it; its sub-tasks follow their goal. **Run next** sets `high`, and of two
   `high` tasks the one promoted last goes first.
-- **Why it waits**, in words, one of: a free slot (and how many are ahead); the workspace's
+- **Why it waits**, in words, one of: a free slot (and how many are ahead among those that wait for the same runners);
+  room, when a slot is free and no runner has the memory or CPU it needs; the workspace's
   `running_tasks` (4 of 4); no runner online; no online runner serves its trust domain (see Trust
   domains); no runner has the engine, capability or host command it needs
   (the missing one is named); a limit or the storage of its goal leaves nothing for it; the workspace's daily
@@ -1507,7 +1550,8 @@ and no money cap is set unless a person sets one.
 | attempts | one attempt is tried again after a failure of the infrastructure, as its cause says (see Recovering from a failure), for about seven hours (13 tries in all) | 13 (not editable) | Brain |
 | time | one slice: one session of one attempt | 1 hour | `BRAIN_RUNNER_ATTEMPT_TIMEOUT_SECONDS` of the runner |
 | slices | one round of a task's work | 100 | Brain |
-| sandbox | one attempt | 2 CPUs, 4 GB | `BRAIN_RUNNER_SANDBOX_*` of the runner |
+| sandbox memory and CPU | one attempt | by the agent's profile, 4 GB and 2 CPUs at most | `agent.toml [resources]`, up to the runner's `BRAIN_RUNNER_SANDBOX_*` |
+| runner memory and CPU | the attempts one runner holds | a full sandbox for every slot | `BRAIN_RUNNER_MEMORY_MB`, `BRAIN_RUNNER_CPU_MILLICORES` of the runner |
 | slots | one runner | 1 | `BRAIN_RUNNER_SLOTS` of the runner, then restart it; another runner is `pnpm brain runner --governor <address> --token-file <file>` |
 | uploads | a document | 5 MB each, 20 MB per upload | Brain |
 

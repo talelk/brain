@@ -3,6 +3,7 @@ import { isCron } from "./cron";
 import { EFFECTS } from "./effects";
 import { CASE_KINDS, type CaseFacts } from "./evaluation";
 import { BUNDLED_ENGINES, MODEL_PROVIDERS } from "./engines";
+import { PROFILES } from "./resources";
 import { DURATION, LIMIT_DEFAULTS, RETENTION_DEFAULTS } from "./limits";
 import { MAX_CRITERIA, MAX_OUTCOME_LINES, OUTCOME_LINE_CHARS } from "./outcome";
 import type { Digest, JsonValue } from "./protocol";
@@ -260,6 +261,12 @@ export const AgentFile = z.strictObject({
   model: slug("a model name").optional(),
   /** The commands the agent runs may call the model through the gateway, with the attempt's token (docs/model.md, "An agent"). */
   model_in_commands: z.boolean().default(false),
+  /**
+   * What its sandbox is given and what its runner holds for it (docs/model.md, "Where work runs"): a profile, or memory and CPU of its
+   * own. Left out, the profile follows `native`: `light` for none, `standard` for read, `build` (the runner's most) for all.
+   */
+  resources: z.strictObject({ profile: z.enum(PROFILES).optional(), memory_mb: z.int().min(128).max(262_144).optional(), cpus: z.number().min(0.1).max(64).optional() })
+    .refine((asked) => asked.profile === undefined || (asked.memory_mb === undefined && asked.cpus === undefined), "name a profile, or memory_mb and cpus of its own, not both").optional(),
   limits: z.strictObject({
     turns: z.int().min(0).default(LIMIT_DEFAULTS.turns),
     tokens: z.int().min(0).default(LIMIT_DEFAULTS.tokens),

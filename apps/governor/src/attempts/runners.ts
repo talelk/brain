@@ -1,5 +1,5 @@
 import {
-  BrainError, hmacSha256Hex, RUNNER_ENROLLED_EVENT, RUNNER_REMOVED_EVENT, RUNNER_ROUTES, type Actor, type ChallengeResponse, type EnrollResponse, type HeartbeatResponse, type HelloResponse, type Runner, RUNNER_REQUESTS } from "@brain/contracts";
+  BrainError, hmacSha256Hex, RUNNER_ENROLLED_EVENT, RUNNER_REMOVED_EVENT, RUNNER_ROUTES, type Actor, type ChallengeResponse, type EnrollResponse, type HeartbeatResponse, type HelloResponse, type Runner, type RunnerResources, RUNNER_REQUESTS } from "@brain/contracts";
 import type { Context } from "hono";
 import { createPublicKey, randomBytes, verify } from "node:crypto";
 import { rmSync, writeFileSync } from "node:fs";
@@ -9,6 +9,7 @@ import { tx, type Db } from "../db";
 import type { Gov } from "../dispatch";
 import { append, markEveryWorkspace, SYSTEM } from "../events";
 import { newId } from "../tasks/store";
+import { reservedByRunner } from "./placement";
 import { releaseAttempt } from "./routes";
 
 /**
@@ -39,18 +40,22 @@ export function runnerOf(gov: Gov, c: Context): string {
   return row.id;
 }
 
-interface RunnerRow { id: string; name: string; state: string; capabilities_json: string; engines_json: string; domains_json: string; slots: number; free_slots: number; version: string; last_seen_at_ms: number | null }
+interface RunnerRow { id: string; name: string; state: string; capabilities_json: string; engines_json: string; domains_json: string; slots: number; free_slots: number; resources_json: string; version: string; last_seen_at_ms: number | null }
+/** What a runner said it may hold; null for one that has not said hello since it was enrolled. */
+export const resourcesOf = (stored: string): RunnerResources | null => { const said = JSON.parse(stored) as Partial<RunnerResources>; return said.sandbox ? (said as RunnerResources) : null; };
 export function listRunners(gov: Pick<Gov, "db" | "clock">): Runner[] {
   const now = gov.clock.nowMs();
+  const held = reservedByRunner(gov.db);
+  const useOf = (row: RunnerRow): Runner["resources"] => { const said = resourcesOf(row.resources_json); return said && { ...said, reservedMemoryMb: held.get(row.id)?.memoryMb ?? 0, reservedCpuMillicores: held.get(row.id)?.cpuMillicores ?? 0 }; };
   return (gov.db.prepare("SELECT * FROM runners WHERE state='active' ORDER BY name, id").all() as RunnerRow[]).map((row) => ({
-    id: row.id, name: row.name, online: row.last_seen_at_ms !== null && now - row.last_seen_at_ms < ONLINE_FOR_MS, capabilities: JSON.parse(row.capabilities_json) as string[],
+    resources: useOf(row), id: row.id, name: row.name, online: row.last_seen_at_ms !== null && now - row.last_seen_at_ms < ONLINE_FOR_MS, capabilities: JSON.parse(row.capabilities_json) as string[],
     engines: JSON.parse(row.engines_json) as string[], domains: JSON.parse(row.domains_json) as string[], slots: row.slots, freeSlots: row.free_slots, version: row.version, lastSeenAt: row.last_seen_at_ms,
   }));
 }
 
-function report(db: Db, runnerId: string, now: number, reported: { capabilities: string[]; engines: string[]; slots: number; freeSlots: number; version: string }): void {
-  db.prepare("UPDATE runners SET capabilities_json=?, engines_json=?, slots=?, free_slots=?, version=?, last_seen_at_ms=? WHERE id=?")
-    .run(JSON.stringify(reported.capabilities), JSON.stringify(reported.engines), reported.slots, reported.freeSlots, reported.version, now, runnerId);
+function report(db: Db, runnerId: string, now: number, reported: { capabilities: string[]; engines: string[]; slots: number; freeSlots: number; version: string; resources: RunnerResources }): void {
+  db.prepare("UPDATE runners SET capabilities_json=?, engines_json=?, slots=?, free_slots=?, resources_json=?, version=?, last_seen_at_ms=? WHERE id=?")
+    .run(JSON.stringify(reported.capabilities), JSON.stringify(reported.engines), reported.slots, reported.freeSlots, JSON.stringify(reported.resources), reported.version, now, runnerId);
 }
 
 /** A new one-use enrolment token; only its keyed digest is kept. The runner that enrols with it serves `domains`, and nothing it reports changes them. */

@@ -15,6 +15,7 @@ import { waitText } from "../../lib/queue";
 import { goalNameOf } from "../../lib/said";
 import { ConfirmButton, Keyed } from "../bits";
 import { DomainBadges } from "../Trust";
+import { Capacity } from "../ui/Capacity";
 import { Disclosure } from "../ui/Disclosure";
 import { Icon } from "../ui/Icon";
 import { Empty, Failure, Ready } from "../ui/states";
@@ -89,6 +90,7 @@ function Lane(props: { runner: QueueRunner }): JSX.Element {
         <span class="t-meta text-ink-3">{r().online ? t("queue.runner.online") : t("queue.runner.offline")} · {t("queue.runner.slots", { used: shown(), total: r().slots })}</span>
         <Show when={r().engines.length > 0}><span class="ms-auto t-meta text-ink-3" dir="ltr">{r().engines.join(", ")} · {r().capabilities.filter((name) => !name.startsWith(HOST_CAPABILITY)).join(", ")}</span></Show>
       </div>
+      <Show when={r().online && r().resources}>{(resources) => <Capacity class="mb-3" runner={r().name} resources={resources()} />}</Show>
       <ul class="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
         <For each={r().occupied}>{(run) => <Slot run={run} />}</For>
         <For each={Array.from({ length: r().hiddenOccupied })}>{() => <Slot hidden />}</For>

@@ -8,7 +8,7 @@ let next = 1;
 const event = (over: Partial<OverviewEvent> = {}): OverviewEvent => ({ id: next++, at: NOW - 30_000, type: "task.done", workspaceId: "w", taskId: "t", rootId: "g", goalTitle: "Ship it", title: "build", stepId: null, agent: "dev", goal: false, need: null, pass: null, ...over });
 const queue = (running: number, kinds: string[], waiting: number): Queue => ({
   now: NOW, running, waiting: [...Array.from({ length: waiting }, () => ({ wait: { kind: "slot" } }) as never), { wait: { kind: "backoff" } } as never], blocked: [], hidden: 0, later: 0, paused: [], admin: true,
-  runners: [{ id: "r", name: "r", online: true, domains: [], slots: 2, freeSlots: 0, engines: [], capabilities: [], hiddenOccupied: 0, occupied: kinds.map((kind, index) => ({ attemptId: `a${index}`, kind, tokens: 10 }) as never) }],
+  runners: [{ id: "r", name: "r", online: true, domains: [], slots: 2, resources: null, freeSlots: 0, engines: [], capabilities: [], hiddenOccupied: 0, occupied: kinds.map((kind, index) => ({ attemptId: `a${index}`, kind, tokens: 10 }) as never) }],
 });
 const overview = (workspaces: Array<{ needsYou: number; done?: number; failed?: number }>): Overview => ({
   workspaces: workspaces.map((workspace) => ({ needsYou: workspace.needsYou, lastHour: { done: workspace.done ?? 0, failed: workspace.failed ?? 0 } }) as never), needsYou: [], running: [], events: [], goals: [], goalsDone: [], health: null, suggestions: [],

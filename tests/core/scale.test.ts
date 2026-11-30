@@ -8,6 +8,7 @@ import { createHarness, type Client, type Harness } from "./harness";
 import { idleCheckpoint, optimize, tx } from "../../apps/governor/src/db";
 import { DUE_CHECKPOINTS } from "../../apps/governor/src/tasks/checkpoint";
 import { settle } from "../../apps/governor/src/tasks/orchestrator";
+import { RESERVED } from "../../apps/governor/src/attempts/placement";
 import { BLOCKED_COUNT, BLOCKED_LISTED, DURATIONS, FOR_A_PERSON, QUEUED_UNDER, REFUSED, REPLANNING, SPENT_OUT, STEERED } from "../../apps/governor/src/tasks/queue";
 import { listSql } from "../../apps/governor/src/tasks/handlers";
 import { PRIORITIES_OF, WAITING } from "../../apps/governor/src/tasks/inbox";
@@ -258,6 +259,8 @@ describe("indexes", () => {
     expect(plan(OPEN_TASKS)).toMatch(/tasks_workspace_state[\s\S]*tool_calls_task/u);
     for (const query of [plan(QUEUED_UNDER, "t"), plan(OPEN_TASKS), plan(REPLANNING, { roots: "[]" })]) expect(query).not.toMatch(/SCAN (t|a|c|e|tasks|attempts|tool_calls|events)\b/u);
     expect(plan(DURATIONS)).toContain("attempts_succeeded");
+    // What the runners' attempts reserve, read at every claim: only the attempts under way.
+    expect(plan(RESERVED)).toMatch(/attempts USING INDEX attempts_(queue|runner)/u);
     expect(plan(FOR_A_PERSON, workspaceId)).toContain("tasks_workspace_state");
     expect(plan(STEERED, "[]")).toContain("events_steered");
     // What a page reads goes along what is open or the newest of a state, never through what ended.

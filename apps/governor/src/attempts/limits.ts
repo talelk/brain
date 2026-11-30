@@ -13,6 +13,8 @@ const NEAR = { tokens: 0.9, microUsd: 0.98, activeMs: 0.9 } as const;
 /** What stopped an attempt that failed: the limit, its value and what was used (docs/model.md, Limits), with the cause `budget` for one that waits for room. A failure no limit explains is returned as it came. */
 export function withLimit(gov: Gov, attempt: AttemptRow, failure: AttemptFailure, reported: AttemptUsage): AttemptFailure {
   if (failure.reason === "stopped") return failure;
+  // A sandbox that ran out of memory says so itself, with what it had.
+  if (failure.cause === "memory") return failure;
   // A file the goal had no storage for ended it: the limit is the goal's storage, said in bytes.
   if (failure.limit?.name === "storage") {
     const { bytes, limitBytes } = storageOf(gov, taskOf(gov.db, taskOf(gov.db, attempt.task_id).root_id));

@@ -48,6 +48,8 @@ export interface ToolCallsDeps {
   readonly yields?: Yields;
   /** The engine yields and this is the task's work: the session ends rather than hold the runner while it waits for a person. */
   readonly suspends?: boolean;
+  /** For the task's work in an engine with no turn boundary: how long it may go on writing once it waits, before it is ended where it is. */
+  readonly leavesAfterMs?: number;
   /** TEST ONLY: see `ScriptRun.unsandboxedForTests`. */
   readonly unsandboxedForTests: boolean;
   readonly signal: AbortSignal;
@@ -226,7 +228,17 @@ export class ToolCalls {
     const address = output["callbackUrl"];
     this.parked = typeof address === "string" ? "callback" : "wait";
     if (typeof address === "string") this.deps.leased(address);
-    else if (this.deps.suspends) this.deps.yields?.now("wait");
+    else this.leave("wait");
+  }
+
+  /**
+   * The task now waits: its session ends, so that no runner is held for it. An engine that yields ends at once; one with no turn boundary
+   * is given a little time to write its answer first.
+   */
+  private leave(reason: "approval" | "question" | "wait"): void {
+    const { yields, suspends, leavesAfterMs } = this.deps;
+    if (suspends) yields?.now(reason);
+    else if (leavesAfterMs !== undefined) yields?.within(leavesAfterMs, reason);
   }
 
   private wait(approvalId: string, signal: AbortSignal = this.deps.signal): Promise<ApprovalVerdict> {
@@ -237,7 +249,7 @@ export class ToolCalls {
   private notApproved(verdict: Exclude<ApprovalVerdict, { state: "approved" }>, approvalId: string | undefined): CallResult {
     if (verdict.state === "rejected") return { outcome: "rejected", output: { status: "rejected", reason: verdict.reason, note: verdict.revise ? REVISE : NOT_DONE } };
     this.held += 1;
-    if (this.deps.suspends) this.deps.yields?.now("approval");
+    this.leave("approval");
     return { outcome: "held", output: { status: "held", ...(approvalId ? { approvalId } : {}), note: "This call waits for a person's approval and has NOT happened; if it is approved, Brain runs it after you finish. Do not repeat it and do not look for another way. Finish your work now and say in your answer that this call is held." } };
   }
 
@@ -258,7 +270,7 @@ export class ToolCalls {
       // A question to a person answers at once with a waiting status: the session should end, the answer comes with the next attempt.
       if (tool === "task.ask" && isJsonObject(answer.output) && answer.output["status"] === "waiting") {
         this.waitingForPerson = true;
-        if (this.deps.suspends) this.deps.yields?.now("question");
+        this.leave("question");
       }
       return { outcome: "succeeded", output: answer.output };
     }

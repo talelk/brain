@@ -1,8 +1,8 @@
 import { modelsOf } from "../workspace/platform";
 import {
-  ATTEMPT_COMPLETED_EVENT, BrainError, hmacSha256Hex, isDigest, MAX_ATTEMPTS, receiptShapeProblem, receiptSignatureOk, REPLAY_LIVE_TOOLS, resultDigest, RUNNER_REQUESTS, RUNNER_ROUTES, secretName,
+  ATTEMPT_COMPLETED_EVENT, BrainError, fits, hmacSha256Hex, isDigest, MAX_ATTEMPTS, receiptShapeProblem, receiptSignatureOk, REPLAY_LIVE_TOOLS, resultDigest, RUNNER_REQUESTS, RUNNER_ROUTES, secretName,
   type AckResponse, type ApprovalPollResponse, type ArtifactUploadResponse, type AttemptFailure, type ClaimResponse, type CompleteResponse, type EventsResponse, type JsonValue, type LeaseResponse, type ModelTokenResponse,
-  type ReportedOutcome, type RunReceipt, type SavePoint, type SecretResponse, type ToolCallResponse, type JobOffer,
+  type ReportedOutcome, type RunReceipt, type SavePoint, type SecretResponse, type ToolCallResponse, type JobOffer, type Size,
 } from "@brain/contracts";
 import type { Context } from "hono";
 import { timingSafeEqual } from "node:crypto";
@@ -30,7 +30,8 @@ import { manifestOf } from "../workspace/store";
 import { buildOffer, credentialOf, OFFER_FOR_MS, placeable, serves } from "./offer";
 import { noteChanged, noteLost, noteSavepoint } from "./savepoint";
 import { blockOf, dispatchOrder, heldAtOnce, isPaused, lacks, passOver, standing, type Entry, type Standing } from "../tasks/queue";
-import { body, runnerOf } from "./runners";
+import { body, resourcesOf, runnerOf } from "./runners";
+import { freeOf, reservationOf, reservedByRunner, starved } from "./placement";
 import { schemaProblem } from "@brain/contracts/validate";
 
 /** The queue and the life of an attempt on a runner (docs/architecture.md section 6): claim, lease, events, tool calls, completion. */
@@ -172,8 +173,11 @@ function claim(gov: Gov, runnerId: string): JobOffer | null {
   const { db } = gov;
   const order = dispatchOrder(gov);
   if (order.length === 0) return null;
-  const row = db.prepare("SELECT capabilities_json, engines_json, domains_json FROM runners WHERE id=?").get(runnerId) as { capabilities_json: string; engines_json: string; domains_json: string };
+  const row = db.prepare("SELECT capabilities_json, engines_json, domains_json, resources_json FROM runners WHERE id=?").get(runnerId) as { capabilities_json: string; engines_json: string; domains_json: string; resources_json: string };
   const runner = { id: runnerId, places: placeable({ capabilities: JSON.parse(row.capabilities_json) as string[], engines: JSON.parse(row.engines_json) as string[], domains: JSON.parse(row.domains_json) as string[] }) };
+  const resources = resourcesOf(row.resources_json);
+  if (!resources) return null;
+  const free = freeOf(resources, reservedByRunner(db).get(runnerId));
   const at = standing(gov, order);
   /** The workspaces this runner is given nothing of, whatever their attempts: those paused and those of a trust domain it does not serve. */
   const closed = new Set<string>();
@@ -183,22 +187,30 @@ function claim(gov: Gov, runnerId: string): JobOffer | null {
     try {
       const active = at.active(attempt.workspace_id);
       if (isPaused(active) || !serves(runner.places.domains, active.runner_domain)) { closed.add(attempt.workspace_id); continue; }
-      if (heldAtOnce(gov, entry, at) || !manifestOf(gov, task.snapshot_digest).agents[attempt.agent] || lacks(gov, entry, runner, at) !== null || blockOf(gov, entry, at) !== null) continue;
+      const manifest = manifestOf(gov, task.snapshot_digest);
+      if (heldAtOnce(gov, entry, at) || !manifest.agents[attempt.agent] || lacks(gov, entry, runner, at) !== null || blockOf(gov, entry, at) !== null) continue;
+      const reserve = reservationOf(manifest, attempt, resources);
+      if (!reserve) continue;
+      if (!fits(reserve, free)) {
+        // Smaller work may pass it, but not for ever: after that this runner takes nothing behind it until it has made the room.
+        if (starved(attempt, at.now)) return null;
+        continue;
+      }
       // A savepoint of its own: an offer that cannot be built takes nothing back from the claim but this entry.
-      return tx(db, () => buildOffer(gov, take(gov, entry, runnerId, at)));
+      return tx(db, () => buildOffer(gov, take(gov, entry, runnerId, reserve, at)));
     } catch (error) { passOver(gov, attempt.id, error); }
   }
   return null;
 }
 
 /** Gives one attempt to a runner. What it may use is fixed here, in the transaction that gives it away: two claims never give away the same remainder. */
-function take(gov: Gov, { attempt, task }: Entry, runnerId: string, at: Standing): AttemptRow {
+function take(gov: Gov, { attempt, task }: Entry, runnerId: string, reserve: Size, at: Standing): AttemptRow {
   const { db } = gov;
   const manifest = manifestOf(gov, task.snapshot_digest);
   const agent = manifest.agents[attempt.agent] as NonNullable<(typeof manifest.agents)[string]>;
   const { allowance, reserveMicroUsd } = allowanceFor(gov, attempt, manifest, goalOf(gov, task, at.now, at.goals, at), () => at.spent(attempt.workspace_id));
   // What was asked of an earlier offer is moot: this one is built with every direction given until now.
-  db.prepare("UPDATE attempts SET state='offered', runner_id=?, fence=fence+1, offer_expires_at_ms=?, payload_json=json_remove(json_set(payload_json, '$.allowance', json(?)), '$.asked', '$.direct', '$.heard') WHERE id=?").run(runnerId, at.now + OFFER_FOR_MS, JSON.stringify(allowance), attempt.id);
+  db.prepare("UPDATE attempts SET state='offered', runner_id=?, fence=fence+1, offer_expires_at_ms=?, payload_json=json_remove(json_set(payload_json, '$.allowance', json(?), '$.reserve', json(?)), '$.asked', '$.direct', '$.heard') WHERE id=?").run(runnerId, at.now + OFFER_FOR_MS, JSON.stringify(allowance), JSON.stringify(reserve), attempt.id);
   reserveUsage(gov, attempt, agent.model ?? modelsOf(gov, attempt.workspace_id, manifest).models[0]?.name ?? null, reserveMicroUsd);
   db.prepare("UPDATE tasks SET started_at_ms=COALESCE(started_at_ms, ?) WHERE id=?").run(at.now, task.id);
   if (attempt.kind === "work" && task.state === "ready") setState(gov, taskOf(db, task.id), "running");

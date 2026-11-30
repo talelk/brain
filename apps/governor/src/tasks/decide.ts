@@ -122,6 +122,9 @@ export interface RecoveryHistory {
   readonly badAnswers?: number;
   /** Whether this work was already sent on once with its conversation compacted. */
   readonly compacted?: boolean;
+  /** For a sandbox that ran out of memory: whether this work was already given more once, and whether its runner has more to give. */
+  readonly grown?: boolean;
+  readonly canGrow?: boolean;
 }
 
 /**
@@ -157,6 +160,8 @@ export function recoveryOf(cause: FailureCause | undefined, attempt: { readonly 
     }
     case "rate-limit": return again(tries, (next) => Math.max(Math.min(history.retryAfterMs ?? 0, LONGEST_WAIT_MS), backoffMs(next)));
     case "overflow": return history.compacted ? stop(tries) : again(tries, () => 0, true);
+    // One size up, once: more of the same would end the same way.
+    case "memory": return history.grown || !history.canGrow ? stop(tries) : again(tries, () => 0);
     case "bad-answer": {
       const tried = (history.badAnswers ?? 0) + 1;
       return tried < ANSWER_TRIES ? again(tries, () => backoffMs(tried)) : { action: "person", delayMs: 0, countsAsTry: false, tries, why: "bad-answer" };

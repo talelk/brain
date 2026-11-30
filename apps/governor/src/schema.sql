@@ -150,7 +150,9 @@ CREATE TABLE runners (
   created_at_ms INTEGER NOT NULL,
   removed_at_ms INTEGER,
   -- The trust domains it serves, from the token it enrolled with; nothing the runner reports changes them.
-  domains_json TEXT NOT NULL DEFAULT '[]'
+  domains_json TEXT NOT NULL DEFAULT '[]',
+  -- What it may hold at once and the most one sandbox of it gets, as it last said ({} until it has).
+  resources_json TEXT NOT NULL DEFAULT '{}'
 ) STRICT;
 
 -- API tokens of a workspace, for other systems; only a keyed digest of a token is kept.

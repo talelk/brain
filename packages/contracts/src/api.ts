@@ -6,6 +6,7 @@ import type { TaskOutcome, VerificationRow } from "./outcome";
 import type { PackExtension } from "./plugin";
 import type { TaskProof } from "./proof";
 import { PRIORITIES, type GoalLimitName, type LimitName, type Priority } from "./limits";
+import type { RunnerResources, Size } from "./resources";
 import type { ApprovalState, AttemptEvent, AttemptFailure, AttemptKind, Digest, Effect, FailureCause, JsonValue, RunnerCapability, ToolOutcome, YieldReason, WaitOn } from "./protocol";
 import type { ConceptFacts } from "./okf";
 
@@ -323,6 +324,8 @@ export interface Attempt {
   readonly finishedAt: number | null;
   /** When its latest save point was recorded: a lost runner loses nothing saved by then. */
   readonly savepointAt: number | null;
+  /** What its runner held for it, once it was given to one that runs a sandbox for it. */
+  readonly reserve?: Size;
   /** A check attempt that runs a step's or a project's verifications, with no model. */
   readonly verify?: true;
   /** Why it ended on purpose before its work did, when it did: the work went on, or waits to, in a later attempt. */
@@ -586,6 +589,8 @@ export interface UsageSummary {
 /** Why a queued task is not running yet, in the order the Governor checks (docs/model.md, The queue). */
 export type Wait =
   | { readonly kind: "slot"; readonly ahead: number }
+  /** A slot is free, and no runner that can take it has the memory or the CPU it needs: `needMb` of them, `freeMb` the most one has free. */
+  | { readonly kind: "resources"; readonly needMb: number; readonly freeMb: number; readonly needMillicores: number; readonly freeMillicores: number }
   | { readonly kind: "running-tasks"; readonly used: number; readonly limit: number }
   /** `until` is the start of the next UTC day, when the cap's count starts again. */
   | { readonly kind: "daily-cap"; readonly spentMicroUsd: number; readonly capMicroUsd: number; readonly until: number }
@@ -672,6 +677,8 @@ export interface QueueRunner {
   readonly domains: readonly string[];
   readonly slots: number;
   readonly freeSlots: number;
+  /** What it may hold and what its attempts hold of it now; null until it has said. */
+  readonly resources: RunnerUse | null;
   /** Only for an instance admin; empty for anyone else. */
   readonly engines: readonly string[];
   readonly capabilities: readonly string[];
@@ -962,9 +969,12 @@ export interface Runner {
   readonly engines: readonly string[];
   readonly slots: number;
   readonly freeSlots: number;
+  readonly resources: RunnerUse | null;
   readonly version: string;
   readonly lastSeenAt: number | null;
 }
+/** A runner's memory and CPU: what it may hold at once, the most one sandbox gets, and what its offered and running attempts hold. */
+export interface RunnerUse extends RunnerResources { readonly reservedMemoryMb: number; readonly reservedCpuMillicores: number }
 /** How one channel that follows a workspace's work is doing: the Teams card or the webhook (docs/model.md, "Systems that follow work"). */
 export interface DeliveryHealth {
   readonly channel: "teams" | "webhook";

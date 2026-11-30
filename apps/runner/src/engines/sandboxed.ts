@@ -6,6 +6,8 @@ export interface EngineChannel {
   send(line: string): Promise<void>;
   /** Lines from the container; ends when the container is gone. */
   lines(): AsyncIterable<string>;
+  /** What the container ended with, once `lines` has ended because it ended by itself. */
+  exitCode?(): number | undefined;
   close(): Promise<void>;
 }
 
@@ -13,6 +15,10 @@ export interface EngineChannel {
 export const SANDBOX_PATHS = { work: "/work", out: "/out", state: "/state" } as const;
 
 export const SANDBOX_REFUSAL = "engine sandbox create failed";
+/** How a process ends when the kernel kills it for memory: 128 and the signal's number, 9. */
+export const KILLED_EXIT = 137;
+/** How long a failed attempt waits to hear what its sandbox ended with. */
+const ENDING_MS = 1000;
 
 type WithoutId<R> = R extends unknown ? Omit<R, "id"> : never;
 interface Pending { readonly resolve: (frame: HostFrame) => void; readonly reject: (error: Error) => void }
@@ -49,6 +55,9 @@ export class SandboxedEngine implements EngineAdapter {
   private readonly pending = new Map<number, Pending>();
   private readonly streams = new Map<number, FrameQueue>();
   private lost: Error | undefined;
+  private pumping: Promise<void> | undefined;
+  /** The container ended by itself as one killed for memory does. */
+  private killed = false;
 
   constructor(private readonly open: () => Promise<EngineChannel>, engineId: string, readonly capabilities: EngineCapabilities) { this.id = engineId; }
 
@@ -58,7 +67,7 @@ export class SandboxedEngine implements EngineAdapter {
       try {
         channel = await this.open();
         this.channel = channel;
-        void this.pump(channel);
+        this.pumping = this.pump(channel);
         await this.call({ op: "init", engine: this.id });
       } catch (error) {
         this.channel = undefined;
@@ -80,7 +89,8 @@ export class SandboxedEngine implements EngineAdapter {
         const waiting = this.pending.get(frame.id);
         if (waiting) { this.pending.delete(frame.id); waiting.resolve(frame); }
       }
-      this.fail(new Error("the engine sandbox ended before the attempt finished"));
+      this.killed = channel.exitCode?.() === KILLED_EXIT;
+      this.fail(new Error(this.killed ? "the engine sandbox ran out of memory" : "the engine sandbox ended before the attempt finished"));
     } catch (error) {
       this.fail(new Error(`the engine sandbox was lost: ${error instanceof Error ? error.message : String(error)}`));
     }
@@ -153,6 +163,12 @@ export class SandboxedEngine implements EngineAdapter {
   async steer(id: number, text: string): Promise<void> { if (this.channel && !this.lost) await this.call({ op: "steer", direction: id, text }); }
   async cancel(): Promise<void> { if (this.channel && !this.lost) await this.call({ op: "cancel" }); }
   async dispose(): Promise<void> { if (this.channel && !this.lost) await this.call({ op: "dispose" }); }
+
+  /** Whether the sandbox ran out of memory; asked after a failure, which may be heard of before the sandbox's own end is. */
+  async ranOutOfMemory(): Promise<boolean> {
+    if (!this.lost && this.pumping) await Promise.race([this.pumping, new Promise<void>((resolve) => { setTimeout(resolve, ENDING_MS).unref(); })]);
+    return this.killed;
+  }
 
   /** Ends the attempt's sandbox; the runner calls it when the attempt is over, whatever way it ended. */
   async close(): Promise<void> {

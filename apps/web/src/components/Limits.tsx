@@ -2,13 +2,14 @@ import { createSignal, For, Show, type JSX } from "solid-js";
 import { A, useSearchParams } from "@solidjs/router";
 import { Button, TextInput } from "@talelk/newui-atoms";
 import { DURATION, durationMs, LIMIT_DEFAULTS, MAX_ATTEMPTS, MAX_REPLY_TOKENS, MAX_SLICES, MEGABYTE, REPEAT_STOP } from "@brain/contracts/limits";
+import { profileOfNative, type Sized } from "@brain/contracts/resources";
 import type { AgentFile, LimitName, OverviewWorkspace, SnapshotManifest, Task } from "@brain/contracts";
 import { command, query, useAction, useQuery } from "../data/api";
 import { usePlace, useSession } from "../data/session";
 import { t, tKey, tn } from "../i18n";
 import { agentToml, brainOf, brainToml, paths } from "../lib/files";
 import { money, titleOf } from "../lib/format";
-import { amount, span } from "../lib/amounts";
+import { amount, memory, span } from "../lib/amounts";
 import { limitPlace, waitText } from "../lib/queue";
 import { Failure } from "./ui/states";
 import { Disclosure } from "./ui/Disclosure";
@@ -17,7 +18,7 @@ import { done } from "./ui/toast";
 import { offline } from "../data/live";
 
 type BrainField = "daily_spend_usd" | "running_tasks" | "per_day" | "learning_per_day" | "goal_spend_usd" | "goal_tokens" | "goal_active_time" | "goal_elapsed_time" | "max_subtasks" | "max_depth" | "goal_storage_mb" | "stagnation_tokens" | "archive_after_days";
-type Where = { kind: "brain"; field: BrainField } | { kind: "agent"; field: "turns" | "tokens" | "spend_usd" };
+type Where = { kind: "brain"; field: BrainField } | { kind: "agent"; field: "turns" | "tokens" | "spend_usd" | "memory_mb" };
 /** The limits written as a time (`90m`, `4h`, `7d`); every other one is a number. */
 const timed = (row: Row): boolean => row.where?.field.endsWith("_time") === true;
 const priced = (row: Row): boolean => row.where?.field.endsWith("spend_usd") === true;
@@ -37,6 +38,14 @@ interface Row {
   readonly where?: Where;
 }
 const count = (value: number): string => (value === 0 ? t("limits.noCap") : value.toLocaleString());
+/** The size an agent's sandbox follows when it says no memory of its own, in words. */
+const sizeName = (agent: Sized): string => t("agent.resources.auto", { size: t(`agent.resources.size.${agent.resources?.profile ?? profileOfNative(agent.native)}`) });
+/** An agent's resources with `memoryMb` of its own, which takes the place of a named size; 0 takes the memory away. */
+function withMemory(resources: AgentFile["resources"], memoryMb: number): AgentFile["resources"] {
+  const cpus = resources?.cpus === undefined ? {} : { cpus: resources.cpus };
+  if (memoryMb > 0) return { ...cpus, memory_mb: memoryMb };
+  return resources?.profile ? { profile: resources.profile } : resources?.cpus === undefined ? undefined : cpus;
+}
 
 /** The limits that apply to the workspace, or to one agent: each with its value, what is used, where it comes from, and a way to change it. `?limit=` opens one for change. */
 export function LimitsPanel(props: { snapshot: SnapshotManifest; agent?: string; readOnly: boolean }): JSX.Element {
@@ -86,6 +95,8 @@ export function LimitsPanel(props: { snapshot: SnapshotManifest; agent?: string;
         { id: "agent.turns", label: t("limit.agent.turns"), value: agent.limits.turns, shown: count(agent.limits.turns), ...from(agent.limits.turns, LIMIT_DEFAULTS.turns), where: { kind: "agent", field: "turns" } },
         { id: "agent.tokens", label: t("limit.agent.tokens"), value: agent.limits.tokens, shown: count(agent.limits.tokens), ...from(agent.limits.tokens, LIMIT_DEFAULTS.tokens), where: { kind: "agent", field: "tokens" } },
         { id: "agent.spend_usd", label: t("limit.agent.spend_usd"), value: agent.limits.spend_usd, shown: agent.limits.spend_usd === 0 ? t("limits.noCap") : money(agent.limits.spend_usd * 1_000_000), ...from(agent.limits.spend_usd, LIMIT_DEFAULTS.spend_usd), where: { kind: "agent", field: "spend_usd" } },
+        // 0 follows the agent's size; a number is its own, which takes the place of a named size.
+        { id: "agent.memory_mb", label: t("limit.agent.memory_mb"), field: t("limit.agent.memory_mb.field"), value: agent.resources?.memory_mb ?? 0, shown: agent.resources?.memory_mb ? memory(agent.resources.memory_mb) : sizeName(agent), ...(agent.resources?.memory_mb ? { from: agent.source === "workspace" ? t("limits.in.agent") : t("limits.in.pack", { pack: agent.source }), changed: true } : { from: t("limits.in.default"), changed: false }), where: { kind: "agent", field: "memory_mb" } },
         { id: "reply", label: t("limit.reply"), shown: t("queue.run.tokens", { n: MAX_REPLY_TOKENS.toLocaleString() }), from: t("limits.in.fixed") },
       ];
     }
@@ -123,7 +134,8 @@ export function LimitsPanel(props: { snapshot: SnapshotManifest; agent?: string;
       const name = props.agent as string;
       const { source: _source, prompt: _prompt, ...file } = props.snapshot.agents[name] as AgentFile & { source: string; prompt: unknown };
       const prompt = await query("file.read", { workspaceId: place.id(), path: paths.prompt(name) });
-      const changed = { ...file, limits: { ...file.limits, [row.where.field]: row.where.field === "spend_usd" ? value : Math.round(value) } };
+      const changed = row.where.field === "memory_mb" ? { ...file, resources: withMemory(file.resources, Math.round(value)) }
+        : { ...file, limits: { ...file.limits, [row.where.field]: row.where.field === "spend_usd" ? value : Math.round(value) } };
       await command("file.write", { workspaceId: place.id(), files: [{ path: paths.agent(name), content: agentToml(changed) }, { path: paths.prompt(name), content: prompt.content }], message: `Change ${row.label} of ${name}` });
     }
     done(t("workspace.saved"));
@@ -166,7 +178,7 @@ export function LimitsPanel(props: { snapshot: SnapshotManifest; agent?: string;
 }
 
 /** A limit's amount where a stop names it: money, time and tokens in their units. */
-const hitAmount = (name: string, value: number): string => (name.startsWith("goal.") || name === "storage" ? amount(name, value) : name.endsWith("spend_usd") ? money(value * 1_000_000) : value.toLocaleString());
+const hitAmount = (name: string, value: number): string => (name.startsWith("goal.") || name === "storage" || name === "agent.memory_mb" ? amount(name, value) : name.endsWith("spend_usd") ? money(value * 1_000_000) : value.toLocaleString());
 /** What stopped a task or holds it back: the limit, its value, what was used, where it is set, and a button to the form that holds it. Nothing when no limit did. */
 export function LimitNotice(props: { task: Task }): JSX.Element {
   const place = usePlace();

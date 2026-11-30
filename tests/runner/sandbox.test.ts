@@ -1,9 +1,12 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { FixtureEngine } from "../../apps/runner/src/engines/fixture";
 import type { EngineSessionSpec } from "../../apps/runner/src/engines/port";
 import { serveEngineHost } from "../../apps/runner/src/engines/sandbox-host";
+import { EngineSandboxes } from "../../apps/launcher/src/engine-sandbox";
 import type { EngineSandboxRequest } from "@brain/contracts";
 import type { EngineChannel } from "../../apps/runner/src/engines/sandboxed";
 import type { Launcher } from "../../apps/runner/src/launcher-client";
@@ -15,7 +18,8 @@ import { ECHO_SCRIPT, runnerWorld } from "./world";
  * asked for, and speaks the real frame protocol with the runner. The only thing a container would add is the mounts, so the paths the
  * runner sends (`/work`, `/out`, `/state`) are rewritten to the attempt's folders on their way in.
  */
-function inProcessLauncher(attemptsRoot: () => string, started: EngineSessionSpec[] = []): Launcher & { opened: EngineSandboxRequest[]; closed: number } {
+/** With `killedAtStart`, the container is gone as one killed for memory is, the moment a session is asked of it. */
+function inProcessLauncher(attemptsRoot: () => string, started: EngineSessionSpec[] = [], killedAtStart = false): Launcher & { opened: EngineSandboxRequest[]; closed: number } {
   const launcher = {
     opened: [] as EngineSandboxRequest[], closed: 0,
     health: async () => ({ docker: true, missingImages: [] }),
@@ -26,9 +30,14 @@ function inProcessLauncher(attemptsRoot: () => string, started: EngineSessionSpe
       const dir = join(attemptsRoot(), request.attemptId);
       const input = new PassThrough();
       const output = new PassThrough({ encoding: "utf8" });
-      void serveEngineHost(input, (text) => { output.write(text); }, () => recording(new FixtureEngine(), started)).then(() => output.end());
+      let exit: number | undefined;
+      void serveEngineHost(input, (text) => { if (!output.writableEnded) output.write(text); }, () => recording(new FixtureEngine(), started)).then(() => output.end());
       return {
-        send: async (line) => { input.write(line.replace(/"\/(work|out|state)(?=["/])/gu, (_all, name: string) => `"${dir}/${name}`)); },
+        exitCode: () => exit,
+        send: async (line) => {
+          if (killedAtStart && line.includes('"op":"start"')) { exit = 137; output.end(); return; }
+          input.write(line.replace(/"\/(work|out|state)(?=["/])/gu, (_all, name: string) => `"${dir}/${name}`));
+        },
         lines: () => (async function* () { let rest = ""; for await (const chunk of output) { rest += String(chunk); const lines = rest.split("\n"); rest = lines.pop() ?? ""; yield* lines; } })(),
         close: async () => { launcher.closed += 1; input.end(); },
       };
@@ -44,7 +53,63 @@ function recording(engine: FixtureEngine, started: EngineSessionSpec[]): Fixture
   return engine;
 }
 
+describe("the launcher's engine sandbox", () => {
+  it("says what a container that ended by itself ended with, and nothing of one it stopped itself", async () => {
+    const root = mkdtempSync(join(tmpdir(), "brain-launcher-"));
+    for (const folder of ["work", "out", "state"]) mkdirSync(join(root, "a1", folder), { recursive: true });
+    const bin = mkdtempSync(join(tmpdir(), "brain-docker-"));
+    // A docker that starts the "container", which ends as one killed for memory does unless a line tells it to stay.
+    writeFileSync(join(bin, "docker"), '#!/bin/sh\n[ "$1" = run ] || exit 1\necho \'@brain-engine {"type":"ready"}\'\nread line\n[ "$line" = die ] && exit 137\nread line\nexit 137\n', { mode: 0o755 });
+    const path = process.env["PATH"];
+    process.env["PATH"] = `${bin}:${path}`;
+    try {
+      const sandboxes = new EngineSandboxes({ attemptsRoot: root, egressGrantsDir: undefined, user: "1000:1000", verifyImage: async () => undefined, idleMs: 60_000 });
+      const open = async (requestId: string): Promise<string> => String((await sandboxes.create({ engine: "pi", attemptId: "a1", requestId, cpuMillicores: 500, memoryMb: 512, work: "none", egressHosts: [] })).body["sandboxId"]);
+      const died = await open("one");
+      sandboxes.input(died, { lines: ["die"] });
+      await expect.poll(async () => (await sandboxes.output(died, 0, 100)).body, { timeout: 5000 }).toMatchObject({ closed: true, exitCode: 137 });
+      const stopped = await open("two");
+      await sandboxes.stop(stopped, 100);
+      expect((await sandboxes.output(stopped, 0, 100)).body).not.toHaveProperty("exitCode");
+    } finally {
+      process.env["PATH"] = path;
+      for (const folder of [root, bin]) rmSync(folder, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("an engine in its sandbox", () => {
+  it("is given what its offer reserves, never more than the runner gives one sandbox", async () => {
+    let root = "";
+    const launcher = inProcessLauncher(() => root);
+    const { gov, runner, stateDir } = await runnerWorld({ engines: ["pi"], launcher, unsandboxedForTests: false, slots: 2, sandbox: { memoryMb: 2048, cpuMillicores: 1500 } });
+    root = join(stateDir, "attempts");
+    expect(gov.hellos[0]).toMatchObject({ resources: { memoryMb: 4096, cpuMillicores: 3000, sandbox: { memoryMb: 2048, cpuMillicores: 1500 } } });
+    for (const reserve of [{ memoryMb: 512, cpuMillicores: 500 }, { memoryMb: 100_000, cpuMillicores: 64_000 }]) {
+      gov.offer({ agent: { engines: ["pi"] }, reserve, task: { goal: "FIXTURE reply ran" } });
+      await runner.runOnce();
+    }
+    expect(launcher.opened.map((request) => [request.memoryMb, request.cpuMillicores])).toEqual([[512, 500], [2048, 1500]]);
+  });
+
+  it("that is killed for memory fails the attempt with the limit and what it had", async () => {
+    let root = "";
+    const { gov, runner, stateDir } = await runnerWorld({ engines: ["pi"], launcher: inProcessLauncher(() => root, [], true), unsandboxedForTests: false });
+    root = join(stateDir, "attempts");
+    const offer = gov.offer({ agent: { engines: ["pi"] }, reserve: { memoryMb: 512, cpuMillicores: 500 }, task: { goal: "FIXTURE reply never" } });
+    await runner.runOnce();
+    expect(gov.completions.get(offer.attemptId)).toMatchObject({ outcome: "failed", failure: { reason: "limit", cause: "memory", infrastructure: false, limit: { name: "agent.memory_mb", value: 512, used: null, agent: "worker" } } });
+  });
+
+  it("whose verification command is killed for memory runs no verification: the attempt fails with the limit, and no check is recorded as failed", async () => {
+    let root = "";
+    const { gov, runner, stateDir } = await runnerWorld({ engines: ["pi"], launcher: inProcessLauncher(() => root), unsandboxedForTests: false });
+    root = join(stateDir, "attempts");
+    const offer = gov.offer({ kind: "check", agent: { engines: ["pi"] }, reserve: { memoryMb: 1024, cpuMillicores: 1000 }, verify: [{ kind: "command", name: "build", command: "exit 137" }] });
+    await runner.runOnce();
+    expect(gov.completions.get(offer.attemptId)).toMatchObject({ outcome: "failed", failure: { cause: "memory", limit: { name: "agent.memory_mb", value: 1024 } } });
+  });
+
   it("gives the commands of an agent with model_in_commands the gateway and the attempt's token, and no other agent's", async () => {
     let root = "";
     const started: EngineSessionSpec[] = [];

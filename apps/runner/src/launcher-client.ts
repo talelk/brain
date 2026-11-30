@@ -96,7 +96,10 @@ export class LauncherClient implements Launcher {
     if (created.status !== 201 && created.status !== 200) throw new Error(`engine sandbox create failed ${created.status}: ${String(created.json["error"] ?? "")}`);
     const id = encodeURIComponent(String(created.json["sandboxId"]));
     let ended = false;
+    /** What the container ended with, when it ended by itself. */
+    let exitCode: number | undefined;
     return {
+      exitCode: () => exitCode,
       send: async (line) => {
         const sent = await this.call("POST", `/v1/engine-sandboxes/${id}/input`, { lines: [line] }, 30_000);
         if (sent.status !== 200) throw new Error(`engine sandbox input failed ${sent.status}: ${String(sent.json["error"] ?? "")}`);
@@ -110,6 +113,7 @@ export class LauncherClient implements Launcher {
             if (polled.status !== 200) throw new Error(`engine sandbox output failed ${polled.status}: ${String(polled.json["error"] ?? "")}`);
             const lines = Array.isArray(polled.json["lines"]) ? polled.json["lines"].map(String) : [];
             after = Number(polled.json["next"] ?? after + lines.length);
+            if (typeof polled.json["exitCode"] === "number") exitCode = polled.json["exitCode"];
             yield* lines;
             if (polled.json["closed"] === true) return;
           }

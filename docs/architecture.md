@@ -269,7 +269,7 @@ Everything else:
 | `artifacts`, `artifact_links` | CAS entries and what they belong to (task, attempt) with a name and a kind: `output`, `patch`, `log`, `session` (a save point's, never served), `proof` (a goal's `proof.json` and `proof.md`) and `proven` (what its proof lists) |
 | `events` | the audit chain: sequence, type, subject, payload and its digest, actor, previous and chain digest |
 | `audit_keys`, `audit_checkpoints` | signing keys and signed checkpoints |
-| `runners`, `runner_tokens`, `runner_challenges` | enrolled runners, their key, trust domains (from the enrolment token), capabilities, engines, slots, last seen |
+| `runners`, `runner_tokens`, `runner_challenges` | enrolled runners, their key, trust domains (from the enrolment token), capabilities, engines, slots, memory and CPU (`resources_json`), last seen |
 | `triggers` | per workspace and Play: schedule state (next run) and webhook bindings |
 | `webhook_deliveries` | received deliveries, de-duplicated |
 | `pull_requests` | task, project, branch, address, number, state when opened |
@@ -888,7 +888,7 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   (every 10 s; a runner silent for 45 s is not online) report capabilities (plain names the operator declares, such as
   `bash`, `python3`, `curl`, `docker`, plus `native-tools` when an engine can be given its own tools: it runs sandboxed,
   or it is the fixture; and `host:<name>` for each host command its launcher's health lists, which the operator cannot
-  declare by hand), engines, and free slots. A tool's
+  declare by hand), engines, free slots and resources (below). A tool's
   `needs` are matched against them. `heartbeat` answers the attempts the runner should stop.
 - **Placement** (`missing`, `attempts/offer.ts`, used by `claim` and by the queue). First the trust domain: `runner.token`
   stores `domains` on the token, enrolment copies them to the runner (`runners.domains_json`, recorded in
@@ -896,7 +896,24 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   no `runner_domain` and the runner has no domain, or names one of the runner's. Then an engine of the agent, the tools'
   `needs`, and `native-tools` for an agent with `native` other than `none`; an `act` attempt needs what its tool needs
   and, for a host command, `host:<name>`. The queue says `domain` when no online runner serves the domain, else what the
-  runners of the domain lack; `ahead` and the estimated start count the slots of the runners that serve the domain.
+  runners of the domain lack. The queue view then fills the online runners in dispatch order (`placeOn`,
+  `tasks/queue.ts`): each entry takes a slot, memory and CPU of one that can take it; `ahead` and the estimated start
+  count the entries before it that wait for any of the same runners and those runners' slots; with a free slot and no
+  room anywhere it waits `{kind: "resources", needMb, freeMb, needMillicores, freeMillicores}`.
+- **Resources** (`attempts/placement.ts`; docs/model.md, "Where work runs"). `hello` and `heartbeat` report `resources`
+  `{memoryMb, cpuMillicores, sandbox}`: what the runner may hold and the most one sandbox gets, kept in
+  `runners.resources_json`. `reservationOf` says what an attempt takes on a runner: the agent's `[resources]` (else the
+  profile its `native` implies; sizes in `contracts/src/resources.ts`), one size up when `payload.recovery.over` holds the
+  MB it ran out of (nothing on a runner that has no more), a tool sandbox for an `act` or a verification that runs a
+  script, zeros for a call that runs in no sandbox; always within the runner's sandbox and capacity. `claim` gives an
+  attempt only when its reservation fits what the runner's offered and running attempts leave (one grouped sum along
+  `attempts_queue`), writes it to `payload.reserve` in the same transaction, and the offer carries it as `reserve`. An
+  entry that does not fit is passed over; one that has been due for ten minutes (`STARVED_AFTER_MS`) ends the claim, so
+  nothing behind it is given to that runner. The runner clamps `reserve` to its own sandbox (`sandboxSize`) and hands it
+  to the launcher for the engine sandbox and a verification's. The launcher answers a closed engine sandbox's output with
+  `exitCode` when the container ended by itself; 137 (and a verification command or sandbox killed with it) fails the
+  attempt `{reason: "limit", cause: "memory", limit: {name: "agent.memory_mb", value, agent}}`, which `recoveryOf`
+  retries once with `over` when the runner could give more.
 - `claim` takes the first queued attempt that is due (`available_at_ms` is not later than now: `dispatchOrder` reads no
   other, so any number of attempts waiting for a retry starve none; the `queue` query reads those apart, the soonest 100
   with the count of the rest in `later`, and they are left out of `attemptsWaiting` and of `oldest_queued_seconds`) and this runner fits in the order of `dispatchOrder` (`tasks/queue.ts`, the same function the `queue` query uses, so the
@@ -1238,7 +1255,9 @@ where it is (the drain time or the slice is over; any of those in an engine with
 once and where it is, the runner takes a save point first and reads the session no more (`SavePoints.seal`), so nothing the
 cancelling writes there is saved; then it ends the session. A session that ended on purpose saves its work, its diff and its
 state commits (not the files of `/out` as results, which go on with the save point) and completes `held` with the `yield`.
-Ending on purpose never aborts the attempt: only a stop or a lost lease does. The slice is
+Ending on purpose never aborts the attempt: only a stop or a lost lease does. An engine with no turn boundary whose task
+now waits (a held call, a question, a wait) is given two minutes to write its answer (`Yields.within`) and is then ended
+where it is, as one that ends at once. The slice is
 `BRAIN_RUNNER_ATTEMPT_TIMEOUT_SECONDS`, or the offer's `activeMs` when less; at its end a `work` attempt yields when it had
 a call that succeeded or changed the working copy or `/out` (`SavePoints.fingerprint`), else fails with `timeout`, as every
 other kind does. A runner told to stop (`signals.ts`) claims nothing, reports `freeSlots: 0`, asks every attempt to yield,
@@ -1415,7 +1434,7 @@ still runs ends that run first.
   (root tasks, since 00:00 UTC), `attempts_today{kind,state}`, `tokens_today{workspace,direction}`, `micro_usd_today{workspace}`,
   `approvals_pending`, `tasks_waiting{wait}` (the kinds of `Wait`: slot, daily-cap, task, no-runner, domain, capability, backoff, ...),
   `oldest_queued_seconds` (of the attempts that are due), `schedules_overdue` (a scheduled Play more than 5 minutes past its time and not started), `runners{state=enrolled|online}`,
-  `runner_slots`, `runner_free_slots`, `sqlite_bytes{file=db|wal}`, `audit_events` (length of the chain),
+  `runner_slots`, `runner_free_slots`, `runner_memory_mb{state=capacity|reserved}`, `sqlite_bytes{file=db|wal}`, `audit_events` (length of the chain),
   `slow_total{kind=timer|transaction}` (those that took over a second since the process started) and the histogram
   `http_request_duration_seconds{route,status}` (route class: `v1/command`, `v1/query`, `v1/events`, `v1/artifacts`, `runner`, `model`, `hooks`,
   `api/auth`, `health`, `metrics`, `web`; status class `2xx`..`5xx`). `tests/core/metrics.test.ts` covers the token, the 404s and the presence of the metrics.
@@ -1521,7 +1540,8 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   and cost, several stopped at once. **Queue** (`QueueTab.tsx`): paused queues (grey, with Resume), the waiting list in
   dispatch order with rank, kind, age, the plain-words reason and an estimated start, with priority, Run next, pause and
   stop for a member; the tasks that wait for another task or a person apart under "Waiting, no runner in use"
-  (`blocked`, 100 of each at most); then the runners, closed behind one line, with trust domains, slots and the attempts
+  (`blocked`, 100 of each at most); then the runners, closed behind one line, with trust domains, slots, meters of the memory and CPU held
+  (`components/ui/Capacity.tsx`) and the attempts
   in them, each with its tokens and cost (queue entries, the `task` wait, `task.get.queued` and overview events carry
   `stepId`, so a title nobody wrote is shown as words); reorders move with FLIP; an admin pauses a workspace's queue. **Scheduled** (`Scheduled.tsx`): every scheduled
   or webhook Play in words (`lib/schedule.ts`: presets, every n minutes or hours, days and times; the cron expression
@@ -1579,7 +1599,8 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   drawn with narrower boxes, and read as the list of handoffs where even that would be cut; counts stand clear of the
   boxes, and the others are named under it; the handoffs are read from the Plays' steps and the recent
   tasks, with no query of its own. **Projects** says what a project is when there is none, and offers Save once
-  something changed. **Health** (`components/settings/Health.tsx`): runners (engines, capabilities, host commands and
+  something changed. **Health** (`components/settings/Health.tsx`): runners (their memory and CPU held and the most a sandbox gets;
+  engines, capabilities, host commands and
   Remove under each one's Details, for an instance admin), Add a runner closed, models, per notification channel what
   waits, the last error and the next try (`components/Deliveries.tsx`), the audit record and its check, backups.
   **People** (`components/settings/People.tsx`): members with Share, the groups with a role, secrets, and API tokens
@@ -1674,7 +1695,7 @@ badge says so; the project and tool forms write `network` with one switch for it
 workspace page takes the first project's hosts (one click for the npm registry), General holds the trust domain for a
 platform administrator, and Health's Add a runner takes the domains of the token and lists each runner's host commands.
 
-## 11. Tests
+## 11. Tests and sizing
 
 - `tests/core/evaluation.test.ts` (a draft scrubbed and saved, replay isolation at the Governor, scoring, exclusions, the
   release gate), `tests/core/pinning.test.ts` (closure, release order, `release.digest`, the baseline change),
@@ -1733,6 +1754,9 @@ platform administrator, and Health's Add a runner takes the domains of the token
   of a goal, `tests/core/retention.test.ts` both stages of retention and keeping a proof, `tests/core/storage.test.ts` and
   `tests/core/archive.test.ts` a goal's storage and archiving, `tests/unit/progress.test.ts` and `proof.test.ts` the pure
   parts, and `tests/runner/repeats.test.ts` the repeat guard.
+- `tests/core/placement.test.ts` (admission by memory and CPU, smaller work passing and the ten-minute hold, the clamp, the
+  step up after a sandbox ran out of memory, places ahead per set of runners), `tests/unit/resources.test.ts` (profiles and
+  reservations) and `tests/runner/sandbox.test.ts` (what a sandbox is given, a container killed for memory).
 - `tests/core/boundaries.test.ts`: no network unless granted, the effect floor (a lower copy waits for approval, on an
   older snapshot too), trust-domain placement and its guard, and what a fix never changes.
 - `tests/runner`: the runner on its own (engines, working copies and the git store, tool calls and approval waits, the MCP

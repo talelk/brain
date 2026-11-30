@@ -24,7 +24,8 @@ const fence = z.int().min(0);
 const text = z.string().max(2_000_000);
 const count = z.int().min(0);
 const names = z.array(z.string().min(1).max(100)).max(100);
-const state = { capabilities: names, engines: names, slots: z.int().min(0).max(1000), freeSlots: z.int().min(0).max(1000), version: z.string().max(100) };
+const size = { memoryMb: z.int().min(0).max(100_000_000), cpuMillicores: z.int().min(0).max(100_000_000) };
+const state = { capabilities: names, engines: names, slots: z.int().min(0).max(1000), freeSlots: z.int().min(0).max(1000), version: z.string().max(100), resources: z.strictObject({ ...size, sandbox: z.strictObject(size) }) };
 const commits = z.record(z.string(), z.string().max(100));
 const stateIds = z.record(z.string(), z.string().regex(/^[0-9a-f]{40,64}$/u));
 

@@ -1247,6 +1247,9 @@
               }
             ]
           },
+          "reserve": {
+            "$ref": "#/components/schemas/Size"
+          },
           "verify": {
             "const": true
           },
@@ -1676,6 +1679,7 @@
               "budget",
               "conflict",
               "endpoint",
+              "memory",
               "overflow",
               "rate-limit",
               "runner-lost",
@@ -2814,6 +2818,7 @@
           "name": {
             "type": "string",
             "enum": [
+              "agent.memory_mb",
               "agent.spend_usd",
               "agent.tokens",
               "agent.turns",
@@ -3708,6 +3713,7 @@
                   "limit": {
                     "type": "string",
                     "enum": [
+                      "agent.memory_mb",
                       "agent.spend_usd",
                       "agent.tokens",
                       "agent.turns",
@@ -5430,6 +5436,16 @@
           "freeSlots": {
             "type": "number"
           },
+          "resources": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RunnerUse"
+              }
+            ]
+          },
           "engines": {
             "type": "array",
             "items": {
@@ -5462,6 +5478,7 @@
           "name",
           "occupied",
           "online",
+          "resources",
           "slots"
         ]
       },
@@ -5736,6 +5753,33 @@
           "unknown"
         ]
       },
+      "RunnerUse": {
+        "type": "object",
+        "properties": {
+          "reservedMemoryMb": {
+            "type": "number"
+          },
+          "reservedCpuMillicores": {
+            "type": "number"
+          },
+          "sandbox": {
+            "$ref": "#/components/schemas/Size"
+          },
+          "memoryMb": {
+            "type": "number"
+          },
+          "cpuMillicores": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "cpuMillicores",
+          "memoryMb",
+          "reservedCpuMillicores",
+          "reservedMemoryMb",
+          "sandbox"
+        ]
+      },
       "ScheduleItem": {
         "type": "object",
         "properties": {
@@ -5945,6 +5989,21 @@
         },
         "required": [
           "schedules"
+        ]
+      },
+      "Size": {
+        "type": "object",
+        "properties": {
+          "memoryMb": {
+            "type": "number"
+          },
+          "cpuMillicores": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "cpuMillicores",
+          "memoryMb"
         ]
       },
       "Spend": {
@@ -6200,6 +6259,7 @@
                   "limit": {
                     "type": "string",
                     "enum": [
+                      "agent.memory_mb",
                       "agent.spend_usd",
                       "agent.tokens",
                       "agent.turns",
@@ -7159,6 +7219,7 @@
                   "limit": {
                     "type": "string",
                     "enum": [
+                      "agent.memory_mb",
                       "agent.spend_usd",
                       "agent.tokens",
                       "agent.turns",
@@ -8060,6 +8121,7 @@
               "limit": {
                 "type": "string",
                 "enum": [
+                  "agent.memory_mb",
                   "agent.spend_usd",
                   "agent.tokens",
                   "agent.turns",
@@ -8597,6 +8659,7 @@
                   "limit": {
                     "type": "string",
                     "enum": [
+                      "agent.memory_mb",
                       "agent.spend_usd",
                       "agent.tokens",
                       "agent.turns",
@@ -9031,6 +9094,33 @@
             "type": "object",
             "properties": {
               "kind": {
+                "const": "resources"
+              },
+              "needMb": {
+                "type": "number"
+              },
+              "freeMb": {
+                "type": "number"
+              },
+              "needMillicores": {
+                "type": "number"
+              },
+              "freeMillicores": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "freeMb",
+              "freeMillicores",
+              "kind",
+              "needMb",
+              "needMillicores"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
                 "const": "running-tasks"
               },
               "used": {
@@ -9294,6 +9384,7 @@
                   "budget",
                   "conflict",
                   "endpoint",
+                  "memory",
                   "overflow",
                   "rate-limit",
                   "runner-lost",

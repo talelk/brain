@@ -1,11 +1,12 @@
 import { createEffect, createSignal, For, on, onMount, Show, untrack, type Accessor, type JSX } from "solid-js";
-import { createStore, unwrap } from "solid-js/store";
+import { createStore, reconcile, unwrap } from "solid-js/store";
 import { useSearchParams } from "@solidjs/router";
 import { Button, Switch, Textarea, TextInput } from "@talelk/newui-atoms";
 import { Select, toast } from "@talelk/newui-molecules";
 import type { AgentFile, InputSpec, PlayFile, Problem, SnapshotManifest, StepSpec, ToolFile, VerifySpec } from "@brain/contracts";
 import { EFFECT_FLOOR, EFFECTS, effectOf } from "@brain/contracts/effects";
 import { LIMIT_DEFAULTS } from "@brain/contracts/limits";
+import { DEFAULT_SANDBOX, PROFILES, profileOfNative, sandboxOf, type Profile } from "@brain/contracts/resources";
 import { type ApiFailure, command, useAction, useQuery, type Action } from "../data/api";
 import { usePlace, useSession } from "../data/session";
 import { said } from "../lib/said";
@@ -124,6 +125,7 @@ export function AgentForm(props: { name: string; initial: AgentFile; isNew: bool
           <Show when={props.snapshot.models.length > 1}>
             <Select size="md" label={t("agent.model")} description={t("agent.model.help")} options={[{ label: t("agent.model.default"), value: "" }, ...props.snapshot.models.map((model) => ({ label: `${model.name} (${model.model})`, value: model.name }))]} value={agent.model ?? ""} onValueChange={(value) => setAgent("model", value || undefined)} disabled={props.readOnly} />
           </Show>
+          <ResourcesField agent={agent} onChange={(resources) => setAgent("resources", reconcile(resources))} disabled={props.readOnly} />
           <Show when={agent.native === "all"}>
             <Switch label={t("agent.modelInCommands")} description={t("agent.modelInCommands.help")} checked={agent.model_in_commands} onCheckedChange={(on) => setAgent("model_in_commands", on)} disabled={props.readOnly} />
           </Show>
@@ -142,6 +144,36 @@ export function AgentForm(props: { name: string; initial: AgentFile; isNew: bool
       </div>
       <Show when={!props.readOnly}><SaveBar write={write} onSave={save} shown={[paths.agent(props.name), paths.prompt(props.name)]} disabled={prompt() === undefined} /></Show>
     </form>
+  );
+}
+
+/** What an agent's sandbox is given: its size by itself, one of the named sizes, or memory and CPUs of its own. */
+function ResourcesField(props: { agent: AgentFile; onChange: (resources: AgentFile["resources"]) => void; disabled: boolean }): JSX.Element {
+  const own = (): boolean => props.agent.resources?.memory_mb !== undefined || props.agent.resources?.cpus !== undefined;
+  const [custom, setCustom] = createSignal(untrack(own));
+  const chosen = (): string => (custom() || own() ? "custom" : props.agent.resources?.profile ?? "auto");
+  const automatic = (): string => t("agent.resources.auto", { size: t(`agent.resources.size.${profileOfNative(props.agent.native)}`) });
+  const choose = (value: string | null): void => {
+    if (value === null || value === chosen()) return;
+    setCustom(value === "custom");
+    // Its own memory starts from the size it had, so there is something to change.
+    if (value === "custom") { const size = sandboxOf(props.agent, DEFAULT_SANDBOX); props.onChange({ memory_mb: size.memoryMb, cpus: size.cpuMillicores / 1000 }); }
+    else props.onChange(value === "auto" ? undefined : { profile: value as Profile });
+  };
+  const set = (key: "memory_mb" | "cpus", value: number | undefined): void => {
+    const next = { ...props.agent.resources, profile: undefined, [key]: value };
+    props.onChange(next.memory_mb === undefined && next.cpus === undefined ? undefined : next);
+  };
+  return (
+    <div class="flex flex-col gap-4">
+      <Select size="md" label={t("agent.resources")} description={t("agent.resources.help")} options={[{ label: automatic(), value: "auto" }, ...PROFILES.map((profile) => ({ label: t(`agent.resources.${profile}`), value: profile })), { label: t("agent.resources.custom"), value: "custom" }]} value={chosen()} onValueChange={choose} disabled={props.disabled} />
+      <Show when={chosen() === "custom"}>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <NumberField label={t("agent.resources.memory")} min={128} step={128} value={props.agent.resources?.memory_mb} onChange={(value) => set("memory_mb", value)} disabled={props.disabled} />
+          <NumberField label={t("agent.resources.cpus")} min={0.1} step={0.1} value={props.agent.resources?.cpus} onChange={(value) => set("cpus", value)} disabled={props.disabled} />
+        </div>
+      </Show>
+    </div>
   );
 }
 

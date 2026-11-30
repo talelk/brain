@@ -14,7 +14,14 @@ export function span(ms: number): string {
   return [...(days > 0 ? [tn("time.days", days)] : []), ...(hours > 0 ? [tn("time.hours", hours)] : []), ...(rest > 0 ? [tn("time.minutes", rest)] : [])].join(" ");
 }
 
+const unit = (value: number, name: "megabyte" | "gigabyte", digits: number): string => new Intl.NumberFormat(intlLocale(), { style: "unit", unit: name, maximumFractionDigits: digits }).format(value);
+/** A sandbox's or a runner's memory, from MB: in GB from one GB up. */
+export const memory = (mb: number): string => (mb < 1024 ? unit(mb, "megabyte", 0) : unit(mb / 1024, "gigabyte", 1));
+/** CPU, from millicores: "0.5 CPU", "2 CPUs". */
+export const cpus = (millicores: number): string => tn("capacity.cpus", millicores / 1000, { count: new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 2 }).format(millicores / 1000) });
+
 export function amount(limit: string, value: number): string {
+  if (limit === "agent.memory_mb") return memory(value);
   if (limit.endsWith("spend_usd")) return money(value * 1_000_000);
   if (limit.endsWith("_time")) return span(value);
   if (limit === "storage") return new Intl.NumberFormat(intlLocale(), { style: "unit", unit: "megabyte", maximumFractionDigits: value < 10 * MEGABYTE ? 1 : 0 }).format(value / MEGABYTE);

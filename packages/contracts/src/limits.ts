@@ -54,9 +54,9 @@ export const MAX_REPLY_TOKENS = 32_768;
 /** The limits of a whole goal that its work consumes. */
 export const GOAL_LIMITS = ["goal.spend_usd", "goal.tokens", "goal.active_time", "goal.elapsed_time"] as const;
 export type GoalLimitName = (typeof GOAL_LIMITS)[number];
-export const LIMIT_NAMES = ["agent.turns", "agent.tokens", "agent.spend_usd", "workspace.daily_spend_usd", "workspace.running_tasks", ...GOAL_LIMITS, "goal.max_subtasks", "goal.max_depth", "storage", "step.max_rounds", "slices", "attempts"] as const;
+export const LIMIT_NAMES = ["agent.turns", "agent.tokens", "agent.spend_usd", "agent.memory_mb", "workspace.daily_spend_usd", "workspace.running_tasks", ...GOAL_LIMITS, "goal.max_subtasks", "goal.max_depth", "storage", "step.max_rounds", "slices", "attempts"] as const;
 export type LimitName = (typeof LIMIT_NAMES)[number];
-/** What stopped an attempt: the limit, its value, what was used (null when not known) and, for an agent's limit, the agent. Money is in dollars, time in milliseconds and storage in bytes. */
+/** What stopped an attempt: the limit, its value, what was used (null when not known) and, for an agent's limit, the agent. Money is in dollars, time in milliseconds, storage in bytes and a sandbox's memory in MB. */
 export interface LimitHit { readonly name: LimitName; readonly value: number; readonly used: number | null; readonly agent?: string | undefined }
 
 export const PRIORITIES = ["low", "normal", "high"] as const;
