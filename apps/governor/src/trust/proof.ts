@@ -251,7 +251,7 @@ function proofOf(gov: Gov, root: TaskRow): { readonly record: ProofRecord; reado
       pass: check.pass === 1, findings: check.findings, rows: rowsOf.get(check.id) ?? [],
     }))),
     changes: { deliverables, diffs: kept("diffs", diffs), files: kept("files", files), pullRequests: kept("pullRequests", pulls), effects: kept("effects", effects) },
-    configuration: { snapshot: root.snapshot_digest, commit, play: root.play, packs: manifest.packs.map((name) => ({ name, release: manifest.pins?.[name] ?? null })) },
+    configuration: { snapshot: root.snapshot_digest, commit, play: root.play, packs: manifest.packs.map((name) => ({ name, release: manifest.pins?.[name] ?? null, ...(manifest.closure?.[name] ? { digest: manifest.closure[name].digest } : {}) })) },
     execution: kept("execution", attempts.map((attempt) => ({
       // An approved call and a check that runs verifications call no model, whatever their row of usage names.
       attempt: attempt.id, task: title(attempt.task_id), kind: payloadOf(attempt).verify ? "verify" : attempt.kind, agent: attempt.agent, state: attempt.state, engine: attempt.engine, model: usesModel(attempt) ? attempt.model : null, runner: attempt.runner,
@@ -325,7 +325,7 @@ export function proofMarkdown(proof: ProofRecord): string {
     ]],
     ["Configuration", [
       `- Snapshot ${proof.configuration.snapshot}`, `- Commit ${proof.configuration.commit || "not recorded"}`, `- Play ${proof.configuration.play ?? "none"}`,
-      `- Packs ${proof.configuration.packs.map((pack) => `${pack.name}${pack.release === null ? " (as Brain ships it)" : `@${pack.release}`}`).join(", ") || "none"}`,
+      ...(proof.configuration.packs.length === 0 ? ["- No pack"] : proof.configuration.packs.map((pack) => `- Pack ${pack.name}${pack.release === null ? " (as Brain ships it)" : `@${pack.release}`}${pack.digest ? `, ${pack.digest}` : ""}`)),
     ]],
     ["Execution", list(proof.execution.map((one) => `- ${one.kind} of ${line(one.task)} by ${one.agent}, ${one.state}; ${one.engine && one.engine !== "none" ? `engine ${one.engine}, ` : ""}${one.model ? `model ${one.model}` : "no model"}, runner ${one.runner ?? "none"}; receipt ${one.receipt ?? "none"}`), "No run was made.", "execution")],
     ["Approvals", list(proof.approvals.map((one) => `- ${one.state}${one.state === "approved" && one.outcome && one.outcome !== "done" ? ` (${CALL_ENDED[one.outcome]})` : ""}: ${one.tool} (${one.effect}) for ${line(one.task)}, ${one.standing ? "by a standing approval" : one.by ? `by ${line(one.by)}` : "by nobody"}${one.at === null ? "" : `, ${at(one.at)}`}${one.reason ? `: ${line(one.reason)}` : ""}; shown: ${line(one.input)}; ${one.subject}`), "No call needed an approval.", "approvals")],

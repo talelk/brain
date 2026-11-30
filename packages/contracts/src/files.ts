@@ -460,6 +460,8 @@ export function expectHolds(expect: string, result: JsonValue): boolean {
 // --- the snapshot: one manifest of everything a workspace folder and its packs hold ---
 
 export interface FileRef { readonly path: string; readonly digest: Digest; readonly bytes: number }
+/** One pack of a snapshot's closure: the release it was read at (0: as this Brain ships it) and the digest over its files' paths and digests. */
+export interface PackPin { readonly pin: number; readonly digest: Digest }
 /** Where a file came from: `workspace`, or the name of the pack that supplied it. */
 export interface Sourced { readonly source: string }
 export interface SnapshotManifest {
@@ -475,6 +477,8 @@ export interface SnapshotManifest {
   readonly packs: readonly string[];
   /** The release each pinned pack is used at; left out when none is pinned. */
   readonly pins?: Readonly<Record<string, number>>;
+  /** Exactly what each pack in use holds: its release (0, the shipped baseline) and a digest of its files. */
+  readonly closure: Readonly<Record<string, PackPin>>;
   readonly limits: BrainFile["limits"];
   readonly healing: BrainFile["healing"];
   readonly cleanup: BrainFile["cleanup"];

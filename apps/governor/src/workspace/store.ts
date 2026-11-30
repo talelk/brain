@@ -167,6 +167,19 @@ export function commitOf(db: Db, workspaceId: string, digest: Digest): string {
   return (db.prepare("SELECT commit_sha FROM snapshots WHERE workspace_id=? AND digest=?").get(workspaceId, digest) as { commit_sha: string }).commit_sha;
 }
 
+const BASELINE_CHANGED = "packs.baseline_changed";
+
+/** The shipped packs a workspace uses whose content changed with a version of Brain since it began to use them as shipped, and when. */
+export function baselineChanges(db: Db, workspaceId: string, manifest: SnapshotManifest): Array<{ pack: string; at: number }> {
+  const seen = new Map<string, { to: string; at: number }>();
+  for (const row of db.prepare(`SELECT payload_json AS payload, created_at_ms AS at FROM events WHERE subject=? AND type='${BASELINE_CHANGED}' ORDER BY seq DESC LIMIT 100`).all(`workspace:${workspaceId}`) as Array<{ payload: string; at: number }>) {
+    const { pack, to } = JSON.parse(row.payload) as { pack: string; to: string };
+    if (!seen.has(pack)) seen.set(pack, { to, at: row.at });
+  }
+  // Said while the workspace still reads that content: a pin, or another change, says its own.
+  return [...seen].flatMap(([pack, change]) => (manifest.closure?.[pack]?.pin === 0 && manifest.closure[pack].digest === change.to ? [{ pack, at: change.at }] : []));
+}
+
 /**
  * At start: a folder whose committed content (or whose packs) no longer match the active snapshot is activated again if it is valid. This
  * finishes a change that was committed just before a crash and takes in packs that changed with a new version of Brain.
@@ -180,7 +193,16 @@ export async function reconcile(gov: Gov): Promise<void> {
     }
     const committed: Committed = { commit: loaded.commit, snapshotDigest: storeSnapshot(gov, { ...loaded, manifest: loaded.manifest }), manifest: loaded.manifest, paths: [] };
     if (committed.snapshotDigest !== workspace.snapshotDigest) {
-      tx(gov.db, () => activate(gov, gov.db, workspace.id, committed, SYSTEM, "workspace.changed"));
+      const before = manifestOf(gov, workspace.snapshotDigest);
+      tx(gov.db, () => {
+        activate(gov, gov.db, workspace.id, committed, SYSTEM, "workspace.changed");
+        // A pack used as Brain ships it holds what this version ships: that it changed is recorded, since nobody pinned or chose it.
+        for (const [pack, { pin, digest }] of Object.entries(committed.manifest.closure)) {
+          // A snapshot written before closures were recorded says nothing of what it held.
+          const was = (before.closure as SnapshotManifest["closure"] | undefined)?.[pack];
+          if (pin === 0 && was?.pin === 0 && was.digest !== digest) append(gov.db, { type: BASELINE_CHANGED, workspaceId: workspace.id, subject: `workspace:${workspace.id}`, payload: { pack, from: was.digest, to: digest }, actor: SYSTEM });
+        }
+      });
       log("info", "workspace.reconciled", { workspace: workspace.slug, commit: committed.commit.slice(0, 12) });
     }
   }

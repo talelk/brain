@@ -17,7 +17,7 @@ import type { Author } from "./git";
 import { listFiles, readFileOf } from "./listing";
 import { lastPush, pushFolderSoon } from "./push";
 import { updatesOf } from "./packs";
-import { activate, commitFolder, commitOf, getWorkspace, manifestOf, workspaceDir, type Committed } from "./store";
+import { activate, baselineChanges, commitFolder, commitOf, getWorkspace, manifestOf, workspaceDir, type Committed } from "./store";
 import { extname } from "node:path";
 
 const encode = (content: string): Uint8Array => new TextEncoder().encode(content);
@@ -165,7 +165,7 @@ export function registerWorkspace({ gov: { registry }, gov, app }: Governor): vo
       id: workspace.id, slug: workspace.slug, name: workspace.name, description: workspace.description, status: workspace.status, role: ctx.role ?? "viewer",
       visibility: snapshot.visibility === "public" ? "public" : "private", platform: snapshot.platform ?? null, viaPublic: ctx.user ? (accessOf(ctx.gov, ctx.user.id, workspace.id)?.viaPublic ?? false) : false,
     };
-    return { ...summary, snapshotDigest: workspace.snapshotDigest, commit: commitOf(ctx.db, workspace.id, workspace.snapshotDigest), snapshot, inheritedModels: (() => { const found = modelsOf(ctx.gov, workspace.id, snapshot); return found.from ? found.models.map((model) => ({ name: model.name, model: model.model, workspace: ctx.user?.instanceAdmin ? (found.from?.slug ?? "") : "" })) : []; })(), updates: updatesOf(ctx.gov, snapshot), folderPush: snapshot.git ? lastPush(ctx.gov, workspace.id) : null };
+    return { ...summary, snapshotDigest: workspace.snapshotDigest, commit: commitOf(ctx.db, workspace.id, workspace.snapshotDigest), snapshot, inheritedModels: (() => { const found = modelsOf(ctx.gov, workspace.id, snapshot); return found.from ? found.models.map((model) => ({ name: model.name, model: model.model, workspace: ctx.user?.instanceAdmin ? (found.from?.slug ?? "") : "" })) : []; })(), updates: updatesOf(ctx.gov, snapshot), baselines: baselineChanges(ctx.db, workspace.id, snapshot), folderPush: snapshot.git ? lastPush(ctx.gov, workspace.id) : null };
   });
 
   registry.query("workspace.files", async (ctx, input) => ({ files: await listFiles(ctx.gov, input.workspaceId) }));

@@ -99,30 +99,37 @@ the fixture engine instead, with no Docker and no model. `scripts/brain.ts` list
   Releases keep the folder's own layout. `packs/README.md` documents the conventions the shipped packs rely on.
 - **Pins and releases.** An entry of `packs` is `<name>` (the shipped baseline in `packs/` of the repository) or `<name>@<n>` (release `n`,
   `n >= 1`; one pin per pack, and it must be released). A released pack is read from `<data>/released/<name>@<n>/`, written once by `pack.release`
-  and never changed; its own `requires` and any pack the workspace does not pin are the baseline. The manifest keeps `packs` as names and
-  adds `pins` (`{name: n}`, left out when empty), so the same folder and the same releases always give the same snapshot digest. `workspace.get`
+  and never changed; a pack no pin and no release names is the baseline. The manifest keeps `packs` as names, adds `pins` (`{name: n}`, left
+  out when empty) and always `closure` (`{name: {pin, digest}}`, the digest over the pack's sorted file paths and digests, `packDigest` in
+  `workspace/files.ts`), so the same folder and the same pack content always give the same snapshot digest. A release holds the same digest in
+  `release.digest` beside its files; `readRelease` compares it on every read, so `resolvePacks` and the file listing refuse a release whose
+  bytes differ. `workspace.get`
   carries `updates` (`{pack, pinned, latest}` for each pack used whose newest release is above its pin, the baseline being 0) and `overview` a count;
   nothing changes a pin but a write of `brain.toml`. **Update all** (command `packs.updateAll`, an admin of the admin workspace) writes the pins of the
   latest releases to every active workspace that has updates, answers what was updated and what failed, and records `packs.updated`.
   **Import** (`workspace/pack-import.ts`, command `pack.import`) fetches a repository with isomorphic-git over `gov.fetch`,
   reads one folder at one commit (500 files, 5 MB each, 20 MB), checks it as a workspace holding those files over the latest
   releases of what it requires (loader and pack shape; the files it replaces are listed in the answer), commits it to `packs/<name>/` and records
-  `pack.imported`. A release's `requires` names the latest release of each; `resolvePacks` takes the workspace's own pin, else
+  `pack.imported`. A release's `requires` names the latest release of each, and `pack.release` refuses with CONFLICT
+  (problems `requires.<name>`) while a required pack has none; `resolvePacks` takes the workspace's own pin, else
   the newest a pack in use names; two packs with one path, neither requiring the other, are a problem. `packs.list` lists unshipped packs too.
   **Releasing** is the command `pack.release` (an admin of the admin workspace): it reads `packs/<name>/` of the admin workspace's folder, sets its
   `plugin.json` `version` to one above the higher of that version and the last release, checks that a workspace using that content is valid and that the pack keeps its shape (`workspace/pack-shape.ts`), writes `<data>/released/<name>@<n>/`, commits
-  the version (`Release <name> n`) and tags the commit `<name>@<n>` (the audit event `pack.released`). At start `restoreReleases` rewrites a released
-  directory that is missing from its tag. The commit that makes a workspace the admin workspace also writes `packs/<name>/` for every shipped pack.
+  the version (`Release <name> n`) and tags the commit `<name>@<n>` (the audit event `pack.released`, with the release's `digest` and
+  `closure`). At start `restoreReleases` writes a released directory that is missing again from its tag (a damaged one is logged and left as it
+  is). `reconcile` records `packs.baseline_changed {pack, from, to}` when a workspace's new snapshot reads other content of a pack it uses as
+  shipped; `workspace.get` (`baselines`) says those still in use, and Settings shows them. The commit that makes a workspace the admin workspace also writes `packs/<name>/` for every shipped pack.
   A newer version's shipped packs reach a Brain that exists only through that copy: `pnpm packs:deliver`
   (`scripts/deliver-packs.ts`, a platform administrator over the public API; the deploy and `pnpm playground` run it) writes
-  each shipped pack into the copy, releases those that changed and runs `packs.updateAll`.
+  each shipped pack into the copy, releases those that changed (each after the packs it requires, releasing one that has no release) and runs
+  `packs.updateAll`.
 - A step's `requires` names memory entries (`*` matches any characters); it is read when the step could start (section 5).
 - In a step, `goal` may contain `{{<input name>}}` and `{{steps.<id>.result}}` (or a
   field of a JSON result, `{{steps.<id>.result.<field>}}`); `when` is one comparison
   over such a value (`==`, `!=`, with a string, number or boolean); `for_each` names a
   list in an earlier step's JSON result (`steps.<id>.result.<field>`), and inside that
   step `{{item}}` (or `{{item.<field>}}`) is the current item.
-- The result is a **snapshot**: one JSON manifest (name, description, time zone, visibility, platform, packs and pins,
+- The result is a **snapshot**: one JSON manifest (name, description, time zone, visibility, platform, packs, pins and closure,
   limits, healing, cleanup, models with their prices, projects, GitHub, git remote, Teams, webhook, approvals settings,
   agents with prompt text digest, tools with file digests, Plays, skills, memory entry list (each with its Open Knowledge
   Format facts: `type`, `trust`, `description`, `status`, `staleAfter`), documents) whose bytes go to the CAS. Its sha256 is the snapshot digest. Same folder

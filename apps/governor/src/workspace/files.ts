@@ -1,4 +1,4 @@
-import { effectOf, isReserved, isSkillName, isSlug, isToolName, PACK_MANIFEST, packContents, readPackManifest, splitPackRef, PlayFile, parseMemoryTranslationName, pathProblem, type Language, type PackSummary } from "@brain/contracts";
+import { canonicalJsonBytes, effectOf, isReserved, isSkillName, isSlug, isToolName, PACK_MANIFEST, packContents, readPackManifest, splitPackRef, PlayFile, parseMemoryTranslationName, pathProblem, sha256Digest, type Digest, type JsonValue, type Language, type PackSummary } from "@brain/contracts";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { parse as parseToml } from "smol-toml";
@@ -41,13 +41,16 @@ export function releasedVersions(releasedDir: string, name: string): number[] {
   return readdirSync(releasedDir).flatMap((entry) => (entry.startsWith(`${name}@`) && /^[1-9][0-9]*$/u.test(entry.slice(name.length + 1)) ? [Number(entry.slice(name.length + 1))] : [])).sort((a, b) => a - b);
 }
 
-/**
- * Every file under `<packs>/<name>` (the shipped pack), or under `<released>/<name>@<pin>` for a release, by its path in the pack
- * (`packContents` says where a workspace holds it); undefined when there is no such pack.
- */
-export function readPack(packsDir: string, name: string, pin = 0, releasedDir?: string): Files | undefined {
-  const root = pin === 0 ? join(packsDir, name) : join(releasedDir ?? join(packsDir, "..", "released"), `${name}@${pin}`);
-  if (!isSlug(name) || !existsSync(join(root, PACK_MANIFEST))) return undefined;
+/** Beside the files of a release: the digest they had when they were released. It is no file of the pack. */
+export const RELEASE_DIGEST = "release.digest";
+
+/** A pack's content as one digest: over its files' paths and digests, in the order of the paths. */
+export function packDigest(files: ReadonlyMap<string, Uint8Array>): Digest {
+  const held = [...files].filter(([path]) => path !== RELEASE_DIGEST).map(([path, bytes]) => [path, sha256Digest(bytes)]).sort(([a], [b]) => ((a as string) < (b as string) ? -1 : 1));
+  return sha256Digest(canonicalJsonBytes(held as unknown as JsonValue));
+}
+
+function filesUnder(root: string): Files {
   const files: Files = new Map();
   for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile()) continue;
@@ -55,6 +58,31 @@ export function readPack(packsDir: string, name: string, pin = 0, releasedDir?: 
     files.set(relative(root, path), new Uint8Array(readFileSync(path)));
   }
   return files;
+}
+
+const releaseRoot = (releasedDir: string, name: string, pin: number): string => join(releasedDir, `${name}@${pin}`);
+
+/** A release as it lies on disk: its files, or that it is not there, or that its bytes are not those it was released with. */
+export function readRelease(releasedDir: string, name: string, pin: number): { readonly files: Files } | { readonly problem: "absent" | "damaged" } {
+  const root = releaseRoot(releasedDir, name, pin);
+  if (!isSlug(name) || !existsSync(root)) return { problem: "absent" };
+  const files = filesUnder(root);
+  const said = files.get(RELEASE_DIGEST);
+  files.delete(RELEASE_DIGEST);
+  return said && files.has(PACK_MANIFEST) && new TextDecoder().decode(said).trim() === packDigest(files) ? { files } : { problem: "damaged" };
+}
+
+/**
+ * Every file under `<packs>/<name>` (the shipped pack), or under `<released>/<name>@<pin>` for a release, by its path in the pack
+ * (`packContents` says where a workspace holds it); undefined when there is no such pack, or the release is not as it was released.
+ */
+export function readPack(packsDir: string, name: string, pin = 0, releasedDir?: string): Files | undefined {
+  if (pin > 0) {
+    const release = readRelease(releasedDir ?? join(packsDir, "..", "released"), name, pin);
+    return "files" in release ? release.files : undefined;
+  }
+  const root = join(packsDir, name);
+  return isSlug(name) && existsSync(join(root, PACK_MANIFEST)) ? filesUnder(root) : undefined;
 }
 
 const toml = (bytes: Uint8Array | undefined): Record<string, unknown> => {

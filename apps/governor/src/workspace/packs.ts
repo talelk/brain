@@ -1,11 +1,12 @@
-import { BrainError, PACK_MANIFEST, packPath, PLATFORM_PACK, readPackManifest, splitPackRef, withPins, writePackManifest, type CommandOutputs, type PackImport, type PackInfo, type PackUpdate, type SnapshotManifest } from "@brain/contracts";
+import { BrainError, PACK_MANIFEST, packPath, PLATFORM_PACK, readPackManifest, splitPackRef, withPins, writePackManifest, type CommandOutputs, type Digest, type JsonValue, type PackImport, type PackInfo, type PackUpdate, type SnapshotManifest } from "@brain/contracts";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Governor } from "../app";
 import type { Gov } from "../dispatch";
 import { append } from "../events";
+import { log } from "../log";
 import { readSecret } from "../trust/secrets";
-import { listPacks, readPack, releasedDirOf, releasedNames, releasedVersions, summaryOf, type Files } from "./files";
+import { listPacks, packDigest, readPack, readRelease, RELEASE_DIGEST, releasedDirOf, releasedNames, releasedVersions, summaryOf, type Files } from "./files";
 import { checkImported, fetchPack } from "./pack-import";
 import { readFolderAt, readHead, tagCommit, tags } from "./git";
 import { loadWorkspace } from "./load";
@@ -92,15 +93,21 @@ async function infos(gov: Gov): Promise<PackInfo[]> {
   });
 }
 
-/** Writes a release's files under `<released>/<name>@<n>/`; nothing is written over an existing release. */
-function freeze(gov: Gov, name: string, version: number, files: Files): string {
-  const target = join(releasedDirOf(gov.dataDir), `${name}@${version}`);
+/** Writes a release's files under `<released>/<name>@<n>/` with the digest they have, and reads them back; nothing is written over an existing release. */
+function freeze(gov: Gov, name: string, version: number, files: Files): { readonly target: string; readonly digest: Digest } {
+  const released = releasedDirOf(gov.dataDir);
+  const target = join(released, `${name}@${version}`);
   if (existsSync(target)) throw new BrainError("CONFLICT", `${name}@${version} is already released`);
-  for (const [path, bytes] of files) {
+  const digest = packDigest(files);
+  for (const [path, bytes] of [...files, [RELEASE_DIGEST, encode(`${digest}\n`)] as const]) {
     mkdirSync(dirname(join(target, path)), { recursive: true });
     writeFileSync(join(target, path), bytes, { mode: 0o444 });
   }
-  return target;
+  if ("problem" in readRelease(released, name, version)) {
+    unfreeze(target);
+    throw new BrainError("INTERNAL", `${name}@${version} was not written as it should be, so nothing was released`);
+  }
+  return { target, digest };
 }
 const unfreeze = (target: string): void => {
   if (!existsSync(target)) return;
@@ -108,15 +115,24 @@ const unfreeze = (target: string): void => {
   rmSync(target, { recursive: true, force: true });
 };
 
-/** At start: a release whose directory is gone is written again from its tag in the platform folder. */
+/**
+ * At start: a release whose directory is gone is written again from its tag in the platform folder. One whose bytes are not those it was
+ * released with is left as it is and used by nothing; it is said in the log, and removing its directory has it written again.
+ */
 export async function restoreReleases(gov: Gov): Promise<void> {
   const platform = adminWorkspace(gov);
   if (!platform) return;
   const dir = workspaceDir(gov, platform.slug);
   for (const [tag, commit] of await tags(dir)) {
     const match = /^([a-z][a-z0-9-]*)@([1-9][0-9]*)$/u.exec(tag);
-    if (!match || existsSync(join(releasedDirOf(gov.dataDir), tag))) continue;
-    freeze(gov, match[1] as string, Number(match[2]), await readFolderAt(dir, commit, `packs/${match[1] as string}/`));
+    if (!match) continue;
+    const [, name, version] = match as unknown as [string, string, string];
+    const found = readRelease(releasedDirOf(gov.dataDir), name, Number(version));
+    if (!("problem" in found)) continue;
+    if (found.problem === "damaged") { log("error", "pack.release_damaged", { release: tag, message: "its files differ from release.digest, so it is not used; remove its directory to have it written again from its tag" }); continue; }
+    const files = await readFolderAt(dir, commit, `packs/${name}/`);
+    files.delete(RELEASE_DIGEST);
+    freeze(gov, name, Number(version), files);
   }
 }
 
@@ -136,7 +152,7 @@ export function registerPacks({ gov: { registry } }: Governor): void {
     return { files: [...files].filter(([, bytes]) => bytes.length <= 1_000_000 && !bytes.includes(0)).sort(([a], [b]) => (a < b ? -1 : 1)).map(([path, bytes]) => ({ path, content: decode(bytes) })) };
   });
 
-  registry.command<"pack.release", { readonly committed: Committed; readonly version: number; readonly name: string }>("pack.release", {
+  registry.command<"pack.release", { readonly committed: Committed; readonly version: number; readonly name: string; readonly digest: Digest; readonly closure: SnapshotManifest["closure"] }>("pack.release", {
     async prepare(ctx, input) {
       const workspace = getWorkspace(ctx.db, input.workspaceId);
       if (manifestOf(ctx.gov, workspace.snapshotDigest).platform !== "admin") throw new BrainError("FORBIDDEN", "Only the admin workspace releases packs");
@@ -148,11 +164,17 @@ export function registerPacks({ gov: { registry } }: Governor): void {
       const { pack, problems } = readPackManifest(decode(manifest));
       if (!pack) throw new BrainError("INVALID_INPUT", `${manifestPath} is not valid`, problems.map((message) => ({ path: manifestPath, message })));
       const version = Math.max(pack.version, lastRelease(ctx.gov, input.name)) + 1;
-      // A release names the release of each pack it requires, so what it holds never moves under it.
-      const requires = pack.requires.map((ref) => { const { name } = splitPackRef(ref); const latest = lastRelease(ctx.gov, name); return latest > 0 ? `${name}@${latest}` : name; });
-      const bumped = encode(writePackManifest(decode(manifest), { version, requires }));
+      // A release names the release of each pack it requires, so what it holds never moves under it: one with no release is released first.
+      const required = pack.requires.map((ref) => { const { name } = splitPackRef(ref); return { name, latest: lastRelease(ctx.gov, name) }; });
+      const unreleased = required.filter((one) => one.latest === 0);
+      if (unreleased.length > 0) {
+        throw new BrainError("CONFLICT", `Release ${unreleased.map((one) => one.name).join(" and ")} first: a release of ${input.name} names the release of each pack it requires, so nothing was released`,
+          unreleased.map((one) => ({ path: `requires.${one.name}`, message: `${one.name} has no release yet` })));
+      }
+      const bumped = encode(writePackManifest(decode(manifest), { version, requires: required.map((one) => `${one.name}@${one.latest}`) }));
       files.set(PACK_MANIFEST, bumped);
-      const target = freeze(ctx.gov, input.name, version, files);
+      files.delete(RELEASE_DIGEST);
+      const { target, digest } = freeze(ctx.gov, input.name, version, files);
       try {
         const check = loadWorkspace(new Map([["brain.toml", encode(`name = "Check"\n${input.name === PLATFORM_PACK ? "platform = \"admin\"\n" : ""}packs = ["${input.name}@${version}"]\n`)]]), ctx.gov.packsDir, releasedDirOf(ctx.gov.dataDir));
         if (!check.manifest) throw new BrainError("INVALID_WORKSPACE", `${input.name} would not be a valid pack as it is, so nothing was released`, check.problems);
@@ -162,15 +184,16 @@ export function registerPacks({ gov: { registry } }: Governor): void {
           write: new Map([[manifestPath, bumped]]), remove: [], message: `Release ${input.name} ${version}`, author: { name: ctx.user?.name ?? "Brain", email: ctx.user?.email ?? "brain@localhost" }, instanceAdmin: ctx.user?.instanceAdmin === true,
         });
         await tagCommit(dir, `${input.name}@${version}`, committed.commit);
-        return { committed, version, name: input.name };
+        return { committed, version, name: input.name, digest, closure: check.manifest.closure };
       } catch (e) {
         unfreeze(target);
         throw e;
       }
     },
-    run(ctx, input, { committed, version, name }): CommandOutputs["pack.release"] {
+    run(ctx, input, { committed, version, name, digest, closure }): CommandOutputs["pack.release"] {
       activate(ctx.gov, ctx.db, input.workspaceId, committed, ctx.actor, "workspace.changed");
-      append(ctx.db, { type: "pack.released", workspaceId: input.workspaceId, subject: `pack:${name}`, payload: { name, version, commit: committed.commit }, actor: ctx.actor });
+      // The audit chain holds the digest of what was released, and of what it names.
+      append(ctx.db, { type: "pack.released", workspaceId: input.workspaceId, subject: `pack:${name}`, payload: { name, version, commit: committed.commit, digest, closure: closure as unknown as JsonValue }, actor: ctx.actor });
       return { version };
     },
   });

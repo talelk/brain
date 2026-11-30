@@ -1,9 +1,9 @@
 import {
   AgentFile, BRAIN_TOOLS, BrainFile, effectOf, fieldSchema, isIndexedDocument, MAX_INDEXED_BYTES, MemoryTranslation, isReserved, readConcept, PACK_MANIFEST, packContents, packPath, readPackManifest, parseRef, parseWhen, PLATFORM_PACK, PlayFile, splitPackRef, secretName, sha256Digest, splitTitle, templateRefs, ToolFile,
-  type Digest, type JsonSchema, type Language, type Problem, type Ref, type SnapshotManifest, type StepSpec, type VerifySpec } from "@brain/contracts";
+  type Digest, type JsonSchema, type Language, type PackPin, type Problem, type Ref, type SnapshotManifest, type StepSpec, type VerifySpec } from "@brain/contracts";
 import { parse as parseToml } from "smol-toml";
 import type { z } from "zod";
-import { classifyPath, readPack, type Files } from "./files";
+import { classifyPath, packDigest, readPack, readRelease, type Files } from "./files";
 import { readSkill } from "./skill";
 import { schemaUnreadable } from "@brain/contracts/validate";
 
@@ -54,7 +54,7 @@ function readToml<S extends z.ZodType>(schema: S, bytes: Uint8Array, path: strin
 }
 
 /** The packs in use, required packs first, each once. */
-function resolvePacks(refs: readonly string[], packsDir: string, releasedDir: string | undefined, problems: Problem[]): { order: Array<{ name: string; files: Files; below: ReadonlySet<string> }>; pins: Record<string, number> } {
+function resolvePacks(refs: readonly string[], packsDir: string, releasedDir: string | undefined, problems: Problem[]): { order: Array<{ name: string; files: Files; below: ReadonlySet<string> }>; pins: Record<string, number>; closure: Record<string, PackPin> } {
   const pins: Record<string, number> = {};
   const names: string[] = [];
   for (const ref of refs) {
@@ -98,10 +98,12 @@ function resolvePacks(refs: readonly string[], packsDir: string, releasedDir: st
       problems.push({ path: namedIn, message: `pack "${name}" requires itself through the packs it requires` });
       return;
     }
-    const files = readPack(packsDir, name, inUse[name] ?? 0, releasedDir);
+    const pin = inUse[name] ?? 0;
+    const files = readPack(packsDir, name, pin, releasedDir);
     const manifest = files?.get(PACK_MANIFEST);
     if (!files || !manifest) {
-      problems.push({ path: namedIn, message: inUse[name] ? `pack "${name}@${inUse[name]}" is not a release of this Brain` : `pack "${name}" does not exist` });
+      const damaged = pin > 0 && releasedDir !== undefined && (readRelease(releasedDir, name, pin) as { problem?: string }).problem === "damaged";
+      problems.push({ path: namedIn, message: damaged ? `the files of "${name}@${pin}" are not those it was released with (release.digest), so it is not used` : pin > 0 ? `pack "${name}@${pin}" is not a release of this Brain` : `pack "${name}" does not exist` });
       return;
     }
     state.set(name, "visiting");
@@ -116,7 +118,11 @@ function resolvePacks(refs: readonly string[], packsDir: string, releasedDir: st
     order.push({ name, files, below: below.get(name) as Set<string> });
   };
   for (const name of names) visit(name, "brain.toml");
-  return { order, pins: Object.fromEntries(Object.entries(inUse).filter(([name]) => state.has(name))) };
+  return {
+    order,
+    pins: Object.fromEntries(Object.entries(inUse).filter(([name]) => state.has(name))),
+    closure: Object.fromEntries(order.map((pack) => [pack.name, { pin: inUse[pack.name] ?? 0, digest: packDigest(pack.files) }])),
+  };
 }
 
 /** What of a workspace a Play's steps may name. */
@@ -248,7 +254,7 @@ export function loadWorkspace(workspace: Files, packsDir: string, releasedDir?: 
   if (!brainBytes) problems.push({ path: "brain.toml", message: "the workspace has no brain.toml" });
   const brain = brainBytes ? readToml(BrainFile, brainBytes, "brain.toml", problems) : undefined;
 
-  const { order: packs, pins } = resolvePacks(brain?.packs ?? [], packsDir, releasedDir, problems);
+  const { order: packs, pins, closure } = resolvePacks(brain?.packs ?? [], packsDir, releasedDir, problems);
   for (const pack of packs) {
     const held = packContents(pack.files);
     for (const { path, message } of held.misplaced) problems.push({ path: `packs/${pack.name}/${path}`, message });
@@ -430,7 +436,7 @@ export function loadWorkspace(workspace: Files, packsDir: string, releasedDir?: 
   for (const tool of Object.keys(brain.approvals)) if (!toolFiles.has(tool)) problems.push({ path: "brain.toml", message: `approvals names tool "${tool}", which does not exist` });
 
   return done(JSON.parse(JSON.stringify({
-    name: brain.name, description: brain.description, timezone: brain.timezone, visibility: brain.visibility, ...(brain.platform ? { platform: brain.platform } : {}), ...(brain.runner_domain ? { runner_domain: brain.runner_domain } : {}), packs: packs.map((pack) => pack.name), ...(Object.keys(pins).length > 0 ? { pins } : {}), limits: brain.limits, healing: brain.healing, cleanup: brain.cleanup, retention: brain.retention, models: brain.model, projects: brain.project,
+    name: brain.name, description: brain.description, timezone: brain.timezone, visibility: brain.visibility, ...(brain.platform ? { platform: brain.platform } : {}), ...(brain.runner_domain ? { runner_domain: brain.runner_domain } : {}), packs: packs.map((pack) => pack.name), ...(Object.keys(pins).length > 0 ? { pins } : {}), closure, limits: brain.limits, healing: brain.healing, cleanup: brain.cleanup, retention: brain.retention, models: brain.model, projects: brain.project,
     github: brain.github ?? null, ...(brain.git ? { git: brain.git } : {}), teams: brain.teams ?? null, ...(brain.webhook ? { webhook: brain.webhook } : {}), approvals: brain.approvals, agents, tools, plays, ...(Object.keys(skills).length > 0 ? { skills } : {}), memory, documents,
   } satisfies SnapshotManifest)) as SnapshotManifest);
 }

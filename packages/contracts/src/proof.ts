@@ -72,8 +72,8 @@ export interface ProofRecord {
     /** Every call with an effect, and how it ended. */
     readonly effects: ReadonlyArray<{ readonly task: string; readonly tool: string; readonly effect: "write" | "privileged"; readonly outcome: "done" | "failed" | "rejected" | "unknown" | "held" }>;
   };
-  /** The exact snapshot of the workspace the goal ran on; `release` null: a pack as Brain ships it. */
-  readonly configuration: { readonly snapshot: Digest; readonly commit: string; readonly play: string | null; readonly packs: ReadonlyArray<{ readonly name: string; readonly release: number | null }> };
+  /** The exact snapshot of the workspace the goal ran on, with each pack's content digest; `release` null: a pack as Brain ships it. */
+  readonly configuration: { readonly snapshot: Digest; readonly commit: string; readonly play: string | null; readonly packs: ReadonlyArray<{ readonly name: string; readonly release: number | null; readonly digest?: Digest }> };
   readonly execution: ReadonlyArray<{
     readonly attempt: string; readonly task: string; readonly kind: string; readonly agent: string; readonly state: string; readonly engine: string | null; readonly model: string | null; readonly runner: string | null;
     /** The digest of the receipt the runner signed; null for a run that ended with none. */

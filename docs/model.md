@@ -752,7 +752,7 @@ counts. It holds:
 | Result | the goal's result |
 | Verification | each criterion with its state and the checker's evidence, and every check with what it verified |
 | Changes | the files it was to leave, the diffs and saved files of the accepted work, pull requests and every call with an effect |
-| Configuration | the exact snapshot and its commit, the Play and the packs with their releases |
+| Configuration | the exact snapshot and its commit, the Play and the packs with their releases and content digests |
 | Execution | every run: kind, agent, engine, model, runner and the digest of the receipt the runner signed |
 | Approval | each call that needed one, what was shown, and the person or standing approval that decided it |
 | Remaining uncertainty | every call with an effect whose outcome is not known or that did not go through (failed, or allowed and then never made), each with why, unless the same work made the same call again with success; work not finished, criteria not shown to hold or waived, files missing, failed verifications, work done with no independent check, steps skipped, what the checker was not sure of and cost that could not be priced |
@@ -1498,8 +1498,17 @@ log. Sharing a pack is pushing the admin workspace's folder to its `[git] remote
 moves only between Brains that read the same format: another is refused, not adapted.
 
 A release names the release of each pack it requires (`"requires": ["base@2"]`), so what it holds
-does not move under it. A workspace's own pin of a pack wins over what a release names.
-A pack Brain does not ship is used by one of its releases only.
+does not move under it: a required pack with no release is released first ("Release base first"),
+so a release never names the baseline and nothing is released that an admin did not choose. A
+workspace's own pin of a pack wins over what a release names. A pack Brain does not ship is used
+by one of its releases only.
+
+**Exactly what is used.** Every snapshot names its **closure**: for each pack in use, the release
+(or the baseline) and a digest of its files, and the proof of a goal lists it. A release's files
+lie beside a digest of them, which the audit log holds too (`pack.released`): Brain refuses to use
+a release whose bytes differ, and writes a missing one again from its tag. A pack used as Brain
+ships it changes with Brain itself: when a new version gives a workspace other content, the audit
+log says so (`packs.baseline_changed`) and Settings shows "shipped version changed".
 
 A pin `base@N` is read only from the admin workspace's releases. A workspace chooses what it uses in `brain.toml`: `packs = ["base"]` is the shipped baseline,
 `packs = ["base@2"]` is released version 2. A workspace whose pack has a newer release than the

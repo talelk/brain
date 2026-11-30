@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PACK_MANIFEST } from "../packages/contracts/src/packs";
+import { PACK_MANIFEST, splitPackRef } from "../packages/contracts/src/packs";
 import { readPackManifest, writePackManifest } from "../packages/contracts/src/plugin";
 import { signIn, type BrainClient } from "./brain-client";
 
@@ -9,8 +9,8 @@ import { signIn, type BrainClient } from "./brain-client";
  * `pnpm packs:deliver [packs folder]`: gives a running Brain the packs shipped with this version. The admin workspace keeps an editable copy
  * of each under `packs/<name>/` and releases come from it, so a change to a shipped pack reaches the workspaces only through that copy. Each
  * shipped pack is written into the copy (a file the pack no longer has is removed, and the copy's `version` stays; what was edited in a copy
- * is replaced and stays in that folder's history), a pack whose copy changed is released, and every workspace is moved to the latest
- * releases. Safe to repeat. Needs an admin workspace.
+ * is replaced and stays in that folder's history), a pack whose copy changed is released (after the packs it requires, one of which is
+ * released too when it has no release yet), and every workspace is moved to the latest releases. Safe to repeat. Needs an admin workspace.
  *
  * Environment: BRAIN_URL (default http://localhost:3100), BRAIN_ADMIN_EMAIL, BRAIN_ADMIN_PASSWORD (a platform administrator).
  */
@@ -33,7 +33,20 @@ export async function deliverPacks({ command, query }: BrainClient, root: string
     await command("file.write", { workspaceId: adminId, files: writes.map(([path, content]) => ({ path, content })), remove: removes, message: `Deliver the shipped ${pack} pack` });
     changed.push(pack);
   }
-  for (const pack of changed) console.log(`released  ${pack}  v${((await command("pack.release", { workspaceId: adminId, name: pack })) as { version: number }).version}`);
+  // A release names the release of each pack it requires, so packs are released in that order, and a required one that has none is released too.
+  const requires = (pack: string): string[] => {
+    const manifest = join(root, pack, PACK_MANIFEST);
+    return (readPackManifest(readFileSync(manifest, "utf8")).pack?.requires ?? []).map((ref) => splitPackRef(ref).name);
+  };
+  const released = new Map(((await query("packs.list", {})) as { packs: Array<{ name: string; version: number }> }).packs.map((pack) => [pack.name, pack.version]));
+  const done = new Set<string>();
+  const release = async (pack: string): Promise<void> => {
+    if (done.has(pack)) return;
+    done.add(pack);
+    for (const needed of requires(pack)) if (changed.includes(needed) || (released.get(needed) ?? 0) === 0) await release(needed);
+    console.log(`released  ${pack}  v${((await command("pack.release", { workspaceId: adminId, name: pack })) as { version: number }).version}`);
+  };
+  for (const pack of changed) await release(pack);
   const moved = (await command("packs.updateAll", { workspaceId: adminId })) as { updated: unknown[]; failed: Array<{ slug: string; message: string }> };
   console.log(`updated   ${moved.updated.length} workspaces${moved.failed.length > 0 ? `, failed: ${moved.failed.map((one) => `${one.slug} (${one.message})`).join(", ")}` : ""}`);
 }
