@@ -34,7 +34,7 @@ apps/governor/src/
   main.ts  app.ts (HTTP)  db.ts (SQLite + schema.sql)  events.ts (append + audit chain)
   revisions.ts (what changed in the database since the start)  lately.ts (answers asked for once a minute)
   sql.ts       the SQL fragments both the Governor and its reading worker use; it imports nothing
-  reader/      the worker thread, with its own read-only connection, that does the reads that grow with history
+  reader/      the worker thread, with read-only connections of its own, that does the reads that grow with history
   access.ts (who sees a workspace, as what)  body-limit.ts  log.ts
   dispatch.ts  commands and queries: input, role, idempotency, one transaction
   auth/        sign-in (better-auth), members, roles, users, groups, invitations, API tokens, mail
@@ -247,7 +247,7 @@ Everything else:
 
 | Table | Holds |
 |---|---|
-| `instance` | key/value: setup state, schema digest, audit key id, how far the audit log was read for Teams and the webhook (`cards_through`), each channel's cursor (`teams_cursor:<workspace>`, `webhook_cursor:<workspace>`: last event delivered or given up, tries, next try, first failure, last error), and the place each stage of retention got to (`retention_forget:<workspace>`, `retention_expire:<workspace>`), and the verdict of the latest audit verification (`audit_problem`) |
+| `instance` | key/value: setup state, schema digest, audit key id, how far the audit log was read for Teams and the webhook (`cards_through`), each channel's cursor (`teams_cursor:<workspace>`, `webhook_cursor:<workspace>`: last event delivered or given up, tries, next try, first failure, last error), the place each stage of retention got to (`retention_forget:<workspace>`, `retention_expire:<workspace>`), and the verdict of the latest audit verification (`audit_problem`) |
 | `workspaces` | id, slug, name, status, active snapshot digest |
 | `members` | workspace, user, role (`viewer`, `member`, `admin`); `instance_admins` lists the Brain's admins: admin of every workspace, and the only ones who create workspaces and manage runners, users and groups |
 | `groups`, `group_members`, `group_grants` | a named set of users and the role it gives on a workspace (`group_grants`); `access.ts` takes the highest of a person's own and their groups' roles |
@@ -306,20 +306,21 @@ counts, so it is never used after something it was read from was written: the li
 the minute), and who sees which workspace (`access.ts`, until a member, a group, an instance admin, a token or a
 workspace changes). Nothing is kept inside a transaction.
 
-**The reading worker** (`reader/`). What costs by how much history there is runs on a thread of its own with a read-only
-connection, so that the Governor goes on answering: verifying the audit log, Insights, and the bytes of a workspace's
-proofs and its archived goals for Health, and the scorecards of packs. The thread starts with the first of these and ends after two idle minutes,
-handing what it verified of the log to the next one. Their
-answers are asked for at most once a minute (`lately.ts`): the first reader waits, a later one takes the answer there is
-and waits 50 ms at most for a newer one.
+**The reading worker** (`reader/`). What costs by how much history there is runs on a thread of its own with read-only
+connections, so that the Governor goes on answering: verifying the audit log, Insights, the bytes of a workspace's proofs
+and its archived goals for Health, and the scorecards of packs. A verification has a connection to itself and is set aside
+every 2,000 events for whatever else is asked. The thread starts with the first of these and ends after two idle minutes,
+handing what it verified of the log to the next one. Their answers are asked for at most once a minute (`lately.ts`): the
+first reader waits, a later one takes the answer there is and waits 50 ms at most for a newer one (the audit verdict is
+answered at once).
 
 **The audit log** is verified from its first event when the Governor starts to serve, once a day and on `audit.verify`;
 in between, a pass that goes on from the last event verified (checking that this one is still what was read) takes only
 what was added and the checkpoints signed since (`trust/audit.ts`, the resumable verifier of `audit-chain.ts`). A break
 once found is answered until a pass over the whole log. A change of an event behind the last one verified is found by the
 next whole pass, not by one that goes on. The verdict is kept (`instance`), so a Brain that starts again answers it while
-it verifies anew; one that never verified waits 1.5 s at most for the first pass. A verdict that changes says `changed` for
-every workspace.
+it verifies anew, and no reader waits for a pass while there is one; one that never verified waits 1.5 s at most for the first pass, and says the log could not be verified when
+that pass fails. A verdict that changes says `changed` for every workspace.
 
 **Stored files** (`trust/artifacts.ts`) are never held in memory on their way in or out. An upload is written under
 `<data>/incoming/` as it arrives while its digest is worked out, then renamed into the content store in the transaction
@@ -494,7 +495,8 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   change was made, the task of `workspace-builder` is `needs_you` with a `check` need, which only an admin decides. A failed
   set-up goal is not healed, and `workspace-builder` is one of `BRAINS_OWN`.
 - **Suggestions** (`tasks/suggestions.ts`). For each active workspace the caller administers (no token; the 20 worked in
-  last), kept in memory per workspace for ten minutes and anew when its snapshot changes: goals with no Play done in 30
+  last), kept in memory per workspace for ten minutes and anew when its snapshot changes, at most three workspaces looked
+  at anew by one answer (the rest by the next ones): goals with no Play done in 30
   days (500 newest, along `tasks_workspace_finished`) grouped by `wordsOf`/`similar` (`contracts/src/words.ts`, the same
   `platform.repeats` uses), three or more not covered by a Play's title, description or step goals, with the steps of the
   newest's planned tasks; and Plays without a trigger or required input started by a person (along
@@ -800,8 +802,8 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   checks, calls and stored files, 300 notes and 200 approvals, together with what reading the task needs however old: attempts
   under way, the latest attempt of each task by kind and candidate and its latest failure, the latest check of each round,
   every call whose outcome is unknown, the latest file of each name, the newest 100 directions and every pending approval.
-  `omitted` counts what is left out, with the active time of the runs left out and whether one used an unpriced model; the
-  record keeps it all. A job offer likewise carries the newest 200 calls of an attempt, 200 notes and 100 directions.
+  `omitted` counts what is left out, with the active time of the runs left out, whether one used an unpriced model and how
+  many runs of each task they are; the record keeps it all. A job offer likewise carries the newest 200 calls of an attempt, 200 notes and 100 directions.
   An approval carries `rootTaskId` and `goalTitle`; a note and a pull request carry the `taskId` they belong to.
   `tasks.list` takes `rootsOnly` and `search` (title or goal text, case-insensitive), both applied before `limit`, and
   `order` (`newest`, the default, or `oldest`), so a page holds the newest or oldest matches (a search of words reads the

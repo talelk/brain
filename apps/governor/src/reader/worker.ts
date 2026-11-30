@@ -1,27 +1,44 @@
 import { parentPort, workerData } from "node:worker_threads";
+import type { AuditVerifyResult } from "@brain/contracts";
 import { openReadOnly } from "../db";
-import { newLogCheck, verifyOn, type LogCheck } from "../trust/audit";
+import { newLogCheck, verifying, type LogCheck } from "../trust/audit";
 import { archivedGoals, proofBytes } from "./held";
 import { computeInsights, type InsightsAsked } from "./insights";
 import { packWork } from "./scores";
 
 /**
  * The reads that grow with history, done beside the Governor so that it goes on answering (docs/architecture.md section 5): verifying the
- * audit log, Insights, and what Health says of a workspace's proofs and archived goals. It has its own read-only connection and writes
- * nothing. Jobs run one after another, in the order they are asked.
+ * audit log, Insights, what Health says of a workspace's proofs and archived goals, and the work scorecards are made of. It has read-only
+ * connections of its own and writes nothing. A verification has one to itself and is set aside every few thousand events for whatever else
+ * is asked, so that nothing waits for the length of the log; verifications themselves run one after another.
  */
 const { dataDir, carried } = workerData as { readonly dataDir: string; readonly carried?: LogCheck };
 const db = openReadOnly(dataDir);
+/** The verification's own connection: it holds one state of the database until it ends. */
+const checked = openReadOnly(dataDir);
 /** The time of the Governor that asked, by its clock. */
 let now = 0;
 
 /** The verification the next pass goes on from, handed from a thread that ended to the next; a pass over the whole log replaces it. */
 let log = carried;
 
+/** The verification under way, which the next one follows. */
+let last: Promise<unknown> = Promise.resolve();
+async function pass(whole: boolean): Promise<AuditVerifyResult> {
+  if (whole || !log) log = newLogCheck();
+  const steps = verifying(checked, log);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+    await new Promise((done) => setImmediate(done));
+  }
+}
+
 const jobs = {
-  verify: ({ whole }: { readonly whole: boolean }) => {
-    if (whole || !log) log = newLogCheck();
-    return verifyOn(db, log);
+  verify: ({ whole }: { readonly whole: boolean }): Promise<AuditVerifyResult> => {
+    const next = last.then(() => pass(whole));
+    last = next.catch(() => undefined);
+    return next;
   },
   insights: (asked: InsightsAsked) => computeInsights(db, asked, now),
   packWork: ({ since }: { readonly since: number }) => packWork(db, since),
@@ -38,9 +55,8 @@ export interface Ended { readonly carried: LogCheck | undefined }
 parentPort?.on("message", (asked: Asked | Ending) => {
   if ("end" in asked) { parentPort?.postMessage({ carried: log } satisfies Ended); return; }
   now = asked.now;
-  try {
-    parentPort?.postMessage({ id: asked.id, output: (jobs[asked.job] as (input: unknown) => unknown)(asked.input) } satisfies Answered);
-  } catch (error) {
-    parentPort?.postMessage({ id: asked.id, error: error instanceof Error ? (error.stack ?? error.message) : String(error) } satisfies Answered);
-  }
+  new Promise((done) => done((jobs[asked.job] as (input: unknown) => unknown)(asked.input))).then(
+    (output) => parentPort?.postMessage({ id: asked.id, output } satisfies Answered),
+    (error: unknown) => parentPort?.postMessage({ id: asked.id, error: error instanceof Error ? (error.stack ?? error.message) : String(error) } satisfies Answered),
+  );
 });

@@ -222,6 +222,11 @@ await time("verification of the whole log, in the worker", 3, () => api(send, "q
   while (reading) { const began = performance.now(); await api(send, "query", "tasks.list", { workspaceId, rootsOnly: true, limit: 50 }); held.push(performance.now() - began); await wait(20); }
   await reads;
   report("query tasks.list while the log is verified", held);
+  // And how long another of the worker's reads waits behind a verification of the whole log.
+  const verifying = gov.reader.run("verify", { whole: true });
+  await wait(200);
+  await time("a worker read while the log is verified", 5, () => gov.reader.run("workspaceHeld", { workspaceId }));
+  await verifying;
 }
 
 if (queued > 0) {

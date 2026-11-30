@@ -8,7 +8,7 @@ import type { Answered, Asked, Ended, Ending, Jobs } from "./worker";
  * was given, and the next job starts another, which verifies anew.
  */
 export interface Reader {
-  run<K extends keyof Jobs>(job: K, input: Parameters<Jobs[K]>[0]): Promise<ReturnType<Jobs[K]>>;
+  run<K extends keyof Jobs>(job: K, input: Parameters<Jobs[K]>[0]): Promise<Awaited<ReturnType<Jobs[K]>>>;
   close(): void;
 }
 

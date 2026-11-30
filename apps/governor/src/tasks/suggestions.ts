@@ -93,12 +93,23 @@ function habits(db: Db, workspaceId: string, manifest: SnapshotManifest, now: nu
 
 const kept = new WeakMap<Gov, Map<string, { at: number; digest: string; suggestions: Suggestion[] }>>();
 
+/** The most workspaces one answer looks at anew, so that an administrator of many never waits for all of them at once. */
+const ANEW = 3;
+
+/** The suggestions of these workspaces, each named with its snapshot; what is not looked at anew this time stands as it was last found. */
+export function suggestionsFor(gov: Gov, workspaces: ReadonlyArray<{ readonly id: string; readonly digest: string }>, now: number): Suggestion[] {
+  const left = { anew: ANEW };
+  return workspaces.flatMap((workspace) => suggestionsOf(gov, workspace.id, workspace.digest, now, left));
+}
+
 /** The suggestions of one workspace, most frequent first; found anew when its files changed, else at most every ten minutes. */
-export function suggestionsOf(gov: Gov, workspaceId: string, digest: string, now: number): Suggestion[] {
+function suggestionsOf(gov: Gov, workspaceId: string, digest: string, now: number, left: { anew: number }): Suggestion[] {
   const known = kept.get(gov) ?? new Map<string, { at: number; digest: string; suggestions: Suggestion[] }>();
   kept.set(gov, known);
   let found = known.get(workspaceId);
   if (!found || found.digest !== digest || now - found.at >= FRESH_FOR_MS) {
+    if (left.anew === 0) return found?.digest === digest ? found.suggestions : [];
+    left.anew -= 1;
     const manifest = activeManifest(gov, workspaceId);
     const suggestions = [...playsWorthMaking(gov.db, workspaceId, manifest, now), ...habits(gov.db, workspaceId, manifest, now)].sort((a, b) => b.count - a.count);
     known.set(workspaceId, (found = { at: now, digest, suggestions }));

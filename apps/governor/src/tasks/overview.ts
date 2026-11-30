@@ -13,7 +13,7 @@ import { capOf, hasUnpricedModel, spentToday } from "../trust/usage";
 import { activeManifest } from "../workspace/store";
 import { linksOf, summaries } from "./handlers";
 import { json, namedByBrain, utcDay, type AttemptRow } from "./store";
-import { suggestionsOf } from "./suggestions";
+import { suggestionsFor } from "./suggestions";
 import { isTokenId } from "../auth/tokens";
 import { waitBlock } from "./wait";
 import { COST, REAL_WORK } from "../sql";
@@ -254,8 +254,8 @@ export function registerOverview({ gov }: Governor): void {
     const goals = homeGoals(db, input.workspaceId === undefined ? actionable : ids, now, new Set(waiting.flatMap((one) => one.taskId ?? [])));
     // What an admin could save as a Play or a schedule; only they may write the files. A token is offered none.
     const worked = new Map(workspaces.map((workspace) => [workspace.id, workspace.lastActivityAt ?? 0]));
-    const suggestions = isTokenId(user.id) ? [] : mine.filter((workspace) => workspace.role === "admin" && !workspace.viaPublic).sort((a, b) => (worked.get(b.id) ?? 0) - (worked.get(a.id) ?? 0)).slice(0, SUGGESTING)
-      .flatMap((workspace) => suggestionsOf(gov, workspace.id, snapshotOf(db, workspace.id), now)).sort((a, b) => b.count - a.count).slice(0, SUGGESTIONS);
+    const administered = isTokenId(user.id) ? [] : mine.filter((workspace) => workspace.role === "admin" && !workspace.viaPublic).sort((a, b) => (worked.get(b.id) ?? 0) - (worked.get(a.id) ?? 0)).slice(0, SUGGESTING);
+    const suggestions = suggestionsFor(gov, administered.map((workspace) => ({ id: workspace.id, digest: snapshotOf(db, workspace.id) })), now).sort((a, b) => b.count - a.count).slice(0, SUGGESTIONS);
     return { workspaces, needsYou, running: runningNow, goals, events, goalsDone, health, suggestions };
   });
 }

@@ -1,6 +1,7 @@
 /**
- * The one live connection: `GET /v1/events` says "something changed in this workspace" and the mounted queries that read it (its own, and
- * those that read every workspace) read again, together. Changes are coalesced, so a busy task costs one round of reads a second at most.
+ * The one live connection: `GET /v1/events` says "something changed in this workspace" and the mounted queries that may show it read again,
+ * together: those that read that workspace alone, and every one that may show something of another. Changes are coalesced, so a busy task
+ * costs one round of reads a second at most.
  * While the stream is down a slow pulse keeps screens fresh.
  * `link()` says whether the screen is current (lib/link.ts): the top bar shows it and, offline, nothing is submitted.
  */

@@ -70,26 +70,40 @@ function movedUnder(db: Db, head: { readonly seq: number; readonly digest: strin
   return undefined;
 }
 
+/** How many events are judged between two places where a verification can be set aside for other work. */
+const AT_ONCE = 2000;
+
 /**
  * Goes on verifying the log from where `check` got to: the events after it, the keys, and the checkpoints signed since. What it reads is one
- * state of the database, however much is written meanwhile. A break once found is answered until the log is verified from its start again.
+ * state of the database, however much is written meanwhile, so its connection is its own until it ends. It yields every few thousand events,
+ * so that a long log holds no other read of the thread up. A break once found is answered until the log is verified from its start again.
  */
-export function verifyOn(db: Db, check: LogCheck): AuditVerifyResult {
-  return db.transaction((): AuditVerifyResult => {
-    if (check.moved) return check.moved;
+export function* verifying(db: Db, check: LogCheck): Generator<void, AuditVerifyResult> {
+  if (check.moved) return check.moved;
+  db.exec("BEGIN");
+  try {
     const all = checkpoints(db);
     const verifier = createAuditVerifier(new Set(all.map((one) => one.throughSeq)), check.read);
     const head = verifier.head();
     const moved = head && !check.read.broken ? movedUnder(db, head) : undefined;
     if (head && moved) return (check.moved = { ok: false, events: head.seq, checkpoints: check.read.signed, head, break: moved });
-    for (const event of readEvents(db, head?.seq ?? 0)) if (!verifier.push(event)) break;
+    let judged = 0;
+    for (const event of readEvents(db, head?.seq ?? 0)) {
+      if (!verifier.push(event)) break;
+      if (++judged % AT_ONCE === 0) yield;
+    }
     const signed = all.filter((one) => one.throughSeq > check.signedThrough);
     const chain = db.prepare("SELECT chain_digest AS digest FROM events WHERE seq=?");
     const result = verifier.finish({ keys: keysOf(db), checkpoints: signed, chainAt: (seq) => (chain.get(seq) as { digest: Digest } | undefined)?.digest });
     if (result.ok) check.signedThrough = signed.at(-1)?.throughSeq ?? check.signedThrough;
     return result;
-  })();
+  } finally {
+    db.exec("COMMIT");
+  }
 }
 
-/** Verifies the whole log from the database, from the first event: the chain, the run receipts, the keys and every checkpoint. */
-export const verify = (db: Db): AuditVerifyResult => verifyOn(db, newLogCheck());
+/** Verifies the whole log from the database at once, from the first event: the chain, the run receipts, the keys and every checkpoint. */
+export function verify(db: Db): AuditVerifyResult {
+  const pass = verifying(db, newLogCheck());
+  for (;;) { const step = pass.next(); if (step.done) return step.value; }
+}

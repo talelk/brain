@@ -121,14 +121,18 @@ export async function verifyLog(gov: Gov, whole: boolean): Promise<AuditVerifyRe
 
 /**
  * The first problem of the audit log, or null. A pass more than a minute old is followed by one over what was added since, and a daily one
- * reads the whole log again. Nobody waits long for either: the verdict there is stands meanwhile. A Brain that never verified its log
- * waits a moment for the first pass, and says nothing is wrong until that ends.
+ * reads the whole log again. Nobody waits for either: the verdict there is stands meanwhile, and a pass that changes it tells the open
+ * pages. A Brain that never verified its log waits a moment for the first pass, and says nothing is wrong until that ends; a first pass
+ * that could not be made is said as a problem, since a log nobody can verify is not one to trust.
  */
 export function auditProblem(gov: Gov, now: number): Promise<string | null> {
-  const verdict = lately(auditKnown(gov), { now, ask: () => verifyLog(gov, false).then(problemOf) });
-  return Promise.race([verdict, new Promise<null>((done) => setTimeout(done, FIRST_WAIT_MS, null).unref())]);
+  const known = auditKnown(gov);
+  const kept = known.answer;
+  const pass = lately(known, { now, ask: () => verifyLog(gov, false).then(problemOf) }).catch(() => (known.answer === undefined ? UNVERIFIED : known.answer));
+  return kept === undefined ? Promise.race([pass, new Promise<null>((done) => setTimeout(done, FIRST_WAIT_MS, null).unref())]) : Promise.resolve(kept);
 }
 
+const UNVERIFIED = "The audit log could not be verified: the Governor's log says why";
 /** How long the first reader of a log never verified waits. */
 const FIRST_WAIT_MS = 1500;
 
