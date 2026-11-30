@@ -243,4 +243,25 @@ describe("a change that does no worse", () => {
     expect(await getTask(harness.admin, workspaceId, judged!.revertTaskId!)).toMatchObject({ state: "needs_you", needs: { kind: "check", cause: "unchanged" } });
     expect(await pending(workspaceId)).toEqual([]);
   });
+
+  it("asks a person directly where nothing is left to propose the revert", async () => {
+    const workspaceId = await workspace("Alone");
+    await reports(workspaceId, 10, 5000);
+    clock.advance(11 * 60_000);
+    await optimize(workspaceId, async ({ brain }) => { await brain("workspace.fix", change([{ path: "agents/dev/agent.toml", content: dev('model = "main"\n[limits]\nturns = 10') }], "Bound the dev")); });
+    const [approval] = await pending(workspaceId);
+    await decide(workspaceId, approval!, "approve");
+    await driver.drain();
+    // The workspace drops the base pack, and with it the optimizer; it keeps agents of its own to check the work.
+    await harness.admin.command("file.write", { workspaceId, files: [
+      { path: "brain.toml", content: `name = "Alone"\npacks = []\n${model("small", 0.1)}${model("main", 2)}` },
+      { path: "agents/checker/agent.toml", content: 'description = "Checks."\nengine = ["fixture"]\n' }, { path: "agents/checker/prompt.md", content: "You check.\n" },
+    ] });
+    await reports(workspaceId, 20, 9000);
+    const [judged] = await improvements(workspaceId);
+    expect(judged).toMatchObject({ state: "regressed", revertTaskId: expect.any(String) });
+    const goal = await getTask(harness.admin, workspaceId, judged!.revertTaskId!);
+    expect(goal).toMatchObject({ state: "needs_you", needs: { kind: "check", cause: "unchanged" } });
+    expect(goal.goal).toContain("These were the files before it.");
+  });
 });

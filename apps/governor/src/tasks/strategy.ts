@@ -164,8 +164,14 @@ function sequenceFinding(db: Db, kind: Kind): StrategyFinding[] {
 
 const ORDER: readonly StrategyFinding["kind"][] = ["model", "check", "limits", "reviewer", "sequence"];
 
+/** Each agent's results, read once however many ask in one look: a reading covers up to a thousand tasks. */
+function readOnce(gov: Gov, workspaceId: string): (agent: string) => readonly Run[] {
+  const read = new Map<string, readonly Run[]>();
+  return (agent) => read.get(agent) ?? read.set(agent, runsOf(gov.db, workspaceId, agent, gov.clock.nowMs())).get(agent)!;
+}
+
 /** What Brain finds to do better in a workspace as it is now, those the optimizer may change first. */
-export function findingsOf(gov: Gov, workspaceId: string): { readonly findings: StrategyFinding[]; readonly kinds: ReadonlyArray<{ readonly work: string; readonly goals: number; readonly verified: number }> } {
+export function findingsOf(gov: Gov, workspaceId: string, runs = readOnce(gov, workspaceId)): { readonly findings: StrategyFinding[]; readonly kinds: ReadonlyArray<{ readonly work: string; readonly goals: number; readonly verified: number }> } {
   const { db } = gov;
   const manifest = activeManifest(gov, workspaceId);
   const kinds = kindsOf(db, workspaceId, manifest, gov.clock.nowMs() - STATS_DAYS * DAY_MS);
@@ -186,7 +192,7 @@ export function findingsOf(gov: Gov, workspaceId: string): { readonly findings: 
       const base = { work: kind.work, goals: kind.verified.length, agent: name, ...(kind.play ? { play: kind.play } : {}) };
       // Who judges work is an admin's to change.
       const fixable = !judges.has(name);
-      const model = agent.routing ? undefined : modelFinding(runsOf(db, workspaceId, name, gov.clock.nowMs()), kind, usable);
+      const model = agent.routing ? undefined : modelFinding(runs(name), kind, usable);
       if (model) findings.push({ kind: "model", fixable, ...base, ...model });
       const limits = limitFinding(db, agent, name, steps.filter((step) => step.agent === name && verified.has(step.goal)).map((step) => step.id));
       if (limits) findings.push({ kind: "limits", fixable, ...base, ...limits });
@@ -203,12 +209,13 @@ export const fileOf = (finding: StrategyFinding): string | undefined =>
 
 /** What `workspace.stats` answers: the kinds of goals with enough verified ones, what was found on them, each agent's results by model, and the files the fixable findings are about. */
 export function statsAnswer(gov: Gov, workspaceId: string): JsonValue {
-  const { findings, kinds } = findingsOf(gov, workspaceId);
+  const runs = readOnce(gov, workspaceId);
+  const { findings, kinds } = findingsOf(gov, workspaceId, runs);
   const manifest = activeManifest(gov, workspaceId);
   const workspace = getWorkspace(gov.db, workspaceId);
   const routes = Object.keys(manifest.agents).sort().flatMap((agent) => {
-    const runs = runsOf(gov.db, workspaceId, agent, gov.clock.nowMs());
-    return [...new Set(runs.map((run) => run.model))].sort().map((model) => ({ agent, model, ...measuresOf(runs.filter((run) => run.model === model)) }));
+    const worked = runs(agent);
+    return [...new Set(worked.map((run) => run.model))].sort().map((model) => ({ agent, model, ...measuresOf(worked.filter((run) => run.model === model)) }));
   });
   const files = [...new Set(findings.flatMap((finding) => fileOf(finding) ?? []))].flatMap((path) => { const content = currentText(gov, workspace.slug, manifest, path); return content === undefined ? [] : [{ path, content }]; });
   return { days: STATS_DAYS, minimum: STRATEGY_MIN_GOALS, kinds, findings, routes, files } as unknown as JsonValue;

@@ -1853,7 +1853,9 @@ before: the share done without a failed check or a waiver, and the median cost. 
 ten points or more, or the median cost rose by more than 5%, Brain opens the goal "Revert: *the
 change*" for the optimizer, whose `workspace.fix` may write back only the files exactly as they
 were, while nobody changed them since; an admin decides. Its approval is the goal's check, and a
-revert that proposes nothing is left to a person. A revert is never watched itself.
+revert that proposes nothing is left to a person, and where the files no longer have the optimizer
+the goal waits for a person straight away, with the figures and the earlier files. A revert is never
+watched itself.
 
 Insights lists the **improvements**: the proposals waiting for an admin, those applied with how
 many goals are counted so far, and what came of each (kept, or did worse with its revert). The

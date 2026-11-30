@@ -871,7 +871,8 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   `tasks_workspace_created`, the first 20 goals started after each, and judges `worse` (acceptance down 0.10 or median
   cost up 5%); a regression opens a goal `created_by = revert:<approval>` for the optimizer, whose `workspace.fix` is
   taken only for exactly `replaces` while the files are still as written (`checkRevert`), and whose approval is its check
-  (`approvedBy`); one that changes nothing becomes a `check` need with `cause: unchanged`. Reverts and optimize goals are
+  (`approvedBy`); one that changes nothing becomes a `check` need with `cause: unchanged`, and so does one opened where
+  no `optimizer` agent is left. Reverts and optimize goals are
   not healed, learned from, superseding or watched. `insights.improvements` reads pending approvals with `expected`, the
   events and the open watches in the reading worker.
 - **Learning** (`tasks/learn.ts`; docs/model.md, "When a goal succeeds"). `setState` of a root to `done` leaves

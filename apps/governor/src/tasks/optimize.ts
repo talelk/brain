@@ -8,7 +8,7 @@ import { currentText } from "../tools/fix";
 import { ToolRefusal } from "../tools/schema";
 import { activeManifest, getWorkspace } from "../workspace/store";
 import { median, STATS_DAYS } from "./stats";
-import { insertTask, queueAttempt, taskOf, type TaskRow } from "./store";
+import { insertTask, queueAttempt, setState, taskOf, type TaskRow } from "./store";
 import { fileOf, findingsOf } from "./strategy";
 
 /**
@@ -195,17 +195,22 @@ const worse = (before: StrategyMeasure, after: StrategyMeasure): boolean =>
 const percent = (value: number | null): string => (value === null ? "unknown" : `${Math.round(value * 100)}%`);
 const dollars = (micro: number | null): string => (micro === null ? "unpriced" : `$${(micro / 1_000_000).toFixed(4)}`);
 
-/** Opens the goal that proposes to take a change back, for an admin to decide. */
+/**
+ * Opens the goal that proposes to take a change back, for an admin to decide. A workspace whose files no longer have the optimizer to propose
+ * it is asked directly: the goal waits for a person with the figures and the earlier files.
+ */
 function openRevert(gov: Gov, workspaceId: string, watch: Watch, after: StrategyMeasure): string | undefined {
   const workspace = getWorkspace(gov.db, workspaceId);
-  const manifest = activeManifest(gov, workspaceId);
-  if (workspace.status !== "active" || !manifest.agents[OPTIMIZER_AGENT] || watch.replaces.length === 0) return undefined;
+  if (workspace.status !== "active") return undefined;
+  const proposes = activeManifest(gov, workspaceId).agents[OPTIMIZER_AGENT] !== undefined;
   const files = watch.replaces.map((file) => `### ${file.path}\n\`\`\`\n${file.content}\`\`\``).join("\n\n");
+  const figures = `The change "${watch.message}" made things worse over the ${after.goals} goals worked on it: accepted without a failed check ${percent(watch.before.acceptance)} before and ${percent(after.acceptance)} since; median cost ${dollars(watch.before.medianMicroUsd)} before and ${dollars(after.medianMicroUsd)} since.`;
   const goal = insertTask(gov, SYSTEM, {
-    workspaceId, parent: null, snapshotDigest: workspace.snapshotDigest, title: `Revert: ${watch.message}`.slice(0, 200), agent: OPTIMIZER_AGENT, state: "ready", createdBy: `${REVERT}${watch.approvalId}`,
-    goal: `The change "${watch.message}" made things worse over the ${after.goals} goals worked on it: accepted without a failed check ${percent(watch.before.acceptance)} before and ${percent(after.acceptance)} since; median cost ${dollars(watch.before.medianMicroUsd)} before and ${dollars(after.medianMicroUsd)} since. Propose to take it back: call workspace.fix once with exactly the files below, each whole and unchanged, the message "Revert: ${watch.message}" and those figures as why. An admin decides.\n\n${files}`,
+    workspaceId, parent: null, snapshotDigest: workspace.snapshotDigest, title: `Revert: ${watch.message}`.slice(0, 200), agent: OPTIMIZER_AGENT, state: proposes ? "ready" : "waiting", createdBy: `${REVERT}${watch.approvalId}`,
+    goal: `${figures} ${proposes ? `Propose to take it back: call workspace.fix once with exactly the files below, each whole and unchanged, the message "Revert: ${watch.message}" and those figures as why. An admin decides.` : "These were the files before it."}\n\n${files}`,
   });
-  queueAttempt(gov, { task: goal, kind: "work", agent: OPTIMIZER_AGENT });
+  if (proposes) queueAttempt(gov, { task: goal, kind: "work", agent: OPTIMIZER_AGENT });
+  else setState(gov, goal, "needs_you", { need: { kind: "check", cause: "unchanged", findings: `${figures} No agent of this workspace can propose to take it back: change the files yourself, then accept.` } });
   return goal.id;
 }
 
