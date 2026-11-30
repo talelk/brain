@@ -33,6 +33,8 @@ const scripts: Script = {
     return fail("Say more.");
   },
   "workspace-healer": () => "No configuration cause: the work ran out of turns.",
+  // The test of each tool of a pack passes.
+  "@verify": ({ offer }) => ({ result: "", output: { verification: (offer.verify ?? []).map((item) => ({ kind: item.kind, name: item.name, pass: true })) } }),
 };
 
 const run = async (name: string, ...goals: string[]): Promise<string[]> => {
@@ -67,8 +69,10 @@ describe("a scorecard", () => {
       for (const n of [1, 2]) await event({ kind: "native.call", callId: `n${n}`, name: "bash", input: { command: `ls ${n}` } });
       return { result: "Done.", usage: { inputTokens: 5000, outputTokens: 100, microUsd: 9000, turns: 1 } };
     } });
-    await run("alpha", "Job e");
+    const [native] = await run("alpha", "Job e");
     driver.script({ worker: scripts["worker"]! });
+    // The engine's own calls are counted on the attempt when it ends, since the events that say them are forgotten later.
+    expect(harness.governor.gov.db.prepare("SELECT json_extract(a.payload_json, '$.native') AS n FROM tasks t JOIN attempts a ON a.task_id = t.id WHERE t.root_id=? AND a.kind='work'").all(native)).toEqual([{ n: 2 }]);
     const [shipped] = await scores();
     // The cheapest three of the five goals set the medians: 1200 tokens and 0.003 dollars each, the checker's own use not counted.
     expect(shipped).toMatchObject({ release: 0, goals: 5, enough: true, verified: 4, firstPass: 3, failed: 1, microUsd: 3000, tokens: 1200, calls: 0 });
@@ -122,7 +126,11 @@ describe("a scorecard", () => {
 
 describe("a rollout", () => {
   it("moves the workspaces chosen, and only them, to the release named", async () => {
+    const tested = await harness.admin.command("task.create", { workspaceId: platformId, evaluate: { pack: "base" } });
+    await driver.drain();
     expect(await release()).toBe(1);
+    // A release's card names the test of exactly what it holds.
+    expect((await scores()).find((score) => score.release === 1)?.evaluation).toMatchObject({ run: tested.taskId, failed: 0 });
     await expect(roll({ to: 1 })).rejects.toMatchObject({ code: "INVALID_INPUT" });
     await expect(roll({ pack: "base", to: 7 })).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(roll({ pack: "nothing" })).rejects.toMatchObject({ code: "NOT_FOUND" });
