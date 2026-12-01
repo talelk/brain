@@ -53,7 +53,7 @@ function When(props: { data: Insights }): JSX.Element {
     return col === 0 || (day !== "" && Number(day.slice(8)) <= 7) ? [{ col, text: dayOf(day, { month: "short" }) }] : [];
   });
   return (
-    <div class="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
+    <div class="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
       <Card title={t("insights.calendar")} value={count(props.data.totals.goals)} testid="goals-total">
         <Heat label={t("insights.calendar")} size={weeks() <= 5 ? "2.25rem" : weeks() <= 10 ? "1.75rem" : undefined} rows={7} cols={weeks()} rowLabels={weekdays("short").map((name, row) => (row % 2 === 0 ? name : ""))} colLabels={months()} max={peak(props.data.calendar)} less={t("insights.heat.less")} more={t("insights.heat.more")}
           cell={(row, col) => { const at = index(row, col); const day = props.data.days[at]; return day === undefined || at < 0 ? null : { value: props.data.calendar[at] ?? 0, label: tn("insights.cell.goal", props.data.calendar[at] ?? 0, { day: dayOf(day) }) }; }} />
