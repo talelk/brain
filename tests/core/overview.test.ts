@@ -174,7 +174,7 @@ describe("overview.goals, what Home shows (docs/model.md, \"Where things are in 
     expect(asking?.doing).toEqual({ kind: "needs", taskId: step(task, "sign").id, need: { kind: "sign-off" }, mine: true });
     await cara.command("task.check", { workspaceId: home.workspaceId, taskId: step(task, "sign").id, pass: true });
     await runner.drain();
-    expect(await goalOf(taskId)).toMatchObject({ state: "done", steps: { total: 3, done: 3, verified: 2 }, doing: { kind: "result", text: "Summary" } });
+    expect(await goalOf(taskId)).toMatchObject({ state: "done", steps: { total: 3, done: 3, verified: 2 }, doing: { kind: "result", text: "The report is written." } });
     own.governor.gov.db.prepare("UPDATE tasks SET round = round + 1 WHERE id = ?").run(step(task, "write").id);
     expect((await goalOf(taskId))?.steps).toEqual({ total: 3, done: 3, verified: 1 });
   });

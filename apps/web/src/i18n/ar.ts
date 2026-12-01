@@ -1400,7 +1400,7 @@ export const ar: Catalog = {
   "capacity.cpus_other": "{count} معالج",
   "queue.slot.free": "خانة فارغة",
   "queue.slot.hidden": "مشغولة بمساحة عمل أخرى",
-  "queue.runner.how": "تُضبط الخانات على المنفّذ: شغّله مع ضبط ⁦BRAIN_RUNNER_SLOTS⁩ على عدد، وأعد تشغيله لتغييرها. لإضافة منفّذ أنشئ رمزًا في الإعدادات، صحة النظام، ثم نفّذ:",
+  "queue.runner.how": "تُضبط الخانات على المنفّذ: شغّله مع ضبط \u2066BRAIN_RUNNER_SLOTS\u2069 على عدد، وأعد تشغيله لتغييرها. لإضافة منفّذ أنشئ رمزًا في الإعدادات، صحة النظام، ثم نفّذ:",
   "queue.run.tokens": "{n} رمز",
   "queue.waiting": "في الانتظار",
   "queue.waiting.none": "لا شيء ينتظر.",

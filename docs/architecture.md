@@ -412,7 +412,7 @@ whether it is paused, its chain (`links`) and `steps` (`total`, `done`, `verifie
 of its current round passed, so a skipped step never is), `doing` (the task that has waited longest for a person and its
 need, with `mine`: whether the caller can decide it, from the whole of `waitingIn`, not only the 50 `needsYou`
 names; else the attempt that started last and still runs; else what it waits for outside Brain, from a queued attempt
-that carries a wait; else the first line of its result or of why it failed), its cost
+that carries a wait; else the first line of its result or of why it failed, a heading passed over where a line follows it), its cost
 and when it changed. They are chosen from three bounded reads (the roots of tasks in `needs_you`; open roots; roots that
 ended in the last 48 hours: along `tasks_workspace_state` and `tasks_workspace_finished`, never every goal ever started),
 in that order, and only the 12 chosen are read further, along `tasks_root`, `checks_task` and the attempts' indexes; a public workspace's goals are among them only when it is the one named. It is declared `public` like `me` and answers
