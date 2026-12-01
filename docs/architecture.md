@@ -2048,8 +2048,9 @@ headroom. It does not include the model's inference nor the systems the work rea
 process and no timer (measured at 10,000 waiting and 10,000 finished goals on one SQLite file: Governor 133 MB
 resident, the idle control plane under 0.5 % of one core).
 
-The figures marked measured were taken on 2026-12-01 at commit `f039febc` (the commits after it change documents and
-how the Scheduled tab names a last run, nothing that was measured), on 14 processors with Node 24.12.
+The figures marked measured were taken on 2026-12-01 on 14 processors with Node 24.12, at commit `f039febc`, and
+those of a runner after a library engine's attempt at `8003f708` (between the two, only documents, the Scheduled tab's
+word for a last run and how Claude is started changed).
 
 | Part | Memory | Kind |
 |---|---|---|
@@ -2058,9 +2059,9 @@ how the Scheduled tab names a last run, nothing that was measured), on 14 proces
 | Git store, idle | 59 MB | measured the same way |
 | Launcher, idle | 63 to 66 MB | measured the same way, with no Docker |
 | Runner, idle, that has run no attempt of a library engine | 84 to 87 MB | measured the same way, on the fixture engine and on Pi and Claude: it looks whether their libraries are there and loads neither |
-| Runner that ran Pi without an engine sandbox | 125 to 149 MB | measured after a first attempt against a model that cannot be reached, which stays in the runner's process until it restarts (a runner that ran Pi and then began a Claude attempt: 137 to 149 MB; one that began a Claude attempt only, stopped after 90 s of trying and read 45 s later: 97 MB) |
+| Runner that ran a library engine without an engine sandbox | Claude 93 to 95 MB, Pi 125 to 138 MB, both 149 to 150 MB | measured after a first attempt of each against a model that cannot be reached: the library stays in the runner's process until it restarts |
 | Control plane (the four), idle, no library loaded | 322 to 346 MB; 257 MB with no launcher | measured: `pnpm bench:resources` |
-| Control plane, idle, after an unsandboxed Pi attempt | about 376 MB beside a launcher, 325 MB with none | measured as the runner row: beside a launcher that offers no sandbox it is over the 350 MB target until the runner restarts. A sandboxed engine is loaded in its sandbox, never in the runner |
+| Control plane, idle, after unsandboxed attempts | beside a launcher: Claude 346 MB, Pi about 376 MB, both 402 MB. With no launcher: 280, 325 and 336 MB | measured as the runner row. Beside a launcher that offers no sandbox, a runner that ran Pi is over the 350 MB target until it restarts. A sandboxed engine is loaded in its sandbox, never in the runner |
 | Engine sandbox, Pi session of shell commands | 178 to 276 MB at its peak | measured: cgroup peak, scripted model, in 512 MB and 4 GB, three runs of each |
 | Engine sandbox, Claude session of shell commands | 270 to 317 MB at its peak | measured the same way |
 | Sandbox reservation, `light` | 512 MB, 0.5 CPU | configured (`contracts/src/resources.ts`) |
