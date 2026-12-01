@@ -4,7 +4,7 @@ dist/
 build/
 coverage/
 test-results/
-# Measurements of `pnpm bench:resources` and `pnpm bench:gateway`, named by the commit they measured.
+# Measurements of `pnpm bench`, `pnpm bench:resources` and `pnpm bench:gateway`, named by the commit they measured.
 /bench/
 playwright-report/
 .turbo/

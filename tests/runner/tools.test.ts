@@ -13,7 +13,7 @@ const SCHEMA = { type: "object", properties: { container: { type: "string" }, li
 
 describe("tool input validation", () => {
   const tool = { name: "host.logs", inputSchema: SCHEMA } as unknown as OfferTool;
-  const calls = new ToolCalls({ offer: {} as JobOffer, client: {} as never, launcher: undefined, attemptDir: "", emit: () => undefined, syncState: async () => undefined, saved: async () => undefined, delivered: async () => undefined, leased: () => undefined, baseCommits: () => ({}), stateCommits: () => ({}), leaseLost: () => undefined, unsandboxedForTests: false, signal: new AbortController().signal });
+  const calls = new ToolCalls({ offer: {} as JobOffer, client: {} as never, launcher: undefined, attemptDir: "", emit: () => undefined, syncState: async () => undefined, saved: async () => undefined, delivered: async () => undefined, leased: () => undefined, holdsSecret: () => false, baseCommits: () => ({}), stateCommits: () => ({}), leaseLost: () => undefined, unsandboxedForTests: false, signal: new AbortController().signal });
 
   it("accepts an input that fits the tool's inputs", () => {
     expect(calls.inputProblem(tool, { container: "web", lines: 100, mode: "fast", tags: ["a"] })).toBeUndefined();
@@ -95,6 +95,17 @@ describe("script tools", () => {
     expect(gov.secretRequests).toEqual([{ fence: 1, name: "deploy-key", use: { tool: "deploy.show" } }]);
     expect(gov.eventsOf(offer.attemptId, "tool.result")[0]).toMatchObject({ outcome: "succeeded", output: { saw: "[redacted]", length: 12 } });
     expect(JSON.stringify([...gov.events.values()]) + gov.completions.get(offer.attemptId)!.result).not.toContain("s3cret-value");
+  });
+
+  it("does not make a call whose input holds a secret the attempt leased: nothing is run, and the record holds the mark, not the secret", async () => {
+    const { gov, runner, stateDir } = await runnerWorld();
+    gov.secrets["deploy-key"] = "s3cret-value";
+    const show = '#!/usr/bin/env bash\ncat > /dev/null\necho \'{"ran": true}\'\n';
+    const offer = gov.offer({ tools: [gov.tool("deploy.show", { script: show, secrets: ["deploy-key"] }), gov.tool("deploy.mark", { script: markerScript(stateDir, "ran"), effect: "read" })], task: { goal: 'FIXTURE tool deploy.show {}\nFIXTURE tool deploy.mark {"note": "the key is s3cret-value"}\nFIXTURE reply %last%' } });
+    await runner.runOnce();
+    expect(existsSync(join(stateDir, "ran"))).toBe(false);
+    expect(gov.eventsOf(offer.attemptId, "tool.result")[1]).toMatchObject({ outcome: "failed", output: { error: expect.stringContaining("holds the value of a secret") as string } });
+    expect(gov.eventsOf(offer.attemptId, "tool.call")[1]).toMatchObject({ input: { note: "the key is [redacted]" } });
   });
 
   it("refuses to run a script without a launcher outside the tests' own switch", async () => {

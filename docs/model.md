@@ -142,7 +142,9 @@ A failed push never blocks or undoes a change: it is recorded in the audit log a
 Settings, under General and Health, with the time of the last push.
 
 A value written `secret:<name>` is a reference. The secret itself is set in the app and
-never appears in a file, a log or a result.
+never appears in a file, a log or a result. Nor is it an argument of a call: a tool receives the
+secrets its own file declares, and a call whose input holds the value of a secret or token the run
+holds is not made, whatever asks for it.
 
 Cost is what the model server reports for each call. Where it reports none, Brain
 prices the call from its token counts and the model's two prices; a model with no

@@ -201,6 +201,7 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
       // Before a call with an effect: a save point, and the diff uploaded, so the Governor has both for the call. After it, another.
       ...(offer.kind === "work" && picked !== undefined && !suspends ? { leavesAfterMs: cfg.heldGraceMs ?? HELD_GRACE_MS } : {}),
       syncState: async () => { await save?.sync(); }, saved: async () => { await save?.keep(); }, delivered: () => spool.drain().catch(() => undefined), leased: (value) => { hidden.push(value); },
+      holdsSecret: (input) => JSON.stringify(redacted(input, hidden)) !== JSON.stringify(input),
       baseCommits: () => copy?.baseCommits ?? {}, stateCommits: () => save?.states ?? {}, leaseLost: () => { spool.discard(); stop("lease"); },
       ...(cfg.approval ? { approval: cfg.approval } : {}),
     });

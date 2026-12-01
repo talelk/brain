@@ -241,6 +241,11 @@ export class PiEngine implements EngineAdapter {
     // The answer is the last message the model wrote: what it said while it was still calling tools is narration.
     const text = (message.content ?? []).filter((part) => part.type === "text").map((part) => part.text ?? "").join("");
     const narration = (message.content ?? []).some((part) => part.type === "toolCall");
+    // A reply cut in the middle is no answer, and Pi asks again: it is kept in the record as what was said on the way, never as the result.
+    if (!this.keepAnswer && (message.stopReason === "error" || message.stopReason === "aborted")) {
+      if (text) this.push({ kind: "text", channel: "diagnostic", text });
+      return;
+    }
     this.output = text;
     if (text) this.push({ kind: "text", channel: narration ? "diagnostic" : "assistant", text });
     // A reasoning model can spend its whole output allowance thinking and never write the answer; say so instead of "no output".

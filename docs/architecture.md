@@ -1224,7 +1224,8 @@ and `blobs/:digest` (snapshot manifest and the files it names).
 - **Workspace tools** with `run.sh`: the runner fetches the files by digest, validates
   the input against the schema, and runs the script in a tool sandbox with the task's
   working copy mounted read-only at `/work`, the attempt's `/out` writable (a tool that builds a deliverable saves it there), the declared hosts on the egress proxy and
-  the declared secrets leased for that call. A result of a tool with outputs that does not fit them is a failed call. `effect = "read"` runs at once. The effect is the one the offer gives: the file's, never below the floor (section 2).
+  the declared secrets leased for that call. A call whose input holds a token or leased secret of the attempt is reported failed
+  by the runner (its event redacted, as every event is) and goes no further. A result of a tool with outputs that does not fit them is a failed call. `effect = "read"` runs at once. The effect is the one the offer gives: the file's, never below the floor (section 2).
 - **MCP tools** (`[mcp]`): the loader takes `input_schema` and `output_schema` from `input.schema.json` and
   `output.schema.json` (a JSON Schema of an object; `$schema` and `$id` are ignored by the check, formats are not asserted) and
   `needs` bash, python3 and curl when the file names none. The offer carries `mcp {url, tool}`; the runner writes its own client
@@ -1875,13 +1876,18 @@ platform administrator, and Health's Add a runner takes the domains of the token
   session; a corrupted save point; a Brain-run tool, an approved call and a held call across a kill; a kill during an
   effect of a script, an MCP tool and a host command (through the real launcher, with no Docker) and a Governor stop during
   a call Brain carries out, each done once and settled by a repeat, a check or a person; a model connection dropped in the
-  middle of a reply (real Pi against a scripted model); recovery from the pushed state and past a lock git left; the
+  middle of a reply (real Pi against a scripted model, whose half reply becomes no result); recovery from the pushed state and past a lock git left; the
   Governor restarted during an attempt; a receiver down across a restart; a flipped byte in the store; an approval
   answered the next day; a runner drained by SIGTERM; a goal's limit used up.
   It prints per case the runs interrupted, the attempts that recovered, the model tokens the lost runs had used and the
   calls made again. `tests/core/integrity.test.ts` holds the same record rules against the scripted runner,
   `tests/core/savepoint.test.ts` those of save points and of what a run is offered to go on from, `tests/unit/handoff.test.ts`
   the handoff, and `tests/runner/savepoint.test.ts` and `pi.test.ts` the runner's save points and the reopened Pi session.
+- **The reliability benchmark** (`pnpm bench`, `tests/bench/`, `scripts/bench.ts`; docs/wiki/reliability-benchmark.md): the
+  fifteen scenarios of governed long-running work, in the world of the crash suite (`tests/e2e/world.ts`) or with the scripted
+  runner, with real Pi where an engine matters, a scripted model and a clock moved by hand. Each is `pass`, `fail` or
+  `not yet supported` with a reason; it writes `bench/reliability-<commit>.json` and a Markdown table with the outcome
+  measures of what it ran, and its own CI job runs the deterministic scenarios (all of them need only Node, Git and Bash).
 - `tests/core/effects.test.ts` holds unknown calls, their settling, operation ids, replays and the tool keys against the
   scripted runner, `tests/core/causes.test.ts` each recovery through the Governor, `tests/runner/effects.test.ts` what the
   runner reports, the refused events and merge conflicts.

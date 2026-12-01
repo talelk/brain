@@ -23,6 +23,7 @@
     "test:browser": "pnpm build && node scripts/with-tmpdir.mjs playwright test",
     "complexity": "node scripts/complexity.mjs",
     "resources": "node scripts/resources.mjs",
+    "bench": "tsx scripts/bench.ts",
     "bench:resources": "tsx scripts/bench-resources.ts",
     "bench:gateway": "tsx scripts/bench-gateway.ts",
     "verify": "pnpm lint && pnpm check:biome && pnpm exec knip && pnpm typecheck && pnpm typecheck:web && pnpm test:unit && pnpm test:runner && pnpm test:core && pnpm test:e2e && pnpm complexity && pnpm resources",

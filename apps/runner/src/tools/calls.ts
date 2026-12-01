@@ -37,6 +37,8 @@ export interface ToolCallsDeps {
   readonly delivered: () => Promise<void>;
   /** A secret was leased: it is removed from whatever leaves the attempt from here on. */
   readonly leased: (value: string) => void;
+  /** Whether a call's input holds the value of a secret or token this attempt holds. */
+  readonly holdsSecret: (input: JsonValue) => boolean;
   /** The commits the attempt's working copy stands on, by project: sent with every call, so the Governor knows them before the attempt ends. */
   readonly baseCommits: () => Readonly<Record<string, string>>;
   /** The state commits pushed so far, by project; read after `syncState`. */
@@ -55,6 +57,7 @@ export interface ToolCallsDeps {
   readonly signal: AbortSignal;
 }
 
+const SECRET_IN_INPUT = "The input holds the value of a secret or token, so the call was not made. A secret is never passed as an argument: a tool receives it from its own `secrets`.";
 /** The longest a host command may be given to run (the launcher's own bound on the operator's `timeoutMs`). */
 const HOST_COMMAND_MAX_MS = 600_000;
 /** What a call is given beyond its own time to report how it ended. */
@@ -115,8 +118,9 @@ export class ToolCalls {
     const recorded = this.mocks?.answers(tool.name) ? this.mocks : undefined;
     let result: CallResult;
     try {
-      const problem = this.inputProblem(tool, input);
-      result = problem ? failed(`The input does not fit the tool's inputs: ${problem}`) : recorded ? recorded.answer(tool.name, input) : tool.runs === "brain" ? await this.brain(tool, callId, input) : tool.effect !== "read" ? await this.withApproval(tool, callId, input, signal) : tool.cached ? await this.reusing(tool, callId, input, signal) : ran(await this.perform(tool, callId, input, signal));
+      // A secret is never an argument: the record, an approver and whatever the call reaches would each see it or something else than the call.
+      const problem = this.deps.holdsSecret(input) ? SECRET_IN_INPUT : this.inputProblem(tool, input);
+      result = problem === SECRET_IN_INPUT ? failed(problem) : problem ? failed(`The input does not fit the tool's inputs: ${problem}`) : recorded ? recorded.answer(tool.name, input) : tool.runs === "brain" ? await this.brain(tool, callId, input) : tool.effect !== "read" ? await this.withApproval(tool, callId, input, signal) : tool.cached ? await this.reusing(tool, callId, input, signal) : ran(await this.perform(tool, callId, input, signal));
     } catch (error) {
       if (isLeaseLost(error)) this.deps.leaseLost();
       const said = `The call could not be carried out: ${error instanceof Error ? error.message.slice(0, 300) : "unknown error"}`;

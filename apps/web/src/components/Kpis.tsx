@@ -10,7 +10,7 @@ const percent = (value: number): string => number(value, { style: "percent", max
 const SHARES: readonly KpiName[] = ["verified-success", "recovery", "wasted", "autonomous", "evidence"];
 
 /** A measure's value as it is read; null where it is not measured. */
-function valueOf(name: KpiName, figure: KpiFigure): string | null {
+function shownOf(name: KpiName, figure: KpiFigure): string | null {
   if (figure.value === null) return null;
   if (SHARES.includes(name)) return percent(figure.value);
   if (name === "cost-per-verified") return money(figure.value);
@@ -38,7 +38,7 @@ function Measure(props: { kpi: Kpi }): JSX.Element {
   const [open, setOpen] = createSignal(false);
   const name = (): KpiName => props.kpi.name;
   const label = (): string => t(`kpi.${name()}`);
-  const value = (): string | null => valueOf(name(), props.kpi.now);
+  const value = (): string | null => shownOf(name(), props.kpi.now);
   const about = `kpi-about-${props.kpi.name}`;
   return (
     <li class="flex min-w-0 flex-col gap-1 rounded-card border border-rule bg-sheet p-3" data-testid="kpi" data-kpi={name()}>
@@ -53,7 +53,7 @@ function Measure(props: { kpi: Kpi }): JSX.Element {
         {(shown) => <p class="t-title tabular-nums text-ink" data-testid="kpi-value">{shown()}</p>}
       </Show>
       <ul class="t-meta text-ink-3"><For each={detailOf(name(), props.kpi.now)}>{(line) => <li>{line}</li>}</For></ul>
-      <p class="mt-auto pt-1 t-meta tabular-nums text-ink-3" data-testid="kpi-before">{t("kpi.before", { value: valueOf(name(), props.kpi.before) ?? t("kpi.notMeasured.before") })}</p>
+      <p class="mt-auto pt-1 t-meta tabular-nums text-ink-3" data-testid="kpi-before">{t("kpi.before", { value: shownOf(name(), props.kpi.before) ?? t("kpi.notMeasured.before") })}</p>
     </li>
   );
 }

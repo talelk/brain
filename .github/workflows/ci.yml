@@ -39,6 +39,25 @@ jobs:
         with:
           name: resources
           path: bench/
+  reliability:
+    # The deterministic scenarios of the Brain Reliability Benchmark (docs/wiki/reliability-benchmark.md): no model, no container.
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm bench --deterministic
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reliability
+          path: bench/
   browser:
     # The first-time-user walkthrough in a real browser, against a Governor and a runner on the fixture engine.
     needs: verify
