@@ -2,9 +2,12 @@ import { timingSafeEqual } from "node:crypto";
 import { statSync } from "node:fs";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { join } from "node:path";
+import type { Kpi } from "@brain/contracts";
 import type { Context } from "hono";
 import type { Gov } from "../dispatch";
 import { listRunners } from "../attempts/runners";
+import { lately, type Known } from "../lately";
+import { errorFields, log } from "../log";
 import { slowCounts } from "../slow";
 import { waitKinds } from "../tasks/queue";
 import { utcDay } from "../tasks/store";
@@ -95,7 +98,32 @@ class Page {
 
 interface Build { readonly version: string; readonly commit: string }
 
-function collect(gov: Gov, build: Build, now: number): string {
+/** The days the outcome measures of a scrape look back. */
+const KPI_DAYS = 30;
+const measured = new WeakMap<Gov, Known<Kpi[]>>();
+
+/**
+ * The outcome measures of every workspace over the last 30 days (docs/model.md, "Outcome measures"), worked out by the reading worker and
+ * asked for at most once a minute; none when it could not be asked.
+ */
+async function kpisOfBrain(gov: Gov, now: number): Promise<readonly Kpi[]> {
+  let known = measured.get(gov);
+  if (!known) measured.set(gov, (known = { at: -Infinity }));
+  const ask = (): Promise<Kpi[]> => gov.reader.run("kpis", { ids: (gov.db.prepare("SELECT id FROM workspaces WHERE status='active'").all() as Array<{ id: string }>).map((row) => row.id), since: now - KPI_DAYS * 86_400_000, earlier: now - 2 * KPI_DAYS * 86_400_000 });
+  try { return await lately(known, { now, ask }); } catch (error) { log("warn", "metrics.kpis_failed", errorFields(error)); return []; }
+}
+
+/** One sample for each measure that has a value: a measure that is not measured has none, never zero. */
+function kpiSamples(page: Page, kpis: readonly Kpi[]): void {
+  const sample = (name: string, value: number): void => page.gauge("brain_kpi", "Outcome measures of the last 30 days; cost-per-verified in millionths of a dollar. One that cannot be measured has no sample.", value, { name });
+  for (const { name, now } of kpis) {
+    if (now.value === null) continue;
+    if (name !== "resource") sample(name, now.value);
+    else { sample("resource-per-cpu-hour", now.value); if (now.perGbHour !== undefined) sample("resource-per-gb-hour", now.perGbHour); }
+  }
+}
+
+function collect(gov: Gov, build: Build, now: number, kpis: readonly Kpi[]): string {
   const page = new Page();
   const { db } = gov;
   const day = utcDay(now);
@@ -148,6 +176,7 @@ function collect(gov: Gov, build: Build, now: number): string {
   page.gauge("brain_runner_memory_mb", "", memory("reserved"), { state: "reserved" });
 
   const file = join(gov.dataDir, "brain.db");
+  kpiSamples(page, kpis);
   page.gauge("brain_sqlite_bytes", "Size of the SQLite file and of its write-ahead log.", sizeOf(file), { file: "db" });
   page.gauge("brain_sqlite_bytes", "", sizeOf(`${file}-wal`), { file: "wal" });
   page.gauge("brain_audit_events", "Length of the audit chain.", one(gov, "SELECT MAX(seq) AS n FROM events"));
@@ -169,7 +198,7 @@ function collect(gov: Gov, build: Build, now: number): string {
 const cached = new WeakMap<Gov, { at: number; text: string }>();
 
 /** The route's answer. It does not exist (404) without BRAIN_METRICS_TOKEN, nor for a request that came through a proxy: a scraper reaches the Governor directly. */
-export function metricsResponse(gov: Gov, c: Context, build: Build): Response {
+export async function metricsResponse(gov: Gov, c: Context, build: Build): Promise<Response> {
   const token = process.env["BRAIN_METRICS_TOKEN"];
   if (!token || c.req.header("x-forwarded-for") !== undefined || c.req.header("x-real-ip") !== undefined) {
     return c.json({ error: { code: "NOT_FOUND", message: "There is nothing at this address" } }, 404);
@@ -180,6 +209,9 @@ export function metricsResponse(gov: Gov, c: Context, build: Build): Response {
   if (!measuring) { lag.enable(); measuring = true; }
   const now = gov.clock.nowMs();
   let hit = cached.get(gov);
-  if (!hit || now - hit.at >= CACHE_MS) cached.set(gov, (hit = { at: now, text: collect(gov, build, now) }));
+  if (!hit || now - hit.at >= CACHE_MS) {
+    const kpis = await kpisOfBrain(gov, now);
+    cached.set(gov, (hit = { at: now, text: collect(gov, build, now, kpis) }));
+  }
   return new Response(hit.text, { headers: { "content-type": "text/plain; version=0.0.4; charset=utf-8", "cache-control": "no-store" } });
 }

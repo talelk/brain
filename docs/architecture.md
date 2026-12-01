@@ -323,7 +323,8 @@ the minute), and who sees which workspace (`access.ts`, until a member, a group,
 workspace changes). Nothing is kept inside a transaction.
 
 **The reading worker** (`reader/`). What costs by how much history there is runs on a thread of its own with read-only
-connections, so that the Governor goes on answering: verifying the audit log, Insights, the bytes of a workspace's proofs
+connections, so that the Governor goes on answering: verifying the audit log, Insights with the outcome measures (`reader/kpis.ts`
+reads the facts, the pure `tasks/kpi.ts` works the ten figures out of them), the bytes of a workspace's proofs
 and its archived goals for Health, and the scorecards of packs. A verification has a connection to itself and is set aside
 every 2,000 events for whatever else is asked. The thread starts with the first of these and ends after two idle minutes,
 handing what it verified of the log to the next one. Their answers are asked for at most once a minute (`lately.ts`): the
@@ -693,7 +694,8 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   with the same input), each a point `unknown-call` or `failed-call` with the recorded reason; the summary counts them
   (`calls`) and, among the allowed ones, those not seen to happen (`approvals.personFailed` and so on). It stores `proof.json` and
   `proof.md`, links them with kind `proof` (replacing the earlier two) and each file it is about with kind `proven`
-  (adding to what earlier proofs of the goal listed) and appends `task.proved {title, state, digest, markdown}`. `task.get.proof` gives a goal that ended the summary of the stored JSON, whether a person keeps it, and until
+  (adding to what earlier proofs of the goal listed) and appends `task.proved {title, state, digest, markdown, verified, criteria?, calls?}` (what lists and the outcome measures read
+  without the document; `criteria` when the goal has any, `calls` when it leaves some open). `task.get.proof` gives a goal that ended the summary of the stored JSON, whether a person keeps it, and until
   when the bulk and the proof are kept; the file listing shows them as `out/<goal>/proof.{json,md}` (among its 3,000 newest kept files the listing holds 1,000 results and changes
 and, apart from them, 1,000 files of proofs).
 - **Evaluations** (`evaluation/run.ts`; docs/model.md, "Evaluation cases"). `task.create`'s `prepare` reads what is run and
@@ -843,7 +845,7 @@ and, apart from them, 1,000 files of proofs).
   summing up only the rows it answers; it checks the caller
   itself (no session: UNAUTHENTICATED; a workspace they do not see: NOT_FOUND). Each goal it lists carries `links`, its chain: one per task of it with no sub-task, the task's state or
   `verified` (done, the last check of its round passed, and nothing of it waived). A task summary and an overview goal
-  carry `waived` for a done task or goal with a `task.waived` event (read along `events_subject`): the web app shows it done, never verified
+  carry `waived` for a done task or goal with a `task.waived` event (read along `events_subject`): the web app shows it done, never verified. They carry `unmade` for a done goal whose latest `task.proved` has `calls`: Home, Work and the proof card say "Done in part"
   (`lib/progress.ts`, `lib/verified.ts`). Its `state` filter counts a goal with a waiting sub-task as `needs_you`, not `running`. A goal started from a Play is titled by the Play and the start of its first text input
   (`Fix an issue: The login page shows…`); a goal a person typed is titled by its first line.
 - **Recovery** (`recoveryOf` in `tasks/decide.ts`, the one table; docs/model.md, "Recovering from a failure"). A runner
@@ -1546,7 +1548,9 @@ still runs ends that run first.
   `oldest_queued_seconds` (of the attempts that are due), `gateway_streams`, `gateway_bytes_total` and the histogram
   `gateway_overhead_seconds` (section 6), `schedules_overdue` (a scheduled Play more than 5 minutes past its time and not started), `runners{state=enrolled|online}`,
   `runner_slots`, `runner_free_slots`, `runner_memory_mb{state=capacity|reserved}`, `sqlite_bytes{file=db|wal}`, `audit_events` (length of the chain),
-  `slow_total{kind=timer|transaction}` (those that took over a second since the process started) and the histogram
+  `slow_total{kind=timer|transaction}` (those that took over a second since the process started), `kpi{name}` (the outcome
+  measures of every active workspace over the last 30 days, computed by the reading worker and asked for at most once a minute;
+  `resource` as `resource-per-cpu-hour` and `resource-per-gb-hour`; no sample for one that is not measured) and the histogram
   `http_request_duration_seconds{route,status}` (route class: `v1/command`, `v1/query`, `v1/events`, `v1/artifacts`, `runner`, `model`, `hooks`,
   `api/auth`, `health`, `metrics`, `web`; status class `2xx`..`5xx`). `tests/core/metrics.test.ts` covers the token, the 404s and the presence of the metrics.
 - Backup (`health/backup.ts`, run by `pnpm brain backup [file]`): one `.tar.gz`, readable by its owner only, with a
@@ -1756,7 +1760,8 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   wide, no word in one under 40 px, an axis that counts from the start for a short goal, and under 640 px its table first.
 - **Insights** (`/insights`, `/w/<slug>/insights`, a view of Work): first today and the last 14 days from `overview`
   (running, needs, done today, spend against the caps, the unpriced note, goals and spend per day, and a table of
-  workspaces with their 14-day lines), then 7, 30 or 90 days from `insights`; hand-built SVG with the design tokens, no
+  workspaces with their 14-day lines), then 7, 30 or 90 days from `insights`, which opens with its totals and the ten
+  outcome measures (`components/Kpis.tsx`, each definition behind a button); hand-built SVG with the design tokens, no
   chart library: calendar and weekday-by-hour heatmaps, small multiples of outcomes per day, ranked bars with sparklines,
   percentiles, queue wait, failure reasons with links, repeated work; every chart has its table and heatmap cells are
   reached with the arrow keys. **Improvements** (`components/Improvements.tsx`, with **Look for improvements now**, which
@@ -1835,6 +1840,8 @@ platform administrator, and Health's Add a runner takes the domains of the token
 - `tests/unit`: file schemas and folder validation (valid and each kind of invalid),
   snapshot determinism and closure, evaluation cases and the lines of a case a form changes (`casedraft.test.ts`), pack
   override, orchestration decisions as pure functions, the approval subject digest, the audit chain.
+- `tests/unit/kpi.test.ts` states the outcome measures from facts; `tests/core/kpi.test.ts` reads them from a record made by real
+  commands, with the "Done in part" of a goal whose call did not go through, the window before, and `brain_kpi`.
 - `tests/core/insights.test.ts`: the `insights` query on a seeded set (counts per day, p50 and p90, the 7-day range leaving an older run out, failure buckets with their tasks, a person seeing only their workspaces). `tests/unit/timeline.test.ts`: the Timeline's lane packing, critical path, zoom, pan and ticks, and the rows of a goal.
 - `tests/core`: access rules (private hides, public is read only, the roles of a shared workspace), schedules' next and last run, the files listing with pack files; a Governor in a temp directory plus a scripted runner
   (`driver.ts`) that speaks `/runner/v1` and answers each attempt from the test's script. The orchestration patterns, each

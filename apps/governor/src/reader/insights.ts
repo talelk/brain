@@ -3,6 +3,7 @@ import type { Db } from "../db";
 import { COST, REAL_WORK } from "../sql";
 import { chooseModel, measuresOf, runsOf, STATS_DAYS, type Run } from "../tasks/stats";
 import { dayWindow, offsetSql } from "../tasks/zone";
+import { computeKpis } from "./kpis";
 
 /**
  * Insights (docs/model.md, "The timeline and Insights"): what happened over the last 7, 30 or 90 days, in the caller's own days, computed with grouped SQL from the rows
@@ -170,8 +171,12 @@ export function computeInsights(db: Db, wanted: InsightsAsked, now: number): Ins
       .get(row.workspace_id, since, row.play ?? "", row.inputs ?? "", row.goal) as { micro: number }).micro,
   }));
 
+  // The window before this one is as many local days, and ends where this one begins.
+  const earlier = dayWindow(zone, days * 2, now).since;
+
   return {
     now, days: list,
+    kpis: computeKpis(db, ids, since, earlier),
     totals: { goals: sum(started.map((row) => row.n)), done: sum(done), failed: sum(failed), stopped: sum(finished.filter((row) => row.state === "stopped").map((row) => row.n)), asked: sum(asked), attempts: spent.attempts, microUsd: spent.micro, tokens: spent.tokens, runMs: spent.ms },
     calendar: series(started, (row) => row.n), load,
     outcomes: list.map((_, index) => ({ done: done[index] ?? 0, failed: failed[index] ?? 0, asked: asked[index] ?? 0 })),

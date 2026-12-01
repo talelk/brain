@@ -42,6 +42,8 @@ function line(goal: OverviewGoal, needs: readonly OverviewNeed[]): string {
     return t(step === goal.title ? `home.doing.${kind}` : `home.doing.${kind}.step`, { agent: doing.agent, step });
   }
   if (doing?.kind === "outside") return t("queue.wait.external.time", { why: isolate(doing.why), until: dateTime(doing.until) });
+  // What the proof leaves open is said before what came back.
+  if (goal.unmade) return t("home.goal.unmade");
   // A result Brain itself wrote (an archived goal) is said in the page's language.
   if (doing) return said(doing.text);
   if (goal.paused) return t("home.goal.paused");
@@ -61,7 +63,7 @@ function Card(props: { goal: OverviewGoal; workspace: WorkspaceSummary | undefin
   return (
     <li class={`relative flex flex-col gap-2 rounded-card border bg-sheet p-4 transition-colors hover:border-accent ${goal().state === "needs_you" && !others() ? "border-(--needs-line)" : "border-rule"}`} data-testid="goal-card">
       <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <StateWord state={goal().state} paused={goal().paused} others={others()} verified={allVerified(goal())} />
+        <StateWord state={goal().state} paused={goal().paused} others={others()} verified={allVerified(goal())} unmade={goal().unmade} />
         <span class="t-meta tabular-nums text-ink-3"><Show when={props.where && props.workspace}><bdi>{props.workspace?.name}</bdi> · </Show><span class="text-ink-2">{money(goal().microUsd)}</span></span>
       </div>
       <h3 class="t-head text-ink">

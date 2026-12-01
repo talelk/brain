@@ -2994,6 +2994,12 @@
               "type": "string"
             }
           },
+          "kpis": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Kpi"
+            }
+          },
           "totals": {
             "type": "object",
             "properties": {
@@ -3203,6 +3209,7 @@
           "days",
           "failures",
           "improvements",
+          "kpis",
           "load",
           "now",
           "outcomes",
@@ -3281,6 +3288,93 @@
           "perDay",
           "tool",
           "unknown"
+        ]
+      },
+      "Kpi": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/KpiName"
+          },
+          "now": {
+            "$ref": "#/components/schemas/KpiFigure"
+          },
+          "before": {
+            "$ref": "#/components/schemas/KpiFigure"
+          }
+        },
+        "required": [
+          "before",
+          "name",
+          "now"
+        ]
+      },
+      "KpiFigure": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "missing": {
+            "$ref": "#/components/schemas/KpiMissing"
+          },
+          "part": {
+            "type": "number"
+          },
+          "of": {
+            "type": "number"
+          },
+          "perGbHour": {
+            "type": "number"
+          },
+          "sentBack": {
+            "type": "number"
+          },
+          "planned": {
+            "type": "number"
+          },
+          "unpriced": {
+            "const": true
+          }
+        },
+        "required": [
+          "value"
+        ]
+      },
+      "KpiMissing": {
+        "type": "string",
+        "enum": [
+          "no-criteria",
+          "no-goals",
+          "no-interrupted",
+          "no-patterns",
+          "no-price",
+          "no-reservations",
+          "no-trials",
+          "no-usage",
+          "no-verified"
+        ]
+      },
+      "KpiName": {
+        "type": "string",
+        "enum": [
+          "autonomous",
+          "capitalization",
+          "cost-per-verified",
+          "evidence",
+          "intervention",
+          "learning",
+          "recovery",
+          "resource",
+          "verified-success",
+          "wasted"
         ]
       },
       "LimitHit": {
@@ -3782,6 +3876,9 @@
             }
           },
           "waived": {
+            "const": true
+          },
+          "unmade": {
             "const": true
           },
           "doing": {
@@ -4357,6 +4454,9 @@
             }
           },
           "waived": {
+            "const": true
+          },
+          "unmade": {
             "const": true
           },
           "paused": {
@@ -7074,6 +7174,9 @@
           "waived": {
             "const": true
           },
+          "unmade": {
+            "const": true
+          },
           "paused": {
             "type": "boolean"
           },
@@ -8041,6 +8144,9 @@
             }
           },
           "waived": {
+            "const": true
+          },
+          "unmade": {
             "const": true
           },
           "paused": {
@@ -9482,6 +9588,9 @@
             }
           },
           "waived": {
+            "const": true
+          },
+          "unmade": {
             "const": true
           },
           "paused": {

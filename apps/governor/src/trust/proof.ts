@@ -382,7 +382,9 @@ export function writeProof(gov: Gov, rootId: string): void {
   link(markdown, "proof.md", "proof", "text/markdown");
   for (const [digest, name] of proven) if (!held.has(digest)) link(digest, name, "proven", "application/octet-stream");
   dropLinks(gov, before);
-  append(db, { type: "task.proved", workspaceId: root.workspace_id, subject: `task:${root.id}`, payload: { title: root.title, state: root.state, digest: json, markdown }, actor: SYSTEM });
+  // The event says what the goal came to, so that lists and the outcome measures read it without the document.
+  const { verified, criteria, calls } = record.summary;
+  append(db, { type: "task.proved", workspaceId: root.workspace_id, subject: `task:${root.id}`, payload: { title: root.title, state: root.state, digest: json, markdown, verified, ...(criteria.total > 0 ? { criteria } : {}), ...(calls ? { calls } : {}) }, actor: SYSTEM });
 }
 
 /** The proof of a goal that ended, with until when it is kept; null for one that has not ended, or that has none. */

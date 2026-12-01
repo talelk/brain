@@ -454,6 +454,16 @@ const PROPOSAL_SAID: Record<ProposalVerdict, string> = {
 /** What a side's replays came to, as the audit log keeps it, for the next proposal made on that snapshot. */
 const ranOf = (name: string, side: ProposalOutcome | null) => (side && !side.recorded ? [{ name, runs: side.runs, passed: side.passed, tokens: side.tokens, microUsd: side.microUsd }] : []);
 
+/** The runs and passes of each side of the cases a proposal's trial tried both with the change and without it. */
+function bothSides(cases: ProposalEvaluation["cases"]): { candidate: { runs: number; passed: number }; baseline: { runs: number; passed: number } } {
+  const sides = { candidate: { runs: 0, passed: 0 }, baseline: { runs: 0, passed: 0 } };
+  for (const one of cases) {
+    if (!one.after?.runs || !one.before?.runs) continue;
+    for (const [side, ran] of [[sides.candidate, one.after], [sides.baseline, one.before]] as const) { side.runs += ran.runs; side.passed += ran.passed; }
+  }
+  return sides;
+}
+
 /** Scores a run that came to its end, writes what it came to in the audit log and ends its goal: done when everything passed. */
 function finish(gov: Gov, run: TaskRow): void {
   const report = reportOf(gov, run);
@@ -474,7 +484,8 @@ function finish(gov: Gov, run: TaskRow): void {
       payload: { pack: spec.pack, contentDigest: spec.contentDigest as string, run: run.id, cases: cases.length, passed: report.passed, failed: report.failed }, actor: SYSTEM,
     });
   }
-  if (compared) return void setState(gov, run, compared.verdict === "regressed" ? "failed" : "done", { result: PROPOSAL_SAID[compared.verdict] });
+  // The run's goal keeps how the cases tried both ways did, which is what says whether changes help (docs/model.md, "Outcome measures").
+  if (compared) return void setState(gov, run, compared.verdict === "regressed" ? "failed" : "done", { result: PROPOSAL_SAID[compared.verdict], output: { compared: bothSides(compared.cases) } });
   const skipped = report.proofs.filter((proof) => proof.state === "skipped").length;
   const tools = report.proofs.length > 0 ? `Tool tests: ${report.proofs.filter((proof) => proof.state === "passed").length} of ${report.proofs.length} passed${skipped > 0 ? `, ${skipped} skipped` : ""}.` : "";
   const replayed = cases.length > 0 ? `Cases: ${report.cases.filter((one) => one.runs > 0 && one.passed === one.runs).length} of ${cases.length} passed.` : "";

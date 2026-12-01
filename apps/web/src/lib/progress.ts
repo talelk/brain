@@ -16,9 +16,9 @@ export const progressOf = (links: readonly ChainLink[]): Progress => ({
   verified: links.filter((link) => link === "verified").length,
 });
 
-/** A goal is shown as verified when every step of it passed a check, and no person had to waive what its own check did not find. */
-export const allVerified = (goal: { readonly links?: readonly ChainLink[] | undefined; readonly waived?: true | undefined }): boolean =>
-  goal.waived !== true && goal.links !== undefined && goal.links.length > 0 && goal.links.every((link) => link === "verified");
+/** A goal is shown as verified when every step of it passed a check, no person had to waive what its own check did not find, and no call with an effect is left open. */
+export const allVerified = (goal: { readonly links?: readonly ChainLink[] | undefined; readonly waived?: true | undefined; readonly unmade?: true | undefined }): boolean =>
+  goal.waived !== true && goal.unmade !== true && goal.links !== undefined && goal.links.length > 0 && goal.links.every((link) => link === "verified");
 
 /** More steps than this are drawn as thin segments of one bar. */
 export const DENSE_FROM = 11;

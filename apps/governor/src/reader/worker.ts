@@ -4,6 +4,7 @@ import { openReadOnly } from "../db";
 import { newLogCheck, verifying, type LogCheck } from "../trust/audit";
 import { archivedGoals, proofBytes } from "./held";
 import { computeInsights, type InsightsAsked } from "./insights";
+import { computeKpis } from "./kpis";
 import { packWork } from "./scores";
 
 /**
@@ -41,6 +42,7 @@ const jobs = {
     return next;
   },
   insights: (asked: InsightsAsked) => computeInsights(db, asked, now),
+  kpis: ({ ids, since, earlier }: { readonly ids: readonly string[]; readonly since: number; readonly earlier: number }) => computeKpis(db, ids, since, earlier),
   packWork: ({ since }: { readonly since: number }) => packWork(db, since),
   workspaceHeld: ({ workspaceId }: { readonly workspaceId: string }) => ({ proofBytes: proofBytes(db, workspaceId), archived: archivedGoals(db, workspaceId) }),
 };

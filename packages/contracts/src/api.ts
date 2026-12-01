@@ -302,6 +302,8 @@ export interface TaskSummary {
   readonly links?: readonly ChainLink[];
   /** A goal that is done because a person accepted it although its check had not passed: it is never shown as verified. */
   readonly waived?: true;
+  /** A goal that is done although a call with an effect did not go through, or is not known to have: never shown as checked, as its proof says. */
+  readonly unmade?: true;
   /** A person paused it, or a task it is under, and it has not ended: nothing more of it starts until it is resumed. */
   readonly paused: boolean;
   /** A task of an evaluation: the goal that holds its report (`run`), or one that replays a case (`case`). Nothing of it is real. */
@@ -803,11 +805,40 @@ export interface InsightRoute extends RouteMeasures {
   /** The model the route gives the next task of no particular kind, outside its exploring tenth. */
   readonly chosen?: true;
 }
+/** The ten outcome measures of docs/model.md, "Outcome measures", in the order Insights shows them. */
+export type KpiName = "verified-success" | "cost-per-verified" | "recovery" | "wasted" | "intervention" | "autonomous" | "capitalization" | "learning" | "resource" | "evidence";
+/** Why a measure has no value: what it is worked out from does not exist in the window. It is then not measured, never zero. */
+export type KpiMissing = "no-goals" | "no-verified" | "no-interrupted" | "no-usage" | "no-price" | "no-patterns" | "no-trials" | "no-reservations" | "no-criteria";
+/**
+ * One measure over one window. `value` is a share from 0 to 1 (`verified-success`, `recovery`, `wasted`, `autonomous`, `evidence`), micro-USD
+ * (`cost-per-verified`), a ratio (`intervention`: decisions per verified goal; `capitalization`: capabilities per recurring pattern), the
+ * change of the pass share a tried change made, from -1 to 1 (`learning`), or verified goals per reserved CPU-hour (`resource`). Null exactly
+ * when `missing` says why.
+ */
+export interface KpiFigure {
+  readonly value: number | null;
+  readonly missing?: KpiMissing;
+  /** What was divided by what, for the measures that are a count over a count. */
+  readonly part?: number;
+  readonly of?: number;
+  /** `resource`: verified goals per reserved GB-hour. */
+  readonly perGbHour?: number;
+  /** `verified-success`: the share of the goals in which a person sent work back, which says how lenient the other checks were. */
+  readonly sentBack?: number;
+  /** `intervention`: the decisions the work was set up to ask for (approvals, plan confirmations, sign-offs, scheduled pauses), not counted in it. */
+  readonly planned?: number;
+  /** `cost-per-verified`: some of the work used a model with no price, so the real cost is higher. */
+  readonly unpriced?: true;
+}
+/** A measure over the window asked for (`now`) and the window of the same length before it. */
+export interface Kpi { readonly name: KpiName; readonly now: KpiFigure; readonly before: KpiFigure }
 /** What a person who steers asks of the past: see docs/model.md, "The timeline and Insights". Days are the caller's own (`timeZone`, an IANA name). */
 export interface Insights {
   readonly now: number;
   /** Local days (`YYYY-MM-DD`), oldest first, the last one today. */
   readonly days: readonly string[];
+  /** The outcome measures of the window and of the one before it, always ten. */
+  readonly kpis: readonly Kpi[];
   readonly totals: { readonly goals: number; readonly done: number; readonly failed: number; readonly stopped: number; readonly asked: number; readonly attempts: number; readonly microUsd: number; readonly tokens: number; readonly runMs: number };
   /** Goals started per day. */
   readonly calendar: readonly number[];
@@ -971,6 +1002,8 @@ export interface OverviewGoal {
   readonly links: readonly ChainLink[];
   /** A person accepted the goal although its check had not passed (`TaskSummary.waived`). */
   readonly waived?: true;
+  /** A call with an effect of the done goal is not known to have gone through (`TaskSummary.unmade`). */
+  readonly unmade?: true;
   readonly doing: OverviewDoing | null;
   readonly microUsd: number;
   readonly updatedAt: number;

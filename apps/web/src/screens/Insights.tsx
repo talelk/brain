@@ -15,6 +15,7 @@ import { DayBars, Heat, RankList, Spread, type RankRow } from "../components/Ins
 import { Now } from "../components/InsightWorkspaces";
 import { Routes } from "../components/Routes";
 import { Improvements } from "../components/Improvements";
+import { Kpis } from "../components/Kpis";
 
 /** Insights: what happened over the last 7, 30 or 90 days, for the workspaces a person sees or for one (docs/model.md, "The timeline and Insights"). */
 const UTC = { timeZone: "UTC" } as const;
@@ -236,16 +237,12 @@ export default function InsightsScreen(): JSX.Element {
   const insights = useQuery("insights", () => (params.slug === undefined ? { days: days(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone } : place() ? { workspaceId: (place() as { id: string }).id, days: days(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone } : undefined));
   /** The last answer stays while another period loads, so the Range control keeps its place and focus. */
   const kept = createMemo<Insights | undefined>((last) => insights.data() ?? last, undefined);
-  const stats = (d: Insights) => {
-    const ended = d.totals.done + d.totals.failed;
-    return [
-      { label: t("insights.stat.goals"), icon: "lucide-target", value: count(d.totals.goals), hint: t("insights.stat.goals.hint", { done: d.totals.done, failed: d.totals.failed }) },
-      { label: t("insights.stat.rate"), icon: "lucide-circle-check", value: ended === 0 ? "–" : new Intl.NumberFormat(intlLocale(), { style: "percent" }).format(d.totals.done / ended), hint: t("insights.stat.rate.hint") },
-      { label: t("insights.stat.asked"), icon: "lucide-circle-alert", value: count(d.totals.asked), hint: t("insights.stat.asked.hint") },
-      { label: t("insights.stat.time"), icon: "lucide-timer", value: d.totals.runMs === 0 ? "–" : duration(d.totals.runMs), hint: tn("insights.attempts", d.totals.attempts) },
-      { label: t("insights.stat.spend"), icon: "lucide-wallet", value: money(d.totals.microUsd), hint: t("insights.stat.spend.hint", { n: count(d.totals.tokens) }) },
-    ];
-  };
+  const stats = (d: Insights) => [
+    { label: t("insights.stat.goals"), icon: "lucide-target", value: count(d.totals.goals), hint: t("insights.stat.goals.hint", { done: d.totals.done, failed: d.totals.failed }) },
+    { label: t("insights.stat.asked"), icon: "lucide-circle-alert", value: count(d.totals.asked), hint: t("insights.stat.asked.hint") },
+    { label: t("insights.stat.time"), icon: "lucide-timer", value: d.totals.runMs === 0 ? "–" : duration(d.totals.runMs), hint: tn("insights.attempts", d.totals.attempts) },
+    { label: t("insights.stat.spend"), icon: "lucide-wallet", value: money(d.totals.microUsd), hint: t("insights.stat.spend.hint", { n: count(d.totals.tokens) }) },
+  ];
   return (
     <Page title={t("insights.title")} description={t("insights.text")} back={{ href: hrefOf("work", params.slug), label: t("nav.work") }}>
       <Now slug={params.slug} />
@@ -257,7 +254,8 @@ export default function InsightsScreen(): JSX.Element {
               <Range days={days()} onPick={(value) => setSearch({ days: value === 30 ? undefined : String(value) }, { replace: true })} />
             </div>
             <Show when={data().totals.goals > 0 || data().totals.attempts > 0} fallback={<Empty icon="lucide-chart-no-axes-combined" title={t("insights.empty")} description={t("insights.empty.text")} />}>
-              <StatGrid stats={stats(data())} columns={4} class="md:grid-cols-5 lg:grid-cols-5 min-[360px]:max-md:[&>*:last-child]:col-span-2" />
+              <StatGrid stats={stats(data())} columns={4} />
+              <Section title={t("kpi.title")} description={t("kpi.text", { n: data().days.length })} headingLevel={2}><Kpis kpis={data().kpis} /></Section>
               <Section title={t("insights.when")} description={t("insights.when.text")} headingLevel={2}><When data={data()} /></Section>
               <Section title={t("insights.outcomes")} description={t("insights.outcomes.text")} headingLevel={2}><Outcomes data={data()} /><PerDay data={data()} /></Section>
               <Section title={t("insights.goes")} description={t("insights.goes.text")} headingLevel={2}><Goes data={data()} shared={params.slug === undefined && data().byWorkspace.length > 1} /></Section>

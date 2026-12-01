@@ -161,7 +161,7 @@ function homeGoals(db: Db, ids: readonly string[], now: number, mine: ReadonlySe
       taskId: id, workspaceId: task.workspaceId, title: task.title, state,
       paused: task.paused,
       steps: { total: chain.length, done: chain.filter((link) => link === "done" || link === "verified").length, verified: chain.filter((link) => link === "verified").length },
-      links: chain, ...(task.waived ? { waived: true as const } : {}), ...(task.heals || task.learns ? { made: true as const } : {}), doing, microUsd: task.microUsd, updatedAt: task.updatedAt,
+      links: chain, ...(task.waived ? { waived: true as const } : {}), ...(task.unmade ? { unmade: true as const } : {}), ...(task.heals || task.learns ? { made: true as const } : {}), doing, microUsd: task.microUsd, updatedAt: task.updatedAt,
     }];
   });
 }

@@ -1732,6 +1732,7 @@ recorded for every task (attempts, tool calls, approvals, checks, usage).
   only what is drawn. A table behind the chart lists the same attempts; a phone shows the table first.
 - **Insights**, at `/insights` (every workspace the person sees) and `/w/<address>/insights`,
   over the last 7, 30 or 90 days (days are the person's own days):
+  the ten **outcome measures** (below), each with its definition and what it was in the period before;
   goals started per day (calendar heatmap) and attempts started by weekday and hour (load);
   per day, goals finished and failed and the times a person was asked (approvals and
   questions); where time and money go, ranked by workspace, agent and Play with a small
@@ -1743,6 +1744,34 @@ recorded for every task (attempts, tool calls, approvals, checks, usage).
   for an agent with `[routing]`, which model its next task is given; and work started again with
   the same Play and inputs or the same words. Everything is computed from the existing rows when
   asked and kept for a minute (it may be shown that much behind); nothing new is stored.
+
+## Outcome measures
+
+Ten figures say what work came to, not how clever a model is. They are about the **goals** that
+ended in the period: root tasks someone asked for. Brain's own upkeep (heals, learning, reverts,
+set-ups, optimizing) is no goal, though it costs; evaluation runs and replays count nowhere. A goal a
+person stopped, or one Brain closed because a newer identical one had a result, was not attempted to
+the end. A goal is **verified** when its proof says so: done, every step passed a check, nothing
+waived, and no call with an effect left open. Home, Work and the proof say the same: a done goal with
+a call that did not go through, or that may not have, reads "Done in part", never "Checked".
+
+| Measure | What it is |
+|---|---|
+| Verified success | verified goals / goals attempted to the end. Beside it, the share in which a person sent work back, since lenient reviewers would flatter the first figure |
+| Cost per verified goal | what all that ended cost, upkeep included / verified goals |
+| Recovery | of the goals a lost runner or an infrastructure failure interrupted, those that ended verified |
+| Wasted computation | tokens of runs that failed for the infrastructure, and those a taken-back run had used since its last save point / all tokens |
+| Unplanned decisions | decisions a person was asked for that the work was not set up to ask (a question, a failed sub-task, an unknown call, a pause for a limit or a stall, a check that fell to a person although something else was to decide) per verified goal. Approvals, plan confirmations, sign-offs, scheduled checkpoints and the checks and choices a person is named for are said beside it |
+| Done without help | verified goals that asked no unplanned decision / goals attempted to the end |
+| Capitalisation | memory entries, and Plays, tools and skills written by an approved change, per kind of work (a Play, else the same words) started three times or more |
+| Learning effect | how much more often the cases of past work passed with a proposed change than without it, over those tried both ways |
+| Goals per CPU-hour | verified goals per reserved CPU core for an hour; per GB-hour beside it |
+| Criteria shown to hold | acceptance criteria met / those that apply |
+
+A measure whose inputs do not exist (no goal ended, no price for any model used, nothing recurring)
+reads **Not measured yet** with the reason. It is never shown as zero. Insights shows them for the
+workspaces on the page; `/metrics` gives `brain_kpi{name}` for the whole Brain over 30 days, with
+no sample for one that is not measured. Nothing is stored: they are worked out from the record.
 
 ## When a task fails
 
