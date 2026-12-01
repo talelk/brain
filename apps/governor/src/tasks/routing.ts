@@ -3,6 +3,7 @@ import type { ClearedModel } from "../attempts/cleared";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { errorFields, log } from "../log";
+import { costWords } from "../trust/usage";
 import { activeManifest } from "../workspace/store";
 import { chooseModel, explores, kindOf, measuresOf, runsOf, type Run } from "./stats";
 import { isReplay, payloadOf, taskOf, type AttemptRow, type TaskRow } from "./store";
@@ -117,6 +118,6 @@ export function resultsSaid(gov: Gov, workspaceId: string, agent: string): strin
   // Each task once: a result another model made good counts for the agent as it came out the first time.
   const measures = measuresOf((keptOf(gov).get(keyOf(workspaceId, agent))?.runs ?? []).filter((run) => run.first));
   if (measures.samples < 3) return "";
-  const cost = measures.medianMicroUsd === null ? "" : `, median $${(measures.medianMicroUsd / 1_000_000).toFixed(2)}`;
+  const cost = measures.medianMicroUsd === null ? "" : `, median ${costWords(measures.medianMicroUsd)}`;
   return `accepted first time ${measures.accepted} of ${measures.samples}${cost}`;
 }
