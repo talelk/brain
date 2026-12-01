@@ -78,6 +78,8 @@ export interface AttemptPayload {
   readonly context?: AttemptContext;
   /** What the runner it was given to holds for it, fixed when it is claimed (`attempts/placement.ts`). */
   readonly reserve?: Size;
+  /** The snapshot its latest offer was built on, which its receipt names: its task may move to another while the attempt still runs. */
+  readonly snapshot?: Digest;
   /** Which model its agent's `[routing]` gave it, and why, fixed when it is claimed (`tasks/routing.ts`). */
   readonly route?: AttemptRoute;
   /** It is asked to yield (`tasks/steer.ts`): its task was done again, paused or handed over. Its runner is told when it renews its lease. */

@@ -1108,6 +1108,8 @@ and `blobs/:digest` (snapshot manifest and the files it names).
 - `complete` carries the result text, optional structured output, usage (with `turns`), an optional `yield` (only with
   `held`; one that saved nothing leaves what the work goes on from as it was), the working-copy diff artifact, the base
   commits, the state commits, and a receipt signed with the runner's key over the attempt id, fence, snapshot digest and result digest. The
+  snapshot digest is that of the offer, which the attempt keeps: the task may move to another while the attempt runs (an approved
+  `workspace.fix` refused because the files changed), and the completion is taken all the same. The
   Governor checks the receipt against the enrolled key and records it in the audit chain, and the audit verifier takes
   one receipt of an attempt under each fence (the `act` that polls a wait's check is queued again, and completes once a
   run). An `act` attempt ends `succeeded` with `output {tool, outcome, output}`.

@@ -238,9 +238,11 @@ function take(gov: Gov, { attempt, task }: Entry, runnerId: string, reserve: Siz
 /** The stored bytes a runner may fetch: what the snapshots of the attempts it holds name, and what their offers named. */
 function mayFetch(gov: Gov, runnerId: string, digest: string): boolean {
   for (const attempt of gov.db.prepare("SELECT * FROM attempts WHERE runner_id=? AND state IN ('offered','running')").all(runnerId) as AttemptRow[]) {
-    const snapshot = taskOf(gov.db, attempt.task_id).snapshot_digest;
+    // What its offer was built on, which its task may have moved from since.
+    const { snapshot, offered } = payloadOf(attempt);
+    if (snapshot === undefined) continue;
     const manifest = manifestOf(gov, snapshot);
-    if (digest === snapshot || payloadOf(attempt).offered?.includes(digest) || Object.values(manifest.agents).some((agent) => agent.prompt.digest === digest)
+    if (digest === snapshot || offered?.includes(digest) || Object.values(manifest.agents).some((agent) => agent.prompt.digest === digest)
       || Object.values(manifest.tools).some((tool) => tool.files.some((file) => file.digest === digest))
       || Object.values(manifest.skills ?? {}).some((skill) => skill.files.some((file) => file.digest === digest))
       // The definition files as written, which an agent that reads files is given; a snapshot stored before holds none.
@@ -422,7 +424,7 @@ export function registerAttempts(governor: Governor): void {
     if (shape) throw new BrainError("INVALID_INPUT", `The receipt is not valid: ${shape}`);
     const signed = receipt as RunReceipt;
     const key = (db.prepare("SELECT public_key_pem AS pem FROM runners WHERE id=?").get(runnerId) as { pem: string }).pem;
-    if (signed.attemptId !== attempt.id || signed.fence !== attempt.fence || signed.snapshotDigest !== task.snapshot_digest || signed.resultDigest !== resultDigest(input.result, output) || !receiptSignatureOk(signed, signature, key)) {
+    if (signed.attemptId !== attempt.id || signed.fence !== attempt.fence || signed.snapshotDigest !== payloadOf(attempt).snapshot || signed.resultDigest !== resultDigest(input.result, output) || !receiptSignatureOk(signed, signature, key)) {
       throw new BrainError("FORBIDDEN", "The receipt does not match this attempt, its result, or the runner's key");
     }
     if (input.yield && input.outcome !== "held") throw new BrainError("INVALID_INPUT", "An attempt that yields completes held");

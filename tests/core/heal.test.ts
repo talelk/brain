@@ -89,6 +89,36 @@ describe("a task that failed all its attempts", () => {
     expect(db.prepare("SELECT 1 FROM events WHERE type='tool.called' AND subject=? AND payload_json LIKE '%workspace.fix%'").get(`task:${healTask.id}`)).toBeDefined();
   });
 
+  it("approved after the workspace changed, nothing is written: the run that carried the call out completes, and the healer reads the files as they are now", async () => {
+    const { workspaceId, member } = await workspace("Moved on");
+    const read: string[] = [];
+    driver.script({
+      dev: () => failing,
+      "workspace-healer": async (turn) => {
+        const { offer } = turn;
+        if (offer.act) {
+          expect(await turn.post<BrainToolResponse>("brain-tool", { callId: offer.act.callId, tool: offer.act.tool, input: offer.act.input })).toMatchObject({ state: "failed" });
+          return "The change was refused.";
+        }
+        read.push(offer.snapshotDigest);
+        if (offer.task.findings.length > 0) return "The workspace moved on, so I leave it.";
+        await call(turn, fix(/\(id (t_\w+)\)/u.exec(offer.task.goal)?.[1] as string));
+        return { outcome: "held", result: "I proposed a change and stopped." };
+      },
+    });
+    await start(member, workspaceId);
+    await driver.drain();
+    const [approval] = await pending(member, workspaceId);
+    await harness.admin.command("file.write", { workspaceId, files: [{ path: "memory/meanwhile.md", content: "---\ntype: Note\n---\n# Meanwhile\n\nSomeone changed the workspace.\n" }] });
+    const now = (await harness.admin.query("workspace.get", { workspaceId })).snapshotDigest;
+    await decide(harness.admin, workspaceId, approval as Approval, "approve");
+    // The runner's completion of the run that carried the call out is taken at once (the driver fails otherwise): no lease has to run out.
+    await driver.drain();
+    expect(read).toHaveLength(2);
+    expect(read[1]).toBe(now);
+    expect((await getTask(member, workspaceId, (await heals(member, workspaceId))[0]?.id as string)).state).toBe("done");
+  });
+
   it("rejected, nothing changes: the failed task stays failed beside the healer's analysis", async () => {
     const { workspaceId, member } = await workspace("Rejecting");
     driver.script({

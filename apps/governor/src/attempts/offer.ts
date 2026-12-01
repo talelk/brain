@@ -386,7 +386,7 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
   const context: JobOffer["context"] = assembly ? { ...assembly.context, ...(referenced.length > 0 ? { referenced } : {}) } : { ...gathered, notes: [], catalog: { agents: [], tools: [], plays: [] } };
   const offered = [...review.flatMap((entry) => [...(entry.diff ? [entry.diff.digest] : []), ...entry.files.map((file) => file.digest)]), ...(saved?.digests ?? []), ...referenced.map((file) => file.digest)];
   const latest = Math.max(0, ...directions.map((note) => note.id));
-  db.prepare("UPDATE attempts SET payload_json=? WHERE id=?").run(JSON.stringify({ ...payload, offered, narrowed: withheldHosts.size > 0 ? true : undefined, said: latest, run: runStart(db, attempt, saved?.resume), ...(assembly ? { context: assembly.record } : {}) }), attempt.id);
+  db.prepare("UPDATE attempts SET payload_json=? WHERE id=?").run(JSON.stringify({ ...payload, snapshot: task.snapshot_digest, offered, narrowed: withheldHosts.size > 0 ? true : undefined, said: latest, run: runStart(db, attempt, saved?.resume), ...(assembly ? { context: assembly.record } : {}) }), attempt.id);
   return {
     attemptId: attempt.id, fence: attempt.fence, kind: attempt.kind, workspaceId: attempt.workspace_id, offerExpiresAt: attempt.offer_expires_at_ms ?? 0, reserve: payload.reserve as Size,
     task: { id: task.id, title: task.title, goal: task.goal, round: task.round, findings, ...(attempt.kind === "work" && declared ? { outputSchema: fieldSchema(declared, "outputs") } : {}), ...(whole ? { goalCheck: true as const } : {}), ...(payload.followUp ? { followUp: true as const } : {}) },
