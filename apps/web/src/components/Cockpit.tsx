@@ -5,7 +5,7 @@ import type { Note, SubtaskSummary, Task, Approval } from "@brain/contracts";
 import { artifactUrl, command, useAction } from "../data/api";
 import { offline } from "../data/live";
 import { usePlace } from "../data/session";
-import { t, tn } from "../i18n";
+import { human, t, tn } from "../i18n";
 import { useNow } from "../lib/clock";
 import { ago, bytes, count, dateTime, deedText, duration, isolate, money, shortHash, titleOf, tokens } from "../lib/format";
 import { activeMs, hasEnded, headlineOf, judgesResult, lastDeed, leafSteps, needsOf, nowOf, replanning, resultFiles, segmentOf, stepsOf, tally, underWay, type Segment, type Step } from "../lib/progress";
@@ -223,12 +223,17 @@ function Understood(props: { record: Task }): JSX.Element {
   /** What done means is said of a goal whose work is that of its sub-tasks. */
   const editable = (): boolean => !hasEnded(record()) && record().agent === null && place.can(directingRole(record()));
   const outcomeShown = (): boolean => !waiting() && (record().outcome !== null || (editable() && record().heals === undefined && record().learns === undefined));
+  /** The words asked: a Play's own, where nobody gave others, are said in the page's language as the Play translates them. */
+  const asked = (): string => {
+    const spec = record().play === null ? undefined : place.brief.data()?.snapshot.plays[record().play as string];
+    return spec && spec.description === record().goal ? human(spec.translations, ["description"], record().goal) : record().goal;
+  };
   return (
     <Part title={t("goal.understood")} testid="goal-understood">
       <div class="flex flex-col gap-4 rounded-card border border-rule bg-sheet p-4 sm:p-5">
         <Show when={record().heals}>{(failed) => <p class="t-text text-ink-2">{t("heal.for")} <A href={`${place.to(`/tasks/${failed().rootId}`)}?link=${failed().id}`} class="link"><bdi>{failed().title}</bdi></A></p>}</Show>
         <Show when={record().learns}>{(source) => <p class="t-text text-ink-2">{t("learn.from")} <A href={place.to(`/tasks/${source().id}`)} class="link"><bdi>{source().title}</bdi></A></p>}</Show>
-        <GoalText text={record().goal} breaks />
+        <GoalText text={asked()} breaks />
         <Show when={record().settings.when}><p class="t-meta text-ink-3">{t("task.when", { when: record().settings.when ?? "" })}</p></Show>
         <Show when={!waiting() && record().plan?.summary}>
           <div data-testid="goal-plan">

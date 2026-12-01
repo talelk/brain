@@ -11,7 +11,7 @@ import { t, tn } from "../../i18n";
 import { useNow } from "../../lib/clock";
 import { count, dateTime, duration, money, titleOf } from "../../lib/format";
 import { brainOf, brainToml, paths } from "../../lib/files";
-import { waitText } from "../../lib/queue";
+import { noRoom, waitText } from "../../lib/queue";
 import { goalNameOf } from "../../lib/said";
 import { ConfirmButton, Keyed } from "../bits";
 import { DomainBadges } from "../Trust";
@@ -63,11 +63,11 @@ export function PauseQueue(props: { scope: WorkScope; queue: Loaded<Queue> }): J
   );
 }
 
-function Slot(props: { run?: QueueRun; hidden?: boolean }): JSX.Element {
+function Slot(props: { run?: QueueRun; hidden?: boolean; /** What the runner has none left of, so that an empty slot takes nothing. */ full?: "memory" | "cpu" | undefined }): JSX.Element {
   const now = useNow(1000);
   return (
     <li class={`flex min-h-14 flex-col justify-center rounded-control border px-3 py-2 ${props.run ? "border-rule-2 bg-sheet" : "border-dashed border-rule-2 bg-wash"}`}>
-      <Show when={props.run} fallback={<span class="t-text text-ink-3">{props.hidden ? t("queue.slot.hidden") : t("queue.slot.free")}</span>}>
+      <Show when={props.run} fallback={<span class="t-text text-ink-3">{props.hidden ? t("queue.slot.hidden") : props.full ? t(`queue.slot.full.${props.full}`) : t("queue.slot.free")}</span>}>
         {(run) => (<>
           <A href={`/w/${run().workspaceSlug}/tasks/${run().rootId}?link=${run().taskId}`} class="page-start truncate t-text font-medium text-ink hover:underline" dir="auto">{goalNameOf(run())}</A>
           <span class="t-meta text-ink-3">{run().title !== run().goalTitle ? <><bdi>{titleOf(run())}</bdi> · </> : ""}{run().agent} · {run().workspaceName} · {run().startedAt ? duration(now() - (run().startedAt as number)) : "…"} · <Show when={run().tokens > 0}>{tn("queue.run.used", run().tokens, { n: count(run().tokens) })} · </Show>{money(run().microUsd)}</span>
@@ -94,7 +94,7 @@ function Lane(props: { runner: QueueRunner }): JSX.Element {
       <ul class="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
         <For each={r().occupied}>{(run) => <Slot run={run} />}</For>
         <For each={Array.from({ length: r().hiddenOccupied })}>{() => <Slot hidden />}</For>
-        <For each={Array.from({ length: free() })}>{() => <Slot />}</For>
+        <For each={Array.from({ length: free() })}>{() => <Slot full={r().online ? noRoom(r().resources) : undefined} />}</For>
       </ul>
     </li>
   );

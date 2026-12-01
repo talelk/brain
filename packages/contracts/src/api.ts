@@ -664,8 +664,8 @@ export type Wait =
   | { readonly kind: "reconcile"; readonly tool: string }
   /** A limit of its goal leaves nothing for another attempt: used up, or held by the attempts that run. */
   | { readonly kind: "goal-budget"; readonly limit: GoalLimitName | "storage"; readonly value: number; readonly used: number }
-  /** It waits for a person, with no runner in use. */
-  | { readonly kind: "person"; readonly need: TaskNeed["kind"] }
+  /** It waits for a person, with no runner in use. `change`: what waits for approval is a change of the workspace's files. */
+  | { readonly kind: "person"; readonly need: TaskNeed["kind"]; readonly change?: true }
   | { readonly kind: "capability"; readonly what: "agent" | "engine" | "capability"; readonly missing: string }
   | { readonly kind: "no-runner" }
   /** No online runner serves the workspace's trust domain; `domain` is null when the workspace names none and every online runner is kept for one. */
@@ -994,7 +994,7 @@ export interface OverviewGoal {
   readonly taskId: string;
   readonly workspaceId: string;
   readonly title: string;
-  /** Brain started the goal to look into or learn from another, so its name is one Brain gave it. */
+  /** Brain started the goal to look into or learn from another, or it runs Brain's own Optimize, so its name is one Brain gave it. */
   readonly made?: true;
   /** The goal's state; `needs_you` while any task of it waits for a person. */
   readonly state: TaskState;

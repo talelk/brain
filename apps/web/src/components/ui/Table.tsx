@@ -1,4 +1,4 @@
-import { createSignal, For, Show, type JSX } from "solid-js";
+import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
 import { intlLocale } from "../../i18n";
 import { Keyed } from "../bits";
 import { Icon } from "./Icon";
@@ -18,7 +18,7 @@ export interface Column<T> {
  * Rows of records: a table from 640 px, and on a phone one block for each row, so nothing is cut and nothing scrolls sideways. The roles
  * are said, since the phone draws the cells as blocks.
  */
-export function Table<T>(props: { label: string; rows: readonly T[]; by: (row: T) => string; columns: readonly Column<T>[]; /** The line under the table. */ count?: string }): JSX.Element {
+export function Table<T>(props: { label: string; rows: readonly T[]; by: (row: T) => string; columns: readonly Column<T>[]; /** The line under the table. */ count?: string; /** Rows of one group that stand together are drawn as one. */ group?: (row: T) => string }): JSX.Element {
   const [order, setOrder] = createSignal<{ id: string; down: boolean }>();
   const sorted = (): readonly T[] => {
     const chosen = order();
@@ -27,6 +27,12 @@ export function Table<T>(props: { label: string; rows: readonly T[]; by: (row: T
     const collator = new Intl.Collator(intlLocale(), { numeric: true });
     return [...props.rows].sort((a, b) => { const x = key(a); const y = key(b); return (typeof x === "number" && typeof y === "number" ? x - y : collator.compare(String(x), String(y))) * (chosen.down ? -1 : 1); });
   };
+  /** The rows the next one belongs with. */
+  const joined = createMemo((): ReadonlySet<string> => {
+    const group = props.group;
+    if (!group) return new Set();
+    return new Set(sorted().filter((row, at, all) => at + 1 < all.length && group(all[at + 1]!) === group(row)).map(props.by));
+  });
   const direction = (id: string): "ascending" | "descending" | undefined => (order()?.id === id ? (order()?.down ? "descending" : "ascending") : undefined);
   return (
     <div class="max-w-full">
@@ -49,7 +55,7 @@ export function Table<T>(props: { label: string; rows: readonly T[]; by: (row: T
         <tbody role="rowgroup">
           <Keyed each={sorted()} by={props.by}>
             {(row) => (
-              <tr role="row">
+              <tr role="row" data-joined={joined().has(props.by(row())) ? "" : undefined}>
                 <For each={props.columns}>
                   {(column) => (
                     <td role="cell" data-align={column.align} data-phone={column.phone}>

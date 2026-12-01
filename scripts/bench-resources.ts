@@ -7,7 +7,9 @@ import { parseArgs } from "node:util";
 import { createGovernor, type Governor } from "../apps/governor/src/app";
 import { tx } from "../apps/governor/src/db";
 import { settle } from "../apps/governor/src/tasks/orchestrator";
+import { queueOf } from "../apps/governor/src/tasks/queue";
 import { takeDue } from "../apps/governor/src/tasks/store";
+import type { User } from "../packages/contracts/src/api";
 import { connectModel, REPO, signedIn, startBrain, used, wait, type Api, type Brain, type Part } from "./bench/processes";
 import { enrol, hello, type Send } from "./bench/runner";
 import { seed, seedInto } from "./bench/seed";
@@ -81,8 +83,10 @@ async function claims(governor: Governor, base: string, cookie: string, token: s
   const claim = async (): Promise<{ offer: { kind: string } | null }> => runner.post("claim", { freeSlots: 64 });
   const taken = async (): Promise<number> => {
     const began = performance.now();
-    if (!(await claim()).offer) throw new Error("a claim of the measure took nothing");
-    return performance.now() - began;
+    const { offer } = await claim();
+    const took = performance.now() - began;
+    if (!offer) throw new Error(`a claim of the measure took nothing: ${JSON.stringify(queueOf(gov, { id: person, instanceAdmin: true } as User).waiting.slice(0, 3).map((item) => item.wait))}`);
+    return took;
   };
   const routedColdMs = Math.round((await taken()) * 10) / 10;
   const queuedP95Ms = percentile(await (async () => { const took: number[] = []; for (let at = 0; at < 30; at += 1) took.push(await taken()); return took; })(), 0.95);

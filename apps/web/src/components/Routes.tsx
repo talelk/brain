@@ -17,7 +17,7 @@ export function Routes(props: { rows: readonly InsightRoute[]; shared: boolean }
         <div class="min-w-0">
           <p class="flex flex-wrap items-center gap-x-2 gap-y-1">
             <A class="link font-medium" href={`/w/${row.workspaceSlug}/settings/agents/${row.agent}`}><bdi>{row.agent}</bdi></A>
-            <Show when={row.chosen}><span class="whitespace-nowrap rounded-full border border-rule-2 bg-wash px-2 py-0.5 t-meta font-medium text-ink" title={t("routes.next.title")}>{t("routes.next")}</span></Show>
+            <Show when={row.chosen}><span class="whitespace-nowrap rounded-full border border-rule-2 bg-wash px-2 py-0.5 t-meta font-medium text-ink">{t("routes.next")}</span></Show>
             <Show when={row.routing === "trusted" && !row.chosen}><span class="whitespace-nowrap rounded-full bg-wash px-2 py-0.5 t-meta text-ink-2">{t("agent.routing.trusted")}</span></Show>
           </p>
           <p class="t-meta text-ink-3"><span class="t-code" dir="ltr">{row.model}</span><Show when={row.engine}> · {row.engine}</Show><Show when={props.shared}> · <bdi>{row.workspace}</bdi></Show></p>
@@ -34,7 +34,7 @@ export function Routes(props: { rows: readonly InsightRoute[]; shared: boolean }
   ];
   return (
     <Show when={props.rows.length > 0} fallback={<p class="t-text text-ink-3">{t("routes.none")}</p>}>
-      <div data-testid="routes"><Table label={t("insights.routes")} rows={props.rows} by={key} columns={columns()} /></div>
+      <div data-testid="routes"><Table label={t("insights.routes")} rows={props.rows} by={key} columns={columns()} group={(row) => `${row.workspaceId}/${row.agent}`} /></div>
     </Show>
   );
 }

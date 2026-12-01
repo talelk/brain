@@ -41,7 +41,14 @@ function routesOf(db: Db, wanted: InsightsAsked, now: number): InsightRoute[] {
       }
     }
   }
-  return rows.sort((a, b) => b.tasks - a.tasks || a.workspace.localeCompare(b.workspace) || a.agent.localeCompare(b.agent) || a.model.localeCompare(b.model)).slice(0, ROUTES_SHOWN);
+  /** A model's place in its agent's `[routing]`, cheapest first; one that is no candidate stands after them. */
+  const place = (row: InsightRoute): number => {
+    const at = wanted.routing.find((one) => one.workspaceId === row.workspaceId && one.agent === row.agent)?.candidates.indexOf(row.model) ?? -1;
+    return at < 0 ? Number.MAX_SAFE_INTEGER : at;
+  };
+  // The busiest are kept, and shown each agent's together, its models in the order they are tried.
+  return rows.sort((a, b) => b.tasks - a.tasks).slice(0, ROUTES_SHOWN)
+    .sort((a, b) => a.workspace.localeCompare(b.workspace) || a.agent.localeCompare(b.agent) || place(a) - place(b) || a.model.localeCompare(b.model) || (a.engine ?? "").localeCompare(b.engine ?? ""));
 }
 
 const marks = (values: readonly unknown[]): string => values.map(() => "?").join(",");

@@ -7,6 +7,7 @@ import { command, useAction } from "../data/api";
 import { useSession } from "../data/session";
 import { t } from "../i18n";
 import { ago, dateTime } from "../lib/format";
+import { roleAtLeast } from "../lib/model";
 import { findingWords, measureWords } from "../lib/strategy";
 import { Icon } from "./ui/Icon";
 import { done } from "./ui/toast";
@@ -19,6 +20,8 @@ const LOOK = {
 
 function Row(props: { item: Improvement; shared: boolean }): JSX.Element {
   const item = (): Improvement => props.item;
+  const session = useSession();
+  const workspace = () => session.workspaces().find((one) => one.id === item().workspaceId);
   const href = (taskId: string): string => `/w/${item().workspaceSlug}/tasks/${taskId}`;
   return (
     <li class="flex flex-col gap-2 px-4 py-3" data-testid="improvement" data-state={item().state}>
@@ -40,8 +43,9 @@ function Row(props: { item: Improvement; shared: boolean }): JSX.Element {
       </Show>
       <p class="flex flex-wrap gap-x-4 gap-y-1 t-meta text-ink-3">
         <time datetime={new Date(item().at).toISOString()} title={dateTime(item().at)}>{ago(item().at)}</time>
-        <Show when={props.shared}><bdi>{item().workspaceSlug}</bdi></Show>
-        <Show when={item().state === "proposed"}><A class="link" href={href(item().taskId)}>{t("improve.decide")}</A></Show>
+        <Show when={props.shared}><bdi>{workspace()?.name ?? item().workspaceSlug}</bdi></Show>
+        {/* Only an admin of its workspace decides it; anyone else may read it. */}
+        <Show when={item().state === "proposed"}><A class="link" href={href(item().taskId)}>{t(roleAtLeast(workspace()?.role ?? "viewer", "admin") ? "improve.decide" : "improve.see")}</A></Show>
         <Show when={item().revertTaskId}>{(taskId) => <A class="link" href={href(taskId())}>{t("improve.revert")}</A>}</Show>
       </p>
     </li>

@@ -372,6 +372,8 @@ body {
 .records th button:hover { color: var(--ink); }
 .records td { padding: 0.625rem 0.75rem; border-block-end: 1px solid var(--rule); vertical-align: middle; color: var(--ink-2); }
 .records tbody tr:last-child td { border-block-end: 0; }
+.records tbody tr[data-joined] td { border-block-end-color: transparent; padding-block-end: 0.25rem; }
+.records tbody tr[data-joined] + tr td { padding-block-start: 0.25rem; }
 .records [data-align="end"] { text-align: end; font-variant-numeric: tabular-nums; }
 .records td[data-phone="title"] { color: var(--ink); }
 .records-label, .records-said { display: none; }
@@ -382,6 +384,7 @@ body {
   .records-said { display: inline; }
   .records tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem 0.75rem; padding: 0.75rem; border-block-end: 1px solid var(--rule); }
   .records tbody tr:last-child { border-block-end: 0; }
+  .records tbody tr[data-joined] { border-block-end-style: dotted; }
   .records td { display: block; min-width: 0; padding: 0; border: 0; }
   .records td[data-align="end"] { text-align: start; }
   .records td[data-phone="title"], .records td[data-phone="wide"], .records td[data-phone="actions"] { grid-column: 1 / -1; }

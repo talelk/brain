@@ -1,4 +1,5 @@
-import type { Wait } from "@brain/contracts";
+import { PROFILE_SIZES } from "@brain/contracts/resources";
+import type { Wait, RunnerUse } from "@brain/contracts";
 import { HOST_CAPABILITY } from "@brain/contracts/launcher";
 import { t, tn } from "../i18n";
 import { amount, cpus, memory } from "./amounts";
@@ -20,7 +21,7 @@ export function waitText(wait: Wait): string {
     case "daily-cap": return t("queue.wait.daily-cap", { spent: money(wait.spentMicroUsd), cap: money(wait.capMicroUsd), time: dateTime(wait.until) });
     case "reconcile": return t("queue.wait.reconcile", { tool: wait.tool });
     case "goal-budget": return wait.limit === "storage" ? t("queue.wait.storage", { used: amount("storage", wait.used), value: amount("storage", wait.value) }) : t("queue.wait.goal-budget", { limit: t(`goal.limit.${wait.limit}`), used: amount(wait.limit, wait.used), value: amount(wait.limit, wait.value) });
-    case "person": return wait.need === "reconcile" ? t("queue.wait.person.reconcile") : t("queue.wait.person", { need: t(`need.${wait.need}`) });
+    case "person": return wait.need === "reconcile" ? t("queue.wait.person.reconcile") : t("queue.wait.person", { need: t(wait.change ? "need.setup" : `need.${wait.need}`) });
     case "capability": return wait.what === "capability" && wait.missing.startsWith(HOST_CAPABILITY) ? t("queue.wait.capability.host", { name: wait.missing.slice(HOST_CAPABILITY.length) }) : t(`queue.wait.capability.${wait.what}`, { name: wait.missing });
     case "domain": return wait.domain === null ? t("queue.wait.domain.none") : t("queue.wait.domain.named", { name: wait.domain });
     case "no-runner": return t("queue.wait.no-runner");
@@ -32,6 +33,13 @@ export function waitText(wait: Wait): string {
     case "external": return t(`queue.wait.external.${wait.on}`, { why: isolate(wait.why), until: dateTime(wait.until), name: wait.on === "event" ? eventWords(wait.name ?? "") : isolate(wait.name ?? ""), next: dateTime(wait.next ?? wait.until) });
     case "backoff": return t(wait.cause && wait.cause !== "budget" && wait.cause !== "conflict" && wait.cause !== "stalled" ? `queue.wait.backoff.${wait.cause}` : "queue.wait.backoff", { time: dateTime(wait.until), tries: wait.tries });
   }
+}
+
+/** What a runner has too little of left for even the smallest sandbox: its empty slots then take nothing. */
+export function noRoom(resources: RunnerUse | null | undefined): "memory" | "cpu" | undefined {
+  if (!resources) return undefined;
+  if (resources.memoryMb - resources.reservedMemoryMb < PROFILE_SIZES.light.memoryMb) return "memory";
+  return resources.cpuMillicores - resources.reservedCpuMillicores < PROFILE_SIZES.light.cpuMillicores ? "cpu" : undefined;
 }
 
 /** Where a person raises a limit: the workspace's general settings, or the agent's form. */

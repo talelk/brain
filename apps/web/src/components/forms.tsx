@@ -10,6 +10,7 @@ import { span } from "../lib/amounts";
 import { DEFAULT_SANDBOX, PROFILES, profileOfNative, sandboxOf, type Profile } from "@brain/contracts/resources";
 import { type ApiFailure, command, useAction, useQuery, type Action } from "../data/api";
 import { usePlace, useSession } from "../data/session";
+import { isolate } from "../lib/format";
 import { said } from "../lib/said";
 import { t } from "../i18n";
 import { agentToml, brainOf, brainToml, paths, playToml, toolToml, type Brain, type Model, type Project } from "../lib/files";
@@ -168,7 +169,29 @@ function ModelChoice(props: { agent: AgentFile; models: SnapshotManifest["models
     props.onRouting({ models: ordered, min_acceptance: ROUTING_DEFAULTS.min_acceptance, min_samples: ROUTING_DEFAULTS.min_samples });
   };
   const set = (change: Partial<Routing>): void => props.onRouting({ ...(unwrap(routing()) as Routing), ...change });
-  const move = (at: number, by: number): void => { const models = [...routing()!.models]; const [one] = models.splice(at, 1); models.splice(at + by, 0, one!); set({ models }); };
+  /** What the last move or removal did, said to a screen reader. */
+  const [moved, setMoved] = createSignal("");
+  let list: HTMLOListElement | undefined;
+  /** The order changes the rows, which drops the focus: it goes back to the model's own button, or its other one where that one is spent. */
+  const focus = (name: string, ...buttons: string[]): void => queueMicrotask(() => {
+    const row = [...(list?.children ?? [])].find((item) => (item as HTMLElement).dataset["model"] === name);
+    buttons.map((which) => row?.querySelector<HTMLButtonElement>(`[data-move="${which}"]`)).find((button) => button && !button.disabled)?.focus();
+  });
+  const move = (at: number, by: number): void => {
+    const models = [...routing()!.models];
+    const [one] = models.splice(at, 1);
+    models.splice(at + by, 0, one!);
+    set({ models });
+    setMoved(t("agent.routing.moved", { name: isolate(one!), n: at + by + 1, total: models.length }));
+    focus(one!, by < 0 ? "up" : "down", by < 0 ? "down" : "up");
+  };
+  const remove = (name: string): void => {
+    const models = routing()!.models;
+    const next = models[models.indexOf(name) + 1] ?? models[models.indexOf(name) - 1]!;
+    set({ models: models.filter((one) => one !== name) });
+    setMoved(t("agent.routing.removed", { name: isolate(name) }));
+    focus(next, "remove", "up", "down");
+  };
   const label = (name: string): string => { const model = props.models.find((one) => one.name === name); return model ? `${model.name} (${model.model})` : name; };
   const others = (): string[] => props.models.map((model) => model.name).filter((name) => !routing()?.models.includes(name));
   return (
@@ -179,18 +202,19 @@ function ModelChoice(props: { agent: AgentFile; models: SnapshotManifest["models
         {(route) => (
           <fieldset class="flex min-w-0 flex-col gap-3" disabled={props.disabled}>
             <legend class="mb-1.5 t-text font-medium text-ink-2">{t("agent.routing.models")}</legend>
-            <ol class="flex flex-col divide-y divide-rule rounded-card border border-rule bg-paper" data-testid="route-models">
+            <p class="sr-only" role="status">{moved()}</p>
+            <ol ref={list} class="flex flex-col divide-y divide-rule rounded-card border border-rule bg-paper" data-testid="route-models">
               <For each={route().models}>
                 {(name, at) => (
-                  <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 pe-2 ps-3.5">
+                  <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 pe-2 ps-3.5" data-model={name}>
                     <span class="t-meta tabular-nums text-ink-3">{at() + 1}</span>
-                    <span class="min-w-0 flex-1 truncate t-code text-ink" dir="ltr">{label(name)}</span>
+                    <span class="min-w-0 flex-1 basis-36 break-words t-code text-ink" dir="ltr">{label(name)}</span>
                     <Show when={at() === route().models.length - 1}><span class="whitespace-nowrap rounded-full bg-wash px-2 py-0.5 t-meta text-ink-2">{t("agent.routing.trusted")}</span></Show>
                     <Show when={!props.disabled}>
-                      <span class="flex gap-1">
-                        <Button variant="ghost" size="sm" icon="lucide-arrow-up" aria-label={t("agent.routing.cheaper", { name })} disabled={at() === 0} onClick={() => move(at(), -1)} />
-                        <Button variant="ghost" size="sm" icon="lucide-arrow-down" aria-label={t("agent.routing.dearer", { name })} disabled={at() === route().models.length - 1} onClick={() => move(at(), 1)} />
-                        <Button variant="ghost" size="sm" icon="lucide-trash-2" aria-label={t("agent.routing.remove", { name })} disabled={route().models.length <= 2} onClick={() => set({ models: route().models.filter((one) => one !== name) })} />
+                      <span class="ms-auto flex gap-1 max-sm:basis-full max-sm:justify-end">
+                        <Button variant="ghost" size="sm" icon="lucide-arrow-up" data-move="up" aria-label={t("agent.routing.cheaper", { name })} disabled={at() === 0} onClick={() => move(at(), -1)} />
+                        <Button variant="ghost" size="sm" icon="lucide-arrow-down" data-move="down" aria-label={t("agent.routing.dearer", { name })} disabled={at() === route().models.length - 1} onClick={() => move(at(), 1)} />
+                        <Button variant="ghost" size="sm" icon="lucide-trash-2" data-move="remove" aria-label={t("agent.routing.remove", { name })} disabled={route().models.length <= 2} onClick={() => remove(name)} />
                       </span>
                     </Show>
                   </li>

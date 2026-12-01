@@ -16,12 +16,15 @@ import { auditBreak, said } from "../../lib/said";
 import { DomainBadges } from "../Trust";
 import { Capacity } from "../ui/Capacity";
 import { cpus, memory } from "../../lib/amounts";
+import { noRoom } from "../../lib/queue";
 import { ModelFix } from "../ModelFix";
 import { modelLabel } from "../../lib/model";
 import { Disclosure } from "../ui/Disclosure";
 import { ReadinessPanel, useHealth } from "../Readiness";
 
 function RunnerRow(props: { runner: Runner; admin: boolean }): JSX.Element {
+  /** Free slots take nothing while the runner has no room left for a sandbox. */
+  const full = () => (props.runner.online && props.runner.freeSlots > 0 ? noRoom(props.runner.resources) : undefined);
   const remove = useAction(() => command("runner.remove", { runnerId: props.runner.id }));
   const capabilities = (): string => props.runner.capabilities.filter((name) => !name.startsWith(HOST_CAPABILITY)).join(", ") || t("fields.none");
   const hostCommands = (): string => props.runner.capabilities.filter((name) => name.startsWith(HOST_CAPABILITY)).map((name) => name.slice(HOST_CAPABILITY.length)).sort().join(", ");
@@ -30,7 +33,7 @@ function RunnerRow(props: { runner: Runner; admin: boolean }): JSX.Element {
       <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
         <div class="flex min-w-0 flex-1 basis-40 flex-wrap items-center gap-2"><p class="min-w-0 truncate t-text font-semibold text-ink">{props.runner.name}</p><DomainBadges domains={props.runner.domains} /></div>
         <Sign ok={props.runner.online} yes={t("health.runner.online")} no={t("health.runner.offline")} />
-        <span class="t-text text-ink-2">{t("health.runner.slots", { free: props.runner.freeSlots, all: props.runner.slots })}</span>
+        <span class="t-text text-ink-2">{full() ? t(`queue.slot.full.${full()!}`) : t("health.runner.slots", { free: props.runner.freeSlots, all: props.runner.slots })}</span>
       </div>
       <Show when={!props.runner.online && props.runner.lastSeenAt}><p class="t-meta text-ink-3">{t("health.runner.seen", { when: ago(props.runner.lastSeenAt ?? 0) })}</p></Show>
       <Show when={props.runner.online && props.runner.resources}>
@@ -200,7 +203,8 @@ export function Health(): JSX.Element {
                 <Show when={loaded().resources}>{(used) => (
                   <p class="flex items-start gap-2 t-text text-ink-2" data-testid="resources">
                     <Icon name="lucide-gauge" class="mt-0.5 size-4 shrink-0 text-ink-3" />
-                    <span class="min-w-0">{t("health.resources", { used: count(used().governorMb), budget: count(used().budgetMb) })}
+                    <span class="min-w-0">{t("health.resources", { used: count(used().governorMb), budget: count(used().budgetMb) })}{" "}
+                      <Sign ok={used().governorMb <= used().budgetMb} yes={t("health.resources.within")} no={t("health.resources.above")} />
                       <Show when={used().governorMb > used().budgetMb}><span class="block t-meta text-ink-3">{t("health.resources.over")}</span></Show>
                     </span>
                   </p>

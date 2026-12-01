@@ -449,6 +449,7 @@ export function queuedOf(gov: Gov, taskId: string): { taskId: string; title: str
   return found ? { taskId: found.entry.task.id, title: found.entry.task.title, stepId: found.entry.task.step_id, wait: found.wait, rank: found.rank, startsAt: found.startsAt } : null;
 }
 
+const CHANGES_ASKED = "SELECT p.id FROM json_each(?) j CROSS JOIN approvals p ON p.id = j.value WHERE p.tool = 'workspace.fix'";
 /** The tasks that wait for another task of a goal that has not ended, read along `tasks_waiting`. */
 const BLOCKED = `FROM tasks t INDEXED BY tasks_waiting CROSS JOIN tasks r ON r.id = t.root_id WHERE t.state='waiting' AND t.agent IS NOT NULL AND r.state NOT IN ('done','failed','stopped')
   AND EXISTS (SELECT 1 FROM task_deps d CROSS JOIN tasks w ON w.id = d.waits_for WHERE d.task_id = t.id AND w.state != 'done')`;
@@ -526,9 +527,13 @@ export function queueOf(gov: Gov, user: User, only?: string): Queue {
   // What waits for a person holds no runner: its attempt ended, or none was started.
   const forAPerson = db.prepare(FOR_A_PERSON);
   const longest = shown.flatMap((id) => forAPerson.all(id) as TaskRow[]).sort((a, b) => a.updated_at_ms - b.updated_at_ms).slice(0, SUSPENDED_LISTED);
+  /** Of the approvals asked, those of a change of the workspace's files, which is said as one. */
+  const asked = longest.flatMap((row) => { const need = needOf(row); return need?.kind === "approval" ? [need.approvalId] : []; });
+  const changes = new Set(asked.length === 0 ? [] : (db.prepare(CHANGES_ASKED).all(JSON.stringify(asked)) as Array<{ id: string }>).map((row) => row.id));
   for (const row of longest) {
     const workspace = seen(row.workspace_id) as NonNullable<ReturnType<typeof seen>>;
-    blocked.push(resting(row, workspace, { kind: "person", need: needOf(row)?.kind ?? "check" }));
+    const need = needOf(row);
+    blocked.push(resting(row, workspace, { kind: "person", need: need?.kind ?? "check", ...(need?.kind === "approval" && changes.has(need.approvalId) ? { change: true as const } : {}) }));
   }
 
   const lanes = new Map<string, { runs: QueueRun[]; hidden: number }>();
