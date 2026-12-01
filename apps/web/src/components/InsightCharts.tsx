@@ -132,5 +132,5 @@ export function RankList(props: { rows: readonly RankRow[]; label: string }): JS
 /** A bar that runs from nothing to the slow end (p90) with a mark at the typical value (p50). */
 export function Spread(props: { p50: number; p90: number; peak: number }): JSX.Element {
   const share = (value: number): string => `${Math.min(100, (value / Math.max(1, props.peak)) * 100)}%`;
-  return <span class="spread" aria-hidden="true"><span class="spread-p90" style={{ "inline-size": share(props.p90) }} /><span class="spread-p50" style={{ "inset-inline-start": share(props.p50) }} /></span>;
+  return <span class="spread" aria-hidden="true"><span class="spread-p90" style={{ "inline-size": share(props.p90) }} /><span class="spread-p50" style={{ "--at": share(props.p50) }} /></span>;
 }

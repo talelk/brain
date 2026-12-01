@@ -60,7 +60,7 @@ function Measure(props: { kpi: Kpi }): JSX.Element {
 
 export function Kpis(props: { kpis: readonly Kpi[] }): JSX.Element {
   return (
-    <ul class="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-5" aria-label={t("kpi.title")}>
+    <ul class="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-5" aria-label={t("kpi.title")}>
       <For each={props.kpis}>{(kpi) => <Measure kpi={kpi} />}</For>
     </ul>
   );

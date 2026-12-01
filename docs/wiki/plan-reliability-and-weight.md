@@ -20,7 +20,7 @@ returns a list of problems, each with a plain sentence and the file or setting t
 
 **Built (step 1):** the checks above that need nothing outside the Governor (no model, model key not set, credential not set, prompt larger than the window), as a new wait `unready` in the queue (`attempts/preflight.ts`, called by `blockOf`). Added since: no engine of the agent speaks the API of a model it can call (`engine-model`). Dropped: the agent's model (the folder's validation already refuses an unknown one) and the repository probe (a network call has no place in the claim loop; left for later, as its own check when a task is created).
 
-**Where it shows.** Wherever the queue shows why a task waits (the queue, the task, Today). It is
+**Where it shows.** Wherever the queue shows why a task waits (the queue, the task, Home). It is
 looked at again on every claim, so a secret set later starts the task at once. Not done: a "Ready to
 run" line on the workspace screen, and a note at task creation (the wait already says it, and a note
 would be a second copy of the same fact).

@@ -68,6 +68,7 @@ as Brain would and runs each tool's `test.sh`, offline. `pnpm brain mcp-tools <u
 ```bash
 pnpm verify        # lint (ESLint, Biome, knip), typecheck, unit, runner, core and e2e tests, the pack tools' test.sh, complexity and resource budgets
 pnpm test:browser  # the first-time-user walkthrough in a real browser
+pnpm bench         # the reliability benchmark: fifteen scenarios, no model (docs/wiki/reliability-benchmark.md)
 pnpm bench:resources  # memory, processor, response times and first screens of a bundled Brain (a few minutes)
 pnpm docs:gen      # writes docs/environment.md, docs/openapi.json and docs/schemas from the code
 ```

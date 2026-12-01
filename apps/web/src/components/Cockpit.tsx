@@ -132,7 +132,8 @@ export function GoalRail(props: { record: Task; more: boolean }): JSX.Element {
         <section aria-label={t("goal.deliverables")} class="rounded-card border border-rule bg-sheet px-4 py-3" data-testid="goal-deliverables">
           <h2 class="mb-1.5 t-text font-semibold text-ink-2">{t("goal.deliverables")}</h2>
           <ul class="flex flex-col gap-1">
-            <For each={files().slice(0, 8)}>
+            {/* A long goal shows what it saved last. */}
+            <For each={files().toReversed().slice(0, 8)}>
               {(file) => (
                 <li class="flex items-center gap-2 t-text">
                   <Icon name="lucide-file-down" class="size-4 shrink-0 text-ink-3" />

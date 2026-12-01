@@ -59,7 +59,7 @@ function Judged(props: { result: string | null; files: Task["artifacts"]; /** Wh
   const heading = (): string => props.heading ?? t("need.result");
   return (
     <Show when={props.result || props.files.length > 0}>
-      <section class="mb-4 flex flex-col gap-2" aria-label={heading()} data-testid="judged">
+      <section class="mb-4 flex flex-col gap-2 last:mb-0" aria-label={heading()} data-testid="judged">
         <h3 class="t-meta font-semibold text-ink-3">{heading()}</h3>
         <Show when={props.result}>{(text) => <div class="max-h-80 overflow-auto rounded-card bg-paper px-4 py-3" tabindex="0"><Markdown text={said(text())} /></div>}</Show>
         <Show when={props.files.length > 0}><Outputs files={props.files.map((file) => ({ name: file.name, bytes: file.bytes, url: artifactUrl(file.digest) }))} /></Show>
@@ -153,12 +153,16 @@ function Candidates(props: { workspaceId: string; record: Task; ids: readonly st
       <Failure error={keep.error()} class="mb-3" />
       <ul class="flex flex-col gap-3">
         <For each={candidates()}>
-          {(attempt) => (
-            <li class="rounded-card border border-rule p-4">
-              <div class="mb-2 flex items-center justify-between gap-3"><p class="t-text font-semibold text-ink"><bdi>{attempt.agent}</bdi></p><Button variant="outline" size="sm" loading={keep.busy()} disabled={offline()} onClick={() => void keep.run(attempt.id)}>{t("need.judge.keep")}</Button></div>
-              <Judged result={attempt.result ?? ""} files={props.record.artifacts.filter((file) => file.kind === "output" && file.attemptId === attempt.id)} />
-            </li>
-          )}
+          {(attempt, index) => {
+            /** Several tries may be by one agent: each result has its number, which names it to a person and to a screen reader. */
+            const which = (): string => t("need.judge.result", { n: index() + 1, of: candidates().length });
+            return (
+              <li class="rounded-card border border-rule p-4">
+                <div class="mb-2 flex items-center justify-between gap-3"><p class="t-text font-semibold text-ink"><bdi>{attempt.agent}</bdi></p><Button variant="outline" size="sm" loading={keep.busy()} disabled={offline()} aria-label={t("need.judge.keep.n", { n: index() + 1 })} onClick={() => void keep.run(attempt.id)}>{t("need.judge.keep")}</Button></div>
+                <Judged heading={which()} result={attempt.result ?? ""} files={props.record.artifacts.filter((file) => file.kind === "output" && file.attemptId === attempt.id)} />
+              </li>
+            );
+          }}
         </For>
       </ul>
     </>

@@ -260,6 +260,8 @@ body {
 
 /* The panel beside signing in: its mark, words and note stand on one generous inset. */
 [data-slot="auth-layout"] > aside { padding: 3rem clamp(2.5rem, 7vw, 7rem); }
+/* A section's description reads at a line's width, not in a narrow column (the library keeps it at 56 characters of its smallest text). */
+[data-slot="section"] > div > div > p { max-width: 75ch; }
 
 /* A phone zooms into a field whose text is under 16 px. */
 @media (max-width: 767px) {
@@ -777,6 +779,17 @@ details[open] > summary > .details-mark { transform: rotate(90deg); }
   .tl-attempts > tbody > tr > td:first-child { flex-basis: 100%; font-weight: 600; }
   .tl-attempts > tbody > tr > td:nth-child(2) { flex-basis: 100%; color: var(--ink-2); }
   .tl-attempts > tbody > tr > td.max-sm\:hidden { display: none; }
+}
+
+/* The runs of a task: a table where six columns fit, else a block for each run. */
+.runs { container-type: inline-size; }
+@container (max-width: 52rem) {
+  .runs table, .runs tbody { display: block; }
+  .runs tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0.75rem; padding-block: 0.5rem; }
+  .runs td { padding: 0; }
+  .runs td:nth-child(2) { flex: 1 1 0; min-width: 0; }
+  .runs td:nth-child(3) { flex-basis: 100%; }
+  .runs td:last-child { margin-inline-start: auto; }
 }
 
 /* The progress of a goal as segments of one bar, drawn like the links of a chain: filled only when finished, and a shape besides the colour. */

@@ -4,6 +4,15 @@ import { buildTimeline, criticalPath, fractionOf, packLanes, pan, ticks, zoom } 
 
 /** The Timeline's own arithmetic (docs/model.md, "The timeline and Insights"): lanes for attempts that overlap, the critical path, and the time axis. */
 describe("timeline lanes", () => {
+  it("keeps a row of hundreds of short runs one after another low, and never draws more than six lanes", () => {
+    const attempt = (id: number, start: number, end: number) => ({ id: `a${id}`, taskId: "g", kind: "work", agent: "worker", state: "succeeded", round: 1, createdAt: start, startedAt: start, finishedAt: end, yield: null, usage: { microUsd: 0, inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 } });
+    const record = (attempts: unknown[]) => ({ id: "g", parentId: null, title: "Goal", state: "done", needs: null, agent: "worker", subtasks: [], attempts, approvals: [], toolCalls: [], checks: [] }) as never;
+    const inTurn = buildTimeline(record(Array.from({ length: 500 }, (_, at) => attempt(at, at * 1000, at * 1000 + 900))), 600_000);
+    expect(inTurn.groups[0]!.rows[0]!.lanes).toBe(1);
+    const atOnce = buildTimeline(record(Array.from({ length: 20 }, (_, at) => attempt(at, 0, 1000))), 600_000);
+    expect(atOnce.groups[0]!.rows[0]!.lanes).toBe(6);
+  });
+
   it("puts overlapping attempts in their own lanes and reuses a lane once it is free", () => {
     expect(packLanes([{ start: 0, end: 10 }, { start: 5, end: 15 }, { start: 10, end: 20 }, { start: 12, end: 14 }])).toEqual([0, 1, 0, 2]);
     expect(packLanes([])).toEqual([]);

@@ -141,7 +141,7 @@ export function ProofCard(props: { task: Task; proof: TaskProof }): JSX.Element 
         {(summary) => (
           <div class="mt-4 grid gap-x-8 gap-y-5 border-t border-rule pt-4 md:grid-cols-3">
             <Column title={t("proof.happened")}>
-              <p class="mb-1 flex flex-wrap items-center gap-x-2.5 gap-y-1"><StateWord state={summary().state} verified={summary().verified && summary().calls === undefined} /><DataBadge level={summary().data} /></p>
+              <p class="mb-1 flex flex-wrap items-center gap-x-2.5 gap-y-1"><StateWord state={summary().state} verified={summary().verified && summary().calls === undefined} unmade={summary().calls !== undefined} /><DataBadge level={summary().data} /></p>
               <p class="t-text text-ink">{happened(summary())}</p>
               <Show when={summary().baseline}>
                 {(baseline) => (

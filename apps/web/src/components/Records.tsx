@@ -61,18 +61,19 @@ export function RunsTable(props: { attempts: readonly Attempt[]; earlier?: numbe
   return (
     <div class="flex flex-col items-start gap-2">
       <Show when={props.attempts.some((attempt) => !attempt.priced)}><p class="t-text text-ink-2">{t("task.cost.unpriced")}</p></Show>
-      <div class="w-full overflow-x-auto" tabindex="0" role="region" aria-label={t("task.cost.runs", { n: props.attempts.length })}>
-        <table class="w-full t-text">
-          <tbody>
+      {/* Where the place is narrow (a phone, a step's sheet) each run is a block, so nothing is cut and nothing scrolls sideways; the roles keep it a table. */}
+      <div class="runs w-full">
+        <table class="w-full t-text" role="table" aria-label={t("task.cost.runs", { n: props.attempts.length })}>
+          <tbody role="rowgroup">
             <For each={shown()}>
               {(attempt, index) => (
-                <tr class="border-b border-rule last:border-b-0">
-                  <td class="whitespace-nowrap py-1.5 pe-3 font-medium text-ink">{t("task.run", { n: (props.earlier ?? 0) + first() + index() + 1 })}</td>
-                  <td class="whitespace-nowrap py-1.5 pe-3 text-ink-2">{t(`attempt.kind.${attempt.verify ? "verify" : attempt.replan ? "replan" : attempt.kind}`)}<Show when={!attempt.verify}>, <bdi>{attempt.agent}</bdi></Show></td>
-                  <td class="whitespace-nowrap py-1.5 pe-3 text-ink-3">{attempt.verify ? t("attempt.noModel") : <bdi>{[attempt.engine, attempt.model].filter(Boolean).join(", ")}</bdi>}</td>
-                  <td class="whitespace-nowrap py-1.5 pe-3 text-ink-3">{attempt.yield ? t(`yield.${attempt.yield}`) : t(`attempt.state.${attempt.state}`)}<Show when={attempt.startedAt && attempt.finishedAt}> ({duration((attempt.finishedAt ?? 0) - (attempt.startedAt ?? 0))})</Show></td>
-                  <td class="whitespace-nowrap py-1.5 pe-3 text-ink-3">{tokens(attempt.usage)}</td>
-                  <td class="whitespace-nowrap py-1.5 text-end tabular-nums text-ink">{attempt.priced ? money(attempt.usage.microUsd) : t("cost.unpriced")}</td>
+                <tr class="border-b border-rule last:border-b-0" role="row">
+                  <td role="cell" class="py-1.5 pe-3 font-medium text-ink">{t("task.run", { n: (props.earlier ?? 0) + first() + index() + 1 })}</td>
+                  <td role="cell" class="py-1.5 pe-3 text-ink-2">{t(`attempt.kind.${attempt.verify ? "verify" : attempt.replan ? "replan" : attempt.kind}`)}<Show when={!attempt.verify}>, <bdi>{attempt.agent}</bdi></Show></td>
+                  <td role="cell" class="py-1.5 pe-3 text-ink-3">{attempt.verify ? t("attempt.noModel") : <bdi>{[attempt.engine, attempt.model].filter(Boolean).join(", ")}</bdi>}</td>
+                  <td role="cell" class="py-1.5 pe-3 text-ink-3">{attempt.yield ? t(`yield.${attempt.yield}`) : t(`attempt.state.${attempt.state}`)}<Show when={attempt.startedAt && attempt.finishedAt}> ({duration((attempt.finishedAt ?? 0) - (attempt.startedAt ?? 0))})</Show></td>
+                  <td role="cell" class="py-1.5 pe-3 text-ink-3">{tokens(attempt.usage)}</td>
+                  <td role="cell" class="py-1.5 text-end tabular-nums text-ink">{attempt.priced ? money(attempt.usage.microUsd) : t("cost.unpriced")}</td>
                 </tr>
               )}
             </For>

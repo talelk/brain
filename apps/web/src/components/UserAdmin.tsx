@@ -265,7 +265,7 @@ export function UserDrawer(props: { userId: string | undefined; onClose: () => v
             const person = (): UserDetail["user"] => loaded().user;
             const self = (): boolean => person().id === session.user().id;
             return (
-              <div class="flex flex-col gap-6">
+              <div class="flex flex-col gap-6 pt-4">
                 <div class="flex flex-wrap gap-2">
                   <Show when={person().status === "active"}>
                     <Button variant="outline" size="md" iconLeft={person().instanceAdmin ? "lucide-shield-off" : "lucide-shield-check"} loading={act.busy()} onClick={() => void act.run({ instanceAdmin: !person().instanceAdmin })}>{person().instanceAdmin ? t("users.action.demote") : t("users.action.promote")}</Button>

@@ -116,6 +116,9 @@ describe("how a goal stands", () => {
     expect(partOf(record, "s")).toMatchObject({ attempts: [{ id: "a" }], checks: [{ taskId: "s" }] });
     expect(partOf(record, "g").artifacts).toEqual([]);
     expect(resultFiles(record).map((file) => file.bytes)).toEqual([2]);
+    // A file saved again counts as saved then: the list runs from the oldest saved to the newest.
+    const saved = (name: string, bytes: number) => ({ digest: `sha256:${bytes}` as Task["snapshotDigest"], name, kind: "output", mediaType: "text/markdown", bytes, attemptId: "a" });
+    expect(resultFiles(goal({ artifacts: [saved("a.md", 1), saved("b.md", 2), saved("a.md", 3)] })).map((file) => file.name)).toEqual(["b.md", "a.md"]);
   });
 });
 

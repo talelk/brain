@@ -66,7 +66,9 @@ const snapshotOf = (db: Db, workspaceId: string): string => (db.prepare("SELECT 
 
 /** The first line that says something, without the marks Markdown puts around it, cut to a card's length. */
 function firstLine(text: string): string {
-  const line = text.split("\n").map((one) => one.replace(/^\s*(?:#{1,6}|[-*+>]|\d+[.)])\s+/u, "").replace(/\*\*|`/gu, "").trim()).find((one) => /[\p{L}\p{N}]/u.test(one)) ?? "";
+  const lines = text.split("\n").map((one) => ({ heading: /^\s*#{1,6}\s/u.test(one), said: one.replace(/^\s*(?:#{1,6}|[-*+>]|\d+[.)])\s+/u, "").replace(/\*\*|`/gu, "").trim() })).filter((one) => /[\p{L}\p{N}]/u.test(one.said));
+  // A heading such as "## Result" says nothing of what came back: the first line under it does.
+  const line = (lines.find((one) => !one.heading) ?? lines[0])?.said ?? "";
   return line.length > LINE ? `${line.slice(0, LINE - 1).trimEnd()}…` : line;
 }
 

@@ -203,8 +203,12 @@ export function savedAt(record: Pick<Task, "attempts">): number | undefined {
 export const judgesResult = (need: TaskNeed | null): boolean => need?.kind === "sign-off" || (need?.kind === "check" && (!need.cause || need.cause === "unchanged"));
 
 /** The files a goal and what is under it kept as results: a name saved by several attempts once, as the last left it. */
-export const resultFiles = (record: Pick<Task, "artifacts">): Task["artifacts"][number][] =>
-  [...new Map(record.artifacts.filter((artifact) => artifact.kind === "output").map((artifact) => [artifact.name, artifact])).values()];
+export const resultFiles = (record: Pick<Task, "artifacts">): Task["artifacts"][number][] => {
+  const latest = new Map<string, Task["artifacts"][number]>();
+  // A file saved again takes its newer place, so the list runs from the oldest saved to the newest.
+  for (const artifact of record.artifacts) if (artifact.kind === "output") { latest.delete(artifact.name); latest.set(artifact.name, artifact); }
+  return [...latest.values()];
+};
 
 /** A record narrowed to what one task of it did itself: its attempts, and what they and their checks left. */
 export function partOf(record: Task, taskId: string): Task {

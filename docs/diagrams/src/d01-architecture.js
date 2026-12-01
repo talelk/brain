@@ -18,7 +18,7 @@ module.exports = {
     // ---------- ENTRÉES ----------
     s += lane(16, 16, 1288, 158, "ENTRÉES · QUI DÉMARRE UN TRAVAIL");
     const A = [
-      ["solid", "NAVIGATEUR", "Application web", ["SolidJS, 16 écrans, SSE", "FR · EN · AR, clair · sombre"], "blue", "§10"],
+      ["solid", "NAVIGATEUR", "Application web", ["SolidJS, 12 écrans, SSE", "FR · EN · AR, clair · sombre"], "blue", "§10"],
       ["pnpm", "TERMINAL", "pnpm brain", ["start, runner, check, backup,", "restore, audit-verify"], "blue", ""],
       ["github", "SIGNAL EXTERNE", "Webhooks GitHub", ["signature vérifiée,", "une livraison = un Play"], "blue", "§9"],
       ["cron", "HORLOGE", "Planification", ["cron, fuseau du workspace,", "heure manquée : ignorée"], "blue", "§9"],
@@ -81,7 +81,7 @@ module.exports = {
     s += lane(16, dy, 1288, 276, "EXÉCUTION · SUR LES MACHINES DES RUNNERS");
     const D1 = [
       [null, "DISQUE DU RUNNER", "Copies de travail", ["une copie par tentative,", "état poussé au store"], "", "§8"],
-      [null, "HÔTE", "Commandes hôte", ["ouvertes, ou liste de l'hôte ;", "effets approuvés"], "orange", "§7"],
+      [null, "HÔTE", "Commandes hôte", ["déclarées par l’hôte, une à une ;", "effets approuvés"], "orange", "§7"],
       ["docker", "SEUL ACCÈS À DOCKER", "Launcher", ["socket et jeton,", "lance les sandboxes"], "orange", ""],
       ["runner", "SE CONNECTE EN SORTANT", "Runner", ["enrôlé (ed25519), slots,", "reçu signé par tentative"], "green", "§6"],
     ];

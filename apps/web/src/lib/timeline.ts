@@ -92,6 +92,18 @@ export function criticalPath(nodes: readonly Node[]): Set<string> {
 /** The room left beside a goal that took `span`: half of it before, all of it after. */
 const padding = (span: number): number => Math.max(1000, span * 0.02);
 
+/** The most lanes a row is drawn in: a task run hundreds of times would otherwise be thousands of pixels tall. */
+const MAX_LANES = 6;
+
+/**
+ * The lanes of one row: each bar given room of its least width where that takes few lanes; else only bars that ran at the same time are kept
+ * apart, and what still does not fit shares the last lane. The table behind the chart lists every attempt.
+ */
+function rowLanes(bars: ReadonlyArray<{ readonly start: number; readonly end: number }>, least: number): number[] {
+  const roomy = packLanes(bars, least);
+  return roomy.every((lane) => lane < MAX_LANES) ? roomy : packLanes(bars).map((lane) => Math.min(lane, MAX_LANES - 1));
+}
+
 const BEFORE_PERSON = new Set(["sign-off", "check", "judge", "confirm-plan"]);
 const RUNNING = new Set<AttemptState>(["queued", "offered", "running"]);
 
@@ -137,7 +149,7 @@ export function buildTimeline(record: Task, now: number): Timeline {
     if (task.state === "needs_you" && task.needs !== null && BEFORE_PERSON.has(task.needs.kind)) waits.push({ id: `open-${task.id}`, taskId: task.id, kind: "sign-off", tool: "", from: lastEnd(now), to: now, open: true });
     const shown = waits.filter((wait) => wait.from > 0);
     if (bars.length === 0 && shown.length === 0) { if (task.agent !== null) notStarted += 1; continue; }
-    const lanes = packLanes(bars, least);
+    const lanes = rowLanes(bars, least);
     const placed: TimelineBar[] = bars.map(({ attempt, start: from, end: to }, index) => ({
       id: attempt.id, taskId: task.id, kind: attempt.kind, ...(attempt.verify ? { verify: true as const } : {}), ...(attempt.replan ? { replan: true as const } : {}), state: attempt.state, yield: attempt.yield, agent: attempt.agent, round: attempt.round, queuedAt: Math.min(attempt.createdAt, from), start: from, end: to, lane: lanes[index] as number,
       microUsd: attempt.usage.microUsd, tokens: attempt.usage.inputTokens + attempt.usage.outputTokens,

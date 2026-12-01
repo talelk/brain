@@ -1723,7 +1723,7 @@ recorded for every task (attempts, tool calls, approvals, checks, usage).
   every attempt of the goal and its sub-tasks: one row per task, grouped by agent, time across.
   A bar is one attempt, coloured by kind (work, check, judge, plan, act) and marked by state;
   attempts of a later check round or a retry sit after the first on the same row, and
-  candidates that ran at once sit in their own lanes. A faint stretch before a bar is the time
+  candidates that ran at once sit in their own lanes (six at most a row). A faint stretch before a bar is the time
   the attempt waited in the queue. Marks show what a person was asked: an approval (requested,
   then decided), a question (asked, then answered) and a check, sign-off, choice or plan
   confirmation; the stretch between is **waiting for a person**. Each tool call is a tick on its attempt. The **critical path**, the chain of tasks

@@ -2001,7 +2001,8 @@ resident, the idle control plane under 0.5 % of one core).
 | Governor, idle with 10,000 goals waiting | 134 MB | measured the same way, once its reading thread ended |
 | Git store, idle | 59 MB | measured the same way |
 | Launcher, idle | 62 MB | measured the same way, with no Docker |
-| Runner, idle | 84 to 87 MB | measured the same way, on the fixture engine; a runner with no launcher also loads Pi's or Claude's library into its process |
+| Runner, idle | 84 to 87 MB | measured the same way, on the fixture engine |
+| Runner, idle, with Pi and no launcher | 132 MB (139 MB with Claude too) | measured 2026-12-01: with no engine sandbox the library is loaded into the runner's own process, so the idle control plane then passes 350 MB |
 | Control plane (the four), idle | 324 to 341 MB | measured the same way |
 | Engine sandbox, Pi session of shell commands | 187 to 281 MB at its peak | measured: cgroup peak, scripted model, in 512 MB and 4 GB |
 | Engine sandbox, Claude session of shell commands | 288 to 338 MB at its peak | measured the same way |

@@ -107,7 +107,7 @@
 }
 .spread { position: absolute; inset: 0; }
 .spread-p90 { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: 999px; background: color-mix(in oklab, var(--accent) 30%, var(--sheet)); }
-.spread-p50 { position: absolute; inset-block: -1px; inline-size: 0.625rem; margin-inline-start: -0.3125rem; border-radius: 999px; background: var(--accent); box-shadow: 0 0 0 2px var(--sheet); }
+.spread-p50 { position: absolute; inset-block: -1px; inline-size: 0.625rem; inset-inline-start: clamp(0px, var(--at) - 0.3125rem, 100% - 0.625rem); border-radius: 999px; background: var(--accent); box-shadow: 0 0 0 2px var(--sheet); }
 .rank-track:has(.spread) { overflow: visible; }
 
 /* Why tasks fail: one bar cut by reason, in greys with the red kept for the checks that did not pass and a darker grey for a limit. */
