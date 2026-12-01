@@ -131,9 +131,9 @@ function playTitle(play: PlayFile, inputs: Readonly<Record<string, JsonValue>>):
 }
 const like = (text: string): string => `%${text.replace(/[\\%_]/gu, "\\$&")}%`;
 
-/** The chain of each goal: one link per task of it that does work of its own (no sub-task), verified when its round's last check passed and nothing of it was waived. */
+/** The chain of each goal: one link per task of it that does work of its own (no sub-task), verified when its round's last check passed and nothing of it was waived, and waiting when it is running with no run at a runner. */
 export function linksOf(db: Db, rootIds: readonly string[]): ReadonlyMap<string, ChainLink[]> {
-  const rows = db.prepare(`SELECT s.root_id AS root, s.state, CASE WHEN s.state = 'done' AND NOT ${waivedOf("s")} THEN (SELECT c.pass FROM checks c WHERE c.task_id = s.id AND c.round = s.round ORDER BY c.id DESC LIMIT 1) END AS passed
+  const rows = db.prepare(`SELECT s.root_id AS root, CASE WHEN s.state = 'running' AND NOT EXISTS (SELECT 1 FROM attempts a INDEXED BY attempts_queue WHERE a.state IN ('offered','running') AND a.task_id = s.id) THEN 'waiting' ELSE s.state END AS state, CASE WHEN s.state = 'done' AND NOT ${waivedOf("s")} THEN (SELECT c.pass FROM checks c WHERE c.task_id = s.id AND c.round = s.round ORDER BY c.id DESC LIMIT 1) END AS passed
     FROM tasks s WHERE s.root_id IN (SELECT value FROM json_each(?)) AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id = s.id) ORDER BY s.rowid`).all(JSON.stringify(rootIds)) as Array<{ root: string; state: TaskState; passed: number | null }>;
   const links = new Map<string, ChainLink[]>();
   for (const row of rows) links.set(row.root, [...(links.get(row.root) ?? []), row.passed === 1 ? "verified" : row.state]);

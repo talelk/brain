@@ -692,7 +692,7 @@ details[open] > summary > .details-mark { transform: rotate(90deg); }
 .rpg-name { background: rgb(27 22 48 / 0.82); color: #fff; border-radius: 2px; }
 /* Heroes who stand together: one bubble, which says how many more stand with it. */
 .rpg-bubble { display: var(--crowd-bubble, block); }
-.rpg-bubble::after { content: var(--crowd-more, ""); margin-inline-start: 0.25rem; font-weight: 700; }
+.rpg-bubble > span::after { content: var(--crowd-more, ""); font-weight: 700; }
 .rpg-button { background: #f4ecd8; color: #1b1630; border: 2px solid #1b1630; border-radius: 3px; box-shadow: 0 2px 0 #1b1630; }
 .rpg-button:hover { background: #fff6d8; }
 .rpg-button[aria-pressed="true"] { background: #ffd23f; }

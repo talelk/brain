@@ -91,6 +91,10 @@ describe("an attempt and the gateway", () => {
     const [card] = (await harness.admin.query("overview", { workspaceId })).goals;
     expect(card).toMatchObject({ state: "waiting", doing: { kind: "queued", wait: { kind: "unready", problem: "data-class", name: "restricted" } } });
     expect((await harness.admin.query("tasks.list", { workspaceId, rootsOnly: true })).tasks[0]).toMatchObject({ state: "running", idle: true });
+    // A goal still to be planned is one link, which waits too.
+    const { taskId: planned } = await harness.admin.command("task.create", { workspaceId, goal: "Summarise the year." });
+    expect((await harness.admin.query("overview", { workspaceId })).goals.find((goal) => goal.taskId === planned)?.links).toEqual(["waiting"]);
+    await harness.admin.command("task.stop", { workspaceId, taskId: planned });
     // A model cleared for it, and the queued work goes on, on its older files: the model must be cleared in those too.
     await write(workspaceId, "brain.toml", `name = "Sealed"\npacks = ["base"]\ndata = "restricted"\n${model({ name: "open", data: "restricted" })}`);
     expect(await driver.claim()).toBeNull();

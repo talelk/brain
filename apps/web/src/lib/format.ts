@@ -1,3 +1,4 @@
+import { OPTIMIZER_AGENT } from "@brain/contracts/strategy";
 import type { QueueAction, TaskState, Usage } from "@brain/contracts";
 import { SET_UP_AGENT } from "@brain/contracts/setup";
 import { human, intlLocale, locale, t, tKey, tn } from "../i18n";
@@ -80,8 +81,9 @@ export const firstSentence = (text: string): string => /^[\s\S]*?[.!?؟](?=\s|$)
 /** A task's title for people. A Play's step is titled by its id (`open-pr`), shown as words ("Open pr"). */
 export function titleOf(task: { readonly title: string; readonly stepId: string | null; readonly agent?: string | null }): string {
   if (task.title !== task.stepId) return task.title;
-  // The one step of Brain's set-up has a name a person reads, in their language: its id reads as a button.
+  // The one step of Brain's set-up and of its Optimize have names a person reads, in their language: an id reads as a button, or as English.
   if (task.stepId === "propose" && task.agent === SET_UP_AGENT) return t("setup.step");
+  if (task.stepId === "optimize" && task.agent === OPTIMIZER_AGENT) return t("optimize.name");
   const words = task.title.replace(/[-_]+/gu, " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }

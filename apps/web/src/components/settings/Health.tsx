@@ -203,9 +203,9 @@ export function Health(): JSX.Element {
                 <Show when={loaded().resources}>{(used) => (
                   <p class="flex items-start gap-2 t-text text-ink-2" data-testid="resources">
                     <Icon name="lucide-gauge" class="mt-0.5 size-4 shrink-0 text-ink-3" />
-                    <span class="min-w-0">{t("health.resources", { used: count(used().governorMb), budget: count(used().budgetMb) })}{" "}
+                    <span class="flex min-w-0 flex-wrap items-center gap-x-3">{t("health.resources", { used: count(used().governorMb), budget: count(used().budgetMb) })}
                       <Sign ok={used().governorMb <= used().budgetMb} yes={t("health.resources.within")} no={t("health.resources.above")} />
-                      <Show when={used().governorMb > used().budgetMb}><span class="block t-meta text-ink-3">{t("health.resources.over")}</span></Show>
+                      <Show when={used().governorMb > used().budgetMb}><span class="basis-full t-meta text-ink-3">{t("health.resources.over")}</span></Show>
                     </span>
                   </p>
                 )}</Show>
