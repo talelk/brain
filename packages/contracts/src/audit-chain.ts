@@ -49,12 +49,12 @@ export function checkpointSigningBytes(c: Omit<AuditCheckpoint, "signature">): U
 export function auditKeyId(publicKey: string): string {
   return `ak-${createHash("sha256").update(Buffer.from(publicKey, "base64")).digest("hex").slice(0, 16)}`;
 }
-function signatureOk(publicKey: string, bytes: Uint8Array, signature: string): boolean {
-  try {
-    return edVerify(null, bytes, createPublicKey({ key: Buffer.from(publicKey, "base64"), format: "der", type: "spki" }), Buffer.from(signature, "base64"));
-  } catch {
-    return false;
-  }
+/** What `work` answers, or undefined where it cannot be worked out. */
+export function tried<T>(work: () => T): T | undefined {
+  try { return work(); } catch { return undefined; }
+}
+function signatureOk(publicKey: string, bytes: () => Uint8Array, signature: string): boolean {
+  return tried(() => edVerify(null, bytes(), createPublicKey({ key: Buffer.from(publicKey, "base64"), format: "der", type: "spki" }), Buffer.from(signature, "base64"))) === true;
 }
 
 export type AuditBreakKind =
@@ -120,12 +120,13 @@ export function createAuditVerifier(
     if (e.prevDigest !== read.last.digest) return { kind: "broken-link", seq: e.seq, detail: `${at} does not continue the event before it: the chain was cut or rebuilt here` };
     let payload: JsonValue;
     try { payload = JSON.parse(e.payloadJson) as JsonValue; } catch { return { kind: "payload-edited", seq: e.seq, detail: `${at} has a payload that is not valid JSON` }; }
-    if (payloadDigest(payload) !== e.payloadDigest) return { kind: "payload-edited", seq: e.seq, detail: `${at} was edited: its payload no longer matches the digest recorded with it` };
-    if (auditChainDigest(e.prevDigest, e) !== e.chainDigest) return { kind: "event-edited", seq: e.seq, detail: `${at} was edited: what it records no longer matches its chain digest` };
+    // A value no digest can be taken of (a number too large, half a character) was never recorded: it is an edit like any other.
+    if (tried(() => payloadDigest(payload)) !== e.payloadDigest) return { kind: "payload-edited", seq: e.seq, detail: `${at} was edited: its payload no longer matches the digest recorded with it` };
+    if (tried(() => auditChainDigest(e.prevDigest, e)) !== e.chainDigest) return { kind: "event-edited", seq: e.seq, detail: `${at} was edited: what it records no longer matches its chain digest` };
     const receiptProblem = receipts(e, payload);
     if (receiptProblem) return { kind: "receipt", seq: e.seq, detail: receiptProblem };
     if (e.type === KEY_RECORDED_EVENT) {
-      const p = payload as { keyId?: unknown; publicKey?: unknown };
+      const p = (payload ?? {}) as { keyId?: unknown; publicKey?: unknown };
       if (typeof p.keyId === "string" && typeof p.publicKey === "string") read.recordedKeys.set(p.keyId, p.publicKey);
     }
     return undefined;
@@ -153,10 +154,11 @@ export function createAuditVerifier(
         trusted.set(key.keyId, key.publicKey);
       }
       for (const c of [...checkpoints].sort((a, b) => a.throughSeq - b.throughSeq)) {
-        const where = `the checkpoint at position ${c.throughSeq} (${new Date(c.createdAtMs).toISOString()})`;
+        const signedAt = new Date(c.createdAtMs);
+        const where = `the checkpoint at position ${c.throughSeq} (${Number.isNaN(signedAt.getTime()) ? "no date" : signedAt.toISOString()})`;
         const key = trusted.get(c.keyId);
         if (key === undefined) return fail({ kind: "checkpoint-unknown-key", seq: c.throughSeq, detail: `${where} was signed by key ${c.keyId}, which is not an audit key of this Governor` });
-        if (!signatureOk(key, checkpointSigningBytes(c), c.signature)) return fail({ kind: "checkpoint-unsigned", seq: c.throughSeq, detail: `${where} does not carry a valid signature from key ${c.keyId}` });
+        if (!signatureOk(key, () => checkpointSigningBytes(c), c.signature)) return fail({ kind: "checkpoint-unsigned", seq: c.throughSeq, detail: `${where} does not carry a valid signature from key ${c.keyId}` });
         if (c.throughSeq > read.last.seq) return fail({ kind: "tail-truncated", seq: c.throughSeq, detail: `${where} covers events beyond the last one present (${read.last.seq}): the end of the log was cut` });
         if ((read.digestAt.get(c.throughSeq) ?? chainAt?.(c.throughSeq)) !== c.chainDigest) return fail({ kind: "checkpoint-mismatch", seq: c.throughSeq, detail: `${where} signed a different history than the log now holds at that position: the log was rebuilt` });
         read.signed += 1;

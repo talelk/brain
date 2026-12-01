@@ -61,6 +61,35 @@ describe("audit.verify", () => {
     for (let pass = 0; pass < 2; pass += 1) expect(await verifyLog(gov, false)).toMatchObject({ ok: false, break: { kind, seq } });
   });
 
+  it.each<[string, string]>([["a number too large", '{"a":1e400}'], ["half a character", '{"a":"\\ud800"}']])("says a break, and goes on saying it, where a payload holds %s that no digest can be taken of", async (_name, payload) => {
+    const gov = harness.governor.gov;
+    const health = async () => (await harness.admin.query("health", { workspaceId })).audit.problem;
+    expect([(await verifyLog(gov, true)).ok, await health()]).toEqual([true, null]);
+    gov.db.prepare("UPDATE events SET payload_json = ? WHERE seq = 3").run(payload);
+    expect(await harness.admin.query("audit.verify", {})).toMatchObject({ ok: false, break: { kind: "payload-edited", seq: 3 } });
+    expect(await health()).toContain("event 3");
+    await harness.restart();
+    expect(await harness.admin.query("health", { workspaceId }).then((h) => h.audit.problem)).toContain("event 3");
+  });
+
+  it("keeps no verdict that all is well after a pass that could not be made, and keeps a break found before", async () => {
+    const gov = harness.governor.gov;
+    const problem = async () => (await harness.admin.query("health", { workspaceId })).audit.problem;
+    expect([(await verifyLog(gov, true)).ok, await problem()]).toEqual([true, null]);
+    const run = gov.reader.run;
+    gov.reader.run = () => Promise.reject(new Error("the reading thread failed"));
+    await expect(verifyLog(gov, true)).rejects.toThrow("the reading thread failed");
+    expect(await problem()).toContain("could not be verified");
+    gov.reader.run = run;
+    expect([(await verifyLog(gov, true)).ok, await problem()]).toEqual([true, null]);
+    gov.db.exec("UPDATE events SET actor_id = 'someone-else' WHERE seq = 3");
+    await verifyLog(gov, true);
+    gov.reader.run = () => Promise.reject(new Error("the reading thread failed"));
+    await expect(verifyLog(gov, true)).rejects.toThrow();
+    expect(await problem()).toContain("event 3");
+    gov.reader.run = run;
+  });
+
   it.each<[string, string, string, number]>([
     ["a row whose payload was edited", "UPDATE events SET payload_json = replace(payload_json, 'github', 'other') WHERE type = 'secret.set'", "payload-edited", 5],
     ["a row whose actor was edited", "UPDATE events SET actor_id = 'someone-else' WHERE seq = 3", "event-edited", 3],

@@ -210,11 +210,15 @@ An agent has two kinds of tools:
 **Choosing a model by results.** An agent with `[routing]` is given the cheapest of its models
 that has proved itself. `models` lists two to eight of the workspace's models, cheapest first; the
 last is the **trusted** one. Brain computes from the record, over the last 90 days and at most the
-1,000 newest tasks of the agent, with no model: for each model the tasks it began that ended, how
-many a check judged and how many were **accepted at the first check** (a person who later sent one
-back counts it as not accepted), how many were done and checked, what one cost and how long it ran
-(the median), how often a person was asked, how many of those with a failure recovered and how many
-failed more than once. Replays of evaluation cases count nowhere.
+1,000 newest tasks of the agent, with no model: for each model the tasks it ran on that ended, each
+judged on **its own runs alone**. How many a check judged and how many were **accepted at the first
+check**: the checks of the first round passed that model's result, and no person sent a result of its
+own back; a model whose run failed for something other than the infrastructure, and gave no result
+that was checked then, was not accepted, whichever model made the task good afterwards. How many
+ended done with its result and checked, what one cost and how long it ran (the median: its own runs,
+and for the model whose result the task ended with, the checks too), how often a person was asked,
+how many of those with a failure recovered and how many failed more than once. Replays of evaluation
+cases count nowhere.
 
 When a runner is given work of the agent:
 

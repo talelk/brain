@@ -28,18 +28,23 @@ export function aliases(sql) {
   return found;
 }
 
+/** A search of one workspace's whole history by a statement that asks for some days of it: the index it names leaves the days to be read. */
+const everyDay = (sql, step) => /\bday\s*(?:=|>|<|BETWEEN\b)/iu.test(sql) && /\(workspace_id=\?\)$/u.test(step);
+
 /**
- * The scans in a plan that read through a table that grows with history: `watched` tables, read whole or along a whole index. An index with a
- * `WHERE` of its own (`partial`) holds only what is open or waiting, so reading it through is bounded and is not one.
+ * The scans in a plan that read through a table that grows with history: `watched` tables, read whole or along a whole index, or along all
+ * of a workspace's rows where the statement asks for some days of them. An index with a `WHERE` of its own (`partial`) holds only what is
+ * open or waiting, so reading it through is bounded and is not one.
  */
 export function scansOf(sql, plan, watched, partial) {
   const names = aliases(sql);
+  const text = bare(sql);
   const scans = [];
   for (const step of plan) {
     // `SCAN name`, then `USING [COVERING] INDEX index` where it reads along one.
     const words = step.split(" ");
     const along = words.includes("INDEX") ? words.at(words.indexOf("INDEX") + 1) : undefined;
-    if (words[0] !== "SCAN" || (along && partial.has(along))) continue;
+    if (!(words[0] === "SCAN" || (words[0] === "SEARCH" && everyDay(text, step))) || (along && partial.has(along))) continue;
     const name = String(words[1]).toLowerCase();
     const tables = names.get(name) ?? new Set([name]);
     for (const table of tables) if (watched.includes(table)) scans.push({ table, step });

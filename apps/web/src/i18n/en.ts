@@ -1159,6 +1159,7 @@ export const en = {
   "said.modelDown": "The model server did not answer.",
   "said.modelStatus": "The model server answered {status}.",
   "said.auditUnverified": "The audit log does not verify.",
+  "said.auditNotRun": "The audit log could not be verified. The server's log says why.",
   "said.stopped": "The task was stopped.",
   "said.noCandidate": "No candidate produced a result.",
   "said.attemptFailed": "The attempt failed.",

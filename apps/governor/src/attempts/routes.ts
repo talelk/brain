@@ -1,5 +1,5 @@
 import { levelOf, modelsAt } from "./cleared";
-import { namedModel, routeOf } from "../tasks/routing";
+import { namedModel, readingAhead, routeOf } from "../tasks/routing";
 import {
   ATTEMPT_COMPLETED_EVENT, BrainError, fits, hmacSha256Hex, isDigest, MAX_ATTEMPTS, receiptShapeProblem, receiptSignatureOk, REPLAY_LIVE_TOOLS, resultDigest, RUNNER_REQUESTS, RUNNER_ROUTES, secretName,
   type AckResponse, type ApprovalPollResponse, type AttemptEventBody, type ArtifactUploadResponse, type AttemptFailure, type ClaimResponse, type CompleteResponse, type EventsResponse, type JsonValue, type LeaseResponse, type ModelTokenResponse,
@@ -257,6 +257,8 @@ export function registerAttempts(governor: Governor): void {
   app.post(RUNNER_ROUTES.claim, async (c) => {
     const runnerId = runnerOf(gov, c);
     const input = await body(c, RUNNER_REQUESTS.claim);
+    // What a queued plan's catalogue will say of the agents is read beside the Governor first.
+    await readingAhead(gov);
     return c.json(tx(db, (): ClaimResponse => ({ offer: input.freeSlots > 0 ? claim(gov, runnerId) : null }), "claim"));
   });
 

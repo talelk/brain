@@ -1161,6 +1161,7 @@ export const fr: Catalog = {
   "said.modelDown": "Le serveur de modèle n'a pas répondu.",
   "said.modelStatus": "Le serveur de modèle a répondu {status}.",
   "said.auditUnverified": "Le journal d'audit ne passe pas la vérification.",
+  "said.auditNotRun": "Le journal d'audit n'a pas pu être vérifié. Le journal du serveur dit pourquoi.",
   "said.stopped": "La tâche a été arrêtée.",
   "said.noCandidate": "Aucun candidat n'a produit de résultat.",
   "said.attemptFailed": "La tentative a échoué.",

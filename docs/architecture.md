@@ -325,7 +325,7 @@ workspace changes). Nothing is kept inside a transaction.
 **The reading worker** (`reader/`). What costs by how much history there is runs on a thread of its own with read-only
 connections, so that the Governor goes on answering: verifying the audit log, Insights with the outcome measures (`reader/kpis.ts`
 reads the facts, the pure `tasks/kpi.ts` works the ten figures out of them), the bytes of a workspace's proofs
-and its archived goals for Health, and the scorecards of packs. A verification has a connection to itself and is set aside
+and its archived goals for Health, the scorecards of packs, and the results a planner's catalogue says of the agents. A verification has a connection to itself and is set aside
 every 2,000 events for whatever else is asked. The thread starts with the first of these and ends after two idle minutes,
 handing what it verified of the log to the next one. Their answers are asked for at most once a minute (`lately.ts`): the
 first reader waits, a later one takes the answer there is and waits 50 ms at most for a newer one (the audit verdict is
@@ -336,8 +336,10 @@ in between, a pass that goes on from the last event verified (checking that this
 what was added and the checkpoints signed since (`trust/audit.ts`, the resumable verifier of `audit-chain.ts`). A break
 once found is answered until a pass over the whole log. A change of an event behind the last one verified is found by the
 next whole pass, not by one that goes on. The verdict is kept (`instance`), so a Brain that starts again answers it while
-it verifies anew, and no reader waits for a pass while there is one; one that never verified waits 1.5 s at most for the first pass, and says the log could not be verified when
-that pass fails. A verdict that changes says `changed` for every workspace.
+it verifies anew, and no reader waits for a pass while there is one; one that never verified waits 1.5 s at most for the first pass. A pass that fails
+leaves no verdict that all is well: Health and readiness then say the log could not be verified, until a pass succeeds, and
+a break found before stays. A value no digest can be taken of (a number too large, a lone surrogate) is a break at that
+event, not a failed pass. A verdict that changes says `changed` for every workspace.
 
 **Stored files** (`trust/artifacts.ts`) are never held in memory on their way in or out. An upload is written under
 `<data>/incoming/` as it arrives while its digest is worked out, then renamed into the content store in the transaction
@@ -582,8 +584,8 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
 - **The timer** (`tasks/tick.ts`, every 15 s) settles only the goals something is due for with no change of their own:
   those whose tasks or attempts changed since its last look (`markDue`, from `setState`, `insertTask`, `queueAttempt`
   and a refused upload); those with a checkpoint past its `until` (`tasks_needs_you`); those with a limit of which a
-  runner holds an attempt; those whose elapsed time ran out while their work is queued, now or for a later time (looked
-  for only in a workspace that limits elapsed time); those that have come to have waited long enough to give way to a
+  runner holds an attempt; those whose elapsed time ran out while their work is queued, now or for a later time (each
+  goal's own limit, the workspace's files now and its Play's `[budget]` as the goal began with); those that have come to have waited long enough to give way to a
   newer identical goal since the last look; and, after a workspace's snapshot changed, its goals with work due or at a
   checkpoint, with every old waiting goal looked at again. It reads what is under way, never what ended or what only
   waits for a person. When the Governor starts to serve, every goal that has not ended is settled once, 50 at a time,
@@ -1110,10 +1112,15 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   50 ms while answers stream, both being under with none, or the benchmark breaks that at an installation's runner slots
   (measured and decided in `docs/wiki/plan-reliability-and-weight.md`).
 - **Choosing a model by results** (`tasks/stats.ts`, pure and loaded by the reading worker too; `tasks/routing.ts`).
-  `runsOf(workspace, agent)` is one statement over the tasks the agent's work attempts began in the last 90 days, the 1,000
-  newest, read along `usage_agent(workspace_id, agent, day)`: each with the model of its first run not lost to the
-  infrastructure, its first and latest check, a waiver, its cost and active time over all its runs, whether a person was asked
-  and its failures. `resultsOf` keeps it for 10 minutes per agent. `claim` (`take`) calls `routeOf` for a work attempt of an
+  `runsOf(workspace, agent)` walks `usage_agent(workspace_id, agent, day)` from today back, over the agent's work attempts of
+  the last 90 days, until it has the 1,000 newest tasks (by the day of their runs), so its cost does not grow with the
+  history, and reads those tasks, their attempts, checks and what asked a person. Each answer is one task as one model ran
+  it: accepted by the first-round checks that name an attempt of that model (`checks.attempt_id`), not accepted where such
+  a run failed other than for infrastructure and none was checked then; done and verified only for the model whose attempt
+  the latest check names (else the latest that gave a result), which also takes the cost and time of the checks.
+  `resultsOf` keeps it for 10 minutes per agent. Queueing a plan has the reading worker read the results of the workspace's
+  agents (`readAhead`), which a claim waits for (2 s at most), so that composing the planner's catalogue reads no history
+  on the main thread: it says what was last read. `claim` (`take`) calls `routeOf` for a work attempt of an
   agent with `routing`: `chooseModel` over the candidates (allowed, of the trusted one's API), the trusted one when the task is
   past round 1 or a run of it failed other than for infrastructure, the least tried one when the task is reviewed, is no replay
   and `sha256(task id) mod 10 = 0`; a run that goes on keeps the route of the latest run of its round and candidate that did not
@@ -1121,7 +1128,7 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   `buildOffer` offers that model's route alone, the usage row names it and the gateway tries it first, then the trusted one.
   `missing`, `unready`, the unpriced bounds, readiness and the platform reads take the trusted one as the agent's model
   (`namedModel`). A plan attempt's catalogue adds each agent's "accepted first time n of m, median $c" (from three judged).
-  `insights.routes` is computed in the reading worker from the same statement, per agent, model and engine (60 rows at most).
+  `insights.routes` is computed in the reading worker from the same reading, per agent, model and engine (60 rows at most).
 - **What a model may receive** (`attempts/cleared.ts`; levels and their order in `contracts/src/data.ts`, browser-safe).
   The manifest carries a workspace's `data` only when it is not `internal`, and a project's and a model's as written, so files that
   name no level keep their snapshot digests. `levelOf(task)` is the highest of `dataOf` (the workspace and its projects) over the

@@ -8,6 +8,7 @@ import { append } from "../events";
 import { dropLinks } from "../trust/artifacts";
 import { manifestOf } from "../workspace/store";
 import { writeProof } from "../trust/proof";
+import { readAhead } from "./routing";
 import { learnFrom } from "./learn";
 import { watchStrategy } from "./optimize";
 import { ACTIVE_ATTEMPT } from "./states";
@@ -369,6 +370,7 @@ export function queueAttempt(gov: Gov, input: NewAttempt): string {
   gov.db.prepare("INSERT INTO attempts(id, workspace_id, task_id, kind, agent, state, round, candidate, tries, available_at_ms, payload_json, created_at_ms) VALUES (?,?,?,?,?,'queued',?,?,?,?,?,?)")
     .run(id, task.workspace_id, task.id, input.kind, input.agent, task.round, input.candidate ?? null, input.tries ?? 0, now + (input.delayMs ?? 0), JSON.stringify(input.payload ?? {}), now);
   markDue(gov.db, task.root_id);
+  if (input.kind === "plan") readAhead(gov, task.workspace_id);
   append(gov.db, { type: "attempt.queued", workspaceId: task.workspace_id, subject: `attempt:${id}`, payload: { taskId: task.id, kind: input.kind, agent: input.agent, round: task.round }, actor: { kind: "system", id: "governor" } });
   return id;
 }

@@ -121,9 +121,19 @@ describe("an agent's route", () => {
     expect(retried.model.routes.map((route) => route.route)).toEqual(["main"]);
     await done(retried, 90_000);
     await driver.drain();
-    const before = runsOf(harness.governor.gov.db, workspaceId, "dev", clock.now).length;
-    harness.governor.gov.db.prepare("UPDATE tasks SET created_by='eval:x:case' WHERE id=?").run((await work(goal)).id);
-    expect(runsOf(harness.governor.gov.db, workspaceId, "dev", clock.now)).toHaveLength(before - 1);
+    // The cheaper model's run failed and the trusted one's result is what the check passed: each model is judged on its own result.
+    const task = await work(goal);
+    const runs = () => runsOf(harness.governor.gov.db, workspaceId, "dev", clock.now);
+    const before = runs();
+    harness.governor.gov.db.prepare("UPDATE tasks SET created_by='eval:x:case' WHERE id=?").run(task.id);
+    // What a replay did counts nowhere: its two runs are gone.
+    const gone = before.map((run) => JSON.stringify(run));
+    for (const run of runs()) gone.splice(gone.indexOf(JSON.stringify(run)), 1);
+    expect(gone.map((run) => JSON.parse(run) as unknown)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ model: "small", accepted: false, done: false, verified: false, failures: 1, microUsd: 0 }),
+      expect.objectContaining({ model: "main", accepted: true, done: true, verified: true, failures: 0, microUsd: 90_000 }),
+    ]));
+    expect(gone).toHaveLength(2);
   });
 
   it("lets data clearance filter the candidates before any result counts", async () => {
@@ -151,5 +161,30 @@ describe("an agent's route", () => {
     expect(small.acceptance).toBeGreaterThan(0.6);
     expect(routes.find((row) => row.agent === "dev" && row.model === "main")).toMatchObject({ routing: "trusted" });
     expect(routes.find((row) => row.agent === "dev" && row.model === "main")?.chosen).toBeUndefined();
+  });
+
+  it("never takes a cheaper model for proven on results another model made good", async () => {
+    clock.advance(11 * 60_000);
+    const failures = runsOf(harness.governor.gov.db, workspaceId, "dev", clock.now).filter((run) => run.model === "small" && run.accepted === false).length;
+    for (let made = 0; made < 6;) {
+      const { taskId } = await harness.admin.command("task.create", { workspaceId, play: "report" });
+      if (!explores(step(await getTask(harness.admin, workspaceId, taskId), "write").id)) { await harness.admin.command("task.stop", { workspaceId, taskId }); continue; }
+      // The tenth that tries a model tries the least tried one, here the cheaper: it fails, and the trusted one does the work.
+      const first = await claim();
+      if (first.model.routes[0]!.route !== "small") { await done(first, 90_000); await driver.drain(); clock.advance(11 * 60_000); continue; }
+      await driver.complete(first, { outcome: "failed", result: "", failure: { reason: "engine", cause: "bad-answer", detail: "garbage", infrastructure: false } });
+      clock.advance(60_000);
+      await done(await claim(), 90_000);
+      await driver.drain();
+      clock.advance(11 * 60_000);
+      made += 1;
+    }
+    const small = runsOf(harness.governor.gov.db, workspaceId, "dev", clock.now).filter((run) => run.model === "small");
+    expect(small.filter((run) => run.accepted === false)).toHaveLength(failures + 6);
+    await start();
+    const offer = await claim();
+    expect(offer.model.routes.map((route) => route.route)).toEqual(["main"]);
+    await done(offer, 90_000);
+    await driver.drain();
   });
 });

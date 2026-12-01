@@ -68,13 +68,16 @@ export function usageWhere(db: Db, where: string, ...values: unknown[]): Usage {
   return db.prepare(`SELECT ${SUMS} FROM usage u WHERE ${where}`).get(...values) as Usage;
 }
 
+/** The rows of one workspace since a day, along the index of days: with statistics SQLite would else read all the workspace ever used. */
+const SINCE = "FROM usage u INDEXED BY usage_workspace_day WHERE u.workspace_id=? AND u.day>=?";
+
 export function registerUsage({ gov: { registry } }: Governor): void {
   registry.query("usage.summary", (ctx, input) => {
     const since = utcDay(ctx.now() - (input.days - 1) * 86_400_000);
     const by = <K extends string>(column: string, key: K) =>
-      ctx.db.prepare(`SELECT ${column} AS ${key}, ${SUMS} FROM usage u WHERE u.workspace_id=? AND u.day>=? GROUP BY 1 ORDER BY 1`).all(input.workspaceId, since) as Array<Usage & Record<K, string>>;
+      ctx.db.prepare(`SELECT ${column} AS ${key}, ${SUMS} ${SINCE} GROUP BY 1 ORDER BY 1`).all(input.workspaceId, since) as Array<Usage & Record<K, string>>;
     return {
-      spend: spendOf(ctx.gov, input.workspaceId), total: usageWhere(ctx.db, "u.workspace_id=? AND u.day>=?", input.workspaceId, since),
+      spend: spendOf(ctx.gov, input.workspaceId), total: ctx.db.prepare(`SELECT ${SUMS} ${SINCE}`).get(input.workspaceId, since) as Usage,
       byDay: by("u.day", "day"), byAgent: by("u.agent", "agent"), byModel: by("COALESCE(u.model, '')", "model"),
     };
   });

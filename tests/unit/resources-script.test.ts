@@ -40,6 +40,14 @@ describe("query plans", () => {
     expect(scansOf(sql, ["SCAN t USING INDEX tasks_needs_you", "SCAN json_each VIRTUAL TABLE INDEX 1:", "SCAN tree"], watched, partial)).toEqual([]);
   });
 
+  it("finds a search of a workspace's whole history by a statement that asks for some days of it", () => {
+    const days = "SELECT agent, SUM(input_tokens) FROM usage u WHERE u.workspace_id=? AND u.day>=? GROUP BY 1";
+    const wide = "SEARCH u USING INDEX usage_agent (workspace_id=?)";
+    expect(scansOf(days, [wide], watched, new Set())).toEqual([{ table: "usage", step: wide }]);
+    expect(scansOf(days, ["SEARCH u USING INDEX usage_workspace_day (workspace_id=? AND day>?)"], watched, new Set())).toEqual([]);
+    expect(scansOf("SELECT 1 FROM usage u WHERE u.workspace_id=?", [wide], watched, new Set())).toEqual([]);
+  });
+
   it("covers a scan only by an allowance of its table and its statement", () => {
     const allowed = [{ table: "events", statement: "FROM events ORDER BY seq DESC LIMIT 1", reason: "one row" }];
     expect(allowedBy(allowed, "SELECT seq FROM events\n  ORDER BY seq DESC LIMIT 1", "events")).toBe(allowed[0]);

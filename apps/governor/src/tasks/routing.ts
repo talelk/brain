@@ -2,6 +2,8 @@ import type { AttemptRoute, SnapshotManifest } from "@brain/contracts";
 import type { ClearedModel } from "../attempts/cleared";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
+import { errorFields, log } from "../log";
+import { activeManifest } from "../workspace/store";
 import { chooseModel, explores, kindOf, measuresOf, runsOf, type Run } from "./stats";
 import { isReplay, payloadOf, taskOf, type AttemptRow, type TaskRow } from "./store";
 
@@ -14,21 +16,57 @@ type Agent = SnapshotManifest["agents"][string];
 
 /** How long what was read of an agent's results is used before it is read again. */
 const KEPT_MS = 10 * 60_000;
-const kept = new WeakMap<Gov, Map<string, { at: number; runs: readonly Run[] }>>();
+type Kept = Map<string, { readonly at: number; readonly runs: readonly Run[] }>;
+const kept = new WeakMap<Gov, Kept>();
 const KEPT_AGENTS = 256;
+/** The reads under way beside the Governor. */
+const reading = new WeakMap<Gov, Set<Promise<void>>>();
+/** The longest a claim waits for a read under way: a plan then goes without the figures. */
+const READ_WAIT_MS = 2000;
+
+const keyOf = (workspaceId: string, agent: string): string => `${workspaceId} ${agent}`;
+const keptOf = (gov: Gov): Kept => kept.get(gov) ?? kept.set(gov, new Map()).get(gov)!;
+const fresh = (gov: Gov, key: string, now: number): boolean => {
+  const found = keptOf(gov).get(key);
+  return found !== undefined && now - found.at < KEPT_MS && now >= found.at;
+};
+function keep(gov: Gov, key: string, at: number, runs: readonly Run[]): void {
+  const cache = keptOf(gov);
+  if (!cache.has(key) && cache.size >= KEPT_AGENTS) cache.delete(cache.keys().next().value as string);
+  cache.set(key, { at, runs });
+}
 
 /** What came of an agent's tasks, read at most once every ten minutes. */
 function resultsOf(gov: Gov, workspaceId: string, agent: string): readonly Run[] {
-  let cache = kept.get(gov);
-  if (!cache) kept.set(gov, (cache = new Map()));
-  const key = `${workspaceId} ${agent}`;
+  const key = keyOf(workspaceId, agent);
   const now = gov.clock.nowMs();
-  const found = cache.get(key);
-  if (found && now - found.at < KEPT_MS && now >= found.at) return found.runs;
-  if (!found && cache.size >= KEPT_AGENTS) cache.delete(cache.keys().next().value as string);
-  const runs = runsOf(gov.db, workspaceId, agent, now);
-  cache.set(key, { at: now, runs });
-  return runs;
+  if (!fresh(gov, key, now)) keep(gov, key, now, runsOf(gov.db, workspaceId, agent, now));
+  return keptOf(gov).get(key)!.runs;
+}
+
+/**
+ * Reads, beside the Governor, what the catalogue of a plan that was just queued will say of the workspace's agents, so that the claim that
+ * gives the plan away reads no history of any of them.
+ */
+export function readAhead(gov: Gov, workspaceId: string): void {
+  const under = reading.get(gov) ?? reading.set(gov, new Set()).get(gov)!;
+  // After the transaction that queued the plan: the reading thread sees what is written.
+  const one: Promise<void> = new Promise((done) => setImmediate(done)).then(async () => {
+    if (!gov.db.open) return;
+    const now = gov.clock.nowMs();
+    const agents = Object.keys(activeManifest(gov, workspaceId).agents).filter((agent) => !fresh(gov, keyOf(workspaceId, agent), now));
+    if (agents.length === 0) return;
+    const read = await gov.reader.run("agentRuns", { workspaceId, agents });
+    agents.forEach((agent, at) => keep(gov, keyOf(workspaceId, agent), now, read[at]!));
+  }).catch((error: unknown) => { if (gov.db.open) log("warn", "routing.read_failed", errorFields(error)); }).finally(() => { under.delete(one); });
+  under.add(one);
+}
+
+/** What a claim waits for before it composes anything; nothing when no read is under way. */
+export function readingAhead(gov: Gov): Promise<unknown> | undefined {
+  const under = reading.get(gov);
+  if (!under?.size) return undefined;
+  return Promise.race([Promise.all(under), new Promise((done) => setTimeout(done, READ_WAIT_MS).unref())]);
 }
 
 /** The models of an agent's `[routing]` that may be used, cheapest first: those allowed, of the API of the last allowed one. Empty without routing. */
@@ -73,9 +111,9 @@ export function routeOf(gov: Gov, taskId: string, attempt: AttemptRow, manifest:
   });
 }
 
-/** What a planner reads of an agent's results, in its catalogue; empty for an agent with too few judged results to say. */
+/** What a planner reads of an agent's results, in its catalogue, as last read; empty for an agent with too few judged results to say. */
 export function resultsSaid(gov: Gov, workspaceId: string, agent: string): string {
-  const measures = measuresOf(resultsOf(gov, workspaceId, agent));
+  const measures = measuresOf(keptOf(gov).get(keyOf(workspaceId, agent))?.runs ?? []);
   if (measures.samples < 3) return "";
   const cost = measures.medianMicroUsd === null ? "" : `, median $${(measures.medianMicroUsd / 1_000_000).toFixed(2)}`;
   return `accepted first time ${measures.accepted} of ${measures.samples}${cost}`;

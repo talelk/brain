@@ -1,8 +1,8 @@
-import { durationMs, type SnapshotManifest } from "@brain/contracts";
+import type { SnapshotManifest } from "@brain/contracts";
 import type { Gov } from "../dispatch";
 import { tx } from "../db";
 import { log, errorFields } from "../log";
-import { budgetRootOf, limitsOf } from "./budget";
+import { budgetRootOf, elapsedLimitOf, limitsOf } from "./budget";
 import { DUE_CHECKPOINTS } from "./checkpoint";
 import { settle } from "./orchestrator";
 import { takeDue, type TaskRow } from "./store";
@@ -40,20 +40,13 @@ export const UNDER_WAY = `SELECT r.*, g.held FROM (SELECT t.root_id AS id, MAX(u
     UNION ALL SELECT task_id, 0 FROM attempts WHERE state = 'queued' AND available_at_ms <= ?) u
   CROSS JOIN tasks t ON t.id = u.task_id GROUP BY t.root_id) g CROSS JOIN tasks r ON r.id = g.id`;
 /**
- * The goals of a workspace made before a moment that have an attempt waiting for a later time and ask for nothing yet: the only ones whose
- * elapsed time may run out while they wait.
+ * The goals of a workspace that have an attempt waiting for a later time and ask for nothing yet: the only ones whose elapsed time may run
+ * out while they wait.
  */
-export const PARKED_SINCE = `SELECT DISTINCT r.* FROM attempts a CROSS JOIN tasks t ON t.id = a.task_id CROSS JOIN tasks r ON r.id = t.root_id
-  WHERE a.state = 'queued' AND a.available_at_ms > ? AND a.workspace_id = ? AND r.created_at_ms <= ?
+export const PARKED = `SELECT DISTINCT r.* FROM attempts a CROSS JOIN tasks t ON t.id = a.task_id CROSS JOIN tasks r ON r.id = t.root_id
+  WHERE a.state = 'queued' AND a.available_at_ms > ? AND a.workspace_id = ?
     AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.root_id = r.id AND c.state = 'needs_you' AND json_extract(c.needs_json, '$.kind') = 'checkpoint')`;
 
-/** The shortest elapsed time a goal of a workspace may be limited to, as its files say now; 0 when none limits it. */
-function shortestElapsed(manifest: SnapshotManifest): number {
-  // A snapshot made before these limits existed has none.
-  const said = [(manifest.limits as Partial<SnapshotManifest["limits"]>).goal_elapsed_time, ...Object.values(manifest.plays).map((play) => play.budget?.goal_elapsed_time)];
-  const limits = said.map((text) => durationMs(text ?? "0")).filter((ms) => ms > 0);
-  return limits.length === 0 ? 0 : Math.min(...limits);
-}
 /** The goals of a workspace that wait at a checkpoint, which a raised limit lets go. */
 const AT_CHECKPOINT = "SELECT DISTINCT root_id AS id FROM tasks WHERE workspace_id=? AND state='needs_you' AND json_extract(needs_json, '$.kind')='checkpoint'";
 
@@ -69,17 +62,16 @@ function dueGoals(gov: Gov): Set<string> {
   const active = (workspaceId: string): SnapshotManifest => manifests.get(workspaceId) ?? (manifests.set(workspaceId, activeManifest(gov, workspaceId)).get(workspaceId) as SnapshotManifest);
   const underWay = db.prepare(UNDER_WAY).all(now) as Array<TaskRow & { held: number }>;
   const roots = new Map<string, TaskRow>(underWay.map((root) => [root.id, root]));
-  /** The shortest elapsed time that may limit a goal of each workspace: a younger goal with nothing running has run out of nothing. */
-  const shortest = new Map<string, number>();
-  const elapsedOf = (workspaceId: string): number => shortest.get(workspaceId) ?? (shortest.set(workspaceId, shortestElapsed(active(workspaceId))).get(workspaceId) as number);
   /** Marks a goal whose limits ran out by themselves: money and tokens as a runner works, elapsed time whatever waits. */
   const limited = (root: TaskRow, held: boolean): void => {
     if (due.has(root.id)) return;
     try {
       const budget = budgetRootOf(db, root, roots);
-      const elapsed = elapsedOf(budget.workspace_id);
+      const files = active(budget.workspace_id);
+      // A goal younger than its limit of time, with nothing running, has run out of nothing: what was added to it is read only past that.
+      const elapsed = held ? 0 : elapsedLimitOf(gov, budget, files);
       if (!held && (elapsed === 0 || now - budget.created_at_ms < elapsed)) return;
-      const limits = limitsOf(gov, budget, active(budget.workspace_id));
+      const limits = limitsOf(gov, budget, files);
       if (limits && (held || (limits.elapsedMs > 0 && now - budget.created_at_ms >= limits.elapsedMs))) due.add(root.id);
     // A goal whose limits cannot be read is settled, which says why, and holds back no other.
     } catch { due.add(root.id); }
@@ -90,8 +82,7 @@ function dueGoals(gov: Gov): Set<string> {
   }
   /** What a workspace is due for. */
   const look = (workspace: string): void => {
-    const elapsed = elapsedOf(workspace);
-    if (elapsed > 0) for (const root of db.prepare(PARKED_SINCE).all(now, workspace, now - elapsed) as TaskRow[]) limited(root, false);
+    for (const root of db.prepare(PARKED).all(now, workspace) as TaskRow[]) { roots.set(root.id, root); limited(root, false); }
     // A new snapshot may raise a limit that holds a goal, or change how long a goal waits before it gives way.
     if (memory.activated.has(workspace)) {
       add(db.prepare(AT_CHECKPOINT).all(workspace) as Array<{ id: string }>);

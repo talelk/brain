@@ -196,7 +196,7 @@ export function registerOverview({ gov }: Governor): void {
     for (const one of waiting) decisions.set(one.workspaceId, (decisions.get(one.workspaceId) ?? 0) + 1);
     // An attempt that waits for its next try waits for no runner yet, so it is not counted as queued.
     const attemptCounts = byWorkspace(rows<{ workspace_id: string; state: string; n: number }>(db, `SELECT workspace_id, state, COUNT(*) AS n FROM attempts WHERE workspace_id ${inMine} AND state IN ('queued','offered','running') AND (state != 'queued' OR available_at_ms <= ?) GROUP BY workspace_id, state`, ...ids, now));
-    const spent = byWorkspace(rows<{ workspace_id: string; day: string; micro: number }>(db, `SELECT u.workspace_id, u.day, COALESCE(SUM(${COST}), 0) AS micro FROM usage u WHERE u.workspace_id ${inMine} AND u.day >= ? GROUP BY u.workspace_id, u.day`, ...ids, days[0]));
+    const spent = byWorkspace(rows<{ workspace_id: string; day: string; micro: number }>(db, `SELECT u.workspace_id, u.day, COALESCE(SUM(${COST}), 0) AS micro FROM usage u INDEXED BY usage_workspace_day WHERE u.workspace_id ${inMine} AND u.day >= ? GROUP BY u.workspace_id, u.day`, ...ids, days[0]));
     const last = new Map(ids.map((id) => [id, (db.prepare("SELECT MAX(updated_at_ms) AS at FROM tasks WHERE workspace_id=?").get(id) as { at: number | null }).at]));
 
     const workspaces = mine.map((workspace): OverviewWorkspace => {

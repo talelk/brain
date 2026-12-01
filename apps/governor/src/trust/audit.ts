@@ -1,4 +1,4 @@
-import { auditChainDigest, auditKeyId, checkpointSigningBytes, createAuditVerifier, KEY_RECORDED_EVENT, nothingRead, payloadDigest, type AuditBreak, type AuditCheckpoint, type AuditKey, type AuditRead, type AuditVerifyResult, type Digest, type JsonValue } from "@brain/contracts";
+import { auditChainDigest, auditKeyId, checkpointSigningBytes, createAuditVerifier, KEY_RECORDED_EVENT, nothingRead, payloadDigest, tried, type AuditBreak, type AuditCheckpoint, type AuditKey, type AuditRead, type AuditVerifyResult, type Digest, type JsonValue } from "@brain/contracts";
 import { createPrivateKey, generateKeyPairSync, sign as edSign } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -64,9 +64,8 @@ function movedUnder(db: Db, head: { readonly seq: number; readonly digest: strin
   const [row] = readEvents(db, head.seq - 1);
   if (!row || row.seq !== head.seq) return { kind: "tail-truncated", seq: head.seq, detail: `event ${head.seq} was verified and is no longer there: the end of the log was cut` };
   const { payloadJson, prevDigest, chainDigest, ...columns } = row;
-  let payload: string | undefined;
-  try { payload = payloadDigest(JSON.parse(payloadJson) as JsonValue); } catch { /* not JSON any more */ }
-  if (chainDigest !== head.digest || payload !== columns.payloadDigest || auditChainDigest(prevDigest, columns) !== chainDigest) return { kind: "event-edited", seq: head.seq, detail: `event ${head.seq} (${row.type}) was edited after it was verified` };
+  const payload = tried(() => payloadDigest(JSON.parse(payloadJson) as JsonValue));
+  if (chainDigest !== head.digest || payload !== columns.payloadDigest || tried(() => auditChainDigest(prevDigest, columns)) !== chainDigest) return { kind: "event-edited", seq: head.seq, detail: `event ${head.seq} (${row.type}) was edited after it was verified` };
   return undefined;
 }
 

@@ -85,6 +85,13 @@ function unpriced(gov: Gov, workspaceId: string, manifest: SnapshotManifest, lev
 /** The stricter of two limits, where 0 is none. */
 const stricter = (a: number, b: number): number => (a === 0 ? b : b === 0 ? a : Math.min(a, b));
 
+/** A goal's limit of elapsed time as its files declare it: the workspace's as it is now and its Play's as the goal began with, the stricter; 0 for none. What people add only lengthens it. */
+export function elapsedLimitOf(gov: Gov, root: GoalTask, active: SnapshotManifest): number {
+  // A snapshot made before these limits existed has none.
+  const play = root.play === null ? undefined : manifestOf(gov, root.snapshot_digest).plays[root.play]?.budget?.goal_elapsed_time;
+  return stricter(durationMs((active.limits as Partial<SnapshotManifest["limits"]>).goal_elapsed_time ?? "0"), durationMs(play ?? "0"));
+}
+
 /**
  * The limits a goal's files declare: those of `brain.toml` as the workspace is now and of its Play's `[budget]`, the stricter of the two. A
  * goal that limits money and may call a model with no price is also limited in tokens. Null when none applies.
@@ -101,7 +108,7 @@ function declared(gov: Gov, root: GoalTask, active: SnapshotManifest): Amounts |
     const manifest = manifestOf(gov, root.snapshot_digest);
     if (unpriced(gov, root.workspace_id, manifest, levelOf(gov, root, active), Object.values(manifest.agents), active)) tokens = UNPRICED_BOUNDS.goalTokens;
   }
-  const limits = { microUsd: spend, tokens, activeMs: of((one) => durationMs(one.goal_active_time ?? "0")), elapsedMs: of((one) => durationMs(one.goal_elapsed_time ?? "0")) };
+  const limits = { microUsd: spend, tokens, activeMs: of((one) => durationMs(one.goal_active_time ?? "0")), elapsedMs: elapsedLimitOf(gov, root, active) };
   return Object.values(limits).every((value) => value === 0) ? null : limits;
 }
 /** Declared limits with what people added: a limit that does not exist is not raised into one. */

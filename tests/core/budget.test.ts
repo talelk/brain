@@ -289,6 +289,20 @@ describe("a goal's time limits", () => {
     await driver.drain();
     expect((await made.goal(taskId)).state).toBe("done");
   });
+
+  it.each<[string, string]>([["removed", ""], ["raised", '[budget]\ngoal_elapsed_time = "7d"\n']])("an elapsed limit a goal's Play declared when it began still comes due once the file's was %s", async (_name, after) => {
+    const made = await workspace("");
+    const write = (extra: string) => harness.admin.command("file.write", { workspaceId: made.id, files: [{ path: "plays/one.toml", content: play("one", "dev", extra) }] });
+    await write('[budget]\ngoal_elapsed_time = "1h"\n');
+    const taskId = await made.start();
+    await write(after);
+    // The timer has looked at the change; nothing then changes the goal itself while its work waits.
+    tick(harness.governor.gov);
+    clock.advance(2 * HOUR);
+    tick(harness.governor.gov);
+    expect(await made.work(taskId)).toMatchObject({ state: "needs_you", needs: { reason: "budget", limit: "goal.elapsed_time" } });
+    await stopAll(made);
+  });
 });
 
 describe("the daily cap", () => {

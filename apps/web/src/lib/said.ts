@@ -92,6 +92,7 @@ const SAID: readonly (readonly [string, RegExp])[] = [
   ["modelDown", /^The model server did not answer\.?$/u],
   ["modelStatus", /^The model server answered (?<status>\d+)\.?$/u],
   ["auditUnverified", /^The audit log does not verify\.?$/u],
+  ["auditNotRun", /^The audit log could not be verified: .*/u],
   ["stopped", /^The task was stopped\.?$/u],
   ["noCandidate", /^No candidate produced a result\.?$/u],
   ["attemptFailed", /^The attempt failed\.?$/u],

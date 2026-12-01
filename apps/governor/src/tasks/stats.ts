@@ -13,30 +13,29 @@ export const STATS_DAYS = 90;
 const STATS_TASKS = 1000;
 const DAY_MS = 86_400_000;
 
-/** One task as one agent worked on it. */
+/** One task as one model of one agent worked on it. */
 export interface Run {
-  /** The model that answered its first run that was not lost to the infrastructure, and that run's engine. */
+  /** The model that answered these runs of the task, and the engine of the latest of them. */
   readonly model: string;
   readonly engine: string | null;
   /** The kind of work: a Play's step, or the same words; empty for none. */
   readonly kind: string;
+  /** Whether the task ended done with a result of these runs. */
   readonly done: boolean;
-  /** Whether it was accepted at its first check, and no person sent it back later; null when nothing said. */
+  /**
+   * Whether its result was accepted at the first check and no person sent a result of its own back; false too where a run of its own failed
+   * for something other than the infrastructure and none of its results was checked then; null when nothing said.
+   */
   readonly accepted: boolean | null;
   /** Done, with a latest check that passed and was not waived. */
   readonly verified: boolean;
-  /** What all its runs cost, checks included, and how long they ran. */
+  /** What its runs cost and how long they ran; the checks and judgements of the task count for the model whose result it ended with. */
   readonly microUsd: number;
   readonly activeMs: number;
   /** Whether a person was asked or stepped in. */
   readonly asked: boolean;
-  /** Checks that failed and runs that failed for something other than the infrastructure. */
+  /** Its results a check sent back and its runs that failed for something other than the infrastructure. */
   readonly failures: number;
-}
-
-interface Row {
-  readonly model: string; readonly engine: string | null; readonly state: string; readonly play: string | null; readonly kindKey: string | null; readonly stepId: string | null;
-  readonly firstPass: number | null; readonly rejected: number; readonly lastPass: number | null; readonly waived: number; readonly micro: number; readonly activeMs: number; readonly asked: number; readonly failures: number;
 }
 
 /** The kind of a task's work: the Play and its step, else the goal's words (`kind_key`) and the step; empty for a goal with neither. */
@@ -45,42 +44,81 @@ export const kindOf = (root: { readonly play: string | null; readonly kind_key: 
   return goal === null ? "" : `${goal}/${stepId ?? ""}`;
 };
 
-/** A run that was lost to the infrastructure says nothing of the model that was to answer it. */
-const NOT_LOST = "NOT (a.state = 'failed' AND COALESCE(json_extract(a.failure_json, '$.infrastructure'), 0))";
-
-/** What came of an agent's tasks that ended, the newest first, read along `usage_agent`. Replays are no work of anyone's. */
-const RUNS = `WITH newest AS (
-    SELECT u.task_id AS task, MAX(a.rowid) AS last, MIN(CASE WHEN ${NOT_LOST} THEN a.rowid END) AS first
-    FROM usage u INDEXED BY usage_agent CROSS JOIN attempts a ON a.id = u.attempt_id
-    WHERE u.workspace_id = @workspace AND u.agent = @agent AND u.day >= @day AND a.kind = 'work' AND a.started_at_ms IS NOT NULL
-    GROUP BY u.task_id ORDER BY last DESC LIMIT ${STATS_TASKS})
-  SELECT f.model, a.engine, t.state, r.play, r.kind_key AS kindKey, t.step_id AS stepId,
-    (SELECT c.pass FROM checks c WHERE c.task_id = t.id AND c.round = 1 ORDER BY c.id LIMIT 1) AS firstPass,
-    EXISTS (SELECT 1 FROM checks c WHERE c.task_id = t.id AND c.by_kind = 'person' AND c.pass = 0) AS rejected,
-    (SELECT c.pass FROM checks c WHERE c.task_id = t.id ORDER BY c.id DESC LIMIT 1) AS lastPass,
+/**
+ * The tasks an agent's work was begun on, the newest days first, walked along `usage_agent` from today back and read no further than the
+ * tasks that are looked at, so that the cost does not grow with the history.
+ */
+const BEGUN = `SELECT u.task_id AS task FROM usage u INDEXED BY usage_agent CROSS JOIN attempts a ON a.id = u.attempt_id
+  WHERE u.workspace_id = ? AND u.agent = ? AND u.day >= ? AND a.kind = 'work' AND a.started_at_ms IS NOT NULL ORDER BY u.day DESC`;
+/** Of those tasks, the ones that ended. Replays are no work of anyone's. */
+const ENDED = `SELECT t.id, t.state, t.step_id AS stepId, r.play, r.kind_key AS kindKey,
     EXISTS (SELECT 1 FROM events e WHERE e.subject = 'task:' || t.id AND e.type = 'task.waived') AS waived,
-    (SELECT COALESCE(SUM(${COST}), 0) FROM usage u WHERE u.task_id = t.id) AS micro,
-    (SELECT COALESCE(SUM(x.finished_at_ms - x.started_at_ms), 0) FROM attempts x WHERE x.task_id = t.id AND x.started_at_ms IS NOT NULL AND x.finished_at_ms IS NOT NULL) AS activeMs,
-    (EXISTS (SELECT 1 FROM checks c WHERE c.task_id = t.id AND c.by_kind = 'person') OR EXISTS (SELECT 1 FROM approvals p WHERE p.task_id = t.id AND p.standing = 0)
-      OR EXISTS (SELECT 1 FROM tool_calls q WHERE q.task_id = t.id AND q.tool = 'task.ask') OR EXISTS (SELECT 1 FROM events e WHERE e.subject = 'task:' || t.id AND e.type IN ('task.edited','task.handed_over','task.waived'))) AS asked,
-    (SELECT COUNT(*) FROM checks c WHERE c.task_id = t.id AND c.pass = 0)
-      + (SELECT COUNT(*) FROM attempts x WHERE x.task_id = t.id AND x.state = 'failed' AND NOT COALESCE(json_extract(x.failure_json, '$.infrastructure'), 0)) AS failures
-  FROM newest n CROSS JOIN attempts a ON a.rowid = n.first CROSS JOIN usage f ON f.attempt_id = a.id CROSS JOIN tasks t ON t.id = n.task CROSS JOIN tasks r ON r.id = t.root_id
-  WHERE f.model IS NOT NULL AND t.state IN ('done', 'failed') AND ${REAL_WORK("t.created_by")}`;
+    EXISTS (SELECT 1 FROM events e WHERE e.subject = 'task:' || t.id AND e.type IN ('task.edited','task.handed_over','task.waived')) AS stepped
+  FROM json_each(?) j CROSS JOIN tasks t ON t.id = j.value CROSS JOIN tasks r ON r.id = t.root_id WHERE t.state IN ('done', 'failed') AND ${REAL_WORK("t.created_by")}`;
+const ATTEMPTS = `SELECT a.id, a.task_id AS task, a.kind, a.agent, a.state, a.engine, u.model, COALESCE(${COST}, 0) AS micro,
+    CASE WHEN a.started_at_ms IS NOT NULL AND a.finished_at_ms IS NOT NULL THEN a.finished_at_ms - a.started_at_ms ELSE 0 END AS ms, a.started_at_ms IS NOT NULL AS started,
+    a.state = 'failed' AND COALESCE(json_extract(a.failure_json, '$.infrastructure'), 0) AS lost
+  FROM json_each(?) j CROSS JOIN attempts a ON a.task_id = j.value LEFT JOIN usage u ON u.attempt_id = a.id ORDER BY a.rowid`;
+const CHECKS = "SELECT c.task_id AS task, c.round, c.by_kind AS byKind, c.attempt_id AS attempt, c.pass FROM json_each(?) j CROSS JOIN checks c ON c.task_id = j.value ORDER BY c.id";
+/** The runs that asked a person: an approval no standing one covered, or a question. */
+const ASKING = `SELECT p.attempt_id AS attempt FROM json_each(@tasks) j CROSS JOIN approvals p ON p.task_id = j.value WHERE p.standing = 0
+  UNION SELECT q.attempt_id FROM json_each(@tasks) j CROSS JOIN tool_calls q ON q.task_id = j.value WHERE q.tool = 'task.ask'`;
 
-const runOf = (row: Row): Run => {
-  const done = row.state === "done";
-  // A task that failed before any check was not accepted; one only the infrastructure failed says nothing.
-  const accepted = row.firstPass === null ? (!done && row.failures > 0 ? false : null) : row.firstPass === 1 && row.rejected === 0;
-  return {
-    model: row.model, engine: row.engine, kind: kindOf({ play: row.play, kind_key: row.kindKey }, row.stepId), done, accepted, verified: done && row.lastPass === 1 && row.waived === 0,
-    microUsd: row.micro, activeMs: row.activeMs, asked: row.asked === 1, failures: row.failures,
-  };
+interface Ended { readonly id: string; readonly state: string; readonly stepId: string | null; readonly play: string | null; readonly kindKey: string | null; readonly waived: number; readonly stepped: number }
+interface Tried { readonly id: string; readonly task: string; readonly kind: string; readonly agent: string; readonly state: string; readonly engine: string | null; readonly model: string | null; readonly micro: number; readonly ms: number; readonly started: number; readonly lost: number }
+interface Checked { readonly task: string; readonly round: number; readonly byKind: string; readonly attempt: string | null; readonly pass: number }
+
+const byTask = <T extends { readonly task: string }>(rows: readonly T[]): Map<string, T[]> => {
+  const all = new Map<string, T[]>();
+  for (const row of rows) (all.get(row.task) ?? all.set(row.task, []).get(row.task)!).push(row);
+  return all;
 };
+const sum = <T>(rows: readonly T[], of: (row: T) => number): number => rows.reduce((total, row) => total + of(row), 0);
+
+/** What each model of an agent made of one task that ended: each is judged on its own runs alone. */
+function runsOfTask(task: Ended, attempts: readonly Tried[], checks: readonly Checked[], asking: ReadonlySet<string>, agent: string): Run[] {
+  const work = attempts.filter((one) => one.kind === "work");
+  const others = attempts.filter((one) => one.kind !== "work");
+  const workIds = new Set(work.map((one) => one.id));
+  /** The run whose result the task came to: the one the latest check looked at, else the latest that gave one. */
+  const producer = checks.findLast((check) => check.attempt !== null && workIds.has(check.attempt))?.attempt ?? (work.findLast((one) => one.state === "succeeded") ?? work.at(-1))?.id;
+  const mine = work.filter((one) => one.agent === agent && one.started === 1 && one.model !== null);
+  return [...new Set(mine.filter((one) => one.lost === 0).map((one) => one.model!))].map((model) => {
+    const own = mine.filter((one) => one.model === model);
+    const ids = new Set(own.map((one) => one.id));
+    const judged = checks.filter((check) => check.attempt !== null && ids.has(check.attempt));
+    const first = judged.filter((check) => check.round === 1);
+    const sentBack = judged.some((check) => check.byKind === "person" && check.pass === 0);
+    const failed = own.filter((one) => one.state === "failed" && one.lost === 0).length;
+    const produced = producer !== undefined && ids.has(producer);
+    const done = produced && task.state === "done";
+    const spent = produced ? [...own, ...others] : own;
+    return {
+      model, engine: own.findLast((one) => one.lost === 0)!.engine, kind: kindOf({ play: task.play, kind_key: task.kindKey }, task.stepId), done,
+      accepted: first.length > 0 ? !sentBack && first.every((check) => check.pass === 1) : sentBack || failed > 0 ? false : null,
+      verified: done && checks.at(-1)?.pass === 1 && task.waived === 0,
+      microUsd: sum(spent, (one) => one.micro), activeMs: sum(spent, (one) => one.ms),
+      asked: task.stepped === 1 || judged.some((check) => check.byKind === "person") || own.some((one) => asking.has(one.id)),
+      failures: failed + judged.filter((check) => check.pass === 0).length,
+    };
+  });
+}
 
 export function runsOf(db: Db, workspaceId: string, agent: string, nowMs: number): Run[] {
   const day = new Date(nowMs - STATS_DAYS * DAY_MS).toISOString().slice(0, 10);
-  return (db.prepare(RUNS).all({ workspace: workspaceId, agent, day }) as Row[]).map(runOf);
+  const begun = new Set<string>();
+  for (const row of db.prepare(BEGUN).iterate(workspaceId, agent, day) as Iterable<{ task: string }>) {
+    begun.add(row.task);
+    if (begun.size >= STATS_TASKS) break;
+  }
+  if (begun.size === 0) return [];
+  const ended = db.prepare(ENDED).all(JSON.stringify([...begun])) as Ended[];
+  const ids = JSON.stringify(ended.map((task) => task.id));
+  const attempts = byTask(db.prepare(ATTEMPTS).all(ids) as Tried[]);
+  const checks = byTask(db.prepare(CHECKS).all(ids) as Checked[]);
+  const asking = new Set((db.prepare(ASKING).all({ tasks: ids }) as Array<{ attempt: string }>).map((row) => row.attempt));
+  const order = new Map([...begun].map((id, at) => [id, at]));
+  return ended.sort((a, b) => order.get(a.id)! - order.get(b.id)!).flatMap((task) => runsOfTask(task, attempts.get(task.id) ?? [], checks.get(task.id) ?? [], asking, agent));
 }
 
 /** The value at place ceil(n / 2) of the sorted values; null for none. */

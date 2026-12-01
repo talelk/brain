@@ -1,6 +1,7 @@
 import { parentPort, workerData } from "node:worker_threads";
 import type { AuditVerifyResult } from "@brain/contracts";
 import { openReadOnly } from "../db";
+import { runsOf } from "../tasks/stats";
 import { newLogCheck, verifying, type LogCheck } from "../trust/audit";
 import { archivedGoals, proofBytes } from "./held";
 import { computeInsights, type InsightsAsked } from "./insights";
@@ -44,6 +45,7 @@ const jobs = {
   insights: (asked: InsightsAsked) => computeInsights(db, asked, now),
   kpis: ({ ids, since, earlier }: { readonly ids: readonly string[]; readonly since: number; readonly earlier: number }) => computeKpis(db, ids, since, earlier),
   packWork: ({ since }: { readonly since: number }) => packWork(db, since),
+  agentRuns: ({ workspaceId, agents }: { readonly workspaceId: string; readonly agents: readonly string[] }) => agents.map((agent) => runsOf(db, workspaceId, agent, now)),
   workspaceHeld: ({ workspaceId }: { readonly workspaceId: string }) => ({ proofBytes: proofBytes(db, workspaceId), archived: archivedGoals(db, workspaceId) }),
 };
 

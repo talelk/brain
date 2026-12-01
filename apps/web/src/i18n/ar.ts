@@ -1275,6 +1275,7 @@ export const ar: Catalog = {
   "said.modelDown": "لم يستجب خادم النموذج.",
   "said.modelStatus": "ردّ خادم النموذج بالرمز {status}.",
   "said.auditUnverified": "سجل التدقيق لم يجتز الفحص.",
+  "said.auditNotRun": "تعذّر التحقق من سجل التدقيق. يوضّح سجل الخادم السبب.",
   "said.stopped": "أُوقفت المهمة.",
   "said.noCandidate": "لم ينتج أي مرشح نتيجة.",
   "said.attemptFailed": "فشلت المحاولة.",

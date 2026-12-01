@@ -101,31 +101,39 @@ const auditKnown = (gov: Gov): Known<string | null> => {
 
 const problemOf = (result: AuditVerifyResult): string | null => (result.ok ? null : (result.break?.detail ?? "The audit log does not verify"));
 
+/** Keeps a verdict, for this Brain and the next start; one other than the one before is told to the open pages. */
+function keep(gov: Gov, known: Known<string | null>, now: number, problem: string | null): void {
+  const changed = problem !== (known.answer ?? null);
+  Object.assign(known, { at: now, answer: problem });
+  if (getInstance(gov.db, VERDICT) !== JSON.stringify(problem)) setInstance(gov.db, VERDICT, JSON.stringify(problem));
+  if (!changed) return;
+  revisionsOf(gov.db).touch();
+  markEveryWorkspace(gov.db);
+  if (problem !== null) log("error", "audit.broken", { problem });
+}
+
 /**
  * Verifies the log beside the Governor, from its first event (`whole`) or on from where the last pass got to, and keeps what it found. A
- * verdict other than the one before is told to the open pages.
+ * pass that cannot be made leaves no verdict that all is well: the log then could not be verified, unless a break found before says more.
  */
 export async function verifyLog(gov: Gov, whole: boolean): Promise<AuditVerifyResult> {
   const now = gov.clock.nowMs();
   const known = auditKnown(gov);
-  const result = await gov.reader.run("verify", { whole });
-  if (!gov.db.open) return result;
-  const problem = problemOf(result);
-  const changed = problem !== (known.answer ?? null);
-  Object.assign(known, { at: now, answer: problem });
-  if (getInstance(gov.db, VERDICT) !== JSON.stringify(problem)) setInstance(gov.db, VERDICT, JSON.stringify(problem));
-  if (changed) {
-    revisionsOf(gov.db).touch();
-    markEveryWorkspace(gov.db);
-    if (problem !== null) log("error", "audit.broken", { problem });
+  let result: AuditVerifyResult;
+  try {
+    result = await gov.reader.run("verify", { whole });
+  } catch (error) {
+    if (gov.db.open && (known.answer ?? null) === null) keep(gov, known, now, UNVERIFIED);
+    throw error;
   }
+  if (gov.db.open) keep(gov, known, now, problemOf(result));
   return result;
 }
 
 /**
  * The first problem of the audit log, or null. A pass more than a minute old is followed by one over what was added since, and a daily one
  * reads the whole log again. Nobody waits for either: the verdict there is stands meanwhile, and a pass that changes it tells the open
- * pages. A Brain that never verified its log waits a moment for the first pass, and says nothing is wrong until that ends; a first pass
+ * pages. A Brain that never verified its log waits a moment for the first pass, and says nothing is wrong until that ends; a pass
  * that could not be made is said as a problem, since a log nobody can verify is not one to trust.
  */
 export function auditProblem(gov: Gov, now: number): Promise<string | null> {

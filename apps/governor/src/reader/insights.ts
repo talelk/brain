@@ -17,8 +17,8 @@ export interface InsightsAsked { readonly ids: readonly string[]; readonly names
 export interface RoutingAsked { readonly workspaceId: string; readonly agent: string; readonly candidates: readonly string[]; readonly minSamples: number; readonly minAcceptance: number }
 
 const ROUTES_SHOWN = 60;
-/** The agents that worked in a workspace over the days routing reads, along `usage_agent`. */
-const ROUTED_AGENTS = "SELECT DISTINCT agent FROM usage INDEXED BY usage_agent WHERE workspace_id = ? AND day >= ?";
+/** The agents that worked in a workspace over the days routing reads, along the index of days. */
+const ROUTED_AGENTS = "SELECT DISTINCT agent FROM usage INDEXED BY usage_workspace_day WHERE workspace_id = ? AND day >= ?";
 
 function routesOf(db: Db, wanted: InsightsAsked, now: number): InsightRoute[] {
   const day = new Date(now - STATS_DAYS * 86_400_000).toISOString().slice(0, 10);
