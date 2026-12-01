@@ -671,7 +671,8 @@ details[open] > summary > .details-mark { transform: rotate(90deg); }
 [data-hidden] *, [data-offscreen], [data-offscreen] *, [data-offscreen]::after { animation-play-state: paused !important; }
 @media (prefers-reduced-motion: reduce) {
   .live-typing i, .live-flow, .live-dot, .live-breathe, .live-arrive, .live-check, .live-glow::after, .live-complete .live-arc, .live-spark, .live-attn::after { animation: none; }
-  .live-leave { animation: none; opacity: 0.7; }
+  /* The icon and the word say how it ended: nothing is faded, so its words stay readable. */
+  .live-leave { animation: none; }
   .live-flow { opacity: 0.6; }
   .live-attn::after { opacity: 0.35; }
   .live-glow::after { opacity: 0; }

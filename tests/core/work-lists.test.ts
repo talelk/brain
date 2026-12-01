@@ -1,3 +1,5 @@
+import { BRIEF_LEAVES_OUT } from "@brain/contracts";
+import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { listSql } from "../../apps/governor/src/tasks/handlers";
 import { enrolRunner, type Driver } from "./driver";
@@ -82,5 +84,24 @@ describe("tasks.list", () => {
       expect(plan[0]?.detail).toContain("USING INDEX tasks_workspace_created (workspace_id=?)");
       expect(plan.some((row) => row.detail.includes("USE TEMP B-TREE"))).toBe(false);
     }
+  });
+});
+
+describe("what a page is sent", () => {
+  it("leaves the files' contents out of a workspace's brief view, and compresses an answer larger than a packet for a caller that takes it", async () => {
+    const full = await member.query("workspace.get", { workspaceId: mine });
+    const brief = await member.query("workspace.get", { workspaceId: mine, view: "brief" });
+    expect(Object.keys(full.snapshot).filter((part) => !(part in brief.snapshot)).sort()).toEqual([...BRIEF_LEAVES_OUT].filter((part) => part in full.snapshot).sort());
+    expect([brief.snapshot.agents, brief.snapshot.plays, brief.snapshot.models, brief.commit]).toEqual([full.snapshot.agents, full.snapshot.plays, full.snapshot.models, full.commit]);
+
+    const asked = (accept: string, input: object) => member.fetch("/v1/query", { method: "POST", headers: { "content-type": "application/json", "accept-encoding": accept }, body: JSON.stringify({ type: "workspace.get", input }) });
+    for (const [accept, encoding, read] of [["br, gzip", "br", brotliDecompressSync], ["gzip", "gzip", gunzipSync]] as const) {
+      const response = await asked(accept, { workspaceId: mine });
+      expect(response.headers.get("content-encoding")).toBe(encoding);
+      expect((JSON.parse(read(Buffer.from(await response.arrayBuffer())).toString("utf8")) as { output: unknown }).output).toEqual(full);
+    }
+    expect((await asked("identity", { workspaceId: mine })).headers.get("content-encoding")).toBeNull();
+    // An answer that fits a packet goes as it is.
+    expect((await member.fetch("/v1/query", { method: "POST", headers: { "content-type": "application/json", "accept-encoding": "br" }, body: JSON.stringify({ type: "setup.status", input: {} }) })).headers.get("content-encoding")).toBeNull();
   });
 });

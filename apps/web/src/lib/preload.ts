@@ -1,4 +1,4 @@
-import { PAGE_AT, segmentOf } from "./first";
+import { pageOf } from "./first";
 
 /**
  * The code of each page, downloaded when it is first needed. The page an address opens starts coming with the first request; Inbox and a
@@ -21,7 +21,7 @@ export const pages = {
 export type PageName = keyof typeof pages;
 
 /** The page an address opens. */
-export const pageAt = (pathname: string): PageName => (PAGE_AT[segmentOf(pathname)] as PageName | undefined) ?? "home";
+export const pageAt = (pathname: string): PageName => pageOf(pathname) as PageName;
 
 /** Downloads a page's code ahead of its use; a failure is left for the page's own load to report. */
 export const preload = (name: PageName): void => void pages[name]().catch(() => undefined);

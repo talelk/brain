@@ -13,6 +13,9 @@ export const PAGE_AT: Readonly<Record<string, string>> = {
 /** The first part of an address after its workspace; empty at Home. */
 export const segmentOf = (pathname: string): string => pathname.replace(/^\/w\/[^/]+/u, "").split("/")[1] ?? "";
 
+/** The page an address opens, by name. */
+export const pageOf = (pathname: string): string => PAGE_AT[segmentOf(pathname)] ?? "home";
+
 export const LOCALE_KEY = "brain.locale";
 
 /** The first question of every page, who is signed in, as it is sent; `index.html` asks it at once and the app takes that answer. */

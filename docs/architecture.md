@@ -1729,7 +1729,7 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   engines, capabilities, host commands and
   Remove under each one's Details, for an instance admin), Add a runner closed, models, per notification channel what
   waits, the last error and the next try (`components/Deliveries.tsx`), the audit record and its check, backups, and for
-  an instance admin "Resources: Governor N MB of 150 MB", marked when it holds more.
+  an instance admin "Resources: Governor N MB of 150 MB", saying when it holds more that the budget is for a Brain at rest.
   **People** (`components/settings/People.tsx`): members with Share, the groups with a role, secrets, and API tokens
   (which a platform workspace does not have). **Files** shows every file of the workspace (its folder and its packs'
   files, read only until a copy is edited) as a tree with sizes and last commits, a list or grid, multi-select with copy,
@@ -1768,7 +1768,7 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   `events`, the last 80 task events of six hours, and `goalsDone`). A flow counts Queued, Running, Checking, Needs you,
   Done and Failed with ribbons whose width follows the count, hung so that none crosses another; runners are lanes whose
   slots hold the attempts running now (agent, workspace, goal, what it is doing now and did just before in words, elapsed
-  time, its cost once it has one, a token sparkline once the tokens move, a ring that fills over ten minutes), a finished one leaving with its result's colour; a feed of what just happened, each event
+  time, its cost once it has one, a token sparkline once its tokens have moved, a ring that fills over ten minutes), a finished one leaving with its result's colour; a feed of what just happened, each event
   once and equal ones grouped; spend today against the cap, with the tokens in flight under Details; a tile per workspace; a goal finishing while the page is open
   rings once. The **Village** is the same answers as a game map drawn on a canvas (`components/World.tsx`; the pure
   simulation `src/lib/rpg/world.ts`, the art drawn in code `src/lib/rpg/art.ts`, the music `src/lib/rpg/music.ts`): a
@@ -1923,10 +1923,11 @@ platform administrator, and Health's Add a runner takes the domains of the token
 - `tests/unit/shell.test.ts`: the pure helpers of the web app's frame and design system: the live, reconnecting and
   offline states and the silent stream; the destination of an address and where another workspace goes; a refusal's plain
   sentence apart from its code and the server's words; a chain's counts; search's matching; schedules said in words.
-- `tests/core/work-lists.test.ts`: `tasks.list` across workspaces (a person sees only theirs and public ones, one they do not
+- `tests/core/work-lists.test.ts`: a workspace's brief view, compressed answers, and `tasks.list` across workspaces (a person sees only theirs and public ones, one they do not
   see is not found, a token only its own, no session refused), newest first, along its index, and each goal's chain with
   `verified` only for a passed check.
 
+- `tests/unit/first.test.ts`: the script `index.html` runs first asks for the same page, language and questions as the app.
 - `tests/e2e/bundle.test.ts`: each process bundled into a folder of its own and started from it, with the files its code
   reads there, the reading thread, and a goal run by the bundled runner. `tests/unit/resources-script.test.ts`: what each
   check of the resource budget counts and refuses.

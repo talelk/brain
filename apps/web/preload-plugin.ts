@@ -30,6 +30,8 @@ for (const file of [...(files.locales[localeFrom(asked, saved, navigator.languag
 }
 const goalQuestion = ${goalQuestion.toString()};
 const asking = window.brainFirst = new Map();
+// An answer nobody took by now would be old news to whoever asks it later.
+setTimeout(() => asking.clear(), 15000);
 const ask = (body) => {
   const answer = fetch("/v1/query", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body });
   answer.catch(() => undefined);

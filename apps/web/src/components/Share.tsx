@@ -4,7 +4,7 @@ import { generatedPassword, nameFromEmail } from "../lib/people";
 import { Badge, Button, TextInput } from "@talelk/newui-atoms";
 import { Dialog, Select, toast } from "@talelk/newui-molecules";
 import type { Member, MemberGroup, Role } from "@brain/contracts";
-import { command, useAction, useQuery } from "../data/api";
+import { command, query, useAction, useQuery } from "../data/api";
 import { usePlace, useSession } from "../data/session";
 import { t } from "../i18n";
 import { brainOf, brainToml, paths } from "../lib/files";
@@ -76,8 +76,8 @@ export function ShareDialog(props: { open: boolean; onOpenChange: (open: boolean
   // The refusal that asks for a name is answered with one made from the address, which the person can change.
   createEffect(() => { if ((add.error()?.problems ?? []).some((problem) => problem.path === "name") && name() === "") setName(nameFromEmail(email())); });
   const visibility = useAction(async (next: "private" | "public") => {
-    const workspace = place.workspace.data();
-    if (!workspace) return;
+    // Read as it is now, so that the file is written from the latest of it.
+    const workspace = await query("workspace.get", { workspaceId: place.id(), view: "brief" });
     await command("file.write", { workspaceId: place.id(), files: [{ path: paths.brain, content: brainToml({ ...brainOf(workspace.snapshot), visibility: next }) }], message: `Make the workspace ${next}` });
   });
   return (

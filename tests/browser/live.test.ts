@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
+import { meterUsage } from "../../apps/governor/src/trust/usage";
 import { expect, goTo, signIn, starter, test } from "./stack";
 
 // Two tasks that wait for a capability no runner has (queued), and a call that waits for the person (needs you).
@@ -63,12 +64,16 @@ test("Live shows the runner's lane, the numbers of the flow, what just happened 
   }
   // Tokens are under Details: the page first says money.
   await expect(page.getByText("tokens in flight")).toBeHidden();
-  // The attempt in the slot has a ring that fills over ten minutes, and a line for its tokens that waits for a second sample.
+  // The attempt in the slot has a ring that fills over ten minutes. While it has used no tokens it has no line of them, and no cost.
   const pill = page.getByTestId("live-run");
   const filled = async (): Promise<number> => Number.parseFloat((await pill.locator("circle.live-arc").getAttribute("stroke-dasharray")) ?? "0");
   const first = await filled();
   await expect.poll(filled, { timeout: 30_000 }).toBeGreaterThan(first + 0.1);
-  // The line of tokens is drawn once the page has read two answers.
+  await expect(pill.locator("path.live-spark")).toHaveCount(0);
+  await expect(pill).not.toContainText("$0");
+  // Once its model calls are metered, the line is drawn from the readings the page has.
+  const running = (await api.query("queue", {})).runners[0]!.occupied[0]!.attemptId;
+  meterUsage(stack.governor.gov.db, running, "main", { inputTokens: 900, outputTokens: 100, cachedInputTokens: 0, microUsd: 0 });
   await expect.poll(async () => (await pill.locator("path.live-spark").first().getAttribute("d", { timeout: 1000 }).catch(() => "")) ?? "", { timeout: 30_000 }).toMatch(/^M/u);
   // Every animated element has its animation, and all of them are still under reduced motion (the pulse and the glow are drawn by `::after`).
   const animated = [[".live-flow", ""], [".live-dot", ""], [".live-breathe", ""], [".live-attn", "::after"], [".live-arrive", ""], ["path.live-spark", ""]] as const;

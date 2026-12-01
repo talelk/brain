@@ -133,15 +133,20 @@ const themeOf = (name: string): (typeof THEMES)[number] => THEMES[[...name].redu
 /** What ended an attempt, for the pill that is leaving. */
 /** How a run left its slot: the state its task is in now, so a retried or checked attempt is not shown as done. */
 export type Ending = "done" | "failed" | "stopped" | "running" | "ready" | "waiting" | "needs_you";
+/** The mark in the ring of a run that left its slot: a tick, a cross, a square, a "!" where a person is waited for, a clock where it goes back to wait, an arrow where it goes on. */
+const ENDING_MARK: Record<Ending, string> = {
+  done: "M5 12.5l4.5 4.5L19 7.5", failed: "M7 7l10 10M17 7L7 17", stopped: "M8 8h8v8H8z", needs_you: "M12 6v7M12 17.5v.5",
+  waiting: "M12 6v6l4 2", ready: "M12 6v6l4 2", running: "M6 12h11M13 7l5 5-5 5",
+};
 export interface Leaving { readonly runner: string; readonly run: QueueRun; readonly state: Ending }
 
 /** A small line of numbers: tokens used so far, sampled each time the page read them. Drawn once there is a line to draw. */
 function Spark(props: { values: readonly number[] }): JSX.Element {
   const shape = createMemo(() => areaPath(props.values, 72, 20));
   return (
-    <svg viewBox="0 0 72 20" preserveAspectRatio="none" class="live-spark h-5 min-w-0 flex-1 rtl:scale-x-[-1]" aria-hidden="true">
+    <svg viewBox="0 0 72 20" preserveAspectRatio="none" class="h-5 min-w-0 flex-1 rtl:scale-x-[-1]" aria-hidden="true">
       <path d={shape().area} fill-opacity="0.14" fill="var(--accent)" />
-      <path d={shape().line} fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
+      <path d={shape().line} fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" class="live-spark" />
     </svg>
   );
 }
@@ -158,18 +163,19 @@ const kindIcon = (kind: string): string => (kind === "check" ? "lucide-shield-ch
 function Pill(props: { run: QueueRun; samples: readonly number[]; now: number; ending?: Ending; ambient?: boolean }): JSX.Element {
   const run = (): QueueRun => props.run;
   const elapsed = (): number => (run().startedAt ? Math.max(0, props.now - run().startedAt!) : 0);
-  const tone = (): string => (props.ending === "done" ? "var(--ink-gray-8)" : props.ending === "failed" ? "var(--bad)" : props.ending === "stopped" ? "var(--ink-gray-5)" : "var(--accent)");
+  const tone = (): string => (props.ending === "done" ? "var(--ink-gray-8)" : props.ending === "failed" ? "var(--bad)" : props.ending === "needs_you" ? "var(--needs)" : props.ending === "stopped" || props.ending === "waiting" || props.ending === "ready" ? "var(--ink-gray-5)" : "var(--accent)");
   const last = (): QueueAction | undefined => run().doing.at(-1);
   /** What it did just before, the newest first, each once. */
-  const trail = (): readonly string[] => [...new Set(run().doing.slice(0, -1).reverse().filter((action) => action.kind !== "text").map(actionText))].filter((words) => words !== (last() ? actionText(last() as QueueAction) : "")).slice(0, 2);
-  const drawn = (): boolean => props.samples.length > 1 && props.samples.some((value) => value !== props.samples[0]);
+  const trail = (): readonly string[] => [...new Set(run().doing.slice(0, -1).reverse().filter((action) => action.kind === "tool" || action.kind === "native").map(actionText))].filter((words) => words !== (last() ? actionText(last() as QueueAction) : "")).slice(0, 2);
+  /** A line of tokens once there is one to draw: readings that differ. A level line would read as a bar. */
+  const drawn = (): boolean => props.samples.some((value) => value !== props.samples[0]);
   return (
     <li class={`live-pill flex flex-col gap-2.5 rounded-card border border-rule-2 bg-sheet p-3 ${props.ending ? "live-leave" : ""}`} data-testid="live-run" data-ending={props.ending}>
       <div class="flex items-center gap-3">
         <span class="relative shrink-0">
           <Ring fraction={props.ending ? 1 : Math.min(1, elapsed() / TEN_MINUTES)} tone={tone()} size={props.ambient ? 60 : 52}>
             <Show when={props.ending} fallback={<Avatar size="md" theme={themeOf(run().agent)} label={run().agent} />}>
-              <svg viewBox="0 0 24 24" class="size-5" fill="none" stroke={tone()} stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={props.ending === "failed" ? "M7 7l10 10M17 7L7 17" : props.ending === "stopped" ? "M8 8h8v8H8z" : props.ending === "done" ? "M5 12.5l4.5 4.5L19 7.5" : "M12 12h.01"} pathLength="1" class="live-check" /></svg>
+              <svg viewBox="0 0 24 24" class="size-5" fill="none" stroke={tone()} stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={ENDING_MARK[props.ending as Ending]} pathLength="1" class="live-check" /></svg>
             </Show>
           </Ring>
           <span class="absolute -bottom-0.5 -end-0.5 grid size-5 place-items-center rounded-full border border-rule-2 bg-sheet text-ink-2" aria-hidden="true"><Icon name={run().verify ? "lucide-terminal" : kindIcon(run().kind)} class="size-3" /></span>

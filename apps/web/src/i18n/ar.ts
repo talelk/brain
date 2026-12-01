@@ -894,7 +894,7 @@ export const ar: Catalog = {
   "health.backup": "النسخ الاحتياطي",
   "health.backup.none": "لا نسخة احتياطية بعد. ينشئها من يشغّل Brain هذا.",
   "health.resources": "الموارد: يستهلك Governor {used} م.ب من {budget} م.ب",
-  "health.resources.over": "الموارد: يستهلك Governor {used} م.ب من {budget} م.ب، وهو أكثر من ميزانيته وهو خامل. تُحرَّر الذاكرة عند إعادة تشغيله.",
+  "health.resources.over": "الميزانية لـ Brain وهو خامل: العمل وفحص سجل التدقيق يشغلان أكثر لبعض الوقت.",
   "health.version": "Brain {version}",
 
   "people.text": "من يحق له فعل ماذا في {name}، والأسرار التي تشير إليها ملفاتها.",

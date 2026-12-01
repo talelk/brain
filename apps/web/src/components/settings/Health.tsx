@@ -198,7 +198,12 @@ export function Health(): JSX.Element {
                 </Show>
                 <div ref={part("record")}><Section title={t("health.audit")} description={t("health.audit.aside")} headingLevel={2}><div class="rounded-card border border-rule bg-sheet p-4"><Audit audit={loaded().audit} admin={admin()} /></div></Section></div>
                 <Show when={loaded().resources}>{(used) => (
-                  <p class="flex items-start gap-2 t-text text-ink-2" data-testid="resources"><Icon name={used().governorMb > used().budgetMb ? "lucide-triangle-alert" : "lucide-gauge"} class="mt-0.5 size-4 shrink-0 text-ink-3" /><span>{t(used().governorMb > used().budgetMb ? "health.resources.over" : "health.resources", { used: count(used().governorMb), budget: count(used().budgetMb) })}</span></p>
+                  <p class="flex items-start gap-2 t-text text-ink-2" data-testid="resources">
+                    <Icon name="lucide-gauge" class="mt-0.5 size-4 shrink-0 text-ink-3" />
+                    <span class="min-w-0">{t("health.resources", { used: count(used().governorMb), budget: count(used().budgetMb) })}
+                      <Show when={used().governorMb > used().budgetMb}><span class="block t-meta text-ink-3">{t("health.resources.over")}</span></Show>
+                    </span>
+                  </p>
                 )}</Show>
                 <p class="flex items-start gap-2 t-text text-ink-2" data-testid="proof-bytes"><Icon name="lucide-file-check" class="mt-0.5 size-4 shrink-0 text-ink-3" />{t("health.proofs", { size: bytes(loaded().proofBytes) })} <A class="link" href={place.to("/settings/general")}>{t("health.proofs.keep")}</A></p>
               </div>

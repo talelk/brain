@@ -786,7 +786,7 @@ export const fr: Catalog = {
   "health.backup": "Sauvegarde",
   "health.backup.none": "Aucune sauvegarde pour l'instant. La personne qui exploite ce Brain en crée une.",
   "health.resources": "Ressources : le Governor occupe {used} Mo sur {budget} Mo",
-  "health.resources.over": "Ressources : le Governor occupe {used} Mo sur {budget} Mo, au-delà de son budget au repos. Un redémarrage libère de la mémoire.",
+  "health.resources.over": "Le budget vaut pour un Brain au repos : le travail et la vérification du journal d’audit occupent davantage un moment.",
   "health.version": "Brain {version}",
 
   "people.text": "Qui peut faire quoi dans {name}, et les secrets auxquels ses fichiers font référence.",

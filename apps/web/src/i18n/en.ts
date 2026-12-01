@@ -784,7 +784,7 @@ export const en = {
   "health.backup": "Backup",
   "health.backup.none": "No backup yet. Whoever runs this Brain makes one.",
   "health.resources": "Resources: Governor {used} MB of {budget} MB",
-  "health.resources.over": "Resources: Governor {used} MB of {budget} MB, above its budget for an idle Brain. It frees memory when it is restarted.",
+  "health.resources.over": "The budget is for a Brain at rest: work, and a check of the audit log, hold more for a while.",
   "health.version": "Brain {version}",
 
   "people.text": "Who may do what in {name}, and the secrets its files refer to.",
