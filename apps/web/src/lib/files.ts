@@ -1,5 +1,5 @@
 import { LIMIT_DEFAULTS, ROUTING_DEFAULTS, RETENTION_DEFAULTS } from "@brain/contracts/limits";
-import type { DataLevel, AgentFile, PlatformKind, PlayFile, SnapshotManifest, StepSpec, ToolFile } from "@brain/contracts";
+import type { DataLevel, AgentFile, PlatformKind, PlayFile, SnapshotManifest, StepSpec, ToolFile, WorkspaceBrief } from "@brain/contracts";
 import { BUNDLED_ENGINES } from "@brain/contracts/engines";
 import { compact, toToml, type TomlTable, type TomlValue } from "./toml";
 
@@ -39,7 +39,7 @@ export interface Brain {
   approvals: Approvals;
 }
 
-export function brainOf(snapshot: SnapshotManifest): Brain {
+export function brainOf(snapshot: WorkspaceBrief["snapshot"]): Brain {
   const { name, description, packs, limits, healing, cleanup, models, projects, github, git, teams, webhook, approvals } = snapshot;
   // A snapshot made before `[learning]` existed has none.
   const learning = (snapshot as Partial<SnapshotManifest>).learning ?? { mode: "auto" as const, per_day: LIMIT_DEFAULTS.learning_per_day };

@@ -8,17 +8,14 @@ import { PROFILES } from "./resources";
 import { DURATION, durationMs, LIMIT_DEFAULTS, MAX_CACHE_MS, RETENTION_DEFAULTS, ROUTING_DEFAULTS, TOOL_DISCOVERY } from "./limits";
 import { MAX_CRITERIA, MAX_OUTCOME_LINES, OUTCOME_LINE_CHARS } from "./outcome";
 import type { Digest, JsonValue } from "./protocol";
-import { isSlug, SLUG } from "./slug";
+import { isToolName, SLUG } from "./slug";
 import type { ConceptFacts } from "./okf";
 
 /** The files of a workspace folder and of a pack (docs/model.md): zod schemas, parsed types, and the step template syntax. Unknown keys are errors. */
 
 const slug = (what: string) => z.string().regex(SLUG, `${what} must be lower-case letters, digits and dashes, starting with a letter`);
-/** A tool is named by its folder: slugs joined by dots, such as `git.open-pr`. */
-export const isToolName = (name: string): boolean => name.length <= 80 && name.split(".").every((part) => SLUG.test(part));
 export const packRef = z.string().refine((ref) => { const [name = "", pin, ...more] = ref.split("@"); return SLUG.test(name) && more.length === 0 && (pin === undefined || /^[1-9][0-9]{0,5}$/u.test(pin)); }, "a pack is its name, or its name and a release such as base@2");
 const toolName = z.string().refine(isToolName, "a tool name must be lower-case words joined by dots, such as deploy.restart");
-export { isSlug };
 
 /** A skill's name as the Agent Skills format has it: lower-case letters, digits and dashes, none at an end, never two together. */
 export const isSkillName = (name: string): boolean => name.length <= 64 && /^[a-z0-9-]+$/u.test(name) && !name.startsWith("-") && !name.endsWith("-") && !name.includes("--");

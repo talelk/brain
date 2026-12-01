@@ -66,11 +66,13 @@ as Brain would and runs each tool's `test.sh`, offline. `pnpm brain mcp-tools <u
 ## Develop
 
 ```bash
-pnpm verify        # lint (ESLint, Biome, knip), typecheck, unit, runner, core and e2e tests, the pack tools' test.sh, complexity budget
+pnpm verify        # lint (ESLint, Biome, knip), typecheck, unit, runner, core and e2e tests, the pack tools' test.sh, complexity and resource budgets
 pnpm test:browser  # the first-time-user walkthrough in a real browser
+pnpm bench:resources  # memory, processor, response times and first screens of a bundled Brain (a few minutes)
 pnpm docs:gen      # writes docs/environment.md, docs/openapi.json and docs/schemas from the code
 ```
 
 `pnpm verify` fails when the product grows past the budget in
 [docs/complexity.json](docs/complexity.json): tables, commands and queries, glossary
-terms, screens, step fields, destinations.
+terms, screens, step fields, destinations; or past the resource budget in
+[docs/resources.json](docs/resources.json): web weight, query plans, statements per piece of work and one SQLite file.

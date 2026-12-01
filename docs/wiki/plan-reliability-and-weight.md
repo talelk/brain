@@ -1,6 +1,7 @@
 # Plan: reliable tasks, a lighter web, a gateway of its own
 
-Decided with the owner after the architecture critique. Steps 1 and 2 are built; step 3 is not.
+Decided with the owner after the architecture critique. Steps 1 and 2 are built; step 3 was measured and is not taken
+(see "The model gateway: measured, not split").
 
 ## 1. Preflight: a task never fails for a reason Brain could have seen first
 
@@ -38,6 +39,37 @@ map, sprites and music too.
 The browser test of Live and the village passes.
 
 ## 3. The model gateway in its own process (not built)
+
+### The model gateway: measured, not split
+
+**The rule** (decided 2026-12-01). The gateway gets a process of its own only if, in a 15-minute window, `v1/query` p95
+passes 100 ms (the roadmap's target) **and** the event loop's p99 delay passes 50 ms while model answers stream, both
+being under with none; or if the benchmark breaks that target at the installation's runner slot count. Nothing else is a
+reason to split.
+
+**The measures.** `GET /metrics` gives, beside `brain_event_loop_lag_seconds` and the `v1/query` histogram, the answers
+being relayed (`brain_gateway_streams`), the bytes relayed (`brain_gateway_bytes_total`) and the gateway's own work on a
+call before the model is asked (`brain_gateway_overhead_seconds`). `pnpm bench:gateway` runs a bundled Governor over
+2,000 seeded goals, a model that streams 100 pieces a second to each caller, and that many attempts calling it at once
+with a 40 KB request each, while a person's queries (overview, inbox, the goal list, a goal, the queue) go on.
+
+**Measured** 2026-12-01, 14 cores, Node 24.12, 25-second windows (`bench/gateway.json`):
+
+| Streams | `v1/query` p50 | p95 | loop delay p99 | max | relayed |
+|---|---|---|---|---|---|
+| 0 | 5.2 ms | 9.3 ms | 23.4 ms | 33.8 ms | 0 MB |
+| 4 | 4.8 ms | 9.0 ms | 22.8 ms | 27.0 ms | 1.5 MB |
+| 8 | 5.0 ms | 9.6 ms | 23.6 ms | 25.8 ms | 3.1 MB |
+| 16 | 5.2 ms | 9.7 ms | 23.3 ms | 26.3 ms | 6.2 MB |
+| 32 | 5.4 ms | 10.8 ms | 24.3 ms | 34.9 ms | 12.3 MB |
+
+(The loop's delay is measured in steps of 20 ms, which is why it reads about 23 ms with nothing to do.)
+
+**Decision: not split.** At 32 streams, four times the demo's 8 runner slots, `v1/query` p95 is 11 ms against 100 ms and
+the loop's delay stands where it is with no stream. Look again when an installation's `/metrics` meets the rule, or when
+`pnpm bench:gateway` at its slot count does. The design below is kept for that day.
+
+### The design, kept
 
 `BRAIN_GATEWAY_URL` already exists, but only names the address engines reach the gateway at; the Governor still mounts the gateway itself.
 

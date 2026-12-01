@@ -18,6 +18,27 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm verify
+  resources:
+    # The measured part of the resource budget (docs/architecture.md section 11): memory, processor, response times and first screens
+    # of a bundled Brain, with a shared machine's tolerance.
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm bench:resources
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: resources
+          path: bench/
   browser:
     # The first-time-user walkthrough in a real browser, against a Governor and a runner on the fixture engine.
     needs: verify

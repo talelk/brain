@@ -29,16 +29,34 @@ function routeClass(path: string): string {
   return /^\/(v1\/(?:command|query|events|artifacts)|runner|model|hooks|api\/auth)(?:\/|$)/u.exec(path)?.[1] ?? "web";
 }
 
-/** Counts one answered request. */
-export function observe(path: string, status: number, seconds: number): void {
-  const key = `${routeClass(path)}\n${Math.floor(status / 100)}xx`;
-  let series = requests.get(key);
-  if (!series) requests.set(key, (series = { buckets: BUCKETS.map(() => 0), sum: 0, count: 0 }));
-  const own = series;
-  BUCKETS.forEach((bound, index) => { if (seconds <= bound) own.buckets[index] = (own.buckets[index] ?? 0) + 1; });
+const series = (bounds: readonly number[]): Series => ({ buckets: bounds.map(() => 0), sum: 0, count: 0 });
+function add(own: Series, bounds: readonly number[], seconds: number): void {
+  bounds.forEach((bound, index) => { if (seconds <= bound) own.buckets[index] = (own.buckets[index] ?? 0) + 1; });
   own.sum += seconds;
   own.count += 1;
 }
+
+/** Counts one answered request. */
+export function observe(path: string, status: number, seconds: number): void {
+  const key = `${routeClass(path)}\n${Math.floor(status / 100)}xx`;
+  let own = requests.get(key);
+  if (!own) requests.set(key, (own = series(BUCKETS)));
+  add(own, BUCKETS, seconds);
+}
+
+/**
+ * What the model gateway costs this process (docs/architecture.md section 6): the answers it is relaying, the bytes it has relayed, and
+ * the work it does on a call before it asks the model. Together with the event loop's delay and the time of `v1/query`, they say whether
+ * the gateway holds up the rest of the Governor.
+ */
+const GATEWAY_BUCKETS = [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1];
+const gateway = { streams: 0, bytes: 0, overhead: series(GATEWAY_BUCKETS) };
+export const gatewayStats = {
+  asked: (seconds: number): void => add(gateway.overhead, GATEWAY_BUCKETS, seconds),
+  opened: (): void => { gateway.streams += 1; },
+  closed: (): void => { gateway.streams -= 1; },
+  relayed: (bytes: number): void => { gateway.bytes += bytes; },
+};
 
 const escaped = (value: string): string => value.replace(/\\/gu, "\\\\").replace(/"/gu, '\\"').replace(/\n/gu, "\\n");
 const labels = (pairs: Record<string, string>): string => `{${Object.entries(pairs).map(([name, value]) => `${name}="${escaped(value)}"`).join(",")}}`;
@@ -63,6 +81,15 @@ class Page {
     this.lines.push(`${name}${labels(pairs)} ${value}`);
   }
   raw(line: string): void { this.lines.push(line); }
+  /** One series of a histogram: its buckets, their sum and count. */
+  histogram(name: string, bounds: readonly number[], own: Series, pairs: Record<string, string> = {}): void {
+    const named = (le: string): string => labels({ ...pairs, le });
+    const rest = Object.keys(pairs).length ? labels(pairs) : "";
+    bounds.forEach((bound, index) => { this.raw(`${name}_bucket${named(String(bound))} ${own.buckets[index]}`); });
+    this.raw(`${name}_bucket${named("+Inf")} ${own.count}`);
+    this.raw(`${name}_sum${rest} ${own.sum}`);
+    this.raw(`${name}_count${rest} ${own.count}`);
+  }
   text(): string { return `${this.lines.join("\n")}\n`; }
 }
 
@@ -127,13 +154,15 @@ function collect(gov: Gov, build: Build, now: number): string {
   for (const [kind, n] of Object.entries(slowCounts())) page.counter("brain_slow_total", "Timers and transactions that took over a second since the Governor started.", n, { kind });
 
   page.head("brain_http_request_duration_seconds", "Time to answer a request, by route class and status class.", "histogram");
-  for (const [key, series] of [...requests].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [key, own] of [...requests].sort(([a], [b]) => a.localeCompare(b))) {
     const [route, status] = key.split("\n") as [string, string];
-    BUCKETS.forEach((bound, index) => { page.raw(`brain_http_request_duration_seconds_bucket${labels({ route, status, le: String(bound) })} ${series.buckets[index]}`); });
-    page.raw(`brain_http_request_duration_seconds_bucket${labels({ route, status, le: "+Inf" })} ${series.count}`);
-    page.raw(`brain_http_request_duration_seconds_sum${labels({ route, status })} ${series.sum}`);
-    page.raw(`brain_http_request_duration_seconds_count${labels({ route, status })} ${series.count}`);
+    page.histogram("brain_http_request_duration_seconds", BUCKETS, own, { route, status });
   }
+  page.gauge("brain_gateway_streams", "Model answers the gateway is relaying now.", gateway.streams);
+  page.head("brain_gateway_bytes_total", "Bytes of model answers the gateway relayed since the Governor started.", "counter");
+  page.raw(`brain_gateway_bytes_total ${gateway.bytes}`);
+  page.head("brain_gateway_overhead_seconds", "Work on a model call before the model is asked: the token, the limits, the body and the database.", "histogram");
+  page.histogram("brain_gateway_overhead_seconds", GATEWAY_BUCKETS, gateway.overhead);
   return page.text();
 }
 

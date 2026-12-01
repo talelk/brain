@@ -4,8 +4,9 @@ import { modelsOf } from "../workspace/platform";
 import { routesAmong } from "../attempts/offer";
 import { updatesOf } from "../workspace/packs";
 import { readiness } from "./readiness";
-import { dataOf, secretName, type AuditVerifyResult, type Health } from "@brain/contracts";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { dataOf, GOVERNOR_MEMORY_BUDGET_MB, MEGABYTE, secretName, type AuditVerifyResult, type Health } from "@brain/contracts";
+import { existsSync, statSync } from "node:fs";
+import pkg from "../../package.json" with { type: "json" };
 import { join } from "node:path";
 import type { Governor } from "../app";
 import { listRunners } from "../attempts/runners";
@@ -24,7 +25,7 @@ import { activeManifest, invalidFolder } from "../workspace/store";
 import { metricsResponse } from "./metrics";
 
 /** What the Health screen shows (docs/architecture.md section 10): runners, whether each model answers, the state of the audit log, and the last backup. */
-const VERSION = (JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }).version;
+const VERSION: string = pkg.version;
 /** The commit this build was made from, as the deploy or `pnpm brain start` names it; empty when nothing says. */
 const commit = (): string => process.env["BRAIN_COMMIT"] ?? "";
 type ModelHealth = Pick<Health["models"][number], "name" | "reachable" | "detail">;
@@ -173,6 +174,7 @@ export function registerHealth({ gov, app, atStart, every }: Governor): void {
     const [problem, kept] = await Promise.all([auditProblem(gov, now), heldBy(gov, input.workspaceId, now)]);
     const push = manifest.git ? lastPush(gov, input.workspaceId) : undefined;
     return {
+      ...(ctx.user?.instanceAdmin ? { resources: { governorMb: Math.round(process.memoryUsage.rss() / MEGABYTE), budgetMb: GOVERNOR_MEMORY_BUDGET_MB } } : {}),
       version: commit() ? `${VERSION}+${commit().slice(0, 12)}` : VERSION, runners: runners.map((runner) => (ctx.user?.instanceAdmin ? runner : { ...runner, engines: [], capabilities: [] })), models,
       readiness: readiness({
         manifest, models, routes: (agent) => routesAmong(usable, namedModel(agent, usable)), level, cleared: new Set(usable.map((model) => model.name)), runners, now, admin: ctx.role === "admin",

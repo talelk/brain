@@ -26,7 +26,7 @@ export * from "./audit-chain";
 export * from "./run-receipt";
 export * from "./store-token";
 export * from "./cron";
-export { slugify, slugifyTool } from "./slug";
+export { isSlug, isToolName, slugify, slugifyTool } from "./slug";
 export * from "./media";
 export * from "./okf";
 export * from "./live";

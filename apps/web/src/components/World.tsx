@@ -255,9 +255,171 @@ export function World(props: {
   const toScreen = (x: number, y: number): { x: number; y: number } => ({ x: (x - camera.x) * camera.zoom + size().w / 2, y: (y - camera.y) * camera.zoom + size().h / 2 });
   const toWorld = (x: number, y: number): { x: number; y: number } => ({ x: (x - size().w / 2) / camera.zoom + camera.x, y: (y - size().h / 2) / camera.zoom + camera.y });
 
+  // The scenery that stands still is painted once for where the camera is, and each frame draws it as one picture with what moves over it:
+  // a frame costs what changed, not the whole village.
+  const scene = document.createElement("canvas");
+  let sceneKey = "";
+  /** The dark of night with the holes of the lamps and the lit windows, painted with the scenery. */
+  const veil = document.createElement("canvas");
   let light: HTMLCanvasElement | undefined;
+  /** One soft round hole, drawn at any size where a light is. */
+  let glow: HTMLCanvasElement | undefined;
   const tags = new Map<string, HTMLElement>();
   const signs = new Map<string, HTMLElement>();
+
+  /** Something that stands: where it touches the ground, the box it covers, how it looks, and what of it moves. */
+  interface Thing { readonly base: number; readonly left: number; readonly top: number; readonly right: number; readonly paint: (ctx: CanvasRenderingContext2D) => void; readonly moves?: (ctx: CanvasRenderingContext2D, t: number) => void }
+
+  const PLACES: Partial<Record<string, (x: number, y: number, width: number) => { x: number; base: number }>> = {
+    tree: (x, y) => ({ x: x * TILE - 2, base: (y + 2) * TILE - 2 }),
+    board: (x, y) => ({ x: x * TILE - 1, base: (y + 1) * TILE + 3 }),
+    bench: (x, y) => ({ x: x * TILE, base: (y + 1) * TILE }),
+    well: (x, y) => ({ x: x * TILE, base: (y + 1) * TILE + 2 }),
+    fountain: (x, y) => ({ x: x * TILE, base: (y + 3) * TILE + 1 }),
+    lamp: (x, y) => ({ x: x * TILE + 2, base: (y + 1) * TILE + 1 }),
+  };
+
+  /** What stands within the box seen, from the back to the front. */
+  function standing(seen: (x0: number, y0: number, x1: number, y1: number, margin?: number) => boolean, night: number): Thing[] {
+    const m = map();
+    const opts = options();
+    const still = reduced();
+    const things: Thing[] = [];
+    for (const lot of m.lots) {
+      if (lot.slug === null || !seen(lot.building.x * TILE, (lot.building.y - 4) * TILE, (lot.building.x + lot.building.w) * TILE, (lot.building.y + lot.building.h) * TILE + 8, 64)) continue;
+      const station = stationOf().get(lot.slug);
+      if (!station) continue;
+      const busy = station.running > 0;
+      const art = artOf(lot, station.name, busy || night > 0.25);
+      const base = (lot.building.y + lot.building.h) * TILE;
+      const x0 = lot.building.x * TILE;
+      const y0 = base - art.height;
+      things.push({ base, left: x0 - 4, top: y0 - 24, right: x0 + art.width + 16, paint: (ctx) => {
+        ctx.fillStyle = "rgba(0,0,0,0.16)"; ctx.beginPath(); ctx.ellipse(x0 + art.width / 2, base, art.width / 2 + 2, 4, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.drawImage(art.image, x0, y0, art.width, art.height);
+      }, moves: (ctx, t) => {
+        for (const flag of art.flags) {
+          const fx = x0 + flag.x;
+          const fy = y0 + flag.y - 16;
+          ctx.strokeStyle = "#3b2a20"; ctx.lineWidth = 0.9; ctx.beginPath(); ctx.moveTo(fx, fy - 1); ctx.lineTo(fx, fy + 18); ctx.stroke();
+          const wave = (k: number): number => (still ? 0 : Math.sin(t * 4 + k) * 1.4 * (k / 3));
+          ctx.beginPath(); ctx.moveTo(fx, fy); ctx.bezierCurveTo(fx + 4, fy + wave(1), fx + 8, fy + wave(2), fx + 12, fy + 1 + wave(3)); ctx.lineTo(fx + 12, fy + 6 + wave(3)); ctx.bezierCurveTo(fx + 8, fy + 6 + wave(2), fx + 4, fy + 6 + wave(1), fx, fy + 6); ctx.closePath();
+          ctx.fillStyle = roofOf(station.name); ctx.fill(); ctx.strokeStyle = "#2a2236"; ctx.lineWidth = 0.5; ctx.stroke();
+        }
+        // Smoke from the chimney while someone works inside.
+        if (busy && opts.effects && art.chimney && !still && random() < 0.16) particles.push({ x: x0 + art.chimney.x, y: y0 + art.chimney.y, vx: 3 + random() * 4, vy: -9 - random() * 5, life: 0, max: 3, color: "#eeecf4", size: 2.5, kind: "smoke" });
+        // The quest marker: a golden "!" over a building that needs the person.
+        if (station.needs > 0) {
+          const bob = still ? 0 : Math.abs(Math.sin(t * 3)) * 4;
+          ctx.save(); ctx.translate(x0 + art.width / 2, y0 - 2 - bob); ctx.scale(2, 2); drawEmote(ctx, "!", 0, 0); ctx.restore();
+        }
+        // A rain cloud over a building whose work failed today.
+        if (opts.weather === "auto" && station.failed > 0) {
+          const cx = x0 + art.width / 2 + (still ? 0 : Math.sin(t * 0.5) * 6);
+          const cy = y0 + 4;
+          if (!still) for (let i = 0; i < 7; i += 1) { ctx.strokeStyle = "rgba(125,196,255,0.8)"; ctx.lineWidth = 0.8; const yy = cy + 4 + ((t * 40 + i * 9) % 22); ctx.beginPath(); ctx.moveTo(cx - 15 + i * 5, yy); ctx.lineTo(cx - 16 + i * 5, yy + 3); ctx.stroke(); }
+          ctx.fillStyle = "#9895ad";
+          for (const [dx, dy, r] of [[-10, 0, 7], [0, -4, 9], [11, 0, 7], [4, 2, 7], [-4, 2, 7]] as const) { ctx.beginPath(); ctx.ellipse(cx + dx, cy + dy, r, r * 0.8, 0, 0, Math.PI * 2); ctx.fill(); }
+          ctx.fillStyle = "#b8b5ca"; ctx.beginPath(); ctx.ellipse(cx - 2, cy - 6, 6, 3, 0, 0, Math.PI * 2); ctx.fill();
+        }
+      } });
+    }
+    for (const prop of m.props) {
+      if (prop.kind === "pond" || !seen(prop.x * TILE, prop.y * TILE - 24, prop.x * TILE + 48, prop.y * TILE + 48)) continue;
+      const art = paintProp(prop);
+      const at = PLACES[prop.kind]?.(prop.x, prop.y, art.width) ?? { x: prop.x * TILE + (TILE - art.width) / 2, base: (prop.y + 1) * TILE };
+      const queued = prop.kind === "board" ? Math.min(12, props.queued) : 0;
+      const fountain = prop.kind === "fountain" && !still;
+      things.push({ base: at.base, left: at.x, top: at.base - art.height, right: at.x + art.width, paint: (ctx) => {
+        ctx.drawImage(art.image, at.x, at.base - art.height, art.width, art.height);
+        // One paper for each quest waiting on the board.
+        for (let i = 0; i < queued; i += 1) {
+          const px = at.x + 5 + (i % 6) * 4.2;
+          const py = at.base - 30 + Math.floor(i / 6) * 6.5;
+          ctx.save(); ctx.translate(px, py); ctx.rotate(((i * 37) % 7 - 3) * 0.04);
+          ctx.fillStyle = "#fbf5e6"; ctx.fillRect(-1.6, 0, 3.2, 4.4); ctx.fillStyle = "#c0453b"; ctx.beginPath(); ctx.arc(0, 0.4, 0.6, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        }
+      }, ...(fountain ? { moves: (ctx: CanvasRenderingContext2D, t: number) => {
+        for (let i = 0; i < 10; i += 1) {
+          const phase = (t * 1.2 + i / 10) % 1;
+          const angle = (i / 10) * Math.PI * 2;
+          ctx.fillStyle = `rgba(207,233,255,${1 - phase})`;
+          ctx.beginPath(); ctx.ellipse(at.x + 32 + Math.cos(angle) * phase * 9, at.base - 41 + phase * phase * 14 - Math.sin(phase * Math.PI) * 6, 1, 1, 0, 0, Math.PI * 2); ctx.fill();
+        }
+      } } : {}) });
+    }
+    return things.sort((a, b) => a.base - b.base);
+  }
+
+  /** The things standing in the box seen, kept with the scenery painted of them. */
+  let things: Thing[] = [];
+
+  /** Paints the ground and what stands on it as it looks from where the camera is, and the night over it. */
+  function paintScene(ratio: number, night: number, seen: (x0: number, y0: number, x1: number, y1: number, margin?: number) => boolean): void {
+    const m = map();
+    if (scene.width !== view.width || scene.height !== view.height) { scene.width = view.width; scene.height = view.height; }
+    const ctx = scene.getContext("2d") as CanvasRenderingContext2D;
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.fillStyle = "#5f9e48";
+    ctx.fillRect(0, 0, size().w, size().h);
+    camerad(ctx);
+    ctx.drawImage(ground(), 0, 0, m.w * TILE, m.h * TILE);
+    // Ponds lie flat.
+    for (const prop of m.props) {
+      if (prop.kind !== "pond" || !seen(prop.x * TILE, prop.y * TILE, prop.x * TILE + 90, prop.y * TILE + 50)) continue;
+      const art = paintProp(prop);
+      ctx.drawImage(art.image, prop.x * TILE, prop.y * TILE, art.width, art.height);
+    }
+    things = standing(seen, night);
+    for (const thing of things) thing.paint(ctx);
+    if (night <= 0.01) return;
+    if (veil.width !== view.width || veil.height !== view.height) { veil.width = view.width; veil.height = view.height; }
+    const dark = veil.getContext("2d") as CanvasRenderingContext2D;
+    dark.setTransform(ratio, 0, 0, ratio, 0, 0);
+    dark.globalCompositeOperation = "source-over";
+    dark.clearRect(0, 0, size().w, size().h);
+    dark.fillStyle = `rgba(14,18,52,${night})`;
+    dark.fillRect(0, 0, size().w, size().h);
+    dark.globalCompositeOperation = "destination-out";
+    for (const prop of m.props) if (prop.kind === "lamp") hole(dark, prop.x * TILE + 8, prop.y * TILE - 6, 46, 0.95);
+    for (const lot of m.lots) {
+      if (lot.slug === null) continue;
+      const station = stationOf().get(lot.slug);
+      if (!station) continue;
+      const art = artOf(lot, station.name, true);
+      const x0 = lot.building.x * TILE;
+      const y0 = (lot.building.y + lot.building.h) * TILE - art.height;
+      for (const w of art.windows) hole(dark, x0 + w.x, y0 + w.y + 6, station.running > 0 ? 40 : 26, station.running > 0 ? 0.9 : 0.6);
+    }
+  }
+
+  /** The drawing of a canvas, moved to where the camera looks. */
+  function camerad(ctx: CanvasRenderingContext2D): void {
+    ctx.translate(size().w / 2, size().h / 2);
+    ctx.scale(camera.zoom, camera.zoom);
+    ctx.translate(-camera.x, -camera.y);
+  }
+
+  /** Takes a round of light out of the dark, at a place of the world. */
+  function hole(dark: CanvasRenderingContext2D, wx: number, wy: number, radius: number, strength: number): void {
+    const at = toScreen(wx, wy);
+    const r = radius * camera.zoom;
+    if (at.x + r < 0 || at.y + r < 0 || at.x - r > size().w || at.y - r > size().h) return;
+    if (!glow) {
+      glow = document.createElement("canvas");
+      glow.width = glow.height = 64;
+      const own = glow.getContext("2d") as CanvasRenderingContext2D;
+      const fade = own.createRadialGradient(32, 32, 0, 32, 32, 32);
+      fade.addColorStop(0, "rgba(0,0,0,1)"); fade.addColorStop(1, "rgba(0,0,0,0)");
+      own.fillStyle = fade; own.fillRect(0, 0, 64, 64);
+    }
+    dark.globalAlpha = strength;
+    dark.drawImage(glow, at.x - r, at.y - r, r * 2, r * 2);
+    dark.globalAlpha = 1;
+  }
 
   function draw(now: number): void {
     const ctx = view.getContext("2d");
@@ -271,28 +433,23 @@ export function World(props: {
     const from = toWorld(0, 0);
     const to = toWorld(size().w, size().h);
     const seen = (x0: number, y0: number, x1: number, y1: number, margin = 48): boolean => x1 >= from.x - margin && x0 <= to.x + margin && y1 >= from.y - margin && y0 <= to.y + margin;
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-    ctx.fillStyle = "#5f9e48";
-    ctx.fillRect(0, 0, size().w, size().h);
-    ctx.save();
-    ctx.translate(size().w / 2, size().h / 2);
-    ctx.scale(z, z);
-    ctx.translate(-camera.x, -camera.y);
-    ctx.drawImage(ground(), 0, 0, m.w * TILE, m.h * TILE);
-
     const t = now / 1000;
     const night = darkness(opts.time, wall);
     music?.setNight(night > 0.3);
     const still = reduced();
-    // Ponds lie flat; their water glitters.
-    for (const prop of m.props) {
-      if (prop.kind !== "pond" || !seen(prop.x * TILE, prop.y * TILE, prop.x * TILE + 90, prop.y * TILE + 50)) continue;
-      const art = paintProp(prop);
-      ctx.drawImage(art.image, prop.x * TILE, prop.y * TILE, art.width, art.height);
-    }
-    for (const prop of m.props) {
+    // The scenery is painted again only when it would look otherwise: the camera, the box, the village, the hour or what it shows changed.
+    const key = [camera.x.toFixed(2), camera.y.toFixed(2), z.toFixed(4), view.width, view.height, places(), night.toFixed(2), opts.weather, opts.effects, still, props.queued,
+      props.stations.map((station) => `${station.name}:${station.running > 0 ? 1 : 0}:${station.needs > 0 ? 1 : 0}:${station.failed > 0 ? 1 : 0}`).join(";")].join("|");
+    if (key !== sceneKey) { sceneKey = key; paintScene(ratio, night, seen); }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(scene, 0, 0);
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.save();
+    camerad(ctx);
+
+    // The water of the fountain and the ponds glitters.
+    if (!still) for (const prop of m.props) {
       if ((prop.kind !== "fountain" && prop.kind !== "pond") || !seen(prop.x * TILE, prop.y * TILE, prop.x * TILE + 90, prop.y * TILE + 50)) continue;
       const w = prop.kind === "fountain" ? 40 : 80;
       for (let i = 0; i < 7; i += 1) {
@@ -301,87 +458,9 @@ export function World(props: {
         ctx.beginPath(); ctx.ellipse(prop.x * TILE + 14 + ((i * 53 + Math.floor(t * 0.5) * 17) % w), prop.y * TILE + 20 + ((i * 29) % (prop.kind === "fountain" ? 16 : 34)), 2 + phase * 2, 0.5 + phase * 0.4, 0, 0, Math.PI * 2); ctx.fill();
       }
     }
-
-    // Everything that stands, sorted by where it touches the ground.
-    type Thing = { base: number; paint: () => void };
-    const things: Thing[] = [];
-    for (const lot of m.lots) {
-      if (lot.slug === null || !seen(lot.building.x * TILE, (lot.building.y - 4) * TILE, (lot.building.x + lot.building.w) * TILE, (lot.building.y + lot.building.h) * TILE + 8, 64)) continue;
-      const station = stationOf().get(lot.slug);
-      if (!station) continue;
-      const busy = station.running > 0;
-      const art = artOf(lot, station.name, busy || night > 0.25);
-      const base = (lot.building.y + lot.building.h) * TILE;
-      const x0 = lot.building.x * TILE;
-      const y0 = base - art.height;
-      things.push({ base, paint: () => {
-        ctx.fillStyle = "rgba(0,0,0,0.16)"; ctx.beginPath(); ctx.ellipse(x0 + art.width / 2, base, art.width / 2 + 2, 4, 0, 0, Math.PI * 2); ctx.fill();
-        ctx.drawImage(art.image, x0, y0, art.width, art.height);
-        for (const flag of art.flags) {
-          const fx = x0 + flag.x;
-          const fy = y0 + flag.y - 16;
-          ctx.strokeStyle = "#3b2a20"; ctx.lineWidth = 0.9; ctx.beginPath(); ctx.moveTo(fx, fy - 1); ctx.lineTo(fx, fy + 18); ctx.stroke();
-          const wave = (k: number): number => (still ? 0 : Math.sin(t * 4 + k) * 1.4 * (k / 3));
-          ctx.beginPath(); ctx.moveTo(fx, fy); ctx.bezierCurveTo(fx + 4, fy + wave(1), fx + 8, fy + wave(2), fx + 12, fy + 1 + wave(3)); ctx.lineTo(fx + 12, fy + 6 + wave(3)); ctx.bezierCurveTo(fx + 8, fy + 6 + wave(2), fx + 4, fy + 6 + wave(1), fx, fy + 6); ctx.closePath();
-          ctx.fillStyle = roofOf(station.name); ctx.fill(); ctx.strokeStyle = "#2a2236"; ctx.lineWidth = 0.5; ctx.stroke();
-        }
-        // Smoke from the chimney while someone works inside.
-        if (busy && opts.effects && art.chimney && !still && random() < 0.08) particles.push({ x: x0 + art.chimney.x, y: y0 + art.chimney.y, vx: 3 + random() * 4, vy: -9 - random() * 5, life: 0, max: 3, color: "#eeecf4", size: 2.5, kind: "smoke" });
-        // The quest marker: a golden "!" over a building that needs the person.
-        if (station.needs > 0) {
-          const bob = still ? 0 : Math.abs(Math.sin(t * 3)) * 4;
-          ctx.save(); ctx.translate(x0 + art.width / 2, y0 - 2 - bob); ctx.scale(2, 2); drawEmote(ctx, "!", 0, 0); ctx.restore();
-        }
-        // A rain cloud over a building whose work failed today.
-        if (opts.weather === "auto" && station.failed > 0) {
-          const cx = x0 + art.width / 2 + Math.sin(t * 0.5) * 6;
-          const cy = y0 + 4;
-          if (!still) for (let i = 0; i < 7; i += 1) { ctx.strokeStyle = "rgba(125,196,255,0.8)"; ctx.lineWidth = 0.8; const yy = cy + 4 + ((t * 40 + i * 9) % 22); ctx.beginPath(); ctx.moveTo(cx - 15 + i * 5, yy); ctx.lineTo(cx - 16 + i * 5, yy + 3); ctx.stroke(); }
-          ctx.fillStyle = "#9895ad";
-          for (const [dx, dy, r] of [[-10, 0, 7], [0, -4, 9], [11, 0, 7], [4, 2, 7], [-4, 2, 7]] as const) { ctx.beginPath(); ctx.ellipse(cx + dx, cy + dy, r, r * 0.8, 0, 0, Math.PI * 2); ctx.fill(); }
-          ctx.fillStyle = "#b8b5ca"; ctx.beginPath(); ctx.ellipse(cx - 2, cy - 6, 6, 3, 0, 0, Math.PI * 2); ctx.fill();
-        }
-      } });
-    }
-    for (const prop of m.props) {
-      if (prop.kind === "pond" || !seen(prop.x * TILE, prop.y * TILE - 24, prop.x * TILE + 48, prop.y * TILE + 48)) continue;
-      const art = paintProp(prop);
-      const place: Record<string, { x: number; base: number }> = {
-        tree: { x: prop.x * TILE - 2, base: (prop.y + 2) * TILE - 2 },
-        board: { x: prop.x * TILE - 1, base: (prop.y + 1) * TILE + 3 },
-        bench: { x: prop.x * TILE, base: (prop.y + 1) * TILE },
-        well: { x: prop.x * TILE, base: (prop.y + 1) * TILE + 2 },
-        fountain: { x: prop.x * TILE, base: (prop.y + 3) * TILE + 1 },
-        lamp: { x: prop.x * TILE + 2, base: (prop.y + 1) * TILE + 1 },
-      };
-      const at = place[prop.kind] ?? { x: prop.x * TILE + (TILE - art.width) / 2, base: (prop.y + 1) * TILE };
-      const sway = prop.kind === "tree" && !still ? Math.sin(t * 0.9 + prop.seed) * 0.025 : 0;
-      things.push({ base: at.base, paint: () => {
-        ctx.save();
-        ctx.translate(at.x + art.width / 2, at.base);
-        if (sway) ctx.transform(1, 0, sway, 1, 0, 0);
-        ctx.drawImage(art.image, -art.width / 2, -art.height, art.width, art.height);
-        ctx.restore();
-        if (prop.kind === "board") {
-          // One paper for each quest waiting on the board.
-          for (let i = 0; i < Math.min(12, props.queued); i += 1) {
-            const px = at.x + 5 + (i % 6) * 4.2;
-            const py = at.base - 30 + Math.floor(i / 6) * 6.5;
-            ctx.save(); ctx.translate(px, py); ctx.rotate(((i * 37) % 7 - 3) * 0.04);
-            ctx.fillStyle = "#fbf5e6"; ctx.fillRect(-1.6, 0, 3.2, 4.4); ctx.fillStyle = "#c0453b"; ctx.beginPath(); ctx.arc(0, 0.4, 0.6, 0, Math.PI * 2); ctx.fill();
-            ctx.restore();
-          }
-        }
-        if (prop.kind === "fountain" && !still) {
-          for (let i = 0; i < 10; i += 1) {
-            const phase = (t * 1.2 + i / 10) % 1;
-            const angle = (i / 10) * Math.PI * 2;
-            ctx.fillStyle = `rgba(207,233,255,${1 - phase})`;
-            ctx.beginPath(); ctx.ellipse(at.x + 32 + Math.cos(angle) * phase * 9, at.base - 41 + phase * phase * 14 - Math.sin(phase * Math.PI) * 6, 1, 1, 0, 0, Math.PI * 2); ctx.fill();
-          }
-        }
-      } });
-    }
+    // Who walks, drawn among what stands from the back to the front: of the scenery only what moves, and what stands in front of something
+    // drawn in this frame, is painted again.
+    const walkers: Array<{ base: number; x: number; paint: () => void }> = [];
     // The line of quests waiting at the board: pilgrims in hoods.
     const waiting = Math.min(6, props.queued);
     for (let i = 0; i < waiting; i += 1) {
@@ -389,7 +468,7 @@ export function World(props: {
       const fy = (m.plaza.y + 3) * TILE + 2;
       if (!seen(fx, fy - 30, fx, fy)) continue;
       const look = lookOf(`pilgrim ${i} watch`, i);
-      things.push({ base: fy, paint: () => {
+      walkers.push({ base: fy, x: fx, paint: () => {
         ctx.fillStyle = "rgba(0,0,0,0.2)"; ctx.beginPath(); ctx.ellipse(fx, fy, 5, 1.8, 0, 0, Math.PI * 2); ctx.fill();
         ctx.save(); ctx.translate(fx, fy); ctx.scale(0.8, 0.8); drawHero(ctx, look, { dir: 3, walk: null, work: null, t: still ? 0 : t, mood: "neutral", seed: i * 13 }); ctx.restore();
       } });
@@ -398,7 +477,7 @@ export function World(props: {
     for (const hero of heroes.values()) {
       const at = feet(hero);
       if (!seen(at.x, at.y - 60, at.x, at.y)) continue;
-      things.push({ base: at.y, paint: () => {
+      walkers.push({ base: at.y, x: at.x, paint: () => {
         const hop = hero.hop * TILE;
         ctx.fillStyle = "rgba(0,0,0,0.22)";
         ctx.beginPath(); ctx.ellipse(at.x, at.y, 6.5 - hop * 0.1, 2.2, 0, 0, Math.PI * 2); ctx.fill();
@@ -412,16 +491,33 @@ export function World(props: {
         ctx.restore();
         if (hero.emote) drawEmote(ctx, hero.emote.kind, at.x, at.y - HERO_H - 3 - hop);
         // What each class leaves in the air while it works.
-        if (hero.mode === "work" && opts.effects && !still && random() < 0.12) {
+        if (hero.mode === "work" && opts.effects && !still && random() < 0.24) {
           const kind = classOf(hero.agent);
           const colors: Record<Class, string> = { knight: "#ffffff", mage: random() < 0.5 ? "#c4a6ff" : "#8fe3ff", cleric: "#7cf09a", scribe: "#fbf5e6", builder: "#ffd23f", ranger: "#9ee07a" };
           particles.push({ x: at.x + (random() - 0.5) * 16, y: at.y - 18, vx: (random() - 0.5) * 16, vy: -14 - random() * 14, life: 0, max: 1, color: colors[kind], size: kind === "scribe" ? 2 : 1.4, kind: kind === "cleric" ? "plus" : kind === "ranger" ? "leaf" : kind === "scribe" ? "page" : "spark" });
         }
-        if (hero.mode === "done" && hero.partner === null && opts.effects && !still && random() < 0.4) particles.push({ x: at.x + (random() - 0.5) * 10, y: at.y - 30, vx: (random() - 0.5) * 40, vy: -30 - random() * 20, life: 0, max: 1.2, color: ["#ffd23f", "#ff7eb6", "#7dd3fc", "#9be15d"][Math.floor(random() * 4)] as string, size: 1.8, kind: "confetti" });
+        if (hero.mode === "done" && hero.partner === null && opts.effects && !still && random() < 0.8) particles.push({ x: at.x + (random() - 0.5) * 10, y: at.y - 30, vx: (random() - 0.5) * 40, vy: -30 - random() * 20, life: 0, max: 1.2, color: ["#ffd23f", "#ff7eb6", "#7dd3fc", "#9be15d"][Math.floor(random() * 4)] as string, size: 1.8, kind: "confetti" });
       } });
     }
-    things.sort((a, b) => a.base - b.base);
-    for (const thing of things) thing.paint();
+    walkers.sort((a, b) => a.base - b.base);
+    /** The boxes painted over the scenery so far in this frame. */
+    const painted: Array<{ left: number; top: number; right: number; bottom: number }> = [];
+    let next = 0;
+    const walk = (upTo: number): void => {
+      for (; next < walkers.length && (walkers[next] as (typeof walkers)[number]).base <= upTo; next += 1) {
+        const walker = walkers[next] as (typeof walkers)[number];
+        walker.paint();
+        painted.push({ left: walker.x - HERO_W, top: walker.base - HERO_H - 24, right: walker.x + HERO_W, bottom: walker.base + 4 });
+      }
+    };
+    for (const thing of things) {
+      walk(thing.base);
+      const covered = painted.some((box) => box.left < thing.right && box.right > thing.left && box.top < thing.base && box.bottom > thing.top);
+      if (covered) thing.paint(ctx);
+      thing.moves?.(ctx, t);
+      if (covered || thing.moves) painted.push({ left: thing.left, top: thing.top, right: thing.right, bottom: thing.base });
+    }
+    walk(Number.POSITIVE_INFINITY);
 
     // Particles.
     const dt = Math.min(0.1, (now - last) / 1000);
@@ -471,36 +567,17 @@ export function World(props: {
       if (weather === "rain") { ctx.fillStyle = "rgba(40,50,80,0.12)"; ctx.fillRect(0, 0, size().w, size().h); }
     }
 
-    // Night: a dark veil with holes where there is light (lamps, lit windows, mages' orbs).
+    // Night: the dark painted with the scenery, with a hole of light around each who walks.
     if (night > 0.01) {
       light ??= document.createElement("canvas");
       if (light.width !== view.width || light.height !== view.height) { light.width = view.width; light.height = view.height; }
       const l = light.getContext("2d") as CanvasRenderingContext2D;
+      l.setTransform(1, 0, 0, 1, 0, 0);
+      l.globalCompositeOperation = "copy";
+      l.drawImage(veil, 0, 0);
       l.setTransform(ratio, 0, 0, ratio, 0, 0);
-      l.globalCompositeOperation = "source-over";
-      l.clearRect(0, 0, size().w, size().h);
-      l.fillStyle = `rgba(14,18,52,${night})`;
-      l.fillRect(0, 0, size().w, size().h);
       l.globalCompositeOperation = "destination-out";
-      const hole = (wx: number, wy: number, radius: number, strength: number): void => {
-        const s = toScreen(wx, wy);
-        const r = radius * z;
-        if (s.x + r < 0 || s.y + r < 0 || s.x - r > size().w || s.y - r > size().h) return;
-        const g = l.createRadialGradient(s.x, s.y, 0, s.x, s.y, r);
-        g.addColorStop(0, `rgba(0,0,0,${strength})`); g.addColorStop(1, "rgba(0,0,0,0)");
-        l.fillStyle = g; l.fillRect(s.x - r, s.y - r, r * 2, r * 2);
-      };
-      for (const prop of m.props) if (prop.kind === "lamp") hole(prop.x * TILE + 8, prop.y * TILE - 6, 46, 0.95);
-      for (const lot of m.lots) {
-        if (lot.slug === null) continue;
-        const station = stationOf().get(lot.slug);
-        if (!station) continue;
-        const art = artOf(lot, station.name, true);
-        const x0 = lot.building.x * TILE;
-        const y0 = (lot.building.y + lot.building.h) * TILE - art.height;
-        for (const w of art.windows) hole(x0 + w.x, y0 + w.y + 6, station.running > 0 ? 40 : 26, station.running > 0 ? 0.9 : 0.6);
-      }
-      for (const hero of heroes.values()) { const at = feet(hero); hole(at.x, at.y - 10, classOf(hero.agent) === "mage" ? 34 : 18, 0.6); }
+      for (const hero of heroes.values()) { const at = feet(hero); hole(l, at.x, at.y - 10, classOf(hero.agent) === "mage" ? 34 : 18, 0.6); }
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(light, 0, 0);
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -508,6 +585,16 @@ export function World(props: {
     last = now;
     place();
     drawMini();
+  }
+
+  /** Writes a style only when it differs from what was written last, so that words that stand still cost the page no layout. */
+  const written = new WeakMap<HTMLElement, Map<string, string>>();
+  function style(element: HTMLElement, name: string, value: string): void {
+    let own = written.get(element);
+    if (!own) written.set(element, (own = new Map()));
+    if (own.get(name) === value) return;
+    own.set(name, value);
+    element.style.setProperty(name, value);
   }
 
   /** Puts the words where the drawing is: signs over the buildings, names and speech bubbles over the heroes. */
@@ -521,20 +608,23 @@ export function World(props: {
       const x = off ? Math.min(size().w, Math.max(0, s.x)) : s.x;
       const y = off ? Math.min(size().h - 24, Math.max(0, s.y)) : s.y;
       const unseen = off && document.activeElement !== element;
-      element.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, 0)`;
-      element.style.opacity = unseen ? "0" : "1";
-      element.style.pointerEvents = unseen ? "none" : "";
+      style(element, "transform", `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, 0)`);
+      style(element, "opacity", unseen ? "0" : "1");
+      style(element, "pointer-events", unseen ? "none" : "");
     }
     for (const [id, element] of tags) {
       const hero = heroes.get(id);
-      if (!hero) { element.style.visibility = "hidden"; continue; }
+      if (!hero) { style(element, "visibility", "hidden"); continue; }
       const at = feet(hero);
       const s = toScreen(at.x, at.y - HERO_H - 1 - hero.hop * TILE);
-      element.style.transform = `translate(${Math.round(s.x)}px, ${Math.round(s.y)}px) translate(-50%, -100%)`;
-      element.style.visibility = s.x < -100 || s.y < -20 || s.x > size().w + 100 || s.y > size().h + 120 || (hero.mode === "wander" && camera.zoom < 1.6) ? "hidden" : "visible";
+      style(element, "transform", `translate(${Math.round(s.x)}px, ${Math.round(s.y)}px) translate(-50%, -100%)`);
+      style(element, "visibility", s.x < -100 || s.y < -20 || s.x > size().w + 100 || s.y > size().h + 120 || (hero.mode === "wander" && camera.zoom < 1.6) ? "hidden" : "visible");
     }
   }
 
+  const wide = window.matchMedia("(min-width: 640px)");
+  let miniShown = "";
+  let miniDrawn: HTMLCanvasElement | undefined;
   // The minimap's ground and buildings change only with the layout and the stations: painted once, then the moving parts go on top.
   const MINI = 2;
   const miniBase = createMemo((): HTMLCanvasElement => {
@@ -558,27 +648,35 @@ export function World(props: {
 
   function drawMini(): void {
     // Hidden on a small screen: nothing to paint.
-    if (!mini || mini.offsetParent === null) return;
+    if (!mini || !wide.matches) return;
     const ctx = mini.getContext("2d");
     if (!ctx) return;
     const base = miniBase();
+    const tl = toWorld(0, 0);
+    const br = toWorld(size().w, size().h);
+    // Drawn again only when a dot or the frame of what is seen moved by a pixel.
+    const shown = [tl.x, tl.y, br.x, br.y].map((n) => Math.round((n / TILE) * MINI)).join() + [...heroes.values()].map((hero) => `${Math.round(hero.x * MINI)},${Math.round(hero.y * MINI)},${hero.mode}`).join(";");
+    if (shown === miniShown && base === miniDrawn) return;
+    miniShown = shown;
+    miniDrawn = base;
     if (mini.width !== base.width || mini.height !== base.height) { mini.width = base.width; mini.height = base.height; }
     ctx.drawImage(base, 0, 0);
     for (const hero of heroes.values()) { ctx.fillStyle = hero.mode === "wander" ? "#ffffff" : "#ffd23f"; ctx.fillRect(Math.round(hero.x * MINI), Math.round(hero.y * MINI), 3, 3); }
-    const tl = toWorld(0, 0);
-    const br = toWorld(size().w, size().h);
     ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1;
     ctx.strokeRect((tl.x / TILE) * MINI + 0.5, (tl.y / TILE) * MINI + 0.5, ((br.x - tl.x) / TILE) * MINI, ((br.y - tl.y) / TILE) * MINI);
   }
 
-  // ——— The loop: about thirty frames a second while the village is on screen; one still frame under reduced motion. ———
+  // ——— The loop: twenty frames a second while someone walks or the camera moves, ten while nobody does, none while the village is out of
+  // sight; one still frame under reduced motion. ———
   let frame = 0;
   let offscreen = false;
+  let moving = true;
   const loop = (now: number): void => {
     frame = requestAnimationFrame(loop);
     if (!visible() || offscreen || reduced()) return;
     const dt = now - last;
-    if (dt < 30) return;
+    // A little under the interval, so that a screen of sixty frames a second gives every third or sixth one.
+    if (dt < (moving ? 48 : 98)) return;
     step(heroes, map(), Math.min(dt, 120), Date.now(), random);
     dropGhost();
     tour(now);
@@ -586,6 +684,10 @@ export function World(props: {
     camera.x += (camera.tx - camera.x) * ease;
     camera.y += (camera.ty - camera.y) * ease;
     camera.zoom += (camera.tz - camera.zoom) * ease;
+    // Close enough is there: the scenery then stays as painted.
+    const arriving = Math.abs(camera.tx - camera.x) > 0.25 || Math.abs(camera.ty - camera.y) > 0.25 || Math.abs(camera.tz - camera.zoom) > 0.002;
+    if (!arriving) { camera.x = camera.tx; camera.y = camera.ty; camera.zoom = camera.tz; }
+    moving = arriving || drag !== null || [...heroes.values()].some(walking);
     draw(now);
   };
   onMount(() => {

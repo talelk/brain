@@ -11,10 +11,24 @@ export class ApiFailure extends Error {
 /** An answer and the name the Governor gave it, or that the answer the page holds under `have` still stands. */
 type Answer<O> = { readonly output: O; readonly name: string | undefined } | "unchanged";
 
+declare global {
+  /** What `index.html` asked before the app's code had arrived, by the request's text (lib/first.ts). */
+  interface Window { brainFirst?: Map<string, Promise<Response>> | undefined }
+}
+
+/** The request `index.html` made, taken once by whoever asks the same; any other, and one that did not arrive, is made now. */
+function send(path: string, text: string, have: string | undefined): Promise<Response> {
+  const ask = (): Promise<Response> => fetch(path, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json", ...(have === undefined ? {} : { "if-none-match": have }) }, body: text });
+  const early = typeof window === "undefined" || have !== undefined ? undefined : window.brainFirst?.get(text);
+  if (!early) return ask();
+  window.brainFirst?.delete(text);
+  return early.catch(ask);
+}
+
 async function post<O>(path: string, body: unknown, have?: string): Promise<Answer<O>> {
   let response: Response;
   try {
-    response = await fetch(path, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json", ...(have === undefined ? {} : { "if-none-match": have }) }, body: JSON.stringify(body) });
+    response = await send(path, JSON.stringify(body), have);
   } catch {
     reached(false);
     throw new ApiFailure("NETWORK", "");

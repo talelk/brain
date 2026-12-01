@@ -785,6 +785,8 @@ export const fr: Catalog = {
   "health.audit.broken": "Le journal ne passe pas la vérification. {detail}",
   "health.backup": "Sauvegarde",
   "health.backup.none": "Aucune sauvegarde pour l'instant. La personne qui exploite ce Brain en crée une.",
+  "health.resources": "Ressources : le Governor occupe {used} Mo sur {budget} Mo",
+  "health.resources.over": "Ressources : le Governor occupe {used} Mo sur {budget} Mo, au-delà de son budget au repos. Un redémarrage libère de la mémoire.",
   "health.version": "Brain {version}",
 
   "people.text": "Qui peut faire quoi dans {name}, et les secrets auxquels ses fichiers font référence.",
@@ -1766,6 +1768,7 @@ export const fr: Catalog = {
   "live.doing.text": "Dit",
   "live.doing.status": "Se prépare",
   "live.doing.trail": "Dernières actions",
+  "live.doing.before": "Avant :",
   "live.event.someone": "Un agent",
   "live.event.goal-done": "L'objectif « {goal} » est terminé",
   "live.event.goal-failed": "L'objectif « {goal} » a échoué",

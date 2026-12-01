@@ -7,6 +7,9 @@ export interface Size { readonly memoryMb: number; readonly cpuMillicores: numbe
 /** What a runner may hold at once (`memoryMb`, `cpuMillicores`), and the most one sandbox of it gets. */
 export interface RunnerResources extends Size { readonly sandbox: Size }
 
+/** The most memory the Governor should hold resident while idle, in MB (docs/resources.json, which a test holds to it): what Health compares it with. */
+export const GOVERNOR_MEMORY_BUDGET_MB = 150;
+
 export const PROFILES = ["light", "standard", "build"] as const;
 export type Profile = (typeof PROFILES)[number];
 /** The two sizes Brain names; `build` is the most the runner gives a sandbox. */

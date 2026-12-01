@@ -1,5 +1,5 @@
 import { modelsOf } from "./platform";
-import { BrainError, isSlug, slugify, MAX_FILE_BYTES, MAX_WRITE_BYTES, type CommandInput, type CommandOutputs, type WorkspaceSummary, gitAuthorization } from "@brain/contracts";
+import { BRIEF_LEAVES_OUT, BrainError, isSlug, slugify, MAX_FILE_BYTES, MAX_WRITE_BYTES, type CommandInput, type CommandOutputs, type WorkspaceSummary, gitAuthorization } from "@brain/contracts";
 import { randomBytes } from "node:crypto";
 import git from "isomorphic-git";
 import { existsSync, rmSync } from "node:fs";
@@ -174,7 +174,9 @@ export function registerWorkspace({ gov: { registry }, gov, app }: Governor): vo
       id: workspace.id, slug: workspace.slug, name: workspace.name, description: workspace.description, status: workspace.status, role: ctx.role ?? "viewer",
       visibility: snapshot.visibility === "public" ? "public" : "private", platform: snapshot.platform ?? null, viaPublic: ctx.user ? (accessOf(ctx.gov, ctx.user.id, workspace.id)?.viaPublic ?? false) : false,
     };
-    return { ...summary, snapshotDigest: workspace.snapshotDigest, commit: commitOf(ctx.db, workspace.id, workspace.snapshotDigest), snapshot, inheritedModels: (() => { const found = modelsOf(ctx.gov, workspace.id, snapshot); return found.from ? found.models.map((model) => ({ name: model.name, model: model.model, workspace: ctx.user?.instanceAdmin ? (found.from?.slug ?? "") : "" })) : []; })(), updates: updatesOf(ctx.gov, snapshot), baselines: baselineChanges(ctx.db, workspace.id, snapshot), folderPush: snapshot.git ? lastPush(ctx.gov, workspace.id) : null };
+    // A page that shows no file contents is not sent them. What a client leaves out of its answer is typed `WorkspaceBrief`.
+    const shown = input.view === "brief" ? (Object.fromEntries(Object.entries(snapshot).filter(([part]) => !(BRIEF_LEAVES_OUT as readonly string[]).includes(part))) as unknown as typeof snapshot) : snapshot;
+    return { ...summary, snapshotDigest: workspace.snapshotDigest, commit: commitOf(ctx.db, workspace.id, workspace.snapshotDigest), snapshot: shown, inheritedModels: (() => { const found = modelsOf(ctx.gov, workspace.id, snapshot); return found.from ? found.models.map((model) => ({ name: model.name, model: model.model, workspace: ctx.user?.instanceAdmin ? (found.from?.slug ?? "") : "" })) : []; })(), updates: updatesOf(ctx.gov, snapshot), baselines: baselineChanges(ctx.db, workspace.id, snapshot), folderPush: snapshot.git ? lastPush(ctx.gov, workspace.id) : null };
   });
 
   registry.query("workspace.files", async (ctx, input) => ({ files: await listFiles(ctx.gov, input.workspaceId) }));

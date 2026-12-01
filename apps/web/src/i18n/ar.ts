@@ -893,6 +893,8 @@ export const ar: Catalog = {
   "health.audit.broken": "لم يجتز السجل الفحص. {detail}",
   "health.backup": "النسخ الاحتياطي",
   "health.backup.none": "لا نسخة احتياطية بعد. ينشئها من يشغّل Brain هذا.",
+  "health.resources": "الموارد: يستهلك Governor {used} م.ب من {budget} م.ب",
+  "health.resources.over": "الموارد: يستهلك Governor {used} م.ب من {budget} م.ب، وهو أكثر من ميزانيته وهو خامل. تُحرَّر الذاكرة عند إعادة تشغيله.",
   "health.version": "Brain {version}",
 
   "people.text": "من يحق له فعل ماذا في {name}، والأسرار التي تشير إليها ملفاتها.",
@@ -1913,6 +1915,7 @@ export const ar: Catalog = {
   "live.doing.text": "يقول",
   "live.doing.status": "يستعد",
   "live.doing.trail": "آخر الإجراءات",
+  "live.doing.before": "قبل ذلك:",
   "live.event.someone": "وكيل",
   "live.event.goal-done": "اكتمل الهدف «{goal}»",
   "live.event.goal-failed": "فشل الهدف «{goal}»",

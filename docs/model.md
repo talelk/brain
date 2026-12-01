@@ -2164,7 +2164,9 @@ the launcher starts containers and runs host commands. On one person's machine
 server each may have a user of its own, and then only the launcher is given Docker (the demo is
 deployed so).
 `pnpm brain backup` saves the data while Brain runs, `restore` puts it back, and Health shows the
-last backup. A person's own Claude can drive Brain through its MCP server (`apps/mcp`), signed in
+last backup. Brain stays light: one SQLite file, no database server and no message broker, and no sandbox while nothing
+runs; the idle control plane has a memory and processor budget, and Health tells an instance admin how much memory the
+Governor holds beside the most it should while idle. A person's own Claude can drive Brain through its MCP server (`apps/mcp`), signed in
 as that person; approvals, memory decisions, users and secrets are not offered there.
 
 ## People

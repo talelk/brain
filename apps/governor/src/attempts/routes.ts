@@ -446,7 +446,7 @@ export function registerAttempts(governor: Governor): void {
       // A call still waiting for a person stays open only when the attempt ended `held` for it; anything else unfinished did not happen.
       const suspended = input.outcome === "held";
       if (suspended) {
-        db.prepare("UPDATE tool_calls SET outcome='held' WHERE attempt_id=? AND outcome='pending' AND approval_id IN (SELECT id FROM approvals WHERE state IN ('pending','approved'))").run(attempt.id);
+        db.prepare("UPDATE tool_calls SET outcome='held' WHERE attempt_id=? AND outcome='pending' AND EXISTS (SELECT 1 FROM approvals p WHERE p.id = tool_calls.approval_id AND p.state IN ('pending','approved'))").run(attempt.id);
         // Approved in the moment the runner gave up waiting: the call is still carried out, as for an approval that comes later.
         for (const held of db.prepare("SELECT c.id, c.tool, c.input_json, c.approval_id FROM tool_calls c JOIN approvals p ON p.id = c.approval_id WHERE c.attempt_id=? AND c.outcome='held' AND p.state='approved'").all(attempt.id) as Array<{ id: string; tool: string; input_json: string; approval_id: string }>) {
           queueAttempt(gov, { task, kind: "act", agent: attempt.agent, payload: { act: { callId: held.id, approvalId: held.approval_id, tool: held.tool, input: JSON.parse(held.input_json) as JsonValue } } });

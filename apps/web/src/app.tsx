@@ -11,49 +11,31 @@ import { Page } from "./components/ui/Page";
 import { Shell } from "./components/Shell";
 import { whereabouts } from "./lib/destinations";
 import { SignIn } from "./screens/SignIn";
-import { linkFromAddress, Redeem } from "./components/Redeem";
+import { linkFromAddress } from "./lib/link";
+import { pages, preloadPages } from "./lib/preload";
 
-const load = {
-  home: () => import("./screens/Home"),
-  work: () => import("./screens/Work"),
-  inbox: () => import("./screens/Inbox"),
-  task: () => import("./screens/Task"),
-  knowledge: () => import("./screens/Knowledge"),
-  settings: () => import("./screens/Settings"),
-  newWorkspace: () => import("./screens/NewWorkspace"),
-  users: () => import("./screens/Users"),
-  profile: () => import("./screens/Profile"),
-  insights: () => import("./screens/Insights"),
-  live: () => import("./screens/Live"),
-};
-const Home = lazy(load.home);
-const Work = lazy(load.work);
-const Inbox = lazy(load.inbox);
-const Insights = lazy(load.insights);
-const Live = lazy(load.live);
-const Task = lazy(load.task);
-const Knowledge = lazy(load.knowledge);
-const Settings = lazy(load.settings);
-const NewWorkspace = lazy(load.newWorkspace);
-const Users = lazy(load.users);
-const Profile = lazy(load.profile);
+const Home = lazy(pages.home);
+const Work = lazy(pages.work);
+const Inbox = lazy(pages.inbox);
+const Insights = lazy(pages.insights);
+const Live = lazy(pages.live);
+const Task = lazy(pages.task);
+const Knowledge = lazy(pages.knowledge);
+const Settings = lazy(pages.settings);
+const NewWorkspace = lazy(pages.newWorkspace);
+const Users = lazy(pages.users);
+const Profile = lazy(pages.profile);
+/** The page an invitation or a reset link opens, which nobody else downloads. */
+const redeemPage = () => import("./components/Redeem");
+const Redeem = lazy(async () => ({ default: (await redeemPage()).Redeem }));
 
-/** The page's own code starts downloading with the first request, beside the questions of who is signed in, instead of after them. */
-void (() => {
-  const { destination, rest } = whereabouts(location.pathname);
-  const first = rest.split("/")[1] ?? "";
-  const chunk = first === "tasks" ? load.task : first === "live" ? load.live : first === "insights" ? load.insights : first === "new" ? load.newWorkspace : first === "users" ? load.users : first === "profile" ? load.profile
-    : destination === "work" ? load.work : destination === "inbox" ? load.inbox : destination === "knowledge" ? load.knowledge : destination === "settings" ? load.settings : load.home;
-  void chunk().catch(() => undefined);
-})();
-
-/** Once the page is up and the browser is idle, the other destinations' code comes down too, so moving around never waits on a download. */
-const idle = (work: () => void): void => { if ("requestIdleCallback" in window) window.requestIdleCallback(work); else setTimeout(work, 1500); };
-idle(() => { for (const chunk of [load.home, load.work, load.inbox, load.task, load.knowledge, load.settings]) void chunk().catch(() => undefined); });
+preloadPages();
 
 const ME_KEY = "brain.me";
 /** The last `me` this tab saw, so a reload paints the signed-in page at once and asks again behind it. */
 const rememberedMe = (): QueryOutputs["me"] | undefined => { try { return JSON.parse(sessionStorage.getItem(ME_KEY) ?? "null") ?? undefined; } catch { return undefined; } };
+// A link in the address always opens its own page.
+if (linkFromAddress()) void redeemPage().catch(() => undefined);
 
 /** Everything under `/w/:slug`: finds the workspace among the person's own and gives its pages the workspace to work in. */
 function InWorkspace(props: RouteSectionProps): JSX.Element {
@@ -131,7 +113,7 @@ export function App(): JSX.Element {
       </Show>
     </Show>
     }>
-      {(found) => <Redeem link={found()} signedInAs={me()?.user?.name} sessionId={me()?.user?.sessionId} onDone={() => { setLink(linkFromAddress()); refetch(); }} />}
+      {(found) => <Suspense fallback={<div class="mx-auto max-w-md px-4 py-24"><Loading /></div>}><Redeem link={found()} signedInAs={me()?.user?.name} sessionId={me()?.user?.sessionId} onDone={() => { setLink(linkFromAddress()); refetch(); }} /></Suspense>}
     </Show>
   );
 }

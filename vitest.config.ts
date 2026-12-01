@@ -7,6 +7,7 @@ export default defineConfig({
   },
   test: {
     include: ["tests/unit/**/*.test.ts", "tests/core/**/*.test.ts", "tests/runner/**/*.test.ts", "tests/e2e/**/*.test.ts"],
+    setupFiles: ["tests/setup.ts", "tests/statements.ts"],
     // Each worker is a few hundred megabytes; more than four have exhausted the machine's memory.
     maxWorkers: 4,
     testTimeout: 60_000,

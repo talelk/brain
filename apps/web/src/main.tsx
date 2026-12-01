@@ -1,7 +1,6 @@
-import { createRenderEffect, createRoot } from "solid-js";
+import { createRenderEffect, createRoot, lazy } from "solid-js";
 import { render } from "solid-js/web";
 import { UIProvider } from "@talelk/newui-atoms";
-import { Toaster } from "@talelk/newui-molecules";
 import { App } from "./app";
 import { direction, loadLocale, locale, t } from "./i18n";
 import "./lib/theme";
@@ -16,6 +15,9 @@ function layers(): HTMLElement {
   return element;
 }
 
+/** Where messages of what was done appear: its code comes once the page is drawn, long before there is anything to say. */
+const Toasts = lazy(() => import("./components/Toasts"));
+
 const root = document.getElementById("root");
 if (!root) throw new Error("missing #root");
 document.documentElement.lang = locale();
@@ -24,6 +26,6 @@ document.documentElement.dir = direction();
 void loadLocale(locale()).catch(() => undefined).finally(() => {
   /** Made once: a prop is read many times. */
   const mount = layers();
-  render(() => <UIProvider dir={direction()} portalTarget={mount}><App /><Toaster /></UIProvider>, root);
+  render(() => <UIProvider dir={direction()} portalTarget={mount}><App /><Toasts /></UIProvider>, root);
   setTimeout(() => { try { sessionStorage.removeItem("brain.reloaded"); } catch { /* nothing to clear */ } }, 10_000);
 });

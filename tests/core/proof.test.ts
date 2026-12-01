@@ -113,6 +113,14 @@ describe("a goal that ends", () => {
     expect(files.map((file) => file.path).filter((path) => path.startsWith(`out/${taskId}/`))).toEqual([`out/${taskId}/proof.json`, `out/${taskId}/proof.md`]);
     expect(done.artifacts.some((artifact) => artifact.name.startsWith("proof."))).toBe(false);
     expect((await harness.admin.query("audit.verify", {})).ok).toBe(true);
+    // Many newer proofs never push a result out of the list: the two are bounded apart.
+    const result = files.find((file) => file.source === "results" && !file.path.includes("proof."))!;
+    harness.governor.gov.db.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1500)
+      INSERT INTO artifact_links(digest, workspace_id, task_id, attempt_id, name, kind, media_type, created_at_ms)
+      SELECT l.digest, l.workspace_id, l.task_id, NULL, 'older-' || n.i || '.json', 'proof', l.media_type, ? + n.i FROM n JOIN (SELECT * FROM artifact_links WHERE task_id=? AND kind='proof' LIMIT 1) l`).run(Date.now() + 86_400_000, taskId);
+    const after = (await member.query("workspace.files", { workspaceId })).files;
+    expect([after.some((file) => file.path === result.path), after.filter((file) => /^out\/[^/]+\/(?:older-\d+|proof)\.(?:json|md)$/u.test(file.path)).length]).toEqual([true, 1000]);
+    harness.governor.gov.db.prepare("DELETE FROM artifact_links WHERE name LIKE 'older-%'").run();
   });
 
   it("names a call with an effect that failed after it was approved, with why, as open, and never reads as if it happened", async () => {

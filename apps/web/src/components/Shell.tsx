@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, onCleanup, Show, type JSX } from "solid-js";
+import { createEffect, createSignal, For, lazy, onCleanup, Show, Suspense, type JSX } from "solid-js";
 import { A, useLocation, useNavigate } from "@solidjs/router";
 import { Avatar, createMediaQuery } from "@talelk/newui-atoms";
 import { Menu } from "@talelk/newui-molecules";
@@ -11,10 +11,13 @@ import { DESTINATIONS, hrefOf, inScope, whereabouts, type Destination } from "..
 import { ago } from "../lib/format";
 import { setTheme, theme } from "../lib/theme";
 import { Mark } from "./Mark";
-import { Palette } from "./Palette";
-import { PlatformBadge } from "./Share";
+import { PlatformBadge } from "./ui/Badges";
 import { Icon } from "./ui/Icon";
 import { NeedsCount } from "./ui/StateWord";
+
+/** Search, whose code comes when it is first reached for. */
+const searchPage = () => import("./Palette");
+const Palette = lazy(async () => ({ default: (await searchPage()).Palette }));
 
 const THEMES = [["light", "theme.light"], ["dark", "theme.dark"], ["system", "theme.system"]] as const;
 const COLLAPSED_KEY = "brain.sidebar";
@@ -196,6 +199,13 @@ export function Shell(props: { children: JSX.Element }): JSX.Element {
   const narrow = createMediaQuery("(max-width: 1023px)");
   const [collapsed, setCollapsed] = createSignal(readCollapsed());
   const [searching, setSearching] = createSignal(false);
+  /** Search is made the first time it is opened, and stays. */
+  const [searched, setSearched] = createSignal(false);
+  const search = (): void => { setSearched(true); setSearching(true); };
+  const reachSearch = (): void => void searchPage().catch(() => undefined);
+  const shortcut = (event: KeyboardEvent): void => { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") { event.preventDefault(); search(); } };
+  document.addEventListener("keydown", shortcut);
+  onCleanup(() => document.removeEventListener("keydown", shortcut));
   const icons = (): boolean => narrow() || collapsed();
   let main: HTMLElement | undefined;
   /** A new page starts at its top; a filter or a tab of the same page keeps its place. */
@@ -227,7 +237,7 @@ export function Shell(props: { children: JSX.Element }): JSX.Element {
             </Show>
             <span class="ms-auto flex shrink-0 items-center gap-2 sm:gap-3">
               <Indicator />
-              <button type="button" class="flex h-9 min-w-9 items-center justify-center gap-2 rounded-control border border-rule bg-sheet px-2 t-text text-ink-2 hover:border-rule-2 hover:text-ink" aria-label={t("palette.open")} aria-keyshortcuts="Control+K Meta+K" onClick={() => setSearching(true)}>
+              <button type="button" class="flex h-9 min-w-9 items-center justify-center gap-2 rounded-control border border-rule bg-sheet px-2 t-text text-ink-2 hover:border-rule-2 hover:text-ink" aria-label={t("palette.open")} aria-keyshortcuts="Control+K Meta+K" onClick={search} onPointerEnter={reachSearch} onFocus={reachSearch}>
                 <Icon name="lucide-search" class="size-4" /><span class="max-lg:hidden">{t("palette.search")}</span><kbd class="rounded-[4px] bg-wash-2 px-1 t-meta text-ink-2 max-md:hidden" dir="ltr">{navigator.platform.startsWith("Mac") ? "⌘K" : "Ctrl K"}</kbd>
               </button>
               <Show when={phone()}><Account compact /></Show>
@@ -244,7 +254,7 @@ export function Shell(props: { children: JSX.Element }): JSX.Element {
           <nav aria-label={t("nav.main")} class="fixed inset-x-0 bottom-0 z-40 flex border-t border-rule bg-sheet pb-[env(safe-area-inset-bottom)]" data-slot="app-shell-bottom"><Destinations bar /></nav>
         </Show>
       </div>
-      <Palette open={searching()} onOpenChange={setSearching} />
+      <Show when={searched()}><Suspense><Palette open={searching()} onOpenChange={setSearching} /></Suspense></Show>
     </>
   );
 }

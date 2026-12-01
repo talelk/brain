@@ -169,7 +169,7 @@ archived folders back while the Governor is stopped.
 - A second runner: create a token on the Health screen, then in a checkout on the other host run
   `pnpm brain runner --governor <address> --token-file <file>`. It keeps its key under `BRAIN_HOME`, so only the
   first start needs the token, and the trust domains given with it on the Health screen. A launcher beside it
-  (`apps/launcher/src/main.ts`, named by `BRAIN_LAUNCHER_SOCKET`) gives it sandboxes. The launcher's socket and token are
+  (`apps/launcher`, named by `BRAIN_LAUNCHER_SOCKET`) gives it sandboxes. The launcher's socket and token are
   its own user's only, unless `BRAIN_LAUNCHER_SOCKET_GROUP` names a group for a runner of another user. The variables are in [docs/environment.md](../environment.md). On the demo the git store is
   offered as `127.0.0.1:3110`, which another host cannot reach: a second host can run no attempt on a project until
   `BRAIN_STORE_URL` names an address it can reach.
@@ -193,8 +193,8 @@ archived folders back while the Governor is stopped.
 
 ## Locally
 
-`pnpm brain start | stop | status | logs | backup | restore <file> | audit-verify` runs the same stack
-without containers for the Governor, all as the one user who started it (the launcher's socket is that user's alone, and
+`pnpm brain start | stop | status | logs | backup | restore <file> | audit-verify` runs the same stack, each process from
+its bundle (made at every start; `docs/architecture.md` section 1), without containers for the Governor, all as the one user who started it (the launcher's socket is that user's alone, and
 host commands exist only when `<BRAIN_HOME>/host-commands.json` lists them); `pnpm brain runner` joins another Brain, `check <folder>` checks a workspace
 or pack folder and `mcp-tools <url> --system <name>` writes the tool folders of an MCP server. The environment
 variables are in [docs/environment.md](../environment.md). Tests: `pnpm verify`,

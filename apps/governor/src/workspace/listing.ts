@@ -10,20 +10,28 @@ import { evaluationDraft } from "../evaluation/draft";
 const RESULTS = "results";
 interface Kept { readonly path: string; readonly digest: string; readonly bytes: number; readonly title: string; readonly atMs: number }
 
+/** How many results and changes the listing holds, and apart from them how many files of proofs. */
+const LISTED = 1000;
+
 /**
  * What tasks kept (docs/model.md, "A workspace folder"): the files an attempt saved in `/out` as `out/<task>/<name>`, the proof of a goal that
  * ended as `out/<goal>/proof.md` and `proof.json`, and the diff of the changes it made to a project as `work/<task>/changes.patch`. The newest
- * of two with the same path wins.
+ * of two with the same path wins. The two files of each goal's proof do not push results out of the list: each is bounded on its own, among
+ * the `3 x LISTED` newest kept files, so that the read costs the same however long the history is.
  */
 function keptBy(gov: Gov, workspaceId: string): Kept[] {
   const rows = gov.db.prepare(
     `SELECT l.digest, l.name, l.kind, l.task_id AS taskId, l.created_at_ms AS atMs, a.bytes, t.title FROM artifact_links l JOIN artifacts a ON a.digest=l.digest JOIN tasks t ON t.id=l.task_id
-     WHERE l.workspace_id=? AND l.kind IN ('output','patch','proof') ORDER BY l.created_at_ms DESC, l.id DESC LIMIT 1000`,
-  ).all(workspaceId) as Array<{ digest: string; name: string; kind: string; taskId: string; atMs: number; bytes: number; title: string }>;
+     WHERE l.workspace_id=? AND l.kind IN ('output','patch','proof') ORDER BY l.created_at_ms DESC, l.id DESC LIMIT ?`,
+  ).all(workspaceId, 3 * LISTED) as Array<{ digest: string; name: string; kind: string; taskId: string; atMs: number; bytes: number; title: string }>;
   const seen = new Map<string, Kept>();
+  const held = { proof: 0, result: 0 };
   for (const row of rows) {
     const path = row.kind === "patch" ? `work/${row.taskId}/changes.patch` : `out/${row.taskId}/${row.name}`;
-    if (!seen.has(path)) seen.set(path, { path, digest: row.digest, bytes: row.bytes, title: row.title, atMs: row.atMs });
+    const kind = row.kind === "proof" ? "proof" : "result";
+    if (seen.has(path) || held[kind] >= LISTED) continue;
+    held[kind] += 1;
+    seen.set(path, { path, digest: row.digest, bytes: row.bytes, title: row.title, atMs: row.atMs });
   }
   return [...seen.values()];
 }

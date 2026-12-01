@@ -281,6 +281,37 @@ describe("a runner", () => {
     answer = () => Response.json({});
   });
 
+  it("says what the gateway costs the Governor: the answers relayed now, their bytes, and its work before the model is asked", async () => {
+    process.env["BRAIN_METRICS_TOKEN"] = "scrape-token-123";
+    const figures = async (): Promise<{ streams: number; bytes: number; asked: number }> => {
+      // The page of measures is kept fifteen seconds.
+      clock.advance(16_000);
+      const text = await (await harness.anonymous.fetch("/metrics", { headers: { authorization: "Bearer scrape-token-123" } })).text();
+      const of = (name: string): number => Number(new RegExp(`^${name} (\\S+)$`, "mu").exec(text)?.[1]);
+      return { streams: of("brain_gateway_streams"), bytes: of("brain_gateway_bytes_total"), asked: of("brain_gateway_overhead_seconds_count") };
+    };
+    await start();
+    const offer = (await driver.claim()) as JobOffer;
+    await driver.ack(offer);
+    const token = await modelTokenOf(driver, offer);
+    const frames = 'data: {"choices":[{"delta":{"content":"he"}}]}\n\ndata: [DONE]\n\n';
+    let finish = (): void => undefined;
+    answer = () => new Response(new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(new TextEncoder().encode(frames)); finish = () => controller.close(); } }), { headers: { "content-type": "text/event-stream" } });
+    const before = await figures();
+    const served = await harness.anonymous.fetch("/model/v1/chat/completions", { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ stream: true, messages: [] }) });
+    const reader = served.body!.getReader();
+    await reader.read();
+    const open = await figures();
+    expect([open.streams - before.streams, open.bytes - before.bytes, open.asked - before.asked]).toEqual([1, Buffer.byteLength(frames), 1]);
+    finish();
+    while (!(await reader.read()).done);
+    expect((await figures()).streams).toBe(before.streams);
+    delete process.env["BRAIN_METRICS_TOKEN"];
+    await driver.finish(offer);
+    await driver.drain();
+    answer = () => Response.json({});
+  });
+
   it("is refused further model calls by the gateway once its agent's spend limit is used up", async () => {
     driver.script({ thrifty: () => "Stopped at the limit." });
     await start("thrifty");

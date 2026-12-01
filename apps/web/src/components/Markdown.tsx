@@ -1,7 +1,6 @@
 import { createMemo, For, Show, type JSX } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { markdownBlocks, parseInline, type Block, type ListNode } from "../lib/markdown-parse";
-import { readConcept } from "@brain/contracts/okf";
 
 /**
  * Markdown a person reads: a result, findings, a prompt. A small, safe subset parsed into text nodes (headings, paragraphs, emphasis,
@@ -49,21 +48,14 @@ function block(item: Block, above = 0): JSX.Element {
   }
 }
 
-/** A file that is an Open Knowledge Format concept is read as its title and body, without the rest of its frontmatter. */
-const bodyOf = (text: string): string => {
-  const read = readConcept(text);
-  if ("problem" in read) return text;
-  return read.title === undefined || read.body.split("\n")[0] === `# ${read.title}` ? read.body : `# ${read.title}\n\n${read.body}`;
-};
-
 /**
- * `file`: the text is a file's content, whose frontmatter is not part of what is read. `page`: the text is a page of its own under a
+ * A file's content goes through `FileMarkdown`, which reads past its frontmatter. `page`: the text is a page of its own under a
  * heading, so its highest heading stands right under that one, whatever its level in the file. `titled`: the names that heading above it
  * goes by; a text that opens by saying one of them again opens without it. `breaks`: a person typed it, so its line ends are kept.
  */
-export function Markdown(props: { text: string; file?: boolean; page?: boolean; titled?: readonly string[]; breaks?: boolean; class?: string }): JSX.Element {
+export function Markdown(props: { text: string; page?: boolean; titled?: readonly string[]; breaks?: boolean; class?: string }): JSX.Element {
   const blocks = createMemo(() => {
-    const all = markdownBlocks(props.file ? bodyOf(props.text) : props.text, props.breaks);
+    const all = markdownBlocks(props.text, props.breaks);
     const first = all[0];
     const again = first?.kind === "heading" && props.titled?.some((title) => title.toLocaleLowerCase() === first.text.trim().toLocaleLowerCase());
     // A text that says nothing but that heading keeps it: an empty place would say less.

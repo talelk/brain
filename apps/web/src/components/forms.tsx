@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, on, onMount, Show, untrack, type Accessor, type JSX } from "solid-js";
+import { lazy, createEffect, createSignal, For, on, onMount, Show, untrack, type Accessor, type JSX, Suspense } from "solid-js";
 import { createStore, reconcile, unwrap } from "solid-js/store";
 import { useSearchParams } from "@solidjs/router";
 import { Button, Switch, Textarea, TextInput } from "@talelk/newui-atoms";
@@ -20,7 +20,6 @@ import { Choice, LinesField, ListField, NumberField, PickMany, Rows } from "./fi
 import { OutcomeFields, type OutcomeDraft } from "./Outcome";
 import { linesOf } from "../lib/lines";
 import { VerifyRows } from "./VerifyRows";
-import { Markdown } from "./Markdown";
 import { PushStatus } from "./bits";
 import { Empty, Failure } from "./ui/states";
 import { offline } from "../data/live";
@@ -28,6 +27,8 @@ import { AnyHostBadge, NetworkField } from "./Trust";
 import { DataBadge, DataSelect } from "./DataLevel";
 import { ScheduleEditor } from "./Schedule";
 import { Disclosure } from "./ui/Disclosure";
+
+const FileMarkdown = lazy(() => import("./FileMarkdown"));
 
 /** The forms of Knowledge and Settings. Each starts from the active snapshot, and saving writes whole files through `file.write`. */
 
@@ -76,7 +77,7 @@ export function MarkdownEditor(props: { value: string; onChange: (value: string)
         <button type="button" class="link ms-auto min-h-6 t-text" aria-pressed={preview()} onClick={() => setPreview(!preview())}>{preview() ? t("editor.write") : t("editor.preview")}</button>
       </div>
       <Show when={preview()} fallback={<CodeEditor value={props.value} onChange={props.onChange} label={props.label} problems={props.problems} readOnly={props.readOnly} rows={14} wrap />}>
-        <div class="rounded-card border border-rule-2 bg-sheet p-5"><Markdown file text={props.value} /></div>
+        <div class="rounded-card border border-rule-2 bg-sheet p-5"><Suspense><FileMarkdown text={props.value} /></Suspense></div>
       </Show>
     </div>
   );

@@ -1,8 +1,6 @@
-import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
-import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { createGovernor, type Governor } from "../../apps/governor/src/app";
 import { tx } from "../../apps/governor/src/db";
@@ -10,6 +8,9 @@ import { settle } from "../../apps/governor/src/tasks/orchestrator";
 import { noteProgress } from "../../apps/governor/src/tasks/progress";
 import { takeDue } from "../../apps/governor/src/tasks/store";
 import { settleAll, tick } from "../../apps/governor/src/tasks/tick";
+import { bundle } from "../bundle.mjs";
+import { start, used } from "./processes";
+import { enrol, hello, RUNNER_STATE as state, resourcesFor, type Send } from "./runner";
 import { seed, seedLongGoal } from "./seed";
 
 /**
@@ -18,7 +19,8 @@ import { seed, seedLongGoal } from "./seed";
  *
  *   pnpm exec tsx scripts/bench/measure.ts --dir <empty folder> [--suspended 10000] [--finished 10000] [--queued 1000] [--runs 2000] [--idle 120] [--port 3173]
  *
- * It makes its own Brain in the folder, calls no model and starts no sandbox. The folder is removed first.
+ * It makes its own Brain in the folder, calls no model and starts no sandbox. The folder is removed first. The idle Governor runs from its
+ * bundle; what is timed in this process runs under tsx.
  */
 const { values } = parseArgs({ options: { dir: { type: "string" }, suspended: { type: "string", default: "10000" }, finished: { type: "string", default: "10000" }, queued: { type: "string", default: "1000" }, runs: { type: "string", default: "2000" }, idle: { type: "string", default: "120" }, port: { type: "string", default: "3173" } } });
 if (!values.dir) throw new Error("--dir names the folder to make the Brain in");
@@ -28,9 +30,7 @@ rmSync(dir, { recursive: true, force: true });
 mkdirSync(dir, { recursive: true });
 const [suspended, finished, queued, runsOfLong, idleSeconds, port] = [values.suspended, values.finished, values.queued, values.runs, values.idle, values.port].map(Number) as [number, number, number, number, number, number];
 const base = `http://127.0.0.1:${port}`;
-const repo = (path: string): string => fileURLToPath(new URL(`../../${path}`, import.meta.url));
 
-type Send = (path: string, init?: RequestInit) => Promise<Response>;
 const inProcess = (governor: Governor): Send => (path, init = {}) => Promise.resolve(governor.app.fetch(new Request(`${base}${path}`, init)));
 const overHttp: Send = (path, init) => fetch(`${base}${path}`, init);
 
@@ -43,28 +43,7 @@ async function api<T>(send: Send, kind: "command" | "query", type: string, input
   return answer.output as T;
 }
 
-// --- a runner that asks for work and runs nothing ---
-
-const keys = generateKeyPairSync("ed25519");
-const state = { capabilities: ["bash", "python3", "curl", "native-tools"], engines: ["fixture", "pi", "claude"], slots: 4, freeSlots: 4, version: "bench" };
-interface Runner { post<T>(route: string, body: object): Promise<T> }
-async function hello(send: Send, runnerId: string, engines = state.engines): Promise<Runner> {
-  let session = "";
-  const post = async <T>(route: string, body: object): Promise<T> => {
-    const response = await send(`/runner/v1/${route}`, { method: "POST", headers: { "content-type": "application/json", ...(session ? { authorization: `Bearer ${session}` } : {}) }, body: JSON.stringify(body) });
-    if (!response.ok) throw new Error(`${route}: ${response.status} ${await response.text()}`);
-    return (await response.json()) as T;
-  };
-  const challenge = await post<{ challengeId: string; nonce: string }>("challenge", { runnerId });
-  session = (await post<{ sessionToken: string }>("hello", { ...state, engines, runnerId, challengeId: challenge.challengeId, signature: sign(null, Buffer.from(challenge.nonce), keys.privateKey).toString("base64url") })).sessionToken;
-  return { post };
-}
-async function enrol(send: Send, name: string): Promise<string> {
-  const { token } = await api<{ token: string }>(send, "command", "runner.token", { name });
-  const response = await send("/runner/v1/enroll", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token, name, publicKeyPem: keys.publicKey.export({ type: "spki", format: "pem" }).toString() }) });
-  if (!response.ok) throw new Error(`enroll: ${response.status} ${await response.text()}`);
-  return ((await response.json()) as { runnerId: string }).runnerId;
-}
+const tokenFor = async (send: Send, name: string): Promise<string> => (await api<{ token: string }>(send, "command", "runner.token", { name })).token;
 
 // --- timing ---
 
@@ -90,7 +69,7 @@ await api(send, "command", "setup.create", { token: readFileSync(join(dir, "setu
 const { workspaceId } = await api<{ workspaceId: string }>(send, "command", "workspace.create", { name: "Bench", packs: ["base"] });
 const { content } = await api<{ content: string }>(send, "query", "file.read", { workspaceId, path: "brain.toml" });
 await api(send, "command", "file.write", { workspaceId, files: [{ path: "brain.toml", content: `${content}\n[[model]]\nname = "main"\nprovider = "openai-compatible"\nurl = "https://model.example/v1"\nmodel = "bench"\n` }] });
-const runnerId = await enrol(send, "bench");
+const runnerId = await enrol(send, await tokenFor(send, "bench"), "bench");
 const me = await api<{ user: { id: string } }>(send, "query", "me", {});
 const person = me.user.id;
 const began = performance.now();
@@ -102,19 +81,10 @@ governor.close();
 
 // --- an idle Governor, its own process, with a runner asking for work ---
 
-/** The processor time, in seconds, and the resident memory, in MB, of a process and those it started. */
-function used(pid: number): { cpu: number; rss: number } {
-  const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-  const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-  const rss = Number(/VmRSS:\s+(\d+)/u.exec(readFileSync(`/proc/${pid}/status`, "utf8"))?.[1] ?? 0) / 1024;
-  const own = { cpu: (Number(fields[11]) + Number(fields[12])) / 100, rss };
-  const children = readFileSync(`/proc/${pid}/task/${pid}/children`, "utf8").trim().split(" ").filter(Boolean).map(Number);
-  return children.map(used).reduce((sum, child) => ({ cpu: sum.cpu + child.cpu, rss: sum.rss + child.rss }), own);
-}
-
 if (idleSeconds > 0) {
   const started = performance.now();
-  const child = spawn(process.execPath, ["--import", "tsx", repo("apps/governor/src/main.ts")], { cwd: repo(""), env: { ...process.env, BRAIN_DATA_DIR: dir, PORT: String(port), BRAIN_BASE_URL: base, LOG_LEVEL: "warn" }, stdio: ["ignore", "inherit", "inherit"] });
+  await bundle(["governor"]);
+  const child = start("governor", { PATH: process.env["PATH"] ?? "", HOME: dir, BRAIN_DATA_DIR: dir, PORT: String(port), BRAIN_BASE_URL: base });
   try {
     const readiness: number[] = [];
     let listening = 0;
@@ -138,19 +108,18 @@ if (idleSeconds > 0) {
     polling = false;
     await probe;
     report("/health/ready while starting and settling", readiness);
-    const before = used(child.pid as number);
+    const before = used(child.pid);
     const from = performance.now();
     for (let second = 0; second < idleSeconds; second += 2) {
       await runner.post("claim", { freeSlots: 4 });
-      if (second % 14 === 0) await runner.post("heartbeat", { ...state, running: [] });
+      if (second % 14 === 0) await runner.post("heartbeat", { ...state, resources: resourcesFor(state.slots), running: [] });
       await wait(2_000);
     }
-    const after = used(child.pid as number);
+    const after = used(child.pid);
     const seconds = (performance.now() - from) / 1000;
     console.log(`idle Governor over ${seconds.toFixed(0)} s: ${(((after.cpu - before.cpu) / seconds) * 100).toFixed(2)} % of one core, ${after.rss.toFixed(0)} MB resident (with what it started)`);
   } finally {
-    child.kill("SIGTERM");
-    await new Promise((done) => child.once("exit", done));
+    await child.stop();
   }
 }
 
@@ -233,7 +202,7 @@ if (queued > 0) {
   const lined = seed(gov, { workspaceId, person, agent: "worker", queued });
   takeDue(gov.db);
   // None of these engines is one the worker may use, so a claim of this runner reads the whole queue and takes nothing.
-  const other = await hello(send, await enrol(send, "other"), ["codex"]);
+  const other = await hello(send, await enrol(send, await tokenFor(send, "other"), "other"), ["codex"]);
   await time(`claim, ${queued} queued, none for this runner`, 30, () => other.post("claim", { freeSlots: 4 }));
   const runner = await hello(send, runnerId);
   await time(`claim, ${queued} queued, the first taken`, 30, () => runner.post("claim", { freeSlots: 4 }));

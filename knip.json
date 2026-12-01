@@ -53,8 +53,13 @@
       ]
     },
     "apps/web": {
+      "entry": [
+        "precompress.ts",
+        "preload-plugin.ts"
+      ],
       "project": [
-        "src/**/*.{ts,tsx,css}"
+        "src/**/*.{ts,tsx,css}",
+        "*.ts"
       ]
     },
     "packages/contracts": {

@@ -9,12 +9,6 @@ import { generatedPassword } from "../lib/people";
 import { Failure } from "./ui/states";
 import { Mark } from "./Mark";
 
-/** What an invitation or a reset link carries in the address: `#invite=<token>` or `#reset=<token>`. The fragment never reaches a server log. */
-export function linkFromAddress(): { kind: "invite" | "reset"; token: string } | undefined {
-  const found = /^#(invite|reset)=([\w-]{20,200})$/u.exec(location.hash);
-  return found ? { kind: found[1] as "invite" | "reset", token: found[2] ?? "" } : undefined;
-}
-
 /** The page an invitation or a reset link opens: choose a name and a password (or just a password), and be signed in (or told to sign in). */
 export function Redeem(props: { link: { kind: "invite" | "reset"; token: string }; signedInAs: string | undefined; sessionId?: string | undefined; onDone: () => void }): JSX.Element {
   const [name, setName] = createSignal("");

@@ -9,11 +9,12 @@ import { ENGINE_NAMES } from "../packages/contracts/src/engines";
 import { writeMcpTools } from "./mcp-tools";
 import { checkFolder } from "./pack-check";
 import { verify } from "../apps/governor/src/trust/audit";
+import { bundle, bundleOf, NODE_FLAGS, PARTS as BUNDLED, RUN_ENV } from "./bundle.mjs";
 
 /**
  * `pnpm brain <command>`: one Brain on this machine.
  *
- *   start            builds the web app when it is missing or older than its sources, starts the Governor, the git store, the launcher (when Docker
+ *   start            builds the web app when it is missing or older than its sources, bundles the four processes, starts the Governor, the git store, the launcher (when Docker
  *                    answers; the sandbox images are built when missing) and one runner, and prints the address. On a fresh install it
  *                    prints the setup link, which carries the setup token.
  *   stop             stops the runner, the launcher, the git store, the Governor and the egress proxy it started. Data is never touched.
@@ -51,8 +52,7 @@ const SOCKET = join(RUN, "launcher.sock");
 const HOST_COMMANDS = join(HOME, "host-commands.json");
 const RUNNER_TOKEN = join(RUN, "runner.token");
 const STORE_PORT = process.env["BRAIN_STORE_PORT"] ?? "3110";
-const PARTS = { governor: "apps/governor/src/main.ts", store: "apps/store/src/main.ts", launcher: "apps/launcher/src/main.ts", runner: "apps/runner/src/main.ts" } as const;
-type Part = keyof typeof PARTS;
+type Part = keyof typeof BUNDLED;
 const IMAGES = ["brain-sandbox-tool", "brain-sandbox-engine", "brain-egress-proxy"];
 
 const say = (text: string): void => console.log(text);
@@ -69,17 +69,18 @@ function pidOf(part: Part): number | undefined {
   if (!existsSync(file)) return undefined;
   const pid = Number(readFileSync(file, "utf8").trim());
   try {
-    if (pid > 0 && readFileSync(`/proc/${pid}/cmdline`, "utf8").includes(PARTS[part])) return pid;
+    // The part's own folder is in its command line, however it was started.
+    if (pid > 0 && readFileSync(`/proc/${pid}/cmdline`, "utf8").includes(`apps/${part}/`)) return pid;
   } catch { /* the process is gone */ }
   rmSync(file, { force: true });
   return undefined;
 }
 
-/** Starts a part on its own, with its output in `<run>/<part>.log`. */
+/** Starts a part's bundle on its own, with its output in `<run>/<part>.log`. */
 function startPart(part: Part, env: Record<string, string>): void {
   if (pidOf(part)) { say(`${part}: already running`); return; }
   const log = openSync(join(RUN, `${part}.log`), "a", 0o600);
-  const child = spawn(process.execPath, ["--import", "tsx", PARTS[part]], { cwd: ROOT, env: { ...process.env, ...env }, detached: true, stdio: ["ignore", log, log] });
+  const child = spawn(process.execPath, [...NODE_FLAGS, bundleOf(part)], { cwd: ROOT, env: { ...RUN_ENV, ...process.env, ...env }, detached: true, stdio: ["ignore", log, log] });
   closeSync(log);
   child.on("error", (error) => { say(`${part}: could not be started: ${error.message}`); process.exitCode = 1; });
   child.unref();
@@ -187,6 +188,8 @@ async function start(): Promise<void> {
   }
   if (!pidOf("governor") && (await ready())) throw new Error(`something else already answers on port ${PORT}; stop it or choose another BRAIN_PORT`);
   buildWeb();
+  // Bundled at every start, so that what runs is what the sources say; a part that runs keeps the code it started with.
+  await bundle();
   const sandboxes = FIXTURE ? undefined : prepareSandboxes();
 
   if (!pidOf("governor")) rmSync(RUNNER_TOKEN, { force: true });
@@ -237,14 +240,16 @@ async function start(): Promise<void> {
 }
 
 /** Runs a runner for the Governor at `governor`, in the foreground. */
-function joinRunner(governor: string, token: string | undefined): void {
+async function joinRunner(governor: string, token: string | undefined): Promise<void> {
   const address = new URL(governor);
   const state = join(HOME, `joined-${address.host.replace(/[^a-z0-9.-]/giu, "_")}`);
   mkdirSync(state, { recursive: true, mode: 0o700 });
-  const ran = spawnSync(process.execPath, ["--import", "tsx", PARTS.runner], {
+  // A runner this Brain started runs the bundle that is there: it is made again only when nothing runs from it.
+  if (!pidOf("runner") || !existsSync(join(ROOT, bundleOf("runner")))) await bundle(["runner"]);
+  const ran = spawnSync(process.execPath, [...NODE_FLAGS, bundleOf("runner")], {
     cwd: ROOT, stdio: "inherit",
     env: {
-      ...process.env, BRAIN_GOVERNOR_URL: address.origin, BRAIN_RUNNER_STATE_DIR: state, BRAIN_RUNNER_NAME: process.env["BRAIN_RUNNER_NAME"] ?? hostname(), ...(token ? { BRAIN_RUNNER_ENROLL_TOKEN: token } : {}),
+      ...RUN_ENV, ...process.env, BRAIN_GOVERNOR_URL: address.origin, BRAIN_RUNNER_STATE_DIR: state, BRAIN_RUNNER_NAME: process.env["BRAIN_RUNNER_NAME"] ?? hostname(), ...(token ? { BRAIN_RUNNER_ENROLL_TOKEN: token } : {}),
       BRAIN_RUNNER_CAPABILITIES: process.env["BRAIN_RUNNER_CAPABILITIES"] ?? (FIXTURE ? "bash,python3,curl,git" : ["bash", "python3", "curl", "git"].filter(has).join(",")),
       ...(FIXTURE ? { BRAIN_RUNNER_ENGINES: "fixture", BRAIN_RUNNER_FIXTURE_FOR: ENGINE_NAMES.join(",") } : { BRAIN_RUNNER_ENGINES: process.env["BRAIN_ENGINES"] ?? "pi" }),
     },
@@ -285,7 +290,7 @@ async function main(): Promise<void> {
   }
   if (command === "logs") {
     const part = (argument ?? "governor") as Part;
-    if (!(part in PARTS) || !existsSync(join(RUN, `${part}.log`))) throw new Error(`there is no log of "${part}" in ${RUN}; the logs are governor, store, launcher and runner`);
+    if (!(part in BUNDLED) || !existsSync(join(RUN, `${part}.log`))) throw new Error(`there is no log of "${part}" in ${RUN}; the logs are governor, store, launcher and runner`);
     spawnSync("tail", ["-n", "100", "-f", join(RUN, `${part}.log`)], { stdio: "inherit" });
     return;
   }

@@ -1,4 +1,5 @@
 import { readCapped } from "../body-limit";
+import { gatewayStats } from "../health/metrics";
 import { secretName, WRAP_UP_SHARE, type AttemptUsage } from "@brain/contracts";
 import type { Context } from "hono";
 import type { Governor } from "../app";
@@ -56,6 +57,8 @@ function retryAfterMs(header: string | null, now: number): number | undefined {
 }
 
 async function forward(gov: Gov, c: Context, provider: Provider, fromCommand = false): Promise<Response> {
+  const received = performance.now();
+  let measured = false;
   const request = c.req.raw;
   const token = /^Bearer (.+)$/u.exec(request.headers.get("authorization") ?? "")?.[1] ?? request.headers.get("x-api-key") ?? "";
   const attempt = attemptOfModelToken(gov, token);
@@ -115,6 +118,7 @@ async function forward(gov: Gov, c: Context, provider: Provider, fromCommand = f
     const abort = AbortSignal.any([request.signal, AbortSignal.timeout(CALL_TIMEOUT_MS)]);
     let upstream: Response;
     const started = Date.now();
+    if (!measured) { measured = true; gatewayStats.asked((performance.now() - received) / 1000); }
     try {
       upstream = await gov.fetch(url, { method: "POST", headers, body: JSON.stringify({ ...call, model: model.model }), signal: abort, redirect: "error" });
     } catch (e) {
@@ -167,6 +171,7 @@ function relay(gov: Gov, upstream: Response, attemptId: string, workspaceId: str
   const record = (): void => {
     if (recorded) return;
     recorded = true;
+    gatewayStats.closed();
     scan(decoder.decode(), true);
     // A model server that says nothing of cost is priced here, per million tokens; a model with no prices costs nothing on record.
     if (!costReported) used = { ...used, microUsd: Math.round(used.inputTokens * (model.input_usd_per_mtok ?? 0) + used.outputTokens * (model.output_usd_per_mtok ?? 0)) };
@@ -177,6 +182,7 @@ function relay(gov: Gov, upstream: Response, attemptId: string, workspaceId: str
   };
   const reader = upstream.body?.getReader();
   if (!reader) return new Response(null, { status: upstream.status, headers });
+  gatewayStats.opened();
   return new Response(new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
@@ -185,6 +191,7 @@ function relay(gov: Gov, upstream: Response, attemptId: string, workspaceId: str
           record();
           return controller.close();
         }
+        gatewayStats.relayed(chunk.value.byteLength);
         scan(decoder.decode(chunk.value, { stream: true }), false);
         controller.enqueue(chunk.value);
       } catch (e) {

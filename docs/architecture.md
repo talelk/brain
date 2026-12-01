@@ -55,10 +55,12 @@ apps/store/    the git store: `git http-backend` behind a signed-token check; a 
 apps/mcp/      the MCP server for a person's own Claude (section 12): stdio, talks to a live Brain over the API
 apps/web/src/  the web app (section 10)
 scripts/       brain.ts (`pnpm brain`: start, stop, status, logs, runner, backup, restore, audit-verify, check,
-               mcp-tools), gen-docs.ts and generated-docs.ts (`pnpm docs:gen`: docs/environment.md, docs/openapi.json
-               and docs/schemas/), openapi.ts, pack-check.ts (`pnpm brain check`), mcp-tools.ts (`pnpm brain
-               mcp-tools`), complexity.mjs (the budget, section 11), with-tmpdir.mjs, build-sandbox-images.sh,
-               playground.ts (`pnpm playground`), deliver-packs.ts (`pnpm packs:deliver`), deploy-demo.sh
+               mcp-tools), bundle.mjs (the processes' bundles), gen-docs.ts and generated-docs.ts (`pnpm docs:gen`:
+               docs/environment.md, docs/openapi.json and docs/schemas/), openapi.ts, pack-check.ts (`pnpm brain check`),
+               mcp-tools.ts (`pnpm brain mcp-tools`), complexity.mjs and resources.mjs with resources/ (the budgets,
+               section 11), bench-resources.ts, bench-gateway.ts and bench/ (measurements), with-tmpdir.mjs,
+               build-sandbox-images.sh, playground.ts (`pnpm playground`), deliver-packs.ts (`pnpm packs:deliver`),
+               deploy-demo.sh
 deploy/        the sandbox images; demo/ (the demo host's compose file, maintenance page, backup scripts and units)
 packs/         base, software-factory, sre, platform, customer-operations, presales, data-engineering,
                frontend-qa, security, modernization, ai-factory
@@ -80,6 +82,19 @@ app when it is stale, starts the Governor on `~/.local/share/brain/data` and por
 3110, the launcher and the egress proxy when Docker answers, and one runner, which enrols by itself (section 6). `BRAIN_PROFILE=fixture` runs every agent on
 the fixture engine instead, with no Docker and no model. `scripts/brain.ts` lists the commands and
 `docs/environment.md` the environment; `Dockerfile` is the Governor alone, serving the built web app, for a host that runs it in a container.
+
+**Bundles.** An installation runs each process from one file, made by `scripts/bundle.mjs` (esbuild) into
+`apps/<part>/dist/main.mjs`: its code and libraries, minified with names kept, zod's messages in English only. Beside it
+are the files the code reads there (`schema.sql` and `auth/auth.sql` for the Governor, `mcp-client.sh` and
+`mcp-relay.mjs` for the runner), and the Governor's reading thread is a second bundle, `boot.mjs`. Installed packages
+stay beside it only where they must: the database driver (`better-sqlite3`), and the engines' libraries, which start
+programs from their own folders. `pnpm brain start` and `pnpm brain runner` bundle before they start, the Governor's image
+bundles as it is built and holds nothing but the bundle, the web app, the packs and the driver, and the demo deploy
+bundles the host's three services after installing. Development and the tests run the TypeScript sources with tsx.
+Every bundle is started with the flags `scripts/bundle.mjs` names, so that it holds little memory: a 1 MB young
+generation, V8 choosing size over speed, one thread for its collector, and `MALLOC_ARENA_MAX=2`, so that memory the
+reading thread used goes back (`tests/e2e/bundle.test.ts` holds the image and the demo's units to them). Each
+connection of the Governor keeps at most 8 MB of the database; the system's cache of the file holds the rest.
 
 ## 2. Workspace folder to snapshot
 
@@ -344,6 +359,9 @@ session cookie. Its audit actor is `token`, id `token:<id>`. `GET /v1/events` is
 15 seconds, so a page tells a quiet stream from a dead one. A runner enrolled or removed says `changed` for every active
 workspace.
 
+A query's answer larger than a packet is sent compressed (Brotli, else gzip, at a fast level, beside the event loop) to a
+caller that takes it.
+
 A query's answer carries a name as its `ETag`: a keyed digest of the query, its input, the caller, the counts of
 `revisions.ts` it may be read from (the named workspace's and the shared ones for the queries of `ONE_WORKSPACE`,
 `contracts/src/live.ts`: `tasks.list`, `inbox`, approvals, memory, members, secrets, tokens and `task.events`; else all,
@@ -365,7 +383,8 @@ Commands: `setup.create`, `workspace.create` (its input may carry `platform: "ad
 `task.stop`, `task.steer` (a task's priority and pause, a goal's `instruction` and `keep` for its proof), `task.checkpoint` (continue a goal paused at its checkpoint, with an optional new goal written as a note; events `task.checkpointed` and `task.checkpoint_expired`; docs/model.md, "Checkpoints"), `task.retry`, `task.check` (a person's check or sign-off), `task.answer`,
 `approval.decide`, `memory.decide`, `token.create`, `token.revoke`, `runner.token` (a name and the trust `domains`), `runner.remove`; and for users (docs/model.md, Users, invitations and groups) `user.invite`, `invitation.revoke`, `invitation.accept` (public: it redeems an invitation or a reset link), `user.set` (instance role, active), `user.resetLink`, `session.revoke` (the caller's own, or any person's for an instance admin), `profile.set` (name, password), `group.set`, `group.delete`.
 
-Queries: `setup.status`, `me`, `packs.list`, `workspace.get`, `workspace.files`,
+Queries: `setup.status`, `me`, `packs.list`, `workspace.get` (`view: "brief"` leaves out the manifest's tools, memory,
+skills, documents and definition files, which only Settings and Knowledge show: a fifth of the size), `workspace.files`,
 `file.read`, `pack.files`, `inbox`, `overview`, `schedules.list`, `tasks.list`, `task.get`, `task.events`, `approvals.list`,
 `approval.get`, `queue`, `insights`, `usage.summary`, `memory.list`, `members.list`, `secrets.list` (names
 only), `tokens.list` (never the tokens), `runners.list`, `health`, `audit.verify`, `users.list` (instance admin: one page of people and pending invitations, searched and filtered on the server, with the counts, and the groups), `user.get` (oneself, or any person for an instance admin: sessions, sign-in log, access matrix). `inbox` (`tasks/inbox.ts`; declared `public`: UNAUTHENTICATED without a session, closed to tokens)
@@ -675,7 +694,8 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   (`calls`) and, among the allowed ones, those not seen to happen (`approvals.personFailed` and so on). It stores `proof.json` and
   `proof.md`, links them with kind `proof` (replacing the earlier two) and each file it is about with kind `proven`
   (adding to what earlier proofs of the goal listed) and appends `task.proved {title, state, digest, markdown}`. `task.get.proof` gives a goal that ended the summary of the stored JSON, whether a person keeps it, and until
-  when the bulk and the proof are kept; the file listing shows them as `out/<goal>/proof.{json,md}`.
+  when the bulk and the proof are kept; the file listing shows them as `out/<goal>/proof.{json,md}` (among its 3,000 newest kept files the listing holds 1,000 results and changes
+and, apart from them, 1,000 files of proofs).
 - **Evaluations** (`evaluation/run.ts`; docs/model.md, "Evaluation cases"). `task.create`'s `prepare` reads what is run and
   stores its snapshot: the active one, a candidate (`candidateSnapshot`: the folder with the change applied, validated and
   stored, nothing committed), or for a pack a synthetic folder whose `brain.toml` names only that pack, with the admin
@@ -1080,6 +1100,13 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   an agent with `model_in_commands` are given `/model/v1/commands` as their address, the same two endpoints under it, which
   refuse from `WRAP_UP_SHARE` (80%) of either. At `complete` the larger of the gateway's cost and the runner's is
   settled; the gateway's token counts stand when it measured any.
+- **What the gateway costs.** It shares the Governor's process; `GET /metrics` says the answers it relays now
+  (`brain_gateway_streams`), the bytes it relayed (`brain_gateway_bytes_total`) and its work on a call before the model
+  is asked, from the request to the first fetch (`brain_gateway_overhead_seconds`: the token, the limits, the body and
+  the database). `pnpm bench:gateway` measures `v1/query` and the event loop while 0 to 32 answers stream at once. The
+  gateway moves to a process of its own only if, over 15 minutes, `v1/query` p95 passes 100 ms and the loop's p99 delay
+  50 ms while answers stream, both being under with none, or the benchmark breaks that at an installation's runner slots
+  (measured and decided in `docs/wiki/plan-reliability-and-weight.md`).
 - **Choosing a model by results** (`tasks/stats.ts`, pure and loaded by the reading worker too; `tasks/routing.ts`).
   `runsOf(workspace, agent)` is one statement over the tasks the agent's work attempts began in the last 90 days, the 1,000
   newest, read along `usage_agent(workspace_id, agent, day)`: each with the model of its first run not lost to the
@@ -1497,7 +1524,8 @@ still runs ends that run first.
   workspace's proofs hold, read in the reading worker at most once a minute), `archived` (how many goals are archived, the bytes they hold and the
   five kept longest; found among the workspace's stopped goals along `tasks_workspace_state` with one look at each one's
   events, so read at most once a minute, and anew once a goal it names is no longer archived), `unknownCalls` (the calls of tasks that have not ended whose
-  outcome is unknown; Health shows the count when there are any), the version and, for a
+  outcome is unknown; Health shows the count when there are any), `resources` for an instance admin (the memory the Governor holds
+  resident now and `GOVERNOR_MEMORY_BUDGET_MB` of `contracts/src/resources.ts`, 150 MB), the version and, for a
   workspace with `[git]`, the last push of its folder (`folderPush`); and `deliveries`, one entry per channel the workspace
   names, with the events waiting (counted up to 1000), the last error, since when it fails and the next try.
 - **Readiness** (`health/readiness.ts`; docs/model.md, "Readiness"), the `readiness` of `health`: a pure function of the
@@ -1515,7 +1543,8 @@ still runs ends that run first.
   `event_loop_lag_seconds{quantile}` (since the last scrape), `workspaces`, `tasks{workspace,state}`, `goals_today{result=started|done|failed}`
   (root tasks, since 00:00 UTC), `attempts_today{kind,state}`, `tokens_today{workspace,direction}`, `micro_usd_today{workspace}`,
   `approvals_pending`, `tasks_waiting{wait}` (the kinds of `Wait`: slot, daily-cap, task, no-runner, domain, capability, backoff, ...),
-  `oldest_queued_seconds` (of the attempts that are due), `schedules_overdue` (a scheduled Play more than 5 minutes past its time and not started), `runners{state=enrolled|online}`,
+  `oldest_queued_seconds` (of the attempts that are due), `gateway_streams`, `gateway_bytes_total` and the histogram
+  `gateway_overhead_seconds` (section 6), `schedules_overdue` (a scheduled Play more than 5 minutes past its time and not started), `runners{state=enrolled|online}`,
   `runner_slots`, `runner_free_slots`, `runner_memory_mb{state=capacity|reserved}`, `sqlite_bytes{file=db|wal}`, `audit_events` (length of the chain),
   `slow_total{kind=timer|transaction}` (those that took over a second since the process started) and the histogram
   `http_request_duration_seconds{route,status}` (route class: `v1/command`, `v1/query`, `v1/events`, `v1/artifacts`, `runner`, `model`, `hooks`,
@@ -1583,9 +1612,21 @@ Cmd-K) is a combobox of actions (New goal, Open inbox), pages, the open workspac
 
 Routes: `/`, `/work/:tab?`, `/inbox`, `/knowledge`, `/settings`, `/live`, `/insights`, `/new`, `/users`, `/profile`, and
 under `/w/:slug`: `/`, `/work/:tab?`, `/inbox`, `/knowledge/:tab?/*name`, `/settings/:tab?/*name`, `/live`, `/insights`,
-`/tasks/:taskId`. Any other address opens Home. First paint: the Governor serves the built files compressed (Brotli or
-gzip) and caches `/assets` for a year; the page's own chunk downloads beside the questions of who is signed in; a reload
-paints from the tab's last `me` and asks again behind it; a page that waits shows grey blocks in the shape of its content.
+`/tasks/:taskId`. Any other address opens Home.
+
+**First paint** (budget in section 11). The build leaves each file compressed with Brotli at its highest beside it, which
+the Governor sends as it is (gzip for a browser that takes no Brotli), and `/assets` is cached for a year. A script the
+build writes first into `index.html` (`preload-plugin.ts`, whose rules are `src/lib/first.ts`) asks at once for the code
+of the page the address opens, for the language, who is signed in and, on a goal's address, the goal, so that they travel
+while the app's own code does; the app takes those answers as its own. Each language is a chunk of its own and a page
+downloads only the one it is read in. The code is split into few files: the frame of every page, one file, then what
+pages share, grouped by which use it, a group too small to be worth a request joining its neighbour. What a page shows
+only when asked comes when asked (search, saving a case, a goal's plan and timeline, a file's frontmatter reader,
+the invitation page). Pages come ahead of use (`src/lib/preload.ts`): the Inbox and a goal's page once the browser is
+idle after the current page, any other when a link to it is pointed at or focused, and the highlighted result of search.
+The stylesheet scans only the design system's components the app uses (the resource check fails one it misses). A reload
+paints from the tab's last `me` and asks again behind it; a page that waits shows grey blocks in the shape of its
+content. Pages that show no file contents ask for a workspace's `brief` view.
 
 ### Screens
 
@@ -1687,7 +1728,8 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   something changed. **Health** (`components/settings/Health.tsx`): runners (their memory and CPU held and the most a sandbox gets;
   engines, capabilities, host commands and
   Remove under each one's Details, for an instance admin), Add a runner closed, models, per notification channel what
-  waits, the last error and the next try (`components/Deliveries.tsx`), the audit record and its check, backups.
+  waits, the last error and the next try (`components/Deliveries.tsx`), the audit record and its check, backups, and for
+  an instance admin "Resources: Governor N MB of 150 MB", marked when it holds more.
   **People** (`components/settings/People.tsx`): members with Share, the groups with a role, secrets, and API tokens
   (which a platform workspace does not have). **Files** shows every file of the workspace (its folder and its packs'
   files, read only until a copy is edited) as a tree with sizes and last commits, a list or grid, multi-select with copy,
@@ -1724,9 +1766,9 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
 - **Live** (`/live`, a view of Work, with the Village at `?view=village`): a calm picture of the data the Overview and the
   Queue already answer, with no query of its own (`overview` carries, besides its counts, `lastHour` per workspace,
   `events`, the last 80 task events of six hours, and `goalsDone`). A flow counts Queued, Running, Checking, Needs you,
-  Done and Failed with ribbons whose width follows the count; runners are lanes whose slots hold the attempts running now
-  (agent, workspace, goal, what it is doing now and its last five actions, elapsed time, cost, a token sparkline, a ring
-  that fills over ten minutes), a finished one leaving with its result's colour; a feed of what just happened, each event
+  Done and Failed with ribbons whose width follows the count, hung so that none crosses another; runners are lanes whose
+  slots hold the attempts running now (agent, workspace, goal, what it is doing now and did just before in words, elapsed
+  time, its cost once it has one, a token sparkline once the tokens move, a ring that fills over ten minutes), a finished one leaving with its result's colour; a feed of what just happened, each event
   once and equal ones grouped; spend today against the cap, with the tokens in flight under Details; a tile per workspace; a goal finishing while the page is open
   rings once. The **Village** is the same answers as a game map drawn on a canvas (`components/World.tsx`; the pure
   simulation `src/lib/rpg/world.ts`, the art drawn in code `src/lib/rpg/art.ts`, the music `src/lib/rpg/music.ts`): a
@@ -1734,8 +1776,10 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   waiting task; each running attempt a hero whose class is read from the agent's name, walking, working, celebrating or
   slumping, handing a scroll to the next hero of its goal; a golden "!" over a building that needs the person, a rain
   cloud over a failed day, fireworks over a finished goal; day and night by the clock. Every word is in the page over the
-  canvas, the party list is the keyboard way in, the options are kept per viewer, sound and music are off on every visit,
-  and the loop draws about thirty frames a second only while visible. **Ambient** fills the screen with either for a wall
+  canvas, the party list is the keyboard way in, the options are kept per viewer, sound and music are off on every visit.
+  The ground and what stands on it are painted once for where the camera looks; each frame draws that picture, what moves
+  and what stands in front of it. It draws twenty frames a second while someone walks or the camera moves, ten otherwise,
+  and none while out of sight, so that it takes a few percent of a slow processor. **Ambient** fills the screen with either for a wall
   display. The pure shaping is `src/lib/live.ts`; motion is CSS on `transform` and `opacity` only, paused while hidden or
   off screen and replaced by still drawings under `prefers-reduced-motion`.
 - **NewWorkspace** (one page: name and address, what it is for, packs, and if wished a repository and a first model,
@@ -1883,9 +1927,49 @@ platform administrator, and Health's Add a runner takes the domains of the token
   see is not found, a token only its own, no session refused), newest first, along its index, and each goal's chain with
   `verified` only for a passed check.
 
-`pnpm verify` = lint (ESLint, Biome and knip), typecheck, unit, runner (which runs every pack tool's `test.sh`), core and e2e tests, and `scripts/complexity.mjs`,
-which fails when tables, commands plus queries, glossary terms, step fields, screens or primary destinations (the
-entries of `DESTINATIONS`) exceed the budget written in `docs/complexity.json`.
+- `tests/e2e/bundle.test.ts`: each process bundled into a folder of its own and started from it, with the files its code
+  reads there, the reading thread, and a goal run by the bundled runner. `tests/unit/resources-script.test.ts`: what each
+  check of the resource budget counts and refuses.
+
+`pnpm verify` = lint (ESLint, Biome and knip), typecheck, unit, runner (which runs every pack tool's `test.sh`), core and e2e tests,
+`scripts/complexity.mjs`, which fails when tables, commands plus queries, glossary terms, step fields, screens or primary
+destinations (the entries of `DESTINATIONS`) exceed the budget written in `docs/complexity.json`, and
+`scripts/resources.mjs`, the resource budget below.
+
+### Resource budget
+
+`docs/resources.json` holds the budgets; raising one is a decision made there and said in the commit.
+
+**In `pnpm verify`** (`pnpm resources`, the same on every machine):
+
+- **Web weight.** The web app is built afresh and weighed as it is sent (Brotli, KB): the frame every page downloads, the
+  stylesheet, what each page adds and what each language is. Every figure has a budget, and one without is over.
+- **Query plans.** The core tests write down each statement the Governor prepares (`BRAIN_STATEMENTS`, `tests/statements.ts`;
+  `pnpm test:core` sets it); the check adds those written whole in the sources and those of the reading thread, and
+  explains each on a seeded database with the planner's statistics. A statement that reads `tasks`, `attempts`, `events`,
+  `attempt_events`, `tool_calls`, `usage`, `approvals` or `artifact_links` through (a `SCAN`, along a whole index too; an
+  index with its own `WHERE` holds only what is open and is not counted) fails the check, unless an allowance names it
+  with its reason; an allowance nothing uses fails too.
+- **Statements.** A claim (taken and refused), a settle and a goal's page (queued and not) run no more statements than
+  their budget, and as many with 400 goals of each kind as with 200.
+- **The installation.** No database or message broker but SQLite among the dependencies, and no database opened but
+  `brain.db`.
+
+**On a machine** (`pnpm bench:resources`, its own job in CI, where each time, memory and processor figure may pass its
+budget by half; strict elsewhere). A Brain of the bundled processes with the fixture engine and no Docker, empty and then
+with 10,000 goals waiting and 10,000 finished; it writes `bench/resources-<commit>.json`.
+
+| Target | Budget |
+|---|---|
+| Governor resident memory, idle | 150 MB (Health shows it beside what it holds, to instance admins) |
+| Governor, git store, launcher and runner, idle | 350 MB |
+| Processor of the four, idle | 1 % of one core |
+| Sandboxes started while nothing runs | 0 |
+| Query and command p95 with 10,000 goals waiting | 100 ms |
+| Settle of one goal after a command, p95 | 20 ms |
+| First heading of a page, 10 Mbit/s, 40 ms, processor four times slower | 1.5 s |
+| First heading of a page, 1.6 Mbit/s, 150 ms | 2 s |
+| The village, on a processor four times slower | 25 % of one core |
 
 ### Sizing a deployment
 
@@ -1893,15 +1977,17 @@ What a host needs is the control plane, plus what its runners may hold (docs/mod
 headroom. It does not include the model's inference nor the systems the work reaches.
 
 **Objectives that wait cost no runner.** A goal waiting for a person, a time or an event holds no slot, no sandbox, no
-process and no timer (measured at 10,000 waiting and 10,000 finished goals on one SQLite file: Governor 221 MB
-resident three minutes after start, under 0.3 % of one core while idle).
+process and no timer (measured at 10,000 waiting and 10,000 finished goals on one SQLite file: Governor 134 MB
+resident, the idle control plane under 0.5 % of one core).
 
 | Part | Memory | Kind |
 |---|---|---|
-| Governor, idle on an empty Brain | 224 MB | measured: 2 minutes after start, Node 24 under tsx |
-| Runner, idle | 123 MB | measured the same way |
-| Git store, idle | 109 MB | measured the same way |
-| Launcher, its modules loaded | 124 MB | measured the same way, without starting it |
+| Governor, idle on an empty Brain | 120 MB | measured: `pnpm bench:resources`, its bundle, Node 24 |
+| Governor, idle with 10,000 goals waiting | 134 MB | measured the same way, once its reading thread ended |
+| Git store, idle | 59 MB | measured the same way |
+| Launcher, idle | 62 MB | measured the same way, with no Docker |
+| Runner, idle | 84 to 87 MB | measured the same way, on the fixture engine; a runner with no launcher also loads Pi's or Claude's library into its process |
+| Control plane (the four), idle | 324 to 341 MB | measured the same way |
 | Engine sandbox, Pi session of shell commands | 187 to 281 MB at its peak | measured: cgroup peak, scripted model, in 512 MB and 4 GB |
 | Engine sandbox, Claude session of shell commands | 288 to 338 MB at its peak | measured the same way |
 | Sandbox reservation, `light` | 512 MB, 0.5 CPU | configured (`contracts/src/resources.ts`) |
@@ -1911,15 +1997,15 @@ resident three minutes after start, under 0.3 % of one core while idle).
 A project's build or test takes what the project takes, whatever the engine: the measured figures are what an engine
 itself needs, and why `light` is enough for an agent that runs no command.
 
-With the control plane at 0.6 GB, memory held and CPU reserved by the attempts that run at once:
+With the control plane at 0.4 GB, memory held and CPU reserved by the attempts that run at once:
 
 | Attempts at once | all `light` | all `standard` | all `build` |
 |---|---|---|---|
-| 1 | 1.1 GB, 0.5 CPU | 1.6 GB, 1 CPU | 4.6 GB, 2 CPUs |
-| 2 | 1.6 GB, 1 CPU | 2.6 GB, 2 CPUs | 8.6 GB, 4 CPUs |
-| 4 | 2.6 GB, 2 CPUs | 4.6 GB, 4 CPUs | 16.6 GB, 8 CPUs |
-| 8 | 4.6 GB, 4 CPUs | 8.6 GB, 8 CPUs | 32.6 GB, 16 CPUs |
-| 16 | 8.6 GB, 8 CPUs | 16.6 GB, 16 CPUs | 64.6 GB, 32 CPUs |
+| 1 | 0.9 GB, 0.5 CPU | 1.4 GB, 1 CPU | 4.4 GB, 2 CPUs |
+| 2 | 1.4 GB, 1 CPU | 2.4 GB, 2 CPUs | 8.4 GB, 4 CPUs |
+| 4 | 2.4 GB, 2 CPUs | 4.4 GB, 4 CPUs | 16.4 GB, 8 CPUs |
+| 8 | 4.4 GB, 4 CPUs | 8.4 GB, 8 CPUs | 32.4 GB, 16 CPUs |
+| 16 | 8.4 GB, 8 CPUs | 16.4 GB, 16 CPUs | 64.4 GB, 32 CPUs |
 
 Headroom to add: the operating system, Docker and the egress proxy, the file cache, the tool sandboxes that run while
 an agent calls a script tool (1 GB each, for the call only, and not reserved), and the disk of stored files, repository

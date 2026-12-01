@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deploys one commit of this repository to the demo host (what is not committed is never sent): the Governor in a container behind the host's nginx, and on the host itself the
-# launcher, one runner, the egress proxy and the backup timers.
+# launcher, one runner, the egress proxy and the backup timers. Each of Brain's processes runs from its bundle (scripts/bundle.mjs).
 #
 #   scripts/deploy-demo.sh             deploy
 #   scripts/deploy-demo.sh --dry-run   print every action, local and remote, and do none of them: no connection is made, no
@@ -35,7 +35,7 @@
 #   5. Move a release folder of data/released that has no release.digest to archive/released-<time>/, start the Governor (which
 #      writes it again from its tag) and wait for /health/ready. (The metrics token is made in step 3 and handed to it; a vmagent job
 #      for /metrics is added to the host's /srv/demos/victoria/vmagent.yml between marker lines, only when that stack is there.)
-#   6. Node and the dependencies of the launcher and the runner on the host.
+#   6. Node, the dependencies of the launcher, the store and the runner on the host, and their bundles.
 #   7. The users brain-launcher, brain-runner and brain-store and the group brain, and the ownership of their folders (a host of an
 #      earlier version, where all three ran as the deploy user, changes hands here: ownership only, nothing is moved or deleted).
 #   8. Start the egress proxy, the only way a sandbox reaches a network.
@@ -329,8 +329,8 @@ docker kill --signal=HUP victoria-vmagent >/dev/null
 echo "    vmagent reloaded its configuration with the brain-governor job"
 SCRIPT
 
-# ---- 6. Node and the dependencies of the launcher and the runner ----
-on_host "Node 24, pnpm and the dependencies of the launcher and the runner on the host" <<'SCRIPT'
+# ---- 6. Node, the dependencies of the launcher, the store and the runner, and their bundles ----
+on_host "Node 24, pnpm, the dependencies and the bundles of the launcher, the store and the runner on the host" <<'SCRIPT'
 # A private folder: a predictable name in /tmp, written as root, could be a link someone else planted.
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -346,6 +346,8 @@ if ! sha256sum --status -c node_modules/.brain-lock.sha256 2>/dev/null; then
   pnpm install --frozen-lockfile > "$WORK/install.log" 2>&1 || { tail -n 30 "$WORK/install.log" >&2; exit 1; }
   sha256sum pnpm-lock.yaml > node_modules/.brain-lock.sha256
 fi
+# What the services run, made from the commit just synced.
+node scripts/bundle.mjs launcher store runner
 # The code and its dependencies hold no secret; the users of the services read them.
 chmod -R a+rX "$REMOTE_DIR/src"
 SCRIPT
@@ -389,7 +391,7 @@ as_root find store -type d -exec chmod g+s {} +
 # Each user must be able to run Brain from src/, or its service would only restart for ever.
 NODE="$(command -v node)"
 for user in brain-launcher brain-runner brain-store; do
-  as_root runuser -u "$user" -- sh -c 'cd "$1" && "$2" --import tsx -e 0' sh "$REMOTE_DIR/src" "$NODE" || { echo "!! $user cannot run Brain from $REMOTE_DIR/src: every folder above it must be searchable by that user, and Node installed for the whole host" >&2; exit 1; }
+  as_root runuser -u "$user" -- sh -c 'cd "$1" && "$2" --check "apps/$3/dist/main.mjs"' sh "$REMOTE_DIR/src" "$NODE" "${user#brain-}" || { echo "!! $user cannot run Brain from $REMOTE_DIR/src: every folder above it must be searchable by that user, and Node installed for the whole host" >&2; exit 1; }
 done
 # What the host commands read beyond Docker. The launcher is given nothing here by itself: the operator decides, and the line says how.
 for stack in /srv/demos/*/; do
@@ -433,7 +435,8 @@ SANDBOX_USER="$(id -u brain-runner):$(id -g brain-runner)"
 # Home folders are hidden from the services, unless Brain or the Node that runs it is in one: then they are read-only.
 case "$REMOTE_DIR $NODE" in /home/*|/root/*|/run/user/*|*" /home/"*|*" /root/"*|*" /run/user/"*) PROTECT_HOME=read-only ;; *) PROTECT_HOME=true ;; esac
 # What systemd holds each of the three to; each then names the folders it may write.
-HARDENING="UMask=0027
+HARDENING="Environment=MALLOC_ARENA_MAX=2
+UMask=0027
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=$PROTECT_HOME
@@ -461,7 +464,7 @@ Environment=BRAIN_LAUNCHER_EGRESS_GRANTS_DIR=$REMOTE_DIR/run/egress-grants
 Environment=BRAIN_LAUNCHER_HOST_COMMANDS=/etc/brain/host-commands.json
 $HARDENING
 ReadWritePaths=$REMOTE_DIR/run/launcher $REMOTE_DIR/run/egress-grants
-ExecStart=$NODE --import tsx apps/launcher/src/main.ts
+ExecStart=$NODE --max-semi-space-size=1 --optimize-for-size --v8-pool-size=1 apps/launcher/dist/main.mjs
 Restart=always
 RestartSec=3
 [Install]
@@ -485,7 +488,7 @@ TimeoutStartSec=90
 ExecStartPre=+/bin/sh -c 'until [ -s "$REMOTE_DIR/data/store.pub" ]; do sleep 1; done; umask 022; runuser -u $DEPLOY_USER -- cat "$REMOTE_DIR/data/store.pub" > /etc/brain/store.pub.new && mv -f /etc/brain/store.pub.new /etc/brain/store.pub'
 $HARDENING
 ReadWritePaths=$REMOTE_DIR/store
-ExecStart=$NODE --import tsx apps/store/src/main.ts
+ExecStart=$NODE --max-semi-space-size=1 --optimize-for-size --v8-pool-size=1 apps/store/dist/main.mjs
 Restart=always
 RestartSec=3
 [Install]
@@ -510,7 +513,7 @@ KillMode=mixed
 TimeoutStopSec=3900
 $HARDENING
 ReadWritePaths=$REMOTE_DIR/run/runner
-ExecStart=$NODE --import tsx apps/runner/src/main.ts
+ExecStart=$NODE --max-semi-space-size=1 --optimize-for-size --v8-pool-size=1 apps/runner/dist/main.mjs
 Restart=always
 RestartSec=5
 [Install]

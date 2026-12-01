@@ -53,7 +53,40 @@ export function flowLinks(counts: StageCounts): readonly FlowLink[] {
 }
 
 /** A ribbon's thickness in pixels: the square root keeps one large stage from flattening the rest, with a floor so a single task stays visible. */
-export const ribbonWidth = (value: number, largest: number, max: number): number => (value <= 0 ? 0 : Math.max(2, max * Math.sqrt(value / Math.max(1, largest))));
+const ribbonWidth = (value: number, largest: number, max: number): number => (value <= 0 ? 0 : Math.max(2, max * Math.sqrt(value / Math.max(1, largest))));
+
+/** A ribbon as it is drawn: from `from` to `to` along the drawing's width of 100 units a stage, hanging `depth` units down. */
+export interface Ribbon extends FlowLink { readonly start: number; readonly end: number; readonly depth: number; readonly width: number }
+const COLUMN = 100;
+const middle = (stage: Stage): number => (STAGES.indexOf(stage) + 0.5) * COLUMN;
+const THICKEST = 12;
+
+/**
+ * Where each ribbon starts and ends and how deep it hangs, so that none crosses another: what leaves Running starts side by side under it,
+ * the ribbon that goes farthest leftmost and hanging deepest, so each shorter one runs inside it; what arrives at Running ends to their
+ * left.
+ */
+export function ribbons(links: readonly FlowLink[]): readonly Ribbon[] {
+  const largest = Math.max(1, ...links.map((link) => link.value));
+  const widthOf = (link: FlowLink): number => ribbonWidth(link.value, largest, THICKEST);
+  const leaving = links.filter((link) => link.from === "running").sort((one, other) => middle(other.to) - middle(one.to));
+  const gap = 3;
+  const across = leaving.reduce((sum, link) => sum + widthOf(link) + gap, -gap);
+  let at = middle("running") - Math.min(across, COLUMN * 0.6) / 2 + 8;
+  const drawn: Ribbon[] = leaving.map((link) => {
+    const width = widthOf(link);
+    const start = at + width / 2;
+    at += width + gap;
+    return { ...link, start, end: middle(link.to), width, depth: 18 + ((middle(link.to) - middle("running")) / COLUMN) * 24 };
+  });
+  const first = drawn[0]?.start ?? middle("running");
+  for (const link of links.filter((entry) => entry.from !== "running")) {
+    const width = widthOf(link);
+    const end = Math.min(middle(link.to) - 14, first - width / 2 - (drawn[0]?.width ?? 0) / 2 - gap);
+    drawn.push({ ...link, start: middle(link.from), end, width, depth: 36 });
+  }
+  return drawn;
+}
 
 type FeedKind = "goal-done" | "goal-failed" | "goal-started" | "task-done" | "task-failed" | "task-started" | "task-stopped" | "approval" | "approved" | "check-passed" | "check-failed" | "question" | "plan" | "sign-off" | "judge" | "failed-subtask";
 

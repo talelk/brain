@@ -263,8 +263,9 @@ async function startEgressProxy(options: EgressProxyOptions): Promise<EgressProx
   };
 }
 
-// Run as the proxy image's entry point: `node egress-proxy.ts`.
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// Run as the proxy image's entry point: `node egress-proxy.ts`. The name is asked for too: in the launcher's bundle this module's address
+// is the bundle's, which is the program that was started.
+if (process.argv[1]?.endsWith("/egress-proxy.ts") && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const grantsDir = process.env["BRAIN_EGRESS_GRANTS_DIR"] ?? "/grants";
   // BRAIN_EGRESS_ALLOW_INTERNAL: comma-separated `host` or `host:port` entries that may resolve to private or loopback addresses (an internal model host the operator grants on purpose). Empty by default.
   const allowInternal = (process.env["BRAIN_EGRESS_ALLOW_INTERNAL"] ?? "").split(",").map((entry) => entry.trim()).filter(Boolean);

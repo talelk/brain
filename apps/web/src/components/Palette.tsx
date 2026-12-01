@@ -5,6 +5,7 @@ import { useSession } from "../data/session";
 import { t } from "../i18n";
 import { DESTINATIONS, hrefOf, whereabouts } from "../lib/destinations";
 import { searchCommands, type CommandEntry } from "../lib/commands";
+import { pageAt, preload } from "../lib/preload";
 import { newGoalHref } from "./NewGoal";
 import { startable } from "../lib/home";
 import { knowledgeTabs, settingsTabs } from "../lib/sections";
@@ -98,13 +99,12 @@ export function Palette(props: { open: boolean; onOpenChange: (open: boolean) =>
   /** The options in the order they are drawn: group by group. */
   const ordered = createMemo((): readonly CommandEntry[] => groups().flatMap((group) => entries().filter((entry) => entry.group === group)));
   createEffect(on(typed, () => setAt(0)));
+  // The page of the option under the highlight starts coming, so that choosing it rarely waits.
+  createEffect(() => { const entry = ordered()[at()]; if (props.open && entry) preload(pageAt(new URL(entry.href, window.location.origin).pathname)); });
   createEffect(on(() => props.open, (open) => {
     if (open) { setTyped(""); setAt(0); if (dialog && !dialog.open) dialog.showModal(); queueMicrotask(() => field?.focus()); }
     else if (dialog?.open) dialog.close();
   }));
-  const shortcut = (event: KeyboardEvent): void => { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") { event.preventDefault(); props.onOpenChange(true); } };
-  document.addEventListener("keydown", shortcut);
-  onCleanup(() => document.removeEventListener("keydown", shortcut));
   const choose = (entry: CommandEntry | undefined): void => { if (!entry) return; props.onOpenChange(false); navigate(entry.href); };
   const move = (event: KeyboardEvent): void => {
     const count = ordered().length;

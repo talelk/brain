@@ -1,4 +1,4 @@
-import { createSignal, Show, type JSX } from "solid-js";
+import { createSignal, Show, type JSX, lazy, Suspense } from "solid-js";
 import { Button, Textarea } from "@talelk/newui-atoms";
 import { Dialog } from "@talelk/newui-molecules";
 import type { Task } from "@brain/contracts";
@@ -9,11 +9,13 @@ import { t, tn } from "../i18n";
 import { hasEnded, keptVerified, workUnderWay } from "../lib/progress";
 import { ConfirmButton } from "./bits";
 import { HandOverButton } from "./HandOver";
-import { KeepCase } from "./KeepCase";
 import { Failure } from "./ui/states";
 import { Icon } from "./ui/Icon";
 import { done } from "./ui/toast";
 import { directingRole } from "../lib/model";
+
+/** Saving a goal as a case, whose code comes when it is asked for. */
+const KeepCase = lazy(async () => ({ default: (await import("./KeepCase")).KeepCase }));
 
 /** The longest direction the Governor takes. */
 const MOST = 4000;
@@ -92,7 +94,7 @@ export function Controls(props: { task: Task }): JSX.Element {
       </div>
       <Failure error={pause.error() ?? stop.error() ?? retry.error() ?? close.error()} />
       <Show when={steering()}><SteerDialog task={props.task} open={steering()} onClose={() => setSteering(false)} /></Show>
-      <Show when={keeping()}><KeepCase task={props.task} onClose={() => setKeeping(false)} /></Show>
+      <Show when={keeping()}><Suspense><KeepCase task={props.task} onClose={() => setKeeping(false)} /></Suspense></Show>
     </div>
     </Show>
   );

@@ -161,7 +161,7 @@ export function GoalBox(props: {
 export function DescribeChange(): JSX.Element {
   const place = usePlace();
   return (
-    <Show when={place.summary().status === "active" && place.can("admin") ? place.workspace.data() : undefined}>
+    <Show when={place.summary().status === "active" && place.can("admin") ? place.brief.data() : undefined}>
       {(workspace) => (
         <Show when={connected(workspace()) && canSetUp(workspace().snapshot)}>
           <Disclosure class="mb-4" summary={t("goal.setup.describe")}>

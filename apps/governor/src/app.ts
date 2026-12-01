@@ -3,7 +3,8 @@ import { Hono, type Context } from "hono";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { extname, join, resolve, sep } from "node:path";
-import { brotliCompressSync, constants as zlib, gzipSync } from "node:zlib";
+import { promisify } from "node:util";
+import { brotliCompress, brotliCompressSync, constants as zlib, gzip, gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { visibleWorkspaces } from "./access";
 import { registerGateway } from "./attempts/gateway";
@@ -81,7 +82,11 @@ const TYPES: Record<string, string> = {
   ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json",
 };
 
-/** What the built web app sends: hashed files under /assets never change, so they are kept for a year; text is compressed once per file version and served from memory. */
+/**
+ * What the built web app sends: hashed files under /assets never change, so they are kept for a year; text is compressed once per file
+ * version and served from memory. The build leaves a file compressed as far as it goes beside each (`<file>.br`), which is sent where
+ * there is one.
+ */
 const COMPRESSIBLE = new Set([".html", ".js", ".css", ".json", ".svg", ".webmanifest"]);
 const packed = new Map<string, { readonly raw: Buffer; readonly br: Buffer; readonly gzip: Buffer }>();
 function staticResponse(file: string, path: string, acceptEncoding: string): Response {
@@ -92,12 +97,28 @@ function staticResponse(file: string, path: string, acceptEncoding: string): Res
   let entry = packed.get(key);
   if (!entry) {
     const raw = readFileSync(file);
-    entry = { raw, br: brotliCompressSync(raw, { params: { [zlib.BROTLI_PARAM_QUALITY]: 7 } }), gzip: gzipSync(raw) };
+    const built = `${file}.br`;
+    entry = { raw, br: existsSync(built) ? readFileSync(built) : brotliCompressSync(raw, { params: { [zlib.BROTLI_PARAM_QUALITY]: 7 } }), gzip: gzipSync(raw) };
     packed.set(key, entry);
   }
   const encoding = /\bbr\b/u.test(acceptEncoding) ? "br" : /\bgzip\b/u.test(acceptEncoding) ? "gzip" : undefined;
   if (encoding) headers["content-encoding"] = encoding;
   return new Response(Buffer.from(encoding ? entry[encoding] : entry.raw), { headers });
+}
+
+/** An answer smaller than this goes as it is: it fits the first packet, compressed or not. */
+const SMALL_ANSWER = 1400;
+const brotli = promisify(brotliCompress);
+const gzipped = promisify(gzip);
+/** A JSON answer, compressed beside the event loop when it is worth it: what a page reads shrinks to a fifth or less on the way. */
+async function answer(c: Context, value: object, headers: Record<string, string> = {}): Promise<Response> {
+  const text = JSON.stringify(value);
+  const sent = { ...headers, "content-type": "application/json", vary: "accept-encoding" };
+  const accepted = c.req.header("accept-encoding") ?? "";
+  const encoding = text.length < SMALL_ANSWER ? undefined : /\bbr\b/u.test(accepted) ? "br" : /\bgzip\b/u.test(accepted) ? "gzip" : undefined;
+  if (!encoding) return c.body(text, 200, sent);
+  const packedAnswer = encoding === "br" ? await brotli(text, { params: { [zlib.BROTLI_PARAM_QUALITY]: 4 } }) : await gzipped(text, { level: 4 });
+  return c.body(new Uint8Array(packedAnswer), 200, { ...sent, "content-encoding": encoding });
 }
 
 const requestIds = new WeakMap<Request, string>();
@@ -226,8 +247,7 @@ export async function createGovernor(options: GovernorOptions): Promise<Governor
     const tag = query.revision === undefined ? undefined : `"${query.revision}"`;
     if (tag !== undefined && c.req.header("if-none-match") === tag) return c.body(null, 304, { etag: tag });
     const output = await query.read();
-    if (tag !== undefined) c.header("etag", tag);
-    return c.json({ output });
+    return answer(c, { output }, tag === undefined ? {} : { etag: tag });
   });
 
   // One stream per signed-in page: a `changed` frame names a workspace that has something new, and the page reads it again. A `ping` frame

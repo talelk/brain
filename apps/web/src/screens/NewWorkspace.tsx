@@ -54,7 +54,7 @@ const Part = (props: { id: string; title: string; text?: string; children: JSX.E
 function SetUpBox(): JSX.Element {
   const place = usePlace();
   return (
-    <Ready shape="form" data={place.workspace.data()} error={place.workspace.error()} retry={place.workspace.refetch}>
+    <Ready shape="form" data={place.brief.data()} error={place.brief.error()} retry={place.brief.refetch}>
       {(workspace) => (
         <Show when={connected(workspace())} fallback={<ConnectModel workspace={workspace()} />}>
           <Show when={canSetUp(workspace().snapshot)} fallback={<p class="t-text text-ink-2">{t("new.made.noSetup")}</p>}>

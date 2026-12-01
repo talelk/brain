@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, Match, on, Show, Switch, type JSX } from "solid-js";
+import { lazy, createEffect, createMemo, createSignal, For, Match, on, Show, Switch, type JSX, Suspense } from "solid-js";
 import { A, useNavigate, useSearchParams } from "@solidjs/router";
 import { Badge, Button, Checkbox, TextInput } from "@talelk/newui-atoms";
 import { Breadcrumbs, Dialog, FileCard, Select, ToggleGroup, toast, Tree } from "@talelk/newui-molecules";
@@ -13,11 +13,12 @@ import { previewOf } from "@brain/contracts/media";
 import { downloadZip } from "../lib/zip";
 import { CodeEditor } from "./CodeEditor";
 import { Preview } from "./Preview";
-import { Markdown } from "./Markdown";
 import { ConfirmButton } from "./bits";
 import { Failure, Empty } from "./ui/states";
 import { Icon } from "./ui/Icon";
 import { DeleteDialog, downloadAll, TransferDialog } from "./FileOps";
+
+const FileMarkdown = lazy(() => import("./FileMarkdown"));
 
 /** The Files tab of Workspace: the whole folder as a tree, a viewer and editor for one file, and uploads. Every change is one commit through `file.write`. */
 
@@ -128,7 +129,7 @@ function FileView(props: { path: string; isNew: boolean; readOnly: boolean; open
             <div class={isMarkdown(props.path) ? "grid gap-4 xl:grid-cols-2" : ""}>
               <CodeEditor label={props.path} value={text() ?? ""} onChange={setDraft} problems={mine()} rows={16} />
               <Show when={isMarkdown(props.path)}>
-                <div class="min-w-0 rounded-card border border-rule-2 bg-sheet p-5"><p class="mb-3 t-text font-medium text-ink-2">{t("editor.preview")}</p><Markdown file text={text() ?? ""} /></div>
+                <div class="min-w-0 rounded-card border border-rule-2 bg-sheet p-5"><p class="mb-3 t-text font-medium text-ink-2">{t("editor.preview")}</p><Suspense><FileMarkdown text={text() ?? ""} /></Suspense></div>
               </Show>
             </div>
             <div class="mt-6 flex flex-col gap-3 border-t border-rule pt-5">
@@ -142,7 +143,7 @@ function FileView(props: { path: string; isNew: boolean; readOnly: boolean; open
               <button type="button" class="link mb-3 t-text" aria-pressed={source()} onClick={() => setSource(!source())}>{source() ? t("files.rendered") : t("files.source")}</button>
             </Show>
             <Show when={isMarkdown(props.path) && !source()} fallback={<pre class="t-code code-ltr max-h-[32rem] overflow-auto rounded-card bg-wash px-4 py-3 text-ink" tabindex="0">{text()}</pre>}>
-              <div class="rounded-card border border-rule-2 bg-sheet p-5"><Markdown file text={text() ?? ""} /></div>
+              <div class="rounded-card border border-rule-2 bg-sheet p-5"><Suspense><FileMarkdown text={text() ?? ""} /></Suspense></div>
             </Show>
           </Match>
         </Switch>

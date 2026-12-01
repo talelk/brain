@@ -1,3 +1,9 @@
+/** What an invitation or a reset link carries in the address: `#invite=<token>` or `#reset=<token>`. The fragment never reaches a server log. */
+export function linkFromAddress(): { kind: "invite" | "reset"; token: string } | undefined {
+  const found = /^#(invite|reset)=([\w-]{20,200})$/u.exec(location.hash);
+  return found ? { kind: found[1] as "invite" | "reset", token: found[2] ?? "" } : undefined;
+}
+
 /**
  * Whether what is on screen is current, from what the browser and the live stream say. Pure, so it is tested without a browser.
  */

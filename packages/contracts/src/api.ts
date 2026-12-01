@@ -3,7 +3,8 @@ import type { AuditVerifyResult } from "./audit-chain";
 import type { DataLevel } from "./data";
 import type { Improvement, StrategyFinding } from "./strategy";
 import { MAX_REPLAYS, type CaseFacts, type CaseLast, type EvaluationReport, type PackEvaluation, type ProposalEvaluation } from "./evaluation";
-import { isSlug, MAX_FILE_BYTES, networkHost, PLATFORM_KINDS, type PlatformKind, type Language, type PlayFile, type Problem, type SnapshotManifest, packRef, isRemoteAddress, OutcomeInput } from "./files";
+import { MAX_FILE_BYTES, networkHost, PLATFORM_KINDS, type PlatformKind, type Language, type PlayFile, type Problem, type SnapshotManifest, packRef, isRemoteAddress, OutcomeInput } from "./files";
+import { isSlug } from "./slug";
 import type { TaskOutcome, VerificationRow } from "./outcome";
 import type { PackExtension } from "./plugin";
 import type { TaskProof } from "./proof";
@@ -87,6 +88,10 @@ export interface PackUpdate { readonly pack: string; readonly pinned: number; re
 /** The last push of the workspace folder to its git remote; null when it has none or has not pushed yet. A failure's message holds no secret. */
 export interface FolderPush { readonly ok: boolean; readonly atMs: number; readonly commit: string; readonly message: string }
 export interface Workspace extends WorkspaceSummary { readonly snapshotDigest: Digest; readonly commit: string; readonly snapshot: SnapshotManifest; /** The models it calls when it has none of its own: those of the admin workspace. */ readonly inheritedModels: ReadonlyArray<{ readonly name: string; readonly model: string; readonly workspace: string }>; readonly updates: readonly PackUpdate[]; /** The packs used as Brain ships them whose content changed with a version of Brain, and when. */ readonly baselines: ReadonlyArray<{ readonly pack: string; readonly at: number }>; readonly folderPush: FolderPush | null }
+/** The parts of a workspace's files that only its Settings and Knowledge read: `workspace.get` with `view: "brief"` leaves them out. */
+export const BRIEF_LEAVES_OUT = ["tools", "memory", "skills", "documents", "definitions"] as const;
+/** A workspace as Home, the Inbox and a goal read it: everything but the contents above, a fifth of the size. */
+export type WorkspaceBrief = Omit<Workspace, "snapshot"> & { readonly snapshot: Omit<SnapshotManifest, (typeof BRIEF_LEAVES_OUT)[number]> };
 export interface FileEntry {
   readonly path: string;
   readonly bytes: number;
@@ -1097,6 +1102,8 @@ export interface Health {
   readonly deliveries: readonly DeliveryHealth[];
   /** Present when the workspace folder has a git remote. */
   readonly folderPush?: FolderPush | null;
+  /** The memory the Governor holds resident now and the most it should while idle, in MB; instance admins only. */
+  readonly resources?: { readonly governorMb: number; readonly budgetMb: number };
 }
 
 // --- inputs ---
@@ -1224,7 +1231,8 @@ export const queries = table({
   /** Who is signed in (null when no one is) and the workspaces they are a member of. */
   me: ["public", z.strictObject({})],
   "packs.list": ["instance-admin", z.strictObject({})],
-  "workspace.get": ["viewer", z.strictObject(inWorkspace)],
+  /** `view: "brief"` answers a `WorkspaceBrief`. */
+  "workspace.get": ["viewer", z.strictObject({ ...inWorkspace, view: z.enum(["brief", "full"]).default("full") })],
   /** The text files of a pack at `0` (shipped), a release, or `working` (the platform workspace's copy). */
   "pack.files": ["admin", z.strictObject({ ...inWorkspace, name: name("a pack name"), version: z.union([z.int().min(0), z.literal("working")]) })],
   /** Every file of the workspace folder and of its packs, a workspace file hiding the pack file it replaces. */

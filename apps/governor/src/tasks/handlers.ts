@@ -73,7 +73,7 @@ const WAITING_FOR_YOU = "(WITH RECURSIVE tree(id) AS (SELECT t.id UNION ALL SELE
 const PAUSED = "EXISTS (WITH RECURSIVE up(id, parent) AS (SELECT t.id, t.parent_id UNION ALL SELECT p.id, p.parent_id FROM tasks p JOIN up ON p.id = up.parent) SELECT 1 FROM up WHERE (SELECT json_extract(e.payload_json, '$.paused') FROM events e WHERE e.subject = 'task:' || up.id AND e.type = 'task.steered' ORDER BY e.seq DESC LIMIT 1) = 1)";
 /** Whether a person accepted a task of this round although its check had not passed: done, never verified. Read along `events_subject`. */
 const waivedOf = (task: string): string => `EXISTS (SELECT 1 FROM events e JOIN checks w ON w.id = json_extract(e.payload_json, '$.checkId') AND w.round = ${task}.round WHERE e.subject = 'task:' || ${task}.id AND e.type = 'task.waived')`;
-const SUMMARY = `SELECT t.*, r.title AS goal_title, r.play AS root_play, COALESCE(u.name, k.name) AS created_by_name,
+const SUMMARY = `SELECT t.*, r.title AS goal_title, r.play AS root_play, COALESCE(who.name, k.name) AS created_by_name,
   (SELECT f.title FROM tasks f WHERE t.created_by LIKE 'heal:%' AND f.id = substr(t.created_by, 6)) AS heals_title,
   (SELECT f.root_id FROM tasks f WHERE t.created_by LIKE 'heal:%' AND f.id = substr(t.created_by, 6)) AS heals_root,
   (SELECT f.step_id FROM tasks f WHERE t.created_by LIKE 'heal:%' AND f.id = substr(t.created_by, 6)) AS heals_step,
@@ -84,7 +84,7 @@ const SUMMARY = `SELECT t.*, r.title AS goal_title, r.play AS root_play, COALESC
   ${WAITING_FOR_YOU} AS waiting_for_you,
   (t.state = 'done' AND ${waivedOf("t")}) AS waived,
   (t.state NOT IN ('done','failed','stopped') AND ${PAUSED}) AS paused
-  FROM tasks t JOIN tasks r ON r.id = t.root_id LEFT JOIN "user" u ON u.id = t.created_by LEFT JOIN api_tokens k ON t.created_by = 'token:' || k.id`;
+  FROM tasks t JOIN tasks r ON r.id = t.root_id LEFT JOIN "user" who ON who.id = t.created_by LEFT JOIN api_tokens k ON t.created_by = 'token:' || k.id`;
 type SummaryRow = TaskRow & { readonly micro_usd: number; readonly goal_title: string; readonly root_play: string | null; readonly created_by_name: string | null; readonly waiting_for_you: number; readonly superseded: string | null; readonly heals_title: string | null; readonly heals_root: string | null; readonly heals_step: string | null; readonly learns_title: string | null; readonly waived: number; readonly paused: number };
 const supersededOf = (text: string): NonNullable<TaskSummary["supersededBy"]> => {
   const event = JSON.parse(text) as { by: string; byRoot: string; byState: "done" | "check"; hours: number; at: number };

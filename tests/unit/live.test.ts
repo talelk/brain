@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Overview, OverviewEvent, Queue } from "@brain/contracts";
-import { activityBuckets, feedEvents, flowLinks, groupFeed, mergeEvents, newGoals, pushSamples, stageCounts, successRate } from "../../apps/web/src/lib/live";
+import { activityBuckets, feedEvents, flowLinks, groupFeed, mergeEvents, newGoals, pushSamples, ribbons, stageCounts, successRate } from "../../apps/web/src/lib/live";
 
 const NOW = 10 * 3_600_000;
 const PLACES = new Map([["w", { slug: "shop", name: "Shop" }]]);
@@ -21,6 +21,18 @@ describe("Live: the flow", () => {
   it("draws a ribbon only into a stage something reached, as wide as it is", () => {
     const links = flowLinks({ queued: 4, running: 1, checking: 0, needs: 2, done: 3, failed: 0 });
     expect(links.map((link) => `${link.from}>${link.to}:${link.value}`)).toEqual(["queued>running:6", "running>needs:2", "running>done:3"]);
+  });
+  it("hangs the ribbons so that none crosses another: those that leave Running nest, and what arrives there ends left of them", () => {
+    const drawn = ribbons(flowLinks({ queued: 4, running: 1, checking: 2, needs: 2, done: 30, failed: 1 }));
+    const leaving = drawn.filter((ribbon) => ribbon.from === "running").sort((one, other) => one.start - other.start);
+    // From left to right at their start, each goes less far and hangs less deep than the one before, and they do not overlap.
+    for (let i = 1; i < leaving.length; i += 1) {
+      const [outer, inner] = [leaving[i - 1]!, leaving[i]!];
+      expect([inner.end < outer.end, inner.depth < outer.depth, inner.start - inner.width / 2 > outer.start + outer.width / 2]).toEqual([true, true, true]);
+    }
+    const arriving = drawn.find((ribbon) => ribbon.to === "running")!;
+    expect(arriving.end + arriving.width / 2).toBeLessThan(leaving[0]!.start - leaving[0]!.width / 2);
+    expect(arriving.end).toBeGreaterThan(arriving.start);
   });
 });
 

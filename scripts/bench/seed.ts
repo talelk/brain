@@ -1,7 +1,8 @@
+import { createGovernor } from "../../apps/governor/src/app";
 import { tx } from "../../apps/governor/src/db";
 import type { Gov } from "../../apps/governor/src/dispatch";
 import { SYSTEM } from "../../apps/governor/src/events";
-import { attemptOf, insertTask, queueAttempt, setState, taskOf, writeNote } from "../../apps/governor/src/tasks/store";
+import { attemptOf, insertTask, queueAttempt, setState, takeDue, taskOf, writeNote } from "../../apps/governor/src/tasks/store";
 import { authorizeCall } from "../../apps/governor/src/trust/approvals";
 
 /**
@@ -126,4 +127,17 @@ export function seedLongGoal(gov: Gov, input: Pick<Seed, "workspaceId" | "person
     setState(gov, task, "needs_you", { need: { kind: "answer", question: "Go on?" } });
     return root.id;
   }, "seed");
+}
+
+/** Seeds a data folder whose Governor is stopped, as its first account, and leaves nothing of it running. */
+export async function seedInto(dataDir: string, workspaceId: string, what: Omit<Seed, "workspaceId" | "person" | "agent">, baseUrl = "http://127.0.0.1:3100"): Promise<void> {
+  // No model is asked anything while the goals are written.
+  const governor = await createGovernor({ dataDir, baseUrl, fetch: (async () => Response.json({ data: [] })) as typeof fetch });
+  try {
+    const { id } = governor.gov.db.prepare('SELECT id FROM "user" ORDER BY rowid LIMIT 1').get() as { id: string };
+    seed(governor.gov, { ...what, workspaceId, person: id, agent: "worker" });
+    takeDue(governor.gov.db);
+  } finally {
+    governor.close();
+  }
 }

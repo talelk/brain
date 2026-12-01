@@ -1,0 +1,33 @@
+{
+  "dependencies": {
+    "refused": ["pg", "postgres", "mysql", "mysql2", "mariadb", "mongodb", "mongoose", "redis", "ioredis", "@redis/client", "memcached", "amqplib", "rhea", "kafkajs", "node-rdkafka", "nats", "mqtt", "bullmq", "bull", "bee-queue", "@aws-sdk/client-sqs", "sqlite3"]
+  },
+  "web": {
+    "entry": 75,
+    "css": 40,
+    "pages": { "home": 62, "work": 71, "inbox": 78, "task": 96, "knowledge": 146, "settings": 100, "newWorkspace": 23, "users": 62, "profile": 59, "insights": 89, "live": 21 },
+    "locales": { "en": 40, "fr": 46, "ar": 49 }
+  },
+  "statements": { "settle": 25, "claim": 57, "claim refused": 15, "task.get": 64, "task.get queued": 80 },
+  "installation": {
+    "governorRssMb": 150,
+    "controlPlaneRssMb": 350,
+    "idleCpuPercent": 1,
+    "idleSandboxes": 0,
+    "suspended": 10000,
+    "queryP95Ms": 100,
+    "commandP95Ms": 100,
+    "settleP95Ms": 20
+  },
+  "screens": { "auditHeadingMs": 1500, "slowHeadingMs": 2000, "villageCpuPercent": 25 },
+  "tolerance": { "ci": 1.5 },
+  "plans": {
+    "tables": ["tasks", "attempts", "events", "attempt_events", "tool_calls", "usage", "approvals", "artifact_links"],
+    "coverage": 0.85,
+    "allowed": [
+      { "table": "events", "statement": "SELECT seq, chain_digest AS digest FROM events ORDER BY seq DESC LIMIT 1", "reason": "reads the last row of the chain and stops" },
+      { "table": "tasks", "statement": "SELECT workspace_id AS w, state, COUNT(*) AS n FROM tasks GROUP BY workspace_id, state", "reason": "the gauge of every task by state of GET /metrics, from a covering index, worked out at most once in fifteen seconds" },
+      { "table": "tool_calls", "statement": "INSERT INTO workspaces(id, slug, name, description, active_snapshot, created_at_ms)", "reason": "SQLite plans the look at the rows that point at a new key and skips it while no foreign key is outstanding" }
+    ]
+  }
+}

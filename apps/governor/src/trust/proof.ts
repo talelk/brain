@@ -98,7 +98,7 @@ const CALL_FACTS = "SELECT task_id, tool, effect, outcome, input_digest, approva
 /** Whether a goal leaves a call with an effect open, by the rule its proof says it with: nothing is learned from such a goal. */
 export function leavesCallsOpen(db: Db, rootId: string): boolean {
   const tree = "WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tree CROSS JOIN tasks t ON t.parent_id = tree.id)";
-  const calls = (db.prepare(`${tree} ${CALL_FACTS} WHERE task_id IN (SELECT id FROM tree) AND effect != 'read' ORDER BY rowid`).all(rootId) as CallFacts[]).filter((call) => call.replayed !== 1);
+  const calls = (db.prepare(`${tree} ${CALL_FACTS} INDEXED BY tool_calls_task WHERE task_id IN (SELECT id FROM tree) AND effect != 'read' ORDER BY rowid`).all(rootId) as CallFacts[]).filter((call) => call.replayed !== 1);
   if (calls.every((call) => call.outcome === "succeeded")) return false;
   const allowed = db.prepare(`${tree} SELECT p.id FROM approvals p WHERE p.task_id IN (SELECT id FROM tree) AND p.state = 'approved'`).all(rootId) as Array<{ id: string }>;
   const open = openCalls(calls, new Set(allowed.map((row) => row.id)));

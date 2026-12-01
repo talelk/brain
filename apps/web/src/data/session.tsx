@@ -1,5 +1,5 @@
-import { createContext, useContext, type Accessor, type JSX } from "solid-js";
-import type { Overview, Role, User, Workspace, WorkspaceSummary } from "@brain/contracts";
+import { createContext, getOwner, runWithOwner, useContext, type Accessor, type JSX } from "solid-js";
+import type { Overview, Role, User, Workspace, WorkspaceBrief, WorkspaceSummary } from "@brain/contracts";
 import { roleAtLeast } from "../lib/model";
 import { useQuery, type Loaded } from "./api";
 
@@ -22,8 +22,10 @@ export function useSession(): Session {
 export interface Place {
   readonly summary: Accessor<WorkspaceSummary>;
   readonly id: Accessor<string>;
-  /** The active snapshot: agents, tools, Plays, memory, projects and settings. */
+  /** The active snapshot: agents, tools, Plays, memory, projects and settings. Asked when a page first reads it. */
   readonly workspace: Loaded<Workspace>;
+  /** The same without the contents of tools, memory, skills and documents, for the pages that show none (Home, a goal). */
+  readonly brief: Loaded<WorkspaceBrief>;
   /** An address inside this workspace. */
   readonly to: (path?: string) => string;
   readonly can: (need: Role) => boolean;
@@ -31,10 +33,16 @@ export interface Place {
 const PlaceContext = createContext<Place>();
 export function PlaceProvider(props: { summary: Accessor<WorkspaceSummary>; children: JSX.Element }): JSX.Element {
   const id = (): string => props.summary().id;
+  const owner = getOwner();
+  /** A read made the first time it is asked for, kept for as long as the workspace's pages are. */
+  const once = <T,>(make: () => T): (() => T) => { let made: T | undefined; return () => (made ??= runWithOwner(owner, make) as T); };
+  const full = once(() => useQuery("workspace.get", () => ({ workspaceId: id() })));
+  const brief = once(() => useQuery("workspace.get", () => ({ workspaceId: id(), view: "brief" as const })) as Loaded<WorkspaceBrief>);
   const place: Place = {
     summary: props.summary,
     id,
-    workspace: useQuery("workspace.get", () => ({ workspaceId: id() })),
+    get workspace() { return full(); },
+    get brief() { return brief(); },
     to: (path = "") => `/w/${props.summary().slug}${path}`,
     can: (need) => roleAtLeast(props.summary().role, need),
   };

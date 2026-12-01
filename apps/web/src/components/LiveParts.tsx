@@ -4,7 +4,7 @@ import { Avatar } from "@talelk/newui-atoms";
 import type { OverviewWorkspace, QueueAction, QueueRun, QueueRunner } from "@brain/contracts";
 import { intlLocale, t, tn } from "../i18n";
 import { ago, count, duration, isolate, money, titleOf, actionText } from "../lib/format";
-import { areaPath, flowLinks, ribbonWidth, STAGES, successRate, type FeedGroup, type Stage, type StageCounts } from "../lib/live";
+import { areaPath, flowLinks, ribbons, STAGES, successRate, type FeedGroup, type Stage, type StageCounts } from "../lib/live";
 import { goalNameOf } from "../lib/said";
 import { Keyed } from "./bits";
 import { Disclosure } from "./ui/Disclosure";
@@ -79,10 +79,8 @@ const STAGE_TONE: Record<Stage, string> = { queued: "var(--ink-gray-5)", running
 
 /** The flow of work: the six counts in a row, thin ribbons between them whose width follows the count, and the last hour's activity underneath. */
 export function River(props: { counts: StageCounts; activity: readonly number[]; ambient?: boolean }): JSX.Element {
-  const links = createMemo(() => flowLinks(props.counts));
-  const largest = (): number => Math.max(1, ...links().map((link) => link.value));
+  const links = createMemo(() => ribbons(flowLinks(props.counts)));
   const total = (): number => STAGES.reduce((sum, stage) => sum + props.counts[stage], 0);
-  const x = (stage: Stage): number => (STAGES.indexOf(stage) + 0.5) * 100;
   const shape = createMemo(() => areaPath(props.activity, 240, 28));
   return (
     <div ref={watch} class="rounded-card border border-rule bg-sheet px-3 pt-4 pb-3 sm:px-5" data-testid="river">
@@ -100,15 +98,13 @@ export function River(props: { counts: StageCounts; activity: readonly number[];
         </For>
       </ul>
       {/* Wide screens: ribbons between the columns. Phones: one bar with each stage's share. */}
-      <svg viewBox="0 0 600 100" preserveAspectRatio="none" class="mt-2 hidden h-24 w-full overflow-visible sm:block rtl:scale-x-[-1]" aria-hidden="true" fill="none">
-        <For each={[...links()].sort((one, other) => Math.abs(x(other.to) - x(other.from)) - Math.abs(x(one.to) - x(one.from)))}>
+      <svg viewBox="0 0 600 100" preserveAspectRatio="none" class="mt-2 hidden h-28 w-full overflow-visible sm:block rtl:scale-x-[-1]" aria-hidden="true" fill="none">
+        <For each={links()}>
           {(link) => {
-            const from = x(link.from);
-            const to = x(link.to);
-            const bend = 30 + (Math.abs(to - from) / 100) * 22;
-            const path = `M${from} 0 C${from} ${bend} ${to} ${bend} ${to} 0`;
+            // Down from where it starts, across, and up into where it ends: nested ribbons never meet.
+            const path = `M${link.start} 0 C${link.start} ${link.depth * 1.33} ${link.end} ${link.depth * 1.33} ${link.end} 0`;
             return (<>
-              <path d={path} stroke={STAGE_TONE[link.to]} stroke-opacity="0.26" stroke-width={ribbonWidth(link.value, largest(), 18)} vector-effect="non-scaling-stroke" />
+              <path d={path} stroke={STAGE_TONE[link.to]} stroke-opacity="0.26" stroke-width={link.width} vector-effect="non-scaling-stroke" />
               <path d={path} stroke={STAGE_TONE[link.to]} stroke-opacity="0.75" stroke-width="1.5" stroke-dasharray="3 9" class="live-flow" vector-effect="non-scaling-stroke" />
             </>);
           }}
@@ -139,14 +135,13 @@ const themeOf = (name: string): (typeof THEMES)[number] => THEMES[[...name].redu
 export type Ending = "done" | "failed" | "stopped" | "running" | "ready" | "waiting" | "needs_you";
 export interface Leaving { readonly runner: string; readonly run: QueueRun; readonly state: Ending }
 
-/** A small line of numbers: tokens used so far, sampled each time the page read them. */
+/** A small line of numbers: tokens used so far, sampled each time the page read them. Drawn once there is a line to draw. */
 function Spark(props: { values: readonly number[] }): JSX.Element {
-  const shape = createMemo(() => areaPath(props.values.length > 1 ? props.values : [0, 0], 72, 20));
+  const shape = createMemo(() => areaPath(props.values, 72, 20));
   return (
-    <svg viewBox="0 0 72 20" preserveAspectRatio="none" class="h-5 min-w-0 flex-1 rtl:scale-x-[-1]" aria-hidden="true">
-      <Show when={props.values.length < 2}><path d="M0 18H72" fill="none" stroke="var(--rule-2)" stroke-width="1.5" stroke-dasharray="2 4" vector-effect="non-scaling-stroke" /></Show>
-      <path d={shape().area} fill-opacity={props.values.length > 1 ? 0.14 : 0} fill="var(--accent)" />
-      <path d={shape().line} fill="none" stroke={props.values.length > 1 ? "var(--accent)" : "none"} stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" class={props.values.length > 1 ? "live-spark" : ""} />
+    <svg viewBox="0 0 72 20" preserveAspectRatio="none" class="live-spark h-5 min-w-0 flex-1 rtl:scale-x-[-1]" aria-hidden="true">
+      <path d={shape().area} fill-opacity="0.14" fill="var(--accent)" />
+      <path d={shape().line} fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
     </svg>
   );
 }
@@ -165,7 +160,9 @@ function Pill(props: { run: QueueRun; samples: readonly number[]; now: number; e
   const elapsed = (): number => (run().startedAt ? Math.max(0, props.now - run().startedAt!) : 0);
   const tone = (): string => (props.ending === "done" ? "var(--ink-gray-8)" : props.ending === "failed" ? "var(--bad)" : props.ending === "stopped" ? "var(--ink-gray-5)" : "var(--accent)");
   const last = (): QueueAction | undefined => run().doing.at(-1);
-  const trail = (): readonly QueueAction[] => run().doing.slice(0, -1).slice(-4);
+  /** What it did just before, the newest first, each once. */
+  const trail = (): readonly string[] => [...new Set(run().doing.slice(0, -1).reverse().filter((action) => action.kind !== "text").map(actionText))].filter((words) => words !== (last() ? actionText(last() as QueueAction) : "")).slice(0, 2);
+  const drawn = (): boolean => props.samples.length > 1 && props.samples.some((value) => value !== props.samples[0]);
   return (
     <li class={`live-pill flex flex-col gap-2.5 rounded-card border border-rule-2 bg-sheet p-3 ${props.ending ? "live-leave" : ""}`} data-testid="live-run" data-ending={props.ending}>
       <div class="flex items-center gap-3">
@@ -200,11 +197,13 @@ function Pill(props: { run: QueueRun; samples: readonly number[]; now: number; e
           </Show>
         </div>
         <Show when={trail().length > 0}>
-          <ol class="flex items-center gap-1" aria-label={t("live.doing.trail")}>
-            <For each={trail()}>{(action) => <li class="grid size-6 place-items-center rounded-full border border-rule text-ink-3" title={actionText(action)} style={{ color: ACTION_TONE[action.kind] }}><Icon name={ACTION_ICON[action.kind]} class="size-3" /></li>}</For>
-            <li class="ms-auto min-w-0 flex-1"><Spark values={props.samples} /></li>
-            <li class="shrink-0 t-meta text-ink-3 tabular-nums">{money(run().microUsd)}</li>
-          </ol>
+          <p class="flex min-w-0 items-center gap-1.5 t-meta text-ink-3"><Icon name="lucide-history" class="size-3.5 shrink-0" /><span class="shrink-0">{t("live.doing.before")}</span><bdi class="truncate">{trail().join(" · ")}</bdi></p>
+        </Show>
+        <Show when={drawn() || run().microUsd > 0}>
+          <div class="flex items-center justify-end gap-2">
+            <Show when={drawn()}><Spark values={props.samples} /></Show>
+            <Show when={run().microUsd > 0}><span class="shrink-0 t-meta text-ink-3 tabular-nums">{money(run().microUsd)}</span></Show>
+          </div>
         </Show>
       </Show>
     </li>

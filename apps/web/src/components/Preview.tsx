@@ -1,10 +1,11 @@
-import { createResource, For, Match, Show, Switch, type JSX } from "solid-js";
+import { lazy, createResource, For, Match, Show, Switch, type JSX, Suspense } from "solid-js";
 import { previewOf } from "@brain/contracts/media";
 import { t } from "../i18n";
 import { sheetOf } from "../lib/zip";
 import { Code, Grid } from "./bits";
 import { Loading } from "./ui/states";
-import { Markdown } from "./Markdown";
+
+const FileMarkdown = lazy(() => import("./FileMarkdown"));
 
 /**
  * A file an agent saved, shown by its type where it is. Text types are fetched and drawn by Brain itself (never as HTML). A page runs in an
@@ -86,7 +87,7 @@ export function Preview(props: { name: string; url: string }): JSX.Element {
             {(file) => (
               <>
                 <Switch fallback={<Code text={file().text} class="max-h-96" />}>
-                  <Match when={kind === "markdown"}><div class="max-h-[32rem] overflow-auto rounded-card border border-rule-2 bg-sheet p-5"><Markdown file text={file().text} /></div></Match>
+                  <Match when={kind === "markdown"}><div class="max-h-[32rem] overflow-auto rounded-card border border-rule-2 bg-sheet p-5"><Suspense><FileMarkdown text={file().text} /></Suspense></div></Match>
                   <Match when={kind === "json"}><Json text={file().text} /></Match>
                   <Match when={kind === "csv"}><Table rows={csvRows(file().text, props.name.toLowerCase().endsWith(".tsv") ? "\t" : ",")} /></Match>
                 </Switch>

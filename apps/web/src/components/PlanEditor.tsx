@@ -23,7 +23,7 @@ export function PlanEditor(props: { root: Task; onOrder?: (ids: readonly string[
   const place = usePlace();
   const tasks = createMemo(() => inOrder(props.root.subtasks.filter((task) => task.parentId === props.root.id)));
   createEffect(() => props.onOrder?.(tasks().map((task) => task.id)));
-  const agents = (): { label: string; value: string }[] => Object.keys(place.workspace.data()?.snapshot.agents ?? {}).map((name) => ({ label: name, value: name }));
+  const agents = (): { label: string; value: string }[] => Object.keys(place.brief.data()?.snapshot.agents ?? {}).map((name) => ({ label: name, value: name }));
   const edit = useAction((changes: Change[]) => command("task.edit", { workspaceId: place.id(), taskId: props.root.id, changes }));
   const nameOf = (id: string): string => { const found = tasks().find((task) => task.id === id); return found ? titleOf(found) : id; };
 

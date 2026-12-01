@@ -222,7 +222,7 @@ export function registerOverview({ gov }: Governor): void {
     const first = waiting.filter((one) => one.kind !== "memory").slice(0, NEEDS_LIMIT).map((one) => one.taskId as string);
     const found = new Map(summaries(db, "t.id IN (SELECT value FROM json_each(?))", JSON.stringify(first)).map((task) => [task.id, task]));
     const waitingTasks = first.flatMap((id) => found.get(id) ?? []);
-    const approvals = new Map<string, Approval>(approvalsWhere(gov, `a.state='pending' AND a.task_id IN (${marks(waitingTasks)})`, ...waitingTasks.map((task) => task.id)).map((approval) => [approval.id, approval]));
+    const approvals = new Map<string, Approval>(approvalsWhere(gov, "a.state='pending' AND a.task_id IN (SELECT value FROM json_each(?))", JSON.stringify(waitingTasks.map((task) => task.id))).map((approval) => [approval.id, approval]));
     const needsYou = waitingTasks.map((task): OverviewNeed => ({ ...task, ...place(task), approval: task.needs?.kind === "approval" ? (approvals.get(task.needs.approvalId) ?? null) : null }));
 
     const attempts = rows<{ id: string; kind: OverviewRun["kind"]; agent: string; workspace_id: string; task_id: string; started_at_ms: number | null; root_id: string; title: string; step_id: string | null; created_by: string; goal_title: string; micro: number }>(db,
@@ -240,7 +240,7 @@ export function registerOverview({ gov }: Governor): void {
     const happened = rows<{ seq: number; type: OverviewEvent["type"]; workspace_id: string; subject: string; at: number; payload: string }>(db,
       `SELECT seq, type, workspace_id, subject, created_at_ms AS at, payload_json AS payload FROM events NOT INDEXED WHERE seq > ? AND workspace_id ${inMine} AND type IN (${marks(EVENT_TYPES)}) ORDER BY seq DESC LIMIT ?`, floor, ...ids, ...EVENT_TYPES, EVENT_LIMIT);
     const taskOf = (row: { subject: string; payload: string }): string => (row.subject.startsWith("task:") ? row.subject.slice(5) : (JSON.parse(row.payload) as { taskId?: string }).taskId ?? "");
-    const tasks = new Map(summaries(db, `t.id IN (${marks(happened)})`, ...happened.map(taskOf)).map((task) => [task.id, task]));
+    const tasks = new Map(summaries(db, "t.id IN (SELECT value FROM json_each(?))", JSON.stringify(happened.map(taskOf))).map((task) => [task.id, task]));
     const events = happened.flatMap((row): OverviewEvent[] => {
       const task = tasks.get(taskOf(row));
       if (!task || task.evaluation) return [];

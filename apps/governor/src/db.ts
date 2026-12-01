@@ -12,6 +12,8 @@ const sql = (name: string): string => readFileSync(new URL(name, import.meta.url
 const schema = (): string => `${sql("./auth/auth.sql")}\n${sql("./schema.sql")}`;
 
 const STATEMENTS = 512;
+/** The most of the database a connection keeps in this process, in KB: the system's own cache of the file holds the rest. */
+const CACHE_KB = 8192;
 /** The most the write-ahead log keeps on disk once it is checkpointed. */
 const WAL_BYTES = 64 * 1024 * 1024;
 
@@ -47,6 +49,7 @@ export function openDb(dataDir: string): Db {
     db.pragma("foreign_keys = ON");
     db.pragma("busy_timeout = 5000");
     db.pragma(`journal_size_limit = ${WAL_BYTES}`);
+    db.pragma(`cache_size = -${CACHE_KB}`);
     // How many rows of an index `optimize` samples: its statistics cost the same however large the database grows.
     db.pragma("analysis_limit = 400");
     const source = schema();
@@ -74,6 +77,7 @@ export function openDb(dataDir: string): Db {
 export function openReadOnly(dataDir: string): Db {
   const db = new Database(join(dataDir, "brain.db"), { readonly: true, fileMustExist: true });
   db.pragma("busy_timeout = 5000");
+  db.pragma(`cache_size = -${CACHE_KB}`);
   cacheStatements(db);
   return db;
 }

@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { packRef, translations, isSkillName, isSlug } from "./files";
+import { packRef, translations, isSkillName } from "./files";
+import { isSlug } from "./slug";
 import { PACK_NAMESPACE, PACK_SCHEMA } from "./packs";
 
 /**

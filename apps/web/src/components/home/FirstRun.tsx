@@ -1,7 +1,7 @@
 import { createSignal, Show, type JSX } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import { Button, TextInput } from "@talelk/newui-atoms";
-import type { Workspace } from "@brain/contracts";
+import type { WorkspaceBrief } from "@brain/contracts";
 import { command, useAction } from "../../data/api";
 import { usePlace } from "../../data/session";
 import { human, t } from "../../i18n";
@@ -14,13 +14,13 @@ import { useHealth } from "../Readiness";
 import { Icon } from "../ui/Icon";
 
 /** Whether any agent of the workspace has a model to think with: its own, or the admin workspace's. */
-export const connected = (workspace: Workspace): boolean => workspace.snapshot.models.length > 0 || workspace.inheritedModels.length > 0;
+export const connected = (workspace: WorkspaceBrief): boolean => workspace.snapshot.models.length > 0 || workspace.inheritedModels.length > 0;
 
 /**
  * First run, in the place of the goal box while no model is connected: where the model is. Writes the `[[model]]` entry of `brain.toml`
  * and stores the key as a secret.
  */
-export function ConnectModel(props: { workspace: Workspace }): JSX.Element {
+export function ConnectModel(props: { workspace: WorkspaceBrief }): JSX.Element {
   const place = usePlace();
   const [url, setUrl] = createSignal("");
   const [model, setModel] = createSignal("");
@@ -32,7 +32,7 @@ export function ConnectModel(props: { workspace: Workspace }): JSX.Element {
     const entry = { name: "main", provider: address.includes("anthropic") ? "anthropic" as const : "openai-compatible" as const, url: address, model: model().trim(), ...(key() !== "" ? { key: "secret:model-main" } : {}) };
     await command("file.write", { workspaceId: place.id(), files: [{ path: paths.brain, content: brainToml({ ...brain, models: [...brain.models, entry] }) }], message: "Connect a model" });
     setKey("");
-    place.workspace.refetch();
+    place.brief.refetch();
   });
   return (
     <section class="goal-box p-5 sm:p-6" aria-labelledby="connect-model" data-testid="connect-model">
@@ -59,7 +59,7 @@ export function ConnectModel(props: { workspace: Workspace }): JSX.Element {
 }
 
 /** First run, step two: the base pack's sample goal, in the page's language; it waits for a model, and says which one it will use. */
-export function SampleGoal(props: { workspace: Workspace }): JSX.Element {
+export function SampleGoal(props: { workspace: WorkspaceBrief }): JSX.Element {
   const place = usePlace();
   const navigate = useNavigate();
   const hello = () => props.workspace.snapshot.plays["hello"];

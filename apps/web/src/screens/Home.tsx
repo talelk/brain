@@ -26,7 +26,7 @@ const remember = (id: string): void => { try { localStorage.setItem(LAST, id); }
 /** Under the box: where the goal starts and what its projects let agents do, as `brain.toml` says. */
 function Chips(props: { picker: JSX.Element }): JSX.Element {
   const place = usePlace();
-  const projects = () => place.workspace.data()?.snapshot.projects ?? [];
+  const projects = () => place.brief.data()?.snapshot.projects ?? [];
   const health = useHealth(place.id);
   /** Without a git store no work on a project runs: a project is not said to take pull requests. */
   const stopped = (): boolean => health.data()?.readiness.some((item) => item.id === "no-store") === true;
@@ -73,7 +73,7 @@ function Start(props: { picker?: JSX.Element; suggestion?: JSX.Element }): JSX.E
   const pick = (name: string | undefined): void => setSearch({ play: name }, { replace: true, scroll: false });
   return (
     <Show when={place.can("member")} fallback={<p class="rounded-card border border-rule bg-sheet px-4 py-3 t-text text-ink-2" data-testid="home-viewer">{t("goal.viewer")}</p>}>
-      <Ready shape="form" data={place.workspace.data()} error={place.workspace.error()} retry={place.workspace.refetch}>
+      <Ready shape="form" data={place.brief.data()} error={place.brief.error()} retry={place.brief.refetch}>
         {(workspace) => {
           const fresh = (): boolean => recent.data()?.tasks.length === 0;
           return (

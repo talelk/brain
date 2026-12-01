@@ -1,4 +1,4 @@
-import { createEffect, createSignal, Match, on, onCleanup, onMount, Show, Switch, type Accessor, type JSX } from "solid-js";
+import { createEffect, createSignal, lazy, Match, on, onCleanup, onMount, Show, Suspense, Switch, type Accessor, type JSX } from "solid-js";
 import { useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import type { Task } from "@brain/contracts";
 import { useQuery } from "../data/api";
@@ -7,18 +7,20 @@ import { human, t } from "../i18n";
 import { ago } from "../lib/format";
 import { goalName } from "../lib/said";
 import { hasEnded } from "../lib/progress";
-import { TaskGraph } from "../components/TaskGraph";
-import { Timeline } from "../components/Timeline";
 import { GoalRail, GoalReading, GoalStatus } from "../components/Cockpit";
 import { Controls } from "../components/Controls";
 import { DataBadge } from "../components/DataLevel";
 import { LeftOut } from "../components/Records";
 import { EvidenceView, StepSheet } from "../components/Steps";
-import { PlanEditor } from "../components/PlanEditor";
 import { PageHeader } from "../components/ui/Page";
 import { Tabs } from "../components/ui/Tabs";
 import { Failure, Loading, Ready } from "../components/ui/states";
 import { directingRole } from "../lib/model";
+
+/** The drawings of a goal and the editor of its plan, whose code comes when their view is chosen. */
+const TaskGraph = lazy(async () => ({ default: (await import("../components/TaskGraph")).TaskGraph }));
+const Timeline = lazy(async () => ({ default: (await import("../components/Timeline")).Timeline }));
+const PlanEditor = lazy(async () => ({ default: (await import("../components/PlanEditor")).PlanEditor }));
 
 /** The views of a goal, kept in the address as `?view=`; the summary has no name there. */
 const VIEWS = ["summary", "evidence", "plan", "timeline"] as const;
@@ -67,7 +69,7 @@ export default function TaskScreen(): JSX.Element {
   const [order, setOrder] = createSignal<readonly string[]>();
   createEffect(on(() => params.taskId, () => setOrder(undefined), { defer: true }));
   /** The goal's Play as people call it, in the page's language. */
-  const playName = (name: string): string => { const play = place.workspace.data()?.snapshot.plays[name]; return play ? human(play.translations, ["title"], play.title) : name; };
+  const playName = (name: string): string => { const play = place.brief.data()?.snapshot.plays[name]; return play ? human(play.translations, ["title"], play.title) : name; };
   const unstarted = (task: Task): boolean => place.can(directingRole(task)) && !hasEnded(task) && task.subtasks.some((sub) => sub.parentId === task.id && (sub.state === "waiting" || sub.state === "ready"));
   /** What reads the whole record, once it is there; it is given the record as it is now, so that each newer answer shows in place. */
   const full = (children: (task: Accessor<Task>) => JSX.Element): JSX.Element => (
@@ -91,7 +93,7 @@ export default function TaskScreen(): JSX.Element {
               <Controls task={task()} />
             </div>
             <Tabs id="goal-view" class="goal-main min-w-0" label={t("task.view")} value={view()} onChange={(value) => show(value as View)} panelClass="pt-5" items={views().map((value) => ({ value, label: t(`goal.view.${value}`) }))}>
-              <Switch>
+              <Suspense fallback={<Loading shape="lines" />}><Switch>
                 <Match when={view() === "summary"}><GoalReading record={task()} onSelect={select} onPlan={() => show("plan")} onEvidence={() => show("evidence")} /></Match>
                 <Match when={view() === "evidence"}>{full((read) => <EvidenceView record={read()} onSelect={select} />)}</Match>
                 <Match when={view() === "plan"}>
@@ -109,7 +111,7 @@ export default function TaskScreen(): JSX.Element {
                   </div>
                 </Match>
                 <Match when={view() === "timeline"}>{full((read) => <div class="rounded-card border border-rule bg-sheet p-4 sm:p-5"><Timeline record={read()} selected={link() ?? ""} onSelect={select} /><LeftOut record={read()} class="mt-3" /></div>)}</Match>
-              </Switch>
+              </Switch></Suspense>
             </Tabs>
             {/* After the column in the page, so that a keyboard and a screen reader meet what needs the person first; the grid places it. */}
             <aside class="goal-rail" aria-label={t("goal.rail")} data-testid="goal-rail"><GoalRail record={task()} more={!wide()} /></aside>

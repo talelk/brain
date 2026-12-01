@@ -9,5 +9,8 @@ export const isSlug = (name: string): boolean => SLUG.test(name);
  */
 export const slugify = (text: string): string => text.normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase().replace(/[^a-z0-9]+/gu, "-").replace(/^[^a-z]+/u, "").slice(0, 40).replace(/-+$/u, "");
 
+/** A tool is named by its folder: slugs joined by dots, such as `git.open-pr`. */
+export const isToolName = (name: string): boolean => name.length <= 80 && name.split(".").every((part) => SLUG.test(part));
+
 /** A tool is named by its folder: slugs joined by dots. The dots stay. */
 export const slugifyTool = (text: string): string => text.split(".").map(slugify).filter((part) => part !== "").join(".");

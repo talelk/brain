@@ -783,6 +783,8 @@ export const en = {
   "health.audit.broken": "The log does not verify. {detail}",
   "health.backup": "Backup",
   "health.backup.none": "No backup yet. Whoever runs this Brain makes one.",
+  "health.resources": "Resources: Governor {used} MB of {budget} MB",
+  "health.resources.over": "Resources: Governor {used} MB of {budget} MB, above its budget for an idle Brain. It frees memory when it is restarted.",
   "health.version": "Brain {version}",
 
   "people.text": "Who may do what in {name}, and the secrets its files refer to.",
@@ -1764,6 +1766,7 @@ export const en = {
   "live.doing.text": "Says",
   "live.doing.status": "Gets ready",
   "live.doing.trail": "Latest actions",
+  "live.doing.before": "Before:",
   "live.event.someone": "An agent",
   "live.event.goal-done": "Goal “{goal}” is done",
   "live.event.goal-failed": "Goal “{goal}” failed",

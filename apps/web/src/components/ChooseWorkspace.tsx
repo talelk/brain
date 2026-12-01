@@ -6,7 +6,7 @@ import { useSession } from "../data/session";
 import { t } from "../i18n";
 import { hrefOf } from "../lib/destinations";
 import { HealthStrip } from "./HealthStrip";
-import { PlatformBadge, VisibilityBadge } from "./Share";
+import { PlatformBadge, VisibilityBadge } from "./ui/Badges";
 import { Icon } from "./ui/Icon";
 import { Page } from "./ui/Page";
 import { Empty } from "./ui/states";

@@ -203,6 +203,9 @@ importers:
       better-sqlite3:
         specifier: 13.0.3
         version: 13.0.3
+      esbuild:
+        specifier: 0.25.12
+        version: 0.25.12
       eslint:
         specifier: 10.13.0
         version: 10.13.0(jiti@2.7.0)

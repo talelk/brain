@@ -7,7 +7,7 @@ import { useSession } from "../data/session";
 import { intlLocale, t, tn } from "../i18n";
 import { ago, money } from "../lib/format";
 import { DayBars, Trend } from "./InsightCharts";
-import { PlatformBadge, VisibilityBadge } from "./Share";
+import { PlatformBadge, VisibilityBadge } from "./ui/Badges";
 import { Icon } from "./ui/Icon";
 import { Ready } from "./ui/states";
 import { NeedsCount } from "./ui/StateWord";
