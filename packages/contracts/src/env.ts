@@ -69,7 +69,7 @@ export const ENVIRONMENT: readonly EnvGroup[] = [
       { name: "BRAIN_LAUNCHER_EGRESS_GRANTS_DIR", about: "where the egress proxy reads its grants; without it no sandbox gets a network" },
       { name: "BRAIN_LAUNCHER_HOST_COMMANDS", about: "the operator's host-command file: the only host commands that exist; without it there is none" },
       { name: "BRAIN_LAUNCHER_SOCKET_GROUP", about: "a numeric group id that may use the socket and read its token, for a runner of another user; without it both are the launcher's own user's only" },
-      { name: "BRAIN_LAUNCHER_IMAGE_DIGESTS", about: "image pins, `name=sha256:...,name=sha256:...`" },
+      { name: "BRAIN_LAUNCHER_IMAGE_DIGESTS", about: "image pins of the sandbox images, `brain-sandbox-engine=sha256:...,brain-sandbox-tool=sha256:...`; one that names neither stops the start" },
       { name: "BRAIN_LAUNCHER_ENGINE_IDLE_MS", fallback: "90000", about: "how long an engine sandbox may go unspoken to before it is stopped" },
     ],
   },

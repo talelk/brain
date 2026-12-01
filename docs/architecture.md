@@ -102,8 +102,8 @@ and ends with 1: `<who> did not start: <what is wrong>.` and `What to do: <it>`,
 is with a database another schema made (kept, not opened) or one that is damaged, a port or an address that cannot be
 listened on, a folder or file that cannot be used, a key file that is wrong (`instance.key`, `store.key`, the store's
 public key, the runner's key and credential), a setting that is missing or no port, number, address, engine or group,
-a host command file that cannot be read, and a runner that is not enrolled, whose token or identity the Governor
-refuses, or whose Governor does not answer. Only an error nobody expected adds a few frames saying where it happened.
+a host command file that cannot be read, an image pin that names no sandbox image (its image would run unpinned), and a
+runner that is not enrolled, whose token or identity the Governor refuses, or whose Governor does not answer. Only an error nobody expected adds a few frames saying where it happened.
 The git store starts without its public key file and says so, as the Governor writes it at its first start. `pnpm brain
 start` checks its own ports first, waits for each process it starts to say it has, and where one does not, prints what
 that process said in this start and ends with 1; what did start goes on until `pnpm brain stop`.

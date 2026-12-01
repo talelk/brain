@@ -139,6 +139,9 @@ describe("a refusal at start", () => {
     const socket = join(base, "sock", "l.sock");
     part("launcher", { BRAIN_LAUNCHER_SOCKET: socket, BRAIN_LAUNCHER_SOCKET_GROUP: "brain" }, /^The Brain launcher did not start: BRAIN_LAUNCHER_SOCKET_GROUP must be a numeric group id\.$/u, /getent group/u);
     part("launcher", { BRAIN_LAUNCHER_SOCKET: socket, BRAIN_LAUNCHER_HOST_COMMANDS: file("commands.json", "{") }, /commands\.json cannot be used/u, /host-commands\.example\.json/u);
+    // A pin that is miswritten would leave its image unpinned.
+    part("launcher", { BRAIN_LAUNCHER_SOCKET: socket, BRAIN_LAUNCHER_IMAGE_DIGESTS: "brain-sandbox-engin=sha256:0" }, /BRAIN_LAUNCHER_IMAGE_DIGESTS holds "brain-sandbox-engin=sha256:0", which pins no sandbox image/u, /brain-sandbox-tool or brain-sandbox-engine/u);
+    part("launcher", { BRAIN_LAUNCHER_SOCKET: socket, BRAIN_LAUNCHER_ENGINE_IDLE_MS: "soon" }, /BRAIN_LAUNCHER_ENGINE_IDLE_MS is "soon"/u, /whole number|set BRAIN_LAUNCHER_ENGINE_IDLE_MS to one/u);
     const runner = { BRAIN_RUNNER_STATE_DIR: join(base, "refused-runner") };
     part("runner", { ...runner, BRAIN_GOVERNOR_URL: brain.url }, /^The Brain runner did not start: this runner is not enrolled yet\.$/u, /BRAIN_RUNNER_ENROLL_TOKEN/u);
     part("runner", { ...runner, BRAIN_GOVERNOR_URL: brain.url, BRAIN_RUNNER_ENROLL_TOKEN: "not-a-token-of-this-brain" }, /refused the enrolment token/u, /Health/u);

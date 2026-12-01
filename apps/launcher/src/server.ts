@@ -1,4 +1,4 @@
-import { StartRefusal } from "@brain/contracts/startup";
+import { countSetting, StartRefusal } from "@brain/contracts/startup";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, unlinkSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -61,18 +61,27 @@ function hostCommandsOf(path: string | undefined): ReturnType<typeof loadHostCom
   }
 }
 
+/**
+ * Image pins: when one is configured for a sandbox image, the local image must carry exactly that digest before any container is created
+ * from it, so a tag that silently points at other bytes never runs. A pin that is miswritten stops the start, as its image would otherwise
+ * run unpinned.
+ */
+function pinsOf(setting: string | undefined): Map<string, string> {
+  const pins = new Map<string, string>();
+  for (const pair of (setting ?? "").split(",").map((entry) => entry.trim()).filter(Boolean)) {
+    const [image = "", digest = "", ...more] = pair.split("=");
+    if (!(IMAGES as readonly string[]).includes(image) || !digest || more.length > 0) throw new StartRefusal(`BRAIN_LAUNCHER_IMAGE_DIGESTS holds "${pair}", which pins no sandbox image`, `write each pin as <image>=sha256:<digest>, comma-separated, for ${IMAGES.join(" or ")}.`);
+    pins.set(image, digest);
+  }
+  return pins;
+}
+
 export async function startLauncher(env: NodeJS.ProcessEnv = process.env): Promise<void> {
   const socket = env["BRAIN_LAUNCHER_SOCKET"] ?? "/tmp/brain-launcher/launcher.sock";
   const group = socketGroup(env["BRAIN_LAUNCHER_SOCKET_GROUP"]);
   socketFolder(dirname(socket), group);
   const expectedToken = launcherToken(socket, group, env["BRAIN_LAUNCHER_TOKEN"]);
-  // Image pins: when one is configured for a sandbox image, the local image must carry exactly that digest before any container is
-  // created from it, so a tag that silently points at other bytes never runs.
-  const imagePins = new Map<string, string>();
-  for (const pair of (env["BRAIN_LAUNCHER_IMAGE_DIGESTS"] ?? "").split(",").map((entry) => entry.trim()).filter(Boolean)) {
-    const eq = pair.indexOf("=");
-    if (eq > 0) imagePins.set(pair.slice(0, eq), pair.slice(eq + 1));
-  }
+  const imagePins = pinsOf(env["BRAIN_LAUNCHER_IMAGE_DIGESTS"]);
   const verifyImage = async (image: string): Promise<string | undefined> => {
     const pin = imagePins.get(image);
     if (!pin) return undefined;
@@ -85,8 +94,7 @@ export async function startLauncher(env: NodeJS.ProcessEnv = process.env): Promi
   if (!/^\d+:\d+$/u.test(user)) throw new StartRefusal(`BRAIN_LAUNCHER_SANDBOX_USER is "${user}", and must be uid:gid`, "write two numbers, such as 1000:1000, or leave it unset for the launcher's own user.");
   const egressGrantsDir = env["BRAIN_LAUNCHER_EGRESS_GRANTS_DIR"] ? resolve(env["BRAIN_LAUNCHER_EGRESS_GRANTS_DIR"]) : undefined;
   const sandboxes: SandboxOptions = { attemptsRoot: env["BRAIN_LAUNCHER_ATTEMPTS_ROOT"] ? resolve(env["BRAIN_LAUNCHER_ATTEMPTS_ROOT"]) : undefined, egressGrantsDir, user, verifyImage };
-  const idleMs = Number(env["BRAIN_LAUNCHER_ENGINE_IDLE_MS"] ?? 90_000);
-  const engineSandboxes = new EngineSandboxes({ ...sandboxes, idleMs: Number.isFinite(idleMs) && idleMs > 0 ? idleMs : 90_000 });
+  const engineSandboxes = new EngineSandboxes({ ...sandboxes, idleMs: countSetting(env, "BRAIN_LAUNCHER_ENGINE_IDLE_MS", 90_000) });
   const hostCommands = hostCommandsOf(env["BRAIN_LAUNCHER_HOST_COMMANDS"]);
   // The single-use ledger of privileged commands survives a restart of the launcher.
   const ledgerPath = `${socket}.effects`;
