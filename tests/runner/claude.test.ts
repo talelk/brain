@@ -134,4 +134,30 @@ describe("the Claude adapter", () => {
     expect(events.slice(0, events.findIndex((event) => event.kind === "tool.request")).filter((event) => event.kind === "usage").at(-1)).toMatchObject({ turns: 1 });
     expect(events.filter((event) => event.kind === "usage").at(-1)).toMatchObject({ turns: 1, inputTokens: expect.any(Number) as number });
   }, 120_000);
+
+  it("asks a model that fails once more and for nothing else, and ends, leaving the wait to the Governor", async () => {
+    const asked: string[] = [];
+    const server = createServer((request, response) => {
+      request.resume();
+      request.on("end", () => {
+        if ((request.url ?? "").startsWith("/model/v1/messages")) asked.push(request.url!);
+        response.writeHead(502, { "content-type": "application/json" }).end(JSON.stringify({ type: "error", error: { type: "api_error", message: "The model main could not be reached" } }));
+      });
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const dir = tempDir("claude-state");
+    const engine = new ClaudeEngine();
+    const signal = new AbortController().signal;
+    const events: EngineEvent[] = [];
+    await engine.start({
+      attemptId: "a1", instructions: "You are a test agent.", task: "Do the scripted work.", model: { baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/model/v1`, token: "attempt-token", name: "main" }, native: "none", workDir: dir, outDir: dir, stateDir: dir,
+      tools: [], limits: { timeoutMs: 60_000, maxTokens: 100_000, maxMicroUsd: 0, maxTurns: 20 },
+    }, signal);
+    for await (const event of engine.events(signal)) events.push(event);
+    await engine.dispose();
+    // The call of the work and the one retry: no side call, such as one for a title.
+    expect(asked).toHaveLength(2);
+    expect(events.at(-1)).toMatchObject({ kind: "stopped", reason: "error", detail: expect.stringMatching(/^model endpoint: Claude run did not succeed: API Error: 502/u) as string });
+  }, 60_000);
 });

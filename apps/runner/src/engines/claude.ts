@@ -93,6 +93,11 @@ export class ClaudeEngine implements EngineAdapter {
           ...(spec.limits.maxMicroUsd > 0 ? { maxBudgetUsd: spec.limits.maxMicroUsd / 1_000_000 } : {}),
           // The SDK process gets this environment and no other: the gateway and the attempt's token, never a key of the runner's.
           env: { PATH: process.env["PATH"] ?? "/usr/local/bin:/usr/bin:/bin", HOME: spec.stateDir, ANTHROPIC_BASE_URL: anthropicBase(spec.model.baseUrl), ANTHROPIC_API_KEY: spec.model.token, ANTHROPIC_AUTH_TOKEN: spec.model.token,
+            // A model call that fails is made once more and no more: the SDK would otherwise try for minutes while the attempt holds its slot,
+            // and when to try again is the Governor's to say.
+            CLAUDE_CODE_MAX_RETRIES: "1",
+            // Nor is the model asked for a title of a session nobody looks at.
+            CLAUDE_CODE_DISABLE_TERMINAL_TITLE: "1",
             CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(spec.limits.maxTokens > 0 ? Math.min(spec.limits.maxTokens, spec.limits.maxOutputTokens ?? MAX_REPLY_TOKENS) : spec.limits.maxOutputTokens ?? MAX_REPLY_TOKENS), DISABLE_TELEMETRY: "1", DISABLE_AUTOUPDATER: "1", ...spec.commandEnv,
             ...Object.fromEntries(["http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "no_proxy", "NO_PROXY"].flatMap((name) => (process.env[name] ? [[name, process.env[name]!]] : []))) },
           abortController: abort,
@@ -129,7 +134,8 @@ export class ClaudeEngine implements EngineAdapter {
           const microUsd = Math.ceil((m.total_cost_usd ?? 0) * 1_000_000);
           push({ kind: "usage", inputTokens, outputTokens, cachedInputTokens, microUsd, turns });
           if (m.subtype === "error_max_turns" || m.subtype === "error_max_budget_usd") { push({ kind: "stopped", reason: "limit", detail: `Claude stopped at the agent's limit (${m.subtype})` }); return; }
-          if (m.subtype !== "success" || m.is_error) throw new Error(`Claude run did not succeed: ${m.subtype ?? "unknown result"}${typeof m.result === "string" ? `: ${m.result}` : ""}`);
+          // A run that ends in an error of the API is named "success" by the SDK: its words alone say what happened.
+          if (m.subtype !== "success" || m.is_error) throw new Error(`Claude run did not succeed${m.subtype === "success" ? "" : `: ${m.subtype ?? "unknown result"}`}${typeof m.result === "string" ? `: ${m.result}` : ""}`);
           if (!output.trim() && ((spec.limits.maxTokens > 0 && inputTokens + outputTokens + cachedInputTokens > spec.limits.maxTokens) || overCostCap(microUsd, spec.limits.maxMicroUsd))) { push({ kind: "stopped", reason: "limit", detail: "Claude used the agent's allowance before it wrote an answer" }); return; }
           completed = true;
           if (typeof m.result === "string") resultText = m.result;
