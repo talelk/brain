@@ -29,7 +29,7 @@ export default defineConfig({
           groups: [
             // The frame of every page: one file.
             { name: "frame", tags: ["$initial"], priority: 2 },
-            { name: "shared", minShareCount: 2, entriesAware: true, entriesAwareMergeThreshold: 20000, priority: 1 },
+            { name: "shared", minShareCount: 2, entriesAware: true, entriesAwareMergeThreshold: 14000, priority: 1 },
           ],
         },
       },
