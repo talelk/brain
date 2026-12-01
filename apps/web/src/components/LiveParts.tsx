@@ -261,7 +261,7 @@ export function Feed(props: { groups: readonly FeedGroup[]; now: number; shared:
                 <Show when={group().count > 1}><span class="ms-2 rounded-full bg-wash-2 px-1.5 t-meta font-semibold leading-[1.125rem] text-ink-gray-8 tabular-nums"><span aria-hidden="true">×{group().count}</span><span class="sr-only">{tn("live.feed.times", group().count)}</span></span></Show>
                 <p class="t-meta text-ink-3"><Show when={props.shared}>{group().workspace} · </Show>{ago(group().at, props.now)}</p>
               </div>
-              <Icon name={FEED_ICON[group().kind] ?? "lucide-circle-alert"} class={`mt-1 size-4 ${group().kind.endsWith("failed") || group().kind === "check-failed" ? "text-bad" : group().kind === "check-passed" ? "text-ok" : group().kind.endsWith("done") || group().kind === "approved" ? "text-ink-2" : group().kind.endsWith("started") ? "text-accent-text" : group().kind === "task-stopped" ? "text-ink-3" : "text-needs-text"}`} />
+              <Icon name={FEED_ICON[group().kind] ?? "lucide-circle-alert"} class={`mt-1 size-4 ${group().kind.endsWith("failed") || group().kind === "check-failed" ? "text-bad" : group().kind === "check-passed" ? "text-ok" : group().kind.endsWith("done") || group().kind === "goal-unmade" || group().kind === "approved" ? "text-ink-2" : group().kind.endsWith("started") ? "text-accent-text" : group().kind === "task-stopped" ? "text-ink-3" : "text-needs-text"}`} />
             </li>
           )}
         </Keyed>

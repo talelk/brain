@@ -131,7 +131,10 @@ async function started(part: Part, said: () => boolean | Promise<boolean>, ms: n
   for (let waited = 0; ; waited += 250) {
     if (await said()) return;
     const gone = !pidOf(part);
-    if (gone || waited >= ms) throw new Error(`the ${NAMES[part]} ${gone ? "stopped while starting" : `has not started after ${ms / 1000} s`}. It said:\n${lastLines(part)}\nWhat started goes on running: "pnpm brain stop" stops it, and the whole log is "pnpm brain logs ${part}".`);
+    if (gone || waited >= ms) {
+      const left = (Object.keys(NAMES) as Part[]).some(pidOf) ? 'What started goes on running: "pnpm brain stop" stops it. ' : "";
+      throw new Error(`the ${NAMES[part]} ${gone ? "stopped while starting" : `has not started after ${ms / 1000} s`}. It said:\n${lastLines(part)}\n${left}The whole log is "pnpm brain logs ${part}".`);
+    }
     await pause(250);
   }
 }

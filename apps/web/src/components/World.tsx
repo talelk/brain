@@ -204,17 +204,19 @@ export function World(props: {
     const ratio = pixel === 0 ? window.devicePixelRatio || 1 : 1 / pixel;
     view.width = Math.floor(size().w * ratio);
     view.height = Math.floor(size().h * ratio);
-    // First shown whole and centred where it fits, else at the work.
-    const whole = wholeShot(map(), size(), baseZoom());
+    // First shown whole and centred where it fits, else at the work; framed anew for a box of another size until the viewer looks elsewhere.
     if (placedFor !== map()) {
       const busy = props.stations.find((station) => station.running > 0) ?? props.stations[0];
       const lot = busy ? lotOf().get(busy.slug) : undefined;
       const spot = lot ? lotCenter(lot) : { x: (map().plaza.x + 7) * TILE, y: (map().plaza.y + 5) * TILE };
-      const shot = whole ?? within(map(), size(), { ...spot, zoom: baseZoom() });
-      camera.x = camera.tx = shot.x; camera.y = camera.ty = shot.y; camera.zoom = camera.tz = shot.zoom;
+      camera.tx = spot.x; camera.ty = spot.y;
       placedFor = map();
       moved = false;
-    } else if (whole && !moved) { camera.x = camera.tx = whole.x; camera.y = camera.ty = whole.y; camera.zoom = camera.tz = whole.zoom; }
+    }
+    if (!moved) {
+      const shot = wholeShot(map(), size(), baseZoom()) ?? within(map(), size(), { x: camera.tx, y: camera.ty, zoom: baseZoom() });
+      camera.x = camera.tx = shot.x; camera.y = camera.ty = shot.y; camera.zoom = camera.tz = shot.zoom;
+    }
     camera.tz = Math.max(fitZoom(), camera.tz);
     draw(performance.now());
   }));
