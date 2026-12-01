@@ -254,6 +254,7 @@ export const fr: Catalog = {
 
   "tasks.filter": "Filtrer par état",
   "tasks.filter.all": "Tous",
+  "tasks.filter.running": "Lancés",
   "tasks.search": "Rechercher un objectif",
   "tasks.more": "Afficher plus",
   "tasks.stop.selected": "Arrêter les objectifs sélectionnés",

@@ -17,7 +17,7 @@ export function measuredLines(measured, budget, tolerance = 1) {
   under("settle of one goal, p95", measured.settleP95Ms, installation.settleP95Ms, "ms");
   under("claim with 1000 attempts queued, p95", measured.claims?.queuedP95Ms, installation.claimP95Ms, "ms");
   under("first claim of an agent routed by results", measured.claims?.routedColdMs, installation.coldClaimMs, "ms");
-  under("longest pause of the Governor while a plan is claimed", measured.claims?.planStallMs, installation.coldClaimMs, "ms");
+  under("longest pause of the Governor while a plan is claimed", measured.claims?.planStallMs, installation.planPauseMs, "ms");
   if (measured.screens) {
     for (const shown of measured.screens.audit) under(`first heading of ${shown.screen}, 10 Mbit/s, 40 ms, CPU x4`, shown.headingMs, screens.auditHeadingMs, "ms");
     for (const shown of measured.screens.slow) under(`first heading of ${shown.screen}, 1.6 Mbit/s, 150 ms`, shown.headingMs, screens.slowHeadingMs, "ms");

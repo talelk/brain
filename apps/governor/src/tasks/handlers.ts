@@ -71,8 +71,11 @@ export function listSql(ask: { readonly state: TaskState | null; readonly roots:
 const WAITING_FOR_YOU = "(WITH RECURSIVE tree(id) AS (SELECT t.id UNION ALL SELECT c.id FROM tree CROSS JOIN tasks c ON c.parent_id = tree.id) SELECT COUNT(*) FROM tree CROSS JOIN tasks x ON x.id = tree.id WHERE x.state = 'needs_you')";
 /** Whether a task, or one it is under, is paused: the latest \`task.steered\` of each, read along \`events_subject\` (as \`steerOf\` reads it). */
 const PAUSED = "EXISTS (WITH RECURSIVE up(id, parent) AS (SELECT t.id, t.parent_id UNION ALL SELECT p.id, p.parent_id FROM tasks p JOIN up ON p.id = up.parent) SELECT 1 FROM up WHERE (SELECT json_extract(e.payload_json, '$.paused') FROM events e WHERE e.subject = 'task:' || up.id AND e.type = 'task.steered' ORDER BY e.seq DESC LIMIT 1) = 1)";
-/** Whether a running task has no run at a runner: a goal looks at its whole tree, another task at itself and its sub-tasks. Along \`tasks_root\` and \`attempts_task\`. */
-const IDLE = "(t.state = 'running' AND NOT EXISTS (SELECT 1 FROM tasks x CROSS JOIN attempts a ON a.task_id = x.id WHERE x.root_id = t.root_id AND (t.parent_id IS NULL OR x.id = t.id OR x.parent_id = t.id) AND +a.state IN ('offered','running')))";
+/**
+ * Whether a running task has no run at a runner: a goal looks at its whole tree, another task at itself and its sub-tasks. Read from the
+ * runs that are at a runner (along \`attempts_queue\`), which the runners' slots bound, never through a goal's history of them.
+ */
+const IDLE = "(t.state = 'running' AND NOT EXISTS (SELECT 1 FROM attempts a INDEXED BY attempts_queue CROSS JOIN tasks x ON x.id = a.task_id WHERE a.state IN ('offered','running') AND x.root_id = t.root_id AND (t.parent_id IS NULL OR x.id = t.id OR x.parent_id = t.id)))";
 /** Whether the latest proof of a goal that is done leaves a call with an effect open: it is never shown as checked. Read along `events_subject`. */
 const UNMADE = "(t.parent_id IS NULL AND t.state = 'done' AND (SELECT json_type(e.payload_json, '$.calls') FROM events e WHERE e.subject = 'task:' || t.id AND e.type = 'task.proved' ORDER BY e.seq DESC LIMIT 1) IS NOT NULL)";
 /** Whether a person accepted a task of this round although its check had not passed: done, never verified. Read along `events_subject`. */

@@ -190,7 +190,8 @@ try {
   const { token } = await api.command("runner.token", { name: "claims" });
   const { content } = await api.query("file.read", { workspaceId, path: "brain.toml" });
   await api.command("file.write", { workspaceId, files: [
-    { path: "brain.toml", content: `${content}\n[[model]]\nname = "cheap"\nprovider = "openai-compatible"\nurl = "http://127.0.0.1:9/v1"\nmodel = "cheap"\n` },
+    // No cap of money: a claim is to be timed on what it reads, not refused once a few have reserved the day's.
+    { path: "brain.toml", content: `${content.replace(/^daily_spend_usd\s*=.*$/mu, "daily_spend_usd = 0")}\n[[model]]\nname = "cheap"\nprovider = "openai-compatible"\nurl = "http://127.0.0.1:9/v1"\nmodel = "cheap"\n` },
     { path: "agents/worker/agent.toml", content: 'description = "Does the work."\nengine = ["fixture"]\n[routing]\nmodels = ["cheap", "main"]\n' },
     { path: "agents/worker/prompt.md", content: "You do the work.\n" },
   ] });

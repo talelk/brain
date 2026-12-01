@@ -20,6 +20,8 @@ export interface Run {
   readonly engine: string | null;
   /** The kind of work: a Play's step, or the same words; empty for none. */
   readonly kind: string;
+  /** Whether this model ran the task first: what is said of an agent's work as a whole counts each task once, by these. */
+  readonly first: boolean;
   /** Whether the task ended done with a result of these runs. */
   readonly done: boolean;
   /**
@@ -83,7 +85,7 @@ function runsOfTask(task: Ended, attempts: readonly Tried[], checks: readonly Ch
   /** The run whose result the task came to: the one the latest check looked at, else the latest that gave one. */
   const producer = checks.findLast((check) => check.attempt !== null && workIds.has(check.attempt))?.attempt ?? (work.findLast((one) => one.state === "succeeded") ?? work.at(-1))?.id;
   const mine = work.filter((one) => one.agent === agent && one.started === 1 && one.model !== null);
-  return [...new Set(mine.filter((one) => one.lost === 0).map((one) => one.model!))].map((model) => {
+  return [...new Set(mine.filter((one) => one.lost === 0).map((one) => one.model!))].map((model, place) => {
     const own = mine.filter((one) => one.model === model);
     const ids = new Set(own.map((one) => one.id));
     const judged = checks.filter((check) => check.attempt !== null && ids.has(check.attempt));
@@ -94,7 +96,7 @@ function runsOfTask(task: Ended, attempts: readonly Tried[], checks: readonly Ch
     const done = produced && task.state === "done";
     const spent = produced ? [...own, ...others] : own;
     return {
-      model, engine: own.findLast((one) => one.lost === 0)!.engine, kind: kindOf({ play: task.play, kind_key: task.kindKey }, task.stepId), done,
+      model, engine: own.findLast((one) => one.lost === 0)!.engine, kind: kindOf({ play: task.play, kind_key: task.kindKey }, task.stepId), first: place === 0, done,
       accepted: first.length > 0 ? !sentBack && first.every((check) => check.pass === 1) : sentBack || failed > 0 ? false : null,
       verified: done && checks.at(-1)?.pass === 1 && task.waived === 0,
       microUsd: sum(spent, (one) => one.micro), activeMs: sum(spent, (one) => one.ms),

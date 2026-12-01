@@ -137,3 +137,31 @@ test("Settings fit a phone: the limits open from one line, every value and Chang
   await expect(page.locator('[data-limit="goal.elapsed_time"] input')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
+
+test("the models an agent chooses among are ordered with the keyboard, which keeps its place and says each move", async ({ page, stack }) => {
+  const api = await stack.setUp();
+  const workspace = await starter(api);
+  await workspace.connectModel();
+  const { content } = await api.query("file.read", { workspaceId: workspace.id, path: "brain.toml" });
+  await workspace.write({
+    "brain.toml": `${content}\n[[model]]\nname = "small"\nprovider = "openai-compatible"\nurl = "http://127.0.0.1:9/v1"\nmodel = "fixture-small"\n`,
+    "agents/worker/agent.toml": 'description = "Does the work."\nengine = ["pi"]\n[routing]\nmodels = ["small", "main"]\n',
+    "agents/worker/prompt.md": "You do the work.\n",
+  });
+  await signIn(page, stack);
+  await openWorkspace(page, "Starter");
+  await goTo(page, "Settings");
+  await page.getByRole("navigation", { name: "Parts of Settings" }).getByRole("link", { name: "Agents" }).click();
+  await page.getByRole("link", { name: /^worker/u }).click();
+  await page.getByRole("article", { name: "worker" }).getByText("More settings", { exact: true }).click();
+  const models = page.getByTestId("route-models").getByRole("listitem");
+  await expect(models).toHaveText([/^1\s*small/u, /^2\s*main/u]);
+  // Pressing the arrow keeps the focus with the model that moved, on the arrow that can still move it, and says where it stands now.
+  await page.getByRole("button", { name: "Move small down (dearer)" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(models).toHaveText([/^1\s*main/u, /^2\s*small/u]);
+  await expect(page.getByRole("button", { name: "Move small up (cheaper)" })).toBeFocused();
+  await expect(page.getByRole("status").filter({ hasText: "small is now number 2 of 2." })).toBeAttached();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Move small down (dearer)" })).toBeFocused();
+});

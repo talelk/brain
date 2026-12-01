@@ -111,7 +111,7 @@ export function Goals(props: { scope: WorkScope }): JSX.Element {
       <div class="flex flex-wrap gap-1.5" role="group" aria-label={t("tasks.filter")}>
         <For each={[undefined, ...TASK_STATES]}>
           {(value) => (
-            <button type="button" class="chip" aria-pressed={state() === value} onClick={() => setParams({ state: value }, { replace: true })}>{value ? t(`state.${value}`) : t("tasks.filter.all")}</button>
+            <button type="button" class="chip" aria-pressed={state() === value} onClick={() => setParams({ state: value }, { replace: true })}>{value === "running" ? t("tasks.filter.running") : value ? t(`state.${value}`) : t("tasks.filter.all")}</button>
           )}
         </For>
         <label class="ms-auto flex items-center gap-1.5 t-meta text-ink-3">

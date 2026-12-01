@@ -278,6 +278,7 @@ export const ar: Catalog = {
 
   "tasks.filter": "التصفية حسب الحالة",
   "tasks.filter.all": "الكل",
+  "tasks.filter.running": "جارية",
   "tasks.search": "ابحث في الأهداف",
   "tasks.more": "عرض المزيد",
   "tasks.stop.selected": "إيقاف الأهداف المحددة",

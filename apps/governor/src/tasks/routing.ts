@@ -113,7 +113,8 @@ export function routeOf(gov: Gov, taskId: string, attempt: AttemptRow, manifest:
 
 /** What a planner reads of an agent's results, in its catalogue, as last read; empty for an agent with too few judged results to say. */
 export function resultsSaid(gov: Gov, workspaceId: string, agent: string): string {
-  const measures = measuresOf(keptOf(gov).get(keyOf(workspaceId, agent))?.runs ?? []);
+  // Each task once: a result another model made good counts for the agent as it came out the first time.
+  const measures = measuresOf((keptOf(gov).get(keyOf(workspaceId, agent))?.runs ?? []).filter((run) => run.first));
   if (measures.samples < 3) return "";
   const cost = measures.medianMicroUsd === null ? "" : `, median $${(measures.medianMicroUsd / 1_000_000).toFixed(2)}`;
   return `accepted first time ${measures.accepted} of ${measures.samples}${cost}`;

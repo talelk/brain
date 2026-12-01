@@ -96,6 +96,27 @@ test("Home, Work and the Inbox span several workspaces: five destinations, globa
   await expect(page.getByTestId("goal-row")).toContainText("Stopped");
 });
 
+test("what is typed while search is still coming goes into search, never into the field that had the focus", async ({ page, stack }) => {
+  await starter(await stack.setUp()).then((workspace) => workspace.connectModel());
+  let release = (): void => undefined;
+  const held = new Promise<void>((done) => { release = done; });
+  await page.route(/\/assets\/Palette-[^/]*\.js/u, async (route) => { await held; await route.continue(); });
+  await signIn(page, stack);
+  await openWorkspace(page, "Starter");
+  const goal = page.getByRole("textbox", { name: "Your goal" });
+  await goal.focus();
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("health");
+  const palette = page.getByRole("dialog", { name: "Search" });
+  await expect(palette.getByRole("textbox", { name: "Search" })).toHaveValue("health");
+  release();
+  await expect(palette.getByRole("combobox")).toHaveValue("health");
+  await expect(palette.getByRole("combobox")).toBeFocused();
+  await expect(palette.getByRole("option", { name: /Health/u }).first()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(goal).toHaveValue("");
+});
+
 const violations = async (page: Page): Promise<string[]> =>
   (await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze()).violations
     .filter((violation) => violation.impact === "serious" || violation.impact === "critical")

@@ -587,7 +587,8 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   those whose tasks or attempts changed since its last look (`markDue`, from `setState`, `insertTask`, `queueAttempt`
   and a refused upload); those with a checkpoint past its `until` (`tasks_needs_you`); those with a limit of which a
   runner holds an attempt; those whose elapsed time ran out while their work is queued, now or for a later time (each
-  goal's own limit, the workspace's files now and its Play's `[budget]` as the goal began with); those that have come to have waited long enough to give way to a
+  goal's own limit, the workspace's files now and its Play's `[budget]` as the goal began with; where the files limit none,
+  only goals of a Play and those that count for another goal's are looked at); those that have come to have waited long enough to give way to a
   newer identical goal since the last look; and, after a workspace's snapshot changed, its goals with work due or at a
   checkpoint, with every old waiting goal looked at again. It reads what is under way, never what ended or what only
   waits for a person. When the Governor starts to serve, every goal that has not ended is settled once, 50 at a time,
@@ -1133,7 +1134,8 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   fail. The route is `payload.route {model, why, trusted, samples, accepted, acceptance, medianMicroUsd, similar, unpriced}`;
   `buildOffer` offers that model's route alone, the usage row names it and the gateway tries it first, then the trusted one.
   `missing`, `unready`, the unpriced bounds, readiness and the platform reads take the trusted one as the agent's model
-  (`namedModel`). A plan attempt's catalogue adds each agent's "accepted first time n of m, median $c" (from three judged).
+  (`namedModel`). A plan attempt's catalogue adds each agent's "accepted first time n of m, median $c" (from three judged; each task
+  once, as the model that ran it first came out).
   `insights.routes` is computed in the reading worker from the same reading, per agent, model and engine (60 rows at most).
 - **What a model may receive** (`attempts/cleared.ts`; levels and their order in `contracts/src/data.ts`, browser-safe).
   The manifest carries a workspace's `data` only when it is not `internal`, and a project's and a model's as written, so files that
@@ -1995,6 +1997,9 @@ with 10,000 goals waiting and 10,000 finished; it writes `bench/resources-<commi
 | Sandboxes started while nothing runs | 0 |
 | Query and command p95 with 10,000 goals waiting | 100 ms |
 | Settle of one goal after a command, p95 | 20 ms |
+| Claim with 1,000 attempts queued, p95 | 30 ms |
+| First claim of an agent that routes by results, which reads them | 60 ms |
+| Longest pause of the Governor while a plan is claimed, its agents' results read beside it | 35 ms |
 | First heading of a page, 10 Mbit/s, 40 ms, processor four times slower | 1.5 s |
 | First heading of a page, 1.6 Mbit/s, 150 ms | 2 s |
 | The village, on a processor four times slower | 25 % of one core |

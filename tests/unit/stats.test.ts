@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { chooseModel, explores, kindOf, measuresOf, median, type Choosing, type Run } from "../../apps/governor/src/tasks/stats";
 
 /** What has worked, at what cost, and the choice that follows from it (docs/model.md, "Choosing a model by results"). */
-const run = (model: string, more: Partial<Run> = {}): Run => ({ model, engine: "pi", kind: "", done: true, accepted: true, verified: true, microUsd: 20_000, activeMs: 60_000, asked: false, failures: 0, ...more });
+const run = (model: string, more: Partial<Run> = {}): Run => ({ model, engine: "pi", kind: "", first: true, done: true, accepted: true, verified: true, microUsd: 20_000, activeMs: 60_000, asked: false, failures: 0, ...more });
 const runs = (model: string, n: number, accepted: number, more: Partial<Run> = {}): Run[] =>
   Array.from({ length: n }, (_, at) => run(model, at < accepted ? more : { ...more, accepted: false, failures: 1 }));
 const choose = (more: Partial<Choosing>): ReturnType<typeof chooseModel> => chooseModel({ candidates: ["small", "main"], runs: [], kind: "", minSamples: 10, minAcceptance: 0.8, escalate: false, explore: false, ...more });

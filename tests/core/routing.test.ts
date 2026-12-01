@@ -130,8 +130,8 @@ describe("an agent's route", () => {
     const gone = before.map((run) => JSON.stringify(run));
     for (const run of runs()) gone.splice(gone.indexOf(JSON.stringify(run)), 1);
     expect(gone.map((run) => JSON.parse(run) as unknown)).toEqual(expect.arrayContaining([
-      expect.objectContaining({ model: "small", accepted: false, done: false, verified: false, failures: 1, microUsd: 0 }),
-      expect.objectContaining({ model: "main", accepted: true, done: true, verified: true, failures: 0, microUsd: 90_000 }),
+      expect.objectContaining({ model: "small", first: true, accepted: false, done: false, verified: false, failures: 1, microUsd: 0 }),
+      expect.objectContaining({ model: "main", first: false, accepted: true, done: true, verified: true, failures: 0, microUsd: 90_000 }),
     ]));
     expect(gone).toHaveLength(2);
   });

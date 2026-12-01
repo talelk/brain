@@ -249,7 +249,7 @@ describe("indexes", () => {
     expect(plan(NEWER_MATCH, { ...ws, kind: "k", root: "r", target: "t", isRoot: 1, title: "", agent: "", step: "", item: 0, goal: "" })).toMatch(/tasks_kind_key[\s\S]*tasks_root/u);
     // The history of a kind is not walked: only its goals that are not over.
     expect(plan(OLDER_WAITING, { root: "r", to: 1 })).toContain("tasks_kind_open");
-    for (const query of [plan(UNDER_WAY, 1), plan(PARKED, 1, workspaceId)]) expect(query).toContain("attempts_");
+    for (const query of [plan(UNDER_WAY, 1), plan(PARKED, 1, workspaceId, 0)]) expect(query).toContain("attempts_");
     expect(plan(SPENT_OUT, "[]")).toContain("tasks_root");
     expect(plan(DUE_CHECKPOINTS, 1)).toContain("tasks_needs_you");
     for (const query of [BLOCKED_COUNT, BLOCKED_LISTED]) expect(plan(query)).toContain("tasks_waiting");

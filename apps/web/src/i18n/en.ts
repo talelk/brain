@@ -252,6 +252,7 @@ export const en = {
 
   "tasks.filter": "Filter by state",
   "tasks.filter.all": "All",
+  "tasks.filter.running": "Under way",
   "tasks.search": "Search goals",
   "tasks.more": "Show more",
   "tasks.stop.selected": "Stop the selected goals",

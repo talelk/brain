@@ -1,4 +1,4 @@
-import type { SnapshotManifest } from "@brain/contracts";
+import { durationMs, type SnapshotManifest } from "@brain/contracts";
 import type { Gov } from "../dispatch";
 import { tx } from "../db";
 import { log, errorFields } from "../log";
@@ -41,10 +41,12 @@ export const UNDER_WAY = `SELECT r.*, g.held FROM (SELECT t.root_id AS id, MAX(u
   CROSS JOIN tasks t ON t.id = u.task_id GROUP BY t.root_id) g CROSS JOIN tasks r ON r.id = g.id`;
 /**
  * The goals of a workspace that have an attempt waiting for a later time and ask for nothing yet: the only ones whose elapsed time may run
- * out while they wait.
+ * out while they wait. Where the workspace's files limit no elapsed time (the third value is 0), only a goal of a Play, whose own budget
+ * may, or one that counts for another goal's.
  */
 export const PARKED = `SELECT DISTINCT r.* FROM attempts a CROSS JOIN tasks t ON t.id = a.task_id CROSS JOIN tasks r ON r.id = t.root_id
   WHERE a.state = 'queued' AND a.available_at_ms > ? AND a.workspace_id = ?
+    AND (? > 0 OR r.play IS NOT NULL OR r.created_by GLOB 'heal:*' OR r.created_by GLOB 'learn:*' OR r.created_by GLOB 'eval:*')
     AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.root_id = r.id AND c.state = 'needs_you' AND json_extract(c.needs_json, '$.kind') = 'checkpoint')`;
 
 /** The goals of a workspace that wait at a checkpoint, which a raised limit lets go. */
@@ -82,7 +84,8 @@ function dueGoals(gov: Gov): Set<string> {
   }
   /** What a workspace is due for. */
   const look = (workspace: string): void => {
-    for (const root of db.prepare(PARKED).all(now, workspace) as TaskRow[]) { roots.set(root.id, root); limited(root, false); }
+    const files = durationMs((active(workspace).limits as Partial<SnapshotManifest["limits"]>).goal_elapsed_time ?? "0");
+    for (const root of db.prepare(PARKED).all(now, workspace, files) as TaskRow[]) { roots.set(root.id, root); limited(root, false); }
     // A new snapshot may raise a limit that holds a goal, or change how long a goal waits before it gives way.
     if (memory.activated.has(workspace)) {
       add(db.prepare(AT_CHECKPOINT).all(workspace) as Array<{ id: string }>);
