@@ -179,7 +179,7 @@ function baseCommits(db: Db, root: TaskRow, manifest: SnapshotManifest): Record<
 }
 export const baseCommitOf = (gov: Gov, task: TaskRow, project: string): string | undefined => baseCommits(gov.db, taskOf(gov.db, task.root_id), manifestOf(gov, task.snapshot_digest))[project];
 
-/** The most calls of an attempt an offer reads, and the agent notes of a goal it keeps whole: the newest. The record keeps them all. */
+/** The most calls of an attempt an offer reads, and the agent notes of a goal it lists: the newest. The record keeps them all. */
 const CALLS_OFFERED = 200;
 const AGENT_NOTES_READ = 1_000;
 const NOTE_FIELDS = "n.id, n.author, n.text, n.created_at_ms AS at";
@@ -187,7 +187,7 @@ type NoteRow = { id: number; author: string; text: string; at: number };
 
 /**
  * The shared board of a goal as an offer reads it, along `notes_root`: what people said to it (every one), and of the other notes all of
- * Brain's and the newest of the agents, with how many agent notes there are beyond those.
+ * Brain's and the newest of the agents, with how many agent notes there are beyond those, which are read only for the file that keeps them.
  */
 function boardOf(db: Db, rootId: string) {
   const root = { root: rootId };
@@ -197,8 +197,11 @@ function boardOf(db: Db, rootId: string) {
   const directions = db.prepare(`SELECT ${NOTE_FIELDS} FROM notes n WHERE n.root_id = @root AND ${IS_DIRECTION} AND NOT ${IS_DISCARDED} ORDER BY n.id`).all(root) as NoteRow[];
   const fromBrain = db.prepare(`SELECT ${NOTE_FIELDS} ${board} AND NOT ${byAgent} ORDER BY n.id`).all(root) as NoteRow[];
   const fromAgents = (db.prepare(`SELECT ${NOTE_FIELDS} ${board} AND ${byAgent} ORDER BY n.id DESC LIMIT ${AGENT_NOTES_READ}`).all(root) as NoteRow[]).reverse();
-  const earlier = fromAgents.length < AGENT_NOTES_READ ? { count: 0, chars: 0 }
-    : db.prepare(`SELECT COUNT(*) AS count, COALESCE(SUM(length(n.text)), 0) AS chars ${board} AND ${byAgent} AND n.id < @from`).get({ ...root, from: fromAgents[0]?.id }) as { count: number; chars: number };
+  const before = { ...root, from: fromAgents[0]?.id };
+  const earlier = fromAgents.length < AGENT_NOTES_READ ? { count: 0, chars: 0 } : {
+    ...db.prepare(`SELECT COUNT(*) AS count, COALESCE(SUM(length(n.text)), 0) AS chars ${board} AND ${byAgent} AND n.id < @from`).get(before) as { count: number; chars: number },
+    read: () => db.prepare(`SELECT ${NOTE_FIELDS} ${board} AND ${byAgent} AND n.id < @from ORDER BY n.id`).all(before) as NoteRow[],
+  };
   const notes = [...fromBrain.map((note) => ({ ...note, byAgent: false })), ...fromAgents.map((note) => ({ ...note, byAgent: true }))]
     .sort((a, b) => a.id - b.id).map(({ author, text, at, byAgent: agents }) => ({ author, text, at, byAgent: agents }));
   return { directions, notes, earlier };

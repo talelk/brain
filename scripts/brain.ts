@@ -188,8 +188,9 @@ async function start(): Promise<void> {
   }
   if (!pidOf("governor") && (await ready())) throw new Error(`something else already answers on port ${PORT}; stop it or choose another BRAIN_PORT`);
   buildWeb();
-  // Bundled at every start, so that what runs is what the sources say; a part that runs keeps the code it started with.
-  await bundle();
+  // Bundled at every start, so that what runs is what the sources say. A part that runs keeps the files it started with: the Governor
+  // loads its reading thread from them long after it started, which must not meet newer code than its own.
+  await bundle((Object.keys(BUNDLED) as Part[]).filter((part) => !pidOf(part) || !existsSync(join(ROOT, bundleOf(part)))));
   const sandboxes = FIXTURE ? undefined : prepareSandboxes();
 
   if (!pidOf("governor")) rmSync(RUNNER_TOKEN, { force: true });

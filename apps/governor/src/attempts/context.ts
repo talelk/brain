@@ -43,8 +43,8 @@ export interface Gathered {
   readonly findings: readonly string[];
   /** The notes of the board, directions apart, oldest first: all of Brain's, and every agent's. */
   readonly notes: ReadonlyArray<Note & { readonly byAgent: boolean }>;
-  /** How many agent notes the record holds beyond those listed here, and their size. */
-  readonly earlierNotes: { readonly count: number; readonly chars: number };
+  /** How many agent notes the record holds beyond those listed here, their size, and how they are read for the file that holds them whole. */
+  readonly earlierNotes: { readonly count: number; readonly chars: number; readonly read?: () => ReadonlyArray<Pick<Note, "author" | "text">> };
   readonly rest: Omit<Context, "notes" | "catalog" | "referenced">;
   readonly catalog: Catalog;
 }
@@ -110,7 +110,7 @@ export function assembleContext(gathered: Gathered): Assembly {
   const older = new Set<Note>(byAgents.slice(0, Math.max(0, byAgents.length - AGENT_NOTES)));
   const olderCount = older.size + gathered.earlierNotes.count;
   const olderChars = [...older].reduce((sum, note) => sum + note.text.length, 0) + gathered.earlierNotes.chars;
-  const olderFile = older.size === 0 ? undefined : keep("notes.md", () => `# Earlier notes of agents, oldest first\n\n${[...older].map((note) => `- ${note.author}: ${note.text}`).join("\n")}\n`);
+  const olderFile = older.size === 0 ? undefined : keep("notes.md", () => `# Earlier notes of agents, oldest first\n\n${[...(gathered.earlierNotes.read?.() ?? []), ...older].map((note) => `- ${note.author}: ${note.text}`).join("\n")}\n`);
   const notes = gathered.notes.filter((note) => !older.has(note)).map(({ author, text, at }) => ({ author, text, at }));
   left("notes", "older", olderCount, olderChars, olderFile);
 

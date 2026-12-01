@@ -35,6 +35,12 @@ describe("the results of the tasks a task waits for", () => {
 });
 
 describe("the shared notes", () => {
+  it("writes every earlier note into the file, those the offer did not list too", () => {
+    const notes = Array.from({ length: 25 }, (_, i) => ({ author: "writer", text: `note ${i}`, at: i + 1, byAgent: true }));
+    const { files } = assembleContext(gathered({ notes, earlierNotes: { count: 1, chars: 6, read: () => [{ author: "writer", text: "the oldest note" }] } }));
+    expect(files.find((file) => file.name === "notes.md")?.text).toContain("- writer: the oldest note\n- writer: note 0\n");
+  });
+
   it("keep every note of Brain and the newest of the agents; the earlier ones are counted and kept whole", () => {
     const notes = [{ author: "Brain", text: "Skipped a step.", at: 0, byAgent: false }, ...Array.from({ length: 25 }, (_, i) => ({ author: "writer", text: `note ${i}`, at: i + 1, byAgent: true }))];
     const { context, files, record } = assembleContext(gathered({ notes, earlierNotes: { count: 3, chars: 30 } }));

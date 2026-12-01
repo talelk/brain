@@ -28,6 +28,10 @@
 #      of the earlier stack that no longer exist, stop the earlier Governor, MOVE data/ to archive/data-<time>/ (data kept
 #      in the earlier stack's Docker volume is copied there instead, and the volume is left as it is), move the earlier
 #      run/ and configuration to archive/config-<time>/, and make an empty data/. Nothing is deleted.
+#   1a. Check that the host's data/brain.db was made by the schema of the commit (a Governor refuses another: there are no
+#      migrations). If not, stop here, while the old stack still runs untouched, and say what to do: back it up, then either
+#      upgrade it by hand (the statements of the release notes, then instance.schema_digest) or start over
+#      (docs/wiki/ops-live-server.md, "A commit with another database schema"). A host with no database passes.
 #   1b. Stop the runner, which drains (below), before anything it runs from changes.
 #   2. Take the commit out of git and sync it. To go back, deploy the earlier commit: BRAIN_DEPLOY_REF=<commit>.
 #   3. Install docker-compose.yml, .env and /etc/brain/host-commands.json (deploy/demo/host-commands.json of the commit).
@@ -212,6 +216,32 @@ fi
 # What the deploy user owns; the folders of the launcher, the runner and the store are made in step 7, which owns them.
 mkdir -p "$REMOTE_DIR/src" "$REMOTE_DIR/data" "$REMOTE_DIR/run/governor"
 chmod 700 "$REMOTE_DIR/data" "$REMOTE_DIR/run/governor"
+SCRIPT
+
+# ---- 1a. the database of the host must be one the commit's Governor opens, before anything is stopped ----
+# The digest openDb works out (apps/governor/src/db.ts): the two schema files of the commit, a newline between them.
+SCHEMA="sha256:$({ git show "$COMMIT:apps/governor/src/auth/auth.sql"; printf '\n'; git show "$COMMIT:apps/governor/src/schema.sql"; } | sha256sum | cut -d' ' -f1)"
+on_host "Check that the data was made by the commit's database schema (${SCHEMA:0:19}), before anything is stopped" <<SCRIPT
+SCHEMA='$SCHEMA'
+$(cat <<'CHECK'
+DB="$REMOTE_DIR/data/brain.db"
+if [ ! -e "$DB" ]; then
+  echo "    there is no database yet"
+else
+  command -v python3 >/dev/null || { echo "!! python3 is needed on the host to read the schema of $DB: nothing was changed" >&2; exit 1; }
+  FOUND="$(python3 -I -c 'import sqlite3, sys
+row = sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True).execute("SELECT value FROM instance WHERE key = ?", ("schema_digest",)).fetchone()
+print(row[0] if row else "")' "$DB")" || { echo "!! the schema of $DB could not be read: nothing was changed" >&2; exit 1; }
+  if [ "$FOUND" != "$SCHEMA" ]; then
+    echo "!! $DB was made by another database schema ($FOUND), which the Governor of this commit refuses. Nothing was changed: the old stack still runs." >&2
+    echo "!! Back it up first: cd $REMOTE_DIR/src && BRAIN_HOME=$REMOTE_DIR pnpm brain backup <file>. Then either upgrade it with the statements of the release notes" >&2
+    echo "!! and set instance.schema_digest to $SCHEMA, or start over (docs/wiki/ops-live-server.md, A commit with another database schema), and deploy again." >&2
+    exit 1
+  fi
+  echo "    the database is of this schema"
+fi
+CHECK
+)
 SCRIPT
 
 # ---- 1b. drain the runner, while the code it runs is still the one it started with and the Governor answers ----

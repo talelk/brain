@@ -88,7 +88,8 @@ the fixture engine instead, with no Docker and no model. `scripts/brain.ts` list
 are the files the code reads there (`schema.sql` and `auth/auth.sql` for the Governor, `mcp-client.sh` and
 `mcp-relay.mjs` for the runner), and the Governor's reading thread is a second bundle, `boot.mjs`. Installed packages
 stay beside it only where they must: the database driver (`better-sqlite3`), and the engines' libraries, which start
-programs from their own folders. `pnpm brain start` and `pnpm brain runner` bundle before they start, the Governor's image
+programs from their own folders. `pnpm brain start` and `pnpm brain runner` bundle before they start (never over a part
+that runs, whose reading thread is loaded from its bundle later), the Governor's image
 bundles as it is built and holds nothing but the bundle, the web app, the packs and the driver, and the demo deploy
 bundles the host's three services after installing. Development and the tests run the TypeScript sources with tsx.
 Every bundle is started with the flags `scripts/bundle.mjs` names, so that it holds little memory: a 1 MB young
@@ -825,7 +826,7 @@ and, apart from them, 1,000 files of proofs).
   where beside each cut. The attempt's payload keeps `context {chars, parts, omitted, tools?}` of its latest offer, to
   which the runner's status events add what it could not place (`omitted`) and how many tools it presented (`tools`);
   `task.get` returns it with `view: "full"`. An `act` and a check that verifies by running are given no context. The
-  newest 1,000 agent notes are read; older ones are counted only.
+  newest 1,000 agent notes are listed; older ones are counted, and read only to write notes.md whole for an agent that reads files.
 - What the screens read is answered by the Governor, not worked out by the web app. A task summary carries
   `createdByName` (the person or API token that started it; absent for a goal a trigger or Brain started), `goalTitle` (the goal it belongs to) and `waitingForYou` (the
   tasks of its tree, itself included, in `needs_you`); a goal with `waitingForYou` above zero is shown as needing a

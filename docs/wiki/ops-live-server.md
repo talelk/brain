@@ -74,6 +74,21 @@ back.
 (`sudo systemctl kill --kill-whom=main brain-runner`); what ran is then taken back when its lease runs out, and a
 call that was cut is settled as an unknown one.
 
+## A commit with another database schema
+
+There are no migrations: a Governor opens only a database whose `instance.schema_digest` is the digest of its own
+`auth.sql` and `schema.sql` (a table, column or index changed counts). The deploy compares the two before it stops
+anything, and where they differ it ends there, with the old stack running, and prints the digest the commit expects.
+Then, on the host:
+
+1. Back up: `cd /srv/demos/brain/src && BRAIN_HOME=/srv/demos/brain pnpm brain backup /tmp/brain-before-upgrade.tar.gz`.
+2. Either keep the data: stop the runner, launcher, store and Governor, run the statements the release notes give on
+   `data/brain.db`, set `UPDATE instance SET value='<the digest>' WHERE key='schema_digest'`, and deploy again; or start
+   over (see Starting over below), and deploy again.
+
+The check reads the database with the host's `python3`. Locally the same holds: `pnpm brain start` fails with
+"was made by another version of Brain", and the data is kept as it is.
+
 ## Shipped packs
 
 A workspace reads a pack from a release of the admin workspace's own copy, so syncing the source changes nothing
@@ -194,7 +209,7 @@ archived folders back while the Governor is stopped.
 ## Locally
 
 `pnpm brain start | stop | status | logs | backup | restore <file> | audit-verify` runs the same stack, each process from
-its bundle (made at every start; `docs/architecture.md` section 1), without containers for the Governor, all as the one user who started it (the launcher's socket is that user's alone, and
+its bundle (made at every start for each part that is not running; `docs/architecture.md` section 1), without containers for the Governor, all as the one user who started it (the launcher's socket is that user's alone, and
 host commands exist only when `<BRAIN_HOME>/host-commands.json` lists them); `pnpm brain runner` joins another Brain, `check <folder>` checks a workspace
 or pack folder and `mcp-tools <url> --system <name>` writes the tool folders of an MCP server. The environment
 variables are in [docs/environment.md](../environment.md). Tests: `pnpm verify`,
