@@ -181,7 +181,8 @@ test.describe("on a Brain that keeps repositories", () => {
     await expect(card).toContainText("1 of 1 step checked");
     await expect(card).toContainText("Checked");
     await expect(card).toContainText("Read it.");
-    await expect(card).toContainText("$0.00");
+    // Work on a model with no price says so, never that it cost nothing.
+    await expect(card).toContainText("not priced");
     await expect(card.getByRole("button")).toHaveCount(0);
     await expect(page.getByTestId("sample-goal")).toHaveCount(0);
     await expect(suggested.getByRole("listitem").first()).toContainText("Echo review");

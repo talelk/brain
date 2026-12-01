@@ -3,7 +3,7 @@ import { A } from "@solidjs/router";
 import { Button } from "@talelk/newui-atoms";
 import type { OverviewGoal, OverviewNeed, WorkspaceSummary, TaskNeed } from "@brain/contracts";
 import { t, tn } from "../../i18n";
-import { dateTime, isolate, money, titleOf } from "../../lib/format";
+import { costOf, dateTime, isolate, quoted, titleOf } from "../../lib/format";
 import { roleAtLeast } from "../../lib/model";
 import { allVerified } from "../../lib/progress";
 import { waitText } from "../../lib/queue";
@@ -43,10 +43,12 @@ function line(goal: OverviewGoal, needs: readonly OverviewNeed[]): string {
     const kind = doing.verify ? "verify" : doing.attempt;
     return t(step === goal.title ? `home.doing.${kind}` : `home.doing.${kind}.step`, { agent: doing.agent, step });
   }
-  if (doing?.kind === "outside") return t("queue.wait.external.time", { why: isolate(doing.why), until: dateTime(doing.until) });
+  if (doing?.kind === "outside") return t("queue.wait.external.time", { why: isolate(quoted(doing.why)), until: dateTime(doing.until) });
   if (doing?.kind === "queued") return waitText(doing.wait);
   // What the proof leaves open is said before what came back.
   if (goal.unmade) return t("home.goal.unmade");
+  // What an agent wrote before its change was approved reads as if nothing had happened yet.
+  if (goal.changed) return t("home.goal.changed");
   // A result Brain itself wrote (an archived goal) is said in the page's language.
   if (doing) return said(doing.text);
   if (goal.paused) return t("home.goal.paused");
@@ -67,7 +69,7 @@ function Card(props: { goal: OverviewGoal; workspace: WorkspaceSummary | undefin
     <li class={`relative flex flex-col gap-2 rounded-card border bg-sheet p-4 transition-colors hover:border-accent ${goal().state === "needs_you" && !others() ? "border-(--needs-line)" : "border-rule"}`} data-testid="goal-card">
       <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <StateWord state={goal().state} paused={goal().paused} others={others()} verified={allVerified(goal())} unmade={goal().unmade} />
-        <span class="t-meta tabular-nums text-ink-3"><Show when={props.where && props.workspace}><bdi>{props.workspace?.name}</bdi> · </Show><span class="text-ink-2">{money(goal().microUsd)}</span></span>
+        <span class="t-meta tabular-nums text-ink-3"><Show when={props.where && props.workspace}><bdi>{props.workspace?.name}</bdi> · </Show><span class="text-ink-2">{costOf(goal())}</span></span>
       </div>
       <h3 class="t-head text-ink">
         <A href={href()} class="page-start line-clamp-2 after:absolute after:inset-0 after:rounded-card focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-accent" dir="auto">{goalName(goal())}</A>

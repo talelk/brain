@@ -72,6 +72,8 @@ describe("setting up in plain words", () => {
     expect(offered[0]).toContain("Create a daily agent that checks dependencies");
     const [approval] = (await pending(harness.admin, workspaceId)) as [Approval];
     expect(approval).toMatchObject({ tool: "workspace.fix", setup: { revisionsLeft: 3 }, subject: { patchDigest: expect.any(String) } });
+    // Nothing is made while it waits.
+    expect(approval.applied).toBeUndefined();
 
     expect(items(approval, "agent")).toMatchObject([{ name: "dependency-checker", change: "added", facts: { native: "read", limits: { spendUsd: 0.5 }, tools: [{ name: "deps.check", effect: "write" }, { name: "git.open-pr", effect: "write" }] } }]);
     expect(items(approval, "tool")).toContainEqual(expect.objectContaining({ name: "deps.check", change: "changed", fields: expect.arrayContaining(["effect", "hosts", "secrets"]), facts: expect.objectContaining({ effect: "write", hosts: ["advisories.example.com"], secrets: [{ name: "advisories-token", set: false }], runs: "script" }) }));
@@ -104,6 +106,9 @@ describe("setting up in plain words", () => {
     expect((await harness.admin.query("file.read", { workspaceId, path: "agents/dependency-checker/agent.toml" })).content).toBe(checker);
     const done = await getTask(harness.admin, workspaceId, goal.id);
     expect(done).toMatchObject({ state: "done" });
+    // The goal keeps what the admin approved, said to be made: the same preview, with who decided and when it was done.
+    expect((await harness.admin.query("overview", { workspaceId })).goals.find((entry) => entry.taskId === goal.id)).toMatchObject({ changed: true });
+    expect(done.approvals).toMatchObject([{ state: "approved", applied: { at: expect.any(Number) as number }, decidedBy: { name: expect.any(String) as string }, subject: { preview: approval.subject.preview } }]);
     // The approval is the check: no checker is asked, and the step is verified by the admin.
     expect(checks).toBe(0);
     expect(done.checks).toMatchObject([{ by: { kind: "person" }, pass: true }]);

@@ -99,7 +99,7 @@ export function Proofs(props: { proofs: readonly ToolProof[] }): JSX.Element {
 
 /** What a case's replays used: runs, tokens, cost, and the calls no recording had. */
 const used = (one: Pick<CaseResult, "tokens" | "microUsd" | "unmatched">): string =>
-  [t("eval.used.tokens", { n: count(one.tokens) }), money(one.microUsd), ...(one.unmatched > 0 ? [tn("eval.unmatched", one.unmatched)] : [])].join(" · ");
+  [t("eval.used.tokens", { n: count(one.tokens) }), one.microUsd === 0 && one.tokens > 0 ? t("cost.unpriced") : money(one.microUsd), ...(one.unmatched > 0 ? [tn("eval.unmatched", one.unmatched)] : [])].join(" · ");
 
 function Cases(props: { cases: readonly CaseResult[] }): JSX.Element {
   const place = usePlace();

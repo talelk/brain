@@ -205,7 +205,9 @@ export function LimitNotice(props: { task: Task }): JSX.Element {
       {(h) => (
         <div class="rounded-card border border-rule-2 bg-wash px-4 py-3" role="note" data-testid="limit-notice">
           <p class="flex items-center gap-2 t-text font-medium text-ink"><Icon name="lucide-gauge" class="size-4 text-bad" />{t("limit.hit.title")}</p>
-          <p class="mt-1 t-text text-ink-2" dir="auto">{t(h().name === "step.max_rounds" ? "limit.hit.rounds" : h().name === "agent.memory_mb" ? "limit.hit.memory" : "limit.hit.text", { limit: tKey(`limit.${h().name}`, h().name), value: shown(h().value, h().name), used: shown(h().used, h().name), where: where(h()) })}</p>
+          <p class="mt-1 t-text text-ink-2" dir="auto">{h().name === "step.max_rounds"
+            ? tn("limit.hit.rounds", h().used ?? 0, { limit: tKey(`limit.${h().name}`, h().name), value: shown(h().value, h().name) })
+            : t(h().name === "agent.memory_mb" ? "limit.hit.memory" : "limit.hit.text", { limit: tKey(`limit.${h().name}`, h().name), value: shown(h().value, h().name), used: shown(h().used, h().name), where: where(h()) })}</p>
           <Show when={raise(h())}>{(to) => <Button class="mt-2" variant="solid" theme="blue" size="md" route={to()}>{t("queue.raise")}</Button>}</Show>
         </div>
       )}
@@ -239,7 +241,8 @@ export function QueuedNotice(props: { task: Task }): JSX.Element {
             </Show>
             <Show when={noModel() && place.can("admin")}><Button variant="solid" theme="blue" size="md" route={`${place.to("/settings/general")}?open=models`}>{t("model.change")}</Button></Show>
             <Show when={held()}>{(id) => <Button variant="solid" theme="blue" size="md" route={`${place.to(`/tasks/${props.task.rootId}`)}?link=${id()}`}>{t("need.checkpoint.open")}</Button>}</Show>
-            <Button variant="outline" size="md" route={place.to("/work/queue")}>{t("queue.open")}</Button>
+            {/* A wait for something outside uses no runner and stands in no queue. */}
+            <Show when={!outside()}><Button variant="outline" size="md" route={place.to("/work/queue")}>{t("queue.open")}</Button></Show>
           </div>
           <Failure error={wake.error()} class="mt-2" />
         </div>

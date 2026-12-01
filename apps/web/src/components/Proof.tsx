@@ -41,12 +41,12 @@ function trustLines(summary: ProofSummary): string[] {
   const { criteria, verifications, checks, approvals, receipts } = summary;
   const checked = [...counted("proof.checks.brain", checks.brain), ...counted("proof.checks.agent", checks.agent), ...counted("proof.checks.person", checks.person)];
   return [
-    ...(criteria.total > 0 ? [t("proof.criteria", { met: criteria.met, total: criteria.total })] : []),
-    ...(verifications.total > 0 ? [t("proof.verifications", { passing: verifications.passing, total: verifications.total })] : []),
+    ...(criteria.total > 0 ? [tn("proof.criteria", criteria.total, { met: criteria.met })] : []),
+    ...(verifications.total > 0 ? [tn("proof.verifications", verifications.total, { passing: verifications.passing })] : []),
     ...(checked.length > 0 ? checked : [t("proof.checks.none")]),
     ...allowed("proof.approvals.person", approvals.person, approvals.personFailed, approvals.personUnknown),
     ...allowed("proof.approvals.standing", approvals.standing, approvals.standingFailed, approvals.standingUnknown),
-    ...(receipts.runs > 0 ? [t("proof.receipts", { signed: receipts.signed, runs: receipts.runs })] : []),
+    ...(receipts.runs > 0 ? [tn("proof.receipts", receipts.runs, { signed: receipts.signed })] : []),
   ];
 }
 const left = (summary: ProofSummary): string[] => [...counted("proof.files", summary.files), ...counted("proof.changes", summary.changes), ...counted("proof.pulls", summary.pullRequests)];

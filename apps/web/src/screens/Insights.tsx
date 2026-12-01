@@ -105,7 +105,7 @@ function Goes(props: { data: Insights; shared: boolean }): JSX.Element {
     }
     const money$ = measure() === "money";
     return [...ranks()].sort((a, b) => (money$ ? b.microUsd - a.microUsd : b.ms - a.ms)).slice(0, 8).map((rank) => ({
-      key: rank.key, label: rank.label || t("insights.noPlay"), value: money$ ? rank.microUsd : rank.ms, text: money$ ? money(rank.microUsd) : duration(rank.ms), sub: tn("insights.attempts", rank.attempts), trend: money$ ? rank.microPerDay : rank.msPerDay,
+      key: rank.key, label: rank.label || t("insights.noPlay"), value: money$ ? rank.microUsd : rank.ms, text: money$ ? spend(props.data, rank.microUsd) : duration(rank.ms), sub: tn("insights.attempts", rank.attempts), trend: money$ ? rank.microPerDay : rank.msPerDay,
     }));
   });
   return (
@@ -155,7 +155,7 @@ function Slow(props: { data: Insights }): JSX.Element {
       </div>
       <Card title={t("insights.wait")} value={worst() ? duration(worst()?.p90 ?? 0) : "–"}>
         <p class="mb-2 t-meta text-ink-3">{worst() ? t("insights.wait.worst", { day: dayOf(worst()?.day ?? ""), p90: duration(worst()?.p90 ?? 0) }) : t("insights.wait.none")}</p>
-        <DayBars values={props.data.queueWait.map((wait) => wait.p90)} name={t("insights.wait")} label={(at) => { const wait = props.data.queueWait[at]; return wait && wait.n > 0 ? t("insights.wait.bar", { day: dayOf(props.data.days[at] ?? ""), p50: duration(wait.p50), p90: duration(wait.p90), n: wait.n }) : `${dayOf(props.data.days[at] ?? "")}: –`; }} />
+        <DayBars values={props.data.queueWait.map((wait) => wait.p90)} name={t("insights.wait")} label={(at) => { const wait = props.data.queueWait[at]; return wait && wait.n > 0 ? tn("insights.wait.bar", wait.n, { day: dayOf(props.data.days[at] ?? ""), p50: duration(wait.p50), p90: duration(wait.p90), n: wait.n }) : `${dayOf(props.data.days[at] ?? "")}: –`; }} />
       </Card>
     </div>
   );
@@ -187,6 +187,9 @@ function Failures(props: { data: Insights }): JSX.Element {
   );
 }
 
+/** Money of this period: where its work used tokens and none of it has a price, no amount of it says what it cost. */
+const spend = (data: Insights, microUsd: number): string => (data.totals.microUsd === 0 && data.totals.tokens > 0 ? t("cost.unpriced.head") : money(microUsd));
+
 function Repeats(props: { data: Insights }): JSX.Element {
   return (
     <Show when={props.data.repeats.length > 0} fallback={<p class="t-text text-ink-3">{t("insights.repeat.none")}</p>}>
@@ -195,7 +198,7 @@ function Repeats(props: { data: Insights }): JSX.Element {
           {(row) => (
             <li class="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
               <A href={`/w/${row.workspaceSlug}/tasks/${row.lastTaskId}`} class="min-w-0 flex-1 truncate t-text font-medium text-ink hover:underline" dir="auto" title={t("insights.repeat.open")}><bdi>{row.label}</bdi></A>
-              <span class="t-meta text-ink-3">{t("insights.repeat.row", { n: row.count, cost: money(row.microUsd) })}</span>
+              <span class="t-meta text-ink-3">{t("insights.repeat.row", { n: row.count, cost: spend(props.data, row.microUsd) })}</span>
             </li>
           )}
         </For>
@@ -241,7 +244,7 @@ export default function InsightsScreen(): JSX.Element {
     { label: t("insights.stat.goals"), icon: "lucide-target", value: count(d.totals.goals), hint: t("insights.stat.goals.hint", { done: d.totals.done, failed: d.totals.failed }) },
     { label: t("insights.stat.asked"), icon: "lucide-circle-alert", value: count(d.totals.asked), hint: t("insights.stat.asked.hint") },
     { label: t("insights.stat.time"), icon: "lucide-timer", value: d.totals.runMs === 0 ? "–" : duration(d.totals.runMs), hint: tn("insights.attempts", d.totals.attempts) },
-    { label: t("insights.stat.spend"), icon: "lucide-wallet", value: money(d.totals.microUsd), hint: t("insights.stat.spend.hint", { n: count(d.totals.tokens) }) },
+    { label: t("insights.stat.spend"), icon: "lucide-wallet", value: spend(d, d.totals.microUsd), hint: t("insights.stat.spend.hint", { n: count(d.totals.tokens) }) },
   ];
   return (
     <Page title={t("insights.title")} description={t("insights.text")} back={{ href: hrefOf("work", params.slug), label: t("nav.work") }}>

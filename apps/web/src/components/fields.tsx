@@ -30,7 +30,7 @@ export function Choice<T extends string>(props: { label: string; value: T; optio
       <div class="flex flex-wrap gap-2">
         <For each={props.options}>
           {(option) => (
-            <label class="flex min-w-36 flex-1 cursor-pointer flex-col rounded-card border border-rule-2 bg-sheet px-3.5 py-2.5 has-checked:border-accent has-checked:bg-wash has-disabled:cursor-not-allowed has-disabled:border-dashed has-disabled:opacity-60 has-focus-visible:focus-ring">
+            <label class={`flex flex-1 cursor-pointer flex-col rounded-card border border-rule-2 bg-sheet px-3.5 py-2.5 has-checked:border-accent has-checked:bg-wash has-disabled:cursor-not-allowed has-disabled:border-dashed has-disabled:opacity-60 has-focus-visible:focus-ring ${option.help ? "min-w-[min(100%,13rem)]" : "min-w-36"}`}>
               <span class="flex items-center gap-2 t-text font-medium text-ink">
                 <input type="radio" class="size-4 border-rule-2 text-(--accent) accent-(--accent)" name={props.label} checked={props.value === option.value} onChange={() => props.onChange(option.value)} disabled={option.disabled} />
                 {option.label}

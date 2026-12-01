@@ -76,7 +76,7 @@ export function RolloutDialog(props: { pack: PackInfo; onDone: () => void; onClo
   const refused = (): boolean => roll.error()?.problems.some((problem) => problem.path === "override") === true;
   const asks = (): boolean => refused() || worse(picked()) || worse(rest());
   const blocked = (workspaces: readonly string[]): boolean => offline() || roll.busy() || workspaces.length === 0 || ((worse(workspaces) || refused()) && reason().trim() === "");
-  const words = (): string => (picked().length === 0 ? t("packs.roll.choose") : tn(down() ? "packs.roll.back" : "packs.roll.chosen", picked().length, { version: versionName(target()) }));
+  const words = (): string => (picked().length === 0 ? t("packs.roll.move", { version: versionName(target()) }) : tn(down() ? "packs.roll.back" : "packs.roll.chosen", picked().length, { version: versionName(target()) }));
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open) props.onClose(); }}>
       <Dialog.Content size="lg">

@@ -284,7 +284,10 @@ export interface TaskSummary {
   readonly play: string | null;
   readonly stepId: string | null;
   readonly round: number;
+  /** What its runs cost, as far as it is priced: of a goal, its whole tree's; of another task, its own. */
   readonly microUsd: number;
+  /** Some of it used a model that has no price and reported no cost: `microUsd` is then the least it cost, and 0 says nothing of it. */
+  readonly unpriced?: true;
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly finishedAt: number | null;
@@ -489,6 +492,8 @@ export interface Approval {
   readonly setup?: { readonly revisionsLeft: number };
   /** Of an applied fix of a failed task: how that task ended when it ran again. */
   readonly fixed?: { readonly outcome: "verified" | "failed"; readonly at: number };
+  /** For a `workspace.fix` that was approved and then made: when it was made. */
+  readonly applied?: { readonly at: number };
 }
 export interface ToolCall {
   readonly id: string;
@@ -524,7 +529,7 @@ export interface PullRequest { readonly taskId: string; readonly project: string
  * record keeps them all.
  */
 export interface Omitted {
-  readonly attempts: number; readonly checks: number; readonly toolCalls: number; readonly approvals: number; readonly notes: number; readonly artifacts: number; readonly activeMs: number; readonly unpriced: boolean;
+  readonly attempts: number; readonly checks: number; readonly toolCalls: number; readonly approvals: number; readonly notes: number; readonly artifacts: number; readonly activeMs: number;
   readonly runsOf: Readonly<Record<string, { readonly all: number; readonly work: number }>>;
 }
 /**
@@ -1008,8 +1013,12 @@ export interface OverviewGoal {
   readonly waived?: true;
   /** A call with an effect of the done goal is not known to have gone through (`TaskSummary.unmade`). */
   readonly unmade?: true;
+  /** The goal is done and a change of the workspace's files it proposed was approved and made: what came of it is that change. */
+  readonly changed?: true;
   readonly doing: OverviewDoing | null;
+  /** As `TaskSummary.microUsd` and `TaskSummary.unpriced`. */
   readonly microUsd: number;
+  readonly unpriced?: true;
   readonly updatedAt: number;
 }
 /** Something worth saving as a Play or a schedule, found in the history of a workspace with no model (docs/model.md, "Suggestions"). */

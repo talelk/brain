@@ -843,9 +843,12 @@ what it holds has an attempt offered or running: the screens show it as waiting)
   checks, calls and stored files, 300 notes and 200 approvals, together with what reading the task needs however old: attempts
   under way, the latest attempt of each task by kind and candidate and its latest failure, the latest check of each round,
   every call whose outcome is unknown, the latest file of each name, the newest 100 directions and every pending approval.
-  `omitted` counts what is left out, with the active time of the runs left out, whether one used an unpriced model and how
-  many runs of each task they are; the record keeps it all. A job offer reads the newest 200 calls of an attempt.
-  An approval carries `rootTaskId` and `goalTitle`; a note and a pull request carry the `taskId` they belong to.
+  `omitted` counts what is left out, with the active time of the runs left out and how many runs of each task they are; the record keeps it all. A job offer reads the newest 200 calls of an attempt.
+  An approval carries `rootTaskId` and `goalTitle`, and `applied {at}` once a `workspace.fix` it allowed was made (the
+  goal's page then shows its preview with a way to each thing); a note and a pull request carry the `taskId` they belong to.
+  A task summary carries `microUsd`, of a goal its whole tree's, and `unpriced` where a run used tokens of a model the
+  task's files give no price and reports no cost (one reading of its usage rows); Home's goals carry the same two, and
+  `changed` on a done goal in which a `workspace.fix` was approved and made, whose line says so.
   `tasks.list` takes `rootsOnly` and `search` (title or goal text, case-insensitive), both applied before `limit`, and
   `order` (`newest`, the default, or `oldest`), so a page holds the newest or oldest matches (a search of words reads the
   goals of the workspaces until the page is full). With no `workspaceId` it lists
@@ -1775,7 +1778,8 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   `task.get` with `view: "summary"`; the evidence (`Steps.tsx`, grouped by step) and the timeline read it whole. A step
   (`?link=`) opens in a side sheet (`StepSheet`, 560 px at most, the whole screen on a phone) with its own record. The
   plan is `TaskGraph.tsx` (columns by what each waits for, read from the top in a pane narrower than 560 px) with
-  `PlanEditor` under it while sub-tasks have not started. The **Timeline** is a Gantt of the attempts built by
+  `PlanEditor` under it while sub-tasks have not started. A goal whose approvals hold an `applied` `workspace.fix` leads its summary with what was changed (`Changes`: `ChangePreview` with a way to each thing) and titles its result as the agent's proposal; money is written by `costOf` (`lib/format.ts`: "at least" or "not priced" where `unpriced`). The head's times and a step's timer read the time every second.
+  The **Timeline** is a Gantt of the attempts built by
   `lib/timeline.ts` (pure: time scale with zoom and pan, row and lane packing, critical path), with bars at least 8 px
   wide, no word in one under 40 px, an axis that counts from the start for a short goal, and under 640 px its table first.
 - **Insights** (`/insights`, `/w/<slug>/insights`, a view of Work): first today and the last 14 days from `overview`

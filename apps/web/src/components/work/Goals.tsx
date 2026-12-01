@@ -5,7 +5,7 @@ import type { TaskState, TaskSummary } from "@brain/contracts";
 import { command, useAction, useQuery } from "../../data/api";
 import { useSession } from "../../data/session";
 import { intlLocale, t, tn } from "../../i18n";
-import { ago, money, shownState } from "../../lib/format";
+import { ago, costOf, shownState } from "../../lib/format";
 import { goalName } from "../../lib/said";
 import { Icon } from "../ui/Icon";
 import { roleAtLeast, TASK_STATES } from "../../lib/model";
@@ -57,7 +57,8 @@ function Row(props: { task: TaskSummary; slug: string; where: string | undefined
       </span>
       <span class="w-32 shrink-0 max-lg:hidden"><ChainProgress links={task().links ?? []} others={props.others} count /></span>
       <time class="w-28 shrink-0 truncate text-end t-meta text-ink-3 max-sm:hidden" datetime={new Date(task().createdAt).toISOString()}>{ago(task().createdAt)}</time>
-      <span class="w-16 shrink-0 text-end t-text tabular-nums text-ink-2">{money(task().microUsd)}</span>
+      {/* An evaluation's own goal does no work: what its replays cost is said on its page. */}
+      <span class="min-w-16 shrink-0 whitespace-nowrap text-end t-text tabular-nums text-ink-2">{task().evaluation === "run" ? "" : costOf(task())}</span>
     </li>
   );
 }

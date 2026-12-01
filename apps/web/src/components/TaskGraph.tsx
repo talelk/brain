@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Sh
 import { Button } from "@talelk/newui-atoms";
 import type { Approval, Check, Task, TaskState, TaskSummary } from "@brain/contracts";
 import { t } from "../i18n";
-import { isolate, money, shownState, titleOf } from "../lib/format";
+import { costOf, isolate, shownState, titleOf } from "../lib/format";
 import { curve, layout, NODE_W, type Link, type Placed } from "../lib/graph";
 import { isVerified, recordVerified } from "../lib/verified";
 import { needText } from "./bits";
@@ -146,7 +146,7 @@ export function TaskGraph(props: { record: Task; order?: readonly string[]; sele
                     <span class="gnode-line t-meta text-ink-2">
                       <Show when={task().agent}><span class="gnode-agent"><bdi>{task().agent}</bdi></span></Show>
                       <Show when={task().round > 1}><span class="gnode-round"><span class="lucide-repeat" aria-hidden="true" />{t("graph.round", { round: task().round })}</span></Show>
-                      <Show when={task().microUsd > 0}><span class="ms-auto tabular-nums text-ink-3">{money(task().microUsd)}</span></Show>
+                      <Show when={task().microUsd > 0}><span class="ms-auto tabular-nums text-ink-3">{costOf(task())}</span></Show>
                     </span>
                     <span class={`gnode-phrase t-meta ${tone()}`}>{phrase(task(), props.record, state())}</span>
                   </button>

@@ -7,7 +7,7 @@ import { offline } from "../data/live";
 import { t, tn } from "../i18n";
 import { useSession } from "../data/session";
 import { amount, span } from "../lib/amounts";
-import { dateTime, duration, money } from "../lib/format";
+import { costOf, dateTime, duration } from "../lib/format";
 import { activeMs } from "../lib/progress";
 import { said } from "../lib/said";
 import { ProgressNote } from "./Progress";
@@ -28,7 +28,7 @@ function SoFar(props: { workspaceId: string; goalId: string }): JSX.Element {
     <Show when={goal.data()} fallback={<Show when={goal.error()}><Failure error={goal.error()} retry={goal.refetch} /></Show>}>
       {(read) => (
         <div class="flex flex-col gap-2" data-testid="checkpoint-so-far">
-          <p class="t-text text-ink">{t("need.checkpoint.total", { cost: money(read().usage.microUsd), time: duration(activeMs(read(), Date.now())) })}</p>
+          <p class="t-text text-ink">{t("need.checkpoint.total", { cost: costOf({ microUsd: read().usage.microUsd, unpriced: read().unpriced }), time: duration(activeMs(read(), Date.now())) })}</p>
           <ProgressNote task={read()} inside />
           <Show when={read().notes.at(-1)}>{(note) => <p class="line-clamp-4 whitespace-pre-wrap break-words rounded-card bg-paper px-4 py-3 t-text text-ink" dir="auto"><span class="font-semibold text-ink-2"><bdi>{note().author}</bdi></span> {said(note().text)}</p>}</Show>
         </div>

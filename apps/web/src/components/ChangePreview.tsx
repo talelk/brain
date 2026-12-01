@@ -63,7 +63,7 @@ function Body(props: { item: PreviewItem; present: Present; admin: boolean }): J
                 item().facts.limits.tokens > 0 ? t("changes.limit.tokens", { n: count(item().facts.limits.tokens) }) : ""].filter(Boolean).join(" · ")}
             </Fact>
             <Show when={item().facts.model}>{(model) => <Fact label={t("changes.agent.model")}><Code text={model()} /></Fact>}</Show>
-            <Show when={item().facts.routing}>{(routing) => <Fact label={t("changes.agent.routing")}><span class="flex flex-col gap-0.5"><Codes items={routing().models} /><span class="t-meta text-ink-2">{t("changes.agent.routing.when", { percent: Math.round(routing().minAcceptance * 100), n: routing().minSamples })}</span></span></Fact>}</Show>
+            <Show when={item().facts.routing}>{(routing) => <Fact label={t("changes.agent.routing")}><span class="flex flex-col gap-0.5"><Codes items={routing().models} /><span class="t-meta text-ink-2">{tn("changes.agent.routing.when", routing().minSamples, { percent: Math.round(routing().minAcceptance * 100) })}</span></span></Fact>}</Show>
             <Show when={item().facts.skills.length > 0}><Fact label={t("changes.agent.skills")}><Codes items={item().facts.skills} /></Fact></Show>
             <Show when={item().facts.commandsCallModel}><Fact label={t("changes.agent.commands")}>{t("changes.yes")}</Fact></Show>
           </Facts>
@@ -155,7 +155,23 @@ function Body(props: { item: PreviewItem; present: Present; admin: boolean }): J
   );
 }
 
-function Card(props: { item: PreviewItem; present: Present; admin: boolean }): JSX.Element {
+/** The page of the workspace that holds a thing; none for one taken away, whose page is gone. */
+function pageOf(item: PreviewItem): string | undefined {
+  if (item.change === "removed") return undefined;
+  const name = encodeURIComponent(item.name);
+  switch (item.kind) {
+    case "agent": return `/settings/agents/${name}`;
+    case "tool": return `/settings/tools/${name}`;
+    case "play": return `/knowledge/plays/${name}`;
+    case "schedule": return "/work/scheduled";
+    case "skill": return `/knowledge/skills/${name}`;
+    case "memory": return `/knowledge/memory/${name}`;
+    case "limit": return "/settings/general";
+    case "document": return `/settings/files?path=${name}`;
+  }
+}
+
+function Card(props: { item: PreviewItem; present: Present; admin: boolean; /** The way to the thing, once the change is made. */ href: string | undefined }): JSX.Element {
   const item = (): PreviewItem => props.item;
   /** The name a person knows it by: a Play's or an entry's title, a limit's label, else its name. */
   const name = (): { text: string; code: boolean } => {
@@ -177,26 +193,35 @@ function Card(props: { item: PreviewItem; present: Present; admin: boolean }): J
           <Show when={about()}><p class="t-text text-ink-2" dir="auto">{about()}</p></Show>
           <Show when={item().fields.length > 0}><p class="t-meta text-ink-2">{t("changes.differs", { fields: item().fields.map((one) => isolate(field(one))).join(", ") })}</p></Show>
         </div>
+        <Show when={props.href}>{(to) => <A class="link shrink-0 whitespace-nowrap t-text font-medium" href={to()} aria-label={`${t(`changes.open.${item().kind}`)}: ${name().text}`}>{t(`changes.open.${item().kind}`)}</A>}</Show>
       </div>
       <Show when={item().change !== "removed" || item().kind === "schedule"}><Body item={item()} present={props.present} admin={props.admin} /></Show>
     </li>
   );
 }
 
-export function ChangePreview(props: { approval: Approval }): JSX.Element {
+export function ChangePreview(props: { approval: Approval; /** The change was made: each thing leads to its page. */ made?: boolean }): JSX.Element {
   const place = usePlace();
   const items = (): readonly PreviewItem[] => props.approval.subject.preview ?? [];
   const unexplained = (): readonly string[] => props.approval.subject.unexplained ?? [];
   const admin = (): boolean => place.can("admin");
   /** Which secrets are still unset, asked only where a tool is given one and the person may know. */
-  const asks = (): boolean => admin() && props.approval.state === "pending" && items().some((item) => item.kind === "tool" && item.facts.secrets.some((secret) => secret.set !== undefined));
+  const asks = (): boolean => admin() && (props.approval.state === "pending" || props.made === true) && items().some((item) => item.kind === "tool" && item.facts.secrets.some((secret) => secret.set !== undefined));
   const secrets = useQuery("secrets.list", () => (asks() ? { workspaceId: place.id() } : undefined));
   const present = createMemo((): Present => { const listed = secrets.data(); return listed ? new Set(listed.secrets.map((secret) => secret.name)) : undefined; });
+  /** A change of the platform's pack sources names things of a pack, which have no page of this workspace's own. */
+  const packs = (): boolean => ((props.approval.subject.input as { files?: Array<{ path?: string }> } | null)?.files ?? []).every((file) => file.path?.startsWith("packs/") === true);
+  const href = (item: PreviewItem): string | undefined => {
+    if (!props.made) return undefined;
+    if (packs()) return place.to("/knowledge/packs");
+    const page = pageOf(item);
+    return page === undefined ? undefined : place.to(page);
+  };
   return (
     <section class="flex flex-col gap-2" aria-label={t("changes.title")} data-testid="change-preview">
-      <h3 class="t-meta font-semibold text-ink-3">{items().length > 0 ? tn("changes.count", items().length) : t("changes.title")}</h3>
+      <h3 class="t-meta font-semibold text-ink-3">{items().length > 0 ? tn("changes.count", items().length) : t(props.made ? "changes.title.made" : "changes.title")}</h3>
       <Show when={items().length > 0}>
-        <ul class="flex flex-col gap-2"><For each={items()}>{(item) => <Card item={item} present={present()} admin={admin()} />}</For></ul>
+        <ul class="flex flex-col gap-2"><For each={items()}>{(item) => <Card item={item} present={present()} admin={admin()} href={href(item)} />}</For></ul>
       </Show>
       <Show when={unexplained().length > 0}>
         <p class="flex items-start gap-2 rounded-card border border-rule-2 bg-wash px-3 py-2.5 t-text text-ink" data-testid="preview-unexplained">

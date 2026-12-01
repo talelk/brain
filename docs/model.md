@@ -148,7 +148,9 @@ holds is not made, whatever asks for it.
 
 Cost is what the model server reports for each call. Where it reports none, Brain
 prices the call from its token counts and the model's two prices; a model with no
-prices records no cost, and the task says it was not priced. Such a model is **unpriced**: a
+prices records no cost, and the task says it was not priced: wherever the money of a goal or a task
+is shown, one with no part priced reads **not priced**, never $0.00, and one priced in part reads
+**at least** that much. Such a model is **unpriced**: a
 spend cap cannot count what is not priced, so while a workspace's model has neither price, the
 Insights say "A model has no price: spend caps do not apply" and the workspace's Health marks the model, even if its server reports cost.
 Money cannot bound an unpriced model, so tokens always do: an agent with `tokens = 0` that may
@@ -1942,6 +1944,10 @@ accepts it or sends it back. **Ask for changes** rejects it with what should dif
 proposes again, changed, at most three times for one goal. **Reject** (with no reason) changes
 nothing and stops the goal. **Show the exact changes** discloses the diff.
 
+**Once a change is made**, a set-up's, a fix, a skill or any other, its goal says so: who approved it
+and when, the preview that was approved, each thing with the way to its page, and under it what the
+agent had proposed in its own words.
+
 ## Suggestions
 
 Brain reads a workspace's history, with no model, for two things worth saving. **A Play**: the same
@@ -1958,7 +1964,8 @@ and anew once the files change; Home shows one, and dismissing it is remembered 
 
 Before any work starts, Brain says what would stop it. A workspace's **readiness** is worked out
 when it is read, from its files, its secrets, the runners, the models' probes, the triggers and the
-last backup, and each item says where it is put right:
+last backup, and each item says where it is put right (what is done on the host, a backup or a git
+store, is said with how, and offers no way in the app):
 
 - **Blockers**: a folder that is not valid while Brain goes on with the files of an earlier commit
   (after a version of Brain tightens a rule, this is how a workspace would silently keep the older,
@@ -1977,7 +1984,7 @@ last backup, and each item says where it is put right:
   queue; no backup in two days; a newer pack release; a failed folder push.
 
 Home shows the blockers above the goal box, Health leads with "Ready to work" or how many things
-stop work, each with its **Fix** button, and New workspace ends with the list. A secret is named to
+stop work, each with a **Fix** button where the app can put it right, and New workspace ends with the list. A secret is named to
 the workspace's admins only.
 
 ## When a newer identical task made a waiting one useless

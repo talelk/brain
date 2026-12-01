@@ -95,7 +95,9 @@ describe("readiness", () => {
     expect(find(first, "open-network").map((item) => item.params)).toEqual([{ project: "open" }, { tool: "fetch.any" }]);
     expect(find(first, "setup-network")[0]).toMatchObject({ params: { project: "shop" }, fix: { screen: "projects" } });
     expect(find(first, "webhook-secret")[0]?.params).toEqual({ plays: ["issue"] });
-    for (const item of first.readiness) if (item.level !== "ok") expect(item.fix, item.id).not.toBeNull();
+    // A backup and a git store are made on the host: their sentences say how, and nothing in the app is offered to press.
+    const onHost = ["backup", "no-store"];
+    for (const item of first.readiness) if (item.level !== "ok") expect(item.fix === null, item.id).toBe(onHost.includes(item.id));
 
     // A time that passed and started nothing is overdue; a paused queue, a failed push and a backup grown old are said.
     clock.advance(26 * 3_600_000);

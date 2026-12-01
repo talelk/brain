@@ -219,7 +219,7 @@ export function partOf(record: Task, taskId: string): Task {
   const mine = new Set(attempts.map((attempt) => attempt.id));
   return {
     ...whole, id: taskId, subtasks: [], attempts,
-    ...(earlier ? { omitted: { attempts: earlier.all, checks: 0, toolCalls: 0, approvals: 0, notes: 0, artifacts: 0, activeMs: 0, unpriced: false, runsOf: { [taskId]: earlier } } } : {}),
+    ...(earlier ? { omitted: { attempts: earlier.all, checks: 0, toolCalls: 0, approvals: 0, notes: 0, artifacts: 0, activeMs: 0, runsOf: { [taskId]: earlier } } } : {}),
     checks: record.checks.filter((check) => check.taskId === taskId), approvals: record.approvals.filter((approval) => approval.taskId === taskId),
     toolCalls: record.toolCalls.filter((call) => mine.has(call.attemptId)), unknownCalls: record.unknownCalls.filter((call) => mine.has(call.attemptId)),
     artifacts: record.artifacts.filter((artifact) => artifact.attemptId !== null && mine.has(artifact.attemptId)), pullRequests: record.pullRequests.filter((pull) => pull.taskId === taskId),

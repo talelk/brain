@@ -147,7 +147,7 @@ export function Superseded(props: { task: Task }): JSX.Element {
     <Show when={props.task.supersededBy}>
       {(newer) => (
         <p class="rounded-card bg-paper px-4 py-3 t-text text-ink-2" role="note" data-superseded>
-          {t(`task.superseded.${newer().state}`, { when: dateTime(newer().at), hours: newer().hours })}{" "}
+          {tn(`task.superseded.${newer().state}`, newer().hours, { when: dateTime(newer().at) })}{" "}
           <A href={`${place.to(`/tasks/${newer().rootId}`)}${newer().taskId === newer().rootId ? "" : `?link=${newer().taskId}`}`} class="link">{t("task.superseded.open")}</A>
         </p>
       )}

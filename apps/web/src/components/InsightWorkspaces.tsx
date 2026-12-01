@@ -5,7 +5,7 @@ import { Section } from "@talelk/newui-organisms";
 import type { OverviewWorkspace } from "@brain/contracts";
 import { useSession } from "../data/session";
 import { intlLocale, t, tn } from "../i18n";
-import { ago, money } from "../lib/format";
+import { ago, money, spentToday } from "../lib/format";
 import { DayBars, Trend } from "./InsightCharts";
 import { PlatformBadge, VisibilityBadge } from "./ui/Badges";
 import { Icon } from "./ui/Icon";
@@ -21,19 +21,22 @@ function Spend(props: { workspace: OverviewWorkspace }): JSX.Element {
   const spend = () => props.workspace.spend;
   return (
     <span class="inline-flex min-w-28 flex-col items-end gap-1 tabular-nums max-sm:items-start">
-      <span class="text-ink">{money(spend().todayMicroUsd)}<span class="text-ink-3"> / {spend().capMicroUsd > 0 ? money(spend().capMicroUsd) : t("spend.nocap")}</span></span>
+      <span class="text-ink">{spentToday([props.workspace])}<span class="text-ink-3"> / {spend().capMicroUsd > 0 ? money(spend().capMicroUsd) : t("spend.nocap")}</span></span>
       <Show when={spend().capMicroUsd > 0}><Progress size="sm" value={Math.min(100, (spend().todayMicroUsd / spend().capMicroUsd) * 100)} class="w-24" aria-label={t("insights.now.spend.meter", { name: props.workspace.name })} /></Show>
     </span>
   );
 }
 
 const total = (values: readonly number[]): number => values.reduce((sum, value) => sum + value, 0);
+/** Whether goals of these days finished on a model with no price: where they add up to nothing, that says nothing of what they cost. */
+const unpricedWork = (workspace: OverviewWorkspace): boolean => workspace.spend.unpriced && workspace.days.some((day) => day.done > 0);
 /** A workspace's last 14 days as two small lines, each with what it adds up to in words. */
 function Fortnight(props: { workspace: OverviewWorkspace }): JSX.Element {
   const done = (): number[] => daily(props.workspace, (day) => day.done);
   const spent = (): number[] => daily(props.workspace, (day) => day.microUsd);
   const line = (values: number[], said: string): JSX.Element => <span class="flex items-center gap-2" title={said}><Trend values={values} class="!w-14" /><span class="whitespace-nowrap t-meta text-ink-3">{said}</span></span>;
-  return <span class="flex flex-col">{line(done(), tn("insights.now.trend.goals", total(done())))}{line(spent(), money(total(spent())))}</span>;
+  const said = (): string => (total(spent()) === 0 && unpricedWork(props.workspace) ? t("cost.unpriced.head") : money(total(spent())));
+  return <span class="flex flex-col">{line(done(), tn("insights.now.trend.goals", total(done())))}{line(spent(), said())}</span>;
 }
 
 /** One number of today with the words that say what it counts. */
@@ -51,9 +54,9 @@ function Figure(props: { label: string; value: JSX.Element; hint?: string; testi
 function Days(props: { workspaces: readonly OverviewWorkspace[] }): JSX.Element {
   const days = (): readonly string[] => props.workspaces[0]?.days.map((entry) => entry.day) ?? [];
   const total = (pick: (day: OverviewWorkspace["days"][number]) => number): number[] => days().map((_, at) => props.workspaces.reduce((sum, workspace) => { const day = workspace.days[at]; return sum + (day ? pick(day) : 0); }, 0));
-  const chart = (title: string, values: () => number[], show: (value: number) => string): JSX.Element => (
+  const chart = (title: string, values: () => number[], show: (value: number) => string, whole: (value: number) => string = show): JSX.Element => (
     <div class="min-w-0 rounded-card border border-rule bg-sheet p-4">
-      <div class="mb-1 flex items-baseline justify-between gap-3"><h3 class="t-text font-medium text-ink-2">{title}</h3><span class="t-head tabular-nums text-ink">{show(values().reduce((sum, value) => sum + value, 0))}</span></div>
+      <div class="mb-1 flex items-baseline justify-between gap-3"><h3 class="t-text font-medium text-ink-2">{title}</h3><span class="t-head tabular-nums text-ink">{whole(values().reduce((sum, value) => sum + value, 0))}</span></div>
       <DayBars values={values()} name={title} label={(at) => `${dayOf(days()[at] ?? "")}: ${show(values()[at] ?? 0)}`} />
       <div class="mt-1 flex justify-between t-meta text-ink-3"><span>{dayOf(days()[0] ?? "")}</span><span>{dayOf(days().at(-1) ?? "")}</span></div>
     </div>
@@ -61,7 +64,7 @@ function Days(props: { workspaces: readonly OverviewWorkspace[] }): JSX.Element 
   return (
     <div class="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2" role="group" aria-label={t("insights.now.chart")}>
       {chart(t("insights.now.chart.goals"), () => total((day) => day.done), (value) => String(value))}
-      {chart(t("insights.now.chart.spend"), () => total((day) => day.microUsd), money)}
+      {chart(t("insights.now.chart.spend"), () => total((day) => day.microUsd), money, (sum) => (sum === 0 && props.workspaces.some(unpricedWork) ? t("cost.unpriced.head") : money(sum)))}
     </div>
   );
 }
@@ -102,7 +105,7 @@ export function Now(props: { slug: string | undefined }): JSX.Element {
                   <Figure label={t("insights.now.stat.running")} value={sum((workspace) => workspace.running)} />
                   <Figure label={t("insights.now.stat.needs")} value={<span class={sum((workspace) => workspace.needsYou) > 0 ? "text-needs-text" : ""}>{sum((workspace) => workspace.needsYou)}</span>} />
                   <Figure testid="done-today" label={t("insights.now.stat.done")} value={sum((workspace) => workspace.doneToday)} {...(sum((workspace) => workspace.failedToday) > 0 ? { hint: tn("insights.now.stat.done.failed", sum((workspace) => workspace.failedToday)) } : {})} />
-                  <Figure testid="spend-today" label={t("insights.now.stat.spend")} value={money(sum((workspace) => workspace.spend.todayMicroUsd))} hint={capped() ? t("insights.now.stat.spend.caps", { caps: money(sum((workspace) => workspace.spend.capMicroUsd)) }) : t("insights.now.stat.spend.nocap")} />
+                  <Figure testid="spend-today" label={t("insights.now.stat.spend")} value={spentToday(list())} hint={capped() ? t("insights.now.stat.spend.caps", { caps: money(sum((workspace) => workspace.spend.capMicroUsd)) }) : t("insights.now.stat.spend.nocap")} />
                 </div>
                 <Show when={list().some((workspace) => workspace.spend.unpriced)}><p class="flex gap-1.5 t-meta text-ink-2" data-testid="unpriced"><Icon name="lucide-info" class="mt-0.5 size-3.5 text-ink-3" /><span>{t("today.spend.unpriced")}</span></p></Show>
                 <Days workspaces={list()} />

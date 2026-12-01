@@ -31,6 +31,8 @@ export function SignIn(props: { setupRequired: boolean; onDone: () => void }): J
   const [named, setNamed] = createSignal(false);
   const [email, setEmail] = createSignal("");
   const [password, setPassword] = createSignal("");
+  /** The name field was just entered while it holds what Brain filled in: the click that entered it must not collapse the selection. */
+  let entering = false;
 
   const submit = useAction(async () => {
     if (props.setupRequired) {
@@ -60,7 +62,9 @@ export function SignIn(props: { setupRequired: boolean; onDone: () => void }): J
         <form class="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); void submit.run(); }}>
           <TextInput size="lg" type="email" label={t("signin.email")} value={email()} onInput={(event) => { setEmail(event.currentTarget.value); if (props.setupRequired && !named()) setName(nameFromEmail(event.currentTarget.value)); }} required autocomplete="username" disabled={submit.busy()} autofocus />
           <Show when={props.setupRequired}>
-            <TextInput size="lg" label={t("setup.name")} value={name()} onInput={(event) => { setNamed(true); setName(event.currentTarget.value); }} required maxlength={100} autocomplete="name" disabled={submit.busy()} />
+            <TextInput size="lg" label={t("setup.name")} value={name()} onInput={(event) => { setNamed(true); setName(event.currentTarget.value); }} required maxlength={100} autocomplete="name" disabled={submit.busy()}
+              onFocus={(event: FocusEvent & { currentTarget: HTMLInputElement }) => { if (!named()) { entering = true; event.currentTarget.select(); } }}
+              onMouseUp={(event: MouseEvent) => { if (entering) event.preventDefault(); entering = false; }} onKeyDown={() => { entering = false; }} />
           </Show>
           <TextInput size="lg" type="password" label={t("signin.password")} description={props.setupRequired ? t("setup.password.help") : undefined} value={password()} onInput={(event) => setPassword(event.currentTarget.value)} required minlength={12} maxlength={128}
             autocomplete={props.setupRequired ? "new-password" : "current-password"} disabled={submit.busy()} />

@@ -1,4 +1,4 @@
-import { type AttemptRoute, REPLAY_LIVE_TOOLS, type ArtifactLink, type Attempt, type AttemptContext, type AttemptFailure, type JsonValue, type Note, type Omitted, type PullRequest, type Reconciled, type ToolCall } from "@brain/contracts";
+import { type AttemptRoute, REPLAY_LIVE_TOOLS, type ArtifactLink, type Attempt, type AttemptContext, type AttemptFailure, type JsonValue, type Note, type Omitted, type PullRequest, type Reconciled, type SnapshotManifest, type ToolCall } from "@brain/contracts";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { approvalsWhere } from "../trust/approvals";
@@ -35,16 +35,20 @@ type AttemptRow = { id: string; task_id: string; kind: Attempt["kind"]; agent: s
 
 export interface Listed<T> { readonly list: readonly T[]; readonly omitted: number }
 
-export function attemptsOf(gov: Gov, task: TaskRow, now: number, view: "summary" | "full"): Listed<Attempt> & Pick<Omitted, "activeMs" | "unpriced" | "runsOf"> {
+/** The models a snapshot's files give a price. Work of any other that reports no cost is not priced, however much it used. */
+export const pricedModels = (manifest: SnapshotManifest): ReadonlySet<string> =>
+  new Set(manifest.models.filter((one) => (one.input_usd_per_mtok ?? one.output_usd_per_mtok) !== undefined).map((one) => one.name));
+
+export function attemptsOf(gov: Gov, task: TaskRow, now: number, view: "summary" | "full"): Listed<Attempt> & Pick<Omitted, "activeMs" | "runsOf"> {
   const { db } = gov;
-  const { models } = manifestOf(gov, task.snapshot_digest);
-  const priced = (model: string | null): boolean => models.some((one) => one.name === model && (one.input_usd_per_mtok ?? one.output_usd_per_mtok) !== undefined);
+  const known = pricedModels(manifestOf(gov, task.snapshot_digest));
+  const priced = (model: string | null): boolean => model !== null && known.has(model);
   const listed = ids(db.prepare(LISTED_ATTEMPTS).all(task.id));
   const rows = db.prepare(`SELECT a.*, json_type(a.payload_json, '$.replan') IS NOT NULL AS replans, json_type(a.payload_json, '$.verify') IS NOT NULL AS verifies, json_extract(a.payload_json, '$.savepoint.at') AS saved_at_ms, json_extract(a.payload_json, '$.yield.reason') AS yielded, json_extract(a.payload_json, '$.reserve.memoryMb') AS reserved_mb, json_extract(a.payload_json, '$.reserve.cpuMillicores') AS reserved_cpu, json_extract(a.payload_json, '$.route') AS route, CASE WHEN ? THEN json_extract(a.payload_json, '$.context') END AS given, r.name AS runner, u.model, u.input_tokens, u.output_tokens, u.cached_input_tokens, ${COST} AS micro_usd
     FROM attempts a LEFT JOIN runners r ON r.id = a.runner_id LEFT JOIN usage u ON u.attempt_id = a.id WHERE a.rowid IN (SELECT value FROM json_each(?)) ORDER BY a.rowid`).all(view === "full" ? 1 : 0, listed) as AttemptRow[];
-  /** What the runs left out came to, by task and model: how many, how many worked or planned, how long, and whether one used tokens and reported no cost. */
-  const rest = db.prepare(`${TREE} SELECT a.task_id AS task, u.model, COUNT(*) AS n, SUM(a.kind IN ('work', 'plan')) AS work, COALESCE(SUM(MAX(a.finished_at_ms - a.started_at_ms, 0)), 0) AS ms, COALESCE(SUM(COALESCE(${COST}, 0) = 0 AND u.input_tokens + u.output_tokens > 0), 0) AS free
-    FROM tree CROSS JOIN attempts a ON a.task_id = tree.id LEFT JOIN usage u ON u.attempt_id = a.id WHERE a.rowid NOT IN (SELECT value FROM json_each(?)) GROUP BY a.task_id, u.model`).all(task.id, listed) as Array<{ task: string; model: string | null; n: number; work: number; ms: number; free: number }>;
+  /** What the runs left out came to, by task: how many, how many worked or planned, and how long. */
+  const rest = db.prepare(`${TREE} SELECT a.task_id AS task, COUNT(*) AS n, SUM(a.kind IN ('work', 'plan')) AS work, COALESCE(SUM(MAX(a.finished_at_ms - a.started_at_ms, 0)), 0) AS ms
+    FROM tree CROSS JOIN attempts a ON a.task_id = tree.id WHERE a.rowid NOT IN (SELECT value FROM json_each(?)) GROUP BY a.task_id`).all(task.id, listed) as Array<{ task: string; n: number; work: number; ms: number }>;
   const runsOf: Record<string, { all: number; work: number }> = {};
   for (const row of rest) { const of = runsOf[row.task] ?? { all: 0, work: 0 }; runsOf[row.task] = { all: of.all + row.n, work: of.work + row.work }; }
   return {
@@ -58,7 +62,7 @@ export function attemptsOf(gov: Gov, task: TaskRow, now: number, view: "summary"
         ...(a.state === "running" ? { doing: doingOf(db, a.id) } : {}), ...(wait ? { wait } : {}),
       };
     }),
-    omitted: rest.reduce((sum, row) => sum + row.n, 0), activeMs: rest.reduce((sum, row) => sum + row.ms, 0), unpriced: rest.some((row) => row.free > 0 && !priced(row.model)), runsOf,
+    omitted: rest.reduce((sum, row) => sum + row.n, 0), activeMs: rest.reduce((sum, row) => sum + row.ms, 0), runsOf,
   };
 }
 
@@ -144,6 +148,6 @@ export const pullRequestsOf = (db: Db, taskId: string): PullRequest[] =>
   db.prepare(`${TREE} SELECT p.task_id AS taskId, p.project, p.branch, p.url, p.number, p.state, p.created_at_ms AS at FROM tree CROSS JOIN pull_requests p ON p.task_id = tree.id ORDER BY p.id`).all(taskId) as PullRequest[];
 
 /** The counts of what is left out; undefined when nothing is. */
-export function omittedOf(parts: Omit<Omitted, "activeMs" | "unpriced" | "runsOf">, runs: Pick<Omitted, "activeMs" | "unpriced" | "runsOf">): Omitted | undefined {
-  return Object.values(parts).every((count) => count === 0) ? undefined : { ...parts, activeMs: runs.activeMs, unpriced: runs.unpriced, runsOf: runs.runsOf };
+export function omittedOf(parts: Omit<Omitted, "activeMs" | "runsOf">, runs: Pick<Omitted, "activeMs" | "runsOf">): Omitted | undefined {
+  return Object.values(parts).every((count) => count === 0) ? undefined : { ...parts, activeMs: runs.activeMs, runsOf: runs.runsOf };
 }

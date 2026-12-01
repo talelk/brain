@@ -327,7 +327,7 @@ function passed(gov: Gov, task: TaskRow): void {
   else finish(gov, task);
 }
 
-export function recordCheck(gov: Gov, task: TaskRow, check: { by: { kind: "agent" | "person"; id: string }; attemptId: string | null; pass: boolean; score: number | null; findings: string }, actor: Actor, verified?: { readonly rows: readonly VerificationRow[]; readonly attempt?: string }): number {
+function recordCheck(gov: Gov, task: TaskRow, check: { by: { kind: "agent" | "person"; id: string }; attemptId: string | null; pass: boolean; score: number | null; findings: string }, actor: Actor, verified?: { readonly rows: readonly VerificationRow[]; readonly attempt?: string }): number {
   const checkId = Number(gov.db.prepare("INSERT INTO checks(task_id, round, by_kind, by_id, attempt_id, pass, score, findings, created_at_ms) VALUES (?,?,?,?,?,?,?,?,?)")
     .run(task.id, task.round, check.by.kind, check.by.id, check.attemptId, check.pass ? 1 : 0, check.score, check.findings, gov.clock.nowMs()).lastInsertRowid);
   // What was verified is named here and what it printed is not: that stays with the attempt that ran it.

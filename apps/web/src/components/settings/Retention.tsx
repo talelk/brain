@@ -5,7 +5,7 @@ import type { SnapshotManifest } from "@brain/contracts";
 import { command, useAction } from "../../data/api";
 import { offline } from "../../data/live";
 import { usePlace } from "../../data/session";
-import { t } from "../../i18n";
+import { t, tn } from "../../i18n";
 import { brainOf, brainToml, paths } from "../../lib/files";
 import { Failure } from "../ui/states";
 import { done } from "../ui/toast";
@@ -18,8 +18,8 @@ const proofFor = (days: Days): number => (days.proof_days === 0 || days.bytes_da
 /** What a change would delete sooner than before, said before it is saved; nothing when it keeps everything as long or longer. */
 function sooner(before: Days, after: Days): string[] {
   return [
-    ...(bytesFor(after) < bytesFor(before) ? [t("retention.confirm.bytes", { days: bytesFor(after) })] : []),
-    ...(proofFor(after) < proofFor(before) ? [t("retention.confirm.proof", { days: proofFor(after) })] : []),
+    ...(bytesFor(after) < bytesFor(before) ? [tn("retention.confirm.bytes", bytesFor(after))] : []),
+    ...(proofFor(after) < proofFor(before) ? [tn("retention.confirm.proof", proofFor(after))] : []),
   ];
 }
 

@@ -57,6 +57,6 @@ describe("the document", () => {
     expect(text).toContain("Accepted without being shown to hold: Under a second");
     expect(text).toContain("- Pack base@2, sha256:2\n- Pack own (as Brain ships it)");
     expect(text).toContain("- and 3 more, in the audit log");
-    expect(text).toContain("$0.0015 (some of the work used a model with no price");
+    expect(text).toContain("- At least $0.0015 (some of the work used a model with no price)");
   });
 });

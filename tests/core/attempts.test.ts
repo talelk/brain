@@ -377,8 +377,11 @@ describe("a runner", () => {
       await driver.finish(offer);
       await driver.drain();
       answer = () => Response.json({});
-      return (await getTask(harness.admin, priced.workspaceId, taskId)).attempts[0];
+      const task = await getTask(harness.admin, priced.workspaceId, taskId);
+      goals.push([task.microUsd, task.unpriced]);
+      return task.attempts[0];
     };
+    const goals: Array<[number, true | undefined]> = [];
     const tokens = { prompt_tokens: 1000, completion_tokens: 500 };
     // 1000 tokens in at $2 a million and 500 out at $10 a million; a cost the model server states itself is taken as it is.
     expect(await run([() => Response.json({ choices: [], usage: tokens }), () => Response.json({ choices: [], usage: { ...tokens, cost: 0.001 } })]))
@@ -387,6 +390,9 @@ describe("a runner", () => {
     expect(await run([(url) => (url.startsWith("https://priced.example") ? Response.json({}, { status: 429 }) : Response.json({ choices: [], usage: tokens }))]))
       .toMatchObject({ model: "spare", priced: false, usage: { inputTokens: 1000, outputTokens: 500, microUsd: 0 } });
     expect((await harness.admin.query("usage.summary", { workspaceId: priced.workspaceId, days: 1 })).total).toMatchObject({ microUsd: 8000, inputTokens: 3000 });
+    // A goal says that its money is not all of it: all priced, then none, so that nothing is shown as costing nothing.
+    expect(goals).toEqual([[8000, undefined], [0, true]]);
+    expect((await harness.admin.query("overview", { workspaceId: priced.workspaceId })).goals.map((goal) => [goal.microUsd, goal.unpriced]).sort()).toEqual([[0, true], [8000, undefined]]);
   });
 
   it("is given a person's answer to the agent's question in the next attempt", async () => {

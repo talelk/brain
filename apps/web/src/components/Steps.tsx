@@ -6,8 +6,8 @@ import type { Task } from "@brain/contracts";
 import { command, useAction, useQuery } from "../data/api";
 import { offline } from "../data/live";
 import { usePlace } from "../data/session";
-import { t } from "../i18n";
-import { money, titleOf } from "../lib/format";
+import { t, tn } from "../i18n";
+import { costOf, titleOf } from "../lib/format";
 import { routeWords } from "../lib/route";
 import { hasEnded, judgesResult, partOf, stateShown, stepsOf, type Step } from "../lib/progress";
 import { isVerified, recordVerified } from "../lib/verified";
@@ -57,7 +57,7 @@ function StepRecord(props: { task: Task; onSelect: (id: string) => void }): JSX.
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
         <StateWord state={stateShown(task(), task())} paused={task().paused} verified={recordVerified(task())} others={!place.can("member")} />
         <Show when={task().agent}><span class="t-text text-ink-2">{t("task.agent", { agent: task().agent ?? "" })}</span></Show>
-        <Show when={task().microUsd > 0}><span class="t-text tabular-nums text-ink-3">{money(task().microUsd)}</span></Show>
+        <Show when={task().microUsd > 0}><span class="t-text tabular-nums text-ink-3">{costOf(task())}</span></Show>
         <Show when={place.can("member")}>
           <span class="ms-auto flex flex-wrap items-center gap-2">
             <Show when={directs() && retriable()}><Button variant="outline" size="md" iconLeft="lucide-rotate-cw" loading={retry.busy()} disabled={offline()} onClick={() => void retry.run()}>{t("task.retry")}</Button></Show>
@@ -86,7 +86,7 @@ function StepRecord(props: { task: Task; onSelect: (id: string) => void }): JSX.
         </Part>
       </Show>
       <Show when={task().checks.length > 0}>
-        <Part title={t("task.check")} aside={task().settings.reviewBy ? t("task.check.by", { agent: task().settings.reviewBy ?? "", rounds: task().settings.maxRounds }) : undefined}><CheckList checks={task().checks} record={task()} /></Part>
+        <Part title={t("task.check")} aside={task().settings.reviewBy ? tn("task.check.by", task().settings.maxRounds, { agent: task().settings.reviewBy ?? "" }) : undefined}><CheckList checks={task().checks} record={task()} /></Part>
       </Show>
       <Show when={!(task().state === "done" && task().result === "skipped") && (task().attempts.length > 0 || task().toolCalls.length > 0)}>
         <Part title={t("task.evidence")}><Evidence task={task()} withoutFiles={judged()} /></Part>

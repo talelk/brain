@@ -3,7 +3,7 @@ import { A } from "@solidjs/router";
 import { Avatar } from "@talelk/newui-atoms";
 import type { OverviewWorkspace, QueueAction, QueueRun, QueueRunner } from "@brain/contracts";
 import { intlLocale, t, tn } from "../i18n";
-import { ago, count, duration, isolate, money, titleOf, actionText } from "../lib/format";
+import { ago, count, duration, isolate, money, titleOf, actionText, spentToday } from "../lib/format";
 import { areaPath, flowLinks, ribbons, STAGES, successRate, type FeedGroup, type Stage, type StageCounts } from "../lib/live";
 import { goalNameOf } from "../lib/said";
 import { Keyed } from "./bits";
@@ -227,7 +227,7 @@ export function Lane(props: { runner: QueueRunner; samples: ReadonlyMap<string, 
       <div class="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
         <span class={`size-2 rounded-full ${r().online ? "bg-accent live-breathe" : "bg-ink-gray-4"}`} aria-hidden="true" />
         <h3 class="t-head text-ink">{r().name}</h3>
-        <span class="t-meta text-ink-3">{r().online ? t("queue.runner.online") : t("queue.runner.offline")} · <span data-testid="live-slots">{t("queue.runner.slots", { used: used(), total: r().slots })}</span></span>
+        <span class="t-meta text-ink-3">{r().online ? t("queue.runner.online") : t("queue.runner.offline")} · <span data-testid="live-slots">{tn("queue.runner.slots", r().slots, { used: used() })}</span></span>
       </div>
       <ul class="grid gap-3 sm:grid-cols-2">
         <Keyed each={r().occupied} by={(run) => run.attemptId}>{(run) => <Pill run={run()} samples={props.samples.get(run().attemptId) ?? []} now={props.now} ambient={props.ambient} />}</Keyed>
@@ -322,7 +322,7 @@ export function Tile(props: { workspace: OverviewWorkspace }): JSX.Element {
             <path d={shape().area} fill="var(--accent)" fill-opacity="0.12" />
             <path d={shape().line} fill="none" stroke="var(--accent)" stroke-width="1.5" vector-effect="non-scaling-stroke" />
           </svg>
-          <p class="t-meta text-ink-3">{t("live.tile.detail", { done: w().doneToday, failed: w().failedToday, waiting: w().attemptsWaiting, spent: money(w().spend.todayMicroUsd) })}</p>
+          <p class="t-meta text-ink-3">{t("live.tile.detail", { done: w().doneToday, failed: w().failedToday, waiting: w().attemptsWaiting, spent: spentToday([w()]) })}</p>
           <div class="flex flex-wrap gap-x-4 gap-y-1 t-text">
             <A href={`/w/${w().slug}`} class="font-medium text-accent-text hover:underline">{t("live.tile.open")}</A>
             <A href={`/w/${w().slug}/work`} class="text-ink-2 hover:underline">{t("nav.work")}</A>

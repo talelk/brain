@@ -1,6 +1,6 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
 import type { Kpi, KpiFigure, KpiName } from "@brain/contracts";
-import { intlLocale, t, tKey } from "../i18n";
+import { intlLocale, t, tKey, tn } from "../i18n";
 import { count, money } from "../lib/format";
 import { Icon } from "./ui/Icon";
 
@@ -15,7 +15,10 @@ function shownOf(name: KpiName, figure: KpiFigure): string | null {
   if (SHARES.includes(name)) return percent(figure.value);
   if (name === "cost-per-verified") return money(figure.value);
   // The change of a share, in points of a hundred.
-  if (name === "learning") return t("kpi.points", { n: number(figure.value * 100, { maximumFractionDigits: 0, signDisplay: "exceptZero" }) });
+  if (name === "learning") {
+    const points = figure.value * 100;
+    return tn("kpi.points", Math.abs(Math.round(points)), { points: number(points, { maximumFractionDigits: 0, signDisplay: "exceptZero" }) });
+  }
   return number(figure.value);
 }
 

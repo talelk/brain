@@ -10,8 +10,8 @@ import { Disclosure } from "./ui/Disclosure";
 function lines(progress: GoalProgress): string[] {
   const { criteria, verifications, evidence, fresh, storage } = progress;
   return [
-    ...(criteria.total > 0 ? [t("proof.criteria", { met: criteria.met, total: criteria.total })] : []),
-    ...(verifications.total > 0 ? [t("proof.verifications", { passing: verifications.passing, total: verifications.total })] : []),
+    ...(criteria.total > 0 ? [tn("proof.criteria", criteria.total, { met: criteria.met })] : []),
+    ...(verifications.total > 0 ? [tn("proof.verifications", verifications.total, { passing: verifications.passing })] : []),
     tn("progress.evidence", evidence, { n: count(evidence) }),
     fresh > 0 ? tn("progress.fresh", fresh, { n: count(fresh) }) : t("progress.fresh.none"),
     // Said once it matters: a tenth of the room taken.

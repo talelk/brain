@@ -46,6 +46,15 @@ export function useWrite(done?: () => void): Write {
   });
 }
 
+/**
+ * Whether what a form holds differs from what it opened with or last saved: only then is there something to save. `saved` is called once a
+ * save went through.
+ */
+function useChanged(held: Accessor<string>): { readonly changed: Accessor<boolean>; readonly saved: () => void } {
+  const [kept, setKept] = createSignal(untrack(held));
+  return { changed: () => held() !== kept(), saved: () => setKept(untrack(held)) };
+}
+
 /** The problems of a refused save that are not about `shown`, each with the file it names. */
 const elsewhere = (problems: readonly Problem[], shown: readonly string[]): Problem[] => problems.filter((problem) => !shown.includes(problem.path));
 export const problemsOf = (write: Write, path: string): Problem[] => (write.error()?.problems ?? []).filter((problem) => problem.path === path);
@@ -85,14 +94,16 @@ export function MarkdownEditor(props: { value: string; onChange: (value: string)
 }
 
 /** A file's text, read once, then the person's own draft of it. */
-function useFileText(path: Accessor<string>, fallback: string, skip: boolean): [Accessor<string | undefined>, (text: string) => void, Accessor<ApiFailure | undefined>] {
+function useFileText(path: Accessor<string>, fallback: string, skip: boolean): [Accessor<string | undefined>, (text: string) => void, Accessor<ApiFailure | undefined>, { readonly changed: Accessor<boolean>; readonly saved: () => void }] {
   const place = usePlace();
   const [text, setText] = createSignal<string | undefined>(skip ? fallback : undefined);
+  /** The text as it was read or last saved. */
+  const [kept, setKept] = createSignal<string | undefined>(skip ? fallback : undefined);
   const read = useQuery("file.read", () => (skip ? undefined : { workspaceId: place.id(), path: path() }));
-  createEffect(on(() => read.data() ?? (read.error()?.code === "NOT_FOUND" ? { content: fallback } : undefined), (file) => { if (file && text() === undefined) setText(file.content); }));
+  createEffect(on(() => read.data() ?? (read.error()?.code === "NOT_FOUND" ? { content: fallback } : undefined), (file) => { if (file && text() === undefined) { setText(file.content); setKept(file.content); } }));
   /** A read that failed for a reason other than "no such file yet": shown instead of a loading line that never ends. */
   const failed = (): ApiFailure | undefined => (text() === undefined && read.error()?.code !== "NOT_FOUND" ? read.error() : undefined);
-  return [text, setText, failed];
+  return [text, setText, failed, { changed: () => text() !== kept(), saved: () => setKept(untrack(text)) }];
 }
 
 type Sourced<T> = T & { readonly source?: string };
@@ -101,8 +112,9 @@ const names = (record: Readonly<Record<string, unknown>>): { label: string; valu
 
 export function AgentForm(props: { name: string; initial: AgentFile; isNew: boolean; snapshot: SnapshotManifest; readOnly: boolean; onSaved: () => void }): JSX.Element {
   const [agent, setAgent] = createStore<AgentFile>(structuredClone(strip(props.initial)));
-  const [prompt, setPrompt, promptError] = useFileText(() => paths.prompt(props.name), `# ${props.name}\n\n`, props.isNew);
-  const write = useWrite(props.onSaved);
+  const [prompt, setPrompt, promptError, promptEdit] = useFileText(() => paths.prompt(props.name), `# ${props.name}\n\n`, props.isNew);
+  const form = useChanged(() => JSON.stringify(agent));
+  const write = useWrite(() => { form.saved(); promptEdit.saved(); props.onSaved(); });
   const save = (): void => { const text = prompt(); if (text === undefined) return; void write.run([{ path: paths.agent(props.name), content: agentToml(unwrap(agent)) }, { path: paths.prompt(props.name), content: text }], `${props.isNew ? "Add" : "Change"} the agent ${props.name}`); };
   const engines = (): string[] => [...new Set([...ENGINES, ...agent.engine])];
   return (
@@ -147,7 +159,7 @@ export function AgentForm(props: { name: string; initial: AgentFile; isNew: bool
           </Disclosure>
         </Show>
       </div>
-      <Show when={!props.readOnly}><SaveBar write={write} onSave={save} shown={[paths.agent(props.name), paths.prompt(props.name)]} disabled={prompt() === undefined} /></Show>
+      <Show when={!props.readOnly}><SaveBar write={write} onSave={save} shown={[paths.agent(props.name), paths.prompt(props.name)]} disabled={prompt() === undefined || !(props.isNew || form.changed() || promptEdit.changed())} /></Show>
     </form>
   );
 }
@@ -295,10 +307,11 @@ export function ToolForm(props: { name: string; initial: ToolFile; isNew: boolea
   const floor = (): ToolFile["effect"] => effectOf(props.name, "read");
   const [inputs, setInputs] = createSignal(toRows(props.initial.inputs));
   const scripted = (): boolean => tool.runs === undefined && tool.host_command === undefined && tool.mcp === undefined;
-  const [script, setScript, scriptError] = useFileText(() => paths.script(props.name), "#!/bin/sh\nset -eu\n\n# The call's input arrives as JSON on standard input; print the result as JSON.\n", props.isNew || !scripted());
-  const write = useWrite(props.onSaved);
+  const [script, setScript, scriptError, scriptEdit] = useFileText(() => paths.script(props.name), "#!/bin/sh\nset -eu\n\n# The call's input arrives as JSON on standard input; print the result as JSON.\n", props.isNew || !scripted());
   /** A read tool changes nothing: what it would say of an unknown call is left out of its file. Only a read tool's answers are reused. */
   const file = (): ToolFile => ({ ...unwrap(tool), ...(tool.effect === "read" ? { idempotent: undefined, check: undefined, compensate: undefined } : { cache: undefined }), inputs: fromRows(inputs()) });
+  const form = useChanged(() => JSON.stringify([tool, inputs()]));
+  const write = useWrite(() => { form.saved(); scriptEdit.saved(); props.onSaved(); });
   /** Whether its answers can be reused: it reads, and runs in a sandbox of its own. */
   const reusable = (): boolean => tool.effect === "read" && tool.runs === undefined && tool.host_command === undefined;
   /** The times offered, with the one the file says when it is none of them. */
@@ -361,7 +374,7 @@ export function ToolForm(props: { name: string; initial: ToolFile; isNew: boolea
           </Disclosure>
         </Show>
       </div>
-      <Show when={!props.readOnly}><SaveBar write={write} onSave={save} shown={[paths.tool(props.name), paths.script(props.name)]} disabled={scripted() && script() === undefined} /></Show>
+      <Show when={!props.readOnly}><SaveBar write={write} onSave={save} shown={[paths.tool(props.name), paths.script(props.name)]} disabled={(scripted() && script() === undefined) || !(props.isNew || form.changed() || (scripted() && scriptEdit.changed()))} /></Show>
     </form>
   );
 }
@@ -374,7 +387,6 @@ export function PlayForm(props: { name: string; initial: PlayFile; isNew: boolea
   const [trigger, setTrigger] = createSignal<"none" | "schedule" | "webhook">(props.initial.trigger?.schedule ? "schedule" : props.initial.trigger?.webhook ? "webhook" : "none");
   const [when, setWhen] = createSignal(props.initial.trigger?.schedule ?? props.initial.trigger?.webhook ?? "");
   const [paused, setPaused] = createSignal(props.initial.trigger?.paused === true);
-  const write = useWrite(props.onSaved);
   const agents = (): { label: string; value: string }[] => names(props.snapshot.agents);
   const [outcome, setOutcome] = createSignal<OutcomeDraft>({ acceptance: props.initial.outcome?.acceptance ?? [], constraints: props.initial.outcome?.constraints ?? [], deliverables: props.initial.outcome?.deliverables ?? [] });
   /** What done means as the file holds it: left out when nothing is written. */
@@ -383,6 +395,8 @@ export function PlayForm(props: { name: string; initial: PlayFile; isNew: boolea
     return Object.values(lists).some((list) => list.length > 0) ? lists : undefined;
   };
   const file = (): PlayFile => ({ ...unwrap(play), outcome: written(), inputs: fromRows(inputs()), trigger: trigger() === "none" ? undefined : trigger() === "schedule" ? { schedule: when(), ...(paused() ? { paused: true } : {}) } : { webhook: when() } });
+  const form = useChanged(() => JSON.stringify([play, inputs(), outcome(), trigger(), when(), paused()]));
+  const write = useWrite(() => { form.saved(); props.onSaved(); });
   const save = (): void => void write.run([{ path: paths.play(props.name), content: playToml(file()) }], `${props.isNew ? "Add" : "Change"} the Play ${props.name}`);
   const step = (index: number, patch: Partial<StepSpec>): void => setPlay("step", index, patch);
   /** A step's id is made from its agent (`developer`, then `developer-2`) until the person names it. A step already saved keeps its id: other steps and goals refer to it. */
@@ -488,7 +502,7 @@ export function PlayForm(props: { name: string; initial: PlayFile; isNew: boolea
           <div class="max-w-sm"><TextInput size="md" class="t-code" label={t("play.trigger.event")} placeholder="github.issues.opened" value={when()} onInput={(event) => setWhen(event.currentTarget.value)} required disabled={props.readOnly} /></div>
         </Show>
       </Group>
-      <Show when={!props.readOnly}><SaveBar write={write} onSave={save} shown={[paths.play(props.name)]} /></Show>
+      <Show when={!props.readOnly}><SaveBar write={write} onSave={save} shown={[paths.play(props.name)]} disabled={!(props.isNew || form.changed())} /></Show>
     </form>
   );
 }
@@ -566,6 +580,7 @@ export function SettingsForm(props: { snapshot: SnapshotManifest; readOnly: bool
   const session = useSession();
   const place = usePlace();
   const { brain, set, write, save } = useBrain(props.snapshot);
+  const form = useChanged(() => JSON.stringify(brain));
   const approvals = (): Array<{ tool: string; targets: string[]; per_day: number; until: string }> => Object.entries(brain.approvals).map(([tool, rule]) => ({ tool, ...rule, targets: [...rule.targets] }));
   const effectTools = (): { label: string; value: string }[] => Object.entries(props.snapshot.tools).filter(([, tool]) => tool.effect !== "read").map(([name]) => ({ label: name, value: name }));
   /** The values of the lines a person opens, said on the line. */
@@ -677,7 +692,7 @@ export function SettingsForm(props: { snapshot: SnapshotManifest; readOnly: bool
         </Show>
         <p class="t-text text-ink-2">{t("settings.packs", { packs: brain.packs.join(", ") || t("fields.none") })}</p>
       </More>
-      <Show when={!props.readOnly}><SaveBar write={write} onSave={() => save("Change the settings")} shown={[paths.brain]} /></Show>
+      <Show when={!props.readOnly}><SaveBar write={write} onSave={() => save("Change the settings")} shown={[paths.brain]} disabled={!form.changed()} /></Show>
     </form>
   );
 }

@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
+import { createSignal, For, Show, type JSX } from "solid-js";
 import { unwrap } from "solid-js/store";
 import { A } from "@solidjs/router";
 import { Badge, Button, Textarea, TextInput } from "@talelk/newui-atoms";
@@ -113,6 +113,10 @@ function usedBy(pack: PackInfo): string[] {
   });
 }
 
+/** Opens and closes a comparison, and looks it. */
+const CompareButton = (props: { open: boolean; onClick: () => void }): JSX.Element =>
+  <Button variant={props.open ? "subtle" : "outline"} size="md" iconRight={props.open ? "lucide-chevron-up" : "lucide-chevron-down"} aria-expanded={props.open} onClick={props.onClick}>{t("packs.diff")}</Button>;
+
 /** Why a release of the pack as it is would be refused: its latest test of this content failed, or it holds cases and this content has none. */
 const untested = (pack: PackInfo): "failed" | "missing" | undefined => {
   const current = pack.evaluation?.current ? pack.evaluation.state : undefined;
@@ -210,6 +214,8 @@ export function PacksTab(): JSX.Element {
   };
   const options = (pack: PackInfo): { label: string; value: string }[] => [earliest(pack), ...pack.released, ...(pack.working ? ["working" as const] : [])].map((version) => ({ label: label(version), value: String(version) }));
   const parse = (value: string): Version => (value === "working" || value === "none" ? value : Number(value));
+  /** Whether any two versions of the pack differ in name: a copy changed since, a release, or a pack Brain does not ship. */
+  const comparable = (pack: PackInfo): boolean => pack.released.length > 0 || (pack.working !== undefined && (pack.working.changed || !pack.shipped));
   // What is compared is chosen before the comparison is shown: it reads at once.
   const open = (pack: PackInfo): void => { const [before, after] = compared(pack); setFrom(before); setTo(after); setShown(shown() === pack.name ? undefined : pack.name); };
   const side = (pack: PackInfo, version: Version): Side => ({ name: label(version), score: typeof version === "number" ? scoreOf(pack, version) : undefined, ...(version === "working" ? { of: "copy" as const } : version === "none" ? { of: "nothing" as const } : {}) });
@@ -244,7 +250,7 @@ export function PacksTab(): JSX.Element {
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
                       <Show when={pack.working?.changed && (pack.shipped || pack.released.length > 0)}><Badge theme="gray" size="md" label={t("packs.changed")} /></Show>
-                      <Button variant="outline" size="md" aria-expanded={shown() === pack.name} onClick={() => open(pack)}>{t("packs.diff")}</Button>
+                      <Show when={comparable(pack)}><CompareButton open={shown() === pack.name} onClick={() => open(pack)} /></Show>
                       {/* Where there is a release and someone to give it to, or to take it back from. */}
                       <Show when={pack.released.length > 0 && pack.usedBy.length > 0}>
                         <Button variant="outline" size="md" iconLeft="lucide-send" disabled={offline()} onClick={() => setRolling(pack.name)}>{t("packs.roll.open")}</Button>
@@ -255,7 +261,7 @@ export function PacksTab(): JSX.Element {
                       {/* A release names the releases it requires: those without one are released first. Without a change a sentence says why there is no button. */}
                       <Show when={pack.working && releasedFirst(pack, loaded().packs)[0]} fallback={
                         <Show when={pack.working && (pack.working.changed !== false || pack.version === 0)} fallback={<Show when={pack.working && pack.version > 0}><span class="t-meta text-ink-3" data-testid="pack-unchanged">{t("packs.unchanged", { version: `v${pack.version}` })}</span></Show>}>
-                          <Button variant="solid" theme="blue" size="md" loading={release.busy()} disabled={offline()} onClick={() => releaseOf(pack.name)}>{t("packs.release")}</Button>
+                          <Button variant="outline" size="md" iconLeft="lucide-tag" loading={release.busy()} disabled={offline()} onClick={() => releaseOf(pack.name)}>{t("packs.release")}</Button>
                         </Show>
                       }>
                         {(first) => <Button variant="outline" size="md" loading={release.busy()} disabled={offline()} onClick={() => releaseOf(first())}>{t("packs.release.first", { name: first() })}</Button>}
@@ -339,11 +345,10 @@ export function PackUpdates(props: { snapshot: SnapshotManifest; updates: readon
     toast.success({ title: t("packs.updated", { name: change.pack, version: change.latest }) });
     place.workspace.refetch();
   });
-  const names = createMemo(() => props.updates.map((one) => one.pack).join(", "));
   return (
     <Show when={props.updates.length > 0}>
       <div class="mb-6 flex flex-col gap-3 rounded-card border border-rule-2 p-4">
-        <div class="flex flex-wrap items-center gap-2"><Badge theme="gray" size="md" label={t("packs.update.badge")} /><span class="t-text text-ink-2">{names()}</span></div>
+        <div><Badge theme="gray" size="md" label={t("packs.update.badge")} /></div>
         <Failure error={update.error()} />
         <For each={props.updates}>
           {(one) => (
@@ -353,7 +358,7 @@ export function PackUpdates(props: { snapshot: SnapshotManifest; updates: readon
                 <div class="flex gap-2">
                   {/* The difference is read from the pack's files, which only an admin may ask for. */}
                   <Show when={props.admin}>
-                    <Button variant="outline" size="md" aria-expanded={shown() === one.pack} onClick={() => setShown(shown() === one.pack ? undefined : one.pack)}>{t("packs.diff")}</Button>
+                    <CompareButton open={shown() === one.pack} onClick={() => setShown(shown() === one.pack ? undefined : one.pack)} />
                     <Button variant="solid" theme="blue" size="md" loading={update.busy()} onClick={() => void update.run(one)}>{t("packs.update.to", { version: one.latest })}</Button>
                   </Show>
                 </div>

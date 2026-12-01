@@ -87,7 +87,7 @@ function Lane(props: { runner: QueueRunner }): JSX.Element {
         <Icon name={r().online ? "lucide-server" : "lucide-server-off"} class={r().online ? "size-4 text-accent-text" : "size-4 text-ink-3"} />
         <h3 class="t-head text-ink">{r().name}</h3>
         <DomainBadges domains={r().domains} />
-        <span class="t-meta text-ink-3">{r().online ? t("queue.runner.online") : t("queue.runner.offline")} · {t("queue.runner.slots", { used: shown(), total: r().slots })}</span>
+        <span class="t-meta text-ink-3">{r().online ? t("queue.runner.online") : t("queue.runner.offline")} · {tn("queue.runner.slots", r().slots, { used: shown() })}</span>
         <Show when={r().engines.length > 0}><span class="ms-auto t-meta text-ink-3" dir="ltr">{r().engines.join(", ")} · {r().capabilities.filter((name) => !name.startsWith(HOST_CAPABILITY)).join(", ")}</span></Show>
       </div>
       <Show when={r().online && r().resources}>{(resources) => <Capacity class="mb-3" runner={r().name} resources={resources()} />}</Show>

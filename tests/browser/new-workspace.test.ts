@@ -249,4 +249,19 @@ test("an admin sets a workspace up in plain words: a preview of what changes, as
   // The agent starts from the workspace's own files as written, which the runner places beside its work.
   await expect(page.getByTestId("goal-result")).toContainText('name = "Watch"');
   expect((await api.query("workspace.get", { workspaceId: made.workspaceId })).snapshot.plays["daily-check"]?.trigger?.schedule).toBe("0 7 * * *");
+
+  // The goal says that the change was made, shows what the admin approved with the way to each thing, and under it the agent's proposal.
+  const changes = page.getByTestId("goal-changes");
+  await expect(changes).toContainText("The change was made");
+  await expect(changes).toContainText("Approved by Maya Haddad");
+  await expect(changes.locator('[data-kind="agent"]')).toContainText(/New agent\s*dependency-checker/u);
+  await expect(changes.getByRole("link", { name: "Open the Play: Daily dependency check" })).toHaveAttribute("href", `/w/${made.slug}/knowledge/plays/daily-check`);
+  await expect(changes.getByRole("link", { name: "Open the schedule: Daily dependency check" })).toHaveAttribute("href", `/w/${made.slug}/work/scheduled`);
+  await expect(page.getByRole("heading", { name: "What the agent proposed" })).toBeVisible();
+  expect(await accessible(page)).toEqual([]);
+  await changes.getByRole("link", { name: "Open the agent: dependency-checker" }).click();
+  await expect(page).toHaveURL(new RegExp(`/w/${made.slug}/settings/agents/dependency-checker$`, "u"));
+  await expect(page.getByRole("heading", { name: "dependency-checker" }).first()).toBeVisible();
+  // Nothing differs from the file: there is nothing to save yet.
+  await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
 });

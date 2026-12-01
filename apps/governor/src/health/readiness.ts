@@ -121,7 +121,8 @@ export function readiness(input: ReadinessInput): ReadinessItem[] {
   if (serving.length > 0 && unspoken.length === 0 && lacking.size === 0 && Object.keys(manifest.agents).length > 0) add("ok", "agents", { count: Object.keys(manifest.agents).length }, null);
 
   // Every attempt on a project hands its work on through the git store: without one it cannot run.
-  if (!input.store && manifest.projects.length > 0) add("blocker", "no-store", { count: manifest.projects.length }, { screen: "health" });
+  // Set up on the host, as a backup is made there: the sentence says so, and there is nothing to press.
+  if (!input.store && manifest.projects.length > 0) add("blocker", "no-store", { count: manifest.projects.length }, null);
 
   // --- warnings ---
 
@@ -177,7 +178,7 @@ export function readiness(input: ReadinessInput): ReadinessItem[] {
     if (play.trigger.paused) { if (play.source === "workspace") add("warning", "schedule-paused", { play: name, title: play.title }, { screen: "scheduled" }); }
     else if (!manifest.limits.paused && row?.nextRunAtMs != null && now - row.nextRunAtMs > OVERDUE_MS) add("warning", "schedule-overdue", { play: name, title: play.title }, { screen: "scheduled" });
   }
-  if (input.backupAt === null || now - input.backupAt > BACKUP_MS) add("warning", "backup", input.backupAt === null ? {} : { days: Math.floor((now - input.backupAt) / DAY_MS) }, { screen: "health", anchor: "record" });
+  if (input.backupAt === null || now - input.backupAt > BACKUP_MS) add("warning", "backup", input.backupAt === null ? {} : { days: Math.floor((now - input.backupAt) / DAY_MS) }, null);
   if (input.updates > 0) add("warning", "pack-update", { count: input.updates }, { screen: "general" });
   if (input.push && !input.push.ok) add("warning", "push-failed", { detail: input.push.message }, { screen: "general", anchor: "connections" });
   if (manifest.limits.paused) add("warning", "queue-paused", {}, { screen: "queue" });

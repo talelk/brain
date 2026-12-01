@@ -33,7 +33,7 @@ function RunnerRow(props: { runner: Runner; admin: boolean }): JSX.Element {
       <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
         <div class="flex min-w-0 flex-1 basis-40 flex-wrap items-center gap-2"><p class="min-w-0 truncate t-text font-semibold text-ink">{props.runner.name}</p><DomainBadges domains={props.runner.domains} /></div>
         <Sign ok={props.runner.online} yes={t("health.runner.online")} no={t("health.runner.offline")} />
-        <span class="t-text text-ink-2">{full() ? t(`queue.slot.full.${full()!}`) : t("health.runner.slots", { free: props.runner.freeSlots, all: props.runner.slots })}</span>
+        <span class="t-text text-ink-2">{full() ? t(`queue.slot.full.${full()!}`) : tn("health.runner.slots", props.runner.slots, { free: props.runner.freeSlots })}</span>
       </div>
       <Show when={!props.runner.online && props.runner.lastSeenAt}><p class="t-meta text-ink-3">{t("health.runner.seen", { when: ago(props.runner.lastSeenAt ?? 0) })}</p></Show>
       <Show when={props.runner.online && props.runner.resources}>

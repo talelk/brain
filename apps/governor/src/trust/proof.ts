@@ -290,6 +290,12 @@ function proofOf(gov: Gov, root: TaskRow): { readonly record: ProofRecord; reado
 
 const at = (ms: number): string => `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 const time = (ms: number): string => (ms < 60_000 ? `${Math.round(ms / 1000)} s` : ms < 3_600_000 ? `${Math.round(ms / 60_000)} min` : `${(ms / 3_600_000).toFixed(1)} h`);
+/** What the work cost, as far as it is priced (docs/model.md, "Cost"): never $0.00 for work nobody priced. */
+function costSaid(cost: ProofRecord["cost"]): string {
+  const money = `$${(cost.microUsd / 1_000_000).toFixed(4)}`;
+  if (!cost.unpriced) return money;
+  return cost.microUsd > 0 ? `At least ${money} (some of the work used a model with no price)` : "Not priced: the work used a model with no price";
+}
 /** A text of the record on one line of the document; a fence of code in it would swallow what follows. */
 const line = (text: string): string => text.replace(/`{3,}/gu, " ").replace(/\s+/gu, " ").trim();
 /** A longer text of the record, set apart so nothing in it reads as part of the document. */
@@ -345,7 +351,7 @@ export function proofMarkdown(proof: ProofRecord): string {
     ["Approvals", list(proof.approvals.map((one) => `- ${one.state}${one.state === "approved" && one.outcome && one.outcome !== "done" ? ` (${CALL_ENDED[one.outcome]})` : ""}: ${one.tool} (${one.effect}) for ${line(one.task)}, ${one.standing ? "by a standing approval" : one.by ? `by ${line(one.by)}` : "by nobody"}${one.at === null ? "" : `, ${at(one.at)}`}${one.reason ? `: ${line(one.reason)}` : ""}; shown: ${line(one.input)}; ${one.subject}`), "No call needed an approval.", "approvals")],
     ["Remaining uncertainty", list(proof.uncertainty.map((one) => `- ${OPEN_SAID[one.kind]}: ${line(one.text)}${one.reason ? `. ${line(one.reason)}` : ""}`), "Nothing is recorded as open. That is not proof that nothing is.", "uncertainty")],
     ["Cost", [
-      `- $${(cost.microUsd / 1_000_000).toFixed(4)}${cost.unpriced ? " (some of the work used a model with no price: the real cost is higher)" : ""}`,
+      `- ${costSaid(cost)}`,
       `- ${cost.inputTokens} tokens in, ${cost.outputTokens} out, ${cost.cachedInputTokens} read from a cache`, `- ${time(cost.activeMs)} of running, ${time(cost.elapsedMs)} from start to end`,
     ]],
     ["Failures and retries", [`${proof.retries} run${proof.retries === 1 ? " was" : "s were"} a retry.`, ...list(proof.failures.map((one) => `- ${line(one.task)}: ${one.reason}: ${line(one.detail)}`), "No run failed.", "failures")]],

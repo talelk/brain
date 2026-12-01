@@ -128,7 +128,7 @@ function homeGoals(gov: Gov, ids: readonly string[], now: number, mine: Readonly
   if (chosen.length === 0) return [];
   const wanted = JSON.stringify(chosen);
   const inChosen = "IN (SELECT value FROM json_each(?))";
-  const summary = new Map(summaries(db, `t.id ${inChosen}`, wanted).map((task) => [task.id, task]));
+  const summary = new Map(summaries(gov, `t.id ${inChosen}`, wanted).map((task) => [task.id, task]));
   const links = linksOf(db, chosen);
   /** The first row of each goal in the order the query gives them. */
   const first = <T extends { root: string }>(list: readonly T[]): Map<string, T> => new Map([...list].reverse().map((row) => [row.root, row]));
@@ -142,6 +142,9 @@ function homeGoals(gov: Gov, ids: readonly string[], now: number, mine: Readonly
   }
   const done = JSON.stringify(chosen.filter((id) => summary.get(id)?.state === "done"));
   const failed = JSON.stringify(chosen.filter((id) => summary.get(id)?.state === "failed"));
+  // The done goals in which a change of the workspace's files was approved and made, along `approvals_task`.
+  const changes = new Set(rows<{ root: string }>(db, `SELECT DISTINCT t.root_id AS root FROM tasks t CROSS JOIN approvals p ON p.task_id = t.id WHERE t.root_id ${inChosen} AND p.tool='workspace.fix' AND p.state='approved'
+    AND EXISTS (SELECT 1 FROM tool_calls c WHERE c.approval_id = p.id AND c.outcome='succeeded')`, done).map((row) => row.root));
   // What came back: the goal's own result, else that of the task of it that finished last.
   const results = first(rows<{ root: string; result: string }>(db, `SELECT root_id AS root, result FROM tasks WHERE root_id ${inChosen} AND result IS NOT NULL AND result != '' ORDER BY id = root_id DESC, finished_at_ms DESC, rowid DESC`, done));
   const failures = first(rows<{ root: string; failure_json: string }>(db, `SELECT t.root_id AS root, a.failure_json FROM tasks t JOIN attempts a ON a.task_id = t.id WHERE t.root_id ${inChosen} AND t.state='failed' AND a.failure_json IS NOT NULL ORDER BY a.finished_at_ms DESC, a.rowid DESC`, failed));
@@ -169,7 +172,7 @@ function homeGoals(gov: Gov, ids: readonly string[], now: number, mine: Readonly
       taskId: id, workspaceId: task.workspaceId, title: task.title, state,
       paused: task.paused,
       steps: { total: chain.length, done: chain.filter((link) => link === "done" || link === "verified").length, verified: chain.filter((link) => link === "verified").length },
-      links: chain, ...(task.waived ? { waived: true as const } : {}), ...(task.unmade ? { unmade: true as const } : {}), ...(task.heals || task.learns || task.play === OPTIMIZE_PLAY ? { made: true as const } : {}), doing, microUsd: task.microUsd, updatedAt: task.updatedAt,
+      links: chain, ...(task.waived ? { waived: true as const } : {}), ...(task.unmade ? { unmade: true as const } : {}), ...(task.heals || task.learns || task.play === OPTIMIZE_PLAY ? { made: true as const } : {}), ...(changes.has(id) ? { changed: true as const } : {}), doing, microUsd: task.microUsd, ...(task.unpriced ? { unpriced: true as const } : {}), updatedAt: task.updatedAt,
     }];
   });
 }
@@ -228,7 +231,7 @@ export function registerOverview({ gov }: Governor): void {
     // A call waits for an approval only while its task is `needs_you`, so the waiting tasks are the whole list.
     const actionable = ids.filter((id) => !named.get(id)?.viaPublic);
     const first = waiting.filter((one) => one.kind !== "memory").slice(0, NEEDS_LIMIT).map((one) => one.taskId as string);
-    const found = new Map(summaries(db, "t.id IN (SELECT value FROM json_each(?))", JSON.stringify(first)).map((task) => [task.id, task]));
+    const found = new Map(summaries(gov, "t.id IN (SELECT value FROM json_each(?))", JSON.stringify(first)).map((task) => [task.id, task]));
     const waitingTasks = first.flatMap((id) => found.get(id) ?? []);
     const approvals = new Map<string, Approval>(approvalsWhere(gov, "a.state='pending' AND a.task_id IN (SELECT value FROM json_each(?))", JSON.stringify(waitingTasks.map((task) => task.id))).map((approval) => [approval.id, approval]));
     const needsYou = waitingTasks.map((task): OverviewNeed => ({ ...task, ...place(task), approval: task.needs?.kind === "approval" ? (approvals.get(task.needs.approvalId) ?? null) : null }));
@@ -248,7 +251,7 @@ export function registerOverview({ gov }: Governor): void {
     const happened = rows<{ seq: number; type: OverviewEvent["type"]; workspace_id: string; subject: string; at: number; payload: string }>(db,
       `SELECT seq, type, workspace_id, subject, created_at_ms AS at, payload_json AS payload FROM events NOT INDEXED WHERE seq > ? AND workspace_id ${inMine} AND type IN (${marks(EVENT_TYPES)}) ORDER BY seq DESC LIMIT ?`, floor, ...ids, ...EVENT_TYPES, EVENT_LIMIT);
     const taskOf = (row: { subject: string; payload: string }): string => (row.subject.startsWith("task:") ? row.subject.slice(5) : (JSON.parse(row.payload) as { taskId?: string }).taskId ?? "");
-    const tasks = new Map(summaries(db, "t.id IN (SELECT value FROM json_each(?))", JSON.stringify(happened.map(taskOf))).map((task) => [task.id, task]));
+    const tasks = new Map(summaries(gov, "t.id IN (SELECT value FROM json_each(?))", JSON.stringify(happened.map(taskOf))).map((task) => [task.id, task]));
     const events = happened.flatMap((row): OverviewEvent[] => {
       const task = tasks.get(taskOf(row));
       if (!task || task.evaluation) return [];

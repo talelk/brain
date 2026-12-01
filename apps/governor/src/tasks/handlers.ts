@@ -26,7 +26,7 @@ import { readGoalHandoff } from "./handoff";
 import { megabytes, storageHeld } from "./storage";
 import { taskProof } from "../trust/proof";
 import { isArchived, lookAgain, lostChanges } from "../trust/retention";
-import { approvalsOf, artifactsOf, attemptsOf, callsOf, checksOf, notesOf, omittedOf, pullRequestsOf, TREE } from "./record";
+import { approvalsOf, artifactsOf, attemptsOf, callsOf, checksOf, notesOf, omittedOf, pricedModels, pullRequestsOf, TREE } from "./record";
 import { prepareEvaluation, reportOf, startEvaluation, type Prepared } from "../evaluation/run";
 import { isSetUp, onlyAdminSetsUp } from "./setup";
 import { levelOf } from "../attempts/cleared";
@@ -80,28 +80,36 @@ const IDLE = "(t.state = 'running' AND NOT EXISTS (SELECT 1 FROM attempts a INDE
 const UNMADE = "(t.parent_id IS NULL AND t.state = 'done' AND (SELECT json_type(e.payload_json, '$.calls') FROM events e WHERE e.subject = 'task:' || t.id AND e.type = 'task.proved' ORDER BY e.seq DESC LIMIT 1) IS NOT NULL)";
 /** Whether a person accepted a task of this round although its check had not passed: done, never verified. Read along `events_subject`. */
 const waivedOf = (task: string): string => `EXISTS (SELECT 1 FROM events e JOIN checks w ON w.id = json_extract(e.payload_json, '$.checkId') AND w.round = ${task}.round WHERE e.subject = 'task:' || ${task}.id AND e.type = 'task.waived')`;
+/** What the runs of a summary cost, and the models of those that used tokens and report no cost: read in one pass over its usage. */
+const SPENT = `json_object('micro', COALESCE(SUM(${COST}), 0), 'free', json_group_array(DISTINCT u.model) FILTER (WHERE u.input_tokens + u.output_tokens > 0 AND COALESCE(${COST}, 0) = 0))`;
 const SUMMARY = `SELECT t.*, r.title AS goal_title, r.play AS root_play, COALESCE(who.name, k.name) AS created_by_name,
   (SELECT f.title FROM tasks f WHERE t.created_by LIKE 'heal:%' AND f.id = substr(t.created_by, 6)) AS heals_title,
   (SELECT f.root_id FROM tasks f WHERE t.created_by LIKE 'heal:%' AND f.id = substr(t.created_by, 6)) AS heals_root,
   (SELECT f.step_id FROM tasks f WHERE t.created_by LIKE 'heal:%' AND f.id = substr(t.created_by, 6)) AS heals_step,
   (SELECT f.title FROM tasks f WHERE t.created_by LIKE 'learn:%' AND f.id = substr(t.created_by, 7)) AS learns_title,
   (SELECT json_patch(e.payload_json, json_object('at', e.created_at_ms)) FROM events e WHERE e.subject = 'task:' || t.id AND e.type = 'task.superseded' ORDER BY e.seq DESC LIMIT 1) AS superseded,
-  CASE WHEN t.parent_id IS NULL THEN (SELECT COALESCE(SUM(${COST}), 0) FROM usage u JOIN tasks x ON x.id = u.task_id WHERE x.root_id = t.id)
-  ELSE (SELECT COALESCE(SUM(${COST}), 0) FROM usage u WHERE u.task_id = t.id) END AS micro_usd,
+  CASE WHEN t.parent_id IS NULL THEN (SELECT ${SPENT} FROM usage u JOIN tasks x ON x.id = u.task_id WHERE x.root_id = t.id)
+  ELSE (SELECT ${SPENT} FROM usage u WHERE u.task_id = t.id) END AS spent,
   ${WAITING_FOR_YOU} AS waiting_for_you,
   (t.state = 'done' AND ${waivedOf("t")}) AS waived,
   ${UNMADE} AS unmade,
   (t.state NOT IN ('done','failed','stopped') AND ${PAUSED}) AS paused,
   ${IDLE} AS idle
   FROM tasks t JOIN tasks r ON r.id = t.root_id LEFT JOIN "user" who ON who.id = t.created_by LEFT JOIN api_tokens k ON t.created_by = 'token:' || k.id`;
-type SummaryRow = TaskRow & { readonly micro_usd: number; readonly goal_title: string; readonly root_play: string | null; readonly created_by_name: string | null; readonly waiting_for_you: number; readonly superseded: string | null; readonly heals_title: string | null; readonly heals_root: string | null; readonly heals_step: string | null; readonly learns_title: string | null; readonly waived: number; readonly unmade: number; readonly paused: number; readonly idle: number };
+type SummaryRow = TaskRow & { readonly spent: string; readonly goal_title: string; readonly root_play: string | null; readonly created_by_name: string | null; readonly waiting_for_you: number; readonly superseded: string | null; readonly heals_title: string | null; readonly heals_root: string | null; readonly heals_step: string | null; readonly learns_title: string | null; readonly waived: number; readonly unmade: number; readonly paused: number; readonly idle: number };
 const supersededOf = (text: string): NonNullable<TaskSummary["supersededBy"]> => {
   const event = JSON.parse(text) as { by: string; byRoot: string; byState: "done" | "check"; hours: number; at: number };
   return { taskId: event.by, rootId: event.byRoot, state: event.byState, hours: event.hours, at: event.at };
 };
-const summary = (row: SummaryRow): TaskSummary => ({
+/** What a summary says of cost: the money priced, and whether a run used tokens of a model the task's files give no price. */
+function costOf(gov: Gov, row: SummaryRow): Pick<TaskSummary, "microUsd" | "unpriced"> {
+  const { micro, free } = JSON.parse(row.spent) as { micro: number; free: Array<string | null> };
+  const priced = free.length === 0 ? undefined : pricedModels(manifestOf(gov, row.snapshot_digest));
+  return { microUsd: micro, ...(priced && free.some((model) => model === null || !priced.has(model)) ? { unpriced: true as const } : {}) };
+}
+const summary = (gov: Gov, row: SummaryRow): TaskSummary => ({
   id: row.id, workspaceId: row.workspace_id, parentId: row.parent_id, rootId: row.root_id, title: row.title, goalTitle: row.goal_title, agent: row.agent, state: row.state, needs: needOf(row),
-  play: row.root_play, stepId: row.step_id, round: row.round, microUsd: row.micro_usd, createdAt: row.created_at_ms, updatedAt: row.updated_at_ms, finishedAt: row.finished_at_ms,
+  play: row.root_play, stepId: row.step_id, round: row.round, ...costOf(gov, row), createdAt: row.created_at_ms, updatedAt: row.updated_at_ms, finishedAt: row.finished_at_ms,
   ...(row.created_by_name !== null ? { createdByName: row.created_by_name } : {}), waitingForYou: row.waiting_for_you,
   ...(row.superseded !== null && row.state === "stopped" ? { supersededBy: supersededOf(row.superseded) } : {}),
   ...(row.waived === 1 ? { waived: true as const } : {}), ...(row.unmade === 1 ? { unmade: true as const } : {}), paused: row.paused === 1, ...(row.idle === 1 ? { idle: true as const } : {}),
@@ -109,7 +117,7 @@ const summary = (row: SummaryRow): TaskSummary => ({
   ...(row.heals_title !== null ? { heals: { id: row.created_by.slice(HEAL.length), rootId: row.heals_root as string, title: inWords(row.heals_title, row.heals_step) } } : {}),
   ...(row.learns_title !== null ? { learns: { id: row.created_by.slice(LEARN.length), title: row.learns_title } } : {}),
 });
-export const summaries = (db: Db, where: string, ...values: unknown[]): TaskSummary[] => (db.prepare(`${SUMMARY} WHERE ${where}`).all(...values) as SummaryRow[]).map(summary);
+export const summaries = (gov: Gov, where: string, ...values: unknown[]): TaskSummary[] => (gov.db.prepare(`${SUMMARY} WHERE ${where}`).all(...values) as SummaryRow[]).map((row) => summary(gov, row));
 /** The latest goal Brain started for a task, by what started it. */
 const startedFor = (db: Db, createdBy: string): { taskId: string; state: Task["state"] } | null =>
   (db.prepare("SELECT id AS taskId, state FROM tasks INDEXED BY tasks_created_by WHERE created_by=? AND parent_id IS NULL ORDER BY rowid DESC LIMIT 1").get(createdBy) as { taskId: string; state: Task["state"] } | undefined) ?? null;
@@ -455,7 +463,7 @@ export function registerTasks(governor: Governor): void {
     // That end of each workspace, then that end of those: only the rows that are answered are summed up.
     const ids = listed(ctx, input.workspaceId).flatMap((workspace) => first.all({ ...wanted, workspace }) as Array<{ id: string; at: number; seq: number }>)
       .sort((a, b) => way * (a.at - b.at || a.seq - b.seq)).slice(0, input.limit).map((row) => row.id);
-    const answered = summaries(ctx.db, "t.id IN (SELECT value FROM json_each(?)) ORDER BY t.created_at_ms DESC, t.rowid DESC", JSON.stringify(ids));
+    const answered = summaries(ctx.gov, "t.id IN (SELECT value FROM json_each(?)) ORDER BY t.created_at_ms DESC, t.rowid DESC", JSON.stringify(ids));
     const tasks = oldest ? [...answered].reverse() : answered;
     return { tasks: withLinks(ctx.db, tasks) };
   });
@@ -477,11 +485,11 @@ export function registerTasks(governor: Governor): void {
     const evaluation = replayOf(row);
     return {
       report: evaluation ? reportOf(ctx.gov, taskOf(db, evaluation.run)) : null,
-      ...summary(row), goal: row.goal, result: row.result, output: json<JsonValue>(row.output_json), snapshotDigest: row.snapshot_digest, data: levelOf(ctx.gov, row), createdBy: row.created_by,
+      ...summary(ctx.gov, row), goal: row.goal, result: row.result, output: json<JsonValue>(row.output_json), snapshotDigest: row.snapshot_digest, data: levelOf(ctx.gov, row), createdBy: row.created_by,
       waitsFor: waitsFor(db, row.id),
       steer: (({ priority, paused }) => ({ priority, paused }))(steerOf(db, row)), queued: queuedOf(ctx.gov, row.id),
       settings: { reviewBy: row.review_by, maxRounds: row.max_rounds, targetScore: row.target_score, approve: row.approve === 1, when: row.when_expr, candidates: json<number | string[]>(row.candidates_json), judge: row.judge },
-      subtasks: (db.prepare(`${SUMMARY} WHERE t.id IN (${TREE} SELECT id FROM tree) AND t.id != ? ORDER BY t.rowid`).all(row.id, row.id) as SummaryRow[]).map((sub): SubtaskSummary => ({ ...summary(sub), goal: sub.goal, waitsFor: waitsFor(db, sub.id) })),
+      subtasks: (db.prepare(`${SUMMARY} WHERE t.id IN (${TREE} SELECT id FROM tree) AND t.id != ? ORDER BY t.rowid`).all(row.id, row.id) as SummaryRow[]).map((sub): SubtaskSummary => ({ ...summary(ctx.gov, sub), goal: sub.goal, waitsFor: waitsFor(db, sub.id) })),
       attempts: runs.list, checks: checks.map((check) => { const verification = verified.get(check.id); return verification ? { ...check, verification } : check; }), toolCalls, toolCallCount, unknownCalls,
       plan: row.parent_id === null ? planOf(ctx.gov, row) : null,
       approvals: approvals.list, notes: notes.list, artifacts: artifacts.list, pullRequests: pullRequestsOf(db, row.id), ...(omitted ? { omitted } : {}),

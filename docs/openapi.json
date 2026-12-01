@@ -1030,6 +1030,17 @@
               "at",
               "outcome"
             ]
+          },
+          "applied": {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "at"
+            ]
           }
         },
         "required": [
@@ -3511,9 +3522,6 @@
           "activeMs": {
             "type": "number"
           },
-          "unpriced": {
-            "type": "boolean"
-          },
           "runsOf": {
             "type": "object",
             "additionalProperties": {
@@ -3541,8 +3549,7 @@
           "checks",
           "notes",
           "runsOf",
-          "toolCalls",
-          "unpriced"
+          "toolCalls"
         ]
       },
       "OutsideEffect": {
@@ -3881,6 +3888,9 @@
           "unmade": {
             "const": true
           },
+          "changed": {
+            "const": true
+          },
           "doing": {
             "anyOf": [
               {
@@ -4003,6 +4013,9 @@
           },
           "microUsd": {
             "type": "number"
+          },
+          "unpriced": {
+            "const": true
           },
           "updatedAt": {
             "type": "number"
@@ -4374,6 +4387,9 @@
           },
           "microUsd": {
             "type": "number"
+          },
+          "unpriced": {
+            "const": true
           },
           "createdAt": {
             "type": "number"
@@ -7096,6 +7112,9 @@
           "microUsd": {
             "type": "number"
           },
+          "unpriced": {
+            "const": true
+          },
           "createdAt": {
             "type": "number"
           },
@@ -8070,6 +8089,9 @@
           },
           "microUsd": {
             "type": "number"
+          },
+          "unpriced": {
+            "const": true
           },
           "createdAt": {
             "type": "number"
@@ -9517,6 +9539,9 @@
           },
           "microUsd": {
             "type": "number"
+          },
+          "unpriced": {
+            "const": true
           },
           "createdAt": {
             "type": "number"

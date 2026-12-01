@@ -53,6 +53,9 @@ function words(item: ReadinessItem): string {
   }
 }
 
+/** What a model's trouble can leave with no way to it here: the model is the admin workspace's. */
+const MODEL_ITEMS: ReadonlySet<ReadinessItem["id"]> = new Set(["data-class", "model-key", "model-unreachable", "model-silent", "secret", "unpriced"]);
+
 const LOOK = { blocker: ["lucide-circle-x", "text-bad"], warning: ["lucide-triangle-alert", "text-ink-2"], ok: ["lucide-check", "text-ink-3"] } as const;
 
 /** One item: its sentence, what the model server said of a silent model, and the way to put it right. */
@@ -74,7 +77,7 @@ function Item(props: { item: ReadinessItem; models: Health["models"]; here?: boo
           <Show when={silent()}>{(model) => <p><ModelFix model={model()} /></p>}</Show>
         </div>
         <Show when={!silent() && place.can("admin") && item().level !== "ok"}>
-          <Show when={href()} fallback={<span class="t-meta text-ink-3">{t("model.askInstance")}</span>}>
+          <Show when={href()} fallback={<Show when={MODEL_ITEMS.has(item().id)}><span class="t-meta text-ink-3">{t("model.askInstance")}</span></Show>}>
             {(to) => <A href={to()} class="link shrink-0 whitespace-nowrap t-text font-medium" aria-label={`${t("ready.fix")}: ${words(item())}`}>{t("ready.fix")}</A>}
           </Show>
         </Show>

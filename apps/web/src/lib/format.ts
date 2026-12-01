@@ -16,11 +16,32 @@ export function money(microUsd: number): string {
   return new Intl.NumberFormat(intlLocale(), { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol", minimumFractionDigits: 2, maximumFractionDigits: digits }).format(usd);
 }
 
+/**
+ * What something cost, as far as it is priced (docs/model.md, "Cost"): "at least" where part of it used a model with no price, and
+ * "not priced" where none of it was, never $0.00 for work nobody priced.
+ */
+export const costOf = (of: { readonly microUsd: number; readonly unpriced?: true | undefined }): string =>
+  (!of.unpriced ? money(of.microUsd) : of.microUsd > 0 ? t("cost.atLeast", { cost: money(of.microUsd) }) : t("cost.unpriced"));
+
+/**
+ * What workspaces spent today. Nothing priced where work ran on a model with no price says nothing of what it cost: "not priced", never
+ * $0.00. A day nothing ran in did cost nothing.
+ */
+export function spentToday(workspaces: ReadonlyArray<{ readonly spend: { readonly todayMicroUsd: number; readonly unpriced: boolean }; readonly doneToday: number; readonly failedToday: number }>): string {
+  const sum = workspaces.reduce((total, one) => total + one.spend.todayMicroUsd, 0);
+  return sum === 0 && workspaces.some((one) => one.spend.unpriced && one.doneToday + one.failedToday > 0) ? t("cost.unpriced.head") : money(sum);
+}
+
 /** Several things in one phrase, joined as the page's language joins them. */
 export const listed = (items: readonly string[]): string => new Intl.ListFormat(intlLocale(), { type: "conjunction" }).format(items);
 
+/**
+ * A count, shortened from ten thousand on. British English writes a million "m", which reads as minutes beside "tokens": the short form is
+ * written the American way there, "2M".
+ */
 export function count(value: number): string {
-  return new Intl.NumberFormat(intlLocale(), { notation: value >= 10_000 ? "compact" : "standard", maximumFractionDigits: 1 }).format(value);
+  const compact = value >= 10_000;
+  return new Intl.NumberFormat(compact && locale() === "en" ? "en-US" : intlLocale(), { notation: compact ? "compact" : "standard", maximumFractionDigits: 1 }).format(value);
 }
 
 export const tokens = (usage: Usage): string => t("cost.tokens", { input: count(usage.inputTokens), output: count(usage.outputTokens) });
@@ -54,6 +75,9 @@ export function duration(ms: number): string {
   const minutes = Math.round(seconds / 60);
   return minutes < 60 ? tn("time.minutes", minutes) : tn("time.hours", Math.round(minutes / 60));
 }
+
+/** An agent's own sentence as it is quoted inside another: without the full stop that would end ours. */
+export const quoted = (words: string): string => words.trim().replace(/[.。。]+$/u, "");
 
 /** The first characters of a commit or a digest, for details only. */
 export const shortHash = (value: string): string => value.replace(/^sha256:/u, "").slice(0, 8);

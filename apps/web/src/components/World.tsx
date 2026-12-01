@@ -823,7 +823,7 @@ export function World(props: {
       </div>
 
       <div class={`flex flex-col gap-3 lg:flex-row ${props.ambient ? "min-h-0 flex-1" : ""}`}>
-        <div ref={(element) => { box = element; watch(element); }} tabindex="0" role="region" aria-label={t("live.world.map", { n: props.stations.length, m: props.runs.length })} onKeyDown={keys}
+        <div ref={(element) => { box = element; watch(element); }} tabindex="0" role="region" aria-label={tn("live.world.map", props.stations.length, { m: props.runs.length })} onKeyDown={keys}
           class={`rpg-world relative w-full min-w-0 overflow-hidden lg:w-auto lg:flex-1 focus-visible:focus-ring ${props.ambient ? "min-h-[16rem] flex-1 lg:h-auto" : "h-[clamp(22rem,64vh,42rem)]"}`}>
           <canvas ref={view} class="absolute inset-0 size-full" aria-hidden="true" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag = null; }} onWheel={wheel} style={{ "image-rendering": options().pixels === "smooth" ? "auto" : "pixelated", cursor: "grab" }} />
           <div class="pointer-events-none absolute inset-0 overflow-hidden">
