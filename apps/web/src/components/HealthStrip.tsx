@@ -14,12 +14,12 @@ export function HealthStrip(props: { health: OverviewHealth }): JSX.Element {
   );
   const h = (): OverviewHealth => props.health;
   /** What the verifier found where Brain has words for it; the plain sentence otherwise, the detail standing on Health under Details. */
-  const problem = (): string => { const found = h().auditProblem; return found === null ? t("overview.health.audit.hint") : (knownSentence(found) ?? t("ready.record")); };
+  const problem = (): string => { const found = h().auditProblem; return found === null ? t("instance.health.audit.hint") : (knownSentence(found) ?? t("ready.record")); };
   return (
-    <div class="grid gap-px overflow-hidden rounded-card border border-rule bg-rule sm:grid-cols-3" role="group" aria-label={t("overview.health")}>
-      {cell(h().runnersTotal === 0 ? false : h().runnersOnline > 0, t("overview.health.runners"), `${h().runnersOnline} / ${h().runnersTotal}`, t("overview.health.runners.hint"))}
-      {cell(h().modelsTotal === 0 ? null : h().modelsReachable === h().modelsTotal, t("overview.health.models"), h().modelsTotal === 0 ? "—" : `${h().modelsReachable} / ${h().modelsTotal}`, t("overview.health.models.hint"))}
-      {cell(h().auditProblem === null, t("overview.health.audit"), h().auditProblem === null ? t("health.audit.ok") : t("health.audit.problem"), problem(), true)}
+    <div class="grid gap-px overflow-hidden rounded-card border border-rule bg-rule sm:grid-cols-3" role="group" aria-label={t("instance.health")}>
+      {cell(h().runnersTotal === 0 ? false : h().runnersOnline > 0, t("instance.health.runners"), `${h().runnersOnline} / ${h().runnersTotal}`, t("instance.health.runners.hint"))}
+      {cell(h().modelsTotal === 0 ? null : h().modelsReachable === h().modelsTotal, t("instance.health.models"), h().modelsTotal === 0 ? "—" : `${h().modelsReachable} / ${h().modelsTotal}`, t("instance.health.models.hint"))}
+      {cell(h().auditProblem === null, t("instance.health.audit"), h().auditProblem === null ? t("health.audit.ok") : t("health.audit.problem"), problem(), true)}
     </div>
   );
 }

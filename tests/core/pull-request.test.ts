@@ -1,5 +1,6 @@
-import { dirname } from "node:path";
-import type { Approval, BrainToolResponse } from "@brain/contracts";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { readStoreGrant, type Approval, type BrainToolResponse, type LeaseResponse } from "@brain/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { lookupsSettled } from "../../apps/governor/src/tools/lookup";
 import type { Store } from "../../apps/store/src/store";
@@ -67,6 +68,21 @@ afterAll(async () => {
 });
 
 describe("git.open-pr", () => {
+  it("gives an attempt a git store token that lasts at most an hour, and a fresh one as its lease is renewed", async () => {
+    const { taskId } = await member.command("task.create", { workspaceId, play: "solo" });
+    const offer = (await driver.claim())!;
+    await driver.ack(offer);
+    const renew = async (): Promise<string> => ((await (await driver.fetch(`/runner/v1/attempts/${offer.attemptId}/renew`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fence: offer.fence }) })).json()) as LeaseResponse).storeToken!;
+    const key = readFileSync(join(harness.dataDir, "store.pub"), "utf8");
+    const lasts = (token: string, seconds: number): boolean => readStoreGrant(token, key, Math.floor(Date.now() / 1000) + seconds) !== undefined;
+    for (const token of [offer.store!.token, await renew()]) {
+      expect(readStoreGrant(token, key, Math.floor(Date.now() / 1000))).toMatchObject({ attemptId: offer.attemptId, goalId: offer.store!.goalId });
+      expect([lasts(token, 29 * 60), lasts(token, 61 * 60)]).toEqual([true, false]);
+    }
+    await member.command("task.stop", { workspaceId, taskId });
+    await driver.drain();
+  });
+
   it("opens a pull request from the working copy's change once a person approved exactly that change", async () => {
     const base = origin.head();
     const changed = { "src/cart.js": "export const total = (items) => items.reduce((sum, item) => sum + item.price, 0);\n", "test/cart.test.js": "// the total adds the prices\n" };

@@ -109,7 +109,11 @@ function Runners(props: { queue: Queue }): JSX.Element {
     <Show when={props.queue.runners.length > 0} fallback={<p class="flex items-center gap-2 t-text text-ink-2"><Icon name="lucide-server-off" class="size-4 text-ink-3" />{t("queue.runner.none")}</p>}>
       <Disclosure id="runners" class="rounded-card border border-rule bg-sheet px-3 py-1.5" summary={<span class="flex min-w-0 flex-wrap items-center gap-x-2"><span class="text-ink">{t("queue.runners")}</span><span class="font-normal text-ink-3">{tn("queue.runners.summary", online(), { busy: busy(), slots: slots() })}</span></span>}>
         <ul class="flex flex-col gap-3 pb-2"><Keyed each={props.queue.runners} by={(runner) => runner.id}>{(runner) => <Lane runner={runner()} />}</Keyed></ul>
-        <Show when={props.queue.admin}><p class="pb-2 t-meta text-ink-3">{t("queue.runner.how")}</p></Show>
+        <Show when={props.queue.admin}>
+          <p class="pb-1 t-meta text-ink-3">{t("queue.runner.how")}</p>
+          {/* A command reads left to right in any language. */}
+          <p class="pb-2"><code class="t-code code-ltr break-words text-ink-2" dir="ltr">pnpm brain runner --governor {location.origin} --token-file &lt;file&gt;</code></p>
+        </Show>
       </Disclosure>
     </Show>
   );

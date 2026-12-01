@@ -4,6 +4,7 @@ import { activeMs, headlineOf, inOrder, keptVerified, leafSteps, needsOf, nowOf,
 import { deedText } from "../../apps/web/src/lib/format";
 import { curve, layout } from "../../apps/web/src/lib/graph";
 import { elapsedLabel } from "../../apps/web/src/lib/timeline";
+import { said } from "../../apps/web/src/lib/said";
 
 /** What the page of a goal derives from its record (docs/model.md, "The page of a goal"). */
 
@@ -165,5 +166,13 @@ describe("the plan in a narrow place", () => {
     const y = (id: string): number => narrow.placed.get(id)!.y;
     expect([y("goal") < y("research"), y("research") < y("left"), y("left") === y("right"), y("right") < y("publish")]).toEqual([true, true, true, true]);
     expect(curve(narrow.placed.get("goal")!, narrow.placed.get("research")!, true)).toContain(`M${narrow.placed.get("goal")!.x + 108},74 C`);
+  });
+});
+
+describe("what Brain wrote", () => {
+  it("says the planner's note in the interface's words, its summary as written and each changed agent", () => {
+    expect(said('Plan: Look first. Agents changed to fit what they can do: "Trace" goes to ops instead of dev: it has host.logs; "Fix" goes to dev instead of ops: it has files.write.'))
+      .toBe("Plan: Look first.\nAgents were changed to fit what they can do: “Trace” goes to ops instead of dev: it has host.logs. “Fix” goes to dev instead of ops: it has files.write.");
+    expect(said("Plan: Nothing more.")).toBe("Plan: Nothing more.");
   });
 });

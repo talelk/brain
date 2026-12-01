@@ -46,7 +46,9 @@ function Checked(props: { score: PackScore }): JSX.Element {
 
 /** One line for each version that is in use, is the latest or did work: what a rollout is decided on. */
 export function PackScorecard(props: { pack: PackInfo }): JSX.Element {
-  const columns: Column<PackScore>[] = [
+  /** The column of cost is headed by what it holds: money where any version has a price, else tokens. */
+  const priced = (): boolean => props.pack.scores.some((score) => score.microUsd > 0);
+  const columns = (): Column<PackScore>[] => [
     {
       id: "version", header: t("packs.score.version"), phone: "title",
       cell: (score) => (
@@ -60,13 +62,13 @@ export function PackScorecard(props: { pack: PackInfo }): JSX.Element {
     { id: "goals", header: t("packs.score.goals"), align: "end", cell: (score) => <span class="tabular-nums">{count(score.goals)}</span> },
     { id: "verified", header: t("packs.score.verified"), align: "end", cell: (score) => <Checked score={score} /> },
     { id: "first", header: t("packs.score.firstPass"), align: "end", cell: (score) => <Figure score={score}><span class="tabular-nums">{share(score.firstPass, score.goals)}</span></Figure> },
-    { id: "cost", header: t("packs.score.cost"), align: "end", cell: (score) => <Figure score={score}><span class="tabular-nums">{cost(score)}</span></Figure> },
+    { id: "cost", header: t(priced() ? "packs.score.cost" : "packs.score.tokens"), align: "end", cell: (score) => <Figure score={score}><span class="tabular-nums">{priced() ? cost(score) : count(score.tokens)}</span></Figure> },
   ];
   return (
     <Show when={props.pack.scores.some((score) => score.goals > 0 || score.heals > 0)}>
       <div class="mt-3" data-testid="pack-scores">
         <h3 class="mb-1.5 t-meta font-semibold text-ink-3">{t("packs.score.title")}</h3>
-        <Table<PackScore> label={t("packs.score.table", { name: props.pack.name })} rows={props.pack.scores} by={(score) => `${score.release} ${score.digest ?? ""}`} columns={columns} />
+        <Table<PackScore> label={t("packs.score.table", { name: props.pack.name })} rows={props.pack.scores} by={(score) => `${score.release} ${score.digest ?? ""}`} columns={columns()} />
       </div>
     </Show>
   );

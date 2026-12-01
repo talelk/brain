@@ -47,7 +47,7 @@ export function ChooseWorkspace(props: { section: "knowledge" | "settings" }): J
   return (
     <Page width="list" title={t(`nav.${props.section}`)} description={t(`${props.section}.choose`)}>
       <div class="flex flex-col gap-8">
-        <Show when={list().length > 0} fallback={<Empty bordered icon="lucide-folder-git-2" title={t("overview.none")} description={admin() ? t("overview.none.text.admin") : t("overview.none.text")} />}>
+        <Show when={list().length > 0} fallback={<Empty bordered icon="lucide-folder-git-2" title={t("chooser.none")} description={admin() ? t("chooser.none.text.admin") : t("chooser.none.text")} />}>
           <ul class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label={t("nav.workspaces")}><For each={list()}>{(workspace) => <Card workspace={workspace} section={props.section} />}</For></ul>
         </Show>
         <Show when={props.section === "settings" && admin()}>

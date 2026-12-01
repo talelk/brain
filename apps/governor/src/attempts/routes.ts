@@ -29,7 +29,7 @@ import { readSecret } from "../trust/secrets";
 import { reserveUsage, settleUsage } from "../trust/usage";
 import { allowanceFor, goalOf } from "../tasks/budget";
 import { manifestOf } from "../workspace/store";
-import { buildOffer, credentialOf, OFFER_FOR_MS, placeable, serves } from "./offer";
+import { buildOffer, credentialOf, OFFER_FOR_MS, placeable, serves, storeTokenOf } from "./offer";
 import { noteChanged, noteLost, noteSavepoint } from "./savepoint";
 import { blockOf, dispatchOrder, heldAtOnce, isPaused, lacks, passOver, standing, type Entry, type Standing } from "../tasks/queue";
 import { body, resourcesOf, runnerOf } from "./runners";
@@ -277,7 +277,10 @@ export function registerAttempts(governor: Governor): void {
     if (attempt.state !== "running") throw new BrainError("CONFLICT", "Acknowledge the offer first");
     const leaseExpiresAt = gov.clock.nowMs() + LEASE_MS;
     db.prepare("UPDATE attempts SET lease_expires_at_ms=? WHERE id=?").run(leaseExpiresAt, attempt.id);
-    return c.json({ leaseExpiresAt, stop: false, ...askedOf(gov, attempt) } satisfies LeaseResponse);
+    // The store token the offer gave is short-lived: a lease that goes on brings a fresh one.
+    const task = taskOf(db, attempt.task_id);
+    const store = gov.store && manifestOf(gov, task.snapshot_digest).projects.length > 0 ? { storeToken: storeTokenOf(gov.store.privateKeyPem, { workspaceId: attempt.workspace_id, goalId: task.root_id, attemptId: attempt.id }, gov.clock.nowMs()) } : {};
+    return c.json({ leaseExpiresAt, stop: false, ...askedOf(gov, attempt), ...store } satisfies LeaseResponse);
   });
 
   app.post(RUNNER_ROUTES.events, async (c) => {

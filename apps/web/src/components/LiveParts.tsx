@@ -279,7 +279,7 @@ export function Ticker(props: { spent: number; cap: number; days: readonly numbe
       <h2 id="live-cost" class="t-meta font-medium text-ink-3">{t("live.cost.title")}</h2>
       <div class="flex flex-wrap items-baseline gap-x-2">
         <Counter value={props.spent} format={money} class="font-display text-3xl font-semibold text-ink" testId="live-spend" />
-        <span class="t-meta text-ink-3">{props.cap > 0 ? t("live.cost.cap", { cap: money(props.cap) }) : t("overview.spend.nocap")}</span>
+        <span class="t-meta text-ink-3">{props.cap > 0 ? t("live.cost.cap", { cap: money(props.cap) }) : t("spend.nocap")}</span>
       </div>
       <Show when={props.cap > 0}><div class="h-1.5 overflow-hidden rounded-full bg-wash" aria-hidden="true"><div class="h-full rounded-full transition-[width] duration-700" style={{ width: `${share() * 100}%`, background: share() > 0.85 ? "var(--bad)" : "var(--accent)" }} /></div></Show>
       <svg viewBox="0 0 280 56" preserveAspectRatio="none" class="h-14 w-full rtl:scale-x-[-1]" role="img" aria-label={t("live.cost.days")}>

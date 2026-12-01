@@ -338,7 +338,7 @@ export interface Direction { readonly id: number; readonly author: string; reado
  * paused, or its task was handed to another agent. `steer`: the directions given since its offer, to hear while it runs; an engine that
  * cannot hear them yields instead. Only a `work` attempt is asked either.
  */
-export interface LeaseResponse { readonly leaseExpiresAt: number; readonly stop: boolean; readonly yield?: "steer" | "pause" | "handoff"; readonly steer?: ReadonlyArray<Direction> }
+export interface LeaseResponse { readonly leaseExpiresAt: number; readonly stop: boolean; readonly yield?: "steer" | "pause" | "handoff"; readonly steer?: ReadonlyArray<Direction>; /** A fresh git store token for the attempt, in place of the one the offer or the renewal before gave. */ readonly storeToken?: string }
 /**
  * `lastSeq` is the number of the last event of the attempt the Governor holds, 0 for none: an attempt that is offered again numbers its
  * events on from it, so none of the new run is taken for one of the old.

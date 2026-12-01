@@ -202,9 +202,17 @@ function changeNote(message: string): string | undefined {
   }).join("\n");
 }
 
+/** The note a planner leaves with its plan: its summary as written, and each agent Brain changed said in the interface's words. */
+function planNote(message: string): string | undefined {
+  if (!message.startsWith("Plan: ")) return undefined;
+  const [summary = "", moved] = message.slice("Plan: ".length).split(" Agents changed to fit what they can do: ");
+  const moves = moved?.replace(/\.$/u, "").split("; ").map(said).join(" ");
+  return [tKey("said.plan", message, { summary: isolate(summary) }), ...(moves ? [`${tKey("goal.plan.moved", "")} ${moves}`] : [])].join("\n");
+}
+
 /** The interface's own sentence for the Governor's words; undefined when it has none. */
 export function knownSentence(message: string): string | undefined {
-  const change = changeNote(message);
+  const change = changeNote(message) ?? planNote(message);
   if (change !== undefined) return change;
   for (const [id, pattern] of SAID) {
     const found = pattern.exec(message.trim());

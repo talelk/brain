@@ -162,10 +162,13 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
   const spool = new EventSpool((events) => client.events(attemptId, { fence, events }).catch((error: unknown) => { if (isLeaseLost(error)) { spool.discard(); stop("lease"); } throw error; }), lease.lastSeq);
   /** The attempt's model token, its store token and every secret it leased: a command or the model may print one, so it leaves in no event, no result and no saved session. */
   const hidden: string[] = offer.store ? [offer.store.token] : [];
+  /** The git store as the working copy reaches it: each renewal of the lease brings the token it uses from then on. */
+  const store = offer.store ? { ...offer.store } : undefined;
   const emit = (event: AttemptEventBody): void => spool.push(redacted(event as unknown as JsonValue, hidden) as unknown as AttemptEventBody);
   const renewing = setInterval(() => {
     void client.renew(attemptId, { fence }).then((renewed) => {
       deadline = performance.now() + (renewed.leaseExpiresAt - Date.now()) - LEASE_MARGIN_MS;
+      if (store && renewed.storeToken && renewed.storeToken !== store.token) { hidden.push(renewed.storeToken); store.token = renewed.storeToken; }
       if (renewed.stop) stop("stopped");
       steered(renewed);
     }, (error: unknown) => { if (isLeaseLost(error)) { spool.discard(); stop("lease"); } });
@@ -211,7 +214,7 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
     const inherited = offer.inheritedStates.map((state, index) => ({ label: state.attemptId === attemptId || state.attemptId === offer.resume?.from ? "the saved work of this task" : `the changes of prerequisite ${index + 1} of ${offer.inheritedStates.length}`, ...state }));
     copy = await prepareWorkingCopy({
       // An agent that edits files resolves a conflict itself, when it does the task's work. A check of a whole goal reads conflicting changes with their markers.
-      stateDir: cfg.stateDir, workspaceId: offer.workspaceId, attemptDir, projects: offer.projects, inherited, attemptId, store: offer.store, signal: setting, resolve: (offer.kind === "work" && offer.agent.native === "all") || offer.task.goalCheck === true,
+      stateDir: cfg.stateDir, workspaceId: offer.workspaceId, attemptDir, projects: offer.projects, inherited, attemptId, store, signal: setting, resolve: (offer.kind === "work" && offer.agent.native === "all") || offer.task.goalCheck === true,
       credential: async (project) => { const { value } = await client.secret(attemptId, { fence, name: project.credential!, use: { project: project.name } }); hidden.push(value); return value; },
     });
 

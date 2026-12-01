@@ -369,7 +369,7 @@ function Activity(props: { notes: readonly Note[] }): JSX.Element {
                   <Show when={note().discarded}><span class="inline-flex items-center gap-1 font-semibold text-ink-3"><Icon name="lucide-circle-slash-2" class="size-3" />{t("goal.activity.setAside")}</span></Show>
                   <time datetime={new Date(note().at).toISOString()} title={dateTime(note().at)}>{ago(note().at)}</time>
                 </p>
-                <p class={`whitespace-pre-wrap break-words ${note().discarded ? "text-ink-3 line-through" : "text-ink"}`} dir="auto">{said(note().text)}</p>
+                <p class={`whitespace-pre-wrap break-words ${note().discarded ? "text-ink-3 line-through" : "text-ink"}`} dir="auto">{note().direction ? note().text : said(note().text)}</p>
               </li>
             )}
           </Keyed>

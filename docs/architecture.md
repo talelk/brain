@@ -1452,7 +1452,8 @@ still runs ends that run first.
   some, and, for `work` that did not fail, exactly as `complete` reports them.
   The store is a process of its own (`git http-backend` behind a small HTTP server) and never calls the Governor: the
   offer carries a token the Governor signed (Ed25519, `store.key` in its data directory; the store holds only the public
-  key, `store.pub`, read at each request), naming the workspace, the goal, the attempt and an expiry. The token reads every
+  key, `store.pub`, read at each request), naming the workspace, the goal, the attempt and an expiry. It lasts 30 to 60
+  minutes; each renewal of the lease answers a fresh one (`storeToken`), so an attempt that is lost keeps none past the hour. The token reads every
   repository of its workspace and creates refs under its own goal, each once (an `update` hook refuses any other ref, a
   deletion and a rewrite). The repositories are shallow: the store never has the project's history, only what attempts pushed
   (`receive.shallowUpdate`); each starts with one empty commit so that every client finds a `HEAD`. The runner fetches and

@@ -24,7 +24,16 @@ export const credentialOf = (manifest: SnapshotManifest, project: SnapshotManife
 
 export const OFFER_FOR_MS = 30_000;
 /** How long a git store token lasts: longer than any slice an attempt runs for. */
-const STORE_TOKEN_SECONDS = 7 * 86_400;
+/**
+ * How long a git store token lasts at least, and the step its expiry moves in: a token lasts 30 to 60 minutes, and every renewal of a lease
+ * within one step answers the same token. An attempt whose lease is renewed always holds one that lasts; one that is lost holds nothing
+ * that lasts past the hour.
+ */
+const STORE_TOKEN_STEP_SECONDS = 30 * 60;
+
+/** The grant an attempt fetches states from the git store and pushes its own with, as its offer and each renewal of its lease give it. */
+export const storeTokenOf = (privateKeyPem: string, grant: { readonly workspaceId: string; readonly goalId: string; readonly attemptId: string }, nowMs: number): string =>
+  signStoreGrant({ ...grant, expiresAt: (Math.floor(nowMs / 1000 / STORE_TOKEN_STEP_SECONDS) + 2) * STORE_TOKEN_STEP_SECONDS }, privateKeyPem);
 const MAX_SHOWN = 8_000;
 const clip = (text: string, limit = MAX_SHOWN): string => (text.length > limit ? `${text.slice(0, limit)}\n[cut: ${text.length - limit} more characters]` : text);
 /** What an answer of one of the engine's own tools weighs at most, in the file that holds a result under check whole. */
@@ -378,7 +387,7 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
     skills: (agent.skills ?? []).flatMap((name) => { const skill = manifest.skills?.[name]; return skill ? [{ name, description: skill.description, files: skill.files.map((file) => ({ path: file.path, digest: file.digest, bytes: file.bytes })) }] : []; }),
     tools, projects, inheritedStates: looksOnly || proves ? [] : replay ? inherited.map((state) => ({ ...state, commits: Object.fromEntries(Object.entries(state.commits).filter(([name]) => given.some((project) => project.name === name))) })).filter((state) => Object.keys(state.commits).length > 0) : inherited,
     ...(mocks ? { mocks } : {}),
-    ...(gov.store && manifest.projects.length > 0 ? { store: { url: gov.store.url, goalId: task.root_id, token: signStoreGrant({ workspaceId: attempt.workspace_id, goalId: task.root_id, attemptId: attempt.id, expiresAt: Math.floor(gov.clock.nowMs() / 1000) + STORE_TOKEN_SECONDS }, gov.store.privateKeyPem) } } : {}),
+    ...(gov.store && manifest.projects.length > 0 ? { store: { url: gov.store.url, goalId: task.root_id, token: storeTokenOf(gov.store.privateKeyPem, { workspaceId: attempt.workspace_id, goalId: task.root_id, attemptId: attempt.id }, gov.clock.nowMs()) } } : {}),
     // A routed attempt is offered the model it was given alone; the gateway still falls back, the trusted one first.
     model: { gatewayUrl: `${gov.gatewayUrl}/model/v1`, routes: routesAmong(allowed, payload.route?.model ?? namedModel(agent, allowed)) },
     ...(withheldHosts.size > 0 ? { withheldHosts: [...withheldHosts].sort() } : {}),

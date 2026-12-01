@@ -141,7 +141,7 @@ export function Health(): JSX.Element {
           <div class="flex flex-col gap-6">
             <StatGrid columns={4} stats={[
               { label: t("health.runners"), icon: "lucide-server", value: `${loaded().runners.filter((runner) => runner.online).length} / ${loaded().runners.length}`, hint: t("health.runners.aside") },
-              { label: t("health.models"), icon: "lucide-brain-circuit", value: loaded().models.length === 0 || loaded().models.some((model) => model.pending) ? "—" : `${loaded().models.filter((model) => model.reachable).length} / ${loaded().models.length}`, hint: t("overview.health.models.hint") },
+              { label: t("health.models"), icon: "lucide-brain-circuit", value: loaded().models.length === 0 || loaded().models.some((model) => model.pending) ? "—" : `${loaded().models.filter((model) => model.reachable).length} / ${loaded().models.length}`, hint: t("instance.health.models.hint") },
               { label: t("health.audit"), icon: "lucide-shield-check", value: loaded().audit.problem === null ? t("health.audit.ok") : t("health.audit.problem"), hint: tn("health.audit.events", loaded().audit.events, { n: count(loaded().audit.events) }) },
               { label: t("health.backup"), icon: "lucide-archive", value: loaded().backup.lastAt ? ago(loaded().backup.lastAt ?? 0) : "—", hint: loaded().backup.lastAt ? dateTime(loaded().backup.lastAt ?? 0) : t("health.backup.none") },
             ]} />
