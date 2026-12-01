@@ -87,10 +87,11 @@ export interface Brain {
 }
 
 /**
- * A Brain in `home`: the Governor, then whatever else `parts` names. The runner is the fixture engine's, with no sandbox. `home` may hold
- * an earlier run's data, which is used as it is. `env` is added to every part's.
+ * A Brain in `home`: the Governor, then whatever else `parts` names. The runner is the fixture engine's unless `engines` names others,
+ * uses the launcher where one is started, and has no sandbox. `home` may hold an earlier run's data, which is used as it is. `env` is
+ * added to every part's.
  */
-export async function startBrain(home: string, options: { readonly parts?: readonly Part[]; readonly out?: string; readonly port?: number; readonly storePort?: number; readonly env?: Record<string, string>; readonly slots?: number } = {}): Promise<Brain> {
+export async function startBrain(home: string, options: { readonly parts?: readonly Part[]; readonly out?: string; readonly port?: number; readonly storePort?: number; readonly env?: Record<string, string>; readonly slots?: number; readonly engines?: string } = {}): Promise<Brain> {
   const parts = options.parts ?? ["governor", "store", "launcher", "runner"];
   const out = options.out ?? REPO;
   const port = options.port ?? (await freePort());
@@ -118,8 +119,8 @@ export async function startBrain(home: string, options: { readonly parts?: reado
     running.store = start("store", { ...base, BRAIN_STORE_DIR: join(home, "store"), BRAIN_STORE_PUBLIC_KEY_FILE: join(data, "store.pub"), PORT: String(storePort) }, out);
     await started("store", () => answers(`${brain.storeUrl}/health`));
   }
+  const socket = join(home, "launcher", "launcher.sock");
   if (parts.includes("launcher")) {
-    const socket = join(home, "launcher", "launcher.sock");
     // Its PATH holds nothing but what the caller puts there (a `docker` that only notes what it is asked), never the machine's Docker.
     running.launcher = start("launcher", { ...base, PATH: none, DOCKER_HOST: `unix://${join(none, "docker.sock")}`, BRAIN_LAUNCHER_SOCKET: socket }, out);
     await started("launcher", () => (running.launcher as Running).output().includes("launcher listening"));
@@ -127,7 +128,8 @@ export async function startBrain(home: string, options: { readonly parts?: reado
   if (parts.includes("runner")) {
     const state = join(home, "runner");
     running.runner = start("runner", {
-      ...base, BRAIN_GOVERNOR_URL: url, BRAIN_RUNNER_STATE_DIR: state, BRAIN_RUNNER_NAME: "measured", BRAIN_RUNNER_ENGINES: "fixture", BRAIN_RUNNER_FIXTURE_FOR: "pi,claude,opencode,codex",
+      ...base, BRAIN_GOVERNOR_URL: url, BRAIN_RUNNER_STATE_DIR: state, BRAIN_RUNNER_NAME: "measured", BRAIN_RUNNER_ENGINES: options.engines ?? "fixture", BRAIN_RUNNER_FIXTURE_FOR: "pi,claude,opencode,codex",
+      ...(parts.includes("launcher") ? { BRAIN_LAUNCHER_SOCKET: socket } : {}),
       BRAIN_RUNNER_CAPABILITIES: "bash,python3,curl,git", BRAIN_RUNNER_SLOTS: String(options.slots ?? 2),
       ...(existsSync(tokenFile) && !existsSync(join(state, "credential")) ? { BRAIN_RUNNER_ENROLL_TOKEN: readFileSync(tokenFile, "utf8").trim() } : {}),
     }, out);

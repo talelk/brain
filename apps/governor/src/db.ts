@@ -1,3 +1,4 @@
+import { StartRefusal } from "@brain/contracts/startup";
 import Database from "better-sqlite3";
 import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync } from "node:fs";
@@ -35,6 +36,14 @@ function cacheStatements(db: Db): void {
   };
 }
 
+/** A database file SQLite will not work with, as what to do about it. */
+function unusable(file: string, code: string, cause: unknown): StartRefusal {
+  if (code === "SQLITE_NOTADB" || code.startsWith("SQLITE_CORRUPT")) return new StartRefusal(`${file} is damaged or is no database`, 'put a backup back with "pnpm brain restore <file>"; what is there is kept.', { cause });
+  if (code.startsWith("SQLITE_BUSY")) return new StartRefusal(`${file} is held by another process`, "stop the other Governor that uses this data folder.", { cause });
+  if (code.startsWith("SQLITE_FULL")) return new StartRefusal(`there is no room left to write ${file}`, "free some space, then start again.", { cause });
+  return new StartRefusal(`${file} cannot be opened and written (${code})`, "check that this user may read and write the data folder and its files.", { cause });
+}
+
 /**
  * Opens `<data>/brain.db`. An empty database gets the current schema; a database made by another schema is refused and left as it is
  * (there are no migrations).
@@ -62,13 +71,15 @@ export function openDb(dataDir: string): Db {
     } else {
       const known = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='instance'").get();
       const row = known ? (db.prepare("SELECT value FROM instance WHERE key='schema_digest'").get() as { value: string } | undefined) : undefined;
-      if (row?.value !== digest) throw new Error(`${join(dataDir, "brain.db")} was made by another version of Brain; it is kept as it is and not opened`);
+      if (row?.value !== digest) throw new StartRefusal(`${join(dataDir, "brain.db")} was made by another version of Brain; it is kept as it is and not opened`, `start the version of Brain that made it; or begin empty by moving the data folder away (mv ${dataDir} ${dataDir}.old) and starting again.`);
     }
     watchRevisions(db);
     cacheStatements(db);
     return db;
   } catch (e) {
     db.close();
+    const code = String((e as { code?: unknown }).code ?? "");
+    if (code.startsWith("SQLITE_")) throw unusable(join(dataDir, "brain.db"), code, e);
     throw e;
   }
 }

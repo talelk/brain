@@ -2,6 +2,9 @@
 export interface Idle { rssMb: Record<string, number>; totalRssMb: number; cpuPercent: number }
 export interface Measured {
   empty?: Idle;
+  /** The same installation with a runner that offers Pi and Claude itself and has run nothing: with a launcher that offers no sandbox, and with no launcher. */
+  enginesBesideLauncher?: Idle;
+  enginesAlone?: Idle;
   /** The seeded installation while its reading thread is alive, and once it has ended. */
   reading?: Idle;
   seeded?: Idle;

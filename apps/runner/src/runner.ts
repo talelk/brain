@@ -1,4 +1,5 @@
 import { HOST_CAPABILITY, hostCapability, type RunnerState } from "@brain/contracts";
+import { StartRefusal } from "@brain/contracts/startup";
 import { join } from "node:path";
 import { type AttemptContext, runAttempt } from "./attempt";
 import { clearStaleLocks, sweepCaches } from "./cache";
@@ -6,6 +7,7 @@ import { resourcesOf, type RunnerConfig } from "./config";
 import type { AbortCause } from "./engines/run";
 import { Yields } from "./engines/yields";
 import { callWithinMs } from "./tools/calls";
+import { brokenLibraries } from "./engines/library";
 import { ENGINE_SANDBOX_IMAGE } from "./engines/sandboxed";
 import { createEngine, engineHosting, nativeToolsAllowed } from "./engines/select";
 import { GovernorClient, GovernorError } from "./governor-client";
@@ -18,6 +20,19 @@ function causeOf(error: unknown): string {
     if (typeof code === "string") return code;
   }
   return error instanceof Error ? error.message : String(error);
+}
+
+/** What stopped a runner connecting, as what to do about it; `enrolled` says whether it already had a credential. Any other error stays as it is. */
+export function connectRefusal(cfg: Pick<RunnerConfig, "governorUrl" | "stateDir">, enrolled: boolean, error: unknown): unknown {
+  // A TypeError of the code's own is no failure to reach anyone: only the one `fetch` throws is.
+  const away = isUnreachable(error) && !(error instanceof TypeError && error.message !== "fetch failed");
+  if (away) return new StartRefusal(`the Governor at ${cfg.governorUrl} does not answer (${causeOf(error)})`, "check that it runs and that BRAIN_GOVERNOR_URL names it, then start the runner again.", { cause: error });
+  if (!(error instanceof GovernorError)) return error;
+  if (error.status === 404) return new StartRefusal(`nothing at ${cfg.governorUrl} answers as a Brain Governor`, "set BRAIN_GOVERNOR_URL to the address of the Governor.", { cause: error });
+  if (error.status !== 401 && error.status !== 403) return error;
+  return enrolled
+    ? new StartRefusal(`the Governor at ${cfg.governorUrl} does not accept this runner: it was removed there, or the Governor's data was replaced`, `delete ${join(cfg.stateDir, "credential")}, then start the runner once with BRAIN_RUNNER_ENROLL_TOKEN set to a new token (Health, in Brain, makes one).`, { cause: error })
+    : new StartRefusal(`the Governor at ${cfg.governorUrl} refused the enrolment token: it is wrong, used or older than 15 minutes`, "make a new one on Brain's Health screen and set BRAIN_RUNNER_ENROLL_TOKEN to it.", { cause: error });
 }
 
 /** The Governor being unreachable, told once: one line when it begins, one when it ends, and the pause between tries grows meanwhile. */
@@ -67,6 +82,7 @@ export class Runner {
   private sandboxAvailable = false;
   private readonly outage: Outage;
   private readonly failedAttempts = new WeakMap<object, string>();
+  private readonly unavailable = new Map<string, string>();
 
   private constructor(readonly cfg: RunnerConfig, readonly client: GovernorClient, private readonly keys: RunnerKeys, readonly runnerId: string) { this.outage = new Outage(cfg.governorUrl); }
 
@@ -76,7 +92,7 @@ export class Runner {
     const client = new GovernorClient({ governorUrl: cfg.governorUrl, blobDir: join(cfg.stateDir, "blobs"), ...(cfg.transport ? { transport: cfg.transport } : {}) });
     let runnerId = readCredential(cfg.stateDir);
     if (!runnerId) {
-      if (!cfg.enrollToken) throw new Error("this runner is not enrolled yet: start it once with BRAIN_RUNNER_ENROLL_TOKEN set to a token from the Governor");
+      if (!cfg.enrollToken) throw new StartRefusal("this runner is not enrolled yet", "start it once with BRAIN_RUNNER_ENROLL_TOKEN set to a token from Brain's Health screen.");
       runnerId = (await client.enroll({ token: cfg.enrollToken, name: cfg.name, publicKeyPem: keys.publicKeyPem })).runnerId;
       writeCredential(cfg.stateDir, runnerId);
     }
@@ -105,7 +121,11 @@ export class Runner {
     for (const id of this.cfg.engines) {
       const hosting = engineHosting(id, this.sandboxAvailable);
       // An engine that runs in a sandbox is in the sandbox image; one that runs here is asked whether it can start.
-      if (hosting === "sandboxed" ? createEngine(id) !== undefined : hosting !== "unavailable" && (await createEngine(id)?.probe().catch(() => undefined))?.ready === true) engines.push(id);
+      if (hosting === "sandboxed") { if (createEngine(id) !== undefined) engines.push(id); continue; }
+      if (hosting === "unavailable") continue;
+      const probe = await createEngine(id)?.probe().catch(() => undefined);
+      if (probe?.ready === true) engines.push(id);
+      this.sayUnavailable(id, probe?.why);
     }
     const native = engines.some((id) => nativeToolsAllowed(engineHosting(id, this.sandboxAvailable)));
     // The fixture answers for the engines it stands in for: the Governor offers this runner the agents written for them.
@@ -114,6 +134,14 @@ export class Runner {
     // The Governor takes at most a hundred capabilities: a longer list of host commands is cut rather than refused with the whole heartbeat.
     const capabilities = [...new Set([...declared, ...(native ? [NATIVE_TOOLS] : []), ...launcher.hostCommands.map(hostCapability)])].slice(0, 100);
     return { capabilities, engines, slots: this.cfg.slots, freeSlots: this.draining ? 0 : Math.max(0, this.cfg.slots - this.running.size), version: RUNNER_VERSION, resources: resourcesOf(this.cfg) };
+  }
+
+  /** One line when an engine this runner was given cannot start here, and again only when why it cannot changes. */
+  private sayUnavailable(engine: string, why: string | undefined): void {
+    if (this.unavailable.get(engine) === why) return;
+    if (why === undefined) { this.unavailable.delete(engine); return; }
+    this.unavailable.set(engine, why);
+    console.error(`runner engine ${engine} is unavailable: ${why}`);
   }
 
   /** Proves the enrolled key by challenge and takes a new session token. Running attempts keep running: only the token changes. */
@@ -153,9 +181,12 @@ export class Runner {
     const callMs = tool ? callWithinMs(tool) : undefined;
     const entry = { abort, yields, ended: run.catch(() => undefined), ...(callMs === undefined ? {} : { callMs }) };
     this.running.set(offer.attemptId, entry);
+    const broken = brokenLibraries();
     try { await run; }
     catch (error) { if (typeof error === "object" && error !== null) this.failedAttempts.set(error, offer.attemptId); throw error; }
     finally { if (this.running.get(offer.attemptId) === entry) this.running.delete(offer.attemptId); }
+    // An engine whose library did not load in this attempt is said to be gone at once, before the work is offered here again.
+    if (brokenLibraries() > broken) await this.heartbeat();
     return true;
   }
 

@@ -1,6 +1,8 @@
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_SANDBOX, LEAST_SANDBOX, type RunnerResources, type Size } from "@brain/contracts";
+import { ENGINE_NAMES } from "@brain/contracts/engines";
+import { addressSetting, countSetting, StartRefusal } from "@brain/contracts/startup";
 import { type Launcher, LauncherClient } from "./launcher-client";
 import type { ApprovalWait } from "./tools/approval";
 
@@ -61,18 +63,24 @@ export function sandboxSize(cfg: Pick<RunnerConfig, "slots" | "sandbox" | "capac
 /** The runner's configuration from its environment; the variables are listed in docs/environment.md (packages/contracts/src/env.ts). */
 export function configFromEnv(env: NodeJS.ProcessEnv = process.env): RunnerConfig {
   const list = (name: string, fallback: string): string[] => (env[name] ?? fallback).split(",").map((entry) => entry.trim()).filter(Boolean);
-  const positive = (name: string, fallback: number): number => { const value = Number(env[name]); return Number.isInteger(value) && value > 0 ? value : fallback; };
+  const positive = (name: string, fallback: number): number => countSetting(env, name, fallback);
+  const engines = (name: string, fallback: string): string[] => {
+    const named = list(name, fallback);
+    const unknown = named.find((engine) => engine !== "fixture" && !ENGINE_NAMES.includes(engine));
+    if (unknown !== undefined) throw new StartRefusal(`${name} names "${unknown}", which no runner knows`, `name engines among fixture, ${ENGINE_NAMES.join(", ")}, comma-separated.`);
+    return named;
+  };
   const socket = env["BRAIN_LAUNCHER_SOCKET"];
   const slots = positive("BRAIN_RUNNER_SLOTS", 1);
   const sandbox = { cpuMillicores: positive("BRAIN_RUNNER_SANDBOX_CPU_MILLICORES", DEFAULT_SANDBOX.cpuMillicores), memoryMb: positive("BRAIN_RUNNER_SANDBOX_MEMORY_MB", DEFAULT_SANDBOX.memoryMb) };
   return {
-    governorUrl: env["BRAIN_GOVERNOR_URL"] ?? "http://127.0.0.1:3100",
+    governorUrl: addressSetting(env, "BRAIN_GOVERNOR_URL") ?? "http://127.0.0.1:3100",
     stateDir: env["BRAIN_RUNNER_STATE_DIR"] ?? join(process.cwd(), ".runner-state"),
     name: env["BRAIN_RUNNER_NAME"] ?? hostname(),
     ...(env["BRAIN_RUNNER_ENROLL_TOKEN"] ? { enrollToken: env["BRAIN_RUNNER_ENROLL_TOKEN"] } : {}),
     capabilities: list("BRAIN_RUNNER_CAPABILITIES", "bash"),
-    engines: list("BRAIN_RUNNER_ENGINES", "fixture"),
-    ...(env["BRAIN_RUNNER_FIXTURE_FOR"] ? { fixtureFor: list("BRAIN_RUNNER_FIXTURE_FOR", "") } : {}),
+    engines: engines("BRAIN_RUNNER_ENGINES", "fixture"),
+    ...(env["BRAIN_RUNNER_FIXTURE_FOR"] ? { fixtureFor: engines("BRAIN_RUNNER_FIXTURE_FOR", "") } : {}),
     slots,
     attemptTimeoutMs: positive("BRAIN_RUNNER_ATTEMPT_TIMEOUT_SECONDS", 3600) * 1000,
     drainMs: positive("BRAIN_RUNNER_DRAIN_SECONDS", 90) * 1000,

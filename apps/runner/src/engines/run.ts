@@ -1,6 +1,7 @@
 import { type AttemptEventBody, type AttemptFailure, type AttemptUsage, type FailureCause, type JsonValue, MODEL_DEFAULTS, type YieldReason } from "@brain/contracts";
 import { failureKind, quotaRetryAfterMs } from "./failure-detail";
 import { decodeModelJson, wholeJsonObject } from "./json-reply";
+import { LIBRARY_FAILURE } from "./library";
 import { overAllowanceReason } from "./limits";
 import { repeatedNote, Repeats, warns } from "./repeats";
 import type { EngineAdapter, EngineSessionSpec } from "./port";
@@ -66,7 +67,7 @@ function failed(reason: AttemptFailure["reason"], detail: string, infrastructure
 
 /** What an engine's own failure is for the task: a model that refused or did not answer is not the task's doing, so the attempt may be retried as it is. */
 export function engineFailure(detail: string, turnTokens = Number.POSITIVE_INFINITY, window: number = MODEL_DEFAULTS.context_tokens): AttemptFailure {
-  if (detail.includes(SANDBOX_REFUSAL)) return failed("runner", detail, true, "setup");
+  if (detail.includes(SANDBOX_REFUSAL) || detail.includes(LIBRARY_FAILURE)) return failed("runner", detail, true, "setup");
   const kind = failureKind(detail);
   if (kind === "overflow") {
     // A model that says its window overflowed when no turn of the conversation came near it is wrong about it: the endpoint's fault, tried again, not the task's.

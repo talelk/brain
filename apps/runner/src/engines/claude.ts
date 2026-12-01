@@ -3,8 +3,8 @@ import { z } from "zod";
 import type { ZodTypeAny } from "zod";
 import { EngineEventStream } from "./event-stream";
 import { engineFailureDetail } from "./failure-detail";
+import { loadLibrary, probeLibrary } from "./library";
 import { overCostCap } from "./limits";
-import { installedVersion } from "./package-version";
 import type { EngineAdapter, EngineEvent, EngineSessionSpec, NativeToolNames } from "./port";
 import { boundedToolText, engineToolDescription, ToolRequests } from "./tool-calls";
 
@@ -58,12 +58,7 @@ export class ClaudeEngine implements EngineAdapter {
   private query: { close(): void } | undefined;
   private requests: ToolRequests | undefined;
 
-  async probe() {
-    let ready = false;
-    try { await import(PACKAGE); ready = true; } catch { ready = false; }
-    const version = installedVersion(PACKAGE);
-    return { id: this.id, ...(version ? { version } : {}), ready };
-  }
+  async probe() { return probeLibrary(this.id, PACKAGE); }
 
   private async complete(spec: EngineSessionSpec, stream: EngineEventStream, abort: AbortController): Promise<void> {
     const push = (event: EngineEvent): void => stream.push(event);
@@ -76,7 +71,7 @@ export class ClaudeEngine implements EngineAdapter {
       push({ kind: "usage", inputTokens: sum("input_tokens") + sum("cache_creation_input_tokens"), outputTokens: sum("output_tokens"), cachedInputTokens: sum("cache_read_input_tokens"), microUsd: 0, turns });
     };
     try {
-      const { query, tool, createSdkMcpServer } = (await import(PACKAGE)) as typeof import("@anthropic-ai/claude-agent-sdk");
+      const { query, tool, createSdkMcpServer } = await loadLibrary<typeof import("@anthropic-ai/claude-agent-sdk")>(PACKAGE);
       const requests = new ToolRequests(spec.tools, push, { ...(spec.limits.maxTurns > 0 ? { maxCalls: spec.limits.maxTurns } : {}) });
       this.requests = requests;
       const tools = requests.entries().map(([name, entry]) => tool(name, engineToolDescription(entry), shapeOf(entry.inputSchema as Record<string, JsonValue>), async (args) => {

@@ -5,7 +5,7 @@ export function measuredLines(measured, budget, tolerance = 1) {
   const { installation, screens } = budget;
   const lines = [];
   const under = (text, figure, limit, unit) => lines.push({ ok: typeof figure === "number" && figure <= limit * tolerance, text: `${text}: ${figure ?? "not measured"} ${unit} of ${limit}${tolerance === 1 ? "" : ` (x${tolerance} allowed)`}` });
-  for (const [name, one] of [["empty", measured.empty], ["with goals waiting", measured.seeded]]) {
+  for (const [name, one] of [["empty", measured.empty], ["empty, Pi and Claude beside a launcher", measured.enginesBesideLauncher], ["empty, Pi and Claude with no launcher", measured.enginesAlone], ["with goals waiting", measured.seeded]]) {
     under(`Governor memory, idle, ${name}`, one?.rssMb.governor, installation.governorRssMb, "MB");
     under(`control plane memory, idle, ${name}`, one?.totalRssMb, installation.controlPlaneRssMb, "MB");
     under(`processor of the idle control plane, ${name}`, one?.cpuPercent, installation.idleCpuPercent, "% of a core");

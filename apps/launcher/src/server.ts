@@ -1,3 +1,4 @@
+import { StartRefusal } from "@brain/contracts/startup";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, unlinkSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -50,6 +51,16 @@ function tokenMatches(header: string | undefined, token: string): boolean {
   return timingSafeEqual(digest(header ?? ""), digest(`Bearer ${token}`));
 }
 
+/** The operator's host commands; a file that cannot be used stops the start, and one that is named and not there is said. */
+function hostCommandsOf(path: string | undefined): ReturnType<typeof loadHostCommands> {
+  if (path && !existsSync(path)) console.log(`no file at ${path}: no host command is allowed`);
+  try {
+    return loadHostCommands(path);
+  } catch (cause) {
+    throw new StartRefusal(`${path} cannot be used: ${cause instanceof Error ? cause.message : String(cause)}`, "correct the file (deploy/host-commands.example.json shows the form), or unset BRAIN_LAUNCHER_HOST_COMMANDS to allow no host command.", { cause });
+  }
+}
+
 export async function startLauncher(env: NodeJS.ProcessEnv = process.env): Promise<void> {
   const socket = env["BRAIN_LAUNCHER_SOCKET"] ?? "/tmp/brain-launcher/launcher.sock";
   const group = socketGroup(env["BRAIN_LAUNCHER_SOCKET_GROUP"]);
@@ -71,12 +82,12 @@ export async function startLauncher(env: NodeJS.ProcessEnv = process.env): Promi
     return inspect.exitCode !== 0 || !digests.some((digest) => digest.endsWith(pin)) ? `image ${image} does not match pinned ${pin}; refusing to run unpinned bytes` : undefined;
   };
   const user = env["BRAIN_LAUNCHER_SANDBOX_USER"] ?? `${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}`;
-  if (!/^\d+:\d+$/u.test(user)) throw new Error("BRAIN_LAUNCHER_SANDBOX_USER must be uid:gid");
+  if (!/^\d+:\d+$/u.test(user)) throw new StartRefusal(`BRAIN_LAUNCHER_SANDBOX_USER is "${user}", and must be uid:gid`, "write two numbers, such as 1000:1000, or leave it unset for the launcher's own user.");
   const egressGrantsDir = env["BRAIN_LAUNCHER_EGRESS_GRANTS_DIR"] ? resolve(env["BRAIN_LAUNCHER_EGRESS_GRANTS_DIR"]) : undefined;
   const sandboxes: SandboxOptions = { attemptsRoot: env["BRAIN_LAUNCHER_ATTEMPTS_ROOT"] ? resolve(env["BRAIN_LAUNCHER_ATTEMPTS_ROOT"]) : undefined, egressGrantsDir, user, verifyImage };
   const idleMs = Number(env["BRAIN_LAUNCHER_ENGINE_IDLE_MS"] ?? 90_000);
   const engineSandboxes = new EngineSandboxes({ ...sandboxes, idleMs: Number.isFinite(idleMs) && idleMs > 0 ? idleMs : 90_000 });
-  const hostCommands = loadHostCommands(env["BRAIN_LAUNCHER_HOST_COMMANDS"]);
+  const hostCommands = hostCommandsOf(env["BRAIN_LAUNCHER_HOST_COMMANDS"]);
   // The single-use ledger of privileged commands survives a restart of the launcher.
   const ledgerPath = `${socket}.effects`;
   const usedInvocations = new Set<string>(existsSync(ledgerPath) ? readFileSync(ledgerPath, "utf8").split("\n").filter(Boolean) : []);

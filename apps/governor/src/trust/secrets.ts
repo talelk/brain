@@ -1,4 +1,5 @@
 import { BrainError, type SecretName } from "@brain/contracts";
+import { StartRefusal } from "@brain/contracts/startup";
 import { createCipheriv, createDecipheriv, createPublicKey, generateKeyPairSync, randomBytes } from "node:crypto";
 import { closeSync, constants, existsSync, fsyncSync, lstatSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -22,7 +23,7 @@ export function instanceKeys(dataDir: string): Gov["keys"] {
     }
   }
   const stat = lstatSync(path);
-  if (!stat.isFile() || (stat.mode & 0o077) !== 0 || stat.size !== 64) throw new Error(`${path} must be a 64-byte file only its owner can read`);
+  if (!stat.isFile() || (stat.mode & 0o077) !== 0 || stat.size !== 64) throw new StartRefusal(`${path} must be a 64-byte file only its owner can read`, `where only its permissions changed, run "chmod 600 ${path}"; otherwise put the key back from a backup ("pnpm brain restore <file>"), as the stored secrets cannot be read without it.`);
   const bytes = readFileSync(path);
   return { secrets: bytes.subarray(0, 32), digests: bytes.subarray(32) };
 }
@@ -44,9 +45,16 @@ export function storeKey(dataDir: string): string {
     }
   }
   const stat = lstatSync(path);
-  if (!stat.isFile() || (stat.mode & 0o077) !== 0) throw new Error(`${path} must be a file only its owner can read`);
+  const remake = `or delete it: the Governor makes a new one when it starts, and the git store reads its public half again.`;
+  if (!stat.isFile() || (stat.mode & 0o077) !== 0) throw new StartRefusal(`${path} must be a file only its owner can read`, `run "chmod 600 ${path}", ${remake}`);
   const pem = readFileSync(path, "utf8");
-  writeFileSync(join(dataDir, "store.pub"), createPublicKey(pem).export({ type: "spki", format: "pem" }), { mode: 0o644 });
+  let publicKey: string | Buffer;
+  try {
+    publicKey = createPublicKey(pem).export({ type: "spki", format: "pem" });
+  } catch (cause) {
+    throw new StartRefusal(`${path} holds no private key`, `put it back from a backup, ${remake}`, { cause });
+  }
+  writeFileSync(join(dataDir, "store.pub"), publicKey, { mode: 0o644 });
   return pem;
 }
 

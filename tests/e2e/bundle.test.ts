@@ -1,11 +1,14 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import Database from "better-sqlite3";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
+import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pkg from "../../apps/governor/package.json" with { type: "json" };
-import { connectModel, REPO, signedIn, startBrain, until, type Api, type Brain } from "../../scripts/bench/processes";
-import { bundle, NODE_FLAGS, PARTS, RUN_ENV } from "../../scripts/bundle.mjs";
+import { connectModel, freePort, REPO, signedIn, startBrain, until, type Api, type Brain, type Part } from "../../scripts/bench/processes";
+import { bundle, bundleOf, NODE_FLAGS, PARTS, RUN_ENV } from "../../scripts/bundle.mjs";
 
 /**
  * Brain's processes as an installation runs them (docs/architecture.md section 1): each is bundled into a folder of its own, started from
@@ -82,3 +85,71 @@ describe("the bundled processes", () => {
     expect(brain.parts.runner?.output()).not.toMatch(/Cannot find|ENOENT/u);
   }, 90_000);
 });
+
+/** A process started in a way it refuses: it ends with 1 and says, in two plain lines, what is wrong and what to do, with none of its source. */
+function refused(command: readonly string[], env: Record<string, string>, wrong: RegExp, todo: RegExp): void {
+  const ran = spawnSync(process.execPath, command, { cwd: out, env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: base, ...env }, encoding: "utf8", timeout: 30_000 });
+  const said = ran.stderr.trim().split("\n");
+  expect([ran.status, said.length], ran.stderr.slice(-2000)).toEqual([1, 2]);
+  expect(said[0]).toMatch(wrong);
+  expect(said[1]).toMatch(/^What to do: /u);
+  expect(said[1]).toMatch(todo);
+  expect(Math.max(...`${ran.stdout}\n${ran.stderr}`.split("\n").map((line) => line.length))).toBeLessThan(600);
+}
+const part = (name: Part, env: Record<string, string>, wrong: RegExp, todo: RegExp): void => refused([...NODE_FLAGS, join(out, bundleOf(name))], env, wrong, todo);
+
+describe("a refusal at start", () => {
+  let held: Server;
+  let taken: string;
+  beforeAll(async () => {
+    taken = String(await freePort());
+    held = createServer();
+    await new Promise<void>((listening) => { held.listen(Number(taken), "127.0.0.1", () => listening()); });
+  });
+  afterAll(() => { held.close(); });
+  const file = (name: string, content: string): string => { const path = join(base, name); writeFileSync(path, content, { mode: 0o600 }); return path; };
+
+  it("of the Governor says another schema, a port taken, a key file, a missing or bad setting in plain words", () => {
+    const old = join(base, "old-schema");
+    mkdirSync(old);
+    const db = new Database(join(old, "brain.db"));
+    db.exec("CREATE TABLE instance(key TEXT PRIMARY KEY, value TEXT); CREATE TABLE tasks(id TEXT)");
+    db.close();
+    part("governor", { BRAIN_DATA_DIR: old }, /^The Brain Governor did not start: .*brain\.db was made by another version of Brain; it is kept as it is and not opened\.$/u, /mv .*old-schema .*old-schema\.old/u);
+    part("governor", { BRAIN_DATA_DIR: join(base, "fresh"), PORT: taken }, new RegExp(`port ${taken} of 127\\.0\\.0\\.1 is already in use`, "u"), /PORT \(BRAIN_PORT with pnpm brain start\)/u);
+    part("governor", {}, /BRAIN_DATA_DIR must name/u, /pnpm brain start/u);
+    part("governor", { BRAIN_DATA_DIR: join(base, "fresh"), PORT: "three" }, /PORT is "three", which is not a port/u, /1 to 65535/u);
+    part("governor", { BRAIN_DATA_DIR: join(base, "fresh"), BRAIN_BASE_URL: "brain.example" }, /BRAIN_BASE_URL is "brain\.example", which is not a web address/u, /http:\/\//u);
+    part("governor", { BRAIN_DATA_DIR: file("a-file", "") }, /a file stands in its place/u, /another folder/u);
+    const damaged = join(base, "damaged");
+    mkdirSync(damaged);
+    writeFileSync(join(damaged, "brain.db"), "not a database ".repeat(400));
+    part("governor", { BRAIN_DATA_DIR: damaged }, /brain\.db is damaged or is no database/u, /pnpm brain restore/u);
+    const keyed = join(base, "short-key");
+    mkdirSync(keyed);
+    writeFileSync(join(keyed, "instance.key"), "short", { mode: 0o600 });
+    part("governor", { BRAIN_DATA_DIR: keyed }, /instance\.key must be a 64-byte file only its owner can read/u, /pnpm brain restore/u);
+  }, 120_000);
+
+  it("of the store, the launcher and the runner says the same way what is wrong and what to do", async () => {
+    const store = { BRAIN_STORE_DIR: join(base, "repos"), BRAIN_STORE_PUBLIC_KEY_FILE: join(brain.data, "store.pub") };
+    part("store", {}, /^The Brain git store did not start: BRAIN_STORE_DIR and BRAIN_STORE_PUBLIC_KEY_FILE must be set\.$/u, /store\.pub/u);
+    part("store", { ...store, PORT: taken }, /is already in use/u, /BRAIN_STORE_PORT/u);
+    part("store", { ...store, BRAIN_STORE_PUBLIC_KEY_FILE: file("bad.pub", "no key") }, /bad\.pub holds no public key/u, /restart the Governor/u);
+    const socket = join(base, "sock", "l.sock");
+    part("launcher", { BRAIN_LAUNCHER_SOCKET: socket, BRAIN_LAUNCHER_SOCKET_GROUP: "brain" }, /^The Brain launcher did not start: BRAIN_LAUNCHER_SOCKET_GROUP must be a numeric group id\.$/u, /getent group/u);
+    part("launcher", { BRAIN_LAUNCHER_SOCKET: socket, BRAIN_LAUNCHER_HOST_COMMANDS: file("commands.json", "{") }, /commands\.json cannot be used/u, /host-commands\.example\.json/u);
+    const runner = { BRAIN_RUNNER_STATE_DIR: join(base, "refused-runner") };
+    part("runner", { ...runner, BRAIN_GOVERNOR_URL: brain.url }, /^The Brain runner did not start: this runner is not enrolled yet\.$/u, /BRAIN_RUNNER_ENROLL_TOKEN/u);
+    part("runner", { ...runner, BRAIN_GOVERNOR_URL: brain.url, BRAIN_RUNNER_ENROLL_TOKEN: "not-a-token-of-this-brain" }, /refused the enrolment token/u, /Health/u);
+    part("runner", { ...runner, BRAIN_GOVERNOR_URL: `http://127.0.0.1:${await freePort()}`, BRAIN_RUNNER_ENROLL_TOKEN: "x".repeat(40) }, /does not answer \(ECONNREFUSED\)/u, /BRAIN_GOVERNOR_URL/u);
+    part("runner", { ...runner, BRAIN_RUNNER_ENGINES: "pi,gpt" }, /names "gpt", which no runner knows/u, /fixture, pi, claude/u);
+    part("runner", { ...runner, BRAIN_RUNNER_SLOTS: "many" }, /BRAIN_RUNNER_SLOTS is "many"/u, /set BRAIN_RUNNER_SLOTS to one/u);
+  }, 120_000);
+
+  it("of `pnpm brain start` says the same way a setting it cannot use, before it builds or starts anything", () => {
+    refused(["--import", join(REPO, "node_modules", "tsx", "dist", "loader.mjs"), join(REPO, "scripts", "brain.ts"), "start"], { BRAIN_HOME: join(base, "brain-start"), BRAIN_PORT: "all" }, /^Brain did not start: BRAIN_PORT is "all", which is not a port\.$/u, /1 to 65535/u);
+    expect(existsSync(join(base, "brain-start"))).toBe(false);
+  }, 60_000);
+});
+

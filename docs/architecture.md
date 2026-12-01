@@ -97,6 +97,17 @@ generation, V8 choosing size over speed, one thread for its collector, and `MALL
 reading thread used goes back (`tests/e2e/bundle.test.ts` holds the image and the demo's units to them). Each
 connection of the Governor keeps at most 8 MB of the database; the system's cache of the file holds the rest.
 
+**A refusal at start** (`contracts/src/startup.ts`). A process that cannot start prints two lines on its error output
+and ends with 1: `<who> did not start: <what is wrong>.` and `What to do: <it>`, never its own source or a trace. So it
+is with a database another schema made (kept, not opened) or one that is damaged, a port or an address that cannot be
+listened on, a folder or file that cannot be used, a key file that is wrong (`instance.key`, `store.key`, the store's
+public key, the runner's key and credential), a setting that is missing or no port, number, address, engine or group,
+a host command file that cannot be read, and a runner that is not enrolled, whose token or identity the Governor
+refuses, or whose Governor does not answer. Only an error nobody expected adds a few frames saying where it happened.
+The git store starts without its public key file and says so, as the Governor writes it at its first start. `pnpm brain
+start` checks its own ports first, waits for each process it starts to say it has, and where one does not, prints what
+that process said in this start and ends with 1; what did start goes on until `pnpm brain stop`.
+
 ## 2. Workspace folder to snapshot
 
 - `workspace/load.ts` reads the files of a folder (its HEAD commit, or the folder as a change would leave it): parses TOML (`smol-toml`),
@@ -1380,6 +1391,15 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   attempts/<attempt>/git/              the runner's own index and objects for the diff and state commit
   attempts/<attempt>/tools/<tool>/     a tool's files, mounted at /tools
 ```
+
+**Engines a runner offers** (`runner.ts`, `engines/library.ts`). At every hello and heartbeat the runner says which of
+its engines can start. A sandboxed engine is in the sandbox image; the fixture is the runner's own; OpenCode and Codex
+are programs that run in a sandbox only. Pi and Claude without a sandbox are libraries of the runner, and it asks only
+whether the package is there (`probeLibrary`): it never loads one to find out, so an idle runner holds neither. The
+first attempt that needs one loads it. A library that does not load fails that attempt as the runner's fault (`{reason:
+"runner", cause: "setup", infrastructure: true}`, its detail naming the library and why), tried again like any fault of
+the infrastructure; the runner heartbeats at once without the engine, writes one line with the reason, and offers it
+again only after a restart. A sandboxed engine whose library does not load fails its attempt the same way.
 
 **Ending on purpose** (`engines/yields.ts`, `engines/run.ts`). An attempt is asked to end at the next turn boundary (a
 slice at 90% of its time, a drain, a change of the plan, a pause or a hand-over heard on `ack` or `renew`, every 15 s,

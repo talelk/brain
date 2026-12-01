@@ -5,7 +5,7 @@ import { EngineEventStream } from "./event-stream";
 import { engineFailureDetail, QUOTA_TEXT } from "./failure-detail";
 import { holdsCompleteObject } from "./json-reply";
 import { finalTurnNotice, overAllowanceReason, wrapUpReason } from "./limits";
-import { installedVersion } from "./package-version";
+import { loadLibrary, probeLibrary } from "./library";
 import type { EngineAdapter, EngineEvent, EngineSessionSpec, EngineUsage, NativeToolNames } from "./port";
 import { answerFor, boundedToolText, engineToolDescription, ToolRequests } from "./tool-calls";
 
@@ -119,12 +119,7 @@ export class PiEngine implements EngineAdapter {
   /** Takes back what a session added to this process's environment, which Pi's shell tool passes on to its commands. */
   private restoreEnv: (() => void) | undefined;
 
-  async probe() {
-    let ready = false;
-    try { await import(PACKAGE); ready = true; } catch { ready = false; }
-    const version = installedVersion(PACKAGE);
-    return { id: this.id, ...(version ? { version } : {}), ready };
-  }
+  async probe() { return probeLibrary(this.id, PACKAGE); }
 
   private push(event: EngineEvent): void { this.stream.push(event); }
 
@@ -175,7 +170,7 @@ export class PiEngine implements EngineAdapter {
         },
       },
     }, null, 2), { mode: 0o600 });
-    const { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } = (await import(PACKAGE)) as typeof import("@earendil-works/pi-coding-agent");
+    const { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } = await loadLibrary<typeof import("@earendil-works/pi-coding-agent")>(PACKAGE);
     // A provider's Retry-After is read, not slept on: the wait is the Governor's to schedule. A failure that named no delay gets one quick retry.
     const settings = SettingsManager.create(cwd, agentDir);
     // Pi compacts the conversation when it passes `window - reserveTokens`: the share of the window left free is room for the next tool result and reply.

@@ -94,13 +94,14 @@ export type EngineEvent =
   /** The last event of a session. `detail` says why for anything but `completed`. */
   | { readonly kind: "stopped"; readonly reason: StopReason; readonly detail?: string };
 
-export interface EngineProbe { readonly id: string; readonly version?: string; readonly ready: boolean }
+/** `why`: what keeps an engine that is not ready from starting, where it is known. */
+export interface EngineProbe { readonly id: string; readonly version?: string; readonly ready: boolean; readonly why?: string }
 
 /** One adapter serves one session at a time; `start` may be called again once a session has stopped (the corrective session of an attempt). */
 export interface EngineAdapter {
   readonly id: string;
   readonly capabilities: EngineCapabilities;
-  /** Whether the engine can start here: its library or binary is present. The model is not asked; it is reached per attempt through the gateway. */
+  /** Whether the engine can start here: its library or binary is present (a library is not loaded to find out). The model is not asked; it is reached per attempt through the gateway. */
   probe(): Promise<EngineProbe>;
   start(spec: EngineSessionSpec, signal: AbortSignal): Promise<void>;
   /** The events of the session started last, ending after `stopped`. */

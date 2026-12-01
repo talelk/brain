@@ -19,8 +19,8 @@ import { measuredLines, type Measured } from "./resources/measured.mjs";
 
 /**
  * The resource budget's measured part (docs/architecture.md section 11): a Brain of the bundled processes in a folder of its own, with the
- * fixture engine and no Docker. It measures the memory and processor of the idle control plane, empty and with many goals waiting; that no
- * sandbox is started while nothing runs; how long queries, commands and a settle take; how long a page takes to show its heading on a slow
+ * fixture engine and no Docker. It measures the memory and processor of the idle control plane, empty and with many goals waiting, and
+ * empty with a runner of Pi and Claude beside the launcher and with none; that no sandbox is started while nothing runs; how long queries, commands and a settle take; how long a page takes to show its heading on a slow
  * network and processor; and what the village costs. Writes `bench/resources-<commit>.json` and fails over a budget of docs/resources.json.
  *
  *   pnpm bench:resources [--suspended 10000] [--idle 60] [--tolerance 1.5] [--skip screens]
@@ -49,9 +49,9 @@ chmodSync(join(home, "no-programs", "docker"), 0o755);
 const sandboxesStarted = (): number => (existsSync(dockerLog) ? readFileSync(dockerLog, "utf8").split("\n").filter((line) => /^(?:run|create|start)\b/u.test(line)).length : 0);
 
 const PARTS: readonly Part[] = ["governor", "store", "launcher", "runner"];
-/** The memory of each part and the processor they took together over `seconds`, as a percentage of one core. */
+/** The memory of each part that runs and the processor they took together over `seconds`, as a percentage of one core. */
 async function idle(brain: Brain, seconds: number): Promise<{ rssMb: Record<string, number>; totalRssMb: number; cpuPercent: number }> {
-  const now = (): Array<{ part: Part; cpu: number; rss: number }> => PARTS.map((part) => ({ part, ...used(brain.parts[part]!.pid) }));
+  const now = (): Array<{ part: Part; cpu: number; rss: number }> => PARTS.filter((part) => brain.parts[part]).map((part) => ({ part, ...used(brain.parts[part]!.pid) }));
   const before = now();
   const from = performance.now();
   await wait(seconds * 1000);
@@ -105,8 +105,8 @@ async function claims(governor: Governor, base: string, cookie: string, token: s
 
 const measured: Measured = {};
 let brain: Brain | undefined;
-const begin = async (): Promise<{ brain: Brain; api: Api }> => {
-  brain = await startBrain(home, { parts: PARTS, ...(port === undefined ? {} : { port }), ...(storePort === undefined ? {} : { storePort }) });
+const begin = async (parts: readonly Part[] = PARTS, engines?: string): Promise<{ brain: Brain; api: Api }> => {
+  brain = await startBrain(home, { parts, ...(engines ? { engines } : {}), ...(port === undefined ? {} : { port }), ...(storePort === undefined ? {} : { storePort }) });
   return { brain, api: await signedIn(brain) };
 };
 let port: number | undefined;
@@ -126,6 +126,20 @@ try {
   await wait(30_000);
   measured.empty = await idle(brain!, idleSeconds);
   console.log(measured.empty);
+
+  // --- a runner that loads Pi and Claude itself, as one with no engine sandbox does; nothing has run yet, so it has loaded neither ---
+  for (const [name, parts] of [["launcher", PARTS], ["alone", PARTS.filter((part) => part !== "launcher")]] as const) {
+    await brain!.stop();
+    ({ api } = await begin(parts, "pi,claude"));
+    console.log(`idle, with Pi and Claude, ${name === "alone" ? "no launcher" : "beside the launcher"}`);
+    await wait(30_000);
+    const announced = (await api.query("queue", {})).runners.flatMap((runner) => (runner.online ? runner.engines : []));
+    if (!announced.includes("pi") || !announced.includes("claude")) throw new Error(`the runner to be measured offers ${announced.join(", ") || "nothing"}, not Pi and Claude`);
+    measured[name === "alone" ? "enginesAlone" : "enginesBesideLauncher"] = await idle(brain!, idleSeconds);
+    console.log(measured[name === "alone" ? "enginesAlone" : "enginesBesideLauncher"]);
+  }
+  await brain!.stop();
+  ({ api } = await begin());
 
   // --- first screens and the village, on a small installation ---
   if (!values.skip.includes("screens")) {

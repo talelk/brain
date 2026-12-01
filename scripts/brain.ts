@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { backup, restore } from "../apps/governor/src/health/backup";
 import { ENGINE_NAMES } from "../packages/contracts/src/engines";
 import { writeMcpTools } from "./mcp-tools";
+import { portSetting, refusalText, StartRefusal } from "../packages/contracts/src/startup";
 import { checkFolder } from "./pack-check";
 import { verify } from "../apps/governor/src/trust/audit";
 import { bundle, bundleOf, NODE_FLAGS, PARTS as BUNDLED, RUN_ENV } from "./bundle.mjs";
@@ -53,6 +54,7 @@ const HOST_COMMANDS = join(HOME, "host-commands.json");
 const RUNNER_TOKEN = join(RUN, "runner.token");
 const STORE_PORT = process.env["BRAIN_STORE_PORT"] ?? "3110";
 type Part = keyof typeof BUNDLED;
+const NAMES: Record<Part, string> = { governor: "Governor", store: "git store", launcher: "launcher", runner: "runner" };
 const IMAGES = ["brain-sandbox-tool", "brain-sandbox-engine", "brain-egress-proxy"];
 
 const say = (text: string): void => console.log(text);
@@ -76,10 +78,17 @@ function pidOf(part: Part): number | undefined {
   return undefined;
 }
 
+/** Where each part's log stood when this command started it: what it says from there on is this start's. */
+const startedAt: Partial<Record<Part, number>> = {};
+const logOf = (part: Part): string => join(RUN, `${part}.log`);
+const sizeOf = (part: Part): number => (existsSync(logOf(part)) ? statSync(logOf(part)).size : 0);
+const saidSince = (part: Part): string => (existsSync(logOf(part)) ? readFileSync(logOf(part)).subarray(startedAt[part] ?? 0).toString("utf8") : "");
+
 /** Starts a part's bundle on its own, with its output in `<run>/<part>.log`. */
 function startPart(part: Part, env: Record<string, string>): void {
   if (pidOf(part)) { say(`${part}: already running`); return; }
-  const log = openSync(join(RUN, `${part}.log`), "a", 0o600);
+  startedAt[part] = sizeOf(part);
+  const log = openSync(logOf(part), "a", 0o600);
   const child = spawn(process.execPath, [...NODE_FLAGS, bundleOf(part)], { cwd: ROOT, env: { ...RUN_ENV, ...process.env, ...env }, detached: true, stdio: ["ignore", log, log] });
   closeSync(log);
   child.on("error", (error) => { say(`${part}: could not be started: ${error.message}`); process.exitCode = 1; });
@@ -107,10 +116,25 @@ async function stopPart(part: Part): Promise<void> {
   say(`${part}: stopped`);
 }
 
-const ready = async (): Promise<boolean> => {
-  try { return (await fetch(`${LOCAL}/health/ready`, { signal: AbortSignal.timeout(2000) })).ok; } catch { return false; }
+const answers = async (address: string): Promise<boolean> => {
+  try { return (await fetch(address, { signal: AbortSignal.timeout(2000) })).ok; } catch { return false; }
 };
-const lastLines = (part: Part): string => (existsSync(join(RUN, `${part}.log`)) ? readFileSync(join(RUN, `${part}.log`), "utf8").trim().split("\n").slice(-15).join("\n") : "");
+const ready = (): Promise<boolean> => answers(`${LOCAL}/health/ready`);
+/** What a part said in this start, the end of it: a refusal says what is wrong and what to do. */
+const lastLines = (part: Part): string => saidSince(part).trim().split("\n").slice(-15).join("\n");
+
+/**
+ * Waits for a part to say it started. One that ends first, or says nothing in time, fails the start with its own words; what did start
+ * goes on until "pnpm brain stop".
+ */
+async function started(part: Part, said: () => boolean | Promise<boolean>, ms: number): Promise<void> {
+  for (let waited = 0; ; waited += 250) {
+    if (await said()) return;
+    const gone = !pidOf(part);
+    if (gone || waited >= ms) throw new Error(`the ${NAMES[part]} ${gone ? "stopped while starting" : `has not started after ${ms / 1000} s`}. It said:\n${lastLines(part)}\nWhat started goes on running: "pnpm brain stop" stops it, and the whole log is "pnpm brain logs ${part}".`);
+    await pause(250);
+  }
+}
 
 /** The newest change under a folder, in milliseconds. */
 function newest(dir: string): number {
@@ -182,6 +206,8 @@ function commitOf(): string {
 }
 
 async function start(): Promise<void> {
+  portSetting(process.env, "BRAIN_PORT", 3100);
+  portSetting(process.env, "BRAIN_STORE_PORT", 3110);
   mkdirSync(RUN, { recursive: true, mode: 0o700 });
   if (existsSync(DATA) && readdirSync(DATA).length > 0 && !existsSync(join(DATA, "brain.db"))) {
     throw new Error(`${DATA} holds files but no Brain database (brain.db), so it is not this Brain's data and is left as it is. Move it away (mv ${DATA} ${DATA}.old) or choose another place with BRAIN_HOME.`);
@@ -198,22 +224,20 @@ async function start(): Promise<void> {
     BRAIN_COMMIT: commitOf(), BRAIN_DATA_DIR: DATA, PORT, BRAIN_BASE_URL: BASE_URL, BRAIN_LOCAL_RUNNER_TOKEN_FILE: RUNNER_TOKEN, BRAIN_STORE_URL: `http://127.0.0.1:${STORE_PORT}`,
     ...(sandboxes ? { BRAIN_BIND_HOST: `127.0.0.1,${sandboxes.bridge}`, BRAIN_GATEWAY_URL: sandboxes.gatewayUrl } : {}),
   });
-  for (let waited = 0; waited < 60_000 && !(await ready()); waited += 500) {
-    if (!pidOf("governor")) throw new Error(`the Governor stopped while starting. Its last lines:\n${lastLines("governor")}`);
-    await pause(500);
-  }
-  if (!(await ready())) throw new Error(`the Governor is not ready after a minute. Its last lines:\n${lastLines("governor")}`);
+  await started("governor", ready, 60_000);
 
   // Where attempts leave the state their successors start from; it checks tokens with the public key the Governor wrote.
   startPart("store", { BRAIN_STORE_DIR: STORE, BRAIN_STORE_PUBLIC_KEY_FILE: join(DATA, "store.pub"), PORT: STORE_PORT });
+  await started("store", () => answers(`http://127.0.0.1:${STORE_PORT}/health`), 15_000);
 
   if (sandboxes) {
     // The operator's list of host commands: the only ones that exist on this machine.
     const hostCommands = process.env["BRAIN_LAUNCHER_HOST_COMMANDS"] ?? (existsSync(HOST_COMMANDS) ? HOST_COMMANDS : undefined);
     say(hostCommands ? `host commands: those of ${hostCommands}` : `host commands: no host command is allowed (to allow some, write ${HOST_COMMANDS}; deploy/host-commands.example.json shows the form)`);
+    // A socket an earlier launcher left says nothing of the one that is about to start.
+    if (!pidOf("launcher")) rmSync(SOCKET, { force: true });
     startPart("launcher", { BRAIN_LAUNCHER_SOCKET: SOCKET, BRAIN_LAUNCHER_ATTEMPTS_ROOT: join(RUN, "runner", "attempts"), BRAIN_LAUNCHER_EGRESS_GRANTS_DIR: join(RUN, "egress-grants"), ...(hostCommands ? { BRAIN_LAUNCHER_HOST_COMMANDS: hostCommands } : {}) });
-    for (let waited = 0; waited < 15_000 && !existsSync(SOCKET); waited += 250) await pause(250);
-    if (!existsSync(SOCKET)) throw new Error(`the launcher did not open its socket. Its last lines:\n${lastLines("launcher")}`);
+    await started("launcher", () => existsSync(SOCKET), 15_000);
   }
 
   // The Governor leaves a token while it has no runner. A credential kept from an earlier data directory would not be known to it.
@@ -228,10 +252,9 @@ async function start(): Promise<void> {
     ...(FIXTURE ? { BRAIN_RUNNER_ENGINES: "fixture", BRAIN_RUNNER_FIXTURE_FOR: ENGINE_NAMES.join(",") } : { BRAIN_RUNNER_ENGINES: process.env["BRAIN_ENGINES"] ?? "pi" }),
     ...(sandboxes ? { BRAIN_LAUNCHER_SOCKET: SOCKET } : {}),
   });
-  for (let waited = 0; waited < 20_000 && pidOf("runner") && !existsSync(join(RUN, "runner", "credential")); waited += 250) await pause(250);
-  await pause(500);
-  if (!pidOf("runner")) say(`runner: it stopped. Its last lines:\n${lastLines("runner")}`);
-  else rmSync(RUNNER_TOKEN, { force: true });
+  // A runner that runs already said so when it started.
+  await started("runner", () => startedAt.runner === undefined || saidSince("runner").includes("connected to"), 20_000);
+  rmSync(RUNNER_TOKEN, { force: true });
 
   say("");
   say(`Brain is running at ${BASE_URL}${FIXTURE ? " (fixture profile: agents answer from a script, with no model)" : ""}`);
@@ -348,6 +371,8 @@ async function main(): Promise<void> {
 try {
   await main();
 } catch (error) {
-  console.error(`Brain: ${error instanceof Error ? error.message : String(error)}`);
+  // A refusal, and an error of the system at start, say what to do about them; anything else says what it is.
+  const refused = error instanceof StartRefusal || (process.argv[2] === "start" && typeof (error as { code?: unknown } | null)?.code === "string");
+  console.error(refused ? refusalText("Brain", error) : `Brain: ${error instanceof Error ? error.message : String(error)}`);
   process.exitCode = 1;
 }
