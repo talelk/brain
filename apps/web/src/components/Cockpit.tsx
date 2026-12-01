@@ -124,7 +124,9 @@ export function GoalRail(props: { record: Task; more: boolean }): JSX.Element {
   /** What a run used is what its replays did; its own goal does no work. */
   const run = () => (props.record.evaluation === "run" ? props.record.report : null);
   const since = (): number => (props.record.finishedAt ?? now()) - props.record.createdAt;
-  const elapsed = (): string => t(props.record.finishedAt === null ? "goal.time.elapsed" : "goal.time.took", { time: duration(since()) });
+  /** "< 1 s" where a card is too narrow for a phrase; a caption that would say the same as the value is left out. */
+  const brief = (ms: number): string => (ms > 0 && ms < 1000 ? t("time.underSecond.short") : duration(ms));
+  const elapsed = (): string | undefined => (since() < 1000 && activeMs(props.record, now()) < 1000 ? undefined : t(props.record.finishedAt === null ? "goal.time.elapsed" : "goal.time.took", { time: duration(since()) }));
   /** What the goal cost, of work that says nothing of a price: how much it used instead. */
   const cost = (): { value: string; note: string | undefined } => {
     const { unpriced, usage } = props.record;
@@ -138,11 +140,11 @@ export function GoalRail(props: { record: Task; more: boolean }): JSX.Element {
       <div class="goal-stats grid grid-cols-2 gap-3">
         <Show when={run()} fallback={<>
           <Cell label={t("task.cost")} value={cost().value} note={cost().note} />
-          <Cell label={t("goal.time")} value={duration(activeMs(props.record, now()))} note={elapsed()} />
+          <Cell label={t("goal.time")} value={brief(activeMs(props.record, now()))} note={elapsed()} />
         </>}>
           {(report) => <>
             <Cell label={t("task.cost")} value={report().microUsd === 0 && report().tokens > 0 ? t("cost.unpriced.head") : money(report().microUsd)} note={t("goal.cost.replays", { tokens: count(report().tokens) })} />
-            <Cell label={t("goal.time.run")} value={duration(since())} note={t(props.record.finishedAt === null ? "goal.time.run.since" : "goal.time.run.took")} />
+            <Cell label={t("goal.time.run")} value={brief(since())} note={since() < 1000 ? undefined : t(props.record.finishedAt === null ? "goal.time.run.since" : "goal.time.run.took")} />
           </>}
         </Show>
       </div>

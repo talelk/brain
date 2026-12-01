@@ -30,6 +30,7 @@ _Avoid_: side effect, action class
 
 **Play**: A saved way to do a job: steps, who does each, and what starts it.
 _Avoid_: workflow, playbook, recipe, template, formula
+In Arabic the word stays in Latin letters, "Play", with the Arabic article ("الـ Play"), in every string; it is a name of the product, as Brain is.
 
 **Step**: One entry of a Play; it becomes a task when the Play runs.
 _Avoid_: node, stage, job

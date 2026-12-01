@@ -21,6 +21,7 @@ export const fr: Catalog = {
 
   "time.now": "à l'instant",
   "time.underSecond": "moins d’une seconde",
+  "time.underSecond.short": "moins d’1 s",
   "time.seconds_one": "{n} seconde",
   "time.seconds_other": "{n} secondes",
   "time.minutes_one": "{n} minute",
@@ -966,6 +967,7 @@ export const fr: Catalog = {
   "packs.from": "De",
   "packs.to": "À",
   "packs.update.badge": "Mise à jour disponible",
+  "packs.update.fromShipped": "la version livrée",
   "packs.update.to": "Mettre à jour vers v{version}",
   "packs.updated": "{name} mis à jour vers v{version}",
   "packs.version.none": "Rien",

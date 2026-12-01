@@ -19,6 +19,7 @@ export const en = {
 
   "time.now": "just now",
   "time.underSecond": "under a second",
+  "time.underSecond.short": "< 1 s",
   "time.seconds_one": "{n} second",
   "time.seconds_other": "{n} seconds",
   "time.minutes_one": "{n} minute",
@@ -964,6 +965,7 @@ export const en = {
   "packs.from": "From",
   "packs.to": "To",
   "packs.update.badge": "Update available",
+  "packs.update.fromShipped": "the shipped version",
   "packs.update.to": "Update to v{version}",
   "packs.updated": "{name} updated to v{version}",
   "packs.version.none": "Nothing",

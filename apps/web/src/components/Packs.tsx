@@ -354,7 +354,7 @@ export function PackUpdates(props: { snapshot: SnapshotManifest; updates: readon
           {(one) => (
             <div class="flex flex-col gap-3">
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <span class="t-text text-ink"><span class="code-ltr font-medium">{one.pack}</span> {label(one.pinned)} → {label(one.latest)}</span>
+                <span class="t-text text-ink"><span class="code-ltr font-medium">{one.pack}</span>: {one.pinned === 0 ? t("packs.update.fromShipped") : label(one.pinned)} → {label(one.latest)}</span>
                 <div class="flex gap-2">
                   {/* The difference is read from the pack's files, which only an admin may ask for. */}
                   <Show when={props.admin}>

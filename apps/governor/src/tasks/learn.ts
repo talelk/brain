@@ -30,13 +30,12 @@ export const learnerOf = (goal: Pick<TaskRow, "inputs_json">): string => (JSON.p
 const TREE = "WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tree CROSS JOIN tasks t ON t.parent_id = tree.id)";
 
 /**
- * Whether a goal succeeded at the first try and by itself: every task of it was checked in its first round, no check failed, nothing failed,
+ * Whether a goal succeeded at the first try and by itself: no check failed, nothing failed,
  * was stopped, waived or rejected, and no person changed its course. What it was to do outside must have been done (`leavesCallsOpen`).
  */
 function firstTime(db: Db, rootId: string): boolean {
   const found = db.prepare(`${TREE} SELECT
     EXISTS (SELECT 1 FROM tree CROSS JOIN checks c ON c.task_id = tree.id WHERE c.pass = 1) AS checked,
-    EXISTS (SELECT 1 FROM tree CROSS JOIN tasks t ON t.id = tree.id WHERE t.round > 1) OR
     EXISTS (SELECT 1 FROM tree CROSS JOIN checks c ON c.task_id = tree.id WHERE c.pass = 0) OR
     EXISTS (SELECT 1 FROM tree CROSS JOIN events e ON e.subject = 'task:' || tree.id WHERE e.type IN ('task.failed','task.stopped','task.edited','task.instructed','task.replanned','task.handed_over','task.waived')) OR
     EXISTS (SELECT 1 FROM tree CROSS JOIN approvals p ON p.task_id = tree.id WHERE p.state = 'rejected') OR

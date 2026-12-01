@@ -21,6 +21,7 @@ export const ar: Catalog = {
 
   "time.now": "الآن",
   "time.underSecond": "أقل من ثانية",
+  "time.underSecond.short": "< 1 ث",
   "time.seconds_zero": "{n} ثانية",
   "time.seconds_one": "ثانية واحدة",
   "time.seconds_two": "ثانيتان",
@@ -1090,6 +1091,7 @@ export const ar: Catalog = {
   "packs.from": "من",
   "packs.to": "إلى",
   "packs.update.badge": "تحديث متاح",
+  "packs.update.fromShipped": "النسخة المرفقة",
   "packs.update.to": "التحديث إلى v{version}",
   "packs.updated": "حُدّثت {name} إلى v{version}",
   "packs.version.none": "لا شيء",

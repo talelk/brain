@@ -2,6 +2,7 @@ import { createSignal, Show, type JSX, lazy, Suspense } from "solid-js";
 import { Button, Textarea } from "@talelk/newui-atoms";
 import { Dialog } from "@talelk/newui-molecules";
 import type { Task } from "@brain/contracts";
+import { OPTIMIZE_PLAY } from "@brain/contracts/strategy";
 import { command, useAction } from "../data/api";
 import { offline } from "../data/live";
 import { usePlace } from "../data/session";
@@ -68,7 +69,9 @@ export function Controls(props: { task: Task }): JSX.Element {
   const real = (): boolean => props.task.evaluation === undefined;
   const open = (): boolean => !hasEnded(props.task);
   /** An ended goal is what a case is drawn from; only an admin saves one. */
-  const keepable = (): boolean => real() && !open() && place.can("admin");
+  const keepable = (): boolean => real() && !open() && place.can("admin") && !ownFiles();
+  /** A goal that changes the workspace's own files (set-up, tuning, healing, learning) is nothing to replay as an evaluation. */
+  const ownFiles = (): boolean => props.task.play === "set-up" || props.task.play === OPTIMIZE_PLAY || props.task.heals !== undefined || props.task.learns !== undefined;
   const paused = (): boolean => props.task.steer.paused;
   const pause = useAction(async (value: boolean) => { await command("task.steer", { workspaceId: place.id(), taskId: props.task.id, paused: value }); done(t(value ? "toast.paused" : "toast.resumed")); });
   const stop = useAction(async () => { await command("task.stop", { workspaceId: place.id(), taskId: props.task.id }); done(t("toast.stopped")); });

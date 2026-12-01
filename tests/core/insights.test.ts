@@ -22,6 +22,7 @@ let beta: { workspaceId: string };
 let ann: Client;
 let bob: Client;
 let driver: Driver;
+let operating: string;
 
 /** A goal started now, left waiting for five seconds for a runner, then run. */
 async function goal(by: Client, workspaceId: string, play: string): Promise<string> {
@@ -53,7 +54,7 @@ beforeAll(async () => {
   await goal(ann, alpha.workspaceId, "quick");
   await goal(ann, alpha.workspaceId, "quick");
   await goal(ann, alpha.workspaceId, "bad");
-  await goal(ann, alpha.workspaceId, "operate");
+  operating = await goal(ann, alpha.workspaceId, "operate");
   clock.now = MONDAY_NINE + DAY;
   await goal(ann, alpha.workspaceId, "quick");
   await goal(ann, alpha.workspaceId, "quick");
@@ -137,5 +138,11 @@ describe("insights", () => {
     expect(week.failures).toHaveLength(1);
     expect(week.failures[0]).toMatchObject({ bucket: "limits", count: 1, tasks: [{ title: "work", workspaceSlug: expect.any(String) }] });
     expect((await ask(ann, 7)).outcomes.at(-2)?.asked).toBe(1);
+  });
+
+  it("does not count a call Brain withdrew as a failure of its tool", async () => {
+    await ann.command("task.stop", { workspaceId: alpha.workspaceId, taskId: operating });
+    const row = (await ask(ann, 90, { timeZone: "Asia/Tokyo" })).byTool.find((tool) => tool.tool === "deploy.restart");
+    expect(row).toMatchObject({ calls: 1, failed: 0 });
   });
 });

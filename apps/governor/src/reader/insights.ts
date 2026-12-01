@@ -148,7 +148,7 @@ export function computeInsights(db: Db, wanted: InsightsAsked, now: number): Ins
   };
   const playTitle = (play: string): string => plays.get(play) ?? play;
 
-  const tools = all<{ tool: string; d: string; n: number; bad: number; unknown: number; ms: number }>(db, `SELECT c.tool, ${local("c.created_at_ms")} AS d, COUNT(*) AS n, SUM(c.outcome IN ('failed','rejected') AND COALESCE(json_type(c.output_json, '$.replayed'), '') = '') AS bad, SUM(COALESCE(c.outcome='failed' AND json_extract(c.output_json, '$.unknown')=1, 0)) AS unknown, COALESCE(SUM(CASE WHEN c.finished_at_ms IS NOT NULL THEN c.finished_at_ms - c.created_at_ms END), 0) AS ms
+  const tools = all<{ tool: string; d: string; n: number; bad: number; unknown: number; ms: number }>(db, `SELECT c.tool, ${local("c.created_at_ms")} AS d, COUNT(*) AS n, SUM((c.outcome = 'failed' OR (c.outcome = 'rejected' AND COALESCE((SELECT p.state FROM approvals p WHERE p.id = c.approval_id), '') <> 'expired')) AND COALESCE(json_type(c.output_json, '$.replayed'), '') = '') AS bad, SUM(COALESCE(c.outcome='failed' AND json_extract(c.output_json, '$.unknown')=1, 0)) AS unknown, COALESCE(SUM(CASE WHEN c.finished_at_ms IS NOT NULL THEN c.finished_at_ms - c.created_at_ms END), 0) AS ms
     FROM tasks t JOIN tool_calls c ON c.task_id = t.id WHERE ${inWs("t.workspace_id")} AND t.updated_at_ms >= ? AND c.created_at_ms >= ? AND ${REAL_WORK("t.created_by")} GROUP BY c.tool, d`, ...ids, since, since);
   const byTool = [...new Set(tools.map((row) => row.tool))].map((tool): InsightTool => {
     const mine = tools.filter((row) => row.tool === tool);
