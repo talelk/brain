@@ -1,4 +1,4 @@
-import { OPTIMIZE_PLAY } from "@brain/contracts/strategy";
+import { OPTIMIZE_PLAY, OPTIMIZER_AGENT } from "@brain/contracts/strategy";
 import { tKey, tn } from "../i18n";
 import { isolate } from "./format";
 
@@ -181,8 +181,9 @@ export function goalName(task: Named): string {
   return task.title;
 }
 
-/** The same of an entry of a list that names the goal beside the task. */
-export const goalNameOf = (item: { readonly goalTitle: string; readonly evaluation?: true | undefined; readonly made?: true | undefined }): string => goalName({ title: item.goalTitle, evaluation: item.evaluation, made: item.made });
+/** The same of an entry of a list that names the goal beside the task. One of Brain's Optimize says so by its one step and agent. */
+export const goalNameOf = (item: { readonly goalTitle: string; readonly evaluation?: true | undefined; readonly made?: true | undefined; readonly stepId?: string | null | undefined; readonly agent?: string | null | undefined }): string =>
+  goalName({ title: item.goalTitle, evaluation: item.evaluation, made: item.made, play: item.stepId === OPTIMIZE_PLAY && item.agent === OPTIMIZER_AGENT ? OPTIMIZE_PLAY : undefined });
 
 /** The sentences of a change of a plan, whose parts are another sentence of the Governor or words that keep their own direction. */
 const OF_CHANGE = new Set(["planStays", "planNoChange", "planUnusable", "planSilent", "dropped", "handed", "planMoved"]);
