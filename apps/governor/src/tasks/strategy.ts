@@ -1,4 +1,4 @@
-import { dataOf, STRATEGY_MIN_GOALS, type JsonValue, type AgentLimit, type SnapshotManifest, type StrategyFinding } from "@brain/contracts";
+import { dataOf, OPTIMIZE_PLAY, SET_UP_PLAY, STRATEGY_MIN_GOALS, type JsonValue, type AgentLimit, type SnapshotManifest, type StrategyFinding } from "@brain/contracts";
 import { modelsAt } from "../attempts/cleared";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
@@ -35,13 +35,14 @@ interface Goal { readonly id: string; readonly play: string | null; readonly kin
 interface Kind { readonly key: string; readonly prefix: string; readonly play: string | null; readonly work: string; readonly goals: readonly string[]; readonly verified: readonly string[] }
 interface Step { readonly id: string; readonly goal: string; readonly agent: string; readonly stepId: string | null; readonly reviewBy: string | null }
 
-/** The newest ended goals of a workspace that are real work somebody asked for, each with whether it is verified; along `tasks_workspace_finished`. */
+/** The newest ended goals of a workspace that are real work somebody asked for (Brain's upkeep and its own Plays apart), each with whether it is verified; along `tasks_workspace_finished`. */
 const ENDED = `SELECT r.id, r.play, r.kind_key AS kindKey, r.title,
     (r.state = 'done'
       AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.root_id = r.id AND t.agent IS NOT NULL AND t.result IS NOT 'skipped' AND COALESCE((SELECT c.pass FROM checks c WHERE c.task_id = t.id ORDER BY c.id DESC LIMIT 1), 0) = 0)
       AND NOT EXISTS (SELECT 1 FROM tasks t CROSS JOIN events e ON e.subject = 'task:' || t.id AND e.type = 'task.waived' WHERE t.root_id = r.id)) AS verified
   FROM tasks r INDEXED BY tasks_workspace_finished WHERE r.workspace_id = ? AND r.finished_at_ms >= ? AND r.parent_id IS NULL AND r.state IN ('done', 'failed')
     AND ${REAL_WORK("r.created_by")} AND r.created_by NOT GLOB 'heal:*' AND r.created_by NOT GLOB 'learn:*' AND r.created_by NOT GLOB 'revert:*'
+    AND COALESCE(r.play, '') NOT IN ('${SET_UP_PLAY}', '${OPTIMIZE_PLAY}')
   ORDER BY r.finished_at_ms DESC LIMIT ${GOALS_READ}`;
 
 /** A kind of goal: its Play whatever the inputs, else the same words. */

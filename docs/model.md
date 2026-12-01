@@ -1828,7 +1828,8 @@ schedule **paused**; an admin turns it on under Work, Scheduled, and anyone who 
 run it from Insights with **Look for improvements now**. The optimizer reads one tool,
 `workspace.stats`, which Brain computes from the record of the last 90 days with no model: the
 workspace's agents' results by model, and what could be done better on each **kind** of goal (a
-Play, whatever its inputs, else the same words) that has at least **10 verified goals**:
+Play, whatever its inputs, else the same words) that has at least **10 verified goals**; Brain's own upkeep
+(heals, learning, reverts, set-ups and `optimize` itself) is no kind of work:
 
 | Finding | When | Who may change it |
 |---|---|---|
