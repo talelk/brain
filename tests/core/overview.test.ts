@@ -193,7 +193,8 @@ describe("overview.goals, what Home shows (docs/model.md, \"Where things are in 
     const shown = await goalsOf(cara);
     expect(shown).toHaveLength(12);
     expect(shown.slice(0, 3).map((entry) => entry.taskId)).toEqual([...waiting].reverse());
-    expect(shown.slice(3).every((entry) => queued.includes(entry.taskId) && entry.doing === null)).toBe(true);
+    // Queued behind one another, each says why it has not started and none reads running.
+    expect(shown.slice(3).every((entry) => queued.includes(entry.taskId) && entry.state !== "running" && entry.doing?.kind === "queued")).toBe(true);
     await cara.command("task.steer", { workspaceId: home.workspaceId, taskId: queued.at(-1) as string, paused: true });
     expect((await goalOf(queued.at(-1) as string))?.paused).toBe(true);
     for (const taskId of queued) await cara.command("task.stop", { workspaceId: home.workspaceId, taskId });

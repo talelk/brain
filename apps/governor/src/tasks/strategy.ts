@@ -48,7 +48,7 @@ const ENDED = `SELECT r.id, r.play, r.kind_key AS kindKey, r.title, r.snapshot_d
 /** Whether whoever asks may be told what a goal says: its words, and what its checks found. */
 export type Told = (goal: { readonly root_id: string; readonly snapshot_digest: Digest }) => boolean;
 /** What stands for words of a goal that holds more than the asker may be sent. */
-export const NOT_TOLD = "[not shown: this goal holds data the model that asks may not be sent]";
+const NOT_TOLD = "[not shown: this goal holds data the model that asks may not be sent]";
 
 /** A kind of goal: its Play whatever the inputs, else the same words, as the newest goal of it that may be told says them. */
 function kindsOf(manifest: SnapshotManifest, ended: readonly Goal[], told: (goal: Goal) => boolean): Kind[] {

@@ -57,7 +57,7 @@ export function readAhead(gov: Gov, workspaceId: string): void {
     const agents = Object.keys(activeManifest(gov, workspaceId).agents).filter((agent) => !fresh(gov, keyOf(workspaceId, agent), now));
     if (agents.length === 0) return;
     const read = await gov.reader.run("agentRuns", { workspaceId, agents });
-    agents.forEach((agent, at) => keep(gov, keyOf(workspaceId, agent), now, read[at]!));
+    for (const [at, agent] of agents.entries()) keep(gov, keyOf(workspaceId, agent), now, read[at]!);
   }).catch((error: unknown) => { if (gov.db.open) log("warn", "routing.read_failed", errorFields(error)); }).finally(() => { under.delete(one); });
   under.add(one);
 }
