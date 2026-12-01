@@ -2042,20 +2042,24 @@ What a host needs is the control plane, plus what its runners may hold (docs/mod
 headroom. It does not include the model's inference nor the systems the work reaches.
 
 **Objectives that wait cost no runner.** A goal waiting for a person, a time or an event holds no slot, no sandbox, no
-process and no timer (measured at 10,000 waiting and 10,000 finished goals on one SQLite file: Governor 134 to 140 MB
+process and no timer (measured at 10,000 waiting and 10,000 finished goals on one SQLite file: Governor 133 MB
 resident, the idle control plane under 0.5 % of one core).
+
+The figures marked measured were taken on 2026-12-01 at commit `f039febc` (the commits after it change documents
+alone), on 14 processors with Node 24.12.
 
 | Part | Memory | Kind |
 |---|---|---|
-| Governor, idle on an empty Brain | 120 MB | measured: `pnpm bench:resources`, its bundle, Node 24 |
-| Governor, idle with 10,000 goals waiting | 134 to 140 MB | measured the same way, once its reading thread ended |
+| Governor, idle on an empty Brain | 113 to 118 MB | measured: `pnpm bench:resources`, its bundle |
+| Governor, idle with 10,000 goals waiting | 133 MB (137 MB while its reading thread lives) | measured the same way |
 | Git store, idle | 59 MB | measured the same way |
-| Launcher, idle | 62 MB | measured the same way, with no Docker |
-| Runner, idle | 84 to 87 MB | measured the same way, on the fixture engine |
-| Runner, idle, with Pi and no engine sandbox | 132 MB (139 MB with Claude too) | measured 2026-12-01, with no launcher: the library is then loaded into the runner's own process. Added to the figures above, the idle control plane is about 310 MB with no launcher and about 375 MB beside a launcher that offers no sandbox, over the 350 MB target |
-| Control plane (the four), idle | 324 to 347 MB | measured the same way |
-| Engine sandbox, Pi session of shell commands | 187 to 281 MB at its peak | measured: cgroup peak, scripted model, in 512 MB and 4 GB |
-| Engine sandbox, Claude session of shell commands | 288 to 338 MB at its peak | measured the same way |
+| Launcher, idle | 63 to 66 MB | measured the same way, with no Docker |
+| Runner, idle, that has run no attempt of a library engine | 84 to 87 MB | measured the same way, on the fixture engine and on Pi and Claude: it looks whether their libraries are there and loads neither |
+| Runner that ran Pi without an engine sandbox | 125 to 149 MB | measured after a first attempt against a model that cannot be reached, which stays in the runner's process until it restarts (a runner with Claude too: 137 to 149 MB; Claude alone, its attempt still trying: 97 MB) |
+| Control plane (the four), idle, no library loaded | 322 to 346 MB; 257 MB with no launcher | measured: `pnpm bench:resources` |
+| Control plane, idle, after an unsandboxed Pi attempt | about 376 MB beside a launcher, 325 MB with none | measured as the runner row: beside a launcher that offers no sandbox it is over the 350 MB target until the runner restarts. A sandboxed engine is loaded in its sandbox, never in the runner |
+| Engine sandbox, Pi session of shell commands | 178 to 276 MB at its peak | measured: cgroup peak, scripted model, in 512 MB and 4 GB, three runs of each |
+| Engine sandbox, Claude session of shell commands | 270 to 317 MB at its peak | measured the same way |
 | Sandbox reservation, `light` | 512 MB, 0.5 CPU | configured (`contracts/src/resources.ts`) |
 | Sandbox reservation, `standard`; every tool sandbox | 1 GB, 1 CPU | configured |
 | Sandbox reservation, `build` | 4 GB, 2 CPUs | configured: `BRAIN_RUNNER_SANDBOX_*` |

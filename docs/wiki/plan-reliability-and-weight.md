@@ -53,16 +53,16 @@ call before the model is asked (`brain_gateway_overhead_seconds`). `pnpm bench:g
 2,000 seeded goals, a model that streams 100 pieces a second to each caller, and that many attempts calling it at once
 with a 40 KB request each, while a person's queries (overview, inbox, the goal list, a goal, the queue) go on.
 
-**Measured** 2026-12-01, 14 cores, Node 24.12, the bundled Governor with its start flags, 25-second windows
-(`bench/gateway.json`):
+**Measured** 2026-12-01 at commit `f039febc`, 14 cores, Node 24.12, the bundled Governor with its start flags,
+30-second windows (`bench/gateway.json`):
 
 | Streams | `v1/query` p50 | p95 | loop delay p99 | max | relayed |
 |---|---|---|---|---|---|
-| 0 | 5.7 ms | 10.4 ms | 23.4 ms | 38.8 ms | 0 MB |
-| 4 | 5.4 ms | 10.2 ms | 24.5 ms | 29.1 ms | 1.5 MB |
-| 8 | 5.6 ms | 10.5 ms | 24.1 ms | 27.4 ms | 3.1 MB |
-| 16 | 5.5 ms | 10.6 ms | 24.4 ms | 26.5 ms | 6.2 MB |
-| 32 | 5.9 ms | 11.8 ms | 24.4 ms | 32.3 ms | 12.3 MB |
+| 0 | 5.8 ms | 9.6 ms | 23.6 ms | 26.9 ms | 0 MB |
+| 4 | 5.3 ms | 9.9 ms | 24.5 ms | 27.5 ms | 1.9 MB |
+| 8 | 5.6 ms | 10.8 ms | 24.3 ms | 27.6 ms | 3.7 MB |
+| 16 | 5.7 ms | 10.9 ms | 24.0 ms | 35.3 ms | 7.4 MB |
+| 32 | 5.9 ms | 11.8 ms | 24.3 ms | 35.8 ms | 14.8 MB |
 
 (The loop's delay is measured in steps of 20 ms, which is why it reads about 23 ms with nothing to do.)
 
