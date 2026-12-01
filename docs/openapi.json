@@ -6574,6 +6574,9 @@
                       "stopped",
                       "waiting"
                     ]
+                  },
+                  "unmade": {
+                    "const": true
                   }
                 },
                 "required": [

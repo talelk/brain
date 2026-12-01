@@ -868,7 +868,8 @@ what it holds has an attempt offered or running: the screens show it as waiting)
   itself (no session: UNAUTHENTICATED; a workspace they do not see: NOT_FOUND). Each goal it lists carries `links`, its chain: one per task of it with no sub-task, the task's state or
   `verified` (done, the last check of its round passed, and nothing of it waived). A task summary and an overview goal
   carry `waived` for a done task or goal with a `task.waived` event (read along `events_subject`): the web app shows it done, never verified. They carry `unmade` for a done goal whose latest `task.proved` has `calls`: Home, Work and the proof card say "Done in part"
-  (`lib/progress.ts`, `lib/verified.ts`). Its `state` filter counts a goal with a waiting sub-task as `needs_you`, not `running`. A goal started from a Play is titled by the Play and the start of its first text input
+  (`lib/progress.ts`, `lib/verified.ts`); so do the overview's `events` and `goalsDone` (Live and the village) and the
+  `lastTask` of `schedules.list` (the Scheduled tab). Its `state` filter counts a goal with a waiting sub-task as `needs_you`, not `running`. A goal started from a Play is titled by the Play and the start of its first text input
   (`Fix an issue: The login page shows…`); a goal a person typed is titled by its first line.
 - **Recovery** (`recoveryOf` in `tasks/decide.ts`, the one table; docs/model.md, "Recovering from a failure"). A runner
   names why an attempt failed (`failure.cause`: `runner-lost`, `rate-limit`, `endpoint`, `setup`, `overflow`,

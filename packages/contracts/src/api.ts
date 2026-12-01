@@ -1068,7 +1068,7 @@ export interface ScheduleItem {
   /** When the Governor will next start it; null for a webhook, a paused schedule or one that names no time. */
   readonly nextRunAt: number | null;
   readonly lastRunAt: number | null;
-  readonly lastTask: { readonly id: string; readonly state: TaskState } | null;
+  readonly lastTask: { readonly id: string; readonly state: TaskState; /** Done in part (`TaskSummary.unmade`). */ readonly unmade?: true } | null;
   /** True when the last start's task still runs, so the next time will be skipped. */
   readonly skipsNext: boolean;
   readonly steps: ReadonlyArray<{ readonly id: string; readonly agent: string }>;

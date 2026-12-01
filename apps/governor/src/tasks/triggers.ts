@@ -6,6 +6,7 @@ import type { Gov } from "../dispatch";
 import { SYSTEM } from "../events";
 import { log } from "../log";
 import { activeManifest, manifestOf } from "../workspace/store";
+import { UNMADE } from "./handlers";
 import { settle } from "./orchestrator";
 import { createFromPlay, TERMINAL, type TaskRow } from "./store";
 
@@ -80,7 +81,8 @@ export function registerTriggers(governor: Governor): void {
     if (!ctx.user) throw new BrainError("UNAUTHENTICATED", "Sign in first");
     const rows = gov.db.prepare("SELECT workspace_id, play, kind, next_run_at_ms, last_run_at_ms, last_task_id FROM triggers").all() as Array<{ workspace_id: string; play: string; kind: "schedule" | "webhook"; next_run_at_ms: number | null; last_run_at_ms: number | null; last_task_id: string | null }>;
     const row = new Map(rows.map((trigger) => [`${trigger.workspace_id}/${trigger.play}`, trigger]));
-    const taskOf = (id: string): { id: string; state: TaskState; at: number } | undefined => gov.db.prepare("SELECT id, state, created_at_ms AS at FROM tasks WHERE id=?").get(id) as { id: string; state: TaskState; at: number } | undefined;
+    type Last = { id: string; state: TaskState; at: number; unmade: number };
+    const taskOf = (id: string): Last | undefined => gov.db.prepare(`SELECT t.id, t.state, t.created_at_ms AS at, ${UNMADE} AS unmade FROM tasks t WHERE t.id=?`).get(id) as Last | undefined;
     const schedules: ScheduleItem[] = [];
     for (const workspace of visibleWorkspaces(gov, ctx.user.id).filter((entry) => entry.status === "active")) {
       const manifest = activeManifest(gov, workspace.id);
@@ -92,12 +94,12 @@ export function registerTriggers(governor: Governor): void {
         // A schedule remembers its last task; a webhook's last start is the latest goal a trigger made of that Play.
         const last = kind === "schedule" ? (kept?.last_task_id ? taskOf(kept.last_task_id) : undefined)
           // Read from the newest goal the Play's trigger started back to the first of this workspace, never through all it ever started.
-          : (gov.db.prepare("SELECT id, state, created_at_ms AS at FROM tasks INDEXED BY tasks_created_by WHERE workspace_id=? AND parent_id IS NULL AND created_by=? ORDER BY rowid DESC LIMIT 1").get(workspace.id, `trigger:${play}`) as { id: string; state: TaskState; at: number } | undefined);
+          : (gov.db.prepare(`SELECT t.id, t.state, t.created_at_ms AS at, ${UNMADE} AS unmade FROM tasks t INDEXED BY tasks_created_by WHERE t.workspace_id=? AND t.parent_id IS NULL AND t.created_by=? ORDER BY t.rowid DESC LIMIT 1`).get(workspace.id, `trigger:${play}`) as Last | undefined);
         schedules.push({
           workspaceId: workspace.id, workspaceSlug: workspace.slug, workspaceName: workspace.name, timezone: manifest.timezone, role: workspace.role,
           play, title: spec.title, translations: spec.translations, source: spec.source, kind, spec: trigger.schedule ?? trigger.webhook ?? "", paused: trigger.paused === true,
           nextRunAt: kind === "schedule" && trigger.paused !== true ? (kept?.next_run_at_ms ?? null) : null,
-          lastRunAt: last?.at ?? null, lastTask: last ? { id: last.id, state: last.state } : null,
+          lastRunAt: last?.at ?? null, lastTask: last ? { id: last.id, state: last.state, ...(last.unmade === 1 ? { unmade: true as const } : {}) } : null,
           skipsNext: kind === "schedule" && trigger.paused !== true && last !== undefined && stillRuns(gov, last.id),
           steps: spec.step.map((step) => ({ id: step.id, agent: step.agent ?? (Array.isArray(step.candidates) ? step.candidates.join(", ") : "") })),
         });

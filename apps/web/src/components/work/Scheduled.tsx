@@ -63,7 +63,7 @@ function Row(props: { item: ScheduleItem; shared: boolean; onEdit: (item: Schedu
             </span>
             <span class="inline-flex items-center gap-1">
               {t("schedule.last")}: <Show when={item().lastTask && item().lastRunAt} fallback={<span class="text-ink-2">{t("schedule.last.never")}</span>}>
-                <A class="link" href={`${at()}/tasks/${item().lastTask?.id}`}>{ago(item().lastRunAt ?? 0)}</A> <StateWord state={item().lastTask?.state ?? "done"} class="!text-xs" />
+                <A class="link" href={`${at()}/tasks/${item().lastTask?.id}`}>{ago(item().lastRunAt ?? 0)}</A> <StateWord state={item().lastTask?.state ?? "done"} unmade={item().lastTask?.unmade} class="!text-xs" />
               </Show>
             </span>
           </p>

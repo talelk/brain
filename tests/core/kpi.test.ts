@@ -26,7 +26,7 @@ beforeAll(async () => {
     brain: '[healing]\nmode = "off"\n[teams]\nwebhook = "secret:teams"\n[webhook]\nurl = "https://ci.example.test/brain"\nsecret = "secret:signing"\n',
     agents: { fast: {}, asker: { tools: ["task.ask"] }, sender: { tools: ["message.send"] } },
     tools: { "message.send": message },
-    plays: { good: one("fast"), ask: one("asker"), send: one("sender"), lost: one("fast"), outcome: `title = "Outcome"\n[outcome]\nacceptance = ["The report exists."]\n[[step]]\nid = "work"\nagent = "fast"\ngoal = "Do the work."\n` },
+    plays: { good: one("fast"), ask: one("asker"), send: `${one("sender")}[trigger]\nschedule = "0 3 * * *"\n`, lost: one("fast"), outcome: `title = "Outcome"\n[outcome]\nacceptance = ["The report exists."]\n[[step]]\nid = "work"\nagent = "fast"\ngoal = "Do the work."\n` },
   }));
   await harness.admin.command("secret.set", { workspaceId, name: "teams", value: "https://teams.example.test/hook" });
   await harness.admin.command("secret.set", { workspaceId, name: "signing", value: "shared-signing-secret" });
@@ -88,6 +88,9 @@ describe("outcome measures from the record", () => {
     expect(overview.goalsDone.filter((one) => one.unmade).map((one) => one.id)).toEqual([unmade]);
     expect(overview.goalsDone.length).toBeGreaterThan(1);
     expect(overview.events.filter((one) => one.unmade).map((one) => [one.type, one.taskId])).toEqual([["task.done", unmade]]);
+    // A schedule whose last start was that goal says so too.
+    harness.governor.gov.db.prepare("UPDATE triggers SET last_task_id=?, last_run_at_ms=? WHERE workspace_id=? AND play='send'").run(unmade, clock.now, workspaceId);
+    expect((await harness.admin.query("schedules.list", {})).schedules.map((one) => one.lastTask)).toEqual([{ id: unmade, state: "done", unmade: true }]);
     answer = 200;
     posted.length = 0;
     deliverNotifications(harness.governor.gov);
