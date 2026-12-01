@@ -306,6 +306,8 @@ export interface TaskSummary {
   readonly unmade?: true;
   /** A person paused it, or a task it is under, and it has not ended: nothing more of it starts until it is resumed. */
   readonly paused: boolean;
+  /** Running, with no run of it at a runner now: its work waits, so it is shown as waiting. */
+  readonly idle?: true;
   /** A task of an evaluation: the goal that holds its report (`run`), or one that replays a case (`case`). Nothing of it is real. */
   readonly evaluation?: "run" | "case";
 }
@@ -975,7 +977,7 @@ export interface OverviewHealth {
   readonly modelsTotal: number;
   readonly auditProblem: string | null;
 }
-/** What a goal on Home is doing, needs or came to; null when it only waits (for a runner, or for what comes before) or was stopped. */
+/** What a goal on Home is doing, needs or came to; null when it waits for what comes before, or was stopped. */
 export type OverviewDoing =
   /** The task of it that has waited longest for a person, what it waits for, and whether the caller can decide that (as the inbox says). */
   | { readonly kind: "needs"; readonly taskId: string; readonly need: TaskNeed; readonly mine: boolean }
@@ -983,6 +985,8 @@ export type OverviewDoing =
   | { readonly kind: "running"; readonly agent: string; readonly attempt: AttemptKind; /** The check runs verifications, with no model. */ readonly verify?: true; readonly title: string; readonly stepId: string | null }
   /** Nothing of it runs: it waits for something outside Brain, in the agent's words, until then at the latest. */
   | { readonly kind: "outside"; readonly why: string; readonly until: number }
+  /** Nothing of it runs: why its work that is next in line has not started, as the queue says it. */
+  | { readonly kind: "queued"; readonly wait: Wait }
   /** The first line of what came back, or of why it failed (200 characters at most). */
   | { readonly kind: "result" | "failure"; readonly text: string };
 /** A goal as Home shows it: one that waits for a person, one under way, or one that ended in the last 48 hours. */

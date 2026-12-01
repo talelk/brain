@@ -313,7 +313,8 @@ function Progress(props: { record: Task; onSelect: (id: string) => void; onEvide
   const place = usePlace();
   /** A scheduled checkpoint the reader decides already says where the goal stands, above. */
   const saidAbove = (): boolean => place.can("member") && needsOf(props.record).some((task) => task.needs?.kind === "checkpoint" && task.needs.reason === "scheduled");
-  const planning = () => (props.record.subtasks.length === 0 && props.record.agent === null && !hasEnded(props.record) ? props.record.attempts.filter((attempt) => attempt.kind === "plan").at(-1) : undefined);
+  /** The plan being made now: one that waits for a runner says why above, and no planner is at work. */
+  const planning = () => (props.record.subtasks.length === 0 && props.record.agent === null && !hasEnded(props.record) ? props.record.attempts.find((attempt) => attempt.kind === "plan" && attempt.state === "running") : undefined);
   return (
     <Part title={t("goal.progress")} testid="goal-progress">
       <div class="flex flex-col gap-3">
@@ -344,7 +345,7 @@ function Progress(props: { record: Task; onSelect: (id: string) => void; onEvide
               <Keyed each={steps()} by={(step) => step.task.id}>{(step) => <Row approvals={props.record.approvals} step={step()} now={now()} onSelect={(id) => (id === props.record.id ? props.onEvidence() : props.onSelect(id))} />}</Keyed>
             </ol>
           </Match>
-          <Match when={true}><p class="t-text text-ink-3">{t("goal.steps.none")}</p></Match>
+          <Match when={!props.record.queued}><p class="t-text text-ink-3">{t("goal.steps.none")}</p></Match>
         </Switch>
       </div>
     </Part>

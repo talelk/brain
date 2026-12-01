@@ -17,7 +17,9 @@
     "suspended": 10000,
     "queryP95Ms": 100,
     "commandP95Ms": 100,
-    "settleP95Ms": 20
+    "settleP95Ms": 20,
+    "claimP95Ms": 40,
+    "coldClaimMs": 150
   },
   "screens": { "auditHeadingMs": 1500, "slowHeadingMs": 2000, "villageCpuPercent": 25 },
   "tolerance": { "ci": 1.5 },

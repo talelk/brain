@@ -1,13 +1,16 @@
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { cpus, tmpdir, totalmem } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { createGovernor } from "../apps/governor/src/app";
+import { createGovernor, type Governor } from "../apps/governor/src/app";
 import { tx } from "../apps/governor/src/db";
 import { settle } from "../apps/governor/src/tasks/orchestrator";
+import { takeDue } from "../apps/governor/src/tasks/store";
 import { connectModel, REPO, signedIn, startBrain, used, wait, type Api, type Brain, type Part } from "./bench/processes";
-import { seedInto } from "./bench/seed";
+import { enrol, hello, type Send } from "./bench/runner";
+import { seed, seedInto } from "./bench/seed";
 import { browser, firstScreens, PROFILES, steadyCpu, type Shown } from "./bench/screens";
 import { bundle } from "./bundle.mjs";
 import { measuredLines, type Measured } from "./resources/measured.mjs";
@@ -31,6 +34,9 @@ const commit = ((): string => {
   const dirty = spawnSync("git", ["-C", REPO, "status", "--porcelain"], { encoding: "utf8" }).stdout?.trim();
   return head.status === 0 ? `${head.stdout.trim()}${dirty ? "-dirty" : ""}` : "unknown";
 })();
+
+/** The attempts queued while claims are timed. */
+const CLAIM_QUEUE = 1000;
 
 const home = mkdtempSync(join(tmpdir(), "brain-resources-"));
 /** A `docker` for the launcher that only writes down what it was asked: no container may be started while nothing runs. */
@@ -58,6 +64,39 @@ async function p95(times: number, work: (at: number) => Promise<unknown>): Promi
   const took: number[] = [];
   for (let at = 0; at < times; at += 1) { const began = performance.now(); await work(at); took.push(performance.now() - began); }
   return percentile(took, 0.95);
+}
+
+/**
+ * What claims cost with many attempts queued, in this process on the seeded data: the first claim of an agent that routes by results, which
+ * reads them; claims of the queue after it; and the longest the Governor is held while a plan, whose catalogue says every agent's results,
+ * is given away.
+ */
+async function claims(governor: Governor, base: string, cookie: string, token: string, workspaceId: string): Promise<NonNullable<Measured["claims"]>> {
+  const { gov } = governor;
+  const send: Send = (path, init = {}) => Promise.resolve(governor.app.fetch(new Request(`${base}${path}`, init)));
+  const { id: person } = gov.db.prepare('SELECT id FROM "user" ORDER BY rowid LIMIT 1').get() as { id: string };
+  const runner = await hello(send, await enrol(send, token, "claims"), undefined, 64);
+  seed(gov, { workspaceId, person, agent: "worker", queued: CLAIM_QUEUE });
+  takeDue(gov.db);
+  const claim = async (): Promise<{ offer: { kind: string } | null }> => runner.post("claim", { freeSlots: 64 });
+  const taken = async (): Promise<number> => {
+    const began = performance.now();
+    if (!(await claim()).offer) throw new Error("a claim of the measure took nothing");
+    return performance.now() - began;
+  };
+  const routedColdMs = Math.round((await taken()) * 10) / 10;
+  const queuedP95Ms = percentile(await (async () => { const took: number[] = []; for (let at = 0; at < 30; at += 1) took.push(await taken()); return took; })(), 0.95);
+  const asked = await send("/v1/command", { method: "POST", headers: { "content-type": "application/json", origin: base, cookie }, body: JSON.stringify({ type: "task.create", input: { workspaceId, goal: "Plan the next release." }, idempotencyKey: randomUUID() }) });
+  const { output } = (await asked.json()) as { output: { taskId: string } };
+  await send("/v1/command", { method: "POST", headers: { "content-type": "application/json", origin: base, cookie }, body: JSON.stringify({ type: "task.steer", input: { workspaceId, taskId: output.taskId, priority: "high" }, idempotencyKey: randomUUID() }) });
+  let planStallMs = 0;
+  let last = performance.now();
+  const probe = setInterval(() => { const now = performance.now(); planStallMs = Math.max(planStallMs, now - last - 5); last = now; }, 5);
+  const planned = await claim();
+  await wait(10);
+  clearInterval(probe);
+  if (planned.offer?.kind !== "plan") throw new Error(`the claim of the measure was given ${planned.offer?.kind ?? "nothing"}, not the plan`);
+  return { queuedP95Ms, routedColdMs, planStallMs: Math.round(planStallMs * 10) / 10 };
 }
 
 const measured: Measured = {};
@@ -142,6 +181,15 @@ try {
     "task.stop": await p95(30, (at) => api.command("task.stop", { workspaceId, taskId: made[at]! })),
   };
   console.log({ queries: measured.queryP95Ms, commands: measured.commandP95Ms });
+
+  // What the claims below need of the running Brain: a runner's token, and an agent that chooses between two models by results.
+  const { token } = await api.command("runner.token", { name: "claims" });
+  const { content } = await api.query("file.read", { workspaceId, path: "brain.toml" });
+  await api.command("file.write", { workspaceId, files: [
+    { path: "brain.toml", content: `${content}\n[[model]]\nname = "cheap"\nprovider = "openai-compatible"\nurl = "http://127.0.0.1:9/v1"\nmodel = "cheap"\n` },
+    { path: "agents/worker/agent.toml", content: 'description = "Does the work."\nengine = ["fixture"]\n[routing]\nmodels = ["cheap", "main"]\n' },
+    { path: "agents/worker/prompt.md", content: "You do the work.\n" },
+  ] });
   await brain!.stop();
 
   // --- a settle of one goal, in this process, on the same data ---
@@ -150,6 +198,9 @@ try {
     const goals = (governor.gov.db.prepare("SELECT DISTINCT root_id AS id FROM tasks WHERE state='needs_you' LIMIT 200").all() as Array<{ id: string }>).map((row) => row.id);
     class Back extends Error {}
     measured.settleP95Ms = await p95(goals.length, async (at) => { try { tx(governor.gov.db, () => { settle(governor.gov, goals[at]!); throw new Back(); }); } catch (error) { if (!(error instanceof Back)) throw error; } });
+    console.log("claims");
+    measured.claims = await claims(governor, brain!.url, api.cookie, token, workspaceId);
+    console.log(measured.claims);
   } finally {
     governor.close();
   }

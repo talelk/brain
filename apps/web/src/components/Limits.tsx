@@ -223,6 +223,8 @@ export function QueuedNotice(props: { task: Task }): JSX.Element {
   const atCheckpoint = (): boolean => props.task.needs?.kind === "checkpoint" && props.task.queued?.wait.kind === "goal-budget";
   const held = (): string | undefined => (props.task.queued?.wait.kind === "goal-budget" ? props.task.subtasks.find((sub) => sub.needs?.kind === "checkpoint")?.id : undefined);
   const outside = (): boolean => props.task.queued?.wait.kind === "external";
+  /** What holds it is a model the workspace's settings say. */
+  const noModel = (): boolean => { const wait = props.task.queued?.wait; return wait?.kind === "unready" && (wait.problem === "data-class" || wait.problem === "no-model"); };
   const wake = useAction(async (taskId: string) => { await command("task.steer", { workspaceId: place.id(), taskId, wake: true }); done(t("toast.woken")); });
   return (
     <Show when={!atCheckpoint() && props.task.queued}>
@@ -235,6 +237,7 @@ export function QueuedNotice(props: { task: Task }): JSX.Element {
             <Show when={queued().wait.kind === "running-tasks" || queued().wait.kind === "daily-cap"}>
               <Button variant="solid" theme="blue" size="md" route={limitPlace(place.summary().slug, queued().wait.kind === "daily-cap" ? "workspace.daily_spend_usd" : "workspace.running_tasks", undefined)}>{t("queue.raise")}</Button>
             </Show>
+            <Show when={noModel() && place.can("admin")}><Button variant="solid" theme="blue" size="md" route={`${place.to("/settings/general")}?open=models`}>{t("model.change")}</Button></Show>
             <Show when={held()}>{(id) => <Button variant="solid" theme="blue" size="md" route={`${place.to(`/tasks/${props.task.rootId}`)}?link=${id()}`}>{t("need.checkpoint.open")}</Button>}</Show>
             <Button variant="outline" size="md" route={place.to("/work/queue")}>{t("queue.open")}</Button>
           </div>

@@ -87,6 +87,10 @@ describe("an attempt and the gateway", () => {
     expect(await driver.claim()).toBeNull();
     expect(await waits(workspaceId)).toMatchObject([{ kind: "unready", problem: "data-class", name: "restricted" }]);
     expect((await health(workspaceId)).readiness).toContainEqual({ id: "data-class", level: "blocker", params: { level: "restricted" }, fix: { screen: "general", anchor: "models" } });
+    // Home does not call it running: it waits, and says why as the queue does.
+    const [card] = (await harness.admin.query("overview", { workspaceId })).goals;
+    expect(card).toMatchObject({ state: "waiting", doing: { kind: "queued", wait: { kind: "unready", problem: "data-class", name: "restricted" } } });
+    expect((await harness.admin.query("tasks.list", { workspaceId, rootsOnly: true })).tasks[0]).toMatchObject({ state: "running", idle: true });
     // A model cleared for it, and the queued work goes on, on its older files: the model must be cleared in those too.
     await write(workspaceId, "brain.toml", `name = "Sealed"\npacks = ["base"]\ndata = "restricted"\n${model({ name: "open", data: "restricted" })}`);
     expect(await driver.claim()).toBeNull();

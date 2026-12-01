@@ -172,12 +172,13 @@ export function standing(gov: Gov, entries: readonly Entry[]): Standing {
     return known.get(key) as T;
   };
   const ids = (rows: unknown[]): Set<string> => new Set((rows as Array<{ id: string }>).map((row) => row.id));
+  // Each of these is read for every entry at once, and only by a pass that comes to ask: a claim of a full workspace asks for few of them.
   return {
     now: gov.clock.nowMs(), running: runningTasks(gov), goals: new Map(), roots, once,
-    openTools: entries.length === 0 ? new Map() : openToolsOf(db, [...new Set(entries.map((entry) => entry.task.id))]),
-    replanning: entries.length === 0 ? new Set() : ids(db.prepare(REPLANNING).all({ roots: named })),
-    refused: entries.length === 0 ? new Set() : ids(db.prepare(REFUSED).all(named)),
-    spentOut: entries.length === 0 ? new Set() : ids(db.prepare(SPENT_OUT).all(named)),
+    get openTools() { return once("openTools", () => (entries.length === 0 ? new Map<string, string>() : openToolsOf(db, [...new Set(entries.map((entry) => entry.task.id))]))); },
+    get replanning() { return once("replanning", () => (entries.length === 0 ? new Set<string>() : ids(db.prepare(REPLANNING).all({ roots: named })))); },
+    get refused() { return once("refused", () => (entries.length === 0 ? new Set<string>() : ids(db.prepare(REFUSED).all(named)))); },
+    get spentOut() { return once("spentOut", () => (entries.length === 0 ? new Set<string>() : ids(db.prepare(SPENT_OUT).all(named)))); },
     active: (workspaceId) => once(`active ${workspaceId}`, () => activeManifest(gov, workspaceId)),
     spent: (workspaceId) => once(`spent ${workspaceId}`, () => spentToday(gov, workspaceId)),
   };

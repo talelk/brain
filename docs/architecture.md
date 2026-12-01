@@ -410,12 +410,13 @@ first) of goals done and spend; the task events of the last six hours (up to 80)
 (up to 50), which Live shows; one list of the first 50 tasks the caller can decide, in the inbox's order (each with its workspace
 and, for a call, the approval itself) and one of the 30 attempts running now; `goals`, at most 12 goals for
 Home; `suggestions` (below); and, for an instance admin only and when no workspace is named, runners online, models reachable and the audit
-chain. A goal of `goals` carries its workspace, title, state (`needs_you` while any task of it waits for a person),
+chain. A goal of `goals` carries its workspace, title, state (`needs_you` while any task of it waits for a person,
+`waiting` while none of its runs is at a runner),
 whether it is paused, its chain (`links`) and `steps` (`total`, `done`, `verified`: a step is verified only when a check
 of its current round passed, so a skipped step never is), `doing` (the task that has waited longest for a person and its
 need, with `mine`: whether the caller can decide it, from the whole of `waitingIn`, not only the 50 `needsYou`
 names; else the attempt that started last and still runs; else what it waits for outside Brain, from a queued attempt
-that carries a wait; else the first line of its result or of why it failed, a heading passed over where a line follows it), its cost
+that carries a wait; else why its next queued attempt has not started, `queuedOf` as the queue says it; else the first line of its result or of why it failed, a heading passed over where a line follows it), its cost
 and when it changed. They are chosen from three bounded reads (the roots of tasks in `needs_you`; open roots; roots that
 ended in the last 48 hours: along `tasks_workspace_state` and `tasks_workspace_finished`, never every goal ever started),
 in that order, and only the 12 chosen are read further, along `tasks_root`, `checks_task` and the attempts' indexes; a public workspace's goals are among them only when it is the one named. It is declared `public` like `me` and answers
@@ -830,7 +831,8 @@ and, apart from them, 1,000 files of proofs).
 - What the screens read is answered by the Governor, not worked out by the web app. A task summary carries
   `createdByName` (the person or API token that started it; absent for a goal a trigger or Brain started), `goalTitle` (the goal it belongs to) and `waitingForYou` (the
   tasks of its tree, itself included, in `needs_you`); a goal with `waitingForYou` above zero is shown as needing a
-  person; and `paused` (it or a task it is under is paused, and it has not ended). A sub-task of `task.get` also carries its
+  person; `paused` (it or a task it is under is paused, and it has not ended) and `idle` (it is running and neither it nor
+what it holds has an attempt offered or running: the screens show it as waiting). A sub-task of `task.get` also carries its
   `goal` and `waitsFor`. `task.get` also answers `plan` (the summary and the changed agents of the latest plan used), each
   note's `direction`, the last actions of each running attempt (`attempts[].doing`), `toolCallCount` and `unknownCalls`;
   with `view: "summary"` it leaves `toolCalls` empty, whose inputs and outputs grow with the work (`full`, the default,

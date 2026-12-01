@@ -10,6 +10,8 @@ export interface Measured {
   queryP95Ms?: Record<string, number>;
   commandP95Ms?: Record<string, number>;
   settleP95Ms?: number;
+  /** Claims with many attempts queued. */
+  claims?: { queuedP95Ms: number; routedColdMs: number; planStallMs: number };
   screens?: { audit: ReadonlyArray<{ screen: string; headingMs: number; kilobytes: number; requests: number }>; slow: ReadonlyArray<{ screen: string; headingMs: number; kilobytes: number; requests: number }>; villageCpuPercent: number };
 }
 export declare function measuredLines(measured: Measured, budget: { installation: Record<string, number>; screens: Record<string, number> }, tolerance?: number): Array<{ ok: boolean; text: string }>;

@@ -99,7 +99,7 @@ describe("the installation", () => {
 
 describe("the measured budget", () => {
   const idle = { rssMb: { governor: 140, store: 60, launcher: 60, runner: 80 }, totalRssMb: 340, cpuPercent: 0.4 };
-  const measured: Measured = { empty: idle, seeded: idle, sandboxesStarted: 0, suspended: 10_000, queryP95Ms: { overview: 40 }, commandP95Ms: { "task.answer": 5 }, settleP95Ms: 1 };
+  const measured: Measured = { empty: idle, seeded: idle, sandboxesStarted: 0, suspended: 10_000, queryP95Ms: { overview: 40 }, commandP95Ms: { "task.answer": 5 }, settleP95Ms: 1, claims: { queuedP95Ms: 18, routedColdMs: 40, planStallMs: 5 } };
 
   it("passes what is within every budget, and fails memory, a sandbox started or too few goals", () => {
     expect(measuredLines(measured, budget).filter((line) => !line.ok)).toEqual([]);

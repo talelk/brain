@@ -3969,6 +3969,21 @@
                 "type": "object",
                 "properties": {
                   "kind": {
+                    "const": "queued"
+                  },
+                  "wait": {
+                    "$ref": "#/components/schemas/Wait"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "wait"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
                     "type": "string",
                     "enum": [
                       "failure",
@@ -4461,6 +4476,9 @@
           },
           "paused": {
             "type": "boolean"
+          },
+          "idle": {
+            "const": true
           },
           "evaluation": {
             "type": "string",
@@ -7180,6 +7198,9 @@
           "paused": {
             "type": "boolean"
           },
+          "idle": {
+            "const": true
+          },
           "evaluation": {
             "type": "string",
             "enum": [
@@ -8151,6 +8172,9 @@
           },
           "paused": {
             "type": "boolean"
+          },
+          "idle": {
+            "const": true
           },
           "evaluation": {
             "type": "string",
@@ -9595,6 +9619,9 @@
           },
           "paused": {
             "type": "boolean"
+          },
+          "idle": {
+            "const": true
           },
           "evaluation": {
             "type": "string",

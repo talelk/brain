@@ -6,6 +6,7 @@ import { t, tn } from "../../i18n";
 import { dateTime, isolate, money, titleOf } from "../../lib/format";
 import { roleAtLeast } from "../../lib/model";
 import { allVerified } from "../../lib/progress";
+import { waitText } from "../../lib/queue";
 import { Keyed, needText } from "../bits";
 import { ChainProgress } from "../ui/ChainProgress";
 import { StateWord } from "../ui/StateWord";
@@ -43,6 +44,7 @@ function line(goal: OverviewGoal, needs: readonly OverviewNeed[]): string {
     return t(step === goal.title ? `home.doing.${kind}` : `home.doing.${kind}.step`, { agent: doing.agent, step });
   }
   if (doing?.kind === "outside") return t("queue.wait.external.time", { why: isolate(doing.why), until: dateTime(doing.until) });
+  if (doing?.kind === "queued") return waitText(doing.wait);
   // What the proof leaves open is said before what came back.
   if (goal.unmade) return t("home.goal.unmade");
   // A result Brain itself wrote (an archived goal) is said in the page's language.

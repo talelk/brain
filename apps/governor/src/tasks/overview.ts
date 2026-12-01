@@ -12,6 +12,7 @@ import { waitingIn, waitingOf } from "./inbox";
 import { capOf, hasUnpricedModel, spentToday } from "../trust/usage";
 import { activeManifest } from "../workspace/store";
 import { linksOf, summaries } from "./handlers";
+import { queuedOf } from "./queue";
 import { json, namedByBrain, utcDay, type AttemptRow } from "./store";
 import { suggestionsFor } from "./suggestions";
 import { isTokenId } from "../auth/tokens";
@@ -116,7 +117,8 @@ function underWay(db: Db, workspaceId: string, limit: number): Array<{ id: strin
  * in the last two days, twelve in all. Each workspace is asked for its own few of each, and only those twelve are read further, along
  * `tasks_root`, `checks_task` and the attempts' indexes.
  */
-function homeGoals(db: Db, ids: readonly string[], now: number, mine: ReadonlySet<string>): OverviewGoal[] {
+function homeGoals(gov: Gov, ids: readonly string[], now: number, mine: ReadonlySet<string>): OverviewGoal[] {
+  const { db } = gov;
   const waiting = ids.flatMap((id) => asking(db, id)).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1)).slice(0, HOME_GOALS);
   const most = HOME_GOALS + waiting.length;
   const open = ids.flatMap((id) => underWay(db, id, most)).sort((a, b) => b.running - a.running || b.at - a.at).slice(0, most);
@@ -148,15 +150,19 @@ function homeGoals(db: Db, ids: readonly string[], now: number, mine: ReadonlySe
     if (!task) return [];
     const chain = links.get(id) ?? [];
     const need = needs.get(id);
-    const state = need ? "needs_you" : task.state;
+    // A goal none of whose work is at a runner waits, whatever the record calls it.
+    const state = need ? "needs_you" : task.idle ? "waiting" : task.state;
     const run = running.get(id);
     const came = results.get(id);
     const why = failures.get(id);
     const outside = waits.get(id);
+    // Why its next work has not started, as the queue says it (a model it may not be sent to, no room, a limit).
+    const queued = need || run || outside || task.finishedAt !== null ? null : queuedOf(gov, id);
     const doing: OverviewDoing | null =
       need ? { kind: "needs", taskId: need.id, need: json<TaskNeed>(need.needs_json) as TaskNeed, mine: mine.has(need.id) } :
       run ? { kind: "running", agent: run.agent, attempt: run.kind, ...(run.verifies === 1 ? { verify: true as const } : {}), title: run.title, stepId: run.step_id } :
       outside ? { kind: "outside", ...outside } :
+      queued ? { kind: "queued", wait: queued.wait } :
       came ? { kind: "result", text: firstLine(came.result) } :
       why ? { kind: "failure", text: firstLine((json<AttemptFailure>(why.failure_json) as AttemptFailure).detail) } : null;
     return [{
@@ -253,7 +259,7 @@ export function registerOverview({ gov }: Governor): void {
     const goalsDone = ids.flatMap((id) => rows<{ id: string; title: string; at: number }>(db, `SELECT id, title, finished_at_ms AS at FROM tasks INDEXED BY tasks_workspace_finished WHERE workspace_id = ? AND finished_at_ms >= ? AND parent_id IS NULL AND state = 'done' AND ${REAL_WORK("created_by")} ORDER BY finished_at_ms DESC LIMIT ?`, id, now - HOUR_MS, GOALS_LIMIT)
       .map((row) => ({ id: row.id, title: row.title, workspaceId: id, at: row.at }))).sort((a, b) => b.at - a.at).slice(0, GOALS_LIMIT);
     // Every decision the caller can take, not only the first listed: a card says whose its own is.
-    const goals = homeGoals(db, input.workspaceId === undefined ? actionable : ids, now, new Set(waiting.flatMap((one) => one.taskId ?? [])));
+    const goals = homeGoals(gov, input.workspaceId === undefined ? actionable : ids, now, new Set(waiting.flatMap((one) => one.taskId ?? [])));
     // What an admin could save as a Play or a schedule; only they may write the files. A token is offered none.
     const worked = new Map(workspaces.map((workspace) => [workspace.id, workspace.lastActivityAt ?? 0]));
     const administered = isTokenId(user.id) ? [] : mine.filter((workspace) => workspace.role === "admin" && !workspace.viaPublic).sort((a, b) => (worked.get(b.id) ?? 0) - (worked.get(a.id) ?? 0)).slice(0, SUGGESTING);

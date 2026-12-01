@@ -100,7 +100,7 @@ export default function TaskScreen(): JSX.Element {
                   <div class="flex flex-col gap-5">
                     <div class="rounded-card border border-rule bg-sheet p-3 sm:p-4">
                       <TaskGraph record={task()} order={task().needs?.kind === "confirm-plan" ? order() : undefined} selected={link() ?? ""} onSelect={select} />
-                      <Show when={task().subtasks.length === 0 && task().state === "running"}><p class="mt-3 t-meta text-ink-3">{t("task.planning")}</p></Show>
+                      <Show when={task().subtasks.length === 0 && task().attempts.some((attempt) => attempt.kind === "plan" && attempt.state === "running")}><p class="mt-3 t-meta text-ink-3">{t("task.planning")}</p></Show>
                     </div>
                     <Show when={unstarted(task())}>
                       <section class="w-full max-w-[47.5rem] rounded-card border border-rule bg-sheet p-4 sm:p-5" aria-label={t("plan.edit.title")}>

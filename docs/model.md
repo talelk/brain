@@ -1460,8 +1460,9 @@ workspace's own, then each pack's in the order the workspace lists them, `base` 
 urgent and the way to the Inbox, **ongoing work**: up to six goals under way as cards, those that
 wait for a person first, and apart from them the goals **recently finished**, up to four of those
 that ended in the last two days; each card with its state, its chain and
-how many of its steps are checked, its cost, one line (what it is doing, what it needs or what
-came of it) and, when it needs the person, one button. Above the box, whatever stops work in the
+how many of its steps are checked, its cost, one line (what it is doing, what it needs, why its work
+has not started, as the queue says it, or what came of it; a goal with no run at a runner reads
+waiting, never running) and, when it needs the person, one button. Above the box, whatever stops work in the
 workspace (the blockers of its readiness, and a model that does not answer) is said, each with the
 way to put it right; it names the model, says why it does not answer and leads to where it is changed
 (the settings of the workspace the model comes from, else whom to ask). The sample goal's card says

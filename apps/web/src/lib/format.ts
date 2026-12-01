@@ -58,7 +58,8 @@ export function duration(ms: number): string {
 export const shortHash = (value: string): string => value.replace(/^sha256:/u, "").slice(0, 8);
 
 /** The state a goal or group is shown in: running, but with something under it waiting for a person, it needs one. */
-export const shownState = (task: { readonly state: TaskState; readonly waitingForYou: number }): TaskState => (task.state === "running" && task.waitingForYou > 0 ? "needs_you" : task.state);
+export const shownState = (task: { readonly state: TaskState; readonly waitingForYou: number; readonly idle?: true | undefined }): TaskState =>
+  (task.state !== "running" ? task.state : task.waitingForYou > 0 ? "needs_you" : task.idle ? "waiting" : "running");
 
 export const stateLabel = (state: TaskState): string => t(`state.${state}`);
 

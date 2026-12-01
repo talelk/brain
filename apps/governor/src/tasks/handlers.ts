@@ -71,6 +71,8 @@ export function listSql(ask: { readonly state: TaskState | null; readonly roots:
 const WAITING_FOR_YOU = "(WITH RECURSIVE tree(id) AS (SELECT t.id UNION ALL SELECT c.id FROM tree CROSS JOIN tasks c ON c.parent_id = tree.id) SELECT COUNT(*) FROM tree CROSS JOIN tasks x ON x.id = tree.id WHERE x.state = 'needs_you')";
 /** Whether a task, or one it is under, is paused: the latest \`task.steered\` of each, read along \`events_subject\` (as \`steerOf\` reads it). */
 const PAUSED = "EXISTS (WITH RECURSIVE up(id, parent) AS (SELECT t.id, t.parent_id UNION ALL SELECT p.id, p.parent_id FROM tasks p JOIN up ON p.id = up.parent) SELECT 1 FROM up WHERE (SELECT json_extract(e.payload_json, '$.paused') FROM events e WHERE e.subject = 'task:' || up.id AND e.type = 'task.steered' ORDER BY e.seq DESC LIMIT 1) = 1)";
+/** Whether a running task has no run at a runner: a goal looks at its whole tree, another task at itself and its sub-tasks. Along \`tasks_root\` and \`attempts_task\`. */
+const IDLE = "(t.state = 'running' AND NOT EXISTS (SELECT 1 FROM tasks x CROSS JOIN attempts a ON a.task_id = x.id WHERE x.root_id = t.root_id AND (t.parent_id IS NULL OR x.id = t.id OR x.parent_id = t.id) AND +a.state IN ('offered','running')))";
 /** Whether the latest proof of a goal that is done leaves a call with an effect open: it is never shown as checked. Read along `events_subject`. */
 const UNMADE = "(t.parent_id IS NULL AND t.state = 'done' AND (SELECT json_type(e.payload_json, '$.calls') FROM events e WHERE e.subject = 'task:' || t.id AND e.type = 'task.proved' ORDER BY e.seq DESC LIMIT 1) IS NOT NULL)";
 /** Whether a person accepted a task of this round although its check had not passed: done, never verified. Read along `events_subject`. */
@@ -86,9 +88,10 @@ const SUMMARY = `SELECT t.*, r.title AS goal_title, r.play AS root_play, COALESC
   ${WAITING_FOR_YOU} AS waiting_for_you,
   (t.state = 'done' AND ${waivedOf("t")}) AS waived,
   ${UNMADE} AS unmade,
-  (t.state NOT IN ('done','failed','stopped') AND ${PAUSED}) AS paused
+  (t.state NOT IN ('done','failed','stopped') AND ${PAUSED}) AS paused,
+  ${IDLE} AS idle
   FROM tasks t JOIN tasks r ON r.id = t.root_id LEFT JOIN "user" who ON who.id = t.created_by LEFT JOIN api_tokens k ON t.created_by = 'token:' || k.id`;
-type SummaryRow = TaskRow & { readonly micro_usd: number; readonly goal_title: string; readonly root_play: string | null; readonly created_by_name: string | null; readonly waiting_for_you: number; readonly superseded: string | null; readonly heals_title: string | null; readonly heals_root: string | null; readonly heals_step: string | null; readonly learns_title: string | null; readonly waived: number; readonly unmade: number; readonly paused: number };
+type SummaryRow = TaskRow & { readonly micro_usd: number; readonly goal_title: string; readonly root_play: string | null; readonly created_by_name: string | null; readonly waiting_for_you: number; readonly superseded: string | null; readonly heals_title: string | null; readonly heals_root: string | null; readonly heals_step: string | null; readonly learns_title: string | null; readonly waived: number; readonly unmade: number; readonly paused: number; readonly idle: number };
 const supersededOf = (text: string): NonNullable<TaskSummary["supersededBy"]> => {
   const event = JSON.parse(text) as { by: string; byRoot: string; byState: "done" | "check"; hours: number; at: number };
   return { taskId: event.by, rootId: event.byRoot, state: event.byState, hours: event.hours, at: event.at };
@@ -98,7 +101,7 @@ const summary = (row: SummaryRow): TaskSummary => ({
   play: row.root_play, stepId: row.step_id, round: row.round, microUsd: row.micro_usd, createdAt: row.created_at_ms, updatedAt: row.updated_at_ms, finishedAt: row.finished_at_ms,
   ...(row.created_by_name !== null ? { createdByName: row.created_by_name } : {}), waitingForYou: row.waiting_for_you,
   ...(row.superseded !== null && row.state === "stopped" ? { supersededBy: supersededOf(row.superseded) } : {}),
-  ...(row.waived === 1 ? { waived: true as const } : {}), ...(row.unmade === 1 ? { unmade: true as const } : {}), paused: row.paused === 1,
+  ...(row.waived === 1 ? { waived: true as const } : {}), ...(row.unmade === 1 ? { unmade: true as const } : {}), paused: row.paused === 1, ...(row.idle === 1 ? { idle: true as const } : {}),
   ...(isReplay(row) ? { evaluation: row.created_by === `eval:${row.root_id}` ? "run" as const : "case" as const } : {}),
   ...(row.heals_title !== null ? { heals: { id: row.created_by.slice(HEAL.length), rootId: row.heals_root as string, title: inWords(row.heals_title, row.heals_step) } } : {}),
   ...(row.learns_title !== null ? { learns: { id: row.created_by.slice(LEARN.length), title: row.learns_title } } : {}),
