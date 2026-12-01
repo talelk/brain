@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { costWords } from "../../apps/governor/src/trust/usage";
 import { loadLocale, locale, setLocale } from "../../apps/web/src/i18n";
 import { cpusUsed, memoryUsed, span } from "../../apps/web/src/lib/amounts";
 import { costOf, duration, exactMoney, money, spentSentence } from "../../apps/web/src/lib/format";
@@ -12,6 +13,10 @@ describe("money and time", () => {
     // An amount somebody set, or one read beside another, is said in full.
     expect([exactMoney(0), exactMoney(1), exactMoney(3_000), exactMoney(5_000_000)]).toEqual(["$0.00", "$0.000001", "$0.003", "$5.00"]);
     expect([duration(0), duration(1), duration(999), duration(1_000), span(400), span(90_000)]).toEqual(["0 seconds", "under a second", "under a second", "1 second", "under a second", "2 minutes"]);
+  });
+
+  it("says the same in the documents Brain writes itself, to as many places as they give", () => {
+    expect([costWords(0), costWords(1), costWords(10_000), costWords(0, 4), costWords(99, 4), costWords(300, 4)]).toEqual(["$0.00", "under $0.01", "$0.01", "$0.0000", "under $0.0001", "$0.0003"]);
   });
 
   it("never says at least under a cent, and starts a sentence with a capital", () => {
