@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, untrack, type JSX } from "solid-js";
 import { useLocation, useNavigate } from "@solidjs/router";
 import { query } from "../data/api";
 import { useSession } from "../data/session";
@@ -20,7 +20,7 @@ const FOUND = 8;
  * Cmd-K (Ctrl-K): actions, pages and workspaces by name, and goals found by the words of their title or text, on the server, across every
  * workspace the person sees. A combobox: focus stays in the field and the arrows move the highlight.
  */
-export function Palette(props: { open: boolean; onOpenChange: (open: boolean) => void }): JSX.Element {
+export function Palette(props: { open: boolean; onOpenChange: (open: boolean) => void; /** What was typed before this code arrived. */ begun?: string }): JSX.Element {
   const session = useSession();
   const location = useLocation();
   const navigate = useNavigate();
@@ -102,7 +102,7 @@ export function Palette(props: { open: boolean; onOpenChange: (open: boolean) =>
   // The page of the option under the highlight starts coming, so that choosing it rarely waits.
   createEffect(() => { const entry = ordered()[at()]; if (props.open && entry) preload(pageAt(new URL(entry.href, window.location.origin).pathname)); });
   createEffect(on(() => props.open, (open) => {
-    if (open) { setTyped(""); setAt(0); if (dialog && !dialog.open) dialog.showModal(); queueMicrotask(() => field?.focus()); }
+    if (open) { setTyped(untrack(() => props.begun) ?? ""); setAt(0); queueMicrotask(() => { if (dialog?.isConnected && !dialog.open) dialog.showModal(); field?.focus(); }); }
     else if (dialog?.open) dialog.close();
   }));
   const choose = (entry: CommandEntry | undefined): void => { if (!entry) return; props.onOpenChange(false); navigate(entry.href); };

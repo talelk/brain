@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, lazy, onCleanup, Show, Suspense, type JSX } from "solid-js";
+import { createEffect, createSignal, For, lazy, onCleanup, onMount, Show, Suspense, type JSX } from "solid-js";
 import { A, useLocation, useNavigate } from "@solidjs/router";
 import { Avatar, createMediaQuery } from "@talelk/newui-atoms";
 import { Menu } from "@talelk/newui-molecules";
@@ -18,6 +18,23 @@ import { NeedsCount } from "./ui/StateWord";
 /** Search, whose code comes when it is first reached for. */
 const searchPage = () => import("./Palette");
 const Palette = lazy(async () => ({ default: (await searchPage()).Palette }));
+
+/** What stands in the palette's place while its code comes: its field, which takes the keys at once, so nothing typed lands elsewhere. */
+function SearchComing(props: { typed: string; onType: (words: string) => void; onClose: () => void }): JSX.Element {
+  let dialog: HTMLDialogElement | undefined;
+  let field: HTMLInputElement | undefined;
+  onMount(() => queueMicrotask(() => { if (!dialog?.isConnected) return; if (!dialog.open) dialog.showModal(); field?.focus(); }));
+  return (
+    <dialog ref={dialog} class="palette floating" aria-label={t("palette.label")} onClose={() => props.onClose()}>
+      <div class="flex items-center gap-2 border-b border-rule px-3">
+        <Icon name="lucide-search" class="size-4 text-ink-3" />
+        <input ref={field} type="text" aria-label={t("palette.label")} placeholder={t("palette.placeholder")} class="min-h-12 w-full border-0 bg-transparent t-read text-ink outline-none focus:ring-0" value={props.typed} onInput={(event) => props.onType(event.currentTarget.value)} />
+        <button type="button" class="grid size-9 shrink-0 place-items-center rounded-control text-ink-3 hover:bg-wash hover:text-ink" aria-label={t("action.close")} onClick={() => dialog?.close()}><Icon name="lucide-x" /></button>
+      </div>
+      <p class="px-4 py-3 t-text text-ink-2" role="status">{t("common.loading")}</p>
+    </dialog>
+  );
+}
 
 const THEMES = [["light", "theme.light"], ["dark", "theme.dark"], ["system", "theme.system"]] as const;
 const COLLAPSED_KEY = "brain.sidebar";
@@ -201,7 +218,9 @@ export function Shell(props: { children: JSX.Element }): JSX.Element {
   const [searching, setSearching] = createSignal(false);
   /** Search is made the first time it is opened, and stays. */
   const [searched, setSearched] = createSignal(false);
-  const search = (): void => { setSearched(true); setSearching(true); };
+  /** What was typed while the palette's code was still coming. */
+  const [early, setEarly] = createSignal("");
+  const search = (): void => { if (!searching()) setEarly(""); setSearching(true); setSearched(true); };
   const reachSearch = (): void => void searchPage().catch(() => undefined);
   const shortcut = (event: KeyboardEvent): void => { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") { event.preventDefault(); search(); } };
   document.addEventListener("keydown", shortcut);
@@ -254,7 +273,11 @@ export function Shell(props: { children: JSX.Element }): JSX.Element {
           <nav aria-label={t("nav.main")} class="fixed inset-x-0 bottom-0 z-40 flex border-t border-rule bg-sheet pb-[env(safe-area-inset-bottom)]" data-slot="app-shell-bottom"><Destinations bar /></nav>
         </Show>
       </div>
-      <Show when={searched()}><Suspense><Palette open={searching()} onOpenChange={setSearching} /></Suspense></Show>
+      <Show when={searched()}>
+        <Suspense fallback={<Show when={searching()}><SearchComing typed={early()} onType={setEarly} onClose={() => setSearching(false)} /></Show>}>
+          <Palette open={searching()} onOpenChange={setSearching} begun={early()} />
+        </Suspense>
+      </Show>
     </>
   );
 }

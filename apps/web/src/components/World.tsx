@@ -62,6 +62,20 @@ function loadOptions(): Options {
 const CLASS_ICON: Record<Class, string> = { knight: "lucide-shield", mage: "lucide-wand-sparkles", cleric: "lucide-heart-pulse", scribe: "lucide-feather", builder: "lucide-hammer", ranger: "lucide-binoculars" };
 const ACTION_ICON = { tool: "lucide-wrench", native: "lucide-terminal", text: "lucide-message-circle", status: "lucide-loader" } as const;
 
+/** How near two heroes stand, in screen pixels, when their words would lie over each other, and the height of a line of names. */
+const CROWD = { x: 80, y: 40 };
+const NAME_LINE = 18;
+/** Those near enough to one another to be said together, each group led by the first of it in the order given. */
+function crowds<T extends { readonly x: number; readonly y: number }>(all: readonly T[]): T[][] {
+  const groups: T[][] = [];
+  for (const one of all) {
+    const near = groups.find((group) => Math.abs(group[0]!.x - one.x) < CROWD.x && Math.abs(group[0]!.y - one.y) < CROWD.y);
+    if (near) near.push(one);
+    else groups.push([one]);
+  }
+  return groups;
+}
+
 /** The words of an action: a tool by its name, speech as it is, a phase as "getting ready". */
 const actionWords = (action: QueueAction | undefined): string =>
   !action ? t("live.doing.thinking") : action.kind === "text" ? `“${action.label}”` : action.kind === "status" ? t("live.doing.status") : actionText(action);
@@ -612,13 +626,29 @@ export function World(props: {
       style(element, "opacity", unseen ? "0" : "1");
       style(element, "pointer-events", unseen ? "none" : "");
     }
+    const shown: Array<{ id: string; element: HTMLElement; x: number; y: number }> = [];
     for (const [id, element] of tags) {
       const hero = heroes.get(id);
       if (!hero) { style(element, "visibility", "hidden"); continue; }
       const at = feet(hero);
       const s = toScreen(at.x, at.y - HERO_H - 1 - hero.hop * TILE);
-      style(element, "transform", `translate(${Math.round(s.x)}px, ${Math.round(s.y)}px) translate(-50%, -100%)`);
-      style(element, "visibility", s.x < -100 || s.y < -20 || s.x > size().w + 100 || s.y > size().h + 120 || (hero.mode === "wander" && camera.zoom < 1.6) ? "hidden" : "visible");
+      const hidden = s.x < -100 || s.y < -20 || s.x > size().w + 100 || s.y > size().h + 120 || (hero.mode === "wander" && camera.zoom < 1.6);
+      style(element, "visibility", hidden ? "hidden" : "visible");
+      if (!hidden) shown.push({ id, element, x: s.x, y: s.y });
+    }
+    // Words of heroes who stand together would lie over each other: the first keeps its bubble, with how many more there are, and their
+    // names stand one under another.
+    const picked = selected();
+    const first = picked?.kind === "hero" ? picked.id : "";
+    for (const group of crowds(shown.sort((a, b) => Number(b.id === first) - Number(a.id === first) || a.x - b.x || a.id.localeCompare(b.id)))) {
+      group.forEach((one, at) => {
+        const lead = group[0]!;
+        const x = at === 0 ? one.x : lead.x;
+        const y = at === 0 ? one.y : lead.y + at * NAME_LINE;
+        style(one.element, "transform", `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -100%)`);
+        style(one.element, "--crowd-bubble", at === 0 ? "block" : "none");
+        style(one.element, "--crowd-more", at === 0 && group.length > 1 ? `"+${group.length - 1}"` : '""');
+      });
     }
   }
 
@@ -808,7 +838,7 @@ export function World(props: {
             <For each={props.runs}>{(run) => (
               <div ref={(element) => { tags.set(run.id, element); onCleanup(() => tags.delete(run.id)); }} class="absolute left-0 top-0 flex flex-col items-center gap-0.5" style={{ visibility: "hidden" }} aria-hidden="true">
                 <Show when={showBubble(run.id)}>
-                  <p class="rpg-dialog relative max-w-[13rem] px-2 py-1 text-[0.75rem] leading-tight"><span class="flex items-center gap-1"><Icon name={ACTION_ICON[run.doing.at(-1)?.kind ?? "status"]} class="size-3" /><span class="line-clamp-2" dir="auto">{actionWords(run.doing.at(-1))}</span></span></p>
+                  <p class="rpg-dialog rpg-bubble relative max-w-[13rem] px-2 py-1 text-[0.75rem] leading-tight"><span class="flex items-center gap-1"><Icon name={ACTION_ICON[run.doing.at(-1)?.kind ?? "status"]} class="size-3" /><span class="line-clamp-2" dir="auto">{actionWords(run.doing.at(-1))}</span></span></p>
                 </Show>
                 <Show when={options().names}><span class="rpg-name whitespace-nowrap px-1.5 text-[0.75rem] font-semibold"><bdi>{run.agent}</bdi>{twins().get(run.id) ? ` ${twins().get(run.id)}` : ""}</span></Show>
               </div>

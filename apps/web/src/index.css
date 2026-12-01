@@ -689,6 +689,9 @@ details[open] > summary > .details-mark { transform: rotate(90deg); }
 .rpg-sign:hover, .rpg-sign:focus-visible { background: #7d5230; }
 .rpg-dialog { background: #fff; color: #1b1630; border: 2px solid #1b1630; border-radius: 3px; box-shadow: 2px 2px 0 rgb(27 22 48 / 0.35); }
 .rpg-name { background: rgb(27 22 48 / 0.82); color: #fff; border-radius: 2px; }
+/* Heroes who stand together: one bubble, which says how many more stand with it. */
+.rpg-bubble { display: var(--crowd-bubble, block); }
+.rpg-bubble::after { content: var(--crowd-more, ""); margin-inline-start: 0.25rem; font-weight: 700; }
 .rpg-button { background: #f4ecd8; color: #1b1630; border: 2px solid #1b1630; border-radius: 3px; box-shadow: 0 2px 0 #1b1630; }
 .rpg-button:hover { background: #fff6d8; }
 .rpg-button[aria-pressed="true"] { background: #ffd23f; }
@@ -817,3 +820,11 @@ li:last-child > .inbox-row { border-block-end: 0; }
 .inbox-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .inbox-row[aria-current="true"] { background: var(--wash); }
 .inbox-row[aria-current="true"]::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 0; inline-size: 3px; background: var(--accent); }
+
+/* The goal box's two ways on a phone: equal halves of one control. */
+@media (max-width: 639px) {
+  [data-slot="tab-buttons"].goal-mode { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; gap: 0.125rem; padding: 0.125rem; border: 1px solid var(--rule); border-radius: var(--radius-card); background: var(--wash); }
+  .goal-mode [data-slot="tab-trigger"] { width: 100%; }
+  .goal-mode [data-slot="tab-trigger"] > span { width: 100%; height: 100%; justify-content: center; }
+  .goal-mode [data-slot="tab-trigger"] > span > span { white-space: normal; text-align: center; }
+}
