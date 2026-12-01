@@ -1,5 +1,9 @@
 import type { JobOffer, LeaseResponse, ReplanOffer, Task, TaskNeed } from "@brain/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { windowFacts } from "../../apps/governor/src/reader/kpis";
+import { packWork } from "../../apps/governor/src/reader/scores";
+import { runsOf } from "../../apps/governor/src/tasks/stats";
+import { repeatsOf } from "../../apps/governor/src/tools/repeats";
 import { enrolRunner, type Driver, type Reply, type Turn } from "./driver";
 import { createHarness, type Client, type Harness } from "./harness";
 import { fail, getTask, makeWorkspace, pass, testClock } from "./work";
@@ -415,5 +419,103 @@ describe("a goal that stops finding anything new", () => {
     expect(changed.subtasks.map((task) => task.title)).toContain("Another way");
     await stopOpen();
     workspace = manual;
+  });
+});
+
+describe("a change of plan is no verdict on the work", () => {
+  let verdicts: string;
+  beforeAll(async () => {
+    await stopOpen();
+    verdicts = (await makeWorkspace(harness, "Verdicts", { agents: { planner: {}, dev: { tools: ["lint.run"] }, checker: {} }, tools: { "lint.run": 'description = "Lints."\neffect = "read"\n' } })).workspaceId;
+    await harness.admin.command("member.set", { workspaceId: verdicts, email: "kim@example.com", role: "member" });
+    workspace = verdicts;
+  });
+  afterAll(() => { workspace = manual; });
+  const lints = async (turn: Turn): Promise<Reply> => {
+    await turn.tool("lint.run", {}, { ok: true });
+    return { result: `Done: ${turn.offer.task.title}.`, usage: { inputTokens: 1000 } };
+  };
+  /** Asks for a change that has Baseline done again, and confirms it. */
+  const doAgain = async (taskId: string, why: string): Promise<void> => {
+    await steer(member, taskId);
+    answer = (replan) => ({ redo: [{ id: idOf(replan, "Baseline"), why }] });
+    await driver.finish(await until("plan"));
+    await confirm(taskId);
+  };
+  const evaluation = async (taskId: string): Promise<string> => (await member.query("file.read", { workspaceId: verdicts, path: `work/${taskId}/evaluation.md` })).content;
+  const facts = () => windowFacts(harness.governor.gov.db, [verdicts], 0, clock.now + 1).goals;
+  const reworked = (rootId: string): number => packWork(harness.governor.gov.db, 0).work.filter((row) => row.root === rootId).reduce((sum, row) => sum + row.reworked, 0);
+  const lintJobs = () => (repeatsOf(harness.governor.gov, 30) as unknown as { candidates: Array<{ tasks: Array<{ workspace: string; first_pass: boolean }> }> }).candidates.flatMap((candidate) => candidate.tasks).filter((job) => job.workspace === "verdicts");
+
+  it("counts a task done again neither as sent back nor as rework, nor as a criterion of a later test, and tells the next run why", async () => {
+    scripts();
+    driver.script({ dev: lints });
+    for (let at = 0; at < 3; at += 1) { await started(); await driver.drain(); }
+    const taskId = await started();
+    await driver.finish(await until("work", "Baseline"));
+    const endpoints = await until("work", "Endpoints");
+    await doAgain(taskId, "Measure the network.");
+    await driver.finish(endpoints);
+    const again = await until("work", "Baseline");
+    expect(again.task).toMatchObject({ round: 2, findings: ["Round 2, The plan changed. Do this again: Measure the network."] });
+    await driver.finish(again);
+    await driver.drain();
+
+    const done = await goal(taskId);
+    expect(done.state).toBe("done");
+    expect(titled(done, "Baseline").round).toBe(2);
+    // Nothing was judged and found wanting, and the notes say why it was done again.
+    expect(done.checks.filter((check) => !check.pass)).toEqual([]);
+    expect(done.notes.map((note) => note.text).join("\n")).toContain("Done again: Baseline (Measure the network); Endpoints (it builds on \"Baseline\", which changed).");
+    for (const draft of [await evaluation(taskId), await evaluation(titled(done, "Baseline").id)]) {
+      expect(draft).not.toContain('kind = "rejected"');
+      expect(draft).not.toContain("sent back before");
+      expect(draft).not.toContain("The plan changed");
+    }
+    expect(facts().map((one) => one.sentBack)).toEqual([false, false, false, false]);
+    expect(reworked(taskId)).toBe(0);
+    expect(runsOf(harness.governor.gov.db, verdicts, "dev", clock.now).filter((run) => run.accepted === false)).toEqual([]);
+    const jobs = lintJobs();
+    expect(jobs.length).toBeGreaterThanOrEqual(4);
+    expect(jobs.every((job) => job.first_pass)).toBe(true);
+  });
+
+  it("still counts work a check and then a person send back", async () => {
+    scripts();
+    let refusals = 0;
+    driver.script({ dev: lints, checker: ({ offer }) => (offer.task.title === "Baseline" && refusals < 3 ? fail(["The figures are missing.", "No source is named anywhere.", "It measures another service."][refusals++]!) : pass()) });
+    const taskId = await started();
+    await driver.drain();
+    const stuck = titled(await goal(taskId), "Baseline");
+    expect(stuck.needs).toMatchObject({ kind: "check" });
+    await member.command("task.check", { workspaceId: verdicts, taskId: stuck.id, pass: false, findings: "Use the numbers of last week." });
+    const offer = await until("work", "Baseline");
+    expect(offer.task.findings.at(-1)).toContain("Use the numbers of last week.");
+    await driver.finish(offer);
+    await driver.drain();
+    expect((await goal(taskId)).state).toBe("done");
+    expect(await evaluation(taskId)).toContain('kind = "rejected"');
+    expect(await evaluation(taskId)).toContain("This was sent back before and holds no more: Use the numbers of last week.");
+    expect(facts().filter((one) => one.sentBack)).toHaveLength(1);
+    expect(reworked(taskId)).toBeGreaterThan(0);
+  });
+
+  it("does not take findings of work since done again for findings that come back", async () => {
+    scripts();
+    const same = "The report does not name the source of any of its figures.";
+    const verdictsOfBaseline = [fail(same), pass(), fail(same)];
+    driver.script({ dev: lints, checker: ({ offer }) => (offer.task.title === "Baseline" ? verdictsOfBaseline.shift() ?? pass() : pass()) });
+    const taskId = await started();
+    await driver.finish(await until("work", "Baseline"));
+    await driver.finish(await until("check", "Baseline"));
+    await driver.finish(await until("work", "Baseline"));
+    const endpoints = await until("work", "Endpoints");
+    await doAgain(taskId, "Measure the network.");
+    await driver.finish(endpoints);
+    await driver.finish(await until("work", "Baseline"));
+    await driver.finish(await until("check", "Baseline"));
+    // Another round, not a person: the same words were said of other work.
+    expect(titled(await goal(taskId), "Baseline")).toMatchObject({ state: "ready", round: 4, needs: null });
+    await stopOpen();
   });
 });

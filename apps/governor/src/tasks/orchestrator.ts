@@ -15,7 +15,7 @@ import { closeSuperseded } from "./superseded";
 import { approvedBy, isSetUp } from "./setup";
 import { revertedBy } from "./optimize";
 import { afterCheck, missingMemory, blockedReason, claimedFiles, unkeptClaim, afterPersonCheck, afterWork, checkerOf, doers, groupOutcome, promote, readJudgement, readPlan, readVerdict, passes, renderGoal, recoveryOf, judgeGoal, readRows, repeats, unchanged, verificationFindings, ANSWER_TRIES, SKIPPED, type RecoveryHistory, type Verdict, type WorkFacts, type WorkState } from "./decide";
-import { advanceReconcile, endCalls, openCalls, resolveUnknown, settledBy } from "./reconcile";
+import { advanceReconcile, endCalls, openCalls, redoneOf, resolveUnknown, settledBy } from "./reconcile";
 import {
   ACTIVE_ATTEMPT, agentCapsOf, agentsOf, attemptOf, carried, createPlanned, failureOf, insertTask, isReplay, isRunGoal, json, needOf, payloadOf, queueAttempt, scopeOf, setState, settingsOf, stepOf, taskOf, TERMINAL, writeOutcome,
   type AttemptRow, type TaskRow, NOTE_FROM_BRAIN, writeNote,
@@ -460,9 +460,13 @@ function refuseReport(gov: Gov, task: TaskRow, work: AttemptRow, findings: strin
   decideAfterCheck(gov, task, { pass: false, score: 0, findings });
 }
 
-/** The findings of the failed agent check before the last one, which is recorded already: a verdict that repeats it ends the rounds. */
+/**
+ * The findings of the failed agent check before the last one, which is recorded already: a verdict that repeats it ends the rounds. A check
+ * of work a change of the plan has since had done again was of other work, and is not compared.
+ */
 const previousFindings = (gov: Gov, taskId: string): string | undefined =>
-  (gov.db.prepare("SELECT findings FROM checks WHERE task_id=? AND pass=0 AND by_kind='agent' ORDER BY id DESC LIMIT 1 OFFSET 1").get(taskId) as { findings: string } | undefined)?.findings;
+  (gov.db.prepare("SELECT findings FROM checks WHERE task_id=? AND pass=0 AND by_kind='agent' AND round >= ? ORDER BY id DESC LIMIT 1 OFFSET 1")
+    .get(taskId, redoneOf(gov.db, taskId).at(-1)?.round ?? 0) as { findings: string } | undefined)?.findings;
 
 function decideAfterCheck(gov: Gov, task: TaskRow, verdict: Verdict, same: (previous: string | undefined, current: string) => boolean = repeats): void {
   const decision = afterCheck({ ...settingsOf(task), round: task.round }, verdict, previousFindings(gov, task.id), same);

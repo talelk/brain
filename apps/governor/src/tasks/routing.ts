@@ -101,7 +101,8 @@ export function routeOf(gov: Gov, taskId: string, attempt: AttemptRow, manifest:
   // Chosen for this attempt before (it is offered again), or, where nothing of the work failed, for the run it goes on from; and still allowed.
   const before = payloadOf(attempt).route ?? (failed ? undefined : earlierRoute(db, task, attempt));
   if (before && candidates.includes(before.model)) return before;
-  const escalate = task.round > 1 || failed;
+  // A round a change of the plan started is no reason: no check found anything wrong with what the model did.
+  const escalate = failed || db.prepare("SELECT 1 FROM checks WHERE task_id=? AND pass=0 LIMIT 1").get(task.id) !== undefined;
   const root = taskOf(db, task.root_id);
   return chooseModel({
     candidates, runs: resultsOf(gov, task.workspace_id, attempt.agent), kind: kindOf(root, task.step_id),

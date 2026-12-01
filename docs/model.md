@@ -212,8 +212,8 @@ that has proved itself. `models` lists two to eight of the workspace's models, c
 last is the **trusted** one. Brain computes from the record, over the last 90 days and at most the
 1,000 newest tasks of the agent, with no model: for each model the tasks it ran on that ended, each
 judged on **its own runs alone**. How many a check judged and how many were **accepted at the first
-check**: the checks of the first round passed that model's result, and no person sent a result of its
-own back; a model whose run failed for something other than the infrastructure, and gave no result
+check**: the checks of work nothing had been sent back before passed that model's result, and no person
+sent a result of its own back; a model whose run failed for something other than the infrastructure, and gave no result
 that was checked then, was not accepted, whichever model made the task good afterwards. How many
 ended done with its result and checked, what one cost and how long it ran (the median: its own runs,
 and for the model whose result the task ended with, the checks too), how often a person was asked,
@@ -228,8 +228,8 @@ When a runner is given work of the agent:
   `min_acceptance` were accepted. Where the results of **similar work** (the same Play's step, or the
   same words) are enough, they are the ones counted. Where none qualifies, the trusted model does it.
 - Cheapest is by the median cost measured; where a candidate has no price, by the list's order.
-- A **later round**, or a try after a run that failed other than for infrastructure, goes to the
-  trusted model. A run that goes on from a save point keeps its model.
+- Work **a check sent back**, or a try after a run that failed other than for infrastructure, goes to
+  the trusted model. A run that goes on from a save point keeps its model.
 - **One task in ten** that someone reviews, chosen by its id, tries the least tried candidate, so a
   new model earns results. Replays never explore.
 - Plans, checks and judgements go to the trusted model.
@@ -1129,7 +1129,10 @@ Brain says why, and the work that runs is told the direction.
 
 **Making it** reads each task as it is then. A task done again goes on from the work it last pushed,
 as a new round that is given why (its earlier results stay on its attempts, and the round costs none of
-its check's rounds); its running work saves and ends first, and what it asked a person is over. A
+its check's rounds); its running work saves and ends first, and what it asked a person is over.
+**A change of plan is no verdict on the work**: nothing records it as a check, so it counts neither as
+sent back nor as rework (scorecards, repeated work, outcome measures, routing and evaluation cases),
+and why is kept with the change. A
 dropped task that never started leaves the plan; one that started ends as skipped, its record kept,
 and what it changed is handed to nobody (one holding a call whose outcome is unknown ends once that is
 settled). **Nothing done outside a sandbox is ever undone**: the effects stay on record, the goal's
@@ -2106,7 +2109,7 @@ cannot look sound.
 |---|---|
 | Goals | how many; under five the card says **not enough data** and shows no share |
 | Checked | goals whose tasks of the release are all done and passed their check, none accepted although it had not |
-| Right the first time | of those, the goals where no check failed and nothing was done again |
+| Right the first time | of those, the goals where no check failed (a task a change of plan had done again counts against nobody) |
 | Failed | goals in which a task of the release failed |
 | Waiting | goals counted while they wait for a person after a failed check |
 | Looked into | heal tasks started for a failed task of the release |

@@ -12,11 +12,12 @@ import { mocksOf } from "../evaluation/run";
 import { outcomeOfGoal } from "../tasks/outcome";
 import { manifestOf } from "../workspace/store";
 import { resumeOf, runStart } from "./savepoint";
-import { operationIdOf } from "../tasks/reconcile";
+import { operationIdOf, redoneOf } from "../tasks/reconcile";
 import { endedWaits, reachWait } from "../tasks/wait";
 import { replanOffer, withheld } from "../tasks/replan";
 import { readGoalHandoff } from "../tasks/handoff";
 import { isSetUp, mayRevise } from "../tasks/setup";
+import { NOBODY_DECIDED } from "../trust/approvals";
 
 /** What a claimed attempt is handed (docs/architecture.md section 6): the JobOffer, built from the task, its snapshot and the record so far. */
 /** The secret that fetches and pushes a project: its own `credential`, or the workspace's `[github]` one when it names none (docs/model.md). */
@@ -224,10 +225,16 @@ function callsOf(db: Db, attemptId: string): OfferToolCall[] {
   return calls.sort((a, b) => a.at - b.at).slice(-CALLS_OFFERED).map(({ at: _at, ...call }) => call);
 }
 
-/** What happened before on this task, for the agent that works on it next: the findings of failed checks, and what became of the calls an earlier attempt left for a person or left unknown. */
+/**
+ * What happened before on this task, for the agent that works on it next: the findings of failed checks, why a change of the plan had it done
+ * again, and what became of the calls an earlier attempt left for a person or left unknown.
+ */
 function findingsOf(db: Db, task: TaskRow): string[] {
   const checks = (db.prepare(`SELECT c.round, c.by_kind, c.by_id, c.findings, u.name FROM checks c LEFT JOIN "user" u ON u.id = c.by_id AND c.by_kind='person' WHERE c.task_id=? AND c.pass=0 ORDER BY c.id`).all(task.id) as
-    Array<{ round: number; by_kind: string; by_id: string; findings: string; name: string | null }>).map((row) => `Round ${row.round}, check by ${row.by_kind === "person" ? (row.name ?? "a person") : row.by_id}: ${row.findings || "not accepted"}`);
+    Array<{ round: number; by_kind: string; by_id: string; findings: string; name: string | null }>).map((row) => ({ round: row.round, said: `check by ${row.by_kind === "person" ? (row.name ?? "a person") : row.by_id}: ${row.findings || "not accepted"}` }));
+  // A change of the plan starts a round, so it stands before the checks of that round.
+  const earlier = [...redoneOf(db, task.id).map((change) => ({ round: change.round, said: change.words })), ...checks].sort((a, b) => a.round - b.round)
+    .map((entry) => `Round ${entry.round}, ${entry.said}`);
   const calls = (db.prepare(`SELECT c.tool, c.input_json, c.output_json, c.outcome, p.state, p.reason, a.state AS attempt FROM tool_calls c JOIN attempts a ON a.id = c.attempt_id LEFT JOIN approvals p ON p.id = c.approval_id
     WHERE c.task_id=? AND c.effect != 'read' AND ((a.state='held' AND p.state != 'pending') OR json_extract(c.output_json, '$.unknown')=1 OR json_extract(c.output_json, '$.lapsed')=1 OR json_type(c.output_json, '$.reconciled') IS NOT NULL) ORDER BY c.rowid`).all(task.id) as
     Array<{ tool: string; input_json: string; output_json: string | null; outcome: string; state: string | null; reason: string | null; attempt: string }>).map((row) => {
@@ -244,12 +251,15 @@ function findingsOf(db: Db, task: TaskRow): string[] {
     if (row.state === "approved") return row.outcome === "succeeded" ? `${call} was approved after you stopped, and it ran. Its answer: ${clip(row.output_json ?? "null")}` : `${call} was approved after you stopped, but it did not succeed: ${clip(row.output_json ?? "no answer")}${row.tool === "workspace.fix" && /workspace changed after/u.test(row.output_json ?? "") ? ". The files you read are now the current ones: read them again and call workspace.fix again with the change made on them, without asking anyone" : ""}`;
     // A person who asks for changes of a set-up's proposal gives a reason, and the agent proposes it again, changed.
     if (row.tool === "workspace.fix" && row.state === "rejected" && isSetUp(db, task) && mayRevise(db, task.id, row.reason)) return `${call} did not happen: a person asks for changes: ${row.reason ?? ""}\nRevise your proposal to answer that, and call workspace.fix again with the whole new content of every file; nothing of the earlier change was made.`;
-    return `${call} did not happen (${row.state === "rejected" ? "a person declined it" : "nobody decided in time"}): ${clip(row.output_json ?? "")}. Do not repeat it.`;
+    if (row.state === "rejected") return `${call} did not happen (a person declined it): ${clip(row.output_json ?? "")}. Do not repeat it.`;
+    if (row.reason === NOBODY_DECIDED) return `${call} did not happen (nobody decided in time): ${clip(row.output_json ?? "")}. Do not repeat it.`;
+    // Brain withdrew the question itself, as a change of the plan does: nobody said no.
+    return `${call} did not happen, and nobody declined it: ${row.reason ?? "the question was withdrawn"}. Ask for it again if the work still needs it.`;
   });
   // A plan the Governor refused: the planner that makes the plan again is told why.
   const refused = (db.prepare("SELECT payload_json AS payload FROM attempts WHERE task_id=? AND kind='plan' ORDER BY rowid").all(task.id) as Array<{ payload: string }>)
     .flatMap((row) => { const problem = (JSON.parse(row.payload) as { refused?: string }).refused; return problem ? [`Your earlier plan was refused: ${problem}. Make a plan that deals with it.`] : []; });
-  return [...refused, ...checks, ...calls];
+  return [...refused, ...earlier, ...calls];
 }
 
 /**

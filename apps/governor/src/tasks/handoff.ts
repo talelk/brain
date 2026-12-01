@@ -4,7 +4,7 @@ import { savedFiles, stateOfCall } from "../attempts/savepoint";
 import { IS_DIRECTION, IS_DISCARDED, needOf, stepOf, type AttemptRow, type SavedProgress, type TaskRow } from "./store";
 import { SKIPPED } from "./decide";
 import { acceptedOfGoal, outcomeView } from "./outcome";
-import { openCalls } from "./reconcile";
+import { openCalls, redoneOf } from "./reconcile";
 import { effectSaid, effectsOf, withheld } from "./replan";
 import { hiddenValue, hiderOf } from "../tools/hider";
 import { COST } from "../sql";
@@ -165,7 +165,9 @@ export function readHandoff(gov: Gov, task: TaskRow, attempt: AttemptRow, from: 
   if (point.outputs) try { saved = savedFiles(gov, point.outputs.digest); } catch (error) { if (!(error instanceof BrainError || error instanceof SyntaxError)) throw error; }
   const files = new Map<string, number>(saved.map((file) => [file.name, file.bytes]));
   for (const file of db.prepare(`SELECT l.name, a.bytes FROM artifact_links l JOIN artifacts a ON a.digest = l.digest WHERE l.attempt_id IN (${marks}) AND l.kind='output' ORDER BY l.id`).all(...ids) as Array<{ name: string; bytes: number }>) files.set(file.name, file.bytes);
-  const findings = db.prepare("SELECT findings FROM checks WHERE task_id=? AND pass=0 ORDER BY id").all(task.id) as Array<{ findings: string }>;
+  const failed = db.prepare("SELECT round, findings FROM checks WHERE task_id=? AND pass=0 ORDER BY id").all(task.id) as Array<{ round: number; findings: string }>;
+  // Why a change of the plan had it done again stands before the findings of that round.
+  const findings = [...redoneOf(db, task.id).map((change) => ({ round: change.round, findings: change.words })), ...failed].sort((a, b) => a.round - b.round);
   let tokens = 0;
   let microUsd = 0;
   for (const run of runs) {

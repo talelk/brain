@@ -197,7 +197,7 @@ export function composeTask(offer: JobOffer, paths: AttemptPaths, patches: Reado
   const means = context.outcome ? doneMeans(offer, context.outcome) : undefined;
   if (means) parts.push(means);
   if (context.directions.length > 0) parts.push(directed(context.directions));
-  if (task.findings.length > 0) parts.push(`# Findings of earlier rounds\nThis is round ${task.round}. Earlier checks of this task found the following; each point must be dealt with.\n${task.findings.map((finding, index) => `${index + 1}. ${finding}`).join("\n")}`);
+  if (task.findings.length > 0) parts.push(`# Findings of earlier rounds\nThis is round ${task.round}. What follows was found by earlier checks of this task, or says why a change of the plan has it done again; each point must be dealt with.\n${task.findings.map((finding, index) => `${index + 1}. ${finding}`).join("\n")}`);
   if (context.results.length > 0) parts.push(waitedFor(context.results, paths));
   if (context.memory) parts.push(remembered(offer));
   if (context.notes.length > 0 || context.olderNotes) parts.push(board(context, paths));

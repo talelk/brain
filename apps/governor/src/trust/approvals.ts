@@ -179,6 +179,8 @@ function showNext(gov: Gov, task: TaskRow): void {
   else setState(gov, task, "running");
 }
 
+/** Why an approval that ran out of time is expired; any other reason means Brain withdrew the question itself. */
+export const NOBODY_DECIDED = "Nobody decided in time";
 /** Pending approvals that will not be decided any more (the attempt ended otherwise, the task stopped, nobody decided in time): the call did not happen. */
 export function expireApprovals(gov: Gov, of: { attemptId: string } | { taskId: string } | { dueAt: number; approvalId?: string }, reason: string): void {
   const { db } = gov;
@@ -280,7 +282,7 @@ export function expireDue(gov: Gov): void {
   const dueAt = gov.clock.nowMs();
   // One approval at a time, each in its own transaction: one that cannot be expired must not hold back the others.
   for (const { id } of gov.db.prepare("SELECT id FROM approvals WHERE state='pending' AND expires_at_ms<=?").all(dueAt) as Array<{ id: string }>) {
-    try { tx(gov.db, () => expireApprovals(gov, { dueAt, approvalId: id }, "Nobody decided in time")); }
+    try { tx(gov.db, () => expireApprovals(gov, { dueAt, approvalId: id }, NOBODY_DECIDED)); }
     catch (error) { log("error", "approval.expire_failed", { approvalId: id, error: String(error) }); }
   }
 }

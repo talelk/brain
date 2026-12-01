@@ -89,7 +89,8 @@ function runsOfTask(task: Ended, attempts: readonly Tried[], checks: readonly Ch
     const own = mine.filter((one) => one.model === model);
     const ids = new Set(own.map((one) => one.id));
     const judged = checks.filter((check) => check.attempt !== null && ids.has(check.attempt));
-    const first = judged.filter((check) => check.round === 1);
+    // Checks of work nothing had sent back before: a change of the plan starts a round without anyone judging the one before it.
+    const first = judged.filter((check) => !checks.some((earlier) => earlier.pass === 0 && earlier.round < check.round));
     const sentBack = judged.some((check) => check.byKind === "person" && check.pass === 0);
     const failed = own.filter((one) => one.state === "failed" && one.lost === 0).length;
     const produced = producer !== undefined && ids.has(producer);

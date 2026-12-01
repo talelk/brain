@@ -631,9 +631,10 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   requests, and how many more) and `proposal`, its digest, which `task.confirm` must name (STALE_VERSION else).
   `task.confirm` applies it (`applyReplan`, which
   reads each task again) or, with `discard`, appends `task.discarded`. Applying: a redone task ends its queued, check and
-  judge attempts, asks its running work to yield, expires its approvals, drops its question and wait, records a failed
-  check with the reason (by the confirming person or the planner), gains a round and the room for it, and is `waiting`;
-  appends `task.redone {round, calls}`; an attempt of a round a task has left decides nothing (`attemptEnded`). A dropped task never started is deleted, else it
+  judge attempts, asks its running work to yield, expires its approvals, drops its question and wait, gains a round and
+  the room for it, and is `waiting`; appends `task.redone {round, calls, why}`. No row of `checks` is written, so every
+  reader of verdicts (and `round` alone is none) takes the change for none: the next run's `findings` and a handoff read
+  why from these events (`redoneOf`), and a verdict is compared only with those since the latest of them; an attempt of a round a task has left decides nothing (`attemptEnded`). A dropped task never started is deleted, else it
   is stopped and `done` `skipped` (held by `task.dropped` until its unknown calls are settled); skipped tasks hand no
   state commits or accepted results on. Groups over them run again; added tasks are inserted; `task.replanned` and a note
   of Brain's say what changed and what was done outside and is not undone. A stall of a planned goal under `auto` opens a
@@ -816,7 +817,8 @@ and, apart from them, 1,000 files of proofs).
   sub-task failed or was stopped. A revived task loses its old result, a revived goal starts its stall count again, and a
   goal whose last state before it ended was waiting for its plan to be confirmed waits for that again.
 - **Context** (`attempts/context.ts`, a pure function; `offer.ts` reads the record; docs/model.md, "What an agent is
-  given"). A task's offer holds its goal, what done means, what happened to it before (findings of failed checks, the
+  given"). A task's offer holds its goal, what done means, what happened to it before (findings of failed checks, why a
+  change of the plan had it done again, the
   outcome of calls a person decided after an attempt ended), the answers to its questions and every direction of its
   root, never cut; the results of the tasks it waits for (the copies of a `for_each` step each on their own) sharing
   48,000 characters, at least 4,000 each; every note of Brain on its root and the newest 20 of agents; the three best
@@ -867,7 +869,7 @@ what it holds has an attempt offered or running: the screens show it as waiting)
   the failed one, and its offer, allowance and yield are its own), with `payload.recovery` saying why and what was tried;
   the failed one is marked `retried`, so what it used still counts in its round. `blockOf` answers `backoff` with that
   cause. An `act` attempt is never retried on its own.
-- A check whose findings repeat the previous agent check's (the same words by at least 0.6, Jaccard on word sets; findings under eight words must have the same words) does not
+- A check whose findings repeat the previous agent check's (of the rounds since a change of the plan last had the task done again; the same words by at least 0.6, Jaccard on word sets; findings under eight words must have the same words) does not
   start another round: the task needs a person, with `repeated` set on the need so the screen says so.
 - A task that fails (a work or plan attempt ended and no retry is left) is healed (`tasks/heal.ts`), in the transaction
   that failed it, when the active snapshot has a `workspace-healer` agent and `[healing] mode` is `auto`. The heal task is
@@ -1122,14 +1124,15 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   `runsOf(workspace, agent)` walks `usage_agent(workspace_id, agent, day)` from today back, over the agent's work attempts of
   the last 90 days, until it has the 1,000 newest tasks (by the day of their runs), so its cost does not grow with the
   history, and reads those tasks, their attempts, checks and what asked a person. Each answer is one task as one model ran
-  it: accepted by the first-round checks that name an attempt of that model (`checks.attempt_id`), not accepted where such
+  it: accepted by the checks that name an attempt of that model (`checks.attempt_id`) with no failed check of an earlier
+  round of the task, not accepted where such
   a run failed other than for infrastructure and none was checked then; done and verified only for the model whose attempt
   the latest check names (else the latest that gave a result), which also takes the cost and time of the checks.
   `resultsOf` keeps it for 10 minutes per agent. Queueing a plan has the reading worker read the results of the workspace's
   agents (`readAhead`), which a claim waits for (2 s at most), so that composing the planner's catalogue reads no history
   on the main thread: it says what was last read. `claim` (`take`) calls `routeOf` for a work attempt of an
   agent with `routing`: `chooseModel` over the candidates (allowed, of the trusted one's API), the trusted one when the task is
-  past round 1 or a run of it failed other than for infrastructure, the least tried one when the task is reviewed, is no replay
+  a check of it has failed or a run of it failed other than for infrastructure, the least tried one when the task is reviewed, is no replay
   and `sha256(task id) mod 10 = 0`; a run that goes on keeps the route of the latest run of its round and candidate that did not
   fail. The route is `payload.route {model, why, trusted, samples, accepted, acceptance, medianMicroUsd, similar, unpriced}`;
   `buildOffer` offers that model's route alone, the usage row names it and the gateway tries it first, then the trusted one.
@@ -1346,7 +1349,7 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   letters, at least 3 of them, without a short list of English and French stop words. Within one job, tasks are taken oldest first and
   each joins the first group whose first goal shares at least 0.6 of the words (Jaccard) or starts a group. A group of 4 or more is a
   candidate: agent, tools, count, workspaces with their counts, up to 3 goals, 8 tasks, first and last time. Each task carries what it
-  used (all its attempts, checks included), the model and engine of its latest work attempt and `first_pass` (round 1, no failed check,
+  used (all its attempts, checks included), the model and engine of its latest work attempt and `first_pass` (no failed check,
   no rejected approval, nothing waived); the group the median, minimum and maximum (money when every task has a price, else tokens),
   `spread` (maximum over minimum, left out at a minimum of 0), `wasted_tokens` (the sum less the count times the minimum), `best` (the
   cheapest first pass) and `worst`; groups are ordered by wasted tokens, 20 at most. Up to 3 **traces** per group (best, worst, the latest

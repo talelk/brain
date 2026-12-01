@@ -241,7 +241,7 @@ describe("the task text", () => {
     expect(composeTask({ ...offer, projects: [] }, { work: "/work", out: "/out" })).toContain("/work is empty: this task has no project folder, and a file written there is lost");
     expect(text.replace(/\n\n# Where you are[\s\S]*?(?=\n\n)/u, "")).toBe([
       "[check attempt, round 2]", "# Goal\nFix the bug\n\nMake the test pass.",
-      "# Findings of earlier rounds\nThis is round 2. Earlier checks of this task found the following; each point must be dealt with.\n1. The test still fails.",
+      "# Findings of earlier rounds\nThis is round 2. What follows was found by earlier checks of this task, or says why a change of the plan has it done again; each point must be dealt with.\n1. The test still fails.",
       "# Results of the tasks this one waits for\n## Investigate (task t0)\nThe cause is a typo.", "# Shared notes\n- analyst: Look at line 3.",
       "# Answers to earlier questions\n- Question: Which branch?\n  Answer (talel): main",
       "# This workspace\n## Agents\n- worker: Does the work.\n## Tools\n- task.note: Writes a note.\n## Plays\n- fix-issue: Fixes an issue.",

@@ -25,7 +25,7 @@ const OUTPUT_SHOWN = 500;
 const TRACE_TOTAL = 48_000;
 const VARIED = 30;
 
-/** What one time a job was done used. `firstPass`: done in its first round, with no check failed, nothing waived and no call rejected. */
+/** What one time a job was done used. `firstPass`: done with no check failed, nothing waived and no call rejected; a change of plan counts against nobody. */
 interface Job {
   readonly id: string; readonly workspace: string; readonly agent: string; readonly tools: readonly string[]; readonly goal: string; readonly at: number;
   readonly tokens: number; readonly micro: number; readonly activeMs: number; readonly model: string | null; readonly engine: string | null; readonly firstPass: boolean;
@@ -218,7 +218,7 @@ export function repeatsOf(gov: Gov, days: number, hidden = hiderOf(gov), readabl
   const held = "t.workspace_id, t.root_id, t.snapshot_digest";
   const tasks = (gov.db.prepare(`SELECT t.id, ${held}, t.workspace_id AS workspaceId, w.slug AS workspace, t.agent, t.goal, t.created_at_ms AS at, ${used},
       (SELECT COALESCE(SUM(a.finished_at_ms - a.started_at_ms), 0) FROM attempts a WHERE a.task_id = t.id) AS activeMs, ${latest("u.model")} AS model, ${latest("a.engine")} AS engine,
-      (t.round = 1 AND NOT EXISTS (SELECT 1 FROM checks c WHERE c.task_id = t.id AND c.pass = 0) AND NOT EXISTS (SELECT 1 FROM approvals p WHERE p.task_id = t.id AND p.state = 'rejected')
+      (NOT EXISTS (SELECT 1 FROM checks c WHERE c.task_id = t.id AND c.pass = 0) AND NOT EXISTS (SELECT 1 FROM approvals p WHERE p.task_id = t.id AND p.state = 'rejected')
         AND NOT EXISTS (SELECT 1 FROM events e WHERE e.subject = 'task:' || t.id AND e.type = 'task.waived')) AS firstPass ${eligible} ORDER BY t.created_at_ms, t.rowid`).all(since) as Found[]).filter(readable);
   const calls = new Map<string, string[]>();
   // Of the round that was accepted: a job sent back and done again is the same job, however much more it cost.

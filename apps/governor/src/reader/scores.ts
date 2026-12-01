@@ -22,7 +22,7 @@ export const workSql = (): string => `SELECT t.snapshot_digest AS snapshot, t.ag
     SUM(t.state = 'failed') AS failed,
     SUM(${STUCK("t")}) AS stuck,
     SUM(NOT (t.state = 'done' AND COALESCE((SELECT c.pass FROM checks c WHERE c.task_id = t.id AND c.round = t.round ORDER BY c.id DESC LIMIT 1), 0) = 1 AND NOT ${WAIVED("t.id", "t.round")})) AS unproven,
-    SUM(t.round > 1 OR EXISTS (SELECT 1 FROM checks c WHERE c.task_id = t.id AND c.pass = 0)) AS reworked,
+    SUM(EXISTS (SELECT 1 FROM checks c WHERE c.task_id = t.id AND c.pass = 0)) AS reworked,
     SUM((SELECT COALESCE(SUM(${COST}), 0) FROM usage u WHERE u.task_id = t.id)) AS micro,
     SUM((SELECT COALESCE(SUM(u.input_tokens + u.output_tokens), 0) FROM usage u WHERE u.task_id = t.id)) AS tokens,
     SUM((SELECT COALESCE(SUM(a.finished_at_ms - a.started_at_ms), 0) FROM attempts a WHERE a.task_id = t.id)) AS ms,

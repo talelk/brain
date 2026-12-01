@@ -65,6 +65,13 @@ export function markCarried(gov: Gov, task: Pick<TaskRow, "id" | "workspace_id">
   append(gov.db, { type, workspaceId: task.workspace_id, subject: `task:${task.id}`, payload: { ...payload, calls }, actor });
 }
 
+/** How a task that is done again is told why, in the record's words. */
+export const redoWords = (why: string): string => `The plan changed. Do this again: ${why}`;
+/** The changes of its plan that had a task done again, oldest first, each with the round it started and why. */
+export const redoneOf = (db: Db, taskId: string): Array<{ readonly round: number; readonly words: string }> =>
+  (db.prepare("SELECT json_extract(payload_json, '$.round') AS round, json_extract(payload_json, '$.why') AS why FROM events WHERE subject=? AND type='task.redone' ORDER BY seq").all(`task:${taskId}`) as
+    Array<{ round: number; why: string }>).map((row) => ({ round: row.round, words: redoWords(row.why) }));
+
 /** What a call is made on besides its input: the work a pull request becomes, or the change it proposes. */
 export interface CallContent { readonly stateCommit?: string | undefined; readonly patchDigest?: Digest | undefined }
 

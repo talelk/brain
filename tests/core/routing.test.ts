@@ -105,6 +105,24 @@ describe("an agent's route", () => {
     await driver.drain();
   });
 
+  it("does not go to the trusted model for a round a change of plan started: nothing was sent back", async () => {
+    clock.advance(11 * 60_000);
+    const goal = await start();
+    const first = await claim();
+    await harness.admin.command("task.steer", { workspaceId, taskId: goal, instruction: "Use the new figures." });
+    const replan = await claim();
+    expect(replan.kind).toBe("plan");
+    await driver.complete(replan, { result: JSON.stringify({ summary: "again", keep: [], drop: [], add: [], redo: [{ id: replan.context.replan!.tasks[0]!.id, why: "Use the new figures." }] }) });
+    const need = (await getTask(harness.admin, workspaceId, goal)).needs;
+    await harness.admin.command("task.confirm", { workspaceId, taskId: goal, ...(need?.kind === "confirm-plan" && need.proposal ? { proposal: need.proposal } : {}) });
+    await driver.complete(first, { outcome: "held", yield: { reason: "steer" } });
+    const again = await claim();
+    expect(again.task.round).toBe(2);
+    expect((await work(goal)).attempts.at(-1)?.route?.why).not.toBe("escalated");
+    await harness.admin.command("task.stop", { workspaceId, taskId: goal });
+    while (await driver.step()) { /* what stopping left */ }
+  });
+
   it("keeps a run that goes on on its model, goes to the trusted one after a failure of its own, and counts no replay and no lost run", async () => {
     clock.advance(11 * 60_000);
     const goal = await start();

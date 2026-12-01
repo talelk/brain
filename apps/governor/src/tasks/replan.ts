@@ -7,9 +7,9 @@ import { expireApprovals } from "../trust/approvals";
 import { manifestOf } from "../workspace/store";
 import { capProblem } from "./budget";
 import { readReplan, resultObject, SKIPPED, type ReplanTask } from "./decide";
-import { closeAttempt, recordCheck } from "./orchestrator";
+import { closeAttempt } from "./orchestrator";
 import { startCountAgain } from "./progress";
-import { markCarried, openCalls } from "./reconcile";
+import { markCarried, openCalls, redoWords } from "./reconcile";
 import { askToYield, deliver, resumeOwnWork } from "./steer";
 import { ACTIVE_ATTEMPT, agentCapsOf, cancelWaits, carried, insertTask, needOf, NOTE_FROM_BRAIN, payloadOf, queueAttempt, setState, taskOf, writeNote, type AttemptRow, type TaskRow } from "./store";
 
@@ -267,16 +267,17 @@ function endAttempts(gov: Gov, taskId: string, why: string, running: boolean): v
   }
 }
 
-/** Does a task again: another round, with why, from the work it last pushed. Its earlier results stay with its attempts. */
+/**
+ * Does a task again: another round, with why, from the work it last pushed. Its earlier results stay with its attempts. A change of plan is
+ * no verdict on that work: no check is recorded, and why is kept on `task.redone`, which the next run is told (`redoneOf`).
+ */
 function redo(gov: Gov, task: TaskRow, why: string, actor: Actor): void {
-  const words = `The plan changed. Do this again: ${why}`;
-  endAttempts(gov, task.id, words, false);
+  endAttempts(gov, task.id, redoWords(why), false);
   askToYield(gov.db, task.id, "redo");
   dropOpen(gov, task.id, "The plan changed and the task is done again");
   const worked = gov.db.prepare("SELECT 1 FROM attempts WHERE task_id=? AND started_at_ms IS NOT NULL LIMIT 1").get(task.id) !== undefined;
-  if (worked) recordCheck(gov, task, { by: { kind: actor.kind === "person" ? "person" : "agent", id: actor.id }, attemptId: null, pass: false, score: null, findings: words }, actor);
   // What it did outside before this is not done again unasked (tasks/reconcile.ts).
-  if (worked) markCarried(gov, task, "task.redone", { title: task.title, round: task.round + 1 }, actor);
+  if (worked) markCarried(gov, task, "task.redone", { title: task.title, round: task.round + 1, why }, actor);
   // The round a change starts costs none of the rounds its check may take.
   gov.db.prepare("UPDATE tasks SET result=NULL, output_json=NULL, max_rounds=max_rounds+? WHERE id=?").run(worked ? 1 : 0, task.id);
   setState(gov, taskOf(gov.db, task.id), "waiting", worked ? { round: task.round + 1 } : {}, actor);
@@ -315,6 +316,9 @@ function drop(gov: Gov, task: TaskRow, why: string, actor: Actor): void {
 
 const depthOf = (db: Db, task: TaskRow): number => (task.parent_id === null ? 0 : 1 + depthOf(db, taskOf(db, task.parent_id)));
 
+/** Why a task is done again, as the planner said it or as what it builds on says. */
+const whyOf = (step: ReplanStep): string => step.why || (step.because ? `it builds on "${step.because}", which changed` : "the plan changed");
+
 /** Makes a change of a goal's plan, reading each task as it is now. */
 function applyReplan(gov: Gov, root: TaskRow, proposal: Replan, actor: Actor): void {
   const { db } = gov;
@@ -329,7 +333,7 @@ function applyReplan(gov: Gov, root: TaskRow, proposal: Replan, actor: Actor): v
   for (const step of proposal.redo) {
     const task = find(step.id);
     if (!task) continue;
-    const why = step.why || (step.because ? `it builds on "${step.because}", which changed` : "the plan changed");
+    const why = whyOf(step);
     if (step.goal !== undefined || step.to !== undefined) {
       db.prepare("UPDATE tasks SET goal=?, agent=?, updated_at_ms=?, version=version+1 WHERE id=?").run(step.goal ?? task.goal, task.agent === null ? null : (step.to ?? task.agent), gov.clock.nowMs(), task.id);
       append(db, { type: "task.edited", workspaceId: task.workspace_id, subject: `task:${task.id}`, payload: { title: null, agent: step.to ?? null, after: null, goal: step.goal !== undefined }, actor });
@@ -371,7 +375,7 @@ function said(proposal: Replan): string {
   const effects = [...proposal.redo, ...proposal.drop].flatMap((step) => step.effects).map(effectSaid);
   return [
     `The plan was changed. ${proposal.summary}`.trim(),
-    ...list("Kept", proposal.keep.map((step) => step.title)), ...list("Done again", proposal.redo.map((step) => step.title)), ...list("Dropped", proposal.drop.map((step) => step.title)), ...list("Added", proposal.add.map((task) => task.title)),
+    ...list("Kept", proposal.keep.map((step) => step.title)), ...list("Done again", proposal.redo.map((step) => `${step.title} (${whyOf(step).replace(/[.\s]+$/u, "")})`)), ...list("Dropped", proposal.drop.map((step) => step.title)), ...list("Added", proposal.add.map((task) => task.title)),
     ...list("Done already and not undone", [...effects.slice(0, EFFECTS_SHOWN), ...(effects.length > EFFECTS_SHOWN ? [`and ${effects.length - EFFECTS_SHOWN} more`] : [])]),
   ].join("\n");
 }
