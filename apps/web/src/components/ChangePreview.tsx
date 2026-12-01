@@ -171,7 +171,10 @@ function pageOf(item: PreviewItem): string | undefined {
   }
 }
 
-function Card(props: { item: PreviewItem; present: Present; admin: boolean; /** The way to the thing, once the change is made. */ href: string | undefined }): JSX.Element {
+/** A way to a page, with what it is called. */
+interface Link { readonly to: string; readonly words: string }
+
+function Card(props: { item: PreviewItem; present: Present; admin: boolean; /** The way to the thing, once the change is made. */ link: Link | undefined }): JSX.Element {
   const item = (): PreviewItem => props.item;
   /** The name a person knows it by: a Play's or an entry's title, a limit's label, else its name. */
   const name = (): { text: string; code: boolean } => {
@@ -193,7 +196,7 @@ function Card(props: { item: PreviewItem; present: Present; admin: boolean; /** 
           <Show when={about()}><p class="t-text text-ink-2" dir="auto">{about()}</p></Show>
           <Show when={item().fields.length > 0}><p class="t-meta text-ink-2">{t("changes.differs", { fields: item().fields.map((one) => isolate(field(one))).join(", ") })}</p></Show>
         </div>
-        <Show when={props.href}>{(to) => <A class="link shrink-0 whitespace-nowrap t-text font-medium" href={to()} aria-label={`${t(`changes.open.${item().kind}`)}: ${name().text}`}>{t(`changes.open.${item().kind}`)}</A>}</Show>
+        <Show when={props.link}>{(way) => <A class="link shrink-0 whitespace-nowrap t-text font-medium" href={way().to} aria-label={`${way().words}: ${name().text}`}>{way().words}</A>}</Show>
       </div>
       <Show when={item().change !== "removed" || item().kind === "schedule"}><Body item={item()} present={props.present} admin={props.admin} /></Show>
     </li>
@@ -211,17 +214,17 @@ export function ChangePreview(props: { approval: Approval; /** The change was ma
   const present = createMemo((): Present => { const listed = secrets.data(); return listed ? new Set(listed.secrets.map((secret) => secret.name)) : undefined; });
   /** A change of the platform's pack sources names things of a pack, which have no page of this workspace's own. */
   const packs = (): boolean => ((props.approval.subject.input as { files?: Array<{ path?: string }> } | null)?.files ?? []).every((file) => file.path?.startsWith("packs/") === true);
-  const href = (item: PreviewItem): string | undefined => {
+  const link = (item: PreviewItem): Link | undefined => {
     if (!props.made) return undefined;
-    if (packs()) return place.to("/knowledge/packs");
+    if (packs()) return { to: place.to("/knowledge/packs"), words: t("changes.open.packs") };
     const page = pageOf(item);
-    return page === undefined ? undefined : place.to(page);
+    return page === undefined ? undefined : { to: place.to(page), words: t(`changes.open.${item.kind}`) };
   };
   return (
     <section class="flex flex-col gap-2" aria-label={t("changes.title")} data-testid="change-preview">
       <h3 class="t-meta font-semibold text-ink-3">{items().length > 0 ? tn("changes.count", items().length) : t(props.made ? "changes.title.made" : "changes.title")}</h3>
       <Show when={items().length > 0}>
-        <ul class="flex flex-col gap-2"><For each={items()}>{(item) => <Card item={item} present={present()} admin={admin()} href={href(item)} />}</For></ul>
+        <ul class="flex flex-col gap-2"><For each={items()}>{(item) => <Card item={item} present={present()} admin={admin()} link={link(item)} />}</For></ul>
       </Show>
       <Show when={unexplained().length > 0}>
         <p class="flex items-start gap-2 rounded-card border border-rule-2 bg-wash px-3 py-2.5 t-text text-ink" data-testid="preview-unexplained">

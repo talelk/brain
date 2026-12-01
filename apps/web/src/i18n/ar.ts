@@ -3325,6 +3325,7 @@ export const ar: Catalog = {
   "changes.open.skill": "فتح المهارة",
   "changes.open.memory": "فتح المدخلة",
   "changes.open.document": "فتح المستند",
+  "changes.open.packs": "فتح الحزم",
   "changes.exact": "اعرض التغييرات بالضبط",
   "changes.count_one": "تغيير واحد",
   "changes.count_two": "تغييران",

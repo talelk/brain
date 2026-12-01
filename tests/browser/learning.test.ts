@@ -40,8 +40,13 @@ test("a goal that succeeds after much work is proposed as a skill, tried on that
   await expect.poll(async () => (await api.query("workspace.get", { workspaceId: workspace.id })).snapshot.agents["worker"]?.skills, { timeout: 30_000 }).toEqual(["tidy-notes"]);
 
   await page.goto(address);
-  await expect(page.getByTestId("goal-learned").getByRole("link", { name: "What Brain kept of how this was done" })).toBeVisible({ timeout: 30_000 });
-  await page.goto(`${stack.url}/w/starter/knowledge/skills`);
+  // The learning goal says that the skill was added, and leads to it.
+  await page.getByTestId("goal-learned").getByRole("link", { name: "What Brain kept of how this was done" }).click({ timeout: 30_000 });
+  const changes = page.getByTestId("goal-changes");
+  await expect(changes).toContainText("The change was made", { timeout: 30_000 });
+  await expect(changes.locator('[data-kind="skill"]')).toContainText(/New skill\s*tidy-notes/u);
+  await changes.getByRole("link", { name: "Open the skill: tidy-notes" }).click();
+  await expect(page).toHaveURL(/\/w\/starter\/knowledge\/skills\/tidy-notes$/u);
   await expect(page.getByText("tidy-notes").first()).toBeVisible();
   // Settings holds how Brain learns, beside how it heals.
   await page.goto(`${stack.url}/w/starter/settings/general?open=running`);

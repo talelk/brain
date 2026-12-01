@@ -2876,6 +2876,7 @@ export const fr: Catalog = {
   "changes.open.skill": "Ouvrir la compétence",
   "changes.open.memory": "Ouvrir l’entrée",
   "changes.open.document": "Ouvrir le document",
+  "changes.open.packs": "Ouvrir les packs",
   "changes.exact": "Voir les changements exacts",
   "changes.count_one": "{n} changement",
   "changes.count_other": "{n} changements",

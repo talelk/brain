@@ -9,7 +9,7 @@ import { human, t, tn } from "../i18n";
 import { useNow } from "../lib/clock";
 import { ago, bytes, costOf, count, dateTime, deedText, duration, isolate, money, quoted, shortHash, titleOf, tokens } from "../lib/format";
 import { activeMs, hasEnded, headlineOf, judgesResult, lastDeed, leafSteps, needsOf, nowOf, replanning, resultFiles, segmentOf, stepsOf, tally, underWay, type Segment, type Step } from "../lib/progress";
-import { said } from "../lib/said";
+import { goalName, said } from "../lib/said";
 import { mayDecide, TaskDecision } from "./Decision";
 import { GoalLimits } from "./GoalLimits";
 import { GoalText } from "./GoalText";
@@ -336,7 +336,7 @@ function stepWords(step: Step, now: number, mine: boolean, approvals: readonly A
   return { word: t(`step.${step.state === "outside" ? "waiting" : step.state}`), more: agent };
 }
 
-function Row(props: { step: Step; now: number; approvals: readonly Approval[]; onSelect: (id: string) => void }): JSX.Element {
+function Row(props: { step: Step; /** The step is the goal itself, which is named as the goal is. */ goal: string | undefined; now: number; approvals: readonly Approval[]; onSelect: (id: string) => void }): JSX.Element {
   const place = usePlace();
   const step = (): Step => props.step;
   const directs = (): boolean => place.can(directingRole(step().task));
@@ -349,7 +349,7 @@ function Row(props: { step: Step; now: number; approvals: readonly Approval[]; o
         <button type="button" class="flex min-h-14 min-w-0 flex-1 items-start gap-3 rounded-control px-2 py-2.5 text-start hover:bg-wash" onClick={() => props.onSelect(step().task.id)}>
           <Icon name={look().icon} class={`mt-0.5 size-[1.125rem] shrink-0 ${look().tone} ${step().state === "working" ? "working" : ""}`} />
           <span class="min-w-0 flex-1">
-            <span class="page-start block t-read font-medium text-ink [overflow-wrap:anywhere]" dir="auto">{titleOf(step().task as SubtaskSummary)}</span>
+            <span class="page-start block t-read font-medium text-ink [overflow-wrap:anywhere]" dir="auto">{props.goal ?? titleOf(step().task as SubtaskSummary)}</span>
             <span class="flex min-w-0 flex-wrap items-baseline gap-x-2 t-meta">
               <span class={`font-semibold ${look().tone}`}>{words().word}</span>
               <Show when={words().more}><span class={`min-w-0 ${step().state === "failed" ? "line-clamp-2 text-ink-2" : "truncate text-ink-3"}`}><bdi>{words().more}</bdi></span></Show>
@@ -401,7 +401,7 @@ function Progress(props: { record: Task; onSelect: (id: string) => void; onEvide
           <Match when={steps().length > 0}>
             <ol class="rounded-card border border-rule bg-sheet px-2" aria-label={t("goal.steps")}>
               {/* The goal's own row has no sheet: what it did is its evidence. */}
-              <Keyed each={steps()} by={(step) => step.task.id}>{(step) => <Row approvals={props.record.approvals} step={step()} now={now()} onSelect={(id) => (id === props.record.id ? props.onEvidence() : props.onSelect(id))} />}</Keyed>
+              <Keyed each={steps()} by={(step) => step.task.id}>{(step) => <Row approvals={props.record.approvals} step={step()} goal={step().task.id === props.record.id ? goalName(props.record) : undefined} now={now()} onSelect={(id) => (id === props.record.id ? props.onEvidence() : props.onSelect(id))} />}</Keyed>
             </ol>
           </Match>
           <Match when={!props.record.queued}><p class="t-text text-ink-3">{t("goal.steps.none")}</p></Match>

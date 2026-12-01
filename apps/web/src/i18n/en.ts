@@ -2874,6 +2874,7 @@ export const en = {
   "changes.open.skill": "Open the skill",
   "changes.open.memory": "Open the entry",
   "changes.open.document": "Open the document",
+  "changes.open.packs": "Open Packs",
   "changes.exact": "Show the exact changes",
   "changes.count_one": "{n} change",
   "changes.count_other": "{n} changes",
