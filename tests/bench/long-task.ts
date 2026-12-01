@@ -9,8 +9,12 @@ const WINDOW = 20_000;
 const TURNS = 240;
 /** Simulated time each model reply takes: 240 replies make eight hours. */
 const TURN_MS = 2 * 60_000;
-/** One slice of work, in real time: short, so that the work is cut and reopened many times. */
-const SLICE_MS = 2_500;
+/**
+ * One slice of work, in real time, and the time a scripted reply takes: short enough that the work is cut and reopened a few times, long
+ * enough that every slice moves it on even on a slow machine (a slice that moves nothing on ends as out of time, as it should).
+ */
+const SLICE_MS = 6_000;
+const REPLY_MS = 40;
 
 export const longTask: Scenario = {
   id: "long-task",
@@ -41,7 +45,7 @@ export const longTask: Scenario = {
       clock.advance(TURN_MS);
       if (turn > TURNS) return reply(response, { role: "assistant", content: `All ${TURNS} parts are done.` }, "stop", tokens);
       // Slow enough that a slice ends while the work is under way.
-      setTimeout(() => reply(response, { role: "assistant", content: `Looking at part ${turn}. ${"detail ".repeat(220)}`, tool_calls: [{ index: 0, id: `call_${turn}`, type: "function", function: { name: "task_note", arguments: JSON.stringify({ text: `part ${turn}: ${"finding ".repeat(100)}` }) } }] }, "tool_calls", tokens), 20);
+      setTimeout(() => reply(response, { role: "assistant", content: `Looking at part ${turn}. ${"detail ".repeat(220)}`, tool_calls: [{ index: 0, id: `call_${turn}`, type: "function", function: { name: "task_note", arguments: JSON.stringify({ text: `part ${turn}: ${"finding ".repeat(100)}` }) } }] }, "tool_calls", tokens), REPLY_MS);
     };
     const { workspaceId } = await makeWorkspace(harness, "Long", {
       brain: `[[model]]\nname = "main"\nprovider = "openai-compatible"\nurl = "${modelUrl}"\nmodel = "scripted"\ncontext_tokens = ${WINDOW}\ninput_usd_per_mtok = 1\noutput_usd_per_mtok = 1\n[limits]\nstagnation_tokens = 0\n`,
