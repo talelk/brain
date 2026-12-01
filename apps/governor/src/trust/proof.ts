@@ -12,6 +12,7 @@ import { hiderOf } from "../tools/hider";
 import { manifestOf } from "../workspace/store";
 import { dropLinks, linkArtifact, putArtifact, readArtifact } from "./artifacts";
 import { isArchived, retentionOf } from "./retention";
+import { costWords } from "./usage";
 import { COST } from "../sql";
 
 /**
@@ -289,10 +290,10 @@ function proofOf(gov: Gov, root: TaskRow): { readonly record: ProofRecord; reado
 // --- as a document ---
 
 const at = (ms: number): string => `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
-const time = (ms: number): string => (ms < 60_000 ? `${Math.round(ms / 1000)} s` : ms < 3_600_000 ? `${Math.round(ms / 60_000)} min` : `${(ms / 3_600_000).toFixed(1)} h`);
+const time = (ms: number): string => (ms > 0 && ms < 1000 ? "under a second" : ms < 60_000 ? `${Math.round(ms / 1000)} s` : ms < 3_600_000 ? `${Math.round(ms / 60_000)} min` : `${(ms / 3_600_000).toFixed(1)} h`);
 /** What the work cost, as far as it is priced (docs/model.md, "Cost"): never $0.00 for work nobody priced. */
 function costSaid(cost: ProofRecord["cost"]): string {
-  const money = `$${(cost.microUsd / 1_000_000).toFixed(4)}`;
+  const money = costWords(cost.microUsd, 4);
   if (!cost.unpriced) return money;
   return cost.microUsd > 0 ? `At least ${money} (some of the work used a model with no price)` : "Not priced: the work used a model with no price";
 }

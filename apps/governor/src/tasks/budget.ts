@@ -324,7 +324,8 @@ export function budgetNeed(hit: { readonly name: GoalLimitName | "goal.max_subta
 
 /** A limit's amount in words, for the summaries a person reads. */
 export function amount(name: string, value: number): string {
-  if (name === "goal.spend_usd") return `$${value.toFixed(2)}`;
+  // Under a cent every place is said: a limit and what was used of it are read side by side.
+  if (name === "goal.spend_usd") return `$${value.toFixed(value > 0 && value < 0.01 ? 6 : 2)}`;
   if (name === "goal.tokens") return `${Math.round(value).toLocaleString("en-US")} tokens`;
   if (name === "goal.active_time" || name === "goal.elapsed_time") return `${(value / 3_600_000).toFixed(1)} hours`;
   return String(value);

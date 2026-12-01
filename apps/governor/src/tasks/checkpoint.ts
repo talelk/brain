@@ -10,6 +10,7 @@ import { storageNeed, storageStop } from "./storage";
 import { mayReplanStalled, openReplan, replanOpen } from "./replan";
 import { ACTIVE_ATTEMPT, NOTE_FROM_BRAIN, directionAuthor, isReplay, MODEL_ATTEMPT, needOf, setState, taskOf, writeNote, type AttemptRow, type TaskRow } from "./store";
 import { COST } from "../sql";
+import { costWords } from "../trust/usage";
 
 /**
  * A goal pauses for a person (docs/model.md, "Checkpoints"): as its Play or `[limits]` says, when one of its limits or its storage is used up,
@@ -83,7 +84,7 @@ export function holdForCheckpoint(gov: Gov, task: TaskRow): boolean {
   const attempts = attemptsOf(gov, root) - since.attempts;
   const hours = (now - since.at) / HOUR_MS;
   if (!((setting.hours !== null && hours >= setting.hours) || (setting.rounds !== null && attempts >= setting.rounds))) return false;
-  const summary = `Since ${new Date(since.at).toISOString().slice(0, 16).replace("T", " ")} UTC: ${attempts} work attempt${attempts === 1 ? "" : "s"}, ${hours.toFixed(1)} hours, $${(spentOn(gov, root) / 1_000_000).toFixed(2)} spent on the goal in all. ${progressWords(progressOf(gov, root))}${latestNote(gov, root)}`;
+  const summary = `Since ${new Date(since.at).toISOString().slice(0, 16).replace("T", " ")} UTC: ${attempts} work attempt${attempts === 1 ? "" : "s"}, ${hours.toFixed(1)} hours, ${costWords(spentOn(gov, root))} spent on the goal in all. ${progressWords(progressOf(gov, root))}${latestNote(gov, root)}`;
   setState(gov, task, "needs_you", { need: { kind: "checkpoint", reason: "scheduled", summary, until: now + setting.timeoutHours * HOUR_MS, since: { at: since.at, runs: attempts, ms: now - since.at } } });
   return true;
 }

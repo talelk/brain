@@ -16,6 +16,8 @@ import { activeManifest } from "../workspace/store";
 const HELD = "COALESCE(u.settled_micro_usd, MAX(u.reserved_micro_usd, u.metered_micro_usd))";
 
 export const microUsd = (usd: number): number => Math.round(usd * 1_000_000);
+/** A cost as the record's English says it, to `places` places: more than nothing never reads as nothing ("under $0.01"). */
+export const costWords = (micro: number, places = 2): string => (micro > 0 && micro < 10 ** (6 - places) ? `under $${(10 ** -places).toFixed(places)}` : `$${(micro / 1_000_000).toFixed(places)}`);
 export const capOf = (manifest: SnapshotManifest): number => microUsd(manifest.limits.daily_spend_usd);
 
 export function spentToday(gov: Pick<Gov, "db" | "clock">, workspaceId: string): number {
