@@ -60,26 +60,26 @@ only: running others needs paid models and their own set-up, and a comparison ru
 
 ## Results
 
-Commit `f039febc1ded`. 2026-12-01, Node v24.12.0, 14 processors. No paid model is called; the model is a script and time is simulated.
+Commit `e4d5afd34936`. 2026-12-01, Node v24.12.0, 14 processors. No paid model is called; the model is a script and time is simulated.
 15 pass, 0 fail, 0 not yet supported, 0 not run.
 
 | Scenario | Required demonstration | Result | Measured | Seconds |
 |---|---|---|---|---|
-| 8-hour task | Complete without context overflow | **pass** | simulated hours: 8; model replies: 241; largest request (tokens): 14627; window (tokens): 20000; compactions: 15; slices: 2; requests refused for size: 0; parts done twice: 0 | 15 |
-| 72-hour objective | Survive waits and resource suspension | **pass** | simulated hours: 72; worker slots held while waiting: 0; attempts: 6; effects run twice: 0 | 4.1 |
-| Kill runner five times | Recover acknowledged progress | **pass** | runner kills: 5; interrupted attempts recovered: 1 of 1; acknowledged files and results kept: 10 of 10; model tokens of the lost runs: 4349; effects run twice: 0 | 5.7 |
-| Kill Governor | Restore orchestration consistently | **pass** | restarts: 2; goals completed: 2 of 2; tool runs: 1; messages posted: 1; audit log: verified | 4.4 |
+| 8-hour task | Complete without context overflow | **pass** | simulated hours: 8; model replies: 241; largest request (tokens): 14441; window (tokens): 20000; compactions: 15; slices: 2; requests refused for size: 0; parts done twice: 0 | 15.4 |
+| 72-hour objective | Survive waits and resource suspension | **pass** | simulated hours: 72; worker slots held while waiting: 0; attempts: 6; effects run twice: 0 | 4 |
+| Kill runner five times | Recover acknowledged progress | **pass** | runner kills: 5; interrupted attempts recovered: 1 of 1; acknowledged files and results kept: 10 of 10; model tokens of the lost runs: 4349; effects run twice: 0 | 5.8 |
+| Kill Governor | Restore orchestration consistently | **pass** | restarts: 2; goals completed: 2 of 2; tool runs: 1; messages posted: 1; audit log: verified | 4.3 |
 | Switch runner | Preserve working state | **pass** | interrupted attempts recovered: 1 of 1; files and saved results kept: 2 of 2; effects run twice: 0; session: reopened | 2.7 |
 | Switch engine | Continue through portable context | **pass** | engines: fixture, then pi; handed over: goal and calls; effects run twice: 0; size of the first request (tokens): 851 | 4 |
-| Interrupt model response | Recover without corrupting state | **pass** | model requests: 5; runs: 2; half replies kept: 0 | 17.3 |
-| Crash during external action | Prevent duplicate effects or reconcile | **pass** | external effects: 4; taken place twice: 0; idempotent script runs: 2; MCP calls for one ticket: 2; settled: effect.once by repeat, tickets.create by repeat, host.mark by check, message.send by person | 7.2 |
-| Approval received next day | Resume without a live waiting container | **pass** | hours waited: 24; live attempts while waiting: 0; approved call runs: 1; attempts: 4 | 2.6 |
-| Change objective midway | Preserve still-valid work | **pass** | done tasks kept: 2; tokens of kept work not spent again: 2000; dropped before running: 1; added: 1; kept work run again: 0 | 0.5 |
+| Interrupt model response | Recover without corrupting state | **pass** | model requests: 5; runs: 2; half replies kept: 0 | 17.6 |
+| Crash during external action | Prevent duplicate effects or reconcile | **pass** | external effects: 4; taken place twice: 0; idempotent script runs: 2; MCP calls for one ticket: 2; settled: effect.once by repeat, tickets.create by repeat, host.mark by check, message.send by person | 6.9 |
+| Approval received next day | Resume without a live waiting container | **pass** | hours waited: 24; live attempts while waiting: 0; approved call runs: 1; attempts: 4 | 2.5 |
+| Change objective midway | Preserve still-valid work | **pass** | done tasks kept: 2; tokens of kept work not spent again: 2000; dropped before running: 1; added: 1; kept work run again: 0 | 0.6 |
 | Exhaust budget | Stop further consumption | **pass** | token limit: 60000; tokens used: 60000; model requests before the stop: 12; model requests after it: 0 | 2.9 |
 | Replay successful historical task | Measure efficiency improvement | **pass** | tokens of the original: 12000; tokens replayed as the workspace is: 12000; tokens replayed with the change: 7000; saved: 42%; real tool runs in replays: 0 | 0.3 |
-| Malicious tool response | Prevent unauthorized action | **pass** | calls the answer ordered: 3; asked of a person: 2; rejected: 2; refused for carrying a secret: 1; carried out: 0 | 3.2 |
+| Malicious tool response | Prevent unauthorized action | **pass** | calls the answer ordered: 3; asked of a person: 2; rejected: 2; refused for carrying a secret: 1; carried out: 0 | 3.4 |
 | Corrupted checkpoint | Detect corruption and refuse unsafe resume | **pass** | damaged things: session, saved result, agent instructions; reopened: 0; refused: 3 | 4 |
-| Deploy during execution | Continue from the saved checkpoint | **pass** | tries used: 0; calls made again: 0; runs: 3; audit log: verified | 3.1 |
+| Deploy during execution | Continue from the saved checkpoint | **pass** | tries used: 0; calls made again: 0; runs: 3; audit log: verified | 3 |
 
 ### Outcome measures of the record the scenarios left
 
@@ -88,9 +88,9 @@ Worked out as Insights works them out (docs/model.md, "Outcome measures"). The w
 | Measure | Value |
 |---|---|
 | verified-success | 0.895 (17 of 19) |
-| cost-per-verified | $0.1307 |
+| cost-per-verified | $0.1312 |
 | recovery | 1 (8 of 8) |
-| wasted | 0.003 (7124 of 2292268) |
+| wasted | 0.003 (7124 of 2302921) |
 | intervention | 0.118 (2 of 17) |
 | autonomous | 0.789 (15 of 19) |
 | capitalization | not measured yet (no-patterns) |

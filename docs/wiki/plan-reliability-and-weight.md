@@ -53,20 +53,20 @@ call before the model is asked (`brain_gateway_overhead_seconds`). `pnpm bench:g
 2,000 seeded goals, a model that streams 100 pieces a second to each caller, and that many attempts calling it at once
 with a 40 KB request each, while a person's queries (overview, inbox, the goal list, a goal, the queue) go on.
 
-**Measured** 2026-12-01 at commit `f039febc`, 14 cores, Node 24.12, the bundled Governor with its start flags,
+**Measured** 2026-12-01 at commit `e4d5afd3`, 14 cores, Node 24.12, the bundled Governor with its start flags,
 30-second windows (`bench/gateway.json`):
 
 | Streams | `v1/query` p50 | p95 | loop delay p99 | max | relayed |
 |---|---|---|---|---|---|
-| 0 | 5.8 ms | 9.6 ms | 23.6 ms | 26.9 ms | 0 MB |
-| 4 | 5.3 ms | 9.9 ms | 24.5 ms | 27.5 ms | 1.9 MB |
-| 8 | 5.6 ms | 10.8 ms | 24.3 ms | 27.6 ms | 3.7 MB |
-| 16 | 5.7 ms | 10.9 ms | 24.0 ms | 35.3 ms | 7.4 MB |
-| 32 | 5.9 ms | 11.8 ms | 24.3 ms | 35.8 ms | 14.8 MB |
+| 0 | 6.3 ms | 11.7 ms | 25.2 ms | 27.6 ms | 0 MB |
+| 4 | 6.2 ms | 11.6 ms | 25.5 ms | 28.7 ms | 1.9 MB |
+| 8 | 6.1 ms | 11.7 ms | 25.6 ms | 27.6 ms | 3.7 MB |
+| 16 | 6.4 ms | 12.8 ms | 25.5 ms | 31.4 ms | 7.4 MB |
+| 32 | 7.1 ms | 13.7 ms | 25.2 ms | 34.3 ms | 14.7 MB |
 
-(The loop's delay is measured in steps of 20 ms, which is why it reads about 23 ms with nothing to do.)
+(The loop's delay is measured in steps of 20 ms, which is why it reads 23 to 25 ms with nothing to do.)
 
-**Decision: not split.** At 32 streams, four times the demo's 8 runner slots, `v1/query` p95 is 12 ms against 100 ms and
+**Decision: not split.** At 32 streams, four times the demo's 8 runner slots, `v1/query` p95 is 14 ms against 100 ms and
 the loop's delay stands where it is with no stream. Look again when an installation's `/metrics` meets the rule, or when
 `pnpm bench:gateway` at its slot count does. The design below is kept for that day.
 
