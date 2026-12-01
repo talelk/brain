@@ -1,4 +1,4 @@
-import { dataOf, OPTIMIZE_PLAY, SET_UP_PLAY, STRATEGY_MIN_GOALS, type JsonValue, type AgentLimit, type SnapshotManifest, type StrategyFinding } from "@brain/contracts";
+import { dataOf, OPTIMIZE_PLAY, SET_UP_PLAY, STRATEGY_MIN_GOALS, type Digest, type JsonValue, type AgentLimit, type SnapshotManifest, type StrategyFinding } from "@brain/contracts";
 import { modelsAt } from "../attempts/cleared";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
@@ -31,12 +31,12 @@ const COMES_BACK = 3;
 const COSTLY = 0.3;
 const FINDING_SHOWN = 300;
 
-interface Goal { readonly id: string; readonly play: string | null; readonly kindKey: string | null; readonly title: string; readonly verified: number }
+interface Goal { readonly id: string; readonly play: string | null; readonly kindKey: string | null; readonly title: string; readonly snapshot: Digest; readonly verified: number }
 interface Kind { readonly key: string; readonly prefix: string; readonly play: string | null; readonly work: string; readonly goals: readonly string[]; readonly verified: readonly string[] }
 interface Step { readonly id: string; readonly goal: string; readonly agent: string; readonly stepId: string | null; readonly reviewBy: string | null }
 
 /** The newest ended goals of a workspace that are real work somebody asked for (Brain's upkeep and its own Plays apart), each with whether it is verified; along `tasks_workspace_finished`. */
-const ENDED = `SELECT r.id, r.play, r.kind_key AS kindKey, r.title,
+const ENDED = `SELECT r.id, r.play, r.kind_key AS kindKey, r.title, r.snapshot_digest AS snapshot,
     (r.state = 'done'
       AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.root_id = r.id AND t.agent IS NOT NULL AND t.result IS NOT 'skipped' AND COALESCE((SELECT c.pass FROM checks c WHERE c.task_id = t.id ORDER BY c.id DESC LIMIT 1), 0) = 0)
       AND NOT EXISTS (SELECT 1 FROM tasks t CROSS JOIN events e ON e.subject = 'task:' || t.id AND e.type = 'task.waived' WHERE t.root_id = r.id)) AS verified
@@ -45,13 +45,20 @@ const ENDED = `SELECT r.id, r.play, r.kind_key AS kindKey, r.title,
     AND COALESCE(r.play, '') NOT IN ('${SET_UP_PLAY}', '${OPTIMIZE_PLAY}')
   ORDER BY r.finished_at_ms DESC LIMIT ${GOALS_READ}`;
 
-/** A kind of goal: its Play whatever the inputs, else the same words. */
-function kindsOf(db: Db, workspaceId: string, manifest: SnapshotManifest, since: number): Kind[] {
+/** Whether whoever asks may be told what a goal says: its words, and what its checks found. */
+export type Told = (goal: { readonly root_id: string; readonly snapshot_digest: Digest }) => boolean;
+/** What stands for words of a goal that holds more than the asker may be sent. */
+export const NOT_TOLD = "[not shown: this goal holds data the model that asks may not be sent]";
+
+/** A kind of goal: its Play whatever the inputs, else the same words, as the newest goal of it that may be told says them. */
+function kindsOf(manifest: SnapshotManifest, ended: readonly Goal[], told: (goal: Goal) => boolean): Kind[] {
   const kinds = new Map<string, { play: string | null; prefix: string; work: string; goals: string[]; verified: string[] }>();
-  for (const goal of db.prepare(ENDED).all(workspaceId, since) as Goal[]) {
+  for (const goal of ended) {
     const key = goal.play === null ? goal.kindKey : `play:${goal.play}`;
     if (key === null) continue;
-    const kind = kinds.get(key) ?? kinds.set(key, { play: goal.play, prefix: `${key}/`, work: (goal.play && manifest.plays[goal.play]?.title) || goal.title, goals: [], verified: [] }).get(key)!;
+    const titled = goal.play === null ? undefined : manifest.plays[goal.play]?.title;
+    const kind = kinds.get(key) ?? kinds.set(key, { play: goal.play, prefix: `${key}/`, work: titled || NOT_TOLD, goals: [], verified: [] }).get(key)!;
+    if (kind.work === NOT_TOLD && told(goal)) kind.work = goal.title;
     kind.goals.push(goal.id);
     if (goal.verified === 1) kind.verified.push(goal.id);
   }
@@ -92,7 +99,7 @@ function modelFinding(runs: readonly Run[], kind: Kind, providerOf: ReadonlyMap<
 const ROUNDS = `SELECT SUM(COALESCE(u.input_tokens + u.output_tokens, 0)) AS tokens, SUM(COALESCE(json_extract(a.payload_json, '$.turns'), 0)) AS turns, SUM(COALESCE(${COST}, 0)) AS micro
   FROM json_each(?) j CROSS JOIN attempts a ON a.task_id = j.value LEFT JOIN usage u ON u.attempt_id = a.id WHERE a.agent = ? AND a.kind = 'work' AND a.started_at_ms IS NOT NULL GROUP BY a.task_id, a.round`;
 
-/** The limits of an agent that are far above what its rounds use, each with what is proposed. */
+/** The limits of an agent that are far above what its rounds use, whatever kind of goal they worked on, each with what is proposed. */
 function limitFinding(db: Db, agent: SnapshotManifest["agents"][string], name: string, tasks: readonly string[]): Omit<StrategyFinding, "kind" | "fixable" | "work" | "goals" | "agent"> | undefined {
   const rounds = db.prepare(ROUNDS).all(JSON.stringify(tasks), name) as Array<{ tokens: number; turns: number; micro: number }>;
   if (rounds.length < STRATEGY_MIN_GOALS) return undefined;
@@ -113,18 +120,21 @@ const FAILED_CHECKS = `SELECT t.root_id AS goal, t.step_id AS stepId, t.agent, c
 /** A finding as it is compared: without case, figures or spacing. */
 const sameness = (text: string): string => text.toLowerCase().replace(/\d+/gu, "0").replace(/\s+/gu, " ").trim().slice(0, FINDING_SHOWN);
 
-function checkFindings(db: Db, kind: Kind, manifest: SnapshotManifest, shown: (text: string) => string): StrategyFinding[] {
-  const found = new Map<string, { stepId: string | null; agent: string | null; text: string; goals: Set<string> }>();
+function checkFindings(db: Db, kind: Kind, manifest: SnapshotManifest, shown: (text: string) => string, told: (goalId: string) => boolean): StrategyFinding[] {
+  const found = new Map<string, { stepId: string | null; agent: string | null; text: string | undefined; goals: Set<string> }>();
   for (const row of db.prepare(FAILED_CHECKS).all(JSON.stringify(kind.goals)) as Array<{ goal: string; stepId: string | null; agent: string | null; findings: string }>) {
     const key = `${row.stepId ?? ""}\n${sameness(row.findings)}`;
-    (found.get(key) ?? found.set(key, { stepId: row.stepId, agent: row.agent, text: row.findings, goals: new Set() }).get(key)!).goals.add(row.goal);
+    const one = found.get(key) ?? found.set(key, { stepId: row.stepId, agent: row.agent, text: undefined, goals: new Set() }).get(key)!;
+    // The words are quoted from a goal the asker may be told of; where none is, the finding stands without them and nothing is proposed from it.
+    if (one.text === undefined && told(row.goal)) one.text = row.findings;
+    one.goals.add(row.goal);
   }
   return [...found.values()].filter((one) => one.goals.size >= COMES_BACK && one.goals.size * 5 >= kind.goals.length).map((one): StrategyFinding => {
     // A step of a Play of the workspace can be told what its checks keep asking for.
     const step = kind.play === null || one.stepId === null ? undefined : manifest.plays[kind.play]?.step.find((spec) => spec.id === one.stepId);
-    const text = shown(one.text);
+    const text = one.text === undefined ? NOT_TOLD : shown(one.text);
     return {
-      kind: "check", fixable: step !== undefined, work: kind.work, goals: kind.verified.length, cases: kind.goals.length, times: one.goals.size,
+      kind: "check", fixable: step !== undefined && one.text !== undefined, work: kind.work, goals: kind.verified.length, cases: kind.goals.length, times: one.goals.size,
       text: text.length > FINDING_SHOWN ? `${text.slice(0, FINDING_SHOWN)}…` : text,
       ...(one.agent ? { agent: one.agent } : {}), ...(step ? { play: kind.play!, step: step.id } : {}),
     };
@@ -171,11 +181,17 @@ function readOnce(gov: Gov, workspaceId: string): (agent: string) => readonly Ru
   return (agent) => read.get(agent) ?? read.set(agent, runsOf(gov.db, workspaceId, agent, gov.clock.nowMs())).get(agent)!;
 }
 
-/** What Brain finds to do better in a workspace as it is now, those the optimizer may change first. */
-export function findingsOf(gov: Gov, workspaceId: string, runs = readOnce(gov, workspaceId)): { readonly findings: StrategyFinding[]; readonly kinds: ReadonlyArray<{ readonly work: string; readonly goals: number; readonly verified: number }> } {
+/** What Brain finds to do better in a workspace as it is now, those the optimizer may change first, in words only of the goals `told` allows. */
+export function findingsOf(gov: Gov, workspaceId: string, runs = readOnce(gov, workspaceId), told: Told = () => true): { readonly findings: StrategyFinding[]; readonly kinds: ReadonlyArray<{ readonly work: string; readonly goals: number; readonly verified: number }> } {
   const { db } = gov;
   const manifest = activeManifest(gov, workspaceId);
-  const kinds = kindsOf(db, workspaceId, manifest, gov.clock.nowMs() - STATS_DAYS * DAY_MS);
+  const ended = db.prepare(ENDED).all(workspaceId, gov.clock.nowMs() - STATS_DAYS * DAY_MS) as Goal[];
+  const byId = new Map(ended.map((goal) => [goal.id, goal]));
+  const asked = new Map<string, boolean>();
+  const mayTell = (id: string): boolean => asked.get(id) ?? asked.set(id, told({ root_id: id, snapshot_digest: byId.get(id)!.snapshot })).get(id)!;
+  const kinds = kindsOf(manifest, ended, (goal) => mayTell(goal.id));
+  /** Every step of every verified goal: what a limit must stay above is what any of an agent's work used. */
+  const proven = stepsOf(db, ended.filter((goal) => goal.verified === 1).map((goal) => goal.id));
   const hidden = hiderOf(gov);
   // Only a model that may be sent what the workspace holds, and that its own files name, can be put in an agent's route.
   const usable = new Map(modelsAt(gov, workspaceId, manifest, dataOf(manifest), manifest).allowed.filter(() => manifest.models.length > 0).map((model) => [model.name, model.provider]));
@@ -185,7 +201,6 @@ export function findingsOf(gov: Gov, workspaceId: string, runs = readOnce(gov, w
   const seen = new Set<string>();
   for (const kind of kinds) {
     const steps = stepsOf(db, kind.goals);
-    const verified = new Set(kind.verified);
     for (const name of [...new Set(steps.map((step) => step.agent))].sort()) {
       const agent = manifest.agents[name];
       if (!agent || seen.has(name) || BRAINS_OWN.includes(name)) continue;
@@ -195,10 +210,10 @@ export function findingsOf(gov: Gov, workspaceId: string, runs = readOnce(gov, w
       const fixable = !judges.has(name);
       const model = agent.routing ? undefined : modelFinding(runs(name), kind, usable);
       if (model) findings.push({ kind: "model", fixable, ...base, ...model });
-      const limits = limitFinding(db, agent, name, steps.filter((step) => step.agent === name && verified.has(step.goal)).map((step) => step.id));
+      const limits = limitFinding(db, agent, name, proven.map((step) => step.id));
       if (limits) findings.push({ kind: "limits", fixable, ...base, ...limits });
     }
-    findings.push(...checkFindings(db, kind, manifest, (text) => hidden(workspaceId, text)), ...reviewerFindings(db, kind, steps), ...sequenceFinding(db, kind));
+    findings.push(...checkFindings(db, kind, manifest, (text) => hidden(workspaceId, text), mayTell), ...reviewerFindings(db, kind, steps), ...sequenceFinding(db, kind));
   }
   findings.sort((a, b) => Number(b.fixable) - Number(a.fixable) || ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || b.goals - a.goals);
   return { findings: findings.slice(0, 20), kinds: kinds.map((kind) => ({ work: kind.work, goals: kind.goals.length, verified: kind.verified.length })) };
@@ -208,10 +223,13 @@ export function findingsOf(gov: Gov, workspaceId: string, runs = readOnce(gov, w
 export const fileOf = (finding: StrategyFinding): string | undefined =>
   (!finding.fixable ? undefined : finding.kind === "check" ? `plays/${finding.play}.toml` : `agents/${finding.agent}/agent.toml`);
 
-/** What `workspace.stats` answers: the kinds of goals with enough verified ones, what was found on them, each agent's results by model, and the files the fixable findings are about. */
-export function statsAnswer(gov: Gov, workspaceId: string): JsonValue {
+/**
+ * What `workspace.stats` answers: the kinds of goals with enough verified ones, what was found on them, each agent's results by model, and
+ * the files the fixable findings are about. What a past goal said is answered only where the calling attempt's models may be sent it.
+ */
+export function statsAnswer(gov: Gov, workspaceId: string, told?: Told): JsonValue {
   const runs = readOnce(gov, workspaceId);
-  const { findings, kinds } = findingsOf(gov, workspaceId, runs);
+  const { findings, kinds } = findingsOf(gov, workspaceId, runs, told);
   const manifest = activeManifest(gov, workspaceId);
   const workspace = getWorkspace(gov.db, workspaceId);
   const routes = Object.keys(manifest.agents).sort().flatMap((agent) => {

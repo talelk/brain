@@ -217,7 +217,7 @@ Implemented by the Governor. Each declares its inputs and outputs in its `tool.t
 - `workspace.fix` is for a heal task (`workspace-healer`), for a goal of the Play `set-up` that an admin started
   (`workspace-builder`, which may propose again when asked for changes), for a learning task (`distiller`, which writes only
   `skills/<name>/` and the `skills` list of the agent its goal names), for a goal of the Play `optimize` or one that takes a
-  change back (`optimizer`, which writes only the `routing`, `limits` and `resources` of an `agent.toml` and a step's `goal`
+  change back (`optimizer`, which writes only the `routing` and `limits` of an `agent.toml` and a step's `goal`
   and `max_rounds`, as a fixable finding of `workspace.stats` backs them) and for the admin workspace. `files` hold the whole new content of each file, not a patch; `message`
   becomes the commit message and `why` is shown to the approver. The healer's and the distiller's goals hold the current
   text of the files involved (a file cut short is marked, and must not be rewritten). Each proposal is tried on past work

@@ -58,8 +58,8 @@ const said = (agent: SnapshotManifest["agents"][string]): Record<string, unknown
 const AGENT_PATH = /^agents\/([^/]+)\/agent\.toml$/u;
 const PLAY_PATH = /^plays\/([^/]+)\.toml$/u;
 const LISTED = "workspace.stats lists what Brain found; propose only what answers a finding that is fixable";
-/** What of a file the optimizer may change: how an agent is routed, what it may use and how large it is; what a step is told and how many rounds it gets. */
-const AGENT_KEYS = ["routing", "model", "limits", "resources"];
+/** What of a file the optimizer may change: how an agent is routed and what it may use; what a step is told and how many rounds it gets. */
+const AGENT_KEYS = ["routing", "model", "limits"];
 
 /**
  * Checks a change the optimizer proposes against what Brain found (`findings`): every file it writes is the `agent.toml` of an agent or the
@@ -84,7 +84,7 @@ function backedBy(active: SnapshotManifest, after: SnapshotManifest, written: re
       if (!was || !is) throw new ToolRefusal(`optimize adds and removes no agent: ${path}`);
       const keys = differing(said(was), said(is));
       const other = keys.find((key) => !AGENT_KEYS.includes(key));
-      if (other !== undefined) throw new ToolRefusal(`optimize changes only routing, limits and resources of an agent, not "${other}" of ${agent}: keep every other line as it is`);
+      if (other !== undefined) throw new ToolRefusal(`optimize changes only routing and limits of an agent, not "${other}" of ${agent}: keep every other line as it is`);
       if (keys.length === 0) throw new ToolRefusal(`${path} changes nothing optimize may change`);
       const mine = fixable.filter((finding) => finding.agent === agent);
       if (keys.includes("routing") || keys.includes("model")) {
@@ -106,7 +106,6 @@ function backedBy(active: SnapshotManifest, after: SnapshotManifest, written: re
         // What is expected is what this change sets, not what Brain would have set.
         answered.set(found, { ...found, limits: found.limits!.filter((entry) => changed.includes(entry.name)).map((entry) => ({ ...entry, after: is.limits[entry.name] })) });
       }
-      if (keys.includes("resources")) backed(mine[0], `No finding concerns ${agent}`);
     } else if (play !== undefined) {
       const [was, is] = [active.plays[play], after.plays[play]];
       if (!was || !is) throw new ToolRefusal(`optimize adds and removes no Play: ${path}`);

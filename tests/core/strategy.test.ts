@@ -299,4 +299,32 @@ describe("the other findings", () => {
     expect(refusal(answers[1]!)).toContain("No finding comes back at the step sweep");
     expect((await pending(workspaceId))[0]!.subject.expected).toMatchObject([{ kind: "check", play: "report", step: "write" }]);
   });
+
+  it("measures what a limit must stay above on all of an agent's verified work, whatever kind of goal used it", async () => {
+    const { workspaceId } = await makeWorkspace(harness, "Kinds", { packs: ["base"], agents: { dev: {} }, plays: { report: play, tidy }, brain: model("main", 2) });
+    await write(workspaceId, "agents/dev/agent.toml", dev('model = "main"\n[limits]\ntokens = 3000000'));
+    const used = async (name: string, n: number, tokens: number): Promise<void> => {
+      driver.script({ dev: () => ({ result: "Done.", usage: { inputTokens: tokens, outputTokens: 0, microUsd: 1000, turns: 2 } }) });
+      for (let at = 0; at < n; at += 1) { await harness.admin.command("task.create", { workspaceId, play: name }); await driver.drain(); clock.advance(1000); }
+    };
+    // Ten goals of a kind that uses much, and more of one that uses little: the second kind has the most verified goals.
+    await used("tidy", 10, 400_000);
+    await used("report", 11, 1000);
+    let found: Stats | undefined;
+    await optimize(workspaceId, async (_turn, stats) => { found = stats; });
+    expect(found?.findings.find((one) => one.kind === "limits")?.limits).toContainEqual({ name: "tokens", before: 3_000_000, used: 400_000, after: 1_200_000 });
+  });
+
+  it("quotes no goal that holds more than the optimizer's models may be sent, and proposes nothing from its words", async () => {
+    const level = (data: string) => `${data}${model("main", 2)}${data}`;
+    const { workspaceId } = await makeWorkspace(harness, "Levels", { packs: ["base"], agents: { dev: {} }, plays: { report: play }, brain: level('data = "restricted"\n') });
+    await reports(workspaceId, 12, 1000, 4);
+    await write(workspaceId, "brain.toml", `name = "Levels"\npacks = ["base"]\n${model("main", 2)}`);
+    clock.advance(11 * 60_000);
+    let found: Stats | undefined;
+    await optimize(workspaceId, async (_turn, stats) => { found = stats; });
+    expect(found?.findings.find((one) => one.kind === "check")).toMatchObject({ fixable: false, times: 4, text: expect.stringContaining("not shown") });
+    expect(JSON.stringify(found)).not.toContain("is missing from the table");
+  });
+
 });

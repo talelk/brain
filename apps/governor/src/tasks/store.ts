@@ -60,6 +60,8 @@ export interface AttemptPayload {
   /** The failure of this attempt was tried again: it gives nothing of the round up. */
   readonly retried?: boolean;
   readonly offered?: readonly Digest[];
+  /** Its offer granted no "*" host to a list that named it, because its goal holds restricted data. */
+  readonly narrowed?: boolean;
   /** The commit of each project the attempt pushed to the git store, as of its last push; empty when its work ended with no change. */
   readonly stateCommits?: Readonly<Record<string, string>>;
   /** The latest save point of the attempt; its bytes are dropped (`session`, `outputs`) once the task ends. */

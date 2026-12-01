@@ -92,6 +92,15 @@ describe("a cached read tool", () => {
     expect((await attempt(alpha, (turn) => ask(turn, "CHF", 4))).saw.output).toEqual({ rate: 3 });
   });
 
+  it("never answers a run that reaches other hosts: one granted no \"*\" because the data became restricted", async () => {
+    const brain = (more: string) => `${more}[[model]]\nname = "main"\nprovider = "openai-compatible"\nurl = "https://model.example/v1"\nmodel = "fixture"\ndata = "restricted"\n`;
+    const gamma = (await makeWorkspace(harness, "Gamma", { agents: { dev: { tools: ["web.rate"] } }, plays: { one: play }, tools: { "web.rate": lookup('network = ["rates.example", "*"]\n') }, brain: brain("") })).workspaceId;
+    expect((await attempt(gamma, (turn) => ask(turn, "EUR", 1, "web.rate"))).saw.state).toBe("approved");
+    expect((await attempt(gamma, (turn) => ask(turn, "EUR", 2, "web.rate"))).saw.state).toBe("cached");
+    await harness.admin.command("file.write", { workspaceId: gamma, files: [{ path: "brain.toml", content: `name = "Gamma"\npacks = ["core"]\n${brain('data = "restricted"\n')}` }] });
+    expect((await attempt(gamma, (turn) => ask(turn, "EUR", 3, "web.rate"))).saw.state).toBe("approved");
+  });
+
   it("answers again the same when asked twice under one id, and a failed run answers nothing", async () => {
     await attempt(alpha, async (turn) => { const asked = await turn.tool("rate.lookup", { code: "JPY" }); await turn.ran(asked.callId, "failed", { error: "down" }); });
     expect((await attempt(alpha, (turn) => ask(turn, "JPY", 1))).saw.state).toBe("approved");

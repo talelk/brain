@@ -882,10 +882,13 @@ and, apart from them, 1,000 files of proofs).
   work (along `tasks_workspace_finished`), groups them into kinds (the Play, else `kind_key`; the 20 with the most verified
   goals, 10 or more), and makes the findings: `model` and `limits` per agent not of `BRAINS_OWN` (results from `runsOf`,
   rounds along `attempts_task`), `check` (findings of failed checks, figures and case taken out, secrets hidden),
-  `reviewer` and `sequence`. `workspace.stats` (Brain-run, `read`) answers them with each agent's results by model and the
+  `reviewer` and `sequence`. A limit is measured on the rounds of every verified goal read, whatever its kind.
+  `workspace.stats` (Brain-run, `read`) takes the calling attempt's clearance (`clearanceOf`, as the platform tools), puts
+  a goal's title or finding in its answer only where the `levelOf` of that goal may be received (else the words say they are
+  not shown and the `check` finding is not fixable), and answers them with each agent's results by model and the
   current text of the files the fixable ones are about. `planFix` takes a call of the Play `optimize`'s `optimizer` only
   when `backedBy` accepts every written file against the findings as they are then (only `agents/*/agent.toml` and
-  `plays/*.toml`; `routing`, `model`, `limits`, `resources`; a step's `goal` and `max_rounds`), with the judging, proof,
+  `plays/*.toml`; `routing`, `model`, `limits`; a step's `goal` and `max_rounds`), with the judging, proof,
   budget, case and `FIX_LOCKED` rules of a heal; the subject carries `expected` (the findings answered) and `replaces`
   (the files before), bound by its digest, and the trial is a workspace proposal with no source. `applyFix` then
   `startWatch`: the watch (agents, plays, what was written and replaced, the `measure` of the 50 goals before) is kept in
@@ -1152,8 +1155,8 @@ and `blobs/:digest` (snapshot manifest and the files it names).
 - **Reused results** (`tools/cache.ts`; docs/model.md, "A tool"). A tool with `cache` is offered `cached`; the runner
   runs it with `ToolRun.inputOnly` (the launcher mounts neither `/work` nor `/out`, and the script works in `/tmp`), and
   a model's call of it asks `tool-call` first. The Governor keys it as `sha256([tool facts, input digest])` over the
-  tool's name, effect, file digests, hosts, needs, timeout, MCP address, schemas and each secret's name with its
-  `updated_at_ms`. A hit is the newest `succeeded` row of the workspace with that key that finished within the time,
+  tool's name, effect, file digests, the hosts its run is granted (no `"*"` where the attempt's offer said `narrowed`),
+  the workspace's `runner_domain`, needs, timeout, MCP address, schemas and each secret's name with its `updated_at_ms`. A hit is the newest `succeeded` row of the workspace with that key that finished within the time,
   with no row of an effect that has an approval and ended `succeeded` or `failed` at or after that run started: the call
   is then recorded `succeeded` with that output and no key, the attempt's payload notes `reused[<row>] = <time of the
   run>` (`ToolCall.reusedFrom`), and the answer is `{state: "cached", output, at}`; else the row takes the key and the

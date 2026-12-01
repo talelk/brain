@@ -28,6 +28,18 @@ const cut = (value: string | null, max: number): string => (value === null ? "" 
 const dollars = (micro: number): number => Math.round(micro) / 1_000_000;
 const days = (input: Input): number => Math.min(90, Math.max(1, (input["days"] as number | undefined) ?? 30));
 
+/**
+ * What an attempt's models may be sent: the least any model that may answer it may receive, its fallbacks among them (docs/model.md, "What
+ * a model may receive"). What a tool reads of another goal goes to them.
+ */
+export function clearanceOf(gov: Gov, attempt: AttemptRow, task: TaskRow): DataLevel {
+  const own = manifestOf(gov, task.snapshot_digest);
+  const cleared = modelsAt(gov, task.workspace_id, own, levelOf(gov, task)).allowed;
+  const reader = own.agents[attempt.agent];
+  const answering = reachableModels(cleared, reader && namedModel(reader, cleared));
+  return answering.length === 0 ? "public" : lowestData(...answering.map((model) => model.data));
+}
+
 export function runPlatform(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: string, input: Input): JsonValue {
   const { db } = gov;
   const platform = platformOf(gov, task.workspace_id);
@@ -44,15 +56,7 @@ export function runPlatform(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: 
       append(db, { type: "platform.read", workspaceId: target.id, subject: `workspace:${target.id}`, payload: { source: platform.slug, target: target.slug, tool, taskId: task.id, what }, actor: { kind: "agent", id: attempt.agent, attemptId: attempt.id } });
     }
   };
-  /**
-   * What the caller's models may be sent: the least any model that may answer this attempt may receive, its fallbacks among them
-   * (docs/model.md, "What a model may receive"). What is read of another workspace goes to them.
-   */
-  const own = manifestOf(gov, task.snapshot_digest);
-  const cleared = modelsAt(gov, task.workspace_id, own, levelOf(gov, task)).allowed;
-  const reader = own.agents[attempt.agent];
-  const answering = reachableModels(cleared, reader && namedModel(reader, cleared));
-  const clearance = answering.length === 0 ? "public" : lowestData(...answering.map((model) => model.data));
+  const clearance = clearanceOf(gov, attempt, task);
   const activeOf = (workspaceId: string) => manifestOf(gov, (db.prepare("SELECT active_snapshot AS s FROM workspaces WHERE id=?").get(workspaceId) as { s: string }).s as never);
   /** What a task of any workspace holds: of its own files and of those of now, answered once for each snapshot read. */
   const levels = new Map<string, DataLevel>();

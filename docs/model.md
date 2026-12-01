@@ -409,8 +409,9 @@ of its own tools is not trusted.
 `6h`, `1d`, at most `7d`) has its answer reused: the same call of the same workspace is answered
 from an earlier run while that run is younger than the time named. So that the answer depends on
 what was asked and nothing else, such a tool runs with **no working copy and no `/out`**. It is run
-again when the tool changes (its files, hosts, inputs, outputs or time limit), when one of its
-secrets is set anew, and once **any change with an approval** (a person's or a standing one) has
+again when the tool changes (its files, hosts, inputs, outputs or time limit), when what its run
+reaches changes (a goal holding restricted data is granted no `"*"` host; another trust domain of
+runners), when one of its secrets is set anew, and once **any change with an approval** (a person's or a standing one) has
 ended in the workspace since that run started. A reused answer is recorded as a call of its own,
 marked **reused** with the time of the run it came from, and answers no later call, so reuse never
 stretches the time. No answer crosses workspaces, nothing is reused unless a tool asks for it, a
@@ -1869,16 +1870,19 @@ Play, whatever its inputs, else the same words) that has at least **10 verified 
 | Finding | When | Who may change it |
 |---|---|---|
 | a cheaper model passes | another model of the same API, which the workspace's own files name and which may be sent its data, has at least 10 judged results of the agent, at least 80% of them accepted at the first check and no more than ten points less than the model in use, at a lower median cost | the optimizer: `[routing]` of the agent, the cheaper model first and the one in use trusted |
-| limits far above use | a limit of an agent's `[limits]` is at least five times what 95 in 100 of its rounds of verified goals used (10 rounds at least) | the optimizer: that limit lowered, never under what a round used, never raised or removed |
+| limits far above use | a limit of an agent's `[limits]` is at least five times what 95 in 100 of its rounds of verified goals used, of every kind together (10 rounds at least) | the optimizer: that limit lowered, never under what a round used, never raised or removed |
 | a finding comes back | the same finding (figures and case apart) sent back at least 3 goals of the kind, and a fifth of them | the optimizer, for a Play: what that step is told (`goal`) and its `max_rounds` |
 | a costly reviewer | a step's `review_by` passed all of 10 or more results and its checks take at least 30% of what the step costs | a person |
 | the same tools every time | every verified goal of the kind made the same two or more calls in the same order | a person (the capitalizer proposes the tool) |
 
 Who judges work is never the optimizer's to change, nor a prompt, a tool, `brain.toml`, what proves a
 Play done or an evaluation case. With `workspace.fix` it may write only `agents/<name>/agent.toml` and
-`plays/<name>.toml`, changing only `routing` (in place of `model`), `limits` and `resources` of an
+`plays/<name>.toml`, changing only `routing` (in place of `model`) and `limits` of an
 agent a fixable finding names and the `goal` and `max_rounds` of the step a finding names; anything
-else is refused, and so is a change when nothing is found. The proposal is tried like any other on the
+else is refused, and so is a change when nothing is found. How large a sandbox is (`[resources]`) is
+a person's to set, since no finding measures it. Words of a past goal (its title, what a check found)
+are answered only where the optimizer's models may be sent what that goal holds; a finding whose words
+are left out is shown and not proposed from. The proposal is tried like any other on the
 saved cases it reaches (see A proposal is tried before it is approved); with none it is shown as
 **not verified on cases**. The approval says what it is **expected** to do, in Brain's own figures
 ("developer: median cost $0.12 → $0.04 with small instead of main, over 23 results").

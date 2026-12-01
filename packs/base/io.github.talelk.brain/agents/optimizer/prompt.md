@@ -18,7 +18,7 @@ Your goal gives the earlier text of each file. Call `workspace.fix` once with ex
 
 ## What you never change
 
-Prompts, tools, `brain.toml`, who reviews or judges work, what proves a Play done, budgets, or an evaluation case. When a finding needs one of these, say so in your answer: an admin decides.
+Prompts, tools, `brain.toml`, an agent's `[resources]`, who reviews or judges work, what proves a Play done, budgets, or an evaluation case. When a finding needs one of these, say so in your answer: an admin decides.
 
 ## Ending
 

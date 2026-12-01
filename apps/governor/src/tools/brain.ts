@@ -1,4 +1,4 @@
-import { BrainError, domainDigest, EVALUATION_TYPE, isReserved, isSlug, type BrainToolRequest, type BrainToolResponse, type JsonValue, type ToolOutcome } from "@brain/contracts";
+import { BrainError, domainDigest, EVALUATION_TYPE, isReserved, isSlug, mayReceive, type BrainToolRequest, type BrainToolResponse, type JsonValue, type ToolOutcome } from "@brain/contracts";
 import { tx } from "../db";
 import type { Gov } from "../dispatch";
 import { openPullRequest, pullRequestChange, pushable } from "../integrations/pull-request";
@@ -11,11 +11,12 @@ import { startWait, WAIT_TOOL, wakeUrl } from "../tasks/wait";
 import { running } from "./running";
 import { insertTask, isReplay, taskOf, type AttemptRow, type TaskRow, writeNote } from "../tasks/store";
 import { assertSameCall, authorizeCall, callRowId, finishCall, openCall, type PullRequestChange } from "../trust/approvals";
-import { getWorkspace, manifestOf, type Committed } from "../workspace/store";
+import { activeManifest, getWorkspace, manifestOf, type Committed } from "../workspace/store";
+import { levelOf } from "../attempts/cleared";
 import { applyFix, commitFix, planFix, WorkspaceChanged, type FixPlan } from "./fix";
 import { isSetUp, mayRevise } from "../tasks/setup";
 import { isTrying, startProposal } from "../evaluation/proposal";
-import { runPlatform } from "./platform";
+import { clearanceOf, runPlatform } from "./platform";
 import { statsAnswer } from "../tasks/strategy";
 import { ToolRefusal, UnknownOutcome } from "./schema";
 import { errorFields, log } from "../log";
@@ -44,7 +45,11 @@ function runNow(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: string, inpu
   }
   if (tool.startsWith("platform.")) return runPlatform(gov, attempt, task, tool, input);
   // What the workspace's own record says could be done better.
-  if (tool === "workspace.stats") return statsAnswer(gov, task.workspace_id);
+  if (tool === "workspace.stats") {
+    const clearance = clearanceOf(gov, attempt, task);
+    const active = activeManifest(gov, task.workspace_id);
+    return statsAnswer(gov, task.workspace_id, (goal) => mayReceive(clearance, levelOf(gov, { workspace_id: task.workspace_id, ...goal }, active)));
+  }
   // The three below change the course of the task itself, so only its own work may use them.
   if (attempt.kind !== "work" || attempt.candidate !== null) throw new ToolRefusal(`${tool} is only for the attempt that does a task's work, and not for one of several candidates`);
   if (tool === "task.ask") return { status: "waiting" };
