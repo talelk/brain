@@ -25,7 +25,8 @@ function line(goal: OverviewGoal, needs: readonly OverviewNeed[]): string {
   if (doing?.kind === "needs") {
     const need = doing.need;
     // Brain's own words about a checkpoint are said in the page's language, once; an agent's question stays as asked.
-    if (need.kind === "checkpoint") return t(`need.checkpoint.${need.reason}.short`);
+    // One who cannot take the decision is told what waits, not what to do.
+    if (need.kind === "checkpoint") return doing.mine ? t(`need.checkpoint.${need.reason}.short`) : needText(need);
     if (doing.mine && readsOnly(need)) return t("inbox.line.unchanged");
     // Where the card's button already names the decision, the line says what taking it means.
     if (doing.mine && need.kind === "confirm-plan" && need.replan) return t("inbox.line.replan");
