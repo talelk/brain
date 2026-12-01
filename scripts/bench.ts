@@ -39,7 +39,14 @@ if (strange.length > 0) { console.error(`There is no scenario ${strange.join(", 
 const report = { commit, at: new Date().toISOString(), machine: { cpus: cpus().length, node: process.version, platform: process.platform }, ...result };
 writeFileSync(raw, `${JSON.stringify(report, null, 2)}\n`);
 
-const cell = (text: string): string => text.replace(/\|/gu, "\\|").replace(/\s+/gu, " ").trim();
+/** A measure as the table says it: money in dollars, any other figure to three places with what was divided by what. */
+const said = (one: Figure): string => {
+  if (one.value === null) return `not measured yet (${one.missing})`;
+  if (one.name === "cost-per-verified") return `$${(one.value / 1_000_000).toFixed(4)}`;
+  const over = one.part === undefined ? "" : ` (${one.part} of ${one.of})`;
+  return `${Math.round(one.value * 1000) / 1000}${over}`;
+};
+const cell =(text: string): string => text.replace(/\|/gu, "\\|").replace(/\s+/gu, " ").trim();
 const measures = (one: Ran): string => Object.entries(one.measures).map(([key, value]) => `${key}: ${value}`).join("; ");
 const counted = (status: string): number => result.scenarios.filter((one) => one.status === status).length;
 const markdown = [
@@ -51,7 +58,7 @@ const markdown = [
   "## Outcome measures of the record the scenarios left", "",
   "Worked out as Insights works them out (docs/model.md, \"Outcome measures\"). The work is scripted, so they show that the measures are computed, not how good any model is.", "",
   "| Measure | Value |", "|---|---|",
-  ...result.kpis.map((one) => `| ${one.name} | ${one.value === null ? `not measured yet (${one.missing})` : `${Math.round(one.value * 1000) / 1000}${one.part !== undefined ? ` (${one.part} of ${one.of})` : ""}`} |`), "",
+  ...result.kpis.map((one) => `| ${one.name} | ${said(one)} |`), "",
 ].join("\n");
 writeFileSync(join(folder, `${name}.md`), markdown);
 console.log(`\n${markdown}\nWritten to ${values.out}/${name}.json and ${values.out}/${name}.md`);

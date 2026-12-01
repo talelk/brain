@@ -88,7 +88,7 @@ Worked out as Insights works them out (docs/model.md, "Outcome measures"). The w
 | Measure | Value |
 |---|---|
 | verified-success | 0.895 (17 of 19) |
-| cost-per-verified | 131282.353 |
+| cost-per-verified | $0.1313 |
 | recovery | 1 (8 of 8) |
 | wasted | 0.003 (7124 of 2298094) |
 | intervention | 0.118 (2 of 17) |
