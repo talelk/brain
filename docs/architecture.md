@@ -1992,18 +1992,18 @@ What a host needs is the control plane, plus what its runners may hold (docs/mod
 headroom. It does not include the model's inference nor the systems the work reaches.
 
 **Objectives that wait cost no runner.** A goal waiting for a person, a time or an event holds no slot, no sandbox, no
-process and no timer (measured at 10,000 waiting and 10,000 finished goals on one SQLite file: Governor 134 MB
+process and no timer (measured at 10,000 waiting and 10,000 finished goals on one SQLite file: Governor 134 to 140 MB
 resident, the idle control plane under 0.5 % of one core).
 
 | Part | Memory | Kind |
 |---|---|---|
 | Governor, idle on an empty Brain | 120 MB | measured: `pnpm bench:resources`, its bundle, Node 24 |
-| Governor, idle with 10,000 goals waiting | 134 MB | measured the same way, once its reading thread ended |
+| Governor, idle with 10,000 goals waiting | 134 to 140 MB | measured the same way, once its reading thread ended |
 | Git store, idle | 59 MB | measured the same way |
 | Launcher, idle | 62 MB | measured the same way, with no Docker |
 | Runner, idle | 84 to 87 MB | measured the same way, on the fixture engine |
-| Runner, idle, with Pi and no launcher | 132 MB (139 MB with Claude too) | measured 2026-12-01: with no engine sandbox the library is loaded into the runner's own process, so the idle control plane then passes 350 MB |
-| Control plane (the four), idle | 324 to 341 MB | measured the same way |
+| Runner, idle, with Pi and no engine sandbox | 132 MB (139 MB with Claude too) | measured 2026-12-01, with no launcher: the library is then loaded into the runner's own process. Added to the figures above, the idle control plane is about 310 MB with no launcher and about 375 MB beside a launcher that offers no sandbox, over the 350 MB target |
+| Control plane (the four), idle | 324 to 347 MB | measured the same way |
 | Engine sandbox, Pi session of shell commands | 187 to 281 MB at its peak | measured: cgroup peak, scripted model, in 512 MB and 4 GB |
 | Engine sandbox, Claude session of shell commands | 288 to 338 MB at its peak | measured the same way |
 | Sandbox reservation, `light` | 512 MB, 0.5 CPU | configured (`contracts/src/resources.ts`) |
