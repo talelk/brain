@@ -3,7 +3,7 @@ import { A } from "@solidjs/router";
 import type { PackInfo, PackScore } from "@brain/contracts";
 import { usePlace } from "../data/session";
 import { intlLocale, t, tn } from "../i18n";
-import { count, duration, isolate, money } from "../lib/format";
+import { count, duration, exactMoney, isolate } from "../lib/format";
 import { Verdict } from "./Evaluation";
 import { Table, type Column } from "./ui/Table";
 import { Icon } from "./ui/Icon";
@@ -23,7 +23,7 @@ export const scoreOf = (pack: PackInfo, release: number): PackScore | undefined 
 
 export const share = (part: number, whole: number): string => new Intl.NumberFormat(intlLocale(), { style: "percent", maximumFractionDigits: 0 }).format(whole === 0 ? 0 : part / whole);
 /** What a goal cost: money where it has a price, else the tokens it used. */
-const cost = (score: PackScore): string => (score.microUsd > 0 ? money(score.microUsd) : t("eval.used.tokens", { n: count(score.tokens) }));
+const cost = (score: PackScore): string => (score.microUsd > 0 ? exactMoney(score.microUsd) : t("eval.used.tokens", { n: count(score.tokens) }));
 const perGoal = (score: PackScore): string => new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 1 }).format(score.goals === 0 ? 0 : score.interventions / score.goals);
 
 /** A figure of a version that did enough work; a dash otherwise. */

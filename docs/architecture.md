@@ -1557,6 +1557,8 @@ still runs ends that run first.
   history, and one no longer named loses its cursor), and writes the cursors and `cards_through` once per page, in one
   transaction. Then, per workspace and channel, one delivery at a time takes the next such event after the cursor
   (`events_workspace`), sends it and moves the cursor only when it was taken: at least once, in order, across any stop.
+  The end of a goal whose proof, the next `task.proved` of it in the log, leaves a call with an effect open is sent as
+  done in part: a Teams card says so, and a webhook's `data.inPart` is true.
   A try that fails keeps the cursor and waits as `RETRY_DELAYS_MS` says (the last wait repeating). When the channel has
   been failing for 24 hours and the event tried is 24 hours old, `webhook.failed` (channel, event, type, task, reason) is
   appended and the cursor moves on, keeping since when the channel fails, so events queued behind it that are as old go
@@ -1819,14 +1821,17 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   slots hold the attempts running now (agent, workspace, goal, what it is doing now and did just before in words, elapsed
   time, its cost once it has one, a token sparkline once its tokens have moved, a ring that fills over ten minutes), a finished one leaving with its result's colour; a feed of what just happened, each event
   once and equal ones grouped; spend today against the cap, with the tokens in flight under Details; a tile per workspace; a goal finishing while the page is open
-  rings once. The **Village** is the same answers as a game map drawn on a canvas (`components/World.tsx`; the pure
+  rings once. A goal done in part (`unmade` on its feed event and in `goalsDone`) reads so in the feed and in that
+  notice, with no glow. The **Village** is the same answers as a game map drawn on a canvas (`components/World.tsx`; the pure
   simulation `src/lib/rpg/world.ts`, the art drawn in code `src/lib/rpg/art.ts`, the music `src/lib/rpg/music.ts`): a
   cottage per workspace and a castle for a platform one around a plaza with a notice board holding a paper for each
   waiting task; each running attempt a hero whose class is read from the agent's name, walking, working, celebrating or
   slumping, handing a scroll to the next hero of its goal; a golden "!" over a building that needs the person, a rain
-  cloud over a failed day, fireworks over a finished goal; day and night by the clock. Every word is in the page over the
+  cloud over a failed day, fireworks over a finished goal (none for one done in part); day and night by the clock. Every word is in the page over the
   canvas, the party list is the keyboard way in, the options are kept per viewer, sound and music are off on every visit.
-  The ground and what stands on it are painted once for where the camera looks; each frame draws that picture, what moves
+  The village opens whole and centred where all of it fits the view at a zoom its characters are seen at
+  (`wholeShot`), and stays so while the whole of it is in view; otherwise at the work, never framing more beyond the
+  map's edge than the view needs (`within`). The ground and what stands on it are painted once for where the camera looks; each frame draws that picture, what moves
   and what stands in front of it. It draws twenty frames a second while someone walks or the camera moves, ten otherwise,
   and none while out of sight, so that it takes a few percent of a slow processor. **Ambient** fills the screen with either for a wall
   display. The pure shaping is `src/lib/live.ts`; motion is CSS on `transform` and `opacity` only, paused while hidden or

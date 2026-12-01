@@ -18,12 +18,15 @@ import { Icon } from "../components/ui/Icon";
 const LEAVE_MS = 6000;
 const CELEBRATE_MS = 8000;
 
-/** A goal that finished while the page was open: a ring that completes, a brief glow, then it is gone. */
-function Celebration(props: { title: string }): JSX.Element {
+/**
+ * A goal that finished while the page was open: a ring that completes, a brief glow, then it is gone. One done in part says so, with no
+ * glow: a call of it did not go through.
+ */
+function Celebration(props: { title: string; unmade: boolean }): JSX.Element {
   return (
-    <div ref={watch} class="live-glow flex items-center gap-3 rounded-card border border-accent bg-sheet px-4 py-3" role="status" data-testid="live-celebration">
-      <Ring fraction={1} tone="var(--accent)" size={36} class="live-complete"><Icon name="lucide-check" class="size-4 text-accent-text" /></Ring>
-      <p class="min-w-0 flex-1 t-text text-ink"><span class="font-medium">{t("live.goal.done")}</span> <bdi class="text-ink-2">{props.title}</bdi></p>
+    <div ref={watch} class={`flex items-center gap-3 rounded-card border bg-sheet px-4 py-3 ${props.unmade ? "border-rule-2" : "live-glow border-accent"}`} role="status" data-testid="live-celebration">
+      <Ring fraction={1} tone={props.unmade ? "var(--ink-3)" : "var(--accent)"} size={36} class="live-complete"><Icon name={props.unmade ? "lucide-circle-slash" : "lucide-check"} class={`size-4 ${props.unmade ? "text-ink-2" : "text-accent-text"}`} /></Ring>
+      <p class="min-w-0 flex-1 t-text text-ink"><span class="font-medium">{t(props.unmade ? "live.goal.unmade" : "live.goal.done")}</span> <bdi class="text-ink-2">{props.title}</bdi></p>
     </div>
   );
 }
@@ -97,7 +100,7 @@ export default function LiveScreen(): JSX.Element {
   const leavers = createMemo((): readonly Leaving[] => leaving().map((entry) => ({ ...entry, state: ending(entry.run.taskId) })));
 
   // A goal that finishes while the page is open rings once: every goal the Governor says finished in the last hour, not only the latest rows.
-  const [celebrating, setCelebrating] = createSignal<ReadonlyArray<{ id: string; title: string; slug: string }>>([]);
+  const [celebrating, setCelebrating] = createSignal<ReadonlyArray<{ id: string; title: string; slug: string; unmade: boolean }>>([]);
   let known: Set<string> | undefined;
   createEffect(on(overview, (data) => {
     if (!data) return;
@@ -107,7 +110,7 @@ export default function LiveScreen(): JSX.Element {
       const goal = goals.find((entry) => entry.id === id);
       const title = goal?.title ?? "";
       const slug = places().find((workspace) => workspace.id === goal?.workspaceId)?.slug ?? "";
-      setCelebrating((all) => [...all.filter((entry) => entry.id !== id), { id, title, slug }]);
+      setCelebrating((all) => [...all.filter((entry) => entry.id !== id), { id, title, slug, unmade: goal?.unmade === true }]);
       later(() => setCelebrating((all) => all.filter((entry) => entry.id !== id)), CELEBRATE_MS);
     }
     known = new Set(goals.map((goal) => goal.id));
@@ -201,7 +204,7 @@ export default function LiveScreen(): JSX.Element {
               <Button variant="outline" size="md" iconLeft="lucide-minimize" onClick={leave} class={idle() ? "opacity-0 focus-visible:opacity-100" : ""}>{t("live.ambient.exit")}</Button>
             </div>
           </Show>
-          <Show when={!village()}><For each={celebrating()}>{(goal) => <Celebration title={goal.title} />}</For></Show>
+          <Show when={!village()}><For each={celebrating()}>{(goal) => <Celebration title={goal.title} unmade={goal.unmade} />}</For></Show>
           <Show when={waitingCount() > 0}>
             <section ref={watch} class="live-attn-bar flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card border border-[var(--needs-line)] bg-needs-soft px-4 py-3" aria-label={t("live.need.title", { n: waitingCount() })} data-testid="live-attention">
               <span class="live-dot size-2.5 rounded-full bg-needs" aria-hidden="true" />

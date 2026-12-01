@@ -150,7 +150,8 @@ Cost is what the model server reports for each call. Where it reports none, Brai
 prices the call from its token counts and the model's two prices; a model with no
 prices records no cost, and the task says it was not priced: wherever the money of a goal or a task
 is shown, one with no part priced reads **not priced**, never $0.00, and one priced in part reads
-**at least** that much. Such a model is **unpriced**: a
+**at least** that much. Nor does a cost that was priced read as nothing: under one cent it reads
+**under $0.01**, and a time under a second **under a second**; only nothing is $0.00. Such a model is **unpriced**: a
 spend cap cannot count what is not priced, so while a workspace's model has neither price, the
 Insights say "A model has no price: spend caps do not apply" and the workspace's Health marks the model, even if its server reports cost.
 Money cannot bound an unpriced model, so tokens always do: an agent with `tokens = 0` that may
@@ -1275,7 +1276,8 @@ secret = "secret:brain-webhook"
 It is sent what Teams is sent: every task that comes to need a person, and every goal that is
 done or failed. Each is a [CloudEvent](https://cloudevents.io) (JSON, `type` such as
 `brain.task.done`, `subject` the task, `data` its title, whether it is a goal, what it needs,
-its address and, for a goal that ended or paused at a checkpoint, its progress), with `x-brain-signature-256: sha256=<HMAC-SHA256 of the body>` made with
+its address, `inPart` for a done goal with a call that did not go through or may not have, and,
+for a goal that ended or paused at a checkpoint, its progress), with `x-brain-signature-256: sha256=<HMAC-SHA256 of the body>` made with
 the secret. The `id` is the event's place in the audit log, so a receiver can tell a repeat.
 **Nothing is lost on the way.** The audit log is what there is to send: for each workspace Brain
 keeps, for the webhook and for Teams each, the last event the other side took, and moves on only
@@ -1766,7 +1768,9 @@ set-ups, optimizing) is no goal, though it costs; evaluation runs and replays co
 person stopped, or one Brain closed because a newer identical one had a result, was not attempted to
 the end. A goal is **verified** when its proof says so: done, every step passed a check, nothing
 waived, and no call with an effect left open. Home, Work and the proof say the same: a done goal with
-a call that did not go through, or that may not have, reads "Done in part", never "Checked".
+a call that did not go through, or that may not have, reads "Done in part", never "Checked". So does
+everything else that tells how a goal ended: Live's "What just happened" and its notice, the village,
+which sets off no fireworks for it, and what Teams and a webhook are sent.
 
 | Measure | What it is |
 |---|---|

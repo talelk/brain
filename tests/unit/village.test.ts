@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { layout, path, reconcile, seeded, step, workSpot, type Hero } from "../../apps/web/src/lib/rpg/world";
+import { layout, path, reconcile, seeded, seesAll, step, TILE, wholeShot, within, workSpot, type Hero } from "../../apps/web/src/lib/rpg/world";
 
 /** The village of the Live screen: a lot per workspace around a plaza, walks along the roads, characters that follow the answers. */
 const places = Array.from({ length: 10 }, (_, i) => ({ slug: `w${i}`, platform: i === 1 }));
@@ -11,6 +11,24 @@ describe("the village", () => {
     expect(map.lots.filter((lot) => lot.slug === null)).toHaveLength(1);
     expect(map.lots.find((lot) => lot.slug === "w1")?.platform).toBe(true);
     expect(map.lots.find((lot) => lot.slug === "w1")?.building.w).toBeGreaterThan(map.lots.find((lot) => lot.slug === "w0")?.building.w ?? 0);
+  });
+
+  it("is first shown whole and centred where it fits, and never further past its edge than the view needs", () => {
+    const one = layout([{ slug: "only", platform: false }]);
+    const middle = { x: (one.w * TILE) / 2, y: (one.h * TILE) / 2 };
+    // A laptop's view holds the one house and the plaza: both are in it, with the same margin on either side.
+    const shot = wholeShot(one, { w: 1220, h: 672 }, 2.5);
+    expect(shot).toEqual({ ...middle, zoom: 1220 / (one.w * TILE) });
+    expect(seesAll(one, { w: 1220, h: 672 }, shot!.zoom)).toEqual(shot);
+    expect(seesAll(one, { w: 1220, h: 672 }, 2.5)).toBeUndefined();
+    // On a large screen it is no closer than asked.
+    expect(wholeShot(one, { w: 2400, h: 1300 }, 2.5)).toEqual({ ...middle, zoom: 2.5 });
+    // A phone, and a village of many, would need characters too small to see: the camera looks at a part.
+    expect(wholeShot(one, { w: 360, h: 500 }, 2)).toBeUndefined();
+    expect(wholeShot(layout(places), { w: 1220, h: 672 }, 2.5)).toBeUndefined();
+    // A part never reaches past the edge where the map is larger than the view, and is centred where it is smaller.
+    expect(within(one, { w: 400, h: 672 }, { x: 0, y: 0, zoom: 2 })).toEqual({ x: 100, y: middle.y, zoom: 2 });
+    expect(within(one, { w: 400, h: 672 }, { x: 10_000, y: 10_000, zoom: 2 })).toEqual({ x: one.w * TILE - 100, y: middle.y, zoom: 2 });
   });
 
   it("finds a walk from the plaza to every door, along tiles that can be walked", () => {

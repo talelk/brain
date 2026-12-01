@@ -2,10 +2,10 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Sh
 import { A } from "@solidjs/router";
 import type { QueueAction } from "@brain/contracts";
 import { t, tn } from "../i18n";
-import { duration, money, actionText } from "../lib/format";
+import { actionText, duration, money, sentenceStart } from "../lib/format";
 import { classOf, drawEmote, drawHero, HERO_H, HERO_W, lookOf, paintCastle, paintCottage, paintGround, paintProp, roofOf, type Art, type Class, type Mood } from "../lib/rpg/art";
 import { startMusic, type Music } from "../lib/rpg/music";
-import { hashOf, layout, reconcile, seeded, step, TILE, walking, type Hero, type Layout, type Lot } from "../lib/rpg/world";
+import { hashOf, layout, reconcile, seeded, step, TILE, walking, type Hero, type Layout, type Lot, seesAll, wholeShot, within } from "../lib/rpg/world";
 import { Icon } from "./ui/Icon";
 import { reduced, visible, watch } from "./LiveParts";
 
@@ -128,7 +128,7 @@ export function World(props: {
   stations: readonly Station[];
   runs: readonly WorldRun[];
   leaving: ReadonlyArray<{ id: string; state: string }>;
-  celebrations: ReadonlyArray<{ id: string; slug: string }>;
+  celebrations: ReadonlyArray<{ id: string; slug: string; /** Done in part: no fireworks for it. */ unmade: boolean }>;
   queued: number;
   now: number;
   ambient: boolean;
@@ -184,7 +184,10 @@ export function World(props: {
 
   const fitZoom = (): number => Math.max(0.5, Math.min(size().w / (map().w * TILE), size().h / (map().h * TILE)));
   const baseZoom = (): number => Math.max(fitZoom(), size().w < 640 ? 2 : 2.5);
-  const center = (x: number, y: number, zoom?: number): void => { camera.tx = x; camera.ty = y; if (zoom !== undefined) camera.tz = zoom; };
+  /** Turns the camera to a place, never further past the map's edge than the view needs. */
+  const center = (x: number, y: number, zoom = camera.tz): void => { const shot = within(map(), size(), { x, y, zoom }); camera.tx = shot.x; camera.ty = shot.y; camera.tz = shot.zoom; };
+  /** The viewer looked somewhere themselves since the village was first shown: a box that changes size no longer frames it anew. */
+  let moved = false;
   const lotCenter = (lot: Lot): { x: number; y: number } => ({ x: (lot.building.x + lot.building.w / 2) * TILE, y: (lot.building.y + lot.building.h) * TILE });
 
   // Sizes follow the box, never a fixed width, so a phone never scrolls sideways.
@@ -201,13 +204,17 @@ export function World(props: {
     const ratio = pixel === 0 ? window.devicePixelRatio || 1 : 1 / pixel;
     view.width = Math.floor(size().w * ratio);
     view.height = Math.floor(size().h * ratio);
+    // First shown whole and centred where it fits, else at the work.
+    const whole = wholeShot(map(), size(), baseZoom());
     if (placedFor !== map()) {
       const busy = props.stations.find((station) => station.running > 0) ?? props.stations[0];
       const lot = busy ? lotOf().get(busy.slug) : undefined;
       const spot = lot ? lotCenter(lot) : { x: (map().plaza.x + 7) * TILE, y: (map().plaza.y + 5) * TILE };
-      camera.x = camera.tx = spot.x; camera.y = camera.ty = spot.y; camera.zoom = camera.tz = baseZoom();
+      const shot = whole ?? within(map(), size(), { ...spot, zoom: baseZoom() });
+      camera.x = camera.tx = shot.x; camera.y = camera.ty = shot.y; camera.zoom = camera.tz = shot.zoom;
       placedFor = map();
-    }
+      moved = false;
+    } else if (whole && !moved) { camera.x = camera.tx = whole.x; camera.y = camera.ty = whole.y; camera.zoom = camera.tz = whole.zoom; }
     camera.tz = Math.max(fitZoom(), camera.tz);
     draw(performance.now());
   }));
@@ -241,14 +248,14 @@ export function World(props: {
     if (pick?.kind === "hero" && !heroes.has(pick.id)) setSelected(null);
   }
 
-  // A goal that finishes sets off fireworks over its building.
+  // A goal that finishes sets off fireworks over its building; one done in part is no victory and sets off none.
   const celebrated = new Set<string>();
   createEffect(() => {
     for (const goal of props.celebrations) {
       if (celebrated.has(goal.id)) continue;
       celebrated.add(goal.id);
       const lot = lotOf().get(goal.slug);
-      if (!lot || reduced() || !options().effects) continue;
+      if (goal.unmade || !lot || reduced() || !options().effects) continue;
       const c = lotCenter(lot);
       for (let burst = 0; burst < 3; burst += 1) firework(c.x + (burst - 1) * 30, c.y - 90 - burst * 12, ["#ffd23f", "#ff7eb6", "#7dd3fc", "#9be15d"][burst % 4] as string);
       if (sound) sound.play("done");
@@ -732,6 +739,9 @@ export function World(props: {
   function tour(now: number): void {
     if (!options().tour || selected() !== null || now - tourAt < 7000) return;
     tourAt = now;
+    // With everything in view there is nothing to go after: the village stays centred.
+    const all = seesAll(map(), size(), camera.tz);
+    if (all) { center(all.x, all.y); return; }
     const spots = props.stations.filter((station) => station.running > 0 || station.needs > 0).map((station) => lotOf().get(station.slug)).filter((lot): lot is Lot => lot !== undefined);
     const arriving = [...heroes.values()].filter((hero) => hero.mode === "arrive");
     if (arriving[0]) { const at = feet(arriving[0]); center(at.x, at.y); return; }
@@ -744,6 +754,7 @@ export function World(props: {
   // Following the selection.
   createEffect(on(selected, (pick) => {
     if (!pick) return;
+    moved = true;
     if (pick.kind === "lot") { const lot = lotOf().get(pick.slug); if (lot) { const c = lotCenter(lot); center(c.x, c.y, Math.max(camera.tz, baseZoom())); } }
     else { const hero = heroes.get(pick.id); if (hero) { const at = feet(hero); center(at.x, at.y, Math.max(camera.tz, baseZoom())); } }
     still();
@@ -759,6 +770,7 @@ export function World(props: {
     const dy = event.clientY - drag.y;
     if (!drag.moved && Math.hypot(dx, dy) < 4) return;
     drag.moved = true;
+    moved = true;
     camera.tx = camera.x -= dx / camera.zoom; camera.ty = camera.y -= dy / camera.zoom;
     drag.x = event.clientX; drag.y = event.clientY;
     if (options().tour) set("tour", false);
@@ -780,8 +792,8 @@ export function World(props: {
     event.preventDefault();
     zoomBy(event.deltaY < 0 ? 1.15 : 1 / 1.15);
   };
-  const zoomBy = (factor: number): void => { camera.tz = Math.min(5, Math.max(fitZoom(), camera.tz * factor)); still(); };
-  const pan = (dx: number, dy: number): void => { camera.tx += dx / camera.zoom; camera.ty += dy / camera.zoom; if (options().tour) set("tour", false); still(); };
+  const zoomBy = (factor: number): void => { moved = true; camera.tz = Math.min(5, Math.max(fitZoom(), camera.tz * factor)); still(); };
+  const pan = (dx: number, dy: number): void => { moved = true; camera.tx += dx / camera.zoom; camera.ty += dy / camera.zoom; if (options().tour) set("tour", false); still(); };
   const keys = (event: KeyboardEvent): void => {
     if (event.key === "Escape") { if (menu()) setMenu(false); else setSelected(null); return; }
     if (event.target !== box) return;
@@ -791,9 +803,10 @@ export function World(props: {
     if (event.key === "+" || event.key === "=") zoomBy(1.2);
     if (event.key === "-") zoomBy(1 / 1.2);
   };
-  const overview = (): void => { if (options().tour) set("tour", false); center((map().w * TILE) / 2, (map().h * TILE) / 2, fitZoom()); setSelected(null); still(); };
+  const overview = (): void => { moved = true; if (options().tour) set("tour", false); center((map().w * TILE) / 2, (map().h * TILE) / 2, fitZoom()); setSelected(null); still(); };
   const miniClick = (event: MouseEvent): void => {
     const rect = mini.getBoundingClientRect();
+    moved = true;
     center(((event.clientX - rect.left) / rect.width) * map().w * TILE, ((event.clientY - rect.top) / rect.height) * map().h * TILE);
     if (options().tour) set("tour", false);
     still();
@@ -813,7 +826,7 @@ export function World(props: {
       <div class="rpg-panel flex flex-wrap items-center gap-x-5 gap-y-2 px-3 py-2">
         <h2 id="live-village" class="t-head text-ink">{t("live.rpg.title")}</h2>
         <span class="flex items-center gap-1.5 t-meta text-ink-2"><Hearts rate={props.rate} /><span>{props.rate === null ? t("live.tile.rate.none") : t("live.tile.rate", { n: Math.round(props.rate * 100) })}</span></span>
-        <span class="flex items-center gap-1.5 t-meta text-ink-2"><span class="grid size-4 place-items-center rounded-full bg-[#ffd23f] text-[0.75rem] font-bold text-[#3a2a00]" aria-hidden="true">$</span>{t("live.rpg.gold", { n: props.spent })}</span>
+        <span class="flex items-center gap-1.5 t-meta text-ink-2"><span class="grid size-4 place-items-center rounded-full bg-[#ffd23f] text-[0.75rem] font-bold text-[#3a2a00]" aria-hidden="true">$</span>{sentenceStart(t("live.rpg.gold", { n: props.spent }))}</span>
         <span class="flex items-center gap-1.5 t-meta text-ink-2"><Icon name="lucide-users" class="size-4" />{tn("live.team.working", props.runs.length)}</span>
         <span class="flex items-center gap-1.5 t-meta text-ink-2"><Icon name="lucide-scroll" class="size-4" />{tn("live.rpg.scrolls", props.queued)}</span>
         <span class="ms-auto flex min-w-[8rem] flex-1 items-center gap-2 sm:max-w-[16rem]">

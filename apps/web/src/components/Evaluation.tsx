@@ -6,7 +6,7 @@ import { command, useAction } from "../data/api";
 import { offline } from "../data/live";
 import { usePlace } from "../data/session";
 import { t, tn } from "../i18n";
-import { ago, count, money } from "../lib/format";
+import { ago, count, exactMoney, money } from "../lib/format";
 import { said } from "../lib/said";
 import { ProposalEvidence } from "./ProposalEvidence";
 import { Disclosure } from "./ui/Disclosure";
@@ -45,7 +45,7 @@ export function lastWords(last: CaseLast | undefined): string {
 
 export function whyWords(why: ReplayFailure): string {
   if (why.kind === "tokens") return t("eval.why.tokens", { used: count(why.used ?? 0), max: count(why.max ?? 0) });
-  if (why.kind === "cost") return t("eval.why.cost", { used: money(why.used ?? 0), max: money(why.max ?? 0) });
+  if (why.kind === "cost") return t("eval.why.cost", { used: exactMoney(why.used ?? 0), max: exactMoney(why.max ?? 0) });
   if (why.kind === "verification") return t("eval.why.verification", { names: why.text ?? "" });
   return t(`eval.why.${why.kind}`);
 }

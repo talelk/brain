@@ -77,7 +77,7 @@ const PAUSED = "EXISTS (WITH RECURSIVE up(id, parent) AS (SELECT t.id, t.parent_
  */
 const IDLE = "(t.state = 'running' AND NOT EXISTS (SELECT 1 FROM attempts a INDEXED BY attempts_queue CROSS JOIN tasks x ON x.id = a.task_id WHERE a.state IN ('offered','running') AND x.root_id = t.root_id AND (t.parent_id IS NULL OR x.id = t.id OR x.parent_id = t.id)))";
 /** Whether the latest proof of a goal that is done leaves a call with an effect open: it is never shown as checked. Read along `events_subject`. */
-const UNMADE = "(t.parent_id IS NULL AND t.state = 'done' AND (SELECT json_type(e.payload_json, '$.calls') FROM events e WHERE e.subject = 'task:' || t.id AND e.type = 'task.proved' ORDER BY e.seq DESC LIMIT 1) IS NOT NULL)";
+export const UNMADE = "(t.parent_id IS NULL AND t.state = 'done' AND (SELECT json_type(e.payload_json, '$.calls') FROM events e WHERE e.subject = 'task:' || t.id AND e.type = 'task.proved' ORDER BY e.seq DESC LIMIT 1) IS NOT NULL)";
 /** Whether a person accepted a task of this round although its check had not passed: done, never verified. Read along `events_subject`. */
 const waivedOf = (task: string): string => `EXISTS (SELECT 1 FROM events e JOIN checks w ON w.id = json_extract(e.payload_json, '$.checkId') AND w.round = ${task}.round WHERE e.subject = 'task:' || ${task}.id AND e.type = 'task.waived')`;
 /** What the runs of a summary cost, and the models of those that used tokens and report no cost: read in one pass over its usage. */

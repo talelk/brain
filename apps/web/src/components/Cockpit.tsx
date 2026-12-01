@@ -7,7 +7,7 @@ import { offline } from "../data/live";
 import { usePlace } from "../data/session";
 import { human, t, tn } from "../i18n";
 import { useNow } from "../lib/clock";
-import { ago, bytes, costOf, count, dateTime, deedText, duration, isolate, money, quoted, shortHash, titleOf, tokens } from "../lib/format";
+import { ago, bytes, costOf, count, dateTime, deedText, duration, isolate, money, quoted, sentenceStart, shortHash, spentSentence, titleOf, tokens } from "../lib/format";
 import { activeMs, hasEnded, headlineOf, judgesResult, lastDeed, leafSteps, needsOf, nowOf, replanning, resultFiles, segmentOf, stepsOf, tally, underWay, type Segment, type Step } from "../lib/progress";
 import { goalName, said } from "../lib/said";
 import { mayDecide, TaskDecision } from "./Decision";
@@ -83,11 +83,8 @@ export function GoalStatus(props: { record: Task }): JSX.Element {
   /** What it cost and how long it worked: beside the headline, not announced anew with every second. */
   const spent = (): string | undefined => {
     if (props.record.evaluation === "run" && props.record.report) return undefined;
-    const { unpriced } = props.record;
-    const { microUsd } = props.record.usage;
     const active = activeMs(props.record, now());
-    if (active >= 1000) return t(!unpriced ? "goal.spent" : microUsd > 0 ? "goal.spent.atLeast" : "goal.spent.unpriced", { cost: money(microUsd), time: duration(active) });
-    return microUsd > 0 ? t(unpriced ? "goal.spent.cost.atLeast" : "goal.spent.cost", { cost: money(microUsd) }) : undefined;
+    return spentSentence({ microUsd: props.record.usage.microUsd, unpriced: props.record.unpriced }, active >= 1000 ? duration(active) : undefined);
   };
   const tone = (): string => ({ needs: "text-needs-text", failed: "text-bad", verified: "text-ok" } as Partial<Record<ReturnType<typeof headline>, string>>)[headline()] ?? "text-ink";
   const doingNow = (): string | undefined => {
@@ -112,8 +109,8 @@ export function GoalStatus(props: { record: Task }): JSX.Element {
 const Cell = (props: { label: string; value: string; note?: string | undefined }): JSX.Element => (
   <div class="min-w-0 rounded-card border border-rule bg-sheet px-4 py-3">
     <p class="t-meta font-medium text-ink-3">{props.label}</p>
-    <p class="t-head tabular-nums text-ink">{props.value}</p>
-    <Show when={props.note}><p class="t-meta text-ink-3">{props.note}</p></Show>
+    <p class="t-head tabular-nums text-ink">{sentenceStart(props.value)}</p>
+    <Show when={props.note}>{(note) => <p class="t-meta text-ink-3">{sentenceStart(note())}</p>}</Show>
   </div>
 );
 
@@ -132,7 +129,9 @@ export function GoalRail(props: { record: Task; more: boolean }): JSX.Element {
   const cost = (): { value: string; note: string | undefined } => {
     const { unpriced, usage } = props.record;
     if (!unpriced) return { value: money(usage.microUsd), note: undefined };
-    return usage.microUsd > 0 ? { value: t("cost.atLeast", { cost: money(usage.microUsd) }), note: t("goal.cost.unpriced") } : { value: t("cost.unpriced.head"), note: tokens(usage) };
+    if (usage.microUsd <= 0) return { value: t("cost.unpriced.head"), note: tokens(usage) };
+    // Under a cent the note alone says that not all of it is priced: "at least under" would say nothing.
+    return { value: usage.microUsd < 10_000 ? money(usage.microUsd) : costOf({ microUsd: usage.microUsd, unpriced }), note: t("goal.cost.unpriced") };
   };
   return (
     <>

@@ -11,7 +11,7 @@ import { approvalsWhere } from "../trust/approvals";
 import { waitingIn, waitingOf } from "./inbox";
 import { capOf, hasUnpricedModel, spentToday } from "../trust/usage";
 import { activeManifest } from "../workspace/store";
-import { linksOf, summaries } from "./handlers";
+import { linksOf, summaries, UNMADE } from "./handlers";
 import { queuedOf } from "./queue";
 import { json, namedByBrain, utcDay, type AttemptRow } from "./store";
 import { suggestionsFor } from "./suggestions";
@@ -256,11 +256,11 @@ export function registerOverview({ gov }: Governor): void {
       const task = tasks.get(taskOf(row));
       if (!task || task.evaluation) return [];
       const payload = JSON.parse(row.payload) as { need?: { kind?: OverviewEvent["need"] }; pass?: boolean };
-      return [{ id: row.seq, at: row.at, type: row.type, workspaceId: row.workspace_id, taskId: task.id, rootId: task.rootId, goalTitle: task.goalTitle, title: task.title, stepId: task.stepId, agent: task.agent, goal: task.parentId === null, need: row.type === "task.needs_you" ? (payload.need?.kind ?? null) : null, pass: row.type === "task.checked" ? (payload.pass ?? null) : null }];
+      return [{ id: row.seq, at: row.at, type: row.type, workspaceId: row.workspace_id, taskId: task.id, rootId: task.rootId, goalTitle: task.goalTitle, title: task.title, stepId: task.stepId, agent: task.agent, goal: task.parentId === null, need: row.type === "task.needs_you" ? (payload.need?.kind ?? null) : null, pass: row.type === "task.checked" ? (payload.pass ?? null) : null, ...(row.type === "task.done" && task.unmade ? { unmade: true as const } : {}) }];
     });
     // The latest of each workspace, read from the newest back and no further than are shown: a busy hour holds far more.
-    const goalsDone = ids.flatMap((id) => rows<{ id: string; title: string; at: number }>(db, `SELECT id, title, finished_at_ms AS at FROM tasks INDEXED BY tasks_workspace_finished WHERE workspace_id = ? AND finished_at_ms >= ? AND parent_id IS NULL AND state = 'done' AND ${REAL_WORK("created_by")} ORDER BY finished_at_ms DESC LIMIT ?`, id, now - HOUR_MS, GOALS_LIMIT)
-      .map((row) => ({ id: row.id, title: row.title, workspaceId: id, at: row.at }))).sort((a, b) => b.at - a.at).slice(0, GOALS_LIMIT);
+    const goalsDone = ids.flatMap((id) => rows<{ id: string; title: string; at: number; unmade: number }>(db, `SELECT t.id, t.title, t.finished_at_ms AS at, ${UNMADE} AS unmade FROM tasks t INDEXED BY tasks_workspace_finished WHERE t.workspace_id = ? AND t.finished_at_ms >= ? AND t.parent_id IS NULL AND t.state = 'done' AND ${REAL_WORK("t.created_by")} ORDER BY t.finished_at_ms DESC LIMIT ?`, id, now - HOUR_MS, GOALS_LIMIT)
+      .map((row) => ({ id: row.id, title: row.title, workspaceId: id, at: row.at, ...(row.unmade === 1 ? { unmade: true as const } : {}) }))).sort((a, b) => b.at - a.at).slice(0, GOALS_LIMIT);
     // Every decision the caller can take, not only the first listed: a card says whose its own is.
     const goals = homeGoals(gov, input.workspaceId === undefined ? actionable : ids, now, new Set(waiting.flatMap((one) => one.taskId ?? [])));
     // What an admin could save as a Play or a schedule; only they may write the files. A token is offered none.

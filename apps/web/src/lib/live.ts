@@ -88,7 +88,7 @@ export function ribbons(links: readonly FlowLink[]): readonly Ribbon[] {
   return drawn;
 }
 
-type FeedKind = "goal-done" | "goal-failed" | "goal-started" | "task-done" | "task-failed" | "task-started" | "task-stopped" | "approval" | "approved" | "check-passed" | "check-failed" | "question" | "plan" | "sign-off" | "judge" | "failed-subtask";
+type FeedKind = "goal-done" | "goal-unmade" | "goal-failed" | "goal-started" | "task-done" | "task-failed" | "task-started" | "task-stopped" | "approval" | "approved" | "check-passed" | "check-failed" | "question" | "plan" | "sign-off" | "judge" | "failed-subtask";
 
 export interface FeedEvent {
   /** The audit event's position: one event has one id however often the Governor tells it. */
@@ -110,7 +110,7 @@ const NEEDS: Readonly<Record<string, FeedKind>> = { approval: "approval", check:
 /** What an event means in the feed; null for one that needs no line (a goal that waits is left to the task under it). */
 function kindOf(event: OverviewEvent): FeedKind | null {
   switch (event.type) {
-    case "task.done": return event.goal ? "goal-done" : "task-done";
+    case "task.done": return !event.goal ? "task-done" : event.unmade ? "goal-unmade" : "goal-done";
     case "task.failed": return event.goal ? "goal-failed" : "task-failed";
     case "task.stopped": return "task-stopped";
     case "task.running": return event.goal ? "goal-started" : "task-started";

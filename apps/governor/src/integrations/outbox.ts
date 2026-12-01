@@ -81,6 +81,12 @@ function notice(gov: Gov): void {
 
 interface Row { readonly seq: number; readonly type: string; readonly subject: string; readonly payload: string; readonly at: number }
 
+/**
+ * Whether the goal that this event ended came out in part: the proof of that very ending, written in the transaction that ended it and so
+ * the next of the goal in the log, leaves a call with an effect open.
+ */
+const doneInPart = (gov: Gov, ended: Row): boolean => (gov.db.prepare("SELECT json_type(payload_json, '$.calls') AS calls FROM events WHERE subject = ? AND type = 'task.proved' AND seq > ? ORDER BY seq LIMIT 1").get(ended.subject, ended.seq) as { calls: string | null } | undefined)?.calls != null;
+
 /** Sends one event through a channel; the reason when the other side did not take it. */
 async function send(gov: Gov, workspaceId: string, channel: Channel, row: Row): Promise<string | null> {
   const { slug } = gov.db.prepare("SELECT slug FROM workspaces WHERE id=?").get(workspaceId) as { slug: string };
@@ -91,8 +97,9 @@ async function send(gov: Gov, workspaceId: string, channel: Channel, row: Row): 
   // What the goal has achieved by now, as the record counts it: said of a goal's end and of a goal that paused for a person.
   const root = payload.root || payload.need?.kind === "checkpoint" ? gov.db.prepare("SELECT r.* FROM tasks t JOIN tasks r ON r.id = t.root_id WHERE t.id=?").get(taskId) as TaskRow | undefined : undefined;
   const progress = root ? progressOf(gov, root) : undefined;
-  if (channel === "teams" || !webhook) return sendCard(gov, workspaceId, { type: row.type, title: payload.title, ...(payload.need ? { need: payload.need } : {}), ...(progress ? { progress: progressWords(progress) } : {}), url });
-  return sendEvent(gov, webhook, { id: row.seq, type: row.type, atMs: row.at, workspaceId, workspaceSlug: slug, taskId, data: { title: payload.title, goal: payload.root, ...(payload.need ? { need: payload.need.kind } : {}), ...(progress ? { progress } : {}), url } });
+  const inPart = row.type === "task.done" && doneInPart(gov, row) ? { inPart: true as const } : {};
+  if (channel === "teams" || !webhook) return sendCard(gov, workspaceId, { type: row.type, title: payload.title, ...(payload.need ? { need: payload.need } : {}), ...inPart, ...(progress ? { progress: progressWords(progress) } : {}), url });
+  return sendEvent(gov, webhook, { id: row.seq, type: row.type, atMs: row.at, workspaceId, workspaceSlug: slug, taskId, data: { title: payload.title, goal: payload.root, ...(payload.need ? { need: payload.need.kind } : {}), ...inPart, ...(progress ? { progress } : {}), url } });
 }
 
 /** How far each channel was looked through without finding an event to send, so that nothing is read twice. Kept in memory: it only saves reading. */

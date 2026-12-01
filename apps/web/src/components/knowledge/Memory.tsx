@@ -7,7 +7,7 @@ import { EVALUATION_TYPE } from "@brain/contracts/evaluation";
 import { query, useQuery } from "../../data/api";
 import { usePlace } from "../../data/session";
 import { locale, t, tn } from "../../i18n";
-import { ago, count, isolate, money } from "../../lib/format";
+import { ago, count, exactMoney, isolate } from "../../lib/format";
 import { paths } from "../../lib/files";
 import { isSlug, slugify } from "../../lib/model";
 import { bodyWithout } from "../../lib/documents";
@@ -61,7 +61,7 @@ function CaseSummary(props: { facts: NonNullable<MemoryItem["evaluation"]>; work
 
 /** What a replay of the case must meet, in words: its criteria, the files it leaves, what code proves, and what it may use. */
 function Expects(props: { facts: NonNullable<MemoryItem["evaluation"]> }): JSX.Element {
-  const limits = (): string[] => [...(props.facts.maxTokens > 0 ? [t("eval.max.tokens", { n: count(props.facts.maxTokens) })] : []), ...(props.facts.maxUsd > 0 ? [t("eval.max.cost", { cost: money(props.facts.maxUsd * 1_000_000) })] : [])];
+  const limits = (): string[] => [...(props.facts.maxTokens > 0 ? [t("eval.max.tokens", { n: count(props.facts.maxTokens) })] : []), ...(props.facts.maxUsd > 0 ? [t("eval.max.cost", { cost: exactMoney(props.facts.maxUsd * 1_000_000) })] : [])];
   const List = (list: { title: string; lines: readonly string[]; code?: boolean }): JSX.Element => (
     <Show when={list.lines.length > 0}>
       <div>

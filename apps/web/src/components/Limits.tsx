@@ -8,7 +8,7 @@ import { command, query, useAction, useQuery } from "../data/api";
 import { usePlace, useSession } from "../data/session";
 import { t, tKey, tn } from "../i18n";
 import { agentToml, brainOf, brainToml, paths } from "../lib/files";
-import { money, titleOf } from "../lib/format";
+import { exactMoney, money, titleOf } from "../lib/format";
 import { amount, memory, span } from "../lib/amounts";
 import { limitPlace, waitText } from "../lib/queue";
 import { Failure } from "./ui/states";
@@ -94,7 +94,7 @@ export function LimitsPanel(props: { snapshot: SnapshotManifest; agent?: string;
       return [
         { id: "agent.turns", label: t("limit.agent.turns"), value: agent.limits.turns, shown: count(agent.limits.turns), ...from(agent.limits.turns, LIMIT_DEFAULTS.turns), where: { kind: "agent", field: "turns" } },
         { id: "agent.tokens", label: t("limit.agent.tokens"), value: agent.limits.tokens, shown: count(agent.limits.tokens), ...from(agent.limits.tokens, LIMIT_DEFAULTS.tokens), where: { kind: "agent", field: "tokens" } },
-        { id: "agent.spend_usd", label: t("limit.agent.spend_usd"), value: agent.limits.spend_usd, shown: agent.limits.spend_usd === 0 ? t("limits.noCap") : money(agent.limits.spend_usd * 1_000_000), ...from(agent.limits.spend_usd, LIMIT_DEFAULTS.spend_usd), where: { kind: "agent", field: "spend_usd" } },
+        { id: "agent.spend_usd", label: t("limit.agent.spend_usd"), value: agent.limits.spend_usd, shown: agent.limits.spend_usd === 0 ? t("limits.noCap") : exactMoney(agent.limits.spend_usd * 1_000_000), ...from(agent.limits.spend_usd, LIMIT_DEFAULTS.spend_usd), where: { kind: "agent", field: "spend_usd" } },
         // 0 follows the agent's size; a number is its own, which takes the place of a named size.
         { id: "agent.memory_mb", label: t("limit.agent.memory_mb"), field: t("limit.agent.memory_mb.field", { size: t(`agent.resources.size.${agent.resources?.profile ?? profileOfNative(agent.native)}`) }), value: agent.resources?.memory_mb ?? 0, shown: agent.resources?.memory_mb ? memory(agent.resources.memory_mb) : sizeName(agent), ...(agent.resources?.memory_mb ? { from: agent.source === "workspace" ? t("limits.in.agent") : t("limits.in.pack", { pack: agent.source }), changed: true } : { from: t("limits.in.default"), changed: false }), where: { kind: "agent", field: "memory_mb" } },
         { id: "reply", label: t("limit.reply"), shown: t("queue.run.tokens", { n: MAX_REPLY_TOKENS.toLocaleString() }), from: t("limits.in.fixed") },
@@ -104,7 +104,7 @@ export function LimitsPanel(props: { snapshot: SnapshotManifest; agent?: string;
     const total = slots.reduce((sum, runner) => sum + runner.slots, 0);
     const used = slots.reduce((sum, runner) => sum + (runner.slots - runner.freeSlots), 0);
     return [
-      { id: "workspace.daily_spend_usd", label: t("limit.workspace.daily_spend_usd"), value: limits.daily_spend_usd, shown: limits.daily_spend_usd === 0 ? t("limits.noCap") : money(limits.daily_spend_usd * 1_000_000), used: t("limit.used.today", { spent: money(mine()?.spend.todayMicroUsd ?? 0) }), ...brainFrom(limits.daily_spend_usd, LIMIT_DEFAULTS.daily_spend_usd), where: { kind: "brain", field: "daily_spend_usd" } },
+      { id: "workspace.daily_spend_usd", label: t("limit.workspace.daily_spend_usd"), value: limits.daily_spend_usd, shown: limits.daily_spend_usd === 0 ? t("limits.noCap") : exactMoney(limits.daily_spend_usd * 1_000_000), used: t("limit.used.today", { spent: money(mine()?.spend.todayMicroUsd ?? 0) }), ...brainFrom(limits.daily_spend_usd, LIMIT_DEFAULTS.daily_spend_usd), where: { kind: "brain", field: "daily_spend_usd" } },
       { id: "workspace.running_tasks", label: t("limit.workspace.running_tasks"), value: limits.running_tasks, shown: count(limits.running_tasks), used: String(mine()?.attemptsRunning ?? 0), ...brainFrom(limits.running_tasks, LIMIT_DEFAULTS.running_tasks), where: { kind: "brain", field: "running_tasks" } },
       ...goalRows(limits),
       ...holdRows(limits),
@@ -178,7 +178,7 @@ export function LimitsPanel(props: { snapshot: SnapshotManifest; agent?: string;
 }
 
 /** A limit's amount where a stop names it: money, time and tokens in their units. */
-const hitAmount = (name: string, value: number): string => (name.startsWith("goal.") || name === "storage" || name === "agent.memory_mb" ? amount(name, value) : name.endsWith("spend_usd") ? money(value * 1_000_000) : value.toLocaleString());
+const hitAmount = (name: string, value: number): string => (name.startsWith("goal.") || name === "storage" || name === "agent.memory_mb" ? amount(name, value) : name.endsWith("spend_usd") ? exactMoney(value * 1_000_000) : value.toLocaleString());
 /** What stopped a task or holds it back: the limit, its value, what was used, where it is set, and a button to the form that holds it. Nothing when no limit did. */
 export function LimitNotice(props: { task: Task }): JSX.Element {
   const place = usePlace();

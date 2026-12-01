@@ -3,7 +3,7 @@ import type { Wait, RunnerUse } from "@brain/contracts";
 import { HOST_CAPABILITY } from "@brain/contracts/launcher";
 import { t, tn } from "../i18n";
 import { amount, cpus, memory } from "./amounts";
-import { dateTime, isolate, levelWord, money, quoted, titleOf } from "./format";
+import { dateTime, exactMoney, isolate, levelWord, money, quoted, titleOf } from "./format";
 
 /** The GitHub events a wait usually asks for, said in words; any other is named as GitHub names it. */
 const EVENTS = ["check_suite_completed", "check_run_completed", "workflow_run_completed", "pull_request_opened", "pull_request_closed", "pull_request_review_submitted", "issues_opened", "issue_comment_created", "push", "deployment_status"] as const;
@@ -18,7 +18,7 @@ export function waitText(wait: Wait): string {
     case "slot": return wait.ahead === 0 ? t("queue.wait.next") : tn("queue.wait.ahead", wait.ahead);
     case "resources": return wait.over !== undefined ? t("queue.wait.resources.over", { over: memory(wait.over) }) : wait.needMb > wait.freeMb ? t("queue.wait.resources.memory", { need: memory(wait.needMb), free: memory(wait.freeMb) }) : t("queue.wait.resources.cpu", { need: cpus(wait.needMillicores), free: cpus(wait.freeMillicores) });
     case "running-tasks": return tn("queue.wait.running-tasks", wait.limit, { used: wait.used });
-    case "daily-cap": return t("queue.wait.daily-cap", { spent: money(wait.spentMicroUsd), cap: money(wait.capMicroUsd), time: dateTime(wait.until) });
+    case "daily-cap": return t("queue.wait.daily-cap", { spent: money(wait.spentMicroUsd), cap: exactMoney(wait.capMicroUsd), time: dateTime(wait.until) });
     case "reconcile": return t("queue.wait.reconcile", { tool: wait.tool });
     case "goal-budget": return wait.limit === "storage" ? t("queue.wait.storage", { used: amount("storage", wait.used), value: amount("storage", wait.value) }) : t("queue.wait.goal-budget", { limit: t(`goal.limit.${wait.limit}`), used: amount(wait.limit, wait.used), value: amount(wait.limit, wait.value) });
     case "person": return wait.need === "reconcile" ? t("queue.wait.person.reconcile") : t("queue.wait.person", { need: t(wait.change ? "need.setup" : `need.${wait.need}`) });

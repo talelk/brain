@@ -10,18 +10,43 @@ export const isolate = (name: string): string => (locale() === "ar" ? `\u2068${n
 /** A data level in the middle of a sentence, in the page's language (docs/model.md, "What a model may receive"). */
 export const levelWord = (level: string): string => tKey(`data.level.${level}`, level).toLocaleLowerCase(intlLocale());
 
-export function money(microUsd: number): string {
-  const usd = microUsd / 1_000_000;
-  const digits = usd !== 0 && Math.abs(usd) < 0.1 ? 3 : 2;
-  return new Intl.NumberFormat(intlLocale(), { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol", minimumFractionDigits: 2, maximumFractionDigits: digits }).format(usd);
+const CENT = 10_000;
+
+/**
+ * An amount in full, however small: one somebody set (a cap, a limit), or one read beside another. In Arabic it is kept in one piece that
+ * reads left to right: the marks a formatter puts around it carry the dollar sign to the far end of a right-to-left line.
+ */
+export function exactMoney(microUsd: number): string {
+  const size = Math.abs(microUsd);
+  const digits = size === 0 || size >= 10 * CENT ? 2 : size >= 500 ? 3 : 6;
+  const said = new Intl.NumberFormat(intlLocale(), { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol", minimumFractionDigits: 2, maximumFractionDigits: digits }).format(microUsd / 1_000_000);
+  return locale() === "ar" ? `\u2066${said.replace(/[\u061c\u200e\u200f]/gu, "")}\u2069` : said;
 }
+
+/** What something cost. Under a cent but more than nothing says so, never $0.00; nothing is $0.00. */
+export const money = (microUsd: number): string => (microUsd > 0 && microUsd < CENT ? t("cost.under", { amount: exactMoney(CENT) }) : exactMoney(microUsd));
+
+/** Words that start a sentence, with their first letter raised: "under $0.01" opens one as "Under $0.01". */
+export const sentenceStart = (words: string): string => words.charAt(0).toLocaleUpperCase(intlLocale()) + words.slice(1);
 
 /**
  * What something cost, as far as it is priced (docs/model.md, "Cost"): "at least" where part of it used a model with no price, and
  * "not priced" where none of it was, never $0.00 for work nobody priced.
  */
-export const costOf = (of: { readonly microUsd: number; readonly unpriced?: true | undefined }): string =>
-  (!of.unpriced ? money(of.microUsd) : of.microUsd > 0 ? t("cost.atLeast", { cost: money(of.microUsd) }) : t("cost.unpriced"));
+export function costOf(of: { readonly microUsd: number; readonly unpriced?: true | undefined }): string {
+  if (!of.unpriced) return money(of.microUsd);
+  if (of.microUsd <= 0) return t("cost.unpriced");
+  // "At least under a cent" says nothing: what is priced of it is under a cent, and not all of it is priced.
+  return t(of.microUsd < CENT ? "cost.partly" : "cost.atLeast", { cost: money(of.microUsd) });
+}
+
+/** What a goal's work cost and how long it took, as one sentence; nothing to say where it neither cost nor worked a second. */
+export function spentSentence(of: { readonly microUsd: number; readonly unpriced?: true | undefined }, time: string | undefined): string | undefined {
+  if (time !== undefined) return sentenceStart(of.unpriced && of.microUsd <= 0 ? t("goal.spent.unpriced", { time }) : t("goal.spent", { cost: costOf(of), time }));
+  if (of.microUsd <= 0) return undefined;
+  if (!of.unpriced) return sentenceStart(t("goal.spent.cost", { cost: money(of.microUsd) }));
+  return of.microUsd < CENT ? t("goal.spent.cost.partly", { cost: costOf(of) }) : t("goal.spent.cost.atLeast", { cost: money(of.microUsd) });
+}
 
 /**
  * What workspaces spent today. Nothing priced where work ran on a model with no price says nothing of what it cost: "not priced", never
@@ -69,7 +94,9 @@ export function ago(at: number, now = Date.now()): string {
 export const day = (at: number): string => new Intl.DateTimeFormat(intlLocale(), { day: "numeric", month: "short", year: "numeric" }).format(at);
 export const dateTime = (at: number): string => new Intl.DateTimeFormat(intlLocale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(at);
 
+/** How long something took, in one unit; under a second says so rather than "0 seconds". */
 export function duration(ms: number): string {
+  if (ms > 0 && ms < 1000) return t("time.underSecond");
   const seconds = Math.max(0, Math.round(ms / 1000));
   if (seconds < 60) return tn("time.seconds", seconds);
   const minutes = Math.round(seconds / 60);

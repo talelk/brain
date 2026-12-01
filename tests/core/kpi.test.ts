@@ -1,6 +1,7 @@
 import type { Insights, Kpi, KpiName } from "@brain/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sweepAttempts } from "../../apps/governor/src/attempts/routes";
+import { deliveriesSettled, deliverNotifications } from "../../apps/governor/src/integrations/outbox";
 import { enrolRunner, type Driver } from "./driver";
 import { createHarness, type Harness } from "./harness";
 import { getTask, makeWorkspace, pass, step, testClock } from "./work";
@@ -15,16 +16,20 @@ let harness: Harness;
 let driver: Driver;
 let workspaceId: string;
 let unmade: string;
+/** Teams and the webhook refuse every post until a test lets them take them; what they were sent is kept. */
+let answer = 400;
+const posted: string[] = [];
 
 beforeAll(async () => {
-  harness = await createHarness({ clock, fetch: () => Promise.resolve(new Response("refused", { status: 400 })) });
+  harness = await createHarness({ clock, fetch: (_input, init) => { posted.push(String(init?.body)); return Promise.resolve(new Response("answered", { status: answer })); } });
   ({ workspaceId } = await makeWorkspace(harness, "Measured", {
-    brain: '[healing]\nmode = "off"\n[teams]\nwebhook = "secret:teams"\n',
+    brain: '[healing]\nmode = "off"\n[teams]\nwebhook = "secret:teams"\n[webhook]\nurl = "https://ci.example.test/brain"\nsecret = "secret:signing"\n',
     agents: { fast: {}, asker: { tools: ["task.ask"] }, sender: { tools: ["message.send"] } },
     tools: { "message.send": message },
     plays: { good: one("fast"), ask: one("asker"), send: one("sender"), lost: one("fast"), outcome: `title = "Outcome"\n[outcome]\nacceptance = ["The report exists."]\n[[step]]\nid = "work"\nagent = "fast"\ngoal = "Do the work."\n` },
   }));
   await harness.admin.command("secret.set", { workspaceId, name: "teams", value: "https://teams.example.test/hook" });
+  await harness.admin.command("secret.set", { workspaceId, name: "signing", value: "shared-signing-secret" });
   let asked = false;
   let sent = false;
   driver = await enrolRunner(harness, {
@@ -76,6 +81,23 @@ describe("outcome measures from the record", () => {
     const listed = (await harness.admin.query("tasks.list", { workspaceId, state: "done" })).tasks;
     expect(listed.filter((one) => one.unmade).map((one) => one.id)).toEqual([unmade]);
     expect((await harness.admin.query("overview", { workspaceId })).goals.filter((one) => one.unmade).map((one) => one.taskId)).toEqual([unmade]);
+  });
+
+  it("says it was done in part wherever its end is told: Live, Teams and the webhook", async () => {
+    const overview = await harness.admin.query("overview", { workspaceId });
+    expect(overview.goalsDone.filter((one) => one.unmade).map((one) => one.id)).toEqual([unmade]);
+    expect(overview.goalsDone.length).toBeGreaterThan(1);
+    expect(overview.events.filter((one) => one.unmade).map((one) => [one.type, one.taskId])).toEqual([["task.done", unmade]]);
+    answer = 200;
+    posted.length = 0;
+    deliverNotifications(harness.governor.gov);
+    await deliveriesSettled(harness.governor.gov);
+    const cards = posted.filter((body) => body.includes("AdaptiveCard") && body.includes('is done'));
+    expect(cards.filter((body) => body.includes("is done in part: a call with an effect did not go through, or may not have."))).toHaveLength(1);
+    expect(cards.length).toBeGreaterThan(1);
+    const ends = posted.filter((body) => body.includes('"brain.task.done"')).map((body) => JSON.parse(body) as { subject: string; data: { inPart?: true } });
+    expect(ends.filter((one) => one.data.inPart).map((one) => one.subject)).toEqual([unmade]);
+    expect(ends.length).toBeGreaterThan(1);
   });
 
   it("works the ten measures out of the goals that ended in the window", async () => {

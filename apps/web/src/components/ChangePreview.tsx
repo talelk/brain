@@ -4,7 +4,7 @@ import type { Approval, PreviewItem, PreviewKind } from "@brain/contracts";
 import { useQuery } from "../data/api";
 import { usePlace } from "../data/session";
 import { t, tKey, tn } from "../i18n";
-import { count, isolate, money, titleOf } from "../lib/format";
+import { count, exactMoney, isolate, titleOf } from "../lib/format";
 import { inZone, webhookWords, words } from "../lib/schedule";
 import { Icon } from "./ui/Icon";
 
@@ -58,7 +58,7 @@ function Body(props: { item: PreviewItem; present: Present; admin: boolean }): J
             </Fact>
             <Fact label={t("changes.agent.native")}>{t(`changes.native.${item().facts.native}`)}</Fact>
             <Fact label={t("changes.agent.limits")}>
-              {[item().facts.limits.spendUsd > 0 ? t("changes.limit.spend", { usd: isolate(money(item().facts.limits.spendUsd * 1_000_000)) }) : t("changes.limit.noSpend"),
+              {[item().facts.limits.spendUsd > 0 ? t("changes.limit.spend", { usd: isolate(exactMoney(item().facts.limits.spendUsd * 1_000_000)) }) : t("changes.limit.noSpend"),
                 item().facts.limits.turns > 0 ? tn("changes.limit.turns", item().facts.limits.turns, { n: count(item().facts.limits.turns) }) : "",
                 item().facts.limits.tokens > 0 ? t("changes.limit.tokens", { n: count(item().facts.limits.tokens) }) : ""].filter(Boolean).join(" · ")}
             </Fact>

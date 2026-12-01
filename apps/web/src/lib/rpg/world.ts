@@ -145,6 +145,41 @@ export function layout(places: ReadonlyArray<{ slug: string; platform: boolean }
   return { w, h, ground, walk, lots, plaza, props, fences, spawn: { x: plaza.x + 3, y: plaza.y + 2 } };
 }
 
+/** Where the camera looks, in the map's pixels, and how close. */
+export interface Shot { readonly x: number; readonly y: number; readonly zoom: number }
+type View = { readonly w: number; readonly h: number };
+
+/** The closest zoom at which characters are still seen and drawn; a village that needs less to be seen whole is looked at in parts. */
+const SEEN_ZOOM = 1.6;
+
+/** The part of the map with something to see, in its pixels: the plaza and the workspaces' lots with the roads around them. */
+function content(map: Pick<Layout, "lots">): { x: number; y: number; w: number; h: number } {
+  const across = map.lots.map((lot) => lot.x);
+  const down = map.lots.map((lot) => lot.y);
+  const x = Math.min(...across) - ROAD;
+  const y = Math.min(...down) - ROAD;
+  return { x: x * TILE, y: y * TILE, w: (Math.max(...across) + LOT_W + ROAD - x) * TILE, h: (Math.max(...down) + LOT_H + ROAD - y) * TILE };
+}
+
+/** The whole village, centred and no closer than `closest`, where it fits the view at a zoom its characters are seen at; else nothing. */
+export function wholeShot(map: Pick<Layout, "lots">, view: View, closest: number): Shot | undefined {
+  const all = content(map);
+  const fits = Math.min(view.w / all.w, view.h / all.h);
+  return fits < SEEN_ZOOM ? undefined : { x: all.x + all.w / 2, y: all.y + all.h / 2, zoom: Math.min(closest, fits) };
+}
+
+/** Whether everything there is to see is inside the view at this zoom: the camera then has nowhere better to look. */
+export function seesAll(map: Pick<Layout, "lots">, view: View, zoom: number): Shot | undefined {
+  const all = content(map);
+  return all.w * zoom <= view.w + 0.5 && all.h * zoom <= view.h + 0.5 ? { x: all.x + all.w / 2, y: all.y + all.h / 2, zoom } : undefined;
+}
+
+/** A place to look at, kept inside the map: nothing beyond its edge is shown where the map is larger than the view, and where it is smaller it is centred. */
+export function within(map: Pick<Layout, "w" | "h">, view: View, shot: Shot): Shot {
+  const axis = (at: number, size: number, seen: number): number => (size <= seen ? size / 2 : Math.min(size - seen / 2, Math.max(seen / 2, at)));
+  return { x: axis(shot.x, map.w * TILE, view.w / shot.zoom), y: axis(shot.y, map.h * TILE, view.h / shot.zoom), zoom: shot.zoom };
+}
+
 /** The shortest walk between two tiles, as the tiles to step on (the start excluded); empty when there is none. */
 export function path(map: Pick<Layout, "w" | "h" | "walk">, from: { x: number; y: number }, to: { x: number; y: number }): Array<{ x: number; y: number }> {
   const sx = Math.round(from.x);

@@ -890,6 +890,8 @@ export interface OverviewEvent {
   readonly need: TaskNeed["kind"] | null;
   /** For `task.checked`, whether the check passed. */
   readonly pass: boolean | null;
+  /** For the `task.done` of a goal: done in part (`TaskSummary.unmade`). */
+  readonly unmade?: true;
 }
 /** What one of the caller's workspaces is doing: counts of today, last two weeks, projects. */
 export interface OverviewWorkspace {
@@ -1040,7 +1042,7 @@ export interface Overview {
   /** What happened to tasks in the last six hours, newest first (at most 80), across the workspaces; the Live feed tells it. */
   readonly events: readonly OverviewEvent[];
   /** The goals that finished in the last hour (at most 50), so that none is missed however busy the workspaces are. */
-  readonly goalsDone: ReadonlyArray<{ readonly id: string; readonly title: string; readonly workspaceId: string; readonly at: number }>;
+  readonly goalsDone: ReadonlyArray<{ readonly id: string; readonly title: string; readonly workspaceId: string; readonly at: number; /** Done in part (`TaskSummary.unmade`). */ readonly unmade?: true }>;
   readonly health: OverviewHealth | null;
   /** At most three suggestions, of the workspaces the caller administers. */
   readonly suggestions: readonly Suggestion[];

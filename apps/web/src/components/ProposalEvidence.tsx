@@ -3,7 +3,7 @@ import { A } from "@solidjs/router";
 import type { ProposalCase, ProposalEvaluation, ProposalOutcome, ProposalVerdict } from "@brain/contracts";
 import { useSession } from "../data/session";
 import { t, tn } from "../i18n";
-import { count, money } from "../lib/format";
+import { count, exactMoney } from "../lib/format";
 import { said } from "../lib/said";
 import { Proofs, Verdict, whyWords } from "./Evaluation";
 import { Table } from "./ui/Table";
@@ -47,7 +47,7 @@ function explained(evaluation: ProposalEvaluation, pending: boolean, cases_: boo
 function Side(props: { side: ProposalOutcome | null; running: boolean }): JSX.Element {
   const used = (side: ProposalOutcome): string => {
     const runs = Math.max(1, side.runs);
-    return [side.microUsd > 0 ? money(side.microUsd / runs) : t("eval.used.tokens", { n: count(Math.round(side.tokens / runs)) }), ...(side.recorded ? [t("proposal.recorded")] : []), ...(side.unmatched ? [tn("proposal.unmatched", side.unmatched)] : [])].join(" · ");
+    return [side.microUsd > 0 ? exactMoney(side.microUsd / runs) : t("eval.used.tokens", { n: count(Math.round(side.tokens / runs)) }), ...(side.recorded ? [t("proposal.recorded")] : []), ...(side.unmatched ? [tn("proposal.unmatched", side.unmatched)] : [])].join(" · ");
   };
   return (
     <Show when={props.side} fallback={<span class="t-text text-ink-3">{t(props.running ? "proposal.waiting" : "proposal.notTried")}</span>}>
@@ -87,7 +87,7 @@ function Tried(props: { evaluation: ProposalEvaluation }): JSX.Element {
       <Show when={props.evaluation.proofs.length > 0}><Proofs proofs={props.evaluation.proofs} /></Show>
       <Show when={props.evaluation.cost}>
         {(cost) => {
-          const shown = (value: number): string => (cost().unit === "usd" ? money(value) : t("eval.used.tokens", { n: count(value) }));
+          const shown = (value: number): string => (cost().unit === "usd" ? exactMoney(value) : t("eval.used.tokens", { n: count(value) }));
           return <p class="t-meta text-ink-2 tabular-nums">{t("proposal.cost", { before: shown(cost().before), after: shown(cost().after) })}</p>;
         }}
       </Show>

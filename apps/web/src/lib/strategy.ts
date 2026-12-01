@@ -1,11 +1,11 @@
 import type { StrategyFinding, StrategyMeasure } from "@brain/contracts";
 import { intlLocale, t, tn } from "../i18n";
-import { count, isolate, money } from "./format";
+import { count, exactMoney, isolate, money } from "./format";
 
 /** What Brain found that could be done better, and what came of a change, in plain words (docs/model.md, "Improving how work is done"). */
 const percent = (value: number | null | undefined): string => (value === null || value === undefined ? "–" : new Intl.NumberFormat(intlLocale(), { style: "percent", maximumFractionDigits: 0 }).format(value));
 
-const amountOf = (name: string, value: number): string => (name === "spend_usd" ? money(value * 1_000_000) : count(value));
+const amountOf = (name: string, value: number): string => (name === "spend_usd" ? exactMoney(value * 1_000_000) : count(value));
 
 /** The sentences of one finding: what changes and what is expected of it, or what a person may want to look at. */
 export function findingWords(finding: StrategyFinding): string[] {
@@ -14,7 +14,7 @@ export function findingWords(finding: StrategyFinding): string[] {
   const work = isolate(finding.work);
   switch (finding.kind) {
     case "model":
-      return [tn("improve.model", finding.cases, { agent, model: isolate(finding.model ?? ""), current: isolate(finding.current ?? ""), before: money(finding.beforeMicroUsd ?? 0), after: money(finding.afterMicroUsd ?? 0), percent: percent(finding.acceptance), n: count(finding.cases) })];
+      return [tn("improve.model", finding.cases, { agent, model: isolate(finding.model ?? ""), current: isolate(finding.current ?? ""), before: exactMoney(finding.beforeMicroUsd ?? 0), after: exactMoney(finding.afterMicroUsd ?? 0), percent: percent(finding.acceptance), n: count(finding.cases) })];
     case "limits":
       return (finding.limits ?? []).map((limit) => tn("improve.limits", finding.cases, { agent, limit: t(`improve.limit.${limit.name}`), before: amountOf(limit.name, limit.before), after: amountOf(limit.name, limit.after), used: amountOf(limit.name, limit.used), n: count(finding.cases) }));
     case "check":

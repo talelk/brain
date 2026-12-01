@@ -44,6 +44,10 @@ describe("Live: the feed", () => {
     ], PLACES);
     expect(events.map((line) => line.kind).sort()).toEqual(["approval", "approved", "check-failed", "check-passed", "goal-failed", "task-done"]);
   });
+  it("says a goal done in part as such, never as done", () => {
+    const lines = feedEvents([event({ goal: true, unmade: true }), event({ goal: true }), event({ goal: false })], PLACES);
+    expect(lines.map((line) => line.kind).sort()).toEqual(["goal-done", "goal-unmade", "task-done"]);
+  });
   it("shows a hundred equal events as one line with a count, by their ids: the same id told again adds nothing, a new id adds one", () => {
     const told = Array.from({ length: 100 }, (_, index) => event({ id: 1000 + index, at: NOW - index * 1000 }));
     const lines = groupFeed(feedEvents([...told, ...told], PLACES));

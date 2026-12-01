@@ -3,7 +3,7 @@ import { A } from "@solidjs/router";
 import { Avatar } from "@talelk/newui-atoms";
 import type { OverviewWorkspace, QueueAction, QueueRun, QueueRunner } from "@brain/contracts";
 import { intlLocale, t, tn } from "../i18n";
-import { ago, count, duration, isolate, money, titleOf, actionText, spentToday } from "../lib/format";
+import { actionText, ago, count, duration, exactMoney, isolate, money, sentenceStart, spentToday, titleOf } from "../lib/format";
 import { areaPath, flowLinks, ribbons, STAGES, successRate, type FeedGroup, type Stage, type StageCounts } from "../lib/live";
 import { goalNameOf } from "../lib/said";
 import { Keyed } from "./bits";
@@ -243,7 +243,7 @@ export function Lane(props: { runner: QueueRunner; samples: ReadonlyMap<string, 
 const eventText = (group: FeedGroup): string => t(`live.event.${group.kind}`, { agent: group.agent ? isolate(group.agent) : t("live.event.someone"), goal: isolate(group.goalTitle), title: isolate(titleOf(group)) });
 
 const FEED_ICON: Record<string, string> = {
-  "goal-done": "lucide-trophy", "goal-failed": "lucide-circle-x", "goal-started": "lucide-rocket", "task-done": "lucide-circle-check", "task-failed": "lucide-circle-x", "task-started": "lucide-play", "task-stopped": "lucide-square",
+  "goal-done": "lucide-trophy", "goal-unmade": "lucide-circle-slash", "goal-failed": "lucide-circle-x", "goal-started": "lucide-rocket", "task-done": "lucide-circle-check", "task-failed": "lucide-circle-x", "task-started": "lucide-play", "task-stopped": "lucide-square",
   approval: "lucide-key-round", "check-failed": "lucide-shield-alert", "check-passed": "lucide-shield-check", approved: "lucide-thumbs-up", question: "lucide-message-circle-question", plan: "lucide-map", "sign-off": "lucide-signature", judge: "lucide-scale", "failed-subtask": "lucide-triangle-alert",
 };
 
@@ -278,8 +278,8 @@ export function Ticker(props: { spent: number; cap: number; days: readonly numbe
     <section class="flex flex-col gap-3 rounded-card border border-rule bg-sheet p-4" aria-labelledby="live-cost">
       <h2 id="live-cost" class="t-meta font-medium text-ink-3">{t("live.cost.title")}</h2>
       <div class="flex flex-wrap items-baseline gap-x-2">
-        <Counter value={props.spent} format={money} class="font-display text-3xl font-semibold text-ink" testId="live-spend" />
-        <span class="t-meta text-ink-3">{props.cap > 0 ? t("live.cost.cap", { cap: money(props.cap) }) : t("spend.nocap")}</span>
+        <Counter value={props.spent} format={(value) => sentenceStart(money(value))} class="font-display text-3xl font-semibold text-ink" testId="live-spend" />
+        <span class="t-meta text-ink-3">{props.cap > 0 ? t("live.cost.cap", { cap: exactMoney(props.cap) }) : t("spend.nocap")}</span>
       </div>
       <Show when={props.cap > 0}><div class="h-1.5 overflow-hidden rounded-full bg-wash" aria-hidden="true"><div class="h-full rounded-full transition-[width] duration-700" style={{ width: `${share() * 100}%`, background: share() > 0.85 ? "var(--bad)" : "var(--accent)" }} /></div></Show>
       <svg viewBox="0 0 280 56" preserveAspectRatio="none" class="h-14 w-full rtl:scale-x-[-1]" role="img" aria-label={t("live.cost.days")}>

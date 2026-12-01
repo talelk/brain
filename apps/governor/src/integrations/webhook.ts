@@ -14,7 +14,8 @@ export interface Happened {
   readonly workspaceId: string;
   readonly workspaceSlug: string;
   readonly taskId: string;
-  readonly data: { readonly title: string; readonly goal: boolean; readonly need?: string; readonly progress?: GoalProgress; readonly url: string };
+  /** `inPart`: a done goal with a call that did not go through, or that may not have ("Done in part"). */
+  readonly data: { readonly title: string; readonly goal: boolean; readonly need?: string; readonly inPart?: true; readonly progress?: GoalProgress; readonly url: string };
 }
 
 /** Sends one event once; the reason when the receiver did not take it. */

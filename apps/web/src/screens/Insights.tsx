@@ -6,7 +6,7 @@ import type { InsightDays, InsightPercentiles, InsightRank, Insights } from "@br
 import { useQuery } from "../data/api";
 import { useSession } from "../data/session";
 import { intlLocale, t, tn } from "../i18n";
-import { count, duration, money } from "../lib/format";
+import { count, duration, money, sentenceStart } from "../lib/format";
 import { FAILURE_BUCKETS, INSIGHT_DAYS } from "../lib/model";
 import { Page } from "../components/ui/Page";
 import { hrefOf } from "../lib/destinations";
@@ -29,7 +29,7 @@ type Measure = "money" | "time";
 function Card(props: { title: string; value?: string; testid?: string; children: JSX.Element }): JSX.Element {
   return (
     <div class="min-w-0 rounded-card border border-rule bg-sheet p-4">
-      <div class="mb-2 flex items-baseline justify-between gap-3"><h3 class="t-text font-medium text-ink-2">{props.title}</h3><span class="t-title tabular-nums text-ink" data-testid={props.testid}>{props.value}</span></div>
+      <div class="mb-2 flex items-baseline justify-between gap-3"><h3 class="t-text font-medium text-ink-2">{props.title}</h3><span class="t-title tabular-nums text-ink" data-testid={props.testid}>{props.value === undefined ? undefined : sentenceStart(props.value)}</span></div>
       {props.children}
     </div>
   );
@@ -243,8 +243,8 @@ export default function InsightsScreen(): JSX.Element {
   const stats = (d: Insights) => [
     { label: t("insights.stat.goals"), icon: "lucide-target", value: count(d.totals.goals), hint: t("insights.stat.goals.hint", { done: d.totals.done, failed: d.totals.failed }) },
     { label: t("insights.stat.asked"), icon: "lucide-circle-alert", value: count(d.totals.asked), hint: t("insights.stat.asked.hint") },
-    { label: t("insights.stat.time"), icon: "lucide-timer", value: d.totals.runMs === 0 ? "–" : duration(d.totals.runMs), hint: tn("insights.attempts", d.totals.attempts) },
-    { label: t("insights.stat.spend"), icon: "lucide-wallet", value: spend(d, d.totals.microUsd), hint: t("insights.stat.spend.hint", { n: count(d.totals.tokens) }) },
+    { label: t("insights.stat.time"), icon: "lucide-timer", value: d.totals.runMs === 0 ? "–" : sentenceStart(duration(d.totals.runMs)), hint: tn("insights.attempts", d.totals.attempts) },
+    { label: t("insights.stat.spend"), icon: "lucide-wallet", value: sentenceStart(spend(d, d.totals.microUsd)), hint: t("insights.stat.spend.hint", { n: count(d.totals.tokens) }) },
   ];
   return (
     <Page title={t("insights.title")} description={t("insights.text")} back={{ href: hrefOf("work", params.slug), label: t("nav.work") }}>
