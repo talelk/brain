@@ -426,6 +426,11 @@ describe("the record of an attempt and the health of what runs it", () => {
     const { events } = await member.query("task.events", { workspaceId, taskId, attemptId });
     expect(events.map((event) => [event.seq, event.kind])).toEqual([[1, "status"], [2, "text"], [3, "native.call"]]);
     expect((await member.query("task.events", { workspaceId, taskId, attemptId, after: 2 })).events).toMatchObject([{ seq: 3, kind: "native.call", name: "bash", input: { command: "ls" } }]);
+    // A page says whether the record goes on, and the end of the record can be read backwards: the newest of it, oldest first.
+    expect(await member.query("task.events", { workspaceId, taskId, attemptId, limit: 2 })).toMatchObject({ events: [{ seq: 1 }, { seq: 2 }], more: true });
+    expect((await member.query("task.events", { workspaceId, taskId, attemptId })).more).toBe(false);
+    expect(await member.query("task.events", { workspaceId, taskId, attemptId, before: Number.MAX_SAFE_INTEGER, limit: 2 })).toMatchObject({ events: [{ seq: 2 }, { seq: 3 }], more: true });
+    expect(await member.query("task.events", { workspaceId, taskId, attemptId, before: 3, limit: 2 })).toMatchObject({ events: [{ seq: 1 }, { seq: 2 }], more: false });
     await expect(member.query("task.events", { workspaceId, taskId, attemptId: "a_elsewhere" })).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect((await member.query("tasks.list", { workspaceId, rootsOnly: true, state: "done", limit: 1 })).tasks).toMatchObject([{ title: "One step", state: "done", parentId: null }]);
     driver.script({ dev: () => "Done." });

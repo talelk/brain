@@ -1309,7 +1309,7 @@ export const queries = table({
   /** A task and what is under it. `view: "summary"` leaves out the tool calls (see `Task`). */
   "task.get": ["viewer", z.strictObject({ ...inWorkspace, taskId: id, view: z.enum(["summary", "full"]).default("full") })],
   /** The events of one attempt after `after`. */
-  "task.events": ["viewer", z.strictObject({ ...inWorkspace, taskId: id, attemptId: id, after: z.int().min(0).default(0), limit: z.int().min(1).max(1000).default(200) })],
+  "task.events": ["viewer", z.strictObject({ ...inWorkspace, taskId: id, attemptId: id, after: z.int().min(0).default(0), before: z.int().min(1).optional(), limit: z.int().min(1).max(1000).default(200) })],
   "approvals.list": ["viewer", z.strictObject({ ...inWorkspace, state: z.enum(["pending", "approved", "rejected", "expired"]).optional(), limit: z.int().min(1).max(200).default(50) })],
   "approval.get": ["viewer", z.strictObject({ ...inWorkspace, approvalId: id })],
   "usage.summary": ["viewer", z.strictObject({ ...inWorkspace, days: z.int().min(1).max(90).default(14) })],
@@ -1385,7 +1385,8 @@ export interface QueryOutputs {
   "schedules.list": { readonly schedules: readonly ScheduleItem[] };
   "tasks.list": { readonly tasks: readonly TaskSummary[] };
   "task.get": Task;
-  "task.events": { readonly events: readonly AttemptEvent[] };
+  /** `more`: the record holds events beyond this page, after the last one, or with `before`, before the first. */
+  "task.events": { readonly events: readonly AttemptEvent[]; readonly more: boolean };
   "approvals.list": { readonly approvals: readonly Approval[] };
   "approval.get": Approval;
   "usage.summary": UsageSummary;

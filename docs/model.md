@@ -1561,6 +1561,20 @@ place on every view; the plan and the timeline widen below the tabs only. It has
 A step opens beside the page (`?link=<task>`, the whole screen on a phone) with its decision, its
 result, what it was asked and its evidence; the address of a step opens its goal there.
 
+**As it works**: while an agent works or plans, a part of the head, open until a person closes it
+(Brain remembers the choice in that browser), shows what each attempt under way says and does as it
+goes: its messages as text (the agent's narration quieter than its answer), each tool call as a
+card with its input and output one click away, a mark where progress was saved, and what the run has
+cost so far. A run that ends folds to its result. It is a read-only view of the attempt's record
+(`task.events`), shown to everyone who may read that record, a public workspace's viewers included,
+and nothing the record does not hold: what must not show was taken out before it was recorded (the
+runner replaces the value of every secret a run holds by a mark in each event before it sends it). Closing or
+refreshing the page changes nothing about the work, and the view is rebuilt from the record. It lists the newest entries and shows earlier ones on request; a feed that is empty,
+loading, reconnecting or failed says so; new messages are announced to a screen reader at most once
+in a few seconds, never read out whole. Messages arrive whole (an engine reports a message when it
+ends), so nothing types out. Everything about how the goal stands (needs, waits, failure, verified)
+still comes from the goal itself, never from this feed.
+
 A goal that ran very long lists the newest of its runs, calls, checks, approvals, files and notes,
 with every decision that waits, every call whose outcome is unknown and how each step stands, and
 says how many earlier entries it leaves out: the record keeps them all.

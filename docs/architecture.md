@@ -398,6 +398,14 @@ bucket of the Governor's clock (5 s for the queue; 15 s for `overview`, `inbox`,
 read leaves it behind. `audit.verify`, `packs.list` and the queries that read git and files (`workspace.files`,
 `file.read`, `pack.files`) carry none. An answer worked out beside the request (a model's probe, Insights, what Health
 reads in the worker) that comes out different changes the counts and says `changed`.
+`task.events` takes `after` (events after a sequence number, oldest first) or `before` (the newest events ending
+before one, oldest first; a number above the last reads the end of the record) and answers `more`: the record goes
+on past the page. The goal page's "As it works" part (`web/src/data/transcript.ts`) reads the end of the record of
+each running attempt once, then from the highest sequence number it holds each time the live stream says its workspace
+changed (at most one round a second, the connection of `data/live.ts`; no connection and no timer of its own), and
+reads once more after the attempt ends. The window (`lib/transcript.ts`) holds at most 600 events by sequence
+number, counts a number once and tolerates gaps (a runner's spool may drop a message); a read that finds more than a page
+waiting reads the end again. The code is a lazy chunk, so the page's entry weight does not change.
 `GET /v1/artifacts/:digest` streams bytes, as a download, to a signed-in person who sees a workspace the bytes belong to;
 with `?view=1` a page (sandboxed), image, PDF or video is shown.
 

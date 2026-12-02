@@ -508,7 +508,14 @@ export function registerTasks(governor: Governor): void {
   registry.query("task.events", (ctx, input) => {
     taskIn(ctx.db, input.workspaceId, input.taskId);
     if (!ctx.db.prepare(`SELECT 1 FROM attempts WHERE id=? AND task_id IN (${TREE} SELECT id FROM tree)`).get(input.attemptId, input.taskId)) throw new BrainError("NOT_FOUND", "Attempt not found");
-    const rows = ctx.db.prepare("SELECT seq, at_ms AS at, body_json FROM attempt_events WHERE attempt_id=? AND seq>? ORDER BY seq LIMIT ?").all(input.attemptId, input.after, input.limit) as Array<{ seq: number; at: number; body_json: string }>;
-    return { events: rows.map((row) => ({ ...(JSON.parse(row.body_json) as object), seq: row.seq, at: row.at }) as AttemptEvent) };
+    // One more than asked for says whether the record goes on. With `before`, the newest of the events between `after` and it, oldest first.
+    type Row = { seq: number; at: number; body_json: string };
+    const rows = (input.before === undefined
+      ? ctx.db.prepare("SELECT seq, at_ms AS at, body_json FROM attempt_events WHERE attempt_id=? AND seq>? ORDER BY seq LIMIT ?").all(input.attemptId, input.after, input.limit + 1)
+      : ctx.db.prepare("SELECT seq, at_ms AS at, body_json FROM attempt_events WHERE attempt_id=? AND seq>? AND seq<? ORDER BY seq DESC LIMIT ?").all(input.attemptId, input.after, input.before, input.limit + 1)) as Row[];
+    const more = rows.length > input.limit;
+    const page = rows.slice(0, input.limit);
+    if (input.before !== undefined) page.reverse();
+    return { events: page.map((row) => ({ ...(JSON.parse(row.body_json) as object), seq: row.seq, at: row.at }) as AttemptEvent), more };
   });
 }
