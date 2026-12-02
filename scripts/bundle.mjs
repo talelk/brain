@@ -2,7 +2,7 @@
 // Bundles each of Brain's own processes into `apps/<part>/dist` (docs/architecture.md section 1): what `pnpm brain start`, the Governor's
 // image and the demo host run. Tests and development run the TypeScript sources with tsx. `node scripts/bundle.mjs [part...]`; with no
 // part named, all four.
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
@@ -24,11 +24,13 @@ export const PARTS = {
 /**
  * How each bundle is started, so that it holds little memory (docs/architecture.md section 11): a small young generation, which V8 would
  * otherwise grow to many megabytes, V8 choosing size over speed where it chooses, one thread of its own for its collector, and two of the C
- * library's memory pools instead of one for every thread, which keep what the reading thread once used. `scripts/brain.ts`, the Governor's
+ * library's memory pools instead of one for every thread, which keep what the reading thread once used, and a fixed size from which the
+ * library takes memory from the system for each block and hands it back when it is freed, where it would otherwise raise that size for as
+ * long as the process runs and keep every block of a burst of answers in its pools (measured over 20 minutes of reads: 10 to 15 MB less, and flat). `scripts/brain.ts`, the Governor's
  * image and the demo's services start the processes so; a test holds them to it.
  */
 export const NODE_FLAGS = ["--max-semi-space-size=1", "--optimize-for-size", "--v8-pool-size=1"];
-export const RUN_ENV = { MALLOC_ARENA_MAX: "2" };
+export const RUN_ENV = { MALLOC_ARENA_MAX: "2", MALLOC_MMAP_THRESHOLD_: "131072", MALLOC_TRIM_THRESHOLD_: "131072", MALLOC_TOP_PAD_: "0" };
 
 /** Where a part's bundle starts, from the repository root. */
 export const bundleOf = (part) => `apps/${part}/dist/main.mjs`;
@@ -73,12 +75,21 @@ export async function bundle(parts = Object.keys(PARTS), out = ROOT) {
       external: EXTERNAL,
       banner: { js: REQUIRE },
       legalComments: "none",
+      // Text with one character past Latin-1 is kept by V8 at two bytes a character, all of it; escaped, the source stays one.
+      charset: "ascii",
       // Smaller to load and to keep in memory; names stay, so that a stack trace reads.
       minifyWhitespace: true,
       minifySyntax: true,
       plugins: [englishOnly],
       logLevel: "error",
     });
+    // What `charset` leaves in a library's regular expression is escaped here, so that no character past Latin-1 is left in the file.
+    for (const name of Object.keys(spec.entries)) {
+      const file = join(to, `${name}.mjs`);
+      const text = readFileSync(file, "utf8");
+      const plain = text.replace(/[^\u0000-\u00ff]/gu, (one) => (one.codePointAt(0) > 0xffff ? `\\u{${one.codePointAt(0).toString(16)}}` : `\\u${one.charCodeAt(0).toString(16).padStart(4, "0")}`));
+      if (plain !== text) writeFileSync(file, plain);
+    }
     for (const [source, place] of Object.entries(spec.files)) {
       mkdirSync(dirname(join(to, place)), { recursive: true });
       copyFileSync(join(from, source), join(to, place));

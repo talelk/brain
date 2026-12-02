@@ -1,7 +1,7 @@
 import { BrainError, type PlatformKind, type SnapshotManifest } from "@brain/contracts";
 import { parse as parseToml } from "smol-toml";
 import type { Gov } from "../dispatch";
-import { manifestOf } from "./store";
+import { factsOf, manifestOf } from "./store";
 import type { Files } from "./files";
 
 /**
@@ -11,21 +11,10 @@ import type { Files } from "./files";
  */
 export interface PlatformWorkspace { readonly id: string; readonly slug: string; readonly kind: PlatformKind }
 
-/**
- * What each snapshot says of `platform`, kept for as long as the process runs: a digest names one content, so what it says never changes, and
- * an activation brings a digest of its own. No manifest is read twice to find the platform workspaces.
- */
-const kinds = new Map<string, PlatformKind | null>();
-function kindOf(gov: Gov, snapshot: string): PlatformKind | null {
-  let kind = kinds.get(snapshot);
-  if (kind === undefined) kinds.set(snapshot, (kind = manifestOf(gov, snapshot as never).platform ?? null));
-  return kind;
-}
-
 /** Every platform workspace, from the active snapshots. */
 function platformWorkspaces(gov: Gov): PlatformWorkspace[] {
   return (gov.db.prepare("SELECT id, slug, active_snapshot AS snapshot FROM workspaces WHERE active_snapshot != '' ORDER BY slug").all() as Array<{ id: string; slug: string; snapshot: string }>)
-    .flatMap((row) => { const kind = kindOf(gov, row.snapshot); return kind ? [{ id: row.id, slug: row.slug, kind }] : []; });
+    .flatMap((row) => { const kind = factsOf(gov, row.snapshot as never).platform; return kind ? [{ id: row.id, slug: row.slug, kind }] : []; });
 }
 
 /** The workspace, when it is a platform workspace of either kind. */

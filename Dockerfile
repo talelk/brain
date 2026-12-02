@@ -39,7 +39,10 @@ ENV NODE_ENV=production \
     PORT=3100 \
     BRAIN_BIND_HOST=0.0.0.0 \
     BRAIN_BASE_URL=http://localhost:3100 \
-    MALLOC_ARENA_MAX=2
+    MALLOC_ARENA_MAX=2 \
+    MALLOC_MMAP_THRESHOLD_=131072 \
+    MALLOC_TRIM_THRESHOLD_=131072 \
+    MALLOC_TOP_PAD_=0
 
 RUN mkdir -p /data && chown node:node /data
 USER node
@@ -48,5 +51,5 @@ EXPOSE 3100
 HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=6 \
   CMD node -e "fetch('http://127.0.0.1:3100/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 WORKDIR /app/apps/governor
-# The flags of scripts/bundle.mjs (and MALLOC_ARENA_MAX above), so that an idle Governor gives memory back.
+# The flags of scripts/bundle.mjs (and the MALLOC_ settings above), so that an idle Governor gives memory back.
 CMD ["node", "--max-semi-space-size=1", "--optimize-for-size", "--v8-pool-size=1", "dist/main.mjs"]

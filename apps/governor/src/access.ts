@@ -2,7 +2,7 @@ import type { PlatformKind, Role, WorkspaceSummary } from "@brain/contracts";
 import { isTokenId, tokenGrant } from "./auth/tokens";
 import type { Gov } from "./dispatch";
 import { remember, revisionsOf } from "./revisions";
-import { manifestOf } from "./workspace/store";
+import { factsOf } from "./workspace/store";
 
 /**
  * Who may see a workspace and as what (docs/architecture.md section 4). Every place that asks "is this person in this workspace" asks here:
@@ -14,7 +14,7 @@ import { manifestOf } from "./workspace/store";
 export interface Access { readonly role: Role; readonly status: "active" | "archived"; readonly viaPublic: boolean }
 
 interface Row { readonly id: string; readonly slug: string; readonly name: string; readonly description: string; readonly status: "active" | "archived"; readonly snapshot: string; readonly role: Role | null }
-const isPublic = (gov: Gov, row: Row): boolean => row.status === "active" && (manifestOf(gov, row.snapshot) as { visibility?: string }).visibility === "public";
+const isPublic = (gov: Gov, row: Row): boolean => row.status === "active" && factsOf(gov, row.snapshot as never).visibility === "public";
 /** The role is the highest of the person's own and the roles their groups give (docs/model.md, Users, invitations and groups); `@user` is the person. */
 const SELECT = `SELECT w.id, w.slug, w.name, w.description, w.status, w.active_snapshot AS snapshot, (
   SELECT role FROM (
@@ -23,7 +23,7 @@ const SELECT = `SELECT w.id, w.slug, w.name, w.description, w.status, w.active_s
   ) ORDER BY CASE role WHEN 'admin' THEN 3 WHEN 'member' THEN 2 ELSE 1 END DESC LIMIT 1) AS role FROM workspaces w`;
 
 const isInstanceAdmin = (gov: Gov, userId: string): boolean => gov.db.prepare("SELECT 1 FROM instance_admins WHERE user_id=?").get(userId) !== undefined;
-const platformOfRow = (gov: Gov, row: Row): PlatformKind | null => (row.snapshot === "" ? null : (manifestOf(gov, row.snapshot as never).platform ?? null));
+const platformOfRow = (gov: Gov, row: Row): PlatformKind | null => (row.snapshot === "" ? null : factsOf(gov, row.snapshot as never).platform);
 
 export function accessOf(gov: Gov, userId: string, workspaceId: string): Access | undefined {
   const row = gov.db.prepare(`${SELECT} WHERE w.id = @workspace`).get({ user: userId, workspace: workspaceId }) as Row | undefined;

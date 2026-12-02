@@ -93,9 +93,11 @@ that runs, whose reading thread is loaded from its bundle later), the Governor's
 bundles as it is built and holds nothing but the bundle, the web app, the packs and the driver, and the demo deploy
 bundles the host's three services after installing. Development and the tests run the TypeScript sources with tsx.
 Every bundle is started with the flags `scripts/bundle.mjs` names, so that it holds little memory: a 1 MB young
-generation, V8 choosing size over speed, one thread for its collector, and `MALLOC_ARENA_MAX=2`, so that memory the
-reading thread used goes back (`tests/e2e/bundle.test.ts` holds the image and the demo's units to them). Each
-connection of the Governor keeps at most 8 MB of the database; the system's cache of the file holds the rest.
+generation, V8 choosing size over speed, one thread for its collector, and the C library set to two memory pools
+(`MALLOC_ARENA_MAX=2`) and to take a block of 128 KB or more from the system and give it back when it is freed
+(`MALLOC_MMAP_THRESHOLD_`, `MALLOC_TRIM_THRESHOLD_`, `MALLOC_TOP_PAD_`), so that memory a burst of work used goes back
+(`tests/e2e/bundle.test.ts` holds the image and the demo's units to them). The Governor's connection keeps at most 4 MB
+of the database, each of the reading thread's 2 MB; the system's cache of the file holds the rest.
 
 **A refusal at start** (`contracts/src/startup.ts`). A process that cannot start prints two lines on its error output
 and ends with 1: `<who> did not start: <what is wrong>.` and `What to do: <it>`, never its own source or a trace. So it
@@ -308,7 +310,7 @@ Every state change goes through `events.append(...)` in the same transaction as 
 change; that function extends the hash chain (`audit-chain.ts`). There is one chain.
 
 **The database** (`db.ts`). One connection writes: WAL with `synchronous=FULL`, a write-ahead log cut to 64 MB when it is
-checkpointed (`journal_size_limit`), and 512 compiled statements kept. Every minute in which nothing was recorded and no
+checkpointed (`journal_size_limit`), a 4 MB page cache (2 MB for each connection of the reading worker, whose reads go over a range of rows once) and 512 compiled statements kept. Every minute in which nothing was recorded and no
 runner holds an attempt, the log is moved into the database and emptied (`wal_checkpoint(TRUNCATE)`, waiting for no
 reader). `PRAGMA optimize` (sampling 400 rows an index) runs daily and before the database is closed. A transaction that
 holds the database over a second is logged and counted (section 8).
@@ -326,6 +328,14 @@ of one state along `tasks_workspace_state_created`, and approvals and memory pro
 `scripts/bench/measure.ts` times a Governor on 10,000 waiting and 10,000 finished goals, and one goal of 2,000 runs, made
 by `scripts/bench/seed.ts`.
 
+**What the process keeps is bounded by bytes, not by count.** A snapshot's manifest is a hundred KB of text and a goal keeps the
+snapshot it began on, so work spread over days names hundreds of them: `workspace/store.ts` keeps the manifests read lately
+up to 4 MB of the text they were parsed from (least recently used out), and what access needs of every snapshot (`platform`
+and `visibility`, two words) in a table of its own (`factsOf`), so that asking who may see a workspace never reads a manifest
+again. The web app's files are read from disk (the build's `.br` beside each) and only text compressed by the Governor is
+kept, up to 2 MB. The bundles are built with `charset: "ascii"` and no character past Latin-1 left, because V8 keeps a
+source with one wider character at two bytes a character, all of it (3 MB less resident in the Governor).
+
 **What changed** (`revisions.ts`). Temporary triggers of the Governor's connection count every row written, by workspace
 (its tasks, attempts, calls, events and the rest), for what belongs to none (people, groups, runners, checkpoints) and for
 who may see what; the schema is untouched and no caller has to say anything. What a read keeps in memory is named by these
@@ -338,8 +348,9 @@ workspace changes). Nothing is kept inside a transaction.
 connections, so that the Governor goes on answering: verifying the audit log, Insights with the outcome measures (`reader/kpis.ts`
 reads the facts, the pure `tasks/kpi.ts` works the ten figures out of them), the bytes of a workspace's proofs
 and its archived goals for Health, the scorecards of packs, and the results a planner's catalogue says of the agents. A verification has a connection to itself and is set aside
-every 2,000 events for whatever else is asked. The thread starts with the first of these and ends after two idle minutes,
-handing what it verified of the log to the next one. Their answers are asked for at most once a minute (`lately.ts`): the
+every 2,000 events for whatever else is asked. The thread starts with the first of these and ends after 15 idle seconds (it holds 15 to 30 MB once it has read the whole
+log, which the system gets back only when the thread ends, and a scraper asking for the outcome measures once a minute
+would keep a longer-lived thread for ever), handing what it verified of the log to the next one. Their answers are asked for at most once a minute (`lately.ts`): the
 first reader waits, a later one takes the answer there is and waits 50 ms at most for a newer one (the audit verdict is
 answered at once).
 
@@ -2056,19 +2067,45 @@ sandboxes' at `f039febc`.
 
 | Part | Memory | Kind |
 |---|---|---|
-| Governor, idle on an empty Brain | 115 to 118 MB | measured: `pnpm bench:resources`, its bundle |
-| Governor, idle with 10,000 goals waiting | 133 MB (137 MB while its reading thread lives) | measured the same way |
+| Governor, idle on an empty Brain | 102 to 107 MB | measured: `pnpm bench:resources`, its bundle (21ef580a plus the memory work of w6mem) |
+| Governor, idle with 10,000 goals waiting | 120 MB | measured the same way |
 | Git store, idle | 59 MB | measured the same way |
 | Launcher, idle | 65 to 66 MB | measured the same way, with no Docker |
 | Runner, idle, that has run no attempt of a library engine | 84 to 87 MB | measured the same way, on the fixture engine and on Pi and Claude: it looks whether their libraries are there and loads neither |
 | Runner that ran a library engine without an engine sandbox | Claude 93 to 95 MB, Pi 125 to 138 MB, both 149 to 150 MB | measured after a first attempt of each against a model that cannot be reached: the library stays in the runner's process until it restarts |
-| Control plane (the four), idle, no library loaded | 324 to 346 MB; 259 MB with no launcher | measured: `pnpm bench:resources` |
+| Control plane (the four), idle, no library loaded | 307 to 324 MB; 243 MB with no launcher | measured: `pnpm bench:resources` |
 | Control plane, idle, after unsandboxed attempts | beside a launcher: Claude 346 MB, Pi about 376 MB, both 402 MB. With no launcher: 280, 325 and 336 MB | measured as the runner row. Beside a launcher that offers no sandbox, a runner that ran Pi is over the 350 MB target until it restarts. A sandboxed engine is loaded in its sandbox, never in the runner |
 | Engine sandbox, Pi session of shell commands | 178 to 276 MB at its peak | measured: cgroup peak, scripted model, in 512 MB and 4 GB, three runs of each |
 | Engine sandbox, Claude session of shell commands | 270 to 317 MB at its peak | measured the same way |
 | Sandbox reservation, `light` | 512 MB, 0.5 CPU | configured (`contracts/src/resources.ts`) |
 | Sandbox reservation, `standard`; every tool sandbox | 1 GB, 1 CPU | configured |
 | Sandbox reservation, `build` | 4 GB, 2 CPUs | configured: `BRAIN_RUNNER_SANDBOX_*` |
+
+**What a real instance reads.** The target is the Governor's resident size (what Health shows), which is its private memory
+plus the files it maps: about 65 MB of the 150 is the shared Node binary and its libraries, which no change of Brain's moves,
+so the budget for what Brain itself holds is about 85 MB. `scripts/bench/resident.ts` makes an instance like the demo's (ten
+workspaces from packs, 260 goals with attempts, calls, usage and events, a Play due every ten minutes in each workspace, 10,300
+audit events, files and artifacts), starts the Governor and a runner on the fixture engine from the bundles as `pnpm brain start`
+does, opens the web app's files and then goes from screen to screen (Home, Work, a goal, Files, Health, Insights, Packs, a
+verification of the log) one screen every two seconds for as long as it is asked, reading `/proc` every minute. It also makes the
+same instance with each goal made on the snapshot of its moment (260 of them: work that went on while files changed, as on a
+Brain used for weeks), which is the case that holds most. Measured on 2026-12-02 (Node 24.12, 14 processors):
+
+| Data | Before | After |
+|---|---|---|
+| Like the demo (goals on a few snapshots), reading for 4 to 8 minutes | 177 to 182 MB (anonymous 112 to 117), the demo's own 177 | 143 to 147 MB (anonymous 77 to 80), 130 MB at start, 137 MB at rest after |
+| Each goal on a snapshot of its own, reading for 4 minutes | 228 MB (anonymous 162); 205 MB once the reading thread ended | 154 to 163 MB; 148 MB once the thread ended |
+| The same, reading for 30 minutes | creeping from 154 to 178 MB (anonymous 111) in 25 minutes | start 134, 10 minutes 170, 20 minutes 177, 30 minutes 160 MB: flat at 154 to 163 MB, with a rise of 10 to 15 MB for the minute or two the reading thread lives; 149 MB at rest after it |
+
+What held the memory, in the order it was found and with what each fix saved: the manifests kept (512 of them whatever
+their size: 271 parsed copies of the tools' descriptions in three languages were 41 MB of strings in the heap, now 24 of them,
+about 4 MB), the reading thread (13 MB when it starts, 25 to 30 MB after it verified the whole log, and kept alive for ever by
+a scraper that asks for the outcome measures once a minute, now ended after 15 idle seconds, with 2 MB of cache for each of its
+connections), the C library's pools (10 to 15 MB and a creep over time, now fixed by the three `MALLOC_` settings), the
+source of the bundle held at two bytes a character (3 MB) and the web app's compressed files kept for every encoding (a few MB, now
+read from disk). Brotli's window, the answers' compression, the statement cache (309 statements are in use in these runs), the
+size of the page cache beyond 4 MB, and a collection of garbage while idle were each tried and moved the figure by less than
+the run-to-run difference of about 8 MB, and were left as they were.
 
 A project's build or test takes what the project takes, whatever the engine: the measured figures are what an engine
 itself needs, and why `light` is enough for an agent that runs no command.

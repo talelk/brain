@@ -1,4 +1,4 @@
-import { BrainError, canonicalJsonBytes, pathProblem, type Actor, type Digest, type JsonValue, type Problem, type SnapshotManifest, restamped } from "@brain/contracts";
+import { BrainError, canonicalJsonBytes, pathProblem, type Actor, type Digest, type JsonValue, type PlatformKind, type Problem, type SnapshotManifest, restamped } from "@brain/contracts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { tx, type Db } from "../db";
@@ -23,18 +23,53 @@ export function getWorkspace(db: Db, workspaceId: string): WorkspaceRow {
   return row;
 }
 
-/** The manifests read lately, least recently used first out: every queued attempt asks for that of its task's snapshot. */
-const manifests = new Map<Digest, SnapshotManifest>();
-const MANIFESTS = 512;
+/**
+ * The manifests read lately, least recently used first out: every queued attempt asks for that of its task's snapshot. A manifest is some
+ * hundred KB of text and several times that parsed, and a goal keeps the snapshot it began on, so work spread over days names hundreds of
+ * them: what is kept is bounded by the bytes they were read from, not by their number.
+ */
+const manifests = new Map<Digest, { readonly manifest: SnapshotManifest; readonly bytes: number }>();
+export const MANIFEST_BYTES = 4 * 1024 * 1024;
+let manifestBytes = 0;
+/** What is kept of manifests now: how many, and the bytes of text they were parsed from. */
+export const manifestsKept = (): { readonly count: number; readonly bytes: number } => ({ count: manifests.size, bytes: manifestBytes });
+/**
+ * What a snapshot says of who may see its workspace: asked of every workspace on every request, so kept for every snapshot seen (two words
+ * each) and not lost with the manifest it came from. A digest names one content, so it never changes.
+ */
+export interface SnapshotFacts { readonly platform: PlatformKind | null; readonly visibility: "private" | "public" }
+const facts = new Map<Digest, SnapshotFacts>();
+const FACTS = 4096;
+export function factsOf(gov: Gov, digest: Digest): SnapshotFacts {
+  const known = facts.get(digest);
+  if (known) return known;
+  const manifest = manifestOf(gov, digest);
+  return facts.get(digest) ?? learn(digest, manifest);
+}
+function learn(digest: Digest, manifest: SnapshotManifest): SnapshotFacts {
+  const one: SnapshotFacts = { platform: manifest.platform ?? null, visibility: (manifest as Partial<SnapshotManifest>).visibility ?? "private" };
+  if (facts.size >= FACTS) facts.delete(facts.keys().next().value as Digest);
+  facts.set(digest, one);
+  return one;
+}
 /** The manifest a snapshot digest names. Work created on a snapshot keeps reading it through this, whatever the workspace becomes. */
 export function manifestOf(gov: Gov, digest: Digest): SnapshotManifest {
-  let manifest = manifests.get(digest);
-  if (manifest) manifests.delete(digest);
-  else {
-    manifest = JSON.parse(new TextDecoder().decode(readArtifact(gov, digest))) as SnapshotManifest;
-    if (manifests.size >= MANIFESTS) manifests.delete(manifests.keys().next().value as Digest);
+  const kept = manifests.get(digest);
+  if (kept) {
+    manifests.delete(digest);
+    manifests.set(digest, kept);
+    return kept.manifest;
   }
-  manifests.set(digest, manifest);
+  const bytes = readArtifact(gov, digest);
+  const manifest = JSON.parse(new TextDecoder().decode(bytes)) as SnapshotManifest;
+  learn(digest, manifest);
+  manifests.set(digest, { manifest, bytes: bytes.byteLength });
+  manifestBytes += bytes.byteLength;
+  for (const [old, entry] of manifests) {
+    if (manifestBytes <= MANIFEST_BYTES || old === digest) break;
+    manifests.delete(old);
+    manifestBytes -= entry.bytes;
+  }
   return manifest;
 }
 export const activeManifest = (gov: Gov, workspaceId: string): SnapshotManifest => manifestOf(gov, getWorkspace(gov.db, workspaceId).snapshotDigest);

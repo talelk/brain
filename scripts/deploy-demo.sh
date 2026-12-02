@@ -466,6 +466,9 @@ SANDBOX_USER="$(id -u brain-runner):$(id -g brain-runner)"
 case "$REMOTE_DIR $NODE" in /home/*|/root/*|/run/user/*|*" /home/"*|*" /root/"*|*" /run/user/"*) PROTECT_HOME=read-only ;; *) PROTECT_HOME=true ;; esac
 # What systemd holds each of the three to; each then names the folders it may write.
 HARDENING="Environment=MALLOC_ARENA_MAX=2
+Environment=MALLOC_MMAP_THRESHOLD_=131072
+Environment=MALLOC_TRIM_THRESHOLD_=131072
+Environment=MALLOC_TOP_PAD_=0
 UMask=0027
 NoNewPrivileges=true
 ProtectSystem=strict

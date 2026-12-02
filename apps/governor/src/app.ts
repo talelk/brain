@@ -83,27 +83,42 @@ const TYPES: Record<string, string> = {
 };
 
 /**
- * What the built web app sends: hashed files under /assets never change, so they are kept for a year; text is compressed once per file
- * version and served from memory. The build leaves a file compressed as far as it goes beside each (`<file>.br`), which is sent where
- * there is one.
+ * What the built web app sends: hashed files under /assets never change, so they are kept for a year. The build leaves a file compressed as
+ * far as it goes beside each (`<file>.br`), which is sent where there is one; text with none is compressed once per file version. What is
+ * kept in memory is only what compressing cost something for, and at most `PACKED_BYTES` of it: the rest is read from the file again, which
+ * the system's own cache of files serves.
  */
 const COMPRESSIBLE = new Set([".html", ".js", ".css", ".json", ".svg", ".webmanifest"]);
-const packed = new Map<string, { readonly raw: Buffer; readonly br: Buffer; readonly gzip: Buffer }>();
+const PACKED_BYTES = 2 * 1024 * 1024;
+const packed = new Map<string, Buffer>();
+let packedBytes = 0;
+function keepPacked(key: string, body: Buffer): void {
+  packed.set(key, body);
+  packedBytes += body.byteLength;
+  for (const [old, kept] of packed) {
+    if (packedBytes <= PACKED_BYTES || old === key) break;
+    packed.delete(old);
+    packedBytes -= kept.byteLength;
+  }
+}
 function staticResponse(file: string, path: string, acceptEncoding: string): Response {
   const type = extname(file);
   const headers: Record<string, string> = { "content-type": TYPES[type] ?? "application/octet-stream", vary: "accept-encoding", "cache-control": path.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache" };
   if (!COMPRESSIBLE.has(type)) return new Response(Buffer.from(readFileSync(file)), { headers });
-  const key = `${file}:${statSync(file).mtimeMs}`;
-  let entry = packed.get(key);
-  if (!entry) {
-    const raw = readFileSync(file);
-    const built = `${file}.br`;
-    entry = { raw, br: existsSync(built) ? readFileSync(built) : brotliCompressSync(raw, { params: { [zlib.BROTLI_PARAM_QUALITY]: 7 } }), gzip: gzipSync(raw) };
-    packed.set(key, entry);
-  }
   const encoding = /\bbr\b/u.test(acceptEncoding) ? "br" : /\bgzip\b/u.test(acceptEncoding) ? "gzip" : undefined;
   if (encoding) headers["content-encoding"] = encoding;
-  return new Response(Buffer.from(encoding ? entry[encoding] : entry.raw), { headers });
+  const built = `${file}.br`;
+  // A file the build compressed is read as it is; nothing is held for it.
+  if (encoding === "br" && existsSync(built)) return new Response(Buffer.from(readFileSync(built)), { headers });
+  if (!encoding) return new Response(Buffer.from(readFileSync(file)), { headers });
+  const key = `${file}:${statSync(file).mtimeMs}:${encoding}`;
+  let body = packed.get(key);
+  if (body) { packed.delete(key); packed.set(key, body); } else {
+    const raw = readFileSync(file);
+    body = encoding === "br" ? brotliCompressSync(raw, { params: { [zlib.BROTLI_PARAM_QUALITY]: 7 } }) : gzipSync(raw);
+    keepPacked(key, body);
+  }
+  return new Response(Buffer.from(body), { headers });
 }
 
 /** An answer smaller than this goes as it is: it fits the first packet, compressed or not. */

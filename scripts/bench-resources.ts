@@ -172,7 +172,7 @@ try {
   ({ api } = await begin());
   console.log("idle, seeded: the first pass over the log and the first ticks, then measuring");
   await wait(30_000);
-  // The reading thread is alive while a page was opened lately; two idle minutes end it.
+  // The reading thread is alive while a page was opened lately; fifteen idle seconds end it.
   measured.reading = await idle(brain!, 20);
   await api.query("overview", {});
   await wait(150_000);
