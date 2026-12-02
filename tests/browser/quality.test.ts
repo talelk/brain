@@ -64,9 +64,8 @@ test("in Arabic the page reads right to left and nothing runs off its edge", asy
   // The graphs are mirrored: the first step stands on the right of the one that waits for it, and the Team graph fits the page too.
   const nodes = page.getByRole("group", { name: "سجل هذا الهدف" }).getByRole("button");
   await expect(nodes.last()).toBeVisible();
-  const first = await nodes.first().boundingBox();
-  const last = await nodes.last().boundingBox();
-  expect(first && last && first.x >= last.x).toBe(true);
+  // The graph draws again as the goal's records arrive: the boxes are read until both stand, never from one that was replaced.
+  await expect.poll(async () => { const first = await nodes.first().boundingBox(); const last = await nodes.last().boundingBox(); return first !== null && last !== null && first.x >= last.x; }).toBe(true);
   await page.goto(page.url().replace(/\/tasks\/.*/u, "/settings/team"));
   await expect(page.getByRole("link", { name: /^worker/u })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
