@@ -120,6 +120,8 @@ test("a viewer reads Knowledge and is offered nothing an admin does", async ({ p
 });
 
 test("a skill is made and the admin workspace's packs say in words where each stands and who uses it", async ({ page, stack }) => {
+  // A toast fading in or out is read at part of its contrast: the page is checked at rest.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const api = await stack.setUp();
   await api.command("workspace.create", { name: "Brain admin", slug: "brain-admin", packs: ["base", "platform"], platform: "admin" });
   await signIn(page, stack);
