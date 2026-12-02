@@ -1,4 +1,4 @@
-import { createMemo, For, Show, type JSX } from "solid-js";
+import { createContext, createMemo, For, Show, useContext, type JSX } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { markdownBlocks, parseInline, type Block, type ListNode } from "../lib/markdown-parse";
 
@@ -6,14 +6,18 @@ import { markdownBlocks, parseInline, type Block, type ListNode } from "../lib/m
  * Markdown a person reads: a result, findings, a prompt. A small, safe subset parsed into text nodes (headings, paragraphs, emphasis,
  * code, http links, lists, quotes, fenced code, rules, tables). It never injects HTML. Headings start at h3, under the page's own.
  */
+/** Text an agent wrote: a link is shown as its label and its address in words, never as something to click, since the label may say anything. */
+const PlainLinks = createContext(false);
+
 function Inline(props: { text: string }): JSX.Element {
+  const plain = useContext(PlainLinks);
   return (
     <For each={parseInline(props.text)}>
       {(part) => {
         if (part.kind === "strong") return <strong><Inline text={part.text} /></strong>;
         if (part.kind === "em") return <em><Inline text={part.text} /></em>;
         if (part.kind === "code") return <code class="code-ltr">{part.text}</code>;
-        if (part.kind === "link") return <a href={part.href} target="_blank" rel="noreferrer noopener">{part.text}</a>;
+        if (part.kind === "link") return plain ? <>{part.text}{part.text === part.href ? "" : ` (${part.href})`}</> : <a href={part.href} target="_blank" rel="noreferrer noopener">{part.text}</a>;
         return part.text;
       }}
     </For>
@@ -53,7 +57,7 @@ function block(item: Block, above = 0): JSX.Element {
  * heading, so its highest heading stands right under that one, whatever its level in the file. `titled`: the names that heading above it
  * goes by; a text that opens by saying one of them again opens without it. `breaks`: a person typed it, so its line ends are kept.
  */
-export function Markdown(props: { text: string; page?: boolean; titled?: readonly string[]; breaks?: boolean; class?: string }): JSX.Element {
+export function Markdown(props: { text: string; page?: boolean; titled?: readonly string[]; breaks?: boolean; plainLinks?: boolean; class?: string }): JSX.Element {
   const blocks = createMemo(() => {
     const all = markdownBlocks(props.text, props.breaks);
     const first = all[0];
@@ -62,5 +66,5 @@ export function Markdown(props: { text: string; page?: boolean; titled?: readonl
     return again && all.length > 1 ? all.slice(1) : all;
   });
   const above = (): number => (props.page ? Math.max(0, Math.min(6, ...blocks().flatMap((item) => (item.kind === "heading" ? [item.level] : []))) - 1) : 0);
-  return <div class={`prose-brain ${props.class ?? ""}`} data-breaks={props.breaks ? "" : undefined} dir="auto"><For each={blocks()}>{(item) => block(item, above())}</For></div>;
+  return <PlainLinks.Provider value={props.plainLinks === true}><div class={`prose-brain ${props.class ?? ""}`} data-breaks={props.breaks ? "" : undefined} dir="auto"><For each={blocks()}>{(item) => block(item, above())}</For></div></PlainLinks.Provider>;
 }

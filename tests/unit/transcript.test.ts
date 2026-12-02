@@ -33,6 +33,19 @@ describe("the window of an attempt's events", () => {
   });
 });
 
+describe("a record of thousands of events", () => {
+  it("is held in a bounded window however many events come, page by page, and listing it stays quick", () => {
+    let held = latest([], false);
+    const started = performance.now();
+    for (let first = 1; first <= 5000; first += 200) held = append(held, Array.from({ length: 200 }, (_, index) => text(first + index, "x".repeat(2000))));
+    expect(held.events).toHaveLength(WINDOW);
+    expect(after(held)).toBe(5000);
+    expect(held.older).toBe(true);
+    expect(said(held.events)).toHaveLength(WINDOW);
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+});
+
 describe("what the window says", () => {
   it("joins a call with its answer, shows a call still waiting, leaves out an answer whose call it let go, and marks a save point", () => {
     const events: AttemptEvent[] = [

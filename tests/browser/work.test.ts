@@ -137,6 +137,8 @@ test("a person reads what done means with the plan, changes it, and sees what th
     for (const view of ["Evidence", "Plan", "Timeline"]) {
       await page.getByRole("tab", { name: view }).click();
       await expect(page).toHaveURL(new RegExp(`view=${view.toLowerCase()}`, "u"));
+      // Clicking a tab below the fold scrolled the page to reach it: measured from the top, as the first was.
+      await page.locator("#app-shell-content").evaluate((scroller) => { scroller.scrollTop = 0; });
       expect(await frame(), `${view} at ${size.width}`).toEqual(first);
     }
   }

@@ -708,8 +708,8 @@ details[open] > summary > .details-mark { transform: rotate(90deg); }
 .rpg-xp > span { display: block; height: 100%; background: #ffd23f; transition: width 0.7s steps(14); }
 
 /* The message an agent is writing: a caret at the end of its last line; it blinks only for a person who has not asked for less motion. */
-.draft-typing > :last-child::after { content: ""; display: inline-block; width: 0.5ch; height: 1em; margin-inline-start: 2px; vertical-align: text-bottom; background: currentColor; opacity: 0.55; }
-@media (prefers-reduced-motion: no-preference) { .draft-typing > :last-child::after { animation: live-dim 1.1s steps(2, jump-none) infinite; } }
+.draft-typing::after { content: ""; display: inline-block; width: 0.5ch; height: 1em; margin-inline-start: 2px; vertical-align: text-bottom; background: currentColor; opacity: 0.55; }
+@media (prefers-reduced-motion: no-preference) { .draft-typing::after { animation: live-dim 1.1s steps(2, jump-none) infinite; } }
 
 /* Less motion for a person who asked for it: nothing moves, and every state is still said in words and shapes. */
 @media (prefers-reduced-motion: reduce) {

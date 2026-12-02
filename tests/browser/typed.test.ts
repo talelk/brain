@@ -28,13 +28,14 @@ test("the message of a running attempt types out, a refresh shows the draft so f
   expect(await live.getByTestId("said-entry").filter({ hasText: "word by word" }).count()).toBe(0);
   expect(await api.query("task.events", { workspaceId: workspace.id, taskId: goal, attemptId: (await attempt())?.id ?? "" }).then((read) => JSON.stringify(read.events))).not.toContain("First the plan");
   // A caret ends the last line; it blinks only for a person who has not asked for less motion.
-  const blinking = () => draft.locator(".draft-typing").evaluate((element) => getComputedStyle(element.lastElementChild!, "::after").animationName);
+  const blinking = () => draft.locator(".draft-typing").evaluate((element) => getComputedStyle(element, "::after").animationName);
   expect(await blinking()).not.toBe("none");
   await page.emulateMedia({ reducedMotion: "reduce" });
   expect(await blinking()).toBe("none");
   await page.emulateMedia({ reducedMotion: "no-preference" });
   // A screen reader is told nothing while words arrive: the announcement is for a message that is complete.
-  await expect(draft).toHaveAttribute("aria-busy", "true");
+  await expect(live.getByRole("region")).toHaveAttribute("aria-busy", "true");
+  await expect(draft).toHaveAttribute("aria-hidden", "true");
   expect((await live.locator('[role="status"]').first().textContent())?.trim()).toBe("");
 
   // A refresh in the middle of the message shows the draft so far (it was never stored), and the work is not touched.
@@ -70,7 +71,7 @@ test("in Arabic the message types out from the right", async ({ page, stack }) =
   await expect(draft).toContainText("نبدأ", { timeout: 30_000 });
   await expect(draft.locator(".draft-typing")).toHaveCSS("direction", "rtl");
   // The text grows toward the left, from the right edge of its box.
-  const box = await draft.locator(".draft-typing p").boundingBox();
+  const box = await draft.locator(".draft-typing").boundingBox();
   const frame = await page.getByTestId("said").locator('[role="region"]').boundingBox();
   expect(box && frame && Math.abs(box.x + box.width - (frame.x + frame.width)) < 40).toBe(true);
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");

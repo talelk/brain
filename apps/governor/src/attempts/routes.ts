@@ -296,7 +296,8 @@ export function registerAttempts(governor: Governor): void {
     if (input.draft && input.events.length === 0) {
       const through = lastSeq(gov, attempt.id);
       if (input.draft.after >= through) drafts.set(attempt.id, input.draft, gov.clock.nowMs()); else drafts.settle(attempt.id);
-      markChanged(db, attempt.workspace_id);
+      // Only a page that reads this attempt's events is told: a draft nobody watches costs the pages nothing.
+      if (drafts.watched(attempt.id, gov.clock.nowMs())) markChanged(db, attempt.workspace_id);
       return c.json({ through } satisfies EventsResponse);
     }
     return c.json(tx(db, (): EventsResponse => {

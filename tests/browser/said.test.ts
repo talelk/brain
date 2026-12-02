@@ -86,4 +86,11 @@ test("what a running attempt says is on the goal page and rebuilt on a refresh, 
   await expect(run.getByTestId("said-entry").first()).toBeHidden();
   await run.getByText("finished").click();
   await expect(run.getByTestId("said-entry").last()).toContainText("All shown.");
+  // A goal opened after its run ended lists it too, collapsed to its result, and reads the words when a person opens it.
+  await page.reload();
+  const later = page.getByTestId("said").getByTestId("said-run").first();
+  await expect(later).toContainText("finished");
+  await expect(later).not.toHaveAttribute("open", "");
+  await later.getByText("finished").click();
+  await expect(later.getByTestId("said-entry").last()).toContainText("All shown.");
 });

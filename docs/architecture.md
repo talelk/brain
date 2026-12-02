@@ -400,7 +400,7 @@ read leaves it behind. `audit.verify`, `packs.list` and the queries that read gi
 reads in the worker) that comes out different changes the counts and says `changed`.
 `task.events` takes `after` (events after a sequence number, oldest first) or `before` (the newest events ending
 before one, oldest first; a number above the last reads the end of the record) and answers `more`: the record goes
-on past the page. The goal page's "As it works" part (`web/src/data/transcript.ts`) reads the end of the record of
+on past the page; an answer is also cut at 512 KB of events (never before its first event), since one event can be 256 KB. The goal page's "As it works" part (`web/src/data/transcript.ts`) reads the end of the record of
 each running attempt once, then from the highest sequence number it holds each time the live stream says its workspace
 changed (at most one round a second, the connection of `data/live.ts`; no connection and no timer of its own), and
 reads once more after the attempt ends. The window (`lib/transcript.ts`) holds at most 600 events by sequence
@@ -1102,10 +1102,10 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   A request may instead carry no events and a `draft` `{after, text}`: the message the engine is writing, whole as far as it has
   got, scrubbed of secrets as a whole in the runner (`scrubDraft`: what could be the start of a secret is held back), at most
   `MAX_DRAFT_CHARS` (8192, its end, after a mark). Nothing is written for it: the Governor keeps the newest in memory
-  (`attempts/drafts.ts`, one for each attempt, 512 at most, oldest let go first, none after 30 s without news, none once an
+  (`attempts/drafts.ts`, one for each attempt, 512 at most, oldest let go first, none after 30 s without news (an old one also no longer names the answer), none once an
   event past its `after` is stored or the attempt ends; nothing runs on a timer: old ones are let go when another is kept),
   answers `task.events` with it as `draft` for a running attempt when the read reaches the end of the record, and counts it in
-  the name (ETag) of that answer. A draft behind the record is refused in silence. The runner's spool (`spool.ts`) keeps only the newest draft, sends it alone
+  the name (ETag) of that answer. A draft calls `markChanged` only when a `task.events` read named that attempt in the last 30 s (`Drafts.watch`, set in `prepareQuery`), so drafts nobody reads wake no page. `pnpm bench:stream` measures it (200 attempts posting a draft every 500 ms, 400 a second, with 30 and with 100 pages reading one attempt's events every second and a person steering and claiming): a draft post p95 0.4 to 0.5 ms, `task.events` p95 7 to 11 ms, a command p95 5 to 14 ms, a claim p95 3 to 5 ms with the load generator in the same process, 200 drafts of 1.6 KB held. A draft behind the record is refused in silence. The runner's spool (`spool.ts`) keeps only the newest draft, sends it alone
   after the events before it and at most every 500 ms (about 300 microseconds of the Governor's time each: 200 attempts that
   all stream cost a tenth of a core; with 64 running attempts each sending a draft every 150 ms, 430 a second, the p95 of `tasks.list` and `overview` together stayed at 6.4 ms, against 6.8 quiet), never again after a refusal (an older Governor, which takes no `draft`), and drops it when
   an event follows. An engine says `draft` in its event line (`engines/event-stream.ts` keeps one, hands it on every 100 ms,

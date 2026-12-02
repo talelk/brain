@@ -496,6 +496,35 @@ describe("the record of an attempt and the health of what runs it", () => {
     for (const word of ["Hello world, this", "still going", "xxxxxxxxxxxxxxxx", "yyyyyyyyyyyyyyyy"]) expect(file.includes(word), word).toBe(false);
     expect(drafts.get("a0", 1700)).toBeUndefined();
     expect(drafts.get("a699", 1000 + 699 + 31_000)).toBeUndefined();
+    // A draft too old to show no longer names the answer, so a reader holding the name reads again; drafts are announced only to a watched attempt.
+    drafts.set("fresh", { after: 1, text: "z" }, 9000);
+    expect(drafts.version("fresh", 9000 + 1000)).not.toBe(0);
+    expect(drafts.version("fresh", 9000 + 31_000)).toBe(0);
+    drafts.watch("a699", 5000);
+    expect(drafts.watched("a699", 5000 + 30_000)).toBe(true);
+    expect(drafts.watched("a699", 5000 + 31_000)).toBe(false);
+    expect(drafts.watched("never-read", 5000)).toBe(false);
+  });
+
+  it("task.events never answers more than a bounded size of events, however few there are, and says the record goes on", async () => {
+    const taskId = await start();
+    const offer = (await driver.claim())!;
+    await driver.ack(offer);
+    const attemptId = offer.attemptId;
+    const big = "w".repeat(200_000);
+    for (const seq of [1, 2, 3]) await post(offer, "events", { events: [{ kind: "text", channel: "diagnostic", text: big, seq, at: seq }] });
+    const first = await member.query("task.events", { workspaceId, taskId, attemptId });
+    expect(first.events.map((event) => event.seq)).toEqual([1, 2]);
+    expect(first.more).toBe(true);
+    const next = await member.query("task.events", { workspaceId, taskId, attemptId, after: 2 });
+    expect(next.events.map((event) => event.seq)).toEqual([3]);
+    expect(next.more).toBe(false);
+    // From the end the newest come first and the older ones are said to remain.
+    const end = await member.query("task.events", { workspaceId, taskId, attemptId, before: Number.MAX_SAFE_INTEGER });
+    expect(end.events.map((event) => event.seq)).toEqual([2, 3]);
+    expect(end.more).toBe(true);
+    expect((await driver.complete(offer, "Done.")).status).toBe(200);
+    await driver.drain();
   });
 
   it("health says which runners are online, whether each model answers, that the audit log verifies, and when the last backup was", async () => {

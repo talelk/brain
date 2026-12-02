@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, lazy, Match, Show, Suspense, Switch, type JSX } from "solid-js";
+import { createMemo, createSignal, For, lazy, Match, Show, Suspense, Switch, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
 import { Button } from "@talelk/newui-atoms";
 import type { Note, SubtaskSummary, Task, Approval } from "@brain/contracts";
@@ -89,9 +89,9 @@ export function GoalStatus(props: { record: Task }): JSX.Element {
     const active = activeMs(props.record, now());
     return spentSentence({ microUsd: props.record.usage.microUsd, unpriced: props.record.unpriced }, active >= 1000 ? duration(active) : undefined);
   };
-  /** Whether work has run under this goal's page: the transcript stays, collapsed to its results, once it ends. */
-  const [watched, setWatched] = createSignal(false);
-  createEffect(() => { if (props.record.attempts.some((attempt) => (attempt.kind === "work" || attempt.kind === "plan") && attempt.state === "running")) setWatched(true); });
+  /** Whether work has run under this goal: its words are read from the record, collapsed to the result once the run ended. */
+  const worked = (): boolean => props.record.attempts.some((attempt) => attempt.kind === "work" || attempt.kind === "plan");
+  const running = (): boolean => props.record.attempts.some((attempt) => (attempt.kind === "work" || attempt.kind === "plan") && attempt.state === "running");
   const tone = (): string => ({ needs: "text-needs-text", failed: "text-bad", verified: "text-ok" } as Partial<Record<ReturnType<typeof headline>, string>>)[headline()] ?? "text-ink";
   const doingNow = (): string | undefined => {
     const doing = nowOf(props.record);
@@ -104,8 +104,8 @@ export function GoalStatus(props: { record: Task }): JSX.Element {
       <p class={`t-read font-medium ${tone()}`} data-testid="goal-status" data-headline={headline()}><span role="status">{sentence()}</span><Show when={spent()}>{(line) => <> <span>{line()}</span></>}</Show></p>
       <Show when={steps().length > 0}><Bar steps={steps()} others={!mine()} /></Show>
       <Show when={doingNow()}>{(line) => <p class="flex items-start gap-2 t-text text-ink-2" data-testid="goal-now"><Icon name="lucide-circle-dot" class="working mt-0.5 size-4 shrink-0 text-accent-text" /><span class="min-w-0 break-words">{line()}</span></p>}</Show>
-      <Show when={watched()}>
-        <Disclosure id="said" initial summary={t("said.title")} class="goal-live">
+      <Show when={worked()}>
+        <Disclosure id="said" initial={running()} summary={t("said.title")} class="goal-live">
           <Suspense fallback={<Loading shape="lines" />}><Transcript record={props.record} /></Suspense>
         </Disclosure>
       </Show>
