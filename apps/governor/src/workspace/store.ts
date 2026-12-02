@@ -63,6 +63,8 @@ export function manifestOf(gov: Gov, digest: Digest): SnapshotManifest {
   const bytes = readArtifact(gov, digest);
   const manifest = JSON.parse(new TextDecoder().decode(bytes)) as SnapshotManifest;
   learn(digest, manifest);
+  // One larger than the whole bound is never kept: the bound holds for every state, not for all but the newest.
+  if (bytes.byteLength > MANIFEST_BYTES) return manifest;
   manifests.set(digest, { manifest, bytes: bytes.byteLength });
   manifestBytes += bytes.byteLength;
   for (const [old, entry] of manifests) {

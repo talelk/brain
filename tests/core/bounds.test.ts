@@ -21,10 +21,14 @@ describe("the manifests kept", () => {
       digests.push(changed.snapshotDigest);
     }
     const { gov } = harness.governor;
+    const first = structuredClone(manifestOf(gov, digests[0] as Digest));
     for (const digest of digests) manifestOf(gov, digest);
     const kept = manifestsKept();
     expect(kept.bytes).toBeLessThanOrEqual(MANIFEST_BYTES);
     expect(kept.count).toBeLessThan(digests.length);
     expect(factsOf(gov, digests[0] as Digest)).toEqual({ platform: null, visibility: "private" });
+    // An evicted manifest is read again as it was.
+    expect(manifestOf(gov, digests[0] as Digest)).toEqual(first);
+    expect(manifestsKept().bytes).toBeLessThanOrEqual(MANIFEST_BYTES);
   });
 });

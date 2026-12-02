@@ -2093,9 +2093,15 @@ Brain used for weeks), which is the case that holds most. Measured on 2026-12-02
 
 | Data | Before | After |
 |---|---|---|
-| Like the demo (goals on a few snapshots), reading for 4 to 8 minutes | 177 to 182 MB (anonymous 112 to 117), the demo's own 177 | 143 to 147 MB (anonymous 77 to 80), 130 MB at start, 137 MB at rest after |
-| Each goal on a snapshot of its own, reading for 4 minutes | 228 MB (anonymous 162); 205 MB once the reading thread ended | 154 to 163 MB; 148 MB once the thread ended |
-| The same, reading for 30 minutes | creeping from 154 to 178 MB (anonymous 111) in 25 minutes | start 134, 10 minutes 170, 20 minutes 177, 30 minutes 160 MB: flat at 154 to 163 MB, with a rise of 10 to 15 MB for the minute or two the reading thread lives; 149 MB at rest after it |
+| Like the demo (goals on a few snapshots, 10.3 k audit events), reading for 4 to 8 minutes | 177 to 182 MB (anonymous 112 to 117), the demo's own 177 | 143 to 147 MB (anonymous 77 to 80), 130 MB at start, 137 MB at rest after |
+| Each goal on a snapshot of its own (10.3 k events), reading for 4 minutes | 228 MB (anonymous 162); 205 MB once the reading thread ended | 154 to 163 MB; 148 MB once the thread ended |
+| The same, reading for 30 minutes (10.3 k events) | creeping from 154 to 178 MB (anonymous 111) in 25 minutes | start 134, 10 minutes 170, 20 minutes 177, 30 minutes 160 MB: samples between 154 and 177 MB while the reading thread lives, 149 MB at rest after it |
+| Each goal on a snapshot of its own, 20 k events, 22 minutes (a second measurement, another reader of the same change) | 143 MB at start, 208 to 225 MB under reads, 206 MB at rest | start 132, 155 MB at 2 minutes, 165 to 173 MB from 5 minutes on (anonymous 99 to 107), 155 MB at rest |
+
+The honest reading: the change saves about 45 MB with the heaviest data, but with goals each on a snapshot of their own and
+20 k events the Governor stays 15 to 25 MB over the 150 MB budget while it is read, and 5 MB over at rest. The budget holds
+for data like the demo's first row (a few snapshots), and Health may still say "above budget" on an instance with weeks of
+work on distinct snapshots. The demo host has not been measured after the deploy.
 
 What held the memory, in the order it was found and with what each fix saved: the manifests kept (512 of them whatever
 their size: 271 parsed copies of the tools' descriptions in three languages were 41 MB of strings in the heap, now 24 of them,

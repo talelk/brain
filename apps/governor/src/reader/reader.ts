@@ -23,7 +23,7 @@ export function createReader(dataDir: string, clock: Clock): Reader {
   /** What the thread that ended last had verified of the audit log: the next one goes on from there. */
   let carried: Ended["carried"];
   /** Threads asked to end, until they have handed over. */
-  const ending = new Set<Worker>();
+  const ending = new Map<Worker, Promise<void>>();
   const waiting = new Map<number, { readonly done: (output: unknown) => void; readonly fail: (error: Error) => void }>();
 
   /** Drops the thread that failed, with the jobs it had. */
@@ -40,8 +40,10 @@ export function createReader(dataDir: string, clock: Clock): Reader {
     const gone = worker;
     worker = undefined;
     if (!gone) return;
-    ending.add(gone);
-    gone.on("message", (ended: Ended) => { carried = ended.carried; ending.delete(gone); void gone.terminate(); });
+    ending.set(gone, new Promise<void>((over) => {
+      gone.on("message", (ended: Ended) => { carried = ended.carried; ending.delete(gone); void gone.terminate(); over(); });
+      gone.on("exit", () => { ending.delete(gone); over(); });
+    }));
     gone.postMessage({ end: true } satisfies Ending);
   };
   const settled = (): void => {
@@ -67,7 +69,10 @@ export function createReader(dataDir: string, clock: Clock): Reader {
   };
 
   return {
-    run: (job, input) => new Promise((done, refuse) => {
+    run: async (job, input) => {
+      // A thread that is handing over what it verified has not set `carried` yet: the next one starts from it, not from the beginning.
+      while (ending.size > 0 && !closed) await Promise.all(ending.values());
+      return new Promise<never>((done, refuse) => {
       if (closed) { refuse(new Error("the Governor is closing")); return; }
       clearTimeout(idle);
       worker ??= start();
@@ -75,10 +80,11 @@ export function createReader(dataDir: string, clock: Clock): Reader {
       const id = ++next;
       waiting.set(id, { done: done as (output: unknown) => void, fail: refuse });
       worker.postMessage({ id, job, input, now: clock.nowMs() } satisfies Asked);
-    }),
+      });
+    },
     close() {
       closed = true;
-      for (const one of ending) void one.terminate();
+      for (const one of ending.keys()) void one.terminate();
       fail("the Governor is closing");
     },
   };
