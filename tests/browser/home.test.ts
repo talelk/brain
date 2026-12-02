@@ -50,6 +50,8 @@ test("Home, Work and the Inbox span several workspaces: five destinations, globa
   await goTo(page, "Work");
   const goals = page.getByTestId("goal-row");
   await expect(goals).toHaveCount(2);
+  // The state of a goal fits its column however long its words are: it never runs over the title beside it.
+  expect(await goals.evaluateAll((rows) => rows.filter((row) => { const cell = row.children[1] as HTMLElement; return cell.scrollWidth > cell.clientWidth + 1; }).length)).toBe(0);
   await expect(goals.filter({ hasText: "Shop" }).getByRole("img", { name: "0 of 1 step done, 0 checked" })).toBeVisible();
   await page.getByRole("searchbox", { name: "Search goals" }).fill("nothing like it");
   await expect(page.getByText("No goal matches")).toBeVisible();

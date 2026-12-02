@@ -43,7 +43,7 @@ function Row(props: { task: TaskSummary; slug: string; where: string | undefined
       <span class="relative z-10 flex w-5 shrink-0 justify-center">
         <Show when={props.selectable}><Checkbox checked={props.selected} onCheckedChange={(on) => props.onSelect(on === true)} aria-label={t("work.goals.select", { goal: goalName(task()) })} /></Show>
       </span>
-      <span class="w-30 shrink-0 max-md:hidden"><StateWord state={shownState(task())} paused={task().paused} others={props.others} verified={allVerified(task())} unmade={task().unmade} /></span>
+      <span class="w-44 shrink-0 max-md:hidden"><StateWord state={shownState(task())} paused={task().paused} others={props.others} verified={allVerified(task())} unmade={task().unmade} /></span>
       <span class="min-w-0 flex-1">
         <A href={`/w/${props.slug}/tasks/${task().id}`} class="page-start block truncate t-text font-medium text-ink after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent" dir="auto">{goalName(task())}</A>
         <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 t-meta text-ink-3">
@@ -141,7 +141,7 @@ export function Goals(props: { scope: WorkScope }): JSX.Element {
             </Show>
             <div class="overflow-hidden rounded-card border border-rule bg-sheet">
               <div class="flex items-center gap-3 border-b border-rule px-3 py-2 t-meta font-medium text-ink-3 max-sm:hidden sm:px-4" aria-hidden="true">
-                <span class="w-5 shrink-0" /><span class="w-30 shrink-0 max-md:hidden">{t("tasks.col.state")}</span><span class="flex-1">{t("tasks.col.goal")}</span><span class="w-32 shrink-0 max-lg:hidden">{t("work.col.progress")}</span><span class="w-28 shrink-0 text-end">{t("tasks.col.started")}</span><span class="w-16 shrink-0 text-end">{t("tasks.col.cost")}</span>
+                <span class="w-5 shrink-0" /><span class="w-44 shrink-0 max-md:hidden">{t("tasks.col.state")}</span><span class="flex-1">{t("tasks.col.goal")}</span><span class="w-32 shrink-0 max-lg:hidden">{t("work.col.progress")}</span><span class="w-28 shrink-0 text-end">{t("tasks.col.started")}</span><span class="w-16 shrink-0 text-end">{t("tasks.col.cost")}</span>
               </div>
               <ul class="divide-y divide-rule" aria-label={t("work.tab.goals")}>
                 <Keyed each={inOrderOf(loaded().tasks, order())} by={(task) => task.id}>
