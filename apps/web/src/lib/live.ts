@@ -12,8 +12,8 @@ export const STAGES = ["queued", "running", "checking", "needs", "done", "failed
 export type Stage = (typeof STAGES)[number];
 export type StageCounts = Readonly<Record<Stage, number>>;
 
-/** The tasks that wait to start now: one that waits for its next try waits for nothing a runner can give. */
-export const dueOf = (queue: Queue | undefined): Queue["waiting"] => (queue?.waiting ?? []).filter((item) => item.wait.kind !== "backoff");
+/** The tasks that wait to start now: one that waits for its next try, or for something outside Brain, waits for nothing a runner can give. */
+export const dueOf = (queue: Queue | undefined): Queue["waiting"] => (queue?.waiting ?? []).filter((item) => item.wait.kind !== "backoff" && item.wait.kind !== "external");
 
 /**
  * How many are at each stage: Queued and Running are what the Queue says now (a check running is counted under Checking, not Running),

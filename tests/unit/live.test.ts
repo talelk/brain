@@ -7,7 +7,7 @@ const PLACES = new Map([["w", { slug: "shop", name: "Shop" }]]);
 let next = 1;
 const event = (over: Partial<OverviewEvent> = {}): OverviewEvent => ({ id: next++, at: NOW - 30_000, type: "task.done", workspaceId: "w", taskId: "t", rootId: "g", goalTitle: "Ship it", title: "build", stepId: null, agent: "dev", goal: false, need: null, pass: null, ...over });
 const queue = (running: number, kinds: string[], waiting: number): Queue => ({
-  now: NOW, running, waiting: [...Array.from({ length: waiting }, () => ({ wait: { kind: "slot" } }) as never), { wait: { kind: "backoff" } } as never], blocked: [], hidden: 0, later: 0, paused: [], admin: true,
+  now: NOW, running, waiting: [...Array.from({ length: waiting }, () => ({ wait: { kind: "slot" } }) as never), { wait: { kind: "backoff" } } as never, { wait: { kind: "external" } } as never], blocked: [], hidden: 0, later: 0, paused: [], admin: true,
   runners: [{ id: "r", name: "r", online: true, domains: [], slots: 2, resources: null, freeSlots: 0, engines: [], capabilities: [], hiddenOccupied: 0, occupied: kinds.map((kind, index) => ({ attemptId: `a${index}`, kind, tokens: 10 }) as never) }],
 });
 const overview = (workspaces: Array<{ needsYou: number; done?: number; failed?: number }>): Overview => ({
@@ -15,7 +15,7 @@ const overview = (workspaces: Array<{ needsYou: number; done?: number; failed?: 
 });
 
 describe("Live: the flow", () => {
-  it("counts the queue now without what waits for its next try, what needs a person, and what ended in the last hour as the Governor counted it", () => {
+  it("counts the queue now without what waits for its next try or for something outside Brain, what needs a person, and what ended in the last hour as the Governor counted it", () => {
     expect(stageCounts(queue(2, ["work", "check"], 3), overview([{ needsYou: 1, done: 40, failed: 2 }, { needsYou: 2, done: 300 }]))).toEqual({ queued: 3, running: 1, checking: 1, needs: 3, done: 340, failed: 2 });
   });
   it("draws a ribbon only into a stage something reached, as wide as it is", () => {
