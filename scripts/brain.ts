@@ -1,6 +1,6 @@
 import Database from "better-sqlite3";
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +11,7 @@ import { portSetting, refusalText, StartRefusal } from "../packages/contracts/sr
 import { checkFolder } from "./pack-check";
 import { verify } from "../apps/governor/src/trust/audit";
 import { bundle, bundleOf, NODE_FLAGS, PARTS as BUNDLED, RUN_ENV } from "./bundle.mjs";
+import { checkoutOf, mayAct } from "./brain-owner";
 
 /**
  * `pnpm brain <command>`: one Brain on this machine.
@@ -19,7 +20,10 @@ import { bundle, bundleOf, NODE_FLAGS, PARTS as BUNDLED, RUN_ENV } from "./bundl
  *                    answers; the sandbox images are built when missing) and one runner, and prints the address. On a fresh install it
  *                    prints the setup link, which carries the setup token.
  *   stop             stops the runner, the launcher, the git store, the Governor and the egress proxy it started. Data is never touched.
- *   status           says what runs; exits 0 only when the Governor is ready.
+ *   status           says what runs and the checkout each part was started from; exits 0 only when the Governor is ready.
+ *
+ * `start`, `stop` and `restore` refuse to act on parts that another checkout started (a git worktree's `pnpm brain stop` would otherwise
+ * stop the Brain of the main checkout, which shares the default home). BRAIN_HOME set in the environment, or `--force`, allows it.
  *   logs [name]      follows the log of `governor` (the default), `store`, `launcher` or `runner`.
  *   runner --governor <address> [--token-file <file>]
  *                    runs a runner on this machine for another Brain (a token comes from its Health screen), in this terminal, until
@@ -76,6 +80,26 @@ function pidOf(part: Part): number | undefined {
   } catch { /* the process is gone */ }
   rmSync(file, { force: true });
   return undefined;
+}
+
+/** The checkout each running part was started from, read from its process. */
+function runningFrom(): Record<string, string> {
+  const found: Record<string, string> = {};
+  for (const part of Object.keys(BUNDLED) as Part[]) {
+    const pid = pidOf(part);
+    if (!pid) continue;
+    try {
+      const cmdline = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
+      found[part] = checkoutOf(part, { cwd: readlinkSync(`/proc/${pid}/cwd`), cmdline });
+    } catch { /* gone since */ }
+  }
+  return found;
+}
+
+/** Refuses, in two lines, to act on a Brain another checkout started, unless BRAIN_HOME was set or --force was given. */
+function mustBeMine(): void {
+  const answer = mayAct({ running: runningFrom(), root: ROOT, env: process.env, force: process.argv.includes("--force") });
+  if (!answer.ok) throw new Error(answer.message);
 }
 
 /** Where each part's log stood when this command started it: what it says from there on is this start's. */
@@ -294,7 +318,7 @@ function flag(name: string): string | undefined {
 
 async function main(): Promise<void> {
   const [command = "", argument] = process.argv.slice(2);
-  if (command === "start") return start();
+  if (command === "start") { mustBeMine(); return start(); }
   if (command === "runner") {
     const governor = flag("--governor");
     if (!governor) throw new Error("say which Brain to join: pnpm brain runner --governor <address> --token-file <file>");
@@ -303,13 +327,15 @@ async function main(): Promise<void> {
     return joinRunner(governor, flag("--token") ?? (file ? readFileSync(file, "utf8").trim() : undefined));
   }
   if (command === "stop") {
+    mustBeMine();
     for (const part of ["runner", "launcher", "store", "governor"] as const) await stopPart(part);
     // The egress proxy this Brain started (the one that reads this run folder's grants) goes with it.
     if (has("docker") && quiet("docker", ["container", "inspect", "brain-egress-proxy", "--format", "{{range .Mounts}}{{.Source}}{{end}}"]).out === join(RUN, "egress-grants")) quiet("docker", ["rm", "-f", "brain-egress-proxy"]);
     return;
   }
   if (command === "status") {
-    for (const part of ["governor", "store", "launcher", "runner"] as const) say(`${part}: ${pidOf(part) ? `running (pid ${pidOf(part)})` : "not running"}`);
+    const from = runningFrom();
+    for (const part of ["governor", "store", "launcher", "runner"] as const) say(`${part}: ${pidOf(part) ? `running (pid ${pidOf(part)}${from[part] ? `, from ${from[part]}` : ""})` : "not running"}`);
     const answers = await ready();
     say(answers ? `Brain is ready at ${BASE_URL} (data in ${DATA})` : `Brain does not answer on port ${PORT}`);
     process.exitCode = answers ? 0 : 1;
@@ -327,7 +353,8 @@ async function main(): Promise<void> {
     return;
   }
   if (command === "restore") {
-    if (!argument) throw new Error("say which backup: pnpm brain restore <file>");
+    if (!argument || argument === "--force") throw new Error("say which backup: pnpm brain restore <file>");
+    mustBeMine();
     if (pidOf("governor") || (await ready())) throw new Error('Brain is running on this data; stop it first ("pnpm brain stop"), then restore');
     const { kept, keptStore } = restore(argument, DATA, STORE);
     say(`Restored ${resolve(argument)} into ${DATA}.${[kept, keptStore].filter(Boolean).map((path) => `\nWhat was there before is kept in ${path}`).join("")}\nStart Brain with "pnpm brain start".`);

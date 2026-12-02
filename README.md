@@ -36,7 +36,7 @@ Open the printed link, create your account, and connect a model. Brain has made 
 workspace named Starter; start its "Say hello" Play to see a goal become a checked result.
 
 `pnpm brain stop | status | logs | backup [file] | restore <file> | audit-verify` do the
-rest. Data is in `~/.local/share/brain` (`BRAIN_HOME`); the port is 3100 (`BRAIN_PORT`). Agents reach only the hosts a
+rest. `start`, `stop` and `restore` refuse a Brain another checkout started (a worktree would otherwise stop the main one) unless `BRAIN_HOME` is set or `--force` is given. Data is in `~/.local/share/brain` (`BRAIN_HOME`); the port is 3100 (`BRAIN_PORT`). Agents reach only the hosts a
 workspace names, and no command runs on your machine unless you list it in `<BRAIN_HOME>/host-commands.json`
 (`deploy/host-commands.example.json` shows the form).
 Agents run on the `pi` engine unless `BRAIN_ENGINES` names others. Every environment

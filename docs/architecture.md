@@ -108,7 +108,7 @@ a host command file that cannot be read, an image pin that names no sandbox imag
 runner that is not enrolled, whose token or identity the Governor refuses, or whose Governor does not answer. Only an error nobody expected adds a few frames saying where it happened.
 The git store starts without its public key file and says so, as the Governor writes it at its first start. `pnpm brain
 start` checks its own ports first, waits for each process it starts to say it has, and where one does not, prints what
-that process said in this start and ends with 1; what did start goes on until `pnpm brain stop`.
+that process said in this start and ends with 1; what did start goes on until `pnpm brain stop`. `start`, `stop` and `restore` refuse, in two lines, a Brain whose processes another checkout started (read from the process's working folder or command line), so a git worktree never stops the main checkout's Brain; `BRAIN_HOME` set explicitly or `--force` allows it, and `status` says where each part came from.
 
 ## 2. Workspace folder to snapshot
 
