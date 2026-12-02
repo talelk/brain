@@ -33,6 +33,7 @@ import { levelOf } from "../attempts/cleared";
 import { ACTIVE_ATTEMPT, agentCapsOf, createFromPlay, insertTask, isReplay, json, needOf, replayOf, scopeOf, setState, taskIn, taskOf, TERMINAL, writeOutcome, type AttemptRow, type TaskRow } from "./store";
 import { schemaProblem } from "@brain/contracts/validate";
 import { COST } from "../sql";
+import { draftsOf } from "../attempts/drafts";
 
 /** The commands a person steers work with and the queries of the Work and goal screens (docs/architecture.md sections 4 and 10). */
 
@@ -507,7 +508,9 @@ export function registerTasks(governor: Governor): void {
 
   registry.query("task.events", (ctx, input) => {
     taskIn(ctx.db, input.workspaceId, input.taskId);
-    if (!ctx.db.prepare(`SELECT 1 FROM attempts WHERE id=? AND task_id IN (${TREE} SELECT id FROM tree)`).get(input.attemptId, input.taskId)) throw new BrainError("NOT_FOUND", "Attempt not found");
+    const attempt = ctx.db.prepare(`SELECT state FROM attempts WHERE id=? AND task_id IN (${TREE} SELECT id FROM tree)`).get(input.attemptId, input.taskId) as { state: string } | undefined;
+    if (!attempt) throw new BrainError("NOT_FOUND", "Attempt not found");
+    const drafts = draftsOf(ctx.db);
     // One more than asked for says whether the record goes on. With `before`, the newest of the events between `after` and it, oldest first.
     type Row = { seq: number; at: number; body_json: string };
     const rows = (input.before === undefined
@@ -516,6 +519,11 @@ export function registerTasks(governor: Governor): void {
     const more = rows.length > input.limit;
     const page = rows.slice(0, input.limit);
     if (input.before !== undefined) page.reverse();
-    return { events: page.map((row) => ({ ...(JSON.parse(row.body_json) as object), seq: row.seq, at: row.at }) as AttemptEvent), more };
+    // The message being written, when this read reaches the place where it belongs: after the last event of a page that is the end of the record,
+    // or under a bound that lies above it. One that began before an event the record holds now is the record's to show.
+    const written = attempt.state === "running" ? drafts.get(input.attemptId, ctx.now()) : undefined;
+    const reaches = written !== undefined && (input.before === undefined ? !more : input.before > written.after);
+    const draft = reaches && written.after >= (ctx.db.prepare("SELECT COALESCE(MAX(seq), 0) AS seq FROM attempt_events WHERE attempt_id=?").get(input.attemptId) as { seq: number }).seq ? written : undefined;
+    return { events: page.map((row) => ({ ...(JSON.parse(row.body_json) as object), seq: row.seq, at: row.at }) as AttemptEvent), more, ...(draft ? { draft } : {}) };
   });
 }

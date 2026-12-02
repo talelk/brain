@@ -10,7 +10,7 @@ import type { PackExtension } from "./plugin";
 import type { TaskProof } from "./proof";
 import { PRIORITIES, type GoalLimitName, type LimitName, type Priority } from "./limits";
 import type { RunnerResources, Size } from "./resources";
-import type { ApprovalState, AttemptContext, AttemptEvent, AttemptFailure, AttemptKind, Digest, Effect, FailureCause, JsonValue, RunnerCapability, ToolOutcome, YieldReason, WaitOn } from "./protocol";
+import type { ApprovalState, AttemptContext, AttemptDraft, AttemptEvent, AttemptFailure, AttemptKind, Digest, Effect, FailureCause, JsonValue, RunnerCapability, ToolOutcome, YieldReason, WaitOn } from "./protocol";
 import type { ConceptFacts } from "./okf";
 
 /**
@@ -1386,7 +1386,8 @@ export interface QueryOutputs {
   "tasks.list": { readonly tasks: readonly TaskSummary[] };
   "task.get": Task;
   /** `more`: the record holds events beyond this page, after the last one, or with `before`, before the first. */
-  "task.events": { readonly events: readonly AttemptEvent[]; readonly more: boolean };
+  /** `draft`: the message the agent is writing now, when this read reaches the end of the record and a running attempt has one (never stored). */
+  "task.events": { readonly events: readonly AttemptEvent[]; readonly more: boolean; readonly draft?: AttemptDraft };
   "approvals.list": { readonly approvals: readonly Approval[] };
   "approval.get": Approval;
   "usage.summary": UsageSummary;

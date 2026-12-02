@@ -1571,9 +1571,23 @@ and nothing the record does not hold: what must not show was taken out before it
 runner replaces the value of every secret a run holds by a mark in each event before it sends it). Closing or
 refreshing the page changes nothing about the work, and the view is rebuilt from the record. It lists the newest entries and shows earlier ones on request; a feed that is empty,
 loading, reconnecting or failed says so; new messages are announced to a screen reader at most once
-in a few seconds, never read out whole. Messages arrive whole (an engine reports a message when it
-ends), so nothing types out. Everything about how the goal stands (needs, waits, failure, verified)
+in a few seconds, never read out whole. Everything about how the goal stands (needs, waits, failure, verified)
 still comes from the goal itself, never from this feed.
+
+The message an agent is writing types out in the last place of the list, with a caret at its end (still
+when a person asked for less motion), and a refresh shows it as far as it had got. That is a draft,
+and it is not part of the record: it is held in the Governor's memory for the running attempt only
+(the newest text, at most 8192 characters, gone after thirty seconds without news, when the attempt
+ends or yields, and when the event that records the message arrives), never in the database, the
+audit chain, a proof, a receipt, a replay or an evaluation case. The message is recorded once, whole,
+as it always was, with the same scrubbing and retention. A Governor that restarts or loses the draft
+loses only what was on screen: the transcript shows the recorded message when it arrives. A draft is
+shown to exactly those who may read the attempt's events, and it is scrubbed as the whole text each
+time before it leaves the runner, with the end of it that could be the start of a secret held back, so
+a secret written in two pieces is never shown in the first. Only an engine that streams the model's
+words has drafts (the Pi library, Claude and the agents that speak ACP, and the fixture); the others
+report each message when it ends and the transcript shows whole messages, as before. A screen reader
+is told when a message is complete, never for each word.
 
 A goal that ran very long lists the newest of its runs, calls, checks, approvals, files and notes,
 with every decision that waits, every call whose outcome is unknown and how each step stands, and

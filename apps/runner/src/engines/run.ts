@@ -25,6 +25,8 @@ export interface SessionRequest {
   /** A turn ended: what the attempt has used by now. */
   readonly onTurn?: (usage: AttemptUsage & { readonly turns: number }) => void;
   readonly emit: (event: AttemptEventBody) => void;
+  /** The message the model is writing, as far as it has got (an engine that streams): shown while it is written, never recorded. */
+  readonly draft?: (text: string) => void;
   /** The attempt's abort signal; its reason is an `AbortCause`. */
   readonly signal: AbortSignal;
   /** What earlier sessions of this attempt used: usage is reported as the attempt's total. */
@@ -139,6 +141,7 @@ async function runSession(request: SessionRequest): Promise<SessionResult> {
     for await (const event of engine.events(session.signal)) {
       switch (event.kind) {
         case "text": if (event.channel === "assistant") text += event.text; emit(event); break;
+        case "draft": request.draft?.(event.text); break;
         case "native.call": emit(event); open.set(event.callId, event); overLimit(); break;
         case "native.result": {
           emit(event);

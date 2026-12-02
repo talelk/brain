@@ -10,6 +10,7 @@ import { accessOf } from "./access";
 import type { Reader } from "./reader/reader";
 import { tx, type Db } from "./db";
 import { revisionsOf } from "./revisions";
+import { draftsOf } from "./attempts/drafts";
 
 /** Everything a module of the Governor works with. One per process (or per test). */
 export interface Gov {
@@ -186,7 +187,9 @@ function revisionOf(gov: Gov, ctx: Ctx, type: QueryType, input: unknown): string
   const workspaceId = (input as { workspaceId?: string }).workspaceId;
   const written = workspaceId !== undefined && ONE_WORKSPACE.has(type) ? `${revisions.of(workspaceId)} ${revisions.shared()}` : revisions.any();
   const bucket = Math.floor(ctx.now() / (STANDS_MS[type] ?? 60_000));
-  return hmacSha256Hex(gov.keys.digests, Buffer.from(JSON.stringify([type, input, ctx.user.id, written, bucket]))).slice(0, 32);
+  // The message an attempt is writing is in memory, not in a row: what it says is part of the name of the events read.
+  const drafted = type === "task.events" ? draftsOf(gov.db).version((input as { attemptId: string }).attemptId) : 0;
+  return hmacSha256Hex(gov.keys.digests, Buffer.from(JSON.stringify([type, input, ctx.user.id, written, bucket, drafted]))).slice(0, 32);
 }
 
 /** `POST /v1/query`: validated and authorized, with the name of the answer as it is now (`revision`) and the read that gives it. */

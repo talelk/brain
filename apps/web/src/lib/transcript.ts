@@ -1,4 +1,4 @@
-import type { AttemptEvent, Effect, JsonValue, ReportedOutcome } from "@brain/contracts";
+import type { AttemptDraft, AttemptEvent, Effect, JsonValue, ReportedOutcome } from "@brain/contracts";
 
 /**
  * What an attempt said and did, as the page of a goal reads it (docs/model.md, "The page of a goal"): the events of the record, held in a
@@ -87,3 +87,9 @@ export function costOf(events: readonly AttemptEvent[]): { readonly microUsd: nu
   }
   return undefined;
 }
+
+/**
+ * The message being written, when it is still to show: the record holds no event after the place it began at (one that does is the message
+ * itself, or what came after it, and the draft is then said no more). Nothing of a draft is ever kept: a read without one clears it.
+ */
+export const written = (held: Held, draft: AttemptDraft | undefined): string | undefined => (draft && draft.text !== "" && draft.after >= held.cursor ? draft.text : undefined);

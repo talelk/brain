@@ -1,6 +1,6 @@
 import type { AttemptEvent } from "@brain/contracts";
 import { describe, expect, it } from "vitest";
-import { after, append, before, costOf, latest, nothing, prepend, said, WINDOW } from "../../apps/web/src/lib/transcript";
+import { after, append, before, costOf, latest, nothing, prepend, said, WINDOW, written } from "../../apps/web/src/lib/transcript";
 
 /** What the goal page holds of a running attempt's record (docs/model.md, "The page of a goal"): by sequence number, bounded, never written. */
 const text = (seq: number, words = `message ${seq}`): AttemptEvent => ({ seq, at: seq * 1000, kind: "text", channel: "assistant", text: words });
@@ -51,5 +51,16 @@ describe("what the window says", () => {
     const usage = (seq: number, microUsd: number): AttemptEvent => ({ seq, at: seq, kind: "usage", inputTokens: seq * 10, outputTokens: seq, cachedInputTokens: 0, microUsd });
     expect(costOf([usage(1, 100), text(2), usage(3, 300)])).toEqual({ microUsd: 300, tokens: 33 });
     expect(costOf([text(1)])).toBeUndefined();
+  });
+
+  it("shows the message being written only while the record holds nothing after its place, and holds none in the window", () => {
+    const held = append(nothing, [text(1), text(2)]);
+    expect(written(held, { after: 2, text: "Hel" })).toBe("Hel");
+    // The record has the message (or what came after it): the draft is no longer shown, though the Governor may still hold it.
+    expect(written(held, { after: 1, text: "Hello" })).toBeUndefined();
+    expect(written(held, { after: 2, text: "" })).toBeUndefined();
+    expect(written(held, undefined)).toBeUndefined();
+    // A draft is no event: it changes nothing a window holds.
+    expect(append(held, []).events).toEqual(held.events);
   });
 });

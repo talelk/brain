@@ -1,9 +1,10 @@
-import { MAX_ATTEMPTS, UNPRICED_BOUNDS, RETRY_DELAYS_MS, signReceipt, resultDigest, type JobOffer } from "@brain/contracts";
+import { MAX_ATTEMPTS, MAX_DRAFT_CHARS, UNPRICED_BOUNDS, RETRY_DELAYS_MS, signReceipt, resultDigest, type JobOffer } from "@brain/contracts";
 import Database from "better-sqlite3";
 import { generateKeyPairSync } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { draftsOf } from "../../apps/governor/src/attempts/drafts";
 import { sweepAttempts } from "../../apps/governor/src/attempts/routes";
 import { enrolRunner, modelTokenOf, type Driver } from "./driver";
 import { createHarness, type Client, type Harness } from "./harness";
@@ -434,6 +435,67 @@ describe("the record of an attempt and the health of what runs it", () => {
     await expect(member.query("task.events", { workspaceId, taskId, attemptId: "a_elsewhere" })).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect((await member.query("tasks.list", { workspaceId, rootsOnly: true, state: "done", limit: 1 })).tasks).toMatchObject([{ title: "One step", state: "done", parentId: null }]);
     driver.script({ dev: () => "Done." });
+  });
+
+  it("a draft shows beside the events of a running attempt, is never stored, ends with the message's own event, and a restart loses only it", async () => {
+    const taskId = await start();
+    const offer = (await driver.claim())!;
+    await driver.ack(offer);
+    const attemptId = offer.attemptId;
+    const read = () => member.query("task.events", { workspaceId, taskId, attemptId });
+    const events = (body: object) => post(offer, "events", body);
+    const rows = (): string => JSON.stringify([harness.governor.gov.db.prepare("SELECT * FROM attempt_events").all(), harness.governor.gov.db.prepare("SELECT * FROM events").all()]);
+    await events({ events: [{ kind: "status", phase: "engine", detail: "started", seq: 1, at: 1 }] });
+    // An engine that cannot stream never sends one: the read has none, and nothing breaks.
+    expect(await read()).toMatchObject({ events: [{ seq: 1 }], more: false });
+    expect(await read()).not.toHaveProperty("draft");
+    expect((await events({ events: [], draft: { after: 1, text: "Hello wor" } })).status).toBe(200);
+    expect(await read()).toMatchObject({ draft: { after: 1, text: "Hello wor" } });
+    // The whole text so far comes each time; the older replies read again with the new name of the answer.
+    await events({ events: [], draft: { after: 1, text: "Hello world, this" } });
+    expect((await read()).draft?.text).toBe("Hello world, this");
+    // Reading a page that does not reach the end of the record, or a bound under the draft's place, shows none.
+    expect(await member.query("task.events", { workspaceId, taskId, attemptId, before: 1 })).not.toHaveProperty("draft");
+    expect(await member.query("task.events", { workspaceId, taskId, attemptId, before: Number.MAX_SAFE_INTEGER })).toMatchObject({ draft: { text: "Hello world, this" } });
+    // Nothing of it is in the record, the audit chain or anywhere the database holds.
+    expect(rows()).not.toContain("Hello wor");
+    // A draft behind the record is refused in silence; one begun at the end is kept.
+    await events({ events: [{ kind: "text", channel: "diagnostic", text: "on my way", seq: 2, at: 2 }] });
+    await events({ events: [], draft: { after: 1, text: "late" } });
+    expect(await read()).not.toHaveProperty("draft");
+    await events({ events: [], draft: { after: 2, text: "The answer is" } });
+    expect((await read()).draft?.text).toBe("The answer is");
+    // A restart loses the draft and nothing else: the transcript has what the record holds, and the message's event, when it comes, is the whole of it.
+    await harness.restart();
+    member = await harness.signIn("max@example.com");
+    expect(await read()).toMatchObject({ events: [{ seq: 1 }, { seq: 2 }], more: false });
+    expect(await read()).not.toHaveProperty("draft");
+    await events({ events: [], draft: { after: 2, text: "The answer is 42" } });
+    await events({ events: [{ kind: "text", channel: "assistant", text: "The answer is 42.", seq: 3, at: 3 }] });
+    expect(await read()).toMatchObject({ events: [{ seq: 1 }, { seq: 2 }, { seq: 3, text: "The answer is 42." }] });
+    expect(await read()).not.toHaveProperty("draft");
+    // An empty text ends a draft; a draft past the cap is cut to its end; an attempt that ended shows none.
+    expect((await events({ events: [], draft: { after: 3, text: "x".repeat(MAX_DRAFT_CHARS + 1) } })).status).toBe(400);
+    expect((await events({ events: [], draft: { after: 3, text: `…${"x".repeat(MAX_DRAFT_CHARS - 1)}` } })).status).toBe(200);
+    expect(((await read()).draft?.text ?? "").length).toBe(MAX_DRAFT_CHARS);
+    await events({ events: [], draft: { after: 3, text: "" } });
+    expect(await read()).not.toHaveProperty("draft");
+    expect(rows()).not.toContain("xxxxxxxx");
+    await events({ events: [], draft: { after: 3, text: "still going" } });
+    expect((await read()).draft?.text).toBe("still going");
+    expect((await driver.complete(offer, "Done.")).status).toBe(200);
+    await driver.drain();
+    expect(await read()).not.toHaveProperty("draft");
+    // The Governor keeps at most one draft for each attempt, and a bounded number.
+    const drafts = draftsOf(harness.governor.gov.db);
+    for (let n = 0; n < 700; n += 1) drafts.set(`a${n}`, { after: 1, text: "y".repeat(MAX_DRAFT_CHARS) }, 1000 + n);
+    expect(drafts.size.drafts).toBeLessThanOrEqual(512);
+    // By construction: no table, the write-ahead log and the main file included, holds a word of any draft the Governor was sent.
+    harness.governor.gov.db.pragma("wal_checkpoint(TRUNCATE)");
+    const file = readFileSync(join(harness.dataDir, "brain.db"));
+    for (const word of ["Hello world, this", "still going", "xxxxxxxxxxxxxxxx", "yyyyyyyyyyyyyyyy"]) expect(file.includes(word), word).toBe(false);
+    expect(drafts.get("a0", 1700)).toBeUndefined();
+    expect(drafts.get("a699", 1000 + 699 + 31_000)).toBeUndefined();
   });
 
   it("health says which runners are online, whether each model answers, that the audit log verifies, and when the last backup was", async () => {

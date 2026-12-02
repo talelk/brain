@@ -1099,6 +1099,21 @@ and `blobs/:digest` (snapshot manifest and the files it names).
 - `events` appends to `attempt_events`; a `tool.call` and its `tool.result` also record the call in `tool_calls`, and a
   `savepoint` records a save point. An event
   whose number is held is kept once when it is the same, and refused (`CONFLICT`) when it is another.
+  A request may instead carry no events and a `draft` `{after, text}`: the message the engine is writing, whole as far as it has
+  got, scrubbed of secrets as a whole in the runner (`scrubDraft`: what could be the start of a secret is held back), at most
+  `MAX_DRAFT_CHARS` (8192, its end, after a mark). Nothing is written for it: the Governor keeps the newest in memory
+  (`attempts/drafts.ts`, one for each attempt, 512 at most, oldest let go first, none after 30 s without news, none once an
+  event past its `after` is stored or the attempt ends; nothing runs on a timer: old ones are let go when another is kept),
+  answers `task.events` with it as `draft` for a running attempt when the read reaches the end of the record, and counts it in
+  the name (ETag) of that answer. A draft behind the record is refused in silence. The runner's spool (`spool.ts`) keeps only the newest draft, sends it alone
+  after the events before it and at most every 500 ms (about 300 microseconds of the Governor's time each: 200 attempts that
+  all stream cost a tenth of a core; with 64 running attempts each sending a draft every 150 ms, 430 a second, the p95 of `tasks.list` and `overview` together stayed at 6.4 ms, against 6.8 quiet), never again after a refusal (an older Governor, which takes no `draft`), and drops it when
+  an event follows. An engine says `draft` in its event line (`engines/event-stream.ts` keeps one, hands it on every 100 ms,
+  drops it when another event follows): Pi from its `message_update`, Claude from `stream_event` pieces (`includePartialMessages`),
+  ACP agents from their message chunks, the fixture from `FIXTURE stream <ms> <text>`. Memory: 200 running attempts each holding
+  a full draft hold 1.6 MB (measured with `Drafts` on JSON-parsed text; the bound is 512 drafts of 8192 characters, 8 MB at two
+  bytes a character). Runner and Governor are additive in both directions: an older runner sends none, and a new runner's
+  first draft is refused by an older Governor, which ends drafts for that attempt.
   `artifacts` stores bytes in the CAS (received as section 3, Stored files, says), linked to the attempt and its task (an upload repeated right after itself adds no
   second link; one the goal has no storage for is refused `STORAGE_LIMIT`). `blobs/:digest` serves only what the
   snapshots of the attempts the runner holds name (manifest, prompts, tool and skill files, memory entries, documents)

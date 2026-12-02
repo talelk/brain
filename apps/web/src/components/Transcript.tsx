@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, on, onCleanup, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, on, onCleanup, Show, type Accessor, type JSX } from "solid-js";
 import { Button } from "@talelk/newui-atoms";
 import type { Attempt, Task } from "@brain/contracts";
 import { useTranscript } from "../data/transcript";
@@ -23,6 +23,38 @@ const SHOWN = 60;
 const ANNOUNCE_MS = 8000;
 /** How many runs that ended while the page was open stay listed, collapsed to their result. */
 const KEPT_ENDED = 5;
+
+/** The draft reaches the screen at the pace words are read: what has come is caught up with in a few frames, not all at once (and at once for a person who asked for less motion). */
+function typed(target: Accessor<string | undefined>): Accessor<string | undefined> {
+  const [count, setCount] = createSignal(0);
+  const calm = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let frame = 0;
+  const step = (): void => {
+    frame = 0;
+    const whole = target()?.length ?? 0;
+    const gap = whole - count();
+    if (gap <= 0) return;
+    setCount(count() + Math.max(1, Math.ceil(gap / 12)));
+    frame = requestAnimationFrame(step);
+  };
+  createEffect(() => {
+    const whole = target();
+    // A text that is not the continuation of the one shown (a new message) starts over.
+    if (whole === undefined || whole.length < count()) setCount(0);
+    if (whole === undefined) return;
+    if (calm) setCount(whole.length);
+    else if (!frame) frame = requestAnimationFrame(step);
+  });
+  onCleanup(() => cancelAnimationFrame(frame));
+  return () => {
+    const whole = target();
+    if (whole === undefined) return undefined;
+    const at = Math.min(count(), whole.length);
+    // Never between the halves of a character made of two.
+    const cut = at > 0 && at < whole.length && whole.charCodeAt(at - 1) >= 0xd800 && whole.charCodeAt(at - 1) < 0xdc00 ? at - 1 : at;
+    return whole.slice(0, cut);
+  };
+}
 
 const toneOf = (entry: Extract<Said, { kind: "call" }>): { readonly label: string; readonly tone: string } => {
   const answer = entry.answer;
@@ -63,6 +95,7 @@ function Run(props: { attempt: Attempt; onSaid: (agent: string) => void }): JSX.
   const running = (): boolean => props.attempt.state === "running";
   const entries = createMemo(() => said(transcript.held().events));
   const cost = createMemo(() => costOf(transcript.held().events));
+  const drafted = typed(transcript.writing);
   const [limit, setLimit] = createSignal(SHOWN);
   const shown = createMemo(() => entries().slice(-limit()));
   const [loadingOlder, setLoadingOlder] = createSignal(false);
@@ -70,7 +103,7 @@ function Run(props: { attempt: Attempt; onSaid: (agent: string) => void }): JSX.
   let pinned = true;
   /** Whether the person is reading the newest: only then does a new entry carry the view along. */
   const nearEnd = (): boolean => !box || box.scrollHeight - box.scrollTop - box.clientHeight < 32;
-  createEffect(on(() => shown().at(-1)?.key, () => { if (pinned && box) box.scrollTop = box.scrollHeight; }));
+  createEffect(on(() => [shown().at(-1)?.key, drafted()?.length], () => { if (pinned && box) box.scrollTop = box.scrollHeight; }));
   createEffect(on(() => entries().findLast((entry) => entry.kind === "said")?.key, (key, before) => { if (key !== undefined && before !== undefined) props.onSaid(props.attempt.agent); }));
   const earlier = async (): Promise<void> => {
     pinned = false;
@@ -108,11 +141,13 @@ function Run(props: { attempt: Attempt; onSaid: (agent: string) => void }): JSX.
         <Show when={transcript.failed() && !transcript.loading() && entries().length === 0}><Failure error={transcript.failed()} retry={transcript.retry} /></Show>
         <Show when={!transcript.loading()} fallback={<Show when={!transcript.failed()}><Loading shape="lines" /></Show>}>
           <Show when={more()}><Button variant="ghost" size="sm" class="self-start" disabled={loadingOlder()} onClick={() => void earlier()}>{t("said.earlier")}</Button></Show>
-          <Show when={entries().length > 0} fallback={<Show when={!transcript.failed()}><p class="t-meta text-ink-3" data-testid="said-empty">{t("said.empty")}</p></Show>}>
+          <Show when={entries().length > 0 || transcript.writing() !== undefined} fallback={<Show when={!transcript.failed()}><p class="t-meta text-ink-3" data-testid="said-empty">{t("said.empty")}</p></Show>}>
             <div ref={box} tabindex="0" role="region" aria-label={t("said.label", { agent: isolate(props.attempt.agent) })} class="max-h-[min(26rem,60vh)] overflow-y-auto overscroll-contain rounded-card border border-rule bg-sheet px-3.5 py-2.5 [overflow-anchor:none]"
               onScroll={() => { pinned = nearEnd(); }}>
               <ol class="flex flex-col gap-2.5">
                 <Keyed each={shown()} by={(entry) => entry.key}>{(entry) => <Entry entry={entry()} />}</Keyed>
+                {/* The message being written: only on screen, never kept; the record's own message takes its place when it ends. Not announced: aria-busy until then. */}
+                <Show when={drafted()}>{(words) => <li class="min-w-0" data-testid="said-draft" aria-busy="true"><Markdown text={words()} class="t-text text-ink draft-typing" /></li>}</Show>
               </ol>
             </div>
           </Show>

@@ -1470,6 +1470,21 @@
           "parts"
         ]
       },
+      "AttemptDraft": {
+        "type": "object",
+        "properties": {
+          "after": {
+            "type": "number"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "after",
+          "text"
+        ]
+      },
       "AttemptEvent": {
         "anyOf": [
           {
@@ -8630,6 +8645,9 @@
           },
           "more": {
             "type": "boolean"
+          },
+          "draft": {
+            "$ref": "#/components/schemas/AttemptDraft"
           }
         },
         "required": [

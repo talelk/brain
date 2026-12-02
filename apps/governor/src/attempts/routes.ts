@@ -11,6 +11,7 @@ import type { Governor } from "../app";
 import { tx } from "../db";
 import type { Gov } from "../dispatch";
 import { log } from "../log";
+import { draftsOf } from "./drafts";
 import { append, markChanged, SYSTEM } from "../events";
 import { recoveryOf } from "../tasks/decide";
 import { advanceReconcile, callOf, endCalls, isExecuting, isIdempotent, markUnknown, openTwin, operationIdOf, reported, type CallRow } from "../tasks/reconcile";
@@ -290,6 +291,14 @@ export function registerAttempts(governor: Governor): void {
   app.post(RUNNER_ROUTES.events, async (c) => {
     const input = await body(c, RUNNER_REQUESTS.events);
     const attempt = heldAttempt(gov, c, input.fence);
+    const drafts = draftsOf(db);
+    // A draft comes alone and is kept in memory: nothing is written, so a Governor that restarts loses only the draft, and the record holds the message.
+    if (input.draft && input.events.length === 0) {
+      const through = lastSeq(gov, attempt.id);
+      if (input.draft.after >= through) drafts.set(attempt.id, input.draft, gov.clock.nowMs()); else drafts.settle(attempt.id);
+      markChanged(db, attempt.workspace_id);
+      return c.json({ through } satisfies EventsResponse);
+    }
     return c.json(tx(db, (): EventsResponse => {
       for (const { seq, at, ...event } of input.events) {
         const text = JSON.stringify(event);
@@ -306,7 +315,10 @@ export function registerAttempts(governor: Governor): void {
         else if (event.kind === "status") noteGiven(gov, attempt.id, event as Extract<AttemptEventBody, { kind: "status" }>);
       }
       markChanged(db, attempt.workspace_id);
-      return { through: lastSeq(gov, attempt.id) };
+      const through = lastSeq(gov, attempt.id);
+      // The event that records a message ends its draft.
+      drafts.settle(attempt.id, through);
+      return { through };
     }));
   });
 

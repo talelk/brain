@@ -1,15 +1,17 @@
-import { createEffect, createSignal, on, type Accessor } from "solid-js";
-import type { Attempt } from "@brain/contracts";
-import { ApiFailure, query, useLive } from "./api";
+import { createEffect, createMemo, createSignal, on, type Accessor } from "solid-js";
+import type { Attempt, AttemptDraft } from "@brain/contracts";
+import { type ApiFailure, query, useLive } from "./api";
 import { link } from "./live";
 import { usePlace } from "./session";
-import { after, append, before, latest, nothing, PAGE, prepend, type Held } from "../lib/transcript";
+import { after, append, before, latest, nothing, PAGE, prepend, written, type Held } from "../lib/transcript";
 
 /** A number above every sequence number: "the newest, ending at the end of the record". */
 const END = Number.MAX_SAFE_INTEGER;
 
 export interface Transcript {
   readonly held: Accessor<Held>;
+  /** The message being written now, as far as it has got; never part of what is held, gone when the record holds the message. */
+  readonly writing: Accessor<string | undefined>;
   /** Nothing has been read yet. */
   readonly loading: Accessor<boolean>;
   /** The last read failed (an answer from the Governor, or none). */
@@ -29,6 +31,7 @@ export interface Transcript {
 export function useTranscript(attempt: Accessor<Pick<Attempt, "id" | "taskId" | "state">>): Transcript {
   const place = usePlace();
   const [held, setHeld] = createSignal<Held>(nothing);
+  const [draft, setDraft] = createSignal<AttemptDraft | undefined>(undefined);
   const [loaded, setLoaded] = createSignal(false);
   const [done, setDone] = createSignal(false);
   let running: Promise<number> | undefined;
@@ -39,12 +42,13 @@ export function useTranscript(attempt: Accessor<Pick<Attempt, "id" | "taskId" | 
     if (!loaded()) {
       const page = await ask({ before: END, limit: PAGE });
       setHeld(latest(page.events, page.more));
+      setDraft(page.draft);
       setLoaded(true);
     } else {
       const page = await ask({ after: after(held()), limit: PAGE });
       // More than a page came while nobody read: the newest are read from the end, and what lies between stays in the record.
-      if (page.more) { const end = await ask({ before: END, limit: PAGE }); setHeld(latest(end.events, end.more)); }
-      else setHeld(append(held(), page.events));
+      if (page.more) { const end = await ask({ before: END, limit: PAGE }); setHeld(latest(end.events, end.more)); setDraft(end.draft); }
+      else { setHeld(append(held(), page.events)); setDraft(page.draft); }
     }
     if (ended) setDone(true);
     return after(held());
@@ -57,7 +61,7 @@ export function useTranscript(attempt: Accessor<Pick<Attempt, "id" | "taskId" | 
   // An attempt seen to end is read once more: the read that was under way may have begun before its last events were recorded.
   createEffect(on(() => attempt().state !== "running", (ended) => { if (ended && !done()) live.refetch(); }, { defer: true }));
   return {
-    held, loading: () => !loaded() && live.error() === undefined, failed: live.error,
+    held, writing: createMemo(() => (attempt().state === "running" ? written(held(), draft()) : undefined)), loading: () => !loaded() && live.error() === undefined, failed: live.error,
     reconnecting: () => link() !== "live" && loaded(), retry: live.refetch,
     async earlier() {
       const first = before(held());

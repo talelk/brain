@@ -227,6 +227,8 @@ export class PiEngine implements EngineAdapter {
     const native = event.toolName !== undefined && PI_NATIVE[spec.native].includes(event.toolName);
     if (event.type === "tool_execution_start" && native) this.push({ kind: "native.call", callId: event.toolCallId ?? "", name: event.toolName!, input: (event.args ?? {}) as JsonValue });
     if (event.type === "tool_execution_end" && native) this.push({ kind: "native.result", callId: event.toolCallId ?? "", ok: event.isError !== true, output: boundedToolText(resultText(event.result)) });
+    // The words the model has written of the reply it is writing, as far as it has got: shown while they are written, recorded when the message ends.
+    if (event.type === "message_update" && event.message?.role === "assistant" && !this.yielded) this.push({ kind: "draft", text: (event.message.content ?? []).filter((part) => part.type === "text").map((part) => part.text ?? "").join("") });
     if (event.type === "message_end" && event.message?.role === "user") this.took(event.message.content);
     if (event.type !== "message_end" || event.message?.role !== "assistant") return;
     if (this.yielded) { this.unasked += 1; return; }
