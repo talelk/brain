@@ -1,0 +1,18 @@
+# Wiki index
+
+Dated notes of what was decided, found and measured, with the commit they were true at. They are history, not a description of the code now.
+
+## The product and the user
+- [Goal and user](goal-and-user.md): what the user asked for and how they work.
+
+## Plans and measurements
+- [Plan: reliability and weight](plan-reliability-and-weight.md): the plan behind the durability and resource work.
+- [Reliability benchmark](reliability-benchmark.md): the fifteen scenarios and their results.
+- [Durable agents and harness lessons](durable-agents-and-harness-lessons.md): what other agent harnesses taught.
+
+## Operations
+- [Live server](ops-live-server.md): the demo host, backups, starting over.
+- [Claude access, MCP and metrics](claude-access-mcp-and-metrics.md): how an assistant reads Brain.
+
+## Interaction
+- [TanStack AI as Brain's interaction layer](tanstack-ai-interaction-layer.md): the proposal, the spike and the code map of 2026-12-02, and the first slice.
