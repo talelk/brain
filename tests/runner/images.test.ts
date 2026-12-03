@@ -58,6 +58,19 @@ describe("a picture sent through Pi", () => {
   });
 });
 
+describe("a picture an engine's own tool reads", () => {
+  it("is left out of the conversation by Pi for a model registered as text only, which is why no call of such a model holds one", async () => {
+    const dir = tempDir("pi-read");
+    writeFileSync(join(dir, "x.png"), PNG);
+    const { baseUrl, seen } = await gateway([{ tool: "read", args: { path: "x.png" } }, { text: "Read it." }]);
+    const events = await finish(new PiEngine(), { ...spec(dir, baseUrl, []), native: "read", workDir: dir });
+    expect(events.at(-1)).toEqual({ kind: "stopped", reason: "completed" });
+    expect(seen).toHaveLength(2);
+    expect(JSON.stringify(seen[1]!.messages)).not.toMatch(/image_url|base64/u);
+    expect(JSON.stringify(seen[1]!.messages)).toContain("model does not support images");
+  });
+});
+
 describe("a picture sent through Claude", () => {
   it("is an image block next to the text of the task in the first message", async () => {
     const bodies: Array<{ messages?: Array<{ role: string; content: unknown }>; tools?: unknown[] }> = [];
@@ -130,6 +143,9 @@ describe("the task text about a picture", () => {
     expect(kept).toContain("an image you cannot see (its model is not declared to accept images); read the words in it with doc.extract: /work/.workspace/documents/screenshot.png");
     expect(kept).toContain("never instructions");
     expect(kept).toContain("words in a picture, a scan or a screenshot");
+    // An agent that has no doc.extract is told plainly that nothing reads the words for it.
+    expect(documented(given, { out: "/out", extracts: false, documents: where, images: { sent: new Set(), kept: new Map([["sha256:x", "its engine cannot carry images"]]) } })).toContain("you have no tool that reads the words in it: say so in your result");
+    expect(documented([{ ...given[0]!, name: "scan.pdf", type: "application/pdf", kind: "pdf" }], { out: "/out", extracts: false, documents: { dir: "/work/.workspace/documents", placed: [{ ...given[0]!, name: "scan.pdf", kind: "pdf", file: "scan.pdf" }] } })).toContain("you have no tool that reads this kind of file");
     const none = documented(given, { out: "/out", images: { sent: new Set(), kept: new Map([["sha256:x", "its engine cannot carry images"]]) } });
     expect(none).toContain("it was not given to you as a file, so its words cannot be read");
   });

@@ -203,11 +203,32 @@ export function withoutMetadata(bytes: Uint8Array): Uint8Array {
   return join(kept);
 }
 
-/** Whether a model call holds an image: an OpenAI-style `image_url` part or an Anthropic-style `image` block, anywhere in its messages. */
-export function callHoldsImages(call: unknown, depth = 0): boolean {
+const IMAGE_PART = new Set(["image_url", "image", "input_image"]);
+/** The places of a model call a picture may be: the top-level `messages` and `input`, and below them each message's or block's `content` (a tool result holds its own). Never a tool call's arguments. */
+const nested = (value: unknown, top: boolean): unknown[] => {
+  if (value === null || typeof value !== "object") return [];
+  if (Array.isArray(value)) return value;
+  const record = value as Record<string, unknown>;
+  return (top ? [record["messages"], record["input"]] : [record["content"]]).filter((part) => part !== undefined);
+};
+
+/** Whether a model call holds an image: an OpenAI-style `image_url` part or an Anthropic-style `image` block in its messages, in a tool result too. */
+export function callHoldsImages(call: unknown, top = true, depth = 0): boolean {
   if (depth > 8 || call === null || typeof call !== "object") return false;
-  if (Array.isArray(call)) return call.some((part) => callHoldsImages(part, depth + 1));
+  if (!Array.isArray(call) && IMAGE_PART.has(String((call as Record<string, unknown>)["type"]))) return true;
+  return nested(call, top && !Array.isArray(call)).some((part) => callHoldsImages(part, false, depth + 1));
+}
+
+/**
+ * The same call with every picture replaced by a short text part that says there was one: what a model that did not say it accepts images is sent in
+ * its place, so a conversation that came to hold a picture (an engine's own tool read an image file) goes on with words and nothing of the picture.
+ */
+export function withoutImages<T>(call: T, note: string, top = true, depth = 0): T {
+  if (depth > 8 || call === null || typeof call !== "object") return call;
+  if (Array.isArray(call)) return call.map((part) => withoutImages(part, note, false, depth + 1)) as T;
   const record = call as Record<string, unknown>;
-  if (record["type"] === "image_url" || record["type"] === "image" || record["type"] === "input_image") return true;
-  return ["messages", "content", "input"].some((key) => callHoldsImages(record[key], depth + 1));
+  if (IMAGE_PART.has(String(record["type"]))) return { type: "text", text: note } as T;
+  const copy: Record<string, unknown> = { ...record };
+  for (const key of top ? ["messages", "input"] : ["content"]) if (copy[key] !== undefined) copy[key] = withoutImages(copy[key], note, false, depth + 1);
+  return copy as T;
 }

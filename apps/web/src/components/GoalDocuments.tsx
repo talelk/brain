@@ -6,6 +6,7 @@ import { usePlace } from "../data/session";
 import { t, tn } from "../i18n";
 import { ago, bytes, isolate } from "../lib/format";
 import { downloadUrl, wordsFound } from "../lib/documents";
+import { hasEnded } from "../lib/progress";
 import { useQuery } from "../data/api";
 import { Icon } from "./ui/Icon";
 import { Preview } from "./Preview";
@@ -58,9 +59,9 @@ function Row(props: { document: TaskDocument; /** The words an agent read in it,
 
 export function GoalDocuments(props: { record: Task }): JSX.Element {
   const place = usePlace();
-  // The words an agent read in a picture or a scan are in the calls of the goal, which the page's summary leaves out: they are read only for a goal that holds a picture or a PDF and has made calls.
+  // The words an agent read in a picture or a scan are in the calls of the goal, which the page's summary leaves out: they are read once, for a goal that holds a picture or a PDF, has made calls and has ended (a goal that runs changes every moment; its calls are not re-read with it).
   const scannable = (): boolean => props.record.documents.some((document) => document.present && ["image", "pdf"].includes(document.kind));
-  const whole = useQuery("task.get", () => (scannable() && props.record.toolCallCount > 0 ? { workspaceId: place.id(), taskId: props.record.id } : undefined));
+  const whole = useQuery("task.get", () => (scannable() && props.record.toolCallCount > 0 && hasEnded(props.record) ? { workspaceId: place.id(), taskId: props.record.id } : undefined));
   return (
     <Show when={props.record.documents.length > 0}>
       <section aria-label={t("documents.title")} data-testid="goal-documents">

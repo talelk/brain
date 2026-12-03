@@ -1,4 +1,4 @@
-import { callHoldsImages } from "@brain/contracts/images";
+import { callHoldsImages, withoutImages } from "@brain/contracts/images";
 import { readCapped } from "../body-limit";
 import { gatewayStats } from "../health/metrics";
 import { secretName, WRAP_UP_SHARE, type AttemptUsage } from "@brain/contracts";
@@ -27,6 +27,8 @@ import { attemptOfModelToken } from "./routes";
  * model's prices in `brain.toml` (nothing when it has none). It keeps no request and no answer.
  */
 const MAX_REQUEST_BYTES = 32 * 1024 * 1024;
+/** What stands where a picture was, for a model that did not say it accepts pictures. */
+const IMAGE_LEFT_OUT = "[A picture was here. This model is not declared to accept images (images = true on its [[model]] entry), so none was sent.]";
 const CALL_TIMEOUT_MS = 10 * 60_000;
 type Provider = "openai-compatible" | "anthropic";
 type Reported = { usage?: Record<string, unknown>; message?: { usage?: Record<string, unknown> } } | null;
@@ -102,13 +104,16 @@ async function forward(gov: Gov, c: Context, provider: Provider, fromCommand = f
   // A stream always reports its token counts, so the call can be recorded.
   if (provider === "openai-compatible" && call["stream"] === true) call["stream_options"] = { ...(call["stream_options"] as object | undefined), include_usage: true };
 
-  // A call that holds a picture goes only to a model that says it accepts pictures (`images = true`): it never falls back to one that does not.
-  const seeing = callHoldsImages(call) ? models.filter((model) => model.images === true) : models;
-  if (seeing.length === 0) return refusal(403, `No ${provider} model of this workspace says it accepts images, so this call, which holds one, was not sent. An admin says it with images = true on a model's [[model]] entry in brain.toml`);
+  // A picture goes only to a model that says it accepts pictures (`images = true`). Every other model, the first of the order included, is sent words in its place: a conversation
+  // gets to hold one when an engine's own tool reads an image file, and it goes on without the picture instead of failing.
+  const holdsImages = callHoldsImages(call);
+  const noPictures = holdsImages ? withoutImages(call, IMAGE_LEFT_OUT) : call;
+  // The models that said they accept pictures are tried first for such a call, the others after them, with words.
+  const tried = holdsImages ? [...models.filter((model) => model.images === true), ...models.filter((model) => model.images !== true)] : models;
   let last = refusal(502, "No model of this workspace could be reached");
   /** The soonest a model that refused for quota said it may be asked again. */
   let again: number | undefined;
-  for (const model of seeing) {
+  for (const model of tried) {
     const key = model.key ? readSecret(gov, from?.id ?? attempt.workspace_id, secretName(model.key)) : undefined;
     if (model.key && key === undefined) {
       last = refusal(502, `The secret ${secretName(model.key)} of the model ${model.name} is not set`);
@@ -124,7 +129,7 @@ async function forward(gov: Gov, c: Context, provider: Provider, fromCommand = f
     const started = Date.now();
     if (!measured) { measured = true; gatewayStats.asked((performance.now() - received) / 1000); }
     try {
-      upstream = await gov.fetch(url, { method: "POST", headers, body: JSON.stringify({ ...call, model: model.model }), signal: abort, redirect: "error" });
+      upstream = await gov.fetch(url, { method: "POST", headers, body: JSON.stringify({ ...(model.images === true ? call : noPictures), model: model.model }), signal: abort, redirect: "error" });
     } catch (e) {
       log("warn", "gateway.upstream_unreachable", { attempt: attempt.id, model: model.name, ms: Date.now() - started, ...errorFields(e) });
       last = refusal(502, `The model ${model.name} could not be reached`);

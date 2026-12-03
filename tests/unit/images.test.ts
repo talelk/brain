@@ -1,4 +1,4 @@
-import { callHoldsImages, imageInfo, imageProblem, MODEL_IMAGE_COUNT, withoutMetadata } from "@brain/contracts/images";
+import { callHoldsImages, imageInfo, imageProblem, MODEL_IMAGE_COUNT, withoutImages, withoutMetadata } from "@brain/contracts/images";
 import { describe, expect, it } from "vitest";
 import { chooseImages, imageDelivery } from "../../apps/runner/src/images";
 import { chunk, solidPng, truncated } from "./images-fixtures";
@@ -74,6 +74,18 @@ describe("a call that holds a picture", () => {
     expect(callHoldsImages({ messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", data: "" } }] }] })).toBe(true);
     expect(callHoldsImages({ messages: [{ role: "user", content: [{ type: "tool_result", content: [{ type: "image", source: {} }] }] }] })).toBe(true);
     expect(callHoldsImages({ messages: [{ role: "user", content: "an image of a cat" }, { role: "assistant", content: [{ type: "text", text: "image" }] }] })).toBe(false);
+    // The arguments of a tool call are never a picture, whatever they say.
+    expect(callHoldsImages({ messages: [{ role: "assistant", content: [{ type: "tool_use", id: "t", name: "x", input: { type: "image" } }] }] })).toBe(false);
+  });
+
+  it("is replaced by words, everywhere a picture can be, and nothing else of the call changes", () => {
+    const call = { model: "m", messages: [{ role: "user", content: [{ type: "text", text: "look" }, { type: "image_url", image_url: { url: "data:..." } }] }, { role: "user", content: [{ type: "tool_result", tool_use_id: "t", content: [{ type: "image", source: { data: "AAAA" } }] }] }, { role: "assistant", content: [{ type: "tool_use", input: { type: "image" } }] }] };
+    const words = withoutImages(call, "[gone]");
+    expect(JSON.stringify(words)).not.toMatch(/image_url|AAAA|"source"/u);
+    expect(words.messages[0]?.content).toEqual([{ type: "text", text: "look" }, { type: "text", text: "[gone]" }]);
+    expect(words.messages[2]).toEqual(call.messages[2]);
+    expect(words.model).toBe("m");
+    expect(callHoldsImages(words)).toBe(false);
   });
 });
 

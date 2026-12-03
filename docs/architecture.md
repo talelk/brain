@@ -534,7 +534,7 @@ makes the picture upright, grey and contrasted, tesseract runs with `OMP_THREAD_
 offer's `ModelRoute.images` carries it; the runner (`images.ts`: `imageDelivery`, the decision table of model by engine, and `chooseImages`, the count and size limits) places the copies
 under `<state>/images/` and gives `EngineSessionSpec.images` (paths, not bytes, so the sandbox frame stays small and an agent with `native = "none"` has them too) to Pi (`prompt(text, {images})`,
 the model registered as taking images), Claude (a one-message input stream with image blocks) and an ACP agent (image content blocks, only when `initialize` answered
-`promptCapabilities.image`; the engine's `probe` says so). The gateway skips, for a call that holds an image part, every model that did not declare it, and refuses the call when none did.
+`promptCapabilities.image`; the engine's `probe` says so). The gateway tries, for a call that holds an image part (`callHoldsImages`: messages and tool results, never a tool call's arguments), the models that declared it first, and sends every other model the call with each picture replaced by a short text (`withoutImages`), so a conversation that came to hold a picture goes on.
 
 `file.write` (up to 200 files, 500 removals) and `file.delete` (up to 500 paths) take several paths and make one commit; a copy or a move of files and folders in the Files tab is one such commit. A `file.write` file is text, or
 `encoding: "base64"` for a document of any kind; a write may also name `remove` paths, so a rename is one commit.

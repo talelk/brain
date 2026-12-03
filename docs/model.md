@@ -707,9 +707,10 @@ goal keeps) and `doc.extract` never returns metadata. At most 4 images a run, ea
 6 MB together and, counted as a model counts them (a pixel is a 750th of a token), at most a quarter of the model's
 window; one past a limit is named to the agent as one it cannot see, with the reason, and is read with `doc.extract`. Pictures given
 while an attempt runs (a direction) and pictures inside Word and PowerPoint files are not sent as pictures: they are read with
-`doc.extract`. The model gateway never sends a call that holds an image to a model that did not declare `images = true`, whatever
-the order of the models: the next declared one is tried, and with none the call is refused with that reason and the attempt fails
-for it. Images are sent again with every turn of a long conversation: that is why they are few and small.
+`doc.extract`. The model gateway never sends an image to a model that did not declare `images = true`, whatever the order of the models: a call that holds one is
+tried on the models that declared it first, and on every other model with a short text in the picture's place (an engine's own `read` of an
+image file puts a picture in the conversation; Claude does, Pi leaves it out for a model registered as text only), so the work goes on without it
+instead of failing. Images are sent again with every turn of a long conversation: that is why they are few and small.
 
 **On the goal's page.** The image is shown in the preview of the document, with a short text alternative: its name and, when an
 agent has read it with `doc.extract` in this goal, the start of the words it found; the whole text is under "Words found in it"

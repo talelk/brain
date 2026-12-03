@@ -14,6 +14,8 @@ import { solidPng, truncated } from "../unit/images-fixtures";
 const PACKS = fileURLToPath(new URL("../../packs", import.meta.url));
 const clock = testClock();
 const upstream: string[] = [];
+/** What each model server was sent, by address. */
+const sent = new Map<string, string>();
 let harness: Harness;
 let driver: Driver;
 
@@ -27,7 +29,7 @@ const call = async (token: string, content: unknown): Promise<{ status: number; 
 const SEEN = [{ type: "text", text: "What is this?" }, { type: "image_url", image_url: { url: "data:image/png;base64,AAAA" } }];
 
 beforeAll(async () => {
-  harness = await createHarness({ clock, packsDir: PACKS, fetch: (input) => { upstream.push(String(input)); return Promise.resolve(Response.json({ choices: [], usage: { prompt_tokens: 1, completion_tokens: 1 } })); } });
+  harness = await createHarness({ clock, packsDir: PACKS, fetch: (input, init) => { upstream.push(String(input)); sent.set(String(input), String(init?.body ?? "")); return Promise.resolve(Response.json({ choices: [], usage: { prompt_tokens: 1, completion_tokens: 1 } })); } });
   driver = await enrolRunner(harness, { checker: () => pass(), dev: () => "Done." });
 });
 afterAll(() => harness.close());
@@ -40,7 +42,7 @@ const claim = async (): Promise<JobOffer> => {
 };
 
 describe("a model that accepts images", () => {
-  it("is offered with its declaration, and a call that holds a picture goes only to a model that made it, whatever the order", async () => {
+  it("is offered with its declaration, and a call that holds a picture is tried on a model that made it first, whatever the order", async () => {
     const brain = `${model("plain", undefined)}${model("sees", true)}${model("blind", false)}`;
     const { workspaceId } = await makeWorkspace(harness, "Pictures", { packs: ["base"], agents: { dev: {} }, plays: { job }, brain });
     await harness.admin.command("task.create", { workspaceId, play: "job" });
@@ -54,17 +56,25 @@ describe("a model that accepts images", () => {
     upstream.length = 0;
     expect((await call(token, SEEN)).status).toBe(200);
     expect(upstream).toEqual(["https://sees.example/v1/chat/completions"]);
+    expect(sent.get("https://sees.example/v1/chat/completions")).toContain("image_url");
   });
 
-  it("is never assumed: a call that holds a picture is refused, and not sent, when no model of the workspace says it accepts images", async () => {
+  it("is never assumed: with none that says it, a call that holds a picture goes on with words in the picture's place, and no model is sent the picture", async () => {
     const { workspaceId } = await makeWorkspace(harness, "Blind", { packs: ["base"], agents: { dev: {} }, plays: { job }, brain: `${model("plain", undefined)}${model("blind", false)}` });
     await harness.admin.command("task.create", { workspaceId, play: "job" });
     const offer = await claim();
     const token = await modelTokenOf(driver, offer);
     upstream.length = 0;
-    const refused = await call(token, [{ type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } }]);
-    expect(refused).toMatchObject({ status: 403, message: expect.stringContaining("images = true") });
-    expect(upstream).toEqual([]);
+    // An engine's own tool read an image file: a picture in a tool result, in either API's form. The conversation is not failed for it.
+    const anthropic = [{ type: "tool_result", tool_use_id: "t1", content: [{ type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } }] }];
+    for (const content of [SEEN, anthropic]) {
+      upstream.length = 0;
+      expect((await call(token, content)).status).toBe(200);
+      expect(upstream).toEqual(["https://plain.example/v1/chat/completions"]);
+      const body = sent.get("https://plain.example/v1/chat/completions") ?? "";
+      expect(body).not.toMatch(/image_url|"image"|base64|AAAA/u);
+      expect(body).toContain("A picture was here");
+    }
   });
 });
 
