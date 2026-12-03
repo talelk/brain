@@ -5,7 +5,8 @@ import { iconKindOf, previewOf } from "@brain/contracts/media";
 import { usePlace } from "../data/session";
 import { t, tn } from "../i18n";
 import { ago, bytes, isolate } from "../lib/format";
-import { downloadUrl } from "../lib/documents";
+import { downloadUrl, wordsFound } from "../lib/documents";
+import { useQuery } from "../data/api";
 import { Icon } from "./ui/Icon";
 import { Preview } from "./Preview";
 
@@ -16,7 +17,7 @@ import { Preview } from "./Preview";
 
 const ICONS = { text: "lucide-file-text", code: "lucide-file-code", table: "lucide-file-spreadsheet", image: "lucide-file-image", video: "lucide-file-video", archive: "lucide-file-archive", slides: "lucide-presentation", file: "lucide-file" } as const;
 
-function Row(props: { document: TaskDocument }): JSX.Element {
+function Row(props: { document: TaskDocument; /** The words an agent read in it, for an image or a scan. */ words?: string }): JSX.Element {
   const place = usePlace();
   const document = (): TaskDocument => props.document;
   const url = (): string => downloadUrl(place.id(), document().path);
@@ -38,19 +39,35 @@ function Row(props: { document: TaskDocument }): JSX.Element {
         </Show>
       </div>
       <p class="mt-0.5 t-meta text-ink-3">{t(document().direction ? "documents.by.direction" : "documents.by", { who: isolate(document().by), when: ago(document().at) })}</p>
-      <Show when={shown() && previewable()}><div class="mt-2 ps-6"><Preview name={document().name} url={url()} /></div></Show>
+      <Show when={shown() && previewable()}>
+        <div class="mt-2 ps-6">
+          {/* A picture's text alternative is its name and the start of the words found in it; all of them are in the disclosure below, so a screen reader is not read them all. */}
+          <Preview name={document().name} url={url()} alt={image() && props.words ? t("documents.alt.words", { name: document().name, text: props.words.replace(/\s+/gu, " ").slice(0, 120) }) : undefined} />
+        </div>
+      </Show>
+      <Show when={props.words}>
+        <details class="mt-2 ps-6" data-testid="goal-document-words">
+          <summary class="cursor-pointer t-text font-medium text-ink">{t("documents.words")}</summary>
+          <p class="mt-1 t-meta text-ink-3">{t("documents.words.note")}</p>
+          <pre class="mt-1 max-h-64 overflow-auto whitespace-pre-wrap rounded-card bg-wash px-3 py-2 t-code text-ink" dir="auto">{props.words}</pre>
+        </details>
+      </Show>
     </li>
   );
 }
 
 export function GoalDocuments(props: { record: Task }): JSX.Element {
+  const place = usePlace();
+  // The words an agent read in a picture or a scan are in the calls of the goal, which the page's summary leaves out: they are read only for a goal that holds a picture or a PDF and has made calls.
+  const scannable = (): boolean => props.record.documents.some((document) => document.present && ["image", "pdf"].includes(document.kind));
+  const whole = useQuery("task.get", () => (scannable() && props.record.toolCallCount > 0 ? { workspaceId: place.id(), taskId: props.record.id } : undefined));
   return (
     <Show when={props.record.documents.length > 0}>
       <section aria-label={t("documents.title")} data-testid="goal-documents">
         <div class="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1"><h2 class="t-head text-ink">{t("documents.title")}</h2><span class="t-meta text-ink-3">{tn("documents.count", props.record.documents.length)}</span></div>
         <div class="rounded-card border border-rule bg-sheet p-4 sm:p-5">
           <p class="mb-3 t-meta text-ink-3">{t("documents.note")}</p>
-          <ul><For each={props.record.documents}>{(document) => <Row document={document} />}</For></ul>
+          <ul><For each={props.record.documents}>{(document) => <Row document={document} words={["image", "pdf"].includes(document.kind) ? wordsFound(whole.data()?.toolCalls ?? [], document.name) : undefined} />}</For></ul>
         </div>
       </section>
     </Show>

@@ -30,6 +30,7 @@ import { answerFor, engineToolName, ToolRequests } from "./tool-calls";
  *   read <path>             Native tool: reads the file. Needs `native = "read"` or `"all"`.
  *   out <name> <text>       Writes a file the agent wants kept (`/out`); the runner uploads it as an artifact.
  *   tool <name> <json>      Calls the workspace or Brain-run tool `<name>` with that input, exactly as a model would.
+ *   see                     What a model that sees pictures was sent with the task, as `%last%`: "N images: name (type, bytes), ...", or "no images".
  *   usage <in> <out> [usd]  Adds input tokens, output tokens and micro-dollars to what the session reports (to reach a limit).
  *   stream <ms> <text>      Like `reply`, and the answer is written a word at a time, `<ms>` apart, as a draft that shows while it is written (an engine that streams the model's words).
  *   sleep <ms>              Waits (a long attempt, a stop, a lease renewal, the end of a slice).
@@ -148,7 +149,7 @@ function savedSession(file: string): { done: Map<number, Done>; calling: Set<num
 
 export class FixtureEngine implements EngineAdapter {
   readonly id = "fixture";
-  readonly capabilities = { nativeResume: true, yields: true, steers: true };
+  readonly capabilities = { nativeResume: true, yields: true, steers: true, images: true };
   /** Words given while the session runs, waiting for its next command. */
   private directions: Array<{ readonly id: number; readonly text: string }> = [];
   /** Asked to end before its next command. */
@@ -286,6 +287,13 @@ export class FixtureEngine implements EngineAdapter {
             usage.turns += 1;
             finished();
             report();
+            break;
+          }
+          case "see": {
+            const images = spec.images ?? [];
+            last = images.length === 0 ? "no images" : `${images.length} images: ${images.map((image) => `${image.name} (${image.mediaType}, ${readFileSync(image.file).length} bytes)`).join(", ")}`;
+            push({ kind: "text", channel: "diagnostic", text: last });
+            finished();
             break;
           }
           case "usage": {

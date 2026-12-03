@@ -1,3 +1,4 @@
+import { callHoldsImages } from "@brain/contracts/images";
 import { readCapped } from "../body-limit";
 import { gatewayStats } from "../health/metrics";
 import { secretName, WRAP_UP_SHARE, type AttemptUsage } from "@brain/contracts";
@@ -101,10 +102,13 @@ async function forward(gov: Gov, c: Context, provider: Provider, fromCommand = f
   // A stream always reports its token counts, so the call can be recorded.
   if (provider === "openai-compatible" && call["stream"] === true) call["stream_options"] = { ...(call["stream_options"] as object | undefined), include_usage: true };
 
+  // A call that holds a picture goes only to a model that says it accepts pictures (`images = true`): it never falls back to one that does not.
+  const seeing = callHoldsImages(call) ? models.filter((model) => model.images === true) : models;
+  if (seeing.length === 0) return refusal(403, `No ${provider} model of this workspace says it accepts images, so this call, which holds one, was not sent. An admin says it with images = true on a model's [[model]] entry in brain.toml`);
   let last = refusal(502, "No model of this workspace could be reached");
   /** The soonest a model that refused for quota said it may be asked again. */
   let again: number | undefined;
-  for (const model of models) {
+  for (const model of seeing) {
     const key = model.key ? readSecret(gov, from?.id ?? attempt.workspace_id, secretName(model.key)) : undefined;
     if (model.key && key === undefined) {
       last = refusal(502, `The secret ${secretName(model.key)} of the model ${model.name} is not set`);

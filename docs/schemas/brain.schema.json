@@ -258,6 +258,9 @@
             "minimum": 8192,
             "maximum": 9007199254740991
           },
+          "images": {
+            "type": "boolean"
+          },
           "compact_at": {
             "type": "number",
             "minimum": 0.3,

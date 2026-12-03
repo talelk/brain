@@ -24,6 +24,9 @@ export interface EngineLimits {
   readonly maxOutputTokens?: number;
 }
 
+/** A picture the model is sent with the task: a file the engine reads (under the state directory, as the engine sees it), with no metadata of its camera or editor. */
+export interface EngineImage { readonly name: string; readonly file: string; readonly mediaType: string }
+
 export interface EngineSessionSpec {
   readonly attemptId: string;
   /** The agent's prompt. */
@@ -41,6 +44,8 @@ export interface EngineSessionSpec {
   /** A directory the engine may keep its own files in for this attempt (`/state` in a sandbox). */
   readonly stateDir: string;
   readonly tools: readonly EngineTool[];
+  /** The pictures the model is sent with the task. Only for an engine with `images`, and only when the agent's model declares that it accepts them. */
+  readonly images?: readonly EngineImage[];
   readonly limits: EngineLimits;
   /** Only for an engine with `nativeResume`: reopen this session and go on in it. `task` is still the whole task, for a session that cannot be reopened. */
   readonly resume?: EngineResume;
@@ -70,6 +75,8 @@ export interface EngineCapabilities {
   readonly yields: boolean;
   /** It takes words while a session runs (`steer`), before the model is next called. */
   readonly steers: boolean;
+  /** It sends pictures given in the session's `images` to the model as pictures (an ACP agent only when it says at `initialize` that it takes them). */
+  readonly images: boolean;
 }
 
 /** What a session has used so far: totals, never deltas. `turns` counts the model's replies. */
@@ -101,7 +108,7 @@ export type EngineEvent =
   | { readonly kind: "stopped"; readonly reason: StopReason; readonly detail?: string };
 
 /** `why`: what keeps an engine that is not ready from starting, where it is known. */
-export interface EngineProbe { readonly id: string; readonly version?: string; readonly ready: boolean; readonly why?: string }
+export interface EngineProbe { readonly id: string; readonly version?: string; readonly ready: boolean; readonly why?: string; /** For an engine that asks its agent: whether the agent takes pictures in a prompt. */ readonly images?: boolean }
 
 /** One adapter serves one session at a time; `start` may be called again once a session has stopped (the corrective session of an attempt). */
 export interface EngineAdapter {

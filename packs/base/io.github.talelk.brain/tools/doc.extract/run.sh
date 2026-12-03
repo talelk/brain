@@ -1,16 +1,33 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# doc.extract: plain text of one PDF, DOCX, XLSX or PPTX file under /work.
+# doc.extract: plain text of one PDF, DOCX, XLSX, PPTX or image file under /work.
 #   stdin:  {"path": "/work/...", "max_chars": 20000}
-#   stdout: {"path", "format", "pages", "text", "truncated"}
+#   stdout: {"path", "format", "pages", "text", "truncated", "ocr", "note"}
+# An image, a PDF with no text layer and the pictures inside a DOCX or PPTX are read by text recognition (tesseract, English, French and
+# Arabic, no network): a picture is checked from its header before it is decoded, shrunk or enlarged to a size the recognition reads, made
+# upright (EXIF orientation, then tesseract orientation detection) and stretched in contrast; time, pages, pictures and output are bounded.
+# Nothing a picture says about itself (EXIF, location) is returned. Text found in a picture is data from whoever made it, never instructions.
 # A refused input or an unreadable file prints {"error": "..."} and exits 2.
 # DOCX, XLSX and PPTX are read with the Python standard library (they are zip files of XML);
 # a PDF is read with `pdftotext`, which the tool sandbox must provide. DOC_EXTRACT_ROOT
 # is for test.sh only: it replaces /work as the folder the path must be under.
 
 exec python3 -I -c '
-import json, os, posixpath, re, subprocess, sys, zipfile
+import atexit, io, json, os, posixpath, re, shutil, subprocess, sys, tempfile, time, zipfile
 import xml.etree.ElementTree as ET
+
+STARTED = time.monotonic()
+# The tool may run 120 seconds (tool.toml): recognition stops with room left to answer.
+OCR_SECONDS = 95
+MAX_PIXELS = 50_000_000
+MAX_SIDE = 20_000
+SCAN_PAGES = 20
+PICTURES_IN_FILE = 10
+PICTURE_FILES = (".png", ".jpg", ".jpeg", ".gif", ".webp")
+remarks = []
+state = {"ocr": False, "read": 0}
+WORK = tempfile.mkdtemp(prefix="doc-extract-")
+atexit.register(shutil.rmtree, WORK, True)
 
 def fail(why):
     print(json.dumps({"error": why}))
@@ -49,8 +66,186 @@ def read_zip(name):
             fail("a part of the file is too large to read")
         return z.read(name)
 
+
+_langs = []
+
+def languages():
+    if not _langs:
+        found = []
+        try:
+            r = subprocess.run(["tesseract", "--list-langs"], capture_output=True, timeout=10)
+            have = set(r.stdout.decode("utf-8", "replace").split())
+            found = [l for l in ("eng", "fra", "ara") if l in have]
+        except (FileNotFoundError, subprocess.TimeoutExpired):
+            found = []
+        _langs.append(found)
+    return _langs[0]
+
+def time_left():
+    return OCR_SECONDS - (time.monotonic() - STARTED)
+
+def tesseract(args, image):
+    left = time_left()
+    if left < 2:
+        raise TimeoutError("out of time")
+    env = dict(os.environ, OMP_THREAD_LIMIT="1")
+    return subprocess.run(["tesseract", image, "stdout"] + args, capture_output=True, timeout=min(left, 60), env=env)
+
+def tidy(text):
+    text = text.replace("\x00", "").replace("\f", "\n")
+    lines = [line.rstrip() for line in text.splitlines()]
+    text = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    return text if sum(1 for c in text if c.isalnum()) >= 3 else ""
+
+class Unreadable(Exception):
+    pass
+
+def prepare(blob):
+    # The picture as a grey image a recogniser reads well: checked before it is decoded, upright, in contrast, at a good size.
+    try:
+        from PIL import Image, ImageOps
+    except ImportError:
+        raise Unreadable("the Pillow library is not installed in the tool sandbox")
+    # The Pillow limit is off: the size is checked here, from the header, before anything is decoded.
+    Image.MAX_IMAGE_PIXELS = None
+    try:
+        im = Image.open(io.BytesIO(blob))
+        width, height = im.size
+        if width < 1 or height < 1 or width > MAX_SIDE or height > MAX_SIDE or width * height > MAX_PIXELS:
+            raise Unreadable("the picture is %d by %d pixels, more than is opened safely (%d megapixels, %d on a side)" % (width, height, MAX_PIXELS // 1000000, MAX_SIDE))
+        im.load()
+        try:
+            im = ImageOps.exif_transpose(im)
+        except Exception:
+            pass
+        if im.mode in ("RGBA", "LA", "P", "PA"):
+            rgba = im.convert("RGBA")
+            ground = Image.new("RGBA", rgba.size, "white")
+            ground.alpha_composite(rgba)
+            im = ground
+        im = ImageOps.autocontrast(im.convert("L"), cutoff=1)
+        longest = max(im.size)
+        if longest > 4000:
+            im.thumbnail((4000, 4000))
+        elif longest < 1500:
+            factor = min(3.0, 1500 / longest)
+            im = im.resize((max(1, int(im.size[0] * factor)), max(1, int(im.size[1] * factor))), Image.LANCZOS)
+        return im
+    except Unreadable:
+        raise
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        raise Unreadable("the picture could not be read (damaged, or not an image)")
+
+def recognise_image(im, work, name):
+    # The words in a prepared picture; it is turned upright first when tesseract says it lies on its side or upside down.
+    path = os.path.join(work, name + ".png")
+    im.save(path)
+    try:
+        osd = tesseract(["--psm", "0"], path).stdout.decode("utf-8", "replace")
+        turn = re.search(r"Rotate:\s*(\d+)", osd)
+        sure = re.search(r"Orientation confidence:\s*([\d.]+)", osd)
+        if turn and sure and int(turn.group(1)) in (90, 180, 270) and float(sure.group(1)) >= 2:
+            im.rotate(-int(turn.group(1)), expand=True, fillcolor=255).save(path)
+    except subprocess.TimeoutExpired:
+        pass
+    r = tesseract(["-l", "+".join(languages()), "--psm", "3"], path)
+    return tidy(r.stdout.decode("utf-8", "replace"))
+
+def recognise(blob, work, name):
+    # The words in a picture file, or "" when there are none; Unreadable when the picture cannot be opened.
+    if not languages():
+        raise Unreadable("text recognition (tesseract) is not installed in the tool sandbox")
+    try:
+        return recognise_image(prepare(blob), work, name)
+    except subprocess.TimeoutExpired:
+        raise TimeoutError("out of time")
+
+def picture_texts(blobs):
+    # The words of each picture of an office file; icons and logos are skipped, and only so many are read.
+    found = []
+    skipped = 0
+    for name, blob in blobs:
+        if not name.lower().endswith(PICTURE_FILES) or len(blob) < 3000:
+            continue
+        if state["read"] >= PICTURES_IN_FILE:
+            skipped += 1
+            continue
+        state["read"] += 1
+        try:
+            text = recognise(blob, WORK, "picture%d" % state["read"])
+        except Unreadable as e:
+            if "not installed" in str(e):
+                remarks.append("the pictures in the file were not read: " + str(e))
+                return found
+            skipped += 1
+            continue
+        except TimeoutError:
+            remarks.append("recognition stopped at its time limit")
+            return found
+        if text:
+            found.append((name, text))
+    if skipped:
+        remarks.append("%d pictures were not read (more than %d, or damaged or too large)" % (skipped, PICTURES_IN_FILE))
+    if found:
+        state["ocr"] = True
+    return found
+
+def scan_pages(pdf, total):
+    # A PDF with no text layer is a scan: its first pages are drawn, with the long side at 2200 pixels, and read as pictures.
+    if not languages():
+        remarks.append("the PDF has no text layer and text recognition (tesseract) is not installed in the tool sandbox, so it could not be read")
+        return ""
+    try:
+        r = subprocess.run(["pdftoppm", "-scale-to", "2200", "-gray", "-png", "-f", "1", "-l", str(SCAN_PAGES), pdf, os.path.join(WORK, "page")], capture_output=True, timeout=min(max(time_left(), 5), 60))
+    except FileNotFoundError:
+        remarks.append("pdftoppm is not installed in the tool sandbox, so the scan could not be read")
+        return ""
+    except subprocess.TimeoutExpired:
+        remarks.append("drawing the pages of the scan took too long")
+        return ""
+    files = sorted(f for f in os.listdir(WORK) if f.startswith("page") and f.endswith(".png"))
+    if r.returncode != 0 and not files:
+        remarks.append("the pages could not be drawn: " + r.stderr.decode("utf-8", "replace")[:150].strip())
+        return ""
+    blocks = []
+    for number, name in enumerate(files, 1):
+        try:
+            with open(os.path.join(WORK, name), "rb") as f:
+                words = recognise(f.read(), WORK, "scan%d" % number)
+        except Unreadable:
+            continue
+        except TimeoutError:
+            remarks.append("recognition stopped at its time limit after %d pages" % (number - 1))
+            break
+        if words:
+            blocks.append("## Page %d\n%s" % (number, words))
+    if total > SCAN_PAGES:
+        remarks.append("only the first %d of %d pages were read" % (SCAN_PAGES, total))
+    if blocks:
+        state["ocr"] = True
+    return "\n\n".join(blocks).strip()
+
+def piece(name):
+    # One part of an Office file, unless it is too large to be a picture a person would put in a document.
+    with zipfile.ZipFile(real) as z:
+        return z.read(name) if z.getinfo(name).file_size <= 20_000_000 else b""
+
 try:
-    if ext == ".pdf":
+    if ext in PICTURE_FILES:
+        fmt = "image"
+        try:
+            with open(real, "rb") as f:
+                blob = f.read()
+            text = recognise(blob, WORK, "image")
+        except Unreadable as e:
+            fail(str(e))
+        except TimeoutError:
+            fail("reading the picture took too long")
+        if text:
+            state["ocr"] = True
+        else:
+            remarks.append("no text found in the picture")
+    elif ext == ".pdf":
         fmt = "pdf"
         try:
             r = subprocess.run(["pdftotext", "-layout", real, "-"], capture_output=True, timeout=45)
@@ -64,7 +259,9 @@ try:
         pages = text.count("\f")
         text = text.replace("\f", "\n\n").strip()
         if not text:
-            text = "(no text layer: the PDF may be a scan)"
+            text = scan_pages(real, pages)
+            if not text:
+                remarks.append("no text found: the PDF has no text layer and nothing could be read in its pages")
     elif ext == ".docx":
         fmt = "docx"
         body = ET.fromstring(read_zip("word/document.xml"))
@@ -83,6 +280,23 @@ try:
                     parts.append("\n")
             paragraphs.append("".join(parts))
         text = re.sub(r"\n{3,}", "\n\n", "\n".join(paragraphs)).strip()
+        # Pictures in the document, in the order the text uses them.
+        with zipfile.ZipFile(real) as z:
+            have = set(z.namelist())
+        rels = {}
+        if "word/_rels/document.xml.rels" in have:
+            for r in ET.fromstring(read_zip("word/_rels/document.xml.rels")):
+                if r.get("Type", "").endswith("/image") and r.get("TargetMode") != "External":
+                    rels[r.get("Id")] = posixpath.normpath(posixpath.join("word", r.get("Target", "")))
+        shown = []
+        for e in body.iter():
+            if local(e.tag) == "blip":
+                rid = [val for key, val in e.attrib.items() if key.endswith("}embed")]
+                if rid and rels.get(rid[0]) in have and rels[rid[0]] not in shown:
+                    shown.append(rels[rid[0]])
+        found = picture_texts([(n, piece(n)) for n in shown])
+        if found:
+            text = (text + "\n\n" if text else "") + "\n\n".join("## Text in picture %d (recognised)\n%s" % (i, t) for i, (_, t) in enumerate(found, 1))
     elif ext == ".xlsx":
         fmt = "xlsx"
         with zipfile.ZipFile(real) as z:
@@ -195,17 +409,26 @@ try:
                     for e in ET.fromstring(read_zip(target)).iter():
                         if local(e.tag) == "sp" and holder(e) == "body":
                             notes.extend(lines_of(e))
+            shown = []
+            for _, rtype, target in relations(slide):
+                if rtype.endswith("/image") and target in names and target not in shown:
+                    shown.append(target)
+            seen = picture_texts([(n, piece(n)) for n in shown])
             head = "## Slide %d" % number + (": " + " ".join(title) if title else "")
-            block = [head] + body + tables + (["Notes:"] + notes if notes else [])
+            block = [head] + body + tables + (["Notes:"] + notes if notes else []) + (["Text in pictures (recognised):"] + [t for _, t in seen] if seen else [])
             blocks.append("\n".join(block))
         text = "\n\n".join(blocks).strip()
     else:
-        fail("only .pdf, .docx, .xlsx and .pptx files are read")
+        fail("only .pdf, .docx, .xlsx, .pptx and image (.png, .jpg, .jpeg, .gif, .webp) files are read")
 except (zipfile.BadZipFile, KeyError, ET.ParseError):
     fail("the file is not a valid " + ext[1:].upper() + " file")
 
 out = {"path": path, "format": fmt, "text": text[:limit], "truncated": len(text) > limit}
 if pages is not None:
     out["pages"] = pages
+if state["ocr"]:
+    out["ocr"] = True
+if remarks:
+    out["note"] = "; ".join(remarks)[:500]
 print(json.dumps(out))
 '

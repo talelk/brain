@@ -1,3 +1,4 @@
+import { imageProblem } from "./images";
 import { mediaTypeOf } from "./media";
 
 /**
@@ -68,6 +69,8 @@ export function documentProblem(name: string, bytes: Uint8Array): string | undef
       : extension === "webp" ? starts(bytes, "RIFF") && starts(bytes, "WEBP", 8)
       : bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
     if (!ok) return `${says}: its bytes are another kind of file`;
+    const unsafe = imageProblem(bytes);
+    if (unsafe) return `${says}: ${unsafe}`;
   } else {
     if (!(starts(bytes, "PK\u0003\u0004") && holds(bytes, ZIP_PART[kind] as string))) return `${says}: it is not an Office file of that kind`;
   }

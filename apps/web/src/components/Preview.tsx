@@ -63,7 +63,7 @@ async function fetchOk(url: string): Promise<Response> {
   return response;
 }
 
-export function Preview(props: { name: string; url: string }): JSX.Element {
+export function Preview(props: { name: string; url: string; /** What an image is described as, when more than its name is known. */ alt?: string }): JSX.Element {
   const kind = previewOf(props.name);
   const shown = `${props.url}?view=1`;
   const [text] = createResource(() => (["markdown", "text", "json", "csv"].includes(kind) ? props.url : undefined), async (url) => { const full = await (await fetchOk(url)).text(); return { text: full.slice(0, MAX_TEXT), cut: full.length > MAX_TEXT }; });
@@ -77,7 +77,7 @@ export function Preview(props: { name: string; url: string }): JSX.Element {
           <a class="link mt-2 inline-block t-text" href={shown} target="_blank" rel="noreferrer">{t("outputs.openPage")}</a>
         </Match>
         <Match when={kind === "pdf"}><iframe src={shown} title={t("outputs.page", { name: props.name })} class="h-[32rem] w-full rounded-card border border-rule bg-white" /></Match>
-        <Match when={kind === "image"}><img src={shown} alt={props.name} class="max-h-[32rem] max-w-full rounded-card border border-rule bg-paper object-contain" /></Match>
+        <Match when={kind === "image"}><img src={shown} alt={props.alt ?? props.name} class="max-h-[32rem] max-w-full rounded-card border border-rule bg-paper object-contain" /></Match>
         <Match when={kind === "video"}><video src={shown} controls class="max-h-[32rem] max-w-full rounded-card" /></Match>
         <Match when={kind === "sheet"}>
           <Show when={sheet()} fallback={<Show when={sheet.error} fallback={<Loading />}><p class="t-meta text-ink-3">{t("outputs.noPreview")}</p></Show>}>{(rows) => <Show when={rows().length > 0} fallback={<p class="t-meta text-ink-3">{t("outputs.noPreview")}</p>}><Table rows={rows()} /></Show>}</Show>

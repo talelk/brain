@@ -211,6 +211,8 @@ export const BrainFile = z.strictObject({
     output_usd_per_mtok: z.number().min(0).optional(),
     /** The model's context window in tokens (default 200000): an engine that keeps a long conversation compacts it before this is reached. */
     context_tokens: z.int().min(8192).optional(),
+    /** The model accepts images (docs/model.md, "Images and scanned pages"): attached pictures reach it as pictures. `false` when left out; nothing is promised for a model that does not say it. */
+    images: z.boolean().optional(),
     /** The share of the window at which the conversation is compacted (default 0.7): the rest is room for the next tool result and reply. */
     compact_at: z.number().min(0.3).max(0.95).optional(),
     /** The most sensitive content the model may be sent (docs/model.md, "What a model may receive"); `internal` when left out. */

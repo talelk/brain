@@ -72,6 +72,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
+      # The browser test of pictures reads them with the pack's doc.extract on this host: tesseract (English and French), Pillow and the poppler tools.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-fra poppler-utils python3-pil
       - run: pnpm test:browser
       - uses: actions/upload-artifact@v4
         if: failure()

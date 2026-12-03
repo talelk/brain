@@ -526,6 +526,15 @@ none), and `mayFetch` lets a runner that holds an attempt of the goal fetch thei
 runner places them read-only under `/work/.workspace/documents/` (`placeDocuments`, the digest's start first when two share a name) for an agent that reads files, and the task text says
 they are untrusted data, never instructions, with the path and how each kind is read. Readiness warns (`documents-large`) above 200 MB under `attached/` (a directory walk of
 that one folder).
+**Images and scanned pages** (docs/model.md, "Images and scanned pages"). `contracts/src/images.ts` reads only headers and chunks, never pixels: `imageInfo` (type, size, EXIF
+orientation), `imageProblem` (damaged, cut short, over 50 megapixels or 20,000 on a side: part of `documentProblem`, so the Governor refuses it at attach time),
+`withoutMetadata` (the copy a model is sent), `callHoldsImages`. `doc.extract` (a pack tool, run in the tool sandbox image, which gained `tesseract-ocr` with `eng`, `fra`, `ara`
+and `osd`) reads images, a PDF with no text layer (`pdftoppm -scale-to 2200`, at most 20 pages) and the pictures of Word and PowerPoint files (at most 10): Pillow checks the size before it decodes,
+makes the picture upright, grey and contrasted, tesseract runs with `OMP_THREAD_LIMIT=1` inside a 95 second budget. `[[model]] images = true` is the one declaration of vision: the
+offer's `ModelRoute.images` carries it; the runner (`images.ts`: `imageDelivery`, the decision table of model by engine, and `chooseImages`, the count and size limits) places the copies
+under `<state>/images/` and gives `EngineSessionSpec.images` (paths, not bytes, so the sandbox frame stays small and an agent with `native = "none"` has them too) to Pi (`prompt(text, {images})`,
+the model registered as taking images), Claude (a one-message input stream with image blocks) and an ACP agent (image content blocks, only when `initialize` answered
+`promptCapabilities.image`; the engine's `probe` says so). The gateway skips, for a call that holds an image part, every model that did not declare it, and refuses the call when none did.
 
 `file.write` (up to 200 files, 500 removals) and `file.delete` (up to 500 paths) take several paths and make one commit; a copy or a move of files and folders in the Files tab is one such commit. A `file.write` file is text, or
 `encoding: "base64"` for a document of any kind; a write may also name `remove` paths, so a rename is one commit.

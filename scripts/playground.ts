@@ -11,7 +11,7 @@ import { deliverPacks } from "./deliver-packs";
  *
  * Environment: BRAIN_URL (default http://localhost:3100), BRAIN_ADMIN_EMAIL, BRAIN_ADMIN_PASSWORD, BRAIN_GITHUB_TOKEN (read from the
  * private credentials file by the caller), BRAIN_MODEL_URL, BRAIN_MODEL_NAME, optional BRAIN_MODEL_KEY, BRAIN_MODEL_INPUT_USD_PER_MTOK,
- * BRAIN_MODEL_OUTPUT_USD_PER_MTOK, BRAIN_MODEL_CONTEXT_TOKENS (the model's window, to compact before it), BRAIN_MODEL_COMPACT_AT, BRAIN_TIMEZONE (default Africa/Tunis).
+ * BRAIN_MODEL_OUTPUT_USD_PER_MTOK, BRAIN_MODEL_CONTEXT_TOKENS (the model's window, to compact before it), BRAIN_MODEL_IMAGES=true (the model accepts images; no model is assumed to, whatever its name), BRAIN_MODEL_COMPACT_AT, BRAIN_TIMEZONE (default Africa/Tunis).
  */
 const HERE = dirname(fileURLToPath(import.meta.url));
 const env = (name: string, fallback?: string): string => {
@@ -97,6 +97,7 @@ for (const entry of WITH_STARTER) {
   for (const one of config.model ?? []) {
     if (process.env["BRAIN_MODEL_CONTEXT_TOKENS"]) one["context_tokens"] = Number(process.env["BRAIN_MODEL_CONTEXT_TOKENS"]);
     if (process.env["BRAIN_MODEL_COMPACT_AT"]) one["compact_at"] = Number(process.env["BRAIN_MODEL_COMPACT_AT"]);
+    if (process.env["BRAIN_MODEL_IMAGES"] === "true") one["images"] = true;
   }
   if (prices.in && prices.out) for (const one of config.model ?? []) { one["input_usd_per_mtok"] = Number(prices.in); one["output_usd_per_mtok"] = Number(prices.out); }
   const projects = config.project ?? [];

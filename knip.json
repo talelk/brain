@@ -69,6 +69,7 @@
     }
   },
   "ignoreBinaries": [
+    "tesseract",
     "tail"
   ],
   "ignoreDependencies": [

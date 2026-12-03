@@ -328,7 +328,7 @@ export interface Resume {
 export interface OfferAct { readonly callId: string; readonly approvalId?: string; readonly tool: string; readonly input: JsonValue; readonly operationId: string }
 
 /** One model of the workspace, with its context window and the share of it at which a long conversation is compacted. */
-export interface ModelRoute { readonly provider: ModelProvider; readonly route: string; readonly contextTokens: number; readonly compactAt: number }
+export interface ModelRoute { readonly provider: ModelProvider; readonly route: string; readonly contextTokens: number; readonly compactAt: number; /** The model declares that it accepts images (`images = true`); absent means it does not. */ readonly images?: boolean }
 
 /** Every attempt-scoped request names the fence it was offered; a moved fence answers LEASE_LOST. */
 export interface Fenced { readonly fence: number }

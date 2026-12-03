@@ -108,7 +108,7 @@ export const reachableModels = <M extends Model>(all: readonly M[], named: strin
 
 /** The routes an agent may call among a workspace's models: of the model it names, or else of the first of each API. */
 export const routesAmong = (models: readonly Model[], named: string | undefined): ModelRoute[] =>
-  offeredModels(models, named).map((model) => ({ provider: model.provider, route: model.name, contextTokens: model.context_tokens ?? MODEL_DEFAULTS.context_tokens, compactAt: model.compact_at ?? MODEL_DEFAULTS.compact_at }));
+  offeredModels(models, named).map((model) => ({ provider: model.provider, route: model.name, contextTokens: model.context_tokens ?? MODEL_DEFAULTS.context_tokens, compactAt: model.compact_at ?? MODEL_DEFAULTS.compact_at, images: model.images === true }));
 const capability = (name: string | undefined): { what: "capability"; name: string } | null => (name === undefined ? null : { what: "capability", name });
 
 const blob = (db: Db, digest: Digest): BlobRef => ({ digest, bytes: (db.prepare("SELECT bytes FROM artifacts WHERE digest=?").get(digest) as { bytes: number }).bytes });

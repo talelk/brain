@@ -607,6 +607,7 @@ export function SettingsForm(props: { snapshot: SnapshotManifest; readOnly: bool
               <TextInput size="md" class="t-code" label={t("first.model.name")} value={model().model} onInput={(event) => change({ ...model(), model: event.currentTarget.value })} required />
               <SecretField label={t("settings.models.key")} value={model().key} onChange={(key) => change({ ...model(), key })} disabled={props.readOnly} />
               <DataSelect label={t("data.model")} description={t("data.model.help")} value={model().data} onChange={(data) => change({ ...model(), data: data === "internal" ? undefined : data })} disabled={props.readOnly} />
+              <div class="sm:col-span-2"><Switch label={t("settings.models.images")} description={t("settings.models.images.help")} checked={model().images === true} onCheckedChange={(on) => change({ ...model(), images: on || undefined })} disabled={props.readOnly} /></div>
               <div class="grid grid-cols-2 gap-3">
                 <NumberField label={t("settings.models.inputPrice")} min={0} value={model().input_usd_per_mtok} onChange={(value) => change({ ...model(), input_usd_per_mtok: value })} />
                 <NumberField label={t("settings.models.outputPrice")} min={0} value={model().output_usd_per_mtok} onChange={(value) => change({ ...model(), output_usd_per_mtok: value })} />

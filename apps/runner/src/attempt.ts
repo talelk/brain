@@ -1,10 +1,11 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { CRITERION_STATUSES, isAttemptId, MAX_CRITERIA, resultDigest, scrubDraft, signReceipt, routeOf, speaks } from "@brain/contracts";
+import { CRITERION_STATUSES, isAttemptId, MODEL_DEFAULTS, MAX_CRITERIA, resultDigest, scrubDraft, signReceipt, routeOf, speaks } from "@brain/contracts";
 import type { AttemptEventBody, AttemptFailure, BlobRef, CompleteRequest, JobOffer, JsonValue, LeaseResponse, ModelRoute, Yield } from "@brain/contracts";
 import { sandboxSize, type RunnerConfig } from "./config";
 import { isJsonObject } from "./engines/json-reply";
-import type { EngineAdapter, EngineResume, EngineSessionSpec } from "./engines/port";
+import type { EngineAdapter, EngineImage, EngineResume, EngineSessionSpec } from "./engines/port";
+import { chooseImages, imageDelivery, type ImagesChosen } from "./images";
 import { type AbortCause, type AnswerFormat, engineFailure, runEngine, type SessionResult } from "./engines/run";
 import { KILLED_EXIT, SANDBOX_PATHS, SandboxedEngine } from "./engines/sandboxed";
 import { capabilitiesOf, createEngine, type EngineHosting, engineHosting, nativeToolsAllowed } from "./engines/select";
@@ -144,6 +145,8 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
   const steering = new Steering();
   /** Where the documents people gave the goal are placed, the names taken, and what was placed. */
   const DOCUMENTS = "documents";
+  /** The kinds of document the tool `doc.extract` reads. */
+  const DOC_EXTRACT_KINDS: ReadonlySet<string> = new Set(["pdf", "word", "excel", "powerpoint", "image"]);
   const documentNames = new Set<string>();
   const placedDocuments: PlacedDocument[] = [];
   /**
@@ -294,8 +297,10 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
       const context = seesFiles && offer.context.referenced ? `${paths.work}/.workspace/context` : undefined;
       if (context) await placeContext(client, offer.context.referenced!, join(attemptDir, "work", ".workspace", "context"));
       // The documents people gave the goal, beside the workspace's copy; one that cannot be fetched is named in the record, and the agent is not told of a file it lacks.
-      if (seesFiles && offer.context.documents) {
-        const documents = await placeDocuments(client, offer.context.documents, join(attemptDir, "work", ".workspace", DOCUMENTS), documentNames);
+      // An agent that reads no files but has `doc.extract` is given what that tool reads (it runs on the attempt's working copy, which is mounted at `/work`).
+      const toolReads = !seesFiles && offer.agent.tools.includes("doc.extract");
+      if ((seesFiles || toolReads) && offer.context.documents) {
+        const documents = await placeDocuments(client, offer.context.documents.filter((document) => seesFiles || DOC_EXTRACT_KINDS.has(document.kind)), join(attemptDir, "work", ".workspace", DOCUMENTS), documentNames);
         if (documents.failed.length > 0) emit({ kind: "status", phase: "setup", detail: `these documents could not be given to the agent: ${documents.failed.join(", ")}`, omitted: { part: "documents", why: "unreadable", count: documents.failed.length, chars: 0 } });
         placedDocuments.push(...documents.placed);
       }
@@ -370,7 +375,26 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
       const shown = discovery?.shown ?? offered;
       if (discovery) emit({ kind: "status", phase: "setup", detail: `${shown.length} tools presented of ${offered.length}: the model finds the others with tools_find`, tools: { presented: shown.length, of: offered.length } });
       const commandEnv = modelCommands(offer) ? { BRAIN_MODEL_URL: `${model.baseUrl}/commands`, BRAIN_MODEL_TOKEN: model.token, BRAIN_MODEL_NAME: model.name, BRAIN_MODEL_API: picked.route?.provider ?? "openai-compatible" } : undefined;
-      const places = { ...(seesFiles ? { work: paths.work } : {}), ...(workspace ? { workspace } : {}), ...(context ? { context } : {}), ...(placedDocuments.length > 0 ? { documents: { dir: `${paths.work}/.workspace/${DOCUMENTS}`, placed: placedDocuments } } : {}), ...(seesFiles && offer.skills.length > 0 ? { skills: `${paths.work}/.workspace/skills` } : {}), out: paths.out };
+      // The pictures people gave the goal reach the model as pictures only when its model declares that it accepts them and the engine carries them
+      // (docs/model.md, "Images and scanned pages"); copies without the metadata of their files are placed in the state folder, where the engine reads them.
+      const pictureDocuments = (offer.context.documents ?? []).filter((document) => document.kind === "image");
+      const seen: EngineImage[] = [];
+      let pictures: ImagesChosen | undefined;
+      if (pictureDocuments.length > 0) {
+        const modelAccepts = picked.route?.images === true;
+        const carries = capabilities.images || (modelAccepts && (await engine.probe()).images === true);
+        const given = await Promise.all([...new Map(pictureDocuments.map((document) => [document.digest, document])).values()].map(async (document) => ({ name: document.name, digest: document.digest, bytes: await client.blob({ digest: document.digest }) })));
+        pictures = chooseImages(given, imageDelivery(modelAccepts, carries), picked.route?.contextTokens ?? MODEL_DEFAULTS.context_tokens);
+        mkdirSync(join(attemptDir, "state", "images"), { recursive: true });
+        for (const [at, image] of pictures.sent.entries()) {
+          const file = `${at + 1}.${image.mediaType.slice(6).replace("jpeg", "jpg")}`;
+          writeFileSync(join(attemptDir, "state", "images", file), image.bytes);
+          seen.push({ name: image.name, file: `${paths.state}/images/${file}`, mediaType: image.mediaType });
+        }
+        const left = [...pictures.kept.values()].length;
+        if (left > 0) emit({ kind: "status", phase: "setup", detail: `${left} of the pictures given to the goal are not sent to the model as pictures: ${[...new Set(pictures.kept.values())].join("; ")}` });
+      }
+      const places = { ...(pictures ? { images: { sent: new Set(pictures.sent.map((image) => image.digest)), kept: pictures.kept } } : {}), ...(seesFiles ? { work: paths.work } : {}), ...(workspace ? { workspace } : {}), ...(context ? { context } : {}), ...(placedDocuments.length > 0 ? { documents: { dir: `${paths.work}/.workspace/${DOCUMENTS}`, placed: placedDocuments } } : {}), ...(seesFiles && offer.skills.length > 0 ? { skills: `${paths.work}/.workspace/skills` } : {}), out: paths.out };
       const conflicts = copy && copy.conflicts.length > 0 ? `\n\n# Resolve these first\nThe changes of the tasks you wait for conflict in these files, which hold conflict markers (lines starting <<<<<<<, ======= and >>>>>>>). Resolve every one before anything else, keeping what each side meant, and leave no marker:\n${copy.conflicts.slice(0, 100).map((path) => `- ${paths.work}/${path}`).join("\n")}` : "";
       if (conflicts) emit({ kind: "status", phase: "setup", detail: `the changes this task starts from conflict in ${copy!.conflicts.slice(0, 20).join(", ")}: the agent resolves them first` });
       const setupFailed = setupNotes.length > 0 ? `\n\n# Setup did not finish\n${setupNotes.join("\n")}\nDependencies may be missing; run what you need yourself, or say so in your result if you cannot.` : "";
@@ -380,6 +404,7 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
         attemptId, instructions: prompt + toolNameNote(shown) + (discovery?.note ?? ""), model, native: offer.agent.native, outDir: paths.out, stateDir: paths.state, ...(commandEnv ? { commandEnv } : {}), ...(resumed ? { resume: resumed } : {}),
         task: composeTask(offer, places, reviewed, reviewedFiles, restored) + setupFailed + conflicts,
         ...(seesFiles ? { workDir: paths.work } : {}),
+        ...(seen.length > 0 ? { images: seen } : {}),
         tools: [...shown.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema, effect: tool.effect })), ...(discovery?.meta ?? [])],
         // One session is one slice of the work: the runner's time for it, or less where the goal limits its active time.
         limits: { timeoutMs: Math.min(cfg.attemptTimeoutMs, offer.agent.limits.activeMs ?? Number.POSITIVE_INFINITY), maxTokens: offer.agent.limits.tokens, maxMicroUsd: offer.agent.limits.spendMicroUsd, maxTurns: offer.agent.limits.turns, ...(offer.kind === "check" || offer.kind === "judge" ? { maxOutputTokens: VERDICT_OUTPUT_TOKENS } : {}) },

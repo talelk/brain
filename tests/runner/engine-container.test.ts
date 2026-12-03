@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { engineSandboxArgs } from "../../apps/launcher/src/engine-sandbox";
 import type { EngineChannel } from "../../apps/runner/src/engines/sandboxed";
 import type { Launcher } from "../../apps/runner/src/launcher-client";
+import { solidPng } from "../unit/images-fixtures";
 import { bareRepository } from "./git-repo";
 import { compactingGateway, gateway, LONG_STEPS, NOTE_TOOL, smallWindow, textOf } from "./model-gateway";
 import { runnerWorld } from "./world";
@@ -228,6 +229,24 @@ describe.skipIf(!IMAGE)("a Pi attempt in an engine sandbox", () => {
     // Each command of the first run ran once.
     expect(next.gov.eventsOf(again.attemptId, "native.result").map((event) => event.output)).toEqual([ran.map((_event, index) => `step-${index}\n`).join("")]);
 
+    expect(execFileSync("docker", ["ps", "-aq", "--filter", `name=brain-test-${process.pid}-`], { encoding: "utf8" })).toBe("");
+  });
+});
+
+describe.skipIf(!IMAGE)("a picture for an agent that reads no files, in an engine sandbox", () => {
+  it("is read by Pi from the state folder the container mounts, and reaches the model as an image part", { timeout: 180_000 }, async () => {
+    const png = solidPng(30, 20);
+    const { baseUrl, seen } = await gateway([{ text: "A grey rectangle." }]);
+    const runner = await sandboxedRunner();
+    const documents = [{ name: "screenshot.png", ...runner.gov.blob(png), type: "image/png", kind: "image" }];
+    const offer = runner.gov.offer({
+      agent: { engines: ["pi"], native: "none" }, model: { gatewayUrl: baseUrl, routes: [{ provider: "openai-compatible", route: "main", contextTokens: 200_000, compactAt: 0.7, images: true }] },
+      task: { goal: "What is in the picture?" }, context: { documents },
+    });
+    await runner.runner.runOnce();
+    expect(runner.gov.completions.get(offer.attemptId)).toMatchObject({ outcome: "succeeded", result: "A grey rectangle." });
+    const parts = seen[0]!.messages.find((message) => message.role === "user")!.content as Array<{ type: string; image_url?: { url: string } }>;
+    expect(parts.find((part) => part.type === "image_url")?.image_url?.url).toBe(`data:image/png;base64,${Buffer.from(png).toString("base64")}`);
     expect(execFileSync("docker", ["ps", "-aq", "--filter", `name=brain-test-${process.pid}-`], { encoding: "utf8" })).toBe("");
   });
 });

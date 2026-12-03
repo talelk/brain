@@ -1,6 +1,7 @@
 # The tool sandbox image: where a workspace tool's run.sh runs. The pack tools state what they need of it (packs/README.md, "Script
 # tools"): bash, python3 and curl. git is there because a tool may read the working copy, which is mounted read-only at /work.
-# poppler-utils gives doc.extract its pdftotext.
+# poppler-utils gives doc.extract its pdftotext and pdftoppm; tesseract-ocr with the English, French and Arabic data and its orientation data
+# reads images and scanned pages for it, with no network (docs/model.md, "Images and scanned pages"). Pillow comes with python-pptx and matplotlib below.
 # The deliverable tools write into /out (the launcher mounts it read-write for a tool run): pandoc and LibreOffice (Writer and Impress,
 # headless, no Java) turn Markdown into docx, pptx, pdf and html for doc.build; python-docx, python-pptx and openpyxl (sheet.build) and
 # matplotlib with arabic-reshaper and python-bidi (chart.make) are pinned; the Noto fonts (Latin and Arabic) make Arabic text render.
@@ -11,6 +12,7 @@
 FROM python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
 RUN apt-get update \
  && apt-get install -y --no-install-recommends bash ca-certificates curl git poppler-utils \
+    tesseract-ocr tesseract-ocr-eng tesseract-ocr-fra tesseract-ocr-ara tesseract-ocr-osd \
     pandoc libreoffice-writer libreoffice-impress fonts-noto-core fonts-dejavu-core chromium \
  && rm -rf /var/lib/apt/lists/*
 RUN pip install --no-cache-dir python-docx==1.1.2 python-pptx==1.0.2 openpyxl==3.1.5 matplotlib==3.10.0 arabic-reshaper==3.0.0 python-bidi==0.6.3 playwright==1.65.2

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { MAX_REPLY_TOKENS, type JsonValue } from "@brain/contracts";
 import { z } from "zod";
 import type { ZodTypeAny } from "zod";
@@ -53,7 +54,7 @@ const blockText = (content: ContentBlock["content"]): string => (typeof content 
  */
 export class ClaudeEngine implements EngineAdapter {
   readonly id = "claude";
-  readonly capabilities = { nativeResume: false, yields: true, steers: false };
+  readonly capabilities = { nativeResume: false, yields: true, steers: false, images: true };
   /** Asked to end before the model is next called. */
   private yielding = false;
   private abort: AbortController | null = null;
@@ -85,8 +86,15 @@ export class ClaudeEngine implements EngineAdapter {
       const mcpServer = tools.length ? createSdkMcpServer({ name: "brain", version: "1", tools }) : undefined;
       const native = CLAUDE_NATIVE[spec.native];
       const calls = new Set<string>();
+      // With pictures the task is one message of text and image blocks, given as a stream of one message; without, it is the text as always.
+      const first = (): AsyncIterable<unknown> => (async function* () {
+        yield {
+          type: "user", parent_tool_use_id: null, session_id: "",
+          message: { role: "user", content: [{ type: "text", text: spec.task }, ...(spec.images ?? []).map((image) => ({ type: "image", source: { type: "base64", media_type: image.mediaType, data: readFileSync(image.file).toString("base64") } }))] },
+        };
+      })();
       const execution = query({
-        prompt: spec.task,
+        prompt: (spec.images && spec.images.length > 0 ? first() : spec.task) as never,
         options: {
           model: spec.model.name, cwd: spec.workDir ?? spec.stateDir, ...(spec.limits.maxTurns > 0 ? { maxTurns: spec.limits.maxTurns } : {}), systemPrompt: spec.instructions,
           // `tools` is the whole set of built-in tools the model is offered; `allowedTools` lets exactly those and the workspace tools run, and

@@ -1,4 +1,4 @@
-import type { FileEntry } from "@brain/contracts";
+import type { FileEntry, ToolCall } from "@brain/contracts";
 
 /**
  * The documents of a workspace folder, as the Files tab handles them (docs/model.md, Documents). The limits and the name rules are the
@@ -137,4 +137,20 @@ export function bodyWithout(text: string, title: string): string {
   const lines = text.replace(/^\s+/u, "").split("\n");
   const heading = /^#\s+(.*?)\s*#*\s*$/u.exec(lines[0] ?? "")?.[1];
   return heading !== undefined && heading.trim().toLocaleLowerCase() === title.trim().toLocaleLowerCase() ? lines.slice(1).join("\n").replace(/^\s+/u, "") : lines.join("\n");
+}
+
+/**
+ * The words an agent read from a document of the goal with `doc.extract` (docs/model.md, "Images and scanned pages"): the newest call that read a file of this
+ * name and recognised text in it. The document may be placed under its own name or under the start of its digest and its name.
+ */
+export function wordsFound(calls: readonly ToolCall[], name: string): string | undefined {
+  for (const call of [...calls].reverse()) {
+    if (call.tool !== "doc.extract" || call.outcome !== "succeeded") continue;
+    const path = (call.input as { path?: unknown } | null)?.path;
+    const out = call.output as { text?: unknown; ocr?: unknown } | null;
+    if (typeof path !== "string" || out?.ocr !== true || typeof out.text !== "string" || out.text === "") continue;
+    const file = path.split("/").at(-1) ?? "";
+    if (file === name || (file.endsWith(`-${name}`) && /^[0-9a-f]{8}$/u.test(file.slice(0, file.length - name.length - 1)))) return out.text;
+  }
+  return undefined;
 }

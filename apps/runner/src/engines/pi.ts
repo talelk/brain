@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { MAX_REPLY_TOKENS, MODEL_DEFAULTS, type JsonValue, type ResumeCall } from "@brain/contracts";
 import { EngineEventStream } from "./event-stream";
@@ -18,7 +18,7 @@ const PI_NATIVE: NativeToolNames = { none: [], read: ["read", "grep", "find", "l
 const PROVIDER = "brain";
 
 type PiSession = {
-  dispose: () => void; abort: () => Promise<void>; abortRetry: () => void; compact: () => Promise<unknown>; prompt: (text: string) => Promise<void>; steer: (text: string) => Promise<unknown>;
+  dispose: () => void; abort: () => Promise<void>; abortRetry: () => void; compact: () => Promise<unknown>; prompt: (text: string, options?: { images?: Array<{ type: "image"; data: string; mimeType: string }> }) => Promise<void>; steer: (text: string) => Promise<unknown>;
   getSessionStats: () => { assistantMessages: number; tokens: { input: number; output: number; cacheRead: number; total: number }; cost: number };
   subscribe: (listener: (event: SessionEvent) => void) => void;
   agent: { onPayload?: (payload: unknown, model: unknown) => Promise<unknown> | unknown; prepareNextTurnWithContext?: (turn: unknown, signal?: AbortSignal) => Promise<unknown> | unknown };
@@ -95,7 +95,7 @@ function answerOpenCalls(session: PiSessionFile, calls: readonly ResumeCall[]): 
 
 export class PiEngine implements EngineAdapter {
   readonly id = "pi";
-  readonly capabilities = { nativeResume: true, yields: true, steers: true };
+  readonly capabilities = { nativeResume: true, yields: true, steers: true, images: true };
   /** Words given while the session runs that it has not taken yet, by their text, and the ones that wait for it to open. */
   private readonly steered = new Map<string, number>();
   private listening = false;
@@ -164,7 +164,7 @@ export class PiEngine implements EngineAdapter {
         [PROVIDER]: {
           name: "Brain model gateway", baseUrl: spec.model.baseUrl, api: "openai-completions", apiKey: spec.model.token,
           models: [{
-            id: spec.model.name, name: spec.model.name, reasoning: true, input: ["text"],
+            id: spec.model.name, name: spec.model.name, reasoning: true, input: spec.images && spec.images.length > 0 ? ["text", "image"] : ["text"],
             cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: windowOf(spec), maxTokens: spec.limits.maxOutputTokens ?? (spec.limits.maxTokens > 0 ? Math.min(spec.limits.maxTokens, MAX_REPLY_TOKENS, Math.max(8192, spec.limits.maxTokens - 4096)) : MAX_REPLY_TOKENS),
           }],
         },
@@ -350,7 +350,9 @@ export class PiEngine implements EngineAdapter {
       this.listening = true;
       for (const text of this.steered.keys()) await this.session!.steer(text);
       // The instructions are the session's system prompt already; sending them again as the first message would send them every turn.
-      await this.session!.prompt(this.reopened ? spec.resume!.note : spec.task);
+      // The pictures of the goal go with the first message of a new conversation; a reopened one holds them already.
+      const images = this.reopened ? [] : (spec.images ?? []).map((image) => ({ type: "image" as const, data: readFileSync(image.file).toString("base64"), mimeType: image.mediaType }));
+      await this.session!.prompt(this.reopened ? spec.resume!.note : spec.task, images.length > 0 ? { images } : undefined);
       // What was used is reported whether or not the attempt succeeded: a stopped attempt spent its tokens too.
       this.reportUsage();
       if (this.failure) throw new Error(this.failure.detail);

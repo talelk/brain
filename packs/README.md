@@ -298,7 +298,7 @@ docs/model.md, "Evaluation cases"): Test replays them, and a release asks for a 
 | Tool | Input | Output |
 |---|---|---|
 | `web.fetch` (base) | `url`* (https only), `max_chars` (1 to 20000, default 8000) | `{"url", "final_url", "status", "content_type", "text", "truncated"}` |
-| `doc.extract` (base) | `path`* (a PDF, DOCX, XLSX or PPTX under /work), see its file | `{"text", ...}` or `{"error"}`; PDF needs `pdftotext` in the sandbox image |
+| `doc.extract` (base) | `path`* (a PDF, DOCX, XLSX, PPTX or image under /work), see its file | `{"text", "ocr", "note", ...}` or `{"error"}`; PDF needs `pdftotext`; images, scans and the pictures of Word and PowerPoint need `tesseract` (English, French, Arabic, orientation data), `pdftoppm` and Pillow in the sandbox image |
 | `doc.build` (base) | `source`* (Markdown under /work or /out), `format`* (docx, pptx, pdf, html), `name` (path in /out), `title` | `{"path", "format", "bytes"}`; a deck has one slide per H2; needs `pandoc` and `soffice` |
 | `chart.make` (base) | `data`* (CSV or JSON), `type` (bar, barh, line, pie, scatter), `name`, `title`, `x`, `y`, `xlabel`, `ylabel` | `{"png", "svg", "rows", "series"}` in /out; needs matplotlib, Arabic labels use arabic-reshaper and python-bidi |
 | `sheet.build` (base) | `data`* (CSV or JSON), `name` (path in /out), `sheet` | `{"path", "rows", "columns"}`; a styled, frozen, filtered header; needs openpyxl |

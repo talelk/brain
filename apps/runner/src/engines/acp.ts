@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { JsonValue, NativeLevel } from "@brain/contracts";
 import { EngineEventStream } from "./event-stream";
@@ -52,7 +53,7 @@ type PermissionOutcome = { outcome: "selected"; optionId: string } | { outcome: 
 
 export class AcpEngine implements EngineAdapter {
   readonly id: string;
-  readonly capabilities = { nativeResume: false, yields: false, steers: false };
+  readonly capabilities = { nativeResume: false, yields: false, steers: false, images: false };
   private proc: ChildProcess | null = null;
   private buffer = "";
   private nextId = 1;
@@ -67,6 +68,8 @@ export class AcpEngine implements EngineAdapter {
   private bridge: BrokerBridge | undefined;
   private native: NativeLevel = "none";
   private turns = 1;
+  /** The agent said at `initialize` that a prompt may hold pictures. */
+  private takesImages = false;
   /** What the agent said about each tool call it made, by its call id, so an update that carries only the id and a status is still judged. */
   private readonly toolCalls = new Map<string, AgentToolCall>();
   private violation = "";
@@ -239,9 +242,12 @@ export class AcpEngine implements EngineAdapter {
   async probe() {
     try {
       this.spawnAgent(process.cwd(), {});
-      const info = ((await this.initialize())["agentInfo"] ?? {}) as { version?: string };
+      const started = await this.initialize();
+      const info = (started["agentInfo"] ?? {}) as { version?: string };
+      const images = ((started["agentCapabilities"] ?? {}) as { promptCapabilities?: { image?: unknown } }).promptCapabilities?.image === true;
       const version = typeof info.version === "string" && info.version.length > 0 && info.version.length <= 64 ? info.version : undefined;
-      return { id: this.id, ...(version ? { version } : {}), ready: true };
+      // Whether the agent takes pictures in a prompt is what it says here: the engine's capability is only what it can do when told.
+      return { id: this.id, ...(version ? { version } : {}), ready: true, images };
     } catch {
       return { id: this.id, ready: false };
     } finally {
@@ -263,7 +269,8 @@ export class AcpEngine implements EngineAdapter {
     this.requests = requests;
     try {
       this.spawnAgent(cwd, { ...spec.commandEnv, ...this.options.env(spec) });
-      const capabilities = ((await this.initialize())["agentCapabilities"] ?? {}) as { mcpCapabilities?: { http?: unknown } };
+      const capabilities = ((await this.initialize())["agentCapabilities"] ?? {}) as { mcpCapabilities?: { http?: unknown }; promptCapabilities?: { image?: unknown } };
+      this.takesImages = capabilities.promptCapabilities?.image === true;
       if (signal.aborted) throw new Error("aborted");
       // Only the tools this agent may use are served, and only when there are any: an agent with none is told about no server.
       const mcpServers: unknown[] = [];
@@ -299,7 +306,9 @@ export class AcpEngine implements EngineAdapter {
     const prompt = `${spec.instructions.trim()}\n\n# Task\n${spec.task}`.trim();
     let result: Record<string, unknown>;
     try {
-      result = await this.request("session/prompt", { sessionId: this.sessionId, prompt: [{ type: "text", text: prompt }] }, spec.limits.timeoutMs);
+      // The pictures follow the words, as content blocks, only for an agent that said it takes them.
+      const pictures = this.takesImages ? (spec.images ?? []).map((image) => ({ type: "image", mimeType: image.mediaType, data: readFileSync(image.file).toString("base64") })) : [];
+      result = await this.request("session/prompt", { sessionId: this.sessionId, prompt: [{ type: "text", text: prompt }, ...pictures] }, spec.limits.timeoutMs);
     } catch (error) {
       const timedOut = (error as { timedOut?: boolean }).timedOut === true;
       this.flushText("diagnostic");
