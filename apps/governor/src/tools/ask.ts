@@ -21,6 +21,11 @@ const DAY_MS = 86_400_000;
 /** The newest goals looked at for words, however many days were asked for. */
 const SCANNED = 300;
 const LISTED = 50;
+/** The most of a text that is hidden of secrets and searched; a text longer than what is shown is looked at by its start only. */
+const LOOKED = 8000;
+/** What a cut text gives up at its end, so that the start of a secret the cut split is never shown or searched. */
+const MARGIN = 256;
+const head = (text: string): string => (text.length > LOOKED ? text.slice(0, LOOKED - MARGIN) : text);
 
 /** Whether the person who asked is still someone who may cause work here: a member or an admin now, or a token or a schedule (which were checked when they were made). */
 function mayAsk(gov: Gov, root: TaskRow): boolean {
@@ -41,17 +46,20 @@ export function runGoals(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: str
   const clearance = clearanceOf(gov, attempt, task);
   const active = activeManifest(gov, task.workspace_id);
   const levels = new Map<string, DataLevel>();
+  /** In a platform workspace a goal's level also depends on what its root read of other workspaces, as the platform tools key it. */
+  const keyOf = (goal: Pick<TaskRow, "root_id" | "snapshot_digest">): string => `${goal.snapshot_digest} ${active.platform === undefined ? "" : goal.root_id}`;
   const withheld = new Set<string>();
   /** Whether the models answering this attempt may be sent the goal; what they may not is counted and said. */
   const readable = (goal: Pick<TaskRow, "id" | "workspace_id" | "root_id" | "snapshot_digest">): boolean => {
-    const level = levels.get(goal.snapshot_digest) ?? levels.set(goal.snapshot_digest, levelOf(gov, goal, active)).get(goal.snapshot_digest)!;
+    const key = keyOf(goal);
+    const level = levels.get(key) ?? levels.set(key, levelOf(gov, goal, active)).get(key)!;
     if (mayReceive(clearance, level)) return true;
     withheld.add(goal.id);
     return false;
   };
   const left = (): { readonly withheld?: number } => (withheld.size === 0 ? {} : { withheld: withheld.size });
   const hidden = hiderOf(gov);
-  const shown = (text: string | null, max: number): string => cut(text === null ? null : hidden(workspace.id, text), max);
+  const shown = (text: string | null, max: number): string => cut(text === null ? null : hidden(workspace.id, head(text)), max);
   const link = (id: string): string => `/w/${workspace.slug}/tasks/${id}`;
   const said = (row: { failure_json: string | null }): string => {
     const failure = row.failure_json ? (JSON.parse(row.failure_json) as AttemptFailure) : undefined;
@@ -65,13 +73,16 @@ export function runGoals(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: str
     const limit = Math.min(LISTED, Math.max(1, (input["limit"] as number | undefined) ?? 20));
     const state = (input["state"] as string | undefined) ?? null;
     const wanted = ((input["query"] as string | undefined) ?? "").toLowerCase().split(/\s+/u).filter((word) => word.length > 1);
-    const rows = db.prepare(`SELECT id, workspace_id, root_id, snapshot_digest, title, goal, state, play, result, created_at_ms AS at FROM tasks
+    const rows = db.prepare(`SELECT id, workspace_id, root_id, snapshot_digest, substr(title, 1, ${LOOKED}) AS title, substr(goal, 1, ${LOOKED}) AS goal, state, play, substr(result, 1, ${LOOKED}) AS result, created_at_ms AS at FROM tasks
       WHERE workspace_id=? AND parent_id IS NULL AND created_at_ms>=? AND (? IS NULL OR state=?) AND id != ? AND ${REAL_WORK("created_by")}
       ORDER BY created_at_ms DESC, rowid DESC LIMIT ?`).all(task.workspace_id, gov.clock.nowMs() - days * DAY_MS, state, state, own.id, SCANNED) as Array<Pick<TaskRow, "id" | "workspace_id" | "root_id" | "snapshot_digest" | "title" | "goal" | "state" | "play" | "result"> & { at: number }>;
-    // A search is answered only by what can be shown: otherwise asking for a part of a secret would say whether it is there.
-    const found = rows.map((row) => ({ ...row, title: hidden(workspace.id, row.title), goal: hidden(workspace.id, row.goal), result: row.result === null ? null : hidden(workspace.id, row.result) }))
+    // What a person may not be sent is left out before the words are looked for, so that the words say nothing of it. A search is answered
+    // only by what can be shown: otherwise asking for a part of a secret would say whether it is there.
+    const found = rows.filter(readable).map((row) => ({ ...row, title: hidden(workspace.id, head(row.title)), goal: hidden(workspace.id, head(row.goal)), result: row.result === null ? null : hidden(workspace.id, head(row.result)) }))
       .filter((row) => wanted.every((word) => `${row.title} ${row.goal} ${row.result ?? ""}`.toLowerCase().includes(word)))
-      .filter(readable).slice(0, limit);
+      .slice(0, limit);
+    // The scan stops at SCANNED goals: the answer says how far back it looked, so that the words can be tried on a shorter period or a state.
+    const stopped = rows.length === SCANNED ? { cut: true, back_to: new Date(rows[rows.length - 1]!.at).toISOString() } : {};
     const ids = found.map((row) => row.id);
     // One look for the costs of the listed goals: a goal's cost is that of the tasks under it.
     const spent = new Map<string, number>();
@@ -80,6 +91,7 @@ export function runGoals(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: str
     }
     return {
       ...left(),
+      ...stopped,
       goals: found.map((row) => ({ id: row.id, title: cut(row.title, 200), state: row.state, play: row.play, created: new Date(row.at).toISOString(), goal: cut(row.goal, 300), result: cut(row.result, 400), cost_usd: spent.get(row.id) ?? 0, link: link(row.id) })),
     };
   }

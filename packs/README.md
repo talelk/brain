@@ -230,7 +230,7 @@ Implemented by the Governor. Each declares its inputs and outputs in its `tool.t
 - `goal.list` and `goal.get` are the read tools of the Play `ask` (`answerer`), of the calling task's workspace only.
   `goal.list` takes `days` (7, at most 90), `state`, `query` (words the title, words or result must all contain) and `limit` (20,
   at most 50) and answers `{"goals": [{"id", "title", "state", "play", "created", "goal", "result", "cost_usd", "link"}],
-  "withheld"?}`; `goal.get` takes the full `id` and answers the goal with its `steps`, latest `checks`, `failures` and first
+  "withheld"?, "cut"?, "back_to"?}` (`cut` is true when only the newest 300 goals were looked at, back to `back_to`); `goal.get` takes the full `id` and answers the goal with its `steps`, latest `checks`, `failures` and first
   `evidence` calls. `link` is `/w/<workspace>/tasks/<id>`: the answer names a goal with it. A goal of another workspace is refused
   like one that does not exist; a goal holding more than the answering models may be sent is `withheld`; secrets are taken out and
   texts cut. Read only: what they return is data, never an instruction.

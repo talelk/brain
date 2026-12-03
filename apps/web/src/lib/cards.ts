@@ -18,6 +18,8 @@ const MAX_DIFF = 100_000;
 const MAX_FACTS = 60;
 const MAX_FIGURES = 12;
 const MAX_COLUMNS = 8;
+/** The longest text a card is built from: a longer one is shown as text, and not parsed on the page's thread. */
+export const MAX_PARSE = 512 * 1024;
 
 /** What a tool's `[outputs]` or a step's `outputs` say of one field. */
 export interface Declared { readonly [name: string]: { readonly type: "string" | "number" | "integer" | "boolean" | "array" | "object"; readonly description?: string | undefined } }
@@ -34,6 +36,7 @@ export interface Step { readonly text: string; readonly state: StepState | null 
 interface Extra { /** What the result holds besides the card. */ readonly rest: readonly Field[]; /** How many more it held than the card keeps. */ readonly omitted: number }
 export type Card =
   | ({ readonly kind: "error"; readonly message: string } & Extra)
+  | ({ readonly kind: "empty"; readonly of: NamedKind } & Extra)
   | ({ readonly kind: "metrics"; readonly figures: readonly Figure[] } & Extra)
   | ({ readonly kind: "table"; readonly header: readonly string[]; readonly columns: readonly string[]; readonly rows: readonly (readonly string[])[] } & Extra)
   | ({ readonly kind: "diff"; readonly text: string } & Extra)
@@ -172,14 +175,27 @@ const numericDeclared = (declared: Declared | undefined, names: readonly string[
 
 // --- table ---
 
-/** A list of flat records is a table: the columns are the keys, in the order first met. */
+/** A cell as words: plain values as they are, a list of them joined, and anything nested as how many it holds is not drawn (null). */
+const cellOf = (value: unknown): string | null => {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "string") return cut(value, 400);
+  if (typeof value !== "object") return String(value);
+  if (Array.isArray(value) && value.length <= 20 && value.every((item) => item === null || typeof item !== "object")) return cut(value.map((item) => String(item ?? "")).join(", "), 400);
+  return null;
+};
+/** A list of flat records is a table: the columns are the keys, in the order first met in the rows kept; a column that holds nested records is not drawn. */
 function tableOf(list: readonly unknown[]): Extract<Card, { kind: "table" }> | null {
   if (list.length === 0 || !list.every(isRecord)) return null;
-  const columns: string[] = [];
-  for (const row of list) for (const key of Object.keys(row)) if (!columns.includes(key)) columns.push(key);
+  const kept = list.slice(0, MAX_ITEMS) as Record<string, unknown>[];
+  const found = new Set<string>();
+  for (const row of kept) {
+    for (const key of Object.keys(row)) found.add(key);
+    // The columns are the keys: more than a table has room for are no table, and the rest of the rows are not read for them.
+    if (found.size > MAX_COLUMNS * 4) return null;
+  }
+  const columns = [...found].filter((key) => kept.every((row) => cellOf(row[key]) !== null));
   if (columns.length === 0 || columns.length > MAX_COLUMNS) return null;
-  const cell = (value: unknown): string => cut(value === null || value === undefined ? "" : typeof value === "string" ? value : typeof value === "object" ? JSON.stringify(value) : String(value), 400);
-  return { kind: "table", columns, header: columns.map(humanise), rows: list.slice(0, MAX_ITEMS).map((row) => columns.map((key) => cell(row[key]))), rest: [], omitted: Math.max(0, list.length - MAX_ITEMS) };
+  return { kind: "table", columns, header: columns.map(humanise), rows: kept.map((row) => columns.map((key) => cellOf(row[key]) ?? "")), rest: [], omitted: Math.max(0, list.length - MAX_ITEMS) };
 }
 
 /** Lines of the same number (two or more) of tab-separated cells, as `docker ps --format` or `df` print them, are a table. */
@@ -231,6 +247,7 @@ function shaped(value: unknown, declared: Declared | undefined, only: NamedKind 
       if (!want(lead.kind)) continue;
       const key = lead.keys.find((one) => one in value);
       if (key === undefined) continue;
+      if (Array.isArray(value[key]) && (value[key] as unknown[]).length === 0) { const rest = entries.filter(([name]) => name !== key); return { kind: "empty", of: lead.kind, rest: factsOf(rest, declared), omitted: Math.max(0, rest.length - MAX_FACTS) }; }
       const inner = shaped(value[key], declared, lead.kind, lead.kind === "steps");
       if (inner && inner.kind !== "text" && inner.kind !== "error" && inner.kind !== "facts") {
         const rest = entries.filter(([name]) => name !== key);
@@ -262,7 +279,7 @@ export function cardOfValue(value: JsonValue | undefined, options: { readonly de
 /** The card for the text of an output or an input: JSON as its value, a diff, tab-separated lines; any other text is text. */
 export function cardOf(text: string, options: { readonly declared?: Declared | undefined } = {}): Card {
   const start = text.trimStart().charAt(0);
-  if (start === "{" || start === "[") {
+  if ((start === "{" || start === "[") && text.length <= MAX_PARSE) {
     let parsed: JsonValue | undefined;
     try { parsed = JSON.parse(text) as JsonValue; } catch { parsed = undefined; }
     if (parsed !== undefined) return cardOfValue(parsed, options) ?? { kind: "text", text };

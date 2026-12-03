@@ -44,7 +44,7 @@ const outcomeOf = (call: ToolCall): { readonly label: string; readonly tone: str
 /** A call as one line, its input and output under it once opened: a long record builds the cards of the calls a person looks at, not all. */
 export function Call(props: { name: string; /** The tool, when the call is of one of the workspace's own: its declared outputs say what its result holds. */ tool?: string | undefined; meta: string; outcome: string; tone: string; note?: string | undefined; input: string; output: string | null }): JSX.Element {
   const [seen, setSeen] = createSignal(false);
-  preload();
+  preload(props.input, props.output);
   return (
     <Disclosure class="border-b border-rule py-2 last:border-b-0" onOpen={() => setSeen(true)}
       summary={<><code class="t-code code-ltr shrink-0 font-medium text-ink">{props.name}</code><span class="min-w-0 truncate font-normal text-ink-3 max-sm:hidden">{props.meta}</span><span class={`ms-auto whitespace-nowrap ps-2 ${props.tone}`}>{props.outcome}</span></>}>

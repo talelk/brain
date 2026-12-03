@@ -397,6 +397,7 @@ export const en = {
   "cards.all": "Show all",
   "cards.less": "Show less",
   "cards.showAll": "Show all {n}",
+  "cards.empty": "Nothing found.",
   "cards.omitted": "{n} more are in the raw output.",
   "cards.yes": "Yes",
   "cards.no": "No",

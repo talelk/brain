@@ -495,6 +495,7 @@ export const ar: Catalog = {
   "cards.all": "اعرض الكل",
   "cards.less": "اعرض أقل",
   "cards.showAll": "اعرض كل الـ {n}",
+  "cards.empty": "لم يُعثر على شيء.",
   "cards.omitted": "{n} أخرى في النص الخام.",
   "cards.yes": "نعم",
   "cards.no": "لا",

@@ -1,9 +1,9 @@
-import { createMemo, createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
+import { createMemo, createSignal, ErrorBoundary, For, Match, Show, Switch, type JSX } from "solid-js";
 import type { JsonValue } from "@brain/contracts";
 import { usePlace } from "../data/session";
 import { intlLocale, t } from "../i18n";
-import { cardOf, cardOfValue, diffOf, SEVERITIES, type Card, type Declared, type Field, type Figure, type Finding, type Severity, type Step } from "../lib/cards";
-import { isNamedKind } from "../lib/answer";
+import { cardOf, cardOfValue, diffOf, MAX_PARSE, SEVERITIES, type Card, type Declared, type Field, type Figure, type Finding, type Severity, type Step } from "../lib/cards";
+import { isNamedKind, humanise, jsonText } from "../lib/answer";
 import { Code } from "./bits";
 import { Diff } from "./Diff";
 import { Icon } from "./ui/Icon";
@@ -18,6 +18,9 @@ const FIRST_ROWS = 12;
 /** How long a text is before "Show all". */
 const FIRST_CHARS = 280;
 
+/** A small text button under a card ("Show all", "Raw"): a target of at least 32 px. */
+const MORE = "inline-flex min-h-8 items-center rounded-control px-1.5 t-meta text-ink-3 underline-offset-2 hover:text-ink hover:underline";
+
 const numberText = (value: number, grouped = true): string => new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 2, useGrouping: grouped }).format(value);
 
 /** A text that may be long: the start of it, and the rest on request. */
@@ -28,7 +31,7 @@ function Bounded(props: { text: string; class?: string; limit?: number }): JSX.E
   return (
     <>
       <span class={`whitespace-pre-wrap break-words ${props.class ?? ""}`} dir="auto">{all() || !long() ? props.text : `${props.text.slice(0, limit())}…`}</span>
-      <Show when={long()}><button type="button" class="ms-2 t-meta text-ink-3 underline-offset-2 hover:text-ink hover:underline" aria-expanded={all()} onClick={() => setAll(!all())}>{t(all() ? "cards.less" : "cards.all")}</button></Show>
+      <Show when={long()}><button type="button" class={`ms-2 ${MORE}`} aria-expanded={all()} onClick={() => setAll(!all())}>{t(all() ? "cards.less" : "cards.all")}</button></Show>
     </>
   );
 }
@@ -43,30 +46,37 @@ function Listed<T>(props: { items: readonly T[]; children: (item: T, index: numb
   return (
     <>
       <For each={shown()}>{(item, index) => props.children(item, index())}</For>
-      <Show when={props.items.length > FIRST_ROWS}><button type="button" class="self-start t-meta text-ink-3 underline-offset-2 hover:text-ink hover:underline" aria-expanded={all()} onClick={() => setAll(!all())}>{all() ? t("cards.less") : t("cards.showAll", { n: numberText(props.items.length) })}</button></Show>
+      <Show when={props.items.length > FIRST_ROWS}><button type="button" class={`self-start ${MORE}`} aria-expanded={all()} onClick={() => setAll(!all())}>{all() ? t("cards.less") : t("cards.showAll", { n: numberText(props.items.length) })}</button></Show>
     </>
   );
 }
 
 // --- one value inside a card ---
 
-function Value(props: { value: unknown }): JSX.Element {
+const isPlain = (item: unknown): boolean => item === null || typeof item !== "object";
+
+function Value(props: { value: unknown; depth?: number }): JSX.Element {
   const value = (): unknown => props.value;
-  const text = (): string => (typeof value() === "string" ? (value() as string) : value() === null || value() === undefined ? "" : typeof value() === "object" ? JSON.stringify(value(), null, 2) : String(value()));
+  const text = (): string => (typeof value() === "string" ? (value() as string) : value() === null || value() === undefined ? "" : typeof value() === "object" ? jsonText(value(), 2) : String(value()));
   const grid = (): Card | null => (Array.isArray(value()) ? cardOfValue(value() as JsonValue, { only: "table" }) : null);
+  /** A list of plain values is said as words; a record is its own facts, two levels deep, and anything deeper is code. */
+  const list = (): string | null => { const one = value(); return Array.isArray(one) && one.length <= 20 && one.every(isPlain) ? one.map((item) => String(item ?? "")).join(", ") : null; };
+  const record = (): Field[] | null => { const one = value(); return typeof one === "object" && one !== null && !Array.isArray(one) && (props.depth ?? 0) < 2 && Object.keys(one).length <= 20 ? Object.entries(one).map(([key, item]) => ({ key, label: humanise(key), value: item })) : null; };
   return (
     <Switch fallback={<Show when={typeof value() === "object" && value() !== null || text().includes("\n") || text().length > FIRST_CHARS} fallback={<span class="break-words" dir="auto">{typeof value() === "boolean" ? t(value() ? "cards.yes" : "cards.no") : typeof value() === "number" ? numberText(value() as number, false) : text()}</span>}>
       <Show when={typeof value() === "string" && !text().includes("\n")} fallback={<Code text={text()} class="max-h-60" />}><Bounded text={text()} /></Show>
     </Show>}>
       <Match when={grid()?.kind === "table" ? (grid() as Extract<Card, { kind: "table" }>) : null}>{(card) => <Table card={card()} />}</Match>
+      <Match when={list()}>{(words) => <Bounded text={words()} />}</Match>
+      <Match when={record()}>{(fields) => <Facts fields={fields()} depth={(props.depth ?? 0) + 1} />}</Match>
     </Switch>
   );
 }
 
-function Facts(props: { fields: readonly Field[]; label?: string }): JSX.Element {
+function Facts(props: { fields: readonly Field[]; label?: string; depth?: number }): JSX.Element {
   return (
     <dl class="grid grid-cols-[minmax(6rem,max-content)_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-card border border-rule px-3.5 py-3 t-text" aria-label={props.label}>
-      <For each={props.fields}>{(field) => <><dt class="font-medium text-ink-3" title={field.hint} dir="auto">{field.label}</dt><dd class="min-w-0 text-ink"><Value value={field.value} /></dd></>}</For>
+      <For each={props.fields}>{(field) => <><dt class="font-medium text-ink-3" title={field.hint} dir="auto">{field.label}</dt><dd class="min-w-0 text-ink"><Value value={field.value} depth={props.depth ?? 0} /></dd></>}</For>
     </dl>
   );
 }
@@ -85,7 +95,7 @@ function Table(props: { card: Extract<Card, { kind: "table" }> }): JSX.Element {
           <tbody><For each={rows()}>{(row) => <tr><For each={row}>{(item, at) => <td data-num={numeric()[at()] ? "" : undefined} dir="auto" title={item.length > 140 ? item : undefined}>{item.length > 140 ? `${item.slice(0, 140)}…` : item}</td>}</For></tr>}</For></tbody>
         </table>
       </div>
-      <Show when={props.card.rows.length > FIRST_ROWS * 2}><button type="button" class="self-start t-meta text-ink-3 underline-offset-2 hover:text-ink hover:underline" aria-expanded={all()} onClick={() => setAll(!all())}>{all() ? t("cards.less") : t("cards.showAll", { n: numberText(props.card.rows.length) })}</button></Show>
+      <Show when={props.card.rows.length > FIRST_ROWS * 2}><button type="button" class={`self-start ${MORE}`} aria-expanded={all()} onClick={() => setAll(!all())}>{all() ? t("cards.less") : t("cards.showAll", { n: numberText(props.card.rows.length) })}</button></Show>
     </div>
   );
 }
@@ -94,10 +104,10 @@ function Table(props: { card: Extract<Card, { kind: "table" }> }): JSX.Element {
 const standing = (figure: Figure): { readonly text: string; readonly tone: string } | null => {
   const limit = figure.limit;
   if (!limit) return null;
-  const unit = figure.unit ? ` ${figure.unit}` : "";
-  if (limit.kind === "most") return { text: `${t(figure.value > limit.value ? "cards.over" : "cards.within")} · ${t("cards.most")} ${numberText(limit.value)}${unit}`, tone: figure.value > limit.value ? "text-bad" : "text-ink-3" };
-  if (limit.kind === "least") return { text: `${t(figure.value < limit.value ? "cards.under" : "cards.within")} · ${t("cards.least")} ${numberText(limit.value)}${unit}`, tone: figure.value < limit.value ? "text-bad" : "text-ink-3" };
-  return { text: `${t("cards.target")} ${numberText(limit.value)}${unit}`, tone: "text-ink-3" };
+  const said = (value: number): string => (figure.unit === "%" ? new Intl.NumberFormat(intlLocale(), { style: "percent", maximumFractionDigits: 2 }).format(value / 100) : `${numberText(value)}${figure.unit ? ` ${figure.unit}` : ""}`);
+  if (limit.kind === "most") return { text: `${t(figure.value > limit.value ? "cards.over" : "cards.within")} · ${t("cards.most")} ${said(limit.value)}`, tone: figure.value > limit.value ? "text-bad" : "text-ink-3" };
+  if (limit.kind === "least") return { text: `${t(figure.value < limit.value ? "cards.under" : "cards.within")} · ${t("cards.least")} ${said(limit.value)}`, tone: figure.value < limit.value ? "text-bad" : "text-ink-3" };
+  return { text: `${t("cards.target")} ${said(limit.value)}`, tone: "text-ink-3" };
 };
 
 function Metrics(props: { figures: readonly Figure[] }): JSX.Element {
@@ -108,7 +118,7 @@ function Metrics(props: { figures: readonly Figure[] }): JSX.Element {
           <div class="flex min-w-0 flex-col gap-0.5 rounded-card border border-rule bg-sheet px-3.5 py-3">
             <dt class="t-meta font-medium text-ink-3" title={figure.hint} dir="auto">{figure.label}</dt>
             <dd class="m-0 flex flex-col">
-              <span class="t-title tabular-nums text-ink"><bdi>{numberText(figure.value)}</bdi>{figure.unit ? <span class="ms-1 t-text font-normal text-ink-3" dir="auto">{figure.unit}</span> : null}</span>
+              <span class="t-title tabular-nums text-ink"><bdi>{numberText(figure.value, figure.unit !== undefined)}</bdi>{figure.unit ? <span class="ms-1 t-text font-normal text-ink-3" dir="auto">{figure.unit}</span> : null}</span>
               <Show when={standing(figure)}>{(state) => <span class={`t-meta ${state().tone}`}>{state().text}</span>}</Show>
             </dd>
           </div>
@@ -188,6 +198,7 @@ function Body(props: { card: Card }): JSX.Element {
     <div class="flex flex-col gap-2.5" data-card={card().kind}>
       <Switch>
         <Match when={card().kind === "error" ? (card() as Extract<Card, { kind: "error" }>) : null}>{(c) => <p class="rounded-card bg-bad-soft px-3.5 py-2.5 t-text font-medium text-bad" role="alert" dir="auto"><Bounded text={c().message} /></p>}</Match>
+        <Match when={card().kind === "empty"}><p class="t-text text-ink-3" role="status">{t("cards.empty")}</p></Match>
         <Match when={card().kind === "metrics" ? (card() as Extract<Card, { kind: "metrics" }>) : null}>{(c) => <Metrics figures={c().figures} />}</Match>
         <Match when={card().kind === "table" ? (card() as Extract<Card, { kind: "table" }>) : null}>{(c) => <Table card={c()} />}</Match>
         <Match when={card().kind === "diff" ? (card() as Extract<Card, { kind: "diff" }>) : null}>{(c) => <Diff text={c().text} />}</Match>
@@ -221,17 +232,22 @@ function declaredOfStep(play: string | null | undefined, step: string | null | u
  * A result as a person wants to read it: the card its data fits (text where none does), with the raw text one click away. `text`: an output
  * or input as it was recorded; `value`: a step's answer as the record holds it.
  */
-export function Result(props: { /** What stands in place of a text that fits no card. */ otherwise?: JSX.Element; text?: string; value?: JsonValue | null; tool?: string; play?: string | null; step?: string | null; declared?: Declared | undefined }): JSX.Element {
+function Drawn(props: { /** What stands in place of a text that fits no card. */ otherwise?: JSX.Element; text?: string; value?: JsonValue | null; tool?: string; play?: string | null; step?: string | null; declared?: Declared | undefined }): JSX.Element {
   const [raw, setRaw] = createSignal(false);
   const declared = (): Declared | undefined => props.declared ?? (props.tool ? declaredOf(props.tool) : props.play ? declaredOfStep(props.play, props.step) : undefined);
-  const source = (): string => props.text ?? JSON.stringify(props.value ?? null, null, 2);
+  const source = (): string => props.text ?? jsonText(props.value ?? null, 2);
   const card = createMemo((): Card => (props.text !== undefined ? cardOf(props.text, { declared: declared() }) : (cardOfValue(props.value ?? undefined, { declared: declared() }) ?? { kind: "text", text: source() })));
   return (
     <div class="flex flex-col gap-2" data-testid="card">
       <Show when={card().kind !== "text" && !raw()} fallback={<Show when={props.otherwise && card().kind === "text"} fallback={<Code text={source()} />}>{props.otherwise}</Show>}><Body card={card()} /></Show>
-      <Show when={card().kind !== "text"}><button type="button" class="self-start t-meta text-ink-3 underline-offset-2 hover:text-ink hover:underline" aria-pressed={raw()} onClick={() => setRaw(!raw())}>{raw() ? t("evidence.formatted") : t("evidence.raw")}</button></Show>
+      <Show when={card().kind !== "text"}><button type="button" class={`self-start ${MORE}`} aria-pressed={raw()} onClick={() => setRaw(!raw())}>{raw() ? t("evidence.formatted") : t("evidence.raw")}</button></Show>
     </div>
   );
+}
+
+/** A result that cannot be drawn as a card, whatever its data, is shown as its text. */
+export function Result(props: Parameters<typeof Drawn>[0]): JSX.Element {
+  return <ErrorBoundary fallback={<Code text={props.text ?? jsonText(props.value ?? null, 2)} />}><Drawn {...props} /></ErrorBoundary>;
 }
 
 /** A deliverable whose manifest names a card (`kind`): that card when its file's data has the shape, the preview (`children`) otherwise. */
@@ -239,8 +255,9 @@ export function Delivery(props: { kind: string; text: string; children: JSX.Elem
   const card = createMemo((): Card | null => {
     const kind = props.kind.trim().toLowerCase();
     if (!isNamedKind(kind)) return null;
+    if (props.text.length > MAX_PARSE) return null;
     if (kind === "diff") return diffOf(props.text);
     try { return cardOfValue(JSON.parse(props.text) as JsonValue, { only: kind }); } catch { return null; }
   });
-  return <Show when={card()} fallback={props.children}>{(one) => <Body card={one()} />}</Show>;
+  return <ErrorBoundary fallback={props.children}><Show when={card()} fallback={props.children}>{(one) => <Body card={one()} />}</Show></ErrorBoundary>;
 }

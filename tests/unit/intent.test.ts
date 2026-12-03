@@ -31,6 +31,11 @@ const table: Record<string, Row[]> = {
     ["Check the backups every weekday morning", admin, "change", "habitChange"],
     ["Check the backups every weekday morning", member, "goal", "habitOnce"],
     ["What did the daily dependency check find?", admin, "ask", "question"],
+    ["Add a login page to the project", admin, "goal", "plain"],
+    ["Update the README of the project", admin, "goal", "plain"],
+    ["Write a report about the models we use", admin, "goal", "plain"],
+    ["How does the auth module handle tokens?", admin, "goal", "plain"],
+    ["What is the capital of France?", member, "goal", "plain"],
   ],
   french: [
     ["Corrige le test de connexion instable", admin, "goal", "plain"],
@@ -76,6 +81,11 @@ describe("the composer's reading of typed words", () => {
     // A workspace without the Play `ask` or without set-up is not offered them, and a question is then only a goal.
     const bare: Known = { plays, admin: false, change: false, ask: false };
     expect(understand("What failed this week?", bare)).toMatchObject({ mode: "goal", options: ["goal"] });
+  });
+
+  it("carries the Play and the schedule the words match whatever the reading, so that choosing another reading has them", () => {
+    expect(understand("What did the dependency check find?", admin)).toMatchObject({ mode: "ask", play: "dependency-check", options: expect.arrayContaining(["play"]) });
+    expect(understand("Change the dependency check play every Monday at 9", admin)).toMatchObject({ mode: "change", play: "dependency-check", cron: "0 9 * * 1", options: expect.arrayContaining(["schedule"]) });
   });
 
   it("names the schedule words say, with 8:00 and Monday for what is not said", () => {

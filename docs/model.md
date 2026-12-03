@@ -2012,10 +2012,10 @@ language of the page.
 
 The modes, in the order the rules take them: **change** (an admin, where the workspace has the set-up Play):
 the words begin with a verb that changes things (create, add, configure, change, remove, connect) and name one of
-the workspace's own parts (an agent, a tool, a Play, a schedule, memory, a skill, a pack, a limit); the button
+the workspace's own parts (an agent, a tool, a Play, a schedule, a skill, a pack, a limit; never a project, a model or memory, which ordinary work speaks of); the button
 proposes the change as files, which nothing applies before an admin approves. **A question** (where the workspace has the Play
-`ask`): the words open with an interrogative (what, which, why, how, when) or end in a question mark, or open
-with "show", "list" or "tell" and speak of work (goals, tasks, runs, results, checks, failures, costs); an auxiliary
+`ask`): the words speak of work (goals, tasks, runs, results, checks, failures, costs) and open with an interrogative (what, which, why, how, when) or end in a question mark, or open
+with "show", "list" or "tell" (any other question is a goal: the answerer reads only the record of work); an auxiliary
 ("did", "is", "est-ce", "هل") makes a question only with the question mark; the button starts a goal of `ask`. **A schedule** (an admin): the words name a repeat ("every
 Monday at 9", "daily", "chaque matin", "كل يوم") and a Play of the workspace does what they say; the button opens
 the schedule form on that Play, set to the time said, and nothing runs until it is saved. A repeat that no
@@ -2040,7 +2040,7 @@ the calling task's own workspace**: its goals of the last 90 days (not a replay 
 asking goal), what each came to, its steps, its checks with their findings, why attempts failed and what its calls did. A goal or
 id of another workspace is refused in the same words as one that does not exist. Texts have secrets taken out whole and are
 then cut; a goal that holds more than the models that may answer the attempt may be sent (see What a model may receive) is left out and
-counted as withheld, as the platform tools do. The tools work only while the person who started the goal is still a member or
+counted as withheld, as the platform tools do, before any words are looked for. A search looks at the newest 300 goals and says when it stopped there, so that the answer says it too. The tools work only while the person who started the goal is still a member or
 an admin of the workspace (a token's role and a schedule were checked when they were made): a viewer cannot cause work, so a viewer
 cannot ask, and a person made a viewer after asking has nothing more read for them.
 

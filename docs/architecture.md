@@ -928,7 +928,7 @@ what it holds has an attempt offered or running: the screens show it as waiting)
 - **Asking about work** (docs/model.md, "The composer" and "Asking about work"; `tools/ask.ts`). `goal.list` and `goal.get` (Brain-run,
   `read`; run in the transaction that records the call) read only `task.workspace_id`: every statement names it, so a goal of another
   workspace is answered as one that does not exist. `goal.list` scans the 300 newest real root goals of at most 90 days along
-  `tasks_workspace_created` (never the asking goal, a replay or an evaluation), filters by state and words after secrets are taken out,
+  `tasks_workspace_created` (never the asking goal, a replay or an evaluation), leaves out what the caller may not receive (counted in `withheld`, before the words are looked for, so the words say nothing of it), filters by words after secrets are taken out of the first 8,000 characters of each text (read with `substr`; the level of a goal is cached by snapshot, and by root too in a platform workspace, whose goals differ by what they read of others), says `cut` and `back_to` when the scan stopped at 300,
   and answers at most 50; `goal.get` reads one root goal's tree (200 tasks at most): 30 steps, the latest 10 checks, 10 failed attempts
   and 20 calls, each text cut. The caller's `clearanceOf` is applied to each goal's `levelOf` (a goal that may not be received is
   counted in `withheld`, not shown). Both refuse once the root goal's person (`created_by`) is no longer a member or admin of the

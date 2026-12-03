@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { humanise, isNamedKind, plainAnswer, writtenOut } from "../../apps/web/src/lib/answer";
+import { humanise, isNamedKind, jsonText, plainAnswer, writtenOut } from "../../apps/web/src/lib/answer";
 import { cardOf, cardOfValue, MAX_ITEMS, MAX_TEXT, type Declared } from "../../apps/web/src/lib/cards";
 
 /** Results as cards (docs/model.md, "Results as cards"): the card is chosen from the declared type or a strict shape, and anything else is text. */
@@ -106,5 +106,18 @@ describe("hostile data", () => {
 
   it("makes the figure of a record only when it holds nothing but a figure's keys", () => {
     expect(kind('[{"label":"a","value":1,"secret":"x"}]')).toBe("table");
+  });
+
+  it("never throws on a value nested far deeper than a page could draw, and a list with no list of columns or nothing in it is not a card of raw JSON", () => {
+    const deep = `${'{"a":'.repeat(10_000)}1${"}".repeat(10_000)}`;
+    expect(() => cardOf(deep)).not.toThrow();
+    expect(() => jsonText(JSON.parse(deep) as unknown, 2)).not.toThrow();
+    expect(writtenOut(deep, JSON.parse(deep) as never)).toBe(true);
+    // A text over the bound is text, and a list whose rows all have other keys is not a table.
+    expect(cardOf(`[${'{"a":1},'.repeat(100_000)}{"a":2}]`).kind).toBe("text");
+    expect(cardOf(JSON.stringify(Array.from({ length: 60_000 }, (_, at) => ({ [`k${at}`]: at })))).kind).toBe("text");
+    expect(cardOf('{"rows":[]}').kind).toBe("empty");
+    const table = cardOf('{"rows":[{"id":"x","tags":["a","b"],"meta":{"k":1}}]}');
+    expect(table).toMatchObject({ kind: "table", columns: ["id", "tags"], rows: [["x", "a, b"]] });
   });
 });

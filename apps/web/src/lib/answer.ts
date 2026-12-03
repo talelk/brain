@@ -5,10 +5,22 @@ const NAMED_KINDS = ["metrics", "table", "diff", "findings", "steps", "facts"] a
 export type NamedKind = (typeof NAMED_KINDS)[number];
 export const isNamedKind = (value: string | undefined): value is NamedKind => (NAMED_KINDS as readonly (string | undefined)[]).includes(value);
 
+/** How deep a value is drawn as text; deeper is cut with an ellipsis, so that a value nested thousands of levels deep can never overflow the stack. */
+const MAX_DEPTH = 24;
+const clipped = (value: unknown, depth: number): unknown => {
+  if (typeof value !== "object" || value === null) return value;
+  if (depth >= MAX_DEPTH) return "…";
+  return Array.isArray(value) ? value.map((item) => clipped(item, depth + 1)) : Object.fromEntries(Object.entries(value).map(([key, item]) => [key, clipped(item, depth + 1)]));
+};
+/** A value as JSON text that cannot throw: nested deeper than MAX_DEPTH it is cut. */
+export function jsonText(value: unknown, space?: number): string {
+  try { return JSON.stringify(clipped(value, 0), null, space) ?? ""; } catch { return ""; }
+}
+
 /** A result that is only the step's answer written out as JSON: the card shows it, the words would repeat it. */
 export function writtenOut(result: string | null | undefined, output: JsonValue | null | undefined): boolean {
   if (typeof result !== "string" || output === null || output === undefined) return false;
-  try { return JSON.stringify(JSON.parse(result)) === JSON.stringify(output); } catch { return false; }
+  try { return jsonText(JSON.parse(result)) === jsonText(output); } catch { return false; }
 }
 
 /** A key as a person reads it: `due_date`, `dueDate` and `due-date` are "Due date". A name in another script stays as written. */

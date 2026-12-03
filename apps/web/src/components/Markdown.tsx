@@ -9,6 +9,9 @@ import { goalLink, markdownBlocks, parseInline, type Block, type ListNode } from
 /** Text an agent wrote: a link is shown as its label and its address in words, never as something to click, since the label may say anything. */
 const PlainLinks = createContext(false);
 
+/** A goal's address is a link only within the workspace the page is of: an address of another is shown in words, as an agent's text may name any. */
+const ofHere = (href: string): boolean => !goalLink(href) || window.location.pathname.startsWith(`${href.slice(0, href.indexOf("/tasks/"))}/`);
+
 function Inline(props: { text: string }): JSX.Element {
   const plain = useContext(PlainLinks);
   return (
@@ -17,7 +20,7 @@ function Inline(props: { text: string }): JSX.Element {
         if (part.kind === "strong") return <strong><Inline text={part.text} /></strong>;
         if (part.kind === "em") return <em><Inline text={part.text} /></em>;
         if (part.kind === "code") return <code class="code-ltr">{part.text}</code>;
-        if (part.kind === "link") return plain ? <>{part.text}{part.text === part.href ? "" : ` (${part.href})`}</> : <a href={part.href} {...(goalLink(part.href) ? {} : { target: "_blank", rel: "noreferrer noopener" })}>{part.text}</a>;
+        if (part.kind === "link") return plain || !ofHere(part.href) ? <>{part.text}{part.text === part.href ? "" : ` (${part.href})`}</> : <a href={part.href} {...(goalLink(part.href) ? {} : { target: "_blank", rel: "noreferrer noopener" })}>{part.text}</a>;
         return part.text;
       }}
     </For>

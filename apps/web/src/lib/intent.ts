@@ -19,9 +19,9 @@ export interface Known {
 export interface Understood {
   readonly mode: Mode;
   readonly reason: Reason;
-  /** The Play a `play` or `schedule` reading is of. */
+  /** The Play the words match, whatever the reading (so that choosing `play` or `schedule` over another reading has its Play). */
   readonly play?: string;
-  /** The schedule the words say, for `schedule`. */
+  /** The schedule the words say, whatever the reading. */
   readonly cron?: string;
   /** Every mode the words could be taken for, the reading among them. */
   readonly options: readonly Mode[];
@@ -46,12 +46,12 @@ const WORK = set(`goal goals task tasks run runs result results check checks fai
   objectif objectifs tache taches execution executions resultat resultats verification verifications echec echecs echoue echoues termine termines cout couts depense depenses
   هدف اهداف مهمه مهام تشغيل نتيجه نتائج فحص فحوص فشل فاشل فاشله فاشلا فاشلات انتهي تكلفه تكاليف`);
 /** Verbs that open a request to change how the workspace works, and the parts of the workspace they are about. */
-const CHANGE_VERBS = set(`create add set make build write configure change update remove delete rename connect enable disable install edit modify define allow require schedule
+const CHANGE_VERBS = set(`create add set configure change update remove delete rename connect enable disable install edit modify define allow require schedule
   cree creer ajoute ajouter configure configurer change changer modifie modifier mets mettre supprime supprimer retire retirer renomme connecte connecter active activer desactive definis definir installe installer autorise
   انشي اضف اضبط غير عدل احذف ازل اربط فعل عطل اجعل ثبت اسمح حدد`);
-const CHANGE_PARTS = set(`agent agents tool tools play plays schedule schedules memory skill skills pack packs workspace workflow workflows model models limit limits approval approvals trigger triggers project projects webhook webhooks reviewer
-  outil outils planification planifications memoire competence competences espace modele modeles limite limites approbation approbations declencheur declencheurs projet projets relecteur
-  وكيل وكيلا وكلاء اداه ادوات جدوله ذاكره مهاره مهارات حزمه حزم مساحه نموذج نماذج حد حدود موافقه مشروع مشاريع`);
+const CHANGE_PARTS = set(`agent agents tool tools play plays schedule schedules skill skills pack packs workspace workflow workflows limit limits approval approvals trigger triggers webhook webhooks reviewer
+  outil outils planification planifications competence competences espace limite limites approbation approbations declencheur declencheurs relecteur
+  وكيل وكيلا وكلاء اداه ادوات جدوله مهاره مهارات حزمه حزم مساحه حد حدود موافقه`);
 
 const DAYS: ReadonlyArray<readonly [number, string]> = [
   [1, "monday mondays lundi lundis اثنين"], [2, "tuesday tuesdays mardi mardis ثلاثاء"], [3, "wednesday wednesdays mercredi mercredis اربعاء"], [4, "thursday thursdays jeudi jeudis خميس"],
@@ -75,6 +75,8 @@ function stripped(words: readonly string[]): { readonly rest: readonly string[];
 
 const isQuestion = (rest: readonly string[], polite: boolean, text: string): boolean => {
   const [first = "", second = ""] = rest;
+  // Ask reads the record of work only: a sentence is a question to it when it speaks of work that exists. Any other question is a goal for an agent.
+  if (!rest.some((word) => WORK.has(word))) return false;
   const marked = !polite && /[?؟]\s*$/u.test(text.trim());
   if (first === "est" && second === "ce") return true;
   if (INTERROGATIVE.has(first)) return !polite && (first !== "ou" || marked);
@@ -138,20 +140,20 @@ export function habitOf(text: string): string | undefined {
 export function understand(text: string, known: Known): Understood {
   const all = tokens(text);
   const { rest, polite } = stripped(all);
-  const result = (mode: Mode, reason: Reason, extra: Partial<Understood>, options: readonly Mode[]): Understood => ({ mode, reason, ...extra, options: [...new Set<Mode>(["goal", ...options, mode])] });
   const matched = playFor(text, known.plays);
   const cron = habitOf(text);
+  const result = (mode: Mode, reason: Reason, options: readonly Mode[]): Understood =>
+    ({ mode, reason, ...(matched === undefined ? {} : { play: matched }), ...(cron === undefined ? {} : { cron }), options: [...new Set<Mode>(["goal", ...options, mode])] });
   const changing = known.change && isChange(rest);
   const question = isQuestion(rest, polite, text);
   const asking = known.ask && question;
   const options: Mode[] = [...(matched ? ["play" as const] : []), ...(known.change ? ["change" as const] : []), ...(known.ask ? ["ask" as const] : []), ...(matched && cron && known.admin ? ["schedule" as const] : [])];
-  const withCron = cron === undefined ? {} : { cron };
-  if (changing) return result("change", "change", {}, options);
-  if (asking) return result("ask", "question", {}, options);
+  if (changing) return result("change", "change", options);
+  if (asking) return result("ask", "question", options);
   if (cron !== undefined && !question) {
-    if (matched && known.admin) return result("schedule", "habit", { play: matched, cron }, options);
-    if (known.change && !matched) return result("change", "habitChange", {}, options);
-    return matched ? result("play", "habitOnce", { play: matched, ...withCron }, options) : result("goal", "habitOnce", withCron, options);
+    if (matched && known.admin) return result("schedule", "habit", options);
+    if (known.change && !matched) return result("change", "habitChange", options);
+    return matched ? result("play", "habitOnce", options) : result("goal", "habitOnce", options);
   }
-  return matched ? result("play", "play", { play: matched }, options) : result("goal", "plain", {}, options);
+  return matched ? result("play", "play", options) : result("goal", "plain", options);
 }

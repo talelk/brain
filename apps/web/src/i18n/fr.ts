@@ -399,6 +399,7 @@ export const fr: Catalog = {
   "cards.all": "Tout afficher",
   "cards.less": "Afficher moins",
   "cards.showAll": "Afficher les {n}",
+  "cards.empty": "Rien trouvé.",
   "cards.omitted": "{n} autres figurent dans le texte brut.",
   "cards.yes": "Oui",
   "cards.no": "Non",
