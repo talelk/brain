@@ -354,6 +354,9 @@ body {
 .prose-table th { text-align: start; font-weight: 600; color: var(--ink-2); background: var(--wash); white-space: nowrap; }
 .prose-table th, .prose-table td { padding: 0.4375rem 0.75rem; border-bottom: var(--cell-rule, 1px solid var(--rule)); vertical-align: top; }
 .prose-table tr:last-child { --cell-rule: 0; }
+/* In a card: no space under it, and figures end where the line ends. */
+.prose-table[data-flush] { margin: 0; }
+.prose-table :is(th, td)[data-num] { text-align: end; }
 
 /* Two views of one page, as one control. */
 .segmented { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--radius-control); background: var(--wash-2); }

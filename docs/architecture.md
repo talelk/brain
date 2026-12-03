@@ -406,6 +406,14 @@ changed (at most one round a second, the connection of `data/live.ts`; no connec
 reads once more after the attempt ends. The window (`lib/transcript.ts`) holds at most 600 events by sequence
 number, counts a number once and tolerates gaps (a runner's spool may drop a message); a read that finds more than a page
 waiting reads the end again. The code is a lazy chunk, so the page's entry weight does not change.
+
+Results as cards (`web/src/lib/cards.ts`, drawn by `components/Cards.tsx`, a chunk of its own that is read when a result is first
+drawn): the registry is one pure function from a recorded text or a JSON value, and what the tool or step declares of its outputs, to a card
+of a fixed kind (error, metrics, table, diff, findings, steps, facts, else text). Declared outputs are read from the open workspace's
+snapshot (`workspace.get`, read the first time a call of a tool is drawn, so a goal page that shows no call does not pay for it); a tool
+changed since the run only loses a label, since the shape decides the rest. `Evidence`, the transcript's call cards (both through `Call`),
+a step's result (`ResultText`), a decision's result (`Judged`) and a deliverable whose manifest names a `kind` (`Outputs`) draw it; it
+replaced the older `toolview` renderer. A card keeps at most 200 entries and 4000 characters of a text, a diff at most 100 000 characters.
 `GET /v1/artifacts/:digest` streams bytes, as a download, to a signed-in person who sees a workspace the bytes belong to;
 with `?view=1` a page (sandboxed), image, PDF or video is shown.
 

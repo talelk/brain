@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
+import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
 import { Button } from "@talelk/newui-atoms";
 import type { Attempt, AttemptEvent, Task, ToolCall } from "@brain/contracts";
 import { artifactUrl, useQuery } from "../data/api";
@@ -7,10 +7,10 @@ import { t, tn } from "../i18n";
 import { dateTime, show } from "../lib/format";
 import { resultFiles } from "../lib/progress";
 import { ArtifactDiff } from "./Diff";
-import { tableOf, viewOf, type View } from "../lib/toolview";
-import { Code, Grid, Keyed } from "./bits";
+import { Keyed } from "./bits";
 import { Failure, Loading } from "./ui/states";
 import { Outputs } from "./Outputs";
+import { preload, Shown } from "./Shown";
 import { Disclosure } from "./ui/Disclosure";
 import { GivenRuns } from "./Given";
 
@@ -41,59 +41,18 @@ const outcomeOf = (call: ToolCall): { readonly label: string; readonly tone: str
   return { label: t(`outcome.${call.outcome}`), tone: OUTCOME_TONE[call.outcome] };
 };
 
-/** A value inside a card: short text stays inline, a list of objects is a table, a long or multi-line text or anything else nested is a block. */
-function Value(props: { value: unknown }): JSX.Element {
-  const text = (): string => (typeof props.value === "string" ? props.value : props.value === null || props.value === undefined ? "" : typeof props.value === "object" ? JSON.stringify(props.value, null, 2) : String(props.value));
-  const grid = () => { const view = Array.isArray(props.value) ? tableOf(props.value) : null; return view?.kind === "table" ? view : null; };
-  return (
-    <Show when={grid()} fallback={
-      <Show when={text().length > 120 || text().includes("\n") || typeof props.value === "object"} fallback={<span class="break-words">{text()}</span>}>
-        <pre class="t-code code-ltr max-h-60 overflow-auto whitespace-pre-wrap rounded-control bg-wash px-2.5 py-2 text-ink" tabindex="0">{text()}</pre>
-      </Show>}>
-      {(view) => <Grid header={view().header} rows={view().rows} />}
-    </Show>
-  );
-}
-
-function Fields(props: { fields: readonly (readonly [string, unknown])[] }): JSX.Element {
-  return (
-    <dl class="grid grid-cols-[minmax(6rem,max-content)_1fr] gap-x-4 gap-y-1.5 rounded-card border border-rule px-3.5 py-3 t-text">
-      <For each={props.fields}>{([key, value]) => <><dt class="font-medium text-ink-3 code-ltr">{key}</dt><dd class="min-w-0 text-ink"><Value value={value} /></dd></>}</For>
-    </dl>
-  );
-}
-
-/** A tool's output as a person wants to read it: a failure called out, an object as a card, a list as a table; the raw text stays one click away. */
-function Output(props: { text: string }): JSX.Element {
-  const [raw, setRaw] = createSignal(false);
-  const view = createMemo(() => viewOf(props.text));
-  return (
-    <div class="flex flex-col gap-2">
-      <Show when={!raw()} fallback={<Code text={props.text} />}>
-        <Switch fallback={<Code text={props.text} />}>
-          <Match when={view().kind === "error" ? (view() as Extract<View, { kind: "error" }>) : null}>
-            {(v) => <div class="flex flex-col gap-2"><p class="rounded-card bg-bad-soft px-3.5 py-2.5 t-text font-medium text-bad">{v().message}</p><Show when={v().rest.length > 0}><Fields fields={v().rest} /></Show></div>}
-          </Match>
-          <Match when={view().kind === "fields" ? (view() as Extract<View, { kind: "fields" }>) : null}>{(v) => <Fields fields={v().fields} />}</Match>
-          <Match when={view().kind === "table" ? (view() as Extract<View, { kind: "table" }>) : null}>{(v) => <Grid header={v().header} rows={v().rows} />}</Match>
-        </Switch>
-      </Show>
-      <Show when={view().kind !== "text"}><button type="button" class="self-start t-meta text-ink-3 underline-offset-2 hover:text-ink hover:underline" aria-pressed={raw()} onClick={() => setRaw(!raw())}>{raw() ? t("evidence.formatted") : t("evidence.raw")}</button></Show>
-    </div>
-  );
-}
-
 /** A call as one line, its input and output under it once opened: a long record builds the cards of the calls a person looks at, not all. */
-export function Call(props: { name: string; meta: string; outcome: string; tone: string; note?: string | undefined; input: string; output: string | null }): JSX.Element {
+export function Call(props: { name: string; /** The tool, when the call is of one of the workspace's own: its declared outputs say what its result holds. */ tool?: string | undefined; meta: string; outcome: string; tone: string; note?: string | undefined; input: string; output: string | null }): JSX.Element {
   const [seen, setSeen] = createSignal(false);
+  preload();
   return (
     <Disclosure class="border-b border-rule py-2 last:border-b-0" onOpen={() => setSeen(true)}
       summary={<><code class="t-code code-ltr shrink-0 font-medium text-ink">{props.name}</code><span class="min-w-0 truncate font-normal text-ink-3 max-sm:hidden">{props.meta}</span><span class={`ms-auto whitespace-nowrap ps-2 ${props.tone}`}>{props.outcome}</span></>}>
       <Show when={seen()}>
         <div class="flex flex-col gap-2 pb-1">
           <Show when={props.note}><p class="t-text font-medium text-ink-2" data-testid="call-settled">{props.note}</p></Show>
-          <div><p class="mb-1 t-meta text-ink-3">{t("evidence.input")}</p><Output text={props.input} /></div>
-          <Show when={props.output !== null}><div><p class="mb-1 t-meta text-ink-3">{t("evidence.output")}</p><Output text={props.output ?? ""} /></div></Show>
+          <div><p class="mb-1 t-meta text-ink-3">{t("evidence.input")}</p><Shown text={props.input} /></div>
+          <Show when={props.output !== null}><div><p class="mb-1 t-meta text-ink-3">{t("evidence.output")}</p><Shown text={props.output ?? ""} {...(props.tool ? { tool: props.tool } : {})} /></div></Show>
         </div>
       </Show>
     </Disclosure>
@@ -158,7 +117,7 @@ export function Evidence(props: { task: Task; /** The files are shown elsewhere 
           <div>
             <Heading>{tn("evidence.calls", props.task.toolCalls.length + (props.task.omitted?.toolCalls ?? 0))}</Heading>
             <Keyed each={props.task.toolCalls.slice(0, calls())} by={(call) => call.id}>
-              {(call) => <Call name={call().tool} meta={`${t(`effect.${call().effect}`)}, ${dateTime(call().at)}`} outcome={outcomeOf(call()).label} tone={outcomeOf(call()).tone} note={call().reusedFrom === undefined ? settled(call()) : t("evidence.reusedFrom", { time: dateTime(call().reusedFrom as number) })} input={show(call().input)} output={outputOf(call()) === null ? null : show(outputOf(call()))} />}
+              {(call) => <Call name={call().tool} tool={call().tool} meta={`${t(`effect.${call().effect}`)}, ${dateTime(call().at)}`} outcome={outcomeOf(call()).label} tone={outcomeOf(call()).tone} note={call().reusedFrom === undefined ? settled(call()) : t("evidence.reusedFrom", { time: dateTime(call().reusedFrom as number) })} input={show(call().input)} output={outputOf(call()) === null ? null : show(outputOf(call()))} />}
             </Keyed>
             <Show when={props.task.toolCalls.length > calls()}><Button variant="ghost" size="sm" class="mt-1" onClick={() => setCalls(calls() + CALLS_SHOWN * 5)}>{t("evidence.more", { n: props.task.toolCalls.length - calls() })}</Button></Show>
           </div>

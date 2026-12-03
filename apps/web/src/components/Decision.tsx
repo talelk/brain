@@ -9,12 +9,14 @@ import { t } from "../i18n";
 import { titleOf } from "../lib/format";
 import { directingRole, roleAtLeast } from "../lib/model";
 import { resultFiles } from "../lib/progress";
+import { writtenOut } from "../lib/answer";
 import { said } from "../lib/said";
 import { ApprovalView } from "./ApprovalView";
 import { Checkpoint } from "./Checkpoint";
 import { Markdown } from "./Markdown";
 import { OutcomePanel } from "./Outcome";
 import { Outputs } from "./Outputs";
+import { Answered } from "./Shown";
 import { PlanEditor } from "./PlanEditor";
 import { Reconcile } from "./Reconcile";
 import { ReplanDecision } from "./Replan";
@@ -55,13 +57,14 @@ function Answer(props: Deciding & { question: string }): JSX.Element {
 }
 
 /** What a person is asked to judge: a result as it reads, and the files kept with it. */
-function Judged(props: { result: string | null; files: Task["artifacts"]; /** What it is called, where it is not a result to judge. */ heading?: string }): JSX.Element {
+function Judged(props: { result: string | null; files: Task["artifacts"]; /** The step's answer as data, shown as the card it fits. */ record?: Pick<Task, "output" | "play" | "stepId" | "result">; /** What it is called, where it is not a result to judge. */ heading?: string }): JSX.Element {
   const heading = (): string => props.heading ?? t("need.result");
   return (
-    <Show when={props.result || props.files.length > 0}>
+    <Show when={props.result || props.files.length > 0 || props.record?.output}>
       <section class="mb-4 flex flex-col gap-2 last:mb-0" aria-label={heading()} data-testid="judged">
         <h3 class="t-meta font-semibold text-ink-3">{heading()}</h3>
-        <Show when={props.result}>{(text) => <div class="max-h-80 overflow-auto rounded-card bg-paper px-4 py-3" tabindex="0"><Markdown text={said(text())} /></div>}</Show>
+        <Show when={props.result && !writtenOut(props.result, props.record?.output)}><div class="max-h-80 overflow-auto rounded-card bg-paper px-4 py-3" tabindex="0"><Markdown text={said(props.result ?? "")} /></div></Show>
+        <Show when={props.record?.output ?? null}>{(output) => <div data-testid="judged-answer"><Answered value={output()} play={props.record?.play ?? null} step={props.record?.stepId ?? null} /></div>}</Show>
         <Show when={props.files.length > 0}><Outputs files={props.files.map((file) => ({ name: file.name, bytes: file.bytes, url: artifactUrl(file.digest) }))} /></Show>
       </section>
     </Show>
@@ -119,7 +122,7 @@ function GoalVerdict(props: { workspaceId: string; record: Task; findings: strin
         <ul class="mb-4 flex list-disc flex-col gap-1 ps-5 t-text text-ink marker:text-ink-3" data-testid="goal-open"><For each={waives()}>{(line) => <li><bdi>{line}</bdi></li>}</For></ul>
       </Show>
       <Show when={props.findings}><Disclosure class="mb-4" summary={t("need.goal.findings")}><Found record={props.record} findings={props.findings} /></Disclosure></Show>
-      <Judged result={props.record.result} files={resultFiles(props.record)} />
+      <Judged record={props.record} result={props.record.result} files={resultFiles(props.record)} />
       <Verdict workspaceId={props.workspaceId} taskId={props.record.id} passLabel={t(failed() ? "need.goal.accept" : "verdict.pass")} back={{ label: t("need.goal.more"), help: t("need.goal.more.help") }} />
     </>
   );
@@ -236,7 +239,7 @@ function Body(props: Deciding): JSX.Element {
       </Match>
       <Match when={props.need.kind === "check" && props.need.cause === "unchanged"}>
         <p class="mb-3 t-text text-ink-2" data-testid="nothing-changed">{t("need.unchanged.text")}</p>
-        <Judged result={props.record.result ?? answerOf(props.record)} files={resultFiles(props.record)} heading={t("need.unchanged.answer")} />
+        <Judged record={props.record} result={props.record.result ?? answerOf(props.record)} files={resultFiles(props.record)} heading={t("need.unchanged.answer")} />
         <Verdict workspaceId={props.workspaceId} taskId={props.record.id} passLabel={t("need.unchanged.accept")} back={{ label: t("need.unchanged.again"), help: t("need.unchanged.help") }} />
       </Match>
       <Match when={props.need.kind === "check" && props.need}>
@@ -246,13 +249,13 @@ function Body(props: Deciding): JSX.Element {
           <Show when={unproven(props.record)}><p class="mb-2 t-text text-ink-2" data-testid="check-waives">{t("need.check.waives")}</p></Show>
           <Show when={failed().findings}><div class="mb-4"><Found record={props.record} findings={failed().findings} /></div></Show>
           {/* A bad answer or a conflict says all there is in its findings. */}
-          <Show when={!failed().cause}><Judged result={props.record.result} files={resultFiles(props.record)} /></Show>
+          <Show when={!failed().cause}><Judged record={props.record} result={props.record.result} files={resultFiles(props.record)} /></Show>
           <Verdict workspaceId={props.workspaceId} taskId={props.record.id} passLabel={t("verdict.pass")} />
         </>)}
       </Match>
       <Match when={props.need.kind === "sign-off"}>
         <p class="mb-3 t-text text-ink-2">{t("need.sign-off.text")}</p>
-        <Judged result={props.record.result} files={resultFiles(props.record)} />
+        <Judged record={props.record} result={props.record.result} files={resultFiles(props.record)} />
         <Verdict workspaceId={props.workspaceId} taskId={props.record.id} passLabel={t("verdict.signOff")} />
       </Match>
       <Match when={props.need.kind === "judge" && props.need}>{(asked) => <Candidates workspaceId={props.workspaceId} record={props.record} ids={asked().attemptIds} />}</Match>

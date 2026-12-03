@@ -78,7 +78,7 @@ function Entry(props: { entry: Said }): JSX.Element {
       </Show>
       <Show when={call()}>
         {(one) => (
-          <Call name={one().name} meta={one().effect ? t(`effect.${one().effect as "read"}`) : show(one().input).replace(/\s+/gu, " ").slice(0, 80)} outcome={toneOf(one()).label} tone={toneOf(one()).tone}
+          <Call name={one().name} tool={one().effect ? one().name : undefined} meta={one().effect ? t(`effect.${one().effect as "read"}`) : show(one().input).replace(/\s+/gu, " ").slice(0, 80)} outcome={toneOf(one()).label} tone={toneOf(one()).tone}
             input={show(one().input)} output={one().answer ? show(one().answer?.output) : null} />
         )}
       </Show>

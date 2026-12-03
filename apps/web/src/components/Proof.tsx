@@ -7,6 +7,7 @@ import { offline } from "../data/live";
 import { usePlace } from "../data/session";
 import { t, tn, type PluralBase } from "../i18n";
 import { dateTime, day, titleOf } from "../lib/format";
+import { plainAnswer } from "../lib/answer";
 import { plainText } from "../lib/markdown-parse";
 import { said } from "../lib/said";
 import { Markdown } from "./Markdown";
@@ -152,7 +153,7 @@ export function ProofCard(props: { task: Task; proof: TaskProof }): JSX.Element 
                   </div>
                 )}
               </Show>
-              <Show when={plainText(said(summary().result))} fallback={<p class="mt-1 t-text text-ink-3">{t("proof.result.none")}</p>}>{(excerpt) => <p class={`line-clamp-5 break-words t-text text-ink-2 ${summary().baseline ? "" : "mt-1"}`} dir="auto" data-testid="proof-excerpt">{excerpt()}</p>}</Show>
+              <Show when={plainAnswer(said(summary().result), t("cards.yes"), t("cards.no")) ?? plainText(said(summary().result))} fallback={<p class="mt-1 t-text text-ink-3">{t("proof.result.none")}</p>}>{(excerpt) => <p class={`line-clamp-5 break-words t-text text-ink-2 ${summary().baseline ? "" : "mt-1"}`} dir="auto" data-testid="proof-excerpt">{excerpt()}</p>}</Show>
               <Show when={left(summary()).length > 0}><p class="mt-2 t-meta text-ink-3">{left(summary()).join(" · ")}</p></Show>
             </Column>
             <Column title={t("proof.trust")}>

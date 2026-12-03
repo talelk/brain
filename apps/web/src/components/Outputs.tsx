@@ -6,6 +6,10 @@ import { bytes } from "../lib/format";
 import { downloadZip } from "../lib/zip";
 import { Icon } from "./ui/Icon";
 import { Preview } from "./Preview";
+import { Delivered } from "./Shown";
+
+/** The most of a deliverable that is drawn as a card: a larger one is previewed as a file. */
+const CARD_BYTES = 1_000_000;
 
 /** The files an agent saved in `/out`: grouped by folder, each with its size, a type icon and a preview by type, and all of them as one zip. */
 export interface OutFile { readonly name: string; readonly bytes: number; readonly url: string }
@@ -79,6 +83,8 @@ export function Outputs(props: { files: readonly OutFile[] }): JSX.Element {
   const [failed, setFailed] = createSignal(false);
   const [manifest] = createResource(() => props.files.find((file) => file.name === "manifest.json")?.url, async (url) => { const response = await fetch(url, { credentials: "same-origin" }); return response.ok ? manifestOf(await response.text()) : {}; });
   const deliverable = (): OutFile | undefined => { const entry = manifest()?.entry; return entry ? props.files.find((file) => file.name === entry) : undefined; };
+  // A deliverable whose manifest names a card (`kind`) is read when it is small, and drawn as that card when its data has the shape.
+  const [named] = createResource(() => { const file = deliverable(); return file && /\.(json|diff|patch)$/u.test(file.name) && manifest()?.kind !== undefined && file.bytes <= CARD_BYTES ? file.url : undefined; }, async (url) => { const response = await fetch(url, { credentials: "same-origin" }); return response.ok ? await response.text() : undefined; });
   const zip = async (): Promise<void> => {
     setBusy(true); setFailed(false);
     try {
@@ -91,7 +97,9 @@ export function Outputs(props: { files: readonly OutFile[] }): JSX.Element {
         {(file) => (
           <section class="rounded-card border border-rule-2 p-3.5" aria-label={t("outputs.deliverable")}>
             <p class="mb-2 flex flex-wrap items-baseline gap-x-2 t-text"><span class="font-semibold text-ink">{manifest()?.title ?? file().name}</span><Show when={manifest()?.kind}><span class="rounded-full bg-wash px-2 text-ink-2">{manifest()?.kind}</span></Show><span class="ms-auto text-ink-3">{t("outputs.deliverable")}</span></p>
-            <Preview name={file().name} url={file().url} />
+            <Show when={named()} fallback={<Preview name={file().name} url={file().url} />}>
+              {(text) => <Delivered kind={manifest()?.kind ?? ""} text={text()}><Preview name={file().name} url={file().url} /></Delivered>}
+            </Show>
           </section>
         )}
       </Show>

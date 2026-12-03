@@ -1589,6 +1589,27 @@ words has drafts (the Pi library, Claude and the agents that speak ACP, and the 
 report each message when it ends and the transcript shows whole messages, as before. The draft shows as plain text, because what kind of message it is (an answer, or narration) is known only when it is recorded; a screen reader
 is told when a message is complete, never for each word. The pages are told of drafts only while one reads that attempt's events (a read in the last 30 seconds; a page in view reads every 10), so a draft nobody watches costs them nothing.
 
+**Results as cards**: where the page shows data (a tool call's input and output, a step's answer, a
+deliverable), it shows it as a card a person can read instead of JSON: figures with their labels
+and limits (`metrics`), a list of records as a table with real headings, a diff as a diff, findings
+with their severity and a count of each, a plan as steps with where each stands, and any other
+object as labelled facts. Brain picks the card; the agent only produces data. The choice is made
+from what is declared, when the tool declares `[outputs]` or the step `outputs` (a field's type
+and description give a figure its label and make a single declared number a figure), and from a
+strict shape of the data where nothing is declared: a list of records each with a severity and a
+message is findings, records with a state or a `step` are steps, text that is a unified diff is a
+diff, a handful of numbers are figures, a list of flat records is a table, an object under
+`findings`, `steps`, `plan`, `diff` or `rows` is that card with its other fields as facts beside it.
+A deliverable's `manifest.json` may name its card in `kind` (`metrics`, `table`, `diff`, `findings`,
+`steps` or `facts`) when its entry is a JSON file (or a diff): it is drawn as that card when its
+data has the shape and previewed as a file when it does not. Data that fits no card is shown as
+text, as before, and the raw text is one click away from every card. Cards are drawn from fixed
+components out of text nodes: nothing an agent wrote is ever markup, a link, or a style, a long text
+or list is cut with "Show all" (a card keeps at most 200 entries and says how many more the raw
+text holds), keys are shown as plain words ("Due date", not `due_date`), and what a secret was
+replaced by before it was recorded is shown as it was recorded. A card changes nothing about what
+is stored or what a tool answers; it adds no field to any file.
+
 A goal that ran very long lists the newest of its runs, calls, checks, approvals, files and notes,
 with every decision that waits, every call whose outcome is unknown and how each step stands, and
 says how many earlier entries it leaves out: the record keeps them all.
