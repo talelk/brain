@@ -167,7 +167,7 @@ export class AcpEngine implements EngineAdapter {
     const kind = update["sessionUpdate"];
     if (kind === "agent_message_chunk") {
       const content = update["content"] as { type?: string; text?: string } | undefined;
-      if (content?.type === "text") this.textBuffer += content.text ?? "";
+      if (content?.type === "text") { this.textBuffer += content.text ?? ""; this.push({ kind: "draft", text: this.textBuffer }); }
     } else if (kind === "tool_call" || kind === "tool_call_update") {
       // What the agent said before it used a tool was narration, not the answer.
       this.flushText("diagnostic");

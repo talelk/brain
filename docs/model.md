@@ -1561,6 +1561,34 @@ place on every view; the plan and the timeline widen below the tabs only. It has
 A step opens beside the page (`?link=<task>`, the whole screen on a phone) with its decision, its
 result, what it was asked and its evidence; the address of a step opens its goal there.
 
+**As it works**: while an agent works or plans, a part of the head, open until a person closes it
+(Brain remembers the choice in that browser), shows what each attempt under way says and does as it
+goes: its messages as text (the agent's narration quieter than its answer), each tool call as a
+card with its input and output one click away, a mark where progress was saved, and what the run has
+cost so far (in total once it ended). A run that ends folds to its result, and a goal opened after its runs ended lists the latest of them the same way, collapsed, each read when a person opens it. Nothing is read while the tab is hidden or a run's part is closed. It is a read-only view of the attempt's record
+(`task.events`), shown to everyone who may read that record, a public workspace's viewers included,
+and nothing the record does not hold: what must not show was taken out before it was recorded (the
+runner replaces the value of every secret a run holds by a mark in each event before it sends it, so a secret the run was given or lease holds is hidden, and one that reached the model another way, pasted into a goal or read from a file, is not). A link an agent wrote is shown as its words and its address, never as a link to click. Closing or
+refreshing the page changes nothing about the work, and the view is rebuilt from the record. It lists the newest entries and shows earlier ones on request; a feed that is empty,
+loading, reconnecting or failed says so; new messages are announced to a screen reader at most once
+in a few seconds, never read out whole. Everything about how the goal stands (needs, waits, failure, verified)
+still comes from the goal itself, never from this feed.
+
+The message an agent is writing types out in the last place of the list, with a caret at its end (still
+when a person asked for less motion), and a refresh shows it as far as it had got. That is a draft,
+and it is not part of the record: it is held in the Governor's memory for the running attempt only
+(the newest text, at most 8192 characters, gone after thirty seconds without news, when the attempt
+ends or yields, and when the event that records the message arrives), never in the database, the
+audit chain, a proof, a receipt, a replay or an evaluation case. The message is recorded once, whole,
+as it always was, with the same scrubbing and retention. A Governor that restarts or loses the draft
+loses only what was on screen: the transcript shows the recorded message when it arrives. A draft is
+shown to exactly those who may read the attempt's events, and it is scrubbed as the whole text each
+time before it leaves the runner, with the end of it that could be the start of a secret held back, so
+a secret written in two pieces is never shown in the first. Only an engine that streams the model's
+words has drafts (the Pi library, Claude and the agents that speak ACP, and the fixture); the others
+report each message when it ends and the transcript shows whole messages, as before. The draft shows as plain text, because what kind of message it is (an answer, or narration) is known only when it is recorded; a screen reader
+is told when a message is complete, never for each word. The pages are told of drafts only while one reads that attempt's events (a read in the last 30 seconds; a page in view reads every 10), so a draft nobody watches costs them nothing.
+
 A goal that ran very long lists the newest of its runs, calls, checks, approvals, files and notes,
 with every decision that waits, every call whose outcome is unknown and how each step stands, and
 says how many earlier entries it leaves out: the record keeps them all.

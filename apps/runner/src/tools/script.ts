@@ -26,7 +26,7 @@ export const secretEnvName = (secret: string): string => `BRAIN_SECRET_${secret.
 const scrubSecrets = (text: string, values: readonly string[]): string => scrubText(text, values, REDACTED);
 /** The same removal on a decoded JSON value, keys and strings alike. */
 export const redacted = (value: JsonValue, secrets: readonly string[]): JsonValue => scrubValue(value, secrets, REDACTED);
-const REDACTED = "[redacted]";
+export const REDACTED = "[redacted]";
 
 /** Where an attempt's copy of a tool's files is: the folder the launcher mounts at `/tools`. */
 const toolDir = (attemptDir: string, tool: string): string => join(attemptDir, "tools", tool);

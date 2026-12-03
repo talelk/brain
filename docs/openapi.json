@@ -1470,6 +1470,21 @@
           "parts"
         ]
       },
+      "AttemptDraft": {
+        "type": "object",
+        "properties": {
+          "after": {
+            "type": "number"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "after",
+          "text"
+        ]
+      },
       "AttemptEvent": {
         "anyOf": [
           {
@@ -8600,6 +8615,11 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
+          "before": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
           "limit": {
             "default": 200,
             "type": "integer",
@@ -8622,10 +8642,17 @@
             "items": {
               "$ref": "#/components/schemas/AttemptEvent"
             }
+          },
+          "more": {
+            "type": "boolean"
+          },
+          "draft": {
+            "$ref": "#/components/schemas/AttemptDraft"
           }
         },
         "required": [
-          "events"
+          "events",
+          "more"
         ]
       },
       "task.get.input": {

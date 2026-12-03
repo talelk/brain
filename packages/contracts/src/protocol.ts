@@ -368,7 +368,17 @@ export function boundedEventValue(value: JsonValue): JsonValue {
   const text = JSON.stringify(value) ?? "null";
   return text.length > MAX_EVENT_CHARS ? { cut: true, characters: text.length, start: text.slice(0, MAX_EVENT_CHARS) } : value;
 }
-export interface EventsRequest extends Fenced { readonly events: ReadonlyArray<AttemptEvent> }
+/**
+ * The message an agent is writing, as far as it has got (docs/model.md, "The page of a goal"): the whole text so far, secrets taken out of
+ * the whole of it (never of its newest piece alone), cut to its last `MAX_DRAFT_CHARS`. `after` is the number of the last event the
+ * attempt had when the message began: the event that records the message has a higher one, which is what ends the draft. It is sent beside
+ * no event, kept in the Governor's memory only, and never written down.
+ */
+export interface AttemptDraft { readonly after: number; readonly text: string }
+/** The most a draft holds, its first mark included: a longer message shows its end, after a mark that says something comes before. */
+export const MAX_DRAFT_CHARS = 8192;
+
+export interface EventsRequest extends Fenced { readonly events: ReadonlyArray<AttemptEvent>; /** Sent alone (no events): an older Governor refuses it, and the runner stops sending drafts. An empty text ends the draft. */ readonly draft?: AttemptDraft }
 export interface EventsResponse { readonly through: number }
 
 /** `POST artifacts?fence=&name=&kind=&mediaType=` with the bytes as the body. A `session` artifact belongs to a save point and is never served to people. */

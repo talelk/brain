@@ -10,7 +10,7 @@ import type { PackExtension } from "./plugin";
 import type { TaskProof } from "./proof";
 import { PRIORITIES, type GoalLimitName, type LimitName, type Priority } from "./limits";
 import type { RunnerResources, Size } from "./resources";
-import type { ApprovalState, AttemptContext, AttemptEvent, AttemptFailure, AttemptKind, Digest, Effect, FailureCause, JsonValue, RunnerCapability, ToolOutcome, YieldReason, WaitOn } from "./protocol";
+import type { ApprovalState, AttemptContext, AttemptDraft, AttemptEvent, AttemptFailure, AttemptKind, Digest, Effect, FailureCause, JsonValue, RunnerCapability, ToolOutcome, YieldReason, WaitOn } from "./protocol";
 import type { ConceptFacts } from "./okf";
 
 /**
@@ -1309,7 +1309,7 @@ export const queries = table({
   /** A task and what is under it. `view: "summary"` leaves out the tool calls (see `Task`). */
   "task.get": ["viewer", z.strictObject({ ...inWorkspace, taskId: id, view: z.enum(["summary", "full"]).default("full") })],
   /** The events of one attempt after `after`. */
-  "task.events": ["viewer", z.strictObject({ ...inWorkspace, taskId: id, attemptId: id, after: z.int().min(0).default(0), limit: z.int().min(1).max(1000).default(200) })],
+  "task.events": ["viewer", z.strictObject({ ...inWorkspace, taskId: id, attemptId: id, after: z.int().min(0).default(0), before: z.int().min(1).optional(), limit: z.int().min(1).max(1000).default(200) })],
   "approvals.list": ["viewer", z.strictObject({ ...inWorkspace, state: z.enum(["pending", "approved", "rejected", "expired"]).optional(), limit: z.int().min(1).max(200).default(50) })],
   "approval.get": ["viewer", z.strictObject({ ...inWorkspace, approvalId: id })],
   "usage.summary": ["viewer", z.strictObject({ ...inWorkspace, days: z.int().min(1).max(90).default(14) })],
@@ -1385,7 +1385,9 @@ export interface QueryOutputs {
   "schedules.list": { readonly schedules: readonly ScheduleItem[] };
   "tasks.list": { readonly tasks: readonly TaskSummary[] };
   "task.get": Task;
-  "task.events": { readonly events: readonly AttemptEvent[] };
+  /** `more`: the record holds events beyond this page, after the last one, or with `before`, before the first. */
+  /** `draft`: the message the agent is writing now, when this read reaches the end of the record and a running attempt has one (never stored). */
+  "task.events": { readonly events: readonly AttemptEvent[]; readonly more: boolean; readonly draft?: AttemptDraft };
   "approvals.list": { readonly approvals: readonly Approval[] };
   "approval.get": Approval;
   "usage.summary": UsageSummary;

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isDigest } from "./hash";
 import { LIMIT_NAMES } from "./limits";
-import { CONTEXT_PARTS, FAILURE_CAUSES, MAX_SESSION_BYTES, OMISSIONS, YIELD_REASONS } from "./protocol";
+import { CONTEXT_PARTS, FAILURE_CAUSES, MAX_DRAFT_CHARS, MAX_SESSION_BYTES, OMISSIONS, YIELD_REASONS } from "./protocol";
 import type {
   AckRequest, ArtifactUpload, AttemptEvent, BlobRef, CallRequest, ChallengeRequest, ClaimRequest, CompleteRequest, EnrollRequest, EventsRequest, Fenced, HeartbeatRequest, HelloRequest, SecretRequest,
   JsonValue,
@@ -63,7 +63,7 @@ export const RUNNER_REQUESTS = {
   ack: wire<AckRequest>()(z.strictObject({ fence, engine: z.string().min(1).max(100) })),
   /** `renew` and `model-token`. */
   fenced: wire<Fenced>()(z.strictObject({ fence })),
-  events: wire<EventsRequest>()(z.strictObject({ fence, events: z.array(event satisfies z.ZodType<Given<AttemptEvent>>).max(1000) })),
+  events: wire<EventsRequest>()(z.strictObject({ fence, events: z.array(event satisfies z.ZodType<Given<AttemptEvent>>).max(1000), draft: z.strictObject({ after: count, text: z.string().max(MAX_DRAFT_CHARS) }).optional() })),
   /** The query of `artifacts`; its body is the bytes. */
   artifacts: wire<ArtifactUpload>()(z.object({ fence: z.coerce.number().int(), name: z.string().min(1).max(300), kind: z.enum(["patch", "output", "log", "session"]), mediaType: z.string().min(1).max(200) })),
   /** `tool-call` and `brain-tool`. */

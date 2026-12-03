@@ -398,6 +398,14 @@ bucket of the Governor's clock (5 s for the queue; 15 s for `overview`, `inbox`,
 read leaves it behind. `audit.verify`, `packs.list` and the queries that read git and files (`workspace.files`,
 `file.read`, `pack.files`) carry none. An answer worked out beside the request (a model's probe, Insights, what Health
 reads in the worker) that comes out different changes the counts and says `changed`.
+`task.events` takes `after` (events after a sequence number, oldest first) or `before` (the newest events ending
+before one, oldest first; a number above the last reads the end of the record) and answers `more`: the record goes
+on past the page; an answer is also cut at 512 KB of events (never before its first event), since one event can be 256 KB. The goal page's "As it works" part (`web/src/data/transcript.ts`) reads the end of the record of
+each running attempt once, then from the highest sequence number it holds each time the live stream says its workspace
+changed (at most one round a second, the connection of `data/live.ts`; no connection and no timer of its own), and
+reads once more after the attempt ends. The window (`lib/transcript.ts`) holds at most 600 events by sequence
+number, counts a number once and tolerates gaps (a runner's spool may drop a message); a read that finds more than a page
+waiting reads the end again. The code is a lazy chunk, so the page's entry weight does not change.
 `GET /v1/artifacts/:digest` streams bytes, as a download, to a signed-in person who sees a workspace the bytes belong to;
 with `?view=1` a page (sandboxed), image, PDF or video is shown.
 
@@ -1091,6 +1099,21 @@ and `blobs/:digest` (snapshot manifest and the files it names).
 - `events` appends to `attempt_events`; a `tool.call` and its `tool.result` also record the call in `tool_calls`, and a
   `savepoint` records a save point. An event
   whose number is held is kept once when it is the same, and refused (`CONFLICT`) when it is another.
+  A request may instead carry no events and a `draft` `{after, text}`: the message the engine is writing, whole as far as it has
+  got, scrubbed of secrets as a whole in the runner (`scrubDraft`: what could be the start of a secret is held back), at most
+  `MAX_DRAFT_CHARS` (8192, its end, after a mark). Nothing is written for it: the Governor keeps the newest in memory
+  (`attempts/drafts.ts`, one for each attempt, 512 at most, oldest let go first, none after 30 s without news (an old one also no longer names the answer), none once an
+  event past its `after` is stored or the attempt ends; nothing runs on a timer: old ones are let go when another is kept),
+  answers `task.events` with it as `draft` for a running attempt when the read reaches the end of the record, and counts it in
+  the name (ETag) of that answer. A draft calls `markChanged` only when a `task.events` read named that attempt in the last 30 s (`Drafts.watch`, set in `prepareQuery`), so drafts nobody reads wake no page. `pnpm bench:stream` measures it (200 attempts posting a draft every 500 ms, 400 a second, with 30 and with 100 pages reading one attempt's events every second and a person steering and claiming): a draft post p95 0.4 to 0.5 ms, `task.events` p95 7 to 11 ms, a command p95 5 to 14 ms, a claim p95 3 to 5 ms with the load generator in the same process, 200 drafts of 1.6 KB held. A draft behind the record is refused in silence. The runner's spool (`spool.ts`) keeps only the newest draft, sends it alone
+  after the events before it and at most every 500 ms (about 300 microseconds of the Governor's time each: 200 attempts that
+  all stream cost a tenth of a core; with 64 running attempts each sending a draft every 150 ms, 430 a second, the p95 of `tasks.list` and `overview` together stayed at 6.4 ms, against 6.8 quiet), never again after a refusal (an older Governor, which takes no `draft`), and drops it when
+  an event follows. An engine says `draft` in its event line (`engines/event-stream.ts` keeps one, hands it on every 100 ms,
+  drops it when another event follows): Pi from its `message_update`, Claude from `stream_event` pieces (`includePartialMessages`),
+  ACP agents from their message chunks, the fixture from `FIXTURE stream <ms> <text>`. Memory: 200 running attempts each holding
+  a full draft hold 1.6 MB (measured with `Drafts` on JSON-parsed text; the bound is 512 drafts of 8192 characters, 8 MB at two
+  bytes a character). Runner and Governor are additive in both directions: an older runner sends none, and a new runner's
+  first draft is refused by an older Governor, which ends drafts for that attempt.
   `artifacts` stores bytes in the CAS (received as section 3, Stored files, says), linked to the attempt and its task (an upload repeated right after itself adds no
   second link; one the goal has no storage for is refused `STORAGE_LIMIT`). `blobs/:digest` serves only what the
   snapshots of the attempts the runner holds name (manifest, prompts, tool and skill files, memory entries, documents)

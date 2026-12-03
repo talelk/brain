@@ -33,6 +33,9 @@ type SdkMessage = {
   type: string; subtype?: string; is_error?: boolean; result?: string; total_cost_usd?: number;
   message?: { id?: string; content?: ContentBlock[] | string; usage?: SdkMessage["usage"] };
   usage?: { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number };
+  /** A `stream_event` (with `includePartialMessages`): a piece of the reply the model is writing. `parent_tool_use_id` is set for a subagent's. */
+  event?: { type?: string; content_block?: { type?: string; text?: string }; delta?: { type?: string; text?: string } };
+  parent_tool_use_id?: string | null;
 };
 
 /**
@@ -90,6 +93,8 @@ export class ClaudeEngine implements EngineAdapter {
           // `dontAsk` refuses anything else instead of asking a person who is not there.
           tools: [...native], allowedTools: [...native, ...requests.names().map((name) => `${MCP_PREFIX}${name}`)], settingSources: [], permissionMode: "dontAsk",
           ...(mcpServer ? { mcpServers: { brain: mcpServer } } : {}),
+          // The pieces of the reply as the model writes them, to show the message as it is written (the whole message still comes as before).
+          includePartialMessages: true,
           ...(spec.limits.maxMicroUsd > 0 ? { maxBudgetUsd: spec.limits.maxMicroUsd / 1_000_000 } : {}),
           // The SDK process gets this environment and no other: the gateway and the attempt's token, never a key of the runner's.
           env: { PATH: process.env["PATH"] ?? "/usr/local/bin:/usr/bin:/bin", HOME: spec.stateDir, ANTHROPIC_BASE_URL: anthropicBase(spec.model.baseUrl), ANTHROPIC_API_KEY: spec.model.token, ANTHROPIC_AUTH_TOKEN: spec.model.token,
@@ -106,9 +111,19 @@ export class ClaudeEngine implements EngineAdapter {
       this.query = execution;
       let completed = false;
       let resultText = "";
+      /** The words of the reply being written. */
+      let writing = "";
       for await (const message of execution) {
         const m = message as unknown as SdkMessage;
         const blocks = Array.isArray(m.message?.content) ? m.message.content : [];
+        if (m.type === "stream_event" && !m.parent_tool_use_id) {
+          const piece = m.event;
+          if (piece?.type === "message_start") writing = "";
+          // Each text block is recorded as a message of its own, so each begins its own draft.
+          else if (piece?.type === "content_block_start" && piece.content_block?.type === "text") writing = piece.content_block.text ?? "";
+          else if (piece?.type === "content_block_delta" && piece.delta?.type === "text_delta") { writing += piece.delta.text ?? ""; push({ kind: "draft", text: writing }); }
+          continue;
+        }
         if (m.type === "assistant") {
           turns += 1;
           if (m.message?.usage) replies.set(m.message.id ?? String(turns), m.message.usage);

@@ -84,6 +84,12 @@ export type EngineEvent =
   /** The engine ran one of its own tools. */
   | { readonly kind: "native.call"; readonly callId: string; readonly name: string; readonly input: JsonValue }
   | { readonly kind: "native.result"; readonly callId: string; readonly ok: boolean; readonly output: string }
+  /**
+   * The message the model is writing, whole as far as it has got, again each time it grows; an empty text says it ended. Only an engine that
+   * streams the model's words says it: the others never do, and their messages appear whole in a `text` event when they end. Nothing of it is
+   * recorded: the message is, in the `text` event that follows.
+   */
+  | { readonly kind: "draft"; readonly text: string }
   /** The model called a workspace or Brain-run tool: the runner carries it out and answers with `toolResult`. `engineCallId` is the id the session holds the call under. */
   | { readonly kind: "tool.request"; readonly callId: string; readonly tool: string; readonly input: JsonValue; readonly engineCallId?: string }
   /** The session took the words given to it with `steer` under this number. */

@@ -31,6 +31,7 @@ import { answerFor, engineToolName, ToolRequests } from "./tool-calls";
  *   out <name> <text>       Writes a file the agent wants kept (`/out`); the runner uploads it as an artifact.
  *   tool <name> <json>      Calls the workspace or Brain-run tool `<name>` with that input, exactly as a model would.
  *   usage <in> <out> [usd]  Adds input tokens, output tokens and micro-dollars to what the session reports (to reach a limit).
+ *   stream <ms> <text>      Like `reply`, and the answer is written a word at a time, `<ms>` apart, as a draft that shows while it is written (an engine that streams the model's words).
  *   sleep <ms>              Waits (a long attempt, a stop, a lease renewal, the end of a slice).
  *   fail <reason>           Ends the session as an engine failure with that reason.
  *
@@ -260,6 +261,18 @@ export class FixtureEngine implements EngineAdapter {
         switch (command.name) {
           case "reply": answer = text(command.args); break;
           case "json": answer = JSON.stringify(JSON.parse(text(command.args)) as JsonValue); break;
+          case "stream": {
+            const [pause, words] = splitFirst(command.args);
+            answer = text(words ?? "");
+            let shown = "";
+            for (const word of answer.split(/(?<=\s)/u)) {
+              if (signal.aborted) break;
+              shown += word;
+              push({ kind: "draft", text: shown });
+              await new Promise<void>((done) => { const timer = setTimeout(done, Number(pause) || 0); signal.addEventListener("abort", () => { clearTimeout(timer); done(); }, { once: true }); });
+            }
+            break;
+          }
           case "write": nativeCall("write", { path: first, content: text(rest) }, "all", () => { const file = inside(spec.workDir, first, "write"); mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text(rest)); return `wrote ${first}`; }); break;
           case "delete": nativeCall("delete", { path: first }, "all", () => { rmSync(inside(spec.workDir, first, "delete")); return `deleted ${first}`; }); break;
           case "read": nativeCall("read", { path: first }, "read", () => readFileSync(inside(spec.workDir, first, "read"), "utf8")); break;
@@ -286,7 +299,7 @@ export class FixtureEngine implements EngineAdapter {
           case "fail": throw new Error(command.args || "the fixture script failed");
           default: throw new Error(`unknown fixture command ${command.name}`);
         }
-        if (command.name === "reply" || command.name === "json" || command.name === "sleep") finished();
+        if (command.name === "reply" || command.name === "json" || command.name === "stream" || command.name === "sleep") finished();
       }
       if (signal.aborted) { report(); push({ kind: "stopped", reason: "cancelled", detail: "the session was cancelled" }); return; }
       const final = answer ?? defaultAnswer(kind, spec.task);

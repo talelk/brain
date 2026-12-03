@@ -10,8 +10,8 @@ const keep = (id: string, open: boolean): void => { try { localStorage.setItem(K
  * The second level of a screen (progressive disclosure): "Details", closed until a person asks. With an `id`, whether it is open is
  * remembered in this browser for the next time that kind of detail is shown.
  */
-export function Disclosure(props: { summary?: JSX.Element; id?: string; /** Open whatever was remembered, as for a link to what is inside. */ open?: boolean; class?: string; onOpen?: () => void; children: JSX.Element }): JSX.Element {
-  const start = untrack(() => props.open === true || (props.id !== undefined && recall(props.id) === true));
+export function Disclosure(props: { summary?: JSX.Element; id?: string; /** Open whatever was remembered, as for a link to what is inside. */ open?: boolean; /** Open until a person closes it: what was remembered wins. */ initial?: boolean; class?: string; onOpen?: () => void; children: JSX.Element }): JSX.Element {
+  const start = untrack(() => props.open === true || (props.id !== undefined ? (recall(props.id) ?? props.initial === true) : props.initial === true));
   return (
     <details class={props.class} open={start} onToggle={(event) => { const open = event.currentTarget.open; if (props.id) keep(props.id, open); if (open) props.onOpen?.(); }}>
       <summary class="flex w-fit max-w-full cursor-pointer list-none items-center gap-1.5 rounded-control py-1 t-text font-medium text-ink-2 hover:text-ink [&::-webkit-details-marker]:hidden">

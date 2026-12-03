@@ -10,6 +10,7 @@ import { accessOf } from "./access";
 import type { Reader } from "./reader/reader";
 import { tx, type Db } from "./db";
 import { revisionsOf } from "./revisions";
+import { draftsOf } from "./attempts/drafts";
 
 /** Everything a module of the Governor works with. One per process (or per test). */
 export interface Gov {
@@ -186,7 +187,9 @@ function revisionOf(gov: Gov, ctx: Ctx, type: QueryType, input: unknown): string
   const workspaceId = (input as { workspaceId?: string }).workspaceId;
   const written = workspaceId !== undefined && ONE_WORKSPACE.has(type) ? `${revisions.of(workspaceId)} ${revisions.shared()}` : revisions.any();
   const bucket = Math.floor(ctx.now() / (STANDS_MS[type] ?? 60_000));
-  return hmacSha256Hex(gov.keys.digests, Buffer.from(JSON.stringify([type, input, ctx.user.id, written, bucket]))).slice(0, 32);
+  // The message an attempt is writing is in memory, not in a row: what it says is part of the name of the events read.
+  const drafted = type === "task.events" ? draftsOf(gov.db).version((input as { attemptId: string }).attemptId, ctx.now()) : 0;
+  return hmacSha256Hex(gov.keys.digests, Buffer.from(JSON.stringify([type, input, ctx.user.id, written, bucket, drafted]))).slice(0, 32);
 }
 
 /** `POST /v1/query`: validated and authorized, with the name of the answer as it is now (`revision`) and the read that gives it. */
@@ -199,5 +202,10 @@ export function prepareQuery(gov: Gov, caller: Caller, body: unknown): { readonl
   const ctx = context(gov, caller, authorize(gov, definition.role, caller.user, input, false));
   const handler = gov.registry.queries.get(type);
   if (!handler) throw new BrainError("NOT_IMPLEMENTED", `The query ${type} is not implemented yet`);
+  // A page reading the events of an attempt is why its drafts are announced (attempts/drafts.ts); an answer that is unchanged counts as a read.
+  if (type === "task.events") {
+    const attemptId = (input as { attemptId: string }).attemptId;
+    if (gov.db.prepare("SELECT 1 FROM attempts WHERE id=?").get(attemptId)) draftsOf(gov.db).watch(attemptId, ctx.now());
+  }
   return { revision: revisionOf(gov, ctx, type as QueryType, input), read: async () => handler(ctx, input) };
 }

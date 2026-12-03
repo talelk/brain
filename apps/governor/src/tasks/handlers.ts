@@ -33,11 +33,14 @@ import { levelOf } from "../attempts/cleared";
 import { ACTIVE_ATTEMPT, agentCapsOf, createFromPlay, insertTask, isReplay, json, needOf, replayOf, scopeOf, setState, taskIn, taskOf, TERMINAL, writeOutcome, type AttemptRow, type TaskRow } from "./store";
 import { schemaProblem } from "@brain/contracts/validate";
 import { COST } from "../sql";
+import { draftsOf } from "../attempts/drafts";
 
 /** The commands a person steers work with and the queries of the Work and goal screens (docs/architecture.md sections 4 and 10). */
 
 // A goal's cost is that of its whole tree; a sub-task's is its own. `waiting_for_you` counts the tasks of the tree (itself included) that need a person.
 /** Which limit of a goal each part of a raise adds to. */
+/** How many characters of events one `task.events` answer holds at most; an event can be 256 KB, so a page of events is bounded by size as well as count (the first event always comes). */
+const EVENTS_BYTES = 512 * 1024;
 const RAISED = { spendUsd: "microUsd", tokens: "tokens", activeMinutes: "activeMs", elapsedHours: "elapsedMs" } as const;
 
 /** The tasks of a workspace that wait for a person, and every task above one: those listed as needing a person. */
@@ -507,8 +510,32 @@ export function registerTasks(governor: Governor): void {
 
   registry.query("task.events", (ctx, input) => {
     taskIn(ctx.db, input.workspaceId, input.taskId);
-    if (!ctx.db.prepare(`SELECT 1 FROM attempts WHERE id=? AND task_id IN (${TREE} SELECT id FROM tree)`).get(input.attemptId, input.taskId)) throw new BrainError("NOT_FOUND", "Attempt not found");
-    const rows = ctx.db.prepare("SELECT seq, at_ms AS at, body_json FROM attempt_events WHERE attempt_id=? AND seq>? ORDER BY seq LIMIT ?").all(input.attemptId, input.after, input.limit) as Array<{ seq: number; at: number; body_json: string }>;
-    return { events: rows.map((row) => ({ ...(JSON.parse(row.body_json) as object), seq: row.seq, at: row.at }) as AttemptEvent) };
+    const attempt = ctx.db.prepare(`SELECT state FROM attempts WHERE id=? AND task_id IN (${TREE} SELECT id FROM tree)`).get(input.attemptId, input.taskId) as { state: string } | undefined;
+    if (!attempt) throw new BrainError("NOT_FOUND", "Attempt not found");
+    const drafts = draftsOf(ctx.db);
+    // One more than asked for says whether the record goes on; the answer is also cut at EVENTS_BYTES (an event can be 256 KB), but never
+    // before its first event. With `before`, the newest of the events between `after` and it, oldest first.
+    type Row = { seq: number; at: number; body_json: string };
+    const select = input.before === undefined
+      ? ctx.db.prepare("SELECT seq, at_ms AS at, body_json FROM attempt_events WHERE attempt_id=? AND seq>? ORDER BY seq LIMIT ?")
+      : ctx.db.prepare("SELECT seq, at_ms AS at, body_json FROM attempt_events WHERE attempt_id=? AND seq>? AND seq<? ORDER BY seq DESC LIMIT ?");
+    const args = input.before === undefined ? [input.attemptId, input.after, input.limit + 1] : [input.attemptId, input.after, input.before, input.limit + 1];
+    const rows: Row[] = [];
+    let bytes = 0;
+    let cut = false;
+    for (const row of select.iterate(...args) as IterableIterator<Row>) {
+      if (rows.length >= input.limit || (rows.length > 0 && bytes + row.body_json.length > EVENTS_BYTES)) { cut = true; break; }
+      rows.push(row);
+      bytes += row.body_json.length;
+    }
+    const more = cut;
+    const page = rows;
+    if (input.before !== undefined) page.reverse();
+    // The message being written, when this read reaches the place where it belongs: after the last event of a page that is the end of the record,
+    // or under a bound that lies above it. One that began before an event the record holds now is the record's to show.
+    const written = attempt.state === "running" ? drafts.get(input.attemptId, ctx.now()) : undefined;
+    const reaches = written !== undefined && (input.before === undefined ? !more : input.before > written.after);
+    const draft = reaches && written.after >= (ctx.db.prepare("SELECT COALESCE(MAX(seq), 0) AS seq FROM attempt_events WHERE attempt_id=?").get(input.attemptId) as { seq: number }).seq ? written : undefined;
+    return { events: page.map((row) => ({ ...(JSON.parse(row.body_json) as object), seq: row.seq, at: row.at }) as AttemptEvent), more, ...(draft ? { draft } : {}) };
   });
 }

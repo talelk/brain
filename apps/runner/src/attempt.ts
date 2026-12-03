@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { CRITERION_STATUSES, isAttemptId, MAX_CRITERIA, resultDigest, signReceipt, routeOf, speaks } from "@brain/contracts";
+import { CRITERION_STATUSES, isAttemptId, MAX_CRITERIA, resultDigest, scrubDraft, signReceipt, routeOf, speaks } from "@brain/contracts";
 import type { AttemptEventBody, AttemptFailure, BlobRef, CompleteRequest, JobOffer, JsonValue, LeaseResponse, ModelRoute, Yield } from "@brain/contracts";
 import { sandboxSize, type RunnerConfig } from "./config";
 import { isJsonObject } from "./engines/json-reply";
@@ -18,7 +18,7 @@ import { OutOfMemory, runDirectlyForTests, runVerification, SETUP_TIMEOUT_MS } f
 import { restoreOutputs, restoreSession, SavePoints } from "./savepoint";
 import { ToolCalls } from "./tools/calls";
 import { discover } from "./tools/discovery";
-import { redacted } from "./tools/script";
+import { REDACTED, redacted } from "./tools/script";
 import { placeContext, placeSkills, placeWorkspaceFiles } from "./workspace-files";
 import { collectOutputs, prepareWorkingCopy, SetupError, type WorkingCopy } from "./working-copy";
 import { schemaProblem } from "@brain/contracts/validate";
@@ -159,11 +159,13 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
   steered(lease);
   let deadline = performance.now() + (lease.leaseExpiresAt - Date.now()) - LEASE_MARGIN_MS;
   // An attempt offered again numbers its events on from the last one the Governor holds, so none of this run is taken for one of the old.
-  const spool = new EventSpool((events) => client.events(attemptId, { fence, events }).catch((error: unknown) => { if (isLeaseLost(error)) { spool.discard(); stop("lease"); } throw error; }), lease.lastSeq);
+  const spool = new EventSpool((events, draft) => client.events(attemptId, { fence, events, ...(draft ? { draft } : {}) }).catch((error: unknown) => { if (isLeaseLost(error)) { spool.discard(); stop("lease"); } throw error; }), lease.lastSeq);
   /** The attempt's model token, its store token and every secret it leased: a command or the model may print one, so it leaves in no event, no result and no saved session. */
   const hidden: string[] = offer.store ? [offer.store.token] : [];
   /** The git store as the working copy reaches it: each renewal of the lease brings the token it uses from then on. */
   const store = offer.store ? { ...offer.store } : undefined;
+  /** The message an engine is writing, with every secret taken out of the whole of it (and the end that could begin one held back), never of its newest piece alone. */
+  const writing = (text: string): void => spool.writing(text, (whole) => scrubDraft(whole, hidden, REDACTED));
   const emit = (event: AttemptEventBody): void => spool.push(redacted(event as unknown as JsonValue, hidden) as unknown as AttemptEventBody);
   const renewing = setInterval(() => {
     void client.renew(attemptId, { fence }).then((renewed) => {
@@ -369,7 +371,7 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
       const found = await save?.fingerprint();
       const changed = async (): Promise<boolean> => (await save?.fingerprint()) !== found;
       session = await runEngine({
-        engine, spec, emit: counted, signal: abort.signal,
+        engine, spec, emit: counted, draft: writing, signal: abort.signal,
         executeTool: (tool, input, signal, engineCallId) => {
           const call = (name: string, given: JsonValue): Promise<string> => tools.call(name, given, signal, engineCallId);
           return discovery ? discovery.execute(tool, input, call) : call(tool, input);

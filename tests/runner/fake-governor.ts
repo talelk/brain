@@ -27,6 +27,8 @@ export class FakeGovernor {
   readonly blobs = new Map<Digest, Uint8Array>();
   readonly queue: JobOffer[] = [];
   readonly events = new Map<string, AttemptEvent[]>();
+  /** The drafts an attempt sent, in order: what the Governor would hold in memory (never part of `events`). */
+  readonly drafts = new Map<string, Array<{ after: number; text: string }>>();
   readonly artifacts: StoredArtifact[] = [];
   /** The kinds of upload the goal has no storage for. */
   noRoomFor: ReadonlySet<string> = new Set();
@@ -163,7 +165,8 @@ export class FakeGovernor {
       case "renew": return answer(200, { ...lease, ...(this.asked ? { yield: this.asked } : {}), ...(this.directions.length > 0 ? { steer: this.directions } : {}) });
       case "events": {
         if (this.eventsDown) return answer(500, { error: { code: "INTERNAL", message: "no" } });
-        const { events } = json<{ events: AttemptEvent[] }>();
+        const { events, draft } = json<{ events: AttemptEvent[]; draft?: { after: number; text: string } }>();
+        if (draft) { this.drafts.set(attemptId, [...(this.drafts.get(attemptId) ?? []), draft]); return answer(200, { through: Math.max(0, ...(this.events.get(attemptId) ?? []).map((event) => event.seq)) }); }
         const stored = this.events.get(attemptId) ?? [];
         this.events.set(attemptId, [...stored, ...events.filter((event) => !stored.some((known) => known.seq === event.seq))]);
         return answer(200, { through: events.at(-1)?.seq ?? 0 });

@@ -27,6 +27,7 @@ import { dropPending, finishDropped, hasSteps, replanEnded, replanHolds, replanO
 import { directionsAfter } from "./steer";
 import { isCase } from "../evaluation/case";
 import { replaysOf, settleReplays, verifyExpected } from "../evaluation/run";
+import { draftsOf } from "../attempts/drafts";
 
 /**
  * The orchestrator (docs/architecture.md section 5): it reads the facts, asks `decide.ts` what follows, and writes that. `settle` runs
@@ -617,6 +618,7 @@ const handedAway = (task: TaskRow, attempt: AttemptRow): boolean => attempt.kind
 
 /** Called in the transaction that gave an attempt its final state: recovers a failure, lets work that yielded go on, or moves the task on. */
 export function attemptEnded(gov: Gov, attemptId: string): void {
+  draftsOf(gov.db).settle(attemptId);
   const attempt = attemptOf(gov.db, attemptId);
   const task = taskOf(gov.db, attempt.task_id);
   // A check of a wait ran: code reads its answer, and nothing else of the task moves unless the wait is over.
