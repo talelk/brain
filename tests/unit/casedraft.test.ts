@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readConcept } from "@brain/contracts";
 import { readCase } from "../../apps/governor/src/evaluation/case";
-import { scrubPrivate, scrubPrivateValue } from "../../apps/governor/src/evaluation/scrub";
+import { scrubPrivate, scrubPrivateValue } from "@brain/contracts/private";
 import { caseField, reviewed, withCaseField } from "../../apps/web/src/lib/casedraft";
 
 /** The form of "Keep as evaluation case" (docs/model.md, "Evaluation cases"): it changes the lines a person decides and nothing else. */

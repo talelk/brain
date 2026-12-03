@@ -1,3 +1,4 @@
+import { ATTACHED_WARN_BYTES, ATTACHED_DIR } from "@brain/contracts/documents";
 import { secretName, speaks, type DataLevel, type FolderPush, type Health, type ModelRoute, type Problem, type ReadinessFix, type ReadinessItem, type Runner, type SnapshotManifest } from "@brain/contracts";
 import { hostCapability } from "@brain/contracts/launcher";
 import { agentLacks, credentialOf, placeable, serves } from "../attempts/offer";
@@ -32,6 +33,8 @@ export interface ReadinessInput {
   readonly updates: number;
   readonly push: FolderPush | null | undefined;
   readonly unpriced: boolean;
+  /** What the documents attached to goals weigh in the workspace's folder (docs/model.md, "Documents on a goal"). */
+  readonly attachedBytes: number;
   /** Whether this Brain has the git store a pull request needs. */
   readonly store: boolean;
 }
@@ -179,6 +182,7 @@ export function readiness(input: ReadinessInput): ReadinessItem[] {
     else if (!manifest.limits.paused && row?.nextRunAtMs != null && now - row.nextRunAtMs > OVERDUE_MS) add("warning", "schedule-overdue", { play: name, title: play.title }, { screen: "scheduled" });
   }
   if (input.backupAt === null || now - input.backupAt > BACKUP_MS) add("warning", "backup", input.backupAt === null ? {} : { days: Math.floor((now - input.backupAt) / DAY_MS) }, null);
+  if (input.attachedBytes > ATTACHED_WARN_BYTES) add("warning", "documents-large", { mb: Math.round(input.attachedBytes / 1024 / 1024) }, { screen: "files", anchor: ATTACHED_DIR });
   if (input.updates > 0) add("warning", "pack-update", { count: input.updates }, { screen: "general" });
   if (input.push && !input.push.ok) add("warning", "push-failed", { detail: input.push.message }, { screen: "general", anchor: "connections" });
   if (manifest.limits.paused) add("warning", "queue-paused", {}, { screen: "queue" });

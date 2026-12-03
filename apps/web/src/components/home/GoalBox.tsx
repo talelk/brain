@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, on, For, Show, untrack, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, lazy, on, onCleanup, onMount, For, Show, untrack, type JSX } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import { Button, Switch, TextInput } from "@talelk/newui-atoms";
 import type { CommandRequest, InputSpec, JsonValue, PlayFile } from "@brain/contracts";
@@ -16,7 +16,9 @@ import { words } from "../../lib/schedule";
 import { ScheduleDialog } from "../Schedule";
 import { lineOf, startSetUp } from "./ChangeBox";
 import { isolate } from "../../lib/format";
+import type { Attachments } from "../Attach";
 
+const GoalAttachments = lazy(() => import("../Attach").then((chunk) => ({ default: chunk.GoalAttachments })));
 type Plays = Readonly<Record<string, PlayFile>>;
 
 /** A typed value as the Play input it is for: text stays text, a number becomes a number, a list or an object is read as JSON. */
@@ -49,13 +51,19 @@ export function GoalBox(props: {
   /** What the person took the words for, instead of what Brain did: until the box is emptied or the workspace changes. `?play=set-up` is the same choice. */
   const [pinned, setPinned] = createSignal<Mode | undefined>(untrack(() => (props.setup && (props.startSetup || props.play === SET_UP_PLAY) ? "change" : undefined)));
   const [scheduling, setScheduling] = createSignal(false);
+  /** The documents handed to the goal (docs/model.md, "Documents on a goal"), and how far sending them has got. */
+  /** The part that attaches documents is a chunk of its own, read as the box is shown: a drop or a paste that comes before it has arrived is the browser's own. */
+  const [attach, setAttach] = createSignal<Attachments>();
+  const [kit, setKit] = createSignal<typeof import("../Attach")>();
+  onMount(() => void import("../Attach").then((chunk) => { setKit(chunk); setAttach(chunk.createAttachments()); }, () => undefined));
   let form: HTMLFormElement | undefined;
   /** Puts the cursor where the person types next, once the box shows what it was asked to. */
   const focus = (): void => void requestAnimationFrame(() => form?.querySelector<HTMLElement>("textarea, input")?.focus());
   /** A goal typed for one workspace is not carried into another. */
-  createEffect(on(place.id, (id) => { setTyped(readDraft(id)); setValues({}); setPinned(undefined); start.clear(); }, { defer: true }));
+  createEffect(on(place.id, (id) => { setTyped(readDraft(id)); setValues({}); setPinned(undefined); attach()?.clear(); start.clear(); }, { defer: true }));
   createEffect(on(() => props.play, () => { setValues({}); start.clear(); }, { defer: true }));
   createEffect(() => { if (props.autofocus || props.play) focus(); });
+  createEffect(() => { const parts = kit(); const held = attach(); if (parts && held && form) onCleanup(parts.wire(form, held, () => attachable())); });
 
   const chosen = (): PlayFile | undefined => (props.play && props.play !== SET_UP_PLAY ? props.plays[props.play] : undefined);
   const inputs = (name = props.play): Array<[string, InputSpec]> => Object.entries((name ? props.plays[name] : undefined)?.inputs ?? {});
@@ -89,7 +97,10 @@ export function GoalBox(props: {
   const direct = (name: string | undefined): boolean => name !== undefined && (inputs(name).length === 0 || mainOf(name) !== undefined);
   createEffect(() => { if (goal().trim() === "") setPinned((was) => (was === "change" && (props.startSetup || props.play === SET_UP_PLAY) ? was : undefined)); });
 
+  /** Documents go with a goal or a Play; a set-up, a question and a schedule take none. */
+  const attachable = (): boolean => !!chosen() || mode() === "goal" || mode() === "play";
   const ready = (): boolean => {
+    if (attach()?.stops() !== undefined && attachable()) return false;
     if (!chosen()) return goal().trim() !== "";
     if (main()) return goal().trim() !== "" || !inputs()[0]?.[1].required;
     return inputs().every(([name, spec]) => !spec.required || (values()[name] ?? "").trim() !== "" || spec.type === "boolean");
@@ -102,9 +113,13 @@ export function GoalBox(props: {
     const playInputs: Record<string, JsonValue> = {};
     if (name && single) playInputs[single] = request;
     else if (name && chosen()) for (const [input, spec] of inputs(name)) { const text = (values()[input] ?? "").trim(); if (text !== "" || spec.type === "boolean") playInputs[input] = inputValue(spec, text); }
+    // The documents are read (as base64) as it is sent; one that cannot be read stops the start and says which.
+    const documents = attachable() ? await attach()?.request() : undefined;
+    const withDocuments = documents ? { documents } : {};
     const taskId = m === "change" ? await startSetUp(place.id(), request) : (await command("task.create", m === "ask" ? { workspaceId: place.id(), play: ASK_PLAY, title: lineOf(request), inputs: { [ASK_INPUT]: request } }
-      : name ? { workspaceId: place.id(), play: name, inputs: playInputs as CommandRequest<"task.create">["inputs"] } : { workspaceId: place.id(), goal: request })).taskId;
+      : name ? { workspaceId: place.id(), play: name, inputs: playInputs as CommandRequest<"task.create">["inputs"], ...withDocuments } : { workspaceId: place.id(), goal: request, ...withDocuments })).taskId;
     setGoal("");
+    attach()?.clear();
     setPinned(undefined);
     navigate(place.to(`/tasks/${taskId}`));
   });
@@ -139,7 +154,7 @@ export function GoalBox(props: {
 
   return (
     <div class="flex flex-col gap-2">
-      <form ref={form} class="goal-box px-4 pb-4 pt-4 sm:px-6 sm:pt-5" onSubmit={(event) => { event.preventDefault(); submit(); }}>
+      <form ref={form} class="goal-box px-4 pb-4 pt-4 sm:px-6 sm:pt-5" classList={{ "drop-active": attach()?.dragging() === true && attachable() }} data-testid="goal-form" onSubmit={(event) => { event.preventDefault(); submit(); }}>
         <Show when={chosen()}>
           {(file) => (
             <div class="mb-3 flex items-start gap-3" data-testid="chosen-play">
@@ -170,6 +185,9 @@ export function GoalBox(props: {
             aria-label={main() ?? t("goal.label")} placeholder={main() ? inputText(inputs()[0]?.[0] ?? "", inputs()[0]?.[1] as InputSpec) || t("goal.play.placeholder", { name: main() ?? "" }) : t(setup() ? "goal.setup.placeholder" : "goal.placeholder")}
             onInput={(event) => setGoal(event.currentTarget.value)}
             onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); submit(); } }} />
+        </Show>
+        <Show when={attach()}>
+          {(held) => <GoalAttachments attach={held()} attachable={attachable()} wordless={goal().trim() === "" && !chosen()} busy={start.busy()} onUseAsText={(text: string) => setGoal(goal().trim() === "" ? text : `${goal().trimEnd()}\n\n${text}`)} />}
         </Show>
         <Show when={carded()}>
           {/* The card holds the room of its longest reading, so the box does not move while typing. */}

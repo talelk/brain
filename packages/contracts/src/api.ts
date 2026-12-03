@@ -12,6 +12,7 @@ import { PRIORITIES, type GoalLimitName, type LimitName, type Priority } from ".
 import type { RunnerResources, Size } from "./resources";
 import type { ApprovalState, AttemptContext, AttemptDraft, AttemptEvent, AttemptFailure, AttemptKind, Digest, Effect, FailureCause, JsonValue, RunnerCapability, ToolOutcome, YieldReason, WaitOn } from "./protocol";
 import type { ConceptFacts } from "./okf";
+import { MAX_DOCUMENTS, type DocumentKind, type DocumentRef } from "./documents";
 
 /**
  * The Governor's API (docs/architecture.md section 4): `POST /v1/command {type, input, idempotencyKey}` and `POST /v1/query {type, input}`.
@@ -585,8 +586,13 @@ export interface Task extends TaskSummary {
   readonly heal: { readonly taskId: string; readonly state: TaskState } | null;
   /** For a goal that succeeded: the goal that writes down how it was done, as a skill. */
   readonly learned: { readonly taskId: string; readonly state: TaskState } | null;
+  /** For a goal: the documents it was given, with its directions, oldest first; empty for a goal given none and for a sub-task. */
+  readonly documents: readonly TaskDocument[];
   readonly version: number;
 }
+/** A document a goal was given: where it is kept in Files, whether it still is, who attached it and when, and whether it came with a direction. */
+export interface TaskDocument extends DocumentRef { readonly by: string; readonly at: number; readonly direction: boolean; readonly present: boolean }
+export type { DocumentKind, DocumentRef };
 /** What the planner said it understood and will do (`summary`), and the agents it was given other than it asked for. */
 export interface TaskPlan { readonly summary: string; readonly moved: readonly string[] }
 /** A task of a goal in a proposed change of its plan. */
@@ -1121,7 +1127,7 @@ export type ReadinessId =
   | "invalid-folder" | "no-model" | "model-key" | "model-unreachable" | "credential" | "no-runner" | "no-domain-runner" | "agent-runner" | "agent-model" | "no-agent" | "record"
   | "model-silent" | "secret" | "webhook-secret" | "setup-network" | "sandbox" | "unpriced" | "no-cap" | "open-network" | "approval-expired" | "approval-ending"
   | "schedule-paused" | "schedule-overdue" | "backup" | "pack-update" | "push-failed" | "queue-paused" | "no-store"
-  | "model" | "runner" | "agents" | "data-class" | "model-withheld" | "restricted-network";
+  | "model" | "runner" | "agents" | "data-class" | "model-withheld" | "restricted-network" | "documents-large";
 /** Where an item is put right: a part of the workspace's pages, with the thing to open there, in this workspace or the one named by its address. */
 export interface ReadinessFix { readonly screen: "general" | "people" | "projects" | "agents" | "tools" | "health" | "files" | "scheduled" | "queue"; readonly anchor?: string; readonly workspace?: string }
 export interface ReadinessItem {
@@ -1166,6 +1172,8 @@ const password = z.string().min(12).max(128);
 const personName = z.string().trim().min(1).max(100);
 const text = z.string().trim().min(1).max(20_000);
 const filePath = z.string().min(1).max(300);
+/** Documents handed to a goal, as bytes in base64 (docs/model.md, "Documents on a goal"); the Governor checks what they are. */
+const goalDocuments = z.array(z.strictObject({ name: z.string().min(1).max(300), content: z.string().min(1).max(Math.ceil(MAX_FILE_BYTES * 4 / 3) + 4) })).min(1).max(MAX_DOCUMENTS);
 const subtask = { title: z.string().trim().min(1).max(200), goal: text, agent: name("an agent name"), after: z.array(id).max(50).default([]) };
 
 const table = <const D extends Record<string, readonly [ApiRole, z.ZodType]>>(definitions: D) =>
@@ -1219,6 +1227,8 @@ export const commands = table({
   "token.revoke": ["admin", z.strictObject({ ...inWorkspace, tokenId: id })],
   /** A goal, a Play with its inputs, or an evaluation (docs/model.md, "Evaluation cases"), which only an admin starts. */
   "task.create": ["member", z.strictObject({ ...inWorkspace, goal: text.optional(), title: z.string().trim().min(1).max(200).optional(), play: name("a Play name").optional(), inputs: z.record(z.string(), z.json()).default({}), outcome: OutcomeInput.optional(),
+    /** Documents the goal is given: kept in the workspace's Files, read by its agents. A goal or a Play, not an evaluation. */
+    documents: goalDocuments.optional(),
     /**
      * Replays cases (`cases`, memory entry names), on the workspace as it is or as `candidate` would make it, which nothing writes; or tests a
      * `pack` as the admin workspace holds it: every script tool's `test.sh` and the pack's cases. No effect is real.
@@ -1227,7 +1237,7 @@ export const commands = table({
       cases: z.array(name("a case name")).min(1).max(MAX_REPLAYS).optional(), pack: name("a pack name").optional(),
       candidate: z.strictObject({ files: z.array(z.strictObject({ path: filePath, content: z.string().max(1_000_000) })).max(50).default([]), remove: z.array(filePath).max(50).default([]) }).optional(),
     }).refine((evaluate) => (evaluate.pack === undefined) !== (evaluate.cases === undefined) && (evaluate.candidate === undefined || evaluate.pack === undefined), "give cases (with a candidate, if any), or a pack").optional() })
-    .refine((input) => (input.evaluate === undefined ? input.goal !== undefined || input.play !== undefined : input.goal === undefined && input.play === undefined && input.outcome === undefined && Object.keys(input.inputs).length === 0), "give a goal or a Play, or an evaluation and nothing else")],
+    .refine((input) => (input.evaluate === undefined ? input.goal !== undefined || input.play !== undefined : input.goal === undefined && input.play === undefined && input.outcome === undefined && input.documents === undefined && Object.keys(input.inputs).length === 0), "give a goal or a Play, or an evaluation and nothing else")],
   /** Accepts the plan proposed for a root task, or the change of it; `discard` sets a proposed change aside and keeps the plan as it was. */
   "task.confirm": ["member", z.strictObject({ ...inWorkspace, taskId: id, discard: z.literal(true).optional(), proposal: z.string().min(1).max(100).optional() })],
   /** Changes, adds or removes sub-tasks that have not started. The whole list is one edit: it is checked as it ends up, whatever the order of its changes. */
@@ -1246,7 +1256,9 @@ export const commands = table({
     /** A direction for a goal that has not ended: every later run of it reads it, and the work that runs now goes on with it. */
     instruction: z.string().trim().min(1).max(4000).optional(),
     /** Ends the waits for something outside Brain (`task.wait`) of the task and of what is under it, at once. */
-    wake: z.literal(true).optional(), keep: z.boolean().optional() }).refine((input) => input.priority !== undefined || input.paused !== undefined || input.instruction !== undefined || input.wake !== undefined || input.keep !== undefined, "give a priority, paused, an instruction, wake or keep")],
+    wake: z.literal(true).optional(), keep: z.boolean().optional(),
+    /** Documents given to a goal that has not ended, with the direction (or as the direction, when it gives no words). */
+    documents: goalDocuments.optional() }).refine((input) => input.priority !== undefined || input.paused !== undefined || input.instruction !== undefined || input.wake !== undefined || input.keep !== undefined || input.documents !== undefined, "give a priority, paused, an instruction, documents, wake or keep")],
   "task.retry": ["member", z.strictObject({ ...inWorkspace, taskId: id })],
   /** A person's check or sign-off. `keep` names the candidate attempt a person judging keeps. */
   "task.check": ["member", z.strictObject({ ...inWorkspace, taskId: id, pass: z.boolean(), findings: z.string().trim().max(20_000).default(""), keep: id.optional() })],

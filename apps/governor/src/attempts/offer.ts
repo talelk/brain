@@ -1,5 +1,6 @@
 import { levelOf, modelsAt, type LeveledTask } from "./cleared";
 import { namedModel, resultsSaid } from "../tasks/routing";
+import { givenDocuments } from "../tasks/documents";
 import { effectOf, hostCapability, MODEL_DEFAULTS, secretName, signStoreGrant, type VerifyItem, type BlobRef, type Digest, type JobOffer, type JsonValue, type OfferProject, type OfferTool, type OfferToolCall, type SnapshotManifest, type ToolOutcome, type ModelRoute, speaks, fieldSchema, type Reconciled, type Size, wordsOf } from "@brain/contracts";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
@@ -360,10 +361,12 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
   const findings = findingsOf(db, task);
   // An approved call and a check that runs verifications run no engine session: nothing is chosen for a model.
   const composed = payload.act === undefined && payload.verify === undefined;
+  // The documents people gave the goal, and with the directions this attempt reads: data for it to read, placed by the runner.
+  const documents = composed ? givenDocuments(db, task.root_id, new Set(directions.map((note) => note.id))) : [];
   const words = composed ? [...wordsOf(`${task.title} ${task.goal}`)].join(" ") : "";
   const memory = searchMemory(gov, attempt.workspace_id, words, MEMORY_HITS).map(({ name, title, text }) => ({ name, title, text }));
   const gathered = {
-    results, notes: said.notes.map(({ byAgent: _by, ...note }) => note), directions: directions.map(plain), answers, ...(waits.length > 0 ? { waits } : {}), ...(handed ? { handoff: handed } : {}), ...(payload.replan ? { replan: replanOffer(gov, task, attempt) } : {}),
+    results, notes: said.notes.map(({ byAgent: _by, ...note }) => note), directions: directions.map(plain), ...(documents.length > 0 ? { documents } : {}), answers, ...(waits.length > 0 ? { waits } : {}), ...(handed ? { handoff: handed } : {}), ...(payload.replan ? { replan: replanOffer(gov, task, attempt) } : {}),
     ...(outcome ? { outcome } : {}), ...(payload.verification ? { verification: payload.verification } : {}), ...(review.length > 0 ? { review } : {}), ...(memory.length > 0 ? { memory } : {}),
   };
   const agents = describe(manifest.agents);

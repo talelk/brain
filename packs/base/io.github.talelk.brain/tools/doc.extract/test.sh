@@ -33,6 +33,21 @@ make("b.xlsx", {
     "xl/sharedStrings.xml": f'<sst {S}><si><t>item</t></si><si><t>qty</t></si><si><t>bolt</t></si></sst>',
     "xl/worksheets/sheet1.xml": f'<worksheet {S}><sheetData><row><c t="s"><v>0</v></c><c t="s"><v>1</v></c></row><row><c t="s"><v>2</v></c><c><v>12</v></c></row></sheetData></worksheet>',
 })
+P = 'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+def sp(kind, *lines):
+    paras = "".join(f"<a:p><a:r><a:t>{t}</a:t></a:r></a:p>" for t in lines)
+    return f'<p:sp><p:nvSpPr><p:nvPr><p:ph type="{kind}"/></p:nvPr></p:nvSpPr><p:txBody>{paras}</p:txBody></p:sp>'
+table = '<p:graphicFrame><a:graphic><a:graphicData><a:tbl><a:tr><a:tc><a:txBody><a:p><a:r><a:t>item</a:t></a:r></a:p></a:txBody></a:tc><a:tc><a:txBody><a:p><a:r><a:t>qty</a:t></a:r></a:p></a:txBody></a:tc></a:tr><a:tr><a:tc><a:txBody><a:p><a:r><a:t>bolt</a:t></a:r></a:p></a:txBody></a:tc><a:tc><a:txBody><a:p><a:r><a:t>12</a:t></a:r></a:p></a:txBody></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>'
+REL = 'xmlns="http://schemas.openxmlformats.org/package/2006/relationships"'
+make("f.pptx", {
+    "ppt/presentation.xml": f'<p:presentation {P}><p:sldIdLst><p:sldId id="256" r:id="rId2"/><p:sldId id="257" r:id="rId1"/></p:sldIdLst></p:presentation>',
+    "ppt/_rels/presentation.xml.rels": f'<Relationships {REL}><Relationship Id="rId1" Type="x/slide" Target="slides/slide1.xml"/><Relationship Id="rId2" Type="x/slide" Target="slides/slide2.xml"/></Relationships>',
+    "ppt/slides/slide1.xml": f'<p:sld {P}><p:cSld><p:spTree>{sp("title", "Second in file")}{sp("body", "only text")}</p:spTree></p:cSld></p:sld>',
+    "ppt/slides/slide2.xml": f'<p:sld {P}><p:cSld><p:spTree>{sp("ctrTitle", "Quarterly review")}{sp("body", "First point", "Second point")}{sp("sldNum", "7")}{table}</p:spTree></p:cSld></p:sld>',
+    "ppt/slides/_rels/slide2.xml.rels": f'<Relationships {REL}><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/notesSlide1.xml"/></Relationships>',
+    "ppt/notesSlides/notesSlide1.xml": f'<p:notes {P}><p:cSld><p:spTree>{sp("body", "Say thanks")}{sp("sldNum", "2")}</p:spTree></p:cSld></p:notes>',
+})
+make("g.pptx", {"word/document.xml": "<x/>"})
 open(os.path.join(work, "c.pdf"), "wb").write(b"%PDF-1.4")
 open(os.path.join(work, "d.docx"), "wb").write(b"not a zip")
 open(os.path.join(work, "e.txt"), "w").write("plain")
@@ -47,11 +62,14 @@ code, out = run({"path": f"{work}/b.xlsx"})
 assert code == 0 and out["text"] == "## Stock\nitem\tqty\nbolt\t12", out
 code, out = run({"path": f"{work}/c.pdf"})
 assert code == 0 and out["format"] == "pdf" and out["pages"] == 2 and "Page two text" in out["text"], out
+code, out = run({"path": f"{work}/f.pptx"})
+assert code == 0 and out["format"] == "pptx" and out["text"] == "## Slide 1: Quarterly review\nFirst point\nSecond point\nitem\tqty\nbolt\t12\nNotes:\nSay thanks\n\n## Slide 2: Second in file\nonly text", out
 code, out = run({"path": f"{work}/a.docx", "max_chars": 5})
 assert code == 0 and out["text"] == "Hello" and out["truncated"] is True, out
 
 for payload in [
     {"path": f"{work}/d.docx"},          # not a zip
+    {"path": f"{work}/g.pptx"},          # a zip without a presentation
     {"path": f"{work}/e.txt"},           # unsupported type
     {"path": f"{work}/missing.pdf"},
     {"path": "/etc/passwd"},             # outside /work

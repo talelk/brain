@@ -56,7 +56,7 @@ test("the composer says what it understood: a question is answered by a goal tha
   await expect(page.getByRole("link", { name: "here" })).toHaveCount(0);
   await answer.click();
   await expect(page).toHaveURL(new RegExp(`/w/starter/tasks/${goalId}$`, "u"));
-  await expect(page.getByText("The dependency check found two advisories.").first()).toBeVisible();
+  await expect(page.getByText("The dependency check found two advisories.").locator("visible=true").first()).toBeVisible();
 
   // A habit that a Play of the workspace does is a schedule, filled in; the form opens, and nothing is saved.
   await page.goto(`${stack.url}/w/starter`);

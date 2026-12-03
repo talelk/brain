@@ -19,7 +19,8 @@ import { restoreOutputs, restoreSession, SavePoints } from "./savepoint";
 import { ToolCalls } from "./tools/calls";
 import { discover } from "./tools/discovery";
 import { REDACTED, redacted } from "./tools/script";
-import { placeContext, placeSkills, placeWorkspaceFiles } from "./workspace-files";
+import { placeContext, placeDocuments, placeSkills, placeWorkspaceFiles, type PlacedDocument } from "./workspace-files";
+import { documentsHeard } from "./task-text";
 import { collectOutputs, prepareWorkingCopy, SetupError, type WorkingCopy } from "./working-copy";
 import { schemaProblem } from "@brain/contracts/validate";
 
@@ -141,6 +142,10 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
   const engineName = picked?.id ?? "none";
   const stop = (cause: AbortCause): void => { if (!abort.signal.aborted) abort.abort(cause); };
   const steering = new Steering();
+  /** Where the documents people gave the goal are placed, the names taken, and what was placed. */
+  const DOCUMENTS = "documents";
+  const documentNames = new Set<string>();
+  const placedDocuments: PlacedDocument[] = [];
   /**
    * What a renewal asks of the work: to end where it stands, at its next turn boundary or at once in an engine that has none, or to hear the
    * directions given since it was offered, which an engine that cannot take words while it runs does by ending and going on with them.
@@ -149,7 +154,16 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
     if (offer.kind !== "work") return;
     const can = picked ? capabilitiesOf(picked.standsFor ?? picked.id) : undefined;
     const reason = asked.yield ?? (asked.steer && !can?.steers ? "steer" as const : undefined);
-    if (asked.steer && !reason) return steering.give(asked.steer);
+    if (asked.steer && !reason) {
+      // Documents that came with a direction are placed before it is heard, so what it names is there to read.
+      const directions = asked.steer;
+      if (!directions.some((direction) => direction.documents) || offer.agent.native === "none") return steering.give(directions);
+      const where = `${picked?.hosting === "sandboxed" ? SANDBOX_PATHS.work : join(attemptDir, "work")}/.workspace/${DOCUMENTS}`;
+      void placeDocuments(client, directions.flatMap((direction) => direction.documents ?? []), join(attemptDir, "work", ".workspace", DOCUMENTS), documentNames).then(
+        ({ placed }) => { placedDocuments.push(...placed); steering.give(directions.map((direction) => ({ ...direction, text: direction.text + documentsHeard(placed.filter((one) => direction.documents?.some((given) => given.digest === one.digest)), where) }))); },
+        () => steering.give(directions));
+      return;
+    }
     if (!reason) return;
     if (can && !can.yields) yields.force(reason); else yields.ask(reason);
   };
@@ -279,6 +293,12 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
       // What the offer cut is placed beside them, whole.
       const context = seesFiles && offer.context.referenced ? `${paths.work}/.workspace/context` : undefined;
       if (context) await placeContext(client, offer.context.referenced!, join(attemptDir, "work", ".workspace", "context"));
+      // The documents people gave the goal, beside the workspace's copy; one that cannot be fetched is named in the record, and the agent is not told of a file it lacks.
+      if (seesFiles && offer.context.documents) {
+        const documents = await placeDocuments(client, offer.context.documents, join(attemptDir, "work", ".workspace", DOCUMENTS), documentNames);
+        if (documents.failed.length > 0) emit({ kind: "status", phase: "setup", detail: `these documents could not be given to the agent: ${documents.failed.join(", ")}`, omitted: { part: "documents", why: "unreadable", count: documents.failed.length, chars: 0 } });
+        placedDocuments.push(...documents.placed);
+      }
       const prompt = new TextDecoder().decode(await client.blob({ digest: offer.agent.promptDigest }));
       const model = { baseUrl: offer.model.gatewayUrl, token: picked.id === "fixture" ? "" : (await client.modelToken(attemptId, { fence })).token, name: picked.route?.route ?? "", ...(picked.route ? { contextTokens: picked.route.contextTokens, compactAt: picked.route.compactAt } : {}) };
       if (offer.withheldHosts) emit({ kind: "status", phase: "setup", detail: `this goal holds restricted data, so "*" (any public host) is not granted to ${offer.withheldHosts.join(", ")}: only the hosts named by name are reachable` });
@@ -350,7 +370,7 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
       const shown = discovery?.shown ?? offered;
       if (discovery) emit({ kind: "status", phase: "setup", detail: `${shown.length} tools presented of ${offered.length}: the model finds the others with tools_find`, tools: { presented: shown.length, of: offered.length } });
       const commandEnv = modelCommands(offer) ? { BRAIN_MODEL_URL: `${model.baseUrl}/commands`, BRAIN_MODEL_TOKEN: model.token, BRAIN_MODEL_NAME: model.name, BRAIN_MODEL_API: picked.route?.provider ?? "openai-compatible" } : undefined;
-      const places = { ...(seesFiles ? { work: paths.work } : {}), ...(workspace ? { workspace } : {}), ...(context ? { context } : {}), ...(seesFiles && offer.skills.length > 0 ? { skills: `${paths.work}/.workspace/skills` } : {}), out: paths.out };
+      const places = { ...(seesFiles ? { work: paths.work } : {}), ...(workspace ? { workspace } : {}), ...(context ? { context } : {}), ...(placedDocuments.length > 0 ? { documents: { dir: `${paths.work}/.workspace/${DOCUMENTS}`, placed: placedDocuments } } : {}), ...(seesFiles && offer.skills.length > 0 ? { skills: `${paths.work}/.workspace/skills` } : {}), out: paths.out };
       const conflicts = copy && copy.conflicts.length > 0 ? `\n\n# Resolve these first\nThe changes of the tasks you wait for conflict in these files, which hold conflict markers (lines starting <<<<<<<, ======= and >>>>>>>). Resolve every one before anything else, keeping what each side meant, and leave no marker:\n${copy.conflicts.slice(0, 100).map((path) => `- ${paths.work}/${path}`).join("\n")}` : "";
       if (conflicts) emit({ kind: "status", phase: "setup", detail: `the changes this task starts from conflict in ${copy!.conflicts.slice(0, 20).join(", ")}: the agent resolves them first` });
       const setupFailed = setupNotes.length > 0 ? `\n\n# Setup did not finish\n${setupNotes.join("\n")}\nDependencies may be missing; run what you need yourself, or say so in your result if you cannot.` : "";

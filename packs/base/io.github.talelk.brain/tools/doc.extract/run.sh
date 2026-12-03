@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# doc.extract: plain text of one PDF, DOCX or XLSX file under /work.
+# doc.extract: plain text of one PDF, DOCX, XLSX or PPTX file under /work.
 #   stdin:  {"path": "/work/...", "max_chars": 20000}
 #   stdout: {"path", "format", "pages", "text", "truncated"}
 # A refused input or an unreadable file prints {"error": "..."} and exits 2.
-# DOCX and XLSX are read with the Python standard library (they are zip files of XML);
+# DOCX, XLSX and PPTX are read with the Python standard library (they are zip files of XML);
 # a PDF is read with `pdftotext`, which the tool sandbox must provide. DOC_EXTRACT_ROOT
 # is for test.sh only: it replaces /work as the folder the path must be under.
 
 exec python3 -I -c '
-import json, os, re, subprocess, sys, zipfile
+import json, os, posixpath, re, subprocess, sys, zipfile
 import xml.etree.ElementTree as ET
 
 def fail(why):
@@ -124,8 +124,83 @@ try:
                 lines.append("\t".join(cells).rstrip("\t"))
             blocks.append("## " + sheet_names.get(n, os.path.basename(n)) + "\n" + "\n".join(lines).strip())
         text = "\n\n".join(blocks).strip()
+    elif ext == ".pptx":
+        fmt = "pptx"
+        with zipfile.ZipFile(real) as z:
+            names = z.namelist()
+        if "ppt/presentation.xml" not in names:
+            raise KeyError("ppt/presentation.xml")
+
+        def target_of(base, target):
+            return target.lstrip("/") if target.startswith("/") else posixpath.normpath(posixpath.join(base, target))
+
+        def relations(part):
+            rel = posixpath.join(posixpath.dirname(part), "_rels", posixpath.basename(part) + ".rels")
+            found = []
+            if rel in names:
+                for r in ET.fromstring(read_zip(rel)):
+                    found.append((r.get("Id"), r.get("Type", ""), target_of(posixpath.dirname(part), r.get("Target", ""))))
+            return found
+
+        ids = {rid: target for rid, _, target in relations("ppt/presentation.xml")}
+        order = []
+        for e in ET.fromstring(read_zip("ppt/presentation.xml")).iter():
+            if local(e.tag) == "sldId":
+                rid = [val for key, val in e.attrib.items() if key.endswith("}id")]
+                if rid and ids.get(rid[0]) in names:
+                    order.append(ids[rid[0]])
+        if not order:
+            order = sorted((n for n in names if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)), key=lambda n: int(re.findall(r"\d+", n)[-1]))
+
+        def lines_of(node):
+            out = []
+            for p in node.iter():
+                if local(p.tag) != "p":
+                    continue
+                parts = []
+                for e in p.iter():
+                    t = local(e.tag)
+                    if t == "t":
+                        parts.append(e.text or "")
+                    elif t == "br":
+                        parts.append("\n")
+                line = "".join(parts).strip()
+                if line:
+                    out.append(line)
+            return out
+
+        def holder(shape):
+            for e in shape.iter():
+                if local(e.tag) == "ph":
+                    return e.get("type", "body")
+            return None
+
+        blocks = []
+        for number, slide in enumerate(order, 1):
+            title, body, tables = [], [], []
+            for e in ET.fromstring(read_zip(slide)).iter():
+                kind = local(e.tag)
+                if kind == "sp":
+                    ph = holder(e)
+                    if ph in ("sldNum", "dt", "ftr"):
+                        continue
+                    (title if ph in ("title", "ctrTitle") else body).extend(lines_of(e))
+                elif kind == "tbl":
+                    for tr in e:
+                        if local(tr.tag) == "tr":
+                            tables.append("\t".join(" ".join(lines_of(tc)).replace("\t", " ") for tc in tr if local(tc.tag) == "tc"))
+            notes = []
+            for _, rtype, target in relations(slide):
+                if rtype.endswith("/notesSlide") and target in names:
+                    for e in ET.fromstring(read_zip(target)).iter():
+                        if local(e.tag) == "sp" and holder(e) == "body":
+                            notes.extend(lines_of(e))
+            head = "## Slide %d" % number + (": " + " ".join(title) if title else "")
+            block = [head] + body + tables + (["Notes:"] + notes if notes else [])
+            blocks.append("\n".join(block))
+        text = "\n\n".join(blocks).strip()
     else:
-        fail("only .pdf, .docx and .xlsx files are read")
+        fail("only .pdf, .docx, .xlsx and .pptx files are read")
 except (zipfile.BadZipFile, KeyError, ET.ParseError):
     fail("the file is not a valid " + ext[1:].upper() + " file")
 

@@ -1413,6 +1413,7 @@
                     "agents",
                     "answers",
                     "directions",
+                    "documents",
                     "findings",
                     "goal",
                     "handoff",
@@ -2207,6 +2208,7 @@
               "agents",
               "answers",
               "directions",
+              "documents",
               "findings",
               "goal",
               "handoff",
@@ -2259,6 +2261,17 @@
           "unknown",
           "unmet",
           "waived"
+        ]
+      },
+      "DocumentKind": {
+        "type": "string",
+        "enum": [
+          "excel",
+          "image",
+          "pdf",
+          "powerpoint",
+          "text",
+          "word"
         ]
       },
       "Effect": {
@@ -7810,6 +7823,12 @@
               }
             ]
           },
+          "documents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskDocument"
+            }
+          },
           "version": {
             "type": "number"
           },
@@ -8240,6 +8259,7 @@
           "createdAt",
           "createdBy",
           "data",
+          "documents",
           "finishedAt",
           "goal",
           "goalTitle",
@@ -8483,6 +8503,31 @@
               }
             },
             "additionalProperties": false
+          },
+          "documents": {
+            "minItems": 1,
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "content": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 6990511
+                }
+              },
+              "required": [
+                "name",
+                "content"
+              ],
+              "additionalProperties": false
+            }
           },
           "evaluate": {
             "type": "object",
@@ -8747,6 +8792,31 @@
           },
           "keep": {
             "type": "boolean"
+          },
+          "documents": {
+            "minItems": 1,
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "content": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 6990511
+                }
+              },
+              "required": [
+                "name",
+                "content"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -8786,6 +8856,53 @@
         "additionalProperties": {
           "type": "object"
         }
+      },
+      "TaskDocument": {
+        "type": "object",
+        "properties": {
+          "by": {
+            "type": "string"
+          },
+          "at": {
+            "type": "number"
+          },
+          "direction": {
+            "type": "boolean"
+          },
+          "present": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "number"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DocumentKind"
+          }
+        },
+        "required": [
+          "at",
+          "by",
+          "bytes",
+          "digest",
+          "direction",
+          "kind",
+          "name",
+          "path",
+          "present",
+          "type"
+        ]
       },
       "TaskNeed": {
         "anyOf": [

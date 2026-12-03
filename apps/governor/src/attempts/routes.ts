@@ -19,6 +19,7 @@ import { withLimit } from "./limits";
 import { attemptEnded, closeAttempt, settle } from "../tasks/orchestrator";
 import { refuseUpload } from "../tasks/storage";
 import { directionsAfter } from "../tasks/steer";
+import { documentOfGoal } from "../tasks/documents";
 import { attemptOf, isReplay, payloadOf, queueAttempt, setState, taskOf, type AttemptRow } from "../tasks/store";
 import { isCase } from "../evaluation/case";
 import { runBrainTool } from "../tools/brain";
@@ -248,7 +249,9 @@ function mayFetch(gov: Gov, runnerId: string, digest: string): boolean {
       || Object.values(manifest.skills ?? {}).some((skill) => skill.files.some((file) => file.digest === digest))
       // The definition files as written, which an agent that reads files is given; a snapshot stored before holds none.
       || (manifest.definitions ?? []).some((definition) => definition.digest === digest)
-      || manifest.memory.some((entry) => entry.digest === digest && !isCase(entry)) || manifest.documents.some((document) => document.digest === digest)) return true;
+      || manifest.memory.some((entry) => entry.digest === digest && !isCase(entry)) || manifest.documents.some((document) => document.digest === digest)
+      // The documents people gave the goal, which an attempt of it is given or hears of while it works.
+      || documentOfGoal(gov.db, attempt.task_id, digest)) return true;
   }
   return false;
 }

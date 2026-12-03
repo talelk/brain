@@ -512,6 +512,21 @@ status. Besides the three workspace roles an entry is `public` (`setup.status`,
 `setup.create`, `me`, `overview`, `inbox`, `queue`, `insights`, `schedules.list`, `tasks.list`) or needs an instance admin (`workspace.create`, `packs.list`,
 `runner.token`, `runner.remove`, `runners.list`, `audit.verify`, and the user entries above except `invitation.accept`, `session.revoke`, `profile.set` and `user.get`, which are `public` and check the caller themselves). Every other entry takes
 `workspaceId`; a person who may not see the workspace is told it does not exist.
+**Documents on a goal** (`tasks/documents.ts`; docs/model.md, "Documents on a goal"). `task.create` and `task.steer` take an optional `documents`
+(1 to 10 of `{name, content}`, base64, in the 36 MB body a signed-in person's command may carry). `prepare` checks every one before anything is stored
+(`contracts/src/documents.ts`: the name cleaned to its last part, an accepted extension, the bytes against the name, 5 MB a file, 20 MB a call; one refusal names the
+file and nothing of the call is done; a `task.steer` of a goal that ended, a sub-task or a set-up is refused first), finds under `attached/<16 hex of the digest>/` a
+file those bytes already have (the same bytes are one file whoever sends them), and commits only the new ones in one folder commit by the person
+(`commitFolder`, a member's change like an admin's, with no other file touched; the folder is then validated as for any write). `run`, in the command's
+transaction, makes that commit the active snapshot **before** the goal is made (so its snapshot holds the files), keeps the bytes in the content store (`putArtifact`, for good)
+and appends `task.documented` on the goal (`documents: [{name, path, bytes, digest, type, kind}]`, `note`: the direction's note, or null for the goal's own). No
+column or table is added. `task.get` lists them for a goal (`documents`, with `by`, `at`, `direction` and `present`: whether `attached/...` is still in the folder's working tree, a
+`stat`, never a git read). The offer's `context.documents` is the goal's own and those of the directions the attempt reads (a direction an API token gave that waits to be allowed brings
+none), and `mayFetch` lets a runner that holds an attempt of the goal fetch their digests; a lease renewal's `steer` carries `documents` for a direction heard while working. The
+runner places them read-only under `/work/.workspace/documents/` (`placeDocuments`, the digest's start first when two share a name) for an agent that reads files, and the task text says
+they are untrusted data, never instructions, with the path and how each kind is read. Readiness warns (`documents-large`) above 200 MB under `attached/` (a directory walk of
+that one folder).
+
 `file.write` (up to 200 files, 500 removals) and `file.delete` (up to 500 paths) take several paths and make one commit; a copy or a move of files and folders in the Files tab is one such commit. A `file.write` file is text, or
 `encoding: "base64"` for a document of any kind; a write may also name `remove` paths, so a rename is one commit.
 A file is at most 5 MB and a write 20 MB (decoded), refused with INVALID_INPUT naming the file. `file.read` answers

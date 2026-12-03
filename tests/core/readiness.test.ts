@@ -118,7 +118,7 @@ describe("readiness", () => {
     const { snapshot } = await harness.admin.query("workspace.get", { workspaceId });
     const items = readiness({
       manifest: snapshot, models: [], modelKeysUnset: new Map(), routes: () => [], level: "internal", cleared: new Set(), hasSecret: () => true, runners: [], admin: true, now: clock.now, triggers: [], backupAt: clock.now,
-      auditProblem: "Event 3 does not chain to the one before", invalid: undefined, updates: 2, push: { ok: false, atMs: clock.now, commit: "abc", message: "the remote refused" }, unpriced: false, store: true,
+      auditProblem: "Event 3 does not chain to the one before", invalid: undefined, updates: 2, push: { ok: false, atMs: clock.now, commit: "abc", message: "the remote refused" }, unpriced: false, store: true, attachedBytes: 0,
     });
     expect(items.filter((item) => item.level === "warning")[0]?.id).toBe("record");
     expect(items.find((item) => item.id === "pack-update")).toMatchObject({ level: "warning", params: { count: 2 }, fix: { screen: "general" } });

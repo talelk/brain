@@ -1,4 +1,4 @@
-import type { JsonValue } from "@brain/contracts";
+import type { JsonValue } from "./protocol";
 
 /**
  * Takes out of a draft what looks private (docs/model.md, "Evaluation cases"): e-mail addresses, bearer and key-like strings, private keys,
@@ -30,4 +30,15 @@ export function scrubPrivateValue(value: JsonValue, hide: (text: string) => stri
   if (Array.isArray(value)) return value.map((item) => scrubPrivateValue(item, hide, key));
   if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([name, item]) => [scrubPrivate(hide(name)), scrubPrivateValue(item, hide, name)]));
   return value;
+}
+
+/**
+ * How many lines of a text look like they hold a secret: the same patterns, apart from an e-mail address (which is private but is no secret).
+ * A person is told before a document is sent (docs/model.md, "Documents on a goal"); nothing is changed.
+ */
+const SECRET_PATTERNS = PATTERNS.filter(([, mark]) => mark !== "[email]").map(([pattern]) => new RegExp(pattern.source, pattern.flags.replace("g", "")));
+export function secretsIn(text: string): number {
+  let found = 0;
+  for (const line of text.split("\n")) if (SECRET_PATTERNS.some((pattern) => pattern.test(line))) found += 1;
+  return found;
 }

@@ -8,6 +8,7 @@ import { steerOf } from "./queue";
 import { hasSteps, openReplan, replanNeed, withheld } from "./replan";
 import { ACTIVE_ATTEMPT, carried, directionAuthor, IS_DIRECTION, IS_DISCARDED, needOf, payloadOf, queueAttempt, setState, taskOf, writeNote, type AttemptRow, type TaskRow } from "./store";
 import { wakeTree } from "./wait";
+import { documentsByNote, recordDocuments, type Attached } from "./documents";
 
 /**
  * Steering a goal that is under way (docs/model.md, "Steering a goal" and "The queue"). A direction is a note every later run reads. A goal
@@ -53,7 +54,10 @@ export function deliver(gov: Gov, goal: TaskRow): void {
  */
 export function directionsAfter(db: Db, rootId: string, after: number): Direction[] {
   const held = withheld(db, rootId);
-  return (db.prepare(`SELECT n.id, n.author, n.text FROM notes n WHERE n.root_id=? AND n.id > ? AND ${IS_DIRECTION} AND NOT ${IS_DISCARDED} ORDER BY n.id`).all(rootId, after) as Direction[]).filter((note) => !held.has(note.id));
+  const found = (db.prepare(`SELECT n.id, n.author, n.text FROM notes n WHERE n.root_id=? AND n.id > ? AND ${IS_DIRECTION} AND NOT ${IS_DISCARDED} ORDER BY n.id`).all(rootId, after) as Direction[]).filter((note) => !held.has(note.id));
+  if (found.length === 0) return found;
+  const documents = documentsByNote(db, rootId);
+  return found.map((note) => (documents.has(note.id) ? { ...note, documents: documents.get(note.id) as NonNullable<Direction["documents"]> } : note));
 }
 
 /** A direction to one agent's work, or to a goal with no planner, that waits for a person to allow it: nothing of the plan changes. */
@@ -109,7 +113,7 @@ export function resumeOwnWork(gov: Gov, goal: TaskRow, allowed: boolean, actor: 
 }
 
 /** A person's direction to a goal: written on its shared board and recorded, then given to the planner or to the work itself. */
-export function direct(gov: Gov, goal: TaskRow, text: string, by: string, actor: Actor): void {
+export function direct(gov: Gov, goal: TaskRow, text: string, by: string, actor: Actor, attached?: Attached): void {
   const { db } = gov;
   const byToken = actor.kind !== "person";
   const need = needOf(goal);
@@ -117,6 +121,7 @@ export function direct(gov: Gov, goal: TaskRow, text: string, by: string, actor:
   // A token's direction to one agent's work waits for a person; one that already asks a person something takes no second question.
   if (byToken && !steps && need !== null && !(need.kind === "confirm-plan" && need.replan)) throw new BrainError("CONFLICT", "This goal waits for a person: a direction from an API token needs one to allow it, so give it once they have answered");
   const note = writeNote(gov, goal, directionAuthor(by), null, text);
+  if (attached) recordDocuments(gov, db, { workspaceId: goal.workspace_id, rootId: goal.root_id, title: goal.title, note }, attached, actor);
   // A token's words are held until a person allows them (tasks/replan.ts `withheld`).
   append(db, { type: "task.instructed", workspaceId: goal.workspace_id, subject: `task:${goal.id}`, payload: { instruction: text, title: goal.title, ...(byToken ? { held: [note] } : {}) }, actor });
   if (!steps) return directAlone(gov, taskOf(db, goal.id), note, byToken, actor);

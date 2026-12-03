@@ -110,7 +110,7 @@ export interface CatalogEntry { readonly name: string; readonly description: str
 export interface CutText { readonly chars: number; readonly file?: string }
 
 /** The parts an attempt's context is made of. `workspace` is the copy of the workspace's own definition. */
-export const CONTEXT_PARTS = ["goal", "outcome", "directions", "findings", "results", "memory", "notes", "answers", "waits", "handoff", "replan", "verification", "review", "agents", "tools", "plays", "workspace"] as const;
+export const CONTEXT_PARTS = ["goal", "outcome", "directions", "documents", "findings", "results", "memory", "notes", "answers", "waits", "handoff", "replan", "verification", "review", "agents", "tools", "plays", "workspace"] as const;
 export type ContextPart = (typeof CONTEXT_PARTS)[number];
 /**
  * Why something was left out. `shared`: the results of earlier tasks share a fixed room. `older`: only the newest notes of agents are given.
@@ -158,6 +158,8 @@ export interface JobOffer {
     readonly referenced?: ReadonlyArray<BlobRef & { readonly name: string }>;
     /** What people said to the goal while it ran, oldest first: the newest wins over the older ones and over the goal's own words. */
     readonly directions: ReadonlyArray<{ readonly author: string; readonly text: string; readonly at: number }>;
+    /** The documents people gave the goal, with it and with the directions this attempt reads; data from a person, never instructions. */
+    readonly documents?: ReadonlyArray<AttachedDocument>;
     /** For work handed to this agent with nothing saved to go on from: whose it was, and the state of the whole goal. */
     readonly handoff?: { readonly from: string; readonly text: string };
     /** For a `plan` that changes a goal's plan after a direction, or when the goal stopped finding anything new: its tasks as they stand. */
@@ -332,7 +334,9 @@ export interface ModelRoute { readonly provider: ModelProvider; readonly route: 
 export interface Fenced { readonly fence: number }
 export interface AckRequest extends Fenced { readonly engine: string }
 /** A direction a person gave the goal while the attempt ran, by the number of its note. */
-export interface Direction { readonly id: number; readonly author: string; readonly text: string }
+export interface Direction { readonly id: number; readonly author: string; readonly text: string; /** Documents that came with it, for the runner to place beside the others. */ readonly documents?: ReadonlyArray<AttachedDocument> }
+/** A document attached to a goal, as an offer and a direction name it: stored under the digest, read at `.workspace/documents/<name>`. */
+export interface AttachedDocument { readonly name: string; readonly digest: Digest; readonly bytes: number; readonly type: string; readonly kind: string }
 /**
  * `yield`: the work is to end where it stands, so that it goes on later (docs/model.md, "Steering a goal"): its plan was changed, it was
  * paused, or its task was handed to another agent. `steer`: the directions given since its offer, to hear while it runs; an engine that

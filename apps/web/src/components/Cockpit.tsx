@@ -13,6 +13,7 @@ import { goalName, said } from "../lib/said";
 import { mayDecide, TaskDecision } from "./Decision";
 import { GoalLimits } from "./GoalLimits";
 import { GoalText } from "./GoalText";
+import { GoalDocuments } from "./GoalDocuments";
 import { DownloadHandoff } from "./HandOver";
 import { EvaluationCard, ReplayNote, reportSentence } from "./Evaluation";
 import { LimitNotice, QueuedNotice } from "./Limits";
@@ -485,6 +486,7 @@ export function GoalReading(props: { record: Task; onSelect: (id: string) => voi
       <Result record={props.record} />
       <Learned record={props.record} />
       <Understood record={props.record} />
+      <GoalDocuments record={props.record} />
       <Progress record={props.record} onSelect={props.onSelect} onEvidence={props.onEvidence} />
       <Activity notes={props.record.notes} />
       <Details record={props.record} onPlan={props.onPlan} />

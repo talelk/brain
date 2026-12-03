@@ -24,7 +24,9 @@
     "./words": "./src/words.ts",
     "./live": "./src/live.ts",
     "./resources": "./src/resources.ts",
-    "./startup": "./src/startup.ts"
+    "./startup": "./src/startup.ts",
+    "./private": "./src/private.ts",
+    "./documents": "./src/documents.ts"
   },
   "dependencies": {
     "ajv": "8.20.0",

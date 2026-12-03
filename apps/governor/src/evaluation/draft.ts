@@ -5,7 +5,7 @@ import { isReplay, json, payloadOf, scopeOf, stepOf, taskOf, TERMINAL, type Atte
 import { fillInput, renderGoal, SKIPPED } from "../tasks/decide";
 import { hiderOf } from "../tools/hider";
 import { manifestOf } from "../workspace/store";
-import { scrubPrivate, scrubPrivateValue } from "./scrub";
+import { scrubPrivate, scrubPrivateValue } from "@brain/contracts/private";
 import { COST } from "../sql";
 
 /**

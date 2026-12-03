@@ -177,6 +177,7 @@ export function assembleContext(gathered: Gathered): Assembly {
   part("goal", gathered.task.title.length + gathered.task.goal.length);
   if (context.outcome) part("outcome", [...context.outcome.acceptance.map((one) => one.text), ...context.outcome.constraints, ...context.outcome.deliverables].join("").length, context.outcome.acceptance.length + context.outcome.constraints.length + context.outcome.deliverables.length);
   part("directions", context.directions.reduce((sum, one) => sum + one.text.length, 0), context.directions.length);
+  part("documents", (context.documents ?? []).reduce((sum, one) => sum + one.name.length + 64, 0), context.documents?.length ?? 0);
   part("findings", gathered.findings.join("").length, gathered.findings.length);
   part("results", results.reduce((sum, one) => sum + one.result.length, 0), results.length);
   part("memory", (context.memory ?? []).reduce((sum, one) => sum + one.title.length + one.text.length, 0), context.memory?.length ?? 0);

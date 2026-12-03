@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { EVALUATION_TYPE, fileSchemas, type BlobRef, type JobOffer, type SnapshotManifest } from "@brain/contracts";
+import { EVALUATION_TYPE, fileSchemas, type AttachedDocument, type BlobRef, type JobOffer, type SnapshotManifest } from "@brain/contracts";
+import { placedName } from "@brain/contracts/documents";
 
 /** What the folder of the workspace shows an agent: no file bigger than this, no more files than this, no more bytes than this in all. */
 const MAX_FILE_BYTES = 128 * 1024;
@@ -71,4 +72,31 @@ export async function placeSkills(client: { blob(ref: BlobRef): Promise<Uint8Arr
       writeFileSync(target, await client.blob(file), { mode: file.path.startsWith("scripts/") ? 0o555 : 0o444 });
     }
   }
+}
+
+/** A document placed for an agent to read: what it is, and the file it was written to under `documents/`. */
+export interface PlacedDocument extends AttachedDocument { readonly file: string }
+
+/**
+ * Writes the documents people gave the goal under `dir`, read-only, each at its own name (the start of its digest comes first when two share one),
+ * and never kept. `taken` holds the names already there. A document that cannot be fetched is left out and named in `failed`.
+ */
+export async function placeDocuments(client: { blob(ref: Pick<BlobRef, "digest"> & Partial<BlobRef>): Promise<Uint8Array> }, documents: ReadonlyArray<AttachedDocument>, dir: string, taken: Set<string>): Promise<{ placed: PlacedDocument[]; failed: string[] }> {
+  const placed: PlacedDocument[] = [];
+  const failed: string[] = [];
+  mkdirSync(dir, { recursive: true });
+  for (const document of documents) {
+    const already = placed.find((one) => one.digest === document.digest);
+    if (already) continue;
+    const file = safe(placedName(document.name, document.digest, taken));
+    try {
+      writeFileSync(join(dir, file), await client.blob({ digest: document.digest }), { mode: 0o444 });
+    } catch {
+      failed.push(document.name);
+      continue;
+    }
+    taken.add(file);
+    placed.push({ ...document, file });
+  }
+  return { placed, failed };
 }

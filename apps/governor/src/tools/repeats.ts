@@ -1,5 +1,5 @@
 import { OPTIMIZER_AGENT, SET_UP_AGENT, similar, wordsOf, type Digest, type JsonValue } from "@brain/contracts";
-import { scrubPrivate, scrubPrivateValue } from "../evaluation/scrub";
+import { scrubPrivate, scrubPrivateValue } from "@brain/contracts/private";
 import type { Gov } from "../dispatch";
 import { hiderOf } from "./hider";
 import { callRowId } from "../trust/approvals";
