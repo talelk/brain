@@ -1,4 +1,4 @@
-import { SET_UP_PLAY } from "@brain/contracts/setup";
+import { ASK_PLAY, SET_UP_PLAY } from "@brain/contracts/setup";
 import { OPTIMIZE_PLAY } from "@brain/contracts/strategy";
 import { wordsOf } from "@brain/contracts/words";
 import type { SnapshotManifest, TaskState, TaskSummary, WorkspaceSummary } from "@brain/contracts";
@@ -15,10 +15,10 @@ const ENDED_CARDS = 4;
 /**
  * Every Play of a workspace, the most useful to start first: those a person started here most recently, then the workspace's own, then each
  * pack's in the order `brain.toml` lists them, with `base` (which every other pack builds on) last. `set-up` is not among them: an admin
- * starts it by switching the goal box; nor `optimize`, Brain's own upkeep, which Insights starts.
+ * starts it from the composer's card; nor `ask`, which a question starts; nor `optimize`, Brain's own upkeep, which Insights starts.
  */
 export function orderedPlays(snapshot: Pick<SnapshotManifest, "plays" | "packs">, recent: readonly Pick<TaskSummary, "play" | "createdAt" | "createdByName">[]): string[] {
-  const names = Object.keys(snapshot.plays).filter((name) => name !== SET_UP_PLAY && name !== OPTIMIZE_PLAY);
+  const names = Object.keys(snapshot.plays).filter((name) => name !== SET_UP_PLAY && name !== OPTIMIZE_PLAY && name !== ASK_PLAY);
   const started = [...recent].filter((task) => task.play !== null && task.createdByName !== undefined).sort((a, b) => b.createdAt - a.createdAt).map((task) => task.play as string);
   const place = (name: string): number => {
     const source = snapshot.plays[name]?.source ?? "";
@@ -47,7 +47,7 @@ const OF_TITLE = 0.5;
 export function playFor(typed: string, plays: ReadonlyArray<{ readonly name: string; readonly title: string; readonly description: string }>): string | undefined {
   const words = wordsOf(typed);
   if (words.size < SHARED) return undefined;
-  const found = plays.filter((play) => play.name !== SET_UP_PLAY && play.name !== OPTIMIZE_PLAY).map((play) => {
+  const found = plays.filter((play) => play.name !== SET_UP_PLAY && play.name !== OPTIMIZE_PLAY && play.name !== ASK_PLAY).map((play) => {
     const title = wordsOf(play.title);
     const all = new Set([...title, ...wordsOf(play.description)]);
     const shared = [...words].filter((word) => all.has(word)).length;

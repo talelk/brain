@@ -1,6 +1,6 @@
 import { createContext, createMemo, For, Show, useContext, type JSX } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import { markdownBlocks, parseInline, type Block, type ListNode } from "../lib/markdown-parse";
+import { goalLink, markdownBlocks, parseInline, type Block, type ListNode } from "../lib/markdown-parse";
 
 /**
  * Markdown a person reads: a result, findings, a prompt. A small, safe subset parsed into text nodes (headings, paragraphs, emphasis,
@@ -17,7 +17,7 @@ function Inline(props: { text: string }): JSX.Element {
         if (part.kind === "strong") return <strong><Inline text={part.text} /></strong>;
         if (part.kind === "em") return <em><Inline text={part.text} /></em>;
         if (part.kind === "code") return <code class="code-ltr">{part.text}</code>;
-        if (part.kind === "link") return plain ? <>{part.text}{part.text === part.href ? "" : ` (${part.href})`}</> : <a href={part.href} target="_blank" rel="noreferrer noopener">{part.text}</a>;
+        if (part.kind === "link") return plain ? <>{part.text}{part.text === part.href ? "" : ` (${part.href})`}</> : <a href={part.href} {...(goalLink(part.href) ? {} : { target: "_blank", rel: "noreferrer noopener" })}>{part.text}</a>;
         return part.text;
       }}
     </For>

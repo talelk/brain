@@ -5,7 +5,7 @@ import { usePlace } from "../data/session";
 import { t } from "../i18n";
 import { settingsTabs, type SettingsTab } from "../lib/sections";
 import { ChooseWorkspace } from "../components/ChooseWorkspace";
-import { DescribeChange } from "../components/home/GoalBox";
+import { DescribeChange } from "../components/home/ChangeBox";
 import { WorkspaceActions } from "../components/Share";
 import { Agents } from "../components/settings/Agents";
 import { General } from "../components/settings/General";

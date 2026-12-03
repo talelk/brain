@@ -1,0 +1,32 @@
+title = "Ask about the work"
+description = "Answers a question about this workspace's goals, their results and checks, and its memory, naming the goals it read. It only reads, and costs like any goal."
+
+[inputs.question]
+type = "string"
+description = "What you want to know about the work."
+required = true
+
+[[step]]
+id = "answer"
+agent = "answerer"
+review_by = "checker"
+max_rounds = 2
+goal = """
+Answer this question about the work of this workspace from its record, with goal.list and \
+goal.get: {{question}}
+
+Say the answer first, then what supports it, and link every goal you rely on."""
+
+[translations.fr]
+title = "Poser une question sur le travail"
+description = "Répond à une question sur les objectifs de cet espace de travail, leurs résultats et leurs vérifications, et sur sa mémoire, en nommant les objectifs lus. Elle ne fait que lire, et coûte comme tout objectif."
+
+[translations.fr.inputs.question]
+description = "Ce que vous voulez savoir sur le travail."
+
+[translations.ar]
+title = "اسأل عن العمل"
+description = "يجيب عن سؤال حول أهداف مساحة العمل هذه ونتائجها وفحوصها وذاكرتها، مسمّيًا الأهداف التي قرأها. يقرأ فقط، ويكلّف كأي هدف."
+
+[translations.ar.inputs.question]
+description = "ما تريد معرفته عن العمل."

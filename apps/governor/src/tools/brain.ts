@@ -16,6 +16,7 @@ import { levelOf } from "../attempts/cleared";
 import { applyFix, commitFix, planFix, WorkspaceChanged, type FixPlan } from "./fix";
 import { isSetUp, mayRevise } from "../tasks/setup";
 import { isTrying, startProposal } from "../evaluation/proposal";
+import { runGoals } from "./ask";
 import { clearanceOf, runPlatform } from "./platform";
 import { statsAnswer } from "../tasks/strategy";
 import { ToolRefusal, UnknownOutcome } from "./schema";
@@ -44,6 +45,7 @@ function runNow(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: string, inpu
     return { id: proposeMemory(gov, attempt, { name: input["name"] as string, title: input["title"] as string, ...(typeof input["type"] === "string" ? { type: input["type"] } : {}), text: input["text"] as string }), status: "proposed" };
   }
   if (tool.startsWith("platform.")) return runPlatform(gov, attempt, task, tool, input);
+  if (tool.startsWith("goal.")) return runGoals(gov, attempt, task, tool, input);
   // What the workspace's own record says could be done better.
   if (tool === "workspace.stats") {
     const clearance = clearanceOf(gov, attempt, task);

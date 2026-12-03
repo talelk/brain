@@ -55,3 +55,12 @@ describe("a person's own text", () => {
     expect(markdownBlocks("A line\nwrapped.")).toEqual([{ kind: "paragraph", text: "A line wrapped." }]);
   });
 });
+
+describe("a link to a goal", () => {
+  it("is drawn as a link where it is the address of a goal of this app, and as words where it is any other address of it", () => {
+    expect(parseInline("See [Check](/w/acme/tasks/t_abc-1).")).toEqual([{ kind: "text", text: "See " }, { kind: "link", text: "Check", href: "/w/acme/tasks/t_abc-1" }, { kind: "text", text: "." }]);
+    for (const other of ["/w/acme/settings", "/w/acme/tasks/", "//evil.example/w/acme/tasks/t_1", "/settings"]) {
+      expect(parseInline(`[x](${other})`).every((part) => part.kind !== "link"), other).toBe(true);
+    }
+  });
+});

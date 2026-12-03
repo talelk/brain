@@ -14,7 +14,7 @@ import { words } from "../../lib/schedule";
 import { ScheduleDialog } from "../Schedule";
 import { Failure } from "../ui/states";
 import { Icon } from "../ui/Icon";
-import { canSetUp } from "./GoalBox";
+import { canSetUp } from "./ChangeBox";
 
 type MakePlay = Extract<Suggestion, { kind: "make-play" }>;
 

@@ -135,7 +135,7 @@ test("the other forms infer what can be inferred: file names from titles, step i
   await expect(page.getByTestId("file-preview")).toContainText("plays/weekly-report.toml");
   await page.getByRole("button", { name: "Create", exact: true }).click();
   await expect(page.getByRole("textbox", { name: /^Title/u })).toHaveValue("Weekly report");
-  await expect(page.getByTestId("step-id").first()).toContainText("checker");
+  await expect(page.getByTestId("step-id").first()).toContainText("answerer");
 });
 
 const advisories = 'description = "Reads the security advisories of the dependencies."\neffect = "read"\nneeds = ["bash"]\nnetwork = ["api.osv.dev"]\nsecrets = ["advisories-token"]\n[inputs.project]\ntype = "string"\n';
@@ -163,8 +163,9 @@ test("an admin sets a workspace up in plain words: a preview of what changes, as
   const request = "Create a daily agent that checks dependencies and proposes pull requests";
   const propose = async (): Promise<void> => {
     await page.goto(`${stack.url}/w/${made.slug}`);
-    await page.getByRole("radio", { name: "Change how this workspace works" }).click();
-    await page.getByRole("textbox", { name: "What should change" }).fill(request);
+    // Typed on Home, an admin's words that ask for a change are taken for one, and the box shows what it will do before it starts.
+    await page.getByRole("textbox", { name: "Your goal" }).fill(request);
+    await expect(page.getByTestId("understood")).toContainText("Change how this workspace works · It asks to change how this workspace works.");
     await page.getByRole("button", { name: "Propose the change" }).click();
     await expect(page.getByTestId("change-preview")).toBeVisible({ timeout: 60_000 });
   };
@@ -235,6 +236,9 @@ test("an admin sets a workspace up in plain words: a preview of what changes, as
   await expect(page.getByText("Describe a change", { exact: true })).toHaveCount(0);
   await page.goto(`${stack.url}/w/${made.slug}`);
   await expect(page.getByRole("textbox", { name: "Your goal" })).toBeVisible();
+  // A member's words that ask for a change are a goal: the card offers no change.
+  await page.getByRole("textbox", { name: "Your goal" }).fill(request);
+  await expect(page.getByTestId("understood")).toContainText("It repeats; an admin schedules, so this runs once.");
   await expect(page.getByRole("radio", { name: "Change how this workspace works" })).toHaveCount(0);
   await page.goto(waiting);
   await expect(page.getByTestId("change-preview")).toBeVisible();

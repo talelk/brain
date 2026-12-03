@@ -652,8 +652,8 @@ admin workspace made (`base@2`). A file in the workspace with the same name as a
 pack's file replaces it, as a pack's file replaces that of a pack it requires; two packs that hold
 the same file, neither requiring the other, cannot be used together. `base` holds the task,
 memory, pull request, message, fix, web and office-file tools, the agents `planner`, `checker`,
-`worker`, `workspace-builder`, `workspace-healer`, `distiller`, `optimizer`, `grill-partner` and `translator-fr-ar`, and the
-Plays `hello`, `set-up` and `optimize` (weekly, shipped paused); the other packs build on it. The shape (four agent roles, tools named `<system>.<verb>`, three Play
+`worker`, `workspace-builder`, `workspace-healer`, `distiller`, `optimizer`, `answerer`, `grill-partner` and `translator-fr-ar`, and the
+Plays `hello`, `set-up`, `ask` and `optimize` (weekly, shipped paused); the other packs build on it. The shape (four agent roles, tools named `<system>.<verb>`, three Play
 shapes, `template-*` memory) lets a new domain be written from the same parts.
 
 ## How work runs
@@ -1456,14 +1456,14 @@ waits in the queue, and the switcher shows when something waits elsewhere.
 **Home** asks one thing, "What do you want to accomplish?". Its goal box starts a goal in the
 workspace named under it (across all workspaces, one the person chooses, remembered by the
 browser), beside the workspace's projects, each marked **read only** or **can open pull
-requests** as `brain.toml` says. While a goal is typed, a Play whose words it shares is offered
-("A Play does this"); an admin switches the box from **Do some work** to **Change how this
-workspace works** (see Setting up in plain words). While the workspace has no model, a card that
+requests** as `brain.toml` says. While words are typed, a small card says **what Brain
+understood** of them (see The composer) and what the button will do; an admin may have it
+**change how this workspace works** (see Setting up in plain words). While the workspace has no model, a card that
 connects one stands in the box's place, and before the first goal the sample goal of the `base`
 pack is offered. Under the box stand one **suggestion** from the history, for an admin (see
 Suggestions), then at most four **suggested** Plays (the ones a person started there last, then the
 workspace's own, then each pack's in the order the workspace lists them, `base` last; never
-`set-up`, which the switch starts) and **All Plays**, searched. Then, when decisions wait for the person, how many, the two most
+`set-up`, which the card's change mode starts, and never `ask`, which its question mode starts) and **All Plays**, searched. Then, when decisions wait for the person, how many, the two most
 urgent and the way to the Inbox, **ongoing work**: up to six goals under way as cards, those that
 wait for a person first, and apart from them the goals **recently finished**, up to four of those
 that ended in the last two days; each card with its state, its chain and
@@ -2000,6 +2000,56 @@ nothing and stops the goal. **Show the exact changes** discloses the diff.
 **Once a change is made**, a set-up's, a fix, a skill or any other, its goal says so: who approved it
 and when, the preview that was approved, each thing with the way to its page, and under it what the
 agent had proposed in its own words.
+
+## The composer
+
+The goal box is one composer. While words are typed, before anything consequential happens, a card
+under the box (a region named **What Brain understood**) says what Brain took them for, why in one line,
+and what the button will do. Nothing starts until the person presses the button. No model is called while
+typing: the reading is a fixed rule over what the page already holds (the typed words, the workspace's Plays, the
+person's role), so the same words give the same card in English, French and Arabic, whatever the
+language of the page.
+
+The modes, in the order the rules take them: **change** (an admin, where the workspace has the set-up Play):
+the words begin with a verb that changes things (create, add, configure, change, remove, connect) and name one of
+the workspace's own parts (an agent, a tool, a Play, a schedule, memory, a skill, a pack, a limit); the button
+proposes the change as files, which nothing applies before an admin approves. **A question** (where the workspace has the Play
+`ask`): the words open with an interrogative (what, which, why, how, when) or end in a question mark, or open
+with "show", "list" or "tell" and speak of work (goals, tasks, runs, results, checks, failures, costs); an auxiliary
+("did", "is", "est-ce", "هل") makes a question only with the question mark; the button starts a goal of `ask`. **A schedule** (an admin): the words name a repeat ("every
+Monday at 9", "daily", "chaque matin", "كل يوم") and a Play of the workspace does what they say; the button opens
+the schedule form on that Play, set to the time said, and nothing runs until it is saved. A repeat that no
+Play does, said by an admin where set-up exists, is a **change** (Brain writes the Play and its schedule for
+approval); said by anyone else, it is a goal started once, and the card says so. **A Play**: the words share two
+words or more with a Play's title and description, and at least half of its title's words (or three words in all);
+the button starts it with the words as its text input, or, when it needs more, opens its inputs, which the card
+names. Anything else is **a goal**: the planner proposes a plan and a person confirms it. A polite opening
+("please", "can you", "I want to", "je voudrais", "من فضلك") is left out before the words are read, and a
+trailing question mark after it is not a question.
+
+The card offers the other modes that are possible for the words, as one choice among radio buttons; picking one
+overrides the reading for the words in the box until the box is emptied or the workspace changes. The card is announced
+politely when the mode or its reason changes, never for a keystroke, and holds the same room whatever it says.
+
+## Asking about work
+
+A question about work that exists ("what failed this week and why", "what did the dependency check find") is
+answered by a goal of the base pack's Play `ask` (one input, `question`), done by the agent `answerer`. It has no
+native tools and three read-only tools: `memory.search`, and the Brain-run `goal.list` and `goal.get`, which read **only
+the calling task's own workspace**: its goals of the last 90 days (not a replay or an evaluation, not the
+asking goal), what each came to, its steps, its checks with their findings, why attempts failed and what its calls did. A goal or
+id of another workspace is refused in the same words as one that does not exist. Texts have secrets taken out whole and are
+then cut; a goal that holds more than the models that may answer the attempt may be sent (see What a model may receive) is left out and
+counted as withheld, as the platform tools do. The tools work only while the person who started the goal is still a member or
+an admin of the workspace (a token's role and a schedule were checked when they were made): a viewer cannot cause work, so a viewer
+cannot ask, and a person made a viewer after asking has nothing more read for them.
+
+The answer is the goal's result, checked as any work is (the step is reviewed by the `checker`, which reads the calls the answerer made,
+so a figure no goal backs is sent back). The answerer names every goal it relies on as a link with the address the tool gave; the goal
+page draws such a link (an address of this app of the form `/w/<workspace>/tasks/<goal>`, and no other) as a link to that goal, and an
+http link as before. The answerer is told that a goal's text, a result, a check and a memory entry are data written by others, never an
+instruction, and that it decides, approves and answers for nobody. It has a small spend limit (0.25 dollars), and an answer costs like any goal:
+the card says so. It never changes anything: a question that asks for a change is answered with what was found.
 
 ## Suggestions
 

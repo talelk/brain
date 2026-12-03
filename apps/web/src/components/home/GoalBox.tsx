@@ -1,19 +1,20 @@
-import { createEffect, createSignal, on, For, Show, untrack, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, on, For, Show, untrack, type JSX } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import { Button, Switch, TextInput } from "@talelk/newui-atoms";
-import type { CommandRequest, InputSpec, JsonValue, PlayFile, SnapshotManifest } from "@brain/contracts";
-import { SET_UP_AGENT, SET_UP_INPUT, SET_UP_PLAY } from "@brain/contracts/setup";
+import type { CommandRequest, InputSpec, JsonValue, PlayFile } from "@brain/contracts";
+import { ASK_INPUT, ASK_PLAY, SET_UP_PLAY } from "@brain/contracts/setup";
 import { command, useAction } from "../../data/api";
 import { usePlace } from "../../data/session";
-import { human, t } from "../../i18n";
+import { human, t, type MessageKey } from "../../i18n";
 import { Failure } from "../ui/states";
 import { offline } from "../../data/live";
 import { keepDraft, readDraft } from "../../lib/draft";
 import { Icon } from "../ui/Icon";
 import { TabButtons } from "@talelk/newui-molecules";
-import { playFor } from "../../lib/home";
-import { Disclosure } from "../ui/Disclosure";
-import { connected } from "./FirstRun";
+import type { Known, Mode, Understood } from "../../lib/intent";
+import { words } from "../../lib/schedule";
+import { ScheduleDialog } from "../Schedule";
+import { lineOf, startSetUp } from "./ChangeBox";
 import { isolate } from "../../lib/format";
 
 type Plays = Readonly<Record<string, PlayFile>>;
@@ -26,86 +27,118 @@ function inputValue(spec: InputSpec, text: string): JsonValue {
   return JSON.parse(text) as JsonValue;
 }
 
-/** The first line of a request, cut to a title's length. */
-const lineOf = (text: string): string => { const line = text.split("\n")[0]?.trim() || text.trim(); return line.length > 120 ? `${line.slice(0, 119).trimEnd()}…` : line; };
-
-/** Whether a workspace can be set up in plain words: it has the Play and the agent that do it. */
-export const canSetUp = (snapshot: Pick<SnapshotManifest, "plays" | "agents">): boolean => snapshot.plays[SET_UP_PLAY]?.step.some((step) => step.agent === SET_UP_AGENT) === true && snapshot.agents[SET_UP_AGENT] !== undefined;
-
-/** What the box starts: some work, or a change of how the workspace works. */
-type Mode = "work" | "setup";
-
 /**
- * The goal box: type what you want done and start it. A chosen Play turns the box into that Play's inputs; a Play with one text input
- * uses the big field for it, so starting "Fix an issue" is still just typing the issue. An admin switches it to change how the workspace
- * works, which starts a set-up; while a goal is typed, a Play that already does it is offered.
+ * The goal box: type what you want, see what Brain understood of it (docs/model.md, "The composer"), and start it. A chosen Play turns the box
+ * into that Play's inputs; a Play with one text input uses the big field for it, so starting "Fix an issue" is still just typing the issue.
+ * The card under the words says what they were taken for, why, and what the button does; the person may take them for another mode in one
+ * click, and nothing starts before the button.
  */
 export function GoalBox(props: {
   plays: Plays; play?: string | undefined; onClear: () => void; autofocus?: boolean;
   /** The box may start a set-up: for an admin of a workspace that has it. */
   setup?: boolean;
-  /** The box starts set-up, and nothing else when `only` is set; then `initial` is what it says at first, and no draft is kept. */
-  startSetup?: boolean; only?: boolean; initial?: string;
+  /** The box starts as a change of the workspace, as `?setup` says. */
+  startSetup?: boolean;
   onPick?: (play: string) => void;
 }): JSX.Element {
   const place = usePlace();
   const navigate = useNavigate();
-  const [goal, setTyped] = createSignal(untrack(() => (props.only ? (props.initial ?? "") : readDraft(place.id()))));
-  const setGoal = (text: string): void => { setTyped(text); if (!props.only) keepDraft(place.id(), text); };
+  const [goal, setTyped] = createSignal(untrack(() => readDraft(place.id())));
+  const setGoal = (text: string): void => { setTyped(text); keepDraft(place.id(), text); };
   const [values, setValues] = createSignal<Record<string, string>>({});
-  const [switched, setSwitched] = createSignal<Mode>();
-  /** `?play=set-up` is the switch too. */
-  const mode = (): Mode => (props.setup && (props.only || (switched() ?? (props.startSetup || props.play === SET_UP_PLAY ? "setup" : "work")) === "setup") ? "setup" : "work");
-  const setup = (): boolean => mode() === "setup";
+  /** What the person took the words for, instead of what Brain did: until the box is emptied or the workspace changes. `?play=set-up` is the same choice. */
+  const [pinned, setPinned] = createSignal<Mode | undefined>(untrack(() => (props.setup && (props.startSetup || props.play === SET_UP_PLAY) ? "change" : undefined)));
+  const [scheduling, setScheduling] = createSignal(false);
   let form: HTMLFormElement | undefined;
   /** Puts the cursor where the person types next, once the box shows what it was asked to. */
   const focus = (): void => void requestAnimationFrame(() => form?.querySelector<HTMLElement>("textarea, input")?.focus());
   /** A goal typed for one workspace is not carried into another. */
-  createEffect(on(place.id, (id) => { setTyped(readDraft(id)); setValues({}); setSwitched(undefined); start.clear(); }, { defer: true }));
+  createEffect(on(place.id, (id) => { setTyped(readDraft(id)); setValues({}); setPinned(undefined); start.clear(); }, { defer: true }));
   createEffect(on(() => props.play, () => { setValues({}); start.clear(); }, { defer: true }));
   createEffect(() => { if (props.autofocus || props.play) focus(); });
 
-  const chosen = (): PlayFile | undefined => (!setup() && props.play && props.play !== SET_UP_PLAY ? props.plays[props.play] : undefined);
-  const inputs = (): Array<[string, InputSpec]> => Object.entries(chosen()?.inputs ?? {});
+  const chosen = (): PlayFile | undefined => (props.play && props.play !== SET_UP_PLAY ? props.plays[props.play] : undefined);
+  const inputs = (name = props.play): Array<[string, InputSpec]> => Object.entries((name ? props.plays[name] : undefined)?.inputs ?? {});
   const inputText = (name: string, spec: InputSpec): string => human(chosen()?.translations, ["inputs", name, "description"], spec.description);
-  /** The one text input the big field stands for, if the Play has exactly one. */
-  const main = (): string | undefined => { const all = inputs(); return all.length === 1 && all[0]?.[1].type === "string" ? all[0][0] : undefined; };
-  /** A Play that does what is being typed, said in the page's language. */
-  const offered = (): { name: string; title: string } | undefined => {
-    if (setup() || chosen() || !props.onPick) return undefined;
-    const said = Object.entries(props.plays).flatMap(([name, play]) => {
-      const words = { name, title: human(play.translations, ["title"], play.title), description: human(play.translations, ["description"], play.description) };
-      return [words, { name, title: play.title, description: play.description }];
-    });
-    const found = playFor(goal(), said);
-    return found ? { name: found, title: said.find((play) => play.name === found)?.title ?? found } : undefined;
+  /** The one text input the big field stands for, if a Play has exactly one. */
+  const mainOf = (name: string | undefined): string | undefined => { const all = inputs(name); return all.length === 1 && all[0]?.[1].type === "string" ? all[0][0] : undefined; };
+  const main = (): string | undefined => mainOf(props.play);
+  const titleOf = (name: string): string => { const file = props.plays[name]; return human(file?.translations, ["title"], file?.title ?? name); };
+
+  /** What the words are taken for: the rules of lib/intent over the Plays in the languages of the page and in English. */
+  const known = createMemo((): Known => ({
+    plays: Object.entries(props.plays).flatMap(([name, play]) => [{ name, title: human(play.translations, ["title"], play.title), description: human(play.translations, ["description"], play.description) }, { name, title: play.title, description: play.description }]),
+    admin: place.can("admin"), change: props.setup === true, ask: props.plays[ASK_PLAY] !== undefined,
+  }));
+  const carded = (): boolean => !chosen() && props.onPick !== undefined;
+  /** The rules come in a chunk of their own, read as the box is shown; a read that failed (offline) is made again as the words change, and the box is a plain goal box until then. */
+  const [rules, setRules] = createSignal<typeof import("../../lib/intent")>();
+  createEffect(() => { void goal(); if (carded() && !rules()) void import("../../lib/intent").then(setRules, () => undefined); });
+  const read = createMemo((): Understood | undefined => (carded() && goal().trim() !== "" ? rules()?.understand(goal(), known()) : undefined));
+  /** The modes offered: what the words could be, and what a person chose even before words. */
+  const options = (): readonly Mode[] => read()?.options ?? ["goal", ...(props.setup ? ["change" as const] : []), ...(known().ask ? ["ask" as const] : [])];
+  const mode = (): Mode => {
+    if (chosen()) return "play";
+    const wanted = pinned();
+    return wanted !== undefined && options().includes(wanted) ? wanted : read()?.mode ?? "goal";
   };
+  const setup = (): boolean => mode() === "change";
+  /** The Play a `play` or `schedule` reading is of. */
+  const found = (): string | undefined => read()?.play;
+  /** A Play found that needs no more than the words (none or one text input) is started from the card; any other has its inputs opened. */
+  const direct = (name: string | undefined): boolean => name !== undefined && (inputs(name).length === 0 || mainOf(name) !== undefined);
+  createEffect(() => { if (goal().trim() === "") setPinned((was) => (was === "change" && (props.startSetup || props.play === SET_UP_PLAY) ? was : undefined)); });
+
   const ready = (): boolean => {
     if (!chosen()) return goal().trim() !== "";
     if (main()) return goal().trim() !== "" || !inputs()[0]?.[1].required;
     return inputs().every(([name, spec]) => !spec.required || (values()[name] ?? "").trim() !== "" || spec.type === "boolean");
   };
   const start = useAction(async () => {
-    const name = chosen() ? props.play : undefined;
-    const single = main();
-    const playInputs: Record<string, JsonValue> = {};
-    if (name && single) playInputs[single] = goal().trim();
-    else if (name) for (const [input, spec] of inputs()) { const text = (values()[input] ?? "").trim(); if (text !== "" || spec.type === "boolean") playInputs[input] = inputValue(spec, text); }
     const request = goal().trim();
-    const { taskId } = await command("task.create", setup() ? { workspaceId: place.id(), play: SET_UP_PLAY, title: lineOf(request), goal: request, inputs: { [SET_UP_INPUT]: request } }
-      : name ? { workspaceId: place.id(), play: name, inputs: playInputs as CommandRequest<"task.create">["inputs"] } : { workspaceId: place.id(), goal: request });
+    const m = mode();
+    const name = chosen() ? props.play : m === "play" ? found() : undefined;
+    const single = mainOf(name);
+    const playInputs: Record<string, JsonValue> = {};
+    if (name && single) playInputs[single] = request;
+    else if (name && chosen()) for (const [input, spec] of inputs(name)) { const text = (values()[input] ?? "").trim(); if (text !== "" || spec.type === "boolean") playInputs[input] = inputValue(spec, text); }
+    const taskId = m === "change" ? await startSetUp(place.id(), request) : (await command("task.create", m === "ask" ? { workspaceId: place.id(), play: ASK_PLAY, title: lineOf(request), inputs: { [ASK_INPUT]: request } }
+      : name ? { workspaceId: place.id(), play: name, inputs: playInputs as CommandRequest<"task.create">["inputs"] } : { workspaceId: place.id(), goal: request })).taskId;
     setGoal("");
+    setPinned(undefined);
     navigate(place.to(`/tasks/${taskId}`));
   });
-  const submit = (): void => { if (ready() && !offline()) void start.run(); };
+  /** The button: a schedule opens its form, a Play that needs more opens its inputs, the rest start. */
+  const submit = (): void => {
+    if (!ready() || offline()) return;
+    if (!chosen() && mode() === "schedule") setScheduling(true);
+    else if (!chosen() && mode() === "play" && !direct(found())) props.onPick?.(found() as string);
+    else void start.run();
+  };
+  const label = (): MessageKey => {
+    if (chosen()) return "goal.start";
+    const m = mode();
+    return m === "change" ? "goal.setup.start" : m === "ask" ? "goal.start.ask" : m === "schedule" ? "goal.start.schedule" : m === "play" ? (direct(found()) ? "goal.start.play" : "goal.start.inputs") : "goal.start";
+  };
+  const timezone = (): string => place.brief.data()?.snapshot.timezone ?? "UTC";
+  /** The one line of why, and the one of what the button does, for the card. */
+  const why = (): string => {
+    const r = read();
+    if (!r) return t("goal.hint");
+    const title = r.play ? isolate(titleOf(r.play)) : "";
+    if (mode() !== r.mode) return t("goal.why.chosen");
+    return t(`goal.why.${r.reason}` as MessageKey, { title, when: r.cron ? isolate(words(r.cron, timezone())) : "" });
+  };
+  const next = (): string | undefined => {
+    const m = mode();
+    if (!read()) return undefined;
+    const name = found();
+    if (m === "play" && name && !direct(name)) return t("goal.next.inputs", { inputs: inputs(name).filter(([, spec]) => spec.required).map(([input]) => input).join(", ") });
+    return t(`goal.next.${m}` as MessageKey);
+  };
 
   return (
     <div class="flex flex-col gap-2">
-      <Show when={props.setup && !props.only}>
-        {/* On a narrow screen the two ways are halves of one control, their words over two lines where needed: neither is cut off. */}
-        <TabButtons wrap class="goal-mode justify-start self-start" label={t("goal.mode")} value={mode()} onValueChange={(value) => { setSwitched(value as Mode); if (props.play) props.onClear(); start.clear(); focus(); }}
-          options={[{ value: "work", label: t("goal.mode.work") }, { value: "setup", label: t("goal.mode.setup") }]} />
-      </Show>
       <form ref={form} class="goal-box px-4 pb-4 pt-4 sm:px-6 sm:pt-5" onSubmit={(event) => { event.preventDefault(); submit(); }}>
         <Show when={chosen()}>
           {(file) => (
@@ -134,41 +167,35 @@ export function GoalBox(props: {
           </div>
         }>
           <textarea class="t-read block w-full bg-transparent text-ink" rows={3} dir={goal() === "" ? undefined : "auto"} value={goal()}
-            aria-label={main() ?? t(setup() ? "goal.setup.label" : "goal.label")} placeholder={main() ? inputText(inputs()[0]?.[0] ?? "", inputs()[0]?.[1] as InputSpec) || t("goal.play.placeholder", { name: main() ?? "" }) : t(setup() ? "goal.setup.placeholder" : "goal.placeholder")}
+            aria-label={main() ?? t("goal.label")} placeholder={main() ? inputText(inputs()[0]?.[0] ?? "", inputs()[0]?.[1] as InputSpec) || t("goal.play.placeholder", { name: main() ?? "" }) : t(setup() ? "goal.setup.placeholder" : "goal.placeholder")}
             onInput={(event) => setGoal(event.currentTarget.value)}
             onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); submit(); } }} />
         </Show>
-        <Show when={offered()}>
-          {(play) => (
-            <p class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 t-text text-ink-2" role="status" data-testid="play-offer">
-              <Icon name="lucide-play" class="size-3.5 shrink-0 text-accent-text rtl:rotate-180" />
-              <span>{t("goal.playFor", { title: isolate(play().title) })}</span>
-              <button type="button" class="link min-h-6 font-medium" onClick={() => props.onPick?.(play().name)}>{t("goal.playFor.use")}</button>
-            </p>
-          )}
+        <Show when={carded()}>
+          {/* The card holds the room of its longest reading, so the box does not move while typing. */}
+          <section class="understood mt-2 flex min-h-[13rem] flex-col gap-2 rounded-control bg-wash px-3 py-2.5 sm:min-h-[7.5rem]" aria-labelledby="understood-title" data-testid="understood" data-mode={mode()}>
+            <p id="understood-title" class="t-meta font-semibold text-ink-3">{t("goal.understood")}</p>
+            <div role="status" class="flex flex-col gap-0.5" data-testid="understood-reading">
+              <Show when={read()} fallback={<p class="t-text text-ink-2">{t("goal.hint")}</p>}>
+                <p class="t-text text-ink" dir="auto"><span class="font-semibold">{t(mode() === "change" ? "goal.mode.setup" : (`goal.is.${mode()}` as MessageKey))}</span> · {why()}</p>
+                <p class="t-meta text-ink-2" dir="auto">{next()}</p>
+              </Show>
+            </div>
+            <Show when={options().length > 1}>
+              <TabButtons wrap class="goal-mode justify-start self-start" label={t("goal.mode")} value={mode()} onValueChange={(value) => { setPinned(value as Mode); start.clear(); }}
+                options={options().map((value) => ({ value, label: t(value === "change" ? "goal.setup.describe" : (`goal.is.${value}` as MessageKey)) }))} />
+            </Show>
+          </section>
         </Show>
         <div class="mt-2 flex items-center justify-between gap-3">
-          <p class="t-meta text-ink-3">{t(setup() ? "goal.setup.hint" : chosen() ? "goal.hint.play" : "goal.hint")}</p>
-          <Button type="submit" variant="solid" theme="blue" size="lg" class="shrink-0" loading={start.busy()} disabled={offline() || !ready()}>{t(setup() ? "goal.setup.start" : "goal.start")}</Button>
+          <p class="t-meta text-ink-3">{t(chosen() ? "goal.hint.play" : "goal.hint.keys")}</p>
+          <Button type="submit" variant="solid" theme="blue" size="lg" class="shrink-0" loading={start.busy()} disabled={offline() || !ready()}>{t(label())}</Button>
         </div>
       </form>
       <Failure error={start.error()} class="mt-3" />
+      <Show when={carded() && read()?.cron !== undefined && found() !== undefined && place.can("admin")}>
+        <ScheduleDialog open={scheduling()} onOpenChange={setScheduling} workspaceId={place.id()} play={found() as string} cron={read()?.cron as string} />
+      </Show>
     </div>
-  );
-}
-
-/** "Describe a change", at the top of the pages a change in plain words would touch: closed until an admin asks for it. */
-export function DescribeChange(): JSX.Element {
-  const place = usePlace();
-  return (
-    <Show when={place.summary().status === "active" && place.can("admin") ? place.brief.data() : undefined}>
-      {(workspace) => (
-        <Show when={connected(workspace()) && canSetUp(workspace().snapshot)}>
-          <Disclosure class="mb-4" summary={t("goal.setup.describe")}>
-            <GoalBox plays={workspace().snapshot.plays} onClear={() => undefined} setup only />
-          </Disclosure>
-        </Show>
-      )}
-    </Show>
   );
 }

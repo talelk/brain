@@ -269,10 +269,17 @@ test("Home says what stops work, offers a Play for a goal typed again and again 
   await expect(card).toContainText("You have asked for this 3 times");
   await expect(card).toHaveCount(1);
 
-  // While a goal is typed, a Play that already does it is offered.
+  // While a goal is typed, the card says what Brain understood: a Play that already does it, started from the card, or taken for a goal in one click.
   await page.getByRole("textbox", { name: "Your goal" }).fill("Please tidy the backlog");
-  await expect(page.getByTestId("play-offer")).toContainText(/A Play does this: .*Tidy the backlog/u);
-  await page.getByTestId("play-offer").getByRole("button", { name: "Use it" }).click();
+  const understood = page.getByTestId("understood");
+  await expect(understood).toContainText(/A Play · Your words match the Play .*Tidy the backlog/u);
+  await expect(page.getByRole("button", { name: "Start the Play" })).toBeVisible();
+  await understood.getByRole("radio", { name: "A goal" }).click();
+  await expect(understood).toContainText("You chose this.");
+  await expect(page.getByRole("button", { name: "Start", exact: true })).toBeEnabled();
+  await page.getByRole("textbox", { name: "Your goal" }).fill("");
+  // A Play picked from the suggested ones turns the box into its inputs.
+  await page.getByTestId("suggested").getByRole("button", { name: /Tidy the backlog/u }).click();
   await expect(page.getByTestId("chosen-play")).toContainText("Tidy the backlog");
   await page.getByRole("button", { name: "Go back to a plain goal" }).click();
   await page.getByRole("textbox", { name: "Your goal" }).fill("");

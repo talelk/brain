@@ -6,7 +6,7 @@ import type { PackSummary, WorkspaceSummary } from "@brain/contracts";
 import { command, useAction, useQuery } from "../data/api";
 import { PlaceProvider, usePlace, useSession } from "../data/session";
 import { connected, ConnectModel } from "../components/home/FirstRun";
-import { canSetUp, GoalBox } from "../components/home/GoalBox";
+import { canSetUp, ChangeBox } from "../components/home/ChangeBox";
 import { ReadinessPanel } from "../components/Readiness";
 import { Icon } from "../components/ui/Icon";
 import { human, t, tn } from "../i18n";
@@ -59,7 +59,7 @@ function SetUpBox(): JSX.Element {
         <Show when={connected(workspace())} fallback={<ConnectModel workspace={workspace()} />}>
           <Show when={canSetUp(workspace().snapshot)} fallback={<p class="t-text text-ink-2">{t("new.made.noSetup")}</p>}>
             {/* What the workspace is for is the first thing its set-up box can be asked. */}
-            <GoalBox plays={workspace().snapshot.plays} onClear={() => undefined} setup only initial={workspace().description} />
+            <ChangeBox initial={workspace().description} />
           </Show>
         </Show>
       )}

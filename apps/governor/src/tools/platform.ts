@@ -24,8 +24,8 @@ type Input = { readonly [name: string]: JsonValue };
 interface Target { readonly id: string; readonly slug: string }
 const DAY_MS = 86_400_000;
 const FILE_MAX = 20_000;
-const cut = (value: string | null, max: number): string => (value === null ? "" : value.length <= max ? value : `${value.slice(0, max)} [cut: ${value.length - max} more characters]`);
-const dollars = (micro: number): number => Math.round(micro) / 1_000_000;
+export const cut = (value: string | null, max: number): string => (value === null ? "" : value.length <= max ? value : `${value.slice(0, max)} [cut: ${value.length - max} more characters]`);
+export const dollars = (micro: number): number => Math.round(micro) / 1_000_000;
 const days = (input: Input): number => Math.min(90, Math.max(1, (input["days"] as number | undefined) ?? 30));
 
 /**

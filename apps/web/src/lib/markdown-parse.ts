@@ -7,7 +7,7 @@ export type Inline = { kind: "text" | "strong" | "em" | "code"; text: string } |
  * its outer side, so the names people write (`customer_id`, `created_at`) keep theirs. One word between two underscores is a name too when
  * they are doubled (`__init__`, `__pycache__`) or a file's ending follows (`_config_.yaml`).
  */
-const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*|(?<![\p{L}\p{N}_])__(?=[^\s_])[^\n]*?(?<=[^\s_])__(?![\p{L}\p{N}_]))|(\*[^*\s][^*\n]*\*|(?<![\p{L}\p{N}_])_(?=[^\s_])[^\n]*?(?<=[^\s_])_(?![\p{L}\p{N}_]))|(\[[^\]\n]+\]\((?:https?:\/\/|mailto:)[^)\s]+\))/gu;
+const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*|(?<![\p{L}\p{N}_])__(?=[^\s_])[^\n]*?(?<=[^\s_])__(?![\p{L}\p{N}_]))|(\*[^*\s][^*\n]*\*|(?<![\p{L}\p{N}_])_(?=[^\s_])[^\n]*?(?<=[^\s_])_(?![\p{L}\p{N}_]))|(\[[^\]\n]+\]\((?:https?:\/\/|mailto:|\/w\/[a-z][a-z0-9-]*\/tasks\/)[^)\s]+\))/gu;
 
 /** Whether an underscore run is part of a name rather than emphasis. `after` is what follows it. */
 const isName = (token: string, after: string): boolean =>
@@ -27,13 +27,18 @@ export function parseInline(text: string): Inline[] {
     else if (match[3]) out.push({ kind: "em", text: token.slice(1, -1) });
     else {
       const parts = /^\[([^\]]+)\]\(([^)]+)\)$/u.exec(token);
-      out.push(parts ? { kind: "link", text: parts[1] ?? "", href: parts[2] ?? "" } : { kind: "text", text: token });
+      const href = parts?.[2] ?? "";
+      // An address of the app that is not a goal's stays the words it was written in.
+      out.push(parts && (!href.startsWith("/w/") || goalLink(href)) ? { kind: "link", text: parts[1] ?? "", href } : { kind: "text", text: token });
     }
     last = at + token.length;
   }
   if (last < text.length) out.push({ kind: "text", text: text.slice(last) });
   return out;
 }
+
+/** A link to a goal of this app (`/w/<workspace>/tasks/<goal>`): the only address that is not a web address and is drawn as a link. */
+export const goalLink = (href: string): boolean => /^\/w\/[a-z][a-z0-9-]*\/tasks\/[\w-]+$/u.test(href);
 
 /** The words of a line without their marks. */
 const plainInline = (text: string): string => parseInline(text).map((part) => (part.kind === "strong" || part.kind === "em" ? plainInline(part.text) : part.text)).join("");

@@ -925,6 +925,17 @@ what it holds has an attempt offered or running: the screens show it as waiting)
   the workspace folder or the pack. `task.get` carries `heal` (the latest heal task's id and state) on the failed task, and a
   task summary carries `heals` (id, title and goal of the failed task) on a heal task, which is how the screens link the two.
   A heal task that waits for a person is stopped when the task it heals is `done` (`tasks/heal.ts`, in `settle`).
+- **Asking about work** (docs/model.md, "The composer" and "Asking about work"; `tools/ask.ts`). `goal.list` and `goal.get` (Brain-run,
+  `read`; run in the transaction that records the call) read only `task.workspace_id`: every statement names it, so a goal of another
+  workspace is answered as one that does not exist. `goal.list` scans the 300 newest real root goals of at most 90 days along
+  `tasks_workspace_created` (never the asking goal, a replay or an evaluation), filters by state and words after secrets are taken out,
+  and answers at most 50; `goal.get` reads one root goal's tree (200 tasks at most): 30 steps, the latest 10 checks, 10 failed attempts
+  and 20 calls, each text cut. The caller's `clearanceOf` is applied to each goal's `levelOf` (a goal that may not be received is
+  counted in `withheld`, not shown). Both refuse once the root goal's person (`created_by`) is no longer a member or admin of the
+  workspace, as `accessOf` says now; a token keeps its own role and a trigger's goal was checked when it was made. No command, query,
+  table or column is added: the Play, the agent `answerer` and the tools are files of the `base` pack.
+  On the web, `lib/intent.ts` is the composer's pure rule set (words, Plays, role in; mode, reason, Play and cron out), and
+  `Markdown` draws an address `/w/<workspace>/tasks/<goal>` as a link inside the app.
 - **Improving how work is done** (docs/model.md; constants and types in `contracts/src/strategy.ts`).
   `findingsOf(workspace)` (`tasks/strategy.ts`) reads, with no model, the 1,000 newest ended goals of 90 days that are real
   work (along `tasks_workspace_finished`), groups them into kinds (the Play, else `kind_key`; the 20 with the most verified
@@ -1380,7 +1391,7 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   `memory.propose`, `git.open-pr` (effect `write`), `message.send` (Teams; effect
   `write`), `workspace.fix` (effect `write`, for the agent of a heal task and the task it heals, of a learning task, of a
   set-up goal, of an optimize or revert goal, or for a task of the admin workspace, below), `workspace.stats` (section 5,
-  Improving how work is done), and the six `platform.*` tools. `task.create`, `task.ask` and `task.wait` are only for the attempt that does a
+  Improving how work is done), `goal.list` and `goal.get` (the Play `ask`'s read tools, section 7), and the six `platform.*` tools. `task.create`, `task.ask` and `task.wait` are only for the attempt that does a
   task's work, not for one of several candidates. A
   Brain-run call with an effect answers `pending` until its approval is decided;
   the runner then sends the same call again.
