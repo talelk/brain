@@ -52,11 +52,12 @@ export function deliver(gov: Gov, goal: TaskRow): void {
  * The directions of a goal after the note `after` that work may be given: not the ones set aside, and not the ones an API token gave that no
  * person has allowed yet.
  */
-export function directionsAfter(db: Db, rootId: string, after: number): Direction[] {
+export function directionsAfter(gov: Gov, rootId: string, after: number): Direction[] {
+  const { db } = gov;
   const held = withheld(db, rootId);
   const found = (db.prepare(`SELECT n.id, n.author, n.text FROM notes n WHERE n.root_id=? AND n.id > ? AND ${IS_DIRECTION} AND NOT ${IS_DISCARDED} ORDER BY n.id`).all(rootId, after) as Direction[]).filter((note) => !held.has(note.id));
   if (found.length === 0) return found;
-  const documents = documentsByNote(db, rootId);
+  const documents = documentsByNote(gov, rootId);
   return found.map((note) => (documents.has(note.id) ? { ...note, documents: documents.get(note.id) as NonNullable<Direction["documents"]> } : note));
 }
 

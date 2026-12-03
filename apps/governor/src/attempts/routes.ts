@@ -172,7 +172,7 @@ function askedOf(gov: Gov, attempt: AttemptRow): Pick<LeaseResponse, "yield" | "
   const { asked, direct, said } = payloadOf(attempt);
   if (asked) return { yield: asked === "redo" ? "steer" : asked };
   if (!direct) return {};
-  const directions = directionsAfter(gov.db, taskOf(gov.db, attempt.task_id).root_id, said ?? 0);
+  const directions = directionsAfter(gov, taskOf(gov.db, attempt.task_id).root_id, said ?? 0);
   return directions.length > 0 ? { steer: directions } : {};
 }
 
@@ -251,7 +251,7 @@ function mayFetch(gov: Gov, runnerId: string, digest: string): boolean {
       || (manifest.definitions ?? []).some((definition) => definition.digest === digest)
       || manifest.memory.some((entry) => entry.digest === digest && !isCase(entry)) || manifest.documents.some((document) => document.digest === digest)
       // The documents people gave the goal, which an attempt of it is given or hears of while it works.
-      || documentOfGoal(gov.db, attempt.task_id, digest)) return true;
+      || documentOfGoal(gov, attempt.task_id, digest)) return true;
   }
   return false;
 }

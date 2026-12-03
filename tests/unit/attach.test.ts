@@ -23,10 +23,19 @@ describe("a pasted text", () => {
     expect(renamed([pasted!], pasted!.id, "handbook.txt")[0]).toMatchObject({ name: "handbook.txt" });
     expect(renamed([pasted!], pasted!.id, "handbook.exe")[0]?.refused).toMatchObject({ why: "type" });
     expect(renamed([pasted!], pasted!.id, "")[0]?.refused).toMatchObject({ why: "name" });
+    // A pasted text is text: a name for a picture would be refused by the Governor.
+    expect(renamed([pasted!], pasted!.id, "handbook.png")[0]?.refused).toMatchObject({ why: "content", ext: ".png" });
   });
 });
 
 describe("a secret in a document", () => {
+  it("is looked for in linear time, even in a very long line, and in all of a text", () => {
+    const started = performance.now();
+    expect(secretsIn("a-".repeat(200_000))).toBe(0);
+    expect(performance.now() - started).toBeLessThan(1500);
+    expect(secretsIn(`${"x ".repeat(3000)}password = "hunter2hunter2"`)).toBe(1);
+  });
+
   it("is flagged by the patterns Brain scrubs, and sending waits for the person", () => {
     expect(secretsIn("nothing here\nfruit: apple\n")).toBe(0);
     expect(secretsIn("contact ana@example.com")).toBe(0);
@@ -67,6 +76,7 @@ describe("a name and its bytes", () => {
   it("a name is only a name, and bytes must be what it says", () => {
     expect(cleanDocumentName("../../etc/passwd")).toBe("passwd");
     expect(cleanDocumentName("C:\\Users\\a\\b.txt")).toBe("b.txt");
+    expect(cleanDocumentName("a\u2028b\u2029c.txt")).toBe("abc.txt");
     expect(cleanDocumentName(".env")).toBe("env");
     expect(cleanDocumentName(`a${String.fromCharCode(0x202e)}b.txt`)).toBe("ab.txt");
     expect(cleanDocumentName(`${"n".repeat(300)}.pdf`)).toHaveLength(120);

@@ -42,7 +42,13 @@ export function SteerDialog(props: { task: Task; open: boolean; onClose: () => v
         <form class="flex flex-col gap-4" classList={{ "drop-active": attach.dragging() }} data-testid="steer-form" ref={setForm} onSubmit={(event) => { event.preventDefault(); void send.run(); }}>
           <Dialog.Header><Dialog.Title>{t("steer.title")}</Dialog.Title><Dialog.Description>{t("steer.help")}</Dialog.Description></Dialog.Header>
           <Textarea size="md" label={t("steer.label")} placeholder={t("steer.placeholder")} rows={4} maxlength={MOST} value={text()} onInput={(event) => setText(event.currentTarget.value)} autofocus />
-          <SteerAttachments attach={attach} busy={send.busy()} onUseAsText={(pasted: string) => setText((was) => (was.trim() === "" ? pasted : `${was.trimEnd()}\n\n${pasted}`).slice(0, MOST))} />
+          <SteerAttachments attach={attach} busy={send.busy()} onUseAsText={(pasted: string) => {
+            const joined = text().trim() === "" ? pasted : `${text().trimEnd()}\n\n${pasted}`;
+            // What does not fit is not cut: the text stays a document.
+            if (joined.length > MOST) return false;
+            setText(joined);
+            return true;
+          }} />
           <ul class="flex flex-col gap-2 rounded-card bg-paper px-4 py-3 t-text text-ink-2" data-testid="steer-preview">
             <li class="flex gap-2"><Icon name="lucide-badge-check" class={`mt-0.5 size-4 shrink-0 ${kept() > 0 ? "text-ok" : "text-ink-3"}`} /><span>{kept() > 0 ? tn(planned() ? "steer.kept.planned" : "steer.kept", kept()) : t("steer.kept.none")}</span></li>
             <li class="flex gap-2"><Icon name="lucide-milestone" class="mt-0.5 size-4 shrink-0 text-ink-3" /><span>{happens()}</span></li>

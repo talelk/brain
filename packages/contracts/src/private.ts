@@ -37,8 +37,15 @@ export function scrubPrivateValue(value: JsonValue, hide: (text: string) => stri
  * A person is told before a document is sent (docs/model.md, "Documents on a goal"); nothing is changed.
  */
 const SECRET_PATTERNS = PATTERNS.filter(([, mark]) => mark !== "[email]").map(([pattern]) => new RegExp(pattern.source, pattern.flags.replace("g", "")));
+/** A line is looked at in windows of this many characters: a pattern that retries at every word boundary costs the square of the length it reads. */
+const WINDOW = 500;
+const OVERLAP = 150;
+const looksSecret = (line: string): boolean => SECRET_PATTERNS.some((pattern) => pattern.test(line));
 export function secretsIn(text: string): number {
   let found = 0;
-  for (const line of text.split("\n")) if (SECRET_PATTERNS.some((pattern) => pattern.test(line))) found += 1;
+  for (const line of text.split("\n")) {
+    if (line.length <= WINDOW) { if (looksSecret(line)) found += 1; continue; }
+    for (let at = 0; at < line.length; at += WINDOW - OVERLAP) if (looksSecret(line.slice(at, at + WINDOW))) { found += 1; break; }
+  }
   return found;
 }

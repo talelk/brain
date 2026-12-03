@@ -71,7 +71,7 @@ test("documents are dropped, chosen and pasted with a goal, read by its agent, s
   await expect(refused).toContainText("Brain does not take this type of file");
   await expect(refused).toHaveAttribute("data-state", "refused");
   await expect(start).toBeDisabled();
-  await expect(page.getByTestId("attach-blocked")).toContainText("Remove the documents Brain refused");
+  await expect(page.getByTestId("attach-blocked")).toContainText("remove the documents Brain refused");
   await page.screenshot({ path: `${shots}/documents-refused-${test.info().project.name}.png` });
   await refused.getByRole("button", { name: "Remove tool.exe" }).click();
   await expect(attached.getByTestId("attached-item")).toHaveCount(2);
@@ -96,9 +96,9 @@ test("documents are dropped, chosen and pasted with a goal, read by its agent, s
   await paste(page, box, longText("Supplier handbook"));
   const pasted = attached.getByTestId("attached-item").filter({ hasText: "A long text became a document" });
   await expect(pasted).toHaveCount(1);
-  await expect(pasted.getByRole("textbox", { name: "Document name" })).toHaveValue("Supplier handbook.md");
+  await expect(pasted.getByRole("textbox", { name: "Document name" })).toHaveValue("Supplier handbook");
   await expect(box).not.toHaveValue(/supplier agreed/u);
-  await pasted.getByRole("textbox", { name: "Document name" }).fill("handbook.md");
+  await pasted.getByRole("textbox", { name: "Document name" }).fill("handbook");
   await page.screenshot({ path: `${shots}/documents-attached-${test.info().project.name}.png` });
   expect(await violations(page)).toEqual([]);
   await scheme(page, "dark");

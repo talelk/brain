@@ -34,7 +34,7 @@ export const kindOfName = (name: string): DocumentKind | undefined => EXTENSIONS
  */
 export function cleanDocumentName(raw: string): string {
   const last = raw.split(/[\\/]/u).filter((part) => part !== "").at(-1) ?? "";
-  const name = last.normalize("NFC").replace(/[\p{Cc}\p{Cf}]/gu, "").replace(/^[.\s]+/u, "").trim();
+  const name = last.normalize("NFC").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "").replace(/^[.\s]+/u, "").trim();
   if (name.length <= MAX_NAME_CHARS) return name;
   const dot = name.lastIndexOf(".");
   const extension = dot > 0 && name.length - dot <= 10 ? name.slice(dot) : "";

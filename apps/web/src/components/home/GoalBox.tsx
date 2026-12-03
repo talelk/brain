@@ -1,5 +1,6 @@
-import { createEffect, createMemo, createSignal, lazy, on, onCleanup, onMount, For, Show, untrack, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, on, onCleanup, onMount, For, Show, untrack, type JSX } from "solid-js";
 import { useNavigate } from "@solidjs/router";
+import { Dynamic } from "solid-js/web";
 import { Button, Switch, TextInput } from "@talelk/newui-atoms";
 import type { CommandRequest, InputSpec, JsonValue, PlayFile } from "@brain/contracts";
 import { ASK_INPUT, ASK_PLAY, SET_UP_PLAY } from "@brain/contracts/setup";
@@ -18,7 +19,6 @@ import { lineOf, startSetUp } from "./ChangeBox";
 import { isolate } from "../../lib/format";
 import type { Attachments } from "../Attach";
 
-const GoalAttachments = lazy(() => import("../Attach").then((chunk) => ({ default: chunk.GoalAttachments })));
 type Plays = Readonly<Record<string, PlayFile>>;
 
 /** A typed value as the Play input it is for: text stays text, a number becomes a number, a list or an object is read as JSON. */
@@ -55,7 +55,13 @@ export function GoalBox(props: {
   /** The part that attaches documents is a chunk of its own, read as the box is shown: a drop or a paste that comes before it has arrived is the browser's own. */
   const [attach, setAttach] = createSignal<Attachments>();
   const [kit, setKit] = createSignal<typeof import("../Attach")>();
-  onMount(() => void import("../Attach").then((chunk) => { setKit(chunk); setAttach(chunk.createAttachments()); }, () => undefined));
+  // After the first paint and when the browser is idle (the box and the page's own parts come first); the chunk weighs about 9 KB of brotli on top of the figure of the page's budget.
+  onMount(() => {
+    const load = (): void => void import("../Attach").then((chunk) => { setAttach(chunk.createAttachments()); setKit(chunk); }, () => undefined);
+    const idle = (globalThis as { requestIdleCallback?: (run: () => void, options?: { timeout: number }) => number }).requestIdleCallback;
+    const handle = idle ? idle(load, { timeout: 1500 }) : (setTimeout(load, 300) as unknown as number);
+    onCleanup(() => { if (idle) (globalThis as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback?.(handle); else clearTimeout(handle); });
+  });
   let form: HTMLFormElement | undefined;
   /** Puts the cursor where the person types next, once the box shows what it was asked to. */
   const focus = (): void => void requestAnimationFrame(() => form?.querySelector<HTMLElement>("textarea, input")?.focus());
@@ -186,8 +192,9 @@ export function GoalBox(props: {
             onInput={(event) => setGoal(event.currentTarget.value)}
             onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); submit(); } }} />
         </Show>
-        <Show when={attach()}>
-          {(held) => <GoalAttachments attach={held()} attachable={attachable()} wordless={goal().trim() === "" && !chosen()} busy={start.busy()} onUseAsText={(text: string) => setGoal(goal().trim() === "" ? text : `${goal().trimEnd()}\n\n${text}`)} />}
+        {/* The module is already read when `attach` is set, so this renders at once: a lazy component here would suspend the page and lose what was typed. */}
+        <Show when={kit()}>
+          {(parts) => <Dynamic component={parts().GoalAttachments} attach={attach() as Attachments} attachable={attachable()} wordless={goal().trim() === "" && !chosen()} busy={start.busy()} onUseAsText={(text: string) => { setGoal(goal().trim() === "" ? text : `${goal().trimEnd()}\n\n${text}`); return true; }} />}
         </Show>
         <Show when={carded()}>
           {/* The card holds the room of its longest reading, so the box does not move while typing. */}

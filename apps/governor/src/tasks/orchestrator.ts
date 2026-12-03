@@ -607,7 +607,7 @@ function recover(gov: Gov, task: TaskRow, attempt: AttemptRow, failure: AttemptF
 /** Whether work ran to its end without a direction that was given while it ran: neither its offer nor its session held the latest one. */
 function unheard(gov: Gov, task: TaskRow, attempt: AttemptRow): boolean {
   const { direct, said, heard } = payloadOf(attempt);
-  return direct === true && directionsAfter(gov.db, task.root_id, Math.max(said ?? 0, heard ?? 0)).length > 0;
+  return direct === true && directionsAfter(gov, task.root_id, Math.max(said ?? 0, heard ?? 0)).length > 0;
 }
 
 /** Whether a direction of an API token waits for a person to allow it before one agent's work goes on. */

@@ -79,11 +79,10 @@ test("a screenshot and a scanned PDF are attached, read as text by the agent, an
   ]);
   await expect(attached.getByTestId("attached-item")).toHaveCount(3);
   const start = page.getByRole("button", { name: "Start", exact: true });
-  // A file that claims a picture of 60,000 pixels on a side is refused by Brain when it is sent, with the file named, and nothing starts.
-  await start.click();
-  await expect(page.getByRole("alert")).toContainText("bomb.png");
-  await expect(page.getByRole("alert")).toContainText("pixels");
-  await expect(page).not.toHaveURL(/\/tasks\//u);
+  // A file that claims a picture of 60,000 pixels on a side is marked in the page as soon as it is added (the Governor refuses the same), and nothing can start.
+  await expect(attached.getByTestId("attached-item").nth(2)).toHaveAttribute("data-state", "refused");
+  await expect(attached.getByTestId("attached-item").nth(2)).toContainText("bomb.png");
+  await expect(start).toBeDisabled();
   await attached.getByRole("button", { name: "Remove bomb.png" }).click();
   await expect(attached.getByTestId("attached-item")).toHaveCount(2);
   await start.click();

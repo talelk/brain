@@ -1,5 +1,5 @@
 import { secretsIn } from "@brain/contracts/private";
-import { cleanDocumentName, kindOfName, MAX_DOCUMENTS, PASTE_AS_DOCUMENT_CHARS, pastedName, type DocumentKind } from "@brain/contracts/documents";
+import { cleanDocumentName, documentProblem, extensionOf, kindOfName, MAX_DOCUMENTS, PASTE_AS_DOCUMENT_CHARS, pastedName, type DocumentKind } from "@brain/contracts/documents";
 import { base64Of, MAX_FILE, MAX_UPLOAD } from "./documents";
 
 /**
@@ -14,7 +14,9 @@ export type Refusal =
   | { readonly why: "total"; readonly limit: number }
   | { readonly why: "count"; readonly limit: number }
   | { readonly why: "empty" }
-  | { readonly why: "name" };
+  | { readonly why: "name" }
+  /** The bytes are not what the name says (the Governor checks the same). */
+  | { readonly why: "content"; readonly ext: string };
 
 export interface Item {
   readonly id: number;
@@ -37,8 +39,6 @@ const isText = (kind: DocumentKind | undefined): boolean => kind === "text";
 export const longPaste = (text: string): boolean => text.length > PASTE_AS_DOCUMENT_CHARS;
 
 let next = 1;
-/** The part of a text looked at for secrets: a document is not read to its end in the page. */
-const SCANNED = 2 * 1024 * 1024;
 
 /** The name a refusal-free document needs: an accepted extension. A pasted text is Markdown. */
 const nameProblem = (name: string): Refusal | undefined => {
@@ -78,7 +78,7 @@ export function withPaste(items: readonly Item[], text: string): Item[] {
   const bytes = new TextEncoder().encode(text).length;
   const held = sent(items);
   const refused = reviewed(name, bytes, { count: held.length, bytes: held.reduce((sum, item) => sum + item.bytes, 0) });
-  return [...items, { id: next++, name, bytes, kind: "text", source: { text }, pasted: true, ...(refused ? { refused } : {}), secrets: secretsIn(text.slice(0, SCANNED)), allowed: false }];
+  return [...items, { id: next++, name, bytes, kind: "text", source: { text }, pasted: true, ...(refused ? { refused } : {}), secrets: refused ? 0 : secretsIn(text), allowed: false }];
 }
 
 /** A document under another name; a name with no accepted extension is refused as it stands. The others' room is counted without it. */
@@ -87,17 +87,25 @@ export function renamed(items: readonly Item[], id: number, to: string): Item[] 
     if (item.id !== id) return item;
     const name = cleanDocumentName(to);
     const others = sent(items).filter((other) => other.id !== id);
-    const refused = reviewed(name, item.bytes, { count: others.length, bytes: others.reduce((sum, other) => sum + other.bytes, 0) });
+    // A pasted text is text: a name for another type would be a lie the Governor refuses.
+    const refused = reviewed(name, item.bytes, { count: others.length, bytes: others.reduce((sum, other) => sum + other.bytes, 0) })
+      ?? (item.pasted && kindOfName(name) !== undefined && kindOfName(name) !== "text" ? { why: "content" as const, ext: `.${extensionOf(name)}` } : undefined);
     const { refused: _gone, ...rest } = item;
     return { ...rest, name: name === "" ? to : name, kind: kindOfName(name), ...(refused ? { refused } : {}) };
   });
 }
 
-/** Reads what a text document holds, to look for secrets in it; others are not read. */
-export async function scanned(item: Item): Promise<number> {
-  if (item.refused || !isText(item.kind) || !("file" in item.source)) return item.secrets;
-  return secretsIn(await item.source.file.slice(0, SCANNED).text());
+/** What a file holds, read once as it is added: whether its bytes are what its name says, and how many places of a text look like a secret. */
+export async function inspected(item: Item): Promise<{ readonly refused?: Refusal; readonly secrets: number }> {
+  if (item.refused || !("file" in item.source)) return { secrets: item.secrets };
+  const bytes = new Uint8Array(await item.source.file.arrayBuffer());
+  const problem = documentProblem(item.name, bytes);
+  if (problem) return { refused: { why: "content", ext: `.${extensionOf(item.name)}` }, secrets: 0 };
+  return { secrets: isText(item.kind) ? secretsIn(new TextDecoder().decode(bytes)) : 0 };
 }
+
+/** Whether a secret in this document would be looked for: only in text; a PDF, an Office file or a picture is not read for one. */
+export const lookedForSecrets = (item: Item): boolean => isText(item.kind);
 
 /** What stops sending: a refused document is removed first, and a secret is sent only when the person said so. */
 export function blocked(items: readonly Item[]): "refused" | "secret" | undefined {

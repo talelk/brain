@@ -383,8 +383,11 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
       if (pictureDocuments.length > 0) {
         const modelAccepts = picked.route?.images === true;
         const carries = capabilities.images || (modelAccepts && (await engine.probe()).images === true);
-        const given = await Promise.all([...new Map(pictureDocuments.map((document) => [document.digest, document])).values()].map(async (document) => ({ name: document.name, digest: document.digest, bytes: await client.blob({ digest: document.digest }) })));
-        pictures = chooseImages(given, imageDelivery(modelAccepts, carries), picked.route?.contextTokens ?? MODEL_DEFAULTS.context_tokens);
+        const how = imageDelivery(modelAccepts, carries);
+        // Pictures no model will be sent are not fetched (their bytes decide nothing then); the others are fetched one at a time.
+        const given: Array<{ name: string; digest: string; bytes: Uint8Array }> = [];
+        for (const document of new Map(pictureDocuments.map((one) => [one.digest, one])).values()) given.push({ name: document.name, digest: document.digest, bytes: how === "pictures" ? await client.blob({ digest: document.digest }) : new Uint8Array() });
+        pictures = chooseImages(given, how, picked.route?.contextTokens ?? MODEL_DEFAULTS.context_tokens);
         mkdirSync(join(attemptDir, "state", "images"), { recursive: true });
         for (const [at, image] of pictures.sent.entries()) {
           const file = `${at + 1}.${image.mediaType.slice(6).replace("jpeg", "jpg")}`;

@@ -4,7 +4,7 @@ import { DOCUMENT_ACCEPT, MAX_DOCUMENTS } from "@brain/contracts/documents";
 import { iconKindOf } from "@brain/contracts/media";
 import { t, tn, type MessageKey } from "../i18n";
 import { bytes, isolate } from "../lib/format";
-import { blocked, encoded, longPaste, renamed, scanned, withFiles, withPaste, type Item, type Refusal } from "../lib/attach";
+import { blocked, encoded, inspected, longPaste, lookedForSecrets, renamed, withFiles, withPaste, type Item, type Refusal } from "../lib/attach";
 import { MAX_FILE, MAX_UPLOAD, mb } from "../lib/documents";
 import { Icon } from "./ui/Icon";
 
@@ -39,6 +39,9 @@ export interface Attachments {
   onPaste(event: ClipboardEvent): void;
 }
 
+/** A phone or a tablet cannot drop a file: the hint then does not say so. */
+const touch = (): boolean => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+
 const hasFiles = (event: DragEvent): boolean => event.dataTransfer?.types.includes("Files") === true;
 
 export function createAttachments(): Attachments {
@@ -46,11 +49,16 @@ export function createAttachments(): Attachments {
   const [dragging, setDragging] = createSignal(false);
   const [said, setSaid] = createSignal("");
   const [reading, setReading] = createSignal<{ read: number; of: number }>();
-  /** Looks inside the text files just added for what looks like a secret, and flags them. */
+  /** The files being looked into: sending waits for them. */
+  const looking = new Set<Promise<void>>();
+  /** Reads the files just added: their bytes must be what their names say, and a text is looked at, whole, for what looks like a secret. */
   const look = (added: readonly Item[]): void => {
     for (const item of added) {
       if (item.refused || item.secrets > 0) continue;
-      void scanned(item).then((secrets) => { if (secrets > 0) setItems((all) => all.map((one) => (one.id === item.id ? { ...one, secrets } : one))); }, () => undefined);
+      const found = inspected(item).then(({ refused, secrets }) => {
+        if (refused || secrets > 0) setItems((all) => all.map((one) => (one.id === item.id ? { ...one, ...(refused ? { refused } : {}), secrets } : one)));
+      }, () => undefined).finally(() => { looking.delete(found); });
+      looking.add(found);
     }
   };
   const add = (files: readonly File[]): void => {
@@ -70,14 +78,26 @@ export function createAttachments(): Attachments {
       setSaid(t("attach.said.pasted"));
       return true;
     },
-    remove(id) { setItems((all) => all.filter((item) => item.id !== id)); setSaid(t("attach.said.removed")); },
+    remove(id) {
+      const at = items().findIndex((item) => item.id === id);
+      setItems((all) => all.filter((item) => item.id !== id));
+      setSaid(t("attach.said.removed"));
+      // The place of a person who removes by keyboard is kept: the next row's button, the one before it, or the button that adds.
+      requestAnimationFrame(() => {
+        const buttons = document.querySelectorAll<HTMLElement>("[data-attach-remove]");
+        (buttons[at] ?? buttons[at - 1] ?? document.querySelector<HTMLElement>("[data-attach-add]"))?.focus();
+      });
+    },
     rename(id, to) { setItems((all) => renamed(all, id, to)); },
     allow(id) { setItems((all) => all.map((item) => (item.id === id ? { ...item, allowed: true } : item))); },
     clear() { setItems([]); setSaid(""); },
     stops: () => blocked(items()),
     async request() {
+      if (items().length === 0) return undefined;
+      // A file still being looked into (sent at once with the keys) is waited for: what it says stops the sending as it would have.
+      while (looking.size > 0) await Promise.all([...looking]);
       const list = items();
-      if (list.length === 0) return undefined;
+      if (blocked(list) !== undefined) throw new Error(t(blocked(list) === "refused" ? "attach.blocked.refused" : "attach.blocked.secret"));
       const files: Array<{ name: string; content: string }> = [];
       try {
         for (const item of list) {
@@ -104,8 +124,8 @@ export function createAttachments(): Attachments {
 }
 
 const ICONS = { text: "lucide-file-text", code: "lucide-file-code", table: "lucide-file-spreadsheet", image: "lucide-file-image", video: "lucide-file-video", archive: "lucide-file-archive", slides: "lucide-presentation", file: "lucide-file" } as const;
-const REFUSED: Record<Refusal["why"], MessageKey> = { type: "attach.refused.type", size: "attach.refused.size", total: "attach.refused.total", count: "attach.refused.count", empty: "attach.refused.empty", name: "attach.refused.name" };
-const refusal = (refused: Refusal): string => t(REFUSED[refused.why], { ext: "ext" in refused ? isolate(refused.ext) : "", limit: "limit" in refused ? (refused.why === "count" ? String(refused.limit) : isolate(mb(refused.limit))) : "" });
+const REFUSED: Record<Refusal["why"], MessageKey> = { content: "attach.refused.content", type: "attach.refused.type", size: "attach.refused.size", total: "attach.refused.total", count: "attach.refused.count", empty: "attach.refused.empty", name: "attach.refused.name" };
+const refusal = (refused: Refusal): string => t(refused.why === "type" && refused.ext === "" ? "attach.refused.noext" : REFUSED[refused.why], { ext: "ext" in refused ? isolate(refused.ext) : "", limit: "limit" in refused ? (refused.why === "count" ? String(refused.limit) : isolate(mb(refused.limit))) : "" });
 
 /** The file button, with what it takes said beside it. */
 export function AttachButton(props: { attach: Attachments; disabled?: boolean; id?: string }): JSX.Element {
@@ -114,14 +134,14 @@ export function AttachButton(props: { attach: Attachments; disabled?: boolean; i
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
       <input ref={picker} id={props.id} type="file" multiple hidden accept={DOCUMENT_ACCEPT.join(",")} aria-label={t("attach.add")} data-testid="attach-input"
         onChange={(event) => { const chosen = [...(event.currentTarget.files ?? [])]; event.currentTarget.value = ""; props.attach.add(chosen); }} />
-      <Button type="button" variant="ghost" theme="blue" size="md" iconLeft="lucide-paperclip" disabled={props.disabled === true} onClick={() => picker?.click()} aria-describedby="attach-hint">{t("attach.add")}</Button>
-      <p id="attach-hint" class="t-meta text-ink-3">{t("attach.hint", { file: isolate(mb(MAX_FILE)), total: isolate(mb(MAX_UPLOAD)), count: String(MAX_DOCUMENTS) })}</p>
+      <Button type="button" variant="ghost" theme="blue" size="md" iconLeft="lucide-paperclip" data-attach-add disabled={props.disabled === true} onClick={() => picker?.click()} aria-describedby="attach-hint">{t("attach.add")}</Button>
+      <p id="attach-hint" class="t-meta text-ink-3">{t(touch() ? "attach.hint.touch" : "attach.hint", { file: isolate(mb(MAX_FILE)), total: isolate(mb(MAX_UPLOAD)), count: String(MAX_DOCUMENTS) })}</p>
     </div>
   );
 }
 
 /** What will be sent: one row a document. Nothing when there is none. */
-export function AttachList(props: { attach: Attachments; /** A pasted text, given back as the goal's words. */ onUseAsText?: (text: string, id: number) => void; busy?: boolean }): JSX.Element {
+export function AttachList(props: { attach: Attachments; /** A pasted text, given back as the goal's words. */ onUseAsText?: (text: string, id: number) => boolean; busy?: boolean }): JSX.Element {
   const { attach } = props;
   return (
     <>
@@ -130,26 +150,33 @@ export function AttachList(props: { attach: Attachments; /** A pasted text, give
         <ul class="mt-2 flex flex-col gap-2" aria-label={t("attach.list")} data-testid="attached">
           <For each={attach.items()}>{(item) => <Row item={item} attach={attach} busy={props.busy === true} {...(props.onUseAsText ? { onUseAsText: props.onUseAsText } : {})} />}</For>
         </ul>
+        <Show when={attach.items().some((item) => !item.refused && !lookedForSecrets(item))}><p class="mt-2 t-meta text-ink-3" data-testid="attach-unchecked">{t("attach.unchecked")}</p></Show>
         <Show when={attach.stops()}>{(why) => <p class="mt-2 t-meta text-ink-2" data-testid="attach-blocked">{t(why() === "refused" ? "attach.blocked.refused" : "attach.blocked.secret")}</p>}</Show>
       </Show>
     </>
   );
 }
 
-function Row(props: { item: Item; attach: Attachments; busy: boolean; onUseAsText?: (text: string, id: number) => void }): JSX.Element {
+function Row(props: { item: Item; attach: Attachments; busy: boolean; onUseAsText?: (text: string, id: number) => boolean }): JSX.Element {
   const { attach } = props;
   const text = (): string | undefined => ("text" in props.item.source ? props.item.source.text : undefined);
   const bad = (): boolean => props.item.refused !== undefined;
   const flagged = (): boolean => props.item.secrets > 0 && !props.item.allowed;
+  /** The words did not fit where they were to go: the text stays a document, and the person is told why. */
+  const [tooLong, setTooLong] = createSignal(false);
   return (
     <li class="rounded-control border px-3 py-2" classList={{ "border-bad bg-bad-soft": bad(), "border-needs bg-needs-soft": !bad() && flagged(), "border-rule bg-wash": !bad() && !flagged() }} data-testid="attached-item" data-state={bad() ? "refused" : flagged() ? "secret" : "ready"}>
       <div class="flex min-w-0 items-center gap-2">
         <Icon name={props.item.pasted ? "lucide-clipboard-paste" : ICONS[iconKindOf(props.item.name)]} class="size-4 text-ink-3" />
         <Show when={props.item.pasted} fallback={<span class="min-w-0 flex-1 truncate t-text font-medium text-ink" dir="auto" title={props.item.name}>{props.item.name}</span>}>
-          <TextInput size="sm" class="min-w-0 flex-1" aria-label={t("attach.pasted.name")} value={props.item.name} onInput={(event) => attach.rename(props.item.id, event.currentTarget.value)} disabled={props.busy} dir="auto" />
+          <div class="flex min-w-0 flex-1 items-center gap-1">
+            {/* The name is edited without its ending: a pasted text is Markdown, and the ending is not the person's to lose. */}
+            <TextInput size="sm" class="min-w-0 flex-1" aria-label={t("attach.pasted.name")} value={props.item.name.replace(/\.md$/iu, "")} onInput={(event) => attach.rename(props.item.id, event.currentTarget.value.trim() === "" ? "" : `${event.currentTarget.value}.md`)} disabled={props.busy} dir="auto" />
+            <span class="t-meta text-ink-3" dir="ltr">.md</span>
+          </div>
         </Show>
         <span class="whitespace-nowrap t-meta text-ink-3" dir="ltr">{bytes(props.item.bytes)}</span>
-        <button type="button" class="grid size-8 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-paper hover:text-ink disabled:opacity-50" disabled={props.busy} aria-label={t("attach.remove", { name: isolate(props.item.name) })} onClick={() => attach.remove(props.item.id)}><Icon name="lucide-x" /></button>
+        <button type="button" data-attach-remove class="relative grid size-8 shrink-0 place-items-center rounded-full text-ink-3 after:absolute after:-inset-2 after:content-[''] hover:bg-paper hover:text-ink disabled:opacity-50" disabled={props.busy} aria-label={t("attach.remove", { name: isolate(props.item.name) })} onClick={() => attach.remove(props.item.id)}><Icon name="lucide-x" /></button>
       </div>
       <Show when={props.item.refused}>{(refused) => <p class="mt-1 t-meta text-bad" role="alert">{refusal(refused())}</p>}</Show>
       <Show when={!bad() && flagged()}>
@@ -165,7 +192,8 @@ function Row(props: { item: Item; attach: Attachments; busy: boolean; onUseAsTex
             <p class="t-meta text-ink-3">{t("attach.pasted.note")}</p>
             <pre class="t-code code-ltr max-h-24 overflow-hidden whitespace-pre-wrap break-words rounded-control bg-paper px-2.5 py-2 text-ink-2" dir="auto" aria-label={t("attach.pasted.preview")}>{pasted().slice(0, 400)}{pasted().length > 400 ? "…" : ""}</pre>
             <Show when={props.onUseAsText}>
-              <div><Button type="button" variant="outline" size="sm" disabled={props.busy} onClick={() => { props.onUseAsText?.(pasted(), props.item.id); attach.remove(props.item.id); }}>{t("attach.pasted.use")}</Button></div>
+              <Show when={tooLong()}><p class="t-meta text-ink-2" role="alert">{t("attach.pasted.toolong")}</p></Show>
+              <div><Button type="button" variant="outline" size="sm" disabled={props.busy} onClick={() => { if (props.onUseAsText?.(pasted(), props.item.id) === false) setTooLong(true); else attach.remove(props.item.id); }}>{t("attach.pasted.use")}</Button></div>
             </Show>
           </div>
         )}
@@ -175,7 +203,7 @@ function Row(props: { item: Item; attach: Attachments; busy: boolean; onUseAsTex
 }
 
 /** Everything the goal box shows of attached documents: the button, the list, a drop, how far sending has got. */
-export function GoalAttachments(props: { attach: Attachments; attachable: boolean; /** The box has no words yet. */ wordless: boolean; busy: boolean; onUseAsText: (text: string) => void }): JSX.Element {
+export function GoalAttachments(props: { attach: Attachments; attachable: boolean; /** The box has no words yet. */ wordless: boolean; busy: boolean; onUseAsText: (text: string) => boolean }): JSX.Element {
   const held = (): Attachments => props.attach;
   return (
     <>
@@ -200,7 +228,7 @@ function Progress(props: { reading: { read: number; of: number } | undefined; bu
 }
 
 /** The same in the steer box. */
-export function SteerAttachments(props: { attach: Attachments; busy: boolean; onUseAsText: (text: string) => void }): JSX.Element {
+export function SteerAttachments(props: { attach: Attachments; busy: boolean; onUseAsText: (text: string) => boolean }): JSX.Element {
   return (
     <div>
       <AttachButton attach={props.attach} disabled={props.busy} />
@@ -221,6 +249,10 @@ export function wire(element: HTMLElement, attach: Attachments, active: () => bo
     ["dragenter", guard(attach.drop.onDragEnter)], ["dragover", guard(attach.drop.onDragOver)], ["dragleave", attach.drop.onDragLeave], ["drop", guard(attach.drop.onDrop)],
     ["paste", (event: ClipboardEvent) => { if (active() && event.target instanceof HTMLTextAreaElement) attach.onPaste(event); }],
   ];
+  // A file dropped beside the box would be opened by the browser, which leaves the page and its draft: it is kept off.
+  const keep = (event: DragEvent): void => { if (event.dataTransfer?.types.includes("Files")) event.preventDefault(); };
   for (const [name, handle] of events) element.addEventListener(name, handle as EventListener);
-  return () => { for (const [name, handle] of events) element.removeEventListener(name, handle as EventListener); };
+  window.addEventListener("dragover", keep);
+  window.addEventListener("drop", keep);
+  return () => { for (const [name, handle] of events) element.removeEventListener(name, handle as EventListener); window.removeEventListener("dragover", keep); window.removeEventListener("drop", keep); };
 }

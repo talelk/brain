@@ -20,6 +20,7 @@ STARTED = time.monotonic()
 # The tool may run 120 seconds (tool.toml): recognition stops with room left to answer.
 OCR_SECONDS = 95
 MAX_PIXELS = 50_000_000
+MAX_PIXELS_COLOUR = 16_000_000
 MAX_SIDE = 20_000
 SCAN_PAGES = 20
 PICTURES_IN_FILE = 10
@@ -59,11 +60,24 @@ pages = None
 def local(tag):
     return tag.rsplit("}", 1)[-1]
 
+# What an Office file may expand to (a zip bomb is a small file that holds a great deal): a part, all the parts read together, how many parts, sheets and slides.
+MAX_PART = 25_000_000
+MAX_READ_TOTAL = 80_000_000
+MAX_PARTS = 2_000
+MAX_SHEETS = 50
+MAX_SLIDES = 300
+zipped = {"read": 0}
+
 def read_zip(name):
     with zipfile.ZipFile(real) as z:
+        if len(z.infolist()) > MAX_PARTS:
+            fail("the file holds too many parts to be read safely")
         info = z.getinfo(name)
-        if info.file_size > 100_000_000:
+        if info.file_size > MAX_PART:
             fail("a part of the file is too large to read")
+        zipped["read"] += info.file_size
+        if zipped["read"] > MAX_READ_TOTAL:
+            fail("the parts of the file are too large together to read")
         return z.read(name)
 
 
@@ -109,10 +123,13 @@ def prepare(blob):
     # The Pillow limit is off: the size is checked here, from the header, before anything is decoded.
     Image.MAX_IMAGE_PIXELS = None
     try:
-        im = Image.open(io.BytesIO(blob))
+        im = Image.open(io.BytesIO(blob), formats=["PNG", "JPEG", "GIF", "WEBP"])
         width, height = im.size
         if width < 1 or height < 1 or width > MAX_SIDE or height > MAX_SIDE or width * height > MAX_PIXELS:
             raise Unreadable("the picture is %d by %d pixels, more than is opened safely (%d megapixels, %d on a side)" % (width, height, MAX_PIXELS // 1000000, MAX_SIDE))
+        # A grey or black and white picture is decoded as it is; any other holds several bytes a pixel, so it may be less large.
+        if im.mode not in ("L", "1") and width * height > MAX_PIXELS_COLOUR:
+            raise Unreadable("the picture is %d by %d pixels, more than a colour picture may be (%d megapixels)" % (width, height, MAX_PIXELS_COLOUR // 1000000))
         im.load()
         try:
             im = ImageOps.exif_transpose(im)
@@ -207,6 +224,8 @@ def scan_pages(pdf, total):
     if r.returncode != 0 and not files:
         remarks.append("the pages could not be drawn: " + r.stderr.decode("utf-8", "replace")[:150].strip())
         return ""
+    if r.returncode != 0:
+        remarks.append("the pages could not all be drawn (out of space or memory): only %d were read" % len(files))
     blocks = []
     for number, name in enumerate(files, 1):
         try:
@@ -317,6 +336,9 @@ try:
                     target = rels.get(rid[0], "") if rid else ""
                     sheet_names["xl/" + target.lstrip("/").removeprefix("xl/")] = s.get("name", "")
         sheets = sorted((n for n in names if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", n)), key=lambda n: int(re.findall(r"\d+", n)[-1]))
+        if len(sheets) > MAX_SHEETS:
+            remarks.append("only the first %d of %d sheets were read" % (MAX_SHEETS, len(sheets)))
+            sheets = sheets[:MAX_SHEETS]
         blocks = []
         for n in sheets:
             lines = []
@@ -389,6 +411,9 @@ try:
                     return e.get("type", "body")
             return None
 
+        if len(order) > MAX_SLIDES:
+            remarks.append("only the first %d of %d slides were read" % (MAX_SLIDES, len(order)))
+            order = order[:MAX_SLIDES]
         blocks = []
         for number, slide in enumerate(order, 1):
             title, body, tables = [], [], []

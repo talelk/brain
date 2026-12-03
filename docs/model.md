@@ -643,12 +643,21 @@ call finds the path of that digest and links to it. It stays in Files after the 
 retention; an admin removes it from Files like any other file, and the goal's page then says that it was removed from
 Files. The goal keeps a record of each attachment as the event `task.documented` on the goal (name, path, bytes,
 digest, type, who, when, and the direction it came with), so a finished goal's proof still names the digest of what it
-was given even when the file is gone. The audit chain has it in the transaction that made the goal or the direction.
-The first commit of a call that attaches is the folder's change ("Attach <name>"), by the person.
+was given even when the file is gone. A document removed from Files is withdrawn: no later attempt of the goal is given it, no
+runner may fetch it, and the goal's page says that it was removed (what attempts already made keeps what they read). The same
+bytes given again, with a direction or without, are one document of the goal: the first attachment is listed. The audit chain has it in the transaction that made the goal or the direction.
+The first commit of a call that attaches is the folder's change ("Attach <name>"), by the person. Nothing is stored for a call that
+the goal's own checks would refuse (an unknown Play, inputs that do not fit, a goal that has ended): they are made first.
+A direction of documents alone is a fixed line that says that documents were attached and how many: a file's name is another
+person's words, and is shown only in the list of documents an agent is told are data. A name has no line separators, controls or
+direction marks. The page checks the bytes against the name as the Governor does (a text file named `.pdf` is marked as soon as it
+is added) and looks for secrets in all of a text file or a paste, as it is added, before it can be sent; a PDF, an Office file and a
+picture are not read for secrets, and the list says so.
 
 **Health.** Attached documents are history that git keeps for good: when they weigh more than 200 MB in all,
 readiness warns (`documents-large`) with the size and the Files tab as the fix, where an admin removes the ones that
-are not needed.
+are not needed. The folder is read whole into memory by every change of it, so a call that would take the workspace's attached
+documents past 200 MB is refused, saying so. The weight is the working tree's and is read at most once a minute.
 
 **What an agent is given.** The goal's documents, and those of the directions it reads, are part of its context:
 a line per document with its name, kind and size, and the path where it is read, `/work/.workspace/documents/<name>`
@@ -677,7 +686,8 @@ orientation data, **in the tool sandbox image**, where tools run (it grew by 36 
 before it is decoded and a picture over 50 million pixels or 20,000 on a side is refused (a small file that claims a huge
 picture, a decompression bomb, costs nothing); it is turned upright from its EXIF orientation and then from what tesseract
 finds of its orientation, put in grey and stretched in contrast (a faint photograph is read), and made at least 1,500 and at
-most 4,000 pixels long; the whole run has 95 seconds (the tool's limit is 120), one thread, and the answer is the
+most 4,000 pixels long; an Office file is read to at most 25 MB a part and 80 MB in all (a zip bomb is refused as too large), 2,000 parts, 50 sheets and 300 slides; a picture
+inside a file is opened only as PNG, JPEG, GIF or WebP; a colour picture is at most 16 million pixels (grey 50); the whole run has 95 seconds (the tool's limit is 120), one thread, and the answer is the
 usual 20,000 characters or the caller's `max_chars` (at most 100,000). The answer adds two optional outputs: `ocr` (true when
 some of the text was recognised from pictures: it can hold mistakes) and `note` (what was not read: the pages and
 pictures left out, a time limit, "no text found"). A picture with no text is **not an error**: `text` is empty and `note`

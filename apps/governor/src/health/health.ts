@@ -5,7 +5,7 @@ import { routesAmong } from "../attempts/offer";
 import { updatesOf } from "../workspace/packs";
 import { readiness } from "./readiness";
 import { dataOf, GOVERNOR_MEMORY_BUDGET_MB, MEGABYTE, secretName, type AuditVerifyResult, type Health } from "@brain/contracts";
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import pkg from "../../package.json" with { type: "json" };
 import { join } from "node:path";
 import type { Governor } from "../app";
@@ -21,8 +21,8 @@ import { revisionsOf } from "../revisions";
 import { isArchived } from "../trust/retention";
 import { hasSecret, readSecret } from "../trust/secrets";
 import { lastPush } from "../workspace/push";
-import { activeManifest, getWorkspace, invalidFolder, workspaceDir } from "../workspace/store";
-import { ATTACHED_DIR } from "@brain/contracts/documents";
+import { activeManifest, invalidFolder } from "../workspace/store";
+import { attachedBytes } from "../tasks/documents";
 import { metricsResponse } from "./metrics";
 
 /** What the Health screen shows (docs/architecture.md section 10): runners, whether each model answers, the state of the audit log, and the last backup. */
@@ -150,15 +150,6 @@ const FIRST_WAIT_MS = 1500;
 
 /** How long Health waits for a model's answer; one that has not answered by then is said to be pending (its probe goes on and is kept). */
 const MODEL_WAIT_MS = 1500;
-
-/** What the documents attached to goals weigh in the workspace's folder: one folder a digest under `attached/`, a few files each. */
-function attachedBytes(gov: Gov, workspaceId: string): number {
-  const root = join(workspaceDir(gov, getWorkspace(gov.db, workspaceId).slug), ATTACHED_DIR);
-  if (!existsSync(root)) return 0;
-  let bytes = 0;
-  for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) if (entry.isFile()) bytes += statSync(join(entry.parentPath, entry.name)).size;
-  return bytes;
-}
 
 /** The unknown calls of a workspace's tasks that have not ended: those of an ended task are only on its record. */
 const unsettled = (db: Db, workspaceId: string): number => (db.prepare(`SELECT COUNT(*) AS n FROM tool_calls

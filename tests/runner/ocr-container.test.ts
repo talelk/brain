@@ -13,7 +13,7 @@ import { beforeAll, describe, expect, it } from "vitest";
  *   docker build -f deploy/sandbox.Dockerfile -t brain-sandbox-tool-test .
  *   BRAIN_TEST_TOOL_IMAGE=brain-sandbox-tool-test pnpm exec vitest run tests/runner/ocr-container.test.ts
  *
- * One container makes the pictures (Pillow, the Noto fonts, arabic-reshaper, python-pptx and python-docx are in the image), runs the tool on each and prints what
+ * The container has the limits of the tool sandbox (1 GB of memory, 64 MB of /tmp). One container makes the pictures (Pillow, the Noto fonts, arabic-reshaper, python-pptx and python-docx are in the image), runs the tool on each and prints what
  * it answered, so the many cases cost one start.
  */
 const IMAGE = process.env["BRAIN_TEST_TOOL_IMAGE"];
@@ -68,6 +68,11 @@ def png(width, height, rows=b""):
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
 open(W + "/huge.png", "wb").write(png(60000, 60000))
 Image.new("L", (7000, 7000), 255).save(W + "/wide.png")
+Image.new("RGBA", (7000, 7000), (255, 255, 255, 0)).save(W + "/colour.png")
+import zipfile
+with zipfile.ZipFile(W + "/bomb.xlsx", "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("xl/workbook.xml", "<workbook/>")
+    z.writestr("xl/worksheets/sheet1.xml", "<worksheet>" + "<row><c><v>1</v></c></row>" * 1_300_000 + "</worksheet>")
 open(W + "/corrupt.png", "wb").write(open(W + "/en.png", "rb").read()[:300])
 open(W + "/script.png", "wb").write(b"<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script><text>Invoice 999</text></svg>")
 open(W + "/note.svg", "wb").write(b"<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>")
@@ -79,7 +84,7 @@ def run(name, path, extra=None):
     results[name] = {"code": r.returncode, "out": json.loads(r.stdout or "{}"), "seconds": round(time.time() - started, 1)}
 for name, path in [("en", "en.png"), ("fr", "fr.jpg"), ("ar", "ar.png"), ("rot90", "rot90.png"), ("rot180", "rot180.png"), ("rot270", "rot270.png"), ("low", "low.png"), ("empty", "empty.png"),
                    ("scan", "scan.pdf"), ("scan2", "scan2.pdf"), ("gps", "photo.jpg"), ("deck", "deck.pptx"), ("report", "report.docx"),
-                   ("huge", "huge.png"), ("wide", "wide.png"), ("corrupt", "corrupt.png"), ("script", "script.png"), ("svg", "note.svg")]:
+                   ("huge", "huge.png"), ("wide", "wide.png"), ("colour", "colour.png"), ("bomb", "bomb.xlsx"), ("corrupt", "corrupt.png"), ("script", "script.png"), ("svg", "note.svg")]:
     run(name, W + "/" + path)
 run("capped", W + "/en.png", {"max_chars": 10})
 print(json.dumps(results))
@@ -92,7 +97,7 @@ describe.skipIf(!IMAGE)("doc.extract reads pictures in the tool sandbox image", 
   beforeAll(async () => {
     const dir = mkdtempSync(join(process.env["TMPDIR"] ?? tmpdir(), "brain-ocr-"));
     writeFileSync(join(dir, "driver.py"), DRIVER);
-    const { stdout } = await promisify(execFile)("docker", ["run", "--rm", "--network", "none", "--memory", "2g", "--cpus", "2", "--tmpfs", "/work:rw,size=512m,exec", "--tmpfs", "/tmp:rw,size=256m",
+    const { stdout } = await promisify(execFile)("docker", ["run", "--rm", "--network", "none", "--memory", "1g", "--memory-swap", "1g", "--cpus", "2", "--tmpfs", "/work:rw,size=256m,exec", "--tmpfs", "/tmp:rw,size=64m",
       "--read-only", "-v", `${RUN}:/tools/run.sh:ro`, "-v", `${join(dir, "driver.py")}:/tools/driver.py:ro`, IMAGE!, "python3", "/tools/driver.py"], { timeout: 600_000, maxBuffer: 64 * 1024 * 1024 });
     answers = JSON.parse(stdout.trim().split("\n").at(-1) as string);
   }, 700_000);
@@ -145,6 +150,12 @@ describe.skipIf(!IMAGE)("doc.extract reads pictures in the tool sandbox image", 
     expect(String(answers["script"]?.out["error"])).toContain("could not be read");
     expect(String(answers["svg"]?.out["error"])).toContain("only .pdf");
     expect(JSON.stringify(answers["script"])).not.toContain("999");
+  });
+
+  it("refuses a large colour picture and an Office file that expands past what is read, in the limits of the tool sandbox", () => {
+    expect(answers["colour"]).toMatchObject({ code: 2, out: { error: expect.stringContaining("colour picture") } });
+    expect(answers["bomb"]).toMatchObject({ code: 2, out: { error: expect.stringContaining("too large") } });
+    expect(answers["bomb"]?.seconds).toBeLessThan(30);
   });
 
   it("reads the widest picture it opens in bounded time", () => {

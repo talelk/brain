@@ -109,6 +109,7 @@ function FileView(props: { path: string; isNew: boolean; readOnly: boolean; open
         </form>
         <Failure error={rename.error()} class="mb-4" />
       </Show>
+      <Show when={props.path.startsWith("attached/")}><p class="mb-5 rounded-control bg-wash px-4 py-3 t-text text-ink-2">{t("files.attached.note")}</p></Show>
       <Show when={isConfiguration(props.path)}><p class="mb-5 rounded-control bg-wash px-4 py-3 t-text text-ink-2">{t("files.warn.config")}</p></Show>
       <Failure error={copy.error()} class="mb-4" />
       <Show when={result()}><p class="mb-5 flex flex-wrap items-center gap-2 rounded-control bg-wash px-4 py-3 t-text text-ink-2"><Badge theme="blue" size="md" label={t("files.fromTask")} />{t("files.result.note")}</p></Show>

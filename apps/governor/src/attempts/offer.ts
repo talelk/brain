@@ -362,7 +362,7 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
   // An approved call and a check that runs verifications run no engine session: nothing is chosen for a model.
   const composed = payload.act === undefined && payload.verify === undefined;
   // The documents people gave the goal, and with the directions this attempt reads: data for it to read, placed by the runner.
-  const documents = composed ? givenDocuments(db, task.root_id, new Set(directions.map((note) => note.id))) : [];
+  const documents = composed ? givenDocuments(gov, { id: task.root_id, workspace_id: task.workspace_id }, new Set(directions.map((note) => note.id))) : [];
   const words = composed ? [...wordsOf(`${task.title} ${task.goal}`)].join(" ") : "";
   const memory = searchMemory(gov, attempt.workspace_id, words, MEMORY_HITS).map(({ name, title, text }) => ({ name, title, text }));
   const gathered = {

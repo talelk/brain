@@ -77,7 +77,7 @@ export function Preview(props: { name: string; url: string; /** What an image is
           <a class="link mt-2 inline-block t-text" href={shown} target="_blank" rel="noreferrer">{t("outputs.openPage")}</a>
         </Match>
         <Match when={kind === "pdf"}><iframe src={shown} title={t("outputs.page", { name: props.name })} class="h-[32rem] w-full rounded-card border border-rule bg-white" /></Match>
-        <Match when={kind === "image"}><img src={shown} alt={props.alt ?? props.name} class="max-h-[32rem] max-w-full rounded-card border border-rule bg-paper object-contain" /></Match>
+        <Match when={kind === "image"}><img src={shown} alt={props.alt ?? props.name} loading="lazy" decoding="async" class="max-h-[32rem] max-w-full rounded-card border border-rule bg-paper object-contain" /></Match>
         <Match when={kind === "video"}><video src={shown} controls class="max-h-[32rem] max-w-full rounded-card" /></Match>
         <Match when={kind === "sheet"}>
           <Show when={sheet()} fallback={<Show when={sheet.error} fallback={<Loading />}><p class="t-meta text-ink-3">{t("outputs.noPreview")}</p></Show>}>{(rows) => <Show when={rows().length > 0} fallback={<p class="t-meta text-ink-3">{t("outputs.noPreview")}</p>}><Table rows={rows()} /></Show>}</Show>
