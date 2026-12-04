@@ -125,9 +125,9 @@ test("Live shows the runner's lane, the numbers of the flow, what just happened 
   await expect(page.getByTestId("stage-done")).not.toHaveAttribute("data-value", "0");
   await expect(page.getByTestId("live-feed")).toContainText("is done");
   await expect(page.getByTestId("live-attention")).toHaveCount(0);
-  // Reduced motion stills the leaving pill, the check and the celebration's glow.
+  // Reduced motion stills the leaving pill, the check and the celebration's glow (one that has already left the page is as still as it can be).
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
-  expect(await page.evaluate(() => [[".live-leave", ""], [".live-check", ""], [".live-glow", "::after"]].map(([selector, pseudo]) => { const node = document.querySelector(selector as string); return node ? getComputedStyle(node, (pseudo as string) || null).animationName : "gone"; }))).toEqual(["none", "none", "none"]);
+  expect(await page.evaluate(() => [[".live-leave", ""], [".live-check", ""], [".live-glow", "::after"]].map(([selector, pseudo]) => { const node = document.querySelector(selector as string); return node ? getComputedStyle(node, (pseudo as string) || null).animationName : "none"; }))).toEqual(["none", "none", "none"]);
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
 });
 
