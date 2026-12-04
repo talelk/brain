@@ -30,7 +30,7 @@ import { toolDefinition, useChat, type AnyClientTool, type UIMessage } from "./l
 
 const present = (name: string, description: string, properties: Record<string, unknown>) => toolDefinition({ name, description, inputSchema: { type: "object", properties } as never }).client() as AnyClientTool;
 /** The presentations an answer may offer: each opens something of the goal for a person who presses its button, and none changes anything. */
-const TOOLS: readonly AnyClientTool[] = [
+export const TOOLS: readonly AnyClientTool[] = [
   present(CLIENT_TOOLS.evidence, "Offer to open the evidence of the goal", { step: { type: "string" } }),
   present(CLIENT_TOOLS.plan, "Offer to open the plan of the goal", {}),
   present(CLIENT_TOOLS.step, "Offer to open one step of the goal", { step: { type: "string" } }),
@@ -45,10 +45,19 @@ const textOf = (message: UIMessage | undefined, type: "text" | "tool-call"): str
   (message?.parts ?? []).flatMap((part) => (type === "text" && part.type === "text" ? [part.content] : []));
 const callsOf = (message: UIMessage | undefined): ToolPart[] => (message?.parts ?? []).filter((part): part is ToolPart => part.type === "tool-call");
 
-interface TurnData { readonly user: UIMessage; readonly goal: string | undefined; readonly answer: UIMessage | undefined }
+export interface TurnData { readonly user: UIMessage; readonly goal: string | undefined; readonly answer: UIMessage | undefined }
+
+/** The questions of a thread with their answers, in the order they were asked. */
+export function turnsOf(list: readonly UIMessage[], thread: Thread): TurnData[] {
+  const answers = new Map(list.map((message) => [message.id, message] as const));
+  return list.filter((message) => message.role === "user").map((user) => {
+    const goal = thread.goalOf(user.id);
+    return { user, goal, answer: goal ? answers.get(answerId(goal)) : undefined };
+  });
+}
 
 /** One question and its answer. */
-function Turn(props: { turn: TurnData; record: Task; status: Status; /** The newest question of the thread. */ newest: boolean; onShow: (presentation: Presentation) => void; onAnswer: (part: ToolPart) => void; onAgain: (question: string) => void; onStopped: (goal: string) => void; may: boolean }): JSX.Element {
+export function Turn(props: { turn: TurnData; /** The goal asked about, when the page holds it: its proposals and presentations are drawn only then. */ record: Task | undefined; status: Status; /** The newest question of the thread. */ newest: boolean; onShow: (presentation: Presentation) => void; onAnswer: (part: ToolPart) => void; onAgain: (question: string) => void; onStopped: (goal: string) => void; may: boolean }): JSX.Element {
   const place = usePlace();
   const me = useSession().user;
   const goal = (): string | undefined => props.turn.goal;
@@ -99,10 +108,14 @@ function Turn(props: { turn: TurnData; record: Task; status: Status; /** The new
           <div class={busy() && ask()?.state !== "done" ? "draft-typing-md" : ""} data-testid="turn-text"><Markdown text={words()} class="t-text text-ink" plainLinks /></div>
         </Show>
         {/* What a person decides on and what a person opens are the kit's widgets for those tools; the turn tells them what they need. */}
-        <TurnScope value={{ get record() { return props.record; }, get since() { return ask()?.at ?? 0; }, get asker() { return other(); }, get old() { return !props.newest; }, onShow: props.onShow, onAnswer: props.onAnswer }}>
-          <For each={proposals()}>{(part) => <UI.Part part={part as never} />}</For>
-          <Show when={shows().length > 0}><div class="flex flex-wrap gap-2"><For each={shows()}>{(part) => <UI.Part part={part as never} />}</For></div></Show>
-        </TurnScope>
+        <Show when={props.record}>
+          {(record) => (
+            <TurnScope value={{ get record() { return record(); }, get since() { return ask()?.at ?? 0; }, get asker() { return other(); }, get old() { return !props.newest; }, onShow: props.onShow, onAnswer: props.onAnswer }}>
+              <For each={proposals()}>{(part) => <UI.Part part={part as never} />}</For>
+              <Show when={shows().length > 0}><div class="flex flex-wrap gap-2"><For each={shows()}>{(part) => <UI.Part part={part as never} />}</For></div></Show>
+            </TurnScope>
+          )}
+        </Show>
         <Show when={busy() && words() !== ""}><p class="t-meta text-ink-3">{say("answering")}</p></Show>
         <Show when={state() === "failed"}>
           <div class="flex flex-wrap items-center gap-2" role="alert">
@@ -149,21 +162,13 @@ function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task }): JS
   const [status, setStatus] = createSignal<Status>(props.thread.status);
   onCleanup(props.thread.onStatus(setStatus));
   const chat = useChat({ threadId: `goal:${props.record.id}`, connection: props.thread.connection(), initialMessages: props.initial, tools: TOOLS, live: true });
-  const turns = createMemo((): TurnData[] => {
-    status();
-    const list = chat.messages();
-    const answers = new Map(list.map((message) => [message.id, message] as const));
-    return list.filter((message) => message.role === "user").map((user) => {
-      const goal = props.thread.goalOf(user.id);
-      return { user, goal, answer: goal ? answers.get(answerId(goal)) : undefined };
-    });
-  });
+  const turns = createMemo((): TurnData[] => { status(); return turnsOf(chat.messages(), props.thread); });
   /** The thread is read again: with earlier questions, or with those that someone else asked. Not while a question of this page is being answered. */
   const [reading, setReading] = createSignal(false);
   const again = async (earlier: boolean): Promise<void> => {
     if (reading() || props.thread.status.running.size > 0) return;
     setReading(true);
-    try { const messages = await (earlier ? props.thread.loadEarlier() : props.thread.load()); chat.setMessages(messages); props.thread.resume(); } catch { /* the next look tries again */ } finally { setReading(false); }
+    try { const messages = await (earlier ? props.thread.loadEarlier() : props.thread.load()); chat.setMessages(messages); props.thread.tellAgain(); props.thread.resume(); } catch { /* the next look tries again */ } finally { setReading(false); }
   };
   props.thread.watch(() => void again(false));
   // A goal that waits for a person is told to the thread as a pause the library does not own; the page's own decision answers it.

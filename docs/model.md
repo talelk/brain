@@ -1226,6 +1226,9 @@ network changed yesterday: concentrate on that". It is written on the goal's sha
 `task.instructed`, and every later attempt of the goal reads it under "Directions from people (newest
 wins)", above the other notes: where it differs from the goal or an earlier direction, the newest
 wins. A direction may come with documents (see Documents on a goal); alone, the documents are the direction.
+Steering is a conversation too: the box where the direction is written is followed by a turn of Brain that says what sending it does
+to the work (what is kept, what happens to the running work, what a change of plan locks), with one press, **Send the direction**,
+that sends it. Nothing is sent by the turn, only by the press.
 
 **A goal with tasks has its plan changed.** The `planner` is asked about each task, with its state, its
 result and what it already did outside its sandbox, and answers which are **kept**, which are **done
@@ -1765,6 +1768,13 @@ names the item (`?item=`), so a link opens it. Once something is decided, the ne
 The counts of the navigation and the switcher, the Inbox's own title and Home's banner count exactly
 what the Inbox lists.
 
+**A decision is a pause in a conversation.** What waits for a person is drawn as the pause of a conversation, with its own form in it, and a
+person may press **Ask Brain to explain**: a question of the Play `ask` about the decision's goal (read only, as "The conversation of a goal"
+says) whose answer is typed out below the decision. The assistant explains and never decides: a decision is made only by the person's press on
+the decision's own form, with the same role checks and the same refusal of a decision about something that has changed since it was shown.
+A change a set-up proposes is a request, then Brain's turn with the preview of what it adds, changes and removes (and the next scheduled times,
+the hosts and secrets, and what Brain could not explain), then the decision: approve, ask for changes (three at most) or reject.
+
 ## The queue
 
 A task that is ready waits in the **queue** until a runner has a free slot and room for it (see Where work runs). The queue is the
@@ -2137,6 +2147,14 @@ and what the button will do. Nothing starts until the person presses the button.
 typing: the reading is a fixed rule over what the page already holds (the typed words, the workspace's Plays, the
 person's role), so the same words give the same card in English, French and Arabic, whatever the
 language of the page.
+
+The composer is a conversation, and its card is Brain's turn in it: what Brain understood is a part of that turn that is made again as
+the words change, and the box above it is the person's. **A question is answered where it is put**: pressing Ask starts the goal that
+answers it (as "Asking about work" says), the address names it (`?ask=`), and its answer is typed out below the box in the same list,
+with what Brain read as cards, the goal it is, and the way to open that goal; a refresh draws the same answer from the record. A question
+may bring documents. Everything else the box starts (a goal, a Play, a change of the workspace) starts and goes to the goal's page, and a
+schedule opens its form. The box that describes a change on the pages of Agents, Tools and Knowledge and at the end of New workspace is the same box,
+fixed to that mode.
 
 The modes, in the order the rules take them: **change** (an admin, where the workspace has the set-up Play):
 the words begin with a verb that changes things (create, add, configure, change, remove, connect) and name one of

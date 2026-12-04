@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, Suspense, type JSX } from "solid-js";
 import { createStore } from "solid-js/store";
 import { useSearchParams } from "@solidjs/router";
 import { Button, Checkbox, Switch, Textarea, TextInput } from "@talelk/newui-atoms";
@@ -6,7 +6,8 @@ import type { PackSummary, WorkspaceSummary } from "@brain/contracts";
 import { command, useAction, useQuery } from "../data/api";
 import { PlaceProvider, usePlace, useSession } from "../data/session";
 import { connected, ConnectModel } from "../components/home/FirstRun";
-import { canSetUp, ChangeBox } from "../components/home/ChangeBox";
+import { canSetUp } from "../components/home/setup";
+import { ChangeBox } from "../components/home/DescribeChange";
 import { ReadinessPanel } from "../components/Readiness";
 import { Icon } from "../components/ui/Icon";
 import { human, t, tn } from "../i18n";
@@ -59,7 +60,7 @@ function SetUpBox(): JSX.Element {
         <Show when={connected(workspace())} fallback={<ConnectModel workspace={workspace()} />}>
           <Show when={canSetUp(workspace().snapshot)} fallback={<p class="t-text text-ink-2">{t("new.made.noSetup")}</p>}>
             {/* What the workspace is for is the first thing its set-up box can be asked. */}
-            <ChangeBox initial={workspace().description} />
+            <Suspense><ChangeBox plays={workspace().snapshot.plays} only="change" initial={workspace().description} onClear={() => undefined} /></Suspense>
           </Show>
         </Show>
       )}

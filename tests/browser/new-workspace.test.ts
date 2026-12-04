@@ -171,6 +171,13 @@ test("an admin sets a workspace up in plain words: a preview of what changes, as
   };
   await propose();
 
+  // The set-up is a conversation: the admin's request, then Brain's turn with the preview of what changes, then the decision.
+  const turns = page.getByTestId("setup-turns");
+  await expect(turns.getByTestId("surface-turn").first()).toContainText(request);
+  await expect(turns.getByTestId("surface-turn").first()).toHaveAttribute("data-role", "user");
+  await expect(turns.getByTestId("change-preview")).toBeVisible();
+  await expect(turns).toHaveAttribute("data-surface", /^(light|library)$/u);
+
   // The preview names the agent, the tool with its effect, hosts and secrets, the Play and when it runs next.
   const item = (kind: string) => page.getByTestId("change-preview").locator(`[data-kind="${kind}"]`);
   await expect(item("agent")).toContainText(/New agent\s*dependency-checker/u);

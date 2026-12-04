@@ -11,6 +11,7 @@ import { say } from "./strings";
 import { StreamProcessor, useChat, type MessagePart, type SubscribeConnectionAdapter, type UIMessage } from "./library";
 import { createChatUI } from "./library-ui";
 import { runChunks, type CallMeta } from "./projection";
+import type { Draw } from "./turns";
 import { answered, isPresentation, Proposal, proposedText, ShowButton, type Presentation, type ToolPart } from "./cards";
 
 /**
@@ -41,8 +42,20 @@ interface Turn {
 const TurnContext = createContext<Turn>();
 export const TurnScope = TurnContext.Provider;
 
+/** How a surface of the page draws what the library hands its widgets (turns.tsx): a structured part, a pause. None in the conversation of a goal and the page "As it works". */
+export const DrawContext = createContext<Draw>();
+
+/** A structured part is the page's own card, drawn from the data the page projected. */
+const Structured: Component<{ part: Extract<MessagePart, { type: "structured-output" }> }> = (props) => {
+  const draw = useContext(DrawContext);
+  return <Show when={draw !== undefined && props.part.status === "complete"}>{(draw as Draw).part(props.part.data)}</Show>;
+};
+
 /** Whether the message a part belongs to is the one being written (it is plain text, never kept, and typed out). */
 const WritingContext = createContext(false);
+
+/** The words of a surface are a person's own, and are shown as the text they are, never as markup. */
+export const PlainContext = createContext(false);
 
 /** The draft reaches the screen at the pace words are read: what has come is caught up with in a few frames, not all at once (and at once for a person who asked for less motion). */
 function typed(target: Accessor<string | undefined>): Accessor<string | undefined> {
@@ -79,9 +92,10 @@ function typed(target: Accessor<string | undefined>): Accessor<string | undefine
 /** The words of a message: Markdown through Brain's own sanitising component (links in agent text are shown as label and address, never clickable), or, while being written, plain text. */
 const TextWidget: Component<{ part: Extract<MessagePart, { type: "text" }> }> = (props) => {
   const writing = useContext(WritingContext);
+  const plain = useContext(PlainContext);
   const words = typed(() => (writing ? props.part.content : undefined));
   return (
-    <Show when={writing} fallback={<Markdown text={props.part.content} class="t-text text-ink" plainLinks />}>
+    <Show when={writing} fallback={<Show when={plain} fallback={<Markdown text={props.part.content} class="t-text text-ink" plainLinks />}><p class="whitespace-pre-wrap [overflow-wrap:anywhere] t-text text-ink" dir="auto">{props.part.content}</p></Show>}>
       {/* The message being written: only on screen, never kept, plain text (what kind of message it is, and so how it reads, is known when it is recorded); the record's own message takes its place when it ends. */}
       <p class="whitespace-pre-wrap break-words t-text text-ink draft-typing" dir="auto">{words() ?? ""}</p>
     </Show>
@@ -113,7 +127,12 @@ const Diagnostic: Component<{ part: ActivityPart }> = (props) => <DiagnosticLine
  * The pause of a goal that waits for a person, as the library shows an interrupt that is not its own (`unbound`: it cannot resolve it, and
  * says so). The decision is made on the goal's own page, with the forms and commands of Brain; this says that it waits and leads to it.
  */
-const Pause: Component<{ interrupt: { readonly id?: string | undefined; readonly message?: string | undefined } }> = (props) => {
+const Pause: Component<{ interrupt: { readonly id?: string | undefined; readonly reason?: string | undefined; readonly message?: string | undefined } }> = (props) => {
+  const draw = useContext(DrawContext);
+  return <Show when={draw} fallback={<GoalPause interrupt={props.interrupt} />}>{(own) => own().pause({ id: props.interrupt.id ?? "", reason: props.interrupt.reason ?? "", message: props.interrupt.message ?? "" })}</Show>;
+};
+
+const GoalPause: Component<{ interrupt: { readonly id?: string | undefined; readonly message?: string | undefined } }> = (props) => {
   const [, setSearch] = useSearchParams<{ view?: string; link?: string }>();
   /** The decision stands on the summary of the goal: the page is taken there, and the decision of the task this pause names is given the cursor (its frame, never a button of it: a press that follows is the person's own). */
   const go = (): void => {
@@ -170,7 +189,7 @@ export const UI = createChatUI({}, {
     ),
     message: RunEntry as never,
   },
-  partsComponents: { text: TextWidget as never, fallback: (() => null) as never },
+  partsComponents: { text: TextWidget as never, structuredOutput: Structured as never, fallback: (() => null) as never },
   toolsComponents: everyTool as never,
   activitiesComponents: { saved: Saved, diagnostic: Diagnostic } as never,
   interruptsComponents: { generic: { fallback: Pause as never } },

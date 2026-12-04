@@ -1004,14 +1004,42 @@ carries `asked`, the goal it was put to), each question a goal, each answer its 
   (`entriesWithAnswers`) pairs each answer with the latest call of its id that has none, as `runChunks` does (a call is `tool:<seq>` or
   `native:<seq>` for the library, so an id an engine reuses within one attempt is two calls). The chunk (`interaction/entry.ts`, the library,
   the kit, the conversation and its words) is requested when the browser is idle after a run is drawn (`requestIdleCallback`, at most 1.5 s)
-  or when the Conversation is opened, never by the entry, Home, Work or the Inbox. The kit makes the messages of the held events again only
+  or when the Conversation is opened, or when a conversation surface is drawn (below), and never by the entry or by a page that draws none. The kit makes the messages of the held events again only
   when those change; the message being written is a small one made apart as it grows. The engine's calls in Evidence are listed 100 at a time. A
   Conversation whose chunk cannot be had says Brain cannot be reached, with Try again, and the rest of the page stands. **Interrupts:** the Governor owns every pause. A goal that waits for a person is told to the thread (`Thread.waitsFor`) as a run that
   finished with an interrupt and no binding, which the library classes `unbound`: shown, with `canResolve` false, and withdrawn when the record
   says the goal goes on. It is told only for a person who may decide it (`mayDecide`, `lib/model.ts`); its button takes the page to the decision of the
-  task it names (`data-task`) and gives the cursor to the decision's frame, never to a button in it. The decision forms (approve, answer, check, plan, checkpoint, memory) stay Brain's components, since each holds typed
-  state and calls its own command, and the Inbox is a list with a filter and keys, not a conversation: the library's resume protocol (a run, a
-  generation, schema hashes) models a run the library resumes, which is not what pauses a goal here.
+  task it names (`data-task`) and gives the cursor to the decision's frame, never to a button in it. The decision forms (approve, answer, check, plan, checkpoint, memory) are Brain's components, drawn inside the interrupt (below).
+
+  **Conversation surfaces (w12tanstack, the user's decision of 2026-12-04: "TanStack AI components wherever it is needed, replacing existing
+  components if possible").** The Home composer and the New goal box (`components/home/GoalBox.tsx`, which also is the box that describes a
+  change), the steer dialog (`components/SteerDialog.tsx`), the decisions of the Inbox and of a goal's page (`components/Decision.tsx`:
+  approvals, questions, checks, checkpoints, plan confirmations, memory proposals, failed sub-tasks) and the preview of a set-up
+  (`components/ApprovalView.tsx`) are conversations: turns made of Brain's own parts, and pauses. `interaction/turns.tsx` is the surface, light
+  code that belongs to the pages: the page gives it `messages` (library `UIMessage`s built by `card()` and `said()`: a person's words as text, a
+  reading, a proposal or a preview as a `structured-output` part), `pauses` and a `Draw` (how its own components draw a structured part and a
+  pause). It draws them itself, at once and for good if the chunk cannot be had, and the chunk is requested on idle after a surface is drawn
+  (`interaction/chunk.ts`, one request for all surfaces, the one lazy entry). When the chunk is there and the region is calm (no focus inside
+  it, no field with words in it), `interaction/Surface.tsx` takes over: the library's message list (`UI.Messages`, `UI.Message`, `UI.Part`) and
+  interrupts (`UI.Interrupts`) draw the same parts through the kit's `structuredOutput` widget and generic interrupt widget, which only
+  call the page's `Draw` (`DrawContext`): so one set of components draws both, and the chunk carries no widget of the pages. A region in use
+  is looked at again for 20 seconds and otherwise stays as it is until it is drawn again (the next decision, the next opening), so the arrival of a chunk
+  never costs a person what they typed or the keyboard (browser test: a held chunk, an answer typed, the chunk released). The pause is
+  told as `Pauses.tell` always has (`interaction/pauses.ts`: a run that finishes with an interrupt and no binding, which the library classes
+  `unbound`): the library draws it and can never resolve it. **Resolution is Brain's, never the library's** (no `resolve`, no resume, no
+  tool approval): a decision is made by a person's press on the decision's own form, which calls its command (`approval.decide` with the
+  digest of what was shown, `task.answer`, `task.check`, `task.confirm`, `task.retry`, `memory.decide`) with the same role checks and
+  the same refusal of a stale decision; the form reads the authoritative record (`task.get`) and a refresh rebuilds from it. **Typed forms
+  stay typed**: the library has no form part (its `StructuredOutputPart` is a result, and an interrupt's `responseSchema` is for the library's
+  own resume), so the fields (an answer, findings, a reason, a new goal, a change request) are Brain's forms rendered as the interrupt's
+  widget. **The Inbox's list stays Brain's list** (rows told as interrupts would be remade at every live update, because the library replaces its interrupts wholesale for each run that finishes with an interrupt outcome, `InterruptManager.hydrate` in `ai-client/src/interrupt-manager.ts`, and a row a person is on would lose the keyboard; the list keeps its rows by key, its J and K flow and its counts); the decision it opens is the interrupt. **Ask Brain to explain** adds a turn: a question of the Play `ask` about the decision's goal (`explain.question`, read only,
+  answered by `interaction/Asked.tsx` with the thread of "The conversation of a goal"), below the decision. **A question put on Home is
+  answered where it is put**: the Ask goal is started by the composer (`task.create`) and `?ask=<id>` names it, so a refresh draws the same
+  answer from the record; `Asked` follows it with `Thread` exactly as the conversation of a goal follows its questions. Documents may come with
+  a question. What the library lacks, with its types: no quick replies (`ChatUIPartKey` in `ai-client/src/ui/types.ts` has no such part), so
+  the suggested Plays stay as they are; its input slot is not used for the Home composer or the steer box, because the slot's element would be
+  remade when the chunk arrives (the lesson of w9: a text box that is remade empties); the composer, the steer box and the decision's fields are
+  therefore Brain's elements next to the library's list of turns.
 
 - **Asking about work** (docs/model.md, "The composer" and "Asking about work"; `tools/ask.ts`). `goal.list` and `goal.get` (Brain-run,
   `read`; run in the transaction that records the call) read only `task.workspace_id`: every statement names it, so a goal of another
@@ -1822,7 +1850,7 @@ build writes first into `index.html` (`preload-plugin.ts`, whose rules are `src/
 of the page the address opens, for the language, who is signed in and, on a goal's address, the goal, so that they travel
 while the app's own code does; the app takes those answers as its own. Each language is a chunk of its own and a page
 downloads only the one it is read in. The code is split into few files: the frame of every page, one file, then what
-pages share, grouped by which use it, a group too small to be worth a request joining its neighbour. What a page shows
+pages share, grouped by which use it, a group under 2 KB (`entriesAwareMergeThreshold`) joining its neighbour: at 14 KB the grouping joined the tables and tabs to the forms of a decision and carried 36 KB of them to Work, Users and Insights, which the Home composer, the steer box and the decisions of the conversation surfaces made visible (measured 2026-12-04). More, smaller files travel in parallel from the same list of preloads. What a page shows
 only when asked comes when asked (search, saving a case, a goal's plan and timeline, a file's frontmatter reader,
 the invitation page). Pages come ahead of use (`src/lib/preload.ts`): the Inbox and a goal's page once the browser is
 idle after the current page, any other when a link to it is pointed at or focused, and the highlighted result of search.

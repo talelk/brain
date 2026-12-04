@@ -13,6 +13,7 @@ import { ProposalEvidence, ProposalWord } from "./ProposalEvidence";
 import { findingWords } from "../lib/strategy";
 import { done } from "./ui/toast";
 import { ChangePreview } from "./ChangePreview";
+import { card, said as spoken, Turns, type Draw } from "../interaction/turns";
 
 const fields = (input: JsonValue): Array<[string, JsonValue]> => (input !== null && typeof input === "object" && !Array.isArray(input) ? Object.entries(input) : [["input", input]]);
 
@@ -20,7 +21,7 @@ const fields = (input: JsonValue): Array<[string, JsonValue]> => (input !== null
  * One approval, showing exactly what the API says the approver is shown: the tool, its inputs, the task it is for and, for a pull request,
  * the diff that would be opened. The decision is sent with the digest of that subject, so a changed call cannot be approved by mistake.
  */
-export function ApprovalView(props: { approval: Approval; workspaceId: string; canDecide: boolean }): JSX.Element {
+export function ApprovalView(props: { approval: Approval; workspaceId: string; canDecide: boolean; /** What an admin asked for in plain words, when the change is the answer to it: the preview is Brain's turn after it. */ request?: string | undefined }): JSX.Element {
   /** Rejecting asks first; asking for changes of a set-up asks what should differ. */
   const [rejecting, setRejecting] = createSignal(false);
   const [asking, setAsking] = createSignal(false);
@@ -77,6 +78,8 @@ export function ApprovalView(props: { approval: Approval; workspaceId: string; c
   /** What the proposer says of a change, in its own words. */
   const said = (name: "message" | "why"): string => { const held = (approval().subject.input as { [key: string]: JsonValue } | null)?.[name]; return typeof held === "string" ? held : ""; };
   /** A change that is said as what it adds, changes and removes is read so first, its diff one step further. */
+  /** The preview of what a change adds, changes and removes is a structured part of Brain's turn, drawn by the page's own card. */
+  const previewDraw: Draw = { part: () => <ChangePreview approval={approval()} />, pause: () => null };
   const previewed = (): boolean => fix() && approval().subject.preview !== undefined;
   return (
     <div class="flex flex-col gap-3">
@@ -109,7 +112,7 @@ export function ApprovalView(props: { approval: Approval; workspaceId: string; c
             </div>
           )}
         </Show>
-        <ChangePreview approval={approval()} />
+        <Turns id={`preview:${approval().id}`} messages={[...(setup() && props.request ? [spoken("request", props.request)] : []), card("preview", { approval: approval().id })]} pauses={[]} draw={previewDraw} testid="setup-turns" />
         <Show when={approval().subject.patchDigest}>
           {(digest) => <Disclosure id="changes" summary={t("changes.exact")}><ArtifactDiff digest={digest()} /></Disclosure>}
         </Show>

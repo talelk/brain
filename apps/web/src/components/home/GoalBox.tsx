@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, on, onCleanup, onMount, For, Show, untrack, type JSX } from "solid-js";
-import { useNavigate } from "@solidjs/router";
+import { A, useNavigate, useSearchParams } from "@solidjs/router";
 import { Dynamic } from "solid-js/web";
 import { Button, Switch, TextInput } from "@talelk/newui-atoms";
 import type { CommandRequest, InputSpec, JsonValue, PlayFile } from "@brain/contracts";
@@ -15,7 +15,9 @@ import { TabButtons } from "@talelk/newui-molecules";
 import type { Known, Mode, Understood } from "../../lib/intent";
 import { words } from "../../lib/schedule";
 import { ScheduleDialog } from "../Schedule";
-import { lineOf, startSetUp } from "./ChangeBox";
+import { lineOf, startSetUp } from "./setup";
+import { Reply } from "../../interaction/answer";
+import { card, Turns, type Draw } from "../../interaction/turns";
 import { isolate } from "../../lib/format";
 import type { Attachments } from "../Attach";
 
@@ -42,11 +44,18 @@ export function GoalBox(props: {
   /** The box starts as a change of the workspace, as `?setup` says. */
   startSetup?: boolean;
   onPick?: (play: string) => void;
+  /** The box only changes how the workspace works (docs/model.md, "Setting up in plain words"): what should change, in words, and one button. */
+  only?: "change";
+  /** What the words start with. */
+  initial?: string;
 }): JSX.Element {
   const place = usePlace();
   const navigate = useNavigate();
-  const [goal, setTyped] = createSignal(untrack(() => readDraft(place.id())));
-  const setGoal = (text: string): void => { setTyped(text); keepDraft(place.id(), text); };
+  const [search, setSearch] = useSearchParams<{ ask?: string }>();
+  const [goal, setTyped] = createSignal(untrack(() => props.initial ?? (props.only ? "" : readDraft(place.id()))));
+  const setGoal = (text: string): void => { setTyped(text); if (!props.only) keepDraft(place.id(), text); };
+  /** The question that was put here and is answered below the box: kept in the address, so that a refresh draws the same answer from Brain's record. */
+  const asked = (): string | undefined => (props.only || typeof search.ask !== "string" || search.ask === "" ? undefined : search.ask);
   const [values, setValues] = createSignal<Record<string, string>>({});
   /** What the person took the words for, instead of what Brain did: until the box is emptied or the workspace changes. `?play=set-up` is the same choice. */
   const [pinned, setPinned] = createSignal<Mode | undefined>(untrack(() => (props.setup && (props.startSetup || props.play === SET_UP_PLAY) ? "change" : undefined)));
@@ -66,7 +75,7 @@ export function GoalBox(props: {
   /** Puts the cursor where the person types next, once the box shows what it was asked to. */
   const focus = (): void => void requestAnimationFrame(() => form?.querySelector<HTMLElement>("textarea, input")?.focus());
   /** A goal typed for one workspace is not carried into another. */
-  createEffect(on(place.id, (id) => { setTyped(readDraft(id)); setValues({}); setPinned(undefined); attach()?.clear(); start.clear(); }, { defer: true }));
+  createEffect(on(place.id, (id) => { if (!props.only) setTyped(readDraft(id)); setValues({}); setPinned(undefined); attach()?.clear(); start.clear(); if (search.ask !== undefined) setSearch({ ask: undefined }, { replace: true, scroll: false }); }, { defer: true }));
   createEffect(on(() => props.play, () => { setValues({}); start.clear(); }, { defer: true }));
   createEffect(() => { if (props.autofocus || props.play) focus(); });
   createEffect(() => { const parts = kit(); const held = attach(); if (parts && held && form) onCleanup(parts.wire(form, held, () => attachable())); });
@@ -84,7 +93,7 @@ export function GoalBox(props: {
     plays: Object.entries(props.plays).flatMap(([name, play]) => [{ name, title: human(play.translations, ["title"], play.title), description: human(play.translations, ["description"], play.description) }, { name, title: play.title, description: play.description }]),
     admin: place.can("admin"), change: props.setup === true, ask: props.plays[ASK_PLAY] !== undefined,
   }));
-  const carded = (): boolean => !chosen() && props.onPick !== undefined;
+  const carded = (): boolean => !props.only && !chosen() && props.onPick !== undefined;
   /** The rules come in a chunk of their own, read as the box is shown; a read that failed (offline) is made again as the words change, and the box is a plain goal box until then. */
   const [rules, setRules] = createSignal<typeof import("../../lib/intent")>();
   createEffect(() => { void goal(); if (carded() && !rules()) void import("../../lib/intent").then(setRules, () => undefined); });
@@ -92,6 +101,7 @@ export function GoalBox(props: {
   /** The modes offered: what the words could be, and what a person chose even before words. */
   const options = (): readonly Mode[] => read()?.options ?? ["goal", ...(props.setup ? ["change" as const] : []), ...(known().ask ? ["ask" as const] : [])];
   const mode = (): Mode => {
+    if (props.only) return "change";
     if (chosen()) return "play";
     const wanted = pinned();
     return wanted !== undefined && options().includes(wanted) ? wanted : read()?.mode ?? "goal";
@@ -104,7 +114,7 @@ export function GoalBox(props: {
   createEffect(() => { if (goal().trim() === "") setPinned((was) => (was === "change" && (props.startSetup || props.play === SET_UP_PLAY) ? was : undefined)); });
 
   /** Documents go with a goal or a Play; a set-up, a question and a schedule take none. */
-  const attachable = (): boolean => !!chosen() || mode() === "goal" || mode() === "play";
+  const attachable = (): boolean => !props.only && (!!chosen() || mode() === "goal" || mode() === "play" || mode() === "ask");
   const ready = (): boolean => {
     if (attach()?.stops() !== undefined && attachable()) return false;
     if (!chosen()) return goal().trim() !== "";
@@ -122,8 +132,16 @@ export function GoalBox(props: {
     // The documents are read (as base64) as it is sent; one that cannot be read stops the start and says which.
     const documents = attachable() ? await attach()?.request() : undefined;
     const withDocuments = documents ? { documents } : {};
-    const taskId = m === "change" ? await startSetUp(place.id(), request) : (await command("task.create", m === "ask" ? { workspaceId: place.id(), play: ASK_PLAY, title: lineOf(request), inputs: { [ASK_INPUT]: request } }
-      : name ? { workspaceId: place.id(), play: name, inputs: playInputs as CommandRequest<"task.create">["inputs"], ...withDocuments } : { workspaceId: place.id(), goal: request, ...withDocuments })).taskId;
+    if (m === "ask") {
+      // A question is answered where it was put: the goal that answers it is followed below the box, and the address names it.
+      const { taskId: question } = await command("task.create", { workspaceId: place.id(), play: ASK_PLAY, goal: request, title: lineOf(request), inputs: { [ASK_INPUT]: request }, ...withDocuments });
+      setGoal("");
+      attach()?.clear();
+      setPinned(undefined);
+      setSearch({ ask: question }, { replace: true, scroll: false });
+      return;
+    }
+    const taskId = m === "change" ? await startSetUp(place.id(), request) : (await command("task.create", name ? { workspaceId: place.id(), play: name, inputs: playInputs as CommandRequest<"task.create">["inputs"], ...withDocuments } : { workspaceId: place.id(), goal: request, ...withDocuments })).taskId;
     setGoal("");
     attach()?.clear();
     setPinned(undefined);
@@ -158,6 +176,25 @@ export function GoalBox(props: {
     return t(`goal.next.${m}` as MessageKey);
   };
 
+  /** What Brain understood of the words, as the part of its turn: what they were taken for and why, what the button does, and the choice of another reading in one click. */
+  const draw: Draw = {
+    part: () => (
+      <section class="understood mt-2 flex min-h-[13rem] flex-col gap-2 rounded-control bg-wash px-3 py-2.5 sm:min-h-[7.5rem]" aria-labelledby="understood-title" data-testid="understood" data-mode={mode()}>
+        <p id="understood-title" class="t-meta font-semibold text-ink-3">{t("goal.understood")}</p>
+        <div role="status" class="flex flex-col gap-0.5" data-testid="understood-reading">
+          <Show when={read()} fallback={<p class="t-text text-ink-2">{t("goal.hint")}</p>}>
+            <p class="t-text text-ink" dir="auto"><span class="font-semibold">{t(mode() === "change" ? "goal.mode.setup" : (`goal.is.${mode()}` as MessageKey))}</span> · {why()}</p>
+            <p class="t-meta text-ink-2" dir="auto">{next()}</p>
+          </Show>
+        </div>
+        <Show when={options().length > 1}>
+          <TabButtons wrap class="goal-mode justify-start self-start" label={t("goal.mode")} value={mode()} onValueChange={(value) => { setPinned(value as Mode); start.clear(); }}
+            options={options().map((value) => ({ value, label: t(value === "change" ? "goal.setup.describe" : (`goal.is.${value}` as MessageKey)) }))} />
+        </Show>
+      </section>
+    ),
+    pause: () => null,
+  };
   return (
     <div class="flex flex-col gap-2">
       <form ref={form} class="goal-box px-4 pb-4 pt-4 sm:px-6 sm:pt-5" classList={{ "drop-active": attach()?.dragging() === true && attachable() }} data-testid="goal-form" onSubmit={(event) => { event.preventDefault(); submit(); }}>
@@ -188,7 +225,7 @@ export function GoalBox(props: {
           </div>
         }>
           <textarea class="t-read block w-full bg-transparent text-ink" rows={3} dir={goal() === "" ? undefined : "auto"} value={goal()}
-            aria-label={main() ?? t("goal.label")} placeholder={main() ? inputText(inputs()[0]?.[0] ?? "", inputs()[0]?.[1] as InputSpec) || t("goal.play.placeholder", { name: main() ?? "" }) : t(setup() ? "goal.setup.placeholder" : "goal.placeholder")}
+            aria-label={main() ?? t(props.only ? "goal.setup.label" : "goal.label")} placeholder={main() ? inputText(inputs()[0]?.[0] ?? "", inputs()[0]?.[1] as InputSpec) || t("goal.play.placeholder", { name: main() ?? "" }) : t(setup() ? "goal.setup.placeholder" : "goal.placeholder")}
             onInput={(event) => setGoal(event.currentTarget.value)}
             onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); submit(); } }} />
         </Show>
@@ -197,30 +234,27 @@ export function GoalBox(props: {
           {(parts) => <Dynamic component={parts().GoalAttachments} attach={attach() as Attachments} attachable={attachable()} wordless={goal().trim() === "" && !chosen()} busy={start.busy()} onUseAsText={(text: string) => { setGoal(goal().trim() === "" ? text : `${goal().trimEnd()}\n\n${text}`); return true; }} />}
         </Show>
         <Show when={carded()}>
-          {/* The card holds the room of its longest reading, so the box does not move while typing. */}
-          <section class="understood mt-2 flex min-h-[13rem] flex-col gap-2 rounded-control bg-wash px-3 py-2.5 sm:min-h-[7.5rem]" aria-labelledby="understood-title" data-testid="understood" data-mode={mode()}>
-            <p id="understood-title" class="t-meta font-semibold text-ink-3">{t("goal.understood")}</p>
-            <div role="status" class="flex flex-col gap-0.5" data-testid="understood-reading">
-              <Show when={read()} fallback={<p class="t-text text-ink-2">{t("goal.hint")}</p>}>
-                <p class="t-text text-ink" dir="auto"><span class="font-semibold">{t(mode() === "change" ? "goal.mode.setup" : (`goal.is.${mode()}` as MessageKey))}</span> · {why()}</p>
-                <p class="t-meta text-ink-2" dir="auto">{next()}</p>
-              </Show>
-            </div>
-            <Show when={options().length > 1}>
-              <TabButtons wrap class="goal-mode justify-start self-start" label={t("goal.mode")} value={mode()} onValueChange={(value) => { setPinned(value as Mode); start.clear(); }}
-                options={options().map((value) => ({ value, label: t(value === "change" ? "goal.setup.describe" : (`goal.is.${value}` as MessageKey)) }))} />
-            </Show>
-          </section>
+          {/* What Brain understood is its turn in the conversation, a structured part drawn by the page's own card; it holds the room of its longest reading, so the box does not move while typing. */}
+          <Turns id={`composer:${place.id()}`} class="mt-2 flex flex-col gap-3" messages={[card("understood", { mode: mode(), text: goal().trim(), reason: read()?.reason ?? null, play: read()?.play ?? null })]} pauses={[]} draw={draw} testid="composer-turns" />
         </Show>
         <div class="mt-2 flex items-center justify-between gap-3">
-          <p class="t-meta text-ink-3">{t(chosen() ? "goal.hint.play" : "goal.hint.keys")}</p>
+          <p class="t-meta text-ink-3">{t(props.only ? "goal.setup.hint" : chosen() ? "goal.hint.play" : "goal.hint.keys")}</p>
           <Button type="submit" variant="solid" theme="blue" size="lg" class="shrink-0" loading={start.busy()} disabled={offline() || !ready()}>{t(label())}</Button>
         </div>
       </form>
       <Failure error={start.error()} class="mt-3" />
+      <Show when={asked()}>
+        {(question) => (
+          <section class="flex flex-col gap-2" aria-label={t("goal.is.ask")} data-testid="home-answer">
+            <Reply id={question()} fallback={() => <A class="link t-text" href={place.to(`/tasks/${question()}`)}>{t("inbox.openGoal")}</A>} />
+            <div><Button type="button" variant="ghost" size="md" onClick={() => setSearch({ ask: undefined }, { replace: true, scroll: false })}>{t("action.close")}</Button></div>
+          </section>
+        )}
+      </Show>
       <Show when={carded() && read()?.cron !== undefined && found() !== undefined && place.can("admin")}>
         <ScheduleDialog open={scheduling()} onOpenChange={setScheduling} workspaceId={place.id()} play={found() as string} cron={read()?.cron as string} />
       </Show>
     </div>
   );
 }
+

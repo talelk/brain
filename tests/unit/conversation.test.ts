@@ -229,6 +229,23 @@ describe("a thread of questions put to a goal", () => {
     thread.dispose();
   });
 
+  it("tells a pause again when the page sets the library's messages by hand, which makes the library forget its interrupts, so a pause never goes while the record says it stays", async () => {
+    const source = new Fake();
+    const thread = new Thread("goal", source, 20);
+    const client = new ChatClient({ threadId: "goal", connection: thread.connection(), initialMessages: await thread.load(), live: true } as never);
+    client.subscribe();
+    thread.waitsFor([{ id: "goal:need1", reason: "approval", message: "A call waits for your approval" }]);
+    await until(() => client.getInterrupts().length === 1);
+    // Setting the messages by hand drops the interrupt: the page tells it again, and it is the same pause once more.
+    client.setMessagesManually(await thread.load());
+    await until(() => client.getInterrupts().length === 0);
+    thread.tellAgain();
+    await until(() => client.getInterrupts().length === 1);
+    expect(client.getInterrupts()[0]).toMatchObject({ kind: "unbound", canResolve: false, reason: "approval" });
+    client.dispose();
+    thread.dispose();
+  });
+
   it("starts a goal only for a person's question: once, with the documents given, and what the library sends on its own after a presentation tool starts nothing", async () => {
     const source = new Fake();
     const thread = new Thread("goal", source, 20);

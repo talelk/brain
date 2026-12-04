@@ -70,6 +70,7 @@ const en = {
   "show.work": "Show the list of work",
   "show.done": "Shown",
   "unknown.tool": "A tool of the answer that this page does not know",
+  "explain.question": "Explain what I am being asked to decide here: {need}. What does each choice do, and what should I check before I choose?",
 } as const;
 
 type Key = keyof typeof en;
@@ -140,6 +141,7 @@ const fr: Record<Key, string> = {
   "show.work": "Voir la liste du travail",
   "show.done": "Affiché",
   "unknown.tool": "Un outil de la réponse que cette page ne connaît pas",
+  "explain.question": "Expliquez ce qu'on me demande de décider ici : {need}. Que fait chaque choix, et que dois-je vérifier avant de choisir ?",
 };
 
 const ar: Record<Key, string> = {
@@ -208,6 +210,7 @@ const ar: Record<Key, string> = {
   "show.work": "اعرض قائمة العمل",
   "show.done": "عُرض",
   "unknown.tool": "أداة في الجواب لا تعرفها هذه الصفحة",
+  "explain.question": "اشرح لي ما يُطلب مني أن أقرره هنا: {need}. ماذا يفعل كل خيار، وما الذي يجب أن أتحقق منه قبل أن أختار؟",
 };
 
 const tables: Record<"en" | "fr" | "ar", Record<Key, string>> = { en, fr, ar };

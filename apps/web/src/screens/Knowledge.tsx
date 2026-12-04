@@ -12,7 +12,7 @@ import { PacksTab } from "../components/Packs";
 import { Page } from "../components/ui/Page";
 import { Ready } from "../components/ui/states";
 import { LinkTabs } from "../components/ui/Tabs";
-import { DescribeChange } from "../components/home/ChangeBox";
+import { DescribeChange } from "../components/home/DescribeChange";
 
 function OfWorkspace(): JSX.Element {
   const place = usePlace();

@@ -8,7 +8,7 @@ import { t, tn } from "../i18n";
 import { hrefOf } from "../lib/destinations";
 import { ago, dateTime, titleOf } from "../lib/format";
 import { filterOf, FILTERS, itemTitle, kindsOf, stepOfItem, type Filter } from "../lib/inbox";
-import { DecisionFrame, MemoryDecision, TaskDecision } from "../components/Decision";
+import { Decided, DecisionFrame, MemoryDecision, TaskDecision } from "../components/Decision";
 import { ItemLabel, ItemSummary } from "../components/InboxItems";
 import { Keyed } from "../components/bits";
 import { Page } from "../components/ui/Page";
@@ -85,9 +85,11 @@ function Detail(props: { item: InboxItem; onBack: (() => void) | undefined }): J
               <Show when={item().task}>{(task) => <TaskDecision workspaceId={item().workspace.id} role={item().workspace.role} task={task()} onSelect={(id) => navigate(`${base()}/tasks/${task().rootId}?link=${id}`)} />}</Show>
             }>
               {(proposal) => (
-                <DecisionFrame title={t("need.memory")} mine>
-                  <MemoryDecision workspaceId={item().workspace.id} role={item().workspace.role} proposal={proposal()} />
-                </DecisionFrame>
+                <Decided id={proposal().id} pause={{ id: `memory:${proposal().id}`, reason: "memory", message: t("need.memory") }} explain={item().task ? { goal: item().task?.rootId as string, need: `${t("need.memory")}: ${proposal().title}` } : undefined}>
+                  <DecisionFrame title={t("need.memory")} mine>
+                    <MemoryDecision workspaceId={item().workspace.id} role={item().workspace.role} proposal={proposal()} />
+                  </DecisionFrame>
+                </Decided>
               )}
             </Show>
           </PlaceProvider>

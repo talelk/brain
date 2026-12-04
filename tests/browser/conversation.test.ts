@@ -33,6 +33,9 @@ test("a conversation is attached to a goal: it is asked, answered as it is writt
   const library: string[] = [];
   page.on("response", (response) => { if (/\/assets\/.*\.js$/u.test(response.url())) void response.text().then((body) => { if (body.includes("TEXT_MESSAGE_CONTENT")) library.push(response.url()); }, () => undefined); });
   await signIn(page, stack);
+  // Home draws the composer, which asks for the library when the browser is idle; what follows is a page that asks for nothing.
+  await expect.poll(() => library.length, { timeout: 15_000 }).toBeGreaterThan(0);
+  library.length = 0;
   await page.goto(`${stack.url}/w/starter/tasks/${goal}`);
   await expect(page.getByTestId("goal-status")).toBeVisible();
   // The normal page works with the chat library never loaded.

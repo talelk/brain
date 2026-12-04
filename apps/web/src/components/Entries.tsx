@@ -4,6 +4,7 @@ import { entriesWithAnswers, type Entry } from "../lib/transcript";
 import { Keyed } from "./bits";
 import { DiagnosticLine, RunCall, SavedMark } from "./Call";
 import { Markdown } from "./Markdown";
+import { fetchLibrary, library, whenIdle } from "../interaction/chunk";
 
 /**
  * The entries of a run: its words, its calls with their answers and its save points (docs/model.md, "The page of a goal"). The chat library's
@@ -50,23 +51,12 @@ function LightEntries(props: { events: readonly AttemptEvent[]; draft?: string |
   );
 }
 
-type Run = (typeof import("../interaction/entry"))["Run"];
-/** The library's chunk, once it has come; nothing for good if it could not be had. */
-let chunk: Run | undefined;
-let asked: Promise<void> | undefined;
-const fetched = (): Promise<void> => (asked ??= import("../interaction/entry").then((loaded) => { chunk = loaded.Run; }, () => undefined));
-
-type Idle = { requestIdleCallback?: (run: () => void, options: { timeout: number }) => number; cancelIdleCallback?: (handle: number) => void };
-
 /** The entries of one run, drawn by the library once its chunk is there and by `LightEntries` until then. */
 export function Entries(props: { attempt: string; events: readonly AttemptEvent[]; draft: string | undefined }): JSX.Element {
-  const [run, setRun] = createSignal<Run | undefined>(chunk);
+  const [run, setRun] = createSignal(library()?.Run);
   onMount(() => {
     if (run()) return;
-    const arrive = (): void => { void fetched().then(() => setRun(() => chunk)); };
-    const idle = window as Idle;
-    const handle = idle.requestIdleCallback ? idle.requestIdleCallback(arrive, { timeout: 1500 }) : window.setTimeout(arrive, 300);
-    onCleanup(() => { if (idle.requestIdleCallback) idle.cancelIdleCallback?.(handle); else clearTimeout(handle); });
+    onCleanup(whenIdle(() => { void fetchLibrary().then((loaded) => setRun(() => loaded?.Run)); }));
   });
   return <Show when={run()} keyed fallback={<LightEntries events={props.events} draft={props.draft} />}>{(Library) => <Library attempt={props.attempt} events={props.events} draft={props.draft} />}</Show>;
 }

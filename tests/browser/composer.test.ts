@@ -48,9 +48,18 @@ test("the composer says what it understood: a question is answered by a goal tha
   await expect(page.getByRole("button", { name: "Start", exact: true })).toBeVisible();
   await card.getByRole("radio", { name: "A question" }).click();
   await page.getByRole("button", { name: "Ask", exact: true }).click();
+  // The question is answered where it was put, below the box, by the goal that reads the record; the address names it, and the box is empty again.
+  await expect(page).toHaveURL(/\/w\/starter\?ask=t_/u);
+  const reply = page.getByTestId("home-answer");
+  await expect(reply.getByTestId("turn-question")).toContainText("What did the dependency check find?");
+  await expect(reply.getByTestId("turn-text")).toContainText("Two advisories were found by", { timeout: 60_000 });
+  await expect(box).toHaveValue("");
+  // In the list of turns an agent's links are words (label and address), never something to click; the goal that answered is one click away, and there the answer names the goal it read as a link inside the app, while an address that is not a goal's stays words.
+  await expect(reply.getByTestId("turn-text")).toContainText(`the dependency check (/w/starter/tasks/${goalId})`);
+  await expect(reply.getByRole("link", { name: "the dependency check" })).toHaveCount(0);
+  await reply.getByRole("link", { name: "Open this answer as a goal" }).click();
   await expect(page).toHaveURL(/\/w\/starter\/tasks\/t_/u);
   await expect(page.getByTestId("goal-status")).toContainText(/Done/u, { timeout: 60_000 });
-  // The answer names the goal it read as a link inside the app; an address that is not a goal's stays words.
   const answer = page.getByRole("link", { name: "the dependency check" });
   await expect(answer).toHaveAttribute("href", `/w/starter/tasks/${goalId}`);
   await expect(page.getByRole("link", { name: "here" })).toHaveCount(0);

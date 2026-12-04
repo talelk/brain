@@ -21,7 +21,11 @@ import { PlanEditor } from "./PlanEditor";
 import { Reconcile } from "./Reconcile";
 import { ReplanDecision } from "./Replan";
 import { Verifications } from "./Verifications";
-import { askedText } from "./bits";
+import { askedText, needText } from "./bits";
+import { Reply } from "../interaction/answer";
+import type { Pause } from "../interaction/pauses";
+import { card, Turns, type Draw } from "../interaction/turns";
+import { ASK_PLAY } from "@brain/contracts/setup";
 import { Failure, Loading } from "./ui/states";
 import { Disclosure } from "./ui/Disclosure";
 import { NeedsMark } from "./ui/StateWord";
@@ -227,7 +231,7 @@ function Body(props: Deciding): JSX.Element {
   return (
     <Switch>
       <Match when={props.need.kind === "approval"}>
-        <Show when={approval()}>{(entry) => <ApprovalView approval={entry()} workspaceId={props.workspaceId} canDecide={roleAtLeast(props.role, entry().tool === "workspace.fix" ? "admin" : "member")} />}</Show>
+        <Show when={approval()}>{(entry) => <ApprovalView approval={entry()} workspaceId={props.workspaceId} canDecide={roleAtLeast(props.role, entry().tool === "workspace.fix" ? "admin" : "member")} request={props.record.goal} />}</Show>
       </Match>
       <Match when={!mayDecide(props.role, props.need, props.record)}><p class="t-text text-ink-2">{t(roleAtLeast(props.role, "member") ? "need.setup.admin" : "need.viewer")}</p></Match>
       <Match when={props.need.kind === "answer" && props.need}>{(asked) => <Answer {...props} question={asked().question} />}</Match>
@@ -279,6 +283,30 @@ export function DecisionFrame(props: { title: string; mine: boolean; /** The tas
 }
 
 /**
+ * A decision stands in a conversation (docs/architecture.md, "The interaction layer"): what waits for a person is a pause the chat library
+ * draws as an interrupt it does not own, with the decision's own form in it, and a person may ask Brain to explain it, which adds a turn to
+ * the conversation: a question of the Play ask about the goal, read only, answered below the decision. The library never decides anything: a
+ * decision is made by a person's press on the form, which is a command of Brain with the role checks and the digest of what was shown.
+ */
+export function Decided(props: { id: string; pause: Pause; /** The goal the decision is asked in, and what is asked in words: a person may ask Brain to explain it. */ explain?: { readonly goal: string; readonly need: string } | undefined; children: JSX.Element }): JSX.Element {
+  const place = usePlace();
+  const [explaining, setExplaining] = createSignal(false);
+  const may = (): boolean => props.explain !== undefined && place.can("member") && place.brief.data()?.snapshot.plays[ASK_PLAY] !== undefined;
+  const draw: Draw = {
+    pause: () => props.children,
+    part: (data) => <Reply about={(data as { goal: string }).goal} explain={(data as { need: string }).need} />,
+  };
+  return (
+    <div class="flex flex-col gap-3" data-testid="decided">
+      <Turns id={`decision:${props.id}`} pausesFirst messages={explaining() && props.explain ? [card("explain", props.explain)] : []} pauses={[props.pause]} draw={draw} />
+      <Show when={may() && !explaining()}>
+        <div><Button type="button" variant="ghost" size="md" iconLeft="lucide-message-circle" data-testid="explain" onClick={() => setExplaining(true)}>{t("decision.explain")}</Button></div>
+      </Show>
+    </div>
+  );
+}
+
+/**
  * The decision one task waits for, read from its record: the call to approve, the question, the plan, the result to judge. Nothing once it
  * waits for nothing.
  */
@@ -291,9 +319,16 @@ export function TaskDecision(props: { workspaceId: string; role: Role; task: Pic
     <Show when={record.data()} fallback={<Show when={record.error()} fallback={<Loading />}><Failure error={record.error()} retry={record.refetch} /></Show>}>
       {(read) => (
         <Show when={asked()} keyed>
-          <DecisionFrame task={props.task.id} title={ofGoal(read().needs as TaskNeed, read()) ? t("need.goal.title") : askedText(read(), read().approvals.find((entry) => { const need = read().needs; return need?.kind === "approval" && entry.id === need.approvalId; }))} mine={mayDecide(props.role, read().needs as TaskNeed, read())} where={props.where}>
-            <Body workspaceId={props.workspaceId} role={props.role} record={read()} need={read().needs as TaskNeed} onSelect={props.onSelect} />
-          </DecisionFrame>
+          {(key) => {
+            const need = (): TaskNeed => read().needs as TaskNeed;
+            return (
+              <Decided id={props.task.id} pause={{ id: key, reason: need().kind, message: needText(need()) }} explain={{ goal: read().rootId, need: needText(need()) }}>
+                <DecisionFrame task={props.task.id} title={ofGoal(need(), read()) ? t("need.goal.title") : askedText(read(), read().approvals.find((entry) => { const waits = read().needs; return waits?.kind === "approval" && entry.id === waits.approvalId; }))} mine={mayDecide(props.role, need(), read())} where={props.where}>
+                  <Body workspaceId={props.workspaceId} role={props.role} record={read()} need={need()} onSelect={props.onSelect} />
+                </DecisionFrame>
+              </Decided>
+            );
+          }}
         </Show>
       )}
     </Show>

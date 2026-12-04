@@ -1,6 +1,7 @@
-import { EventType, StreamProcessor, type SubscribeConnectionAdapter, type StreamChunk, type UIMessage } from "./library";
+import { StreamProcessor, type SubscribeConnectionAdapter, type StreamChunk, type UIMessage } from "./library";
 import type { AttemptDraft, AttemptEvent, AttemptState, TaskState } from "@brain/contracts";
-import { make, Projector, questionId, type AskSlice, type AttemptSlice } from "./projection";
+import { Projector, questionId, type AskSlice, type AttemptSlice } from "./projection";
+import { Feed, Pauses, type Pause } from "./pauses";
 
 /**
  * The conversation of a goal as the chat library is given it (docs/architecture.md, "The interaction layer"): a thread is the ordered list of
@@ -55,20 +56,6 @@ const RETRY_MS = [1500, 3000, 6000, 12_000];
 /** After this many failed reads in a row a question's run is said to have failed to be read (the work itself is not touched). */
 const GIVE_UP = 5;
 
-/** A queue the library's subscription drains; chunks that come while nobody drains wait. */
-class Feed {
-  private items: StreamChunk[] = [];
-  private wake: (() => void) | undefined;
-  push(chunks: readonly StreamChunk[]): void { if (chunks.length > 0) { this.items.push(...chunks); this.wake?.(); } }
-  async *drain(signal: AbortSignal | undefined): AsyncGenerator<StreamChunk> {
-    while (!signal?.aborted) {
-      while (this.items.length > 0) yield this.items.shift() as StreamChunk;
-      await new Promise<void>((resolve) => { this.wake = resolve; signal?.addEventListener("abort", () => resolve(), { once: true }); });
-      this.wake = undefined;
-    }
-  }
-}
-
 export interface Status {
   /** The questions whose answers are being read now. */
   readonly running: ReadonlySet<string>;
@@ -103,7 +90,7 @@ export class Thread {
   /** The questions the thread holds: those read, and those started here. */
   private readonly known = new Set<string>();
 
-  constructor(readonly goal: string, private readonly source: Source, private readonly keepMs = KEEP_MS) {}
+  constructor(readonly goal: string, private readonly source: Source, private readonly keepMs = KEEP_MS) { this.pausing = new Pauses(this.feed, goal); }
 
   get status(): Status { return this.shown; }
   onStatus(listener: (status: Status) => void): () => void { this.listeners.add(listener); return () => this.listeners.delete(listener); }
@@ -221,29 +208,13 @@ export class Thread {
   }
 
   /**
-   * The pauses of the goal: what it, or a step of it, waits for a person to decide. It is the Governor's, not the library's, so it is told as an interrupt
-   * that nothing here can resolve (the library calls it `unbound`) and the page shows it with the way to the decision; only a person's
-   * press on the decision's own form (a command of Brain) ends it, and then the record says so and the pause is withdrawn.
+   * The pauses of the goal: what it, or a step of it, waits for a person to decide. It is the Governor's, not the library's, so it is told as an
+   * interrupt that nothing here can resolve (see `Pauses`); only a person's press on the decision's own form (a command of Brain) ends it.
    */
-  waitsFor(pauses: ReadonlyArray<{ readonly id: string; readonly reason: string; readonly message: string }>): void {
-    const id = pauses.map((one) => one.id).join("|");
-    if (id === this.paused) return;
-    // The pauses that were told end with the run they were told in; new ones are a run of their own.
-    const ended = this.pausedRun;
-    this.paused = id;
-    this.pausedRun = undefined;
-    const chunks: StreamChunk[] = [];
-    if (ended) chunks.push(make({ type: EventType.RUN_FINISHED, threadId: this.goal, runId: ended }));
-    if (pauses.length > 0) {
-      this.pauses += 1;
-      this.pausedRun = `pause-${this.pauses}`;
-      chunks.push(make({ type: EventType.RUN_STARTED, threadId: this.goal, runId: this.pausedRun }), make({ type: EventType.RUN_FINISHED, threadId: this.goal, runId: this.pausedRun, outcome: { type: "interrupt", interrupts: pauses.map((one) => ({ id: one.id, reason: one.reason, message: one.message })) } }));
-    }
-    this.feed.push(chunks);
-  }
-  private pausedRun: string | undefined;
-  private paused = "";
-  private pauses = 0;
+  waitsFor(pauses: ReadonlyArray<Pause>): void { this.pausing.tell(pauses); }
+  /** The library forgot its interrupts when the page set its messages by hand: they are told again. */
+  tellAgain(): void { this.pausing.again(); }
+  private readonly pausing: Pauses;
 
   /** Documents that go with the next question. */
   attach(documents: ReadonlyArray<{ readonly name: string; readonly content: string }> | undefined): void { this.documents = documents; }

@@ -8,7 +8,7 @@ import { t } from "../i18n";
 import { homeWorkspace, orderedPlays, splitGoals, startable } from "../lib/home";
 import { hrefOf } from "../lib/destinations";
 import { connected, ConnectModel, SampleGoal } from "../components/home/FirstRun";
-import { canSetUp } from "../components/home/ChangeBox";
+import { canSetUp } from "../components/home/setup";
 import { GoalBox } from "../components/home/GoalBox";
 import { SuggestionCard } from "../components/home/Suggestion";
 import { GoalCards, GoalsHead } from "../components/home/Ongoing";

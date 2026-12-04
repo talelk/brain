@@ -27,14 +27,17 @@ async function running(stack: Stack): Promise<{ goal: string; address: string }>
 const violations = async (page: Page): Promise<string[]> =>
   (await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze()).violations.filter((one) => one.impact === "serious" || one.impact === "critical").map((one) => one.id);
 
-test("the library comes with the first run shown and not before, and a run is readable with its chunk blocked @phone", async ({ page, stack }) => {
+test("the library comes with the first conversation surface or run shown and not before, and a run is readable with its chunk blocked @phone", async ({ page, stack }) => {
   test.setTimeout(180_000);
   const { address } = await running(stack);
   const library: string[] = [];
   page.on("response", (response) => { if (/\/assets\/.*\.js$/u.test(response.url())) void response.text().then((body) => { if (body.includes("TEXT_MESSAGE_CONTENT")) library.push(response.url()); }, () => undefined); });
   await signIn(page, stack);
-  // The frame, Home, Work and the Inbox never ask for it.
-  for (const path of ["", "/work", "/inbox"]) {
+  // Home draws the composer, which asks for the library when the browser is idle; what follows asks for nothing.
+  await expect.poll(() => library.length, { timeout: 15_000 }).toBeGreaterThan(0);
+  library.length = 0;
+  // The frame and a page that draws no conversation never ask for it (Home, the steer box and the Inbox's decisions do, once drawn and idle).
+  for (const path of ["/work", "/knowledge"]) {
     await page.goto(`${stack.url}/w/starter${path}`);
     await page.waitForLoadState("networkidle");
   }
