@@ -54,20 +54,21 @@ const NEEDING_GOALS = `WITH up(id) AS (SELECT DISTINCT root_id FROM tasks INDEXE
  * A goal with something that waits under it is listed as needing a person, not as running, and both are read from the work that is not over,
  * never through history. The tasks of another state are read along `tasks_workspace_state_created`, those of any along `tasks_workspace_created`.
  */
-export function listSql(ask: { readonly state: TaskState | null; readonly roots: boolean; readonly parent: boolean; readonly oldest: boolean; /** Only the goals started about one goal (`@about`), made after it (`@since`). */ readonly about?: boolean }): string {
+export function listSql(ask: { readonly state: TaskState | null; readonly roots: boolean; readonly parent: boolean; readonly oldest: boolean; /** Only the questions put to one goal (`@about`): goals of the Play `ask`, read along `tasks_about`. */ readonly about?: boolean }): string {
   const way = ask.oldest ? "ASC" : "DESC";
   const where = [
     ask.parent ? "t.parent_id = @parent" : ask.roots ? "t.parent_id IS NULL" : undefined,
     ask.parent ? undefined : "t.created_by NOT GLOB 'eval:*:*'",
     "(@before IS NULL OR t.created_at_ms < @before)",
     "(@search IS NULL OR t.title LIKE @search ESCAPE '\\' OR t.goal LIKE @search ESCAPE '\\')",
-    // The questions put to a goal are read along the workspace's creation order from the goal's own time on, never through the history before it.
-    ask.about ? "t.created_at_ms >= @since AND json_extract(t.inputs_json, '$.about') = @about" : undefined,
+    // The questions put to a goal are found by the goal they name, along an index of exactly those: never through the history of the workspace.
+    ask.about ? "json_extract(t.inputs_json, '$.about') = @about" : undefined,
   ].filter(Boolean).join(" AND ");
   // The sub-tasks of one task are read along it; any other list names the index of its order, since the planner would take that of the roots.
   const along = (index: string): string => `tasks t${ask.parent ? "" : ` INDEXED BY ${index}`}`;
   const needing = `${ask.roots && !ask.parent ? NEEDING_GOALS : NEEDING} `;
-  const from = ask.state === "needs_you" ? { head: needing, tables: "up CROSS JOIN tasks t ON t.id = up.id", state: "t.workspace_id = @workspace" }
+  const from = ask.about ? { head: "", tables: along("tasks_about"), state: `t.workspace_id = @workspace AND t.play = 'ask' AND t.parent_id IS NULL${ask.state === null ? "" : ` AND t.state = '${ask.state}'`}` }
+    : ask.state === "needs_you" ? { head: needing, tables: "up CROSS JOIN tasks t ON t.id = up.id", state: "t.workspace_id = @workspace" }
     : ask.state === "running" ? { head: needing, tables: along("tasks_workspace_state_created"), state: "t.workspace_id = @workspace AND t.state = 'running' AND t.id NOT IN up" }
       : ask.state === null ? { head: "", tables: along("tasks_workspace_created"), state: "t.workspace_id = @workspace" }
         : { head: "", tables: along("tasks_workspace_state_created"), state: `t.workspace_id = @workspace AND t.state = '${ask.state}'` };
@@ -93,6 +94,8 @@ const SUMMARY = `SELECT t.*, r.title AS goal_title, r.play AS root_play, COALESC
   (SELECT f.root_id FROM tasks f WHERE t.created_by LIKE 'heal:%' AND f.id = substr(t.created_by, 6)) AS heals_root,
   (SELECT f.step_id FROM tasks f WHERE t.created_by LIKE 'heal:%' AND f.id = substr(t.created_by, 6)) AS heals_step,
   (SELECT f.title FROM tasks f WHERE t.created_by LIKE 'learn:%' AND f.id = substr(t.created_by, 7)) AS learns_title,
+  CASE WHEN t.play = 'ask' AND t.parent_id IS NULL THEN json_extract(t.inputs_json, '$.about') END AS asked_id,
+  (SELECT f.title FROM tasks f WHERE t.play = 'ask' AND t.parent_id IS NULL AND f.id = json_extract(t.inputs_json, '$.about') AND f.workspace_id = t.workspace_id) AS asked_title,
   (SELECT json_patch(e.payload_json, json_object('at', e.created_at_ms)) FROM events e WHERE e.subject = 'task:' || t.id AND e.type = 'task.superseded' ORDER BY e.seq DESC LIMIT 1) AS superseded,
   CASE WHEN t.parent_id IS NULL THEN (SELECT ${SPENT} FROM usage u JOIN tasks x ON x.id = u.task_id WHERE x.root_id = t.id)
   ELSE (SELECT ${SPENT} FROM usage u WHERE u.task_id = t.id) END AS spent,
@@ -102,7 +105,7 @@ const SUMMARY = `SELECT t.*, r.title AS goal_title, r.play AS root_play, COALESC
   (t.state NOT IN ('done','failed','stopped') AND ${PAUSED}) AS paused,
   ${IDLE} AS idle
   FROM tasks t JOIN tasks r ON r.id = t.root_id LEFT JOIN "user" who ON who.id = t.created_by LEFT JOIN api_tokens k ON t.created_by = 'token:' || k.id`;
-type SummaryRow = TaskRow & { readonly spent: string; readonly goal_title: string; readonly root_play: string | null; readonly created_by_name: string | null; readonly waiting_for_you: number; readonly superseded: string | null; readonly heals_title: string | null; readonly heals_root: string | null; readonly heals_step: string | null; readonly learns_title: string | null; readonly waived: number; readonly unmade: number; readonly paused: number; readonly idle: number };
+type SummaryRow = TaskRow & { readonly spent: string; readonly goal_title: string; readonly root_play: string | null; readonly created_by_name: string | null; readonly waiting_for_you: number; readonly superseded: string | null; readonly heals_title: string | null; readonly heals_root: string | null; readonly heals_step: string | null; readonly learns_title: string | null; readonly asked_id: string | null; readonly asked_title: string | null; readonly waived: number; readonly unmade: number; readonly paused: number; readonly idle: number };
 const supersededOf = (text: string): NonNullable<TaskSummary["supersededBy"]> => {
   const event = JSON.parse(text) as { by: string; byRoot: string; byState: "done" | "check"; hours: number; at: number };
   return { taskId: event.by, rootId: event.byRoot, state: event.byState, hours: event.hours, at: event.at };
@@ -122,6 +125,7 @@ const summary = (gov: Gov, row: SummaryRow): TaskSummary => ({
   ...(isReplay(row) ? { evaluation: row.created_by === `eval:${row.root_id}` ? "run" as const : "case" as const } : {}),
   ...(row.heals_title !== null ? { heals: { id: row.created_by.slice(HEAL.length), rootId: row.heals_root as string, title: inWords(row.heals_title, row.heals_step) } } : {}),
   ...(row.learns_title !== null ? { learns: { id: row.created_by.slice(LEARN.length), title: row.learns_title } } : {}),
+  ...(row.asked_title !== null && row.asked_id !== null ? { asked: { id: row.asked_id, title: row.asked_title } } : {}),
 });
 export const summaries = (gov: Gov, where: string, ...values: unknown[]): TaskSummary[] => (gov.db.prepare(`${SUMMARY} WHERE ${where}`).all(...values) as SummaryRow[]).map((row) => summary(gov, row));
 /** The latest goal Brain started for a task, by what started it. */
@@ -498,11 +502,11 @@ export function registerTasks(governor: Governor): void {
 
   registry.query("tasks.list", (ctx, input) => {
     const oldest = input.order === "oldest";
-    const about = input.about === undefined ? undefined : ctx.db.prepare("SELECT created_at_ms AS at FROM tasks WHERE id=? AND workspace_id=? AND parent_id IS NULL").get(input.about, input.workspaceId) as { at: number } | undefined;
-    if (input.about !== undefined && !about) throw new BrainError("NOT_FOUND", "Task not found");
-    const first = ctx.db.prepare(listSql({ state: input.state ?? null, roots: input.rootsOnly === true || about !== undefined, parent: input.parentId !== undefined, oldest, ...(about ? { about: true } : {}) }));
+    const about = input.about !== undefined;
+    if (about && ctx.db.prepare("SELECT 1 FROM tasks WHERE id=? AND workspace_id=? AND parent_id IS NULL").get(input.about, input.workspaceId) === undefined) throw new BrainError("NOT_FOUND", "Task not found");
+    const first = ctx.db.prepare(listSql({ state: input.state ?? null, roots: input.rootsOnly === true || about, parent: input.parentId !== undefined, oldest, ...(about ? { about: true } : {}) }));
     const way = oldest ? 1 : -1;
-    const wanted = { ...(input.parentId === undefined ? {} : { parent: input.parentId }), ...(about ? { about: input.about, since: about.at } : {}), before: input.before ?? null, search: input.search === undefined ? null : like(input.search), limit: input.limit };
+    const wanted = { ...(input.parentId === undefined ? {} : { parent: input.parentId }), ...(about ? { about: input.about } : {}), before: input.before ?? null, search: input.search === undefined ? null : like(input.search), limit: input.limit };
     // That end of each workspace, then that end of those: only the rows that are answered are summed up.
     const ids = listed(ctx, input.workspaceId).flatMap((workspace) => first.all({ ...wanted, workspace }) as Array<{ id: string; at: number; seq: number }>)
       .sort((a, b) => way * (a.at - b.at || a.seq - b.seq)).slice(0, input.limit).map((row) => row.id);

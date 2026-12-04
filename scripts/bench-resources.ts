@@ -185,6 +185,8 @@ try {
   const queries: Array<[string, () => Promise<unknown>]> = [
     ["overview", () => api.query("overview", {})], ["inbox", () => api.query("inbox", {})], ["queue", () => api.query("queue", {})], ["tasks.list", () => api.query("tasks.list", { workspaceId, rootsOnly: true, limit: 50 })],
     ["tasks.list needs_you", () => api.query("tasks.list", { workspaceId, rootsOnly: true, state: "needs_you", limit: 50 })], ["task.get", () => api.query("task.get", { workspaceId, taskId: task })],
+    // The questions put to the oldest goal of a busy workspace (a conversation's thread): by the goal they name, so the history after it is not read.
+    ["tasks.list about", () => api.query("tasks.list", { workspaceId, about: waiting.at(-1)!.id, order: "newest", limit: 31 })],
     ["workspace.get", () => api.query("workspace.get", { workspaceId, view: "brief" })], ["health", () => api.query("health", { workspaceId })], ["insights", () => api.query("insights", { days: 30, timeZone: "UTC" })],
   ];
   measured.queryP95Ms = {};

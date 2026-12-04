@@ -281,6 +281,10 @@ describe("indexes", () => {
     expect(list("running")).toContain("tasks_workspace_state_created");
     expect(list("needs_you", false)).toContain("tasks_needs_you");
     expect(list(null)).toContain("tasks_workspace_created");
+    // The questions put to a goal are found by the goal they name, never through the workspace's later history.
+    const about = plan(listSql({ state: null, roots: true, parent: false, oldest: false, about: true }), { workspace: workspaceId, about: "t", before: null, search: null, limit: 31 });
+    expect(about).toContain("tasks_about (workspace_id=? AND <expr>=?)");
+    expect(about).not.toContain("USE TEMP B-TREE");
     const long = [plan(LISTED_ATTEMPTS, "t"), plan(LISTED_CHECKS, "t"), plan(LISTED_LINKS, "t"), plan(BEFORE, { cut: 1 })];
     for (const query of long) expect(query).not.toMatch(/SCAN (t|a|c|l|tasks|attempts|checks|artifact_links|events)\b/u);
     expect(plan(EXECUTING)).toContain("tool_calls_unfinished");

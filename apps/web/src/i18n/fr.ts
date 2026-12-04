@@ -317,6 +317,7 @@ export const fr: Catalog = {
   "task.started": "Démarrée {when}.",
   "task.started.by": "Démarrée par {name}, {when}.",
   "tasks.by": "Démarré par {name}",
+  "tasks.asked": "Une question sur {goal}",
   "cost.unpriced": "sans prix",
   "cost.unpriced.head": "Non chiffré",
   "cost.atLeast": "au moins {cost}",

@@ -373,6 +373,7 @@ export const ar: Catalog = {
   "task.started": "بدأت {when}.",
   "task.started.by": "بدأها {name}، {when}.",
   "tasks.by": "بدأها {name}",
+  "tasks.asked": "سؤال عن {goal}",
   "cost.unpriced": "بلا سعر",
   "cost.unpriced.head": "غير مسعّرة",
   "cost.atLeast": "{cost} على الأقل",

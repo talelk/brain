@@ -126,13 +126,13 @@ class Fake implements Source {
   nextId = 1;
   failStart: Error | undefined;
   failReads = false;
-  async asks(): Promise<readonly string[]> { return [...this.goals.keys()]; }
+  async asks(limit: number): Promise<{ readonly ids: readonly string[]; readonly more: boolean }> { const all = [...this.goals.keys()]; return { ids: all.slice(-limit), more: all.length > limit }; }
   async ask(id: string): Promise<AskRecord> {
     this.reads += 1;
     if (this.failReads) throw new Error("offline");
     const goal = this.goals.get(id);
     if (!goal) throw new Error("not found");
-    return { id, state: goal.state, question: goal.question, result: goal.result, microUsd: 0, documents: [], attempts: [{ id: `at-${id}`, taskId: id, kind: "work", state: goal.attempt }] };
+    return { id, state: goal.state, by: "u1", at: 1, question: goal.question, result: goal.result, microUsd: 0, documents: [], attempts: [{ id: `at-${id}`, taskId: id, kind: "work", state: goal.attempt }] };
   }
   async events(attempt: { id: string }, after: number): Promise<EventsPage> {
     const goal = this.goals.get(attempt.id.slice(3));
@@ -184,6 +184,29 @@ describe("a thread of questions put to a goal", () => {
     await until(() => !thread.status.running.has("g2"));
     expect(source.commands).toEqual([]);
     client.dispose();
+    thread.dispose();
+  });
+
+  it("reads the newest questions, says when earlier ones exist and reads them when asked, and sees a question that someone else asked", async () => {
+    const source = new Fake();
+    for (let n = 1; n <= 35; n += 1) source.goals.set(`q${n}`, { state: "done", result: `Answer ${n}.`, question: `Question ${n}?`, attempt: "succeeded", events: [text(1, `Answer ${n}.`)] });
+    const thread = new Thread("goal", source, 20);
+    const first = await thread.load();
+    // Thirty questions, oldest of them first, however they were read.
+    expect(first.filter((message) => message.role === "user")).toHaveLength(30);
+    expect(first.find((message) => message.role === "user")?.id).toBe("u:q6");
+    expect(thread.status.more).toBe(true);
+    const all = await thread.loadEarlier();
+    expect(all.filter((message) => message.role === "user")).toHaveLength(35);
+    expect(all.find((message) => message.role === "user")?.id).toBe("u:q1");
+    expect(thread.status.more).toBe(false);
+    // Another member asks: the thread says so once, and holds the question after it is read again.
+    let told = 0;
+    thread.watch(() => { told += 1; });
+    source.goals.set("q36", { state: "running", result: null, question: "Another?", attempt: "running", events: [] });
+    await until(() => told > 0);
+    const again = await thread.load();
+    expect(again.filter((message) => message.role === "user").at(-1)?.id).toBe("u:q36");
     thread.dispose();
   });
 

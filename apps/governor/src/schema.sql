@@ -109,6 +109,8 @@ CREATE INDEX tasks_created_by ON tasks(created_by) WHERE parent_id IS NULL;
 -- The goals that are the same as one another (tasks/superseded.ts).
 CREATE INDEX tasks_kind_key ON tasks(workspace_id, kind_key) WHERE kind_key IS NOT NULL;
 -- Of those, the ones not over: a goal run many times is looked for among its open runs, not through its history.
+-- The questions put to a goal (the Play `ask` with its input `about`): found by the goal they name, never through the workspace's history.
+CREATE INDEX tasks_about ON tasks(workspace_id, json_extract(inputs_json, '$.about'), created_at_ms) WHERE play = 'ask' AND parent_id IS NULL;
 CREATE INDEX tasks_kind_open ON tasks(workspace_id, kind_key) WHERE kind_key IS NOT NULL AND state IN ('waiting', 'ready', 'running', 'needs_you');
 -- What waits for a person, which is all the timer looks at for a checkpoint that ran out.
 CREATE INDEX tasks_needs_you ON tasks(workspace_id) WHERE state = 'needs_you';

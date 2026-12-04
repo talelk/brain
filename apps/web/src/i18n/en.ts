@@ -315,6 +315,7 @@ export const en = {
   "task.started": "Started {when}.",
   "task.started.by": "Started by {name}, {when}.",
   "tasks.by": "Started by {name}",
+  "tasks.asked": "A question about {goal}",
   "cost.unpriced": "not priced",
   "cost.unpriced.head": "Not priced",
   "cost.atLeast": "at least {cost}",

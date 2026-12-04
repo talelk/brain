@@ -54,6 +54,11 @@ describe("the conversation of a goal", () => {
     const listed = await harness.admin.query("tasks.list", { workspaceId: mine.workspaceId, about: goal, order: "oldest" });
     expect(listed.tasks.map((task) => task.id)).toEqual([first, second]);
     expect(listed.tasks.every((task) => task.parentId === null)).toBe(true);
+    // A question says which goal it was put to, so a list of work can say it is one.
+    expect(listed.tasks.map((task) => task.asked?.id)).toEqual([goal, goal]);
+    // A state narrows the thread as it narrows any list.
+    expect((await harness.admin.query("tasks.list", { workspaceId: mine.workspaceId, about: goal, state: "stopped" })).tasks).toEqual([]);
+    expect((await harness.admin.query("tasks.list", { workspaceId: mine.workspaceId, about: goal, state: listed.tasks[0]?.state })).tasks.length).toBeGreaterThan(0);
     // A goal of another workspace is not found, like one that does not exist.
     await expect(harness.admin.query("tasks.list", { workspaceId: other.workspaceId, about: goal })).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(harness.admin.query("tasks.list", { workspaceId: mine.workspaceId, about: "t_nothing" })).rejects.toMatchObject({ code: "NOT_FOUND" });

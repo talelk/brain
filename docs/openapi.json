@@ -4497,6 +4497,21 @@
               "title"
             ]
           },
+          "asked": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ]
+          },
           "learns": {
             "type": "object",
             "properties": {
@@ -7224,6 +7239,21 @@
               "title"
             ]
           },
+          "asked": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ]
+          },
           "learns": {
             "type": "object",
             "properties": {
@@ -8205,6 +8235,21 @@
             "required": [
               "id",
               "rootId",
+              "title"
+            ]
+          },
+          "asked": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
               "title"
             ]
           },
@@ -9770,6 +9815,21 @@
             "required": [
               "id",
               "rootId",
+              "title"
+            ]
+          },
+          "asked": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
               "title"
             ]
           },

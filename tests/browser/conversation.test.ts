@@ -225,3 +225,99 @@ test("the conversation reads in French and in Arabic, a person who may only read
   expect(refused).toBe(403);
   await context.close();
 });
+
+test("a thread is shared and honest: who asked is said, only the asker sends what a question proposed, a long word does not leave the screen, an answer does not change when it ends, earlier questions are asked for, and a failing question says it is trying again @phone", async ({ page, browser, stack }) => {
+  test.setTimeout(300_000);
+  const { api, workspace, goal } = await setUp(stack);
+  const phone = (page.viewportSize()?.width ?? 1440) < 640;
+  // Nothing the library announces on the page can be heard by another script.
+  await page.addInitScript(() => { (window as unknown as { heard: number }).heard = 0; for (const name of ["tanstack-dispatch-event", "tanstack-devtools-global"]) window.addEventListener(name, () => { (window as unknown as { heard: number }).heard += 1; }); });
+  await signIn(page, stack);
+  await page.goto(`${stack.url}/w/starter/tasks/${goal}?view=conversation`);
+  const panel = page.getByTestId("conversation");
+  await expect(panel).toBeVisible();
+  // The box says how to send with the keyboard.
+  await expect(panel.getByTestId("ask-form")).toContainText("Ctrl+Enter asks.");
+
+  // A long unbroken address stays inside the screen; an answer that wrote two messages keeps both when the goal is done, also after a refresh.
+  await workspace.write({ "plays/ask.toml": ask("FIXTURE @work say First paragraph of the answer.\nFIXTURE @work stream 40 Third paragraph of the answer.") });
+  const long = `Why does https://example.com/${"averylongaddresswithnobreaksatall".repeat(4)} matter?`;
+  await panel.getByRole("textbox", { name: "Ask about this goal" }).fill(long);
+  await panel.getByRole("textbox", { name: "Ask about this goal" }).press("Control+Enter");
+  const turn = panel.getByTestId("turn").first();
+  await expect(turn.getByRole("link", { name: "Open this answer as a goal" })).toBeVisible({ timeout: 90_000 });
+  const edge = await turn.getByTestId("turn-question").evaluate((element) => element.getBoundingClientRect().right - document.documentElement.clientWidth);
+  expect(edge).toBeLessThanOrEqual(1);
+  await expect(turn.getByTestId("turn-text")).toContainText("First paragraph of the answer.");
+  await expect(turn.getByTestId("turn-text")).toContainText("Third paragraph of the answer.");
+  await expect(turn.getByTestId("turn-asker")).toHaveText("You");
+  // Nothing the library announced was heard by a script of the page (read before any other page is opened, where the listener is made again).
+  expect(await page.evaluate(() => (window as unknown as { heard: number }).heard)).toBe(0);
+  expect(await page.evaluate(() => (globalThis as unknown as { __TANSTACK_EVENT_TARGET__?: unknown }).__TANSTACK_EVENT_TARGET__ instanceof EventTarget)).toBe(true);
+  await page.reload();
+  await expect(page.getByTestId("conversation").getByTestId("turn").first().getByTestId("turn-text")).toContainText("First paragraph of the answer.");
+  await expect(page.getByTestId("conversation").getByTestId("turn").first().getByTestId("turn-text")).toContainText("Third paragraph of the answer.");
+
+  // The question is a goal of its own and a list of work says so, with the goal it was put to.
+  const questions = (await api.query("tasks.list", { workspaceId: workspace.id, about: goal })).tasks;
+  expect(questions).toHaveLength(1);
+  await page.goto(`${stack.url}/w/starter/work`);
+  await expect(page.getByTestId("goal-row").filter({ hasText: "A question about" }).first()).toContainText("Weekly report");
+  // A question is not itself asked about: its address does not open a conversation.
+  await page.goto(`${stack.url}/w/starter/tasks/${questions[0]?.id ?? ""}?view=conversation`);
+  await expect(page.getByTestId("goal-status")).toBeVisible();
+  await expect(page.getByTestId("conversation")).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Conversation" })).toHaveCount(0);
+
+  // Another member asks in the same thread: the page that is open shows it, says who asked, and offers nobody else the direction it proposes.
+  await workspace.write({ "plays/ask.toml": ask('FIXTURE @work tool goal.propose {"text": "Pause after this step."}\nFIXTURE @work reply Proposed.') });
+  await joinPerson(stack, api, "mia@example.com", "Mia Member", { workspaces: [{ workspaceId: workspace.id, role: "member" }] });
+  await page.goto(`${stack.url}/w/starter/tasks/${goal}?view=conversation`);
+  await expect(page.getByTestId("conversation").getByTestId("turn")).toHaveCount(1);
+  const context = await browser.newContext({ viewport: page.viewportSize() ?? { width: 1440, height: 900 } });
+  const guest = await context.newPage();
+  await guest.goto(stack.url);
+  await guest.getByLabel("Email").fill("mia@example.com");
+  await guest.getByLabel("Password").fill(PASSWORD);
+  await guest.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(home(guest)).toBeVisible();
+  await guest.goto(`${stack.url}/w/starter/tasks/${goal}?view=conversation`);
+  await guest.getByTestId("conversation").getByRole("textbox", { name: "Ask about this goal" }).fill("Should it pause?");
+  await guest.getByTestId("conversation").getByRole("button", { name: "Ask", exact: true }).click();
+  await expect(guest.getByTestId("conversation").getByTestId("proposal")).toContainText("Pause after this step.", { timeout: 90_000 });
+  await expect(guest.getByTestId("conversation").getByTestId("turn").last().getByTestId("turn-asker")).toHaveText("You");
+  const theirs = page.getByTestId("conversation").getByTestId("turn").nth(1);
+  await expect(theirs.getByTestId("turn-asker")).toHaveText("Mia Member asked", { timeout: 60_000 });
+  await expect(theirs.getByTestId("proposal")).toContainText("Pause after this step.", { timeout: 60_000 });
+  await expect(theirs.getByTestId("proposal-theirs")).toContainText("Mia Member asked this question");
+  await expect(theirs.getByRole("button", { name: "Send the direction" })).toHaveCount(0);
+  await page.screenshot({ path: `${shots}/shared-${test.info().project.name}.png`, fullPage: true });
+  await context.close();
+
+  // A question that fails is not left looking like a silent wait: it says it is trying again, and it can be stopped.
+  await workspace.write({ "plays/ask.toml": ask("FIXTURE @work fail The model could not be reached.") });
+  await page.getByTestId("conversation").getByRole("textbox", { name: "Ask about this goal" }).fill("Will this fail?");
+  await page.getByTestId("conversation").getByRole("button", { name: "Ask", exact: true }).click();
+  const failing = page.getByTestId("conversation").getByTestId("turn").nth(2);
+  // The failure is said as soon as it happens, while it is tried again and after it waits for a person, and the question can be stopped from there.
+  await expect(failing.getByTestId("turn-retrying")).toContainText(/trying again|could not answer/u, { timeout: 120_000 });
+  await failing.getByRole("button", { name: "Stop this question" }).click();
+  await expect(failing).toContainText("This question was stopped.", { timeout: 60_000 });
+  await expect(page.getByTestId("conversation").getByRole("button", { name: "Ask", exact: true })).toBeDisabled();
+
+  // Earlier questions are asked for: thirty are shown, and a button reads thirty more.
+  await workspace.write({ "plays/ask.toml": ask("FIXTURE @work reply Fine.") });
+  for (let n = 1; n <= 30; n += 1) await api.command("task.create", { workspaceId: workspace.id, play: "ask", goal: `Earlier question ${n}?`, title: `Earlier question ${n}?`, inputs: { question: `Earlier question ${n}?`, about: goal } });
+  await page.goto(`${stack.url}/w/starter/tasks/${goal}?view=conversation`);
+  await expect(page.getByTestId("conversation").getByTestId("turn")).toHaveCount(30, { timeout: 60_000 });
+  await expect(page.getByTestId("older")).toContainText("Earlier questions are not shown.");
+  await expect(page.getByTestId("conversation").getByTestId("turn").first()).not.toContainText("Why does");
+  await expect.poll(async () => (await api.query("tasks.list", { workspaceId: workspace.id, about: goal, state: "running" })).tasks.length, { timeout: 120_000 }).toBe(0);
+  await page.getByRole("button", { name: "Show earlier questions" }).click();
+  await expect(page.getByTestId("conversation").getByTestId("turn")).toHaveCount(33, { timeout: 60_000 });
+  await expect(page.getByTestId("older")).toHaveCount(0);
+  await expect(page.getByTestId("conversation").getByTestId("turn").first()).toContainText("Why does");
+  expect(await sideways(page)).toBe(false);
+  if (phone) await page.getByTestId("ask-form").scrollIntoViewIfNeeded();
+  expect(await violations(page)).toEqual([]);
+});

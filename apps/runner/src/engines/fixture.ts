@@ -33,6 +33,7 @@ import { answerFor, engineToolName, ToolRequests } from "./tool-calls";
  *   see                     What a model that sees pictures was sent with the task, as `%last%`: "N images: name (type, bytes), ...", or "no images".
  *   usage <in> <out> [usd]  Adds input tokens, output tokens and micro-dollars to what the session reports (to reach a limit).
  *   stream <ms> <text>      Like `reply`, and the answer is written a word at a time, `<ms>` apart, as a draft that shows while it is written (an engine that streams the model's words).
+ *   say <text>              Says <text> now as a message of the answer and goes on (an engine that writes some words, calls a tool, then writes more); the final answer is what a later `reply` says.
  *   sleep <ms>              Waits (a long attempt, a stop, a lease renewal, the end of a slice).
  *   fail <reason>           Ends the session as an engine failure with that reason.
  *
@@ -261,6 +262,7 @@ export class FixtureEngine implements EngineAdapter {
         }
         switch (command.name) {
           case "reply": answer = text(command.args); break;
+          case "say": push({ kind: "text", channel: "assistant", text: text(command.args) }); finished(); break;
           case "json": answer = JSON.stringify(JSON.parse(text(command.args)) as JsonValue); break;
           case "stream": {
             const [pause, words] = splitFirst(command.args);

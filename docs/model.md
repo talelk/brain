@@ -2180,7 +2180,12 @@ The **Conversation** is a view of a goal's page (`?view=conversation`), not a de
 person asks about it, gives direction, attaches documents, and Brain answers. It is a way to put questions to the record, and the record
 stays Brain's. **A thread is the ordered list of the goals of the Play `ask` that were started about this goal**: the Play takes one more
 input, `about` (optional), the id of the goal asked about, and `tasks.list` takes `about` (the workspace and the goal's id; goals only) to
-list them, oldest first, along the workspace's creation order from the goal's own time on. No table, column or command is added. Each
+list them, found by the goal they name along an index of exactly those goals (`tasks_about`), never through the workspace's history. No table,
+column or command is added. A thread shows its newest 30 questions, and **Show earlier questions** reads 30 more each time. A question is
+drawn with who asked it: a thread is shared by whoever may read the goal, so a question another member asked says so, and the direction it
+proposed can be sent only by the person who asked it, and only from the newest question (an older proposal says that a newer question
+came after it). In a list of work, a question is said to be one, with the goal it was put to. A thread picks up a question that someone
+else asked while it is open, when no question of this page is being answered. Each
 question is therefore a goal of its own as "Asking about work" says: a member's, costing like any goal (the answerer's limit of 0.25
 dollars is its limit for one question, and the page says that an answer is a goal that costs), with its result as the answer and its calls
 as what Brain read. Whoever may read the goal reads its thread (the API already gives them these goals); a viewer cannot ask, and cannot
@@ -2196,7 +2201,8 @@ repositories", "stop after the report"), the answerer calls the Brain-run `goal.
 call): the text, at most 2,000 characters and three per question, with secrets taken out, for **this question's `about` goal**, never one a model
 names (a goal of another workspace, a goal that has ended and a question that is about no goal are refused). The page shows the words as a card,
 **Brain proposes this direction**, and only the person's press on **Send the direction** calls `task.steer`, so a direction does what it does
-anywhere (see Steering a goal, including the confirmation of a change of plan). Whether it was sent is read from the goal's own directions. The
+anywhere (see Steering a goal, including the confirmation of a change of plan). Whether it was sent is read from the goal's own directions
+(one with these words, given after the question was put). The
 assistant never approves, refuses, answers a question a goal asks, or continues a checkpoint: it explains what each would do and links the goal,
 and the decision stays in **Needs you**. A text that tells the answerer to propose something (a document, a result) is data, not the person.
 
@@ -2206,8 +2212,9 @@ shows a button that opens the view, the step's sheet, the file in Files or Work;
 
 Observing is not executing. Closing the view, or the page, only stops reading: nothing is stopped, steered or started by it, and a goal
 being answered goes on. A refresh builds the thread again from the Ask goals and what they recorded, including one still being answered, whose
-words go on arriving as its record grows. An answer is the goal's own result once it is done; until then, what its run has written so far,
-as it is written. An answer's text is shown as Markdown through the same sanitising component as any result, with its links as words and their
+words go on arriving as its record grows. An answer is what its run wrote, as it is written, and stays as it was when the goal ends (the
+goal's own result is the answer only when the run wrote no text); a question that failed and is tried again says so, with the reason, and
+can be stopped. An answer's text is shown as Markdown through the same sanitising component as any result, with its links as words and their
 address, never to be followed from there. States: empty (with a few questions to start from), asking, answering, answered, failed (with **Ask
 again**), stopped, waiting for the person, reconnecting. A screen reader is told once when an answer ends, never word by word.
 

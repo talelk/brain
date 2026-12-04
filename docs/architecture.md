@@ -954,7 +954,10 @@ what it holds has an attempt offered or running: the screens show it as waiting)
   2026-12-04), as a **presentation and client-state layer and never an orchestrator**. What the library owns: the messages and their parts in
   memory (a cache, never persisted: no storage or persistence adapter is turned on), the stream of a message's chunks into parts, the state of a
   tool call, and the client-tool mechanism. What Brain owns, all of it: whether a goal runs, its state, its mutations, approvals and
-  persistence; the thread is the goals of the Play `ask` with `about` (`tasks.list`), each question a goal, each answer its result, each tool
+  persistence; the library's own developer-tools bus is given an event target of its own (`quiet.ts`), so no message, chunk or tool call is
+announced on `window`; the thread is the goals of the Play `ask` with `about` (`tasks.list`, read along the partial expression index
+`tasks_about` on `(workspace_id, json_extract(inputs_json, '$.about'), created_at_ms)` for roots of the Play `ask`; the summary of such a goal
+carries `asked`, the goal it was put to), each question a goal, each answer its result, each tool
   its recorded call. The folder is the one adapter, and every import of the library comes through `library.ts`, so taking the library out
   touches that folder and `screens/Task.tsx`'s one lazy import. `projection.ts` is pure: for one Ask goal, a `Projector` is told what the
   record holds (its work attempts' events, the draft being written, the goal's state and result) and says only what it has not said, in AG-UI
@@ -968,7 +971,9 @@ what it holds has an attempt offered or running: the screens show it as waiting)
   already going is observed with no user message**: the library's subscription yields chunks whenever the thread's observers produce them, a
   question typed here is a `send` that only starts an Ask goal (`task.create`; the same observers then read it), and a `send` the library makes on its
   own (after a presentation tool was answered; the last message is not a user's) starts nothing and is answered with an empty run. History is
-  built once before the library is given anything: every question that is over is replayed through a standalone `StreamProcessor`, the
+  built once before the library is given anything (the questions are read four at a time; earlier ones when asked, 30 more each time; a
+  look every 10 seconds at the newest question, one row, finds one that someone else asked and reads the thread again, never while a
+  question of the page is being answered): every question that is over is replayed through a standalone `StreamProcessor`, the
   same projection and the same shapes as live; one still being answered is given only as its user message, and its observer replays it from the
   start. The observers read as the transcript does (`task.get` summary and `task.events` after a cursor per attempt, at the live stream's
   changes and every 10 seconds while a run is under way, never while the page is hidden, backing off after a failed read and giving up after five),

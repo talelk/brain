@@ -13,6 +13,11 @@ import { Projector, questionId, type AskSlice, type AttemptSlice } from "./proje
 export interface AskRecord {
   readonly id: string;
   readonly state: TaskState;
+  /** Who asked, as the record names them (a user id, or a token's), and their name when it is known. */
+  readonly by: string;
+  readonly byName?: string | undefined;
+  /** When the question was put. */
+  readonly at: number;
   readonly question: string;
   readonly result: string | null;
   readonly failure?: string | undefined;
@@ -24,8 +29,8 @@ export interface AskRecord {
 }
 export interface EventsPage { readonly events: readonly AttemptEvent[]; readonly more: boolean; readonly draft?: AttemptDraft | undefined }
 export interface Source {
-  /** The Ask goals about the goal, oldest first (the newest `MOST` of them). */
-  asks(): Promise<readonly string[]>;
+  /** The newest `limit` Ask goals about the goal, oldest first, and whether older ones exist. */
+  asks(limit: number): Promise<{ readonly ids: readonly string[]; readonly more: boolean }>;
   ask(id: string): Promise<AskRecord>;
   events(attempt: { readonly id: string; readonly taskId: string }, after: number): Promise<EventsPage>;
   /** Starts a question and answers the goal that asks it. A refusal is thrown. */
@@ -36,8 +41,14 @@ export interface Source {
   hidden(): boolean;
 }
 
-/** How many questions of the thread are read, newest. */
-export const MOST = 30;
+/** How many questions of the thread are read at first, newest, and how many more each time earlier ones are asked for. */
+const MOST = 30;
+/** The most questions one read of the list can answer, less the one that says there are more (`tasks.list` answers 200 at most). */
+const CEILING = 199;
+/** How many questions are read at once. */
+const PARALLEL = 4;
+/** How many pages of a run's events are read for one question. */
+const PAGES = 5;
 /** How often a run in view is read when nothing changed: well inside the time the Governor remembers a reader for (the transcript's own). */
 const KEEP_MS = 10_000;
 const RETRY_MS = [1500, 3000, 6000, 12_000];
@@ -67,6 +78,10 @@ export interface Status {
   readonly refused: string | undefined;
   /** What the record last said of each question: the page draws their states from these, and reads nothing of its own. */
   readonly records: ReadonlyMap<string, AskRecord>;
+  /** Earlier questions exist than those the thread holds. */
+  readonly more: boolean;
+  /** The questions whose run was longer than what is read of it: the turn says so. */
+  readonly cut: ReadonlySet<string>;
 }
 
 interface Observed { readonly projector: Projector; cursors: Map<string, number>; failures: number; /** Attempts that ended and were read to their end after it. */ closed: Set<string> }
@@ -81,7 +96,12 @@ export class Thread {
   private stopped = false;
   private documents: ReadonlyArray<{ readonly name: string; readonly content: string }> | undefined;
   private carried: Map<string, { readonly slice: AskSlice; readonly cursors: Map<string, number> }> | undefined;
-  private shown: Status = { running: new Set(), reconnecting: false, refused: undefined, records: new Map() };
+  private shown: Status = { running: new Set(), reconnecting: false, refused: undefined, records: new Map(), more: false, cut: new Set() };
+  private limit = MOST;
+  /** The projections of the questions that were over when the thread was read: said once, and not said again if they are read again. */
+  private readonly over = new Map<string, Projector>();
+  /** The questions the thread holds: those read, and those started here. */
+  private readonly known = new Set<string>();
 
   constructor(readonly goal: string, private readonly source: Source, private readonly keepMs = KEEP_MS) {}
 
@@ -104,27 +124,68 @@ export class Thread {
    * (its answer comes through the subscription, from the start). Read once, before the library is given anything.
    */
   async load(): Promise<UIMessage[]> {
-    const ids = await this.source.asks();
-    const processor = new StreamProcessor();
+    const { ids, more } = await this.source.asks(this.limit);
+    this.tell({ more: more && this.limit < CEILING });
+    for (const id of ids) this.known.add(id);
     this.carried = new Map();
-    for (const id of ids) {
-      const held: Observed = { projector: new Projector(this.goal, id), cursors: new Map(), failures: 0, closed: new Set() };
-      const { slice, record } = await this.read(id, held);
+    // The questions are read a few at a time, and drawn in the order they were asked.
+    const read = new Array<{ readonly slice: AskSlice; readonly record: AskRecord; readonly held: Observed }>(ids.length);
+    let next = 0;
+    const worker = async (): Promise<void> => {
+      while (next < ids.length) {
+        const at = next;
+        next += 1;
+        const held: Observed = { projector: new Projector(this.goal, ids[at] as string), cursors: new Map(), failures: 0, closed: new Set() };
+        read[at] = { ...(await this.read(ids[at] as string, held)), held };
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(PARALLEL, ids.length) }, worker));
+    const processor = new StreamProcessor();
+    ids.forEach((id, at) => {
+      const { slice, record, held } = read[at] as (typeof read)[number];
       processor.addUserMessage(record.question, questionId(id));
       const projector = new Projector(this.goal, id);
       const chunks = projector.push(slice);
-      if (projector.finished) for (const chunk of chunks) processor.processChunk(chunk);
-      else this.carried.set(id, { slice, cursors: held.cursors });
-    }
+      if (projector.finished) { for (const chunk of chunks) processor.processChunk(chunk); this.over.set(id, projector); }
+      else this.carried?.set(id, { slice, cursors: held.cursors });
+    });
     return processor.getMessages();
+  }
+
+  /** Asks for the questions before those held: the thread is read again with more of them. */
+  loadEarlier(): Promise<UIMessage[]> { this.limit = Math.min(this.limit + MOST, CEILING); return this.load(); }
+
+  /** Follows the questions of a thread that is read again, those that are still being answered. */
+  resume(): void {
+    for (const [id, first] of this.carried ?? []) this.follow(id, first);
+    this.carried = undefined;
+  }
+
+  /**
+   * Looks now and then for a question that someone else asked, in another tab or as another member, and says so once so that the page reads
+   * the thread again. It reads the newest question only, and never while a question of this page is being answered or the page is hidden.
+   */
+  watch(onNew: () => void): void {
+    void (async () => {
+      for (;;) {
+        await this.pause(this.keepMs);
+        if (this.stopped) return;
+        if (this.source.hidden() || this.shown.running.size > 0) continue;
+        // A question that waits for a person is read again: it may have been answered, or stopped, elsewhere.
+        for (const [id, record] of this.shown.records) if (record.state === "needs_you") this.refresh(id);
+        try {
+          const { ids } = await this.source.asks(1);
+          if (ids.some((id) => !this.known.has(id))) onNew();
+        } catch { /* the next look tries again */ }
+      }
+    })();
   }
 
   /** The connection the library draws its messages from; closing it ends only the reading. */
   connection(): SubscribeConnectionAdapter {
     return {
       subscribe: (signal) => {
-        for (const [id, first] of this.carried ?? []) this.follow(id, first);
-        this.carried = undefined;
+        this.resume();
         return this.feed.drain(signal);
       },
       send: async (messages, _data, _signal, run) => {
@@ -143,6 +204,7 @@ export class Thread {
         try {
           const id = await this.source.start(question, documents);
           this.users.set(asked.id, id);
+          this.known.add(id);
           this.tell({});
           this.follow(id, undefined);
         } catch (reason) {
@@ -170,13 +232,14 @@ export class Thread {
     const record = await this.source.ask(id);
     this.tell({ records: new Map(this.shown.records).set(id, record) });
     const attempts: AttemptSlice[] = [];
+    let cut = false;
     for (const attempt of record.attempts.filter((one) => one.kind === "work")) {
       if (held.closed.has(attempt.id)) { attempts.push({ id: attempt.id, kind: attempt.kind, running: false, events: [] }); continue; }
       let cursor = held.cursors.get(attempt.id) ?? 0;
       const events: AttemptEvent[] = [];
       let draft: AttemptDraft | undefined;
       let complete = false;
-      for (let pages = 0; pages < 5; pages += 1) {
+      for (let pages = 0; pages < PAGES; pages += 1) {
         const page = await this.source.events(attempt, cursor);
         events.push(...page.events);
         cursor = Math.max(cursor, ...page.events.map((event) => event.seq));
@@ -184,18 +247,21 @@ export class Thread {
         if (!page.more) { complete = true; break; }
       }
       held.cursors.set(attempt.id, cursor);
+      if (!complete && ENDED.has(attempt.state)) cut = true;
       if (complete && ENDED.has(attempt.state)) held.closed.add(attempt.id);
       attempts.push({ id: attempt.id, kind: attempt.kind, running: attempt.state === "running", events, draft });
     }
+    if (cut !== this.shown.cut.has(id)) { const next = new Set(this.shown.cut); if (cut) next.add(id); else next.delete(id); this.tell({ cut: next }); }
     return { record, slice: { goal: id, state: record.state, result: record.result, failure: record.failure, attempts, settled: record.attempts.filter((one) => one.kind === "work").every((one) => ENDED.has(one.state)) } };
   }
 
   /** Follows one question until its answer is over: reads on each change of the workspace, and now and then while it runs. */
-  private follow(id: string, first: { readonly slice: AskSlice; readonly cursors: Map<string, number> } | undefined): void {
+  private follow(id: string, first: { readonly slice: AskSlice; readonly cursors: Map<string, number> } | undefined, again?: Projector): void {
     if (this.observed.has(id)) return;
-    const held: Observed = { projector: new Projector(this.goal, id), cursors: new Map(first?.cursors), failures: 0, closed: new Set() };
+    const held: Observed = { projector: again ?? new Projector(this.goal, id), cursors: new Map(first?.cursors), failures: 0, closed: new Set() };
     this.observed.set(id, held);
-    this.setRunning(id, true);
+    // A question read again after it waited for a person is not "being answered" unless the record says it goes on.
+    if (again === undefined) this.setRunning(id, true);
     void (async () => {
       let slice = first?.slice;
       for (;;) {
@@ -224,6 +290,23 @@ export class Thread {
       }
       this.setRunning(id, false);
     })();
+  }
+
+  /** Reads a question again that was over (it waited for a person, or a person stopped it here): its state is what the record says now. */
+  refresh(id: string): void {
+    const projector = this.observed.get(id)?.projector ?? this.over.get(id);
+    if (projector === undefined || this.shown.running.has(id)) return;
+    this.observed.delete(id);
+    this.follow(id, undefined, projector);
+  }
+
+  /** Waits a while, or until the reading ends. */
+  private pause(ms: number): Promise<void> {
+    return new Promise<void>((resolve) => {
+      const finish = (): void => { clearTimeout(timer); this.waiters.delete(finish); resolve(); };
+      const timer = setTimeout(finish, ms);
+      this.waiters.add(finish);
+    });
   }
 
   /** Waits for a change of the workspace, or the keep-alive time, or the end of the reading. */

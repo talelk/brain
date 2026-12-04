@@ -5,7 +5,7 @@ import { command, useAction } from "../data/api";
 import { offline } from "../data/live";
 import { usePlace } from "../data/session";
 import { t, tn } from "../i18n";
-import { show } from "../lib/format";
+import { isolate, show } from "../lib/format";
 import { directingRole } from "../lib/model";
 import { Call } from "../components/Evidence";
 import { Failure } from "../components/ui/states";
@@ -72,10 +72,10 @@ export function Reads(props: { parts: readonly ToolPart[] }): JSX.Element {
  * of the button gives the words to the goal (`task.steer`), and what the goal does then is what a direction does anywhere (docs/model.md,
  * "Steering a goal"). Whether it was sent is read from the goal's own record: a direction with these words.
  */
-export function Proposal(props: { text: string; record: Task }): JSX.Element {
+export function Proposal(props: { text: string; record: Task; /** When the question that proposed it was put: a direction given before it is not this one. */ since: number; /** Who asked, when it was not the person looking: only the asker sends what a question proposed. */ asker: string | undefined; /** A later question came after the one that proposed it. */ old: boolean }): JSX.Element {
   const place = usePlace();
   const [set, setSet] = createSignal(false);
-  const sent = (): boolean => props.record.notes.some((note) => note.direction === true && note.discarded !== true && note.text.trim() === props.text.trim());
+  const sent = (): boolean => props.record.notes.some((note) => note.direction === true && note.discarded !== true && note.at >= props.since && note.text.trim() === props.text.trim());
   const ended = (): boolean => props.record.state === "done" || props.record.state === "failed" || props.record.state === "stopped";
   const may = (): boolean => place.can(directingRole(props.record));
   const send = useAction(async () => {
@@ -86,19 +86,23 @@ export function Proposal(props: { text: string; record: Task }): JSX.Element {
   /** What a direction does here, in the words the steer box uses. */
   const happens = (): string => (props.record.steer.paused ? t("steer.paused") : props.record.subtasks.length > 0 ? t("steer.plan") : running() > 0 ? tn("steer.running", running()) : t("steer.next"));
   return (
-    <section class="rounded-card border border-(--needs-line) bg-sheet p-4" aria-label={say("propose.title")} data-testid="proposal" data-state={sent() ? "sent" : set() ? "set-aside" : ended() ? "ended" : "open"}>
+    <section class="rounded-card border border-(--needs-line) bg-sheet p-4" aria-label={say("propose.title")} data-testid="proposal" data-state={sent() ? "sent" : set() ? "set-aside" : ended() ? "ended" : props.old ? "old" : props.asker !== undefined ? "theirs" : "open"}>
       <p class="mb-2 inline-flex items-center gap-2 t-text font-semibold text-needs-text"><Icon name="lucide-navigation" class="size-4" />{say("propose.title")}</p>
       <blockquote class="rounded-control border-s-2 border-rule-2 bg-paper px-3 py-2 t-text text-ink whitespace-pre-wrap break-words" dir="auto" data-testid="proposal-text">{props.text}</blockquote>
       <Show when={sent()} fallback={
         <Show when={!set()} fallback={<p class="mt-3 t-meta text-ink-3">{say("propose.dismissed")}</p>}>
           <Show when={!ended()} fallback={<p class="mt-3 t-meta text-ink-3">{say("propose.ended")}</p>}>
-            <p class="mt-3 t-meta text-ink-3">{say("propose.note")} {happens()}</p>
-            <Failure error={send.error()} class="mt-3" />
             <Show when={may()} fallback={<p class="mt-3 t-meta text-ink-2">{say(place.can("member") ? "propose.admin" : "propose.viewer")}</p>}>
-              <div class="mt-3 flex flex-wrap items-center gap-2">
-                <Button variant="solid" theme="blue" size="md" loading={send.busy()} disabled={offline()} onClick={() => void send.run()}>{say("propose.send")}</Button>
-                <Button variant="ghost" size="md" disabled={send.busy()} onClick={() => setSet(true)}>{say("propose.dismiss")}</Button>
-              </div>
+              <Show when={props.asker === undefined} fallback={<p class="mt-3 t-meta text-ink-2" data-testid="proposal-theirs">{say("propose.theirs", { name: isolate(props.asker ?? "") })}</p>}>
+                <Show when={!props.old} fallback={<p class="mt-3 t-meta text-ink-3" data-testid="proposal-old">{say("propose.old")}</p>}>
+                  <p class="mt-3 t-meta text-ink-3">{say("propose.note")} {happens()}</p>
+                  <Failure error={send.error()} class="mt-3" />
+                  <div class="mt-3 flex flex-wrap items-center gap-2">
+                    <Button variant="solid" theme="blue" size="md" loading={send.busy()} disabled={offline()} onClick={() => void send.run()}>{say("propose.send")}</Button>
+                    <Button variant="ghost" size="md" disabled={send.busy()} onClick={() => setSet(true)}>{say("propose.dismiss")}</Button>
+                  </div>
+                </Show>
+              </Show>
             </Show>
           </Show>
         </Show>

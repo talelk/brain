@@ -300,6 +300,8 @@ export interface TaskSummary {
   readonly supersededBy?: { readonly taskId: string; readonly rootId: string; readonly state: "done" | "check"; readonly hours: number; readonly at: number };
   /** For a heal task: the failed task it looks into. */
   readonly heals?: { readonly id: string; readonly rootId: string; readonly title: string };
+  /** For a question put to a goal in its conversation (a goal of the Play `ask` with that goal as its `about`): that goal. */
+  readonly asked?: { readonly id: string; readonly title: string };
   /** For the goal that writes down how a goal that succeeded was done: that goal. */
   readonly learns?: { readonly id: string; readonly title: string };
   /** For a goal listed by `tasks.list`: one link per task of it that does the work (a goal with no sub-task is one link), in the order they were made. */

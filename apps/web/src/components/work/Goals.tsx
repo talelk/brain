@@ -5,7 +5,7 @@ import type { TaskState, TaskSummary } from "@brain/contracts";
 import { command, useAction, useQuery } from "../../data/api";
 import { useSession } from "../../data/session";
 import { intlLocale, t, tn } from "../../i18n";
-import { ago, costOf, shownState } from "../../lib/format";
+import { ago, costOf, isolate, shownState } from "../../lib/format";
 import { goalName } from "../../lib/said";
 import { Icon } from "../ui/Icon";
 import { roleAtLeast, TASK_STATES } from "../../lib/model";
@@ -34,6 +34,8 @@ function Row(props: { task: TaskSummary; slug: string; where: string | undefined
     // A wait further down is already said by the row's state.
     if (need) return <span class={props.others ? "" : "text-needs-text"}>{needText(need)}</span>;
     if (task().supersededBy) return t("tasks.superseded");
+    // A question put in a goal's conversation is a goal of its own: it is said to be one, and about which.
+    if (task().asked) return t("tasks.asked", { goal: isolate(task().asked?.title ?? "") });
     return task().createdByName ? undefined : (task().play ?? undefined);
   };
   /** Who started it is said whatever the row says besides. */

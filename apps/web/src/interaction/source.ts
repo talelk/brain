@@ -1,7 +1,7 @@
 import { ASK_INPUT, ASK_PLAY } from "@brain/contracts/setup";
 import { command, query } from "../data/api";
 import { subscribe } from "../data/live";
-import { MOST, type AskRecord, type Source } from "./thread";
+import type { AskRecord, Source } from "./thread";
 
 /** The thread's reads and its one write, through the same queries and command every page of the app uses. */
 export const ABOUT_INPUT = "about";
@@ -14,15 +14,16 @@ const oneLine = (words: string): string => {
 
 export function webSource(workspaceId: () => string, goal: string): Source {
   return {
-    async asks() {
-      const { tasks } = await query("tasks.list", { workspaceId: workspaceId(), about: goal, order: "newest", limit: MOST });
-      return tasks.map((task) => task.id).reverse();
+    async asks(limit) {
+      // One more than is asked for says whether older ones exist.
+      const { tasks } = await query("tasks.list", { workspaceId: workspaceId(), about: goal, order: "newest", limit: limit + 1 });
+      return { ids: tasks.slice(0, limit).map((task) => task.id).reverse(), more: tasks.length > limit };
     },
     async ask(id): Promise<AskRecord> {
       const task = await query("task.get", { workspaceId: workspaceId(), taskId: id, view: "summary" });
       const failure = task.attempts.findLast((attempt) => attempt.failure)?.failure;
       return {
-        id, state: task.state, question: task.goal, result: task.result, microUsd: task.microUsd, documents: task.documents.map((one) => ({ name: one.name, present: one.present })),
+        id, state: task.state, by: task.createdBy, byName: task.createdByName, at: task.createdAt, question: task.goal, result: task.result, microUsd: task.microUsd, documents: task.documents.map((one) => ({ name: one.name, present: one.present })),
         ...(failure ? { failure: failure.detail || failure.reason } : {}),
         attempts: task.attempts.map((attempt) => ({ id: attempt.id, taskId: attempt.taskId, kind: attempt.kind, state: attempt.state })),
       };

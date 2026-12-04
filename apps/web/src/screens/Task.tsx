@@ -1,6 +1,7 @@
 import { createEffect, createSignal, lazy, Match, on, onCleanup, onMount, Show, Suspense, Switch, type Accessor, type JSX } from "solid-js";
 import { useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import type { Task } from "@brain/contracts";
+import { ASK_PLAY } from "@brain/contracts/setup";
 import { useQuery } from "../data/api";
 import { usePlace } from "../data/session";
 import { human, t } from "../i18n";
@@ -51,9 +52,13 @@ export default function TaskScreen(): JSX.Element {
   const navigate = useNavigate();
   const [search, setSearch] = useSearchParams<{ link?: string; view?: string }>();
   const record = useQuery("task.get", () => ({ workspaceId: place.id(), taskId: params.taskId, view: "summary" }));
-  const view = (): View => (VIEWS as readonly string[]).includes(search.view ?? "") ? (search.view as View) : "summary";
-  /** The goal of an evaluation has no plan and no time of its own: its report, and the runs of its tool tests. */
-  const views = (): readonly View[] => (record.data()?.evaluation === "run" ? ["summary", "evidence"] : VIEWS);
+  /** The goal of an evaluation has no plan and no time of its own: its report, and the runs of its tool tests. A replay and a question put in a conversation are not asked about. */
+  const views = (): readonly View[] => {
+    const read = record.data();
+    return read?.evaluation === "run" ? ["summary", "evidence"] : read?.evaluation || read?.play === ASK_PLAY ? VIEWS.filter((one) => one !== "conversation") : VIEWS;
+  };
+  /** A view the goal does not offer is its summary, however the address asks. */
+  const view = (): View => (views() as readonly string[]).includes(search.view ?? "") ? (search.view as View) : "summary";
   /** The evidence and the timeline read every tool call; the rest does not wait for them. */
   const whole = useQuery("task.get", () => (view() === "evidence" || view() === "timeline" ? { workspaceId: place.id(), taskId: params.taskId } : undefined));
   // The address of a step opens its goal with the step beside it.
