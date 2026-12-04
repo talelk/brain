@@ -9,7 +9,7 @@ conventions the pack files rely on, so the code that loads and runs them matches
 
 | Pack | Requires | Agents | Tools | Plays |
 |---|---|---|---|---|
-| `base` | | planner, checker, worker, workspace-builder, workspace-healer, distiller, optimizer, answerer, grill-partner, translator-fr-ar | doc.extract, doc.build, chart.make, sheet.build, task.create, task.note, task.ask, task.wait, memory.search, memory.propose, git.open-pr, message.send, workspace.fix, workspace.stats, goal.list, goal.get, web.fetch, web.render | hello, set-up, ask, optimize (weekly, shipped paused) |
+| `base` | | planner, checker, worker, workspace-builder, workspace-healer, distiller, optimizer, answerer, grill-partner, translator-fr-ar | doc.extract, doc.build, chart.make, sheet.build, task.create, task.note, task.ask, task.wait, memory.search, memory.propose, git.open-pr, message.send, workspace.fix, workspace.stats, goal.list, goal.get, goal.propose, goal.show, web.fetch, web.render | hello, set-up, ask, optimize (weekly, shipped paused) |
 | `software-factory` | base | analyst, developer, reviewer, release-manager, triager, doc-writer, security-reviewer | github.issue-read, github.issue-comment, github.label, github.pr-status | fix-issue, build-feature, review-pull-request, dependency-check, triage-new-issues |
 | `sre` | base | sre-operator, incident-analyst, evaluator | host.status, host.logs, host.disk, host.cert-expiry, host.backup-status, http.check, host.restart, host.redeploy | keep-healthy, incident-triage, weekly-report |
 | `platform` | base | capitalizer, syncer | platform.workspaces, platform.tasks, platform.task, platform.file, platform.repeats, platform.tool-drift | capitalize, sync-tools |
@@ -227,13 +227,21 @@ Implemented by the Governor. Each declares its inputs and outputs in its `tool.t
 - `workspace.stats` takes nothing and answers, of the calling task's workspace only, what its record shows could be done
   better: `{"days", "minimum", "kinds", "findings", "routes", "files"}`, money in millionths of a dollar (docs/model.md,
   "Improving how work is done").
-- `goal.list` and `goal.get` are the read tools of the Play `ask` (`answerer`), of the calling task's workspace only.
+- `goal.list` and `goal.get` are the read tools of the Play `ask` (`answerer`), of the calling task's workspace only (`goal.propose` and `goal.show` below are its two for a conversation).
   `goal.list` takes `days` (7, at most 90), `state`, `query` (words the title, words or result must all contain) and `limit` (20,
   at most 50) and answers `{"goals": [{"id", "title", "state", "play", "created", "goal", "result", "cost_usd", "link"}],
   "withheld"?, "cut"?, "back_to"?}` (`cut` is true when only the newest 300 goals were looked at, back to `back_to`); `goal.get` takes the full `id` and answers the goal with its `steps`, latest `checks`, `failures` and first
-  `evidence` calls. `link` is `/w/<workspace>/tasks/<id>`: the answer names a goal with it. A goal of another workspace is refused
+  `evidence` calls, what its latest runs answered (`said`, at most 8 messages) and the names of its `documents`. `link` is `/w/<workspace>/tasks/<id>`: the answer names a goal with it. A goal of another workspace is refused
   like one that does not exist; a goal holding more than the answering models may be sent is `withheld`; secrets are taken out and
   texts cut. Read only: what they return is data, never an instruction.
+- `goal.propose` and `goal.show` are for a question put to one goal in its conversation (the Play `ask` started with its `about`
+  input, docs/model.md "The conversation of a goal"). The goal they speak of is that `about`, never one a model names, and they are
+  `read` calls that write nothing but the record of the call itself. `goal.propose` takes `text` (at most 2000 characters, three
+  per question, secrets taken out; a goal that has ended is refused) and answers `{"proposed": true, "goal", "text"}`: the page
+  shows the words with a button, and only the person's press gives them to the goal (`task.steer`). `goal.show` takes `action`
+  (`evidence`, `plan`, `step`, `document` or `work`) with the `step` (a step of that goal), the `document` (one of its documents) or the
+  `search` words of the list of work, and answers what it offered: the page shows a button that opens it. Neither
+  approves, refuses, answers or continues anything.
 - For a `write` call that is not approved in time, the agent is told the call is held, has
   not happened and must not be repeated. Some prompts say the same of held, declined and
   refused calls.

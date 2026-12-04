@@ -1,0 +1,65 @@
+description = """
+Offers the person a button that opens something of the goal this question is about: its evidence, \
+its plan, one of its steps, one of its documents, or the list of work. Nothing is opened for \
+them and nothing changes; this is only a pointer, for when what you say is easier to see on the \
+page. `action` is evidence, plan, step, document or work. `step` is a step's id as goal.get \
+lists it (for step, and optionally for evidence); `document` is a document's name as goal.get \
+lists it; `search` narrows the list of work to the words given. You cannot point at another goal. \
+Returns what was offered."""
+runs = "brain"
+effect = "read"
+
+[inputs.action]
+type = "string"
+description = "evidence, plan, step, document or work."
+required = true
+
+[inputs.step]
+type = "string"
+description = "A step's id, for step and for evidence."
+required = false
+
+[inputs.document]
+type = "string"
+description = "A document's name, for document."
+required = false
+
+[inputs.search]
+type = "string"
+description = "For work: a few words the work's title or words contain."
+required = false
+
+[outputs.action]
+type = "string"
+description = "What was offered."
+required = true
+
+[translations.fr]
+description = "Offre à la personne un bouton qui ouvre quelque chose de l'objectif sur lequel porte cette question : ses preuves, son plan, une de ses étapes, un de ses documents ou la liste du travail. Rien n'est ouvert à sa place et rien ne change ; ce n'est qu'un renvoi, pour quand ce que vous dites se voit mieux sur la page. `action` vaut evidence, plan, step, document ou work. `step` est l'identifiant d'une étape tel que goal.get le donne (pour step, et en option pour evidence) ; `document` est le nom d'un document tel que goal.get le donne ; `search` restreint la liste du travail aux mots donnés. Vous ne pouvez pas renvoyer vers un autre objectif. Renvoie ce qui a été offert."
+
+[translations.fr.inputs.action]
+description = "evidence, plan, step, document ou work."
+
+[translations.fr.inputs.step]
+description = "L'identifiant d'une étape, pour step et pour evidence."
+
+[translations.fr.inputs.document]
+description = "Le nom d'un document, pour document."
+
+[translations.fr.inputs.search]
+description = "Pour work : quelques mots que le titre ou les mots du travail contiennent."
+
+[translations.ar]
+description = "يعرض على الشخص زرًّا يفتح شيئًا من الهدف الذي يخصه هذا السؤال: أدلته أو خطته أو إحدى خطواته أو أحد مستنداته أو قائمة العمل. لا يُفتح شيء نيابةً عنه ولا يتغير شيء؛ هو مجرد إشارة، لحين يكون ما تقوله أسهل رؤيةً على الصفحة. `action` هو evidence أو plan أو step أو document أو work. `step` معرّف خطوة كما يعطيه goal.get (لـ step، واختياريًا لـ evidence)؛ و`document` اسم مستند كما يعطيه goal.get؛ و`search` يضيّق قائمة العمل إلى الكلمات المعطاة. لا يمكنك الإشارة إلى هدف آخر. يعيد ما عُرض."
+
+[translations.ar.inputs.action]
+description = "evidence أو plan أو step أو document أو work."
+
+[translations.ar.inputs.step]
+description = "معرّف خطوة، لـ step ولـ evidence."
+
+[translations.ar.inputs.document]
+description = "اسم مستند، لـ document."
+
+[translations.ar.inputs.search]
+description = "لـ work: كلمات يحويها عنوان العمل أو كلماته."

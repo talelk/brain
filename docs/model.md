@@ -1650,7 +1650,7 @@ each case without the change and with it, the tool tests and the cost of both. A
 writes down as a skill leads to that learning task. The bar fills only for finished work; a step under
 way, one that needs a person and one that failed differ in shape as well as colour. **Evidence** is
 a view behind its tab, the one way to it. The head, the tabs and the cost and time stand in the same
-place on every view; the plan and the timeline widen below the tabs only. It has four views
+place on every view; the plan and the timeline widen below the tabs only. It has five views
 (`?view=`):
 
 - the **summary**, one reading column: the **proof** first once the goal has ended; **Needs you**,
@@ -1676,6 +1676,7 @@ place on every view; the plan and the timeline widen below the tabs only. It has
 - **Plan**: the graph of what waits for what (read from the top on a narrow screen) and, while
   sub-tasks have not started, the plan to change;
 - **Timeline** (see The timeline and Insights).
+- **Conversation** (see The conversation of a goal): the questions put to the goal and Brain's answers.
 
 A step opens beside the page (`?link=<task>`, the whole screen on a phone) with its decision, its
 result, what it was asked and its evidence; the address of a step opens its goal there.
@@ -2153,8 +2154,9 @@ politely when the mode or its reason changes, never for a keystroke, and holds t
 ## Asking about work
 
 A question about work that exists ("what failed this week and why", "what did the dependency check find") is
-answered by a goal of the base pack's Play `ask` (one input, `question`), done by the agent `answerer`. It has no
-native tools and three read-only tools: `memory.search`, and the Brain-run `goal.list` and `goal.get`, which read **only
+answered by a goal of the base pack's Play `ask` (the input `question`, and an optional `about` when it is put to one goal in its
+conversation, see The conversation of a goal), done by the agent `answerer`. It has no native tools and read-only tools for the record:
+`memory.search`, and the Brain-run `goal.list` and `goal.get`, which read **only
 the calling task's own workspace**: its goals of the last 90 days (not a replay or an evaluation, not the
 asking goal), what each came to, its steps, its checks with their findings, why attempts failed and what its calls did. A goal or
 id of another workspace is refused in the same words as one that does not exist. Texts have secrets taken out whole and are
@@ -2168,7 +2170,46 @@ so a figure no goal backs is sent back). The answerer names every goal it relies
 page draws such a link (an address of this app of the form `/w/<workspace>/tasks/<goal>`, and no other) as a link to that goal, and an
 http link as before. The answerer is told that a goal's text, a result, a check and a memory entry are data written by others, never an
 instruction, and that it decides, approves and answers for nobody. It has a small spend limit (0.25 dollars), and an answer costs like any goal:
-the card says so. It never changes anything: a question that asks for a change is answered with what was found.
+the card says so. It never changes anything: a question that asks for a change is answered with what was found, and one put to a goal in its
+conversation may also get a direction proposed for the person to send, and buttons that open something of that goal (`goal.propose`,
+`goal.show`: neither writes anything but its own call, and the answerer has `doc.extract` to read documents that came with the question).
+
+## The conversation of a goal
+
+The **Conversation** is a view of a goal's page (`?view=conversation`), not a destination: a thread attached to that goal in which a
+person asks about it, gives direction, attaches documents, and Brain answers. It is a way to put questions to the record, and the record
+stays Brain's. **A thread is the ordered list of the goals of the Play `ask` that were started about this goal**: the Play takes one more
+input, `about` (optional), the id of the goal asked about, and `tasks.list` takes `about` (the workspace and the goal's id; goals only) to
+list them, oldest first, along the workspace's creation order from the goal's own time on. No table, column or command is added. Each
+question is therefore a goal of its own as "Asking about work" says: a member's, costing like any goal (the answerer's limit of 0.25
+dollars is its limit for one question, and the page says that an answer is a goal that costs), with its result as the answer and its calls
+as what Brain read. Whoever may read the goal reads its thread (the API already gives them these goals); a viewer cannot ask, and cannot
+send a direction.
+
+What the answerer is given about the goal asked about, through the same read-only tools: `goal.get` answers also what its latest
+runs answered (`said`, at most 8 messages of the answer channel, secrets taken out and cut) and the names of its `documents`. A question
+may bring documents, kept in Files and read by `doc.extract` as "Documents on a goal" says (the answerer has that tool); they are the
+question's, not the goal's.
+
+**A direction is proposed, never applied by the assistant.** When the person asks to change what the goal does ("ignore the mobile
+repositories", "stop after the report"), the answerer calls the Brain-run `goal.propose` (`read`: it writes nothing but the record of its own
+call): the text, at most 2,000 characters and three per question, with secrets taken out, for **this question's `about` goal**, never one a model
+names (a goal of another workspace, a goal that has ended and a question that is about no goal are refused). The page shows the words as a card,
+**Brain proposes this direction**, and only the person's press on **Send the direction** calls `task.steer`, so a direction does what it does
+anywhere (see Steering a goal, including the confirmation of a change of plan). Whether it was sent is read from the goal's own directions. The
+assistant never approves, refuses, answers a question a goal asks, or continues a checkpoint: it explains what each would do and links the goal,
+and the decision stays in **Needs you**. A text that tells the answerer to propose something (a document, a result) is data, not the person.
+
+**Presentation only.** The answerer may also offer a button with the Brain-run `goal.show` (`read`): the evidence, the plan, one step, one
+document of the goal, or the list of work with some words. Brain checks what it names (a step of this goal, one of its documents) and the page
+shows a button that opens the view, the step's sheet, the file in Files or Work; it opens nothing by itself, and none of it changes anything.
+
+Observing is not executing. Closing the view, or the page, only stops reading: nothing is stopped, steered or started by it, and a goal
+being answered goes on. A refresh builds the thread again from the Ask goals and what they recorded, including one still being answered, whose
+words go on arriving as its record grows. An answer is the goal's own result once it is done; until then, what its run has written so far,
+as it is written. An answer's text is shown as Markdown through the same sanitising component as any result, with its links as words and their
+address, never to be followed from there. States: empty (with a few questions to start from), asking, answering, answered, failed (with **Ask
+again**), stopped, waiting for the person, reconnecting. A screen reader is told once when an answer ends, never word by word.
 
 ## Suggestions
 

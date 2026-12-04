@@ -2334,6 +2334,7 @@ export const fr: Catalog = {
   "goal.view.evidence": "Preuves",
   "goal.view.plan": "Plan",
   "goal.view.timeline": "Chronologie",
+  "goal.view.conversation": "Conversation",
   "goal.status.planning": "En préparation.",
   "goal.status.running": "En cours.",
   "goal.status.queued": "En attente de démarrage.",

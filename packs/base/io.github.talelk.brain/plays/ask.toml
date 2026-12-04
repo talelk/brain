@@ -6,6 +6,11 @@ type = "string"
 description = "What you want to know about the work."
 required = true
 
+[inputs.about]
+type = "string"
+description = "The goal the question is about, when it is asked in that goal's conversation."
+required = false
+
 [[step]]
 id = "answer"
 agent = "answerer"
@@ -15,7 +20,10 @@ goal = """
 Answer this question about the work of this workspace from its record, with goal.list and \
 goal.get: {{question}}
 
-Say the answer first, then what supports it, and link every goal you rely on."""
+Say the answer first, then what supports it, and link every goal you rely on.
+
+The goal this question is put to, in its conversation (empty for a question about the work \
+in general): {{about}}"""
 
 [translations.fr]
 title = "Poser une question sur le travail"
@@ -24,9 +32,15 @@ description = "Répond à une question sur les objectifs de cet espace de travai
 [translations.fr.inputs.question]
 description = "Ce que vous voulez savoir sur le travail."
 
+[translations.fr.inputs.about]
+description = "L'objectif sur lequel porte la question, quand elle est posée dans la conversation de cet objectif."
+
 [translations.ar]
 title = "اسأل عن العمل"
 description = "يجيب عن سؤال حول أهداف مساحة العمل هذه ونتائجها وفحوصها وذاكرتها، مسمّيًا الأهداف التي قرأها. يقرأ فقط، ويكلّف كأي هدف."
 
 [translations.ar.inputs.question]
 description = "ما تريد معرفته عن العمل."
+
+[translations.ar.inputs.about]
+description = "الهدف الذي يخصه السؤال، حين يُطرح في محادثة ذلك الهدف."

@@ -6,7 +6,8 @@
     "entry": 75,
     "css": 40,
     "pages": { "home": 62, "work": 71, "inbox": 78, "task": 96, "knowledge": 146, "settings": 100, "newWorkspace": 23, "users": 62, "profile": 59, "insights": 89, "live": 21 },
-    "locales": { "en": 41, "fr": 47, "ar": 51 }
+    "locales": { "en": 41, "fr": 47, "ar": 51 },
+    "lazy": { "conversation": 66 }
   },
   "statements": { "settle": 25, "claim": 57, "claim refused": 15, "task.get": 64, "task.get queued": 80 },
   "installation": {

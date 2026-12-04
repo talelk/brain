@@ -1317,7 +1317,11 @@ export const queries = table({
    * `overview` it answers UNAUTHENTICATED without a session, and a workspace the caller does not see is not found. `search` matches the
    * title or the goal text; `rootsOnly` leaves out sub-tasks. Both are applied before `limit`.
    */
-  "tasks.list": ["public", z.strictObject({ workspaceId: id.optional(), state: z.enum(TASK_STATES).optional(), parentId: id.optional(), rootsOnly: z.boolean().optional(), search: z.string().trim().min(1).max(200).optional(), before: z.int().optional(), order: z.enum(["newest", "oldest"]).default("newest"), limit: z.int().min(1).max(200).default(50) })],
+  "tasks.list": ["public", z.strictObject({ workspaceId: id.optional(), state: z.enum(TASK_STATES).optional(), parentId: id.optional(), rootsOnly: z.boolean().optional(), search: z.string().trim().min(1).max(200).optional(),
+    /** The goals started with this goal as their `about` input (the questions put to it in its conversation); names the workspace, and lists goals only. */
+    about: id.optional(),
+    before: z.int().optional(), order: z.enum(["newest", "oldest"]).default("newest"), limit: z.int().min(1).max(200).default(50) })
+    .refine((input) => input.about === undefined || (input.workspaceId !== undefined && input.parentId === undefined), "about names the workspace and lists goals, not the steps of one")],
   /** A task and what is under it. `view: "summary"` leaves out the tool calls (see `Task`). */
   "task.get": ["viewer", z.strictObject({ ...inWorkspace, taskId: id, view: z.enum(["summary", "full"]).default("full") })],
   /** The events of one attempt after `after`. */

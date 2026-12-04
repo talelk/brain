@@ -2647,6 +2647,7 @@ export const ar: Catalog = {
   "goal.view.evidence": "الأدلة",
   "goal.view.plan": "الخطة",
   "goal.view.timeline": "المخطط الزمني",
+  "goal.view.conversation": "المحادثة",
   "goal.status.planning": "قيد التخطيط.",
   "goal.status.running": "قيد التنفيذ.",
   "goal.status.queued": "في انتظار البدء.",

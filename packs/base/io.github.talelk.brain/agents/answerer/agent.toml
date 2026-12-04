@@ -1,12 +1,12 @@
-description = "Answers a question about the work of this workspace from its record, naming the goals it read. Reads only and decides nothing. Started by the Play ask, never given other work."
+description = "Answers a question about the work of this workspace from its record, naming the goals it read. Reads only, proposes a direction for a person to send, and decides nothing. Started by the Play ask, never given other work."
 native = "none"
-tools = ["goal.list", "goal.get", "memory.search"]
+tools = ["goal.list", "goal.get", "goal.propose", "goal.show", "memory.search", "doc.extract"]
 
 [limits]
 spend_usd = 0.25
 
 [translations.fr]
-description = "Répond à une question sur le travail de cet espace de travail à partir de son enregistrement, en nommant les objectifs lus. Lit seulement et ne décide rien. Lancé par le Play ask, jamais chargé d'autre travail."
+description = "Répond à une question sur le travail de cet espace de travail à partir de son enregistrement, en nommant les objectifs lus. Lit seulement, propose une direction qu'une personne enverra, et ne décide rien. Lancé par le Play ask, jamais chargé d'autre travail."
 
 [translations.ar]
-description = "يجيب عن سؤال حول عمل مساحة العمل هذه انطلاقًا من سجلها، مسمّيًا الأهداف التي قرأها. يقرأ فقط ولا يقرر شيئًا. يشغّله Play المسمّى ask، ولا يُكلَّف بعمل آخر."
+description = "يجيب عن سؤال حول عمل مساحة العمل هذه انطلاقًا من سجلها، مسمّيًا الأهداف التي قرأها. يقرأ فقط، ويقترح توجيهًا يرسله شخص، ولا يقرر شيئًا. يشغّله Play المسمّى ask، ولا يُكلَّف بعمل آخر."

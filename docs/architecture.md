@@ -949,6 +949,38 @@ what it holds has an attempt offered or running: the screens show it as waiting)
   the workspace folder or the pack. `task.get` carries `heal` (the latest heal task's id and state) on the failed task, and a
   task summary carries `heals` (id, title and goal of the failed task) on a heal task, which is how the screens link the two.
   A heal task that waits for a person is stopped when the task it heals is `done` (`tasks/heal.ts`, in `settle`).
+- **The interaction layer** (docs/model.md, "The conversation of a goal"; `apps/web/src/interaction/`). The Conversation view of a goal's page
+  draws its thread through TanStack AI (`@tanstack/ai-solid`'s `useChat`, `@tanstack/ai-client`, `@tanstack/ai`; the user's decision of
+  2026-12-04), as a **presentation and client-state layer and never an orchestrator**. What the library owns: the messages and their parts in
+  memory (a cache, never persisted: no storage or persistence adapter is turned on), the stream of a message's chunks into parts, the state of a
+  tool call, and the client-tool mechanism. What Brain owns, all of it: whether a goal runs, its state, its mutations, approvals and
+  persistence; the thread is the goals of the Play `ask` with `about` (`tasks.list`), each question a goal, each answer its result, each tool
+  its recorded call. The folder is the one adapter, and every import of the library comes through `library.ts`, so taking the library out
+  touches that folder and `screens/Task.tsx`'s one lazy import. `projection.ts` is pure: for one Ask goal, a `Projector` is told what the
+  record holds (its work attempts' events, the draft being written, the goal's state and result) and says only what it has not said, in AG-UI
+  chunks (`RUN_STARTED`; one assistant message `a:<goal>` whose text chunks are the answer-channel texts, a draft being the text it will
+  become so that it is typed out and then ended with the record's own without being said twice; tool calls and their results as
+  `{ outcome, output }`; `RUN_FINISHED` or `RUN_ERROR` by the goal's state, and again as a new run if a goal that waited for a person goes on).
+  Narration, usage, status and save points are not part of a conversation. `goal.show` becomes the client tool its action names
+  (`showEvidence`, `showPlan`, `highlightStep`, `openDocument`, `filterWork`) once its call succeeded, with what Brain checked of it: the tools
+  have no `execute`, the page draws a button, and a press answers the library's tool call after opening the view; the Governor never sees
+  them as anything but a read call. `thread.ts` is the connection, a `SubscribeConnectionAdapter` (`live: true`), which is how **a run that is
+  already going is observed with no user message**: the library's subscription yields chunks whenever the thread's observers produce them, a
+  question typed here is a `send` that only starts an Ask goal (`task.create`; the same observers then read it), and a `send` the library makes on its
+  own (after a presentation tool was answered; the last message is not a user's) starts nothing and is answered with an empty run. History is
+  built once before the library is given anything: every question that is over is replayed through a standalone `StreamProcessor`, the
+  same projection and the same shapes as live; one still being answered is given only as its user message, and its observer replays it from the
+  start. The observers read as the transcript does (`task.get` summary and `task.events` after a cursor per attempt, at the live stream's
+  changes and every 10 seconds while a run is under way, never while the page is hidden, backing off after a failed read and giving up after five),
+  and `dispose` on leaving the view stops them; no `task.stop`, steer or any write is made by observing. `send` is the only write, and a
+  refusal of the Governor (a viewer) is said in its words. Security: an answer's text is Markdown through `Markdown` with `plainLinks`, a tool's
+  output is shown as the evidence cards show it, never as markup; the viewer cannot start a goal. Weight: the library and the view are one lazy chunk,
+  fetched when the view opens (a browser test proves no chunk with the library is requested before), measured and budgeted by itself
+  (`docs/resources.json`, `web.lazy.conversation`; `scripts/resources/web.mjs` reads its files from the list `index.html` carries, the
+  files beyond the task page's), and the words of the view are in that chunk too (`interaction/strings.ts`), so no catalogue grows. Supply
+  chain: `@tanstack/ai` 1.11.0, `@tanstack/ai-client` 1.4.0 and `@tanstack/ai-solid` 1.3.0, all MIT, with 13 runtime packages in all
+  (docs/wiki/tanstack-ai-interaction-layer.md); the agent skills `@tanstack/ai` ships are not approved (`permissions` in
+  `pnpm-workspace.yaml` sets `skills: false`), and nothing needs them.
 - **Asking about work** (docs/model.md, "The composer" and "Asking about work"; `tools/ask.ts`). `goal.list` and `goal.get` (Brain-run,
   `read`; run in the transaction that records the call) read only `task.workspace_id`: every statement names it, so a goal of another
   workspace is answered as one that does not exist. `goal.list` scans the 300 newest real root goals of at most 90 days along
@@ -957,7 +989,14 @@ what it holds has an attempt offered or running: the screens show it as waiting)
   and 20 calls, each text cut. The caller's `clearanceOf` is applied to each goal's `levelOf` (a goal that may not be received is
   counted in `withheld`, not shown). Both refuse once the root goal's person (`created_by`) is no longer a member or admin of the
   workspace, as `accessOf` says now; a token keeps its own role and a trigger's goal was checked when it was made. No command, query,
-  table or column is added: the Play, the agent `answerer` and the tools are files of the `base` pack.
+  table or column is added: the Play, the agent `answerer` and the tools are files of the `base` pack. For a question put to one goal
+  (the Play's optional input `about`) `goal.get` adds `said` (the answer-channel texts of the goal's latest three work runs, read from the end of each
+  run's events along `(attempt_id, seq)`, at most 8, hidden of secrets and cut) and `documents` (names), and two more read calls exist,
+  `goal.propose` and `goal.show`, whose goal is always that `about` (a goal of this workspace, root, readable by the answering models; else
+  refused in the words of a goal that does not exist), which write nothing but their own call record: `goal.propose` takes at most 2,000 characters
+  and three a question and refuses a goal that has ended; `goal.show` names a step of the goal or one of its documents or some words, checked.
+  `tasks.list` takes an optional `about` (needs the workspace, lists roots only) and reads `json_extract(inputs_json, '$.about')` along
+  `tasks_workspace_created` from the goal's `created_at_ms` on.
   On the web, `lib/intent.ts` is the composer's pure rule set (words, Plays, role in; mode, reason, Play and cron out), and
   `Markdown` draws an address `/w/<workspace>/tasks/<goal>` as a link inside the app.
 - **Improving how work is done** (docs/model.md; constants and types in `contracts/src/strategy.ts`).
@@ -1415,7 +1454,7 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   `memory.propose`, `git.open-pr` (effect `write`), `message.send` (Teams; effect
   `write`), `workspace.fix` (effect `write`, for the agent of a heal task and the task it heals, of a learning task, of a
   set-up goal, of an optimize or revert goal, or for a task of the admin workspace, below), `workspace.stats` (section 5,
-  Improving how work is done), `goal.list` and `goal.get` (the Play `ask`'s read tools, section 7), and the six `platform.*` tools. `task.create`, `task.ask` and `task.wait` are only for the attempt that does a
+  Improving how work is done), `goal.list`, `goal.get`, `goal.propose` and `goal.show` (the Play `ask`'s read tools, section 7), and the six `platform.*` tools. `task.create`, `task.ask` and `task.wait` are only for the attempt that does a
   task's work, not for one of several candidates. A
   Brain-run call with an effect answers `pending` until its approval is decided;
   the runner then sends the same call again.
@@ -2071,6 +2110,15 @@ platform administrator, and Health's Add a runner takes the domains of the token
   `verified` only for a passed check.
 
 - `tests/unit/first.test.ts`: the script `index.html` runs first asks for the same page, language and questions as the app.
+- `tests/unit/conversation.test.ts`: the interaction layer: the projection of a question's record into the library's messages (a text
+  said once however often it is read, any order and gaps, restart from a cursor, a draft typed out and ended by the record's text, call parts and
+  failed calls, presentation tools only when they succeeded, how a run ends and begins again, the result as a fallback), and a thread run through
+  the library's own client: rebuilt history equal to what a live run makes, a run already going observed with no message from the person, a goal
+  started only for a person's question and never by what the library sends on its own, a refusal said, reading that stops on close and says when
+  it is reconnecting. `tests/core/conversation.test.ts`: the thread's query, `goal.propose` and `goal.show` (scope, bounds, what they refuse, nothing
+  written to the goal), what `goal.get` gives of a goal's words, and a viewer. `tests/browser/conversation.test.ts`: asking, typing out, the
+  evidence cards, a proposal and its sending, a refresh in the middle of an answer, closing, a document, stopped and reconnecting, no library
+  requested before the view opens, axe in both themes, a phone, French and Arabic, and a viewer.
 - `tests/e2e/bundle.test.ts`: each process bundled into a folder of its own and started from it, with the files its code
   reads there, the reading thread, and a goal run by the bundled runner. `tests/unit/resources-script.test.ts`: what each
   check of the resource budget counts and refuses.
@@ -2087,7 +2135,9 @@ destinations (the entries of `DESTINATIONS`) exceed the budget written in `docs/
 **In `pnpm verify`** (`pnpm resources`, the same on every machine):
 
 - **Web weight.** The web app is built afresh and weighed as it is sent (Brotli, KB): the frame every page downloads, the
-  stylesheet, what each page adds and what each language is. Every figure has a budget, and one without is over.
+  stylesheet, what each page adds and what each language is, and what each part that comes only when a person asks for it adds to its
+  page (`web.lazy`: the Conversation, with the chat library, 66 KB by the user's decision of 2026-12-04, each of its files that the task page does not
+  already load; no other budget was loosened for it, and the pages that do not open it never request it). Every figure has a budget, and one without is over.
 - **Query plans.** The core tests write down each statement the Governor prepares (`BRAIN_STATEMENTS`, `tests/statements.ts`;
   `pnpm test:core` sets it); the check adds those written whole in the sources and those of the reading thread, and
   explains each on a seeded database with the planner's statistics. A statement that reads `tasks`, `attempts`, `events`,

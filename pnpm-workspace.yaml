@@ -71,3 +71,5 @@ permissions:
     skills: true
   '@talelk/newui-templates':
     skills: true
+  '@tanstack/ai':
+    skills: false

@@ -8,8 +8,14 @@ const SOURCES: Readonly<Record<string, string>> = {
   insights: "screens/Insights.tsx", live: "screens/Live.tsx",
 };
 
-/** The files each page and each language need beyond the frame's. */
-export interface FirstFiles { readonly pages: Readonly<Record<string, readonly string[]>>; readonly locales: Readonly<Record<string, readonly string[]>> }
+/**
+ * The parts a page loads only when a person asks for them, each with its source file and the page that holds the button: what they weigh
+ * beyond that page is measured and budgeted by itself (docs/resources.json, `web.lazy`), and the script of `index.html` never preloads them.
+ */
+const LAZY: Readonly<Record<string, { readonly source: string; readonly page: string }>> = { conversation: { source: "interaction/Conversation.tsx", page: "task" } };
+
+/** The files each page and each language need beyond the frame's, and those of each part that comes on request beyond its page's. */
+export interface FirstFiles { readonly pages: Readonly<Record<string, readonly string[]>>; readonly locales: Readonly<Record<string, readonly string[]>>; readonly lazy?: Readonly<Record<string, readonly string[]>> }
 
 /**
  * The script `index.html` runs before anything else: it asks for the code of the page the address opens and for the language, with the same
@@ -61,9 +67,11 @@ export const preloadFirst = (): Plugin => ({
         if (!found) throw new Error(`the build has no chunk with ${source}`);
         return [...closure(found.fileName)].filter((file) => !frame.has(file)).map((file) => `/${file}`);
       };
+      const pages = Object.fromEntries(Object.entries(SOURCES).map(([page, source]) => [page, needs(source)]));
       const files: FirstFiles = {
-        pages: Object.fromEntries(Object.entries(SOURCES).map(([page, source]) => [page, needs(source)])),
+        pages,
         locales: Object.fromEntries(["en", "fr", "ar"].map((locale) => [locale, needs(`i18n/${locale}.ts`)])),
+        lazy: Object.fromEntries(Object.entries(LAZY).map(([name, part]) => [name, needs(part.source).filter((file) => !(pages[part.page] ?? []).includes(file))])),
       };
       // First in the head: a script after the stylesheet would wait for it.
       return [{ tag: "script", children: firstScript(files), injectTo: "head-prepend" }];

@@ -21,9 +21,11 @@ import { directingRole } from "../lib/model";
 const TaskGraph = lazy(async () => ({ default: (await import("../components/TaskGraph")).TaskGraph }));
 const Timeline = lazy(async () => ({ default: (await import("../components/Timeline")).Timeline }));
 const PlanEditor = lazy(async () => ({ default: (await import("../components/PlanEditor")).PlanEditor }));
+/** The conversation of a goal, with the chat library it is drawn by: a chunk of its own, read only when a person opens the view. */
+const Conversation = lazy(() => import("../interaction/Conversation"));
 
 /** The views of a goal, kept in the address as `?view=`; the summary has no name there. */
-const VIEWS = ["summary", "evidence", "plan", "timeline"] as const;
+const VIEWS = ["summary", "evidence", "plan", "timeline", "conversation"] as const;
 type View = (typeof VIEWS)[number];
 
 /** A goal's title, two lines at most until the person asks for all of it. */
@@ -96,6 +98,7 @@ export default function TaskScreen(): JSX.Element {
               <Suspense fallback={<Loading shape="lines" />}><Switch>
                 <Match when={view() === "summary"}><GoalReading record={task()} onSelect={select} onPlan={() => show("plan")} onEvidence={() => show("evidence")} /></Match>
                 <Match when={view() === "evidence"}>{full((read) => <EvidenceView record={read()} onSelect={select} />)}</Match>
+                <Match when={view() === "conversation"}><Show when={task().id} keyed>{(id) => <Conversation goal={id} record={task()} />}</Show></Match>
                 <Match when={view() === "plan"}>
                   <div class="flex flex-col gap-5">
                     <div class="rounded-card border border-rule bg-sheet p-3 sm:p-4">

@@ -2332,6 +2332,7 @@ export const en = {
   "goal.view.evidence": "Evidence",
   "goal.view.plan": "Plan",
   "goal.view.timeline": "Timeline",
+  "goal.view.conversation": "Conversation",
   "goal.status.planning": "Planning.",
   "goal.status.running": "Running.",
   "goal.status.queued": "Waiting to start.",

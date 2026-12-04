@@ -1,0 +1,236 @@
+import { A, useNavigate, useSearchParams } from "@solidjs/router";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { Button, Textarea } from "@talelk/newui-atoms";
+import type { Task } from "@brain/contracts";
+import { ASK_PLAY } from "@brain/contracts/setup";
+import type { ApiFailure } from "../data/api";
+import { link, offline } from "../data/live";
+import { usePlace } from "../data/session";
+import { isolate, money } from "../lib/format";
+import { Markdown } from "../components/Markdown";
+import { createAttachments, AttachButton, AttachList, wire } from "../components/Attach";
+import { Empty, Failure, Loading } from "../components/ui/states";
+import { Icon } from "../components/ui/Icon";
+import { isPresentation, isProposal, ShowButton, Proposal, proposedText, Reads, type Presentation, type ToolPart } from "./registry";
+import { ABOUT_INPUT, webSource } from "./source";
+import { answerId, CLIENT_TOOLS } from "./projection";
+import { say } from "./strings";
+import { MOST, Thread, type AskRecord, type Status } from "./thread";
+import { toolDefinition, useChat, type AnyClientTool, type UIMessage } from "./library";
+
+/**
+ * The conversation of a goal (docs/model.md, "The conversation of a goal"): the questions put to it, and Brain's answers, drawn from the
+ * chat library's messages. The record stays Brain's: each question is a goal of the Play `ask`, an answer is its result, and what it read is
+ * its calls. Closing this stops reading and nothing else.
+ */
+
+const present = (name: string, description: string, properties: Record<string, unknown>) => toolDefinition({ name, description, inputSchema: { type: "object", properties } as never }).client() as AnyClientTool;
+/** The presentations an answer may offer: each opens something of the goal for a person who presses its button, and none changes anything. */
+const TOOLS: readonly AnyClientTool[] = [
+  present(CLIENT_TOOLS.evidence, "Offer to open the evidence of the goal", { step: { type: "string" } }),
+  present(CLIENT_TOOLS.plan, "Offer to open the plan of the goal", {}),
+  present(CLIENT_TOOLS.step, "Offer to open one step of the goal", { step: { type: "string" } }),
+  present(CLIENT_TOOLS.document, "Offer to open one document of the goal", { document: { type: "string" } }),
+  present(CLIENT_TOOLS.work, "Offer to open the list of work", { search: { type: "string" } }),
+];
+
+/** What a person typed and did not send is kept for the goal while the page is open. */
+const drafts = new Map<string, string>();
+
+const textOf = (message: UIMessage | undefined, type: "text" | "tool-call"): string[] =>
+  (message?.parts ?? []).flatMap((part) => (type === "text" && part.type === "text" ? [part.content] : []));
+const callsOf = (message: UIMessage | undefined): ToolPart[] => (message?.parts ?? []).filter((part): part is ToolPart => part.type === "tool-call");
+
+interface TurnData { readonly user: UIMessage; readonly goal: string | undefined; readonly answer: UIMessage | undefined }
+
+/** One question and its answer. */
+function Turn(props: { turn: TurnData; record: Task; status: Status; onShow: (presentation: Presentation) => void; onAnswer: (part: ToolPart) => void; onAgain: (question: string) => void; may: boolean }): JSX.Element {
+  const place = usePlace();
+  const goal = (): string | undefined => props.turn.goal;
+  /** What the thread last read of the question: the page makes no read of its own for it. */
+  const ask = (): AskRecord | undefined => (goal() === undefined ? undefined : props.status.records.get(goal() as string));
+  const question = (): string => textOf(props.turn.user, "text").join("\n");
+  const calls = (): ToolPart[] => callsOf(props.turn.answer);
+  const reads = (): ToolPart[] => calls().filter((part) => !isProposal(part) && !isPresentation(part));
+  const proposals = (): Array<{ id: string; text: string }> => calls().flatMap((part) => (isProposal(part) && proposedText(part) !== undefined ? [{ id: part.id, text: proposedText(part) as string }] : []));
+  const shows = (): ToolPart[] => calls().filter(isPresentation);
+  const state = (): string => ask()?.state ?? "running";
+  /** The goal's own result is the answer once it is done; until then, what has been written so far. */
+  const words = (): string => {
+    const data = ask();
+    return data?.state === "done" && data.result !== null && data.result.trim() !== "" ? data.result : textOf(props.turn.answer, "text").join("");
+  };
+  const busy = (): boolean => (goal() === undefined ? true : props.status.running.has(goal() as string) || state() === "running" || state() === "ready" || state() === "waiting");
+  const failure = (): string | undefined => ask()?.failure;
+  return (
+    <li class="flex flex-col gap-3" data-testid="turn" data-goal={goal()} data-state={state()}>
+      <div class="max-w-[40rem] self-start rounded-card bg-wash px-4 py-3" data-testid="turn-question">
+        <p class="mb-1 t-meta font-medium text-ink-3">{say("you")}</p>
+        <p class="whitespace-pre-wrap break-words t-text text-ink" dir="auto">{question()}</p>
+        <Show when={(ask()?.documents.length ?? 0) > 0}>
+          <ul class="mt-2 flex flex-wrap gap-x-3 gap-y-1 t-meta text-ink-3" aria-label={say("docs")} data-testid="turn-documents">
+            <For each={ask()?.documents ?? []}>{(document) => <li class="inline-flex items-center gap-1"><Icon name="lucide-paperclip" class="size-3" /><bdi>{document.name}</bdi></li>}</For>
+          </ul>
+        </Show>
+      </div>
+      <div class="flex flex-col gap-3 rounded-card border border-rule bg-sheet px-4 py-3" data-testid="turn-answer" aria-busy={busy() ? "true" : undefined}>
+        <p class="t-meta font-medium text-ink-3">{say("brain")}</p>
+        <Show when={words() === "" && proposals().length === 0 && busy()}><p class="t-text text-ink-3" role="status" data-testid="turn-reading">{say("reading")}</p></Show>
+        <Reads parts={reads()} />
+        <Show when={words() !== ""}>
+          <div class={busy() && ask()?.state !== "done" ? "draft-typing" : ""} data-testid="turn-text"><Markdown text={words()} class="t-text text-ink" plainLinks /></div>
+        </Show>
+        <For each={proposals()}>{(proposal) => <Proposal text={proposal.text} record={props.record} />}</For>
+        <Show when={shows().length > 0}><div class="flex flex-wrap gap-2"><For each={shows()}>{(part) => <ShowButton part={part} onShow={props.onShow} onAnswer={props.onAnswer} />}</For></div></Show>
+        <Show when={busy() && words() !== ""}><p class="t-meta text-ink-3">{say("answering")}</p></Show>
+        <Show when={state() === "failed"}>
+          <div class="flex flex-wrap items-center gap-2" role="alert">
+            <p class="t-text text-bad">{failure() ? say("failed", { why: failure() as string }) : say("failed.plain")}</p>
+            <Show when={props.may}><Button variant="outline" size="sm" iconLeft="lucide-rotate-cw" disabled={offline()} onClick={() => props.onAgain(question())}>{say("again")}</Button></Show>
+          </div>
+        </Show>
+        <Show when={state() === "stopped"}><p class="t-meta text-ink-3">{say("stopped")}</p></Show>
+        <Show when={state() === "needs_you"}><p class="t-meta text-needs-text">{say("needs")}</p></Show>
+        <Show when={goal() && !busy()}>
+          <p class="flex flex-wrap items-center gap-x-3 gap-y-1 t-meta text-ink-3">
+            <Show when={(ask()?.microUsd ?? 0) > 0}><span data-testid="turn-cost">{say("cost", { cost: money(ask()?.microUsd ?? 0) })}</span></Show>
+            <A class="link" href={place.to(`/tasks/${goal()}`)}>{say("goal")}</A>
+          </p>
+        </Show>
+      </div>
+    </li>
+  );
+}
+
+/** The thread, once it was read: the library draws its messages. */
+function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task }): JSX.Element {
+  const place = usePlace();
+  const navigate = useNavigate();
+  const [, setSearch] = useSearchParams<{ link?: string; view?: string }>();
+  /** What an answer's button opens: a view of this goal, one of its steps, a document in Files, or the list of work. It changes nothing of the work. */
+  const present = (shown: Presentation): void => {
+    const input = shown.input as { step?: string; document?: string; search?: string };
+    const step = props.record.subtasks.some((sub) => sub.id === input.step) ? input.step : undefined;
+    if (shown.tool === CLIENT_TOOLS.evidence) setSearch({ view: "evidence", link: step });
+    else if (shown.tool === CLIENT_TOOLS.plan) setSearch({ view: "plan", link: undefined });
+    else if (shown.tool === CLIENT_TOOLS.step) setSearch({ view: "plan", link: step });
+    else if (shown.tool === CLIENT_TOOLS.document) { const found = props.record.documents.find((one) => one.name === input.document); if (found) navigate(`${place.to("/settings/files")}?path=${encodeURIComponent(found.path)}`); }
+    else navigate(`${place.to("/work")}${input.search ? `?q=${encodeURIComponent(input.search)}` : ""}`);
+  };
+  const [status, setStatus] = createSignal<Status>(props.thread.status);
+  onCleanup(props.thread.onStatus(setStatus));
+  const chat = useChat({ threadId: `goal:${props.record.id}`, connection: props.thread.connection(), initialMessages: props.initial, tools: TOOLS, live: true });
+  const turns = createMemo((): TurnData[] => {
+    status();
+    const list = chat.messages();
+    return list.filter((message) => message.role === "user").map((user) => {
+      const goal = props.thread.goalOf(user.id);
+      return { user, goal, answer: goal ? list.find((message) => message.id === answerId(goal)) : undefined };
+    });
+  });
+  const [text, setText] = createSignal(drafts.get(props.record.id) ?? "");
+  createEffect(() => { drafts.set(props.record.id, text()); });
+  const attach = createAttachments();
+  const [form, setForm] = createSignal<HTMLElement>();
+  createEffect(() => { const element = form(); if (element) onCleanup(wire(element, attach, () => may())); });
+  const may = (): boolean => place.can("member");
+  const ended = (): boolean => props.record.state === "done" || props.record.state === "failed" || props.record.state === "stopped";
+  const working = (): boolean => status().running.size > 0 || chat.isLoading();
+  let last = "";
+  const ask = async (words: string, withDocuments: boolean): Promise<void> => {
+    last = words;
+    props.thread.attach(withDocuments ? await attach.request() : undefined);
+    if (withDocuments) attach.clear();
+    void chat.sendMessage(words).catch(() => undefined);
+  };
+  const [problem, setProblem] = createSignal<string>();
+  const send = async (): Promise<void> => {
+    const words = text().trim();
+    if (words === "" || working() || !may()) return;
+    setProblem(undefined);
+    try { await ask(words, true); setText(""); } catch (reason) { setProblem(reason instanceof Error ? reason.message : String(reason)); }
+  };
+  // A question Brain refused to take is given back to the box.
+  createEffect(on(() => status().refused, (refused) => { if (refused !== undefined && text() === "") setText(last); }, { defer: true }));
+  // An answer that ends is announced once, never word by word, in the words of how it ended.
+  const [said, setSaid] = createSignal("");
+  let before = new Set(status().running);
+  createEffect(on(status, (now) => {
+    const over = [...before].filter((id) => !now.running.has(id));
+    before = new Set(now.running);
+    const ended = over.map((id) => now.records.get(id)?.state);
+    if (ended.length === 0) return;
+    const state = ended.at(-1);
+    setSaid("");
+    queueMicrotask(() => setSaid(say(state === "failed" ? "failed.plain" : state === "stopped" ? "stopped" : state === "needs_you" ? "needs" : "announce")));
+    const timer = setTimeout(() => setSaid(""), 2000);
+    onCleanup(() => clearTimeout(timer));
+  }, { defer: true }));
+  let end: HTMLDivElement | undefined;
+  createEffect(on(() => turns().length, (now, before) => { if (before !== undefined && now > before) end?.scrollIntoView({ block: "nearest" }); }, { defer: true }));
+  /** A presentation button pressed: the page shows it, and the library's tool call is answered. */
+  const answer = (part: ToolPart): void => { void chat.addToolResult({ toolCallId: part.id, tool: part.name, output: { shown: true } }); };
+  const suggestions = (): readonly string[] => (ended() ? [say("suggest.ended.1"), say("suggest.ended.2"), say("suggest.ended.3")] : [say("suggest.open.1"), say("suggest.open.2"), say("suggest.open.3")]);
+  let box: HTMLTextAreaElement | undefined;
+  const choose = (words: string): void => { setText(words); queueMicrotask(() => box?.focus()); };
+  return (
+    <section class="flex flex-col gap-4" data-testid="conversation" aria-label={say("label")}>
+      <p class="t-meta text-ink-3">{say("intro")}</p>
+      <p class="sr-only" role="status" aria-live="polite" data-testid="conversation-announce">{said()}</p>
+      <Show when={status().reconnecting || link() !== "live"}><p class="t-meta text-ink-3" role="status" data-testid="conversation-reconnecting">{say("reconnecting")}</p></Show>
+      <Show when={turns().length === 0} fallback={
+        <div role="log" aria-label={say("label")} aria-live="off" data-testid="turns">
+          <ol class="flex flex-col gap-6">
+            <For each={turns()}>{(turn) => <Turn turn={turn} record={props.record} status={status()} onShow={present} onAnswer={answer} may={may()} onAgain={(question) => void ask(question, false)} />}</For>
+          </ol>
+        </div>
+      }>
+        <Empty icon="lucide-message-circle" title={say("empty.title")} description={say("empty.help")} bordered />
+        <Show when={may()}>
+          <div class="flex flex-wrap gap-2" role="group" aria-label={say("suggest.label")}>
+            <For each={suggestions()}>{(words) => <Button type="button" variant="outline" size="sm" onClick={() => choose(words)}>{words}</Button>}</For>
+          </div>
+        </Show>
+      </Show>
+      <div ref={end} />
+      <Show when={may()} fallback={<p class="t-meta text-ink-3" data-testid="ask-viewer">{say("ask.viewer")}</p>}>
+        <form ref={setForm} class="flex flex-col gap-3 rounded-card border border-rule bg-sheet p-3 sm:p-4" classList={{ "drop-active": attach.dragging() }} data-testid="ask-form" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+          <Textarea ref={(element: HTMLTextAreaElement) => { box = element; }} size="md" label={say("ask.label")} placeholder={say("ask.placeholder")} rows={3} maxlength={2000} value={text()} data-testid="ask-input"
+            onInput={(event) => setText(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void send(); } }} />
+          <AttachButton attach={attach} disabled={working()} />
+          <AttachList attach={attach} busy={working()} />
+          <Show when={problem()}>{(why) => <p class="t-text text-bad" role="alert" data-testid="ask-problem">{why()}</p>}</Show>
+          <Show when={status().refused}>{(why) => <p class="t-text text-bad" role="alert" data-testid="ask-refused">{say("ask.refused", { why: isolate(why()) })}</p>}</Show>
+          <div class="flex flex-wrap items-center gap-3">
+            <Button type="submit" variant="solid" theme="blue" size="md" loading={working()} disabled={offline() || working() || text().trim() === "" || attach.stops() !== undefined}>{say("ask.send")}</Button>
+            <p class="min-w-0 flex-1 t-meta text-ink-3">{working() ? say("ask.wait") : say("ask.cost")}</p>
+          </div>
+        </form>
+      </Show>
+      <Show when={turns().length >= MOST}><p class="t-meta text-ink-3">{say("older", { n: MOST })}</p></Show>
+    </section>
+  );
+}
+
+/** Opens the conversation: reads the thread from the record, then draws it; closes the reading when it is left. */
+export default function Conversation(props: { /** The goal asked about; the view is made again for another. */ goal: string; record: Task }): JSX.Element {
+  const place = usePlace();
+  const thread = new Thread(props.goal, webSource(() => place.id(), props.goal));
+  onCleanup(() => thread.dispose());
+  const [initial, setInitial] = createSignal<UIMessage[]>();
+  const [error, setError] = createSignal<ApiFailure>();
+  const read = (): void => { setError(undefined); thread.load().then(setInitial, (reason: ApiFailure) => setError(reason)); };
+  onMount(read);
+  const playOf = (): { readonly inputs: Readonly<Record<string, unknown>> } | undefined => place.brief.data()?.snapshot.plays[ASK_PLAY];
+  return (
+    <Show when={place.brief.data()} fallback={<Loading shape="lines" />}>
+      <Show when={playOf()} fallback={<Empty icon="lucide-message-circle" title={say("ask.none")} bordered />}>
+        <Show when={ABOUT_INPUT in (playOf()?.inputs ?? {})} fallback={<Empty icon="lucide-message-circle" title={say("ask.unavailable")} bordered />}>
+          <Show when={initial()} fallback={<Show when={error()} fallback={<Loading shape="lines" />}><Failure error={error()} retry={read} /></Show>}>
+            {(messages) => <Chat thread={thread} initial={messages()} record={props.record} />}
+          </Show>
+        </Show>
+      </Show>
+    </Show>
+  );
+}

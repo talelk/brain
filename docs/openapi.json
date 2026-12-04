@@ -9353,6 +9353,11 @@
             "minLength": 1,
             "maxLength": 200
           },
+          "about": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
           "before": {
             "type": "integer",
             "minimum": -9007199254740991,

@@ -1,0 +1,38 @@
+description = """
+Proposes a direction for the goal this question is about, for the person to read and send; nothing \
+is sent and the goal goes on as it was. Use it only when the person asked you to change what the \
+goal does ("ignore the mobile repositories", "stop after the report"); never for a question. \
+Write the direction as an instruction to the goal's agents, in the person's words. Returns \
+{"proposed": true, "goal", "text"}. The goal is the one the question is about: you cannot name \
+another, and a goal that has ended takes no direction. At most 3 per question. Approvals, \
+refusals, answers to a question a goal asks and checkpoints are never done by you: explain what \
+they would do and link the goal."""
+runs = "brain"
+effect = "read"
+
+[inputs.text]
+type = "string"
+description = "The direction, as an instruction to the goal's agents, 2000 characters at most."
+required = true
+
+[outputs.proposed]
+type = "boolean"
+description = "True: the direction is shown to the person with a button to send it."
+required = true
+
+[outputs.text]
+type = "string"
+description = "The direction as it is shown."
+required = true
+
+[translations.fr]
+description = "Propose une direction pour l'objectif sur lequel porte cette question, que la personne lira et enverra ; rien n'est envoyé et l'objectif continue comme avant. Servez-vous-en seulement quand la personne a demandé de changer ce que fait l'objectif (« ignore les dépôts mobiles », « arrête-toi après le rapport ») ; jamais pour une question. Écrivez la direction comme une consigne aux agents de l'objectif, dans les mots de la personne. Renvoie {\"proposed\": true, \"goal\", \"text\"}. L'objectif est celui sur lequel porte la question : vous ne pouvez pas en nommer un autre, et un objectif terminé ne reçoit pas de direction. Trois au plus par question. Vous ne faites jamais d'approbation, de refus, de réponse à la question d'un objectif ni de point d'arrêt : expliquez ce qu'ils feraient et donnez le lien de l'objectif."
+
+[translations.fr.inputs.text]
+description = "La direction, comme une consigne aux agents de l'objectif, 2000 caractères au plus."
+
+[translations.ar]
+description = "يقترح توجيهًا للهدف الذي يخصه هذا السؤال، ليقرأه الشخص ويرسله؛ لا يُرسل شيء ويواصل الهدف عمله كما كان. استخدمه فقط حين يطلب الشخص تغيير ما يفعله الهدف («تجاهل مستودعات الجوال»، «توقف بعد التقرير»)، وليس لسؤال أبدًا. اكتب التوجيه كتعليمة لوكلاء الهدف، بكلمات الشخص. يعيد {\"proposed\": true, \"goal\", \"text\"}. الهدف هو الذي يخصه السؤال: لا يمكنك تسمية غيره، والهدف المنتهي لا يقبل توجيهًا. ثلاثة على الأكثر لكل سؤال. لا تقوم أنت أبدًا بالموافقات ولا بالرفض ولا بالإجابة عن سؤال يطرحه هدف ولا بنقاط التوقف: اشرح ما كانت ستفعله وأعطِ رابط الهدف."
+
+[translations.ar.inputs.text]
+description = "التوجيه، كتعليمة لوكلاء الهدف، بحد أقصى 2000 حرف."

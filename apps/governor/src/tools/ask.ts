@@ -3,6 +3,7 @@ import { accessOf } from "../access";
 import { levelOf } from "../attempts/cleared";
 import type { Gov } from "../dispatch";
 import { REAL_WORK } from "../sql";
+import { documentsOf } from "../tasks/documents";
 import { isReplay, taskOf, type AttemptRow, type TaskRow } from "../tasks/store";
 import { isTokenId } from "../auth/tokens";
 import { activeManifest, getWorkspace } from "../workspace/store";
@@ -21,6 +22,13 @@ const DAY_MS = 86_400_000;
 /** The newest goals looked at for words, however many days were asked for. */
 const SCANNED = 300;
 const LISTED = 50;
+/** What a conversation about a goal is given of its words and files: the last messages of its latest runs, and its documents' names. */
+const SAID = 8;
+const RUNS_READ = 3;
+const DOCUMENTS = 20;
+/** The longest direction a person may be proposed, and how many one question may propose. */
+const PROPOSED = 2000;
+const PROPOSALS = 3;
 /** The most of a text that is hidden of secrets and searched; a text longer than what is shown is looked at by its start only. */
 const LOOKED = 8000;
 /** What a cut text gives up at its end, so that the start of a secret the cut split is never shown or searched. */
@@ -36,6 +44,63 @@ function mayAsk(gov: Gov, root: TaskRow): boolean {
   if (gov.db.prepare('SELECT 1 FROM deactivated_users WHERE user_id=?').get(by)) return false;
   const role = accessOf(gov, by, root.workspace_id)?.role;
   return role === "member" || role === "admin";
+}
+
+/** The answer-channel messages the latest work runs of a goal said, newest last: read from the end of each run's events, never through its history. */
+function saidOf(db: Gov["db"], ids: readonly string[]): Array<{ agent: string; text: string }> {
+  const runs = db.prepare(`SELECT id, agent FROM attempts WHERE task_id IN (${ids.map(() => "?").join(",")}) AND kind='work' ORDER BY rowid DESC LIMIT ?`).all(...ids, RUNS_READ) as Array<{ id: string; agent: string }>;
+  const found: Array<{ agent: string; text: string }> = [];
+  const latest = db.prepare("SELECT json_extract(body_json, '$.text') AS text FROM attempt_events WHERE attempt_id=? AND kind='text' AND json_extract(body_json, '$.channel')='assistant' ORDER BY seq DESC LIMIT ?");
+  for (const run of runs) {
+    for (const row of latest.all(run.id, SAID - found.length) as Array<{ text: string | null }>) if (row.text) found.unshift({ agent: run.agent, text: row.text });
+    if (found.length >= SAID) break;
+  }
+  return found;
+}
+
+/** The goal a question is about: the `about` it was started with. */
+const aboutOf = (own: TaskRow): string | undefined => {
+  const about = (JSON.parse(own.inputs_json ?? "{}") as { about?: unknown }).about;
+  return typeof about === "string" ? about : undefined;
+};
+
+/** The five presentations a conversation may offer a person, and what each needs. */
+const SHOWS = ["evidence", "plan", "step", "document", "work"] as const;
+
+function aboutTool(gov: Gov, own: TaskRow, tool: "goal.propose" | "goal.show", input: Input, help: { hide: (text: string) => string; readable: (goal: TaskRow) => boolean }): JsonValue {
+  const { db } = gov;
+  const id = aboutOf(own);
+  if (id === undefined) throw new ToolRefusal(`${tool} is only for a question put to a goal, in its conversation: this question is not about one`);
+  const goal = db.prepare("SELECT * FROM tasks WHERE id=? AND workspace_id=? AND parent_id IS NULL").get(id, own.workspace_id) as TaskRow | undefined;
+  // Another workspace's goal and a goal that does not exist are refused in the same words.
+  if (!goal || isReplay(goal)) throw new ToolRefusal("The goal this question is about is not in this workspace");
+  if (!help.readable(goal)) throw new ToolRefusal(`Brain does not show ${goal.id}: it holds more sensitive data than the models that may answer this attempt may be sent`);
+  if (tool === "goal.propose") {
+    if (["done", "failed", "stopped"].includes(goal.state)) throw new ToolRefusal("This goal has ended: a direction can only be given to a goal that has not ended");
+    const text = help.hide(input["text"] as string).trim();
+    if (text === "") throw new ToolRefusal("Give the words of the direction");
+    if (text.length > PROPOSED) throw new ToolRefusal(`A direction is at most ${PROPOSED} characters: shorten it`);
+    const made = db.prepare("SELECT COUNT(*) AS n FROM tool_calls c JOIN tasks t ON t.id = c.task_id WHERE t.root_id=? AND c.tool='goal.propose' AND c.outcome='succeeded'").get(own.id) as { n: number };
+    if (made.n >= PROPOSALS) throw new ToolRefusal(`At most ${PROPOSALS} directions are proposed for one question: say the rest in words`);
+    // Nothing is sent: the call's own record holds the words, and the person decides whether to give them to the goal.
+    return { proposed: true, goal: goal.id, text, note: "Shown to the person with a button to send it. Nothing was sent, and the goal goes on as it was." };
+  }
+  const action = input["action"] as (typeof SHOWS)[number];
+  if (!SHOWS.includes(action)) throw new ToolRefusal(`action is one of ${SHOWS.join(", ")}`);
+  const shown: { [name: string]: JsonValue } = { action, goal: goal.id };
+  if (action === "step" || (action === "evidence" && input["step"] !== undefined)) {
+    const step = input["step"];
+    if (typeof step !== "string") throw new ToolRefusal("Give the step: its id as goal.get lists it");
+    if (!db.prepare("SELECT 1 FROM tasks WHERE id=? AND root_id=?").get(step, goal.id)) throw new ToolRefusal(`${step} is not a step of this goal`);
+    shown["step"] = step;
+  }
+  if (action === "document") {
+    const name = input["document"];
+    if (typeof name !== "string" || !documentsOf(gov, goal).some((one) => one.name === name)) throw new ToolRefusal("Give the name of one of the goal's documents, as goal.get lists them");
+    shown["document"] = name;
+  }
+  if (action === "work" && typeof input["search"] === "string") shown["search"] = help.hide(input["search"]).trim().slice(0, 80);
+  return { ...shown, note: "Offered to the person as a button. Nothing was opened, and nothing changed." };
 }
 
 export function runGoals(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: string, input: Input): JsonValue {
@@ -96,6 +161,10 @@ export function runGoals(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: str
     };
   }
 
+  // goal.propose and goal.show: the two tools of a conversation about a goal. The goal they speak of is the `about` the person's question
+  // was started with, never one a model names; they write nothing but the record of their own call.
+  if (tool === "goal.propose" || tool === "goal.show") return aboutTool(gov, own, tool, input, { hide: (text) => hidden(workspace.id, text), readable });
+
   // goal.get
   const row = db.prepare("SELECT * FROM tasks WHERE id=? AND workspace_id=?").get(input["id"] as string, task.workspace_id) as TaskRow | undefined;
   // Another workspace's goal and a goal that does not exist are refused in the same words: whether it exists is not told.
@@ -109,6 +178,8 @@ export function runGoals(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: str
   return {
     id: row.id, title: shown(row.title, 200), state: row.state, play: row.play, created: new Date(row.created_at_ms).toISOString(), ...(row.finished_at_ms === null ? {} : { finished: new Date(row.finished_at_ms).toISOString() }),
     goal: shown(row.goal, 2000), result: shown(row.result, 3000), cost_usd: cost(ids), link: link(row.id),
+    said: saidOf(db, ids).map((one) => ({ agent: one.agent, text: shown(one.text, 600) })),
+    documents: documentsOf(gov, row).slice(0, DOCUMENTS).map((one) => ({ name: shown(one.name, 120), kind: one.kind, present: one.present })),
     steps: (db.prepare(`SELECT id, title, agent, state, result FROM tasks WHERE id IN (${marks}) AND id != ? ORDER BY rowid LIMIT 30`).all(...ids, row.id) as Array<{ id: string; title: string; agent: string | null; state: string; result: string | null }>)
       .map((one) => ({ id: one.id, title: shown(one.title, 200), agent: one.agent, state: one.state, result: shown(one.result, 400) })),
     checks: (db.prepare(`SELECT round, by_id, pass, findings FROM checks WHERE task_id IN (${marks}) ORDER BY id DESC LIMIT 10`).all(...ids) as Array<{ round: number; by_id: string; pass: number; findings: string }>)

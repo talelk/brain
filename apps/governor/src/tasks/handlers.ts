@@ -54,13 +54,15 @@ const NEEDING_GOALS = `WITH up(id) AS (SELECT DISTINCT root_id FROM tasks INDEXE
  * A goal with something that waits under it is listed as needing a person, not as running, and both are read from the work that is not over,
  * never through history. The tasks of another state are read along `tasks_workspace_state_created`, those of any along `tasks_workspace_created`.
  */
-export function listSql(ask: { readonly state: TaskState | null; readonly roots: boolean; readonly parent: boolean; readonly oldest: boolean }): string {
+export function listSql(ask: { readonly state: TaskState | null; readonly roots: boolean; readonly parent: boolean; readonly oldest: boolean; /** Only the goals started about one goal (`@about`), made after it (`@since`). */ readonly about?: boolean }): string {
   const way = ask.oldest ? "ASC" : "DESC";
   const where = [
     ask.parent ? "t.parent_id = @parent" : ask.roots ? "t.parent_id IS NULL" : undefined,
     ask.parent ? undefined : "t.created_by NOT GLOB 'eval:*:*'",
     "(@before IS NULL OR t.created_at_ms < @before)",
     "(@search IS NULL OR t.title LIKE @search ESCAPE '\\' OR t.goal LIKE @search ESCAPE '\\')",
+    // The questions put to a goal are read along the workspace's creation order from the goal's own time on, never through the history before it.
+    ask.about ? "t.created_at_ms >= @since AND json_extract(t.inputs_json, '$.about') = @about" : undefined,
   ].filter(Boolean).join(" AND ");
   // The sub-tasks of one task are read along it; any other list names the index of its order, since the planner would take that of the roots.
   const along = (index: string): string => `tasks t${ask.parent ? "" : ` INDEXED BY ${index}`}`;
@@ -496,9 +498,11 @@ export function registerTasks(governor: Governor): void {
 
   registry.query("tasks.list", (ctx, input) => {
     const oldest = input.order === "oldest";
-    const first = ctx.db.prepare(listSql({ state: input.state ?? null, roots: input.rootsOnly === true, parent: input.parentId !== undefined, oldest }));
+    const about = input.about === undefined ? undefined : ctx.db.prepare("SELECT created_at_ms AS at FROM tasks WHERE id=? AND workspace_id=? AND parent_id IS NULL").get(input.about, input.workspaceId) as { at: number } | undefined;
+    if (input.about !== undefined && !about) throw new BrainError("NOT_FOUND", "Task not found");
+    const first = ctx.db.prepare(listSql({ state: input.state ?? null, roots: input.rootsOnly === true || about !== undefined, parent: input.parentId !== undefined, oldest, ...(about ? { about: true } : {}) }));
     const way = oldest ? 1 : -1;
-    const wanted = { ...(input.parentId === undefined ? {} : { parent: input.parentId }), before: input.before ?? null, search: input.search === undefined ? null : like(input.search), limit: input.limit };
+    const wanted = { ...(input.parentId === undefined ? {} : { parent: input.parentId }), ...(about ? { about: input.about, since: about.at } : {}), before: input.before ?? null, search: input.search === undefined ? null : like(input.search), limit: input.limit };
     // That end of each workspace, then that end of those: only the rows that are answered are summed up.
     const ids = listed(ctx, input.workspaceId).flatMap((workspace) => first.all({ ...wanted, workspace }) as Array<{ id: string; at: number; seq: number }>)
       .sort((a, b) => way * (a.at - b.at || a.seq - b.seq)).slice(0, input.limit).map((row) => row.id);

@@ -39,6 +39,8 @@ export function weighed(read) {
     css: sum(linked.filter((file) => file.endsWith(".css"))),
     pages: Object.fromEntries(Object.entries(files.pages).map(([name, list]) => [name, sum(list)])),
     locales: Object.fromEntries(Object.entries(files.locales).map(([name, list]) => [name, sum(list)])),
+    // What a part that comes on request adds to its page: its own files, which no page preloads.
+    ...(files.lazy ? { lazy: Object.fromEntries(Object.entries(files.lazy).map(([name, list]) => [name, sum(list)])) } : {}),
   };
 }
 

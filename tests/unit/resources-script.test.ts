@@ -67,6 +67,13 @@ describe("the web app's weight", () => {
     expect(() => weighed(() => Buffer.from("<html></html>"))).toThrow(/preload script/u);
   });
 
+  it("counts a part that comes only on request by what it adds to its page, and only when the build lists one", () => {
+    const withLazy = html.replace('"locales":{"en":["/assets/en.js"]}', '"locales":{"en":["/assets/en.js"]},"lazy":{"conversation":["/assets/chat.js"]}');
+    const lazyFiles: Record<string, number> = { ...files, "/assets/chat.js": 66_560 };
+    const reader = (file: string): Buffer => (file === "/index.html" ? Buffer.from(withLazy) : Buffer.alloc(lazyFiles[file.replace(/\.br$/u, "")]!));
+    expect(weighed(reader)).toEqual({ entry: 30, css: 5, pages: { home: 4 }, locales: { en: 2 }, lazy: { conversation: 65 } });
+  });
+
   it("says a figure is over its budget, and one with no budget or no figure", () => {
     const lines = compared({ entry: 30, pages: { home: 4, new: 1 } }, { entry: 29, pages: { home: 4, gone: 2 } });
     expect(lines.map((line) => [line.text, line.ok])).toEqual([["entry: 30 of 29 KB", false], ["pages home: 4 of 4 KB", true], ["pages gone: not measured KB with a budget of 2", false], ["pages new: 1 KB with no budget", false]]);
