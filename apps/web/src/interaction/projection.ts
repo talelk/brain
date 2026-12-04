@@ -1,5 +1,5 @@
 import { EventType, type StreamChunk } from "./library";
-import type { AttemptDraft, AttemptEvent, JsonValue, TaskState } from "@brain/contracts";
+import type { AttemptDraft, AttemptEvent, Effect, JsonValue, TaskState } from "@brain/contracts";
 
 /**
  * Brain's record of a question put to a goal, as the stream of chunks the chat library draws messages from (docs/architecture.md, "The
@@ -50,11 +50,70 @@ interface Run { seq: number; texts: number; open?: Open | undefined }
 
 let clockTick = 0;
 const stamp = (): number => (clockTick += 1);
-const make = (chunk: { readonly type: EventType; readonly [field: string]: unknown }): StreamChunk => ({ ...chunk, timestamp: stamp() }) as unknown as StreamChunk;
+export const make = (chunk: { readonly type: EventType; readonly [field: string]: unknown }): StreamChunk => ({ ...chunk, timestamp: stamp() }) as unknown as StreamChunk;
 
 /** What a tool call hands the library as its input: the JSON text, whole. */
 const jsonText = (value: JsonValue): string => JSON.stringify(value);
 const objectOf = (value: JsonValue): { readonly [key: string]: JsonValue } => (value !== null && typeof value === "object" && !Array.isArray(value) ? (value as { readonly [key: string]: JsonValue }) : {});
+
+/**
+ * What a call's start says besides its input: how much the call changes (a call of one of the workspace's own tools), and whether it is one of
+ * the engine's own tools. Handed to the library as the call's metadata, and read back by the card.
+ */
+export interface CallMeta { readonly effect?: Effect | undefined; readonly native?: boolean | undefined }
+
+/** The chunks of one call that starts: its name, its input as JSON, whole. */
+function callChunks(parent: string, callId: string, name: string, input: JsonValue, meta?: CallMeta): StreamChunk[] {
+  return [
+    make({ type: EventType.TOOL_CALL_START, toolCallId: callId, toolCallName: name, parentMessageId: parent, ...(meta ? { metadata: meta } : {}) }),
+    make({ type: EventType.TOOL_CALL_ARGS, toolCallId: callId, delta: jsonText(input) }),
+    make({ type: EventType.TOOL_CALL_END, toolCallId: callId }),
+  ];
+}
+/** The chunk that gives a call its answer: `{ outcome, output }` as JSON. */
+const resultChunk = (callId: string, outcome: string, output: JsonValue): StreamChunk =>
+  make({ type: EventType.TOOL_CALL_RESULT, messageId: `r:${callId}`, toolCallId: callId, content: jsonText({ outcome, output }), role: "tool" });
+
+/** The message that stands for one event of a run, and the one for the text being written (it is gone when the record holds the text). */
+export const eventId = (seq: number): string => `e:${seq}`;
+export const draftId = (attempt: string): string => `d:${attempt}`;
+
+/**
+ * One attempt as the library's messages: the shape of the page "As it works". One assistant message for each text, call and save point, in
+ * the order of the record (a call carries its answer once the record has it). A text of the diagnostic channel and a save point are the
+ * library's activity messages, which are frontend-only, so that no model ever receives them. The message being written is the message
+ * `d:<attempt>`, plain text, which the record's own message replaces. Pure and complete: it is made again from the events held whenever
+ * they change, and the library's messages are a cache of it.
+ */
+export function runChunks(attemptId: string, events: readonly AttemptEvent[], draft?: AttemptDraft | undefined): StreamChunk[] {
+  const runId = `run-${attemptId}`;
+  const out: StreamChunk[] = [make({ type: EventType.RUN_STARTED, threadId: `run:${attemptId}`, runId })];
+  const seen = new Set<number>();
+  const sorted = events.filter((event) => !seen.has(event.seq) && seen.add(event.seq)).sort((a, b) => a.seq - b.seq);
+  const called = new Set<string>();
+  for (const event of sorted) {
+    const id = eventId(event.seq);
+    if (event.kind === "text") {
+      if (event.channel === "assistant") out.push(make({ type: EventType.TEXT_MESSAGE_START, messageId: id, role: "assistant" }), make({ type: EventType.TEXT_MESSAGE_CONTENT, messageId: id, delta: event.text }), make({ type: EventType.TEXT_MESSAGE_END, messageId: id }));
+      else out.push(make({ type: EventType.ACTIVITY_SNAPSHOT, messageId: id, activityType: "diagnostic", content: { text: event.text, at: event.at } }));
+    } else if (event.kind === "savepoint") out.push(make({ type: EventType.ACTIVITY_SNAPSHOT, messageId: id, activityType: "saved", content: { at: event.at } }));
+    else if (event.kind === "tool.call" || event.kind === "native.call") {
+      const native = event.kind === "native.call";
+      const callId = `${native ? "native" : "tool"}:${event.callId}`;
+      called.add(callId);
+      out.push(...callChunks(id, callId, native ? event.name : event.tool, event.input, native ? { native: true } : { effect: event.effect }));
+    } else if (event.kind === "tool.result" || event.kind === "native.result") {
+      const callId = `${event.kind === "native.result" ? "native" : "tool"}:${event.callId}`;
+      // A call whose start the window let go is not shown alone.
+      if (called.has(callId)) out.push(resultChunk(callId, event.kind === "native.result" ? (event.ok ? "succeeded" : "failed") : event.outcome, event.output));
+    }
+  }
+  if (draft && draft.text !== "" && draft.after >= (sorted.at(-1)?.seq ?? 0)) {
+    const id = draftId(attemptId);
+    out.push(make({ type: EventType.TEXT_MESSAGE_START, messageId: id, role: "assistant" }), make({ type: EventType.TEXT_MESSAGE_CONTENT, messageId: id, delta: draft.text }));
+  }
+  return out;
+}
 
 export class Projector {
   readonly runId: string;
@@ -149,9 +208,7 @@ export class Projector {
     this.said.set(callId, { tool, input });
     // The presentation tools are said when they have succeeded, with what Brain checked of them, not what a model wrote.
     if (tool === SHOW_TOOL) return;
-    out.push(make({ type: EventType.TOOL_CALL_START, toolCallId: callId, toolCallName: tool, parentMessageId: answerId(this.goal) }));
-    out.push(make({ type: EventType.TOOL_CALL_ARGS, toolCallId: callId, delta: jsonText(input) }));
-    out.push(make({ type: EventType.TOOL_CALL_END, toolCallId: callId }));
+    out.push(...callChunks(answerId(this.goal), callId, tool, input));
   }
 
   private answer(out: StreamChunk[], callId: string, outcome: string, output: JsonValue): void {
@@ -164,11 +221,9 @@ export class Projector {
       const action = shown["action"];
       if (typeof action !== "string" || !(action in CLIENT_TOOLS)) return;
       const { action: _action, goal: _goal, note: _note, ...rest } = shown;
-      out.push(make({ type: EventType.TOOL_CALL_START, toolCallId: callId, toolCallName: CLIENT_TOOLS[action as ShowAction], parentMessageId: answerId(this.goal) }));
-      out.push(make({ type: EventType.TOOL_CALL_ARGS, toolCallId: callId, delta: jsonText(rest) }));
-      out.push(make({ type: EventType.TOOL_CALL_END, toolCallId: callId }));
+      out.push(...callChunks(answerId(this.goal), callId, CLIENT_TOOLS[action as ShowAction], rest));
       return;
     }
-    out.push(make({ type: EventType.TOOL_CALL_RESULT, messageId: `r:${callId}`, toolCallId: callId, content: jsonText({ outcome, output }), role: "tool" }));
+    out.push(resultChunk(callId, outcome, output));
   }
 }

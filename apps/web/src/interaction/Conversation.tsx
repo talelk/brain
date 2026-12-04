@@ -8,10 +8,12 @@ import { link, offline } from "../data/live";
 import { usePlace, useSession } from "../data/session";
 import { isolate, money } from "../lib/format";
 import { Markdown } from "../components/Markdown";
+import { needText } from "../components/bits";
 import { createAttachments, AttachButton, AttachList, wire } from "../components/Attach";
 import { Empty, Failure, Loading } from "../components/ui/states";
 import { Icon } from "../components/ui/Icon";
-import { isPresentation, isProposal, ShowButton, Proposal, proposedText, Reads, type Presentation, type ToolPart } from "./registry";
+import { isPresentation, isProposal, proposedText, type Presentation, type ToolPart } from "./cards";
+import { TurnScope, UI } from "./kit";
 import { ABOUT_INPUT, webSource } from "./source";
 import { answerId, CLIENT_TOOLS } from "./projection";
 import { say } from "./strings";
@@ -53,7 +55,7 @@ function Turn(props: { turn: TurnData; record: Task; status: Status; /** The new
   const question = (): string => textOf(props.turn.user, "text").join("\n");
   const calls = (): ToolPart[] => callsOf(props.turn.answer);
   const reads = (): ToolPart[] => calls().filter((part) => !isProposal(part) && !isPresentation(part));
-  const proposals = (): Array<{ id: string; text: string }> => calls().flatMap((part) => (isProposal(part) && proposedText(part) !== undefined ? [{ id: part.id, text: proposedText(part) as string }] : []));
+  const proposals = (): ToolPart[] => calls().filter((part) => isProposal(part) && proposedText(part) !== undefined);
   const shows = (): ToolPart[] => calls().filter(isPresentation);
   const state = (): string => ask()?.state ?? "running";
   /** The goal's own result is the answer once it is done; until then, what has been written so far. */
@@ -82,12 +84,23 @@ function Turn(props: { turn: TurnData; record: Task; status: Status; /** The new
       <div class="flex min-w-0 flex-col gap-3 rounded-card border border-rule bg-sheet px-4 py-3 [overflow-wrap:anywhere]" data-testid="turn-answer" aria-busy={busy() ? "true" : undefined}>
         <p class="t-meta font-medium text-ink-3">{say("brain")}</p>
         <Show when={words() === "" && proposals().length === 0 && busy()}><p class="t-text text-ink-3" role="status" data-testid="turn-reading">{say("reading")}</p></Show>
-        <Reads parts={reads()} />
+        <Show when={reads().length > 0}>
+          <details class="rounded-card border border-rule bg-paper px-3 py-1.5" data-testid="turn-reads">
+            <summary class="flex cursor-pointer list-none items-center gap-1.5 rounded-control py-1 t-text font-medium text-ink-2 hover:text-ink [&::-webkit-details-marker]:hidden">
+              <Icon name="lucide-chevron-right" class="details-mark size-3.5" />
+              {say("read.title", { n: reads().length })}
+            </summary>
+            <div class="mt-1"><For each={reads()}>{(part) => <UI.Part part={part as never} />}</For></div>
+          </details>
+        </Show>
         <Show when={words() !== ""}>
           <div class={busy() && ask()?.state !== "done" ? "draft-typing-md" : ""} data-testid="turn-text"><Markdown text={words()} class="t-text text-ink" plainLinks /></div>
         </Show>
-        <For each={proposals()}>{(proposal) => <Proposal text={proposal.text} record={props.record} since={ask()?.at ?? 0} asker={other()} old={!props.newest} />}</For>
-        <Show when={shows().length > 0}><div class="flex flex-wrap gap-2"><For each={shows()}>{(part) => <ShowButton part={part} onShow={props.onShow} onAnswer={props.onAnswer} />}</For></div></Show>
+        {/* What a person decides on and what a person opens are the kit's widgets for those tools; the turn tells them what they need. */}
+        <TurnScope value={{ get record() { return props.record; }, get since() { return ask()?.at ?? 0; }, get asker() { return other(); }, get old() { return !props.newest; }, onShow: props.onShow, onAnswer: props.onAnswer }}>
+          <For each={proposals()}>{(part) => <UI.Part part={part as never} />}</For>
+          <Show when={shows().length > 0}><div class="flex flex-wrap gap-2"><For each={shows()}>{(part) => <UI.Part part={part as never} />}</For></div></Show>
+        </TurnScope>
         <Show when={busy() && words() !== ""}><p class="t-meta text-ink-3">{say("answering")}</p></Show>
         <Show when={state() === "failed"}>
           <div class="flex flex-wrap items-center gap-2" role="alert">
@@ -151,6 +164,11 @@ function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task }): JS
     try { const messages = await (earlier ? props.thread.loadEarlier() : props.thread.load()); chat.setMessages(messages); props.thread.resume(); } catch { /* the next look tries again */ } finally { setReading(false); }
   };
   props.thread.watch(() => void again(false));
+  // A goal that waits for a person is told to the thread as a pause the library does not own; the page's own decision answers it.
+  createEffect(() => {
+    const need = props.record.needs;
+    props.thread.waitsFor(need ? { id: `${props.record.id}:${JSON.stringify(need)}`, reason: need.kind, message: needText(need) } : undefined);
+  });
   const [text, setText] = createSignal(drafts.get(props.record.id) ?? "");
   createEffect(() => { drafts.set(props.record.id, text()); });
   const attach = createAttachments();
@@ -197,6 +215,7 @@ function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task }): JS
   let box: HTMLTextAreaElement | undefined;
   const choose = (words: string): void => { setText(words); queueMicrotask(() => box?.focus()); };
   return (
+    <UI.Provider chat={chat as never}>
     <section class="flex flex-col gap-4" data-testid="conversation" aria-label={say("label")}>
       <p class="t-meta text-ink-3">{say("intro")}</p>
       <p class="sr-only" role="status" aria-live="polite" data-testid="conversation-announce">{said()}</p>
@@ -221,6 +240,7 @@ function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task }): JS
           </div>
         </Show>
       </Show>
+      <UI.Interrupts />
       <div ref={end} />
       <Show when={may()} fallback={<p class="t-meta text-ink-3" data-testid="ask-viewer">{say("ask.viewer")}</p>}>
         <form ref={setForm} class="flex flex-col gap-3 rounded-card border border-rule bg-sheet p-3 sm:p-4" classList={{ "drop-active": attach.dragging() }} data-testid="ask-form" onSubmit={(event) => { event.preventDefault(); void send(); }}>
@@ -237,6 +257,7 @@ function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task }): JS
         </form>
       </Show>
     </section>
+    </UI.Provider>
   );
 }
 

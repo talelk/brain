@@ -1,4 +1,4 @@
-import type { AttemptDraft, AttemptEvent, Effect, JsonValue, ReportedOutcome } from "@brain/contracts";
+import type { AttemptDraft, AttemptEvent } from "@brain/contracts";
 
 /**
  * What an attempt said and did, as the page of a goal reads it (docs/model.md, "The page of a goal"): the events of the record, held in a
@@ -51,33 +51,12 @@ export const after = (held: Held): number => held.cursor;
 /** The sequence number that reads what comes before what is held. */
 export const before = (held: Held): number | undefined => held.events[0]?.seq;
 
-export type Said =
-  | { readonly kind: "said"; readonly key: string; readonly at: number; readonly channel: "assistant" | "diagnostic"; readonly text: string }
-  | { readonly kind: "call"; readonly key: string; readonly at: number; readonly name: string; readonly input: JsonValue; readonly effect?: Effect; readonly answer?: { readonly ok: boolean; readonly outcome?: ReportedOutcome; readonly output: JsonValue } }
-  | { readonly kind: "saved"; readonly key: string; readonly at: number };
-
 /**
- * The window as the page lists it: text as said, a call with its answer once there is one (a call whose start the window let go is not
- * shown alone), a save point as a mark. Status lines and usage are not listed: the cost is `costOf`'s.
+ * The events that start an entry of the page "As it works" (docs/model.md, "The page of a goal"): a text, a call (its answer is drawn with it),
+ * a save point. Status lines and usage are not listed: the cost is `costOf`'s.
  */
-export function said(events: readonly AttemptEvent[]): Said[] {
-  const answers = new Map<string, AttemptEvent>();
-  for (const event of events) if (event.kind === "native.result" || event.kind === "tool.result") answers.set(`${event.kind.slice(0, event.kind.indexOf("."))}:${event.callId}`, event);
-  const out: Said[] = [];
-  for (const event of events) {
-    const key = String(event.seq);
-    if (event.kind === "text") out.push({ kind: "said", key, at: event.at, channel: event.channel, text: event.text });
-    else if (event.kind === "savepoint") out.push({ kind: "saved", key, at: event.at });
-    else if (event.kind === "native.call" || event.kind === "tool.call") {
-      const kind = event.kind.slice(0, event.kind.indexOf("."));
-      const answer = answers.get(`${kind}:${event.callId}`);
-      const base = { kind: "call" as const, key, at: event.at, input: event.input };
-      if (event.kind === "native.call") out.push({ ...base, name: event.name, ...(answer?.kind === "native.result" ? { answer: { ok: answer.ok, output: answer.output } } : {}) });
-      else out.push({ ...base, name: event.tool, effect: event.effect, ...(answer?.kind === "tool.result" ? { answer: { ok: answer.outcome === "succeeded", outcome: answer.outcome, output: answer.output } } : {}) });
-    }
-  }
-  return out;
-}
+export const entriesOf = (events: readonly AttemptEvent[]): AttemptEvent[] =>
+  events.filter((event) => event.kind === "text" || event.kind === "savepoint" || event.kind === "native.call" || event.kind === "tool.call");
 
 /** What the attempt has used so far: usage events report the running total, so the last one stands. */
 export function costOf(events: readonly AttemptEvent[]): { readonly microUsd: number; readonly tokens: number } | undefined {

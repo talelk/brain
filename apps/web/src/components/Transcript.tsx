@@ -1,12 +1,10 @@
-import { createEffect, createMemo, createSignal, on, onCleanup, Show, type Accessor, type JSX } from "solid-js";
+import { For, createEffect, createMemo, createSignal, lazy, on, onCleanup, onMount, Show, Suspense, type JSX } from "solid-js";
 import { Button } from "@talelk/newui-atoms";
-import type { Attempt, Task } from "@brain/contracts";
+import type { Attempt, AttemptEvent, Task } from "@brain/contracts";
 import { useTranscript } from "../data/transcript";
 import { t } from "../i18n";
-import { count, dateTime, isolate, money, show } from "../lib/format";
-import { costOf, said, type Said } from "../lib/transcript";
-import { Call } from "./Evidence";
-import { Markdown } from "./Markdown";
+import { count, isolate, money, show } from "../lib/format";
+import { costOf, entriesOf } from "../lib/transcript";
 import { Keyed } from "./bits";
 import { Icon } from "./ui/Icon";
 import { Failure, Loading } from "./ui/states";
@@ -17,77 +15,37 @@ import { Failure, Loading } from "./ui/states";
  * rebuilds the same view from the record.
  */
 
+/**
+ * The entries of a run are drawn by the chat library's components, which come in a chunk of their own the first time a run is shown
+ * (docs/architecture.md, "The interaction layer"). Until the chunk is there, and for good if it cannot be had, the words and the calls are
+ * listed as plain lines: nothing waits for the library to be read.
+ */
+export function LightEntries(props: { events: readonly AttemptEvent[]; draft?: string | undefined }): JSX.Element {
+  return (
+    <ol class="flex flex-col gap-2.5" data-testid="said-light">
+      <For each={entriesOf(props.events)}>
+        {(event) => (
+          <li class="min-w-0">
+            <Show when={event.kind === "text"}><p class="whitespace-pre-wrap break-words t-text text-ink" dir="auto">{event.kind === "text" ? event.text : ""}</p></Show>
+            <Show when={event.kind === "tool.call" || event.kind === "native.call"}>
+              <p class="flex min-w-0 gap-2 t-meta text-ink-3"><code class="t-code code-ltr shrink-0 font-medium text-ink">{event.kind === "tool.call" ? event.tool : event.kind === "native.call" ? event.name : ""}</code><span class="min-w-0 truncate">{show(event.kind === "tool.call" || event.kind === "native.call" ? event.input : null).replace(/\s+/gu, " ").slice(0, 80)}</span></p>
+            </Show>
+          </li>
+        )}
+      </For>
+      <Show when={props.draft}>{(words) => <li class="min-w-0" aria-hidden="true"><p class="whitespace-pre-wrap break-words t-text text-ink-2" dir="auto">{words()}</p></li>}</Show>
+    </ol>
+  );
+}
+
+export const Entries = lazy(() => import("../interaction/entry").then((chunk) => ({ default: chunk.Run }), () => ({ default: LightEntries as never })));
+
 /** How many entries are listed before a person asks for earlier ones; a long run is not drawn whole. */
 const SHOWN = 60;
 /** At most one announcement for a screen reader in this many milliseconds: new words are said once in a while, never as a flood. */
 const ANNOUNCE_MS = 8000;
 /** How many runs that ended stay listed besides those under way, collapsed to their result and read when opened. */
 const KEPT_ENDED = 5;
-
-/** The draft reaches the screen at the pace words are read: what has come is caught up with in a few frames, not all at once (and at once for a person who asked for less motion). */
-function typed(target: Accessor<string | undefined>): Accessor<string | undefined> {
-  const [count, setCount] = createSignal(0);
-  const calm = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let frame = 0;
-  const step = (): void => {
-    frame = 0;
-    const whole = target()?.length ?? 0;
-    const gap = whole - count();
-    if (gap <= 0) return;
-    setCount(count() + Math.max(1, Math.ceil(gap / 12)));
-    frame = requestAnimationFrame(step);
-  };
-  createEffect(() => {
-    const whole = target();
-    // A text that is not the continuation of the one shown (a new message) starts over.
-    if (whole === undefined || whole.length < count()) setCount(0);
-    if (whole === undefined) return;
-    if (calm) setCount(whole.length);
-    else if (!frame) frame = requestAnimationFrame(step);
-  });
-  onCleanup(() => cancelAnimationFrame(frame));
-  return () => {
-    const whole = target();
-    if (whole === undefined) return undefined;
-    const at = Math.min(count(), whole.length);
-    // Never between the halves of a character made of two.
-    const cut = at > 0 && at < whole.length && whole.charCodeAt(at - 1) >= 0xd800 && whole.charCodeAt(at - 1) < 0xdc00 ? at - 1 : at;
-    return whole.slice(0, cut);
-  };
-}
-
-const toneOf = (entry: Extract<Said, { kind: "call" }>): { readonly label: string; readonly tone: string } => {
-  const answer = entry.answer;
-  if (!answer) return { label: t("outcome.pending"), tone: "text-ink-3" };
-  if (answer.outcome) return { label: t(`outcome.${answer.outcome}`), tone: answer.outcome === "succeeded" ? "text-ink-2" : answer.outcome === "failed" || answer.outcome === "rejected" ? "text-bad" : "text-needs-text" };
-  return answer.ok ? { label: t("outcome.succeeded"), tone: "text-ink-2" } : { label: t("outcome.failed"), tone: "text-bad" };
-};
-
-function Entry(props: { entry: Said }): JSX.Element {
-  const entry = (): Said => props.entry;
-  const call = (): Extract<Said, { kind: "call" }> | undefined => (entry().kind === "call" ? (entry() as Extract<Said, { kind: "call" }>) : undefined);
-  const text = (): Extract<Said, { kind: "said" }> | undefined => (entry().kind === "said" ? (entry() as Extract<Said, { kind: "said" }>) : undefined);
-  return (
-    <li class="min-w-0" data-testid="said-entry" data-kind={entry().kind}>
-      <Show when={text()}>
-        {(said) => (
-          <Show when={said().channel === "assistant"} fallback={<p class="whitespace-pre-wrap break-words t-meta text-ink-3" dir="auto">{said().text}</p>}>
-            <Markdown text={said().text} class="t-text text-ink" plainLinks />
-          </Show>
-        )}
-      </Show>
-      <Show when={call()}>
-        {(one) => (
-          <Call name={one().name} tool={one().effect ? one().name : undefined} meta={one().effect ? t(`effect.${one().effect as "read"}`) : show(one().input).replace(/\s+/gu, " ").slice(0, 80)} outcome={toneOf(one()).label} tone={toneOf(one()).tone}
-            input={show(one().input)} output={one().answer ? show(one().answer?.output) : null} />
-        )}
-      </Show>
-      <Show when={entry().kind === "saved"}>
-        <p class="flex items-center gap-1.5 t-meta text-ink-3"><Icon name="lucide-check" class="size-3.5" />{t("said.saved")} <span class="tabular-nums">{dateTime(entry().at)}</span></p>
-      </Show>
-    </li>
-  );
-}
 
 /** One attempt: while it runs, what it says as it says it; once it ended, one line with its result, the words one click away. `single`: the only run listed, so its part needs no fold of its own while it runs. */
 function Run(props: { attempt: Attempt; single: boolean; onSaid: (agent: string) => void }): JSX.Element {
@@ -98,18 +56,20 @@ function Run(props: { attempt: Attempt; single: boolean; onSaid: (agent: string)
   const opened = (): boolean => chosen() ?? running();
   const flat = (): boolean => props.single && running();
   const transcript = useTranscript(() => props.attempt, () => flat() || opened());
-  const entries = createMemo(() => said(transcript.held().events));
+  const entries = createMemo(() => entriesOf(transcript.held().events));
   const cost = createMemo(() => costOf(transcript.held().events));
-  const drafted = typed(transcript.writing);
   const [limit, setLimit] = createSignal(SHOWN);
-  const shown = createMemo(() => entries().slice(-limit()));
+  /** The events of the entries listed: from the first of the newest `limit` entries on, the answers to their calls with them. */
+  const shown = createMemo(() => { const from = entries().at(-limit())?.seq; return from === undefined ? transcript.held().events : transcript.held().events.filter((event) => event.seq >= from); });
   const [loadingOlder, setLoadingOlder] = createSignal(false);
   let box: HTMLDivElement | undefined;
+  let inner: HTMLDivElement | undefined;
   let pinned = true;
   /** Whether the person is reading the newest: only then does a new entry carry the view along. */
   const nearEnd = (): boolean => !box || box.scrollHeight - box.scrollTop - box.clientHeight < 32;
-  createEffect(on(() => [shown().at(-1)?.key, drafted()?.length], () => { if (pinned && box) box.scrollTop = box.scrollHeight; }));
-  createEffect(on(() => entries().findLast((entry) => entry.kind === "said")?.key, (key, before) => { if (key !== undefined && before !== undefined) props.onSaid(props.attempt.agent); }));
+  // What is drawn grows (a new entry, the message being written typed out): the view follows it while the person reads the newest.
+  onMount(() => { if (typeof ResizeObserver === "undefined" || !inner) return; const watch = new ResizeObserver(() => { if (pinned && box) box.scrollTop = box.scrollHeight; }); watch.observe(inner); onCleanup(() => watch.disconnect()); });
+  createEffect(on(() => entries().findLast((entry) => entry.kind === "text")?.seq, (key, before) => { if (key !== undefined && before !== undefined) props.onSaid(props.attempt.agent); }));
   const earlier = async (): Promise<void> => {
     pinned = false;
     const height = box?.scrollHeight ?? 0;
@@ -149,13 +109,13 @@ function Run(props: { attempt: Attempt; single: boolean; onSaid: (agent: string)
         <Show when={more()}><Button variant="ghost" size="sm" class="self-start" disabled={loadingOlder()} onClick={() => void earlier()}>{t("said.earlier")}</Button></Show>
         <Show when={entries().length > 0 || transcript.writing() !== undefined} fallback={<Show when={!transcript.failed()}><p class="t-meta text-ink-3" data-testid="said-empty">{t("said.empty")}</p></Show>}>
           {/* aria-busy while a message is being written: a reader gets the whole of it once it is recorded, not each word as it comes. */}
-          <div ref={box} tabindex="0" role="region" aria-busy={drafted() !== undefined ? "true" : undefined} aria-label={t("said.label", { agent: isolate(props.attempt.agent) })} class="max-h-[min(26rem,60vh)] overflow-y-auto overscroll-contain rounded-card border border-rule bg-sheet px-3.5 py-2.5 [overflow-anchor:none]"
+          <div ref={box} tabindex="0" role="region" aria-busy={transcript.writing() !== undefined ? "true" : undefined} aria-label={t("said.label", { agent: isolate(props.attempt.agent) })} class="max-h-[min(26rem,60vh)] overflow-y-auto overscroll-contain rounded-card border border-rule bg-sheet px-3.5 py-2.5 [overflow-anchor:none]"
             onScroll={() => { pinned = nearEnd(); }}>
-            <ol class="flex flex-col gap-2.5">
-              <Keyed each={shown()} by={(entry) => entry.key}>{(entry) => <Entry entry={entry()} />}</Keyed>
-              {/* The message being written: only on screen, never kept, plain text (what kind of message it is, and so how it reads, is known when it is recorded); the record's own message takes its place when it ends. */}
-              <Show when={drafted()}>{(words) => <li class="min-w-0" data-testid="said-draft" aria-hidden="true"><p class="whitespace-pre-wrap break-words t-text text-ink draft-typing" dir="auto">{words()}</p></li>}</Show>
-            </ol>
+            <div ref={inner}>
+              <Suspense fallback={<LightEntries events={shown()} draft={transcript.writing()} />}>
+                <Entries attempt={props.attempt.id} events={shown()} draft={transcript.writing()} />
+              </Suspense>
+            </div>
           </div>
         </Show>
       </Show>

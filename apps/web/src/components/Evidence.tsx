@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
+import { createMemo, createSignal, lazy, Show, Suspense, type JSX } from "solid-js";
 import { Button } from "@talelk/newui-atoms";
 import type { Attempt, AttemptEvent, Task, ToolCall } from "@brain/contracts";
 import { artifactUrl, useQuery } from "../data/api";
@@ -59,22 +59,18 @@ export function Call(props: { name: string; /** The tool, when the call is of on
   );
 }
 
+/** The entries of a run, drawn as the page "As it works" draws them: its chunk, which holds the chat library's components, comes when a person opens a run's calls. */
+const Entries = lazy(() => import("./Transcript").then((page) => ({ default: page.Entries }), () => ({ default: (() => <p class="t-meta text-ink-3">{t("said.stale")}</p>) as never })));
+
 /** What the engine's own tools did during one run: read, search, edit, shell. Loaded when the person opens it. */
 function Activity(props: { attempt: Attempt }): JSX.Element {
   const place = usePlace();
   const events = useQuery("task.events", () => ({ workspaceId: place.id(), taskId: props.attempt.taskId, attemptId: props.attempt.id, limit: 1000 }));
-  const calls = createMemo(() => {
-    const all = events.data()?.events ?? [];
-    const results = new Map(all.flatMap((event) => (event.kind === "native.result" ? [[event.callId, event] as const] : [])));
-    return all.flatMap((event: AttemptEvent) => (event.kind === "native.call" ? [{ call: event, result: results.get(event.callId) }] : []));
-  });
+  const calls = createMemo(() => (events.data()?.events ?? []).filter((event: AttemptEvent) => event.kind === "native.call" || event.kind === "native.result"));
   return (
     <Show when={events.data()} fallback={<Show when={events.error()} fallback={<Loading />}><Failure error={events.error()} /></Show>}>
       <Show when={calls().length > 0} fallback={<p class="t-meta text-ink-3">{t("evidence.native.none")}</p>}>
-        <For each={calls()}>
-          {(entry) => <Call name={entry.call.name} meta={show(entry.call.input).replace(/\s+/gu, " ").slice(0, 80)} tone={entry.result ? (entry.result.ok ? "text-ink-2" : "text-bad") : "text-ink-3"}
-            outcome={entry.result ? (entry.result.ok ? t("outcome.succeeded") : t("outcome.failed")) : t("outcome.pending")} input={show(entry.call.input)} output={entry.result ? entry.result.output : null} />}
-        </For>
+        <Suspense fallback={<Loading />}><Entries attempt={props.attempt.id} events={calls()} draft={undefined} /></Suspense>
       </Show>
     </Show>
   );

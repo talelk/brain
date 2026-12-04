@@ -23,7 +23,7 @@ const TaskGraph = lazy(async () => ({ default: (await import("../components/Task
 const Timeline = lazy(async () => ({ default: (await import("../components/Timeline")).Timeline }));
 const PlanEditor = lazy(async () => ({ default: (await import("../components/PlanEditor")).PlanEditor }));
 /** The conversation of a goal, with the chat library it is drawn by: a chunk of its own, read only when a person opens the view. */
-const Conversation = lazy(() => import("../interaction/Conversation"));
+const Conversation = lazy(() => import("../interaction/entry").then((chunk) => ({ default: chunk.Conversation })));
 
 /** The views of a goal, kept in the address as `?view=`; the summary has no name there. */
 const VIEWS = ["summary", "evidence", "plan", "timeline", "conversation"] as const;

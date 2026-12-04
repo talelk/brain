@@ -12,7 +12,7 @@ const SOURCES: Readonly<Record<string, string>> = {
  * The parts a page loads only when a person asks for them, each with its source file and the page that holds the button: what they weigh
  * beyond that page is measured and budgeted by itself (docs/resources.json, `web.lazy`), and the script of `index.html` never preloads them.
  */
-const LAZY: Readonly<Record<string, { readonly source: string; readonly page: string }>> = { conversation: { source: "interaction/Conversation.tsx", page: "task" } };
+const LAZY: Readonly<Record<string, { readonly source: string; readonly page: string }>> = { interaction: { source: "interaction/entry.ts", page: "task" } };
 
 /** The files each page and each language need beyond the frame's, and those of each part that comes on request beyond its page's. */
 export interface FirstFiles { readonly pages: Readonly<Record<string, readonly string[]>>; readonly locales: Readonly<Record<string, readonly string[]>>; readonly lazy?: Readonly<Record<string, readonly string[]>> }

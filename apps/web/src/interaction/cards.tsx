@@ -1,13 +1,12 @@
-import { createSignal, For, Show, type JSX } from "solid-js";
+import { createSignal, Show, type JSX } from "solid-js";
 import { Button } from "@talelk/newui-atoms";
 import type { Task } from "@brain/contracts";
 import { command, useAction } from "../data/api";
 import { offline } from "../data/live";
 import { usePlace } from "../data/session";
 import { t, tn } from "../i18n";
-import { isolate, show } from "../lib/format";
+import { isolate } from "../lib/format";
 import { directingRole } from "../lib/model";
-import { Call } from "../components/Evidence";
 import { Failure } from "../components/ui/states";
 import { done } from "../components/ui/toast";
 import { Icon } from "../components/ui/Icon";
@@ -16,14 +15,14 @@ import { say } from "./strings";
 import type { MessagePart } from "./library";
 
 /**
- * How each part of an answer is drawn: a registry from the part's name to Brain's own components, never what a model wrote as markup
- * (docs/architecture.md, "The interaction layer"). An answer's text is Markdown through the sanitising component; a call is the card
- * of the evidence; a direction is a card for a person to decide on; a presentation tool is a button the person presses.
+ * The cards of an answer that a person acts on (docs/architecture.md, "The interaction layer"): a direction is a card for a person to decide
+ * on, a presentation tool is a button the person presses. They are the widgets the kit (`kit.tsx`) gives the library for those tools, Brain's
+ * own components and never what a model wrote as markup.
  */
 export type ToolPart = Extract<MessagePart, { type: "tool-call" }>;
 
 /** What the record said a call came to: `{ outcome, output }` as the projection wrote it. */
-function answered(part: ToolPart): { readonly outcome: string; readonly output: unknown } | undefined {
+export function answered(part: ToolPart): { readonly outcome: string; readonly output: unknown } | undefined {
   const output = part.output as { outcome?: unknown; output?: unknown } | undefined;
   return output && typeof output.outcome === "string" ? { outcome: output.outcome, output: output.output } : undefined;
 }
@@ -37,34 +36,6 @@ export function proposedText(part: ToolPart): string | undefined {
   const result = answered(part);
   const text = result?.outcome === "succeeded" ? (result.output as { text?: unknown } | null)?.text : undefined;
   return typeof text === "string" && text.trim() !== "" ? text : undefined;
-}
-
-const TONE: Record<string, string> = { succeeded: "text-ink-2", failed: "text-bad", rejected: "text-bad", held: "text-needs-text", pending: "text-ink-3" };
-
-/** The calls Brain made to read the record, one line each, the card of a call a click away. */
-export function Reads(props: { parts: readonly ToolPart[] }): JSX.Element {
-  return (
-    <Show when={props.parts.length > 0}>
-      <details class="rounded-card border border-rule bg-paper px-3 py-1.5" data-testid="turn-reads">
-        <summary class="flex cursor-pointer list-none items-center gap-1.5 rounded-control py-1 t-text font-medium text-ink-2 hover:text-ink [&::-webkit-details-marker]:hidden">
-          <Icon name="lucide-chevron-right" class="details-mark size-3.5" />
-          {say("read.title", { n: props.parts.length })}
-        </summary>
-        <div class="mt-1">
-          <For each={props.parts}>
-            {(part) => {
-              const result = (): ReturnType<typeof answered> => answered(part);
-              const outcome = (): string => result()?.outcome ?? "pending";
-              return (
-                <Call name={part.name} tool={part.name} meta={show(part.input ?? {}).replace(/\s+/gu, " ").slice(0, 80)} outcome={t(`outcome.${outcome() as "succeeded"}`)} tone={TONE[outcome()] ?? "text-ink-3"}
-                  input={show(part.input ?? {})} output={result() === undefined ? null : show(result()?.output)} />
-              );
-            }}
-          </For>
-        </div>
-      </details>
-    </Show>
-  );
 }
 
 /**

@@ -5,6 +5,8 @@ import { locale } from "../i18n";
  * the catalogue every page downloads does not grow for a part few people open (docs/architecture.md, "The interaction layer").
  */
 const en = {
+  "pause.title": "This goal waits for you",
+  "pause.go": "Go to the decision",
   intro: "Ask about this goal: what it is doing, what it found, why it chose something. Each question is a goal of its own that reads this goal's record, and costs like one.",
   "empty.title": "Nothing asked yet",
   "empty.help": "Ask what it is doing, what it found, or what happens if you refuse. To change what the goal does, say so: Brain proposes a direction, and you decide whether to send it.",
@@ -73,6 +75,8 @@ const en = {
 type Key = keyof typeof en;
 
 const fr: Record<Key, string> = {
+  "pause.title": "Cet objectif attend votre décision",
+  "pause.go": "Aller à la décision",
   intro: "Posez une question sur cet objectif : ce qu'il fait, ce qu'il a trouvé, pourquoi il a choisi ceci. Chaque question est un objectif à part, qui lit l'enregistrement de celui-ci, et coûte comme un objectif.",
   "empty.title": "Rien n'a encore été demandé",
   "empty.help": "Demandez ce qu'il fait, ce qu'il a trouvé, ou ce qui se passe si vous refusez. Pour changer ce que fait l'objectif, dites-le : Brain propose une direction, et vous décidez de l'envoyer ou non.",
@@ -139,6 +143,8 @@ const fr: Record<Key, string> = {
 };
 
 const ar: Record<Key, string> = {
+  "pause.title": "هذا الهدف ينتظر قرارك",
+  "pause.go": "انتقل إلى القرار",
   intro: "اسأل عن هذا الهدف: ماذا يفعل، وماذا وجد، ولماذا اختار شيئًا. كل سؤال هدف قائم بذاته يقرأ سجل هذا الهدف، ويكلّف كأي هدف.",
   "empty.title": "لم يُسأل شيء بعد",
   "empty.help": "اسأل عمّا يفعله، أو عمّا وجده، أو عمّا يحدث إن رفضتَ. ولتغيير ما يفعله الهدف قل ذلك: يقترح Brain توجيهًا، وتقرر أنت إن كنت سترسله.",

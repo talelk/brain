@@ -1,7 +1,7 @@
 import type { AttemptDraft, AttemptEvent, AttemptState, TaskState } from "@brain/contracts";
 import { describe, expect, it } from "vitest";
 import { ChatClient, StreamProcessor, toolDefinition, type AnyClientTool, type StreamChunk, type UIMessage } from "../../apps/web/src/interaction/library";
-import { answerId, Projector, questionId, type AskSlice } from "../../apps/web/src/interaction/projection";
+import { answerId, Projector, questionId, runChunks, type AskSlice } from "../../apps/web/src/interaction/projection";
 import { Thread, type AskRecord, type EventsPage, type Source } from "../../apps/web/src/interaction/thread";
 
 /** The conversation of a goal (docs/architecture.md, "The interaction layer"): Brain's record projected into the chat library's messages. */
@@ -210,6 +210,25 @@ describe("a thread of questions put to a goal", () => {
     thread.dispose();
   });
 
+  it("tells what the goal waits for as a pause the library does not own: it is shown, cannot be resolved by the library, and is withdrawn when the record says the goal goes on", async () => {
+    const source = new Fake();
+    const thread = new Thread("goal", source, 20);
+    const client = new ChatClient({ threadId: "goal", connection: thread.connection(), initialMessages: await thread.load(), live: true } as never);
+    client.subscribe();
+    thread.waitsFor({ id: "goal:need1", reason: "approval", message: "A call waits for your approval" });
+    await until(() => client.getInterrupts().length === 1);
+    const [pause] = client.getInterrupts() as unknown as Array<{ kind: string; canResolve: boolean; message?: string; reason: string }>;
+    expect(pause).toMatchObject({ kind: "unbound", canResolve: false, message: "A call waits for your approval", reason: "approval" });
+    // Said again, it is not a second pause.
+    thread.waitsFor({ id: "goal:need1", reason: "approval", message: "A call waits for your approval" });
+    await settle(50);
+    expect(client.getInterrupts()).toHaveLength(1);
+    thread.waitsFor(undefined);
+    await until(() => client.getInterrupts().length === 0);
+    client.dispose();
+    thread.dispose();
+  });
+
   it("starts a goal only for a person's question: once, with the documents given, and what the library sends on its own after a presentation tool starts nothing", async () => {
     const source = new Fake();
     const thread = new Thread("goal", source, 20);
@@ -302,5 +321,31 @@ describe("a thread of questions put to a goal", () => {
     // Nothing was stopped, steered or started: the goal is as it was.
     expect(source.commands).toEqual([]);
     expect(source.goals.get("g1")?.state).toBe("running");
+  });
+});
+
+describe("the projection of one run (the page \"As it works\")", () => {
+  const native = (seq: number, callId: string, name: string): AttemptEvent => ({ seq, at: seq, kind: "native.call", callId, name, input: { path: "a" } as never });
+  const nativeResult = (seq: number, callId: string, ok: boolean): AttemptEvent => ({ seq, at: seq, kind: "native.result", callId, ok, output: "out" as never });
+  const save = (seq: number): AttemptEvent => ({ seq, at: seq, kind: "savepoint" } as AttemptEvent);
+  const built = (chunks: readonly StreamChunk[]): UIMessage[] => { const processor = new StreamProcessor(); for (const chunk of chunks) processor.processChunk(chunk); return processor.getMessages(); };
+
+  it("is one message for each text, call and save point, in the order of the record, a call with its answer", () => {
+    const list = built(runChunks("a1", [text(3, "Done."), native(2, "n1", "read"), nativeResult(3.5 as never, "n1", false), text(1, "Looking."), save(4), text(5, "log", "diagnostic")]));
+    expect(list.map((message) => [message.id, message.role, message.parts[0]?.type])).toEqual([
+      ["e:1", "assistant", "text"], ["e:2", "assistant", "tool-call"], ["e:3", "assistant", "text"], ["e:4", "activity", "activity"], ["e:5", "activity", "activity"],
+    ]);
+    const call = list[1]?.parts[0] as { name: string; output: { outcome: string }; metadata?: { native?: boolean } };
+    expect(call).toMatchObject({ name: "read", output: { outcome: "failed" }, metadata: { native: true } });
+    expect(list.slice(3).map((message) => (message.parts[0] as { activityType: string }).activityType)).toEqual(["saved", "diagnostic"]);
+  });
+
+  it("says every seq once, however the events come, and shows the draft as its own message until the record holds more", () => {
+    const events = [text(2, "Two."), text(1, "One."), text(2, "Two."), call(3, "c1", "deploy.show"), result(4, "c1", "succeeded", { ok: 1 })];
+    expect(built(runChunks("a1", events)).map((message) => message.id)).toEqual(["e:1", "e:2", "e:3"]);
+    expect(built(runChunks("a1", events, { text: "Writing", after: 4 })).map((message) => message.id)).toEqual(["e:1", "e:2", "e:3", "d:a1"]);
+    expect(built(runChunks("a1", events, { text: "Writing", after: 2 })).map((message) => message.id)).toEqual(["e:1", "e:2", "e:3"]);
+    // An answer whose call the window let go is not shown alone.
+    expect(built(runChunks("a1", [result(4, "gone", "succeeded", {})]))).toEqual([]);
   });
 });

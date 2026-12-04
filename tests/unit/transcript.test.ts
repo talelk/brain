@@ -1,6 +1,6 @@
 import type { AttemptEvent } from "@brain/contracts";
 import { describe, expect, it } from "vitest";
-import { after, append, before, costOf, latest, nothing, prepend, said, WINDOW, written } from "../../apps/web/src/lib/transcript";
+import { after, append, before, costOf, entriesOf, latest, nothing, prepend, WINDOW, written } from "../../apps/web/src/lib/transcript";
 
 /** What the goal page holds of a running attempt's record (docs/model.md, "The page of a goal"): by sequence number, bounded, never written. */
 const text = (seq: number, words = `message ${seq}`): AttemptEvent => ({ seq, at: seq * 1000, kind: "text", channel: "assistant", text: words });
@@ -41,13 +41,13 @@ describe("a record of thousands of events", () => {
     expect(held.events).toHaveLength(WINDOW);
     expect(after(held)).toBe(5000);
     expect(held.older).toBe(true);
-    expect(said(held.events)).toHaveLength(WINDOW);
+    expect(entriesOf(held.events)).toHaveLength(WINDOW);
     expect(performance.now() - started).toBeLessThan(2000);
   });
 });
 
 describe("what the window says", () => {
-  it("joins a call with its answer, shows a call still waiting, leaves out an answer whose call it let go, and marks a save point", () => {
+  it("lists a call, a text and a save point as entries, and neither an answer, a status line nor usage", () => {
     const events: AttemptEvent[] = [
       { seq: 1, at: 1, kind: "native.result", callId: "gone", ok: true, output: "x" },
       { seq: 2, at: 2, kind: "native.call", callId: "a", name: "read", input: { path: "f" } },
@@ -56,8 +56,7 @@ describe("what the window says", () => {
       { seq: 5, at: 5, kind: "text", channel: "diagnostic", text: "calling" },
       { seq: 6, at: 6, kind: "status", phase: "engine", detail: "started" },
     ];
-    expect(said(events).map((entry) => [entry.kind, entry.kind === "call" ? Boolean(entry.answer) : undefined])).toEqual([["call", true], ["call", false], ["said", undefined]]);
-    expect(said(events)[0]).toMatchObject({ name: "read", answer: { ok: false, output: "no such file" } });
+    expect(entriesOf(events).map((event) => event.seq)).toEqual([2, 3, 5]);
   });
 
   it("reports the cost as the last usage line says it", () => {
