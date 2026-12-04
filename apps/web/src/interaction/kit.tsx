@@ -168,8 +168,13 @@ const RunEntry: Component<{ message: UIMessage; Parts: Component }> = (props) =>
   );
 };
 
+/** What the conversation hands the library's input slot: the box where a person asks, drawn by the page that holds the means to send (documents, the drafts kept, the keys). */
+export const AskContext = createContext<() => JSX.Element>(() => null);
+const AskSlot: Component = () => useContext(AskContext)();
+
 export const UI = createChatUI({}, {
   components: {
+    input: AskSlot,
     layout: (props) => (
       <ol class="flex flex-col gap-2.5">
         <props.Messages />

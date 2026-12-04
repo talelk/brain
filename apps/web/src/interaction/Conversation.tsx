@@ -1,5 +1,5 @@
 import { A, useNavigate, useSearchParams } from "@solidjs/router";
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, For, type Component, on, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Button, Textarea } from "@talelk/newui-atoms";
 import type { Task } from "@brain/contracts";
 import { ASK_PLAY } from "@brain/contracts/setup";
@@ -14,7 +14,7 @@ import { createAttachments, AttachButton, AttachList, wire } from "../components
 import { Empty, Failure, Loading } from "../components/ui/states";
 import { Icon } from "../components/ui/Icon";
 import { isPresentation, isProposal, proposedText, type Presentation, type ToolPart } from "./cards";
-import { TurnScope, UI } from "./kit";
+import { AskContext, TurnScope, UI } from "./kit";
 import { ABOUT_INPUT, webSource } from "./source";
 import { answerId, CLIENT_TOOLS } from "./projection";
 import { say } from "./strings";
@@ -242,6 +242,7 @@ function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task }): JS
         </Show>
       </Show>
       <div ref={end} />
+      <AskContext.Provider value={() => (
       <Show when={may()} fallback={<p class="t-meta text-ink-3" data-testid="ask-viewer">{say("ask.viewer")}</p>}>
         <form ref={setForm} class="flex flex-col gap-3 rounded-card border border-rule bg-sheet p-3 sm:p-4" classList={{ "drop-active": attach.dragging() }} data-testid="ask-form" onSubmit={(event) => { event.preventDefault(); void send(); }}>
           <Textarea ref={(element: HTMLTextAreaElement) => { box = element; }} size="md" label={say("ask.label")} placeholder={say("ask.placeholder")} rows={3} maxlength={2000} value={text()} data-testid="ask-input"
@@ -256,11 +257,16 @@ function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task }): JS
           </div>
         </form>
       </Show>
+      )}>
+        <AskInput />
+      </AskContext.Provider>
     </section>
     </UI.Provider>
   );
 }
 
+/** The library's input slot (typed as absent by the library when it cannot infer it from the kit's configuration). */
+const AskInput = (UI as unknown as { Input: Component }).Input;
 /** Opens the conversation: reads the thread from the record, then draws it; closes the reading when it is left. */
 export default function Conversation(props: { /** The goal asked about; the view is made again for another. */ goal: string; record: Task }): JSX.Element {
   const place = usePlace();
