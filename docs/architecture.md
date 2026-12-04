@@ -1009,7 +1009,7 @@ carries `asked`, the goal it was put to), each question a goal, each answer its 
   Conversation whose chunk cannot be had says Brain cannot be reached, with Try again, and the rest of the page stands. **Interrupts:** the Governor owns every pause. A goal that waits for a person is told to the thread (`Thread.waitsFor`) as a run that
   finished with an interrupt and no binding, which the library classes `unbound`: shown, with `canResolve` false, and withdrawn when the record
   says the goal goes on. It is told only for a person who may decide it (`mayDecide`, `lib/model.ts`); its button takes the page to the decision of the
-  task it names (`data-task`) and gives the cursor to the decision's frame, never to a button in it. The decision forms (approve, answer, check, plan, checkpoint, memory) are Brain's components, drawn inside the interrupt (below).
+  task it names (`data-task`) and gives the cursor to the decision's frame, never to a button in it. The decision forms (approve, answer, check, plan, checkpoint, failed sub-task) are Brain's components in a chunk of their own (`DecisionBody`), drawn inside the interrupt (below).
 
   **Conversation surfaces (w12tanstack, the user's decision of 2026-12-04: "TanStack AI components wherever it is needed, replacing existing
   components if possible").** The Home composer and the New goal box (`components/home/GoalBox.tsx`, which also is the box that describes a
@@ -1850,7 +1850,7 @@ build writes first into `index.html` (`preload-plugin.ts`, whose rules are `src/
 of the page the address opens, for the language, who is signed in and, on a goal's address, the goal, so that they travel
 while the app's own code does; the app takes those answers as its own. Each language is a chunk of its own and a page
 downloads only the one it is read in. The code is split into few files: the frame of every page, one file, then what
-pages share, grouped by which use it, a group under 2 KB (`entriesAwareMergeThreshold`) joining its neighbour: at 14 KB the grouping joined the tables and tabs to the forms of a decision and carried 36 KB of them to Work, Users and Insights, which the Home composer, the steer box and the decisions of the conversation surfaces made visible (measured 2026-12-04). More, smaller files travel in parallel from the same list of preloads. What a page shows
+pages share, grouped by which use it, a group under 12 KB (`entriesAwareMergeThreshold`) joining its neighbour. The forms of a decision (`components/DecisionBody.tsx`: approve, answer, check, plan, checkpoint, failed sub-task) are a chunk of their own that a goal's page and the Inbox ask for as soon as a decision is drawn, the frame and the way to explain it being there at once: with the forms in the pages' own files the grouping joined the tables and tabs to them and carried 36 KB to Work, Users and Insights (measured 2026-12-04, threshold 14 KB), and at a threshold of 2 KB the pages were made of twice the files, which the slow line of the bench (1.6 Mbit/s, 150 ms) paid for (task 2177 ms of 2000). What a page shows
 only when asked comes when asked (search, saving a case, a goal's plan and timeline, a file's frontmatter reader,
 the invitation page). Pages come ahead of use (`src/lib/preload.ts`): the Inbox and a goal's page once the browser is
 idle after the current page, any other when a link to it is pointed at or focused, and the highlighted result of search.

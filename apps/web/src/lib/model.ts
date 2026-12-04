@@ -24,3 +24,6 @@ export const directingRole = (task: { readonly play: string | null }): "admin" |
 /** Whether a person with this role takes this decision: a viewer none, and a change of the workspace's files, or anything of a set-up, only an admin. */
 export const mayDecide = (role: Role, need: TaskNeed, record: Task | undefined): boolean =>
   roleAtLeast(role, need.kind === "approval" && record?.approvals.find((entry) => entry.id === need.approvalId)?.tool === "workspace.fix" ? "admin" : record ? directingRole(record) : "member");
+
+/** Whether what waits is the check of a whole goal against what done means. */
+export const ofGoal = (need: TaskNeed, task: Task): boolean => need.kind === "check" && task.parentId === null && task.outcome !== null;
