@@ -24,7 +24,7 @@ import { answered, isPresentation, Proposal, proposedText, ShowButton, type Pres
  * proposal. Nothing in it reads or writes anything: a press on a card is passed to the page that has the means to act on it.
  */
 
-/** What the card of a tool call says about its call: the words of its outcome and its tone. */
+/** The tone of the word that says how a call came out. */
 const OUTCOME_TONE: Record<string, string> = { succeeded: "text-ink-2", failed: "text-bad", rejected: "text-bad", held: "text-needs-text", pending: "text-ink-3" };
 
 type ActivityPart = Extract<MessagePart, { type: "activity" }>;
