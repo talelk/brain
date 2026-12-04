@@ -7,7 +7,7 @@ import { offline } from "../data/live";
 import { usePlace } from "../data/session";
 import { t } from "../i18n";
 import { titleOf } from "../lib/format";
-import { directingRole, roleAtLeast } from "../lib/model";
+import { mayDecide, roleAtLeast } from "../lib/model";
 import { resultFiles } from "../lib/progress";
 import { writtenOut } from "../lib/answer";
 import { said } from "../lib/said";
@@ -266,9 +266,9 @@ function Body(props: Deciding): JSX.Element {
 }
 
 /** The frame of one decision, in the orange that means it needs the person: ink for one who cannot take it. */
-export function DecisionFrame(props: { title: string; mine: boolean; /** Where it is asked, and the way there. */ where?: JSX.Element; children: JSX.Element }): JSX.Element {
+export function DecisionFrame(props: { title: string; mine: boolean; /** The task it is asked of. */ task?: string; /** Where it is asked, and the way there. */ where?: JSX.Element; children: JSX.Element }): JSX.Element {
   return (
-    <section class={`enter rounded-card border bg-sheet p-4 sm:p-5 ${props.mine ? "border-(--needs-line)" : "border-rule"}`} aria-label={props.title} data-testid="decision">
+    <section class={`enter rounded-card border bg-sheet p-4 sm:p-5 ${props.mine ? "border-(--needs-line)" : "border-rule"}`} aria-label={props.title} data-testid="decision" data-task={props.task} tabindex="-1">
       <div class="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <p class={`inline-flex items-center gap-2 t-text font-semibold ${props.mine ? "text-needs-text" : "text-ink-2"}`}><Show when={props.mine}><NeedsMark /></Show>{props.title}</p>
         {props.where}
@@ -277,10 +277,6 @@ export function DecisionFrame(props: { title: string; mine: boolean; /** Where i
     </section>
   );
 }
-
-/** Whether a person with this role takes this decision: a viewer none, and a change of the workspace's files, or anything of a set-up, only an admin. */
-export const mayDecide = (role: Role, need: TaskNeed, record: Task | undefined): boolean =>
-  roleAtLeast(role, need.kind === "approval" && record?.approvals.find((entry) => entry.id === need.approvalId)?.tool === "workspace.fix" ? "admin" : record ? directingRole(record) : "member");
 
 /**
  * The decision one task waits for, read from its record: the call to approve, the question, the plan, the result to judge. Nothing once it
@@ -295,7 +291,7 @@ export function TaskDecision(props: { workspaceId: string; role: Role; task: Pic
     <Show when={record.data()} fallback={<Show when={record.error()} fallback={<Loading />}><Failure error={record.error()} retry={record.refetch} /></Show>}>
       {(read) => (
         <Show when={asked()} keyed>
-          <DecisionFrame title={ofGoal(read().needs as TaskNeed, read()) ? t("need.goal.title") : askedText(read(), read().approvals.find((entry) => { const need = read().needs; return need?.kind === "approval" && entry.id === need.approvalId; }))} mine={mayDecide(props.role, read().needs as TaskNeed, read())} where={props.where}>
+          <DecisionFrame task={props.task.id} title={ofGoal(read().needs as TaskNeed, read()) ? t("need.goal.title") : askedText(read(), read().approvals.find((entry) => { const need = read().needs; return need?.kind === "approval" && entry.id === need.approvalId; }))} mine={mayDecide(props.role, read().needs as TaskNeed, read())} where={props.where}>
             <Body workspaceId={props.workspaceId} role={props.role} record={read()} need={read().needs as TaskNeed} onSelect={props.onSelect} />
           </DecisionFrame>
         </Show>

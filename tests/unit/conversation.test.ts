@@ -348,4 +348,11 @@ describe("the projection of one run (the page \"As it works\")", () => {
     // An answer whose call the window let go is not shown alone.
     expect(built(runChunks("a1", [result(4, "gone", "succeeded", {})]))).toEqual([]);
   });
+
+  it("keeps two calls of one attempt apart when the engine reuses a call id, each with its own input and its own answer", () => {
+    const again = (seq: number, path: string): AttemptEvent => ({ seq, at: seq, kind: "native.call", callId: "c1", name: "read", input: { path } as never });
+    const list = built(runChunks("a1", [again(1, "a"), nativeResult(2, "c1", true), again(3, "b"), nativeResult(4, "c1", false)]));
+    const parts = list.map((message) => message.parts[0] as { input: unknown; output: { outcome: string } });
+    expect(parts.map((part) => [part.input, part.output.outcome])).toEqual([[{ path: "a" }, "succeeded"], [{ path: "b" }, "failed"]]);
+  });
 });

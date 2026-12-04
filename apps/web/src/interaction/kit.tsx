@@ -1,13 +1,10 @@
 import { useSearchParams } from "@solidjs/router";
 import { createContext, createEffect, createMemo, createSignal, onCleanup, useContext, type Accessor, type Component, type JSX } from "solid-js";
 import { Match, Show, Switch } from "solid-js";
-import type { AttemptDraft, AttemptEvent, Effect, Task } from "@brain/contracts";
-import { t } from "../i18n";
-import { dateTime, show } from "../lib/format";
-import { Call } from "../components/Evidence";
+import type { AttemptEvent, Effect, Task } from "@brain/contracts";
+import { DiagnosticLine, RunCall, SavedMark } from "../components/Call";
 import { Markdown } from "../components/Markdown";
 import { Keyed } from "../components/bits";
-import { Icon } from "../components/ui/Icon";
 import { NeedsMark } from "../components/ui/StateWord";
 import { Button } from "@talelk/newui-atoms";
 import { say } from "./strings";
@@ -23,9 +20,6 @@ import { answered, isPresentation, Proposal, proposedText, ShowButton, type Pres
  * page "As it works" and the conversation of a goal are drawn with this kit, so there is one renderer of a run, of a tool call and of a
  * proposal. Nothing in it reads or writes anything: a press on a card is passed to the page that has the means to act on it.
  */
-
-/** The tone of the word that says how a call came out. */
-const OUTCOME_TONE: Record<string, string> = { succeeded: "text-ink-2", failed: "text-bad", rejected: "text-bad", held: "text-needs-text", pending: "text-ink-3" };
 
 type ActivityPart = Extract<MessagePart, { type: "activity" }>;
 
@@ -98,14 +92,8 @@ const TextWidget: Component<{ part: Extract<MessagePart, { type: "text" }> }> = 
 const ToolWidget: Component<{ part: ToolPart }> = (props) => {
   const turn = useContext(TurnContext);
   const meta = (): CallMeta => metaOf(props.part);
-  const result = (): ReturnType<typeof answered> => answered(props.part);
-  const outcome = (): string => result()?.outcome ?? "pending";
-  const input = (): never => (props.part.input ?? {}) as never;
   return (
-    <Switch fallback={
-      <Call name={props.part.name} tool={meta().native ? undefined : props.part.name} meta={meta().effect ? t(`effect.${meta().effect as Effect}`) : show(input()).replace(/\s+/gu, " ").slice(0, 80)} outcome={t(`outcome.${outcome() as "succeeded"}`)} tone={OUTCOME_TONE[outcome()] ?? "text-needs-text"}
-        input={show(input())} output={result() === undefined ? null : show(result()?.output as never)} />
-    }>
+    <Switch fallback={<RunCall name={props.part.name} native={meta().native === true} effect={meta().effect as Effect | undefined} input={props.part.input} answer={answered(props.part)} />}>
       <Match when={turn !== undefined && isPresentation(props.part)}><ShowButton part={props.part} onShow={(turn as Turn).onShow} onAnswer={(turn as Turn).onAnswer} /></Match>
       <Match when={turn !== undefined && props.part.name === "goal.propose"}>
         <Show when={proposedText(props.part)}>{(words) => <Proposal text={words()} record={(turn as Turn).record} since={(turn as Turn).since} asker={(turn as Turn).asker} old={(turn as Turn).old} />}</Show>
@@ -118,26 +106,26 @@ const ToolWidget: Component<{ part: ToolPart }> = (props) => {
 const everyTool = new Proxy({}, { get: () => ToolWidget }) as Record<string, Component<{ part: ToolPart }>>;
 
 /** A save point is a mark; a line the engine wrote for itself is a quiet line (the library's frontend-only activity messages). */
-const SavedMark: Component<{ part: ActivityPart }> = (props) => (
-  <p class="flex items-center gap-1.5 t-meta text-ink-3"><Icon name="lucide-check" class="size-3.5" />{t("said.saved")} <span class="tabular-nums">{dateTime((props.part.content as { at: number }).at)}</span></p>
-);
-const Diagnostic: Component<{ part: ActivityPart }> = (props) => <p class="whitespace-pre-wrap break-words t-meta text-ink-3" dir="auto">{(props.part.content as { text: string }).text}</p>;
+const Saved: Component<{ part: ActivityPart }> = (props) => <SavedMark at={(props.part.content as { at: number }).at} />;
+const Diagnostic: Component<{ part: ActivityPart }> = (props) => <DiagnosticLine text={(props.part.content as { text: string }).text} />;
 
 /**
  * The pause of a goal that waits for a person, as the library shows an interrupt that is not its own (`unbound`: it cannot resolve it, and
  * says so). The decision is made on the goal's own page, with the forms and commands of Brain; this says that it waits and leads to it.
  */
-const Pause: Component<{ interrupt: { readonly message?: string | undefined } }> = (props) => {
+const Pause: Component<{ interrupt: { readonly id?: string | undefined; readonly message?: string | undefined } }> = (props) => {
   const [, setSearch] = useSearchParams<{ view?: string; link?: string }>();
-  /** The decision stands on the summary of the goal: the page is taken there, and the first thing to answer is given the cursor. */
+  /** The decision stands on the summary of the goal: the page is taken there, and the decision of the task this pause names is given the cursor (its frame, never a button of it: a press that follows is the person's own). */
   const go = (): void => {
+    const task = props.interrupt.id?.slice(0, Math.max(0, props.interrupt.id.indexOf(":")));
     setSearch({ view: undefined, link: undefined });
     let tries = 0;
     const find = (): void => {
-      const decision = document.querySelector<HTMLElement>('[data-testid="decision"]');
+      const decisions = [...document.querySelectorAll<HTMLElement>('[data-testid="decision"]')];
+      const decision = decisions.find((one) => one.dataset["task"] === task) ?? decisions[0];
       if (!decision && (tries += 1) < 20) { requestAnimationFrame(find); return; }
       decision?.scrollIntoView({ block: "center" });
-      (decision?.querySelector<HTMLElement>("textarea, input, select") ?? decision?.querySelector<HTMLElement>("button"))?.focus();
+      decision?.focus();
     };
     requestAnimationFrame(find);
   };
@@ -184,7 +172,7 @@ export const UI = createChatUI({}, {
   },
   partsComponents: { text: TextWidget as never, fallback: (() => null) as never },
   toolsComponents: everyTool as never,
-  activitiesComponents: { saved: SavedMark, diagnostic: Diagnostic } as never,
+  activitiesComponents: { saved: Saved, diagnostic: Diagnostic } as never,
   interruptsComponents: { generic: { fallback: Pause as never } },
 });
 
@@ -195,21 +183,22 @@ const QUIET: SubscribeConnectionAdapter = {
 };
 
 /** The record of a run as the library's messages: Brain's projection of it, built by the library's own stream processor. */
-function messagesOf(attempt: string, events: readonly AttemptEvent[], draft: AttemptDraft | undefined): UIMessage[] {
+function messagesOf(attempt: string, events: readonly AttemptEvent[], draft?: string): UIMessage[] {
   const processor = new StreamProcessor();
-  for (const chunk of runChunks(attempt, events, draft)) processor.processChunk(chunk);
+  for (const chunk of runChunks(attempt, events, draft === undefined ? undefined : { text: draft, after: 0 })) processor.processChunk(chunk);
   return processor.getMessages();
 }
 
 /**
- * The page "As it works" of one attempt: its messages, calls and save points as the library draws them. The messages are made again from
- * the events held whenever they change (the window is bounded) and keep their identity by the record's sequence number, so what a person
- * opened or selected stays as it is.
+ * The page "As it works" of one attempt: its messages, calls and save points as the library draws them. The messages of the events held are
+ * made again only when those change (the window is bounded) and keep their identity by the record's sequence number, so what a person opened
+ * or selected stays as it is; the message being written is made apart, a small one, each time it grows.
  */
 export function Run(props: { attempt: string; events: readonly AttemptEvent[]; draft: string | undefined }): JSX.Element {
   const chat = useChat({ threadId: `run:${props.attempt}`, connection: QUIET, initialMessages: [] });
-  const messages = createMemo(() => messagesOf(props.attempt, props.events, props.draft === undefined ? undefined : { text: props.draft, after: Number.MAX_SAFE_INTEGER }));
-  createEffect(() => { chat.setMessages(messages()); });
+  const recorded = createMemo(() => messagesOf(props.attempt, props.events));
+  const writing = createMemo(() => (props.draft === undefined || props.draft === "" ? [] : messagesOf(props.attempt, [], props.draft)));
+  createEffect(() => { chat.setMessages([...recorded(), ...writing()]); });
   return (
     <UI.Provider chat={chat as never}>
       <ol class="flex flex-col gap-2.5">

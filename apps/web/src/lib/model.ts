@@ -1,5 +1,5 @@
 import { SET_UP_PLAY } from "@brain/contracts/setup";
-import type { FailureBucket, InsightDays, Role, TaskState } from "@brain/contracts";
+import type { FailureBucket, InsightDays, Role, Task, TaskNeed, TaskState } from "@brain/contracts";
 import { BUNDLED_ENGINES } from "@brain/contracts/engines";
 
 /**
@@ -20,3 +20,7 @@ export const modelLabel = (entry: { readonly name: string; readonly model: strin
 
 /** The role it takes to direct a task (steer, answer, change, retry it): a set-up writes the workspace's files, so it is an admin's. */
 export const directingRole = (task: { readonly play: string | null }): "admin" | "member" => (task.play === SET_UP_PLAY ? "admin" : "member");
+
+/** Whether a person with this role takes this decision: a viewer none, and a change of the workspace's files, or anything of a set-up, only an admin. */
+export const mayDecide = (role: Role, need: TaskNeed, record: Task | undefined): boolean =>
+  roleAtLeast(role, need.kind === "approval" && record?.approvals.find((entry) => entry.id === need.approvalId)?.tool === "workspace.fix" ? "admin" : record ? directingRole(record) : "member");

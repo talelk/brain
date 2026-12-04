@@ -1,4 +1,4 @@
-import { createMemo, createSignal, lazy, Show, Suspense, type JSX } from "solid-js";
+import { createMemo, createSignal, Show, type JSX } from "solid-js";
 import { Button } from "@talelk/newui-atoms";
 import type { Attempt, AttemptEvent, Task, ToolCall } from "@brain/contracts";
 import { artifactUrl, useQuery } from "../data/api";
@@ -10,11 +10,10 @@ import { ArtifactDiff } from "./Diff";
 import { Keyed } from "./bits";
 import { Failure, Loading } from "./ui/states";
 import { Outputs } from "./Outputs";
-import { preload, Shown } from "./Shown";
 import { Disclosure } from "./ui/Disclosure";
 import { GivenRuns } from "./Given";
-
-const OUTCOME_TONE: Record<ToolCall["outcome"], string> = { succeeded: "text-ink-2", failed: "text-bad", rejected: "text-bad", held: "text-needs-text", pending: "text-ink-3" };
+import { Call, OUTCOME_TONE } from "./Call";
+import { Entries } from "./Entries";
 
 /** For a call that was unknown: who found out, whether it happened, and what they said of it. */
 const settled = (call: ToolCall): string | undefined => {
@@ -38,39 +37,26 @@ const outcomeOf = (call: ToolCall): { readonly label: string; readonly tone: str
   if (call.reusedFrom !== undefined) return { label: t("outcome.reused"), tone: "text-ink-3" };
   if (call.mocked) return { label: t(call.outcome === "succeeded" ? "outcome.mocked" : "outcome.unrecorded"), tone: "text-ink-3" };
   if (call.reconciled) return call.reconciled.happened ? { label: t("outcome.happened"), tone: "text-ink-2" } : { label: t("outcome.notHappened"), tone: "text-ink-2" };
-  return { label: t(`outcome.${call.outcome}`), tone: OUTCOME_TONE[call.outcome] };
+  return { label: t(`outcome.${call.outcome}`), tone: OUTCOME_TONE[call.outcome] ?? "text-ink-3" };
 };
 
-/** A call as one line, its input and output under it once opened: a long record builds the cards of the calls a person looks at, not all. */
-export function Call(props: { name: string; /** The tool, when the call is of one of the workspace's own: its declared outputs say what its result holds. */ tool?: string | undefined; meta: string; outcome: string; tone: string; note?: string | undefined; input: string; output: string | null }): JSX.Element {
-  const [seen, setSeen] = createSignal(false);
-  preload(props.input, props.output);
-  return (
-    <Disclosure class="border-b border-rule py-2 last:border-b-0" onOpen={() => setSeen(true)}
-      summary={<><code class="t-code code-ltr shrink-0 font-medium text-ink">{props.name}</code><span class="min-w-0 truncate font-normal text-ink-3 max-sm:hidden">{props.meta}</span><span class={`ms-auto whitespace-nowrap ps-2 ${props.tone}`}>{props.outcome}</span></>}>
-      <Show when={seen()}>
-        <div class="flex flex-col gap-2 pb-1">
-          <Show when={props.note}><p class="t-text font-medium text-ink-2" data-testid="call-settled">{props.note}</p></Show>
-          <div><p class="mb-1 t-meta text-ink-3">{t("evidence.input")}</p><Shown text={props.input} /></div>
-          <Show when={props.output !== null}><div><p class="mb-1 t-meta text-ink-3">{t("evidence.output")}</p><Shown text={props.output ?? ""} {...(props.tool ? { tool: props.tool } : {})} /></div></Show>
-        </div>
-      </Show>
-    </Disclosure>
-  );
-}
-
-/** The entries of a run, drawn as the page "As it works" draws them: its chunk, which holds the chat library's components, comes when a person opens a run's calls. */
-const Entries = lazy(() => import("./Transcript").then((page) => ({ default: page.Entries }), () => ({ default: (() => <p class="t-meta text-ink-3">{t("said.stale")}</p>) as never })));
+/** How many of the engine's calls of one run are listed before the person asks for earlier ones: a run may hold a thousand. */
+const NATIVE_SHOWN = 100;
 
 /** What the engine's own tools did during one run: read, search, edit, shell. Loaded when the person opens it. */
 function Activity(props: { attempt: Attempt }): JSX.Element {
   const place = usePlace();
   const events = useQuery("task.events", () => ({ workspaceId: place.id(), taskId: props.attempt.taskId, attemptId: props.attempt.id, limit: 1000 }));
   const calls = createMemo(() => (events.data()?.events ?? []).filter((event: AttemptEvent) => event.kind === "native.call" || event.kind === "native.result"));
+  const [limit, setLimit] = createSignal(NATIVE_SHOWN);
+  const starts = createMemo(() => calls().filter((event) => event.kind === "native.call"));
+  /** The newest `limit` calls, with their answers. */
+  const shown = createMemo(() => { const from = starts().at(-limit())?.seq; return from === undefined ? calls() : calls().filter((event) => event.seq >= from); });
   return (
     <Show when={events.data()} fallback={<Show when={events.error()} fallback={<Loading />}><Failure error={events.error()} /></Show>}>
       <Show when={calls().length > 0} fallback={<p class="t-meta text-ink-3">{t("evidence.native.none")}</p>}>
-        <Suspense fallback={<Loading />}><Entries attempt={props.attempt.id} events={calls()} draft={undefined} /></Suspense>
+        <Show when={starts().length > limit()}><Button variant="ghost" size="sm" class="mb-1" onClick={() => setLimit(limit() + NATIVE_SHOWN)}>{t("evidence.more", { n: starts().length - limit() })}</Button></Show>
+        <Entries attempt={props.attempt.id} events={shown()} draft={undefined} />
       </Show>
     </Show>
   );

@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { expect, signIn, starter, test, type Stack } from "./stack";
+import { joinPerson } from "./people";
+import { expect, home, PASSWORD, signIn, starter, test, type Stack } from "./stack";
 
 /**
  * The interaction layer (docs/architecture.md, "The interaction layer"): the chat library's components draw a run, and the library is a chunk
@@ -112,7 +113,10 @@ test("a goal that waits for a person is told in its conversation as a pause the 
   // It leads to the decision, on the summary of the goal, which is Brain's own form; the library resolves nothing.
   await pause.getByRole("button", { name: "Go to the decision" }).click();
   const decision = page.getByTestId("decision");
-  await expect(decision.getByRole("textbox")).toBeFocused();
+  // The cursor is given to the decision the pause names, never to a button of it: a press that follows is the person's own.
+  await expect(decision).toBeFocused();
+  await expect(decision).toHaveAttribute("data-task", /^t_/u);
+  await decision.getByRole("textbox").focus();
   await decision.getByRole("textbox").fill("eu-west");
   await decision.getByRole("button", { name: "Send the answer" }).click();
   await expect(page).not.toHaveURL(/view=conversation/u);
@@ -120,4 +124,39 @@ test("a goal that waits for a person is told in its conversation as a pause the 
   await expect(page.getByTestId("conversation")).toBeVisible();
   await expect(pause).toHaveCount(0);
   await expect.poll(async () => (await api.query("task.get", { workspaceId: workspace.id, taskId: goal })).state, { timeout: 45_000 }).toBe("done");
+});
+
+test("a person who may not decide is not told the goal waits for them, and the conversation with its chunk blocked says so and the goal's page goes on @phone", async ({ page, browser, stack }) => {
+  test.setTimeout(180_000);
+  const api = await stack.setUp();
+  const workspace = await starter(api);
+  await workspace.connectModel();
+  const asker = 'description = "Asks."\nengine = ["pi"]\nnative = "none"\ntools = ["task.ask"]\n[limits]\nturns = 5\ntokens = 20000\nspend_usd = 0\n';
+  await workspace.write({
+    "agents/asker/agent.toml": asker, "agents/asker/prompt.md": "You are the asker.\n",
+    "plays/choose.toml": 'title = "Choose a region"\n[[step]]\nid = "work"\nagent = "asker"\ngoal = """Choose.\nFIXTURE @work tool task.ask {"question": "Which region should it run in?"}\nFIXTURE @work reply Chosen."""\n',
+  });
+  const goal = (await api.command("task.create", { workspaceId: workspace.id, play: "choose", inputs: {} })).taskId;
+  await expect.poll(async () => (await api.query("inbox", {})).total, { timeout: 45_000 }).toBe(1);
+  await joinPerson(stack, api, "vera@example.com", "Vera Viewer", { workspaces: [{ workspaceId: workspace.id, role: "viewer" }] });
+  const context = await browser.newContext({ viewport: page.viewportSize() ?? { width: 1440, height: 900 } });
+  const guest = await context.newPage();
+  await guest.goto(stack.url);
+  await guest.getByLabel("Email").fill("vera@example.com");
+  await guest.getByLabel("Password").fill(PASSWORD);
+  await guest.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(home(guest)).toBeVisible();
+  await guest.goto(`${stack.url}/w/starter/tasks/${goal}?view=conversation`);
+  await expect(guest.getByTestId("conversation")).toBeVisible();
+  await expect(guest.getByTestId("goal-pause")).toHaveCount(0);
+  await context.close();
+
+  // With the chunk of the library blocked, the view says Brain cannot be reached and the rest of the page stands.
+  await signIn(page, stack);
+  await page.route(/\/assets\/entry-[^/]*\.js$/u, (route) => route.abort());
+  await page.goto(`${stack.url}/w/starter/tasks/${goal}?view=conversation`);
+  await expect(page.getByRole("alert").filter({ hasText: "Brain cannot be reached" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Conversation" })).toBeVisible();
+  await page.getByRole("tab", { name: "Summary" }).click();
+  await expect(page.getByTestId("decision")).toBeVisible();
 });

@@ -1,11 +1,12 @@
-import { For, createEffect, createMemo, createSignal, lazy, on, onCleanup, onMount, Show, Suspense, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Button } from "@talelk/newui-atoms";
-import type { Attempt, AttemptEvent, Task } from "@brain/contracts";
+import type { Attempt, Task } from "@brain/contracts";
 import { useTranscript } from "../data/transcript";
 import { t } from "../i18n";
-import { count, isolate, money, show } from "../lib/format";
+import { count, isolate, money } from "../lib/format";
 import { costOf, entriesOf } from "../lib/transcript";
 import { Keyed } from "./bits";
+import { Entries } from "./Entries";
 import { Icon } from "./ui/Icon";
 import { Failure, Loading } from "./ui/states";
 
@@ -14,31 +15,6 @@ import { Failure, Loading } from "./ui/states";
  * call as a card, a save point as a mark. It reads and never writes: closing the page changes nothing about the work, and an opened page
  * rebuilds the same view from the record.
  */
-
-/**
- * The entries of a run are drawn by the chat library's components, which come in a chunk of their own the first time a run is shown
- * (docs/architecture.md, "The interaction layer"). Until the chunk is there, and for good if it cannot be had, the words and the calls are
- * listed as plain lines: nothing waits for the library to be read.
- */
-export function LightEntries(props: { events: readonly AttemptEvent[]; draft?: string | undefined }): JSX.Element {
-  return (
-    <ol class="flex flex-col gap-2.5" data-testid="said-light">
-      <For each={entriesOf(props.events)}>
-        {(event) => (
-          <li class="min-w-0">
-            <Show when={event.kind === "text"}><p class="whitespace-pre-wrap break-words t-text text-ink" dir="auto">{event.kind === "text" ? event.text : ""}</p></Show>
-            <Show when={event.kind === "tool.call" || event.kind === "native.call"}>
-              <p class="flex min-w-0 gap-2 t-meta text-ink-3"><code class="t-code code-ltr shrink-0 font-medium text-ink">{event.kind === "tool.call" ? event.tool : event.kind === "native.call" ? event.name : ""}</code><span class="min-w-0 truncate">{show(event.kind === "tool.call" || event.kind === "native.call" ? event.input : null).replace(/\s+/gu, " ").slice(0, 80)}</span></p>
-            </Show>
-          </li>
-        )}
-      </For>
-      <Show when={props.draft}>{(words) => <li class="min-w-0" aria-hidden="true"><p class="whitespace-pre-wrap break-words t-text text-ink-2" dir="auto">{words()}</p></li>}</Show>
-    </ol>
-  );
-}
-
-export const Entries = lazy(() => import("../interaction/entry").then((chunk) => ({ default: chunk.Run }), () => ({ default: LightEntries as never })));
 
 /** How many entries are listed before a person asks for earlier ones; a long run is not drawn whole. */
 const SHOWN = 60;
@@ -112,9 +88,7 @@ function Run(props: { attempt: Attempt; single: boolean; onSaid: (agent: string)
           <div ref={box} tabindex="0" role="region" aria-busy={transcript.writing() !== undefined ? "true" : undefined} aria-label={t("said.label", { agent: isolate(props.attempt.agent) })} class="max-h-[min(26rem,60vh)] overflow-y-auto overscroll-contain rounded-card border border-rule bg-sheet px-3.5 py-2.5 [overflow-anchor:none]"
             onScroll={() => { pinned = nearEnd(); }}>
             <div ref={inner}>
-              <Suspense fallback={<LightEntries events={shown()} draft={transcript.writing()} />}>
-                <Entries attempt={props.attempt.id} events={shown()} draft={transcript.writing()} />
-              </Suspense>
+              <Entries attempt={props.attempt.id} events={shown()} draft={transcript.writing()} />
             </div>
           </div>
         </Show>

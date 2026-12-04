@@ -90,7 +90,8 @@ export function runChunks(attemptId: string, events: readonly AttemptEvent[], dr
   const out: StreamChunk[] = [make({ type: EventType.RUN_STARTED, threadId: `run:${attemptId}`, runId })];
   const seen = new Set<number>();
   const sorted = events.filter((event) => !seen.has(event.seq) && seen.add(event.seq)).sort((a, b) => a.seq - b.seq);
-  const called = new Set<string>();
+  /** The calls whose answer has not come, by the record's call id: an id the engine reuses within one attempt is a new call each time, and an answer is the latest open call's. */
+  const open = new Map<string, string[]>();
   for (const event of sorted) {
     const id = eventId(event.seq);
     if (event.kind === "text") {
@@ -99,13 +100,15 @@ export function runChunks(attemptId: string, events: readonly AttemptEvent[], dr
     } else if (event.kind === "savepoint") out.push(make({ type: EventType.ACTIVITY_SNAPSHOT, messageId: id, activityType: "saved", content: { at: event.at } }));
     else if (event.kind === "tool.call" || event.kind === "native.call") {
       const native = event.kind === "native.call";
-      const callId = `${native ? "native" : "tool"}:${event.callId}`;
-      called.add(callId);
+      const key = `${native ? "native" : "tool"}:${event.callId}`;
+      const callId = `${native ? "native" : "tool"}:${event.seq}`;
+      open.set(key, [...(open.get(key) ?? []), callId]);
       out.push(...callChunks(id, callId, native ? event.name : event.tool, event.input, native ? { native: true } : { effect: event.effect }));
     } else if (event.kind === "tool.result" || event.kind === "native.result") {
-      const callId = `${event.kind === "native.result" ? "native" : "tool"}:${event.callId}`;
+      const waiting = open.get(`${event.kind === "native.result" ? "native" : "tool"}:${event.callId}`);
+      const callId = waiting?.pop();
       // A call whose start the window let go is not shown alone.
-      if (called.has(callId)) out.push(resultChunk(callId, event.kind === "native.result" ? (event.ok ? "succeeded" : "failed") : event.outcome, event.output));
+      if (callId !== undefined) out.push(resultChunk(callId, event.kind === "native.result" ? (event.ok ? "succeeded" : "failed") : event.outcome, event.output));
     }
   }
   if (draft && draft.text !== "" && draft.after >= (sorted.at(-1)?.seq ?? 0)) {

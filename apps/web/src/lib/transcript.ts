@@ -58,6 +58,32 @@ export const before = (held: Held): number | undefined => held.events[0]?.seq;
 export const entriesOf = (events: readonly AttemptEvent[]): AttemptEvent[] =>
   events.filter((event) => event.kind === "text" || event.kind === "savepoint" || event.kind === "native.call" || event.kind === "tool.call");
 
+/** An entry of the page "As it works" with the answer to its call, when it is a call and the record has one. */
+export interface Entry { readonly event: AttemptEvent; readonly answer?: AttemptEvent | undefined }
+
+/**
+ * The entries of `entriesOf`, each call with its answer: an answer belongs to the latest call of its id that has none, so an id an engine
+ * reuses within one attempt is a new call each time. An answer whose call is not among the events is not listed alone.
+ */
+export function entriesWithAnswers(events: readonly AttemptEvent[]): Entry[] {
+  const seen = new Set<number>();
+  const sorted = events.filter((event) => !seen.has(event.seq) && seen.add(event.seq)).sort((a, b) => a.seq - b.seq);
+  const out: { event: AttemptEvent; answer?: AttemptEvent }[] = [];
+  const open = new Map<string, number[]>();
+  for (const event of sorted) {
+    if (event.kind === "text" || event.kind === "savepoint") out.push({ event });
+    else if (event.kind === "tool.call" || event.kind === "native.call") {
+      const key = `${event.kind}:${event.callId}`;
+      open.set(key, [...(open.get(key) ?? []), out.push({ event }) - 1]);
+    } else if (event.kind === "tool.result" || event.kind === "native.result") {
+      const at = open.get(`${event.kind === "tool.result" ? "tool.call" : "native.call"}:${event.callId}`)?.pop();
+      const entry = at === undefined ? undefined : out[at];
+      if (entry) entry.answer = event;
+    }
+  }
+  return out;
+}
+
 /** What the attempt has used so far: usage events report the running total, so the last one stands. */
 export function costOf(events: readonly AttemptEvent[]): { readonly microUsd: number; readonly tokens: number } | undefined {
   for (let at = events.length - 1; at >= 0; at -= 1) {

@@ -954,8 +954,8 @@ what it holds has an attempt offered or running: the screens show it as waiting)
   2026-12-04), as a **presentation and client-state layer and never an orchestrator**. What the library owns: the messages and their parts in
   memory (a cache, never persisted: no storage or persistence adapter is turned on), the stream of a message's chunks into parts, the state of a
   tool call, and the client-tool mechanism. What Brain owns, all of it: whether a goal runs, its state, its mutations, approvals and
-  persistence; the library's own developer-tools bus is given an event target of its own (`quiet.ts`), so no message, chunk or tool call is
-announced on `window`; the thread is the goals of the Play `ask` with `about` (`tasks.list`, read along the partial expression index
+  persistence; the library's own developer-tools bus is given a target that keeps nothing (`quiet.ts`: a no-op target set as the global the
+library reads), so no message, chunk or tool call is announced on `window` or on the global, and none is queued in the library; the thread is the goals of the Play `ask` with `about` (`tasks.list`, read along the partial expression index
 `tasks_about` on `(workspace_id, json_extract(inputs_json, '$.about'), created_at_ms)` for roots of the Play `ask`; the summary of such a goal
 carries `asked`, the goal it was put to), each question a goal, each answer its result, each tool
   its recorded call. The folder is the one adapter, and every import of the library comes through `library.ts`, so taking the library out
@@ -997,13 +997,19 @@ carries `asked`, the goal it was put to), each question a goal, each answer its 
   (`lib/transcript.ts`: `Held`, `append`, `prepend`, `entriesOf`) each time it changes; the library's messages are a cache of it, set with
   `setMessages`, and keep their identity by sequence number so that what a person opened stays open. The library's connection for a run says
   nothing: the record is read by `data/transcript.ts` as before (`task.events` after a cursor, every 10 seconds while a run is open and in view,
-  never while hidden). **The light shell:** the page of a goal, its heading, the cost, the fold, the announcements and a run's plain lines of
-  words and calls (`LightEntries` in `components/Transcript.tsx`, a `Suspense` fallback and the result of a chunk that cannot be had) belong to
-  no chunk of the library, so a run is readable before the chunk arrives or with it blocked; the chunk (`interaction/entry.ts`, the library, the
-  kit, the conversation and its words) is requested when the first run or the Conversation is shown, never by the entry, Home, Work or the
-  Inbox. **Interrupts:** the Governor owns every pause. A goal that waits for a person is told to the thread (`Thread.waitsFor`) as a run that
+  never while hidden). **The light shell:** the page of a goal, its heading, the cost, the fold, the announcements and a run's plain list of
+  words and calls (`LightEntries` in `components/Entries.tsx`) belong to no chunk of the library. It draws the same entries with the same
+  Markdown, the same call cards (`components/Call.tsx`: input, output, outcome and the settled note), the same save marks and quiet lines as the
+  kit, so a run is whole before the chunk arrives or with it blocked, and keeps its shape when the library takes over. `lib/transcript.ts`
+  (`entriesWithAnswers`) pairs each answer with the latest call of its id that has none, as `runChunks` does (a call is `tool:<seq>` or
+  `native:<seq>` for the library, so an id an engine reuses within one attempt is two calls). The chunk (`interaction/entry.ts`, the library,
+  the kit, the conversation and its words) is requested when the browser is idle after a run is drawn (`requestIdleCallback`, at most 1.5 s)
+  or when the Conversation is opened, never by the entry, Home, Work or the Inbox. The kit makes the messages of the held events again only
+  when those change; the message being written is a small one made apart as it grows. The engine's calls in Evidence are listed 100 at a time. A
+  Conversation whose chunk cannot be had says Brain cannot be reached, with Try again, and the rest of the page stands. **Interrupts:** the Governor owns every pause. A goal that waits for a person is told to the thread (`Thread.waitsFor`) as a run that
   finished with an interrupt and no binding, which the library classes `unbound`: shown, with `canResolve` false, and withdrawn when the record
-  says the goal goes on. The decision forms (approve, answer, check, plan, checkpoint, memory) stay Brain's components, since each holds typed
+  says the goal goes on. It is told only for a person who may decide it (`mayDecide`, `lib/model.ts`); its button takes the page to the decision of the
+  task it names (`data-task`) and gives the cursor to the decision's frame, never to a button in it. The decision forms (approve, answer, check, plan, checkpoint, memory) stay Brain's components, since each holds typed
   state and calls its own command, and the Inbox is a list with a filter and keys, not a conversation: the library's resume protocol (a run, a
   generation, schema hashes) models a run the library resumes, which is not what pauses a goal here.
 

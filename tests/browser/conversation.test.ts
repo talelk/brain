@@ -253,7 +253,14 @@ test("a thread is shared and honest: who asked is said, only the asker sends wha
   await expect(turn.getByTestId("turn-asker")).toHaveText("You");
   // Nothing the library announced was heard by a script of the page (read before any other page is opened, where the listener is made again).
   expect(await page.evaluate(() => (window as unknown as { heard: number }).heard)).toBe(0);
-  expect(await page.evaluate(() => (globalThis as unknown as { __TANSTACK_EVENT_TARGET__?: unknown }).__TANSTACK_EVENT_TARGET__ instanceof EventTarget)).toBe(true);
+  // The target the library announces to is no place to listen: what is dispatched on it reaches nobody.
+  expect(await page.evaluate(() => {
+    const target = (globalThis as unknown as { __TANSTACK_EVENT_TARGET__?: EventTarget }).__TANSTACK_EVENT_TARGET__;
+    let heard = 0;
+    target?.addEventListener("tanstack-dispatch-event", () => { heard += 1; });
+    target?.dispatchEvent(new Event("tanstack-dispatch-event"));
+    return target === undefined ? -1 : heard;
+  })).toBe(0);
   await page.reload();
   await expect(page.getByTestId("conversation").getByTestId("turn").first().getByTestId("turn-text")).toContainText("First paragraph of the answer.");
   await expect(page.getByTestId("conversation").getByTestId("turn").first().getByTestId("turn-text")).toContainText("Third paragraph of the answer.");

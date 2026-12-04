@@ -10,7 +10,7 @@ import { useNow } from "../lib/clock";
 import { ago, bytes, costOf, count, dateTime, deedText, duration, isolate, money, quoted, sentenceStart, shortHash, spentSentence, titleOf, tokens } from "../lib/format";
 import { activeMs, hasEnded, headlineOf, judgesResult, lastDeed, leafSteps, needsOf, nowOf, replanning, resultFiles, segmentOf, stepsOf, tally, underWay, type Segment, type Step } from "../lib/progress";
 import { goalName, said } from "../lib/said";
-import { mayDecide, TaskDecision } from "./Decision";
+import { TaskDecision } from "./Decision";
 import { GoalLimits } from "./GoalLimits";
 import { GoalText } from "./GoalText";
 import { GoalDocuments } from "./GoalDocuments";
@@ -31,7 +31,7 @@ import { Disclosure } from "./ui/Disclosure";
 import { Failure, Loading } from "./ui/states";
 import { Icon } from "./ui/Icon";
 import { done } from "./ui/toast";
-import { directingRole } from "../lib/model";
+import { directingRole, mayDecide } from "../lib/model";
 
 /**
  * The summary of a goal (docs/model.md, "The page of a goal"): how it stands, what waits for a person, what came of it, what Brain

@@ -9,6 +9,7 @@ import { usePlace, useSession } from "../data/session";
 import { isolate, money } from "../lib/format";
 import { Markdown } from "../components/Markdown";
 import { needText } from "../components/bits";
+import { mayDecide } from "../lib/model";
 import { needsOf } from "../lib/progress";
 import { createAttachments, AttachButton, AttachList, wire } from "../components/Attach";
 import { Empty, Failure, Loading } from "../components/ui/states";
@@ -166,8 +167,9 @@ function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task }): JS
   };
   props.thread.watch(() => void again(false));
   // A goal that waits for a person is told to the thread as a pause the library does not own; the page's own decision answers it.
+  // Only for a person who may decide it: for another it would lead to a form they cannot use.
   createEffect(() => {
-    props.thread.waitsFor(needsOf(props.record).flatMap((task) => (task.needs ? [{ id: `${task.id}:${JSON.stringify(task.needs)}`, reason: task.needs.kind, message: needText(task.needs) }] : [])));
+    props.thread.waitsFor(needsOf(props.record).flatMap((task) => (task.needs && mayDecide(place.summary().role, task.needs, props.record) ? [{ id: `${task.id}:${JSON.stringify(task.needs)}`, reason: task.needs.kind, message: needText(task.needs) }] : [])));
   });
   const [text, setText] = createSignal(drafts.get(props.record.id) ?? "");
   createEffect(() => { drafts.set(props.record.id, text()); });
