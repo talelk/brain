@@ -75,8 +75,8 @@ const resultChunk = (callId: string, outcome: string, output: JsonValue): Stream
   make({ type: EventType.TOOL_CALL_RESULT, messageId: `r:${callId}`, toolCallId: callId, content: jsonText({ outcome, output }), role: "tool" });
 
 /** The message that stands for one event of a run, and the one for the text being written (it is gone when the record holds the text). */
-export const eventId = (seq: number): string => `e:${seq}`;
-export const draftId = (attempt: string): string => `d:${attempt}`;
+const eventId = (seq: number): string => `e:${seq}`;
+const draftId = (attempt: string): string => `d:${attempt}`;
 
 /**
  * One attempt as the library's messages: the shape of the page "As it works". One assistant message for each text, call and save point, in

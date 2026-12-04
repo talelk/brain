@@ -950,7 +950,7 @@ what it holds has an attempt offered or running: the screens show it as waiting)
   task summary carries `heals` (id, title and goal of the failed task) on a heal task, which is how the screens link the two.
   A heal task that waits for a person is stopped when the task it heals is `done` (`tasks/heal.ts`, in `settle`).
 - **The interaction layer** (docs/model.md, "The conversation of a goal"; `apps/web/src/interaction/`). The Conversation view of a goal's page
-  draws its thread through TanStack AI (`@tanstack/ai-solid`'s `useChat`, `@tanstack/ai-client`, `@tanstack/ai`; the user's decision of
+  and the entries of a run (the page "As it works", the engine's own calls of the Evidence) are drawn through TanStack AI (`@tanstack/ai-solid`'s `useChat`, `@tanstack/ai-client`, `@tanstack/ai`; the user's decision of
   2026-12-04), as a **presentation and client-state layer and never an orchestrator**. What the library owns: the messages and their parts in
   memory (a cache, never persisted: no storage or persistence adapter is turned on), the stream of a message's chunks into parts, the state of a
   tool call, and the client-tool mechanism. What Brain owns, all of it: whether a goal runs, its state, its mutations, approvals and
@@ -981,11 +981,32 @@ carries `asked`, the goal it was put to), each question a goal, each answer its 
   refusal of the Governor (a viewer) is said in its words. Security: an answer's text is Markdown through `Markdown` with `plainLinks`, a tool's
   output is shown as the evidence cards show it, never as markup; the viewer cannot start a goal. Weight: the library and the view are one lazy chunk,
   fetched when the view opens (a browser test proves no chunk with the library is requested before), measured and budgeted by itself
-  (`docs/resources.json`, `web.lazy.conversation`; `scripts/resources/web.mjs` reads its files from the list `index.html` carries, the
+  (`docs/resources.json`, `web.lazy.interaction`; `scripts/resources/web.mjs` reads its files from the list `index.html` carries, the
   files beyond the task page's), and the words of the view are in that chunk too (`interaction/strings.ts`), so no catalogue grows. Supply
   chain: `@tanstack/ai` 1.11.0, `@tanstack/ai-client` 1.4.0 and `@tanstack/ai-solid` 1.3.0, all MIT, with 13 runtime packages in all
   (docs/wiki/tanstack-ai-interaction-layer.md); the agent skills `@tanstack/ai` ships are not approved (`permissions` in
   `pnpm-workspace.yaml` sets `skills: false`), and nothing needs them.
+  **The kit and the run (w11tanstack).** `kit.tsx` makes one chat UI with the library's `createChatUI` (the components it ships in
+  `@tanstack/ai-solid/ui`) and fills each slot with Brain's own renderer: the text part is `Markdown` with `plainLinks` (plain text while it is
+  the message being written, typed out at a reading pace, at once under reduced motion), a tool part of any name is the evidence card `Call`
+  (the library is given a widget for every tool name), the two tools a person acts on (`goal.propose`, `goal.show`) are the direction card and the
+  button of `cards.tsx`, the activity messages `saved` and `diagnostic` are a mark and a quiet line, and the library's generic interrupt
+  fallback is the pause of a goal. `projection.ts` has one set of chunk makers for two shapes: `Projector`, which says only what it has not
+  said about one question (an assistant message `a:<goal>`), and `runChunks`, which is pure and complete for one attempt (a message `e:<seq>`
+  for each text, call and save point, the draft as `d:<attempt>`), made again from the bounded window of events the page holds
+  (`lib/transcript.ts`: `Held`, `append`, `prepend`, `entriesOf`) each time it changes; the library's messages are a cache of it, set with
+  `setMessages`, and keep their identity by sequence number so that what a person opened stays open. The library's connection for a run says
+  nothing: the record is read by `data/transcript.ts` as before (`task.events` after a cursor, every 10 seconds while a run is open and in view,
+  never while hidden). **The light shell:** the page of a goal, its heading, the cost, the fold, the announcements and a run's plain lines of
+  words and calls (`LightEntries` in `components/Transcript.tsx`, a `Suspense` fallback and the result of a chunk that cannot be had) belong to
+  no chunk of the library, so a run is readable before the chunk arrives or with it blocked; the chunk (`interaction/entry.ts`, the library, the
+  kit, the conversation and its words) is requested when the first run or the Conversation is shown, never by the entry, Home, Work or the
+  Inbox. **Interrupts:** the Governor owns every pause. A goal that waits for a person is told to the thread (`Thread.waitsFor`) as a run that
+  finished with an interrupt and no binding, which the library classes `unbound`: shown, with `canResolve` false, and withdrawn when the record
+  says the goal goes on. The decision forms (approve, answer, check, plan, checkpoint, memory) stay Brain's components, since each holds typed
+  state and calls its own command, and the Inbox is a list with a filter and keys, not a conversation: the library's resume protocol (a run, a
+  generation, schema hashes) models a run the library resumes, which is not what pauses a goal here.
+
 - **Asking about work** (docs/model.md, "The composer" and "Asking about work"; `tools/ask.ts`). `goal.list` and `goal.get` (Brain-run,
   `read`; run in the transaction that records the call) read only `task.workspace_id`: every statement names it, so a goal of another
   workspace is answered as one that does not exist. `goal.list` scans the 300 newest real root goals of at most 90 days along
@@ -2124,6 +2145,12 @@ platform administrator, and Health's Add a runner takes the domains of the token
   written to the goal), what `goal.get` gives of a goal's words, and a viewer. `tests/browser/conversation.test.ts`: asking, typing out, the
   evidence cards, a proposal and its sending, a refresh in the middle of an answer, closing, a document, stopped and reconnecting, no library
   requested before the view opens, axe in both themes, a phone, French and Arabic, and a viewer.
+  `tests/unit/conversation.test.ts` also holds the projection of one run (`runChunks`: a message for each text, call and save point in the order
+  of the record, a call with its answer, every sequence number said once, the draft as a message of its own, an answer whose call the window let go
+  not shown alone) and the pause of a goal told as an interrupt the library cannot resolve and withdrawn when the goal goes on.
+  `tests/browser/kit.test.ts`: no chunk with the library requested by the frame, Home, Work or the Inbox and requested by the first run shown, a
+  run readable as plain lines with its chunk blocked, the run drawn by the library's components in both themes, phone, French and Arabic with axe,
+  and the pause of a goal that waits for a person led to its own decision form.
 - `tests/e2e/bundle.test.ts`: each process bundled into a folder of its own and started from it, with the files its code
   reads there, the reading thread, and a goal run by the bundled runner. `tests/unit/resources-script.test.ts`: what each
   check of the resource budget counts and refuses.
@@ -2141,7 +2168,7 @@ destinations (the entries of `DESTINATIONS`) exceed the budget written in `docs/
 
 - **Web weight.** The web app is built afresh and weighed as it is sent (Brotli, KB): the frame every page downloads, the
   stylesheet, what each page adds and what each language is, and what each part that comes only when a person asks for it adds to its
-  page (`web.lazy`: the Conversation, with the chat library, 66 KB by the user's decision of 2026-12-04, each of its files that the task page does not
+  page (`web.lazy`: the interaction chunk, the Conversation and the entries of a run with the chat library, 70 KB measured on w11tanstack, budget 73 KB; it was 66 KB with the Conversation alone, by the user's decision of 2026-12-04, each of its files that the task page does not
   already load; no other budget was loosened for it, and the pages that do not open it never request it). Every figure has a budget, and one without is over.
 - **Query plans.** The core tests write down each statement the Governor prepares (`BRAIN_STATEMENTS`, `tests/statements.ts`;
   `pnpm test:core` sets it); the check adds those written whole in the sources and those of the reading thread, and

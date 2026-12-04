@@ -1,3 +1,4 @@
+import { useSearchParams } from "@solidjs/router";
 import { createContext, createEffect, createMemo, createSignal, onCleanup, useContext, type Accessor, type Component, type JSX } from "solid-js";
 import { Match, Show, Switch } from "solid-js";
 import type { AttemptDraft, AttemptEvent, Effect, Task } from "@brain/contracts";
@@ -31,7 +32,7 @@ type ActivityPart = Extract<MessagePart, { type: "activity" }>;
 const metaOf = (part: ToolPart): CallMeta => ((part as { metadata?: CallMeta }).metadata ?? {});
 
 /** What a person's press on a card hands to the page: the page holds the means to open a view. */
-export interface Turn {
+interface Turn {
   readonly record: Task;
   /** When the question that proposed a direction was put: a direction given before it is not this one. */
   readonly since: number;
@@ -50,7 +51,7 @@ export const TurnScope = TurnContext.Provider;
 const WritingContext = createContext(false);
 
 /** The draft reaches the screen at the pace words are read: what has come is caught up with in a few frames, not all at once (and at once for a person who asked for less motion). */
-export function typed(target: Accessor<string | undefined>): Accessor<string | undefined> {
+function typed(target: Accessor<string | undefined>): Accessor<string | undefined> {
   const [count, setCount] = createSignal(0);
   const calm = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   let frame = 0;
@@ -126,13 +127,28 @@ const Diagnostic: Component<{ part: ActivityPart }> = (props) => <p class="white
  * The pause of a goal that waits for a person, as the library shows an interrupt that is not its own (`unbound`: it cannot resolve it, and
  * says so). The decision is made on the goal's own page, with the forms and commands of Brain; this says that it waits and leads to it.
  */
-const Pause: Component<{ interrupt: { readonly message?: string | undefined } }> = (props) => (
-  <section class="flex flex-col items-start gap-2 rounded-card border border-(--needs-line) bg-sheet p-4" role="status" aria-label={say("pause.title")} data-testid="goal-pause">
-    <p class="inline-flex items-center gap-2 t-text font-semibold text-needs-text"><NeedsMark />{say("pause.title")}</p>
-    <Show when={props.interrupt.message}><p class="t-text text-ink-2" dir="auto">{props.interrupt.message}</p></Show>
-    <Button type="button" variant="outline" size="md" onClick={() => { const decision = document.querySelector<HTMLElement>('[data-testid="decision"]'); decision?.scrollIntoView({ block: "center" }); decision?.querySelector<HTMLElement>("textarea, input, button")?.focus(); }}>{say("pause.go")}</Button>
-  </section>
-);
+const Pause: Component<{ interrupt: { readonly message?: string | undefined } }> = (props) => {
+  const [, setSearch] = useSearchParams<{ view?: string; link?: string }>();
+  /** The decision stands on the summary of the goal: the page is taken there, and the first thing to answer is given the cursor. */
+  const go = (): void => {
+    setSearch({ view: undefined, link: undefined });
+    let tries = 0;
+    const find = (): void => {
+      const decision = document.querySelector<HTMLElement>('[data-testid="decision"]');
+      if (!decision && (tries += 1) < 20) { requestAnimationFrame(find); return; }
+      decision?.scrollIntoView({ block: "center" });
+      (decision?.querySelector<HTMLElement>("textarea, input, select") ?? decision?.querySelector<HTMLElement>("button"))?.focus();
+    };
+    requestAnimationFrame(find);
+  };
+  return (
+    <section class="flex flex-col items-start gap-2 rounded-card border border-(--needs-line) bg-sheet p-4" role="status" aria-label={say("pause.title")} data-testid="goal-pause">
+      <p class="inline-flex items-center gap-2 t-text font-semibold text-needs-text"><NeedsMark />{say("pause.title")}</p>
+      <Show when={props.interrupt.message}><p class="t-text text-ink-2" dir="auto">{props.interrupt.message}</p></Show>
+      <Button type="button" variant="outline" size="md" onClick={go}>{say("pause.go")}</Button>
+    </section>
+  );
+};
 
 /** What kind of entry a message of a run is, for the page's tests and its screen reader. */
 const kindOf = (message: UIMessage): "said" | "call" | "saved" => {

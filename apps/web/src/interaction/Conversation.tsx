@@ -9,6 +9,7 @@ import { usePlace, useSession } from "../data/session";
 import { isolate, money } from "../lib/format";
 import { Markdown } from "../components/Markdown";
 import { needText } from "../components/bits";
+import { needsOf } from "../lib/progress";
 import { createAttachments, AttachButton, AttachList, wire } from "../components/Attach";
 import { Empty, Failure, Loading } from "../components/ui/states";
 import { Icon } from "../components/ui/Icon";
@@ -166,8 +167,7 @@ function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task }): JS
   props.thread.watch(() => void again(false));
   // A goal that waits for a person is told to the thread as a pause the library does not own; the page's own decision answers it.
   createEffect(() => {
-    const need = props.record.needs;
-    props.thread.waitsFor(need ? { id: `${props.record.id}:${JSON.stringify(need)}`, reason: need.kind, message: needText(need) } : undefined);
+    props.thread.waitsFor(needsOf(props.record).flatMap((task) => (task.needs ? [{ id: `${task.id}:${JSON.stringify(task.needs)}`, reason: task.needs.kind, message: needText(task.needs) }] : [])));
   });
   const [text, setText] = createSignal(drafts.get(props.record.id) ?? "");
   createEffect(() => { drafts.set(props.record.id, text()); });
@@ -217,6 +217,7 @@ function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task }): JS
   return (
     <UI.Provider chat={chat as never}>
     <section class="flex flex-col gap-4" data-testid="conversation" aria-label={say("label")}>
+      <UI.Interrupts />
       <p class="t-meta text-ink-3">{say("intro")}</p>
       <p class="sr-only" role="status" aria-live="polite" data-testid="conversation-announce">{said()}</p>
       <Show when={status().reconnecting || link() !== "live"}><p class="t-meta text-ink-3" role="status" data-testid="conversation-reconnecting">{say("reconnecting")}</p></Show>
@@ -240,7 +241,6 @@ function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task }): JS
           </div>
         </Show>
       </Show>
-      <UI.Interrupts />
       <div ref={end} />
       <Show when={may()} fallback={<p class="t-meta text-ink-3" data-testid="ask-viewer">{say("ask.viewer")}</p>}>
         <form ref={setForm} class="flex flex-col gap-3 rounded-card border border-rule bg-sheet p-3 sm:p-4" classList={{ "drop-active": attach.dragging() }} data-testid="ask-form" onSubmit={(event) => { event.preventDefault(); void send(); }}>

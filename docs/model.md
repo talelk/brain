@@ -1694,6 +1694,14 @@ loading, reconnecting or failed says so; new messages are announced to a screen 
 in a few seconds, never read out whole. Everything about how the goal stands (needs, waits, failure, verified)
 still comes from the goal itself, never from this feed.
 
+What draws that feed is the chat library's own components (TanStack AI, `createChatUI`), the same that draw the Conversation: each text, call
+and save point of the record is one message of the library, a call is the library's tool part with Brain's card as its widget, a save point and
+a line an engine wrote for itself are the library's frontend-only activity messages, and the message being written is a message of its own that
+the record's replaces. The words and the calls of a run are listed as plain lines until the library's chunk arrives, and for good if it cannot
+be had; the heading, the cost, the fold and the announcements are the page's own and never wait for it. The engine's own calls of a goal's
+Evidence ("What the engine did") are drawn the same way. The library holds no state that the record does not, and nothing in a message or a tool
+part changes anything.
+
 The message an agent is writing types out in the last place of the list, with a caret at its end (still
 when a person asked for less motion), and a refresh shows it as far as it had got. That is a draft,
 and it is not part of the record: it is held in the Governor's memory for the running attempt only
@@ -2209,6 +2217,11 @@ and the decision stays in **Needs you**. A text that tells the answerer to propo
 **Presentation only.** The answerer may also offer a button with the Brain-run `goal.show` (`read`): the evidence, the plan, one step, one
 document of the goal, or the list of work with some words. Brain checks what it names (a step of this goal, one of its documents) and the page
 shows a button that opens the view, the step's sheet, the file in Files or Work; it opens nothing by itself, and none of it changes anything.
+
+**A pause is told, not resolved.** While the goal waits for a person, the thread says so as an interrupt the library does not own (it calls
+such an interrupt `unbound`: shown, never resolvable by it): **This goal waits for you**, in the words of the decision, with a button that takes
+the person to the decision on the page. The decision is made there, with the forms and commands of Brain (see The inbox), and when the record says
+the goal goes on, the pause is withdrawn. The assistant explains, and never decides.
 
 Observing is not executing. Closing the view, or the page, only stops reading: nothing is stopped, steered or started by it, and a goal
 being answered goes on. A refresh builds the thread again from the Ask goals and what they recorded, including one still being answered, whose

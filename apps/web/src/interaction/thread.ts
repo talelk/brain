@@ -221,28 +221,28 @@ export class Thread {
   }
 
   /**
-   * The pause of the goal itself: what it waits for a person to decide. It is the Governor's, not the library's, so it is told as an interrupt
+   * The pauses of the goal: what it, or a step of it, waits for a person to decide. It is the Governor's, not the library's, so it is told as an interrupt
    * that nothing here can resolve (the library calls it `unbound`) and the page shows it with the way to the decision; only a person's
    * press on the decision's own form (a command of Brain) ends it, and then the record says so and the pause is withdrawn.
    */
-  waitsFor(pause: { readonly id: string; readonly reason: string; readonly message: string } | undefined): void {
-    const id = pause?.id;
+  waitsFor(pauses: ReadonlyArray<{ readonly id: string; readonly reason: string; readonly message: string }>): void {
+    const id = pauses.map((one) => one.id).join("|");
     if (id === this.paused) return;
-    // The pause that was told ends with the run it was told in; a new one is a run of its own.
+    // The pauses that were told end with the run they were told in; new ones are a run of their own.
     const ended = this.pausedRun;
     this.paused = id;
     this.pausedRun = undefined;
     const chunks: StreamChunk[] = [];
     if (ended) chunks.push(make({ type: EventType.RUN_FINISHED, threadId: this.goal, runId: ended }));
-    if (pause) {
+    if (pauses.length > 0) {
       this.pauses += 1;
       this.pausedRun = `pause-${this.pauses}`;
-      chunks.push(make({ type: EventType.RUN_STARTED, threadId: this.goal, runId: this.pausedRun }), make({ type: EventType.RUN_FINISHED, threadId: this.goal, runId: this.pausedRun, outcome: { type: "interrupt", interrupts: [{ id: pause.id, reason: pause.reason, message: pause.message }] } }));
+      chunks.push(make({ type: EventType.RUN_STARTED, threadId: this.goal, runId: this.pausedRun }), make({ type: EventType.RUN_FINISHED, threadId: this.goal, runId: this.pausedRun, outcome: { type: "interrupt", interrupts: pauses.map((one) => ({ id: one.id, reason: one.reason, message: one.message })) } }));
     }
     this.feed.push(chunks);
   }
   private pausedRun: string | undefined;
-  private paused: string | undefined;
+  private paused = "";
   private pauses = 0;
 
   /** Documents that go with the next question. */

@@ -215,15 +215,15 @@ describe("a thread of questions put to a goal", () => {
     const thread = new Thread("goal", source, 20);
     const client = new ChatClient({ threadId: "goal", connection: thread.connection(), initialMessages: await thread.load(), live: true } as never);
     client.subscribe();
-    thread.waitsFor({ id: "goal:need1", reason: "approval", message: "A call waits for your approval" });
+    thread.waitsFor([{ id: "goal:need1", reason: "approval", message: "A call waits for your approval" }]);
     await until(() => client.getInterrupts().length === 1);
     const [pause] = client.getInterrupts() as unknown as Array<{ kind: string; canResolve: boolean; message?: string; reason: string }>;
     expect(pause).toMatchObject({ kind: "unbound", canResolve: false, message: "A call waits for your approval", reason: "approval" });
     // Said again, it is not a second pause.
-    thread.waitsFor({ id: "goal:need1", reason: "approval", message: "A call waits for your approval" });
+    thread.waitsFor([{ id: "goal:need1", reason: "approval", message: "A call waits for your approval" }]);
     await settle(50);
     expect(client.getInterrupts()).toHaveLength(1);
-    thread.waitsFor(undefined);
+    thread.waitsFor([]);
     await until(() => client.getInterrupts().length === 0);
     client.dispose();
     thread.dispose();
