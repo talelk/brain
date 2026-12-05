@@ -2298,7 +2298,8 @@ the run-to-run difference of about 8 MB, and were left as they were.
 
 **A second pass (2026-12-05).** The demo read 161 MB after wave 10 and 170 MB a day later. `scripts/bench/resident.ts --use`
 now also asks questions about goals with documents of 300 KB attached (120 in an hour, 36 MB), reads the questions of a goal and an
-attempt's events from the end and earlier. Without `--use` the code at `2153c8e9` and the code before this pass read the same over 60
+attempt's events from the end and earlier (the 60-minute comparison below reached the goals' own runs only, so no event page was read
+in it; a 20-minute run that reads them is given after). Without `--use` the code at `2153c8e9` and the code before this pass read the same over 60
 minutes (median 153 and 151 MB resident, no growth), so no step of the newer code shows without its features in use. With them, 60
 minutes each, the two side by side on one machine:
 
@@ -2310,10 +2311,14 @@ minutes each, the two side by side on one machine:
 | At rest after | 152 MB (89) | 147 MB (84) |
 | Main heap's large mapping | 35 MB | 30 MB |
 
+A 20-minute run that does read the transcripts (531 reads from the end and 531 earlier pages, none refused) sampled 142 to 167 MB,
+median about 147. A fresh Governor started on that run's final data and reading the screens only sampled 135 to 147 MB for nine
+minutes (one sample 161), lower than the end of the run: part of the rise over a run is the process's, not the data's, and it was
+not shown to stop. Running attempts that write drafts were not measured (the fixture engine writes none).
+
 Three things held it: every change of a folder read all the attached documents into memory, every request was parsed into a string
 built a character at a time (a call of five 1 MB documents peaked at 312 MB, now about 105), and the reading thread, ended after 15
-idle seconds, lived through a page's polling; it now ends after 4. Over the hour the Governor still rises about 6 MB as the data
-grows, and while it is read it samples between 141 and 172 MB (median 151): **below 150 MB at rest, not at every moment under reads**.
+idle seconds, lived through a page's polling; it now ends after 4. Over the hour the Governor still rises about 6 MB, and while it is read it samples between 141 and 172 MB (median 151): **below 150 MB at rest, not at every moment under reads**.
 The V8 flags tried (`--no-sparkplug`, `--no-opt`, `--max-lazy`) gave no measurable gain on `pnpm bench:resources`; `--lite-mode`
 would give about 35 MB and makes a mix of reads about 1.8 times slower, so it was not taken. The demo host itself was not measured.
 

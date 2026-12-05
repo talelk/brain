@@ -9,7 +9,7 @@ export interface Author { readonly name: string; readonly email: string }
 export interface Change { readonly write: ReadonlyMap<string, Uint8Array>; readonly remove: readonly string[]; readonly message: string; readonly author: Author }
 
 /** What stands for the bytes of a file that was not read: no snapshot, check or listing looks at them (see `readHead`). */
-const UNREAD: Uint8Array = new Uint8Array(0);
+export const UNREAD: Uint8Array = new Uint8Array(0);
 const attached = (path: string): boolean => path.startsWith(`${ATTACHED_DIR}/`);
 
 /**

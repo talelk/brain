@@ -183,6 +183,9 @@ describe("documents after the goal", () => {
     expect(listed?.bytes).toBe(Buffer.byteLength(big));
     expect((await harness.admin.query("file.read", { workspaceId, path: kept?.path as string })).content).toHaveLength(big.length);
     expect((await getTask(member, workspaceId, taskId)).documents[0]).toMatchObject({ present: true, digest: kept?.digest });
+    // A write over it is a write of what it is given, even of nothing, though the bytes it had were not read.
+    await harness.admin.command("file.write", { workspaceId, files: [{ path: kept?.path as string, content: "" }] });
+    expect((await harness.admin.query("file.read", { workspaceId, path: kept?.path as string })).content).toHaveLength(0);
   });
 
   it("are no longer given to later attempts, nor fetched, once removed from Files", async () => {

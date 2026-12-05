@@ -6,7 +6,7 @@ import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { putArtifact, readArtifact } from "../trust/artifacts";
 import { classifyPath, releasedDirOf, type Files } from "./files";
-import { commitChange, findCommit, readHead, type Author } from "./git";
+import { commitChange, findCommit, readHead, type Author, UNREAD } from "./git";
 import { loadWorkspace, type Loaded } from "./load";
 import { seedPacks } from "./packs";
 import { guardPlatform, guardRunnerDomain } from "./platform";
@@ -117,7 +117,8 @@ function applied(head: { readonly files: Files } | undefined, change: Pick<Folde
     if (!classifyPath(path)) refused.push({ path, message: pathProblem(path) ?? "Under agents/, tools/, plays/ and memory/ Brain reads agents/<name>/agent.toml and prompt.md, tools/<name>/<file>, plays/<name>.toml and memory/<name>.md (or memory/<name>.fr.md, .ar.md); this path is none of them" });
     else if ([...files.keys()].some((other) => other.startsWith(`${path}/`) || path.startsWith(`${other}/`))) refused.push({ path, message: "a file and a folder cannot have the same name" });
     const before = files.get(path);
-    if (!before || Buffer.compare(before, bytes) !== 0) write.set(path, bytes);
+    // A file that was not read (an attached document) is written whatever it is given.
+    if (!before || before === UNREAD || Buffer.compare(before, bytes) !== 0) write.set(path, bytes);
     files.set(path, bytes);
   }
   for (const path of change.remove) if (!files.delete(path)) refused.push({ path, message: "the workspace has no such file" });

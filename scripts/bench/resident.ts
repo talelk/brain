@@ -106,6 +106,7 @@ async function reads(api: Api, workspaceIds: readonly string[], round: number, w
 
 const one_pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==";
 let asked = 0;
+const done = { about: 0, events: 0, before: 0, refused: 0 };
 /** What the Conversation and the transcript ask for: a question with documents, the questions of a goal, an attempt's events from the end and before. */
 async function uses(api: Api, workspaceIds: readonly string[], round: number): Promise<void> {
   const workspaceId = workspaceIds[round % workspaceIds.length] as string;
@@ -118,13 +119,17 @@ async function uses(api: Api, workspaceIds: readonly string[], round: number): P
     const text = `Question ${asked} about this goal. ${randomBytes(150_000).toString("hex")}`;
     await api.command("task.create", { workspaceId, play: "ask", inputs: { about: goal.id, question: `What did goal ${asked} come to?` }, documents: [{ name: `note-${asked}.md`, content: Buffer.from(text).toString("base64") }, { name: `pic-${asked}.png`, content: one_pixel }] } as never).catch(() => undefined);
   }
-  await api.query("tasks.list", { workspaceId, about: goal.id, limit: 50 } as never).catch(() => undefined);
-  const full = await api.query("task.get", { workspaceId, taskId: goal.id });
-  const attempt = (full as unknown as { attempts?: Array<{ id: string }> }).attempts?.[0]?.id ?? (full as unknown as { task?: { attempts?: Array<{ id: string }> } }).task?.attempts?.[0]?.id;
+  await api.query("tasks.list", { workspaceId, about: goal.id, limit: 50 }).then(() => { done.about += 1; }, () => { done.refused += 1; });
+  await api.query("task.get", { workspaceId, taskId: goal.id });
+  // A goal's runs are those of its sub-tasks.
+  const step = (await api.query("tasks.list", { workspaceId, parentId: goal.id, limit: 10 })).tasks[0]?.id ?? goal.id;
+  const attempt = (await api.query("task.get", { workspaceId, taskId: step })).attempts[0]?.id;
   if (!attempt) return;
-  const end = await api.query("task.events", { workspaceId, taskId: goal.id, attemptId: attempt, after: 0, limit: 200 });
+  const end = await api.query("task.events", { workspaceId, taskId: step, attemptId: attempt, after: 0, limit: 200 });
   const last = end.events.at(-1)?.seq;
-  if (last) await api.query("task.events", { workspaceId, taskId: goal.id, attemptId: attempt, before: last, limit: 50 } as never).catch(() => undefined);
+  if (!last) return;
+  done.events += 1;
+  await api.query("task.events", { workspaceId, taskId: step, attemptId: attempt, before: last, limit: 50 }).then(() => { done.before += 1; }, () => { done.refused += 1; });
 }
 
 function memoryOf(pid: number): { anon: number; file: number; rss: number } {
@@ -189,6 +194,7 @@ try {
     if (Date.now() >= next) { minute += 1; next += 60_000; await note(`${minute} min`); }
     await wait(2_000);
   }
+  if (values.use) console.log(`asked ${asked}, lists about a goal ${done.about}, transcripts read ${done.events}, earlier pages ${done.before}, refused ${done.refused}`);
   console.log(`mappings under load: ${mappingsOf(pid)}`);
   for (let at = 1; at <= Number(values.rest); at += 1) { await wait(60_000); await note(`rest ${at}`); }
   if (values.snapshot) { process.kill(pid, "SIGUSR1"); await wait(15_000); }
