@@ -12,7 +12,7 @@ import { TaskDecision } from "./Decision";
 import { Markdown } from "./Markdown";
 import { Answered, Shown } from "./Shown";
 import { Verifications } from "./Verifications";
-import { Keyed } from "./bits";
+import { Keyed } from "../lib/keyed";
 import { Failure, Loading } from "./ui/states";
 import { Icon } from "./ui/Icon";
 import { routeWords } from "../lib/route";

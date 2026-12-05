@@ -1,5 +1,5 @@
 import { createMemo, createSignal, For, onCleanup, Show, type JSX } from "solid-js";
-import { Keyed } from "./bits";
+import { Keyed } from "../lib/keyed";
 import { Button, createMediaQuery } from "@talelk/newui-atoms";
 import type { Task, TaskSummary } from "@brain/contracts";
 import { direction, intlLocale, t, tn } from "../i18n";

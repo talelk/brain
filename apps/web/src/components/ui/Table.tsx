@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
 import { intlLocale } from "../../i18n";
-import { Keyed } from "../bits";
+import { Keyed } from "../../lib/keyed";
 import { Icon } from "./Icon";
 
 export interface Column<T> {

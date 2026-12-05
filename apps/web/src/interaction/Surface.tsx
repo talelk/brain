@@ -1,5 +1,5 @@
-import { createEffect, For, type JSX } from "solid-js";
-import { Keyed } from "../components/bits";
+import { createEffect, Index, type JSX } from "solid-js";
+import { Keyed } from "../lib/keyed";
 import { Feed, Pauses } from "./pauses";
 import { useChat, type UIMessage } from "./library";
 import { DrawContext, PlainContext, UI } from "./kit";
@@ -39,7 +39,7 @@ export default function Surface(props: TurnsProps): JSX.Element {
               <Keyed each={list() as readonly UIMessage[]} by={(message) => message.id}>
                 {(message) => (
                   <UI.Message message={message() as never}>
-                    {(parts) => <li class={turnClass(message().role)} data-testid="surface-turn" data-role={message().role}><PlainContext.Provider value><For each={parts}>{(part) => <UI.Part part={part as never} />}</For></PlainContext.Provider></li>}
+                    {(parts) => <li class={turnClass(message().role)} data-testid="surface-turn" data-role={message().role}><PlainContext.Provider value><Index each={parts}>{(part) => <UI.Part part={part() as never} />}</Index></PlainContext.Provider></li>}
                   </UI.Message>
                 )}
               </Keyed>

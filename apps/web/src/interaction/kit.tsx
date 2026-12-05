@@ -1,10 +1,10 @@
 import { useSearchParams } from "@solidjs/router";
 import { createContext, createEffect, createMemo, createSignal, onCleanup, useContext, type Accessor, type Component, type JSX } from "solid-js";
-import { Match, Show, Switch } from "solid-js";
+import { Match, Show, Switch, untrack } from "solid-js";
 import type { AttemptEvent, Effect, Task } from "@brain/contracts";
 import { DiagnosticLine, RunCall, SavedMark } from "../components/Call";
 import { Markdown } from "../components/Markdown";
-import { Keyed } from "../components/bits";
+import { Keyed } from "../lib/keyed";
 import { NeedsMark } from "../components/ui/StateWord";
 import { Button } from "@talelk/newui-atoms";
 import { say } from "./strings";
@@ -48,7 +48,7 @@ export const DrawContext = createContext<Draw>();
 /** A structured part is the page's own card, drawn from the data the page projected. */
 const Structured: Component<{ part: Extract<MessagePart, { type: "structured-output" }> }> = (props) => {
   const draw = useContext(DrawContext);
-  return <Show when={draw !== undefined && props.part.status === "complete"}>{(draw as Draw).part(props.part.data)}</Show>;
+  return <Show when={draw !== undefined && props.part.status === "complete"}>{untrack(() => (draw as Draw).part(props.part.data))}</Show>;
 };
 
 /** Whether the message a part belongs to is the one being written (it is plain text, never kept, and typed out). */

@@ -25,7 +25,8 @@ import { hasResult, LeftOut, PullList, ResultText, resultTitle, RunsTable, Super
 import { SavedProgress } from "./SavedProgress";
 import { UnknownCalls } from "./UnknownCalls";
 import { Waiting } from "./Waiting";
-import { askedText, Keyed } from "./bits";
+import { askedText } from "./bits";
+import { Keyed } from "../lib/keyed";
 import { ChangePreview } from "./ChangePreview";
 import { Disclosure } from "./ui/Disclosure";
 import { Failure, Loading } from "./ui/states";

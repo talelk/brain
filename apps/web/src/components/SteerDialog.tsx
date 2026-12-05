@@ -41,6 +41,7 @@ export function SteerDialog(props: { task: Task; open: boolean; onClose: () => v
    * What Brain tells of the direction, as a turn with a proposal in it (docs/model.md, "Steering a goal"): what sending it does to the work,
    * and the one press that sends it. The words are the person's, in the box above; nothing is sent by this turn, only by the press.
    */
+  const proposal = [card("direction", null)];
   const draw: Draw = {
     part: () => (
       <section class="flex flex-col gap-3 rounded-card bg-paper px-4 py-3" aria-label={t("steer.title")} data-testid="steer-proposal">
@@ -70,7 +71,7 @@ export function SteerDialog(props: { task: Task; open: boolean; onClose: () => v
             setText(joined);
             return true;
           }} />
-          <Turns id={`steer:${props.task.id}`} messages={[card("direction", { direction: text().trim(), documents: attach.items().length })]} pauses={[]} draw={draw} testid="steer-turns" />
+          <Turns id={`steer:${props.task.id}`} messages={proposal} pauses={[]} draw={draw} testid="steer-turns" />
           <Failure error={send.error()} />
         </form>
       </Dialog.Content>

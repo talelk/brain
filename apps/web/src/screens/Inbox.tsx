@@ -10,7 +10,7 @@ import { ago, dateTime, titleOf } from "../lib/format";
 import { filterOf, FILTERS, itemTitle, kindsOf, stepOfItem, type Filter } from "../lib/inbox";
 import { Decided, DecisionFrame, MemoryDecision, TaskDecision } from "../components/Decision";
 import { ItemLabel, ItemSummary } from "../components/InboxItems";
-import { Keyed } from "../components/bits";
+import { Keyed } from "../lib/keyed";
 import { Page } from "../components/ui/Page";
 import { Empty, Failure, Loading } from "../components/ui/states";
 import { Icon } from "../components/ui/Icon";

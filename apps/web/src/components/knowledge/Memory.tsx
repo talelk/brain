@@ -14,7 +14,7 @@ import { bodyWithout } from "../../lib/documents";
 import { MarkdownEditor, problemsOf, SaveBar, useWrite } from "../forms";
 import { Markdown } from "../Markdown";
 import { MemoryDecision } from "../Decision";
-import { Keyed } from "../bits";
+import { Keyed } from "../../lib/keyed";
 import { Failure, Ready, Loading } from "../ui/states";
 import { Icon } from "../ui/Icon";
 import { Disclosure } from "../ui/Disclosure";

@@ -56,6 +56,10 @@ export function GoalBox(props: {
   const setGoal = (text: string): void => { setTyped(text); if (!props.only) keepDraft(place.id(), text); };
   /** The question that was put here and is answered below the box: kept in the address, so that a refresh draws the same answer from Brain's record. */
   const asked = (): string | undefined => (props.only || typeof search.ask !== "string" || search.ask === "" ? undefined : search.ask);
+  /** A question that was put by a press now (not one read again from the address) takes the keyboard to its answer. */
+  let justAsked = false;
+  let answer: HTMLElement | undefined;
+  createEffect(() => { if (asked() !== undefined && justAsked) { justAsked = false; requestAnimationFrame(() => { answer?.focus(); answer?.scrollIntoView({ block: "nearest" }); }); } });
   const [values, setValues] = createSignal<Record<string, string>>({});
   /** What the person took the words for, instead of what Brain did: until the box is emptied or the workspace changes. `?play=set-up` is the same choice. */
   const [pinned, setPinned] = createSignal<Mode | undefined>(untrack(() => (props.setup && (props.startSetup || props.play === SET_UP_PLAY) ? "change" : undefined)));
@@ -138,6 +142,7 @@ export function GoalBox(props: {
       setGoal("");
       attach()?.clear();
       setPinned(undefined);
+      justAsked = true;
       setSearch({ ask: question }, { replace: true, scroll: false });
       return;
     }
@@ -176,6 +181,8 @@ export function GoalBox(props: {
     return t(`goal.next.${m}` as MessageKey);
   };
 
+  /** The turn is one card for good: the card reads the box's live values itself, so that a keystroke or a choice never remakes it (its live region, the focus on a mode button). */
+  const understood = [card("understood", null)];
   /** What Brain understood of the words, as the part of its turn: what they were taken for and why, what the button does, and the choice of another reading in one click. */
   const draw: Draw = {
     part: () => (
@@ -235,7 +242,7 @@ export function GoalBox(props: {
         </Show>
         <Show when={carded()}>
           {/* What Brain understood is its turn in the conversation, a structured part drawn by the page's own card; it holds the room of its longest reading, so the box does not move while typing. */}
-          <Turns id={`composer:${place.id()}`} class="mt-2 flex flex-col gap-3" messages={[card("understood", { mode: mode(), text: goal().trim(), reason: read()?.reason ?? null, play: read()?.play ?? null })]} pauses={[]} draw={draw} testid="composer-turns" />
+          <Turns id={`composer:${place.id()}`} class="mt-2 flex flex-col gap-3" messages={understood} pauses={[]} draw={draw} testid="composer-turns" />
         </Show>
         <div class="mt-2 flex items-center justify-between gap-3">
           <p class="t-meta text-ink-3">{t(props.only ? "goal.setup.hint" : chosen() ? "goal.hint.play" : "goal.hint.keys")}</p>
@@ -243,10 +250,11 @@ export function GoalBox(props: {
         </div>
       </form>
       <Failure error={start.error()} class="mt-3" />
-      <Show when={asked()}>
+      {/* Keyed: a second question is a new answer, never the first one left on the screen. */}
+      <Show when={asked()} keyed>
         {(question) => (
-          <section class="flex flex-col gap-2" aria-label={t("goal.is.ask")} data-testid="home-answer">
-            <Reply id={question()} fallback={() => <A class="link t-text" href={place.to(`/tasks/${question()}`)}>{t("inbox.openGoal")}</A>} />
+          <section ref={answer} tabindex="-1" class="flex flex-col gap-2 outline-none" aria-label={t("goal.is.ask")} data-testid="home-answer">
+            <Reply id={question} onInvalid={() => setSearch({ ask: undefined }, { replace: true, scroll: false })} fallback={() => <A class="link t-text" href={place.to(`/tasks/${question}`)}>{t("inbox.openGoal")}</A>} />
             <div><Button type="button" variant="ghost" size="md" onClick={() => setSearch({ ask: undefined }, { replace: true, scroll: false })}>{t("action.close")}</Button></div>
           </section>
         )}

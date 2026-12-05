@@ -1,7 +1,7 @@
 import { createSignal, Match, onCleanup, onMount, Show, Switch, type JSX } from "solid-js";
 import type { AttemptEvent, Effect } from "@brain/contracts";
 import { entriesWithAnswers, type Entry } from "../lib/transcript";
-import { Keyed } from "./bits";
+import { Keyed } from "../lib/keyed";
 import { DiagnosticLine, RunCall, SavedMark } from "./Call";
 import { Markdown } from "./Markdown";
 import { fetchLibrary, library, whenIdle } from "../interaction/chunk";

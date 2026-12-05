@@ -7,7 +7,7 @@ import { usePlace } from "../data/session";
 import { t } from "../i18n";
 import { titleOf } from "../lib/format";
 import { inOrder } from "../lib/progress";
-import { Keyed } from "./bits";
+import { Keyed } from "../lib/keyed";
 import { Failure } from "./ui/states";
 import { Icon } from "./ui/Icon";
 import { Disclosure } from "./ui/Disclosure";

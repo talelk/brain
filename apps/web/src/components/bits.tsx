@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show, type Accessor, type JSX } from "solid-js";
+import { createSignal, For, Show, type JSX } from "solid-js";
 import { Button } from "@talelk/newui-atoms";
 import { Dialog } from "@talelk/newui-molecules";
 import type { FolderPush, TaskNeed, TaskSummary, Approval } from "@brain/contracts";
@@ -8,23 +8,6 @@ import { ago } from "../lib/format";
 import { Icon } from "./ui/Icon";
 
 /** The small pieces many screens are made of. The shared components of the design system are in `ui/`. */
-
-/**
- * A list that live data refreshes: rows are kept by their key, so a row a person is typing in, or has focus on, stays the same row
- * when a newer answer arrives.
- */
-export function Keyed<T>(props: { each: readonly T[]; by: (item: T) => string | number; children: (item: Accessor<T>) => JSX.Element }): JSX.Element {
-  const keys = createMemo(() => props.each.map(props.by), undefined, { equals: (a, b) => a.length === b.length && a.every((key, index) => key === b[index]) });
-  const byKey = createMemo(() => new Map(props.each.map((item) => [props.by(item), item])));
-  return (
-    <For each={keys()}>
-      {(key) => {
-        let last = byKey().get(key) as T;
-        return props.children(() => (last = byKey().get(key) ?? last));
-      }}
-    </For>
-  );
-}
 
 /** Why a task needs a person, as the action it asks for. */
 export const needText = (need: TaskNeed): string => t(need.kind === "checkpoint" ? `need.checkpoint.${need.reason}` : need.kind === "confirm-plan" && need.replan ? "need.replan" : need.kind === "check" && need.cause === "unchanged" ? "need.unchanged" : `need.${need.kind}`);

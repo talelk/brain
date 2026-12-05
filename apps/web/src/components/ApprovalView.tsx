@@ -1,4 +1,4 @@
-import { createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
+import { createMemo, createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
 import { Button, Textarea } from "@talelk/newui-atoms";
 import type { Approval, JsonValue, ProposalVerdict } from "@brain/contracts";
 import { command, useAction } from "../data/api";
@@ -79,6 +79,8 @@ export function ApprovalView(props: { approval: Approval; workspaceId: string; c
   const said = (name: "message" | "why"): string => { const held = (approval().subject.input as { [key: string]: JsonValue } | null)?.[name]; return typeof held === "string" ? held : ""; };
   /** A change that is said as what it adds, changes and removes is read so first, its diff one step further. */
   /** The preview of what a change adds, changes and removes is a structured part of Brain's turn, drawn by the page's own card. */
+  /** The conversation of the preview keeps its identity while the approval is read again (its open rows and its scroll stay). */
+  const turns = createMemo(() => [...(setup() && props.request ? [spoken("request", props.request)] : []), card("preview", null)], undefined, { equals: (a, b) => a.length === b.length });
   const previewDraw: Draw = { part: () => <ChangePreview approval={approval()} />, pause: () => null };
   const previewed = (): boolean => fix() && approval().subject.preview !== undefined;
   return (
@@ -112,7 +114,7 @@ export function ApprovalView(props: { approval: Approval; workspaceId: string; c
             </div>
           )}
         </Show>
-        <Turns id={`preview:${approval().id}`} messages={[...(setup() && props.request ? [spoken("request", props.request)] : []), card("preview", { approval: approval().id })]} pauses={[]} draw={previewDraw} testid="setup-turns" />
+        <Turns id={`preview:${approval().id}`} messages={turns()} pauses={[]} draw={previewDraw} testid="setup-turns" />
         <Show when={approval().subject.patchDigest}>
           {(digest) => <Disclosure id="changes" summary={t("changes.exact")}><ArtifactDiff digest={digest()} /></Disclosure>}
         </Show>

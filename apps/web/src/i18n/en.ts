@@ -2419,6 +2419,8 @@ export const en = {
   "steer.paused": "The goal is paused: the work reads it when you resume.",
   "steer.send": "Send the direction",
   "decision.explain": "Ask Brain to explain",
+  "decision.explain.question": "Explain what I am being asked to decide here: {need}. What does each choice do, and what should I check before I choose?",
+  "decision.explain.title": "Explanation: {need}",
   "answer.reading": "Brain is reading the record…",
   "answer.unavailable": "The answer cannot be shown here right now.",
   "toast.directed": "Direction sent",

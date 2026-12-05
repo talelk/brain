@@ -2421,6 +2421,8 @@ export const fr: Catalog = {
   "steer.paused": "L’objectif est en pause : le travail la lira à la reprise.",
   "steer.send": "Envoyer la consigne",
   "decision.explain": "Demander à Brain d'expliquer",
+  "decision.explain.question": "Expliquez ce qu'on me demande de décider ici : {need}. Que fait chaque choix, et que dois-je vérifier avant de choisir ?",
+  "decision.explain.title": "Explication : {need}",
   "answer.reading": "Brain lit l'enregistrement…",
   "answer.unavailable": "La réponse ne peut pas être affichée ici pour le moment.",
   "toast.directed": "Consigne envoyée",

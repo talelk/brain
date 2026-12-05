@@ -85,12 +85,24 @@ test("a decision is an interrupt of a conversation: drawn by the library when it
   await page.screenshot({ path: `${shots}/decision-${test.info().project.name}.png`, fullPage: true });
 
   // Asking Brain to explain adds a turn: a read-only question about the goal, answered below the decision as it is written.
+  const explained = async (): Promise<number> => {
+    let found = 0;
+    for (const item of (await api.query("inbox", {})).items) if (item.task) found += (await api.query("tasks.list", { workspaceId, about: item.task.rootId, order: "newest", limit: 50 })).tasks.length;
+    return found;
+  };
+  expect(await explained()).toBe(0);
   await detail.getByTestId("explain").click();
   const turn = detail.getByTestId("turn").first();
   await expect(turn.getByTestId("turn-question")).toContainText("Explain what I am being asked to decide here");
   await expect(turn.getByTestId("turn-text")).toContainText("each region is a different place to run it", { timeout: 90_000 });
   await expect(turn.getByRole("link", { name: "Open this answer as a goal" })).toBeVisible({ timeout: 60_000 });
   await expect(form).toHaveValue("eu-west");
+  // A press asked once: the record changing underneath, or the surface being drawn again, never asks again.
+  expect(await explained()).toBe(1);
+  await api.command("task.create", { workspaceId, play: "region-two", inputs: {} });
+  await expect.poll(async () => (await api.query("inbox", {})).total, { timeout: 45_000 }).toBe(4);
+  await page.waitForTimeout(2500);
+  expect(await explained()).toBe(1);
   await page.screenshot({ path: `${shots}/decision-explained-${test.info().project.name}.png`, fullPage: true });
   expect(await violations(page)).toEqual([]);
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
@@ -99,10 +111,10 @@ test("a decision is an interrupt of a conversation: drawn by the library when it
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
 
   // Nothing was decided by showing it, by the library or by Brain's answer: only the press decides.
-  expect((await api.query("inbox", {})).total).toBe(3);
+  expect((await api.query("inbox", {})).total).toBe(4);
   await detail.getByRole("button", { name: "Send the answer" }).click();
   await expect(page.getByText("Answer sent").first()).toBeVisible();
-  await expect.poll(async () => (await api.query("inbox", {})).total, { timeout: 30_000 }).toBe(2);
+  await expect.poll(async () => (await api.query("inbox", {})).total, { timeout: 30_000 }).toBe(3);
 });
 
 test("the steer box is a turn with a proposal in it, drawn by the library, and the press is what sends it @phone", async ({ page, stack }) => {
@@ -176,6 +188,19 @@ test("a question put on Home is answered in the same list, typed out, with the w
   const card = page.getByTestId("understood");
   await expect(card).toHaveAttribute("data-mode", "ask");
   await expect(page.getByTestId("composer-turns")).toHaveAttribute("data-surface", /light|library/u);
+  // A mode chosen with the keyboard keeps the keyboard and the reading's live region: the card is never remade by a keystroke or a choice.
+  const reading = page.getByTestId("understood-reading");
+  await reading.evaluate((node) => { (node as HTMLElement & { kept?: boolean }).kept = true; });
+  await box.fill("What did the hello goal do now?");
+  const choice = card.getByRole("radio", { name: "A goal" });
+  await choice.focus();
+  await page.keyboard.press("Space");
+  await expect(choice).toBeFocused();
+  await expect(card).toContainText("You chose this.");
+  await card.getByRole("radio", { name: "A question" }).focus();
+  await page.keyboard.press("Space");
+  await box.fill("What did the hello goal do?");
+  expect(await reading.evaluate((node) => (node as HTMLElement & { kept?: boolean }).kept === true)).toBe(true);
   // A document comes with the question, as it does with a question put to a goal.
   await page.getByTestId("attach-input").setInputFiles([{ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("The hello goal said hello.\n") }]);
   await expect(page.getByTestId("attached-item")).toHaveCount(1);
@@ -183,6 +208,8 @@ test("a question put on Home is answered in the same list, typed out, with the w
   // The answer is below the box, on Home.
   await expect(page).toHaveURL(/\/w\/starter\?ask=t_/u);
   const answer = page.getByTestId("home-answer");
+  // The keyboard goes to the answer, and the answer says it is there when it is.
+  await expect(answer).toBeFocused();
   await expect(answer.getByTestId("turn-question")).toContainText("What did the hello goal do?");
   await expect(answer.getByTestId("turn-documents")).toContainText("notes.txt");
   await expect(answer.getByTestId("turn-text")).toContainText("the work is on schedule", { timeout: 90_000 });
@@ -191,6 +218,13 @@ test("a question put on Home is answered in the same list, typed out, with the w
   expect(await violations(page)).toEqual([]);
   expect(await sideways(page)).toBe(false);
   await page.screenshot({ path: `${shots}/home-ask-${test.info().project.name}.png`, fullPage: true });
+  await expect(answer.getByTestId("asked-ready")).toHaveText("Brain has answered.", { timeout: 60_000 });
+  // A second question is answered below the box in place of the first.
+  await box.fill("What did the hello goal cost?");
+  await expect(card).toHaveAttribute("data-mode", "ask");
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  await expect(page.getByTestId("home-answer").getByTestId("turn-question")).toContainText("What did the hello goal cost?", { timeout: 30_000 });
+  await expect(page.getByTestId("home-answer").getByTestId("turn-question")).toHaveCount(1);
   // A refresh draws the same answer from Brain's record.
   await page.reload();
   await expect(page.getByTestId("home-answer").getByTestId("turn-text")).toContainText("the work is on schedule", { timeout: 60_000 });

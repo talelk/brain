@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { joinPerson } from "./people";
-import { expect, home, PASSWORD, signIn, starter, test, type Stack } from "./stack";
+import { expect, goTo, home, PASSWORD, signIn, starter, test, type Stack } from "./stack";
 
 /**
  * The interaction layer (docs/architecture.md, "The interaction layer"): the chat library's components draw a run, and the library is a chunk
@@ -35,6 +35,11 @@ test("the library comes with the first conversation surface or run shown and not
   await signIn(page, stack);
   // Home draws the composer, which asks for the library when the browser is idle; what follows asks for nothing.
   await expect.poll(() => library.length, { timeout: 15_000 }).toBeGreaterThan(0);
+  // One chunk serves every surface: moving on to the Inbox inside the app asks for nothing again.
+  await goTo(page, "Inbox");
+  await page.waitForLoadState("networkidle");
+  await page.waitForTimeout(1500);
+  expect(library.length).toBe(1);
   library.length = 0;
   // The frame and a page that draws no conversation never ask for it (Home, the steer box and the Inbox's decisions do, once drawn and idle).
   for (const path of ["/work", "/knowledge"]) {

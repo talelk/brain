@@ -1,4 +1,4 @@
-import { createSignal, lazy, Show, Suspense, type JSX } from "solid-js";
+import { createMemo, createSignal, lazy, Show, Suspense, untrack, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
 import { Button } from "@talelk/newui-atoms";
 import type { MemoryProposal, Role, TaskNeed, TaskSummary } from "@brain/contracts";
@@ -12,7 +12,7 @@ import { askedText, needText } from "./bits";
 import { Reply } from "../interaction/answer";
 import type { Pause } from "../interaction/pauses";
 import { card, Turns, type Draw } from "../interaction/turns";
-import { ASK_PLAY } from "@brain/contracts/setup";
+import { ASK_INPUT, ASK_PLAY } from "@brain/contracts/setup";
 import { Failure, Loading } from "./ui/states";
 import { NeedsMark } from "./ui/StateWord";
 import { done } from "./ui/toast";
@@ -22,6 +22,13 @@ import { done } from "./ui/toast";
  * ask for it as soon as a decision is drawn, and the frame, the title and the way to explain it are there at once.
  */
 const Body = lazy(() => import("./DecisionBody"));
+
+/** What a person is asked, in words, for Brain to explain: the question, the summary or the findings where the need has one, never only the kind. */
+function explainable(need: TaskNeed): string {
+  const detail = need.kind === "answer" ? need.question : need.kind === "checkpoint" ? need.summary : need.kind === "check" ? need.findings : "";
+  const line = detail.trim().split("\n").find((one) => one.trim() !== "")?.trim() ?? "";
+  return line === "" ? needText(need) : `${needText(need)}: ${line.length > 200 ? `${line.slice(0, 199).trimEnd()}…` : line}`;
+}
 
 /** The frame of one decision, in the orange that means it needs the person: ink for one who cannot take it. */
 export function DecisionFrame(props: { title: string; mine: boolean; /** The task it is asked of. */ task?: string; /** Where it is asked, and the way there. */ where?: JSX.Element; children: JSX.Element }): JSX.Element {
@@ -44,17 +51,32 @@ export function DecisionFrame(props: { title: string; mine: boolean; /** The tas
  */
 export function Decided(props: { id: string; pause: Pause; /** The goal the decision is asked in, and what is asked in words: a person may ask Brain to explain it. */ explain?: { readonly goal: string; readonly need: string } | undefined; children: JSX.Element }): JSX.Element {
   const place = usePlace();
-  const [explaining, setExplaining] = createSignal(false);
+  /** The goal that explains this decision, started by the press and by nothing else: drawing the turn again only follows it. */
+  const [explained, setExplained] = createSignal<string>();
   const may = (): boolean => props.explain !== undefined && place.can("member") && place.brief.data()?.snapshot.plays[ASK_PLAY] !== undefined;
+  const ask = useAction(async () => {
+    const about = props.explain;
+    if (!about) return;
+    const need = about.need;
+    const question = t("decision.explain.question", { need });
+    // The same goal the conversation of a goal starts (the Play ask about this goal); written here so that the page does not share a module with the library's chunk.
+    setExplained((await command("task.create", { workspaceId: place.id(), play: ASK_PLAY, goal: question, title: t("decision.explain.title", { need: need.length > 60 ? `${need.slice(0, 59).trimEnd()}…` : need }), inputs: { [ASK_INPUT]: question, about: about.goal } })).taskId);
+  });
   const draw: Draw = {
     pause: () => props.children,
-    part: (data) => <Reply about={(data as { goal: string }).goal} explain={(data as { need: string }).need} />,
+    part: (data) => <Reply about={(data as { goal: string }).goal} id={(data as { id: string }).id} />,
   };
+  /** The turn and the pause keep their identity while the record is read again: a new object per read would remake the form that is being typed in. */
+  const messages = createMemo(() => { const id = explained(); const about = untrack(() => props.explain); return id && about ? [card("explain", { goal: about.goal, id })] : []; });
+  const pauses = createMemo(() => [props.pause], undefined, { equals: (a, b) => a[0]?.id === b[0]?.id });
   return (
     <div class="flex flex-col gap-3" data-testid="decided">
-      <Turns id={`decision:${props.id}`} pausesFirst messages={explaining() && props.explain ? [card("explain", props.explain)] : []} pauses={[props.pause]} draw={draw} />
-      <Show when={may() && !explaining()}>
-        <div><Button type="button" variant="ghost" size="md" iconLeft="lucide-message-circle" data-testid="explain" onClick={() => setExplaining(true)}>{t("decision.explain")}</Button></div>
+      <Turns id={`decision:${props.id}`} pausesFirst messages={messages()} pauses={pauses()} draw={draw} />
+      <Show when={may() && !explained()}>
+        <div>
+          <Button type="button" variant="ghost" size="md" iconLeft="lucide-message-circle" data-testid="explain" loading={ask.busy()} onClick={() => void ask.run()}>{t("decision.explain")}</Button>
+          <Failure error={ask.error()} class="mt-2" />
+        </div>
       </Show>
     </div>
   );
@@ -76,7 +98,7 @@ export function TaskDecision(props: { workspaceId: string; role: Role; task: Pic
           {(key) => {
             const need = (): TaskNeed => read().needs as TaskNeed;
             return (
-              <Decided id={props.task.id} pause={{ id: key, reason: need().kind, message: needText(need()) }} explain={{ goal: read().rootId, need: needText(need()) }}>
+              <Decided id={props.task.id} pause={{ id: key, reason: need().kind, message: needText(need()) }} explain={{ goal: read().rootId, need: explainable(need()) }}>
                 <DecisionFrame task={props.task.id} title={ofGoal(need(), read()) ? t("need.goal.title") : askedText(read(), read().approvals.find((entry) => { const waits = read().needs; return waits?.kind === "approval" && entry.id === waits.approvalId; }))} mine={mayDecide(props.role, need(), read())} where={props.where}>
                   <Suspense fallback={<Loading shape="lines" />}><Body workspaceId={props.workspaceId} role={props.role} record={read()} need={need()} onSelect={props.onSelect} /></Suspense>
                 </DecisionFrame>

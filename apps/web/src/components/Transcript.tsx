@@ -5,7 +5,7 @@ import { useTranscript } from "../data/transcript";
 import { t } from "../i18n";
 import { count, isolate, money } from "../lib/format";
 import { costOf, entriesOf } from "../lib/transcript";
-import { Keyed } from "./bits";
+import { Keyed } from "../lib/keyed";
 import { Entries } from "./Entries";
 import { Icon } from "./ui/Icon";
 import { Failure, Loading } from "./ui/states";

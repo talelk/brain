@@ -1,4 +1,5 @@
-import { createSignal, For, Match, onCleanup, onMount, Show, Switch, type JSX } from "solid-js";
+import { createSignal, Index, Match, onCleanup, onMount, Show, Switch, untrack, type Accessor, type JSX } from "solid-js";
+import { Keyed } from "../lib/keyed";
 import type { MessagePart, UIMessage } from "./library";
 import type { Pause } from "./pauses";
 import { fetchLibrary, library, whenIdle } from "./chunk";
@@ -36,23 +37,25 @@ export interface TurnsProps {
 export const turnClass = (role: string): string => (role === "user" ? "min-w-0 max-w-[min(40rem,100%)] self-start rounded-card bg-wash px-4 py-3" : "flex min-w-0 flex-col gap-2");
 
 /** What a message of a surface says, drawn without the library: a person's words as the text they are (never as markup), a structured part by the page. */
-function LightPart(props: { part: MessagePart; draw: Draw }): JSX.Element {
+function LightPart(props: { part: Accessor<MessagePart>; draw: Draw }): JSX.Element {
   return (
     <Switch>
-      <Match when={props.part.type === "text" && props.part}>{(part) => <p class="whitespace-pre-wrap [overflow-wrap:anywhere] t-text text-ink" dir="auto">{(part() as { content: string }).content}</p>}</Match>
-      <Match when={props.part.type === "structured-output" && props.part}>{(part) => props.draw.part((part() as { data?: unknown }).data)}</Match>
+      <Match when={props.part().type === "text"}><p class="whitespace-pre-wrap [overflow-wrap:anywhere] t-text text-ink" dir="auto">{(props.part() as { content: string }).content}</p></Match>
+      {/* Drawn once per turn: the page's card reads its own live values, so the element (its focus, its live region) is never remade by a change. */}
+      <Match when={props.part().type === "structured-output"}>{untrack(() => props.draw.part((props.part() as { data?: unknown }).data))}</Match>
     </Switch>
   );
 }
 
 function Light(props: TurnsProps): JSX.Element {
-  const pauses = (): JSX.Element => <For each={props.pauses}>{(pause) => props.draw.pause(pause)}</For>;
+  /** Keyed by what they are, so that a record read again never rebuilds a form somebody is typing in. */
+  const pauses = (): JSX.Element => <Keyed each={props.pauses} by={(pause) => pause.id}>{(pause) => untrack(() => props.draw.pause(pause()))}</Keyed>;
   return (
     <>
       <Show when={props.pausesFirst}>{pauses()}</Show>
       <Show when={props.messages.length > 0}>
         <ol class="flex flex-col gap-3">
-          <For each={props.messages}>{(message) => <li class={turnClass(message.role)} data-testid="surface-turn" data-role={message.role}><For each={message.parts}>{(part) => <LightPart part={part} draw={props.draw} />}</For></li>}</For>
+          <Keyed each={props.messages} by={(message) => message.id}>{(message) => <li class={turnClass(message().role)} data-testid="surface-turn" data-role={message().role}><Index each={message().parts}>{(part) => <LightPart part={part} draw={props.draw} />}</Index></li>}</Keyed>
         </ol>
       </Show>
       <Show when={!props.pausesFirst}>{pauses()}</Show>
@@ -63,6 +66,8 @@ function Light(props: TurnsProps): JSX.Element {
 /** Whether nothing of the region is held: no focus inside it and no field with words in it. */
 function calm(region: HTMLElement): boolean {
   if (region.contains(document.activeElement) && document.activeElement !== document.body) return false;
+  // Something opened or in flight is held too, though no field has words in it (Safari and touch screens do not focus a pressed button).
+  if (region.querySelector("[aria-expanded=true], [aria-busy=true], details[open]")) return false;
   return ![...region.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("textarea, input:not([type=checkbox]):not([type=radio]):not([type=hidden])")].some((field) => field.value !== "");
 }
 
@@ -70,14 +75,19 @@ function calm(region: HTMLElement): boolean {
 export function Turns(props: TurnsProps): JSX.Element {
   const [drawn, setDrawn] = createSignal(library()?.Surface);
   let region: HTMLDivElement | undefined;
+  let touched = false;
   onMount(() => {
     if (drawn()) return;
+    const touch = (): void => { touched = true; };
+    for (const name of ["input", "change", "keydown", "pointerdown"]) region?.addEventListener(name, touch, true);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let gone = false;
     const arrive = (tries: number): void => {
       const entry = library();
       if (gone || !entry) return;
       // A region in use is looked at again a few times, never taken from under the person.
+      // A region the person has touched (a choice, a toggle, a press, a key) stays as it was drawn for good: the library never costs what a field, a select or a busy button holds.
+      if (touched) return;
       if (region && !calm(region) && tries < 40) { timer = setTimeout(() => arrive(tries + 1), 500); return; }
       if (region && calm(region)) setDrawn(() => entry.Surface);
     };

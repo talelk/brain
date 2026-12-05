@@ -23,7 +23,8 @@ import { CheckList, hasResult, LeftOut, PullList, ResultText, resultTitle, RunsT
 import { SavedProgress } from "./SavedProgress";
 import { UnknownCalls } from "./UnknownCalls";
 import { Waiting } from "./Waiting";
-import { ConfirmButton, Keyed } from "./bits";
+import { ConfirmButton } from "./bits";
+import { Keyed } from "../lib/keyed";
 import { Disclosure } from "./ui/Disclosure";
 import { Icon } from "./ui/Icon";
 import { Failure, Loading } from "./ui/states";

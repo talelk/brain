@@ -2734,6 +2734,8 @@ export const ar: Catalog = {
   "steer.paused": "الهدف متوقف مؤقتًا: يقرؤه العمل عند الاستئناف.",
   "steer.send": "أرسل التوجيه",
   "decision.explain": "اطلب من Brain أن يشرح",
+  "decision.explain.question": "اشرح لي ما يُطلب مني أن أقرره هنا: {need}. ماذا يفعل كل خيار، وما الذي يجب أن أتحقق منه قبل أن أختار؟",
+  "decision.explain.title": "شرح: {need}",
   "answer.reading": "يقرأ Brain السجل…",
   "answer.unavailable": "تعذّر عرض الجواب هنا الآن.",
   "toast.directed": "أُرسل التوجيه",

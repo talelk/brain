@@ -8,7 +8,7 @@ import { useSession } from "../../data/session";
 import { human, t, tn } from "../../i18n";
 import { ago } from "../../lib/format";
 import { inZone, webhookWords, words } from "../../lib/schedule";
-import { Keyed } from "../bits";
+import { Keyed } from "../../lib/keyed";
 import { saveTrigger, ScheduleDialog } from "../Schedule";
 import { Disclosure } from "../ui/Disclosure";
 import { Icon } from "../ui/Icon";

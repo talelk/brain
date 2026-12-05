@@ -6,7 +6,7 @@ import { intlLocale, t, tn } from "../i18n";
 import { actionText, ago, count, duration, exactMoney, isolate, money, sentenceStart, spentToday, titleOf } from "../lib/format";
 import { areaPath, flowLinks, ribbons, STAGES, successRate, type FeedGroup, type Stage, type StageCounts } from "../lib/live";
 import { goalNameOf } from "../lib/said";
-import { Keyed } from "./bits";
+import { Keyed } from "../lib/keyed";
 import { Disclosure } from "./ui/Disclosure";
 import { Icon } from "./ui/Icon";
 

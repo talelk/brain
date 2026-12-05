@@ -7,7 +7,7 @@ import { t, tn } from "../i18n";
 import { dateTime, show } from "../lib/format";
 import { resultFiles } from "../lib/progress";
 import { ArtifactDiff } from "./Diff";
-import { Keyed } from "./bits";
+import { Keyed } from "../lib/keyed";
 import { Failure, Loading } from "./ui/states";
 import { Outputs } from "./Outputs";
 import { Disclosure } from "./ui/Disclosure";

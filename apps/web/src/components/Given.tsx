@@ -4,7 +4,7 @@ import type { Attempt, AttemptContext } from "@brain/contracts";
 import { t, tKey, tn } from "../i18n";
 import { cpus, memory } from "../lib/amounts";
 import { count, listed } from "../lib/format";
-import { Keyed } from "./bits";
+import { Keyed } from "../lib/keyed";
 import { Disclosure } from "./ui/Disclosure";
 
 /** What each run was given (docs/model.md, "What an agent is given"): the size of every part, and what was left out and why. */
