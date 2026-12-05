@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -15,11 +15,14 @@ import { seed } from "./seed";
  * again and again for `--minutes`, noting every minute the anonymous and file-backed resident sizes and, from the Governor's own report
  * (`--report-signal`), its heap per thread. Usage:
  *
- *   pnpm exec tsx scripts/bench/resident.ts --dir <folder> [--minutes 30] [--events 20000] [--port 3231] [--from <seeded folder to copy first>] [--env NAME=value]
+ *   pnpm exec tsx scripts/bench/resident.ts --dir <folder> [--minutes 30] [--events 20000] [--port 3231] [--from <seeded folder to copy first>] [--env NAME=value] [--use]
  *
+ * `--use` adds what a page of the newer features asks: a question about a goal with a document attached every so often (the Play ask, run on the
+ * fixture engine), the questions of a goal, the transcript of an attempt read from its end and earlier (`task.events` with `before`) and from
+ * its start, and the goal's page with its documents.
  * It calls no model and starts no sandbox. The folder is removed first.
  */
-const { values } = parseArgs({ options: { dir: { type: "string" }, minutes: { type: "string", default: "30" }, events: { type: "string", default: "20000" }, port: { type: "string", default: "3231" }, goals: { type: "string", default: "260" }, seedOnly: { type: "boolean", default: false }, noWorker: { type: "boolean", default: false }, rest: { type: "string", default: "0" }, snapshot: { type: "boolean", default: false }, from: { type: "string" }, env: { type: "string", multiple: true }, keep: { type: "boolean", default: false } } });
+const { values } = parseArgs({ options: { dir: { type: "string" }, minutes: { type: "string", default: "30" }, events: { type: "string", default: "20000" }, port: { type: "string", default: "3231" }, goals: { type: "string", default: "260" }, seedOnly: { type: "boolean", default: false }, noWorker: { type: "boolean", default: false }, rest: { type: "string", default: "0" }, snapshot: { type: "boolean", default: false }, from: { type: "string" }, env: { type: "string", multiple: true }, keep: { type: "boolean", default: false }, use: { type: "boolean", default: false } } });
 if (!values.dir) throw new Error("--dir names the folder to make the Brain in");
 const home = resolve(values.dir);
 const [minutes, eventsWanted, port, goals] = [values.minutes, values.events, values.port, values.goals].map(Number) as [number, number, number, number];
@@ -101,6 +104,29 @@ async function reads(api: Api, workspaceIds: readonly string[], round: number, w
   else await api.query("tasks.list", { rootsOnly: true, order: "oldest", limit: 200 });
 }
 
+const one_pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==";
+let asked = 0;
+/** What the Conversation and the transcript ask for: a question with documents, the questions of a goal, an attempt's events from the end and before. */
+async function uses(api: Api, workspaceIds: readonly string[], round: number): Promise<void> {
+  const workspaceId = workspaceIds[round % workspaceIds.length] as string;
+  const tasks = await api.query("tasks.list", { workspaceId, rootsOnly: true, limit: 50 });
+  const goal = tasks.tasks[round % Math.max(1, tasks.tasks.length)];
+  if (!goal) return;
+  if (round % 12 === 0 && asked < 120) {
+    asked += 1;
+    // A few hundred KB of text each, as the documents people attach are, so that the folder grows by tens of MB over a run.
+    const text = `Question ${asked} about this goal. ${randomBytes(150_000).toString("hex")}`;
+    await api.command("task.create", { workspaceId, play: "ask", inputs: { about: goal.id, question: `What did goal ${asked} come to?` }, documents: [{ name: `note-${asked}.md`, content: Buffer.from(text).toString("base64") }, { name: `pic-${asked}.png`, content: one_pixel }] } as never).catch(() => undefined);
+  }
+  await api.query("tasks.list", { workspaceId, about: goal.id, limit: 50 } as never).catch(() => undefined);
+  const full = await api.query("task.get", { workspaceId, taskId: goal.id });
+  const attempt = (full as unknown as { attempts?: Array<{ id: string }> }).attempts?.[0]?.id ?? (full as unknown as { task?: { attempts?: Array<{ id: string }> } }).task?.attempts?.[0]?.id;
+  if (!attempt) return;
+  const end = await api.query("task.events", { workspaceId, taskId: goal.id, attemptId: attempt, after: 0, limit: 200 });
+  const last = end.events.at(-1)?.seq;
+  if (last) await api.query("task.events", { workspaceId, taskId: goal.id, attemptId: attempt, before: last, limit: 50 } as never).catch(() => undefined);
+}
+
 function memoryOf(pid: number): { anon: number; file: number; rss: number } {
   const status = readFileSync(`/proc/${pid}/status`, "utf8");
   const of = (key: string): number => Number(new RegExp(`${key}:\\s+(\\d+)`, "u").exec(status)?.[1] ?? 0) / 1024;
@@ -156,7 +182,9 @@ try {
   let next = Date.now() + 60_000;
   let minute = 0;
   while (Date.now() < end) {
-    await reads(api, ids, round++, !values.noWorker);
+    await reads(api, ids, round, !values.noWorker);
+    if (values.use) await uses(api, ids, round);
+    round += 1;
     if (round % 150 === 0 && !values.noWorker) await api.query("audit.verify", {});
     if (Date.now() >= next) { minute += 1; next += 60_000; await note(`${minute} min`); }
     await wait(2_000);

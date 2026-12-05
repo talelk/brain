@@ -59,7 +59,7 @@ export async function listFiles(gov: Gov, workspaceId: string): Promise<FileEntr
   for (const [path, oid] of blobs) {
     const replaced = packs.get(path)?.source;
     const last = commits.get(path);
-    entries.push({ path, bytes: await blobSize(dir, oid), source: "workspace", ...(replaced ? { replaces: replaced } : {}), ...(last ? { lastCommit: last } : {}) });
+    entries.push({ path, bytes: await blobSize(dir, oid, path), source: "workspace", ...(replaced ? { replaces: replaced } : {}), ...(last ? { lastCommit: last } : {}) });
   }
   for (const [path, file] of packs) if (!blobs.has(path)) entries.push({ path, bytes: file.bytes.length, source: file.source });
   for (const kept of keptBy(gov, workspaceId)) if (!blobs.has(kept.path)) entries.push({ path: kept.path, bytes: kept.bytes, source: RESULTS, lastCommit: { message: kept.title, atMs: kept.atMs } });

@@ -1,3 +1,4 @@
+import { ATTACHED_DIR } from "@brain/contracts/documents";
 import git from "isomorphic-git";
 import fs from "node:fs";
 import { dirname, join } from "node:path";
@@ -7,12 +8,20 @@ import type { Files } from "./files";
 export interface Author { readonly name: string; readonly email: string }
 export interface Change { readonly write: ReadonlyMap<string, Uint8Array>; readonly remove: readonly string[]; readonly message: string; readonly author: Author }
 
-/** The commit HEAD names and every file of it. */
+/** What stands for the bytes of a file that was not read: no snapshot, check or listing looks at them (see `readHead`). */
+const UNREAD: Uint8Array = new Uint8Array(0);
+const attached = (path: string): boolean => path.startsWith(`${ATTACHED_DIR}/`);
+
+/**
+ * The commit HEAD names and every file of it. The documents given to goals (`attached/`, up to 200 MB in a workspace) are listed but not read: a
+ * change of the folder reads it whole, and nothing that follows (the manifest, the checks, the files a change writes) uses their bytes, which
+ * runners are given from the artifact store. Their entry is empty.
+ */
 export async function readHead(dir: string): Promise<{ commit: string; files: Files }> {
   const cache = {};
   const commit = await git.resolveRef({ fs, dir, ref: "HEAD" });
   const files: Files = new Map();
-  for (const path of await git.listFiles({ fs, dir, ref: commit, cache })) files.set(path, (await git.readBlob({ fs, dir, oid: commit, filepath: path, cache })).blob);
+  for (const path of await git.listFiles({ fs, dir, ref: commit, cache })) files.set(path, attached(path) ? UNREAD : (await git.readBlob({ fs, dir, oid: commit, filepath: path, cache })).blob);
   return { commit, files };
 }
 
@@ -47,11 +56,15 @@ export async function listHead(dir: string): Promise<{ commit: string; blobs: Ma
 }
 
 const sizes = new Map<string, number>();
-/** The size of a blob; a blob never changes, so it is read once. */
-export async function blobSize(dir: string, oid: string): Promise<number> {
+/**
+ * The size of a blob; a blob never changes, so it is read once. A document given to a goal is measured where the folder holds it (`path`),
+ * so that listing a workspace never reads them: Brain writes the folder only to commit it.
+ */
+export async function blobSize(dir: string, oid: string, path: string): Promise<number> {
   let size = sizes.get(oid);
   if (size === undefined) {
-    size = (await git.readBlob({ fs, dir, oid })).blob.length;
+    if (attached(path)) { try { size = fs.statSync(join(dir, path)).size; } catch { /* not in the folder: read from git */ } }
+    size ??= (await git.readBlob({ fs, dir, oid })).blob.length;
     if (sizes.size > 20_000) sizes.clear();
     sizes.set(oid, size);
   }

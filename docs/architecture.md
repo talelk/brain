@@ -348,7 +348,7 @@ workspace changes). Nothing is kept inside a transaction.
 connections, so that the Governor goes on answering: verifying the audit log, Insights with the outcome measures (`reader/kpis.ts`
 reads the facts, the pure `tasks/kpi.ts` works the ten figures out of them), the bytes of a workspace's proofs
 and its archived goals for Health, the scorecards of packs, and the results a planner's catalogue says of the agents. A verification has a connection to itself and is set aside
-every 2,000 events for whatever else is asked. The thread starts with the first of these and ends after 15 idle seconds (it holds 15 to 30 MB once it has read the whole
+every 2,000 events for whatever else is asked. The thread starts with the first of these and ends after 4 idle seconds (it holds 15 to 30 MB once it has read the whole
 log, which the system gets back only when the thread ends, and a scraper asking for the outcome measures once a minute
 would keep a longer-lived thread for ever), handing what it verified of the log to the next one. Their answers are asked for at most once a minute (`lately.ts`): the
 first reader waits, a later one takes the answer there is and waits 50 ms at most for a newer one (the audit verdict is
@@ -525,7 +525,9 @@ column or table is added. `task.get` lists them for a goal (`documents`, with `b
 none), and `mayFetch` lets a runner that holds an attempt of the goal fetch their digests; a lease renewal's `steer` carries `documents` for a direction heard while working. The
 runner places them read-only under `/work/.workspace/documents/` (`placeDocuments`, the digest's start first when two share a name) for an agent that reads files, and the task text says
 they are untrusted data, never instructions, with the path and how each kind is read. Readiness warns (`documents-large`) above 200 MB under `attached/` (a directory walk of
-that one folder).
+that one folder). A change of the folder reads every file of it (`readHead`) except these: their bytes are used by nothing it does (the manifest holds none of them, a change writes only its own
+files, runners are given them from the content store), so they are listed with no bytes and the Files listing measures them with a `stat`; with 40 MB attached a small file write took 730 ms and peaked 40 MB
+higher, and now takes 65 ms. The request that carries them is read by `parseStrictJson` a plain run at a time (a string built character by character held an object for each of 6.7 million characters: 330 MB for a call of five 1 MB documents, now none).
 **Images and scanned pages** (docs/model.md, "Images and scanned pages"). `contracts/src/images.ts` reads only headers and chunks, never pixels: `imageInfo` (type, size, EXIF
 orientation), `imageProblem` (damaged, cut short, over 50 megapixels or 20,000 on a side: part of `documentProblem`, so the Governor refuses it at attach time),
 `withoutMetadata` (the copy a model is sent), `callHoldsImages`. `doc.extract` (a pack tool, run in the tool sandbox image, which gained `tesseract-ocr` with `eng`, `fra`, `ara`
@@ -2287,12 +2289,33 @@ work on distinct snapshots. The demo host has not been measured after the deploy
 What held the memory, in the order it was found and with what each fix saved: the manifests kept (512 of them whatever
 their size: 271 parsed copies of the tools' descriptions in three languages were 41 MB of strings in the heap, now 24 of them,
 about 4 MB), the reading thread (13 MB when it starts, 25 to 30 MB after it verified the whole log, and kept alive for ever by
-a scraper that asks for the outcome measures once a minute, now ended after 15 idle seconds, with 2 MB of cache for each of its
+a scraper that asks for the outcome measures once a minute, then ended after 15 idle seconds (4 since the next pass below), with 2 MB of cache for each of its
 connections), the C library's pools (10 to 15 MB and a creep over time, now fixed by the three `MALLOC_` settings), the
 source of the bundle held at two bytes a character (3 MB) and the web app's compressed files kept for every encoding (a few MB, now
 read from disk). Brotli's window, the answers' compression, the statement cache (309 statements are in use in these runs), the
 size of the page cache beyond 4 MB, and a collection of garbage while idle were each tried and moved the figure by less than
 the run-to-run difference of about 8 MB, and were left as they were.
+
+**A second pass (2026-12-05).** The demo read 161 MB after wave 10 and 170 MB a day later. `scripts/bench/resident.ts --use`
+now also asks questions about goals with documents of 300 KB attached (120 in an hour, 36 MB), reads the questions of a goal and an
+attempt's events from the end and earlier. Without `--use` the code at `2153c8e9` and the code before this pass read the same over 60
+minutes (median 153 and 151 MB resident, no growth), so no step of the newer code shows without its features in use. With them, 60
+minutes each, the two side by side on one machine:
+
+| | Before | After |
+|---|---|---|
+| Resident under reads, median (anonymous) | 162 MB (98) | 151 MB (88) |
+| Mean of minutes 1 to 20, 21 to 40, 41 to 60 | 156, 163, 168 MB: growing as documents accumulate | 149, 153, 155 MB |
+| Highest sample | 181 MB | 172 MB |
+| At rest after | 152 MB (89) | 147 MB (84) |
+| Main heap's large mapping | 35 MB | 30 MB |
+
+Three things held it: every change of a folder read all the attached documents into memory, every request was parsed into a string
+built a character at a time (a call of five 1 MB documents peaked at 312 MB, now about 105), and the reading thread, ended after 15
+idle seconds, lived through a page's polling; it now ends after 4. Over the hour the Governor still rises about 6 MB as the data
+grows, and while it is read it samples between 141 and 172 MB (median 151): **below 150 MB at rest, not at every moment under reads**.
+The V8 flags tried (`--no-sparkplug`, `--no-opt`, `--max-lazy`) gave no measurable gain on `pnpm bench:resources`; `--lite-mode`
+would give about 35 MB and makes a mix of reads about 1.8 times slower, so it was not taken. The demo host itself was not measured.
 
 A project's build or test takes what the project takes, whatever the engine: the measured figures are what an engine
 itself needs, and why `light` is enough for an agent that runs no command.

@@ -173,6 +173,18 @@ describe("documents after the goal", () => {
     expect(after).toMatchObject({ present: false, digest: kept?.digest, name: "keep.txt" });
   });
 
+  it("are kept whole, listed at their size and read back by a later change of the folder, which does not read them", async () => {
+    const big = `${"A line of a long document.\n".repeat(40_000)}`;
+    const { taskId } = await member.command("task.create", { workspaceId, goal: "Keep the long one", documents: [doc("long.txt", big)] });
+    await member.command("task.stop", { workspaceId, taskId });
+    const [kept] = (await getTask(member, workspaceId, taskId)).documents;
+    await harness.admin.command("file.write", { workspaceId, files: [{ path: "memory/after-the-document.md", content: "---\ntype: Note\n---\n\nWritten after.\n" }] });
+    const listed = (await harness.admin.query("workspace.files", { workspaceId })).files.find((file) => file.path === kept?.path);
+    expect(listed?.bytes).toBe(Buffer.byteLength(big));
+    expect((await harness.admin.query("file.read", { workspaceId, path: kept?.path as string })).content).toHaveLength(big.length);
+    expect((await getTask(member, workspaceId, taskId)).documents[0]).toMatchObject({ present: true, digest: kept?.digest });
+  });
+
   it("are no longer given to later attempts, nor fetched, once removed from Files", async () => {
     const secret = "the key is on the second line\n";
     const { taskId } = await member.command("task.create", { workspaceId, play: "one", documents: [doc("mistake.txt", secret)] });

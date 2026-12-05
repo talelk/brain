@@ -43,6 +43,9 @@ export function assertBoundedJson(value: unknown, depth = 0, maxString = MAX_STR
   throw new Error("JSON_UNSUPPORTED_TYPE");
 }
 
+/** A run of characters a JSON string holds as they are. */
+const PLAIN = /[^"\\\u0000-\u001f]+/uy;
+
 /** Strict JSON parse: rejects duplicate keys, lone surrogates and non-finite numbers. */
 export function parseStrictJson(text: string, maxString = MAX_STRING_BYTES): JsonValue {
   let i = 0;
@@ -54,6 +57,10 @@ export function parseStrictJson(text: string, maxString = MAX_STRING_BYTES): Jso
     i++;
     let out = "";
     while (i < text.length) {
+      // The plain run up to the next quote, backslash or control character is taken whole: a string built a character at a time (a document sent as base64 is megabytes long) holds an object for each of them.
+      PLAIN.lastIndex = i;
+      const run = PLAIN.exec(text);
+      if (run && run[0].length > 0) { out += run[0]; i += run[0].length; if (i >= text.length) break; }
       const ch = text[i] as string;
       if (ch === '"') { i++; return out; }
       if (ch === "\\") {

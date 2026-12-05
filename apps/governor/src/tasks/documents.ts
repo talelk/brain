@@ -75,7 +75,7 @@ export async function prepareDocuments(ctx: Ctx, workspaceId: string, sent: Sent
     bytes.set(digest, content);
   }
   if (write.size === 0) return { refs, bytes };
-  // The folder is read whole into memory by every change of it, and git keeps what is committed: a workspace takes documents only up to the weight it warns of.
+  // Git keeps what is committed for good: a workspace takes documents only up to the weight it warns of (a change of the folder does not read them).
   const added = [...write.values()].reduce((sum, content) => sum + content.length, 0);
   if (attachedBytes(ctx.gov, workspaceId, true) + added > ATTACHED_WARN_BYTES) throw new BrainError("INVALID_INPUT", `This workspace holds ${ATTACHED_WARN_BYTES / 1024 / 1024} MB of attached documents already: remove the ones that are not needed in Files first`, [{ path: "documents", message: "the workspace's documents are at their limit" }]);
   const person = { name: ctx.user?.name ?? "Brain", email: ctx.user?.email ?? "brain@localhost" };

@@ -12,8 +12,8 @@ export interface Reader {
   close(): void;
 }
 
-/** A thread holds 15 to 30 MB once it has read the whole log, which the system gets back only when the thread ends: it ends soon after the last read. */
-const IDLE_MS = 15_000;
+/** A thread holds 15 to 30 MB once it has read the whole log, which the system gets back only when the thread ends: it ends four seconds after the last read. */
+const IDLE_MS = 4_000;
 
 export function createReader(dataDir: string, clock: Clock): Reader {
   let worker: Worker | undefined;
