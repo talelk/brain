@@ -60,14 +60,17 @@ export function seedPacks(gov: Gov): Map<string, Uint8Array> {
 /** The files of a pack compared without the version its manifest names. */
 const sameFiles = (a: Files, b: Files): boolean => {
   const without = (bytes: Uint8Array): string => (readPackManifest(decode(bytes)).pack ? writePackManifest(decode(bytes), { version: 0 }) : decode(bytes));
-  const plain = (files: Files): Array<[string, string]> => [...files].map(([path, bytes]): [string, string] => [path, path === PACK_MANIFEST ? without(bytes) : Buffer.from(bytes).toString("base64")]).sort(([x], [y]) => (x < y ? -1 : 1));
-  return JSON.stringify(plain(a)) === JSON.stringify(plain(b));
+  // Compared where they lie: nothing of a pack is copied to say whether it changed.
+  return a.size === b.size && [...a].every(([path, bytes]) => {
+    const other = b.get(path);
+    return other !== undefined && (path === PACK_MANIFEST ? without(bytes) === without(other) : Buffer.compare(bytes, other) === 0);
+  });
 };
 const packOf = (files: Files, prefix: string): Files => new Map([...files].filter(([path]) => path.startsWith(prefix)).map(([path, bytes]) => [path.slice(prefix.length), bytes] as const));
 
 async function platformFiles(gov: Gov): Promise<Files | undefined> {
   const platform = adminWorkspace(gov);
-  return platform ? (await readHead(workspaceDir(gov, platform.slug))).files : undefined;
+  return platform ? (await readHead(workspaceDir(gov, platform.slug), (path) => path.startsWith("packs/"))).files : undefined;
 }
 
 /** The content a release of the copy would hold; undefined while its manifest cannot be read. */

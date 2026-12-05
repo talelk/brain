@@ -15,14 +15,16 @@ import { seed } from "./seed";
  * again and again for `--minutes`, noting every minute the anonymous and file-backed resident sizes and, from the Governor's own report
  * (`--report-signal`), its heap per thread. Usage:
  *
- *   pnpm exec tsx scripts/bench/resident.ts --dir <folder> [--minutes 30] [--events 20000] [--port 3231] [--from <seeded folder to copy first>] [--env NAME=value] [--use]
+ *   pnpm exec tsx scripts/bench/resident.ts --dir <folder> [--minutes 30] [--events 20000] [--port 3231] [--from <seeded folder to copy first>] [--env NAME=value] [--use] [--askFor 20]
  *
  * `--use` adds what a page of the newer features asks: a question about a goal with a document attached every so often (the Play ask, run on the
  * fixture engine), the questions of a goal, the transcript of an attempt read from its end and earlier (`task.events` with `before`) and from
  * its start, and the goal's page with its documents.
+ * `--askFor` stops the questions after that many minutes while the reads go on, which tells a rise that follows the data from one that does not
+ * (0 on a copy of a finished run's data, `--from`, is that data read with nothing added). The Governor's report is written at minute 10 and at the end.
  * It calls no model and starts no sandbox. The folder is removed first.
  */
-const { values } = parseArgs({ options: { dir: { type: "string" }, minutes: { type: "string", default: "30" }, events: { type: "string", default: "20000" }, port: { type: "string", default: "3231" }, goals: { type: "string", default: "260" }, seedOnly: { type: "boolean", default: false }, noWorker: { type: "boolean", default: false }, rest: { type: "string", default: "0" }, snapshot: { type: "boolean", default: false }, from: { type: "string" }, env: { type: "string", multiple: true }, keep: { type: "boolean", default: false }, use: { type: "boolean", default: false } } });
+const { values } = parseArgs({ options: { dir: { type: "string" }, minutes: { type: "string", default: "30" }, events: { type: "string", default: "20000" }, port: { type: "string", default: "3231" }, goals: { type: "string", default: "260" }, seedOnly: { type: "boolean", default: false }, noWorker: { type: "boolean", default: false }, rest: { type: "string", default: "0" }, snapshot: { type: "boolean", default: false }, from: { type: "string" }, env: { type: "string", multiple: true }, keep: { type: "boolean", default: false }, use: { type: "boolean", default: false }, askFor: { type: "string" } } });
 if (!values.dir) throw new Error("--dir names the folder to make the Brain in");
 const home = resolve(values.dir);
 const [minutes, eventsWanted, port, goals] = [values.minutes, values.events, values.port, values.goals].map(Number) as [number, number, number, number];
@@ -106,6 +108,7 @@ async function reads(api: Api, workspaceIds: readonly string[], round: number, w
 
 const one_pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==";
 let asked = 0;
+const askUntil = values.askFor === undefined ? Number.POSITIVE_INFINITY : Date.now() + Number(values.askFor) * 60_000;
 const done = { about: 0, events: 0, before: 0, refused: 0 };
 /** What the Conversation and the transcript ask for: a question with documents, the questions of a goal, an attempt's events from the end and before. */
 async function uses(api: Api, workspaceIds: readonly string[], round: number): Promise<void> {
@@ -113,7 +116,7 @@ async function uses(api: Api, workspaceIds: readonly string[], round: number): P
   const tasks = await api.query("tasks.list", { workspaceId, rootsOnly: true, limit: 50 });
   const goal = tasks.tasks[round % Math.max(1, tasks.tasks.length)];
   if (!goal) return;
-  if (round % 12 === 0 && asked < 120) {
+  if (round % 12 === 0 && asked < 120 && Date.now() < askUntil) {
     asked += 1;
     // A few hundred KB of text each, as the documents people attach are, so that the folder grows by tens of MB over a run.
     const text = `Question ${asked} about this goal. ${randomBytes(150_000).toString("hex")}`;
@@ -191,7 +194,10 @@ try {
     if (values.use) await uses(api, ids, round);
     round += 1;
     if (round % 150 === 0 && !values.noWorker) await api.query("audit.verify", {});
-    if (Date.now() >= next) { minute += 1; next += 60_000; await note(`${minute} min`); }
+    if (Date.now() >= next) {
+      minute += 1; next += 60_000; await note(`${minute} min`);
+      if (minute === 10) process.kill(pid, "SIGUSR2");
+    }
     await wait(2_000);
   }
   if (values.use) console.log(`asked ${asked}, lists about a goal ${done.about}, transcripts read ${done.events}, earlier pages ${done.before}, refused ${done.refused}`);

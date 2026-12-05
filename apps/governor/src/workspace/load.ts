@@ -3,6 +3,7 @@ import {
   EVALUATION_TYPE, type Digest, type EvaluationFile, type JsonSchema, type JsonValue, type Language, type PackPin, type Problem, type Ref, type SnapshotManifest, type StepSpec, type VerifySpec } from "@brain/contracts";
 import { parse as parseToml } from "smol-toml";
 import type { z } from "zod";
+import { UNREAD } from "./git";
 import { classifyPath, packDigest, readPack, readRelease, type Files } from "./files";
 import { readSkill } from "./skill";
 import { schemaProblem, schemaUnreadable } from "@brain/contracts/validate";
@@ -452,7 +453,7 @@ export function loadWorkspace(workspace: Files, packsDir: string, releasedDir?: 
   // The text documents agents can search; a file that is not valid text, or is too long, is a document that is only stored.
   const documents: Array<SnapshotManifest["documents"][number]> = [];
   for (const [path, file] of [...files].sort(([a], [b]) => (a < b ? -1 : 1))) {
-    if (file.source !== "workspace" || !isIndexedDocument(path) || file.bytes.length > MAX_INDEXED_BYTES) continue;
+    if (file.source !== "workspace" || !isIndexedDocument(path) || file.bytes === UNREAD || file.bytes.length > MAX_INDEXED_BYTES) continue;
     let content: string;
     try { content = new TextDecoder("utf-8", { fatal: true }).decode(file.bytes); } catch { continue; }
     const base = path.split("/").at(-1) ?? path;

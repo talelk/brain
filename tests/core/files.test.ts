@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { searchMemory } from "../../apps/governor/src/memory/memory";
+import { readHead, UNREAD } from "../../apps/governor/src/workspace/git";
 import { createHarness, type Client, type Harness } from "./harness";
 
 /** Documents (docs/model.md): any other file of the workspace folder, committed with it, searchable when text under docs/, downloadable always. */
@@ -55,6 +56,20 @@ describe("documents", () => {
     expect(searchMemory(harness.governor.gov, workspaceId, "zeppelin")).toEqual([]);
     await write([{ path: "docs/handbook.md", content: "# Onboarding handbook\n\nBadges are printed on the first Monday.\n" }]);
     expect(searchMemory(harness.governor.gov, workspaceId, "laptops")).toEqual([]);
+  });
+
+  it("a change of the folder reads no document it only stores, however it came: listed with its size, downloaded whole, and indexed only as before", async () => {
+    const large = Buffer.alloc(2 * 1024 * 1024, "a");
+    await write([{ path: "reports/scan.pdf", content: b64(large), encoding: "base64" }, { path: "docs/dump.txt", content: b64(large), encoding: "base64" }, { path: "docs/small.md", content: "# Small\n\nA marmot.\n" }]);
+    const head = await readHead(dir());
+    expect([head.files.get("reports/scan.pdf"), head.files.get("docs/dump.txt")]).toEqual([UNREAD, UNREAD]);
+    expect(head.files.get("docs/small.md")?.length).toBeGreaterThan(0);
+    const listed = (await harness.admin.query("workspace.files", { workspaceId })).files;
+    expect(["reports/scan.pdf", "docs/dump.txt"].map((path) => listed.find((file) => file.path === path)?.bytes)).toEqual([large.length, large.length]);
+    expect(Buffer.from(await (await viewer.fetch(`/v1/workspaces/${workspaceId}/files/reports/scan.pdf`)).arrayBuffer()).equals(large)).toBe(true);
+    expect(searchMemory(harness.governor.gov, workspaceId, "marmot")).toHaveLength(1);
+    expect((await harness.admin.query("workspace.get", { workspaceId })).snapshot.documents.map((document) => document.path).sort()).toEqual(["docs/handbook.md", "docs/small.md"]);
+    await write([], ["reports/scan.pdf", "docs/dump.txt", "docs/small.md"]);
   });
 
   it("a rename is one commit; a delete is a commit that git can still read", async () => {

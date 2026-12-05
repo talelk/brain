@@ -26,21 +26,39 @@ interface Release { readonly pack: string; readonly release: number; readonly di
 /** The value at place ceil(n / 2) of the sorted values: the median Insights uses. */
 const median = (values: readonly number[]): number => [...values].sort((a, b) => a - b)[Math.ceil(values.length / 2) - 1] ?? 0;
 
-/** The pack and release an agent of a snapshot comes from; none for the workspace's own agent, or one whose prompt it replaced. */
-function releaseOf(gov: Gov, snapshot: string, agent: string): Pick<Release, "pack" | "release" | "digest"> | undefined {
-  const manifest = manifestOf(gov, snapshot as Digest);
-  const found = manifest.agents[agent];
-  if (!found || found.source === "workspace" || found.overridden) return undefined;
-  const release = manifest.pins?.[found.source] ?? 0;
-  // A release's content never changes; the shipped version changes with Brain, so each content of it is scored apart.
-  return { pack: found.source, release, digest: release === 0 ? manifest.closure?.[found.source]?.digest : undefined };
+type Of = Pick<Release, "pack" | "release" | "digest">;
+/**
+ * The pack and release each agent of a snapshot comes from; none for the workspace's own agent, or one whose prompt it replaced. Goals stay on
+ * the snapshot they began on, so the work of 30 days names hundreds of them: what is kept of each is these few words, not its manifest, and
+ * snapshots that say the same share one. A digest names one content, so it never changes.
+ */
+const origins = new Map<Digest, ReadonlyMap<string, Of>>();
+const told = new Map<string, ReadonlyMap<string, Of>>();
+const ORIGINS = 4096;
+function originsOf(gov: Gov, snapshot: Digest): ReadonlyMap<string, Of> {
+  const kept = origins.get(snapshot);
+  if (kept) return kept;
+  const manifest = manifestOf(gov, snapshot);
+  const found = new Map<string, Of>();
+  for (const [name, agent] of Object.entries(manifest.agents)) {
+    if (agent.source === "workspace" || agent.overridden) continue;
+    const release = manifest.pins?.[agent.source] ?? 0;
+    // A release's content never changes; the shipped version changes with Brain, so each content of it is scored apart.
+    found.set(name, { pack: agent.source, release, digest: release === 0 ? manifest.closure?.[agent.source]?.digest : undefined });
+  }
+  const said = JSON.stringify([...found]);
+  if (origins.size >= ORIGINS) { origins.clear(); told.clear(); }
+  const one = told.get(said) ?? found;
+  told.set(said, one);
+  origins.set(snapshot, one);
+  return one;
 }
 
 async function releases(gov: Gov): Promise<Map<string, Release>> {
   const { work, heals } = await gov.reader.run("packWork", { since: gov.clock.nowMs() - SCORE_DAYS * DAY_MS });
   const found = new Map<string, Release>();
   const at = (snapshot: string, agent: string): Release | undefined => {
-    const of = releaseOf(gov, snapshot, agent);
+    const of = originsOf(gov, snapshot as Digest).get(agent);
     if (!of) return undefined;
     const key = `${of.pack}\n${of.release}\n${of.digest ?? ""}`;
     const release = found.get(key) ?? { ...of, goals: new Map<string, Goal>(), heals: 0 };

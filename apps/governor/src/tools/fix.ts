@@ -18,6 +18,7 @@ import { linkArtifact, putArtifact } from "../trust/artifacts";
 import { classifyPath, readPack, releasedDirOf } from "../workspace/files";
 import { platformOf } from "../workspace/platform";
 import { activate, checkFolder, commitFolder, committedWith, commitOf, getWorkspace, manifestOf, workspaceDir, type Committed } from "../workspace/store";
+import { UNREAD } from "../workspace/git";
 import { ToolRefusal } from "./schema";
 import { isCase, isCaseFile } from "../evaluation/case";
 import { schemaProblem } from "@brain/contracts/validate";
@@ -251,7 +252,10 @@ export async function planFix(gov: Gov, attempt: AttemptRow, task: TaskRow, rowI
   const replaces = optimizing ? replacedBy(gov, task.workspace_id, [...write.keys()]) : undefined;
   const parts: string[] = [];
   const altered = [...write.keys()];
-  const heldNow = (path: string): string | undefined => (checked.before.has(path) ? text(checked.before.get(path) as Uint8Array) : currentText(gov, workspace.slug, active, path));
+  const heldNow = (path: string): string | undefined => {
+    const before = checked.before.get(path);
+    return before && before !== UNREAD ? text(before) : currentText(gov, workspace.slug, active, path);
+  };
   const after = (path: string): string | undefined => (write.has(path) ? text(write.get(path) as Uint8Array) : heldNow(path));
   const hidden = hiderOf(gov);
   const secrets = (value: string): number => hidden(task.workspace_id, value).split("[secret]").length - 1;
