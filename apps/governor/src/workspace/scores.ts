@@ -4,7 +4,7 @@ import type { Gov } from "../dispatch";
 import { knownIn, lately, type Known } from "../lately";
 import type { WorkRow } from "../reader/scores";
 import { evaluatedPack } from "../evaluation/results";
-import { listPacks, packDigest, readPack, releasedDirOf, releasedVersions } from "./files";
+import { packDigest, readPack, releasedDirOf, releasedVersions } from "./files";
 import { manifestOf } from "./store";
 
 /**
@@ -106,7 +106,8 @@ function scoreOf(gov: Gov, of: Pick<Release, "pack" | "release" | "digest">, hel
 
 /** The digest of a pack as this Brain ships it; undefined for a pack it does not ship. */
 function shippedDigest(gov: Gov, name: string): Digest | undefined {
-  const files = listPacks(gov.packsDir).some((pack) => pack.name === name) ? readPack(gov.packsDir, name) : undefined;
+  // This pack's files and no other's: asking which packs are shipped reads them all.
+  const files = readPack(gov.packsDir, name);
   return files ? packDigest(files) : undefined;
 }
 

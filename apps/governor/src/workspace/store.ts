@@ -6,7 +6,7 @@ import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { putArtifact, readArtifact } from "../trust/artifacts";
 import { classifyPath, releasedDirOf, type Files } from "./files";
-import { commitChange, findCommit, readHead, type Author, UNREAD } from "./git";
+import { commitChange, findCommit, readBlobAt, readHead, type Author, UNREAD } from "./git";
 import { loadWorkspace, type Loaded } from "./load";
 import { seedPacks } from "./packs";
 import { guardPlatform, guardRunnerDomain } from "./platform";
@@ -163,6 +163,12 @@ export function commitFolder(gov: Gov, slug: string, change: FolderChange): Prom
       made = applied(head, { ...recorded, write: new Map([...seeds, ...recorded.write]) }, packs);
     }
     const { write, loaded } = made;
+    // A file that was not read is compared here, with itself alone: written as it already is, it makes no commit.
+    for (const [path, bytes] of write) {
+      if (!head || head.files.get(path) !== UNREAD) continue;
+      const kept = await readBlobAt(dir, head.commit, path);
+      if (kept && Buffer.compare(kept, bytes) === 0) write.delete(path);
+    }
     const paths = [...write.keys(), ...change.remove];
     const commit = head && paths.length === 0 ? head.commit : await commitChange(dir, { ...change, write });
     return { commit, snapshotDigest: storeSnapshot(gov, loaded), manifest: loaded.manifest, paths };

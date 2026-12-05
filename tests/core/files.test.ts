@@ -69,6 +69,9 @@ describe("documents", () => {
     expect(Buffer.from(await (await viewer.fetch(`/v1/workspaces/${workspaceId}/files/reports/scan.pdf`)).arrayBuffer()).equals(large)).toBe(true);
     expect(searchMemory(harness.governor.gov, workspaceId, "marmot")).toHaveLength(1);
     expect((await harness.admin.query("workspace.get", { workspaceId })).snapshot.documents.map((document) => document.path).sort()).toEqual(["docs/handbook.md", "docs/small.md"]);
+    const commits = (await git.log({ fs, dir: dir() })).length;
+    await write([{ path: "reports/scan.pdf", content: b64(large), encoding: "base64" }]);
+    expect((await git.log({ fs, dir: dir() })).length).toBe(commits);
     await write([], ["reports/scan.pdf", "docs/dump.txt", "docs/small.md"]);
   });
 
