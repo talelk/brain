@@ -223,7 +223,8 @@ that process said in this start and ends with 1; what did start goes on until `p
   `brain.toml` is the only file at the top that is not a document. The manifest lists the text and Markdown
   documents under `docs/` (`.md`, `.markdown`, `.txt`, `.rst`, `.csv`, `.json`, `.yaml`, `.yml`, valid UTF-8, at most 1 MB) with `path`,
   `title` (the first `# ` line, else the file name), `digest` and `bytes`, so a task keeps the documents of its own
-  snapshot. A Markdown document that is an Open Knowledge Format concept (`index.md` and `log.md` never are) takes its
+  snapshot. A change of the folder reads the files of the folder to check it, but not a document it only stores (one that is not
+  indexed, or one over 1 MB): that one is listed, measured where it lies and read only when somebody opens it. A Markdown document that is an Open Knowledge Format concept (`index.md` and `log.md` never are) takes its
   frontmatter `title` and carries its facts, as a memory entry does. Other documents are only in git.
 - **Platform workspaces** (docs/model.md): `platform = "admin"` or `"read"` in `brain.toml` is carried by the manifest as `platform: "admin" | "read"`
   (left out when there is none, so no other workspace's digest changes). It is invalid with `visibility = "public"`, and a workspace that
@@ -2311,14 +2312,35 @@ minutes each, the two side by side on one machine:
 | At rest after | 152 MB (89) | 147 MB (84) |
 | Main heap's large mapping | 35 MB | 30 MB |
 
-A 20-minute run that does read the transcripts (531 reads from the end and 531 earlier pages, none refused) sampled 142 to 167 MB,
-median about 147. A fresh Governor started on that run's final data and reading the screens only sampled 135 to 147 MB for nine
-minutes (one sample 161), lower than the end of the run: part of the rise over a run is the process's, not the data's, and it was
-not shown to stop. Running attempts that write drafts were not measured (the fixture engine writes none).
+A third reading (the same day) closed what that comparison left open. Three more things were changed: a change of a folder now reads
+no document it only stores, whatever way it came (not only `attached/`: a file uploaded by hand was read whole by every change);
+the scorecards keep a few words of each snapshot a goal of the last 30 days began on, where they parsed its manifest again at every
+working out; and `packs.list` reads only `packs/` of the platform folder and compares a pack without copying it. Listing the packs
+still raises the resident size by 30 to 60 MB for a moment on the harness's data (from 112 to 121 MB up to 148 to 174), about 13 MB of it the
+reading thread. The harness has no platform workspace, so reading that folder was not measured. Then 60 minutes each, three side by
+side, the transcripts read this time (about 1,600 reads from the end and as many earlier pages in each run, none refused):
 
-Three things held it: every change of a folder read all the attached documents into memory, every request was parsed into a string
-built a character at a time (a call of five 1 MB documents peaked at 312 MB, now about 105), and the reading thread, ended after 15
-idle seconds, lived through a page's polling; it now ends after 4. Over the hour the Governor still rises about 6 MB, and while it is read it samples between 141 and 172 MB (median 151): **below 150 MB at rest, not at every moment under reads**.
+| | Before the second pass (`483b4ad9`) | Now | Now, questions stop at minute 20 |
+|---|---|---|---|
+| Resident under reads, median (anonymous) | 158 MB (93) | 156 MB (93) | 150 MB (87) |
+| Mean of minutes 1 to 20, 21 to 40, 41 to 60 | 155, 161, 162 MB | 152, 158, 160 MB | 150, 153, 154 MB |
+| Highest sample | 176 MB | 180 MB | 174 MB |
+| At rest after | 144 MB (81) | 151 MB (88) | 147 MB (84) |
+
+The rise over a run comes with the data being added: with the questions stopped it all but ends (a mean of 153 then 154 MB), and a fresh
+Governor on the data a full run left, reading only, read a median of 149 MB (anonymous 86) for 20 minutes with no trend and 144 MB at
+rest. The JavaScript heap does not grow (39 to 42 MB used at minute 10 and at minute 56), so what stays is outside it. The two
+60-minute columns differ by less than one run differs from another: on this scenario with transcripts read, no gain over the code
+before the second pass is shown. **The Governor is over the 150 MB budget while it is read with documents in use (median 156 MB,
+samples up to 180) and about at it at rest (144 to 151 MB)**; anonymous memory is 86 to 93 MB against an aim of about 80. A smaller
+young generation for the reading thread and a 512 KB page cache for its connections were tried and changed nothing.
+
+Drafts of running attempts are bounded, not observed live (the fixture engine writes none): at most 512 of 8,192 characters, 4 MB of
+Latin text and 8 MB of Arabic at the very worst, about 16 KB for each attempt that is writing (measured on the structure itself).
+
+Three things the second pass found held it: every change of a folder read all the attached documents into memory, every request was
+parsed into a string built a character at a time (a call of five 1 MB documents peaked at 312 MB, now about 105), and the reading
+thread, ended after 15 idle seconds, lived through a page's polling; it now ends after 4.
 The V8 flags tried (`--no-sparkplug`, `--no-opt`, `--max-lazy`) gave no measurable gain on `pnpm bench:resources`; `--lite-mode`
 would give about 35 MB and makes a mix of reads about 1.8 times slower, so it was not taken. The demo host itself was not measured.
 
