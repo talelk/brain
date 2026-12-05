@@ -29,11 +29,6 @@ const files = ${JSON.stringify(files)};
 let asked = null, saved = null;
 try { asked = new URLSearchParams(location.search).get("lang"); saved = localStorage.getItem(${JSON.stringify(LOCALE_KEY)}); } catch {}
 const page = PAGE_AT[segmentOf(location.pathname)] || "home";
-for (const file of [...(files.locales[localeFrom(asked, saved, navigator.language)] || []), ...(files.pages[page] || [])]) {
-  const link = document.createElement("link");
-  link.rel = "modulepreload"; link.crossOrigin = ""; link.href = file;
-  document.head.appendChild(link);
-}
 const goalQuestion = ${goalQuestion.toString()};
 const asking = window.brainFirst = new Map();
 // An answer nobody took by now would be old news to whoever asks it later.
@@ -45,6 +40,12 @@ const ask = (body) => {
   return answer;
 };
 ask(${JSON.stringify(FIRST_QUESTION)}).then((answer) => answer.clone().json()).then((me) => { const goal = goalQuestion(location.pathname, me.output.workspaces); if (goal) ask(goal); }).catch(() => undefined);
+// After the question, which is a few hundred bytes: on a slow line the files already asked for stand before an answer in the queue, and the page waits for it.
+for (const file of [...(files.locales[localeFrom(asked, saved, navigator.language)] || []), ...(files.pages[page] || [])]) {
+  const link = document.createElement("link");
+  link.rel = "modulepreload"; link.crossOrigin = ""; link.href = file;
+  document.head.appendChild(link);
+}
 })();`;
 
 /** Writes that script into the built `index.html`, with the files of this build. */
