@@ -2301,23 +2301,18 @@ the run-to-run difference of about 8 MB, and were left as they were.
 now also asks questions about goals with documents of 300 KB attached (120 in an hour, 36 MB), reads the questions of a goal and an
 attempt's events from the end and earlier (the 60-minute comparison below reached the goals' own runs only, so no event page was read
 in it; a 20-minute run that reads them is given after). Without `--use` the code at `2153c8e9` and the code before this pass read the same over 60
-minutes (median 153 and 151 MB resident, no growth), so no step of the newer code shows without its features in use. With them, 60
-minutes each, the two side by side on one machine:
+minutes (median 153 and 151 MB resident, no growth), so no step of the newer code shows without its features in use. With them a
+first comparison read 162 MB before that pass and 151 after, but its 60-minute runs read no event page, so the runs below, which do,
+replace it. A fresh Governor started on the final data of a run read less than the end of that run. Running attempts that write drafts
+were not measured (the fixture engine writes none).
 
-| | Before | After |
-|---|---|---|
-| Resident under reads, median (anonymous) | 162 MB (98) | 151 MB (88) |
-| Mean of minutes 1 to 20, 21 to 40, 41 to 60 | 156, 163, 168 MB: growing as documents accumulate | 149, 153, 155 MB |
-| Highest sample | 181 MB | 172 MB |
-| At rest after | 152 MB (89) | 147 MB (84) |
-| Main heap's large mapping | 35 MB | 30 MB |
-
-A third reading (the same day) closed what that comparison left open. Three more things were changed: a change of a folder now reads
-no document it only stores, whatever way it came (not only `attached/`: a file uploaded by hand was read whole by every change);
-the scorecards keep a few words of each snapshot a goal of the last 30 days began on, where they parsed its manifest again at every
-working out; and `packs.list` reads only `packs/` of the platform folder and compares a pack without copying it. Listing the packs
-still raises the resident size by 30 to 60 MB for a moment on the harness's data (from 112 to 121 MB up to 148 to 174), about 13 MB of it the
-reading thread. The harness has no platform workspace, so reading that folder was not measured. Then 60 minutes each, three side by
+A third reading (the same day) closed what that comparison left open. A change of a folder now reads no document it only stores,
+whatever way it came (not only `attached/`: a file uploaded by hand was read whole by every change); the scorecards keep a few words
+of each snapshot a goal of the last 30 days began on, where they parsed its manifest again at every working out, and read only the
+packs they name, where they read every shipped pack once for each; `packs.list` reads only `packs/` of the platform folder and
+compares a pack without copying it. Listing the packs raised the resident size by 30 to 60 MB for a moment on the harness's data and
+now raises it by about 15 MB (114 to 129, 117 to 132), which is the reading thread. The harness has no platform workspace, so reading
+that folder was not measured. Before the last of these changes (the packs read once), 60 minutes each, three side by
 side, the transcripts read this time (about 1,600 reads from the end and as many earlier pages in each run, none refused):
 
 | | Before the second pass (`483b4ad9`) | Now | Now, questions stop at minute 20 |
@@ -2327,13 +2322,16 @@ side, the transcripts read this time (about 1,600 reads from the end and as many
 | Highest sample | 176 MB | 180 MB | 174 MB |
 | At rest after | 144 MB (81) | 151 MB (88) | 147 MB (84) |
 
-The rise over a run comes with the data being added: with the questions stopped it all but ends (a mean of 153 then 154 MB), and a fresh
-Governor on the data a full run left, reading only, read a median of 149 MB (anonymous 86) for 20 minutes with no trend and 144 MB at
-rest. The JavaScript heap does not grow (39 to 42 MB used at minute 10 and at minute 56), so what stays is outside it. The two
-60-minute columns differ by less than one run differs from another: on this scenario with transcripts read, no gain over the code
-before the second pass is shown. **The Governor is over the 150 MB budget while it is read with documents in use (median 156 MB,
-samples up to 180) and about at it at rest (144 to 151 MB)**; anonymous memory is 86 to 93 MB against an aim of about 80. A smaller
-young generation for the reading thread and a 512 KB page cache for its connections were tried and changed nothing.
+The rise over a run follows the uploading, not the size of the data: with the questions stopped it all but ends (a mean of 153 then
+154 MB), and a fresh Governor on the data a full run left, reading only, read a median of 149 MB (anonymous 86) for 20 minutes with no
+trend and 144 MB at rest, where that run had ended near 160. So part of what the uploads took stays in the process. The JavaScript heap
+does not grow (39 to 42 MB used at minute 10 and at minute 56), so what stays is outside it. The two 60-minute columns differ by less
+than one run differs from another. A run of the code as it is now (30 minutes, alone on the machine, on a smaller instance of 12,000
+audit events, so not comparable with the table) read a median of 150 MB (anonymous 86), a highest of 159 and 143 to 146 at rest.
+**With documents in use the Governor is at or over the 150 MB budget while it is read (median 150 to 156 MB, samples up to 180) and
+about at it at rest (143 to 151 MB)**; anonymous memory is 86 to 93 MB against an aim of about 80. The harness lists the packs about
+every 20 seconds, far more often than a person opens that page. A smaller young generation for the reading thread and a 512 KB page
+cache for its connections were tried and changed nothing.
 
 Drafts of running attempts are bounded, not observed live (the fixture engine writes none): at most 512 of 8,192 characters, 4 MB of
 Latin text and 8 MB of Arabic at the very worst, about 16 KB for each attempt that is writing (measured on the structure itself).
