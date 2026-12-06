@@ -4,7 +4,7 @@ import type { Gov } from "../dispatch";
 import { knownIn, lately, type Known } from "../lately";
 import type { WorkRow } from "../reader/scores";
 import { evaluatedPack } from "../evaluation/results";
-import { packDigest, readPack, releasedDirOf, releasedVersions } from "./files";
+import { packDigest, readPack, releasedDirOf, releasedVersions, summaryOf } from "./files";
 import { manifestOf } from "./store";
 
 /**
@@ -34,10 +34,18 @@ type Of = Pick<Release, "pack" | "release" | "digest">;
  */
 const origins = new Map<Digest, ReadonlyMap<string, Of>>();
 const told = new Map<string, ReadonlyMap<string, Of>>();
-const ORIGINS = 4096;
+let ORIGINS = 4096;
+/** Sets how many snapshots are remembered (a test makes it small to see the oldest go). */
+export const rememberOrigins = (limit: number): void => { ORIGINS = limit; origins.clear(); told.clear(); };
+/** Puts a value last, and drops the oldest ones past the bound: what a pass used just now stays. */
+function keep<K, V>(map: Map<K, V>, key: K, value: V): void {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > ORIGINS) map.delete(map.keys().next().value as K);
+}
 function originsOf(gov: Gov, snapshot: Digest): ReadonlyMap<string, Of> {
   const kept = origins.get(snapshot);
-  if (kept) return kept;
+  if (kept) { keep(origins, snapshot, kept); return kept; }
   const manifest = manifestOf(gov, snapshot);
   const found = new Map<string, Of>();
   for (const [name, agent] of Object.entries(manifest.agents)) {
@@ -47,10 +55,9 @@ function originsOf(gov: Gov, snapshot: Digest): ReadonlyMap<string, Of> {
     found.set(name, { pack: agent.source, release, digest: release === 0 ? manifest.closure?.[agent.source]?.digest : undefined });
   }
   const said = JSON.stringify([...found]);
-  if (origins.size >= ORIGINS) { origins.clear(); told.clear(); }
   const one = told.get(said) ?? found;
-  told.set(said, one);
-  origins.set(snapshot, one);
+  keep(told, said, one);
+  keep(origins, snapshot, one);
   return one;
 }
 
@@ -106,9 +113,9 @@ function scoreOf(gov: Gov, of: Pick<Release, "pack" | "release" | "digest">, hel
 
 /** The digest of a pack as this Brain ships it; undefined for a pack it does not ship. */
 function shippedDigest(gov: Gov, name: string): Digest | undefined {
-  // This pack's files and no other's: asking which packs are shipped reads them all.
+  // This pack's files and no other's: asking which packs are shipped reads them all. A pack whose manifest cannot be read is not shipped.
   const files = readPack(gov.packsDir, name);
-  return files ? packDigest(files) : undefined;
+  return files && summaryOf(name, files, true) ? packDigest(files) : undefined;
 }
 
 /**

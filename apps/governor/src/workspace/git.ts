@@ -65,18 +65,18 @@ export async function listHead(dir: string): Promise<{ commit: string; blobs: Ma
 
 const sizes = new Map<string, number>();
 /**
- * The size of a blob; a blob never changes, so it is read once. A document that is only stored is measured where the folder holds it
- * (`path`), so that listing a workspace never reads them: Brain writes the folder only to commit it.
+ * The size of a blob; a blob never changes, so what git says is read once. A document that is only stored is measured where the folder holds
+ * it (`path`), so that listing a workspace never reads them; that size is not kept, because a listing that races a commit sees the folder
+ * ahead of HEAD, and the size of one is not the size of the other.
  */
 export async function blobSize(dir: string, oid: string, path: string): Promise<number> {
-  let size = sizes.get(oid);
-  if (size === undefined) {
-    if (stored(path)) size = sizeIn(dir, path);
-    // Not in the folder: read from git.
-    size ??= (await git.readBlob({ fs, dir, oid })).blob.length;
-    if (sizes.size > 20_000) sizes.clear();
-    sizes.set(oid, size);
-  }
+  const kept = sizes.get(oid);
+  if (kept !== undefined) return kept;
+  const there = stored(path) ? sizeIn(dir, path) : undefined;
+  if (there !== undefined) return there;
+  const size = (await git.readBlob({ fs, dir, oid })).blob.length;
+  if (sizes.size > 20_000) sizes.clear();
+  sizes.set(oid, size);
   return size;
 }
 

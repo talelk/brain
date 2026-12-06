@@ -2,7 +2,7 @@ import type { JsonValue, PackInfo, PackScore } from "@brain/contracts";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { healsSql, workSql } from "../../apps/governor/src/reader/scores";
-import { scoresNow } from "../../apps/governor/src/workspace/scores";
+import { rememberOrigins, scoresNow } from "../../apps/governor/src/workspace/scores";
 import { enrolRunner, type Driver, type Reply, type Script } from "./driver";
 import { createHarness, type Harness } from "./harness";
 import { fail, getTask, makeWorkspace, pass, step, testClock } from "./work";
@@ -82,6 +82,12 @@ describe("a scorecard", () => {
     await run("alpha", "Job f");
     expect((await harness.admin.query("packs.list", {})).packs.find((pack) => pack.name === "base")!.scores[0]!.goals).toBe(now);
     expect((await scores())[0]!.goals).toBe(now + 1);
+  });
+
+  it("reads the same when the snapshots it remembers are fewer than the work names", async () => {
+    const whole = await scores();
+    rememberOrigins(1);
+    try { expect(await scores()).toEqual(whole); } finally { rememberOrigins(4096); }
   });
 
   it("leaves out evaluations, and an agent the workspace made its own; a person's decision and a heal are counted", async () => {

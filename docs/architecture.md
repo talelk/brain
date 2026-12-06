@@ -2358,11 +2358,20 @@ and `--no-maglev` or `--no-turbofan` on top of the compiler's removal.
 
 (The first column is the code of the third reading with documents, drafts and the platform folder in use: its 156 MB of before had no drafts and
 no platform workspace. A forty-minute run of the last two settings read a median of 147 MB, highest 162.) **On the harness the Governor is
-under the 150 MB budget with documents in use (median 147 MB, flat over an hour, highest 160) and 142 MB at rest**; anonymous memory is 84 MB
-against an aim of about 80. A single minute above 150 happens (a reading thread at its peak): Health may say so then. Listing the
+at the 150 MB budget with documents in use, not clearly under it**: a first hour read a median of 147 MB (highest 160, 142 at rest); a second
+reading of 32 minutes on a smaller seed (11 workspaces, 260 goals, 9,800 events, two minutes of rest) read a median of 148, a highest of 162, means of
+the thirds of 145, 152 and 152 MB, and 11 of its 32 samples at 155 MB or more. The resident size alternates between about 143 MB (8 threads) and
+156 MB (9 threads) from minute to minute: the reading thread, which ends after 4 idle seconds, is started again by a page's polling (5 s) and by
+the harness's reads, so a median taken over that swing is not "flat". **The claim is a median under 150 and a peak up to about 160 MB**; the means
+of the thirds are at the budget. Before this change the same harness read a median of 176 and a highest of 206, so the gain is about 28 MB. The anonymous memory is
+84 MB against an aim of about 80. The mean and the 90th percentile belong in every future reading, not the median alone. Listing the
 packs, with the platform workspace's 235 files: the first listing after a start takes 0.6 s and peaks 37 to 40 MB above the resident size
 (the one that follows 0.2 s and 1 MB), so a person opening the Packs page at the worst moment reads 160 to 165 MB for a second. The demo host itself
-was not measured: it has more data and a schedule; read the Health line after the deploy.
+was not measured: it has more data (about 15,600 events) and a schedule; read the Health line after the deploy. **The slow rise of about 9 MB a day
+seen on the demo was not found**: no cache or map that grows with time was identified (the bounds in this change are the snapshot origins of a
+scorecard, evicted oldest first, and the reading thread's idle end), and nothing was run for hours; the heap and the C library's counters read on the
+demo at the deploy and a day later are what would settle it. About uploads: they leave nothing of their own (fourth reading); the third reading's
+"part of what the uploads took stays" is the free blocks of the C library's pools, which the uploading fills, not a growth that follows them.
 
 Drafts of running attempts are bounded and now also observed: at most 512 of 8,192 characters, 4 MB of Latin text and 8 MB of Arabic at the very
 worst, about 16 KB for each attempt that is writing: the runs above had them writing (two runner slots) all hour, and the resident size does not follow them.
