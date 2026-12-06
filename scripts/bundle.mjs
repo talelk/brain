@@ -23,14 +23,15 @@ export const PARTS = {
 
 /**
  * How each bundle is started, so that it holds little memory (docs/architecture.md section 11): a small young generation, which V8 would
- * otherwise grow to many megabytes, V8 choosing size over speed where it chooses, one thread of its own for its collector, and two of the C
- * library's memory pools instead of one for every thread, which keep what the reading thread once used, and a fixed size from which the
- * library takes memory from the system for each block and hands it back when it is freed, where it would otherwise raise that size for as
- * long as the process runs and keep every block of a burst of answers in its pools (measured over 20 minutes of reads: 10 to 15 MB less, and flat). `scripts/brain.ts`, the Governor's
+ * otherwise grow to many megabytes, V8 choosing size over speed where it chooses, one thread of its own for its collector, no baseline
+ * compiler (its code was 6 to 10 MB of the Governor, and the reads take as long without it), one memory pool of the C library for every
+ * thread (a second pool kept 3 to 5 MB of free blocks that the first reuses), and a fixed size from which the library takes memory from the
+ * system for each block and hands it back when it is freed, where it would otherwise raise that size for as long as the process runs and
+ * keep every block of a burst of answers in its pools (measured over 20 minutes of reads: 10 to 15 MB less, and flat). `scripts/brain.ts`, the Governor's
  * image and the demo's services start the processes so; a test holds them to it.
  */
-export const NODE_FLAGS = ["--max-semi-space-size=1", "--optimize-for-size", "--v8-pool-size=1"];
-export const RUN_ENV = { MALLOC_ARENA_MAX: "2", MALLOC_MMAP_THRESHOLD_: "131072", MALLOC_TRIM_THRESHOLD_: "131072", MALLOC_TOP_PAD_: "0" };
+export const NODE_FLAGS = ["--max-semi-space-size=1", "--optimize-for-size", "--v8-pool-size=1", "--no-sparkplug"];
+export const RUN_ENV = { MALLOC_ARENA_MAX: "1", MALLOC_MMAP_THRESHOLD_: "131072", MALLOC_TRIM_THRESHOLD_: "131072", MALLOC_TOP_PAD_: "0" };
 
 /** Where a part's bundle starts, from the repository root. */
 export const bundleOf = (part) => `apps/${part}/dist/main.mjs`;

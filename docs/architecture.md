@@ -93,8 +93,8 @@ that runs, whose reading thread is loaded from its bundle later), the Governor's
 bundles as it is built and holds nothing but the bundle, the web app, the packs and the driver, and the demo deploy
 bundles the host's three services after installing. Development and the tests run the TypeScript sources with tsx.
 Every bundle is started with the flags `scripts/bundle.mjs` names, so that it holds little memory: a 1 MB young
-generation, V8 choosing size over speed, one thread for its collector, and the C library set to two memory pools
-(`MALLOC_ARENA_MAX=2`) and to take a block of 128 KB or more from the system and give it back when it is freed
+generation, V8 choosing size over speed, one thread for its collector, no baseline compiler (`--no-sparkplug`), and the C library set to one memory pool
+(`MALLOC_ARENA_MAX=1`) and to take a block of 128 KB or more from the system and give it back when it is freed
 (`MALLOC_MMAP_THRESHOLD_`, `MALLOC_TRIM_THRESHOLD_`, `MALLOC_TOP_PAD_`), so that memory a burst of work used goes back
 (`tests/e2e/bundle.test.ts` holds the image and the demo's units to them). The Governor's connection keeps at most 4 MB
 of the database, each of the reading thread's 2 MB; the system's cache of the file holds the rest.
@@ -2251,13 +2251,13 @@ sandboxes' at `f039febc`.
 
 | Part | Memory | Kind |
 |---|---|---|
-| Governor, idle on an empty Brain | 102 to 107 MB | measured: `pnpm bench:resources`, its bundle (21ef580a plus the memory work of w6mem) |
-| Governor, idle with 10,000 goals waiting | 120 MB | measured the same way |
+| Governor, idle on an empty Brain | 99 to 100 MB | measured: `pnpm bench:resources`, its bundle (99c65c09 with no baseline compiler and one memory pool) |
+| Governor, idle with 10,000 goals waiting | 121 MB | measured the same way |
 | Git store, idle | 59 MB | measured the same way |
 | Launcher, idle | 65 to 66 MB | measured the same way, with no Docker |
 | Runner, idle, that has run no attempt of a library engine | 84 to 87 MB | measured the same way, on the fixture engine and on Pi and Claude: it looks whether their libraries are there and loads neither |
 | Runner that ran a library engine without an engine sandbox | Claude 93 to 95 MB, Pi 125 to 138 MB, both 149 to 150 MB | measured after a first attempt of each against a model that cannot be reached: the library stays in the runner's process until it restarts |
-| Control plane (the four), idle, no library loaded | 307 to 324 MB; 243 MB with no launcher | measured: `pnpm bench:resources` |
+| Control plane (the four), idle, no library loaded | 292 to 319 MB; 237 MB with no launcher | measured: `pnpm bench:resources` |
 | Control plane, idle, after unsandboxed attempts | beside a launcher: Claude 346 MB, Pi about 376 MB, both 402 MB. With no launcher: 280, 325 and 336 MB | measured as the runner row. Beside a launcher that offers no sandbox, a runner that ran Pi is over the 350 MB target until it restarts. A sandboxed engine is loaded in its sandbox, never in the runner |
 | Engine sandbox, Pi session of shell commands | 178 to 276 MB at its peak | measured: cgroup peak, scripted model, in 512 MB and 4 GB, three runs of each |
 | Engine sandbox, Claude session of shell commands | 270 to 317 MB at its peak | measured the same way |
@@ -2311,8 +2311,7 @@ whatever way it came (not only `attached/`: a file uploaded by hand was read who
 of each snapshot a goal of the last 30 days began on, where they parsed its manifest again at every working out, and read only the
 packs they name, where they read every shipped pack once for each; `packs.list` reads only `packs/` of the platform folder and
 compares a pack without copying it. Listing the packs raised the resident size by 30 to 60 MB for a moment on the harness's data and
-now raises it by about 15 MB (114 to 129, 117 to 132), which is the reading thread. The harness has no platform workspace, so reading
-that folder was not measured. Before the last of these changes (the packs read once), 60 minutes each, three side by
+now raises it by about 15 MB (114 to 129, 117 to 132), which is the reading thread. Reading the platform folder is measured in the fourth reading. Before the last of these changes (the packs read once), 60 minutes each, three side by
 side, the transcripts read this time (about 1,600 reads from the end and as many earlier pages in each run, none refused):
 
 | | Before the second pass (`483b4ad9`) | Now | Now, questions stop at minute 20 |
@@ -2328,19 +2327,52 @@ trend and 144 MB at rest, where that run had ended near 160. So part of what the
 does not grow (39 to 42 MB used at minute 10 and at minute 56), so what stays is outside it. The two 60-minute columns differ by less
 than one run differs from another. A run of the code as it is now (30 minutes, alone on the machine, on a smaller instance of 12,000
 audit events, so not comparable with the table) read a median of 150 MB (anonymous 86), a highest of 159 and 143 to 146 at rest.
-**With documents in use the Governor is at or over the 150 MB budget while it is read (median 150 to 156 MB, samples up to 180) and
-about at it at rest (143 to 151 MB)**; anonymous memory is 86 to 93 MB against an aim of about 80. The harness lists the packs about
+Before the fourth reading below, **with documents in use the Governor was at or over the 150 MB budget while it was read** (median 150
+to 156 MB, samples up to 180) and about at it at rest; anonymous memory was 86 to 93 MB against an aim of about 80. The harness lists the packs about
 every 20 seconds, far more often than a person opens that page. A smaller young generation for the reading thread and a 512 KB page
 cache for its connections were tried and changed nothing.
 
-Drafts of running attempts are bounded, not observed live (the fixture engine writes none): at most 512 of 8,192 characters, 4 MB of
-Latin text and 8 MB of Arabic at the very worst, about 16 KB for each attempt that is writing (measured on the structure itself).
+**A fourth reading (2026-12-06): where the memory that stays is, and what moved it.** The harness now has what the earlier ones lacked: a
+platform workspace (the eleventh, holding the 235 files of every shipped pack, so listing the packs reads it), and, every 100 seconds, a goal
+that is written word by word for a minute and a half, whose draft the page reads (34 of them in an hour, up to 999 characters, 1,460 reads of
+a draft). The rest is as before (120 questions with documents in an hour, about 1,500 transcripts read from the end and as many earlier
+pages, none refused; 11 workspaces, 260 goals, 12,000 audit events). The C library's own counters, read through a probe loaded beside the
+Governor, show where the memory that stays is: **uploads leave nothing of their own** (40 documents of 150 KB three times over, then the
+same without documents: anonymous memory 68 to 69 MB against 66 to 67, the difference of one run from another), but the C library's
+pools hold 20 to 40 MB of freed blocks between the live ones (the figure under load: 39 MB with two pools, 28 with two pools and no baseline
+compiler, 20 with one pool), which it gives back only when asked to (`malloc_trim`): asked at rest, the resident size fell from 172 to
+136 MB, 148 to 124 and 145 to 124. That call cannot be made from JavaScript, and a native piece for it (or another allocator) was not taken for
+the sake of 20 MB. What can be done from outside is to leave fewer freed blocks and less code: V8's baseline compiler (`--no-sparkplug`)
+kept 6 to 10 MB of compiled code and, with it off, the same reads take as long (six pairs of 20 rounds, round time and processor time the same within
+a run's difference) and one pool of the C library instead of two (`MALLOC_ARENA_MAX=1`; the reading thread reuses the blocks the main thread
+freed). Both are in `scripts/bundle.mjs`, the image and the demo's units (a test holds them to it). Four of the tried settings
+moved nothing beyond the 4 to 8 MB of a run's difference: a block size for the pools of 32 KB, `glibc.malloc.mxfast=0`, `tcache_count=0`,
+and `--no-maglev` or `--no-turbofan` on top of the compiler's removal.
+
+| 60 minutes, same data and reads | `99c65c09` (two pools, baseline compiler) | no baseline compiler | the same, again | no baseline compiler, one pool (now) |
+|---|---|---|---|---|
+| Resident under reads, median (anonymous) | 169 MB (105) | 151 MB (88) | 150 MB (88) | **147 MB (84)** |
+| Mean of the thirds | 167, 171, 173 MB | 149, 154, 153 MB | 150, 153, 154 MB | 147, 148, 148 MB |
+| Highest sample | 187 MB | 171 MB | 169 MB | 160 MB |
+| At rest after (anonymous) | 172 MB when asked, 136 after `malloc_trim` | 148, 124 after | 150 (87) | 142 (80) |
+
+(The first column is the code of the third reading with documents, drafts and the platform folder in use: its 156 MB of before had no drafts and
+no platform workspace. A forty-minute run of the last two settings read a median of 147 MB, highest 162.) **On the harness the Governor is
+under the 150 MB budget with documents in use (median 147 MB, flat over an hour, highest 160) and 142 MB at rest**; anonymous memory is 84 MB
+against an aim of about 80. A single minute above 150 happens (a reading thread at its peak): Health may say so then. Listing the
+packs, with the platform workspace's 235 files: the first listing after a start takes 0.6 s and peaks 37 to 40 MB above the resident size
+(the one that follows 0.2 s and 1 MB), so a person opening the Packs page at the worst moment reads 160 to 165 MB for a second. The demo host itself
+was not measured: it has more data and a schedule; read the Health line after the deploy.
+
+Drafts of running attempts are bounded and now also observed: at most 512 of 8,192 characters, 4 MB of Latin text and 8 MB of Arabic at the very
+worst, about 16 KB for each attempt that is writing: the runs above had them writing (two runner slots) all hour, and the resident size does not follow them.
 
 Three things the second pass found held it: every change of a folder read all the attached documents into memory, every request was
 parsed into a string built a character at a time (a call of five 1 MB documents peaked at 312 MB, now about 105), and the reading
 thread, ended after 15 idle seconds, lived through a page's polling; it now ends after 4.
-The V8 flags tried (`--no-sparkplug`, `--no-opt`, `--max-lazy`) gave no measurable gain on `pnpm bench:resources`; `--lite-mode`
-would give about 35 MB and makes a mix of reads about 1.8 times slower, so it was not taken. The demo host itself was not measured.
+The V8 flags `--no-opt` and `--max-lazy` gave no measurable gain on `pnpm bench:resources`, which reads an idle Governor (the
+baseline compiler's code is only there once code has run, so only a Governor that is read shows it); `--lite-mode`
+would give about 35 MB and makes a mix of reads about 1.8 times slower, so it was not taken.
 
 A project's build or test takes what the project takes, whatever the engine: the measured figures are what an engine
 itself needs, and why `light` is enough for an agent that runs no command.

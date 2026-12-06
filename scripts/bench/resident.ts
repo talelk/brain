@@ -10,7 +10,7 @@ import { seed } from "./seed";
 
 /**
  * The resident memory of a Governor that holds a real installation's data, over time (docs/architecture.md section 11). It makes a Brain in
- * `--dir` with about ten workspaces, 260 goals, a scheduled Play in each and tens of thousands of audit events, starts the Governor from its
+ * `--dir` with eleven workspaces, 260 goals, a scheduled Play in each and tens of thousands of audit events, starts the Governor from its
  * bundle as an installation starts it (and a runner on the fixture engine, which does the scheduled work), then reads what the screens read
  * again and again for `--minutes`, noting every minute the anonymous and file-backed resident sizes and, from the Governor's own report
  * (`--report-signal`), its heap per thread. Usage:
@@ -19,7 +19,8 @@ import { seed } from "./seed";
  *
  * `--use` adds what a page of the newer features asks: a question about a goal with a document attached every so often (the Play ask, run on the
  * fixture engine), the questions of a goal, the transcript of an attempt read from its end and earlier (`task.events` with `before`) and from
- * its start, and the goal's page with its documents.
+ * its start, the goal's page with its documents, and a long answer that is being written (the `talk` Play) with its draft read.
+ * The last workspace is a platform workspace, so that listing the packs reads its folder.
  * `--askFor` stops the questions after that many minutes while the reads go on, which tells a rise that follows the data from one that does not
  * (0 on a copy of a finished run's data, `--from`, is that data read with nothing added). The Governor's report is written at minute 10 and at the end.
  * It calls no model and starts no sandbox. The folder is removed first.
@@ -31,7 +32,10 @@ const [minutes, eventsWanted, port, goals] = [values.minutes, values.events, val
 const data = join(home, "data");
 const base = `http://127.0.0.1:${port}`;
 
-const PACKS = [["base"], ["base", "software-factory"], ["base", "sre"], ["base", "security"], ["base", "data-engineering"], ["base", "customer-operations"], ["base", "frontend-qa"], ["base", "presales"], ["base", "modernization"], ["base", "ai-factory"]];
+const PACKS = [["base"], ["base", "software-factory"], ["base", "sre"], ["base", "security"], ["base", "data-engineering"], ["base", "customer-operations"], ["base", "frontend-qa"], ["base", "presales"], ["base", "modernization"], ["base", "ai-factory"], ["base", "platform"]];
+
+// An engine that writes its words as it goes, for a minute and a half: what a running attempt's draft holds.
+const TALK = `title = "Talk"\ndescription = "A long answer, written as it goes."\n\n[[step]]\nid = "say"\nagent = "worker"\ngoal = "FIXTURE @work stream 400 ${"A word of a long answer. ".repeat(40).trim()}"\n`;
 
 async function seedHome(): Promise<void> {
   if (existsSync(home) && readdirSync(home).length > 0 && !existsSync(join(data, "brain.db"))) throw new Error(`${home} holds something else than a Brain: name another folder`);
@@ -52,10 +56,10 @@ async function seedHome(): Promise<void> {
     const me = await call<{ user: { id: string } }>("query", "me", {});
     const ids: string[] = [];
     for (const [at, packs] of PACKS.entries()) {
-      const made = await call<{ workspaceId: string }>("command", "workspace.create", { name: `Team ${at + 1}`, packs, model: { name: "main", provider: "openai-compatible", url: "https://model.example/v1", model: "bench" } });
+      const made = await call<{ workspaceId: string }>("command", "workspace.create", { name: `Team ${at + 1}`, packs, ...(packs.includes("platform") ? { platform: "admin" } : {}), model: { name: "main", provider: "openai-compatible", url: "https://model.example/v1", model: "bench" } });
       ids.push(made.workspaceId);
       // A Play that is due every ten minutes, in the way a real workspace has scheduled work every half hour.
-      await call("command", "file.write", { workspaceId: made.workspaceId, files: [{ path: "plays/pulse.toml", content: 'title = "Pulse"\ndescription = "A scheduled look."\n\n[trigger]\nschedule = "*/10 * * * *"\n\n[[step]]\nid = "look"\nagent = "worker"\ngoal = "Look at the state of things and say what you see."\n' }, { path: "memory/notes.md", content: `---\ntype: Note\n---\n\n# Notes of team ${at + 1}\n\n${"A line of what the team knows. ".repeat(60)}\n` }] });
+      await call("command", "file.write", { workspaceId: made.workspaceId, files: [{ path: "plays/pulse.toml", content: 'title = "Pulse"\ndescription = "A scheduled look."\n\n[trigger]\nschedule = "*/10 * * * *"\n\n[[step]]\nid = "look"\nagent = "worker"\ngoal = "Look at the state of things and say what you see."\n' }, { path: "plays/talk.toml", content: TALK }, { path: "memory/notes.md", content: `---\ntype: Note\n---\n\n# Notes of team ${at + 1}\n\n${"A line of what the team knows. ".repeat(60)}\n` }] });
     }
     // Goals ran over days while the files kept changing: every goal is made on the snapshot of its moment, so that the tasks span as many
     // snapshots as the files changed in all.
@@ -109,7 +113,8 @@ async function reads(api: Api, workspaceIds: readonly string[], round: number, w
 const one_pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==";
 let asked = 0;
 const askUntil = values.askFor === undefined ? Number.POSITIVE_INFINITY : Date.now() + Number(values.askFor) * 60_000;
-const done = { about: 0, events: 0, before: 0, refused: 0 };
+const done = { about: 0, events: 0, before: 0, refused: 0, talked: 0, drafts: 0, draftMost: 0, packs: 0 };
+let talking: { workspaceId: string; taskId: string } | undefined;
 /** What the Conversation and the transcript ask for: a question with documents, the questions of a goal, an attempt's events from the end and before. */
 async function uses(api: Api, workspaceIds: readonly string[], round: number): Promise<void> {
   const workspaceId = workspaceIds[round % workspaceIds.length] as string;
@@ -121,6 +126,19 @@ async function uses(api: Api, workspaceIds: readonly string[], round: number): P
     // A few hundred KB of text each, as the documents people attach are, so that the folder grows by tens of MB over a run.
     const text = `Question ${asked} about this goal. ${randomBytes(150_000).toString("hex")}`;
     await api.command("task.create", { workspaceId, play: "ask", inputs: { about: goal.id, question: `What did goal ${asked} come to?` }, documents: [{ name: `note-${asked}.md`, content: Buffer.from(text).toString("base64") }, { name: `pic-${asked}.png`, content: one_pixel }] } as never).catch(() => undefined);
+  }
+  // A goal that is being written all the time, and the page that watches it.
+  if (round % 50 === 0 && Date.now() < askUntil) {
+    const started = await api.command("task.create", { workspaceId, play: "talk", inputs: {} } as never).catch(() => undefined) as { taskId?: string } | undefined;
+    if (started?.taskId) { done.talked += 1; talking = { workspaceId, taskId: started.taskId }; }
+  }
+  if (talking) {
+    const step = (await api.query("tasks.list", { workspaceId: talking.workspaceId, parentId: talking.taskId, limit: 1 })).tasks[0]?.id;
+    const attempt = step ? (await api.query("task.get", { workspaceId: talking.workspaceId, taskId: step })).attempts[0]?.id : undefined;
+    if (step && attempt) {
+      const draft = (await api.query("task.events", { workspaceId: talking.workspaceId, taskId: step, attemptId: attempt, after: 0, limit: 50 })).draft;
+      if (draft) { done.drafts += 1; done.draftMost = Math.max(done.draftMost, draft.text.length); }
+    }
   }
   await api.query("tasks.list", { workspaceId, about: goal.id, limit: 50 }).then(() => { done.about += 1; }, () => { done.refused += 1; });
   await api.query("task.get", { workspaceId, taskId: goal.id });
@@ -200,7 +218,7 @@ try {
     }
     await wait(2_000);
   }
-  if (values.use) console.log(`asked ${asked}, lists about a goal ${done.about}, transcripts read ${done.events}, earlier pages ${done.before}, refused ${done.refused}`);
+  if (values.use) console.log(`asked ${asked}, lists about a goal ${done.about}, transcripts read ${done.events}, earlier pages ${done.before}, refused ${done.refused}, long answers ${done.talked}, drafts read ${done.drafts} of up to ${done.draftMost} characters`);
   console.log(`mappings under load: ${mappingsOf(pid)}`);
   for (let at = 1; at <= Number(values.rest); at += 1) { await wait(60_000); await note(`rest ${at}`); }
   if (values.snapshot) { process.kill(pid, "SIGUSR1"); await wait(15_000); }

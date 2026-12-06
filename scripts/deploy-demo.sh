@@ -465,7 +465,7 @@ SANDBOX_USER="$(id -u brain-runner):$(id -g brain-runner)"
 # Home folders are hidden from the services, unless Brain or the Node that runs it is in one: then they are read-only.
 case "$REMOTE_DIR $NODE" in /home/*|/root/*|/run/user/*|*" /home/"*|*" /root/"*|*" /run/user/"*) PROTECT_HOME=read-only ;; *) PROTECT_HOME=true ;; esac
 # What systemd holds each of the three to; each then names the folders it may write.
-HARDENING="Environment=MALLOC_ARENA_MAX=2
+HARDENING="Environment=MALLOC_ARENA_MAX=1
 Environment=MALLOC_MMAP_THRESHOLD_=131072
 Environment=MALLOC_TRIM_THRESHOLD_=131072
 Environment=MALLOC_TOP_PAD_=0
@@ -497,7 +497,7 @@ Environment=BRAIN_LAUNCHER_EGRESS_GRANTS_DIR=$REMOTE_DIR/run/egress-grants
 Environment=BRAIN_LAUNCHER_HOST_COMMANDS=/etc/brain/host-commands.json
 $HARDENING
 ReadWritePaths=$REMOTE_DIR/run/launcher $REMOTE_DIR/run/egress-grants
-ExecStart=$NODE --max-semi-space-size=1 --optimize-for-size --v8-pool-size=1 apps/launcher/dist/main.mjs
+ExecStart=$NODE --max-semi-space-size=1 --optimize-for-size --v8-pool-size=1 --no-sparkplug apps/launcher/dist/main.mjs
 Restart=always
 RestartSec=3
 [Install]
@@ -521,7 +521,7 @@ TimeoutStartSec=90
 ExecStartPre=+/bin/sh -c 'until [ -s "$REMOTE_DIR/data/store.pub" ]; do sleep 1; done; umask 022; runuser -u $DEPLOY_USER -- cat "$REMOTE_DIR/data/store.pub" > /etc/brain/store.pub.new && mv -f /etc/brain/store.pub.new /etc/brain/store.pub'
 $HARDENING
 ReadWritePaths=$REMOTE_DIR/store
-ExecStart=$NODE --max-semi-space-size=1 --optimize-for-size --v8-pool-size=1 apps/store/dist/main.mjs
+ExecStart=$NODE --max-semi-space-size=1 --optimize-for-size --v8-pool-size=1 --no-sparkplug apps/store/dist/main.mjs
 Restart=always
 RestartSec=3
 [Install]
@@ -546,7 +546,7 @@ KillMode=mixed
 TimeoutStopSec=3900
 $HARDENING
 ReadWritePaths=$REMOTE_DIR/run/runner
-ExecStart=$NODE --max-semi-space-size=1 --optimize-for-size --v8-pool-size=1 apps/runner/dist/main.mjs
+ExecStart=$NODE --max-semi-space-size=1 --optimize-for-size --v8-pool-size=1 --no-sparkplug apps/runner/dist/main.mjs
 Restart=always
 RestartSec=5
 [Install]
