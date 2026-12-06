@@ -164,6 +164,7 @@ test("a person who may not decide is not told the goal waits for them, and the c
   await page.goto(`${stack.url}/w/starter/tasks/${goal}`);
   await expect(page.getByRole("alert").filter({ hasText: "Brain cannot be reached" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Conversation" })).toBeVisible();
+  await expect(page.getByTestId("ask-form")).toBeVisible();
   await page.getByRole("tab", { name: "Conversation" }).click();
   await expect(page.getByTestId("decision")).toBeVisible();
 });

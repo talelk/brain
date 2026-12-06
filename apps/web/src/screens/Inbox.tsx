@@ -190,7 +190,7 @@ function Decisions(props: { workspaceId: string | undefined; slug: string | unde
         {(label) => (
           <section aria-labelledby={label.replaceAll(".", "-")}>
             <h2 id={label.replaceAll(".", "-")} class="mb-1.5 t-meta font-semibold text-ink-3">{t(label)}</h2>
-            <ul class="overflow-hidden rounded-card border border-rule bg-sheet">
+            <ul class="flex flex-col gap-2">
               <Keyed each={groups().find((group) => group.label === label)?.list ?? []} by={(item) => item.key}>
                 {(item) => <Row item={item()} chosen={wide() && search.item === item().key} where={props.workspaceId === undefined} onChoose={(keyboard) => { choose(item().key, wide()); if (keyboard || !wide()) focusDetail(); }} />}
               </Keyed>

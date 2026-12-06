@@ -14,6 +14,7 @@ import { needsOf } from "../lib/progress";
 import { createAttachments, AttachButton, AttachList, wire } from "../components/Attach";
 import { Empty, Failure, Loading } from "../components/ui/states";
 import { Icon } from "../components/ui/Icon";
+import { Bubble, Turn as ThreadTurn } from "../components/ui/Thread";
 import { isPresentation, isProposal, proposedText, type Presentation, type ToolPart } from "./cards";
 import { AskContext, TurnScope, UI } from "./kit";
 import { ABOUT_INPUT, webSource } from "./source";
@@ -83,24 +84,17 @@ export function Turn(props: { turn: TurnData; /** The goal asked about, when the
   const stop = useAction(async () => { await command("task.stop", { workspaceId: place.id(), taskId: goal() as string }); props.onStopped(goal() as string); });
   return (
     <li class="flex flex-col gap-4" data-testid="turn" data-goal={goal()} data-state={state()}>
-      <div class="turn" data-role="you">
-        <span class="turn-mark" aria-hidden="true"><Icon name="lucide-user-round" /></span>
-        <div class="turn-body">
-          <p class="turn-role" data-testid="turn-asker"><b>{other() === undefined ? say("you") : say("asked.by", { name: isolate(other() as string) })}</b></p>
-          <div class="bubble" data-testid="turn-question">
-            <p class="whitespace-pre-wrap [overflow-wrap:anywhere] t-text text-ink" dir="auto">{question()}</p>
-            <Show when={(ask()?.documents.length ?? 0) > 0}>
-              <ul class="mt-2 flex flex-wrap gap-x-3 gap-y-1 t-meta text-ink-2" aria-label={say("docs")} data-testid="turn-documents">
-                <For each={ask()?.documents ?? []}>{(document) => <li class="inline-flex items-center gap-1"><Icon name="lucide-paperclip" class="size-3" /><bdi>{document.name}</bdi></li>}</For>
-              </ul>
-            </Show>
-          </div>
-        </div>
-      </div>
-      <div class="turn" data-role="brain">
-      <span class="turn-mark" aria-hidden="true"><Icon name="lucide-brain" /></span>
-      <div class="turn-body">
-      <p class="turn-role"><b>{say("brain")}</b></p>
+      <ThreadTurn as="div" role="you" label={other() === undefined ? say("you") : say("asked.by", { name: isolate(other() as string) })} roleTestid="turn-asker">
+        <Bubble testid="turn-question">
+          <p class="whitespace-pre-wrap [overflow-wrap:anywhere] t-text text-ink" dir="auto">{question()}</p>
+          <Show when={(ask()?.documents.length ?? 0) > 0}>
+            <ul class="mt-2 flex flex-wrap gap-x-3 gap-y-1 t-meta text-ink-2" aria-label={say("docs")} data-testid="turn-documents">
+              <For each={ask()?.documents ?? []}>{(document) => <li class="inline-flex items-center gap-1"><Icon name="lucide-paperclip" class="size-3" /><bdi>{document.name}</bdi></li>}</For>
+            </ul>
+          </Show>
+        </Bubble>
+      </ThreadTurn>
+      <ThreadTurn as="div" role="brain" label={say("brain")}>
       <div class="flex min-w-0 flex-col gap-3 rounded-card border border-rule bg-sheet px-4 py-3 [overflow-wrap:anywhere]" data-testid="turn-answer" aria-busy={busy() ? "true" : undefined}>
         <Show when={words() === "" && proposals().length === 0 && busy()}><p class="t-text text-ink-3" role="status" data-testid="turn-reading">{say("reading")}</p></Show>
         <Show when={reads().length > 0}>
@@ -148,14 +142,13 @@ export function Turn(props: { turn: TurnData; /** The goal asked about, when the
           </p>
         </Show>
       </div>
-      </div>
-      </div>
+      </ThreadTurn>
     </li>
   );
 }
 
 /** The thread, once it was read: the library draws its messages. */
-function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task; /** A first question to ask once the thread is read. */ start?: string | undefined; /** Put the cursor in the composer once there. */ focus?: boolean | undefined }): JSX.Element {
+function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task; /** A first question to ask once the thread is read. */ start?: string | undefined; /** Put the cursor in the composer once there. */ focus?: boolean | undefined; /** Open the file picker once there. */ attach?: boolean | undefined }): JSX.Element {
   const place = usePlace();
   const navigate = useNavigate();
   const [, setSearch] = useSearchParams<{ link?: string; view?: string }>();
@@ -229,7 +222,13 @@ function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task; /** A
   const answer = (part: ToolPart): void => { void chat.addToolResult({ toolCallId: part.id, tool: part.name, output: { shown: true } }); };
   let box: HTMLTextAreaElement | undefined;
   // A question the person put in the light composer before this was here is asked as soon as the thread is: the words are given, never typed again.
-  onMount(() => { const first = props.start; if (first !== undefined && first.trim() !== "" && may()) void ask(first.trim(), false); else if (props.focus) box?.focus(); });
+  // The light composer keeps its words as the draft until now: they are taken (the box is emptied), never typed again.
+  onMount(() => {
+    const first = props.start;
+    if (first !== undefined && first.trim() !== "" && may()) { void ask(first.trim(), false); setText(""); }
+    else if (props.attach) form()?.querySelector<HTMLInputElement>("[data-testid=attach-input]")?.click();
+    else if (props.focus) box?.focus();
+  });
   return (
     <UI.Provider chat={chat as never}>
     <section class="contents" aria-label={say("label")}>
@@ -264,8 +263,8 @@ function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task; /** A
           <div class="composer-foot">
             <span class="context-chip"><Icon name="lucide-target" class="size-3" />{t("ask.context")}</span>
             <AttachButton attach={attach} disabled={working()} quiet />
-            <p class="min-w-0 flex-1 t-meta text-ink-3 max-sm:[&:not([data-wait])]:hidden" data-wait={working() ? "" : undefined}>{working() ? say("ask.wait") : t("ask.keys")}</p>
-            <Button type="submit" variant="solid" theme="blue" size="md" class="ms-auto" iconLeft="lucide-arrow-up" loading={working()} disabled={offline() || working() || text().trim() === "" || attach.stops() !== undefined}>{t("ask.send")}</Button>
+            <p id="ask-keys" class="min-w-0 flex-1 t-meta text-ink-3 max-sm:[&:not([data-wait])]:hidden" data-wait={working() ? "" : undefined}>{working() ? say("ask.wait") : t("ask.keys")}</p>
+            <Button type="submit" variant="solid" theme="blue" size="md" class="ms-auto" iconLeft="lucide-arrow-up" aria-describedby="ask-keys" loading={working()} disabled={offline() || working() || text().trim() === "" || attach.stops() !== undefined}>{t("ask.send")}</Button>
           </div>
         </form>
         </div>
@@ -281,7 +280,7 @@ function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task; /** A
 /** The library's input slot (typed as absent by the library when it cannot infer it from the kit's configuration). */
 const AskInput = (UI as unknown as { Input: Component }).Input;
 /** Opens the conversation: reads the thread from the record, then draws it; closes the reading when it is left. */
-export default function Conversation(props: { /** The goal asked about; the view is made again for another. */ goal: string; record: Task; start?: string | undefined; focus?: boolean | undefined }): JSX.Element {
+export default function Conversation(props: { /** The goal asked about; the view is made again for another. */ goal: string; record: Task; start?: string | undefined; focus?: boolean | undefined; attach?: boolean | undefined }): JSX.Element {
   const place = usePlace();
   const thread = new Thread(props.goal, webSource(() => place.id(), props.goal));
   onCleanup(() => thread.dispose());
@@ -295,7 +294,7 @@ export default function Conversation(props: { /** The goal asked about; the view
       <Show when={playOf()} fallback={<Empty icon="lucide-message-circle" title={say("ask.none")} bordered />}>
         <Show when={ABOUT_INPUT in (playOf()?.inputs ?? {})} fallback={<Empty icon="lucide-message-circle" title={say("ask.unavailable")} bordered />}>
           <Show when={initial()} fallback={<Show when={error()} fallback={<Loading shape="lines" />}><Failure error={error()} retry={read} /></Show>}>
-            {(messages) => <Chat thread={thread} initial={messages()} record={props.record} start={props.start} focus={props.focus} />}
+            {(messages) => <Chat thread={thread} initial={messages()} record={props.record} start={props.start} focus={props.focus} attach={props.attach} />}
           </Show>
         </Show>
       </Show>

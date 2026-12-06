@@ -182,13 +182,25 @@ test("every surface works with the chat library's chunk blocked @phone", async (
   // The goal: the thread and its composer draw; a question that needs the conversation says so, and the words come back to the box.
   await page.goto(`${stack.url}/w/starter/tasks/${goal}`);
   await expect(page.getByTestId("goal-thread")).toBeVisible();
+  // The page reloads once when its code is stale; here the chunk is blocked on purpose, so that reload is taken already.
+  await page.evaluate(() => sessionStorage.setItem("brain.reloaded", "1"));
   const form = page.getByTestId("ask-form");
   await form.getByRole("textbox", { name: "Ask about this goal" }).fill("What did it cost?");
   await form.getByRole("button", { name: "Ask", exact: true }).click();
   const conversation = page.getByTestId("conversation");
   await expect(conversation.getByRole("alert")).toBeVisible();
+  // The composer stays beside the error with the words that were typed, and asking for the chunk again while it is blocked changes nothing.
+  const box = page.getByTestId("ask-form").getByRole("textbox", { name: "Ask about this goal" });
+  await expect(box).toHaveValue("What did it cost?");
   await conversation.getByRole("button", { name: "Try again" }).click();
-  await expect(page.getByTestId("ask-form").getByRole("textbox", { name: "Ask about this goal" })).toBeVisible();
+  await expect(conversation.getByRole("alert")).toBeVisible();
+  await expect(box).toHaveValue("What did it cost?");
+  // With the chunk back, "Try again" draws the conversation and takes the words as the question.
+  await page.unroute(/\/assets\/entry-[^/]*\.js$/u);
+  await conversation.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByTestId("turn-question")).toContainText("What did it cost?");
+  await expect(page.getByTestId("ask-form").getByRole("textbox", { name: "Ask about this goal" })).toHaveValue("");
+  await expect(page.getByTestId("turns")).toHaveAttribute("aria-live", "off");
   // The Inbox: the decision is drawn whole and may be answered.
   await page.goto(`${stack.url}/inbox`);
   if (onPhone(page)) await page.getByTestId("inbox-list").getByRole("button").first().click();
@@ -196,4 +208,23 @@ test("every surface works with the chat library's chunk blocked @phone", async (
   await expect(detail.getByTestId("decision")).toBeVisible();
   await detail.getByRole("textbox").first().fill("eu-west");
   await expect(detail.getByRole("button", { name: "Send the answer" })).toBeEnabled();
+});
+
+test("a decision that waits leads the thread, and the composer dock never covers the control that has the keyboard @phone", async ({ page, stack }) => {
+  test.setTimeout(120_000);
+  const { waiting } = await setUp(stack);
+  await signIn(page, stack);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${stack.url}/w/starter/tasks/${waiting}`);
+  const thread = page.getByTestId("goal-thread");
+  await expect(thread.getByTestId("goal-needs")).toBeVisible();
+  // After what was asked and before the plan and the work.
+  const order = await thread.locator("[data-testid=goal-needs], [data-testid=goal-progress]").evaluateAll((parts) => parts.map((part) => part.getAttribute("data-testid")));
+  expect(order[0]).toBe("goal-needs");
+  // The keyboard reaches the decision's last control above the composer.
+  const last = page.getByTestId("goal-needs").getByRole("button").last();
+  await last.focus();
+  await expect(page.getByTestId("ask-form")).toBeVisible();
+  const [control, dock] = await Promise.all([last.boundingBox(), page.locator(".composer-dock").boundingBox()]);
+  expect((control?.y ?? 0) + (control?.height ?? 0), "the focused control ends above the dock").toBeLessThanOrEqual((dock?.y ?? 0) + 1);
 });

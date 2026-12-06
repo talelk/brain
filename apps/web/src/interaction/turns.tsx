@@ -1,7 +1,6 @@
 import { createSignal, Index, Match, onCleanup, onMount, Show, Switch, untrack, type Accessor, type JSX } from "solid-js";
 import { Keyed } from "../lib/keyed";
-import { t } from "../i18n";
-import { Icon } from "../components/ui/Icon";
+import { Bubble, Turn } from "../components/ui/Thread";
 import type { MessagePart, UIMessage } from "./library";
 import type { Pause } from "./pauses";
 import { fetchLibrary, library, whenIdle } from "./chunk";
@@ -42,13 +41,9 @@ export function TurnShell(props: { role: string; bare?: boolean | undefined; chi
   const you = (): boolean => props.role === "user";
   return (
     <Show when={!props.bare} fallback={<li data-testid="surface-turn" data-role={props.role}>{props.children}</li>}>
-    <li class="turn" data-testid="surface-turn" data-role={props.role}>
-      <span class="turn-mark" aria-hidden="true"><Icon name={you() ? "lucide-user-round" : "lucide-brain"} class="size-4" /></span>
-      <div class="turn-body">
-        <p class="turn-role"><b>{t(you() ? "thread.you" : "thread.brain")}</b></p>
-        <div class={you() ? "bubble" : "flex min-w-0 flex-col gap-2"}>{props.children}</div>
-      </div>
-    </li>
+      <Turn role={you() ? "you" : "brain"} testid="surface-turn">
+        <Show when={you()} fallback={<div class="flex min-w-0 flex-col gap-2">{props.children}</div>}><Bubble>{props.children}</Bubble></Show>
+      </Turn>
     </Show>
   );
 }

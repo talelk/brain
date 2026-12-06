@@ -1,4 +1,5 @@
 import { Show, type JSX } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import { t } from "../../i18n";
 import { Icon } from "./Icon";
 
@@ -13,15 +14,15 @@ const NAME = { you: "thread.you", brain: "thread.brain", tool: "thread.work", de
 const MARK: Record<Role, string> = { you: "lucide-user-round", brain: "lucide-brain", tool: "lucide-terminal", decision: "lucide-hand", result: "lucide-circle-check", document: "lucide-paperclip" };
 
 /** One turn of a thread: its role named in words, its mark, and what it says. `label` replaces the role's name where the turn is more particular. */
-export function Turn(props: { role: Role; label?: string | undefined; /** Said beside the role (who, when). */ aside?: JSX.Element; children: JSX.Element; testid?: string | undefined }): JSX.Element {
+export function Turn(props: { role: Role; label?: string | undefined; /** Said beside the role (who, when). */ aside?: JSX.Element; children: JSX.Element; testid?: string | undefined; roleTestid?: string | undefined; /** A turn that stands in an item of its own (a question and its answer) is a `div`. */ as?: "li" | "div" }): JSX.Element {
   return (
-    <li class="turn" data-role={props.role} data-testid={props.testid}>
+    <Dynamic component={props.as ?? "li"} class="turn" data-role={props.role} data-testid={props.testid}>
       <span class="turn-mark" aria-hidden="true"><Icon name={MARK[props.role]} class="size-4" /></span>
       <div class="turn-body">
-        <p class="turn-role"><b>{props.label ?? t(NAME[props.role])}</b><Show when={props.aside}><span class="font-normal">{props.aside}</span></Show></p>
+        <p class="turn-role" data-testid={props.roleTestid}><b>{props.label ?? t(NAME[props.role])}</b><Show when={props.aside}><span class="font-normal">{props.aside}</span></Show></p>
         {props.children}
       </div>
-    </li>
+    </Dynamic>
   );
 }
 

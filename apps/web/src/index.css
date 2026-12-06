@@ -319,7 +319,9 @@ body {
  * (it needs you). Used by the page of a goal, Home's answer and the Inbox's decision; the chat library's chunk draws its turns with the same.
  */
 .thread { position: relative; display: flex; flex-direction: column; gap: 1.5rem; }
-.thread::before { content: ""; position: absolute; inset-block: 1rem; inset-inline-start: 1rem; inline-size: 1px; background: var(--rule); }
+/* The spine hangs from each mark of Brain's side down to the next turn, so a gap in it is only ever the gap between turns; a person's turn, on the other side, breaks it. */
+.turn:is([data-role="brain"], [data-role="assistant"], [data-role="tool"], [data-role="decision"], [data-role="result"], [data-role="document"]):not(:last-child)::before { content: ""; position: absolute; inset-block: 2.25rem -1.5rem; inset-inline-start: calc(1rem - 1px); inline-size: 2px; background: var(--rule-2); border-radius: 1px; }
+.turn-mark { z-index: 1; }
 .turn { position: relative; display: flex; gap: 0.75rem; min-inline-size: 0; }
 .turn:is([data-role="you"], [data-role="user"]) { flex-direction: row-reverse; }
 .turn-mark { flex: none; display: grid; place-items: center; inline-size: 2rem; block-size: 2rem; border-radius: 999px; border: 1px solid var(--rule-2); background: var(--sheet); color: var(--ink-2); }
@@ -329,7 +331,7 @@ body {
 .turn[data-role="result"] > .turn-mark { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
 .turn-body { display: flex; flex-direction: column; gap: 0.5rem; flex: 1; min-inline-size: 0; }
 .turn:is([data-role="you"], [data-role="user"]) > .turn-body { align-items: flex-end; }
-.turn-role { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.5rem; padding-block-start: 0.25rem; font-size: 0.75rem; line-height: 1rem; font-weight: 600; color: var(--ink-3); }
+.turn-role { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.5rem; padding-block-start: 0.25rem; font-size: 0.875rem; line-height: 1.25rem; font-weight: 600; color: var(--ink-3); }
 .turn-role > b { font-weight: 600; color: var(--ink-2); }
 .bubble { max-inline-size: min(40rem, 100%); border-radius: 1.125rem; border-start-end-radius: 0.375rem; background: var(--accent-soft); padding: 0.75rem 1rem; color: var(--ink); }
 .confirm-card { border: 1px solid var(--needs-line); border-inline-start-width: 4px; border-radius: var(--radius-card); background: var(--sheet); }
@@ -674,6 +676,8 @@ details[open] > summary > .details-mark { transform: rotate(90deg); }
 
 /* What is scrolled to, by focus or by a link, is not left under the phone's bottom bar. */
 #app-shell-content { scroll-padding-bottom: var(--bottom-bar); scrollbar-gutter: stable; }
+/* A page with a composer dock keeps what has focus above it. */
+#app-shell-content:has(.composer-dock) { scroll-padding-bottom: calc(var(--bottom-bar) + 11rem); }
 
 /* The toasts clear the phone's bottom bar. */
 @media (max-width: 767px) {
@@ -849,13 +853,12 @@ details[open] > summary > .details-mark { transform: rotate(90deg); }
 .links[data-others] > i[data-link="needs_you"] { border-color: var(--ink-3); background: var(--wash-2); box-shadow: inset 0 0 0 1px var(--ink-3), 0 0 0 1.5px var(--sheet); }
 
 /* One decision in the list of the Inbox: a whole row is the way to it, and the chosen one carries a bar at its start. */
-.inbox-row { position: relative; display: flex; width: 100%; flex-direction: column; align-items: flex-start; gap: 0.25rem; padding: 0.75rem 1rem; border-block-end: 1px solid var(--rule); text-align: start; cursor: pointer; transition: background-color var(--quick) ease; }
-li:last-child > .inbox-row { border-block-end: 0; }
+.inbox-row { position: relative; display: flex; width: 100%; flex-direction: column; align-items: flex-start; gap: 0.25rem; padding: 0.75rem 1rem; border: 1px solid var(--rule); border-radius: var(--radius-card); background: var(--sheet); text-align: start; cursor: pointer; transition: background-color var(--quick) ease; }
 .inbox-row > * { max-width: 100%; }
 .inbox-row:hover { background: var(--wash); }
 .inbox-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.inbox-row[aria-current="true"] { background: var(--wash); }
-.inbox-row[aria-current="true"]::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 0; inline-size: 3px; background: var(--accent); }
+.inbox-row[aria-current="true"] { background: var(--wash); border-color: var(--needs-line); }
+.inbox-row[aria-current="true"]::before { content: ""; position: absolute; inset-block: 0; border-start-start-radius: var(--radius-card); border-end-start-radius: var(--radius-card); inset-inline-start: 0; inline-size: 3px; background: var(--accent); }
 
 /* The goal box's two ways on a phone: equal halves of one control. */
 @media (max-width: 639px) {
@@ -867,4 +870,4 @@ li:last-child > .inbox-row { border-block-end: 0; }
 .tool-panel[open] { background: var(--sheet); }
 .tool-panel > summary { min-block-size: 2.25rem; }
 /* A thread inside a turn (the explanation under a decision) hangs from it: no spine of its own. */
-.turn-body .thread::before { display: none; }
+.turn-body .thread .turn::before { display: none; }

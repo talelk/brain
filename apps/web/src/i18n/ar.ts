@@ -3825,7 +3825,7 @@ export const ar: Catalog = {
   "thread.notes": "ما قيل في الطريق",
   "ask.label": "اسأل عن هذا الهدف",
   "ask.placeholder": "مثلًا: ماذا يفعل الآن؟",
-  "ask.keys": "Ctrl+Enter يسأل.",
+  "ask.keys": "Ctrl+Enter يسأل. كل سؤال هدف قائم بذاته ويكلّف كأي هدف.",
   "ask.send": "اسأل",
   "ask.context": "السياق: هذا الهدف",
   "ask.attach": "أرفق مستندات",

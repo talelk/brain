@@ -174,7 +174,7 @@ test("an admin sets a workspace up in plain words: a preview of what changes, as
   // The set-up is a conversation: the admin's request, then Brain's turn with the preview of what changes, then the decision.
   const turns = page.getByTestId("setup-turns");
   await expect(turns.getByTestId("surface-turn").first()).toContainText(request);
-  await expect(turns.getByTestId("surface-turn").first()).toHaveAttribute("data-role", "user");
+  await expect(turns.getByTestId("surface-turn").first()).toHaveAttribute("data-role", "you");
   await expect(turns.getByTestId("change-preview")).toBeVisible();
   await expect(turns).toHaveAttribute("data-surface", /^(light|library)$/u);
 

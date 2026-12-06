@@ -3286,7 +3286,7 @@ export const en = {
   "thread.notes": "Said on the way",
   "ask.label": "Ask about this goal",
   "ask.placeholder": "For example: What is it doing now?",
-  "ask.keys": "Ctrl+Enter asks.",
+  "ask.keys": "Ctrl+Enter asks. Each question is a goal of its own and costs like one.",
   "ask.send": "Ask",
   "ask.context": "Context: this goal",
   "ask.attach": "Attach documents",

@@ -518,10 +518,11 @@ export function GoalReading(props: { record: Task; onSelect: (id: string) => voi
       {/* The thread of the goal, in the order it happened: what was asked, what Brain made of it, its plan and its work, what was said on the way, what waits for the person, what came of it. */}
       <ol class="thread" aria-label={t("thread.label")} data-testid="goal-thread">
         <Understood record={props.record} />
+        {/* What waits for the person comes right after what was asked: it is what they came for. */}
+        <Needs record={props.record} onSelect={props.onSelect} />
         <Progress record={props.record} onSelect={props.onSelect} onEvidence={props.onEvidence} />
         <AsItWorks record={props.record} />
         <Activity notes={props.record.notes} />
-        <Needs record={props.record} onSelect={props.onSelect} />
         <Changes record={props.record} />
         <Result record={props.record} />
         <Learned record={props.record} />

@@ -61,7 +61,7 @@ export function GoalBox(props: {
   /** A question that was put by a press now (not one read again from the address) takes the keyboard to its answer. */
   let justAsked = false;
   let answer: HTMLElement | undefined;
-  createEffect(() => { if (asked() !== undefined && justAsked) { justAsked = false; requestAnimationFrame(() => { answer?.focus(); answer?.scrollIntoView({ block: "nearest" }); }); } });
+  createEffect(() => { if (asked() !== undefined && justAsked) { justAsked = false; requestAnimationFrame(() => { answer?.focus(); answer?.scrollIntoView({ block: "start" }); }); } });
   const [values, setValues] = createSignal<Record<string, string>>({});
   /** What the person took the words for, instead of what Brain did: until the box is emptied or the workspace changes. `?play=set-up` is the same choice. */
   const [pinned, setPinned] = createSignal<Mode | undefined>(untrack(() => (props.setup && (props.startSetup || props.play === SET_UP_PLAY) ? "change" : undefined)));
@@ -188,7 +188,7 @@ export function GoalBox(props: {
   /** What Brain understood of the words, as the part of its turn: what they were taken for and why, what the button does, and the choice of another reading in one click. */
   const draw: Draw = {
     part: () => (
-      <section class="understood flex min-h-[15rem] flex-col gap-2 rounded-card bg-wash px-4 py-2.5 sm:min-h-[8.5rem]" aria-labelledby="understood-title" data-testid="understood" data-mode={mode()}>
+      <section class="understood flex min-h-[15rem] flex-col gap-2 rounded-card border border-rule bg-wash px-4 py-2.5 sm:min-h-[8.5rem]" aria-labelledby="understood-title" data-testid="understood" data-mode={mode()}>
         <p id="understood-title" class="t-meta font-semibold text-ink-3">{t("goal.understood")}</p>
         <div role="status" class="flex flex-col gap-0.5" data-testid="understood-reading">
           <Show when={read()} fallback={<p class="t-text text-ink-2">{t("goal.hint")}</p>}>
@@ -256,7 +256,7 @@ export function GoalBox(props: {
       {/* Keyed: a second question is a new answer, never the first one left on the screen. */}
       <Show when={asked()} keyed>
         {(question) => (
-          <section ref={answer} tabindex="-1" class="flex flex-col gap-2 outline-none" aria-label={t("goal.is.ask")} data-testid="home-answer">
+          <section ref={answer} tabindex="-1" class="flex scroll-mt-4 flex-col gap-2 outline-none" aria-label={t("goal.is.ask")} data-testid="home-answer">
             <Reply id={question} onInvalid={() => setSearch({ ask: undefined }, { replace: true, scroll: false })} fallback={() => <A class="link t-text" href={place.to(`/tasks/${question}`)}>{t("inbox.openGoal")}</A>} />
             <div><Button type="button" variant="ghost" size="md" onClick={() => setSearch({ ask: undefined }, { replace: true, scroll: false })}>{t("action.close")}</Button></div>
           </section>

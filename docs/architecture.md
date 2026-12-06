@@ -1063,7 +1063,9 @@ carries `asked`, the goal it was put to), each question a goal, each answer its 
   (below it on a phone). The thread and the light composer are drawn by the main graph and ask for no chat code; the conversation (the
   chunk) is requested when the goal already has questions, when it waits for the person (its pause is the conversation's), or when the person
   asks the first one, and the first question typed in the light composer is handed to it, never typed again; with the chunk blocked the
-  composer says so and comes back with its words. **Home** puts the composer under the heading, large, with the thread under it (what Brain
+  error stands above the light composer, which keeps its words as its draft until the conversation has taken them, and "Try again" asks for
+  the chunk again. A decision that waits is the first turn after the question (what the person came for), the composer dock leaves room
+  under it for what has focus. **Home** puts the composer under the heading, large, with the thread under it (what Brain
   understood, then a question's answer typed out); **the Inbox** draws a decision as the card of a Brain turn, with Explain as the turns under
   it. Weights: see "Resources" (the grouping threshold of the pages' shared code is 8 KB, measured).
 - **Asking about work** (docs/model.md, "The composer" and "Asking about work"; `tools/ask.ts`). `goal.list` and `goal.get` (Brain-run,
