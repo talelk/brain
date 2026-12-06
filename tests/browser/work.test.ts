@@ -129,7 +129,7 @@ test("a person reads what done means with the plan, changes it, and sees what th
   };
   for (const size of [{ width: 1456, height: 900 }, { width: 1180, height: 760 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(size);
-    await page.getByRole("tab", { name: "Summary" }).click();
+    await page.getByRole("tab", { name: "Conversation" }).click();
     // From the top of the page: a reader further down than a shorter view reaches is moved by it, whatever the layout.
     await page.locator("#app-shell-content").evaluate((scroller) => { scroller.scrollTop = 0; });
     const first = await frame();

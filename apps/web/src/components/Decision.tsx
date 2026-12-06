@@ -33,7 +33,7 @@ function explainable(need: TaskNeed): string {
 /** The frame of one decision, in the orange that means it needs the person: ink for one who cannot take it. */
 export function DecisionFrame(props: { title: string; mine: boolean; /** The task it is asked of. */ task?: string; /** Where it is asked, and the way there. */ where?: JSX.Element; children: JSX.Element }): JSX.Element {
   return (
-    <section class={`enter rounded-card border bg-sheet p-4 sm:p-5 ${props.mine ? "border-(--needs-line)" : "border-rule"}`} aria-label={props.title} data-testid="decision" data-task={props.task} tabindex="-1">
+    <section class={`enter bg-sheet p-4 sm:p-5 ${props.mine ? "confirm-card" : "rounded-card border border-rule"}`} aria-label={props.title} data-testid="decision" data-task={props.task} tabindex="-1">
       <div class="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <p class={`inline-flex items-center gap-2 t-text font-semibold ${props.mine ? "text-needs-text" : "text-ink-2"}`}><Show when={props.mine}><NeedsMark /></Show>{props.title}</p>
         {props.where}
@@ -63,6 +63,7 @@ export function Decided(props: { id: string; pause: Pause; /** The goal the deci
     setExplained((await command("task.create", { workspaceId: place.id(), play: ASK_PLAY, goal: question, title: t("decision.explain.title", { need: need.length > 60 ? `${need.slice(0, 59).trimEnd()}…` : need }), inputs: { [ASK_INPUT]: question, about: about.goal } })).taskId);
   });
   const draw: Draw = {
+    bare: true,
     pause: () => props.children,
     part: (data) => <Reply about={(data as { goal: string }).goal} id={(data as { id: string }).id} />,
   };

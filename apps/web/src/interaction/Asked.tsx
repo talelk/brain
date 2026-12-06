@@ -30,7 +30,7 @@ function Follow(props: { thread: Thread; initial: UIMessage[]; record: Task | un
       {/* The answer is typed out in a log that is not read as it comes; that it is there is said once, politely, when no answer is being written. */}
       <p class="sr-only" role="status" data-testid="asked-ready">{status().running.size === 0 && turns().length > 0 ? say("answer.ready") : ""}</p>
       <div role="log" aria-live="off" data-testid="asked">
-        <ol class="flex flex-col gap-4">
+        <ol class="thread">
           <For each={turns()}>{(turn) => <Turn newest={turn.user.id === turns().at(-1)?.user.id} turn={turn} record={props.record} status={status()} onShow={() => undefined} onAnswer={() => undefined} may={place.can("member")} onAgain={(question) => void chat.sendMessage(question).catch(() => undefined)} onStopped={(id) => props.thread.refresh(id)} />}</For>
         </ol>
       </div>

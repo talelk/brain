@@ -1,5 +1,7 @@
 import { createSignal, Index, Match, onCleanup, onMount, Show, Switch, untrack, type Accessor, type JSX } from "solid-js";
 import { Keyed } from "../lib/keyed";
+import { t } from "../i18n";
+import { Icon } from "../components/ui/Icon";
 import type { MessagePart, UIMessage } from "./library";
 import type { Pause } from "./pauses";
 import { fetchLibrary, library, whenIdle } from "./chunk";
@@ -19,6 +21,8 @@ import { fetchLibrary, library, whenIdle } from "./chunk";
 export interface Draw {
   readonly part: (data: unknown) => JSX.Element;
   readonly pause: (pause: Pause) => JSX.Element;
+  /** The turns of this surface are threads of their own (an answer draws its own question and answer): they get no mark and no role of the surface's. */
+  readonly bare?: boolean | undefined;
 }
 
 export interface TurnsProps {
@@ -33,8 +37,21 @@ export interface TurnsProps {
   readonly testid?: string | undefined;
 }
 
-/** How a turn sits in the list: a person's own words are a bubble of their own, the assistant's turns stand as they are. */
-export const turnClass = (role: string): string => (role === "user" ? "min-w-0 max-w-[min(40rem,100%)] self-start rounded-card bg-wash px-4 py-3" : "flex min-w-0 flex-col gap-2");
+/** How a turn sits in the list (the look of docs/architecture.md, "The look of a conversation"): a person's own words are a bubble on the end side, Brain's turns stand on the start side, each with its mark and its role. */
+export function TurnShell(props: { role: string; bare?: boolean | undefined; children: JSX.Element }): JSX.Element {
+  const you = (): boolean => props.role === "user";
+  return (
+    <Show when={!props.bare} fallback={<li data-testid="surface-turn" data-role={props.role}>{props.children}</li>}>
+    <li class="turn" data-testid="surface-turn" data-role={props.role}>
+      <span class="turn-mark" aria-hidden="true"><Icon name={you() ? "lucide-user-round" : "lucide-brain"} class="size-4" /></span>
+      <div class="turn-body">
+        <p class="turn-role"><b>{t(you() ? "thread.you" : "thread.brain")}</b></p>
+        <div class={you() ? "bubble" : "flex min-w-0 flex-col gap-2"}>{props.children}</div>
+      </div>
+    </li>
+    </Show>
+  );
+}
 
 /** What a message of a surface says, drawn without the library: a person's words as the text they are (never as markup), a structured part by the page. */
 function LightPart(props: { part: Accessor<MessagePart>; draw: Draw }): JSX.Element {
@@ -54,8 +71,8 @@ function Light(props: TurnsProps): JSX.Element {
     <>
       <Show when={props.pausesFirst}>{pauses()}</Show>
       <Show when={props.messages.length > 0}>
-        <ol class="flex flex-col gap-3">
-          <Keyed each={props.messages} by={(message) => message.id}>{(message) => <li class={turnClass(message().role)} data-testid="surface-turn" data-role={message().role}><Index each={message().parts}>{(part) => <LightPart part={part} draw={props.draw} />}</Index></li>}</Keyed>
+        <ol class="thread">
+          <Keyed each={props.messages} by={(message) => message.id}>{(message) => <TurnShell role={message().role} bare={props.draw.bare}><Index each={message().parts}>{(part) => <LightPart part={part} draw={props.draw} />}</Index></TurnShell>}</Keyed>
         </ol>
       </Show>
       <Show when={!props.pausesFirst}>{pauses()}</Show>

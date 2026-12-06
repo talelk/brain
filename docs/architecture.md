@@ -952,7 +952,7 @@ what it holds has an attempt offered or running: the screens show it as waiting)
   the workspace folder or the pack. `task.get` carries `heal` (the latest heal task's id and state) on the failed task, and a
   task summary carries `heals` (id, title and goal of the failed task) on a heal task, which is how the screens link the two.
   A heal task that waits for a person is stopped when the task it heals is `done` (`tasks/heal.ts`, in `settle`).
-- **The interaction layer** (docs/model.md, "The conversation of a goal"; `apps/web/src/interaction/`). The Conversation view of a goal's page
+- **The interaction layer** (docs/model.md, "The conversation of a goal"; `apps/web/src/interaction/`). The Conversation (the thread of a goal's page, its questions and its composer)
   and the entries of a run (the page "As it works", the engine's own calls of the Evidence) are drawn through TanStack AI (`@tanstack/ai-solid`'s `useChat`, `@tanstack/ai-client`, `@tanstack/ai`; the user's decision of
   2026-12-04), as a **presentation and client-state layer and never an orchestrator**. What the library owns: the messages and their parts in
   memory (a cache, never persisted: no storage or persistence adapter is turned on), the stream of a message's chunks into parts, the state of a
@@ -1007,7 +1007,7 @@ carries `asked`, the goal it was put to), each question a goal, each answer its 
   (`entriesWithAnswers`) pairs each answer with the latest call of its id that has none, as `runChunks` does (a call is `tool:<seq>` or
   `native:<seq>` for the library, so an id an engine reuses within one attempt is two calls). The chunk (`interaction/entry.ts`, the library,
   the kit, the conversation and its words) is requested when the browser is idle after a run is drawn (`requestIdleCallback`, at most 1.5 s)
-  or when the Conversation is opened, or when a conversation surface is drawn (below), and never by the entry or by a page that draws none. The kit makes the messages of the held events again only
+  or when a goal has questions, waits for the person or is asked its first question (`components/GoalAsk.tsx`), or when a conversation surface is drawn (below), and never by the entry or by a page that draws none. The kit makes the messages of the held events again only
   when those change; the message being written is a small one made apart as it grows. The engine's calls in Evidence are listed 100 at a time. A
   Conversation whose chunk cannot be had says Brain cannot be reached, with Try again, and the rest of the page stands. **Interrupts:** the Governor owns every pause. A goal that waits for a person is told to the thread (`Thread.waitsFor`) as a run that
   finished with an interrupt and no binding, which the library classes `unbound`: shown, with `canResolve` false, and withdrawn when the record
@@ -1043,6 +1043,29 @@ carries `asked`, the goal it was put to), each question a goal, each answer its 
   remade when the chunk arrives (the lesson of w9: a text box that is remade empties); the composer, the steer box and the decision's fields are
   therefore Brain's elements next to the library's list of turns.
 
+
+  **The look of a conversation (w14look, the user's decision of 2026-12-05: "I don't see any UI change", option A: Brain's own components on top
+  of TanStack AI, taking visual patterns from kitn UI without depending on it).** The spike (`~/.cache/brain-chief/spike-kitn.md`) found
+  kitn UI pre-alpha, with a global Tailwind theme, English-only strings, a keyboard bug in its tool panel and 50 to 94 KB of brotli on top, so
+  it is not a dependency. The look is a small vocabulary in `apps/web`, made mostly of classes in `index.css` so that the main graph and the
+  chunk draw alike: **the thread** (`.thread`, one ordered list), **the turn** (`components/ui/Thread.tsx`: a mark, a role named in words, a
+  body; Brain's turns on the start side, a person's own words as a **bubble** on the end side, both mirrored for Arabic because only logical
+  properties are used), **the tool panel** (`.tool-panel`, `components/Call.tsx`: a native `<details>`, so Enter and Space both open and close
+  it, which the spike's library did not), **the confirm card** (`.confirm-card`: the frame of a decision, whose edge is the orange that means it
+  needs you) and **the composer** (`.composer`, `.goal-box`: one rounded sheet with the text, its attachments, "Context: this goal" and a send
+  button; at the foot of a goal's thread it is `position: sticky`, never `fixed`, so the phone's bar and the thread's end stay clear). The words
+  are the catalogue's (`thread.*`, `ask.*`, French and Arabic included); streaming text stays in a log with `aria-live="off"` and is announced
+  once when it ends; motion is the page's `enter` and honours `prefers-reduced-motion`. TanStack AI still owns the conversation state behind
+  `interaction/library.ts`; the Governor stays the authority and a decision is taken only by a person's press. **The page of a goal** is that
+  thread (`screens/Task.tsx`, `components/Cockpit.tsx`, `components/GoalAsk.tsx`): the person's goal and documents, Brain's reading, its plan,
+  its work as it works, what was said on the way, what waits for the person (once, as a decision turn), what came of it, and then the
+  questions put to the goal, with the composer at its foot. The proof, the cost, the limits and what the goal leaves are a side panel beside it
+  (below it on a phone). The thread and the light composer are drawn by the main graph and ask for no chat code; the conversation (the
+  chunk) is requested when the goal already has questions, when it waits for the person (its pause is the conversation's), or when the person
+  asks the first one, and the first question typed in the light composer is handed to it, never typed again; with the chunk blocked the
+  composer says so and comes back with its words. **Home** puts the composer under the heading, large, with the thread under it (what Brain
+  understood, then a question's answer typed out); **the Inbox** draws a decision as the card of a Brain turn, with Explain as the turns under
+  it. Weights: see "Resources" (the grouping threshold of the pages' shared code is 8 KB, measured).
 - **Asking about work** (docs/model.md, "The composer" and "Asking about work"; `tools/ask.ts`). `goal.list` and `goal.get` (Brain-run,
   `read`; run in the transaction that records the call) read only `task.workspace_id`: every statement names it, so a goal of another
   workspace is answered as one that does not exist. `goal.list` scans the 300 newest real root goals of at most 90 days along
@@ -1852,7 +1875,7 @@ build writes first into `index.html` (`preload-plugin.ts`, whose rules are `src/
 of the page the address opens, for the language, who is signed in and, on a goal's address, the goal, so that they travel
 while the app's own code does; the app takes those answers as its own. Each language is a chunk of its own and a page
 downloads only the one it is read in. The code is split into few files: the frame of every page, one file, then what
-pages share, grouped by which use it, a group under 12 KB (`entriesAwareMergeThreshold`) joining its neighbour. The forms of a decision (`components/DecisionBody.tsx`: approve, answer, check, plan, checkpoint, failed sub-task) are a chunk of their own that a goal's page and the Inbox ask for as soon as a decision is drawn, the frame and the way to explain it being there at once: with the forms in the pages' own files the grouping joined the tables and tabs to them and carried 36 KB to Work, Users and Insights (measured 2026-12-04, threshold 14 KB), and at a threshold of 2 KB the pages were made of twice the files, which the slow line of the bench (1.6 Mbit/s, 150 ms) paid for (task 2177 ms of 2000). What a page shows
+pages share, grouped by which use it, a group under 8 KB (`entriesAwareMergeThreshold`) joining its neighbour (the thread of a goal, its composer and the look of a conversation, user decision 2026-12-05, moved the grouping at 12 KB so that Users weighed 75.5 KB, Insights 94.1 and a goal's page 107.6; measured at 4, 6, 8, 10 and 12 KB, 8 KB gave Users 54.0, Insights 66.3, Home 63.3, the Inbox 36.0 and a goal's page 95.7 in 21 files, fewer than 12 KB did). The forms of a decision (`components/DecisionBody.tsx`: approve, answer, check, plan, checkpoint, failed sub-task) are a chunk of their own that a goal's page and the Inbox ask for as soon as a decision is drawn, the frame and the way to explain it being there at once: with the forms in the pages' own files the grouping joined the tables and tabs to them and carried 36 KB to Work, Users and Insights (measured 2026-12-04, threshold 14 KB), and at a threshold of 2 KB the pages were made of twice the files, which the slow line of the bench (1.6 Mbit/s, 150 ms) paid for (task 2177 ms of 2000). What a page shows
 only when asked comes when asked (search, saving a case, a goal's plan and timeline, a file's frontmatter reader,
 the invitation page). Pages come ahead of use (`src/lib/preload.ts`): the Inbox and a goal's page once the browser is
 idle after the current page, any other when a link to it is pointed at or focused, and the highlighted result of search.

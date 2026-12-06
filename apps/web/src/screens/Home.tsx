@@ -80,11 +80,8 @@ function Start(props: { picker?: JSX.Element; suggestion?: JSX.Element }): JSX.E
           return (
             <div class="flex flex-col gap-4">
               <Show when={connected(workspace())} fallback={<><ConnectModel workspace={workspace()} /><Chips picker={props.picker} /><SampleGoal workspace={workspace()} /></>}>
-                <div class="flex flex-col gap-3">
-                  <GoalBox plays={workspace().snapshot.plays} play={chosen()} onClear={() => pick(undefined)} onPick={pick} autofocus={search.new !== undefined || search.setup !== undefined}
-                    setup={place.can("admin") && canSetUp(workspace().snapshot)} startSetup={search.setup !== undefined} />
-                  <Chips picker={props.picker} />
-                </div>
+                <GoalBox plays={workspace().snapshot.plays} play={chosen()} onClear={() => pick(undefined)} onPick={pick} autofocus={search.new !== undefined || search.setup !== undefined}
+                  setup={place.can("admin") && canSetUp(workspace().snapshot)} startSetup={search.setup !== undefined} chips={<Chips picker={props.picker} />} />
                 <Show when={fresh()}><SampleGoal workspace={workspace()} /></Show>
                 {props.suggestion}
                 {/* Suggested once the last goals are known, so the order does not change under the pointer. */}

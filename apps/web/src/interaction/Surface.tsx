@@ -3,7 +3,7 @@ import { Keyed } from "../lib/keyed";
 import { Feed, Pauses } from "./pauses";
 import { useChat, type UIMessage } from "./library";
 import { DrawContext, PlainContext, UI } from "./kit";
-import { turnClass, type TurnsProps } from "./turns";
+import { TurnShell, type TurnsProps } from "./turns";
 
 /**
  * A conversation surface drawn by the chat library (docs/architecture.md, "The interaction layer"): the messages the page projected, in the
@@ -33,13 +33,13 @@ export default function Surface(props: TurnsProps): JSX.Element {
     <DrawContext.Provider value={props.draw}>
       {props.pausesFirst ? pauses() : null}
       <UI.Provider chat={said as never}>
-        <ol class="flex flex-col gap-3 empty:hidden">
+        <ol class="thread empty:hidden">
           <UI.Messages>
             {(list) => (
               <Keyed each={list() as readonly UIMessage[]} by={(message) => message.id}>
                 {(message) => (
                   <UI.Message message={message() as never}>
-                    {(parts) => <li class={turnClass(message().role)} data-testid="surface-turn" data-role={message().role}><PlainContext.Provider value><Index each={parts}>{(part) => <UI.Part part={part() as never} />}</Index></PlainContext.Provider></li>}
+                    {(parts) => <TurnShell role={message().role} bare={props.draw.bare}><PlainContext.Provider value><Index each={parts}>{(part) => <UI.Part part={part() as never} />}</Index></PlainContext.Provider></TurnShell>}
                   </UI.Message>
                 )}
               </Keyed>

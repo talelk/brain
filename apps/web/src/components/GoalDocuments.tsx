@@ -9,6 +9,7 @@ import { downloadUrl, wordsFound } from "../lib/documents";
 import { hasEnded } from "../lib/progress";
 import { useQuery } from "../data/api";
 import { Icon } from "./ui/Icon";
+import { Turn } from "./ui/Thread";
 import { Preview } from "./Preview";
 
 /**
@@ -67,13 +68,15 @@ export function GoalDocuments(props: { record: Task }): JSX.Element {
   const whole = useQuery("task.get", () => (scannable() && props.record.toolCallCount > 0 && hasEnded(props.record) ? { workspaceId: place.id(), taskId: props.record.id } : undefined));
   return (
     <Show when={props.record.documents.length > 0}>
-      <section aria-label={t("documents.title")} data-testid="goal-documents">
-        <div class="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1"><h2 class="t-head text-ink">{t("documents.title")}</h2><span class="t-meta text-ink-3">{tn("documents.count", props.record.documents.length)}</span></div>
+      <Turn role="document" label={t("thread.you")}>
+      <section class="min-w-0" aria-label={t("documents.title")} data-testid="goal-documents">
+        <div class="mb-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1"><h2 class="t-text font-semibold text-ink">{t("documents.title")}</h2><span class="t-meta text-ink-3">{tn("documents.count", props.record.documents.length)}</span></div>
         <div class="rounded-card border border-rule bg-sheet p-4 sm:p-5">
           <p class="mb-3 t-meta text-ink-3">{t("documents.note")}</p>
           <ul><For each={props.record.documents}>{(document) => <Row document={document} crowded={props.record.documents.filter((one) => previewOf(one.name) === "image").length > OPEN_PICTURES} words={["image", "pdf"].includes(document.kind) ? wordsFound(whole.data()?.toolCalls ?? [], document.name) : undefined} />}</For></ul>
         </div>
       </section>
+      </Turn>
     </Show>
   );
 }

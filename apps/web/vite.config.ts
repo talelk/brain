@@ -22,7 +22,7 @@ export default defineConfig({
     outDir: "dist",
     emptyOutDir: true,
     // Few files: over HTTP/1.1 each costs a turn of one of six connections. What several pages share travels together, grouped by which
-    // pages use it, and a group under 12 KB (too small to be worth a request) joins its nearest (docs/architecture.md section 10). The forms of a decision are a chunk of
+    // pages use it, and a group under 8 KB (too small to be worth a request) joins its nearest (docs/architecture.md section 10). The forms of a decision are a chunk of
     // their own (components/DecisionBody.tsx); with them in the pages' files the grouping carried 36 KB of them to Work, Users and Insights (measured 2026-12-04).
     rolldownOptions: {
       output: {
@@ -30,7 +30,7 @@ export default defineConfig({
           groups: [
             // The frame of every page: one file.
             { name: "frame", tags: ["$initial"], priority: 2 },
-            { name: "shared", minShareCount: 2, entriesAware: true, entriesAwareMergeThreshold: 12000, priority: 1 },
+            { name: "shared", minShareCount: 2, entriesAware: true, entriesAwareMergeThreshold: 8000, priority: 1 },
           ],
         },
       },

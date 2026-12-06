@@ -112,7 +112,7 @@ test("a goal that waits for a person is told in its conversation as a pause the 
   await expect.poll(async () => (await api.query("inbox", {})).total, { timeout: 45_000 }).toBe(1);
   await signIn(page, stack);
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto(`${stack.url}/w/starter/tasks/${goal}?view=conversation`);
+  await page.goto(`${stack.url}/w/starter/tasks/${goal}`);
   const pause = page.getByTestId("goal-pause");
   await expect(pause).toBeVisible();
   await expect(pause).toContainText("This goal waits for you");
@@ -127,7 +127,6 @@ test("a goal that waits for a person is told in its conversation as a pause the 
   await decision.getByRole("textbox").focus();
   await decision.getByRole("textbox").fill("eu-west");
   await decision.getByRole("button", { name: "Send the answer" }).click();
-  await expect(page).not.toHaveURL(/view=conversation/u);
   await page.getByRole("tab", { name: "Conversation" }).click();
   await expect(page.getByTestId("conversation")).toBeVisible();
   await expect(pause).toHaveCount(0);
@@ -154,7 +153,7 @@ test("a person who may not decide is not told the goal waits for them, and the c
   await guest.getByLabel("Password").fill(PASSWORD);
   await guest.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(home(guest)).toBeVisible();
-  await guest.goto(`${stack.url}/w/starter/tasks/${goal}?view=conversation`);
+  await guest.goto(`${stack.url}/w/starter/tasks/${goal}`);
   await expect(guest.getByTestId("conversation")).toBeVisible();
   await expect(guest.getByTestId("goal-pause")).toHaveCount(0);
   await context.close();
@@ -162,9 +161,9 @@ test("a person who may not decide is not told the goal waits for them, and the c
   // With the chunk of the library blocked, the view says Brain cannot be reached and the rest of the page stands.
   await signIn(page, stack);
   await page.route(/\/assets\/entry-[^/]*\.js$/u, (route) => route.abort());
-  await page.goto(`${stack.url}/w/starter/tasks/${goal}?view=conversation`);
+  await page.goto(`${stack.url}/w/starter/tasks/${goal}`);
   await expect(page.getByRole("alert").filter({ hasText: "Brain cannot be reached" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Conversation" })).toBeVisible();
-  await page.getByRole("tab", { name: "Summary" }).click();
+  await page.getByRole("tab", { name: "Conversation" }).click();
   await expect(page.getByTestId("decision")).toBeVisible();
 });

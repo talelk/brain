@@ -48,6 +48,8 @@ export function GoalBox(props: {
   only?: "change";
   /** What the words start with. */
   initial?: string;
+  /** Where the goal starts and what its projects allow: between the box and the thread under it. */
+  chips?: JSX.Element;
 }): JSX.Element {
   const place = usePlace();
   const navigate = useNavigate();
@@ -186,7 +188,7 @@ export function GoalBox(props: {
   /** What Brain understood of the words, as the part of its turn: what they were taken for and why, what the button does, and the choice of another reading in one click. */
   const draw: Draw = {
     part: () => (
-      <section class="understood mt-2 flex min-h-[13rem] flex-col gap-2 rounded-control bg-wash px-3 py-2.5 sm:min-h-[7.5rem]" aria-labelledby="understood-title" data-testid="understood" data-mode={mode()}>
+      <section class="understood flex min-h-[15rem] flex-col gap-2 rounded-card bg-wash px-4 py-2.5 sm:min-h-[8.5rem]" aria-labelledby="understood-title" data-testid="understood" data-mode={mode()}>
         <p id="understood-title" class="t-meta font-semibold text-ink-3">{t("goal.understood")}</p>
         <div role="status" class="flex flex-col gap-0.5" data-testid="understood-reading">
           <Show when={read()} fallback={<p class="t-text text-ink-2">{t("goal.hint")}</p>}>
@@ -203,8 +205,8 @@ export function GoalBox(props: {
     pause: () => null,
   };
   return (
-    <div class="flex flex-col gap-2">
-      <form ref={form} class="goal-box px-4 pb-4 pt-4 sm:px-6 sm:pt-5" classList={{ "drop-active": attach()?.dragging() === true && attachable() }} data-testid="goal-form" onSubmit={(event) => { event.preventDefault(); submit(); }}>
+    <div class="flex flex-col gap-4">
+      <form ref={form} class="goal-box px-5 pb-4 pt-5 sm:px-7 sm:pt-6" classList={{ "drop-active": attach()?.dragging() === true && attachable() }} data-testid="goal-form" onSubmit={(event) => { event.preventDefault(); submit(); }}>
         <Show when={chosen()}>
           {(file) => (
             <div class="mb-3 flex items-start gap-3" data-testid="chosen-play">
@@ -240,15 +242,16 @@ export function GoalBox(props: {
         <Show when={kit()}>
           {(parts) => <Dynamic component={parts().GoalAttachments} attach={attach() as Attachments} attachable={attachable()} wordless={goal().trim() === "" && !chosen()} busy={start.busy()} onUseAsText={(text: string) => { setGoal(goal().trim() === "" ? text : `${goal().trimEnd()}\n\n${text}`); return true; }} />}
         </Show>
-        <Show when={carded()}>
-          {/* What Brain understood is its turn in the conversation, a structured part drawn by the page's own card; it holds the room of its longest reading, so the box does not move while typing. */}
-          <Turns id={`composer:${place.id()}`} class="mt-2 flex flex-col gap-3" messages={understood} pauses={[]} draw={draw} testid="composer-turns" />
-        </Show>
         <div class="mt-2 flex items-center justify-between gap-3">
           <p class="t-meta text-ink-3">{t(props.only ? "goal.setup.hint" : chosen() ? "goal.hint.play" : "goal.hint.keys")}</p>
           <Button type="submit" variant="solid" theme="blue" size="lg" class="shrink-0" loading={start.busy()} disabled={offline() || !ready()}>{t(label())}</Button>
         </div>
       </form>
+      {props.chips}
+      <Show when={carded()}>
+        {/* What Brain understood is its turn in the thread under the box, a structured part drawn by the page's own card; it holds the room of its longest reading, so the thread does not move while typing. */}
+        <Turns id={`composer:${place.id()}`} class="mt-2 flex flex-col gap-3" messages={understood} pauses={[]} draw={draw} testid="composer-turns" />
+      </Show>
       <Failure error={start.error()} class="mt-3" />
       {/* Keyed: a second question is a new answer, never the first one left on the screen. */}
       <Show when={asked()} keyed>

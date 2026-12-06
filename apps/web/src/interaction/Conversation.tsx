@@ -1,6 +1,6 @@
 import { A, useNavigate, useSearchParams } from "@solidjs/router";
 import { createEffect, createMemo, createSignal, For, type Component, on, onCleanup, onMount, Show, type JSX } from "solid-js";
-import { Button, Textarea } from "@talelk/newui-atoms";
+import { Button } from "@talelk/newui-atoms";
 import type { Task } from "@brain/contracts";
 import { ASK_PLAY } from "@brain/contracts/setup";
 import { command, useAction, type ApiFailure } from "../data/api";
@@ -19,6 +19,8 @@ import { AskContext, TurnScope, UI } from "./kit";
 import { ABOUT_INPUT, webSource } from "./source";
 import { answerId, CLIENT_TOOLS } from "./projection";
 import { say } from "./strings";
+import { drafts } from "./drafts";
+import { t } from "../i18n";
 import { Thread, type AskRecord, type Status } from "./thread";
 import { toolDefinition, useChat, type AnyClientTool, type UIMessage } from "./library";
 
@@ -38,8 +40,6 @@ export const TOOLS: readonly AnyClientTool[] = [
   present(CLIENT_TOOLS.work, "Offer to open the list of work", { search: { type: "string" } }),
 ];
 
-/** What a person typed and did not send is kept for the goal while the page is open. */
-const drafts = new Map<string, string>();
 
 const textOf = (message: UIMessage | undefined, type: "text" | "tool-call"): string[] =>
   (message?.parts ?? []).flatMap((part) => (type === "text" && part.type === "text" ? [part.content] : []));
@@ -82,18 +82,26 @@ export function Turn(props: { turn: TurnData; /** The goal asked about, when the
   const failure = (): string | undefined => ask()?.failure;
   const stop = useAction(async () => { await command("task.stop", { workspaceId: place.id(), taskId: goal() as string }); props.onStopped(goal() as string); });
   return (
-    <li class="flex flex-col gap-3" data-testid="turn" data-goal={goal()} data-state={state()}>
-      <div class="min-w-0 max-w-[min(40rem,100%)] self-start rounded-card bg-wash px-4 py-3" data-testid="turn-question">
-        <p class="mb-1 t-meta font-medium text-ink-3" data-testid="turn-asker">{other() === undefined ? say("you") : say("asked.by", { name: isolate(other() as string) })}</p>
-        <p class="whitespace-pre-wrap [overflow-wrap:anywhere] t-text text-ink" dir="auto">{question()}</p>
-        <Show when={(ask()?.documents.length ?? 0) > 0}>
-          <ul class="mt-2 flex flex-wrap gap-x-3 gap-y-1 t-meta text-ink-3" aria-label={say("docs")} data-testid="turn-documents">
-            <For each={ask()?.documents ?? []}>{(document) => <li class="inline-flex items-center gap-1"><Icon name="lucide-paperclip" class="size-3" /><bdi>{document.name}</bdi></li>}</For>
-          </ul>
-        </Show>
+    <li class="flex flex-col gap-4" data-testid="turn" data-goal={goal()} data-state={state()}>
+      <div class="turn" data-role="you">
+        <span class="turn-mark" aria-hidden="true"><Icon name="lucide-user-round" /></span>
+        <div class="turn-body">
+          <p class="turn-role" data-testid="turn-asker"><b>{other() === undefined ? say("you") : say("asked.by", { name: isolate(other() as string) })}</b></p>
+          <div class="bubble" data-testid="turn-question">
+            <p class="whitespace-pre-wrap [overflow-wrap:anywhere] t-text text-ink" dir="auto">{question()}</p>
+            <Show when={(ask()?.documents.length ?? 0) > 0}>
+              <ul class="mt-2 flex flex-wrap gap-x-3 gap-y-1 t-meta text-ink-2" aria-label={say("docs")} data-testid="turn-documents">
+                <For each={ask()?.documents ?? []}>{(document) => <li class="inline-flex items-center gap-1"><Icon name="lucide-paperclip" class="size-3" /><bdi>{document.name}</bdi></li>}</For>
+              </ul>
+            </Show>
+          </div>
+        </div>
       </div>
+      <div class="turn" data-role="brain">
+      <span class="turn-mark" aria-hidden="true"><Icon name="lucide-brain" /></span>
+      <div class="turn-body">
+      <p class="turn-role"><b>{say("brain")}</b></p>
       <div class="flex min-w-0 flex-col gap-3 rounded-card border border-rule bg-sheet px-4 py-3 [overflow-wrap:anywhere]" data-testid="turn-answer" aria-busy={busy() ? "true" : undefined}>
-        <p class="t-meta font-medium text-ink-3">{say("brain")}</p>
         <Show when={words() === "" && proposals().length === 0 && busy()}><p class="t-text text-ink-3" role="status" data-testid="turn-reading">{say("reading")}</p></Show>
         <Show when={reads().length > 0}>
           <details class="rounded-card border border-rule bg-paper px-3 py-1.5" data-testid="turn-reads">
@@ -101,7 +109,7 @@ export function Turn(props: { turn: TurnData; /** The goal asked about, when the
               <Icon name="lucide-chevron-right" class="details-mark size-3.5" />
               {say("read.title", { n: reads().length })}
             </summary>
-            <div class="mt-1"><For each={reads()}>{(part) => <UI.Part part={part as never} />}</For></div>
+            <div class="mt-1 flex flex-col gap-2"><For each={reads()}>{(part) => <UI.Part part={part as never} />}</For></div>
           </details>
         </Show>
         <Show when={words() !== ""}>
@@ -140,12 +148,14 @@ export function Turn(props: { turn: TurnData; /** The goal asked about, when the
           </p>
         </Show>
       </div>
+      </div>
+      </div>
     </li>
   );
 }
 
 /** The thread, once it was read: the library draws its messages. */
-function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task }): JSX.Element {
+function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task; /** A first question to ask once the thread is read. */ start?: string | undefined; /** Put the cursor in the composer once there. */ focus?: boolean | undefined }): JSX.Element {
   const place = usePlace();
   const navigate = useNavigate();
   const [, setSearch] = useSearchParams<{ link?: string; view?: string }>();
@@ -182,7 +192,6 @@ function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task }): JS
   const [form, setForm] = createSignal<HTMLElement>();
   createEffect(() => { const element = form(); if (element) onCleanup(wire(element, attach, () => may())); });
   const may = (): boolean => place.can("member");
-  const ended = (): boolean => props.record.state === "done" || props.record.state === "failed" || props.record.state === "stopped";
   const working = (): boolean => status().running.size > 0 || chat.isLoading();
   let last = "";
   const ask = async (words: string, withDocuments: boolean): Promise<void> => {
@@ -218,14 +227,13 @@ function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task }): JS
   createEffect(on(() => turns().length, (now, before) => { if (before !== undefined && now > before) end?.scrollIntoView({ block: "nearest" }); }, { defer: true }));
   /** A presentation button pressed: the page shows it, and the library's tool call is answered. */
   const answer = (part: ToolPart): void => { void chat.addToolResult({ toolCallId: part.id, tool: part.name, output: { shown: true } }); };
-  const suggestions = (): readonly string[] => (ended() ? [say("suggest.ended.1"), say("suggest.ended.2"), say("suggest.ended.3")] : [say("suggest.open.1"), say("suggest.open.2"), say("suggest.open.3")]);
   let box: HTMLTextAreaElement | undefined;
-  const choose = (words: string): void => { setText(words); queueMicrotask(() => box?.focus()); };
+  // A question the person put in the light composer before this was here is asked as soon as the thread is: the words are given, never typed again.
+  onMount(() => { const first = props.start; if (first !== undefined && first.trim() !== "" && may()) void ask(first.trim(), false); else if (props.focus) box?.focus(); });
   return (
     <UI.Provider chat={chat as never}>
-    <section class="flex flex-col gap-4" data-testid="conversation" aria-label={say("label")}>
+    <section class="contents" aria-label={say("label")}>
       <UI.Interrupts />
-      <p class="t-meta text-ink-3">{say("intro")}</p>
       <p class="sr-only" role="status" aria-live="polite" data-testid="conversation-announce">{said()}</p>
       <Show when={status().reconnecting || link() !== "live"}><p class="t-meta text-ink-3" role="status" data-testid="conversation-reconnecting">{say("reconnecting")}</p></Show>
       <Show when={status().more}>
@@ -236,33 +244,31 @@ function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task }): JS
       </Show>
       <Show when={turns().length === 0} fallback={
         <div role="log" aria-label={say("label")} aria-live="off" data-testid="turns">
-          <ol class="flex flex-col gap-6">
+          <ol class="thread">
             <For each={turns()}>{(turn) => <Turn newest={turn.user.id === turns().at(-1)?.user.id} turn={turn} record={props.record} status={status()} onShow={present} onAnswer={answer} may={may()} onAgain={(question) => void ask(question, false)} onStopped={(id) => props.thread.refresh(id)} />}</For>
           </ol>
         </div>
       }>
-        <Empty icon="lucide-message-circle" title={say("empty.title")} description={say("empty.help")} bordered />
-        <Show when={may()}>
-          <div class="flex flex-wrap gap-2" role="group" aria-label={say("suggest.label")}>
-            <For each={suggestions()}>{(words) => <Button type="button" variant="outline" size="sm" onClick={() => choose(words)}>{words}</Button>}</For>
-          </div>
-        </Show>
+        <Empty icon="lucide-message-circle" title={t("ask.empty")} description={t("ask.hint")} bordered />
       </Show>
       <div ref={end} />
       <AskContext.Provider value={() => (
-      <Show when={may()} fallback={<p class="t-meta text-ink-3" data-testid="ask-viewer">{say("ask.viewer")}</p>}>
-        <form ref={setForm} class="flex flex-col gap-3 rounded-card border border-rule bg-sheet p-3 sm:p-4" classList={{ "drop-active": attach.dragging() }} data-testid="ask-form" onSubmit={(event) => { event.preventDefault(); void send(); }}>
-          <Textarea ref={(element: HTMLTextAreaElement) => { box = element; }} size="md" label={say("ask.label")} placeholder={say("ask.placeholder")} rows={3} maxlength={2000} value={text()} data-testid="ask-input"
+      <Show when={may()} fallback={<p class="t-meta text-ink-3" data-testid="ask-viewer">{t("ask.viewer")}</p>}>
+        <div class="composer-dock">
+        <form ref={setForm} class="composer" classList={{ "drop-active": attach.dragging() }} data-testid="ask-form" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+          <textarea ref={(element) => { box = element; }} aria-label={t("ask.label")} placeholder={t("ask.placeholder")} rows={1} maxlength={2000} value={text()} data-testid="ask-input" dir="auto" class="t-read"
             onInput={(event) => setText(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void send(); } }} />
-          <AttachButton attach={attach} disabled={working()} />
           <AttachList attach={attach} busy={working()} />
           <Show when={problem()}>{(why) => <p class="t-text text-bad" role="alert" data-testid="ask-problem">{why()}</p>}</Show>
           <Show when={status().refused}>{(why) => <p class="t-text text-bad" role="alert" data-testid="ask-refused">{say("ask.refused", { why: isolate(why()) })}</p>}</Show>
-          <div class="flex flex-wrap items-center gap-3">
-            <Button type="submit" variant="solid" theme="blue" size="md" loading={working()} disabled={offline() || working() || text().trim() === "" || attach.stops() !== undefined}>{say("ask.send")}</Button>
-            <p class="min-w-0 flex-1 t-meta text-ink-3">{working() ? say("ask.wait") : say("ask.cost")} {say("ask.keys")}</p>
+          <div class="composer-foot">
+            <span class="context-chip"><Icon name="lucide-target" class="size-3" />{t("ask.context")}</span>
+            <AttachButton attach={attach} disabled={working()} quiet />
+            <p class="min-w-0 flex-1 t-meta text-ink-3 max-sm:[&:not([data-wait])]:hidden" data-wait={working() ? "" : undefined}>{working() ? say("ask.wait") : t("ask.keys")}</p>
+            <Button type="submit" variant="solid" theme="blue" size="md" class="ms-auto" iconLeft="lucide-arrow-up" loading={working()} disabled={offline() || working() || text().trim() === "" || attach.stops() !== undefined}>{t("ask.send")}</Button>
           </div>
         </form>
+        </div>
       </Show>
       )}>
         <AskInput />
@@ -275,7 +281,7 @@ function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task }): JS
 /** The library's input slot (typed as absent by the library when it cannot infer it from the kit's configuration). */
 const AskInput = (UI as unknown as { Input: Component }).Input;
 /** Opens the conversation: reads the thread from the record, then draws it; closes the reading when it is left. */
-export default function Conversation(props: { /** The goal asked about; the view is made again for another. */ goal: string; record: Task }): JSX.Element {
+export default function Conversation(props: { /** The goal asked about; the view is made again for another. */ goal: string; record: Task; start?: string | undefined; focus?: boolean | undefined }): JSX.Element {
   const place = usePlace();
   const thread = new Thread(props.goal, webSource(() => place.id(), props.goal));
   onCleanup(() => thread.dispose());
@@ -289,7 +295,7 @@ export default function Conversation(props: { /** The goal asked about; the view
       <Show when={playOf()} fallback={<Empty icon="lucide-message-circle" title={say("ask.none")} bordered />}>
         <Show when={ABOUT_INPUT in (playOf()?.inputs ?? {})} fallback={<Empty icon="lucide-message-circle" title={say("ask.unavailable")} bordered />}>
           <Show when={initial()} fallback={<Show when={error()} fallback={<Loading shape="lines" />}><Failure error={error()} retry={read} /></Show>}>
-            {(messages) => <Chat thread={thread} initial={messages()} record={props.record} />}
+            {(messages) => <Chat thread={thread} initial={messages()} record={props.record} start={props.start} focus={props.focus} />}
           </Show>
         </Show>
       </Show>

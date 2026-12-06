@@ -29,6 +29,7 @@ import { askedText } from "./bits";
 import { Keyed } from "../lib/keyed";
 import { ChangePreview } from "./ChangePreview";
 import { Disclosure } from "./ui/Disclosure";
+import { Bubble, Turn } from "./ui/Thread";
 import { Failure, Loading } from "./ui/states";
 import { Icon } from "./ui/Icon";
 import { done } from "./ui/toast";
@@ -40,9 +41,9 @@ import { directingRole, mayDecide } from "../lib/model";
  */
 
 /** A part of the reading column, under its own heading. */
-const Part = (props: { title: string; aside?: JSX.Element; children: JSX.Element; testid?: string }): JSX.Element => (
-  <section aria-label={props.title} data-testid={props.testid}>
-    <div class="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1"><h2 class="t-head text-ink">{props.title}</h2><Show when={props.aside}><span class="t-meta text-ink-3">{props.aside}</span></Show></div>
+const Part = (props: { title: string; aside?: JSX.Element; children: JSX.Element; testid?: string; /** The turn's role says it: the heading is for a screen reader. */ bare?: boolean }): JSX.Element => (
+  <section class="min-w-0" aria-label={props.title} data-testid={props.testid}>
+    <div class={props.bare ? "sr-only" : "mb-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1"}><h2 class="t-text font-semibold text-ink">{props.title}</h2><Show when={props.aside}><span class="t-meta text-ink-3">{props.aside}</span></Show></div>
     {props.children}
   </section>
 );
@@ -91,9 +92,6 @@ export function GoalStatus(props: { record: Task }): JSX.Element {
     const active = activeMs(props.record, now());
     return spentSentence({ microUsd: props.record.usage.microUsd, unpriced: props.record.unpriced }, active >= 1000 ? duration(active) : undefined);
   };
-  /** Whether work has run under this goal: its words are read from the record, collapsed to the result once the run ended. */
-  const worked = (): boolean => props.record.attempts.some((attempt) => attempt.kind === "work" || attempt.kind === "plan");
-  const running = (): boolean => props.record.attempts.some((attempt) => (attempt.kind === "work" || attempt.kind === "plan") && attempt.state === "running");
   const tone = (): string => ({ needs: "text-needs-text", failed: "text-bad", verified: "text-ok" } as Partial<Record<ReturnType<typeof headline>, string>>)[headline()] ?? "text-ink";
   const doingNow = (): string | undefined => {
     const doing = nowOf(props.record);
@@ -106,14 +104,25 @@ export function GoalStatus(props: { record: Task }): JSX.Element {
       <p class={`t-read font-medium ${tone()}`} data-testid="goal-status" data-headline={headline()}><span role="status">{sentence()}</span><Show when={spent()}>{(line) => <> <span>{line()}</span></>}</Show></p>
       <Show when={steps().length > 0}><Bar steps={steps()} others={!mine()} /></Show>
       <Show when={doingNow()}>{(line) => <p class="flex items-start gap-2 t-text text-ink-2" data-testid="goal-now"><Icon name="lucide-circle-dot" class="working mt-0.5 size-4 shrink-0 text-accent-text" /><span class="min-w-0 break-words">{line()}</span></p>}</Show>
-      <Show when={worked()}>
-        <Disclosure id="said" initial={running()} summary={t("said.title")} class="goal-live">
-          <Suspense fallback={<Loading shape="lines" />}><Transcript record={props.record} /></Suspense>
-        </Disclosure>
-      </Show>
       <Waiting task={props.record} />
       <Superseded task={props.record} />
     </div>
+  );
+}
+
+/** What the agents said and did, as a turn of the thread: their words as they are written, their calls as panels, read from the record. */
+function AsItWorks(props: { record: Task }): JSX.Element {
+  /** Whether work has run under this goal: its words are read from the record, collapsed to the result once the run ended. */
+  const worked = (): boolean => props.record.attempts.some((attempt) => attempt.kind === "work" || attempt.kind === "plan");
+  const running = (): boolean => props.record.attempts.some((attempt) => (attempt.kind === "work" || attempt.kind === "plan") && attempt.state === "running");
+  return (
+    <Show when={worked()}>
+      <Turn role="tool">
+        <Disclosure id="said" initial={running()} summary={t("said.title")} class="goal-live w-full">
+          <Suspense fallback={<Loading shape="lines" />}><Transcript record={props.record} /></Suspense>
+        </Disclosure>
+      </Turn>
+    </Show>
   );
 }
 
@@ -131,7 +140,7 @@ const Cell = (props: { label: string; value: string; note?: string | undefined }
  * Cost and time, on every view of a goal; and with `more`, its limits, what it leaves behind and when its progress was last saved: in a rail
  * beside the column where there is room, else cost and time above it and the rest after it.
  */
-export function GoalRail(props: { record: Task; more: boolean }): JSX.Element {
+export function GoalRail(props: { record: Task; more: boolean; /** The proof stands in the side panel of the thread; the evidence view holds it itself. */ proof: boolean }): JSX.Element {
   const now = useNow(1000);
   const files = () => resultFiles(props.record);
   /** What a run used is what its replays did; its own goal does no work. */
@@ -163,6 +172,8 @@ export function GoalRail(props: { record: Task; more: boolean }): JSX.Element {
       </div>
       <Show when={props.more && !run()}>
       <div class="goal-more flex flex-col gap-4">
+      {/* The proof is a side panel: a summary beside the thread, whole when asked for. */}
+      <Show when={props.proof ? props.record.proof : undefined}>{(proof) => <div class="@container"><ProofCard task={props.record} proof={proof()} /></div>}</Show>
       <GoalLimits task={props.record} />
       <Show when={files().length > 0 || props.record.pullRequests.length > 0}>
         <section aria-label={t("goal.deliverables")} class="rounded-card border border-rule bg-sheet px-4 py-3" data-testid="goal-deliverables">
@@ -199,7 +210,8 @@ function Needs(props: { record: Task; onSelect: (id: string) => void }): JSX.Ele
   const needs = () => needsOf(props.record);
   return (
     <Show when={needs().length > 0}>
-      <Part title={t(mine() ? "goal.needs" : "goal.needs.others")} testid="goal-needs">
+      <Turn role="decision" label={t(mine() ? "thread.decision" : "thread.decision.others")}>
+      <Part title={t(mine() ? "goal.needs" : "goal.needs.others")} testid="goal-needs" bare>
         <ul class="flex flex-col gap-4">
           <Keyed each={needs()} by={(task) => task.id}>
             {(task) => (
@@ -218,6 +230,7 @@ function Needs(props: { record: Task; onSelect: (id: string) => void }): JSX.Ele
           </Keyed>
         </ul>
       </Part>
+      </Turn>
     </Show>
   );
 }
@@ -229,6 +242,7 @@ const madeOf = (record: Task): Approval[] => record.approvals.filter((approval) 
 function Changes(props: { record: Task }): JSX.Element {
   return (
     <Show when={madeOf(props.record).length > 0}>
+      <Turn role="result">
       <Part title={t("goal.changes")} testid="goal-changes">
         <Keyed each={madeOf(props.record)} by={(approval) => approval.id}>
           {(approval) => (
@@ -242,6 +256,7 @@ function Changes(props: { record: Task }): JSX.Element {
           )}
         </Keyed>
       </Part>
+      </Turn>
     </Show>
   );
 }
@@ -254,6 +269,7 @@ function Result(props: { record: Task }): JSX.Element {
   const judged = (): boolean => place.can(directingRole(props.record)) && judgesResult(props.record.needs);
   return (
     <Show when={hasResult(props.record) && !judged()}>
+      <Turn role="result">
       {/* Where a change was made, what the agent wrote before it was approved is its proposal, no result of the change. */}
       <Part title={props.record.state === "done" && madeOf(props.record).length > 0 ? t("goal.proposal") : resultTitle(props.record)} testid="goal-result">
         <div class="flex flex-col gap-4 rounded-card border border-rule bg-sheet p-4 sm:p-5">
@@ -261,6 +277,7 @@ function Result(props: { record: Task }): JSX.Element {
           <Show when={files().length > 0}><Outputs files={files().map((file) => ({ name: file.name, bytes: file.bytes, url: artifactUrl(file.digest) }))} /></Show>
         </div>
       </Part>
+      </Turn>
     </Show>
   );
 }
@@ -273,10 +290,12 @@ function Learned(props: { record: Task }): JSX.Element {
   return (
     <Show when={learned()}>
       {(found) => (
-        <p class="flex items-start gap-3 rounded-card border border-rule bg-sheet px-4 py-3 t-text text-ink" data-testid="goal-learned">
-          <Icon name="lucide-graduation-cap" class="mt-0.5 size-4 shrink-0 text-accent-text" />
-          <A class="link" href={place.to(`/tasks/${found().taskId}`)}>{t(found().state === "needs_you" ? "learn.proposes" : found().state === "done" ? "learn.done" : "learn.looking")}</A>
-        </p>
+        <Turn role="brain">
+          <p class="flex items-start gap-3 rounded-card border border-rule bg-sheet px-4 py-3 t-text text-ink" data-testid="goal-learned">
+            <Icon name="lucide-graduation-cap" class="mt-0.5 size-4 shrink-0 text-accent-text" />
+            <A class="link" href={place.to(`/tasks/${found().taskId}`)}>{t(found().state === "needs_you" ? "learn.proposes" : found().state === "done" ? "learn.done" : "learn.looking")}</A>
+          </p>
+        </Turn>
       )}
     </Show>
   );
@@ -296,12 +315,20 @@ function Understood(props: { record: Task }): JSX.Element {
     const spec = record().play === null ? undefined : place.brief.data()?.snapshot.plays[record().play as string];
     return spec && spec.description === record().goal ? human(spec.translations, ["description"], record().goal) : record().goal;
   };
+  /** Whether the planner made anything of the words that is not the words themselves. */
+  const reading = (): boolean => record().heals !== undefined || record().learns !== undefined || !!record().settings.when || (!waiting() && !!record().plan?.summary) || (record().plan?.moved.length ?? 0) > 0 || outcomeShown();
   return (
+    <>
+    <Turn role="you" aside={<>{record().createdByName ? isolate(record().createdByName ?? "") : ""} <time datetime={new Date(record().createdAt).toISOString()} title={dateTime(record().createdAt)}>{ago(record().createdAt)}</time></>}>
+      <Bubble testid="goal-asked"><GoalText text={asked()} breaks plain /></Bubble>
+    </Turn>
+    <GoalDocuments record={record()} />
+    <Show when={reading()}>
+    <Turn role="brain">
     <Part title={t("goal.understood")} testid="goal-understood">
       <div class="flex flex-col gap-4 rounded-card border border-rule bg-sheet p-4 sm:p-5">
         <Show when={record().heals}>{(failed) => <p class="t-text text-ink-2">{t("heal.for")} <A href={`${place.to(`/tasks/${failed().rootId}`)}?link=${failed().id}`} class="link"><bdi>{failed().title}</bdi></A></p>}</Show>
         <Show when={record().learns}>{(source) => <p class="t-text text-ink-2">{t("learn.from")} <A href={place.to(`/tasks/${source().id}`)} class="link"><bdi>{source().title}</bdi></A></p>}</Show>
-        <GoalText text={asked()} breaks />
         <Show when={record().settings.when}><p class="t-meta text-ink-3">{t("task.when", { when: record().settings.when ?? "" })}</p></Show>
         <Show when={!waiting() && record().plan?.summary}>
           <div data-testid="goal-plan">
@@ -316,13 +343,16 @@ function Understood(props: { record: Task }): JSX.Element {
           </div>
         </Show>
         <Show when={outcomeShown()}>
-          <section aria-label={t("outcome.title")} class="border-t border-rule pt-4">
+          <section aria-label={t("outcome.title")} class="border-t border-rule pt-4 first:border-t-0 first:pt-0">
             <h3 class="mb-2 t-text font-semibold text-ink">{t("outcome.title")}</h3>
             <Show when={record().outcome} fallback={<Disclosure summary={t("outcome.open")}><OutcomePanel task={record()} editable={editable()} /></Disclosure>}><OutcomePanel task={record()} editable={editable()} /></Show>
           </section>
         </Show>
       </div>
     </Part>
+    </Turn>
+    </Show>
+    </>
   );
 }
 
@@ -389,6 +419,7 @@ function Progress(props: { record: Task; onSelect: (id: string) => void; onEvide
   /** The plan being made now: one that waits for a runner says why above, and no planner is at work. */
   const planning = () => (props.record.subtasks.length === 0 && props.record.agent === null && !hasEnded(props.record) ? props.record.attempts.find((attempt) => attempt.kind === "plan" && attempt.state === "running") : undefined);
   return (
+    <Turn role="brain">
     <Part title={t("goal.progress")} testid="goal-progress">
       <div class="flex flex-col gap-3">
         <Show when={replanning(props.record)}>
@@ -422,6 +453,7 @@ function Progress(props: { record: Task; onSelect: (id: string) => void; onEvide
         </Switch>
       </div>
     </Part>
+    </Turn>
   );
 }
 
@@ -433,6 +465,7 @@ function Activity(props: { notes: readonly Note[] }): JSX.Element {
   const newest = () => [...props.notes].reverse();
   return (
     <Show when={props.notes.length > 0}>
+      <Turn role="brain" label={t("thread.notes")}>
       <Part title={t("goal.activity")} aside={t("goal.activity.help")} testid="goal-activity">
         <ul class="flex flex-col gap-3">
           <Keyed each={all() ? newest() : newest().slice(0, SHOWN)} by={(note) => note.id}>
@@ -451,6 +484,7 @@ function Activity(props: { notes: readonly Note[] }): JSX.Element {
         </ul>
         <Show when={props.notes.length > SHOWN}><Button variant="ghost" size="sm" class="mt-2" onClick={() => setAll(!all())}>{all() ? t("goal.activity.fewer") : t("goal.activity.all", { n: props.notes.length })}</Button></Show>
       </Part>
+      </Turn>
     </Show>
   );
 }
@@ -481,15 +515,17 @@ export function GoalReading(props: { record: Task; onSelect: (id: string) => voi
     }>
     <div class="flex min-w-0 flex-col gap-8">
       <Show when={props.record.evaluation === "case"}><ReplayNote task={props.record} /></Show>
-      <Show when={props.record.proof}>{(proof) => <ProofCard task={props.record} proof={proof()} />}</Show>
-      <Needs record={props.record} onSelect={props.onSelect} />
-      <Changes record={props.record} />
-      <Result record={props.record} />
-      <Learned record={props.record} />
-      <Understood record={props.record} />
-      <GoalDocuments record={props.record} />
-      <Progress record={props.record} onSelect={props.onSelect} onEvidence={props.onEvidence} />
-      <Activity notes={props.record.notes} />
+      {/* The thread of the goal, in the order it happened: what was asked, what Brain made of it, its plan and its work, what was said on the way, what waits for the person, what came of it. */}
+      <ol class="thread" aria-label={t("thread.label")} data-testid="goal-thread">
+        <Understood record={props.record} />
+        <Progress record={props.record} onSelect={props.onSelect} onEvidence={props.onEvidence} />
+        <AsItWorks record={props.record} />
+        <Activity notes={props.record.notes} />
+        <Needs record={props.record} onSelect={props.onSelect} />
+        <Changes record={props.record} />
+        <Result record={props.record} />
+        <Learned record={props.record} />
+      </ol>
       <Details record={props.record} onPlan={props.onPlan} />
     </div>
     </Show>

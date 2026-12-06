@@ -1653,33 +1653,33 @@ each case without the change and with it, the tool tests and the cost of both. A
 writes down as a skill leads to that learning task. The bar fills only for finished work; a step under
 way, one that needs a person and one that failed differ in shape as well as colour. **Evidence** is
 a view behind its tab, the one way to it. The head, the tabs and the cost and time stand in the same
-place on every view; the plan and the timeline widen below the tabs only. It has five views
-(`?view=`):
+place on every view; the plan and the timeline widen below the tabs only. It has four views
+(`?view=`), the first being the thread of the goal, which has no name in the address:
 
-- the **summary**, one reading column: the **proof** first once the goal has ended; **Needs you**,
-  every decision that waits anywhere in the goal, the longest waiting first, taken there (a person
-  who cannot take one reads that it waits for someone else); the **result** and the files it leaves,
-  or why it failed and what looks into that; **What Brain understood**: the goal's words, the
+- the **conversation** (a goal of an evaluation and a question put in a conversation have no questions put to them: theirs is the **summary**), one thread of turns in the order they happened, each with its role (you, Brain, Brain at work, Brain needs you, documents): **you**, the goal's words and documents as a bubble; **What Brain understood**: the
   planner's summary and the agents it changed to fit their tasks, and **what done means** with what
   its checks found of each criterion and the files it must leave, changeable while the goal has not
   ended (a plan waiting to be confirmed shows it with the plan); **Progress**: where it stands (see
   Progress), what holds it back (the queue's reason, a limit, a call whose outcome is unknown) and
   the steps in the order they run, each **Checked** (by whom), **Done**, **Skipped**, **Working**
   (who, at what, since when), **Next**, **Waiting** (for which step, or for what outside and until when, with **Wake now**), **Paused**, **Needs you** or
-  **Failed** (why, with Retry); **Activity**: directions and shared notes, newest first; and
-  **Details**: the version of the files, the tokens used, every attempt and the way to the plan's
-  graph. Beside the column, where the page is wide enough: cost, time at work and since the start,
-  the goal's limits, the files and pull requests it leaves, and "Progress saved 2 minutes ago"
-  while work runs (cost and time on every view, the rest beside the summary and the evidence). On a
+  **Failed** (why, with Retry); **As it works**, the agents' words and calls as panels that open and close with Enter and Space;
+  **what was said on the way**: directions and shared notes, newest first; **Needs you**,
+  every decision that waits anywhere in the goal, the longest waiting first, taken there as a card of the thread, once (a person
+  who cannot take one reads that it waits for someone else); the **result** and the files it leaves,
+  or why it failed and what looks into that; and then **the questions put to the goal** and Brain's answers (see The conversation of a goal),
+  with the composer at the foot of the thread, saying "Context: this goal". **Details** (the version of the files, the tokens used, every attempt and the way to the plan's
+  graph) close the thread. Beside the thread, where the page is wide enough, a quieter side panel: cost, time at work and since the start,
+  the **proof** once the goal has ended (a summary, the whole of it when asked for), the goal's limits, the files and pull requests it leaves, and "Progress saved 2 minutes ago"
+  while work runs (cost and time on every view, the rest beside the thread and the evidence). On a
   narrower page cost and time stand under the head and the rest after the
-  column, so that what needs the person and the result come first. The row of a goal that is one
+  thread. The row of a goal that is one
   agent's own work, with no step under it, leads to its evidence;
 - **Evidence**: the proof, then step by step its verdicts, approvals, pull requests, files, calls
   and runs; a check Brain made by code lists what it looked up and ran;
 - **Plan**: the graph of what waits for what (read from the top on a narrow screen) and, while
   sub-tasks have not started, the plan to change;
 - **Timeline** (see The timeline and Insights).
-- **Conversation** (see The conversation of a goal): the questions put to the goal and Brain's answers.
 
 A step opens beside the page (`?link=<task>`, the whole screen on a phone) with its decision, its
 result, what it was asked and its evidence; the address of a step opens its goal there.
@@ -1768,7 +1768,7 @@ names the item (`?item=`), so a link opens it. Once something is decided, the ne
 The counts of the navigation and the switcher, the Inbox's own title and Home's banner count exactly
 what the Inbox lists.
 
-**A decision is a pause in a conversation.** What waits for a person is drawn as the pause of a conversation, with its own form in it, and a
+**A decision is a pause in a conversation.** What waits for a person is drawn as the card of a Brain turn (an orange edge, its role named, the goal and step above it), the pause of a conversation with its own form in it, and a
 person may press **Ask Brain to explain**: a question of the Play `ask` about the decision's goal (read only, as "The conversation of a goal"
 says) whose answer is typed out below the decision. The assistant explains and never decides: a decision is made only by the person's press on
 the decision's own form, with the same role checks and the same refusal of a decision about something that has changed since it was shown.
@@ -2148,8 +2148,9 @@ typing: the reading is a fixed rule over what the page already holds (the typed 
 person's role), so the same words give the same card in English, French and Arabic, whatever the
 language of the page.
 
-The composer is a conversation, and its card is Brain's turn in it: what Brain understood is a part of that turn that is made again as
-the words change, and the box above it is the person's. **A question is answered where it is put**: pressing Ask starts the goal that
+The composer is a conversation, and its card is Brain's turn in it: the box is large, and under it stand the thread's turns, the card that Brain
+understood the words as (what it will do, which is its plan, and the way to read them otherwise) as a part of Brain's turn that is made again as
+the words change, and, for a question, the person's question as a bubble and Brain's answer. **A question is answered where it is put**: pressing Ask starts the goal that
 answers it (as "Asking about work" says), the address names it (`?ask=`), and its answer is typed out below the box in the same list,
 with what Brain read as cards, the goal it is, and the way to open that goal; a refresh draws the same answer from the record. A question
 may bring documents. Everything else the box starts (a goal, a Play, a change of the workspace) starts and goes to the goal's page, and a
@@ -2202,8 +2203,9 @@ conversation may also get a direction proposed for the person to send, and butto
 
 ## The conversation of a goal
 
-The **Conversation** is a view of a goal's page (`?view=conversation`), not a destination: a thread attached to that goal in which a
-person asks about it, gives direction, attaches documents, and Brain answers. It is a way to put questions to the record, and the record
+The **Conversation** is the thread of a goal's page (its first view), not a destination: a thread attached to that goal in which a
+person asks about it, gives direction, attaches documents, and Brain answers, under what the goal itself has done (see The page of a goal). The composer stands at the foot of the page, in the
+context of the goal; a goal nobody has asked about shows it before the chat library is loaded, and the first question brings the library, which asks it as it was typed. It is a way to put questions to the record, and the record
 stays Brain's. **A thread is the ordered list of the goals of the Play `ask` that were started about this goal**: the Play takes one more
 input, `about` (optional), the id of the goal asked about, and `tasks.list` takes `about` (the workspace and the goal's id; goals only) to
 list them, found by the goal they name along an index of exactly those goals (`tasks_about`), never through the workspace's history. No table,
@@ -2241,7 +2243,7 @@ such an interrupt `unbound`: shown, never resolvable by it): **This goal waits f
 the person to the decision on the page. The decision is made there, with the forms and commands of Brain (see The inbox), and when the record says
 the goal goes on, the pause is withdrawn. The assistant explains, and never decides.
 
-Observing is not executing. Closing the view, or the page, only stops reading: nothing is stopped, steered or started by it, and a goal
+Observing is not executing. Leaving the thread for another view, or closing the page, only stops reading: nothing is stopped, steered or started by it, and a goal
 being answered goes on. A refresh builds the thread again from the Ask goals and what they recorded, including one still being answered, whose
 words go on arriving as its record grows. An answer is what its run wrote, as it is written, and stays as it was when the goal ends (the
 goal's own result is the answer only when the run wrote no text); a question that failed and is tried again says so, with the reason, and

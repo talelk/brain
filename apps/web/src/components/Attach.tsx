@@ -128,14 +128,14 @@ const REFUSED: Record<Refusal["why"], MessageKey> = { content: "attach.refused.c
 const refusal = (refused: Refusal): string => t(refused.why === "type" && refused.ext === "" ? "attach.refused.noext" : REFUSED[refused.why], { ext: "ext" in refused ? isolate(refused.ext) : "", limit: "limit" in refused ? (refused.why === "count" ? String(refused.limit) : isolate(mb(refused.limit))) : "" });
 
 /** The file button, with what it takes said beside it. */
-export function AttachButton(props: { attach: Attachments; disabled?: boolean; id?: string }): JSX.Element {
+export function AttachButton(props: { attach: Attachments; disabled?: boolean; id?: string; /** In a composer: the limits are said to a screen reader, not on the page. */ quiet?: boolean }): JSX.Element {
   let picker: HTMLInputElement | undefined;
   return (
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
       <input ref={picker} id={props.id} type="file" multiple hidden accept={DOCUMENT_ACCEPT.join(",")} aria-label={t("attach.add")} data-testid="attach-input"
         onChange={(event) => { const chosen = [...(event.currentTarget.files ?? [])]; event.currentTarget.value = ""; props.attach.add(chosen); }} />
-      <Button type="button" variant="ghost" theme="blue" size="md" iconLeft="lucide-paperclip" data-attach-add disabled={props.disabled === true} onClick={() => picker?.click()} aria-describedby="attach-hint">{t("attach.add")}</Button>
-      <p id="attach-hint" class="t-meta text-ink-3">{t(touch() ? "attach.hint.touch" : "attach.hint", { file: isolate(mb(MAX_FILE)), total: isolate(mb(MAX_UPLOAD)), count: String(MAX_DOCUMENTS) })}</p>
+      <Button type="button" variant="ghost" theme="blue" size={props.quiet ? "sm" : "md"} iconLeft="lucide-paperclip" data-attach-add disabled={props.disabled === true} onClick={() => picker?.click()} aria-describedby="attach-hint">{props.quiet ? <span class="max-sm:sr-only">{t("attach.add")}</span> : t("attach.add")}</Button>
+      <p id="attach-hint" class={props.quiet ? "sr-only" : "t-meta text-ink-3"}>{t(touch() ? "attach.hint.touch" : "attach.hint", { file: isolate(mb(MAX_FILE)), total: isolate(mb(MAX_UPLOAD)), count: String(MAX_DOCUMENTS) })}</p>
     </div>
   );
 }

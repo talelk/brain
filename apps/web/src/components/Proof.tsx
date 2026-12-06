@@ -140,7 +140,7 @@ export function ProofCard(props: { task: Task; proof: TaskProof }): JSX.Element 
       <Show when={proof().summary?.replay}><p class="mt-3 flex items-start gap-2 t-text text-ink-2" role="note"><Icon name="lucide-flask-conical" class="mt-0.5 size-4 shrink-0" />{t("proof.replay")}</p></Show>
       <Show when={proof().summary} fallback={<p class="mt-3 flex items-start gap-2 t-text text-ink-2" role="note"><Icon name="lucide-archive-x" class="mt-0.5 size-4 shrink-0" />{t("proof.forgotten")}</p>}>
         {(summary) => (
-          <div class="mt-4 grid gap-x-8 gap-y-5 border-t border-rule pt-4 md:grid-cols-3">
+          <div class="mt-4 grid gap-x-8 gap-y-5 border-t border-rule pt-4 @3xl:grid-cols-3">
             <Column title={t("proof.happened")}>
               <p class="mb-1 flex flex-wrap items-center gap-x-2.5 gap-y-1"><StateWord state={summary().state} verified={summary().verified && summary().calls === undefined} unmade={summary().calls !== undefined} /><DataBadge level={summary().data} /></p>
               <p class="t-text text-ink">{happened(summary())}</p>

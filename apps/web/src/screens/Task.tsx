@@ -2,7 +2,7 @@ import { createEffect, createSignal, lazy, Match, on, onCleanup, onMount, Show, 
 import { useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import type { Task } from "@brain/contracts";
 import { ASK_PLAY } from "@brain/contracts/setup";
-import { ApiFailure, useQuery } from "../data/api";
+import { useQuery } from "../data/api";
 import { usePlace } from "../data/session";
 import { human, t } from "../i18n";
 import { ago } from "../lib/format";
@@ -16,19 +16,15 @@ import { EvidenceView, StepSheet } from "../components/Steps";
 import { PageHeader } from "../components/ui/Page";
 import { Tabs } from "../components/ui/Tabs";
 import { Failure, Loading, Ready } from "../components/ui/states";
+import { GoalAsk } from "../components/GoalAsk";
 import { directingRole } from "../lib/model";
 
 /** The drawings of a goal and the editor of its plan, whose code comes when their view is chosen. */
 const TaskGraph = lazy(async () => ({ default: (await import("../components/TaskGraph")).TaskGraph }));
 const Timeline = lazy(async () => ({ default: (await import("../components/Timeline")).Timeline }));
 const PlanEditor = lazy(async () => ({ default: (await import("../components/PlanEditor")).PlanEditor }));
-/** The conversation of a goal, with the chat library it is drawn by: a chunk of its own, read only when a person opens the view. */
-const Conversation = lazy(() => import("../interaction/entry").then((chunk) => ({ default: chunk.Conversation }), () => ({ default: NoConversation as never })));
-/** What the view says when its chunk cannot be had (offline, blocked, a stale page): the goal's page goes on, and the view is asked for again by reading the page again. */
-const NoConversation = (): JSX.Element => <Failure error={new ApiFailure("NETWORK", "")} retry={() => location.reload()} />;
-
-/** The views of a goal, kept in the address as `?view=`; the summary has no name there. */
-const VIEWS = ["summary", "evidence", "plan", "timeline", "conversation"] as const;
+/** The views of a goal, kept in the address as `?view=`; the first, the thread (what was asked, Brain's work, what waits, what came of it, and the questions put to it), has no name there. */
+const VIEWS = ["summary", "evidence", "plan", "timeline"] as const;
 type View = (typeof VIEWS)[number];
 
 /** A goal's title, two lines at most until the person asks for all of it. */
@@ -54,11 +50,13 @@ export default function TaskScreen(): JSX.Element {
   const navigate = useNavigate();
   const [search, setSearch] = useSearchParams<{ link?: string; view?: string }>();
   const record = useQuery("task.get", () => ({ workspaceId: place.id(), taskId: params.taskId, view: "summary" }));
-  /** The goal of an evaluation has no plan and no time of its own: its report, and the runs of its tool tests. A replay and a question put in a conversation are not asked about. */
+  /** The goal of an evaluation has no plan and no time of its own: its report, and the runs of its tool tests. */
   const views = (): readonly View[] => {
     const read = record.data();
-    return read?.evaluation === "run" ? ["summary", "evidence"] : read?.evaluation || read?.play === ASK_PLAY ? VIEWS.filter((one) => one !== "conversation") : VIEWS;
+    return read?.evaluation === "run" ? ["summary", "evidence"] : VIEWS;
   };
+  /** A goal of an evaluation and a question put in a conversation are not asked about. */
+  const askable = (task: Task): boolean => !task.evaluation && task.play !== ASK_PLAY;
   /** A view the goal does not offer is its summary, however the address asks. */
   const view = (): View => (views() as readonly string[]).includes(search.view ?? "") ? (search.view as View) : "summary";
   /** The evidence and the timeline read every tool call; the rest does not wait for them. */
@@ -101,11 +99,16 @@ export default function TaskScreen(): JSX.Element {
               <GoalStatus record={task()} />
               <Controls task={task()} />
             </div>
-            <Tabs id="goal-view" class="goal-main min-w-0" label={t("task.view")} value={view()} onChange={(value) => show(value as View)} panelClass="pt-5" items={views().map((value) => ({ value, label: t(`goal.view.${value}`) }))}>
+            <Tabs id="goal-view" class="goal-main min-w-0" label={t("task.view")} value={view()} onChange={(value) => show(value as View)} panelClass="pt-5" items={views().map((value) => ({ value, label: t(value === "summary" ? (askable(task()) ? "goal.view.conversation" : "goal.view.report") : `goal.view.${value}`) }))}>
               <Suspense fallback={<Loading shape="lines" />}><Switch>
-                <Match when={view() === "summary"}><GoalReading record={task()} onSelect={select} onPlan={() => show("plan")} onEvidence={() => show("evidence")} /></Match>
+                <Match when={view() === "summary"}>
+                  {/* The conversation of the goal is the whole thread: what was asked and done, what waits, what came of it, and the questions put to it, with the composer at its foot. */}
+                  <div class="flex min-w-0 flex-col gap-6" data-testid={askable(task()) ? "conversation" : undefined}>
+                    <GoalReading record={task()} onSelect={select} onPlan={() => show("plan")} onEvidence={() => show("evidence")} />
+                    <Show when={askable(task())}><GoalAsk record={task()} /></Show>
+                  </div>
+                </Match>
                 <Match when={view() === "evidence"}>{full((read) => <EvidenceView record={read()} onSelect={select} />)}</Match>
-                <Match when={view() === "conversation"}><Show when={task().id} keyed>{(id) => <Conversation goal={id} record={task()} />}</Show></Match>
                 <Match when={view() === "plan"}>
                   <div class="flex flex-col gap-5">
                     <div class="rounded-card border border-rule bg-sheet p-3 sm:p-4">
@@ -124,7 +127,7 @@ export default function TaskScreen(): JSX.Element {
               </Switch></Suspense>
             </Tabs>
             {/* After the column in the page, so that a keyboard and a screen reader meet what needs the person first; the grid places it. */}
-            <aside class="goal-rail" aria-label={t("goal.rail")} data-testid="goal-rail"><GoalRail record={task()} more={!wide()} /></aside>
+            <aside class="goal-rail" aria-label={t("goal.rail")} data-testid="goal-rail"><GoalRail record={task()} more={!wide()} proof={view() === "summary"} /></aside>
           </div>
           <StepSheet taskId={link()} onSelect={select} onClose={() => setSearch({ link: undefined }, { replace: true })} />
         </div>

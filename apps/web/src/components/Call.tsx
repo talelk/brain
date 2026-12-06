@@ -20,7 +20,7 @@ export function Call(props: { name: string; /** The tool, when the call is of on
   const [seen, setSeen] = createSignal(false);
   preload(props.input, props.output);
   return (
-    <Disclosure class="border-b border-rule py-2 last:border-b-0" onOpen={() => setSeen(true)}
+    <Disclosure class="tool-panel rounded-card border border-rule bg-paper px-3 py-0.5" onOpen={() => setSeen(true)}
       summary={<><code class="t-code code-ltr shrink-0 font-medium text-ink">{props.name}</code><span class="min-w-0 truncate font-normal text-ink-3 max-sm:hidden">{props.meta}</span><span class={`ms-auto whitespace-nowrap ps-2 ${props.tone}`}>{props.outcome}</span></>}>
       <Show when={seen()}>
         <div class="flex flex-col gap-2 pb-1">

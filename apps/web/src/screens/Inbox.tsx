@@ -14,6 +14,7 @@ import { Keyed } from "../lib/keyed";
 import { Page } from "../components/ui/Page";
 import { Empty, Failure, Loading } from "../components/ui/states";
 import { Icon } from "../components/ui/Icon";
+import { Turn } from "../components/ui/Thread";
 
 /** Where the list and the decision stand side by side: the page's own place is this wide. */
 const SIDE_BY_SIDE = 1000;
@@ -80,6 +81,8 @@ function Detail(props: { item: InboxItem; onBack: (() => void) | undefined }): J
       </header>
       <Show when={workspace()}>
         {(summary) => (
+          <ol class="thread" aria-label={t("inbox.stream")}>
+          <Turn role="decision" label={t("inbox.brain")}>
           <PlaceProvider summary={() => workspace() ?? summary()}>
             <Show when={item().kind === "memory" && item().proposal} fallback={
               <Show when={item().task}>{(task) => <TaskDecision workspaceId={item().workspace.id} role={item().workspace.role} task={task()} onSelect={(id) => navigate(`${base()}/tasks/${task().rootId}?link=${id}`)} />}</Show>
@@ -93,6 +96,8 @@ function Detail(props: { item: InboxItem; onBack: (() => void) | undefined }): J
               )}
             </Show>
           </PlaceProvider>
+          </Turn>
+          </ol>
         )}
       </Show>
     </article>

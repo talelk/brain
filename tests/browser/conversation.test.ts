@@ -38,19 +38,14 @@ test("a conversation is attached to a goal: it is asked, answered as it is writt
   library.length = 0;
   await page.goto(`${stack.url}/w/starter/tasks/${goal}`);
   await expect(page.getByTestId("goal-status")).toBeVisible();
-  // The normal page works with the chat library never loaded.
+  // The page of a goal nobody asked about, with its thread and its composer, works with the chat library never loaded.
   await page.getByRole("tab", { name: "Evidence" }).click();
-  await page.getByRole("tab", { name: "Summary" }).click();
+  await page.getByRole("tab", { name: "Conversation" }).click();
   await page.waitForTimeout(500);
   expect(library).toEqual([]);
-
-  // Opening the conversation brings it.
-  await page.getByRole("tab", { name: "Conversation" }).click();
   const panel = page.getByTestId("conversation");
   await expect(panel).toBeVisible();
-  await expect.poll(() => library.length).toBeGreaterThan(0);
   await expect(panel).toContainText("Nothing asked yet");
-  await expect(page).toHaveURL(/view=conversation/u);
   await page.screenshot({ path: `${shots}/empty-${test.info().project.name}.png`, fullPage: true });
 
   // A question, answered as it is written, with what Brain read.
@@ -58,6 +53,8 @@ test("a conversation is attached to a goal: it is asked, answered as it is writt
   await panel.getByRole("button", { name: "What is it doing now?" }).click();
   await expect(box).toHaveValue("What is it doing now?");
   await panel.getByRole("button", { name: "Ask", exact: true }).click();
+  // The first question brings the conversation, which asks it as it is: the words are not typed again.
+  await expect.poll(() => library.length).toBeGreaterThan(0);
   const turn = panel.getByTestId("turn").first();
   await expect(turn.getByTestId("turn-question")).toContainText("What is it doing now?");
   const seen = new Set<string>();
@@ -110,7 +107,7 @@ test("a conversation is attached to a goal: it is asked, answered as it is writt
   await page.getByTestId("conversation").getByRole("textbox", { name: "Ask about this goal" }).fill("One more thing?");
   await page.getByTestId("conversation").getByRole("button", { name: "Ask", exact: true }).click();
   await expect(page.getByTestId("conversation").getByTestId("turn")).toHaveCount(4);
-  await page.getByRole("tab", { name: "Summary" }).click();
+  await page.getByRole("tab", { name: "Evidence" }).click();
   await expect(page.getByTestId("conversation")).toHaveCount(0);
   const tail = (await api.query("tasks.list", { workspaceId: workspace.id, about: goal, order: "newest", limit: 1 })).tasks[0];
   await expect.poll(async () => (await api.query("task.get", { workspaceId: workspace.id, taskId: tail?.id ?? "" })).state, { timeout: 60_000 }).toBe("done");
@@ -186,7 +183,7 @@ test("the conversation reads in French and in Arabic, a person who may only read
   await expect.poll(async () => (await api.query("task.get", { workspaceId: workspace.id, taskId: first })).state, { timeout: 60_000 }).toBe("done");
   await signIn(page, stack);
   await scheme(page, "light");
-  await page.goto(`${stack.url}/w/starter/tasks/${goal}?view=conversation&lang=ar`);
+  await page.goto(`${stack.url}/w/starter/tasks/${goal}?lang=ar`);
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
   const panel = page.getByTestId("conversation");
   await expect(panel.getByTestId("turn")).toHaveCount(1);
@@ -199,11 +196,11 @@ test("the conversation reads in French and in Arabic, a person who may only read
   await scheme(page, "dark");
   await page.screenshot({ path: `${shots}/arabic-dark-${test.info().project.name}.png`, fullPage: true });
   expect(await violations(page)).toEqual([]);
-  await page.goto(`${stack.url}/w/starter/tasks/${goal}?view=conversation&lang=fr`);
+  await page.goto(`${stack.url}/w/starter/tasks/${goal}?lang=fr`);
   await expect(panel.getByTestId("proposal")).toContainText("Brain propose cette direction");
   await expect(panel.getByRole("button", { name: "Demander", exact: true })).toBeDisabled();
   await page.screenshot({ path: `${shots}/french-${test.info().project.name}.png`, fullPage: true });
-  await page.goto(`${stack.url}/w/starter/tasks/${goal}?view=conversation&lang=en`);
+  await page.goto(`${stack.url}/w/starter/tasks/${goal}?lang=en`);
 
   // A viewer reads the thread, may not ask, and may not send the direction; the API refuses what the page does not offer.
   await joinPerson(stack, api, "vera@example.com", "Vera Viewer", { workspaces: [{ workspaceId: workspace.id, role: "viewer" }] });
@@ -214,7 +211,7 @@ test("the conversation reads in French and in Arabic, a person who may only read
   await guest.getByLabel("Password").fill(PASSWORD);
   await guest.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(home(guest)).toBeVisible();
-  await guest.goto(`${stack.url}/w/starter/tasks/${goal}?view=conversation`);
+  await guest.goto(`${stack.url}/w/starter/tasks/${goal}`);
   const seen = guest.getByTestId("conversation");
   await expect(seen.getByTestId("turn")).toHaveCount(1);
   await expect(seen.getByTestId("ask-viewer")).toContainText("Only a member can ask a question.");
@@ -236,7 +233,7 @@ test("a thread is shared and honest: who asked is said, only the asker sends wha
   // Nothing the library announces on the page can be heard by another script.
   await page.addInitScript(() => { (window as unknown as { heard: number }).heard = 0; for (const name of ["tanstack-dispatch-event", "tanstack-devtools-global"]) window.addEventListener(name, () => { (window as unknown as { heard: number }).heard += 1; }); });
   await signIn(page, stack);
-  await page.goto(`${stack.url}/w/starter/tasks/${goal}?view=conversation`);
+  await page.goto(`${stack.url}/w/starter/tasks/${goal}`);
   const panel = page.getByTestId("conversation");
   await expect(panel).toBeVisible();
   // The box says how to send with the keyboard.
@@ -274,7 +271,7 @@ test("a thread is shared and honest: who asked is said, only the asker sends wha
   await page.goto(`${stack.url}/w/starter/work`);
   await expect(page.getByTestId("goal-row").filter({ hasText: "A question about" }).first()).toContainText("Weekly report");
   // A question is not itself asked about: its address does not open a conversation.
-  await page.goto(`${stack.url}/w/starter/tasks/${questions[0]?.id ?? ""}?view=conversation`);
+  await page.goto(`${stack.url}/w/starter/tasks/${questions[0]?.id ?? ""}`);
   await expect(page.getByTestId("goal-status")).toBeVisible();
   await expect(page.getByTestId("conversation")).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "Conversation" })).toHaveCount(0);
@@ -282,7 +279,7 @@ test("a thread is shared and honest: who asked is said, only the asker sends wha
   // Another member asks in the same thread: the page that is open shows it, says who asked, and offers nobody else the direction it proposes.
   await workspace.write({ "plays/ask.toml": ask('FIXTURE @work tool goal.propose {"text": "Pause after this step."}\nFIXTURE @work reply Proposed.') });
   await joinPerson(stack, api, "mia@example.com", "Mia Member", { workspaces: [{ workspaceId: workspace.id, role: "member" }] });
-  await page.goto(`${stack.url}/w/starter/tasks/${goal}?view=conversation`);
+  await page.goto(`${stack.url}/w/starter/tasks/${goal}`);
   await expect(page.getByTestId("conversation").getByTestId("turn")).toHaveCount(1);
   const context = await browser.newContext({ viewport: page.viewportSize() ?? { width: 1440, height: 900 } });
   const guest = await context.newPage();
@@ -291,7 +288,7 @@ test("a thread is shared and honest: who asked is said, only the asker sends wha
   await guest.getByLabel("Password").fill(PASSWORD);
   await guest.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(home(guest)).toBeVisible();
-  await guest.goto(`${stack.url}/w/starter/tasks/${goal}?view=conversation`);
+  await guest.goto(`${stack.url}/w/starter/tasks/${goal}`);
   await guest.getByTestId("conversation").getByRole("textbox", { name: "Ask about this goal" }).fill("Should it pause?");
   await guest.getByTestId("conversation").getByRole("button", { name: "Ask", exact: true }).click();
   await expect(guest.getByTestId("conversation").getByTestId("proposal")).toContainText("Pause after this step.", { timeout: 90_000 });
@@ -318,7 +315,7 @@ test("a thread is shared and honest: who asked is said, only the asker sends wha
   // Earlier questions are asked for: thirty are shown, and a button reads thirty more.
   await workspace.write({ "plays/ask.toml": ask("FIXTURE @work reply Fine.") });
   for (let n = 1; n <= 30; n += 1) await api.command("task.create", { workspaceId: workspace.id, play: "ask", goal: `Earlier question ${n}?`, title: `Earlier question ${n}?`, inputs: { question: `Earlier question ${n}?`, about: goal } });
-  await page.goto(`${stack.url}/w/starter/tasks/${goal}?view=conversation`);
+  await page.goto(`${stack.url}/w/starter/tasks/${goal}`);
   await expect(page.getByTestId("conversation").getByTestId("turn")).toHaveCount(30, { timeout: 60_000 });
   await expect(page.getByTestId("older")).toContainText("Earlier questions are not shown.");
   await expect(page.getByTestId("conversation").getByTestId("turn").first()).not.toContainText("Why does");
