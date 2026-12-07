@@ -1,4 +1,5 @@
 import { createEffect, createSignal, lazy, Match, on, onCleanup, onMount, Show, Suspense, Switch, type Accessor, type JSX } from "solid-js";
+import { Button } from "@talelk/newui-atoms";
 import { useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import type { Task } from "@brain/contracts";
 import { ASK_PLAY } from "@brain/contracts/setup";
@@ -8,7 +9,7 @@ import { human, t } from "../i18n";
 import { ago } from "../lib/format";
 import { goalName } from "../lib/said";
 import { hasEnded } from "../lib/progress";
-import { GoalRail, GoalReading, GoalStatus } from "../components/Cockpit";
+import { GoalRail, GoalReading, GoalStatus, StepCounts, StepList } from "../components/Cockpit";
 import { Controls } from "../components/Controls";
 import { DataBadge } from "../components/DataLevel";
 import { LeftOut } from "../components/Records";
@@ -24,6 +25,8 @@ const TaskGraph = lazy(async () => ({ default: (await import("../components/Task
 const Timeline = lazy(async () => ({ default: (await import("../components/Timeline")).Timeline }));
 const PlanEditor = lazy(async () => ({ default: (await import("../components/PlanEditor")).PlanEditor }));
 /** The views of a goal, kept in the address as `?view=`; the first, the thread (what was asked, Brain's work, what waits, what came of it, and the questions put to it), has no name there. */
+/** A plan of more steps than this is first an outline: a graph of them is wider than a screen. */
+const OUTLINE_FROM = 8;
 const VIEWS = ["summary", "evidence", "plan", "timeline"] as const;
 type View = (typeof VIEWS)[number];
 
@@ -59,8 +62,8 @@ export default function TaskScreen(): JSX.Element {
   const askable = (task: Task): boolean => !task.evaluation && task.play !== ASK_PLAY;
   /** A view the goal does not offer is its summary, however the address asks. */
   const view = (): View => (views() as readonly string[]).includes(search.view ?? "") ? (search.view as View) : "summary";
-  /** The evidence and the timeline read every tool call; the rest does not wait for them. */
-  const whole = useQuery("task.get", () => (view() === "evidence" || view() === "timeline" ? { workspaceId: place.id(), taskId: params.taskId } : undefined));
+  /** The timeline reads every tool call; the rest does not wait for them (the evidence reads the calls of a step when its card is opened). */
+  const whole = useQuery("task.get", () => (view() === "timeline" ? { workspaceId: place.id(), taskId: params.taskId } : undefined));
   // The address of a step opens its goal with the step beside it.
   createEffect(() => {
     const read = record.data();
@@ -70,10 +73,15 @@ export default function TaskScreen(): JSX.Element {
   const link = (): string | undefined => (record.data()?.subtasks.some((sub) => sub.id === search.link) ? search.link : undefined);
   /** The plan and the timeline are drawings: they take the page's width below the tabs, beside nothing but the head. */
   const wide = (): boolean => view() === "plan" || view() === "timeline";
+  /** Whether the plan is read as an outline now: the person's choice, else by how long it is (a plan to confirm is drawn, so that moving its steps shows). */
+  const outlined = (read: Task): boolean => !(graphed() ?? (read.subtasks.length <= OUTLINE_FROM || read.needs?.kind === "confirm-plan"));
   const show = (next: View): void => setSearch({ view: next === "summary" ? undefined : next }, { replace: true });
   /** Choosing the goal itself in a drawing of it leads to its summary. */
   const select = (id: string): void => { if (id === params.taskId) setSearch({ view: undefined, link: undefined }); else setSearch({ link: id }); };
   const [order, setOrder] = createSignal<readonly string[]>();
+  /** A plan of more steps than a graph reads at a glance is first an outline; either is one press away. */
+  const [graphed, setGraphed] = createSignal<boolean>();
+  createEffect(on(() => params.taskId, () => setGraphed(undefined), { defer: true }));
   createEffect(on(() => params.taskId, () => setOrder(undefined), { defer: true }));
   /** The goal's Play as people call it, in the page's language. */
   const playName = (name: string): string => { const play = place.brief.data()?.snapshot.plays[name]; return play ? human(play.translations, ["title"], play.title) : name; };
@@ -100,6 +108,7 @@ export default function TaskScreen(): JSX.Element {
               <Controls task={task()} />
             </div>
             <Tabs id="goal-view" class="goal-main min-w-0" label={t("task.view")} value={view()} onChange={(value) => show(value as View)} panelClass="pt-5" items={views().map((value) => ({ value, label: t(value === "summary" ? (askable(task()) ? "goal.view.conversation" : "goal.view.report") : `goal.view.${value}`) }))}>
+              <StepCounts record={task()} />
               <Suspense fallback={<Loading shape="lines" />}><Switch>
                 <Match when={view() === "summary"}>
                   {/* The conversation of the goal is the whole thread: what was asked and done, what waits, what came of it, and the questions put to it, with the composer at its foot. */}
@@ -108,13 +117,18 @@ export default function TaskScreen(): JSX.Element {
                     <Show when={askable(task())}><GoalAsk record={task()} /></Show>
                   </div>
                 </Match>
-                <Match when={view() === "evidence"}>{full((read) => <EvidenceView record={read()} onSelect={select} />)}</Match>
+                <Match when={view() === "evidence"}><EvidenceView record={task()} onSelect={select} /></Match>
                 <Match when={view() === "plan"}>
                   <div class="flex flex-col gap-5">
-                    <div class="rounded-card border border-rule bg-sheet p-3 sm:p-4">
-                      <TaskGraph record={task()} order={task().needs?.kind === "confirm-plan" ? order() : undefined} selected={link() ?? ""} onSelect={select} />
-                      <Show when={task().subtasks.length === 0 && task().attempts.some((attempt) => attempt.kind === "plan" && attempt.state === "running")}><p class="mt-3 t-meta text-ink-3">{t("task.planning")}</p></Show>
-                    </div>
+                    <Show when={task().subtasks.length > OUTLINE_FROM}>
+                      <div class={`flex justify-end ${outlined(task()) ? "w-full max-w-[47.5rem]" : ""}`}><Button variant="outline" size="sm" iconLeft={outlined(task()) ? "lucide-workflow" : "lucide-list"} onClick={() => setGraphed(outlined(task()))}>{t(outlined(task()) ? "plan.graph" : "plan.outline")}</Button></div>
+                    </Show>
+                    <Show when={!outlined(task())} fallback={<div class="w-full max-w-[47.5rem]"><StepList record={task()} onSelect={select} onEvidence={() => show("evidence")} /></div>}>
+                      <div class="rounded-card border border-rule bg-sheet p-3 sm:p-4">
+                        <TaskGraph record={task()} order={task().needs?.kind === "confirm-plan" ? order() : undefined} selected={link() ?? ""} onSelect={select} />
+                        <Show when={task().subtasks.length === 0 && task().attempts.some((attempt) => attempt.kind === "plan" && attempt.state === "running")}><p class="mt-3 t-meta text-ink-3">{t("task.planning")}</p></Show>
+                      </div>
+                    </Show>
                     <Show when={unstarted(task())}>
                       <section class="w-full max-w-[47.5rem] rounded-card border border-rule bg-sheet p-4 sm:p-5" aria-label={t("plan.edit.title")}>
                         <h2 class="mb-2 t-head text-ink">{t("plan.edit.title")}</h2>

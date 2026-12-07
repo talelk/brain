@@ -44,8 +44,8 @@ export interface Source {
 
 /** How many questions of the thread are read at first, newest, and how many more each time earlier ones are asked for. */
 const MOST = 30;
-/** The most questions one read of the list can answer, less the one that says there are more (`tasks.list` answers 200 at most). */
-const CEILING = 199;
+/** The most questions a thread holds: the list is read page by page (`tasks.list` answers 200 at most), and a thread longer than this reads on from the newest 500. */
+const CEILING = 500;
 /** How many questions are read at once. */
 const PARALLEL = 4;
 /** How many pages of a run's events are read for one question. */
@@ -89,6 +89,8 @@ export class Thread {
   private readonly over = new Map<string, Projector>();
   /** The questions the thread holds: those read, and those started here. */
   private readonly known = new Set<string>();
+  /** What was read of the questions that are over: reading the thread again for earlier ones does not ask for these again. */
+  private readonly settled = new Map<string, { readonly slice: AskSlice; readonly record: AskRecord; readonly held: Observed }>();
 
   constructor(readonly goal: string, private readonly source: Source, private readonly keepMs = KEEP_MS) { this.pausing = new Pauses(this.feed, goal); }
 
@@ -122,8 +124,12 @@ export class Thread {
       while (next < ids.length) {
         const at = next;
         next += 1;
+        const kept = this.settled.get(ids[at] as string);
+        if (kept) { read[at] = kept; continue; }
         const held: Observed = { projector: new Projector(this.goal, ids[at] as string), cursors: new Map(), failures: 0, closed: new Set() };
         read[at] = { ...(await this.read(ids[at] as string, held)), held };
+        const { record, slice } = read[at] as (typeof read)[number];
+        if ((record.state === "done" || record.state === "failed" || record.state === "stopped") && slice.settled && !this.shown.cut.has(ids[at] as string)) this.settled.set(ids[at] as string, read[at] as (typeof read)[number]);
       }
     };
     await Promise.all(Array.from({ length: Math.min(PARALLEL, ids.length) }, worker));
@@ -290,6 +296,7 @@ export class Thread {
 
   /** Reads a question again that was over (it waited for a person, or a person stopped it here): its state is what the record says now. */
   refresh(id: string): void {
+    this.settled.delete(id);
     const projector = this.observed.get(id)?.projector ?? this.over.get(id);
     if (projector === undefined || this.shown.running.has(id)) return;
     this.observed.delete(id);

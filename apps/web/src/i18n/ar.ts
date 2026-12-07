@@ -2730,6 +2730,8 @@ export const ar: Catalog = {
   "answer.unavailable": "تعذّر عرض الجواب هنا الآن.",
   "toast.directed": "أُرسل التوجيه",
   "evidence.verdicts": "نتائج التحقق",
+  "plan.graph": "عرض كرسم بياني",
+  "plan.outline": "عرض كقائمة",
   "evidence.allFiles": "كل ملفات مساحة العمل",
   "evidence.more": "اعرض {n} أخرى",
   "evidence.earlier": "اعرض {n} محاولة أقدم",

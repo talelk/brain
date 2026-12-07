@@ -7,7 +7,7 @@ import { usePlace } from "../data/session";
 import { t } from "../i18n";
 import { titleOf } from "../lib/format";
 import { inOrder } from "../lib/progress";
-import { Keyed } from "../lib/keyed";
+import { scaled, Windowed } from "./work/Windowed";
 import { Failure } from "./ui/states";
 import { Icon } from "./ui/Icon";
 import { Disclosure } from "./ui/Disclosure";
@@ -38,6 +38,7 @@ export function PlanEditor(props: { root: Task; onOrder?: (ids: readonly string[
     if (changes.length > 0) void edit.run(changes);
   };
 
+  const [drafts, setDrafts] = createSignal<Readonly<Record<string, { readonly title?: string | undefined; readonly goal?: string | undefined }>>>({});
   const [adding, setAdding] = createSignal(false);
   const [title, setTitle] = createSignal("");
   const [goal, setGoal] = createSignal("");
@@ -49,12 +50,14 @@ export function PlanEditor(props: { root: Task; onOrder?: (ids: readonly string[
 
   return (
     <>
-      <ol class="flex flex-col">
-        <Keyed each={tasks()} by={(task) => task.id}>
-          {(task) => {
-            const index = (): number => tasks().findIndex((other) => other.id === task().id);
-            const [draftTitle, setDraftTitle] = createSignal<string>();
-            const [draftGoal, setDraftGoal] = createSignal<string>();
+      {/* Windowed: a plan of hundreds of steps draws the few that are on screen; the words typed in one are kept here while it is out of sight. */}
+      <Windowed items={tasks()} key={(task) => task.id} height={() => scaled(96)} label={t("plan.edit.title")} class="flex flex-col" measure>
+          {(task, at) => {
+            const index = at;
+            const draftTitle = (): string | undefined => drafts()[task().id]?.title;
+            const draftGoal = (): string | undefined => drafts()[task().id]?.goal;
+            const setDraftTitle = (title: string | undefined): void => { setDrafts({ ...drafts(), [task().id]: { ...drafts()[task().id], title } }); };
+            const setDraftGoal = (goal: string | undefined): void => { setDrafts({ ...drafts(), [task().id]: { ...drafts()[task().id], goal } }); };
             const save = (): void => { void edit.run([{ op: "change", id: task().id, ...(draftTitle() !== undefined ? { title: draftTitle() } : {}), ...(draftGoal() !== undefined ? { goal: draftGoal() } : {}) }]).then((ok) => { if (ok) { setDraftTitle(undefined); setDraftGoal(undefined); } }); };
             return (
               <li class="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2 border-b border-rule py-3 last:border-b-0">
@@ -72,7 +75,7 @@ export function PlanEditor(props: { root: Task; onOrder?: (ids: readonly string[
                     </Show>
                   </div>
                   <Show when={task().waitsFor.length > 0}><p class="t-meta text-ink-3">{t("plan.after", { names: task().waitsFor.map(nameOf).join(", ") })}</p></Show>
-                  <Disclosure class="mt-1" summary={editable(task()) ? t("plan.wording.edit") : t("plan.wording")}>
+                  <Disclosure lazy class="mt-1" summary={editable(task()) ? t("plan.wording.edit") : t("plan.wording")}>
                     <Show when={editable(task())} fallback={<p class="whitespace-pre-wrap t-text text-ink-2" dir="auto">{task().goal}</p>}>
                       <div class="flex flex-col gap-2">
                         <TextInput size="md" label={t("plan.title")} value={draftTitle() ?? task().title} onInput={(event) => setDraftTitle(event.currentTarget.value)} maxlength={200} />
@@ -85,8 +88,7 @@ export function PlanEditor(props: { root: Task; onOrder?: (ids: readonly string[
               </li>
             );
           }}
-        </Keyed>
-      </ol>
+      </Windowed>
       <Failure error={edit.error()} class="mt-3" />
       <Show when={adding()} fallback={<Button variant="ghost" size="md" class="mt-2" iconLeft="lucide-plus" onClick={() => setAdding(true)}>{t("plan.add")}</Button>}>
         <form class="mt-3 flex flex-col gap-3 rounded-card bg-paper p-4" onSubmit={(event) => { event.preventDefault(); void add(); }}>

@@ -9,7 +9,7 @@ import { human, t, tn } from "../i18n";
 import { useNow } from "../lib/clock";
 import { bytes, costOf, count, dateTime, deedText, duration, isolate, money, quoted, sentenceStart, shortHash, spentSentence, titleOf, tokens } from "../lib/format";
 import { Ago } from "./ui/Ago";
-import { activeMs, hasEnded, headlineOf, judgesResult, lastDeed, leafSteps, needsOf, nowOf, replanning, resultFiles, segmentOf, stepsOf, tally, underWay, type Segment, type Step } from "../lib/progress";
+import { activeMs, hasEnded, headlineOf, judgesResult, lastDeed, leafSteps, needsOf, nowOf, replanning, resultFiles, segmentOf, SEGMENT_COLOR, stepsOf, stripes, STRIPED_FROM, tally, underWay, type Step } from "../lib/progress";
 import { goalName, said } from "../lib/said";
 import { TaskDecision } from "./Decision";
 import { GoalLimits } from "./GoalLimits";
@@ -28,6 +28,7 @@ import { UnknownCalls } from "./UnknownCalls";
 import { Waiting } from "./Waiting";
 import { askedText } from "./bits";
 import { Keyed } from "../lib/keyed";
+import { segmentCounts, segmentWords, StepGroups } from "./StepGroups";
 import { ChangePreview } from "./ChangePreview";
 import { Disclosure } from "./ui/Disclosure";
 import { Bubble, Turn } from "./ui/Thread";
@@ -57,15 +58,26 @@ function useMine(record: () => Task): () => boolean {
 
 // --- the head: how the goal stands ---
 
-const SEGMENTS: readonly Segment[] = ["verified", "done", "working", "needs", "failed", "stopped", "waiting"];
-
-/** One segment for each step, in the order they run; the words say the same. `others`: what waits is not the reader's to decide. */
+/** One segment for each step, in the order they run; the words say the same. A long goal's bar is one element painted in stripes, with no shape besides the colour: its words and the counts beside the tabs say the rest. `others`: what waits is not the reader's to decide. */
 function Bar(props: { steps: readonly Step[]; others: boolean }): JSX.Element {
-  const words = (): string => SEGMENTS.flatMap((segment) => { const n = props.steps.filter((step) => segmentOf(step.state) === segment).length; return n > 0 ? [t(`goal.segment.${segment}`, { n })] : []; }).join(", ");
+  const words = (): string => segmentWords(props.steps);
   return (
-    <div class="segments" role="img" aria-label={t("goal.bar", { steps: words() })} title={words()} data-testid="goal-bar" data-others={props.others ? "" : undefined}>
-      <For each={props.steps}>{(step) => <i data-segment={segmentOf(step.state)} class={segmentOf(step.state) === "working" ? "working" : undefined} />}</For>
+    <div class="segments" role="img" aria-label={t("goal.bar", { steps: words() })} title={words()} data-testid="goal-bar" data-others={props.others ? "" : undefined} data-striped={props.steps.length >= STRIPED_FROM ? "" : undefined}
+      style={props.steps.length >= STRIPED_FROM ? { "background-image": stripes(props.steps.map((step) => SEGMENT_COLOR[segmentOf(step.state)])) } : undefined}>
+      <Show when={props.steps.length < STRIPED_FROM}><For each={props.steps}>{(step) => <i data-segment={segmentOf(step.state)} class={segmentOf(step.state) === "working" ? "working" : undefined} />}</For></Show>
     </div>
+  );
+}
+
+/** How many steps stand where, beside the tabs: the words of the bar, the same on every view of a goal. */
+export function StepCounts(props: { record: Task }): JSX.Element {
+  const steps = createMemo(() => leafSteps(props.record));
+  return (
+    <Show when={steps().length > 1}>
+      <p class="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 t-meta text-ink-3" data-testid="step-counts">
+        <For each={segmentCounts(steps())}>{(one) => <span class={one.segment === "needs" ? "font-medium text-needs-text" : one.segment === "failed" ? "font-medium text-bad" : ""}>{one.words}</span>}</For>
+      </p>
+    </Show>
   );
 }
 
@@ -410,9 +422,19 @@ function Row(props: { step: Step; /** The step is the goal itself, which is name
   );
 }
 
+/** The steps of a goal in the order they run, as rows. The goal's own row has no sheet: what it did is its evidence. */
+export function StepList(props: { record: Task; onSelect: (id: string) => void; onEvidence: () => void }): JSX.Element {
+  const now = useNow(1000);
+  const steps = createMemo(() => stepsOf(props.record));
+  return (
+    <StepGroups steps={steps()} label={t("goal.steps")} class="rounded-card border border-rule bg-sheet px-2" estimate={64}>
+      {(step) => <Row approvals={props.record.approvals} step={step()} goal={step().task.id === props.record.id ? goalName(props.record) : undefined} now={now()} onSelect={(id) => (id === props.record.id ? props.onEvidence() : props.onSelect(id))} />}
+    </StepGroups>
+  );
+}
+
 /** Where the steps stand, with what holds work back above them. */
 function Progress(props: { record: Task; onSelect: (id: string) => void; onEvidence: () => void }): JSX.Element {
-  const now = useNow(1000);
   const steps = createMemo(() => stepsOf(props.record));
   const place = usePlace();
   /** A scheduled checkpoint the reader decides already says where the goal stands, above. */
@@ -445,10 +467,7 @@ function Progress(props: { record: Task; onSelect: (id: string) => void; onEvide
             )}
           </Match>
           <Match when={steps().length > 0}>
-            <ol class="rounded-card border border-rule bg-sheet px-2" aria-label={t("goal.steps")}>
-              {/* The goal's own row has no sheet: what it did is its evidence. */}
-              <Keyed each={steps()} by={(step) => step.task.id}>{(step) => <Row approvals={props.record.approvals} step={step()} goal={step().task.id === props.record.id ? goalName(props.record) : undefined} now={now()} onSelect={(id) => (id === props.record.id ? props.onEvidence() : props.onSelect(id))} />}</Keyed>
-            </ol>
+            <StepList record={props.record} onSelect={props.onSelect} onEvidence={props.onEvidence} />
           </Match>
           <Match when={!props.record.queued}><p class="t-text text-ink-3">{t("goal.steps.none")}</p></Match>
         </Switch>

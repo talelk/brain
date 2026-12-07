@@ -312,14 +312,17 @@ test("a thread is shared and honest: who asked is said, only the asker sends wha
   await expect(failing).toContainText("This question was stopped.", { timeout: 60_000 });
   await expect(page.getByTestId("conversation").getByRole("button", { name: "Ask", exact: true })).toBeDisabled();
 
-  // Earlier questions are asked for: thirty are shown, and a button reads thirty more.
+  // Earlier questions are asked for: thirty are read and twenty drawn, a button draws the ten held and then reads the rest.
   await workspace.write({ "plays/ask.toml": ask("FIXTURE @work reply Fine.") });
   for (let n = 1; n <= 30; n += 1) await api.command("task.create", { workspaceId: workspace.id, play: "ask", goal: `Earlier question ${n}?`, title: `Earlier question ${n}?`, inputs: { question: `Earlier question ${n}?`, about: goal } });
   await page.goto(`${stack.url}/w/starter/tasks/${goal}`);
-  await expect(page.getByTestId("conversation").getByTestId("turn")).toHaveCount(30, { timeout: 60_000 });
-  await expect(page.getByTestId("older")).toContainText("Earlier questions are not shown.");
+  await expect(page.getByTestId("conversation").getByTestId("turn")).toHaveCount(20, { timeout: 60_000 });
+  await expect(page.getByTestId("older")).toContainText("10 earlier questions are not shown.");
   await expect(page.getByTestId("conversation").getByTestId("turn").first()).not.toContainText("Why does");
   await expect.poll(async () => (await api.query("tasks.list", { workspaceId: workspace.id, about: goal, state: "running" })).tasks.length, { timeout: 120_000 }).toBe(0);
+  await page.getByRole("button", { name: "Show earlier questions" }).click();
+  await expect(page.getByTestId("conversation").getByTestId("turn")).toHaveCount(30);
+  await expect(page.getByTestId("older")).toContainText("Earlier questions are not shown.");
   await page.getByRole("button", { name: "Show earlier questions" }).click();
   await expect(page.getByTestId("conversation").getByTestId("turn")).toHaveCount(33, { timeout: 60_000 });
   await expect(page.getByTestId("older")).toHaveCount(0);

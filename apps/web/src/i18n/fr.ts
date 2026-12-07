@@ -2421,6 +2421,8 @@ export const fr: Catalog = {
   "answer.unavailable": "La réponse ne peut pas être affichée ici pour le moment.",
   "toast.directed": "Consigne envoyée",
   "evidence.verdicts": "Verdicts",
+  "plan.graph": "Afficher en graphe",
+  "plan.outline": "Afficher en liste",
   "evidence.allFiles": "Tous les fichiers de l’espace",
   "evidence.more": "Afficher {n} de plus",
   "evidence.earlier": "Afficher {n} exécutions plus anciennes",

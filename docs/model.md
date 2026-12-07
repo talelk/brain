@@ -1688,11 +1688,18 @@ place on every view; the plan and the timeline widen below the tabs only. It has
   narrower page cost and time stand under the head and the rest after the
   thread. The row of a goal that is one
   agent's own work, with no step under it, leads to its evidence;
-- **Evidence**: the proof, then step by step its verdicts, approvals, pull requests, files, calls
-  and runs; a check Brain made by code lists what it looked up and ran;
+- **Evidence**: the proof, then step by step its verdict (who checked it, or why it failed, in the step's own line), and, when a step is opened, its verdicts, approvals, pull requests, files, calls
+  and runs (the calls of a step are read when it is opened, not with the page); a check Brain made by code lists what it looked up and ran;
 - **Plan**: the graph of what waits for what (read from the top on a narrow screen) and, while
-  sub-tasks have not started, the plan to change;
+  sub-tasks have not started, the plan to change. A plan of more than eight steps is first an outline (the steps in the order they run, as in the thread), the graph one press away and back;
 - **Timeline** (see The timeline and Insights).
+
+Beside the tabs, on every view, the steps are counted by where they stand ("1 waiting for a person, 1 failed, 4 not started, 194 checked"; what needs the person or failed is
+pulled forward in colour, what is finished stays quiet). A goal of twelve steps or more lists them, in the thread, in the Plan outline and in the Evidence, as the ones that are not
+finished first and the finished ones as one group named by how they ended ("194 checked"), closed until asked for (open when nothing else is left), and a bar of more than forty
+steps is one band of colour with the same words. Nothing of this hides that a step is not checked: every step keeps its state word and its verdict in its line, and the proof of
+an ended goal, which is built whole by the Governor, is complete however it is drawn. A thread of questions draws the newest twenty and says how many earlier ones are not shown; earlier ones
+are shown twenty at a time, and when sixty are drawn the window moves back, saying that later ones are not shown, with a way back to the newest; a thread holds at most 500 questions.
 
 A step opens beside the page (`?link=<task>`, the whole screen on a phone) with its decision, its
 result, what it was asked and its evidence; the address of a step opens its goal there.

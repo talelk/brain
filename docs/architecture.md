@@ -1920,7 +1920,18 @@ one with the focus is the same element while a newer answer arrives; the selecti
 position live outside the rows, so they survive being drawn and not drawn. The browser's own find (Ctrl-F) sees only the
 window: the search field and Cmd-K are the way to a goal that is not on screen. A list keeps the place it was left at when
 the router goes back to its history entry (`entryOf`, the `_depth` the router stamps on each entry), never on a fresh
-visit of the same address. The Inbox follows the same rules (below); Queue, Scheduled, Memory and Files are not windowed yet (they
+visit of the same address. The goal's page follows them too (package w19goalpage): the steps of a goal of twelve or more (`components/StepGroups.tsx`, used by the thread, the Plan outline and
+the Evidence) are two windowed lists, the steps not finished and, in a closed `Disclosure` made when first opened, those finished; the Plan editor and the Timeline's rows are
+windowed, a row of the Timeline and a card of the Evidence having heights that change (a card opens, a bar holds lanes), so `Windowed` takes `measure`: the drawn rows are
+observed, each height read is kept, and the estimate is only for rows not yet drawn (the one exception to "never a measured one"). The plan graph draws only the boxes
+within a screen of the view (`TaskGraph.tsx`, in the graph's own measures, along the reading direction and down), and the edges that touch them. The Evidence page holds
+no tool call: a step's card asks `task.get` for that step when it is first opened (`StepCalls`). A goal's steps are worked out once for each record read, with the
+attempts, children and checks indexed (`stepsOf`, `lib/progress.ts`): 200 steps were 33 ms of a page load before and are a few after. A conversation draws a window of its turns,
+counted from the newest (`Conversation.tsx`: 20 at first and each time, 60 at most, the window then moves and says that later turns are not shown), reads questions 30 at a time by the
+cursor of `tasks.list` up to 500, and keeps what it read of the questions that are over (`Thread.settled`), so earlier ones cost only the new reads.
+Measured on a goal of 40 and of 200 steps (seeded by `scripts/bench/seed.ts` `seedSteps`; 1440 px): elements 1,097 / 3,017 in the thread, 4,232 / 17,037 in the Evidence, 1,491 / 6,451
+in the Plan and 1,315 / 5,600 in the Timeline before, 734 / 694, 308 / 268, 352 / 312 and 589 / 442 after; a long task of 126 ms (722 ms at 200) on the Evidence is gone.
+The Inbox follows the same rules (below); Queue, Scheduled, Memory and Files are not windowed yet (they
 are bounded by what they list, and their packages are separate).
 
 ### Frame

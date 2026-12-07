@@ -8,7 +8,7 @@ import { intlLocale, t, tn } from "../../i18n";
 import { costOf, isolate, shownState } from "../../lib/format";
 import { goalName } from "../../lib/said";
 import { roleAtLeast, TASK_STATES } from "../../lib/model";
-import { allVerified } from "../../lib/progress";
+import { allVerified, stripes } from "../../lib/progress";
 import { ConfirmButton, needText } from "../bits";
 import { newGoalHref } from "../NewGoal";
 import { startable } from "../../lib/home";
@@ -49,11 +49,7 @@ const headingOf = (item: Item): { readonly name: string } | undefined => (item.k
 /** The colour of a link's segment; only finished work is filled. */
 const SEGMENT: Record<ChainLink, string> = { verified: "var(--ok-mark)", done: "var(--ink-2)", running: "var(--accent)", ready: "color-mix(in oklab, var(--accent) 45%, transparent)", needs_you: "var(--needs)", failed: "var(--bad)", waiting: "var(--rule-2)", stopped: "var(--rule-2)" };
 /** A chain as one bar of segments, so that a row of a long list holds one element for it. */
-function bar(links: readonly ChainLink[]): string {
-  const part = 100 / links.length;
-  const stops = links.map((link, index) => `${SEGMENT[link]} ${index * part}% ${(index + 1) * part - (index < links.length - 1 ? 1.5 : 0)}%, transparent 0 ${(index + 1) * part}%`);
-  return `linear-gradient(var(--to), ${stops.join(", ")})`;
-}
+const bar = (links: readonly ChainLink[]): string => stripes(links.map((link) => SEGMENT[link]));
 
 /** One goal: its state, its title with what it needs, its chain, when it began and what it cost. The row opens it; its checkbox selects it. */
 function GoalRow(props: { task: TaskSummary; /** A heading above says its state: only a finished goal says more (verified, or not made). */ wordless: boolean; slug: string; where: string | undefined; /** The person only reads this workspace: what waits is not theirs to decide. */ others: boolean; selectable: boolean; selected: boolean; active: boolean; /** Its place among the goals, and how many there are. */ place: number; of: number; onSelect: (on: boolean) => void; height: number }): JSX.Element {

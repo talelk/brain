@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, onCleanup, Show, type JSX } from "solid-js";
 import { Keyed } from "../lib/keyed";
+import { scaled, Windowed } from "./work/Windowed";
 import { Button, createMediaQuery } from "@talelk/newui-atoms";
 import type { Task, TaskSummary } from "@brain/contracts";
 import { direction, intlLocale, t, tn } from "../i18n";
@@ -14,6 +15,8 @@ import { buildTimeline, elapsedLabel, fractionOf, pan, SHORT_SPAN_MS, ticks, zoo
 const KINDS = ["work", "plan", "check", "judge", "act"] as const;
 /** Whom a run that ended unfinished waits for: a person (its call or question), or nobody, as it goes on by itself. */
 const heldFor = (bar: TimelineBar): "person" | "own" | undefined => (bar.state !== "held" ? undefined : bar.yield === null || bar.yield === "approval" || bar.yield === "question" ? "person" : "own");
+/** The attempts a table lists at first, and each time more are asked for. */
+const TABLE_ROWS = 50;
 const LANE = 28;
 /** The strip above a row's bars that holds the waits for a person: as tall as the least a finger or a pointer can hit. */
 const STRIP = 24;
@@ -27,6 +30,9 @@ export function Timeline(props: { record: Task; selected: string; onSelect: (id:
   const now = useNow(3000);
   const narrow = createMediaQuery(NARROW);
   const [asked, setAsked] = createSignal<"chart" | "table">();
+  const [listed, setListed] = createSignal(false);
+  /** How many attempts the table lists before a person asks for more. */
+  const [rows, setRows] = createSignal(TABLE_ROWS);
   const drawn = (): boolean => (asked() ?? (narrow() ? "table" : "chart")) === "chart";
   /** The clock only moves while the goal can still change: a finished goal's model is built once, so its rows and bars keep their identity (and a keyboard user's focus). */
   const settled = (): boolean => ["done", "failed", "stopped"].includes(props.record.state) && props.record.subtasks.every((task) => ["done", "failed", "stopped"].includes(task.state));
@@ -99,7 +105,7 @@ export function Timeline(props: { record: Task; selected: string; onSelect: (id:
           <For each={["timeline.col.task", "timeline.col.attempt", "timeline.col.state", "timeline.col.start", "timeline.col.duration", "timeline.col.waited", "timeline.col.cost"] as const}>{(key) => <th role="columnheader" scope="col" class={`py-1 pe-3 text-start font-medium ${key === "timeline.col.start" || key === "timeline.col.waited" ? "max-sm:hidden" : ""}`}>{t(key)}</th>}</For>
         </tr></thead>
         <tbody role="rowgroup">
-          <Keyed each={bars()} by={(bar) => bar.id}>
+          <Keyed each={bars().slice(0, rows())} by={(bar) => bar.id}>
             {(bar) => (
               <tr class="border-t border-rule" role="row">
                 <td role="cell" class="py-1.5 pe-3"><bdi>{label(bar().taskId)}</bdi></td>
@@ -114,6 +120,7 @@ export function Timeline(props: { record: Task; selected: string; onSelect: (id:
           </Keyed>
         </tbody>
       </table>
+      <Show when={bars().length > rows()}><Button variant="ghost" size="sm" class="mt-1" onClick={() => setRows(rows() + TABLE_ROWS)}>{t("evidence.more", { n: bars().length - rows() })}</Button></Show>
     </div>
   );
 
@@ -155,8 +162,7 @@ export function Timeline(props: { record: Task; selected: string; onSelect: (id:
           {(group) => (
             <section class="tl-group" aria-label={isolate(group().agent || t("timeline.agent.none"))}>
               <h2 class="tl-agent">{isolate(group().agent || t("timeline.agent.none"))}</h2>
-              <ul>
-                <Keyed each={group().rows} by={(row) => row.taskId}>
+              <Windowed items={group().rows} key={(row) => row.taskId} height={(row) => scaled(height(row) + 36)} label={isolate(group().agent || t("timeline.agent.none"))} measure>
                   {(row) => (
                     <li class="tl-row" data-selected={props.selected === row().taskId} data-critical-row={model().critical.has(row().taskId)} data-state={row().state}>
                       <button type="button" class="tl-label" aria-current={props.selected === row().taskId ? "true" : undefined} onClick={() => props.onSelect(row().taskId)}>
@@ -194,8 +200,7 @@ export function Timeline(props: { record: Task; selected: string; onSelect: (id:
                       </div>
                     </li>
                   )}
-                </Keyed>
-              </ul>
+              </Windowed>
             </section>
           )}
         </Keyed>
@@ -218,9 +223,10 @@ export function Timeline(props: { record: Task; selected: string; onSelect: (id:
 
       {/* Under the chart, closed until asked for; where there is no chart, the table is what is shown. */}
       <Show when={drawn()} fallback={table()}>
-        <details class="mt-4">
+        <details class="mt-4" onToggle={(event) => { if (event.currentTarget.open) setListed(true); }}>
           <summary class="cursor-pointer t-text font-medium text-ink-2">{t("timeline.table")}</summary>
-          <div class="mt-2">{table()}</div>
+          {/* Made when it is first opened: two hundred attempts are a table of sixteen hundred cells. */}
+          <div class="mt-2"><Show when={listed()}>{table()}</Show></div>
         </details>
       </Show>
     </section>

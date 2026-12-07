@@ -10,6 +10,8 @@ import { t, tn } from "../i18n";
 import { costOf, titleOf } from "../lib/format";
 import { routeWords } from "../lib/route";
 import { hasEnded, judgesResult, partOf, stateShown, stepsOf, type Step } from "../lib/progress";
+import { said } from "../lib/said";
+import { StepGroups } from "./StepGroups";
 import { isVerified, recordVerified } from "../lib/verified";
 import { ApprovalView } from "./ApprovalView";
 import { TaskDecision } from "./Decision";
@@ -133,15 +135,28 @@ export function StepSheet(props: { taskId: string | undefined; onSelect: (id: st
   );
 }
 
-/** What one step of a goal was checked by, left behind and did. */
+/** The calls and files of one step, read when its card is first opened: the page of the evidence holds no tool call until one is asked for. */
+function StepCalls(props: { record: Task; step: Step }): JSX.Element {
+  const place = usePlace();
+  const read = useQuery("task.get", () => ({ workspaceId: place.id(), taskId: props.step.task.id }));
+  return (
+    <Show when={read.data()} fallback={<Show when={read.error()} fallback={<Loading shape="lines" />}><Failure error={read.error()} retry={read.refetch} /></Show>}>
+      {(full) => <Evidence task={partOf(full(), props.step.task.id)} />}
+    </Show>
+  );
+}
+
+/** What one step of a goal was checked by, left behind and did: its verdict stands in its line, the rest is read when it opens. */
 function StepEvidence(props: { record: Task; step: Step; onSelect: (id: string) => void; open: boolean }): JSX.Element {
   const place = usePlace();
   const part = (): Task => partOf(props.record, props.step.task.id);
   const nothing = (): boolean => part().attempts.length === 0 && part().checks.length === 0 && part().approvals.length === 0;
   const name = (): string => (props.step.task.id === props.record.id ? t("graph.goal") : titleOf(props.step.task));
+  /** Where the step stands, in a few words: who checked it, or why it failed. */
+  const verdict = (): string | undefined => (props.step.state === "verified" ? t("step.checkedBy", { name: props.step.checkedBy?.name ?? "" }) : props.step.state === "failed" && props.step.reason ? said(props.step.reason.split("\n")[0] ?? "") : undefined);
   return (
-    <section class="rounded-card border border-rule bg-sheet px-4 py-2" aria-label={name()}>
-      <Disclosure open={props.open} summary={<span class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5"><StateWord state={stateShown(props.record, props.step.task)} paused={props.step.task.paused} verified={props.step.state === "verified"} others={!place.can("member")} /><span class="min-w-0 truncate font-semibold text-ink" dir="auto">{name()}</span></span>}>
+    <section class="rounded-card border border-rule bg-sheet px-4 py-2" aria-label={name()} data-testid="step-evidence" data-state={props.step.state}>
+      <Disclosure lazy open={props.open} summary={<span class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5"><StateWord state={stateShown(props.record, props.step.task)} paused={props.step.task.paused} verified={props.step.state === "verified"} others={!place.can("member")} /><span class="min-w-0 truncate font-semibold text-ink" dir="auto">{name()}</span><Show when={verdict()}>{(words) => <span class="min-w-0 truncate t-meta font-normal text-ink-3"><bdi>{words()}</bdi></span>}</Show></span>}>
         <div class="flex flex-col gap-4 pb-3">
           <Show when={!nothing()} fallback={<p class="t-meta text-ink-3">{t("evidence.none")}</p>}>
             <Show when={part().checks.length > 0}><Part title={t("evidence.verdicts")}><CheckList checks={part().checks} record={props.record} /></Part></Show>
@@ -152,7 +167,7 @@ function StepEvidence(props: { record: Task; step: Step; onSelect: (id: string) 
             </Show>
             <Show when={part().pullRequests.length > 0}><Part title={t("task.pullRequests")}><PullList pulls={part().pullRequests} /></Part></Show>
             <Show when={part().attempts.length > 0}>
-              <Part title={t("task.evidence")}><Evidence task={part()} /></Part>
+              <Part title={t("task.evidence")}><StepCalls record={props.record} step={props.step} /></Part>
               <Disclosure summary={t("task.cost.runs", { n: part().attempts.length + (part().omitted?.attempts ?? 0) })}><RunsTable attempts={part().attempts} earlier={part().omitted?.attempts} /></Disclosure>
             </Show>
           </Show>
@@ -163,7 +178,7 @@ function StepEvidence(props: { record: Task; step: Step; onSelect: (id: string) 
   );
 }
 
-/** The evidence of a goal: its proof once it has ended (where it stands before), then each step with its verdicts, files, approvals and calls. */
+/** The evidence of a goal: its proof once it has ended (where it stands before), then each step with its verdict, and, when it is opened, its files, approvals and calls. A long goal groups its steps by where they stand. */
 export function EvidenceView(props: { record: Task; onSelect: (id: string) => void }): JSX.Element {
   const place = usePlace();
   /** The goal itself first, when it did something of its own (a plan, a check of the whole), then its steps. */
@@ -177,9 +192,9 @@ export function EvidenceView(props: { record: Task; onSelect: (id: string) => vo
   return (
     <div class="mx-auto flex w-full max-w-[47.5rem] flex-col gap-3">
       <Show when={props.record.proof} fallback={<ProgressNote task={props.record} />}>{(proof) => <ProofCard task={props.record} proof={proof()} />}</Show>
-      <Keyed each={own()} by={(step) => step.task.id}>
-        {(step) => <StepEvidence record={props.record} step={step()} onSelect={props.onSelect} open={own().length === 1} />}
-      </Keyed>
+      <StepGroups steps={own()} label={t("goal.steps")} class="flex flex-col" estimate={56}>
+        {(step) => <li class="pb-3"><StepEvidence record={props.record} step={step()} onSelect={props.onSelect} open={own().length === 1} /></li>}
+      </StepGroups>
       <Show when={own().length === 0}><p class="t-text text-ink-3">{t("evidence.none")}</p></Show>
       <LeftOut record={props.record} />
       <p class="t-meta text-ink-3"><A class="link" href={place.to("/settings/files")}>{t("evidence.allFiles")}</A></p>

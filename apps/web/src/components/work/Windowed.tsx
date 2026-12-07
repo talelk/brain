@@ -23,6 +23,8 @@ export function Windowed<T>(props: {
   children: (item: Accessor<T>, index: Accessor<number>) => JSX.Element;
   /** The last index drawn, whenever the window moves: the page reads more when it nears the end. */
   onNear?: (last: number) => void; ref?: (list: WindowedList) => void; class?: string;
+  /** The heights are estimates: each row drawn is measured, and its height is kept for as long as the list holds it (a card that opens, a row that wraps, a bar that holds lanes). */
+  measure?: boolean;
 }): JSX.Element {
   let list: HTMLUListElement | undefined;
   /** What is scrolled, how much of it shows, and where the list begins in it. */
@@ -30,7 +32,9 @@ export function Windowed<T>(props: {
   let box: HTMLElement | null = null;
   let waiting = 0;
   /** The offsets of every item: where it starts, and the whole height at the end. */
-  const offsets = createMemo(() => { let sum = 0; const found = props.items.map((item) => { const at = sum; sum += props.height(item); return at; }); return { found, total: sum }; });
+  const [seen, setSeen] = createSignal(new Map<string, number>());
+  const heightOf = (item: T): number => (props.measure ? seen().get(props.key(item)) : undefined) ?? props.height(item);
+  const offsets = createMemo(() => { let sum = 0; const found = props.items.map((item) => { const at = sum; sum += heightOf(item); return at; }); return { found, total: sum }; });
   /** The item that has focus, so that it stays drawn. */
   const [pinned, setPinned] = createSignal<number>();
   const range = createMemo(() => {
@@ -61,6 +65,9 @@ export function Windowed<T>(props: {
     const start = list.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
     setView({ top: box.scrollTop, size: box.clientHeight, start });
   };
+  /** The drawn rows' own heights, read as they change; a row that is no longer drawn keeps the height it had. */
+  let watch: ResizeObserver | undefined;
+  onCleanup(() => watch?.disconnect());
   const soon = (): void => { if (waiting === 0) waiting = requestAnimationFrame(() => { waiting = 0; measure(); }); };
   onMount(() => {
     box = list?.closest<HTMLElement>("[data-windowed-box],[data-slot=app-shell-content]") ?? null;
@@ -75,6 +82,23 @@ export function Windowed<T>(props: {
   createEffect(() => { offsets(); if (pinned() !== undefined && !list?.contains(document.activeElement)) setPinned(undefined); });
   createEffect(() => { const { last } = range(); props.onNear?.(last); });
   const slice = createMemo(() => props.items.slice(range().first, range().last + 1));
+  createEffect(() => {
+    const drawn = slice();
+    if (!props.measure || typeof ResizeObserver === "undefined") return;
+    queueMicrotask(() => {
+      watch ??= new ResizeObserver((changes) => {
+        const next = new Map(seen());
+        let moved = false;
+        for (const change of changes) {
+          const id = (change.target as HTMLElement).dataset["windowKey"] ?? "";
+          const size = Math.round((change.target as HTMLElement).getBoundingClientRect().height);
+          if (size > 0 && next.get(id) !== size) { next.set(id, size); moved = true; }
+        }
+        if (moved) setSeen(next);
+      });
+      drawn.forEach((item, at) => { const row = list?.children[at] as HTMLElement | undefined; if (row) { row.dataset["windowKey"] = props.key(item); watch?.observe(row); } });
+    });
+  });
   const places = createMemo(() => new Map(props.items.map((item, index) => [props.key(item), index])));
   props.ref?.({
     reveal: (index) => {

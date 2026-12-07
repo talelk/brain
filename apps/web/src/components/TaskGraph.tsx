@@ -111,18 +111,51 @@ export function TaskGraph(props: { record: Task; order?: readonly string[]; sele
   });
   createEffect(on([shape, scale], () => queueMicrotask(edges)));
   const touches = (link: Link): boolean => link.from === props.selected || link.to === props.selected;
+  /** What is on screen, in the graph's own measures (along the reading direction and down): only the boxes near it are drawn, so that two hundred steps stay a few hundred elements. */
+  const [seen, setSeen] = createSignal<{ readonly x0: number; readonly x1: number; readonly y0: number; readonly y1: number }>();
+  let drawing: HTMLDivElement | undefined;
+  const look = (): void => {
+    if (!scroller || !drawing) return;
+    const shell = scroller.closest("[data-slot=app-shell-content]")?.getBoundingClientRect();
+    const own = scroller.getBoundingClientRect();
+    const at = drawing.getBoundingClientRect();
+    const left = Math.max(own.left, shell?.left ?? 0), right = Math.min(own.right, shell?.right ?? innerWidth);
+    const top = Math.max(own.top, shell?.top ?? 0), bottom = Math.min(own.bottom, shell?.bottom ?? innerHeight);
+    const k = scale();
+    const rtl = document.documentElement.dir === "rtl";
+    const [x0, x1] = rtl ? [(at.right - right) / k, (at.right - left) / k] : [(left - at.left) / k, (right - at.left) / k];
+    const [y0, y1] = [(top - at.top) / k, (bottom - at.top) / k];
+    const [wide, high] = [Math.max(0, x1 - x0), Math.max(0, y1 - y0)];
+    setSeen({ x0: x0 - wide, x1: x1 + wide, y0: y0 - high, y1: y1 + high });
+  };
+  const shown = createMemo((): Placed[] => {
+    const all = shape().order, view = seen();
+    const among = view ? all.filter((spot) => spot.id === props.selected || (spot.x + NODE_W >= view.x0 && spot.x <= view.x1 && spot.y + spot.h >= view.y0 && spot.y <= view.y1)) : all.slice(0, 40);
+    return among;
+  });
+  const drawn = createMemo(() => new Set(shown().map((spot) => spot.id)));
+  const near = createMemo(() => links().filter((link) => drawn().has(link.from) || drawn().has(link.to)));
+  onMount(() => {
+    const shell = scroller?.closest("[data-slot=app-shell-content]");
+    const soon = (): void => { requestAnimationFrame(look); };
+    shell?.addEventListener("scroll", soon, { passive: true });
+    window.addEventListener("resize", soon);
+    soon();
+    onCleanup(() => { shell?.removeEventListener("scroll", soon); window.removeEventListener("resize", soon); });
+  });
+  createEffect(on([shape, scale], () => queueMicrotask(look)));
   return (
     <div class="graph-frame">
       <Show when={wider()}>
         <div class="graph-tools"><Button variant="ghost" size="sm" iconLeft={fit() ? "lucide-maximize-2" : "lucide-minimize-2"} onClick={() => setFit(!fit())} aria-pressed={fit()}>{fit() ? t("graph.full") : t("graph.fit")}</Button></div>
       </Show>
-    <div class="graph-scroll" ref={scroller} role="group" aria-label={t("graph.label")} onScroll={edges} data-more-start={more().start} data-more-end={more().end}>
-      <div class="graph" style={{ width: `${shape().width}px`, height: `${shape().height}px`, zoom: scale() === 1 ? undefined : scale() }}>
+    <div class="graph-scroll" ref={scroller} role="group" aria-label={t("graph.label")} onScroll={() => { edges(); look(); }} data-more-start={more().start} data-more-end={more().end}>
+      <div class="graph" ref={drawing} style={{ width: `${shape().width}px`, height: `${shape().height}px`, zoom: scale() === 1 ? undefined : scale() }}>
         <svg class="graph-edges" width={shape().width} height={shape().height} aria-hidden="true">
           <defs>
             <For each={["quiet", "solid", "active"]}>{(kind) => <marker id={`graph-arrow-${kind}`} class={`arrow-${kind}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1,1 L9,5 L1,9 z" /></marker>}</For>
           </defs>
-          <For each={links()}>
+          <For each={near()}>
             {(link) => {
               const from = (): Placed | undefined => shape().placed.get(link.from);
               const to = (): Placed | undefined => shape().placed.get(link.to);
@@ -132,7 +165,7 @@ export function TaskGraph(props: { record: Task; order?: readonly string[]; sele
           </For>
         </svg>
         <ol class="graph-nodes">
-          <For each={shape().order}>
+          <For each={shown()}>
             {(spot) => {
               const task = (): TaskSummary => byId(spot.id);
               const state = (): TaskState => shownState(task());

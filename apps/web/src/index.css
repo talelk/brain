@@ -864,6 +864,7 @@ details[open] > summary > .details-mark { transform: rotate(90deg); }
 
 /* The progress of a goal as segments of one bar, drawn like the links of a chain: filled only when finished, and a shape besides the colour. */
 .segments { display: flex; gap: 3px; width: 100%; }
+.segments[data-striped] { height: 0.625rem; border-radius: 3px; background-repeat: no-repeat; }
 .segments > [data-segment] { flex: 1 1 0; min-width: 4px; height: 0.625rem; border: 1.5px solid transparent; border-radius: 3px; }
 .segments > [data-segment="verified"] { border-color: var(--ok-mark); background: var(--ok-mark); }
 .segments > [data-segment="done"] { border-color: var(--ink-2); background: var(--ink-2); }

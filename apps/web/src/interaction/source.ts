@@ -15,9 +15,16 @@ const oneLine = (words: string): string => {
 export function webSource(workspaceId: () => string, goal: string): Source {
   return {
     async asks(limit) {
-      // One more than is asked for says whether older ones exist.
-      const { tasks } = await query("tasks.list", { workspaceId: workspaceId(), about: goal, order: "newest", limit: limit + 1 });
-      return { ids: tasks.slice(0, limit).map((task) => task.id).reverse(), more: tasks.length > limit };
+      // One more than is asked for says whether older ones exist; a list longer than a page of `tasks.list` is read on by its cursor.
+      const found: string[] = [];
+      let cursor: string | undefined;
+      while (found.length <= limit) {
+        const page = await query("tasks.list", { workspaceId: workspaceId(), about: goal, order: "newest", limit: Math.min(200, limit + 1 - found.length), ...(cursor === undefined ? {} : { cursor }) });
+        found.push(...page.tasks.map((task) => task.id));
+        if (page.next === null) break;
+        cursor = page.next;
+      }
+      return { ids: found.slice(0, limit).reverse(), more: found.length > limit };
     },
     async ask(id): Promise<AskRecord> {
       const task = await query("task.get", { workspaceId: workspaceId(), taskId: id, view: "summary" });

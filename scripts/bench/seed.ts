@@ -152,6 +152,75 @@ export function seedLongGoal(gov: Gov, input: Pick<Seed, "workspaceId" | "person
   }, "seed");
 }
 
+/**
+ * One goal with this many steps, each after the one before it, for the goal page at scale: every step has its run (usage, events, calls with
+ * inputs and outputs, a note, a kept file) and, but for the last few, a passed check. Of the last steps one failed, one waits for a person's answer
+ * and the rest wait their turn. Returns the goal.
+ */
+export function seedSteps(gov: Gov, input: Pick<Seed, "workspaceId" | "person" | "agent">, steps: number, calls = 6): string {
+  const { db } = gov;
+  const { digest } = db.prepare("SELECT active_snapshot AS digest FROM workspaces WHERE id=?").get(input.workspaceId) as { digest: `sha256:${string}` };
+  const stored = `sha256:${"6".repeat(64)}`;
+  return tx(db, () => {
+    const common = { workspaceId: input.workspaceId, snapshotDigest: digest, createdBy: input.person };
+    const root = insertTask(gov, SYSTEM, { ...common, parent: null, title: `Seeded goal of ${steps} steps`, goal: `Work through ${steps} steps.`, agent: null, state: "running" });
+    db.prepare("INSERT OR IGNORE INTO artifacts(digest, bytes, created_at_ms) VALUES (?, 1000, 0)").run(stored);
+    const report = db.prepare("INSERT INTO attempt_events(attempt_id, seq, at_ms, kind, body_json) VALUES (?,?,?,'text',?)");
+    const said = JSON.stringify({ kind: "text", channel: "assistant", text: "Seeded words of an attempt event. ".repeat(8) });
+    const open = Math.min(5, Math.floor(steps / 4));
+    let before: string[] = [];
+    for (let at = 0; at < steps; at += 1) {
+      const late = at - (steps - open);
+      const task = insertTask(gov, SYSTEM, { ...common, parent: root, title: `Step ${at + 1} of ${steps}`, goal: `Do step ${at + 1}.`, agent: input.agent, state: "waiting", after: before });
+      before = [task.id];
+      if (late > 0) continue;
+      const attempt = queueAttempt(gov, { task, kind: "work", agent: input.agent });
+      const began = gov.clock.nowMs() - (steps - at) * 90_000;
+      db.prepare("UPDATE attempts SET state=?, result=?, engine='fixture', started_at_ms=?, finished_at_ms=? WHERE id=?").run(late === 0 ? "failed" : "succeeded", `Step ${at + 1} is done. `.repeat(6), began, began + 60_000, attempt);
+      db.prepare("INSERT INTO usage(attempt_id, workspace_id, task_id, agent, model, day, metered_micro_usd, settled_micro_usd, input_tokens, output_tokens, created_at_ms) VALUES (?,?,?,?,'main',?,1000,1000,5000,500,?)")
+        .run(attempt, input.workspaceId, task.id, input.agent, new Date(began).toISOString().slice(0, 10), began);
+      for (let n = 1; n <= 10; n += 1) report.run(attempt, n, began + n, said);
+      for (let n = 0; n < calls; n += 1) {
+        db.prepare("INSERT INTO tool_calls(id, workspace_id, task_id, attempt_id, tool, effect, input_json, input_digest, output_json, outcome, created_at_ms, finished_at_ms) VALUES (?,?,?,?,'web.fetch','read',?,?,?,'succeeded',?,?)")
+          .run(`${attempt}:${n}`, input.workspaceId, task.id, attempt, JSON.stringify({ url: `https://example.com/${at}/${n}` }), "sha256:seed", JSON.stringify({ text: "A seeded answer. ".repeat(30) }), began + n, began + n);
+      }
+      writeNote(gov, task, input.agent, attempt, `Seeded note of step ${at + 1}.`);
+      db.prepare("INSERT INTO artifact_links(digest, workspace_id, task_id, attempt_id, name, kind, media_type, created_at_ms) VALUES (?,?,?,?,?,'output','text/plain',?)").run(stored, input.workspaceId, task.id, attempt, `part-${at}.txt`, began);
+      if (late === 0) { setState(gov, task, "failed"); continue; }
+      if (late === -1 && open > 1) { setState(gov, task, "needs_you", { need: { kind: "answer", question: `Which way for step ${at + 1}?` } }); continue; }
+      db.prepare("INSERT INTO checks(task_id, round, by_kind, by_id, attempt_id, pass, findings, created_at_ms) VALUES (?, 1, 'agent', 'checker', ?, 1, 'Fine.', ?)").run(task.id, attempt, began + 61_000);
+      setState(gov, task, "done", { result: `Step ${at + 1} is done.` });
+    }
+    return root.id;
+  }, "seed");
+}
+
+/**
+ * This many questions put to a goal, answered: each a goal of the Play ask with its one step and run, written in the days before, so that the
+ * thread of the goal is long.
+ */
+export function seedAsks(gov: Gov, input: Pick<Seed, "workspaceId" | "person" | "agent">, about: string, turns: number): void {
+  const { db } = gov;
+  const { digest } = db.prepare("SELECT active_snapshot AS digest FROM workspaces WHERE id=?").get(input.workspaceId) as { digest: `sha256:${string}` };
+  tx(db, () => {
+    const common = { workspaceId: input.workspaceId, snapshotDigest: digest, createdBy: input.person };
+    const report = db.prepare("INSERT INTO attempt_events(attempt_id, seq, at_ms, kind, body_json) VALUES (?,?,?,'text',?)");
+    for (let at = 0; at < turns; at += 1) {
+      const question = `Question ${at + 1}: how is it going?`;
+      const root = insertTask(gov, SYSTEM, { ...common, parent: null, title: question, goal: question, agent: null, state: "running", play: "ask", inputs: { question, about } });
+      const task = insertTask(gov, SYSTEM, { ...common, parent: root, title: "Answer", goal: question, agent: "answerer", state: "waiting" });
+      const attempt = queueAttempt(gov, { task, kind: "work", agent: "answerer" });
+      const began = gov.clock.nowMs() - (turns - at) * 60_000;
+      const answer = `Answer ${at + 1}: the work goes on as the record says. `.repeat(3);
+      db.prepare("UPDATE attempts SET state='succeeded', result=?, engine='fixture', started_at_ms=?, finished_at_ms=? WHERE id=?").run(answer, began, began + 5000, attempt);
+      report.run(attempt, 1, began + 1, JSON.stringify({ kind: "text", channel: "assistant", text: answer }));
+      db.prepare("UPDATE tasks SET created_at_ms=? WHERE id IN (?,?)").run(began, root.id, task.id);
+      setState(gov, task, "done", { result: answer });
+      setState(gov, taskOf(db, root.id), "done", { result: answer });
+    }
+  }, "seed");
+}
+
 /** Seeds a data folder whose Governor is stopped, as its first account, and leaves nothing of it running. */
 export async function seedInto(dataDir: string, workspaceId: string, what: Omit<Seed, "workspaceId" | "person" | "agent">, baseUrl = "http://127.0.0.1:3100"): Promise<void> {
   // No model is asked anything while the goals are written.

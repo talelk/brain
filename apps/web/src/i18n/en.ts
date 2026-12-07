@@ -2419,6 +2419,8 @@ export const en = {
   "answer.unavailable": "The answer cannot be shown here right now.",
   "toast.directed": "Direction sent",
   "evidence.verdicts": "Verdicts",
+  "plan.graph": "Show as a graph",
+  "plan.outline": "Show as an outline",
   "evidence.allFiles": "Every file of the workspace",
   "evidence.more": "Show {n} more",
   "evidence.earlier": "Show {n} earlier runs",
