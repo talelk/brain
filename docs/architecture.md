@@ -1092,19 +1092,27 @@ carries `asked`, the goal it was put to), each question a goal, each answer its 
   or query is added and nothing is written on an event.** The choice was measured first (a synthetic 48,600 events of 56 MB over 270 goals,
   better-sqlite3 on the dev machine): an FTS5 table over the events took 1.1 s to build, added 77 MB to a 109 MB file (+70%) and would cost a
   second write on every event, with a first query of 41 ms; a substring scan of the whole corpus took 135 ms with `lower()` and 26 ms per
-  10,800 rows with `LIKE`. A call therefore takes the newest 60 root goals before `before` along `tasks_workspace_created` (as `goal.list`
-  does for 300), then reads their records along `tasks_root`, `attempts_task` and the primary key `(attempt_id, seq)` with `LIKE` on each plain
-  word (the database folds ASCII case only, so the words are looked for again in JavaScript, after secrets are taken out and the text cut at 8,000
-  characters), takes at most 300 candidate rows per kind, ranks them by the words found and then by time and answers at most 25. Measured on the
-  harness with `scripts/bench/seed` (270 goals, 40,500 events): a search 4 to 9 ms with the HTTP round trip, `history.describe` 10 ms, the
-  Governor's resident memory unchanged (the rows are read and dropped; at most 300 texts of 8,000 characters are held). `pnpm resources` explains
+  10,800 rows with `LIKE`. A call therefore takes the newest 60 root goals before `before` (a time and a row, so that goals of one millisecond are none skipped)
+  along `tasks_workspace_created` (as `goal.list` does for 300), keeps them while the events they hold (one count each, along the primary key)
+  stay within 2,000 (`EVENTS`; the newest is always kept), then reads their records along `tasks_root`, `attempts_task` and the primary key
+  `(attempt_id, seq)` with `LIKE` on each plain word of the event's extracted text (never of its JSON, whose field names would match every
+  event), takes at most 300 candidate rows per kind (`cut` is answered whenever one list reached that), looks for the words again in JavaScript
+  (the database folds ASCII case only) after secrets are taken out of the text as far as the database cut it at 8,000 characters and what could
+  be the start of a secret at that cut is taken off (`scrubDraft`), ranks them by the words found and then by time and answers at most 25.
+  Measured in `vitest` on this machine (270 goals, 48,600 events, 107 MB, half of the events results of 4,000 characters; 204 MB and 8,000
+  characters in brackets): a search 9 to 15 ms (15 to 25 ms) and `history.describe` 10 ms (14 ms) with the round trip, where counting 3,000
+  events instead of 2,000 took 12 to 19 ms (22 to 32 ms) and an earlier scan of 60 goals with `LIKE` on the JSON 51 ms. The scan runs on the
+  Governor's thread and is bounded by those 2,000 events, not by their size: the worst case is 2,000 results of 8,000 characters. The Governor's
+  resident memory was not measured under repeated calls (the test process's rose from 230 to 244 MB while the database file doubled); at most 300 texts of 8,000
+  characters are held per kind, and the harness has no line for history in `pnpm bench:resources`. `pnpm resources` explains
   the statements (926, none reads a table that grows through). A ref is `event:<attempt>:<seq>`, `goal:<task>` or `check:<id>`; `history.read`
   resolves it through the attempt's, task's or check's own workspace and then through the goal's `readable`, so a foreign, a missing and an unreadable
-  record are refused in the same words. `sourcesOf` checks a memory proposal's `sources` the same way (it opens each ref with `around: 0`); the proposal
+  record are refused in the same words. `sourcesOf` accepts only the exact forms of a ref (`goal:<id>`, `event:<attempt>:<n>`, `check:<n>`, each id at most 64 characters) and opens each
+  with `around: 0` as `history.read` does, which refuses an event number that is not a stored text, the calling goal's own records being allowed; the proposal
   keeps them as the `sources` key of its stored concept (`memory_proposals.body`), `memory.decide` writes them to `memory/<name>.md` and `memory.search`
   answers them (`ConceptFacts.sources`, read by `readConcept`). The web shows them under a pending proposal (`MemoryDecision`). What was not measured:
   the quality of a real model's use of the tools (the fixture proves that a fact only an earlier run said is found, opened and cited, and that no other
-  workspace's history is reachable; `tests/core/history.test.ts`), and a demo-sized database (20,000 audit events, 270 goals) on the demo host: the
+  workspace's history is reachable; `tests/core/history.test.ts`), and a demo-sized database (20,000 audit events, 270 goals) and the Governor's resident memory under repeated calls on the demo host: the
   check to run later is the Play `ask` with a real model on twenty questions whose answer lies in the words of earlier runs, with and without the
   three tools, counting the answers that name the right goal.
 - **Improving how work is done** (docs/model.md; constants and types in `contracts/src/strategy.ts`).
@@ -2224,7 +2232,7 @@ platform administrator, and Health's Add a runner takes the domains of the token
   the library's own client: rebuilt history equal to what a live run makes, a run already going observed with no message from the person, a goal
   started only for a person's question and never by what the library sends on its own, a refusal said, reading that stops on close and says when
   it is reconnecting. `tests/core/conversation.test.ts`: the thread's query, `goal.propose` and `goal.show` (scope, bounds, what they refuse, nothing
-  written to the goal), what `goal.get` gives of a goal's words, and a viewer. `tests/core/history.test.ts`: a fact only an earlier run said is found, named by goal, attempt and event, and opened word for word (and `goal.list` does not find it); another workspace's words, refs and goals are never reached and are refused as a missing one is; secrets are hidden before matching and a goal the models may not be sent is left out; a call looks at 60 goals and gives the date to go further back; a person made a viewer has nothing read; a memory entry's `sources` are kept, checked, written to the file and given back by `memory.search`. `tests/browser/knowledge.test.ts` shows a pending proposal's sources. `tests/browser/conversation.test.ts`: asking, typing out, the
+  written to the goal), what `goal.get` gives of a goal's words, and a viewer. `tests/core/history.test.ts`: a fact only an earlier run said is found, named by goal, attempt and event, and opened word for word (and `goal.list` does not find it); another workspace's words, refs and goals are never reached and are refused as a missing one is; secrets are hidden before matching and a goal the models may not be sent is left out; a call looks at 60 goals at most, gives the date to go further back, finds goals made in one millisecond and no field name; a secret split by the cut of a long text is not shown by its start; a goal that may not be read is refused as one that does not exist; a person made a viewer has nothing read; a memory entry's `sources` are kept, checked (only the exact forms, an event that exists, the calling goal allowed), written to the file and given back by `memory.search`. `tests/browser/knowledge.test.ts` shows a pending proposal's sources. `tests/browser/conversation.test.ts`: asking, typing out, the
   evidence cards, a proposal and its sending, a refresh in the middle of an answer, closing, a document, stopped and reconnecting, no library
   requested before the view opens, axe in both themes, a phone, French and Arabic, and a viewer.
   `tests/unit/conversation.test.ts` also holds the projection of one run (`runChunks`: a message for each text, call and save point in the order

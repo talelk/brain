@@ -31,9 +31,6 @@ const PROPOSED = 2000;
 const PROPOSALS = 3;
 /** The most of a text that is hidden of secrets and searched; a text longer than what is shown is looked at by its start only. */
 const LOOKED = 8000;
-/** What a cut text gives up at its end, so that the start of a secret the cut split is never shown or searched. */
-const MARGIN = 256;
-const head = (text: string): string => (text.length > LOOKED ? text.slice(0, LOOKED - MARGIN) : text);
 
 /** Whether the person who asked is still someone who may cause work here: a member or an admin now, or a token or a schedule (which were checked when they were made). */
 function mayAsk(gov: Gov, root: TaskRow): boolean {
@@ -135,7 +132,9 @@ export function readingOf(gov: Gov, attempt: AttemptRow, task: TaskRow) {
 export function runGoals(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: string, input: Input): JsonValue {
   const { db } = gov;
   const { own, workspace, readable, left, hidden, link } = readingOf(gov, attempt, task);
-  const shown = (text: string | null, max: number): string => cut(text === null ? null : hidden(workspace.id, head(text)), max);
+  /** A text the statement cut at `LOOKED` has the end that could start a split secret taken off as well. */
+  const hide = (text: string): string => hidden(workspace.id, text, text.length >= LOOKED);
+  const shown = (text: string | null, max: number): string => cut(text === null ? null : hide(text), max);
   const said = (row: { failure_json: string | null }): string => {
     const failure = row.failure_json ? (JSON.parse(row.failure_json) as AttemptFailure) : undefined;
     return failure ? `${failure.reason}${failure.infrastructure ? " (infrastructure)" : ""}: ${shown(failure.detail, 400)}` : "";
@@ -153,7 +152,7 @@ export function runGoals(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: str
       ORDER BY created_at_ms DESC, rowid DESC LIMIT ?`).all(task.workspace_id, gov.clock.nowMs() - days * DAY_MS, state, state, own.id, SCANNED) as Array<Pick<TaskRow, "id" | "workspace_id" | "root_id" | "snapshot_digest" | "title" | "goal" | "state" | "play" | "result"> & { at: number }>;
     // What a person may not be sent is left out before the words are looked for, so that the words say nothing of it. A search is answered
     // only by what can be shown: otherwise asking for a part of a secret would say whether it is there.
-    const found = rows.filter(readable).map((row) => ({ ...row, title: hidden(workspace.id, head(row.title)), goal: hidden(workspace.id, head(row.goal)), result: row.result === null ? null : hidden(workspace.id, head(row.result)) }))
+    const found = rows.filter(readable).map((row) => ({ ...row, title: hide(row.title), goal: hide(row.goal), result: row.result === null ? null : hide(row.result) }))
       .filter((row) => wanted.every((word) => `${row.title} ${row.goal} ${row.result ?? ""}`.toLowerCase().includes(word)))
       .slice(0, limit);
     // The scan stops at SCANNED goals: the answer says how far back it looked, so that the words can be tried on a shorter period or a state.

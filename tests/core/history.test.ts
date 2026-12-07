@@ -121,19 +121,47 @@ describe("searching the history", () => {
     await harness.admin.command("file.write", { workspaceId, files: [{ path: "brain.toml", content: brain.replace('data = "confidential"\n', "") }] });
     await report(workspaceId, "Logged in with hunter2-very-secret to the vault console.");
     await report(workspaceId, "Public vault notes.");
-    const seen: { secret?: Searched; vault?: Searched; refused?: string } = {};
+    // A secret that the cut of a long text would split is not shown by its start either.
+    for (const at of [7_725, 7_985]) await report(workspaceId, `${"needle ".padEnd(at, "x")} hunter2-very-secret and more after it`);
+    const seen: { secret?: Searched; vault?: Searched; refused?: string; split?: Searched; goalRefused?: string; goalMissing?: string } = {};
     await asked(workspaceId, async ({ brain: call }) => {
+      seen.split = answerOf<Searched>(await call("history.search", { query: "needle" }));
       seen.secret = answerOf<Searched>(await call("history.search", { query: "hunter2-very-secret" }));
       seen.vault = answerOf<Searched>(await call("history.search", { query: "vault" }));
       seen.refused = refusal(await call("history.read", { ref: `goal:${confidential}` }));
+      seen.goalRefused = refusal(await call("history.search", { query: "vault", goal: confidential }));
+      seen.goalMissing = refusal(await call("history.search", { query: "vault", goal: "t_doesnotexist" }));
       return "ok";
     });
+    expect(seen.split?.hits.length).toBe(2);
+    expect(JSON.stringify(seen.split)).not.toContain("hunter");
     expect(seen.secret?.hits).toEqual([]);
     expect(JSON.stringify(seen.vault)).not.toContain("hunter2");
     expect(JSON.stringify(seen.vault)).toContain("[secret]");
     expect(JSON.stringify(seen.vault)).not.toContain("Confidential vault");
     expect(seen.vault?.withheld).toBeGreaterThanOrEqual(1);
     expect(seen.refused).toContain("history has no record");
+    // A goal that may not be read is refused in the words of one that does not exist, and is not counted as withheld.
+    expect(seen.goalRefused?.replace(confidential, "ID")).toBe(seen.goalMissing?.replace("t_doesnotexist", "ID"));
+  });
+
+  it("finds the words of a record and not the names of its fields, and loses no goal made in the same millisecond", async () => {
+    const { workspaceId } = await workspace("Same time");
+    await report(workspaceId, "The oldest goal found a hidden checksum mismatch.");
+    // The clock stands still: sixty-one goals made in one millisecond, so the page boundary falls inside it.
+    for (let i = 0; i < 61; i += 1) await report(workspaceId, `Plain goal ${i}.`);
+    const seen: { first?: Searched; second?: Searched; field?: Searched } = {};
+    await asked(workspaceId, async ({ brain }) => {
+      // `channel` and `assistant` are names in every stored event, never words anyone said.
+      seen.field = answerOf<Searched>(await brain("history.search", { query: "channel assistant" }));
+      seen.first = answerOf<Searched>(await brain("history.search", { query: "checksum mismatch" }));
+      seen.second = answerOf<Searched>(await brain("history.search", { query: "checksum mismatch", before: seen.first.looked.older! }));
+      return "ok";
+    });
+    expect(seen.field?.hits).toEqual([]);
+    expect(seen.first?.hits).toEqual([]);
+    expect(seen.first?.looked.older).toBeDefined();
+    expect(seen.second?.hits.map((hit) => hit.kind)).toContain("said");
   });
 
   it("reaches back by the date a result gives, and bounds what one call looks at and returns", async () => {
@@ -178,13 +206,18 @@ describe("memory that names its sources", () => {
     const other = await workspace("Elsewhere again");
     const first = await report(workspaceId, "The nightly sync fails when the vault is locked.");
     const foreign = await report(other.workspaceId, "Another workspace's private finding.");
-    const seen: { proposed?: unknown; foreign?: string; unknown?: string; hit: string } = { hit: "" };
+    const seen: { proposed?: unknown; foreign?: string; unknown?: string; hit: string; shapes: string[]; own?: unknown } = { hit: "", shapes: [] };
     driver.script({
-      dev: async ({ brain }) => {
+      dev: async ({ brain, offer }) => {
         const search = answerOf<Searched>(await brain("history.search", { query: "vault locked" }));
         seen.hit = search.hits[0]?.ref ?? "";
         seen.foreign = refusal(await brain("memory.propose", { name: "sync-notes", title: "Sync notes", text: "x", sources: [`goal:${foreign}`] }));
         seen.unknown = refusal(await brain("memory.propose", { name: "sync-notes", title: "Sync notes", text: "x", sources: ["event:a_nothing:1"] }));
+        // Only a ref as history.search gives it, of a record that exists: no extra text, no event number that is not there.
+        const real = seen.hit.split(":");
+        for (const ref of [`goal:${first}:../..`, `${seen.hit}x`, `event:${real[1]}:999999`, `check:${"9".repeat(20)}`]) seen.shapes.push(refusal(await brain("memory.propose", { name: "sync-notes", title: "Sync notes", text: "x", sources: [ref] })));
+        // What the run verified itself may name the goal it is part of.
+        seen.own = answerOf(await brain("memory.propose", { name: "own-note", title: "Own note", text: "Verified in this run.", sources: [`goal:${offer.task.id}`] }));
         seen.proposed = answerOf(await brain("memory.propose", { name: "sync-lock", title: "Sync and the vault", type: "Runbook", text: "Unlock the vault before the nightly sync.", sources: [seen.hit, first] }));
         return "Proposed.";
       },
@@ -194,8 +227,11 @@ describe("memory that names its sources", () => {
     expect(seen.hit).toMatch(/^event:a_/u);
     expect(seen.foreign).toContain("not a record of this workspace's history");
     expect(seen.unknown).toContain("not a record of this workspace's history");
+    expect(seen.shapes).toHaveLength(4);
+    for (const said of seen.shapes) expect(said).toMatch(/not a ref of the history|not a record of this workspace's history/u);
+    expect(seen.own).toMatchObject({ status: "proposed" });
     const { proposals } = await harness.admin.query("memory.list", { workspaceId });
-    expect(proposals).toMatchObject([{ name: "sync-lock", type: "Runbook", body: "Unlock the vault before the nightly sync.", sources: [seen.hit, `goal:${first}`] }]);
+    expect(proposals).toMatchObject([{ name: "sync-lock", type: "Runbook", body: "Unlock the vault before the nightly sync.", sources: [seen.hit, `goal:${first}`] }, { name: "own-note", sources: [expect.stringMatching(/^goal:t_/u)] }]);
     const proposalId = (seen.proposed as { id: string }).id;
     await harness.admin.command("memory.decide", { workspaceId, proposalId, decision: "accept" });
     const file = fs.readFileSync(join(harness.dataDir, "workspaces", slug, "memory/sync-lock.md"), "utf8");

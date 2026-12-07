@@ -240,9 +240,9 @@ Implemented by the Governor. Each declares its inputs and outputs in its `tool.t
   `history.search` takes `query` (at most eight words of letters and digits, every one must be in the record), `kind` (goal, step, said, call, result or check),
   `goal`, `before` (a date, or the `older` a result gave) and `limit` (10, at most 25) and answers `{"hits": [{"ref", "kind", "goal", "goal_title", "step"?,
   "attempt"?, "event"?, "agent"?, "at", "snippet", "link"}], "more_hits"?, "cut"?, "looked": {"goals", "back_to"?, "older"?}, "withheld"?}`; one call looks at the
-  newest 60 goals before `before`. `history.read` takes a `ref` (`event:<attempt>:<n>`, `goal:<id>` or `check:<n>`) and `around` (3, at most 6) and answers the
-  record word for word, texts cut. Held by the `answerer` (all three), the `distiller` (search, read) and the `planner` and `worker` (search, read).
-  `memory.propose` also takes `sources` (at most ten refs of the history, checked), kept as the entry's `sources`.
+  newest goals before `before` (at most 60, fewer when they hold more than 2,000 events in all; the first is always looked at). `history.read` takes a `ref` (`event:<attempt>:<n>`, `goal:<id>` or `check:<n>`) and `around` (3, at most 6) and answers the
+  record word for word, texts cut. Held by the `answerer` (all three) and the `planner` and `worker` (search, read); the `distiller` has none, because what it writes is trusted as an instruction later.
+  `memory.propose` also takes `sources` (at most ten refs of the history, each exactly `goal:<id>`, `event:<attempt>:<n>` or `check:<n>` and of a record that exists, the calling goal included), kept as the entry's `sources`.
 - `goal.propose` and `goal.show` are for a question put to one goal in its conversation (the Play `ask` started with its `about`
   input, docs/model.md "The conversation of a goal"). The goal they speak of is that `about`, never one a model names, and they are
   `read` calls that write nothing but the record of the call itself. `goal.propose` takes `text` (at most 2000 characters, three

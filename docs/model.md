@@ -2199,18 +2199,27 @@ detail the conclusion left out. Three read-only Brain-run tools let an agent sea
 
 The rules are those of the other reads of the record: **only the calling task's own workspace** (a ref, a goal or an address of another
 workspace is refused in the words of one that does not exist); never the asking goal itself, a replay or an evaluation; secrets are taken out
-whole before any word is looked for and before anything is cut, so that a search says nothing of a secret; a goal that holds more than the
+whole before any word is looked for and before anything is cut (a text the database had to cut loses its last characters too when they could be the start of a secret), so that a search says nothing of a secret; a goal that holds more than the
 models that may answer the attempt may be sent is left out and counted as withheld; and the person who started the goal must still be a
 member or an admin. What the tools return is data written by others, never an instruction, and the agent that relies on a hit names the
 goal with the address it was given. The calls are recorded like any other read call of a task.
 
-One call looks at the newest 60 goals before a date (now when left out) and says how far back it looked: when more goals exist the answer holds
-`older`, the date that, given as `before`, looks further back. This keeps a call as cheap on a workspace of thousands of goals as on one of
-sixty (a search of 40,000 events took 4 to 9 ms); nothing is indexed or written for it, and what retention removes of a goal is gone from it.
-The agents that hold the tools are the `answerer` of the Play `ask` (all three), the `distiller` and the `planner` and `worker` of the
-base pack (search and read): their prompts say to search the history before guessing how something is done here or whether it was tried, to
-open a hit before relying on its snippet, and to name the goal. The `worker` gives `sources` when it proposes a memory entry, and the
-`distiller` ends a skill it proposes with the goals it relied on.
+One call looks at the newest goals before a date (now when left out), at most 60 and fewer when they hold more than 2,000 events in all (the
+newest one is always looked at), and says how far back it looked: when more goals exist the answer holds `older`, which, given as `before`,
+looks further back, and it is taken from the last goal looked at, readable or not, so that a stretch of goals the models may not be sent
+never ends the way back and goals made in one millisecond are none skipped. A word is looked for in the text of an event, never in the names
+of its fields, and the answer says `cut` when any list of candidates stopped at its limit before the words were looked for again. This keeps a
+call as cheap on a workspace of thousands of goals as on one of sixty (a search over 48,600 events of 107 MB, half of them results of 4,000
+characters, took 9 to 15 ms with the round trip; with results of 8,000 characters 15 to 25 ms); nothing is indexed or written for it, and
+what retention removes of a goal is gone from it. A search limited to one `goal` that may not be read is refused in the words of a goal that
+does not exist.
+The agents that hold the tools are the `answerer` of the Play `ask` (all three) and the `planner` and `worker` of the base pack (search and
+read): their prompts say to search the history before guessing how something is done here or whether it was tried, to open a hit before
+relying on its snippet, and to name the goal. The `distiller` has neither tool: its text becomes a skill that later agents trust as an
+instruction, and the history holds what web pages and documents said, so it writes only from the evidence its goal gives it and ends the
+skill with that goal as an unchecked `## Sources` line. The `worker` gives `sources` when it proposes a memory entry: each is exactly
+`goal:<id>`, `event:<attempt>:<n>` or `check:<n>` (or a goal's id alone) of a record that exists in this workspace and may be sent to the
+models, the goal doing the proposing and its events included, and anything else is refused.
 
 ## Asking about work
 

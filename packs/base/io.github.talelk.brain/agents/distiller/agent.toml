@@ -1,6 +1,6 @@
 description = "Writes down how a goal that succeeded at the first try was done, as a skill an admin approves. Started by Brain, never given other work."
 native = "none"
-tools = ["workspace.fix", "history.search", "history.read", "memory.search"]
+tools = ["workspace.fix", "memory.search"]
 
 [limits]
 spend_usd = 0.50
