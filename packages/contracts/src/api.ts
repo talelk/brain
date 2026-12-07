@@ -1089,6 +1089,8 @@ export interface MemoryProposal {
   /** The kind of knowledge the agent says this is: the entry's `type`. */
   readonly type: string;
   readonly body: string;
+  /** The records of the history it came from: `goal:<id>`, `event:<attempt>:<n>` or `check:<n>`. */
+  readonly sources: readonly string[];
   readonly proposedBy: string;
   readonly taskId: string | null;
   readonly state: "pending" | "accepted" | "rejected";

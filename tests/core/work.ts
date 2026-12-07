@@ -13,7 +13,7 @@ export const BRAIN_TOOLS: Record<string, string> = {
   "task.ask": brainTool("read", { question: text }),
   "task.wait": brainTool("read", { why: text, until: 'type = "string"', for: 'type = "string"', check: 'type = "object"', every: 'type = "string"', event: 'type = "object"', callback: 'type = "boolean"', timeout: 'type = "string"' }),
   "memory.search": brainTool("read", { query: text, limit: 'type = "integer"' }),
-  "memory.propose": brainTool("read", { name: text, title: text, type: 'type = "string"', text }),
+  "memory.propose": brainTool("read", { name: text, title: text, type: 'type = "string"', text, sources: 'type = "array"\nitems = { type = "string" }' }),
   "git.open-pr": brainTool("write", { project: text, title: text, body: text }),
   "message.send": brainTool("write", { text }),
   "workspace.fix": brainTool("write", { task: 'type = "string"', files: 'type = "array"\nitems = { type = "object" }\nrequired = true', message: text, why: text }),

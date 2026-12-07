@@ -13,17 +13,24 @@ const still = (page: Page): Promise<boolean> => page.evaluate(() => { const plac
 const entry = '---\ntype: Runbook\ntitle: Order tables\ndescription: Where orders are kept.\nverified:\n  - { by: "human:maya@example.com", at: "2026-11-01T09:00:00.000Z" }\n---\n\nJoin customer_id to created_at before counting, and read order_items_v2 for lines.\n';
 const skill = '---\nname: verify-first\ndescription: Check the work before saying it is done.\n---\n\n# Verify first\n\nRun the project tests and read their output.\n';
 const worker = 'description = "Does the work."\nengine = ["pi"]\nnative = "read"\ntools = ["memory.propose"]\nskills = ["verify-first"]\n[limits]\nturns = 5\ntokens = 20000\nspend_usd = 0\n';
-const proposal = JSON.stringify({ name: "slow-queries", title: "Slow queries", text: "The report on order_items is slow without the created_at index." }).replaceAll("\\", "\\\\");
-const learn = `title = "Learn"\ndescription = "Writes down what was learned."\n[[step]]\nid = "note"\nagent = "scribe"\ngoal = """Note it.\nFIXTURE @work tool memory.propose ${proposal}\nFIXTURE @work reply Proposed."""\n`;
+const proposalFrom = (goal: string): string => JSON.stringify({ name: "slow-queries", title: "Slow queries", text: "The report on order_items is slow without the created_at index.", sources: [`goal:${goal}`] }).replaceAll("\\", "\\\\");
+const earlier = 'title = "Earlier"\ndescription = "Looks at the orders."\n[[step]]\nid = "look"\nagent = "scribe"\ngoal = """Look.\nFIXTURE @work reply The orders report is slow without the created_at index."""\n';
+/** Written once the goal it names has ended: the entry's `sources` are records of the workspace's own history, checked when it is proposed. */
+const learnFrom = (goal: string): string => `title = "Learn"\ndescription = "Writes down what was learned."\n[[step]]\nid = "note"\nagent = "scribe"\ngoal = """Note it.\nFIXTURE @work tool memory.propose ${proposalFrom(goal)}\nFIXTURE @work reply Proposed."""\n`;
 const weekly = 'title = "Weekly summary"\ndescription = "Sums up the week."\n[trigger]\nschedule = "0 8 * * 1"\n[inputs.team]\ntype = "string"\ndescription = "The team to sum up"\nrequired = false\n[[step]]\nid = "write"\nagent = "scribe"\napprove = true\ngoal = "Write the summary."\n';
 
+let earlierGoal = "";
 async function seed(stack: Stack): Promise<Api> {
   const api = await stack.setUp();
   const workspace = await starter(api);
   await workspace.connectModel();
   await workspace.write({
-    "memory/order-tables.md": entry, "skills/verify-first/SKILL.md": skill, "agents/scribe/agent.toml": worker, "agents/scribe/prompt.md": "You are the scribe.\n", "plays/learn.toml": learn, "plays/summary.toml": weekly,
+    "memory/order-tables.md": entry, "skills/verify-first/SKILL.md": skill, "agents/scribe/agent.toml": worker, "agents/scribe/prompt.md": "You are the scribe.\n", "plays/earlier.toml": earlier, "plays/summary.toml": weekly,
   });
+  const first = (await api.command("task.create", { workspaceId: workspace.id, play: "earlier", inputs: {} })).taskId;
+  await expect.poll(async () => (await api.query("task.get", { workspaceId: workspace.id, taskId: first })).state, { timeout: 30_000 }).toBe("done");
+  earlierGoal = first;
+  await workspace.write({ "plays/learn.toml": learnFrom(first) });
   const { taskId } = await api.command("task.create", { workspaceId: workspace.id, play: "learn", inputs: {} });
   await expect.poll(async () => (await api.query("memory.list", { workspaceId: workspace.id })).proposals.length, { timeout: 30_000 }).toBe(1);
   await expect.poll(async () => (await api.query("task.get", { workspaceId: workspace.id, taskId })).state, { timeout: 30_000 }).toBe("done");
@@ -46,6 +53,10 @@ test("memory, skills and Plays read as pages with their words as written; the so
   await expect(waiting).toContainText("The report on order_items is slow without the created_at index.");
   await expect(waiting.locator("em")).toHaveCount(0);
   expect(await still(page)).toBe(true);
+  // What it was taken from is one press away, and the goal is a link.
+  const sources = page.getByTestId("memory-sources");
+  await sources.locator("summary").click();
+  await expect(sources.getByRole("link", { name: `goal:${earlierGoal}` })).toBeVisible();
   await page.getByRole("button", { name: "Accept into memory" }).click();
   await expect(page.getByRole("button", { name: "Accept into memory" })).toHaveCount(0);
 

@@ -864,6 +864,7 @@ export const ar: Catalog = {
   "memory.proposal": "اقترحه {by}، {when}",
   "memory.proposal.admin": "يقبل المقترحات أو يرفضها مسؤول في مساحة العمل هذه.",
   "memory.proposal.task": "عرض المهمة التي صدر عنها",
+  "memory.proposal.sources": "مأخوذ من السجل",
   "memory.accept": "قبول في الذاكرة",
   "memory.reject": "رفض",
   "memory.trust.unverified": "لم يُتحقق منه",

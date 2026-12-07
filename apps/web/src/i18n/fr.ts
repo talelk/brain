@@ -760,6 +760,7 @@ export const fr: Catalog = {
   "memory.proposal": "Proposée par {by}, {when}",
   "memory.proposal.admin": "Un administrateur de cet espace de travail accepte ou rejette les propositions.",
   "memory.proposal.task": "Voir la tâche d'origine",
+  "memory.proposal.sources": "Tiré de l'historique",
   "memory.accept": "Accepter dans la mémoire",
   "memory.reject": "Rejeter",
   "memory.trust.unverified": "Non vérifiée",

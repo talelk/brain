@@ -103,11 +103,15 @@ function aboutTool(gov: Gov, own: TaskRow, tool: "goal.propose" | "goal.show", i
   return { ...shown, note: "Offered to the person as a button. Nothing was opened, and nothing changed." };
 }
 
-export function runGoals(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: string, input: Input): JsonValue {
-  const { db } = gov;
-  const own = taskOf(db, task.root_id);
+/**
+ * What a read of the workspace's goals holds in common (the tools `goal.*` and `history.*`): the goal that asked, whether the person who
+ * asked may still cause work here, the models' clearance and which goals they may be sent (what they may not is counted and said), the
+ * hiding of secrets and the address of a goal.
+ */
+export function readingOf(gov: Gov, attempt: AttemptRow, task: TaskRow) {
+  const own = taskOf(gov.db, task.root_id);
   if (!mayAsk(gov, own)) throw new ToolRefusal("The person who asked may no longer cause work in this workspace, so nothing of its goals is read for them");
-  const workspace = getWorkspace(db, task.workspace_id);
+  const workspace = getWorkspace(gov.db, task.workspace_id);
   const clearance = clearanceOf(gov, attempt, task);
   const active = activeManifest(gov, task.workspace_id);
   const levels = new Map<string, DataLevel>();
@@ -124,8 +128,14 @@ export function runGoals(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: str
   };
   const left = (): { readonly withheld?: number } => (withheld.size === 0 ? {} : { withheld: withheld.size });
   const hidden = hiderOf(gov);
-  const shown = (text: string | null, max: number): string => cut(text === null ? null : hidden(workspace.id, head(text)), max);
   const link = (id: string): string => `/w/${workspace.slug}/tasks/${id}`;
+  return { own, workspace, readable, left, hidden, link };
+}
+
+export function runGoals(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: string, input: Input): JsonValue {
+  const { db } = gov;
+  const { own, workspace, readable, left, hidden, link } = readingOf(gov, attempt, task);
+  const shown = (text: string | null, max: number): string => cut(text === null ? null : hidden(workspace.id, head(text)), max);
   const said = (row: { failure_json: string | null }): string => {
     const failure = row.failure_json ? (JSON.parse(row.failure_json) as AttemptFailure) : undefined;
     return failure ? `${failure.reason}${failure.infrastructure ? " (infrastructure)" : ""}: ${shown(failure.detail, 400)}` : "";

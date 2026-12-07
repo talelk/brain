@@ -1,6 +1,6 @@
 description = "Turns a goal into a short list of sub-tasks, each for one agent of the workspace. Does none of the work itself."
 native = "read"
-tools = ["memory.search"]
+tools = ["history.search", "history.read", "memory.search"]
 
 [limits]
 spend_usd = 0.30

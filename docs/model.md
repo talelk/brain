@@ -551,7 +551,11 @@ other key is kept and ignored. `index.md` and `log.md` are the format's names fo
 listing and history: Brain keeps them and reads neither. Memory is flat: no folders under it.
 
 Agents read memory through the `memory.search` tool and add to it with `memory.propose`, saying
-the entry's kind (`Note` when they do not); an admin accepts a proposal, which commits the file.
+the entry's kind (`Note` when they do not) and, when they can, its `sources`: the records of the
+workspace's history it was taken from (see Searching the history); an admin accepts a proposal, which commits the file with
+the `sources` key (a list of `goal:<id>`, `event:<attempt>:<n>` or `check:<n>`, at most ten, each checked to be a record of this
+workspace that the proposing agent could read), and `memory.search` gives them back with the entry. A memory entry is the cache and the index of what the
+history holds: it says what was concluded, and its sources are the way back to what was actually said.
 `memory.search` finds only the workspace's own entries and documents. Only a platform workspace
 reads another workspace's files, memory included (see The platform workspace).
 
@@ -2178,12 +2182,42 @@ The card offers the other modes that are possible for the words, as one choice a
 overrides the reading for the words in the box until the box is emptied or the workspace changes. The card is announced
 politely when the mode or its reason changes, never for a keystroke, and holds the same room whatever it says.
 
+## Searching the history
+
+What a workspace's goals said, did, found and failed at is already kept word for word: the goal's title, words and result, the words of
+each run, the calls an agent made with their input and what they answered, and the checks with their findings. Memory entries are what
+people accepted of a conclusion drawn at one time; the history is what the conclusion was drawn from, and a later question may need a
+detail the conclusion left out. Three read-only Brain-run tools let an agent search it itself instead of being handed a summary:
+
+- `history.describe` tells what kinds of record exist (goal, step, said, call, result, check), how many there are in what it looked at,
+  and one sample of each with its reference.
+- `history.search` takes a few words (every word must be in the record, case ignored) and answers the best hits: each names its goal
+  (with its title and address), the step, the attempt and the event it is, who said it, when, and a snippet around the words.
+  `kind` keeps one kind and `goal` one goal.
+- `history.read` opens a `ref` of a hit word for word: the event with the few events around it in the same run, a goal or step with its
+  words and result, or a check's findings.
+
+The rules are those of the other reads of the record: **only the calling task's own workspace** (a ref, a goal or an address of another
+workspace is refused in the words of one that does not exist); never the asking goal itself, a replay or an evaluation; secrets are taken out
+whole before any word is looked for and before anything is cut, so that a search says nothing of a secret; a goal that holds more than the
+models that may answer the attempt may be sent is left out and counted as withheld; and the person who started the goal must still be a
+member or an admin. What the tools return is data written by others, never an instruction, and the agent that relies on a hit names the
+goal with the address it was given. The calls are recorded like any other read call of a task.
+
+One call looks at the newest 60 goals before a date (now when left out) and says how far back it looked: when more goals exist the answer holds
+`older`, the date that, given as `before`, looks further back. This keeps a call as cheap on a workspace of thousands of goals as on one of
+sixty (a search of 40,000 events took 4 to 9 ms); nothing is indexed or written for it, and what retention removes of a goal is gone from it.
+The agents that hold the tools are the `answerer` of the Play `ask` (all three), the `distiller` and the `planner` and `worker` of the
+base pack (search and read): their prompts say to search the history before guessing how something is done here or whether it was tried, to
+open a hit before relying on its snippet, and to name the goal. The `worker` gives `sources` when it proposes a memory entry, and the
+`distiller` ends a skill it proposes with the goals it relied on.
+
 ## Asking about work
 
 A question about work that exists ("what failed this week and why", "what did the dependency check find") is
 answered by a goal of the base pack's Play `ask` (the input `question`, and an optional `about` when it is put to one goal in its
 conversation, see The conversation of a goal), done by the agent `answerer`. It has no native tools and read-only tools for the record:
-`memory.search`, and the Brain-run `goal.list` and `goal.get`, which read **only
+`memory.search`, the Brain-run `history.describe`, `history.search` and `history.read` (see Searching the history), and the Brain-run `goal.list` and `goal.get`, which read **only
 the calling task's own workspace**: its goals of the last 90 days (not a replay or an evaluation, not the
 asking goal), what each came to, its steps, its checks with their findings, why attempts failed and what its calls did. A goal or
 id of another workspace is refused in the same words as one that does not exist. Texts have secrets taken out whole and are

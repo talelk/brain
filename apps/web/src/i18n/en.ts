@@ -758,6 +758,7 @@ export const en = {
   "memory.proposal": "Proposed by {by}, {when}",
   "memory.proposal.admin": "An admin of this workspace accepts or rejects proposals.",
   "memory.proposal.task": "See the task it came from",
+  "memory.proposal.sources": "Taken from the history",
   "memory.accept": "Accept into memory",
   "memory.reject": "Reject",
   "memory.trust.unverified": "Not checked",

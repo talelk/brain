@@ -30,7 +30,7 @@ function indexMemory(gov: Gov, workspaceId: string, manifest: SnapshotManifest):
 export type Found = {
   readonly name: string; readonly title: string; readonly text: string; readonly source: "memory" | "document";
   /** For a concept: what kind it is, who checked it, and, when it says so, that it is not stable or is to be checked again. */
-  readonly type?: string; readonly trust?: TrustTier; readonly status?: string; readonly stale?: true;
+  readonly type?: string; readonly trust?: TrustTier; /** The records of the history it came from, opened by `history.read`. */ readonly sources?: readonly string[]; readonly status?: string; readonly stale?: true;
 };
 
 /** The entries that best match the words of a query, best first, each with the part of it that matches. */
@@ -46,30 +46,30 @@ export function searchMemory(gov: Gov, workspaceId: string, query: string, limit
     const concept = facts.get(row.name);
     return {
       ...row, source: row.name.includes("/") ? "document" : "memory",
-      ...(concept ? { type: concept.type, trust: concept.trust, ...(concept.status ? { status: concept.status } : {}), ...(isStale(concept, gov.clock.nowMs()) ? { stale: true as const } : {}) } : {}),
+      ...(concept ? { type: concept.type, trust: concept.trust, ...(concept.sources ? { sources: concept.sources } : {}), ...(concept.status ? { status: concept.status } : {}), ...(isStale(concept, gov.clock.nowMs()) ? { stale: true as const } : {}) } : {}),
     };
   });
 }
 
 const DEFAULT_TYPE = "Note";
-/** A proposal's kind and text, as it is stored: a concept that holds nothing but its `type`. */
-function proposed(stored: string): { type: string; body: string } {
+/** A proposal's kind, text and sources, as it is stored: a concept that holds nothing but its `type` and its `sources`. */
+function proposed(stored: string): { type: string; body: string; sources: readonly string[] } {
   const read = readConcept(stored);
-  return "problem" in read ? { type: DEFAULT_TYPE, body: stored.trim() } : { type: read.facts.type, body: read.body };
+  return "problem" in read ? { type: DEFAULT_TYPE, body: stored.trim(), sources: [] } : { type: read.facts.type, body: read.body, sources: read.facts.sources ?? [] };
 }
 
 /** Records an entry an agent proposes. Nothing is saved to the workspace until a person accepts it. */
-export function proposeMemory(gov: Gov, attempt: AttemptRow, input: { name: string; title: string; type?: string; text: string }): string {
+export function proposeMemory(gov: Gov, attempt: AttemptRow, input: { name: string; title: string; type?: string; text: string; sources?: readonly string[] }): string {
   const id = newId("mp");
   gov.db.prepare("INSERT INTO memory_proposals(id, workspace_id, name, title, body, task_id, attempt_id, proposed_by, created_at_ms) VALUES (?,?,?,?,?,?,?,?,?)")
-    .run(id, attempt.workspace_id, input.name, input.title, conceptText({ type: input.type?.trim() || DEFAULT_TYPE }, input.text), attempt.task_id, attempt.id, attempt.agent, gov.clock.nowMs());
+    .run(id, attempt.workspace_id, input.name, input.title, conceptText({ type: input.type?.trim() || DEFAULT_TYPE, ...(input.sources?.length ? { sources: input.sources } : {}) }, input.text), attempt.task_id, attempt.id, attempt.agent, gov.clock.nowMs());
   append(gov.db, { type: "memory.proposed", workspaceId: attempt.workspace_id, subject: `memory:${input.name}`, payload: { proposalId: id, name: input.name, title: input.title }, actor: { kind: "agent", id: attempt.agent, attemptId: attempt.id } });
   return id;
 }
 
 /** Proposals as people read them; `where` may end with an order and a limit. */
 export function proposalsWhere(db: Db, where: string, ...values: unknown[]): MemoryProposal[] {
-  return (db.prepare(`SELECT id, name, title, body, proposed_by AS proposedBy, task_id AS taskId, state, created_at_ms AS at FROM memory_proposals WHERE ${where}`).all(...values) as Array<Omit<MemoryProposal, "type">>)
+  return (db.prepare(`SELECT id, name, title, body, proposed_by AS proposedBy, task_id AS taskId, state, created_at_ms AS at FROM memory_proposals WHERE ${where}`).all(...values) as Array<Omit<MemoryProposal, "type" | "sources">>)
     .map((row) => ({ ...row, ...proposed(row.body) }));
 }
 
@@ -112,9 +112,9 @@ export function registerMemory({ gov }: Governor): void {
       const author = { name: ctx.user?.name ?? "Brain", email: ctx.user?.email ?? "brain@localhost" };
       // The format's record of trust: the agent that wrote it, at the commit it ran on, and the person who checked it.
       const agent = proposal.snapshot === null ? proposal.proposedBy : `${proposal.proposedBy}/${commitOf(ctx.db, input.workspaceId, proposal.snapshot as Digest).slice(0, 12)}`;
-      const { type, body } = proposed(proposal.body);
+      const { type, body, sources } = proposed(proposal.body);
       const content = new TextEncoder().encode(conceptText({
-        type, title: proposal.title, generated: { by: agent, at: new Date(proposal.at).toISOString() }, verified: [{ by: actorName(author, ""), at: new Date(ctx.now()).toISOString() }],
+        type, title: proposal.title, ...(sources.length > 0 ? { sources } : {}), generated: { by: agent, at: new Date(proposal.at).toISOString() }, verified: [{ by: actorName(author, ""), at: new Date(ctx.now()).toISOString() }],
       }, body));
       return commitFolder(ctx.gov, getWorkspace(ctx.db, input.workspaceId).slug, {
         write: new Map([[`memory/${proposal.name}.md`, content]]), remove: [], instanceAdmin: false, message: `Accept the memory entry ${proposal.name}`, author,

@@ -187,7 +187,7 @@ export function Memory(props: { name: string; workspace: Workspace; files: reado
                   {(proposal) => (
                     <li class="rounded-card border border-(--needs-line) bg-sheet p-4">
                       <p class="mb-1 t-text font-semibold text-needs-text">{t("memory.proposal", { by: proposal().proposedBy, when: ago(proposal().at) })}</p>
-                      <MemoryDecision workspaceId={place.id()} role={place.summary().role} proposal={proposal()} taskHref={proposal().taskId ? place.to(`/tasks/${proposal().taskId}`) : undefined} />
+                      <MemoryDecision workspaceId={place.id()} role={place.summary().role} proposal={proposal()} taskHref={proposal().taskId ? place.to(`/tasks/${proposal().taskId}`) : undefined} goalTo={(id) => place.to(`/tasks/${id}`)} />
                     </li>
                   )}
                 </Keyed>

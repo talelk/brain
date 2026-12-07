@@ -90,7 +90,7 @@ function Detail(props: { item: InboxItem; onBack: (() => void) | undefined }): J
               {(proposal) => (
                 <Decided id={proposal().id} pause={{ id: `memory:${proposal().id}`, reason: "memory", message: t("need.memory") }} explain={item().task ? { goal: item().task?.rootId as string, need: `${t("need.memory")}: ${proposal().title}` } : undefined}>
                   <DecisionFrame title={t("need.memory")} mine>
-                    <MemoryDecision workspaceId={item().workspace.id} role={item().workspace.role} proposal={proposal()} />
+                    <MemoryDecision workspaceId={item().workspace.id} role={item().workspace.role} proposal={proposal()} goalTo={(id) => `${base()}/tasks/${id}`} />
                   </DecisionFrame>
                 </Decided>
               )}
