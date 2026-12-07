@@ -214,3 +214,10 @@ host commands exist only when `<BRAIN_HOME>/host-commands.json` lists them); `pn
 or pack folder and `mcp-tools <url> --system <name>` writes the tool folders of an MCP server. The environment
 variables are in [docs/environment.md](../environment.md). Tests: `pnpm verify`,
 `pnpm test:browser`. Use `export TMPDIR=$HOME/.cache/tmp` when `/tmp` is full.
+
+## Lint note of 2026-12-07
+
+As of `b4d2ed09` this page is written in the present tense without a date per claim; read each statement as true at the commit
+that last touched it (`git log -- docs/wiki/ops-live-server.md`), not as a description of the host today. Facts that moved since:
+the deploy now starts every bundle with `--no-sparkplug` and `MALLOC_ARENA_MAX=1` (`scripts/deploy-demo.sh`, wave 13), and the last
+step of the deploy, delivering packs, timed out reaching the demo's address on 2026-12-04 and 2026-12-06 (`pnpm packs:deliver` by hand).
