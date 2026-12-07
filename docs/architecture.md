@@ -435,11 +435,14 @@ answers what the caller can decide in the active workspaces they see, or in the 
 (`task:<id>` or `memory:<id>`), `kind`, workspace with the caller's role, the task's summary, and for a call the approval,
 for a memory the proposal, `since` and `dueAt` (an approval's expiry, a scheduled checkpoint's end); `total` and `counts`
 by kind of all of it; `forOthers`, what waits there that someone else decides; and `next`, the cursor of the page after
-(`limit` 50, at most 100; `kind` narrows the items). One function, `waitingIn`, says who decides what (a viewer, and one
+(`limit` 50, at most 100; `kind` narrows the items, `search` keeps those whose words (a goal's and a step's titles, what is asked, the
+call, the entry, the workspace's name) hold every word typed, `found` counts them while `total` and `counts` stay those of all of it, and
+`group` (`workspace`, `goal` or `kind`) lists a group's decisions together, workspaces by name, goals by their first decision, kinds in the order of the kinds, with
+`groups` saying how many each group of the page holds in all; the cursor holds the place of the last item in that order, so what is decided between two pages moves nothing). One function, `waitingIn`, says who decides what (a viewer, and one
 who sees a workspace only because it is public, nothing; a member the tasks in `needs_you`, an approval of `workspace.fix`
 excepted, as is anything of a set-up goal; an admin those and the pending memory proposals) and orders it (due within 24 hours, then priority, then
 `since`). What waits in each workspace is read in two statements (along `tasks_needs_you` and
-`memory_proposals_workspace`), kept until the workspace's tasks, approvals, proposals or events change, and the priority of
+`memory_proposals_workspace`, each with the lower-cased words a search looks in), kept until the workspace's tasks, approvals, proposals or events change, and the priority of
 each waiting task is read once and kept until a task of the workspace is steered; only the page answered is summed up.
 `overview` counts and lists with the same function, so every count in the app is the inbox's.
 `overview` answers for the active
@@ -1915,8 +1918,8 @@ one with the focus is the same element while a newer answer arrives; the selecti
 position live outside the rows, so they survive being drawn and not drawn. The browser's own find (Ctrl-F) sees only the
 window: the search field and Cmd-K are the way to a goal that is not on screen. A list keeps the place it was left at when
 the router goes back to its history entry (`entryOf`, the `_depth` the router stamps on each entry), never on a fresh
-visit of the same address. Inbox, Queue, Scheduled, Memory and Files are not windowed yet (they are bounded by what they
-list, and their packages are separate).
+visit of the same address. The Inbox follows the same rules (below); Queue, Scheduled, Memory and Files are not windowed yet (they
+are bounded by what they list, and their packages are separate).
 
 ### Frame
 
@@ -2012,9 +2015,16 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   or webhook Play in words (`lib/schedule.ts`: presets, every n minutes or hours, days and times; the cron expression
   only in the editor and under Details), next and last run, what it does under Details, and the form to schedule, pause
   or remove one.
-- **Inbox** (`inbox`, `lib/inbox.ts`, `components/InboxItems.tsx`): filter chips with their counts (`?show=`), the
-  items grouped as due soon and waiting, and the chosen one (`?item=`) beside the list where the page is at least 1000 px
-  wide, else on a page of its own with a way back. The detail wraps the item's workspace (`PlaceProvider`) around its
+- **Inbox** (`inbox`, `lib/inbox.ts`, `components/InboxItems.tsx`): filter chips with their counts (`?show=`), a search
+  (`?q=`, the words after a quarter of a second) and a grouping (`?group=`: urgency, which is due soon and waiting and the
+  default, or workspace, goal or kind, each heading with the group's whole size), the decisions in a windowed list (`Windowed`: a
+  card is 100 px, 68 in the compact density, a heading 36; 1,000 decisions are about 490 elements) read 100 at a time as the
+  list is drawn within 30 rows of its end, so that `J` goes on to the 1,000th with no click (a move past the last row read waits
+  for the next page, and a page is read again together with the ones before it when anything changes), and the chosen one
+  (`?item=`) beside the list, which then has its own scroll box and stays in view while the decision is read, where the page is at least 1000 px
+  wide, else on a page of its own with a way back; a link to an item brings the pages up to it and the list to its row. A card says
+  its kind by a glyph and a word in the same quiet ink, the workspace and step, how long it has waited or when it ends (the
+  one that ends within a day in the colour of what needs a person), the goal's title and one line of what is asked. The detail wraps the item's workspace (`PlaceProvider`) around its
   `Decision`. Once the chosen item is gone the one that stands in its place is chosen; a link to one that no longer waits
   says so. `J`, `K` and the arrows in the list move, Enter opens and focuses it. The tab's title carries the total, which
   is what the navigation's counts add up to (`overview`).

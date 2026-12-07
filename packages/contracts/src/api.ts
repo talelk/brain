@@ -938,6 +938,9 @@ export interface OverviewWorkspace {
  */
 export const INBOX_KINDS = ["approval", "answer", "plan", "check", "sign-off", "judge", "checkpoint", "reconcile", "failed", "memory"] as const;
 export type InboxKind = (typeof INBOX_KINDS)[number];
+/** How the Inbox lists what waits when it is grouped: the decisions of one workspace, of one goal or of one kind stand together. */
+export const INBOX_GROUPS = ["workspace", "goal", "kind"] as const;
+export type InboxGroup = (typeof INBOX_GROUPS)[number];
 /** One thing that waits for the caller (docs/model.md, "The inbox"). `key` names it as long as it waits. */
 export interface InboxItem {
   readonly key: string;
@@ -958,8 +961,12 @@ export interface Inbox {
   readonly items: readonly InboxItem[];
   /** Everything the caller can decide, whatever `kind` and `cursor` ask for. */
   readonly total: number;
+  /** How many of them match the `kind` and `search` asked for. */
+  readonly found: number;
   /** How many of them there are of each kind that has any. */
   readonly counts: Readonly<Partial<Record<InboxKind, number>>>;
+  /** With `group`: how many of what matches each group of this page holds in all, by the group's id (a workspace's, a goal's or a kind). */
+  readonly groups?: Readonly<Record<string, number>>;
   /** Decisions that wait in the workspaces the caller sees for someone else: a member, or an admin. */
   readonly forOthers: number;
   /** Send it as `cursor` for the next page; null when this one is the last. */
@@ -1312,7 +1319,7 @@ export const queries = table({
    * the workspace's files excepted), an admin's also those changes and the memory entries proposed; a viewer has none. Like `overview` it
    * answers UNAUTHENTICATED without a session. `kind` narrows the list, `cursor` goes on from `next` of the answer before.
    */
-  inbox: ["public", z.strictObject({ workspaceId: id.optional(), kind: z.array(z.enum(INBOX_KINDS)).min(1).max(INBOX_KINDS.length).optional(), cursor: z.string().min(1).max(200).optional(), limit: z.int().min(1).max(100).default(50) })],
+  inbox: ["public", z.strictObject({ workspaceId: id.optional(), kind: z.array(z.enum(INBOX_KINDS)).min(1).max(INBOX_KINDS.length).optional(), search: z.string().trim().min(1).max(100).optional(), group: z.enum(INBOX_GROUPS).optional(), cursor: z.string().min(1).max(300).optional(), limit: z.int().min(1).max(100).default(50) })],
   /** Runners and the waiting list, for every workspace the caller sees, or for one; like `overview` it answers UNAUTHENTICATED without a session. */
   queue: ["public", z.strictObject({ workspaceId: id.optional() })],
   /** What happened over the last `days` days, for every workspace the caller sees or for one, in the caller's own days; like `queue` it answers UNAUTHENTICATED without a session. */

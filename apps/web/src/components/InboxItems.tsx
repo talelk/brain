@@ -1,17 +1,22 @@
 import { Match, Show, Switch, type JSX } from "solid-js";
-import type { Approval, InboxItem, JsonValue, TaskNeed } from "@brain/contracts";
+import type { Approval, InboxItem, InboxKind, JsonValue, TaskNeed } from "@brain/contracts";
 import { t, tn } from "../i18n";
 import { show } from "../lib/format";
 import { askedText } from "./bits";
-import { NeedsMark } from "./ui/StateWord";
+import { Icon } from "./ui/Icon";
 import { said as inWords } from "../lib/said";
 import { ProposalWord } from "./ProposalEvidence";
 
+/** A kind's glyph: the word beside it says what is asked; no kind has a colour of its own. */
+const KIND_ICON: Record<InboxKind, string> = {
+  approval: "lucide-shield-check", answer: "lucide-message-circle-question", plan: "lucide-list-checks", check: "lucide-file-check", "sign-off": "lucide-signature", judge: "lucide-scale",
+  checkpoint: "lucide-flag", reconcile: "lucide-circle-help", failed: "lucide-triangle-alert", memory: "lucide-brain",
+};
 /** How an item of the inbox is named and summed up, in the list and on Home. */
 
 export function ItemLabel(props: { item: InboxItem }): JSX.Element {
   const label = (): string => (props.item.kind === "memory" ? t("need.memory") : props.item.task ? askedText(props.item.task, props.item.approval, true) : t("link.needsYou"));
-  return <span class="inline-flex items-center gap-2 t-text font-semibold text-needs-text"><NeedsMark />{label()}</span>;
+  return <span class="inline-flex min-w-0 items-center gap-1.5 t-meta font-medium text-ink-2"><Icon name={KIND_ICON[props.item.kind]} class="size-4 text-ink-3" /><span class="truncate">{label()}</span></span>;
 }
 
 const entriesOf = (input: JsonValue): ReadonlyArray<readonly [string, JsonValue]> => (input !== null && typeof input === "object" && !Array.isArray(input) ? Object.entries(input) : [["input", input]]);

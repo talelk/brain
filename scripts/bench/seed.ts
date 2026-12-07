@@ -32,11 +32,14 @@ export interface Seed {
   readonly events?: number;
   /** Goals whose task waits for a person to approve a call. */
   readonly approvals?: number;
+  /** Goals that wait for a person to confirm a plan, sign a result off, continue at a checkpoint, decide a failed sub-task or accept a memory entry (in turn). */
+  readonly decisions?: number;
 }
-type Kind = "suspended" | "finished" | "queued" | "parked" | "approvals";
+type Kind = "suspended" | "finished" | "queued" | "parked" | "approvals" | "decisions";
 export type Seeded = Readonly<Record<Kind, readonly string[]>>;
 
 const HOUR_MS = 3_600_000;
+const DECISIONS = ["plan", "sign-off", "checkpoint", "failed", "memory"] as const;
 const AT_ONCE = 500;
 
 export function seed(gov: Gov, input: Seed): Seeded {
@@ -45,7 +48,7 @@ export function seed(gov: Gov, input: Seed): Seeded {
   const waitedHours = input.waitedHours ?? 30;
   const reports = input.events ?? 10;
   const from = (db.prepare("SELECT COUNT(*) AS n FROM tasks WHERE parent_id IS NULL AND workspace_id=?").get(input.workspaceId) as { n: number }).n;
-  const made: Record<Kind, string[]> = { suspended: [], finished: [], queued: [], parked: [], approvals: [] };
+  const made: Record<Kind, string[]> = { suspended: [], finished: [], queued: [], parked: [], approvals: [], decisions: [] };
 
   const goal = (at: number, kind: Kind): void => {
     const waits = kind === "queued" || kind === "parked";
@@ -55,6 +58,26 @@ export function seed(gov: Gov, input: Seed): Seeded {
     const task = insertTask(gov, SYSTEM, { ...common, parent: root, title: `Step ${at}`, goal: `Do seeded item ${at}.`, agent: input.agent, state: waits ? "ready" : "waiting" });
     const attempt = queueAttempt(gov, { task, kind: "work", agent: input.agent, delayMs: kind === "parked" ? 240 * HOUR_MS : 0 });
     if (waits) return;
+    if (kind === "decisions") {
+      const way = DECISIONS[(at - from) % DECISIONS.length] as (typeof DECISIONS)[number];
+      db.prepare("UPDATE attempts SET state='succeeded', result='Done.', engine='fixture', started_at_ms=?, finished_at_ms=? WHERE id=?").run(gov.clock.nowMs() - 60_000, gov.clock.nowMs() - 30_000, attempt);
+      if (way === "plan") {
+        setState(gov, taskOf(db, root.id), "needs_you", { need: { kind: "confirm-plan" } });
+      } else if (way === "failed") {
+        const broken = insertTask(gov, SYSTEM, { ...common, parent: task, title: `Broken step ${at}`, goal: `Fail at item ${at}.`, agent: input.agent, state: "failed" });
+        setState(gov, task, "needs_you", { need: { kind: "failed-subtask", taskId: broken.id } });
+      } else if (way === "memory") {
+        db.prepare("INSERT INTO memory_proposals(id, workspace_id, name, title, body, task_id, attempt_id, proposed_by, created_at_ms) VALUES (?,?,?,?,?,?,?,?,?)")
+          .run(`mp_seed${at}`, input.workspaceId, `seeded-${at}`, `Seeded entry ${at}`, `What was learned of item ${at}.\n\nKeep it short.`, task.id, attempt, input.agent, gov.clock.nowMs());
+        setState(gov, task, "done", { result: "Seeded result." });
+        setState(gov, taskOf(db, root.id), "done", { result: "Seeded result." });
+      } else if (way === "sign-off") {
+        setState(gov, task, "needs_you", { need: { kind: "sign-off" }, result: `Seeded result for item ${at}.` });
+      } else {
+        setState(gov, task, "needs_you", { need: { kind: "checkpoint", reason: "scheduled", summary: `Seeded goal ${at} has run for a while.`, until: gov.clock.nowMs() + 48 * HOUR_MS } });
+      }
+      return;
+    }
     if (kind === "approvals") {
       db.prepare("UPDATE attempts SET state='running', engine='fixture', started_at_ms=? WHERE id=?").run(gov.clock.nowMs(), attempt);
       setState(gov, task, "running");
@@ -82,7 +105,7 @@ export function seed(gov: Gov, input: Seed): Seeded {
     }
   };
 
-  const kinds: readonly Kind[] = ["suspended", "finished", "queued", "parked", "approvals"];
+  const kinds: readonly Kind[] = ["suspended", "finished", "queued", "parked", "approvals", "decisions"];
   let at = from;
   for (const kind of kinds) {
     for (let left = input[kind] ?? 0; left > 0; left -= AT_ONCE) {

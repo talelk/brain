@@ -1779,7 +1779,11 @@ entry as it will read. A wide screen shows the list and the chosen decision side
 list and then a page; **J** and **K** move, **Enter** opens, and no single key decides; the address
 names the item (`?item=`), so a link opens it. Once something is decided, the next takes its place.
 The counts of the navigation and the switcher, the Inbox's own title and Home's banner count exactly
-what the Inbox lists.
+what the Inbox lists. A long list is kept readable by words and grouping: a person may search the decisions by what they say,
+and group them by workspace, goal or kind (each group says how many it holds) instead of by urgency; the list goes on
+as it is read, to the last of them, by the same keys. **There is no bulk decision**: every decision, rejecting
+and putting off included, is made on its own form, because a decision is made on what it shows; Brain has no
+snooze, so none is offered, and a person who has many alike sorts them by group and takes them one after another.
 
 **A decision is a pause in a conversation.** What waits for a person is drawn as the card of a Brain turn (an orange edge, its role named, the goal and step above it), the pause of a conversation with its own form in it, and a
 person may press **Ask Brain to explain**: a question of the Play `ask` about the decision's goal (read only, as "The conversation of a goal"

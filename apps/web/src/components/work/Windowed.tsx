@@ -42,7 +42,7 @@ export function Windowed<T>(props: {
   };
   const soon = (): void => { if (waiting === 0) waiting = requestAnimationFrame(() => { waiting = 0; measure(); }); };
   onMount(() => {
-    box = list?.closest<HTMLElement>("[data-slot=app-shell-content]") ?? null;
+    box = list?.closest<HTMLElement>("[data-windowed-box],[data-slot=app-shell-content]") ?? null;
     if (!box) return;
     box.addEventListener("scroll", soon, { passive: true });
     window.addEventListener("resize", soon);
