@@ -33,7 +33,8 @@ test("from the setup link to a checked result @phone", async ({ page, stack }) =
   await page.getByRole("button", { name: 'Start "Say hello"' }).click();
   // A goal started from a Play is on its own page, and the page follows it until the result is checked.
   await expect(page.getByRole("heading", { level: 1, name: "Say hello" })).toBeVisible();
-  await expect(page.getByText(`Started by ${NAME}`)).toBeVisible();
+  // The page's sentence is for a screen wider than a phone.
+  await expect(page.getByText(`Started by ${NAME}`)).toBeAttached();
   await expect(page.getByRole("heading", { name: "Result" }).first()).toBeVisible();
 
   await expect(page.getByTestId("goal-status")).toContainText("Done and checked. 1 of 1 step checked.");

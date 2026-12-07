@@ -25,16 +25,16 @@ export function PageHeader(props: PageHeaderProps): JSX.Element {
   createEffect(() => { const text = props.text ?? (typeof title() === "string" ? (title() as string) : undefined); document.title = text ? `${text} · Brain` : "Brain"; });
   onCleanup(() => { document.title = "Brain"; });
   return (
-    <header class="mb-5 flex flex-col gap-1" data-slot="page-header">
+    <header class="mb-5 flex flex-col gap-1 max-sm:mb-1" data-slot="page-header">
       <Show when={props.back}>
         {(back) => <A href={back().href} class="-ms-1 flex w-fit items-center gap-1 rounded-control px-1 py-0.5 t-meta font-medium text-ink-2 hover:text-ink"><Icon name="lucide-arrow-left" class="size-4 rtl:rotate-180" />{back().label}</A>}
       </Show>
-      <div class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-        <div class="min-w-0 flex-1 basis-64">
+      <div class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 max-sm:items-center max-sm:gap-x-2">
+        <div class="min-w-0 flex-1 basis-64 max-sm:basis-24">
           <h1 class="t-title text-ink [overflow-wrap:break-word]">{title()}</h1>
           <Show when={description()}><p class="mt-0.5 max-w-[42rem] t-text text-ink-2 max-sm:hidden">{description()}</p></Show>
         </div>
-        <Show when={props.actions}><div class="flex flex-wrap items-center gap-2">{props.actions}</div></Show>
+        <Show when={props.actions}><div class="flex items-center gap-2 sm:flex-wrap">{props.actions}</div></Show>
       </div>
     </header>
   );

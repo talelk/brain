@@ -42,7 +42,7 @@ export default function WorkScreen(): JSX.Element {
         <NewGoal slug={params.slug} />
       </>}>
       {/* The tabs and the search stay at the top while the list runs under them. */}
-      <div class="bar sticky top-0 z-20 -mx-4 bg-paper px-4 pb-3 pt-1 sm:-mx-6 sm:px-6">
+      <div class="bar sticky top-0 z-20 -mx-4 bg-paper px-4 pb-3 pt-1 max-sm:pb-2 sm:-mx-6 sm:px-6">
       <LinkTabs label={t("work.tabs")} value={tab()} items={TABS.map((value) => ({ value, href: `${base()}/work${value === "goals" ? "" : `/${value}`}`, label: value === "queue" ? <>{t("work.tab.queue")}<Count n={waiting()} label={t("queue.waiting")} /></> : t(`work.tab.${value}`) }))} />
       <div class="mt-2 flex flex-wrap items-center gap-2">
         <div class="relative min-w-0 flex-1 basis-56 sm:max-w-80">
@@ -57,7 +57,7 @@ export default function WorkScreen(): JSX.Element {
         </span>
       </div>
       </div>
-      <div class="mt-3">
+      <div class="mt-3 max-sm:mt-2">
         <Show when={params.slug === undefined || workspace()} fallback={<Empty bordered icon="lucide-folder-x" title={t("workspace.missing.title")} description={t("workspace.missing.text")} action={<A href="/work" class="link">{t("work.all")}</A>} />}>
           <Switch>
             <Match when={tab() === "goals"}><Goals scope={scope} /></Match>

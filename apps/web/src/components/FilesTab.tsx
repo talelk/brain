@@ -324,7 +324,7 @@ export function FilesTab(props: { files: readonly FileEntry[]; readOnly: boolean
               <caption class="sr-only">{t("files.list")}</caption>
               <thead class="bg-wash text-ink-2">
                 <tr>
-                  <th scope="col" class="w-10 px-3 py-2 text-start"><Checkbox size="md" aria-label={t("files.selectAll")} checked={allSelected()} indeterminate={selection().size > 0 && !allSelected()} onCheckedChange={toggleAll} /></th>
+                  <th scope="col" class="w-10 px-(--pad) py-2 text-start"><Checkbox size="md" aria-label={t("files.selectAll")} checked={allSelected()} indeterminate={selection().size > 0 && !allSelected()} onCheckedChange={toggleAll} /></th>
                   <th scope="col" class="px-2 py-2 text-start font-medium">{t("files.col.name")}</th>
                   <th scope="col" class="px-2 py-2 text-end font-medium max-sm:hidden">{t("files.col.size")}</th>
                   <th scope="col" class="px-2 py-2 text-start font-medium max-md:hidden">{t("files.col.modified")}</th>
@@ -332,9 +332,9 @@ export function FilesTab(props: { files: readonly FileEntry[]; readOnly: boolean
               </thead>
               <tbody>
                 <For each={rows()}>{(row) => (
-                  <tr class="border-t border-rule hover:bg-wash aria-selected:bg-surface-blue-2" aria-selected={selection().has(row.path)}
+                  <tr class="h-(--row) border-t border-rule hover:bg-wash aria-selected:bg-surface-blue-2" aria-selected={selection().has(row.path)}
                     onClick={(event) => { if (event.target === event.currentTarget || (event.target as HTMLElement).tagName === "TD") { if (event.metaKey || event.ctrlKey || event.shiftKey) pick(row.path, event); } }}>
-                    <td class="w-10 px-3 py-2">{check(row)}</td>
+                    <td class="w-10 px-(--pad) py-2">{check(row)}</td>
                     <td class="min-w-0 px-2 py-2">
                       {rowLink(row, <>
                         <Icon name={iconOf(row)} class="size-4 text-ink-3" />

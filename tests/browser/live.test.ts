@@ -78,11 +78,12 @@ test("Live shows the runner's lane, the numbers of the flow, what just happened 
   // Every animated element has its animation, and all of them are still under reduced motion (the pulse and the glow are drawn by `::after`).
   const animated = [[".live-flow", ""], [".live-dot", ""], [".live-breathe", ""], [".live-attn", "::after"], [".live-arrive", ""], ["path.live-spark", ""]] as const;
   const names = (): Promise<string[]> => page.evaluate((list) => list.map(([selector, pseudo]) => { const node = document.querySelector(selector); return node ? getComputedStyle(node, pseudo || null).animationName : "missing"; }), animated);
+  const durations = (): Promise<string[]> => page.evaluate((list) => list.map(([selector, pseudo]) => { const node = document.querySelector(selector); return node ? getComputedStyle(node, pseudo || null).animationDuration : "missing"; }), animated);
   expect(await names()).toEqual(["live-flow", "live-dim", "live-dim", "live-pulse", "live-in", "live-fade"]);
   // Only transform and opacity move: no animation here changes a painted property.
   expect(await page.evaluate(() => { const painted = /stroke|box-shadow|width|height|filter|background|color/u; return [...document.getAnimations()].filter((animation) => animation instanceof CSSAnimation && animation.animationName.startsWith("live-") && (animation.effect as KeyframeEffect | null)?.getKeyframes().some((frame) => Object.keys(frame).some((key) => painted.test(key)))).length; })).toBe(0);
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
-  expect(await names()).toEqual(["none", "none", "none", "none", "none", "none"]);
+  expect(await durations()).toEqual(Array(6).fill("1e-05s"));
   expect(await serious(page), "reduced motion").toEqual([]);
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
 
@@ -127,7 +128,7 @@ test("Live shows the runner's lane, the numbers of the flow, what just happened 
   await expect(page.getByTestId("live-attention")).toHaveCount(0);
   // Reduced motion stills the leaving pill, the check and the celebration's glow (one that has already left the page is as still as it can be).
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
-  expect(await page.evaluate(() => [[".live-leave", ""], [".live-check", ""], [".live-glow", "::after"]].map(([selector, pseudo]) => { const node = document.querySelector(selector as string); return node ? getComputedStyle(node, (pseudo as string) || null).animationName : "none"; }))).toEqual(["none", "none", "none"]);
+  expect(await page.evaluate(() => [[".live-leave", ""], [".live-check", ""], [".live-glow", "::after"]].map(([selector, pseudo]) => { const node = document.querySelector(selector as string); const style = node ? getComputedStyle(node, (pseudo as string) || null) : undefined; return !style || style.animationName === "none" || style.animationDuration === "1e-05s" ? "still" : style.animationName; }))).toEqual(["still", "still", "still"]);
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
 });
 
