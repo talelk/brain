@@ -2,7 +2,7 @@ import { createEffect, createMemo, createRenderEffect, createSignal, For, Match,
 import { A, useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import { Button, TextInput } from "@talelk/newui-atoms";
 import type { Inbox, InboxItem } from "@brain/contracts";
-import { ApiFailure, query, useLive } from "../data/api";
+import { ApiFailure, askFirst, query, useAnswered } from "../data/api";
 import { PlaceProvider, useSession } from "../data/session";
 import { t, tn } from "../i18n";
 import { hrefOf } from "../lib/destinations";
@@ -11,7 +11,7 @@ import { filterOf, FILTERS, groupId, groupOf, GROUPS, itemTitle, KIND_WORD, kind
 import { density } from "../lib/density";
 import { Decided, DecisionFrame, MemoryDecision, TaskDecision } from "../components/Decision";
 import { ItemLabel, ItemSummary } from "../components/InboxItems";
-import { Windowed, type WindowedList } from "../components/work/Windowed";
+import { scaled, Windowed, type WindowedList } from "../components/work/Windowed";
 import { Count } from "../components/ui/StateWord";
 import { Page } from "../components/ui/Page";
 import { Empty, Failure, Loading, NoMatch } from "../components/ui/states";
@@ -23,13 +23,13 @@ const SIDE_BY_SIDE = 1000;
 const PAGE_SIZE = 100;
 /** The next page is read when the list is drawn this near its end. */
 const NEAR = 30;
-const HEADING_PX = 36;
+const HEADING_PX = scaled(36);
 /** The height of a row (its card and the gap below it) by density: every item of a windowed list has a height the list knows. */
-const rowPx = (): number => (density() === "compact" ? 68 : 100);
+const rowPx = (): number => scaled(density() === "compact" ? 68 : 100);
 const DAY_MS = 86_400_000;
 
 /** What the list holds: the rows read so far, how many there are, and of which question. */
-type Shown = Inbox & { readonly of: string };
+type Shown = Inbox & { readonly of: string; /** The grouping its rows were asked with, which is the one their headings follow. */ readonly by: Group };
 
 /**
  * The decisions of the filter, the words and the grouping asked: the first page and every page after it as far as it was read, read again
@@ -45,9 +45,12 @@ function useDecisions(workspaceId: () => string | undefined, filter: () => Filte
   /** How many pages the list holds, as a live read goes as far. */
   let wanted = 1;
   createRenderEffect(on(key, () => { wanted = 1; }, { defer: true }));
-  const loaded = useLive(key, async (): Promise<Shown> => {
+  const loaded = useAnswered(key, async (have) => {
     const of = key();
-    let answer = await query("inbox", ask(undefined));
+    const by = group();
+    const head = await askFirst("inbox", ask(undefined), have);
+    if (head === "unchanged") return "unchanged";
+    let answer = head.output;
     const items = [...answer.items];
     let groups = { ...answer.groups };
     for (let page = 1; page < wanted && answer.next !== null; page += 1) {
@@ -55,7 +58,7 @@ function useDecisions(workspaceId: () => string | undefined, filter: () => Filte
       items.push(...answer.items);
       groups = { ...groups, ...answer.groups };
     }
-    return { ...answer, items, groups, of };
+    return { output: { ...answer, items, groups, of, by } satisfies Shown, name: head.name };
   }, workspaceId);
   /** While another question is on its way, what was shown stays. */
   const [shown, setShown] = createSignal<Shown>();
@@ -69,7 +72,7 @@ function useDecisions(workspaceId: () => string | undefined, filter: () => Filte
     setFailed(undefined);
     wanted += 1;
     query("inbox", ask(held.next)).then((page) => {
-      setShown((now) => (now && now.of === held.of ? { ...page, items: [...now.items, ...page.items], groups: { ...now.groups, ...page.groups }, of: now.of } : now));
+      setShown((now) => (now && now.of === held.of ? { ...page, items: [...now.items, ...page.items], groups: { ...now.groups, ...page.groups }, of: now.of, by: now.by } : now));
     }, (reason: unknown) => { wanted -= 1; setFailed(reason instanceof ApiFailure ? reason : new ApiFailure("INTERNAL", String(reason))); }).finally(() => setBusy(false));
   };
   return { data: shown, stale: () => shown() !== undefined && shown()?.of !== key(), error: () => failed() ?? loaded.error(), busy, loadMore, refetch: () => { setFailed(undefined); loaded.refetch(); } };
@@ -149,12 +152,12 @@ function Detail(props: { item: InboxItem; onBack: (() => void) | undefined }): J
 }
 
 /** What is said where nothing waits: what is under way meanwhile, and what waits for someone else. */
-function Nothing(props: { forOthers: number; slug: string | undefined; filtered: boolean; onAll: () => void }): JSX.Element {
+function Nothing(props: { forOthers: number; slug: string | undefined; kind: boolean; words: boolean; onAll: () => void }): JSX.Element {
   const session = useSession();
   const running = (): number => (session.overview.data()?.workspaces ?? []).filter((workspace) => props.slug === undefined || workspace.slug === props.slug).reduce((sum, workspace) => sum + workspace.running, 0);
   return (
     <div class="flex flex-col gap-3">
-      <Show when={!props.filtered} fallback={<NoMatch title={t("inbox.empty.filtered")} count={1} onClear={props.onAll} label={t("inbox.filter.all.show")} />}>
+      <Show when={!props.kind && !props.words} fallback={<NoMatch title={props.words ? t("inbox.empty.search") : t("inbox.empty.filtered")} description={props.words ? t("inbox.empty.search.text") : undefined} count={(props.kind ? 1 : 0) + (props.words ? 1 : 0)} onClear={props.onAll} label={t("inbox.filter.all.show")} />}>
         <Empty bordered icon="lucide-inbox" title={t("inbox.empty")} description={running() > 0 ? tn("inbox.running", running()) : t("inbox.empty.text")} action={<Button variant="outline" size="md" route={hrefOf("work", props.slug)}>{t("inbox.empty.action")}</Button>} />
       </Show>
       <Show when={props.forOthers > 0}><p class="text-center t-text text-ink-3" data-testid="inbox-others">{tn("inbox.others", props.forOthers)}</p></Show>
@@ -201,18 +204,20 @@ function Decisions(props: { workspaceId: string | undefined; slug: string | unde
 
   // --- the entries: headings and decisions, each of a height the list knows ---
   const entries = createMemo((): readonly Entry[] => {
-    const by = group();
+    const by = inbox.data()?.by ?? group();
     const counts = inbox.data()?.groups ?? {};
     const out: Entry[] = [];
     const soon = Date.now() + DAY_MS;
     const due = (item: InboxItem): boolean => item.dueAt !== null && item.dueAt <= soon;
     const headed = by !== "urgency" || items().some(due);
+    // A goal that holds one decision gets no heading: the card under it says the same words.
     let last: string | undefined;
     let place = 0;
     for (const item of items()) {
       const id = by === "urgency" ? (due(item) ? "due" : "waiting") : groupId(item, by);
       if (headed && id !== last) {
         last = id;
+        if (by === "goal" && counts[id] === 1) { out.push({ kind: "row", key: item.key, item, place: (place += 1) }); continue; }
         const name = by === "urgency" ? t(`inbox.group.${id as "due" | "waiting"}`) : by === "workspace" ? item.workspace.name : by === "goal" ? itemTitle(item) : t(KIND_WORD[item.kind]);
         out.push({ kind: "heading", key: `group:${id}`, name, count: by === "urgency" ? undefined : counts[id] });
       }
@@ -226,6 +231,8 @@ function Decisions(props: { workspaceId: string | undefined; slug: string | unde
   // --- the keys ---
   let list: WindowedList | undefined;
   const [near, setNear] = createSignal(false);
+  // What was near the end of another list says nothing of this one: the list drawn for it says so again.
+  createRenderEffect(on(() => inbox.data()?.of, () => setNear(false), { defer: true }));
   createEffect(() => { if (near() && inbox.data()?.next && !inbox.busy() && !inbox.error() && !inbox.stale()) inbox.loadMore(); });
   // A link to an item brings the list to it, once.
   let shownTo: string | undefined;
@@ -261,7 +268,7 @@ function Decisions(props: { workspaceId: string | undefined; slug: string | unde
       event.preventDefault();
       if (search.item === undefined) choose(items()[0]?.key, false);
       focusDetail();
-    } else if (event.key === "/" && !inList && target.closest("[data-inbox-frame]")) {
+    } else if (event.key === "/" && !inList && (target === document.body || target.id === "app-shell-content" || target.closest("[data-inbox-frame]"))) {
       const field = frame?.querySelector<HTMLElement>("input[type=search]");
       if (field) { event.preventDefault(); field.focus(); }
     }
@@ -269,7 +276,7 @@ function Decisions(props: { workspaceId: string | undefined; slug: string | unde
   onMount(() => { document.addEventListener("keydown", keys); onCleanup(() => document.removeEventListener("keydown", keys)); });
 
   // --- the toolbar ---
-  const count = (one: Filter): number => { const kinds = kindsOf(one); const counts = inbox.data()?.counts ?? {}; return kinds ? kinds.reduce((sum, kind) => sum + (counts[kind] ?? 0), 0) : total(); };
+  const count = (one: Filter): number => { const kinds = kindsOf(one); const counts = inbox.data()?.counts ?? {}; return kinds ? kinds.reduce((sum, kind) => sum + (counts[kind] ?? 0), 0) : Object.values(counts).reduce((sum, n) => sum + n, 0); };
   const [typed, setTyped] = createSignal(search.q ?? "");
   let typing: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(typing));
@@ -301,7 +308,7 @@ function Decisions(props: { workspaceId: string | undefined; slug: string | unde
               <Match when={(entry() as Extract<Entry, { kind: "heading" }>).kind === "heading" && (entry() as Extract<Entry, { kind: "heading" }>)}>
                 {(heading) => (
                   <li class="group-heading" data-testid="inbox-group" style={{ height: `${HEADING_PX}px` }}>
-                    <span class="min-w-0 truncate t-text font-semibold text-ink" dir="auto">{heading().name}</span>
+                    <span class="min-w-0 truncate t-text font-semibold text-ink" dir="auto" role="heading" aria-level="2">{heading().name}</span>
                     <Count n={heading().count ?? 0} />
                   </li>
                 )}
@@ -312,7 +319,7 @@ function Decisions(props: { workspaceId: string | undefined; slug: string | unde
       </div>
       <Failure error={inbox.error()} retry={inbox.loadMore} />
       <p class="flex flex-wrap items-center gap-x-4 t-meta text-ink-3">
-        <span role="status">{t("inbox.shown", { n: items().length, total: found() })}</span>
+        <span>{t("inbox.shown", { n: items().length, total: found() })}</span>
         <Show when={wide() && items().length > 1}><span aria-hidden="true"><Icon name="lucide-keyboard" class="me-1.5 inline size-4 align-[-2px]" />{t("inbox.keys")}</span></Show>
       </p>
     </div>
@@ -349,12 +356,12 @@ function Decisions(props: { workspaceId: string | undefined; slug: string | unde
                   </Show>
                 )}
               </For>
-              <p class="sr-only" role="status">{tn("today.needs.count", total())}</p>
+              <p class="sr-only" role="status">{tn("today.needs.count", found())}</p>
               {toolbar()}
             </div>
           </Show>
-          <Show when={items().length > 0 || (search.item !== undefined && !wide())} fallback={<Nothing forOthers={inbox.data()?.forOthers ?? 0} slug={props.slug} filtered={filter() !== "all" || words() !== ""} onAll={clear} />}>
-            <Show when={wide()} fallback={<Show when={search.item !== undefined} fallback={list_()}>{detail(() => { stood = undefined; choose(undefined); })}</Show>}>
+          <Show when={items().length > 0 || (search.item !== undefined && !wide())} fallback={<Nothing forOthers={inbox.data()?.forOthers ?? 0} slug={props.slug} kind={filter() !== "all"} words={words() !== ""} onAll={clear} />}>
+            <Show when={wide()} fallback={<Show when={search.item !== undefined} fallback={list_()}>{detail(() => { const key = search.item; stood = undefined; choose(undefined); if (key !== undefined) requestAnimationFrame(() => requestAnimationFrame(() => { list?.reveal(indexOf(key)); focusRow(key); })); })}</Show>}>
               <div class="grid grid-cols-[24rem_minmax(0,1fr)] items-start gap-6">
                 <div class="sticky top-0 flex h-[calc(100dvh-14rem)] min-h-80 flex-col">
                   <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-windowed-box>{list_()}</div>

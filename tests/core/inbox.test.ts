@@ -110,10 +110,10 @@ describe("what waits for a person", () => {
 
   it("is searched by words, with the counts and the total of all of it, and grouped by workspace, goal or kind with the size of each group", async () => {
     const admin = await inbox(harness.admin);
-    // Every word must be in the goal's or step's title, what is asked, the call or the entry; the counts still say all that waits.
+    // Every word must be in the goal's or step's title, what is asked, the call or the entry; the total still says all that waits, the counts what the words leave.
     const found = await inbox(harness.admin, { search: "deploy.restart" });
     expect(found.items.map((item) => item.approval?.tool)).toEqual(["deploy.restart"]);
-    expect(found).toMatchObject({ found: 1, total: admin.total, counts: admin.counts });
+    expect(found).toMatchObject({ found: 1, total: admin.total, counts: { approval: 1 } });
     expect((await inbox(harness.admin, { search: "deploy window" })).items.map((item) => item.kind)).toEqual(["memory"]);
     expect((await inbox(harness.admin, { search: "nothing says this" })).items).toEqual([]);
     expect((await inbox(harness.admin, { search: "RESTART Decisions" })).found).toBe(1);

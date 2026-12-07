@@ -84,6 +84,8 @@ test("Live shows the runner's lane, the numbers of the flow, what just happened 
   expect(await page.evaluate(() => { const painted = /stroke|box-shadow|width|height|filter|background|color/u; return [...document.getAnimations()].filter((animation) => animation instanceof CSSAnimation && animation.animationName.startsWith("live-") && (animation.effect as KeyframeEffect | null)?.getKeyframes().some((frame) => Object.keys(frame).some((key) => painted.test(key)))).length; })).toBe(0);
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
   expect(await durations()).toEqual(Array(6).fill("1e-05s"));
+  // The rule shortens every animation to one instant, with no delay, once: none lingers.
+  expect(await page.evaluate((list) => list.map(([selector, pseudo]) => { const node = document.querySelector(selector); const style = node ? getComputedStyle(node, pseudo || null) : undefined; return style ? `${style.animationDelay}/${style.animationIterationCount}` : "missing"; }), animated)).toEqual(Array(6).fill("0s/1"));
   expect(await serious(page), "reduced motion").toEqual([]);
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
 

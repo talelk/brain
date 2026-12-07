@@ -2442,6 +2442,8 @@ export const fr: Catalog = {
   "inbox.due": "Expire le {when}",
   "inbox.gone": "Cette décision n’attend plus : elle a été prise, ou son travail est terminé.",
   "inbox.empty.filtered": "Rien de ce type n’attend",
+  "inbox.empty.search": "Aucune décision ne correspond",
+  "inbox.empty.search.text": "Essayez d’autres mots, ou un autre type.",
   "inbox.keys": "J et K pour se déplacer, Entrée pour ouvrir",
   "inbox.search": "Chercher dans les décisions",
   "inbox.group": "Grouper par",

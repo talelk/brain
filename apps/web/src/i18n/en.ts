@@ -2440,6 +2440,8 @@ export const en = {
   "inbox.due": "Ends {when}",
   "inbox.gone": "This one waits no more: it was decided, or its work ended.",
   "inbox.empty.filtered": "Nothing of this kind waits",
+  "inbox.empty.search": "No decision matches",
+  "inbox.empty.search.text": "Try other words, or another kind.",
   "inbox.keys": "J and K move, Enter opens",
   "inbox.search": "Search the decisions",
   "inbox.group": "Group by",

@@ -9,7 +9,7 @@ export class ApiFailure extends Error {
 }
 
 /** An answer and the name the Governor gave it, or that the answer the page holds under `have` still stands. */
-type Answer<O> = { readonly output: O; readonly name: string | undefined } | "unchanged";
+export type Answer<O> = { readonly output: O; readonly name: string | undefined } | "unchanged";
 
 declare global {
   /** What `index.html` asked before the app's code had arrived, by the request's text (lib/first.ts). */
@@ -99,6 +99,13 @@ function useRead<T>(key: Accessor<string | undefined>, ask: (have: string | unde
   onCleanup(subscribe({ read, ...(of ? { of } : {}) }));
   return { data, error, refetch: read };
 }
+
+/**
+ * A list read by pages, kept fresh: `ask` reads the first page with the name of the answer on screen (`askFirst`), and while that page stands
+ * (its counts and total move with every page) the pages held stay, so a live change that does not touch the list costs one short request.
+ */
+export const useAnswered = useRead;
+export const askFirst = <T extends QueryType>(type: T, input: QueryRequest<T>, have: string | undefined): Promise<Answer<QueryOutputs[T]>> => post<QueryOutputs[T]>("/v1/query", { type, input }, have);
 
 /** Something read by more than one query, or none, kept fresh as a query is. */
 export const useLive = <T>(key: Accessor<string | undefined>, load: () => Promise<T>, of?: () => string | undefined): Loaded<T> =>

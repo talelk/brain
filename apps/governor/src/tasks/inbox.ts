@@ -196,12 +196,14 @@ export function registerInbox({ gov }: Governor): void {
     if (input.workspaceId !== undefined && !accessOf(gov, user.id, input.workspaceId)) throw new BrainError("NOT_FOUND", "Workspace not found");
     const seen = visibleWorkspaces(gov, user.id).filter((workspace) => workspace.status === "active" && (input.workspaceId === undefined || workspace.id === input.workspaceId));
     const { mine, forOthers } = waitingIn(gov, seen, ctx.now());
-    const counts: Partial<Record<InboxKind, number>> = {};
-    for (const one of mine) counts[one.kind] = (counts[one.kind] ?? 0) + 1;
     const names = new Map(seen.map((workspace) => [workspace.id, workspace]));
     // What the words ask for is found in the text kept of each item and the name of its workspace; every word must be there.
     const words = (input.search ?? "").toLowerCase().split(/\s+/u).filter((word) => word !== "");
-    const matching = mine.filter((one) => (!input.kind || input.kind.includes(one.kind)) && (words.length === 0 || words.every((word) => `${names.get(one.workspaceId)?.name.toLowerCase() ?? ""} ${one.text}`.includes(word))));
+    const asked = words.length === 0 ? mine : mine.filter((one) => words.every((word) => `${names.get(one.workspaceId)?.name.toLowerCase() ?? ""} ${one.text}`.includes(word)));
+    // The kinds count what the words leave, so a chip's number is the number of rows that follow it; `total` is everything that waits.
+    const counts: Partial<Record<InboxKind, number>> = {};
+    for (const one of asked) counts[one.kind] = (counts[one.kind] ?? 0) + 1;
+    const matching = input.kind ? asked.filter((one) => input.kind?.includes(one.kind)) : asked;
     const places = input.group ? groupPlaces(matching, input.group, names) : undefined;
     const placeOfItem = (one: Waiting): Place => [places?.get(groupId(one, input.group as InboxGroup)) ?? "", ...one.order];
     const ordered = places ? matching.map((one) => [placeOfItem(one), one] as const).sort((a, b) => compareAt(a[0], b[0])).map(([, one]) => one) : matching;

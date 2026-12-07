@@ -36,6 +36,7 @@ import { schemaProblem } from "@brain/contracts/validate";
 import { COST } from "../sql";
 import { draftsOf } from "../attempts/drafts";
 import { activateAttached, documentsOf, prepareDocuments, recordDocuments, type Attached } from "./documents";
+import { remember, revisionsOf } from "../revisions";
 
 /** The commands a person steers work with and the queries of the Work and goal screens (docs/architecture.md sections 4 and 10). */
 
@@ -476,9 +477,9 @@ export function registerTasks(governor: Governor): void {
     if (about && ctx.db.prepare("SELECT 1 FROM tasks WHERE id=? AND workspace_id=? AND parent_id IS NULL").get(input.about, input.workspaceId) === undefined) throw new BrainError("NOT_FOUND", "Task not found");
     const workspaces = listed(ctx, input.workspaceId);
     const filters = { state: input.state, play: input.play, agent: input.agent, search: input.search === undefined ? null : like(input.search) };
-    // What is counted is worked out once for the answer, whoever asks for it.
+    // What is counted is worked out once for the answer, whoever asks for it, and kept while the workspaces' tasks stand as they are (a live change of a page reads the list again).
     const worked = new Map<GoalDimension, Record<string, number>>();
-    const counted = (dimension: GoalDimension): Record<string, number> => { let held = worked.get(dimension); if (!held) { held = countGoals(ctx.db, workspaces, dimension, filters); worked.set(dimension, held); } return held; };
+    const counted = (dimension: GoalDimension): Record<string, number> => { let held = worked.get(dimension); if (!held) { held = remember(ctx.db, `goal counts ${dimension} ${JSON.stringify(filters)} ${workspaces.join(",")}`, workspaces.map((id) => revisionsOf(ctx.db).work(id)).join(" "), () => countGoals(ctx.db, workspaces, dimension, filters)); worked.set(dimension, held); } return held; };
     // That end of each workspace, then that end of those: only the rows that are answered are summed up. One more row than asked for says whether the list goes on.
     const found = pageOf(ctx.db, workspaces, { roots: input.rootsOnly === true || about, parent: input.parentId !== undefined, oldest, ...(about ? { about: true } : {}) }, filters, input.group,
       input.cursor === undefined ? undefined : readCursor(input.cursor), input.limit, { ...(input.parentId === undefined ? {} : { parent: input.parentId }), ...(about ? { about: input.about } : {}) }, counted);

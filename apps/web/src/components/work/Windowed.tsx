@@ -9,6 +9,14 @@ import { Keyed } from "../../lib/keyed";
 export interface WindowedList { /** Scrolls so that the item at this index is in view, below what sticks at the top, and draws it now. */ reveal: (index: number) => void; /** The scroll box's position, for a page that comes back to it. */ top: () => number; /** Moves the scroll box back to a position it had. */ to: (top: number) => void }
 
 const OVERSCAN = 6;
+/** The size a height was drawn for (16 px to the rem): a person who sets a larger text size gets rows that grow with it, so no text is clipped or overlaps. */
+let rem: number | undefined;
+export const scaled = (px: number): number => {
+  rem ??= typeof document === "undefined" ? 1 : Math.max(1, (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16);
+  return Math.round(px * rem);
+};
+/** A row that has focus stays drawn while it is no further than this many rows from the window, so that scrolling does not drop the keyboard's place. */
+const KEEP_FOCUS = 24;
 
 export function Windowed<T>(props: {
   items: readonly T[]; key: (item: T) => string; height: (item: T) => number; label: string;
@@ -23,6 +31,8 @@ export function Windowed<T>(props: {
   let waiting = 0;
   /** The offsets of every item: where it starts, and the whole height at the end. */
   const offsets = createMemo(() => { let sum = 0; const found = props.items.map((item) => { const at = sum; sum += props.height(item); return at; }); return { found, total: sum }; });
+  /** The item that has focus, so that it stays drawn. */
+  const [pinned, setPinned] = createSignal<number>();
   const range = createMemo(() => {
     const { found, total } = offsets();
     const { top, size, start } = view();
@@ -33,8 +43,19 @@ export function Windowed<T>(props: {
     let last = low - 1;
     while (last < found.length - 1 && (found[last + 1] ?? total) < from + size) last += 1;
     last = Math.min(found.length - 1, last + OVERSCAN);
+    const pin = pinned();
+    if (pin !== undefined && pin >= 0 && pin < found.length) {
+      if (pin < first && first - pin <= KEEP_FOCUS) return { first: pin, last };
+      if (pin > last && pin - last <= KEEP_FOCUS) return { first, last: pin };
+    }
     return { first, last };
   });
+  const pin = (event: FocusEvent): void => {
+    const row = (event.target as HTMLElement).closest("ul > li");
+    if (!list || !row || row.parentElement !== list) return;
+    setPinned(range().first + Array.prototype.indexOf.call(list.children, row));
+  };
+  const unpin = (event: FocusEvent): void => { if (!list?.contains(event.relatedTarget as Node | null)) setPinned(undefined); };
   const measure = (): void => {
     if (!box || !list) return;
     const start = list.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
@@ -51,6 +72,7 @@ export function Windowed<T>(props: {
   });
   // The list's own place in the scroll box moves when what is above it grows or shrinks.
   createEffect(() => { offsets(); queueMicrotask(measure); });
+  createEffect(() => { offsets(); if (pinned() !== undefined && !list?.contains(document.activeElement)) setPinned(undefined); });
   createEffect(() => { const { last } = range(); props.onNear?.(last); });
   const slice = createMemo(() => props.items.slice(range().first, range().last + 1));
   const places = createMemo(() => new Map(props.items.map((item, index) => [props.key(item), index])));
@@ -73,7 +95,7 @@ export function Windowed<T>(props: {
     to: (top) => { if (box) { box.scrollTop = top; measure(); } },
   });
   return (
-    <ul ref={list} class={props.class} aria-label={props.label} style={{ "padding-block-start": `${offsets().found[range().first] ?? 0}px`, "padding-block-end": `${offsets().total - (offsets().found[range().last + 1] ?? offsets().total)}px` }}>
+    <ul ref={list} class={props.class} aria-label={props.label} onFocusIn={pin} onFocusOut={unpin} style={{ "padding-block-start": `${offsets().found[range().first] ?? 0}px`, "padding-block-end": `${offsets().total - (offsets().found[range().last + 1] ?? offsets().total)}px` }}>
       <Keyed each={slice()} by={props.key}>{(item) => props.children(item, () => places().get(props.key(item())) ?? 0)}</Keyed>
     </ul>
   );

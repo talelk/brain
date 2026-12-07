@@ -2751,6 +2751,8 @@ export const ar: Catalog = {
   "inbox.due": "ينتهي في {when}",
   "inbox.gone": "لم يعد هذا الأمر منتظرًا: اتُّخذ القرار أو انتهى عمله.",
   "inbox.empty.filtered": "لا شيء من هذا النوع في الانتظار",
+  "inbox.empty.search": "لا قرار يطابق البحث",
+  "inbox.empty.search.text": "جرّب كلمات أخرى أو نوعًا آخر.",
   "inbox.keys": "J وK للتنقل وEnter للفتح",
   "inbox.search": "ابحث في القرارات",
   "inbox.group": "تجميع حسب",

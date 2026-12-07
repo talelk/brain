@@ -80,11 +80,11 @@ export function bytes(value: number): string {
 }
 
 /** "3 minutes ago", "yesterday"; a date once it is more than a week old. */
-export function ago(at: number, now = Date.now()): string {
+export function ago(at: number, now = Date.now(), narrow = false): string {
   const seconds = Math.round((at - now) / 1000);
   const abs = Math.abs(seconds);
   if (abs < 45) return t("time.now");
-  const relative = new Intl.RelativeTimeFormat(intlLocale(), { numeric: "auto" });
+  const relative = new Intl.RelativeTimeFormat(intlLocale(), { numeric: "auto", ...(narrow ? { style: "narrow" as const } : {}) });
   if (abs < 3600) return relative.format(Math.round(seconds / 60), "minute");
   if (abs < 86_400) return relative.format(Math.round(seconds / 3600), "hour");
   if (abs < 7 * 86_400) return relative.format(Math.round(seconds / 86_400), "day");

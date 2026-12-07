@@ -161,6 +161,9 @@ test("two hundred decisions of seven kinds are counted, grouped, searched and re
   // J goes on past the first page without a click: the next pages are read as the list nears its end, to the last decision.
   await page.goto(`${stack.url}/inbox`);
   await expect(everything(page).first()).toHaveAttribute("aria-current", "true");
+  // "/" goes to the search from a page just loaded, where focus rests on nothing.
+  await page.keyboard.press("/");
+  await expect(page.getByPlaceholder("Search the decisions")).toBeFocused();
   await page.getByRole("heading", { level: 1, name: "Inbox" }).click();
   for (let at = 1; at < 200; at += 1) await page.keyboard.press("j");
   await expect(page.getByTestId("inbox-list").locator('[aria-posinset="200"]')).toBeVisible({ timeout: 20_000 });
@@ -170,7 +173,7 @@ test("two hundred decisions of seven kinds are counted, grouped, searched and re
   await page.keyboard.press("j");
   await expect(page.getByTestId("inbox-list").locator('[aria-posinset="200"] button')).toHaveAttribute("aria-current", "true");
 
-  // Grouped by kind each kind stands together under its own heading with its size; a search narrows what is listed and not what is counted.
+  // Grouped by kind each kind stands together under its own heading with its size; a search narrows what is listed and what each kind counts, and not the title's count of everything that waits.
   await page.getByLabel("Group by").selectOption("kind");
   await expect(page.getByTestId("inbox-group").first()).toContainText("50");
   await expect(page).toHaveURL(/group=kind/u);
@@ -179,10 +182,11 @@ test("two hundred decisions of seven kinds are counted, grouped, searched and re
   await page.getByPlaceholder("Search the decisions").fill("Seeded goal 78, decisions");
   await expect(page.getByText("1 of 1 decisions")).toBeVisible();
   await expect(everything(page)).toHaveCount(1);
-  await expect(page.getByRole("button", { name: /^All\s*200$/u })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^All\s*1$/u })).toBeVisible();
   await expect(page).toHaveTitle("(200) Inbox · Brain");
   await page.getByPlaceholder("Search the decisions").fill("no decision says this");
-  await expect(page.getByText("Nothing of this kind waits")).toBeVisible();
+  await expect(page.getByText("No decision matches")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Show everything (1)" })).toBeVisible();
   await page.getByRole("button", { name: /^Show everything/u }).click();
   await expect(page.getByText("100 of 200 decisions")).toBeVisible();
   expect(await serious(page)).toEqual([]);

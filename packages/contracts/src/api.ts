@@ -963,7 +963,7 @@ export interface Inbox {
   readonly total: number;
   /** How many of them match the `kind` and `search` asked for. */
   readonly found: number;
-  /** How many of them there are of each kind that has any. */
+  /** How many of them match the `search` asked for, of each kind that has any (so a kind's number is the number of rows `kind` leaves). */
   readonly counts: Readonly<Partial<Record<InboxKind, number>>>;
   /** With `group`: how many of what matches each group of this page holds in all, by the group's id (a workspace's, a goal's or a kind). */
   readonly groups?: Readonly<Record<string, number>>;

@@ -1780,7 +1780,7 @@ list and then a page; **J** and **K** move, **Enter** opens, and no single key d
 names the item (`?item=`), so a link opens it. Once something is decided, the next takes its place.
 The counts of the navigation and the switcher, the Inbox's own title and Home's banner count exactly
 what the Inbox lists. A long list is kept readable by words and grouping: a person may search the decisions by what they say,
-and group them by workspace, goal or kind (each group says how many it holds) instead of by urgency; the list goes on
+and group them by workspace, goal or kind (each group says how many it holds; a goal with one decision has no heading, its card says the same) instead of by urgency; under a words search each kind's count is what the words leave, so a chip's number is the number of rows that follow it, and the title keeps counting everything that waits; the list goes on
 as it is read, to the last of them, by the same keys. **There is no bulk decision**: every decision, rejecting
 and putting off included, is made on its own form, because a decision is made on what it shows; Brain has no
 snooze, so none is offered, and a person who has many alike sorts them by group and takes them one after another.

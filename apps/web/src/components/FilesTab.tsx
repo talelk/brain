@@ -307,7 +307,7 @@ export function FilesTab(props: { files: readonly FileEntry[]; readOnly: boolean
   const listing = (): JSX.Element => (
     <div class="min-w-0">
       <Show when={rows().length > 0} fallback={
-        <Show when={filter()} fallback={<Empty bordered icon="lucide-folder-open" title={t("files.folder.empty")} description={props.readOnly ? t("files.empty.viewer") : t("files.folder.empty.text")} />}><NoMatch title={t("files.noMatch")} count={1} onClear={() => setFilter("")} /></Show>
+        <Show when={filter()} fallback={<Empty bordered icon="lucide-folder-open" title={t("files.folder.empty")} description={props.readOnly ? t("files.empty.viewer") : t("files.folder.empty.text")} />}><NoMatch title={t("files.noMatch")} onClear={() => setFilter("")} /></Show>
       }>
         <Show when={!grid()} fallback={
           <ul class="grid gap-2 sm:grid-cols-2 xl:grid-cols-3" aria-label={t("files.list")}>

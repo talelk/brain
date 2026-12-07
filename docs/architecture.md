@@ -1906,6 +1906,8 @@ light and dark (`data-theme`; dark lifts surfaces by lightness):
 
 ### Long lists
 
+A decided cut (2026-12-07): Work's Goals lists newest or oldest first, and by state, Play, agent or day; it has no order by cost and none by who started a goal. The Governor has no index for either, and the old orders sorted only the newest goals loaded, so they were wrong where it mattered. What a person asked of them is answered where the data is whole: the cost of the goals is Insights' list, and a person's goals are the Play's or the search of a name. The list's rows read again, 200 at a time, as far as the person has scrolled, when its first page changes, so a goal that moves between groups is where it now is.
+
 A list that can hold hundreds of rows (Work's Goals) is read a page at a time and drawn a window at a time
 (`components/work/feed.ts`, `Windowed.tsx`), so that its cost follows what is on screen and not what exists: 1,000 goals
 are 386 elements at the first paint against 1,359 for 50 rows of the list before, 575 at most while scrolled through, no
@@ -1993,8 +1995,8 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   are all in the address, so a view is a link. On a phone the group and the order are behind one button. The list is a
   feed (`createFeed`): the first page is a `useQuery` (kept fresh like any other, with the counts), the next ones are read
   by `next` when the last rows come near the end of what is drawn, 100 at a time; when the first page changes and more
-  were read, the first 200 rows read are read again and merged where the rest begins, so a goal that moved is shown where
-  it is now (what lies beyond keeps what it had until the list is opened anew). `Windowed` draws only the rows in view and six
+  were read, every row read is read again by cursor, 200 at a time, so a goal that moved is shown where it is now
+  wherever it stood. `Windowed` draws only the rows in view and six
   either side in the page's own scroll box: every item has a height the list knows (a row 56 or 40 px by density, a group
   heading 36), the rest is space above and below, so scrolling moves nothing; a row is about a dozen elements (the state as
   an icon and a word, the title with a second line, the chain as one bar of segments, the time and the cost) and a

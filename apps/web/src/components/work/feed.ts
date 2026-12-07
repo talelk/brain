@@ -14,8 +14,8 @@ export interface Held { readonly rows: readonly Row[]; readonly next: string | n
 /** The first page, and the pages after it. A later page is read by the cursor the one before it gave. */
 const HEAD = 50;
 const PAGE = 100;
-/** The most rows read again when the first page changes; what lies beyond keeps what it had until the list is opened anew. */
-const REFRESHED = 200;
+/** The most rows asked in one read when the rows held are read again. */
+const REREAD = 200;
 const SETTLE_MS = 1500;
 
 export interface Feed {
@@ -74,7 +74,8 @@ export function createFeed(ask: Accessor<GoalAsk | undefined>, from?: Held): Fee
       if (mine === key()) setExtra((had) => ({ rows: [...(had?.rows ?? []), ...rowsOf(page)], next: page.next }));
     }, fail).finally(() => setBusy(false));
   };
-  // When the first page changes while more is read, what is read is read again, as far as the first 200, so that a goal that moved is shown where it is now.
+  // When the first page changes while more is read, every row read is read again, 200 at a time, so that a goal that moved is shown where it is
+  // now wherever it stood in the list.
   createRenderEffect(on(() => head.data(), (answer) => {
     const had = extra();
     if (!answer || !had) return;
@@ -83,16 +84,18 @@ export function createFeed(ask: Accessor<GoalAsk | undefined>, from?: Held): Fee
       const asked = ask();
       const mine = key();
       if (!asked) return;
-      const old = combined();
-      query("tasks.list", { ...pageOfAsk(asked), limit: Math.min(REFRESHED, Math.max(HEAD, old.length)) }).then((fresh) => {
-        if (mine !== key()) return;
-        const read = rowsOf(fresh);
-        const anchor = read.at(-1);
-        const after = anchor ? old.slice(old.findIndex((row) => row.task.id === anchor.task.id) + 1) : [];
-        // The rows past the last one read again keep what they had, when that row is where they began; otherwise the list is read on from it.
-        const kept = anchor !== undefined && old.some((row) => row.task.id === anchor.task.id) && after.length > 0;
-        setExtra(kept ? { rows: [...read, ...after], next: extra()?.next ?? null } : { rows: read, next: fresh.next });
-      }, () => undefined);
+      const upto = Math.max(HEAD, combined().length);
+      const read = async (): Promise<{ rows: Row[]; next: string | null }> => {
+        const rows: Row[] = [];
+        let cursor: string | undefined;
+        for (;;) {
+          const page = await query("tasks.list", { ...pageOfAsk(asked), limit: Math.min(REREAD, Math.max(HEAD, upto - rows.length)), ...(cursor ? { cursor } : {}) });
+          rows.push(...rowsOf(page));
+          if (rows.length >= upto || page.next === null || mine !== key()) return { rows, next: page.next };
+          cursor = page.next;
+        }
+      };
+      read().then((fresh) => { if (mine === key()) setExtra(fresh); }, () => undefined);
     }, SETTLE_MS);
   }, { defer: true }));
   const stale = (): boolean => head.data() === undefined && extra() === undefined && combined().length > 0;

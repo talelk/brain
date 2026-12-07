@@ -105,7 +105,7 @@ export function Scheduled(props: { scope: WorkScope; schedules: Schedules }): JS
       <Ready shape="table" data={props.schedules.data()} error={props.schedules.error()} retry={props.schedules.refetch}>
         {(loaded) => (
           <Show when={shown(loaded().schedules).length > 0} fallback={
-            <Show when={inScope(loaded().schedules).length === 0} fallback={<NoMatch title={t("schedule.noMatch")} count={1} onClear={props.scope.clear} />}>
+            <Show when={inScope(loaded().schedules).length === 0} fallback={<NoMatch title={t("schedule.noMatch")} onClear={props.scope.clear} />}>
               <Empty bordered icon="lucide-calendar-clock" title={t("schedule.empty")} description={t("schedule.empty.text")}
                 action={<Show when={can()}><Button variant="solid" theme="blue" size="md" onClick={() => setAdding(true)}>{t("schedule.add")}</Button></Show>} />
             </Show>

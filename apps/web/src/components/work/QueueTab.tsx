@@ -193,7 +193,7 @@ export function QueueTab(props: { scope: WorkScope; queue: Loaded<Queue> }): JSX
           <Paused queue={data()} />
           <section aria-labelledby="queue-waiting" class="flex flex-col gap-2">
             <h2 id="queue-waiting" class="t-head text-ink">{t("queue.waiting")}</h2>
-            <Show when={waiting().length > 0} fallback={<Show when={props.scope.search()} fallback={<Empty bordered icon="lucide-check-check" title={t("queue.waiting.none")} description={t("queue.waiting.none.text")} />}><NoMatch title={t("queue.waiting.noMatch")} count={1} onClear={props.scope.clear} /></Show>}>
+            <Show when={waiting().length > 0} fallback={<Show when={props.scope.search()} fallback={<Empty bordered icon="lucide-check-check" title={t("queue.waiting.none")} description={t("queue.waiting.none.text")} />}><NoMatch title={t("queue.waiting.noMatch")} onClear={props.scope.clear} /></Show>}>
               <ol ref={setList} class="relative divide-y divide-rule rounded-card border border-rule bg-sheet" aria-label={t("queue.waiting")}>
                 <Keyed each={waiting()} by={(item) => item.taskId}>{(item) => <Row item={item()} shared={props.scope.workspace() === undefined} />}</Keyed>
               </ol>

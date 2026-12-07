@@ -690,13 +690,17 @@ details[open] > summary > .details-mark { transform: rotate(90deg); }
 .check:checked { border-color: var(--accent); background: var(--accent); }
 .check:checked::after { content: ""; inline-size: 0.3rem; block-size: 0.6rem; margin-block-start: -1px; border: solid var(--sheet); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .check:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The box is 16 px; what answers a finger is 24 px (44 on touch) around it, without changing the row. */
+.check { position: relative; }
+.check::before { content: ""; position: absolute; inset: -0.4rem; }
+@media (pointer: coarse) { .check::before { inset: -0.875rem; } }
 .group-heading { display: flex; align-items: center; gap: 0.5rem; padding-inline: var(--pad); background: var(--wash); }
 .chain-bar { flex: none; inline-size: 5.5rem; block-size: 0.5rem; border-radius: 2px; }
 /* Compact keeps a row to one line: the second line stays only for what it must say (a wait, the state on a phone). */
 :root[data-density="compact"] .row-meta > :not([data-keep]) { display: none; }
 
 /* What is scrolled to, by focus or by a link, is not left under the phone's bottom bar. */
-#app-shell-content { scroll-padding-bottom: var(--bottom-bar); scrollbar-gutter: stable; }
+#app-shell-content { scroll-padding-bottom: var(--bottom-bar); scroll-padding-top: 6.5rem; scrollbar-gutter: stable; }
 /* A page with a composer dock keeps what has focus above it. */
 #app-shell-content:has(.composer-dock) { scroll-padding-bottom: calc(var(--bottom-bar) + 11rem); }
 
@@ -769,7 +773,7 @@ details[open] > summary > .details-mark { transform: rotate(90deg); }
 
 /* Less motion for a person who asked for it: nothing moves, and every state is still said in words and shapes. */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
 
 /* Cmd-K: a sheet near the top of the screen. */

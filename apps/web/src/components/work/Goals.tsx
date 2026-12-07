@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, onMount, Show, Switch, type JSX } from "solid-js";
+import { createEffect, createMemo, createRenderEffect, createSignal, For, Match, on, onCleanup, onMount, Show, Switch, type JSX } from "solid-js";
 import { A, useBeforeLeave, useLocation, useNavigate, useSearchParams } from "@solidjs/router";
 import { Button } from "@talelk/newui-atoms";
 import type { ChainLink, TaskState, TaskSummary } from "@brain/contracts";
@@ -20,7 +20,7 @@ import { Count, StateWord } from "../ui/StateWord";
 import { done } from "../ui/toast";
 import { createFeed, type GoalAsk, type Held, type Row } from "./feed";
 import type { WorkScope } from "./scope";
-import { Windowed, type WindowedList } from "./Windowed";
+import { scaled, Windowed, type WindowedList } from "./Windowed";
 
 /** The goals of Work (docs/model.md, "Where things are in the app"; docs/architecture.md section 10, "Long lists"). */
 const ATTENTION: ReadonlySet<TaskState> = new Set(["needs_you", "failed"]);
@@ -34,8 +34,8 @@ const ORDERS = ["newest", "oldest"] as const;
 /** A goal of no Play, or a goal with no step, in an address. */
 const NO = "~";
 /** The height of a group's heading, and of a row by density: every item has a height the list knows. */
-const HEADING_PX = 36;
-const rowPx = (): number => (density() === "compact" ? 40 : 56);
+const HEADING_PX = scaled(36);
+const rowPx = (): number => scaled(density() === "compact" ? 40 : 56);
 /** A choice among a few, as the app makes it. */
 const PICK = "h-8 rounded-control border border-rule-2 bg-sheet py-1 pe-8 ps-2 t-text text-ink rtl:bg-[position:left_0.5rem_center]";
 /** How many rows before the last one read the next page is asked for. */
@@ -83,14 +83,17 @@ function GoalRow(props: { task: TaskSummary; /** A heading above says its state:
       <span class="min-w-0 flex-1">
         <A href={`/w/${props.slug}/tasks/${task().id}`} class={`page-start block truncate t-text font-medium after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent ${state() === "done" ? "text-ink-2" : "text-ink"}`} dir="auto">{goalName(task())}</A>
         <span class="row-meta flex min-w-0 items-center gap-2 t-meta text-ink-3">
-          <Show when={note()}>{(text) => <span class={`min-w-0 truncate ${props.others ? "" : "text-needs-text"}`} data-keep>{text()}</span>}</Show>
-          <Show when={origin() !== "" && density() === "comfortable"}><span class="min-w-0 truncate">{origin()}</span></Show>
+          <Show when={note()}>{(text) => <span class={`min-w-0 max-w-full shrink-0 truncate ${props.others ? "" : "text-needs-text"}`} data-keep>{text()}</span>}</Show>
+          {/* Compact rows keep the workspace's name where goals of several are listed together: two alike titles are told apart by it. */}
+          <Show when={density() === "comfortable" ? origin() : (props.where ?? "")}>{(text) => <span class={`min-w-0 truncate ${note() ? "max-sm:hidden" : ""}`}>{text()}</span>}</Show>
+          {/* Where the bar of the chain is not drawn, its count is said in words. */}
+          <Show when={links().length > 0}><span class="shrink-0 tabular lg:hidden" role="img" aria-label={words()}>{links().filter((link) => link === "done" || link === "verified").length}/{links().length}</span></Show>
         </span>
       </span>
       <Show when={links().length > 0}><span class="chain-bar max-lg:hidden" role="img" aria-label={words()} title={words()} style={{ "background-image": bar(links()), "inline-size": `${Math.min(88, Math.max(20, links().length * 18))}px`, opacity: state() === "done" ? 0.55 : 1 }} /></Show>
-      <Ago class="w-28 shrink-0 truncate text-end t-meta text-ink-3 max-sm:w-[4.5rem] max-sm:whitespace-normal max-sm:leading-tight" at={task().createdAt} />
+      <Ago narrow class="w-24 shrink-0 truncate whitespace-nowrap text-end t-meta tabular text-ink-3 max-sm:w-16" at={task().createdAt} />
       {/* An evaluation's own goal does no work: what its replays cost is said on its page. */}
-      <span class="min-w-14 shrink-0 whitespace-nowrap text-end t-text tabular text-ink-2 max-sm:hidden">{task().evaluation === "run" || (task().unpriced && task().microUsd <= 0) ? "" : costOf(task())}</span>
+      <span class="w-28 shrink-0 whitespace-nowrap text-end t-text tabular text-ink-2 max-sm:hidden">{task().evaluation === "run" || (task().unpriced && task().microUsd <= 0) ? "" : costOf(task())}</span>
     </li>
   );
 }
@@ -158,9 +161,16 @@ export function Goals(props: { scope: WorkScope }): JSX.Element {
   const picked = (): TaskSummary[] => feed.rows().map((row) => row.task).filter((task) => selected().has(task.id) && canStop(task));
   const stop = useAction(async () => {
     const goals = picked();
-    for (const task of goals) await command("task.stop", { workspaceId: task.workspaceId, taskId: task.id });
-    setSelected(new Set<string>());
-    done(tn("toast.goalsStopped", goals.length));
+    // Each goal is stopped on its own: one that cannot be (it ended meanwhile) is left selected and said, the others are stopped.
+    const stopped = new Set<string>();
+    let refusal: unknown;
+    for (const task of goals) {
+      try { await command("task.stop", { workspaceId: task.workspaceId, taskId: task.id }); stopped.add(task.id); }
+      catch (reason) { refusal ??= reason; }
+    }
+    setSelected(new Set([...selected()].filter((id) => !stopped.has(id))));
+    if (stopped.size > 0) done(tn("toast.goalsStopped", stopped.size));
+    if (refusal !== undefined) throw refusal;
   });
   const select = (id: string, on: boolean): void => { const next = new Set(selected()); if (on) next.add(id); else next.delete(id); setSelected(next); };
 
@@ -186,6 +196,7 @@ export function Goals(props: { scope: WorkScope }): JSX.Element {
   // --- the keys ---
   let list: WindowedList | undefined;
   const [near, setNear] = createSignal(false);
+  createRenderEffect(on(sameView, () => setNear(false), { defer: true }));
   createEffect(() => { if (near() && feed.hasMore() && !feed.busy() && !feed.error()) feed.loadMore(); });
   const rowIndexes = (): number[] => items().flatMap((item, index) => (item.kind === "row" ? [index] : []));
   let waits = false;
@@ -207,7 +218,8 @@ export function Goals(props: { scope: WorkScope }): JSX.Element {
   const keys = (event: KeyboardEvent): void => {
     const target = event.target as HTMLElement;
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || target.closest("input,textarea,select,[contenteditable],[role=dialog],[role=menu],[role=listbox]")) return;
-    const inList = target.closest("[data-goals]") !== null;
+    // The rows are the list: j and k leave a chip or a button of the toolbar alone.
+    const inList = target.closest(".goals-list") !== null;
     if (!inList && target !== document.body && target.id !== "app-shell-content") return;
     const on = items().map(taskOf).find((task) => task?.id === active());
     if (event.key === "j" || (inList && event.key === "ArrowDown")) { event.preventDefault(); move(1); }
@@ -249,7 +261,7 @@ export function Goals(props: { scope: WorkScope }): JSX.Element {
   return (
     <div class="flex flex-col gap-3" data-goals>
       <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <div class="order-1 flex min-w-0 flex-1 gap-1.5 overflow-x-auto py-1 sm:flex-wrap" role="group" aria-label={t("tasks.filter")}>
+        <div class="order-1 flex min-w-0 flex-1 gap-1.5 overflow-x-auto py-1 max-sm:[mask-image:linear-gradient(var(--to),#000_calc(100%-1.5rem),transparent)] sm:flex-wrap" role="group" aria-label={t("tasks.filter")}>
           <For each={chips()}>
             {(value) => (
               <button type="button" class="chip" aria-pressed={state() === value} onClick={() => setParams({ state: value }, { replace: true })}>
@@ -292,15 +304,15 @@ export function Goals(props: { scope: WorkScope }): JSX.Element {
                   <Switch>
                     <Match when={taskOf(item())}>
                       {(task) => (
-                        <GoalRow task={task()} wordless={grouped() === "state" && shownState(task()) !== "done"} slug={place(task().workspaceId)?.slug ?? ""} where={workspaceId() ? undefined : place(task().workspaceId)?.name} others={!roleAtLeast(place(task().workspaceId)?.role ?? "viewer", "member")}
+                        <GoalRow task={task()} wordless={grouped() === "state" && (shownState(task()) !== "done" || !(allVerified(task()) || task().unmade))} slug={place(task().workspaceId)?.slug ?? ""} where={workspaceId() ? undefined : place(task().workspaceId)?.name} others={!roleAtLeast(place(task().workspaceId)?.role ?? "viewer", "member")}
                           selectable={canStop(task())} selected={selected().has(task().id)} active={active() === task().id} place={places().get(task().id) ?? index() + 1} of={feed.total() ?? shown()} onSelect={(on) => select(task().id, on)} height={rowPx()} />
                       )}
                     </Match>
                     <Match when={headingOf(item())}>
                       {(heading) => (
                         <li class="group-heading" data-testid="goal-group" style={{ height: `${HEADING_PX}px` }}>
-                          <Show when={grouped() === "state"} fallback={<span class="min-w-0 truncate t-text font-semibold text-ink" dir="auto">{label(heading().name)}</span>}>
-                            <StateWord state={heading().name as TaskState} class="font-semibold" />
+                          <Show when={grouped() === "state"} fallback={<span class="min-w-0 truncate t-text font-semibold text-ink" dir="auto" role="heading" aria-level="2">{label(heading().name)}</span>}>
+                            <span role="heading" aria-level="2"><StateWord state={heading().name as TaskState} class="font-semibold" /></span>
                           </Show>
                           <Count n={held(heading().name)} needs={heading().name === "needs_you"} />
                           <Show when={group() === "play" || group() === "agent"}>
@@ -326,7 +338,7 @@ export function Goals(props: { scope: WorkScope }): JSX.Element {
                 </span>
               </div>
             </Show>
-            <p class="flex flex-wrap items-center gap-x-4 t-meta text-ink-3" role="status">
+            <p class="flex flex-wrap items-center gap-x-4 t-meta text-ink-3">
               <span>{feed.total() !== undefined && feed.total() !== shown() ? t("tasks.shown", { n: shown(), total: feed.total() ?? 0 }) : tn("table.goals", shown())}</span>
               <span class="max-md:hidden">{t("tasks.keys")}</span>
             </p>

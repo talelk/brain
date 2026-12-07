@@ -12,7 +12,7 @@ function watch(): void {
 }
 
 /** "3 minutes ago", with the date and the time for whoever points at it; it keeps up with the clock. */
-export function Ago(props: { at: number; class?: string }): JSX.Element {
+export function Ago(props: { at: number; class?: string; /** The short form ("2 min. ago"), for a column. */ narrow?: boolean }): JSX.Element {
   watch();
-  return <time class={props.class} datetime={new Date(props.at).toISOString()} title={dateTime(props.at)}>{ago(props.at, Math.max(minute(), Date.now()))}</time>;
+  return <time class={props.class} datetime={new Date(props.at).toISOString()} title={dateTime(props.at)}>{ago(props.at, Math.max(minute(), Date.now()), props.narrow)}</time>;
 }
