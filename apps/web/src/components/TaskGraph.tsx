@@ -146,7 +146,7 @@ export function TaskGraph(props: { record: Task; order?: readonly string[]; sele
                     <span class="gnode-line t-meta text-ink-2">
                       <Show when={task().agent}><span class="gnode-agent"><bdi>{task().agent}</bdi></span></Show>
                       <Show when={task().round > 1}><span class="gnode-round"><span class="lucide-repeat" aria-hidden="true" />{t("graph.round", { round: task().round })}</span></Show>
-                      <Show when={task().microUsd > 0}><span class="ms-auto tabular-nums text-ink-3">{costOf(task())}</span></Show>
+                      <Show when={task().microUsd > 0}><span class="ms-auto tabular text-ink-3">{costOf(task())}</span></Show>
                     </span>
                     <span class={`gnode-phrase t-meta ${tone()}`}>{phrase(task(), props.record, state())}</span>
                   </button>

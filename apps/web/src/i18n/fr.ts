@@ -85,6 +85,10 @@ export const fr: Catalog = {
   "nav.account": "Compte de {name}",
   "nav.language": "Langue",
   "nav.theme": "Thème",
+  "nav.density": "Densité",
+  "filters.clear": "Effacer les filtres",
+  "density.comfortable": "Confortable",
+  "density.compact": "Compacte",
   "nav.signOut": "Se déconnecter",
 
   "signin.title": "Se connecter à Brain",

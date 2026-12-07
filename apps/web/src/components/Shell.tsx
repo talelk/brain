@@ -9,6 +9,7 @@ import { useSession } from "../data/session";
 import { LOCALES, locale, setLocale, t, type Locale } from "../i18n";
 import { DESTINATIONS, hrefOf, inScope, whereabouts, type Destination } from "../lib/destinations";
 import { ago } from "../lib/format";
+import { density, setDensity, type Density } from "../lib/density";
 import { setTheme, theme } from "../lib/theme";
 import { Mark } from "./Mark";
 import { PlatformBadge } from "./ui/Badges";
@@ -25,7 +26,7 @@ function SearchComing(props: { typed: string; onType: (words: string) => void; o
   let field: HTMLInputElement | undefined;
   onMount(() => queueMicrotask(() => { if (!dialog?.isConnected) return; if (!dialog.open) dialog.showModal(); field?.focus(); }));
   return (
-    <dialog ref={dialog} class="palette floating" aria-label={t("palette.label")} onClose={() => props.onClose()}>
+    <dialog ref={dialog} class="palette" aria-label={t("palette.label")} onClose={() => props.onClose()}>
       <div class="flex items-center gap-2 border-b border-rule px-3">
         <Icon name="lucide-search" class="size-4 text-ink-3" />
         <input ref={field} type="text" aria-label={t("palette.label")} placeholder={t("palette.placeholder")} class="min-h-12 w-full border-0 bg-transparent t-read text-ink outline-none focus:ring-0" value={props.typed} onInput={(event) => props.onType(event.currentTarget.value)} />
@@ -36,6 +37,7 @@ function SearchComing(props: { typed: string; onType: (words: string) => void; o
   );
 }
 
+const DENSITIES = ["comfortable", "compact"] as const;
 const THEMES = [["light", "theme.light"], ["dark", "theme.dark"], ["system", "theme.system"]] as const;
 const COLLAPSED_KEY = "brain.sidebar";
 const readCollapsed = (): boolean => { try { return localStorage.getItem(COLLAPSED_KEY) === "1"; } catch { return false; } };
@@ -85,10 +87,10 @@ function Switcher(props: { compact?: boolean; icon?: boolean }): JSX.Element {
   return (
     <Menu.Root onSelect={select}>
       <Menu.Trigger class={`relative flex min-w-0 items-center gap-2 rounded-control border border-rule bg-sheet text-start hover:border-rule-2 ${props.icon ? "size-10 justify-center" : props.compact ? "h-9 max-w-full px-1.5" : "h-11 w-full px-2"}`} aria-label={t("switcher.label", { name: name() })}>
-        <Show when={current()} fallback={<span class="grid size-6 shrink-0 place-items-center rounded-control bg-wash-2 text-ink-2" aria-hidden="true"><Icon name="lucide-layers" class="size-3.5" /></span>}>{(workspace) => <Initial name={workspace().name} />}</Show>
+        <Show when={current()} fallback={<span class="grid size-6 shrink-0 place-items-center rounded-control bg-wash-2 text-ink-2" aria-hidden="true"><Icon name="lucide-layers" class="size-4" /></span>}>{(workspace) => <Initial name={workspace().name} />}</Show>
         <Show when={!props.icon}>
           <span class="min-w-0 flex-1 truncate t-text font-medium text-ink" dir="auto">{name()}</span>
-          <Icon name="lucide-chevrons-up-down" class="size-3.5 text-ink-3" />
+          <Icon name="lucide-chevrons-up-down" class="size-4 text-ink-3" />
         </Show>
         <Show when={elsewhere()}><span class="absolute -end-1 -top-1 size-2.5 rounded-full bg-needs ring-2 ring-paper"><span class="sr-only">{t("switcher.elsewhere")}</span></span></Show>
       </Menu.Trigger>
@@ -128,7 +130,7 @@ function Destinations(props: { bar?: boolean; icons?: boolean }): JSX.Element {
   const count = (destination: Destination): number => (destination.id === "inbox" ? counts.needs(slug()) : destination.id === "work" ? counts.waiting(slug()) : 0);
   const badge = (destination: Destination): JSX.Element => (
     <Show when={count(destination) > 0}>
-      <Show when={destination.id === "inbox"} fallback={<span class="rounded-full bg-wash-2 px-1.5 t-meta tabular-nums text-ink-2"><span class="sr-only">{t("queue.waiting")} </span>{count(destination)}</span>}>
+      <Show when={destination.id === "inbox"} fallback={<span class="rounded-full bg-wash-2 px-1.5 t-meta tabular text-ink-2"><span class="sr-only">{t("queue.waiting")} </span>{count(destination)}</span>}>
         <NeedsCount n={count(destination)} />
       </Show>
     </Show>
@@ -153,6 +155,7 @@ function Account(props: { compact?: boolean }): JSX.Element {
     const [kind, choice] = value.split(":");
     if (kind === "lang") setLocale(choice as Locale);
     else if (kind === "theme") setTheme(choice as "light" | "dark" | "system");
+    else if (kind === "density") setDensity(choice as Density);
     else if (kind === "profile") navigate("/profile");
     else void command("session.revoke", { sessionId: session.user().sessionId }).catch(() => undefined).finally(() => { session.refetch(); navigate("/"); });
   };
@@ -165,7 +168,7 @@ function Account(props: { compact?: boolean }): JSX.Element {
         <Avatar size={props.compact ? "md" : "lg"} theme="gray" label={session.user().name} />
         <Show when={!props.compact}>
           <span class="min-w-0 flex-1"><span class="block truncate t-text font-medium text-ink">{session.user().name}</span><span class="block truncate t-meta text-ink-3">{session.user().email}</span></span>
-          <Icon name="lucide-chevrons-up-down" class="size-3.5 text-ink-3" />
+          <Icon name="lucide-chevrons-up-down" class="size-4 text-ink-3" />
         </Show>
       </Menu.Trigger>
       <Menu.Content>
@@ -181,6 +184,11 @@ function Account(props: { compact?: boolean }): JSX.Element {
           <For each={THEMES}>{([id, label]) => choice(`theme:${id}`, t(label), theme() === id)}</For>
         </Menu.ItemGroup>
         <Menu.Separator />
+        <Menu.ItemGroup>
+          <Menu.Label>{t("nav.density")}</Menu.Label>
+          <For each={DENSITIES}>{(id) => choice(`density:${id}`, t(`density.${id}`), density() === id)}</For>
+        </Menu.ItemGroup>
+        <Menu.Separator />
         <Menu.Item value="signout"><Icon name="lucide-log-out" class="size-4 rtl:rotate-180" />{t("nav.signOut")}</Menu.Item>
       </Menu.Content>
     </Menu.Root>
@@ -194,7 +202,7 @@ function Indicator(): JSX.Element {
   onCleanup(() => clearInterval(timer));
   return (
     <span class="inline-flex items-center gap-1.5 whitespace-nowrap t-meta text-ink-2" role="status" data-link={link()}>
-      <Show when={link() !== "offline"} fallback={<Icon name="lucide-wifi-off" class="size-3.5 text-ink-3" />}>
+      <Show when={link() !== "offline"} fallback={<Icon name="lucide-wifi-off" class="size-4 text-ink-3" />}>
         <span class={`size-2 rounded-full ${link() === "live" ? "bg-accent" : "working bg-ink-3"}`} aria-hidden="true" />
       </Show>
       <span>{t(`live.link.${link()}`)}</span>

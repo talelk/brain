@@ -118,7 +118,7 @@ function Metrics(props: { figures: readonly Figure[] }): JSX.Element {
           <div class="flex min-w-0 flex-col gap-0.5 rounded-card border border-rule bg-sheet px-3.5 py-3">
             <dt class="t-meta font-medium text-ink-3" title={figure.hint} dir="auto">{figure.label}</dt>
             <dd class="m-0 flex flex-col">
-              <span class="t-title tabular-nums text-ink"><bdi>{numberText(figure.value, figure.unit !== undefined)}</bdi>{figure.unit ? <span class="ms-1 t-text font-normal text-ink-3" dir="auto">{figure.unit}</span> : null}</span>
+              <span class="t-title tabular text-ink"><bdi>{numberText(figure.value, figure.unit !== undefined)}</bdi>{figure.unit ? <span class="ms-1 t-text font-normal text-ink-3" dir="auto">{figure.unit}</span> : null}</span>
               <Show when={standing(figure)}>{(state) => <span class={`t-meta ${state().tone}`}>{state().text}</span>}</Show>
             </dd>
           </div>
@@ -141,7 +141,7 @@ function Findings(props: { findings: readonly Finding[]; counts: Readonly<Record
     <div class="flex flex-col gap-2.5" data-testid="card-findings">
       <ul class="flex flex-wrap gap-1.5" aria-label={t("cards.counts")}>
         <For each={SEVERITIES.filter((severity) => props.counts[severity] > 0)}>
-          {(severity) => <li class="flex items-center gap-1.5"><SeverityMark severity={severity} /><span class="t-text font-medium tabular-nums text-ink">{numberText(props.counts[severity])}</span></li>}
+          {(severity) => <li class="flex items-center gap-1.5"><SeverityMark severity={severity} /><span class="t-text font-medium tabular text-ink">{numberText(props.counts[severity])}</span></li>}
         </For>
       </ul>
       <ol class="flex flex-col border-t border-rule pt-2.5">
@@ -181,7 +181,7 @@ function Steps(props: { steps: readonly Step[] }): JSX.Element {
       <Listed items={props.steps}>
         {(step, at) => (
           <li class="flex items-start gap-2.5 t-text" data-state={step.state ?? undefined}>
-            <Show when={stated()} fallback={<span class="mt-px flex size-5 shrink-0 items-center justify-center rounded-full bg-wash t-meta font-medium tabular-nums text-ink-2" aria-hidden="true">{numberText(at + 1)}</span>}><StepMark state={step.state} /></Show>
+            <Show when={stated()} fallback={<span class="mt-px flex size-5 shrink-0 items-center justify-center rounded-full bg-wash t-meta font-medium tabular text-ink-2" aria-hidden="true">{numberText(at + 1)}</span>}><StepMark state={step.state} /></Show>
             <span class={`min-w-0 ${step.state === "done" ? "text-ink-2" : "text-ink"}`}><Bounded text={step.text} limit={240} /></span>
           </li>
         )}

@@ -19,7 +19,7 @@ import { DomainBadges } from "../Trust";
 import { Capacity } from "../ui/Capacity";
 import { Disclosure } from "../ui/Disclosure";
 import { Icon } from "../ui/Icon";
-import { Empty, Failure, Ready } from "../ui/states";
+import { Empty, Failure, NoMatch, Ready } from "../ui/states";
 import { done } from "../ui/toast";
 import { matches, type WorkScope } from "./scope";
 
@@ -130,8 +130,8 @@ function Row(props: { item: QueueItem; shared: boolean }): JSX.Element {
   const stop = useAction(async () => { await command("task.stop", { workspaceId: props.item.workspaceId, taskId: props.item.taskId }); done(t("toast.stopped")); });
   const item = (): QueueItem => props.item;
   return (
-    <li class="relative grid grid-cols-[2.25rem_minmax(0,1fr)] gap-x-3 gap-y-2 px-4 py-3 transition-colors hover:bg-wash lg:grid-cols-[2.25rem_minmax(0,1fr)_auto]" data-flip={item().taskId} data-testid="queue-row">
-      <span class="flex size-8 items-center justify-center rounded-full bg-wash t-text font-semibold text-ink tabular-nums" title={item().rank === null ? undefined : t("queue.rank", { n: item().rank as number })}>{item().rank ?? <Icon name={item().wait.kind === "external" ? "lucide-moon" : "lucide-pause"} />}</span>
+    <li class="relative grid grid-cols-[2.25rem_minmax(0,1fr)] gap-x-3 gap-y-2 px-(--pad) py-3 transition-colors hover:bg-wash lg:grid-cols-[2.25rem_minmax(0,1fr)_auto]" data-flip={item().taskId} data-testid="queue-row">
+      <span class="flex size-8 items-center justify-center rounded-full bg-wash t-text font-semibold text-ink tabular" title={item().rank === null ? undefined : t("queue.rank", { n: item().rank as number })}>{item().rank ?? <Icon name={item().wait.kind === "external" ? "lucide-moon" : "lucide-pause"} />}</span>
       <div class="min-w-0">
         <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           {/* The whole row opens the task; its controls lie above the link. */}
@@ -193,7 +193,7 @@ export function QueueTab(props: { scope: WorkScope; queue: Loaded<Queue> }): JSX
           <Paused queue={data()} />
           <section aria-labelledby="queue-waiting" class="flex flex-col gap-2">
             <h2 id="queue-waiting" class="t-head text-ink">{t("queue.waiting")}</h2>
-            <Show when={waiting().length > 0} fallback={<Empty bordered icon={props.scope.search() ? "lucide-search-x" : "lucide-check-check"} title={props.scope.search() ? t("queue.waiting.noMatch") : t("queue.waiting.none")} description={props.scope.search() ? undefined : t("queue.waiting.none.text")} />}>
+            <Show when={waiting().length > 0} fallback={<Show when={props.scope.search()} fallback={<Empty bordered icon="lucide-check-check" title={t("queue.waiting.none")} description={t("queue.waiting.none.text")} />}><NoMatch title={t("queue.waiting.noMatch")} count={1} onClear={props.scope.clear} /></Show>}>
               <ol ref={setList} class="relative divide-y divide-rule rounded-card border border-rule bg-sheet" aria-label={t("queue.waiting")}>
                 <Keyed each={waiting()} by={(item) => item.taskId}>{(item) => <Row item={item()} shared={props.scope.workspace() === undefined} />}</Keyed>
               </ol>
@@ -205,7 +205,7 @@ export function QueueTab(props: { scope: WorkScope; queue: Loaded<Queue> }): JSX
             <section aria-labelledby="queue-blocked" class="flex flex-col gap-2">
               <h2 id="queue-blocked" class="t-head text-ink">{t("queue.blocked")}</h2>
               <ul class="divide-y divide-rule rounded-card border border-rule bg-sheet">
-                <Keyed each={data().blocked.filter(wanted)} by={(item) => item.taskId}>{(item) => <li><A href={`/w/${item().workspaceSlug}/tasks/${item().rootId}?link=${item().taskId}`} class="block px-4 py-3 hover:bg-wash"><span class="page-start block t-text font-medium text-ink" dir="auto">{goalNameOf(item())}</span><span class="block t-meta text-ink-3">{props.scope.workspace() === undefined ? `${item().workspaceName} · ` : ""}<bdi>{titleOf(item())}</bdi> · {waitText(item().wait)}</span></A></li>}</Keyed>
+                <Keyed each={data().blocked.filter(wanted)} by={(item) => item.taskId}>{(item) => <li><A href={`/w/${item().workspaceSlug}/tasks/${item().rootId}?link=${item().taskId}`} class="block px-(--pad) py-3 hover:bg-wash"><span class="page-start block t-text font-medium text-ink" dir="auto">{goalNameOf(item())}</span><span class="block t-meta text-ink-3">{props.scope.workspace() === undefined ? `${item().workspaceName} · ` : ""}<bdi>{titleOf(item())}</bdi> · {waitText(item().wait)}</span></A></li>}</Keyed>
               </ul>
             </section>
           </Show>

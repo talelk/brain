@@ -176,7 +176,7 @@ export function Plays(props: { name: string; workspace: Workspace; files: readon
   const place = usePlace();
   const items = (): Thing[] => Object.entries(props.workspace.snapshot.plays).map(([name, play]) => ({
     name, title: titleOf(play), source: play.source, text: human(play.translations, ["description"], play.description),
-    lead: play.trigger ? <><Icon name="lucide-calendar-clock" class="size-3.5" />{startedBy(play, props.workspace.snapshot.timezone)}</> : undefined,
+    lead: play.trigger ? <><Icon name="lucide-calendar-clock" class="size-4" />{startedBy(play, props.workspace.snapshot.timezone)}</> : undefined,
   }));
   return (
     <Things kind="plays" items={items()} name={props.name} href={props.href} creation={place.can("admin") ? creation : undefined}>

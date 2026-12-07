@@ -6,9 +6,10 @@ import type { GroupRow, UserRow, UserState } from "@brain/contracts";
 import { command, useAction, useQuery } from "../data/api";
 import { useSession } from "../data/session";
 import { t, tn } from "../i18n";
-import { ago, day } from "../lib/format";
+import { day } from "../lib/format";
+import { Ago } from "../components/ui/Ago";
 import { ConfirmButton } from "../components/bits";
-import { Failure, Ready, Empty } from "../components/ui/states";
+import { Failure, Ready, Empty, NoMatch } from "../components/ui/states";
 import { Icon } from "../components/ui/Icon";
 import { Page } from "../components/ui/Page";
 import { Tabs } from "../components/ui/Tabs";
@@ -100,8 +101,8 @@ export default function UsersScreen(): JSX.Element {
     ) },
     { id: "role", header: t("users.col.role"), sort: (user) => (user.instanceAdmin ? 0 : 1), cell: (user) => <InstanceRole admin={user.instanceAdmin} /> },
     { id: "groups", header: t("users.col.groups"), cell: (user) => <span class="flex flex-wrap gap-1"><For each={user.groups} fallback={<span class="text-ink-3">—</span>}>{(group) => <Badge theme="gray" size="sm" label={group.name} />}</For></span> },
-    { id: "workspaces", header: t("users.col.workspaces"), align: "end", sort: (user) => user.workspaces, cell: (user) => <span class="tabular-nums">{user.workspaces}</span> },
-    { id: "last", header: t("users.col.lastSignIn"), sort: (user) => user.lastSignInAt ?? 0, cell: (user) => (user.lastSignInAt ? ago(user.lastSignInAt) : t("users.never")) },
+    { id: "workspaces", header: t("users.col.workspaces"), align: "end", sort: (user) => user.workspaces, cell: (user) => <span class="tabular">{user.workspaces}</span> },
+    { id: "last", header: t("users.col.lastSignIn"), sort: (user) => user.lastSignInAt ?? 0, cell: (user) => (user.lastSignInAt ? <Ago at={user.lastSignInAt} /> : t("users.never")) },
     { id: "created", header: t("users.col.created"), phone: "hidden", sort: (user) => user.createdAt, cell: (user) => <span class="whitespace-nowrap">{day(user.createdAt)}</span> },
   ];
 
@@ -122,7 +123,7 @@ export default function UsersScreen(): JSX.Element {
                   { label: t("users.stat.admins.label"), icon: "lucide-shield-check", value: loaded().counts.admins, hint: t("users.stat.admins") },
                 ]} class="max-md:grid-cols-2" />
                 <Tabs id="users" label={t("users.title")} value={tab()} onChange={setTab} panelClass="pt-5"
-                  items={[{ value: "people", label: t("users.tab.people") }, { value: "groups", label: <>{t("users.tab.groups")} <span class="text-ink-3 tabular-nums">{loaded().groups.length}</span></> }]}>
+                  items={[{ value: "people", label: t("users.tab.people") }, { value: "groups", label: <>{t("users.tab.groups")} <span class="text-ink-3 tabular">{loaded().groups.length}</span></> }]}>
                   <Show when={tab() === "groups"} fallback={<div class="flex flex-col gap-3">
                     <FilterBar surface="bare" query={{ value: search(), placeholder: t("users.search"), onInput: setSearch, width: "20rem" }}
                       selects={[
@@ -131,13 +132,13 @@ export default function UsersScreen(): JSX.Element {
                       ]}
                       chips={[...(status() ? [{ label: `${t("users.col.status")}: ${t(`users.status.${status() as UserState}`)}`, onRemove: () => setStatus("") }] : []), ...(role() ? [{ label: `${t("users.col.role")}: ${t(role() === "admin" ? "users.irole.admin" : "users.irole.member")}`, onRemove: () => setRole("") }] : [])]}
                       onClearAll={clear} />
-                    <Show when={loaded().users.length > 0} fallback={<Empty bordered icon="lucide-search-x" title={t("users.none.match")} description={t("users.none.match.text")} action={<Button variant="outline" size="md" onClick={clear}>{t("work.filters.clear")}</Button>} />}>
+                    <Show when={loaded().users.length > 0} fallback={<NoMatch title={t("users.none.match")} description={t("users.none.match.text")} count={(search() ? 1 : 0) + (status() ? 1 : 0) + (role() ? 1 : 0)} onClear={clear} />}>
                       <Table label={t("users.title")} rows={loaded().users} by={(user) => user.invitationId ?? user.id} columns={columns} count={tn("table.users", loaded().total)} />
                     </Show>
                     <Show when={pages() > 1}>
                       <nav class="flex items-center justify-end gap-2" aria-label={t("users.page.label")}>
                         <Button variant="outline" size="sm" iconLeft="lucide-chevron-left" disabled={page() === 0} onClick={() => setPage(page() - 1)}>{t("users.page.prev")}</Button>
-                        <span class="t-meta tabular-nums text-ink-2" role="status">{t("users.page.of", { page: page() + 1, pages: pages() })}</span>
+                        <span class="t-meta tabular text-ink-2" role="status">{t("users.page.of", { page: page() + 1, pages: pages() })}</span>
                         <Button variant="outline" size="sm" iconRight="lucide-chevron-right" disabled={page() + 1 >= pages()} onClick={() => setPage(page() + 1)}>{t("users.page.next")}</Button>
                       </nav>
                     </Show>

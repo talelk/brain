@@ -35,9 +35,9 @@ function Checked(props: { score: PackScore }): JSX.Element {
     <Figure score={props.score}>
       {/* At the end of its column in the table; at the start of its block on a phone. */}
       <div class="flex flex-col items-start sm:items-end">
-        <span class={`tabular-nums ${props.score.behind === undefined ? "text-ink" : "font-semibold text-bad"}`}>{share(props.score.verified, props.score.goals)}</span>
+        <span class={`tabular ${props.score.behind === undefined ? "text-ink" : "font-semibold text-bad"}`}>{share(props.score.verified, props.score.goals)}</span>
         <Show when={props.score.behind !== undefined}>
-          <span class="inline-flex items-center gap-1 t-meta text-bad" data-testid="score-behind"><Icon name="lucide-trending-down" class="size-3.5 shrink-0" />{t("packs.score.behind", { version: versionName(props.score.behind ?? 0) })}</span>
+          <span class="inline-flex items-center gap-1 t-meta text-bad" data-testid="score-behind"><Icon name="lucide-trending-down" class="size-4 shrink-0" />{t("packs.score.behind", { version: versionName(props.score.behind ?? 0) })}</span>
         </Show>
       </div>
     </Figure>
@@ -59,10 +59,10 @@ export function PackScorecard(props: { pack: PackInfo }): JSX.Element {
         </div>
       ),
     },
-    { id: "goals", header: t("packs.score.goals"), align: "end", cell: (score) => <span class="tabular-nums">{count(score.goals)}</span> },
+    { id: "goals", header: t("packs.score.goals"), align: "end", cell: (score) => <span class="tabular">{count(score.goals)}</span> },
     { id: "verified", header: t("packs.score.verified"), align: "end", cell: (score) => <Checked score={score} /> },
-    { id: "first", header: t("packs.score.firstPass"), align: "end", cell: (score) => <Figure score={score}><span class="tabular-nums">{share(score.firstPass, score.goals)}</span></Figure> },
-    { id: "cost", header: t(priced() ? "packs.score.cost" : "packs.score.tokens"), align: "end", cell: (score) => <Figure score={score}><span class="tabular-nums">{priced() ? cost(score) : count(score.tokens)}</span></Figure> },
+    { id: "first", header: t("packs.score.firstPass"), align: "end", cell: (score) => <Figure score={score}><span class="tabular">{share(score.firstPass, score.goals)}</span></Figure> },
+    { id: "cost", header: t(priced() ? "packs.score.cost" : "packs.score.tokens"), align: "end", cell: (score) => <Figure score={score}><span class="tabular">{priced() ? cost(score) : count(score.tokens)}</span></Figure> },
   ];
   return (
     <Show when={props.pack.scores.some((score) => score.goals > 0 || score.heals > 0)}>

@@ -75,7 +75,7 @@ export function RunsTable(props: { attempts: readonly Attempt[]; earlier?: numbe
                   <td role="cell" class="py-1.5 pe-3 text-ink-3">{attempt.verify ? t("attempt.noModel") : <bdi>{[attempt.engine, attempt.model].filter(Boolean).join(", ")}</bdi>}</td>
                   <td role="cell" class="py-1.5 pe-3 text-ink-3">{attempt.yield ? t(`yield.${attempt.yield}`) : t(`attempt.state.${attempt.state}`)}<Show when={attempt.startedAt && attempt.finishedAt}> ({duration((attempt.finishedAt ?? 0) - (attempt.startedAt ?? 0))})</Show></td>
                   <td role="cell" class="py-1.5 pe-3 text-ink-3">{tokens(attempt.usage)}</td>
-                  <td role="cell" class="py-1.5 text-end tabular-nums text-ink">{attempt.priced ? money(attempt.usage.microUsd) : t("cost.unpriced")}</td>
+                  <td role="cell" class="py-1.5 text-end tabular text-ink">{attempt.priced ? money(attempt.usage.microUsd) : t("cost.unpriced")}</td>
                 </tr>
               )}
             </For>

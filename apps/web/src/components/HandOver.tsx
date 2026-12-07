@@ -41,7 +41,7 @@ function Choose(props: { task: Task; onClose: () => void }): JSX.Element {
               <span class="min-w-0">
                 <span class="block t-text font-semibold text-ink"><bdi>{option.name}</bdi></span>
                 <Show when={about(option.name)}><span class="block t-meta text-ink-2" dir="auto">{about(option.name)}</span></Show>
-                <Show when={option.lacks.length > 0}><span class="mt-0.5 flex gap-1.5 t-meta text-ink-3"><Icon name="lucide-circle-slash-2" class="mt-0.5 size-3.5 shrink-0" /><span>{t("handover.lacks", { needs: lacking(option.lacks) })}</span></span></Show>
+                <Show when={option.lacks.length > 0}><span class="mt-0.5 flex gap-1.5 t-meta text-ink-3"><Icon name="lucide-circle-slash-2" class="mt-0.5 size-4 shrink-0" /><span>{t("handover.lacks", { needs: lacking(option.lacks) })}</span></span></Show>
               </span>
             </label>
           )}

@@ -163,7 +163,7 @@ export function Memory(props: { name: string; workspace: Workspace; files: reado
     const cases = entries.filter((entry) => entry.evaluation);
     return [...known, ...cases.map((entry, index): Thing => ({
       name: entry.name, title: titleOf(entry), source: entry.source,
-      lead: <Verdict state={entry.evaluation!.last?.state ?? "never"} words={lastWords(entry.evaluation!.last)} class="!t-meta" />,
+      lead: <Verdict state={entry.evaluation!.last?.state ?? "never"} words={lastWords(entry.evaluation!.last)} class="t-meta!" />,
       ...(index === 0 ? { heading: <CasesHeading cases={cases.map((one) => one.name)} /> } : {}),
     }))];
   };

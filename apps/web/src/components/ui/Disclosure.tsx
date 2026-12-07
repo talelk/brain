@@ -15,7 +15,7 @@ export function Disclosure(props: { summary?: JSX.Element; id?: string; /** Open
   return (
     <details class={props.class} open={start} onToggle={(event) => { const open = event.currentTarget.open; if (props.id) keep(props.id, open); if (open) props.onOpen?.(); }}>
       <summary class="flex w-fit max-w-full cursor-pointer list-none items-center gap-1.5 rounded-control py-1 t-text font-medium text-ink-2 hover:text-ink [&::-webkit-details-marker]:hidden">
-        <Icon name="lucide-chevron-right" class="details-mark size-3.5" />
+        <Icon name="lucide-chevron-right" class="details-mark size-4" />
         {props.summary ?? t("common.details")}
       </summary>
       <div class="mt-2 flex flex-col gap-4">{props.children}</div>

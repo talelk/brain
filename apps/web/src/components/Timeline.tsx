@@ -106,9 +106,9 @@ export function Timeline(props: { record: Task; selected: string; onSelect: (id:
                 <td role="cell" class="py-1.5 pe-3 sm:whitespace-nowrap">{kindOf(bar())}, <bdi>{bar().agent}</bdi>{bar().round > 1 ? `, ${t("graph.round", { round: bar().round })}` : ""}</td>
                 <td role="cell" class="py-1.5 pe-3 sm:whitespace-nowrap">{stateOf(bar())}</td>
                 <td role="cell" class="py-1.5 pe-3 whitespace-nowrap max-sm:hidden">{dateTime(bar().start)}</td>
-                <td role="cell" class="py-1.5 pe-3 whitespace-nowrap tabular-nums">{duration(bar().end - bar().start)}</td>
-                <td role="cell" class="py-1.5 pe-3 whitespace-nowrap tabular-nums max-sm:hidden">{duration(bar().start - bar().queuedAt)}</td>
-                <td role="cell" class="py-1.5 whitespace-nowrap tabular-nums">{bar().microUsd > 0 ? money(bar().microUsd) : "–"}</td>
+                <td role="cell" class="py-1.5 pe-3 whitespace-nowrap tabular">{duration(bar().end - bar().start)}</td>
+                <td role="cell" class="py-1.5 pe-3 whitespace-nowrap tabular max-sm:hidden">{duration(bar().start - bar().queuedAt)}</td>
+                <td role="cell" class="py-1.5 whitespace-nowrap tabular">{bar().microUsd > 0 ? money(bar().microUsd) : "–"}</td>
               </tr>
             )}
           </Keyed>

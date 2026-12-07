@@ -7,7 +7,8 @@ import { offline } from "../data/live";
 import { usePlace } from "../data/session";
 import { human, t, tn } from "../i18n";
 import { useNow } from "../lib/clock";
-import { ago, bytes, costOf, count, dateTime, deedText, duration, isolate, money, quoted, sentenceStart, shortHash, spentSentence, titleOf, tokens } from "../lib/format";
+import { bytes, costOf, count, dateTime, deedText, duration, isolate, money, quoted, sentenceStart, shortHash, spentSentence, titleOf, tokens } from "../lib/format";
+import { Ago } from "./ui/Ago";
 import { activeMs, hasEnded, headlineOf, judgesResult, lastDeed, leafSteps, needsOf, nowOf, replanning, resultFiles, segmentOf, stepsOf, tally, underWay, type Segment, type Step } from "../lib/progress";
 import { goalName, said } from "../lib/said";
 import { TaskDecision } from "./Decision";
@@ -131,7 +132,7 @@ function AsItWorks(props: { record: Task }): JSX.Element {
 const Cell = (props: { label: string; value: string; note?: string | undefined }): JSX.Element => (
   <div class="min-w-0 rounded-card border border-rule bg-sheet px-4 py-3">
     <p class="t-meta font-medium text-ink-3">{props.label}</p>
-    <p class="t-head tabular-nums text-ink">{sentenceStart(props.value)}</p>
+    <p class="t-head tabular text-ink">{sentenceStart(props.value)}</p>
     <Show when={props.note}>{(note) => <p class="t-meta text-ink-3">{sentenceStart(note())}</p>}</Show>
   </div>
 );
@@ -319,7 +320,7 @@ function Understood(props: { record: Task }): JSX.Element {
   const reading = (): boolean => record().heals !== undefined || record().learns !== undefined || !!record().settings.when || (!waiting() && !!record().plan?.summary) || (record().plan?.moved.length ?? 0) > 0 || outcomeShown();
   return (
     <>
-    <Turn role="you" aside={<>{record().createdByName ? isolate(record().createdByName ?? "") : ""} <time datetime={new Date(record().createdAt).toISOString()} title={dateTime(record().createdAt)}>{ago(record().createdAt)}</time></>}>
+    <Turn role="you" aside={<>{record().createdByName ? isolate(record().createdByName ?? "") : ""} <Ago at={record().createdAt} /></>}>
       <Bubble testid="goal-asked"><GoalText text={asked()} breaks plain /></Bubble>
     </Turn>
     <GoalDocuments record={record()} />
@@ -400,7 +401,7 @@ function Row(props: { step: Step; /** The step is the goal itself, which is name
               <Show when={step().task.round > 1}><span class="text-ink-3">{t("graph.round", { round: step().task.round })}</span></Show>
             </span>
           </span>
-          <Show when={step().task.microUsd > 0}><span class="mt-0.5 shrink-0 t-meta tabular-nums text-ink-3">{costOf(step().task)}</span></Show>
+          <Show when={step().task.microUsd > 0}><span class="mt-0.5 shrink-0 t-meta tabular text-ink-3">{costOf(step().task)}</span></Show>
         </button>
         <Show when={step().state === "failed" && directs()}><Button variant="outline" size="sm" iconLeft="lucide-rotate-cw" loading={retry.busy()} disabled={offline()} onClick={() => void retry.run()}>{t("task.retry")}</Button></Show>
       </div>
@@ -475,7 +476,7 @@ function Activity(props: { notes: readonly Note[] }): JSX.Element {
                   <span class="font-semibold text-ink-2"><bdi>{note().author}</bdi></span>
                   <Show when={note().direction && !note().discarded}><span class="inline-flex items-center gap-1 font-semibold text-accent-text"><Icon name="lucide-navigation" class="size-3" />{t("goal.activity.direction")}</span></Show>
                   <Show when={note().discarded}><span class="inline-flex items-center gap-1 font-semibold text-ink-3"><Icon name="lucide-circle-slash-2" class="size-3" />{t("goal.activity.setAside")}</span></Show>
-                  <time datetime={new Date(note().at).toISOString()} title={dateTime(note().at)}>{ago(note().at)}</time>
+                  <Ago at={note().at} />
                 </p>
                 <p class={`whitespace-pre-wrap break-words ${note().discarded ? "text-ink-3 line-through" : "text-ink"}`} dir="auto">{note().direction ? note().text : said(note().text)}</p>
               </li>

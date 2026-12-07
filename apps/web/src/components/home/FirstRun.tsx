@@ -83,7 +83,7 @@ export function SampleGoal(props: { workspace: WorkspaceBrief }): JSX.Element {
               <p class="mt-0.5 t-text text-ink-2" dir="auto">{human(play().translations, ["description"], play().description)}</p>
               <Show when={model() !== ""} fallback={<p class="mt-1 t-meta text-ink-3">{t("first.hello.after")}</p>}>
                 <p class={`mt-1 flex items-center gap-1.5 t-meta ${answers() === false ? "font-medium text-bad" : "text-ink-3"}`} data-testid="sample-model">
-                  <Icon name={answers() === false ? "lucide-triangle-alert" : answers() ? "lucide-check" : "lucide-circle-dashed"} class="size-3.5 shrink-0" />
+                  <Icon name={answers() === false ? "lucide-triangle-alert" : answers() ? "lucide-check" : "lucide-circle-dashed"} class="size-4 shrink-0" />
                   <span>{t(answers() === false ? "first.model.silent" : answers() ? "first.model.done" : "first.model.set", { name: isolate(model()) })}</span>
                 </p>
                 <Show when={inherited()}>{(workspace) => <p class="t-meta text-ink-3">{t("first.model.inherited", { workspace: workspace() })}</p>}</Show>

@@ -845,7 +845,7 @@ export function World(props: {
             <For each={props.stations}>{(station) => (
               <button type="button" ref={(element) => { signs.set(station.slug, element); onCleanup(() => signs.delete(station.slug)); }} class="rpg-sign pointer-events-auto absolute left-0 top-0 flex max-w-[12rem] items-center gap-1.5 whitespace-nowrap px-2 py-0.5 t-meta font-semibold"
                 onClick={() => setSelected({ kind: "lot", slug: station.slug })} onFocus={() => setSelected({ kind: "lot", slug: station.slug })} aria-label={t("live.world.sign", { name: station.name })}>
-                <Show when={station.platform}><Icon name="lucide-castle" class="size-3.5" /></Show>
+                <Show when={station.platform}><Icon name="lucide-castle" class="size-4" /></Show>
                 <bdi class="truncate">{station.name}</bdi>
                 <Show when={station.needs > 0}><span class="rounded-[2px] bg-[#ffd23f] px-1 text-[#3a2a00]">!{station.needs}</span></Show>
               </button>
@@ -906,7 +906,7 @@ export function World(props: {
                 <Show when={chosenHero() ?? chosenWanderer()} fallback={<h3 class="t-title truncate text-ink"><bdi>{chosenLot()?.name}</bdi></h3>}>
                   {(who) => (<>
                     <h3 class="t-title truncate text-ink"><bdi>{who().agent}</bdi></h3>
-                    <p class="flex items-center gap-1 t-meta text-ink-2"><Icon name={CLASS_ICON[classOf(who().agent)]} class="size-3.5" />{t(`live.world.class.${classOf(who().agent)}`)}</p>
+                    <p class="flex items-center gap-1 t-meta text-ink-2"><Icon name={CLASS_ICON[classOf(who().agent)]} class="size-4" />{t(`live.world.class.${classOf(who().agent)}`)}</p>
                   </>)}
                 </Show>
               </div>
@@ -915,16 +915,16 @@ export function World(props: {
             <Show when={chosenHero()}>{(run) => (<>
               <A href={run().href} class="flex items-start gap-1.5 t-text font-medium text-ink hover:underline" dir="auto"><Icon name="lucide-scroll-text" class="mt-0.5 size-4 text-ink-3" /><span class="line-clamp-3">{run().goal}</span></A>
               <p class="flex flex-wrap gap-x-3 gap-y-1 t-meta text-ink-2">
-                <span class="flex items-center gap-1"><Icon name="lucide-house" class="size-3.5" /><bdi>{run().workspace}</bdi></span>
-                <span class="flex items-center gap-1 tabular-nums"><Icon name="lucide-hourglass" class="size-3.5" />{run().startedAt ? duration(Math.max(0, props.now - run().startedAt!)) : "…"}</span>
-                <span class="flex items-center gap-1 tabular-nums"><Icon name="lucide-coins" class="size-3.5" />{money(run().microUsd)}</span>
+                <span class="flex items-center gap-1"><Icon name="lucide-house" class="size-4" /><bdi>{run().workspace}</bdi></span>
+                <span class="flex items-center gap-1 tabular"><Icon name="lucide-hourglass" class="size-4" />{run().startedAt ? duration(Math.max(0, props.now - run().startedAt!)) : "…"}</span>
+                <span class="flex items-center gap-1 tabular"><Icon name="lucide-coins" class="size-4" />{money(run().microUsd)}</span>
               </p>
               <div>
                 <p class="mb-1 t-meta font-medium text-ink-3">{t("live.doing.trail")}</p>
                 <Show when={run().doing.length > 0} fallback={<p class="t-meta text-ink-3">{t("live.doing.thinking")}</p>}>
                   <ol class="flex flex-col gap-1">
                     <For each={[...run().doing].reverse().filter((action, i, all) => i === 0 || actionWords(action) !== actionWords(all[i - 1]))}>{(action, i) => (
-                      <li class={`flex items-start gap-2 t-meta ${i() === 0 ? "text-ink" : "text-ink-2"}`}><Icon name={ACTION_ICON[action.kind]} class="mt-0.5 size-3.5 shrink-0" /><span class="line-clamp-2 min-w-0" dir="auto">{actionWords(action)}</span></li>
+                      <li class={`flex items-start gap-2 t-meta ${i() === 0 ? "text-ink" : "text-ink-2"}`}><Icon name={ACTION_ICON[action.kind]} class="mt-0.5 size-4 shrink-0" /><span class="line-clamp-2 min-w-0" dir="auto">{actionWords(action)}</span></li>
                     )}</For>
                   </ol>
                 </Show>
@@ -977,7 +977,7 @@ export function World(props: {
 function WorldButton(props: { icon: string; label: string; onClick: () => void; pressed?: boolean; expanded?: boolean; small?: boolean }): JSX.Element {
   return (
     <button type="button" class={`rpg-button grid place-items-center focus-visible:focus-ring ${props.small ? "size-7" : "size-9"}`} aria-label={props.label} title={props.label} aria-pressed={props.pressed} aria-expanded={props.expanded} onClick={(event) => { event.stopPropagation(); props.onClick(); }}>
-      <Icon name={props.icon} class={props.small ? "size-3.5" : "size-4"} />
+      <Icon name={props.icon} class={props.small ? "size-4" : "size-4"} />
     </button>
   );
 }
@@ -994,7 +994,7 @@ function Choice(props: { label: string; value: string; options: ReadonlyArray<re
 }
 
 function Stat(props: { icon: string; label: string }): JSX.Element {
-  return <li class="flex items-center gap-1.5 rounded-[3px] bg-surface-gray-1 px-2 py-1.5 text-ink-2"><Icon name={props.icon} class="size-3.5" />{props.label}</li>;
+  return <li class="flex items-center gap-1.5 rounded-[3px] bg-surface-gray-1 px-2 py-1.5 text-ink-2"><Icon name={props.icon} class="size-4" />{props.label}</li>;
 }
 
 /** A character drawn large, standing and facing the person, smiling. */

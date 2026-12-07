@@ -54,7 +54,7 @@ function Side(props: { side: ProposalOutcome | null; running: boolean }): JSX.El
       {(side) => (
         <div class="flex flex-col gap-0.5">
           <Verdict state={side().state} words={side().runs > 1 && side().state !== "running" ? t("eval.runs.passed", { passed: side().passed, runs: side().runs }) : undefined} />
-          <Show when={side().state !== "running"}><span class="t-meta text-ink-3 tabular-nums">{used(side())}</span></Show>
+          <Show when={side().state !== "running"}><span class="t-meta text-ink-3 tabular">{used(side())}</span></Show>
           <Show when={side().why && side().why!.kind !== "failed" ? side().why : undefined}>{(why) => <span class="t-meta text-ink-2" dir="auto">{whyWords(why())}</span>}</Show>
         </div>
       )}
@@ -88,7 +88,7 @@ function Tried(props: { evaluation: ProposalEvaluation }): JSX.Element {
       <Show when={props.evaluation.cost}>
         {(cost) => {
           const shown = (value: number): string => (cost().unit === "usd" ? exactMoney(value) : t("eval.used.tokens", { n: count(value) }));
-          return <p class="t-meta text-ink-2 tabular-nums">{t("proposal.cost", { before: shown(cost().before), after: shown(cost().after) })}</p>;
+          return <p class="t-meta text-ink-2 tabular">{t("proposal.cost", { before: shown(cost().before), after: shown(cost().after) })}</p>;
         }}
       </Show>
     </>

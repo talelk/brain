@@ -14,7 +14,7 @@ import { downloadZip } from "../lib/zip";
 import { CodeEditor } from "./CodeEditor";
 import { Preview } from "./Preview";
 import { ConfirmButton } from "./bits";
-import { Failure, Empty } from "./ui/states";
+import { Failure, Empty, NoMatch } from "./ui/states";
 import { Icon } from "./ui/Icon";
 import { DeleteDialog, downloadAll, TransferDialog } from "./FileOps";
 
@@ -307,7 +307,7 @@ export function FilesTab(props: { files: readonly FileEntry[]; readOnly: boolean
   const listing = (): JSX.Element => (
     <div class="min-w-0">
       <Show when={rows().length > 0} fallback={
-        <Empty bordered icon={filter() ? "lucide-search-x" : "lucide-folder-open"} title={filter() ? t("files.noMatch") : t("files.folder.empty")} description={filter() ? undefined : props.readOnly ? t("files.empty.viewer") : t("files.folder.empty.text")} />
+        <Show when={filter()} fallback={<Empty bordered icon="lucide-folder-open" title={t("files.folder.empty")} description={props.readOnly ? t("files.empty.viewer") : t("files.folder.empty.text")} />}><NoMatch title={t("files.noMatch")} count={1} onClear={() => setFilter("")} /></Show>
       }>
         <Show when={!grid()} fallback={
           <ul class="grid gap-2 sm:grid-cols-2 xl:grid-cols-3" aria-label={t("files.list")}>
@@ -343,7 +343,7 @@ export function FilesTab(props: { files: readonly FileEntry[]; readOnly: boolean
                       </>)}
                       <span class="mt-1 flex flex-wrap gap-1 empty:hidden"><Origin row={row} /></span>
                     </td>
-                    <td class="whitespace-nowrap px-2 py-2 text-end tabular-nums text-ink-2 max-sm:hidden" dir="ltr">{bytes(row.bytes)}<Show when={row.kind === "folder"}><span class="block t-text">{tn("files.items", row.count)}</span></Show></td>
+                    <td class="whitespace-nowrap px-2 py-2 text-end tabular text-ink-2 max-sm:hidden" dir="ltr">{bytes(row.bytes)}<Show when={row.kind === "folder"}><span class="block t-text">{tn("files.items", row.count)}</span></Show></td>
                     <td class="px-2 py-2 text-ink-2 max-md:hidden"><Show when={row.lastCommit} fallback="—">{(last) => <span class="block max-w-64 truncate" title={last().message}>{last().message}<span class="block t-text">{ago(last().atMs)}</span></span>}</Show></td>
                   </tr>
                 )}</For>
@@ -407,7 +407,7 @@ export function FilesTab(props: { files: readonly FileEntry[]; readOnly: boolean
       <section aria-label={t("files.selection")} class="sticky bottom-3 z-10 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-card border border-rule-2 bg-sheet p-2 shadow-sm">
         <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 px-1">
           <span class="t-text font-medium text-ink" role="status">{tn("files.selected", selection().size)}</span>
-          <span class="t-meta tabular-nums text-ink-2">{tn("files.selected.files", chosen().length)} · {bytes(chosen().reduce((sum, file) => sum + file.bytes, 0))}</span>
+          <span class="t-meta tabular text-ink-2">{tn("files.selected.files", chosen().length)} · {bytes(chosen().reduce((sum, file) => sum + file.bytes, 0))}</span>
           <Show when={!onlyMine()}><span class="t-text text-ink-2">{t("files.selection.pack")}</span></Show>
         </div>
         <div class="flex flex-wrap items-center gap-2">
@@ -447,7 +447,7 @@ export function FilesTab(props: { files: readonly FileEntry[]; readOnly: boolean
             <PaneLayout active="end" defaultSize={36} minStartSize={24} maxStartSize={50} resizeLabel={t("task.resize")} start={<div class="lg:pe-5 max-lg:hidden">{listing()}</div>}
               end={
                 <div class="min-w-0 lg:ps-6">
-                  <A href={href(undefined, false, folder())} class="link mb-3 inline-flex items-center gap-1 t-text"><Icon name="lucide-chevron-left" class="size-3.5 rtl:rotate-180" />{folder() || t("workspace.tab.files")}</A>
+                  <A href={href(undefined, false, folder())} class="link mb-3 inline-flex items-center gap-1 t-text"><Icon name="lucide-chevron-left" class="size-4 rtl:rotate-180" />{folder() || t("workspace.tab.files")}</A>
                   <Show when={props.files.some((file) => file.path === path) || isNew()} fallback={<Empty bordered title={t("workspace.notFound", { name: path })} />}>
                     <FileView path={path} isNew={isNew()} readOnly={props.readOnly} open={(to) => open(to)} />
                   </Show>

@@ -6,6 +6,7 @@ import { command, useAction, useQuery } from "../data/api";
 import { useSession } from "../data/session";
 import { t } from "../i18n";
 import { ago, dateTime } from "../lib/format";
+import { Ago } from "./ui/Ago";
 import { ROLES } from "../lib/model";
 import { ConfirmButton } from "./bits";
 import { Failure, Ready } from "./ui/states";
@@ -199,7 +200,7 @@ export function SignInLog(props: { entries: readonly SignInRow[] }): JSX.Element
           <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
             <Icon name={entry.ok ? "lucide-log-in" : "lucide-shield-alert"} class={`size-4 ${entry.ok ? "text-ink-3" : "text-bad"}`} />
             <span class="min-w-0 flex-1 basis-40"><span class={`block truncate t-text ${entry.ok ? "text-ink" : "font-medium text-bad"}`}>{entry.ok ? t("signins.ok") : t("signins.failed")}</span><span class="flex flex-wrap gap-x-3 t-text text-ink-2"><span>{deviceOf(entry.userAgent)}</span><Show when={entry.ipAddress}><span class="code-ltr">{entry.ipAddress}</span></Show></span></span>
-            <span class="t-text text-ink-2 whitespace-nowrap">{ago(entry.at)}</span>
+            <Ago class="t-text text-ink-2 whitespace-nowrap" at={entry.at} />
           </li>
         )}
       </For>

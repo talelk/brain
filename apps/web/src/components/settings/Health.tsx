@@ -187,7 +187,7 @@ export function Health(): JSX.Element {
                               <Sign ok={model().reachable} yes={t("health.models.reachable")} no={t("health.models.unreachable")} />
                             </Show>
                             <span class="min-w-0 flex-1 basis-48 t-text text-ink-2">{said(model().detail)}</span>
-                            <Show when={!model().priced}><span class="inline-flex items-center gap-1.5 t-meta text-ink-2"><Icon name="lucide-info" class="size-3.5 text-ink-3" />{t("health.models.unpriced")}</span></Show>
+                            <Show when={!model().priced}><span class="inline-flex items-center gap-1.5 t-meta text-ink-2"><Icon name="lucide-info" class="size-4 text-ink-3" />{t("health.models.unpriced")}</span></Show>
                             <Show when={model().inherited}><span class="basis-full t-meta text-ink-3">{model().inherited?.workspace ? t("health.models.inherited", { workspace: model().inherited?.workspace ?? "" }) : t("health.models.inherited.admin")}</span></Show>
                             <Show when={(!model().reachable && !model().pending) || place.can("admin")}><span class="basis-full"><ModelFix model={model()} /></span></Show>
                           </li>

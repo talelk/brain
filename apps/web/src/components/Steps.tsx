@@ -58,7 +58,7 @@ function StepRecord(props: { task: Task; onSelect: (id: string) => void }): JSX.
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
         <StateWord state={stateShown(task(), task())} paused={task().paused} verified={recordVerified(task())} others={!place.can("member")} />
         <Show when={task().agent}><span class="t-text text-ink-2">{t("task.agent", { agent: task().agent ?? "" })}</span></Show>
-        <Show when={task().microUsd > 0}><span class="t-text tabular-nums text-ink-3">{costOf(task())}</span></Show>
+        <Show when={task().microUsd > 0}><span class="t-text tabular text-ink-3">{costOf(task())}</span></Show>
         <Show when={place.can("member")}>
           <span class="ms-auto flex flex-wrap items-center gap-2">
             <Show when={directs() && retriable()}><Button variant="outline" size="md" iconLeft="lucide-rotate-cw" loading={retry.busy()} disabled={offline()} onClick={() => void retry.run()}>{t("task.retry")}</Button></Show>

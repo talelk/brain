@@ -12,7 +12,7 @@ import { Decided, DecisionFrame, MemoryDecision, TaskDecision } from "../compone
 import { ItemLabel, ItemSummary } from "../components/InboxItems";
 import { Keyed } from "../lib/keyed";
 import { Page } from "../components/ui/Page";
-import { Empty, Failure, Loading } from "../components/ui/states";
+import { Empty, Failure, Loading, NoMatch } from "../components/ui/states";
 import { Icon } from "../components/ui/Icon";
 import { Turn } from "../components/ui/Thread";
 
@@ -110,7 +110,7 @@ function Nothing(props: { forOthers: number; slug: string | undefined; filtered:
   const running = (): number => (session.overview.data()?.workspaces ?? []).filter((workspace) => props.slug === undefined || workspace.slug === props.slug).reduce((sum, workspace) => sum + workspace.running, 0);
   return (
     <div class="flex flex-col gap-3">
-      <Show when={!props.filtered} fallback={<Empty bordered icon="lucide-filter-x" title={t("inbox.empty.filtered")} action={<Button variant="outline" size="md" onClick={props.onAll}>{t("inbox.filter.all.show")}</Button>} />}>
+      <Show when={!props.filtered} fallback={<NoMatch title={t("inbox.empty.filtered")} count={1} onClear={props.onAll} label={t("inbox.filter.all.show")} />}>
         <Empty bordered icon="lucide-inbox" title={t("inbox.empty")} description={running() > 0 ? tn("inbox.running", running()) : t("inbox.empty.text")} action={<Button variant="outline" size="md" route={hrefOf("work", props.slug)}>{t("inbox.empty.action")}</Button>} />
       </Show>
       <Show when={props.forOthers > 0}><p class="text-center t-text text-ink-3" data-testid="inbox-others">{tn("inbox.others", props.forOthers)}</p></Show>
@@ -228,13 +228,13 @@ function Decisions(props: { workspaceId: string | undefined; slug: string | unde
                 {(one) => (
                   <Show when={one === "all" || one === filter() || count(one) > 0}>
                     <button type="button" class="chip" aria-pressed={filter() === one} onClick={() => { stood = undefined; setSearch({ show: one === "all" ? undefined : one, item: undefined }, { replace: true, scroll: false }); }}>
-                      {t(`inbox.filter.${one}`)}<span class="tabular-nums text-ink-3">{count(one)}</span>
+                      {t(`inbox.filter.${one}`)}<span class="tabular text-ink-3">{count(one)}</span>
                     </button>
                   </Show>
                 )}
               </For>
               <p class="sr-only" role="status">{tn("today.needs.count", total())}</p>
-              <Show when={wide() && items().length > 1}><p class="ms-auto t-meta text-ink-3" aria-hidden="true"><Icon name="lucide-keyboard" class="me-1.5 inline size-3.5 align-[-2px]" />{t("inbox.keys")}</p></Show>
+              <Show when={wide() && items().length > 1}><p class="ms-auto t-meta text-ink-3" aria-hidden="true"><Icon name="lucide-keyboard" class="me-1.5 inline size-4 align-[-2px]" />{t("inbox.keys")}</p></Show>
             </div>
           </Show>
           <Show when={items().length > 0 || (search.item !== undefined && !wide())} fallback={<Nothing forOthers={inbox.data()?.forOthers ?? 0} slug={props.slug} filtered={filter() !== "all"} onAll={() => setSearch({ show: undefined }, { replace: true })} />}>

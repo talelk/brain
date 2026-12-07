@@ -115,7 +115,7 @@ function Cases(props: { cases: readonly CaseResult[] }): JSX.Element {
                 <p class="min-w-0 t-read font-medium text-ink [overflow-wrap:anywhere]" dir="auto">{one.title}</p>
                 <Verdict state={state(one)} words={state(one) === "running" ? undefined : t("eval.runs.passed", { passed: one.passed, runs: one.runs })} />
               </div>
-              <p class="t-meta text-ink-3 tabular-nums">{used(one)}</p>
+              <p class="t-meta text-ink-3 tabular">{used(one)}</p>
               <ol class="mt-2 flex flex-col gap-2">
                 <For each={one.goals}>
                   {(goal, index) => (

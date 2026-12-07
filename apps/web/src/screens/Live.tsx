@@ -200,7 +200,7 @@ export default function LiveScreen(): JSX.Element {
           <Show when={ambient()}>
             <div class="flex items-center gap-4">
               <h2 class="font-display text-2xl font-semibold text-ink">{t(village() ? "nav.village" : "live.title")}{place() ? ` · ${place()?.name}` : ""}</h2>
-              <span class="ms-auto t-title text-ink-2 tabular-nums" dir="ltr"><Tick now={now()} /></span>
+              <span class="ms-auto t-title text-ink-2 tabular" dir="ltr"><Tick now={now()} /></span>
               <Button variant="outline" size="md" iconLeft="lucide-minimize" onClick={leave} class={idle() ? "opacity-0 focus-visible:opacity-100" : ""}>{t("live.ambient.exit")}</Button>
             </div>
           </Show>

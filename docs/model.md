@@ -1636,7 +1636,11 @@ Inbox, goes to any page or workspace, and finds goals of every workspace by the 
 title or text.
 
 A state is always said with an icon and a word. Orange means that something needs the person and
-nothing else; green means verified and nothing else. A screen shows plain words and one main action
+nothing else; green means verified and nothing else; red is a failure. In a list the rest is quiet: a
+finished goal recedes (grey words, a thin chain), while a goal that needs the person or failed is
+pulled forward by an edge, and a cost that was never priced is said on the goal's page, not on its
+row. A person chooses how much a list holds of the screen, **comfortable** or **compact**
+(a setting of this browser, like the theme). A screen shows plain words and one main action
 first; how things are done underneath (expressions, file names, digests, engines) is behind
 **Details**, which the browser remembers. When Brain cannot be reached, the app says so, keeps
 showing what it last read and sends nothing; a goal being typed is kept.

@@ -105,6 +105,10 @@ export const ar: Catalog = {
   "nav.account": "حساب {name}",
   "nav.language": "اللغة",
   "nav.theme": "المظهر",
+  "nav.density": "الكثافة",
+  "filters.clear": "مسح عوامل التصفية",
+  "density.comfortable": "مريحة",
+  "density.compact": "مدمجة",
   "nav.signOut": "تسجيل الخروج",
 
   "signin.title": "تسجيل الدخول إلى Brain",

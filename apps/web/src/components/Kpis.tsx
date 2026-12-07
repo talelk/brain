@@ -53,10 +53,10 @@ function Measure(props: { kpi: Kpi }): JSX.Element {
       </div>
       <p id={about} class="rounded-control bg-wash px-2 py-1.5 t-meta text-ink" hidden={!open()}>{t(`kpi.${name()}.def`)}</p>
       <Show when={value()} fallback={<p class="t-text font-medium text-ink-3" data-testid="kpi-value">{t("kpi.notMeasured")}</p>}>
-        {(shown) => <p class="t-title tabular-nums text-ink" data-testid="kpi-value">{sentenceStart(shown())}</p>}
+        {(shown) => <p class="t-title tabular text-ink" data-testid="kpi-value">{sentenceStart(shown())}</p>}
       </Show>
       <ul class="t-meta text-ink-3"><For each={detailOf(name(), props.kpi.now)}>{(line) => <li>{line}</li>}</For></ul>
-      <p class="mt-auto pt-1 t-meta tabular-nums text-ink-3" data-testid="kpi-before">{t("kpi.before", { value: shownOf(name(), props.kpi.before) ?? t("kpi.notMeasured.before") })}</p>
+      <p class="mt-auto pt-1 t-meta tabular text-ink-3" data-testid="kpi-before">{t("kpi.before", { value: shownOf(name(), props.kpi.before) ?? t("kpi.notMeasured.before") })}</p>
     </li>
   );
 }

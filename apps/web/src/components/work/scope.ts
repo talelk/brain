@@ -6,6 +6,8 @@ export interface WorkScope {
   readonly workspace: () => WorkspaceSummary | undefined;
   /** The words in the search field. */
   readonly search: () => string;
+  /** Empties the search field. */
+  readonly clear: () => void;
 }
 
 /** Whether any of the texts holds every word searched for. */

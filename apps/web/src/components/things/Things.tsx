@@ -115,7 +115,7 @@ export function Things(props: {
           <Show when={props.name} keyed fallback={<div class="max-lg:hidden"><Empty bordered icon="lucide-mouse-pointer-click" title={t(`workspace.pick.${props.kind}`)} description={t(`workspace.about.${props.kind}`)} /></div>}>
             {(current) => (
               <>
-                <A href={props.href()} class="link mb-3 inline-flex min-h-9 items-center gap-1 t-text lg:hidden" end><Icon name="lucide-chevron-left" class="size-3.5 rtl:rotate-180" />{t(`workspace.tab.${props.kind}`)}</A>
+                <A href={props.href()} class="link mb-3 inline-flex min-h-9 items-center gap-1 t-text lg:hidden" end><Icon name="lucide-chevron-left" class="size-4 rtl:rotate-180" />{t(`workspace.tab.${props.kind}`)}</A>
                 <Show when={exists() || isNew()} fallback={<Empty bordered title={t("workspace.notFound", { name: current })} />}>{props.children(current, isNew())}</Show>
               </>
             )}

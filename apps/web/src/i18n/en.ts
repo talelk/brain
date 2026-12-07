@@ -83,6 +83,10 @@ export const en = {
   "nav.account": "Account of {name}",
   "nav.language": "Language",
   "nav.theme": "Theme",
+  "nav.density": "Density",
+  "filters.clear": "Clear filters",
+  "density.comfortable": "Comfortable",
+  "density.compact": "Compact",
   "nav.signOut": "Sign out",
 
   "signin.title": "Sign in to Brain",

@@ -29,7 +29,7 @@ type Measure = "money" | "time";
 function Card(props: { title: string; value?: string; testid?: string; children: JSX.Element }): JSX.Element {
   return (
     <div class="min-w-0 rounded-card border border-rule bg-sheet p-4">
-      <div class="mb-2 flex items-baseline justify-between gap-3"><h3 class="t-text font-medium text-ink-2">{props.title}</h3><span class="t-title tabular-nums text-ink" data-testid={props.testid}>{props.value === undefined ? undefined : sentenceStart(props.value)}</span></div>
+      <div class="mb-2 flex items-baseline justify-between gap-3"><h3 class="t-text font-medium text-ink-2">{props.title}</h3><span class="t-title tabular text-ink" data-testid={props.testid}>{props.value === undefined ? undefined : sentenceStart(props.value)}</span></div>
       {props.children}
     </div>
   );
@@ -174,7 +174,7 @@ function Failures(props: { data: Insights }): JSX.Element {
           <For each={ordered()}>
             {(failure) => (
               <li>
-                <h3 class="flex items-center gap-2 t-text font-medium text-ink"><span class="fail-dot" data-bucket={failure.bucket} aria-hidden="true" />{t(`insights.fail.${failure.bucket}`)}<span class="ms-auto tabular-nums text-ink-2">{tn("insights.fail.count", failure.count)}</span></h3>
+                <h3 class="flex items-center gap-2 t-text font-medium text-ink"><span class="fail-dot" data-bucket={failure.bucket} aria-hidden="true" />{t(`insights.fail.${failure.bucket}`)}<span class="ms-auto tabular text-ink-2">{tn("insights.fail.count", failure.count)}</span></h3>
                 <ul class="mt-1.5 flex flex-col gap-1">
                   <For each={failure.tasks}>{(task) => <li class="min-w-0 t-text"><A href={`/w/${task.workspaceSlug}/tasks/${task.rootId}?link=${task.id}`} class="block truncate text-ink-2 hover:text-ink hover:underline" dir="auto"><bdi>{task.goalTitle}</bdi>{task.title !== task.goalTitle ? <> › <bdi>{task.title}</bdi></> : null}</A></li>}</For>
                 </ul>
@@ -217,7 +217,7 @@ function PerDay(props: { data: Insights }): JSX.Element {
           <tbody>
             <For each={props.data.days}>
               {(day, at) => (
-                <tr class="border-t border-rule tabular-nums">
+                <tr class="border-t border-rule tabular">
                   <th scope="row" class="py-1 pe-3 text-start font-normal">{dayOf(day)}</th>
                   <td class="pe-3">{props.data.calendar[at()]}</td><td class="pe-3">{props.data.outcomes[at()]?.done}</td><td class="pe-3">{props.data.outcomes[at()]?.failed}</td><td class="pe-3">{props.data.outcomes[at()]?.asked}</td>
                   <td>{(props.data.queueWait[at()]?.n ?? 0) > 0 ? duration(props.data.queueWait[at()]?.p90 ?? 0) : "–"}</td>

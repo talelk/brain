@@ -219,7 +219,7 @@ function ModelChoice(props: { agent: AgentFile; models: SnapshotManifest["models
               <For each={route().models}>
                 {(name, at) => (
                   <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 pe-2 ps-3.5" data-model={name}>
-                    <span class="t-meta tabular-nums text-ink-3">{at() + 1}</span>
+                    <span class="t-meta tabular text-ink-3">{at() + 1}</span>
                     <span class="min-w-0 flex-1 basis-36 break-words t-code text-ink" dir="ltr">{label(name)}</span>
                     <Show when={at() === route().models.length - 1}><span class="whitespace-nowrap rounded-full bg-wash px-2 py-0.5 t-meta text-ink-2">{t("agent.routing.trusted")}</span></Show>
                     <Show when={!props.disabled}>

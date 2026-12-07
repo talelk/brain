@@ -1861,17 +1861,26 @@ light and dark (`data-theme`; dark lifts surfaces by lightness):
 - **Type.** IBM Plex Sans with IBM Plex Sans Arabic; utilities `t-hero` 28/34, `t-title` 20/28, `t-head` 16/24, `t-read`
   15/24, `t-text` 14/20, `t-meta` 12/16, `t-code` (code, ids and file names). The design system's own sizes are set to the
   same scale; nothing is under 12 px (graph and timeline marks use 11). Fields are 16 px on phones; figures are tabular.
+- **Density.** `--row` 56 px and `--pad` 16 px for a row of a list; `data-density="compact"` on the
+  document (`lib/density.ts`, `brain.density` in the browser, chosen in Profile or the account menu) takes them to 40 and 12
+  px and keeps only the second line a row must say (`.row`, `.row-meta`, `data-keep`). A row that needs the person
+  or failed has an orange or red edge on its start side (`data-attn`); a done one recedes (`StateWord` is grey and regular
+  for done, waiting, stopped and paused; loud only for needs you, failed and verified).
 - **Space and shape.** A 4 px grid; radius `--radius-control` 6, `--radius-card` 10, `--radius-goal` 14; borders for
-  structure, one shadow (`--float`) for floating layers. Content widths of `Page`: `reading` 760, `list` 1120, `full`.
+  structure, one shadow (`--float`) for floating layers and a hairline with a 1 px shadow (`.bar`) for a bar that stays
+  while a list runs under it. Icons are 16 px beside text of 14 px and more, 12 px only beside meta text and in badges. Content widths of `Page`: `reading` 760, `list` 1120, `full`.
 - **Controls.** A disabled button is flat with grey words and a dashed edge in every variant; a placeholder is the
   faintest ink that reads; the help under a checkbox starts with its words (`index.css`, unlayered over the design system).
 - **Motion.** `--quick` 120 ms for colour and state, `--enter` 200 ms for what arrives, a short FLIP move for a reordered
   queue, a slow pulse (`.working`) only for work under way; a refresh moves nothing. `prefers-reduced-motion` stops all.
 - **Components** (`src/components/ui/`, reused by every screen): `Page` with `PageHeader` (title, one sentence, actions,
   a way back only where the navigation does not say it); `states.tsx` (`Loading`, a skeleton only after 150 ms; `Ready`,
-  which keeps the last answer; `Empty`, one per page: icon, one sentence, one action; `Failure`, the plain sentence,
+  which keeps the last answer; `Empty`, one per page: icon, one sentence, one action; `NoMatch`, the same where filters leave a list empty, with
+  "Clear filters (n)"; skeleton rows have the height of a row; `Failure`, the plain sentence,
   Try again, and the code and the server's words under Details, `lib/errors.ts`); the offline banner of the shell;
-  `StateWord` (always icon and word), `NeedsMark`, `NeedsCount`; `ChainProgress`, one link per step, filled green only
+  `StateWord` (always icon and word), `NeedsMark`, `Count` and `NeedsCount` (a number as a pill, orange only for what waits); `Ago`
+  (a relative time as a `time` with its date as the title, kept up by one clock of a minute); `lib/clip.ts` (a line cut by an
+  ellipsis says its words as a title when pointed at or focused, on every screen); `ChainProgress`, one link per step, filled green only
   when verified, and otherwise only when done: working, needing a person and failed differ by shape (`lib/progress.ts`); `Disclosure`, the "Details" a browser remembers by its `id`; `Tabs` and `LinkTabs`
   (the page's direction, the chosen one's mark on the row's rule); `toast.ts` (`done`, said once when something was
   done, beside the item moving to its new state). `components/Decision.tsx` is the one control that answers what a task

@@ -45,7 +45,7 @@ export function RunCall(props: { name: string; native: boolean; effect?: Effect 
 
 /** A save point is a mark. */
 export const SavedMark = (props: { at: number }): JSX.Element => (
-  <p class="flex items-center gap-1.5 t-meta text-ink-3"><Icon name="lucide-check" class="size-3.5" />{t("said.saved")} <span class="tabular-nums">{dateTime(props.at)}</span></p>
+  <p class="flex items-center gap-1.5 t-meta text-ink-3"><Icon name="lucide-check" class="size-4" />{t("said.saved")} <span class="tabular">{dateTime(props.at)}</span></p>
 );
 /** A line the engine wrote for itself, not to the person. */
 export const DiagnosticLine = (props: { text: string }): JSX.Element => <p class="whitespace-pre-wrap break-words t-meta text-ink-3" dir="auto">{props.text}</p>;

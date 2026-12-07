@@ -6,13 +6,13 @@ import { useAction, type Loaded } from "../../data/api";
 import { offline } from "../../data/live";
 import { useSession } from "../../data/session";
 import { human, t, tn } from "../../i18n";
-import { ago } from "../../lib/format";
+import { Ago } from "../ui/Ago";
 import { inZone, webhookWords, words } from "../../lib/schedule";
 import { Keyed } from "../../lib/keyed";
 import { saveTrigger, ScheduleDialog } from "../Schedule";
 import { Disclosure } from "../ui/Disclosure";
 import { Icon } from "../ui/Icon";
-import { Empty, Failure, Ready } from "../ui/states";
+import { Empty, Failure, NoMatch, Ready } from "../ui/states";
 import { StateWord } from "../ui/StateWord";
 import { matches, type WorkScope } from "./scope";
 
@@ -47,7 +47,7 @@ function Row(props: { item: ScheduleItem; shared: boolean; onEdit: (item: Schedu
   const at = (): string => `/w/${item().workspaceSlug}`;
   const title = (): string => human(item().translations, ["title"], item().title);
   return (
-    <li class="px-4 py-3" data-testid="schedule-row">
+    <li class="px-(--pad) py-3" data-testid="schedule-row">
       <div class="flex flex-wrap items-start gap-x-4 gap-y-2">
         <div class="min-w-0 flex-1 basis-64">
           <h2 class="flex flex-wrap items-center gap-x-2 gap-y-1 t-head text-ink">
@@ -63,11 +63,11 @@ function Row(props: { item: ScheduleItem; shared: boolean; onEdit: (item: Schedu
             </span>
             <span class="inline-flex items-center gap-1">
               {t("schedule.last")}: <Show when={item().lastTask && item().lastRunAt} fallback={<span class="text-ink-2">{t("schedule.last.never")}</span>}>
-                <A class="link" href={`${at()}/tasks/${item().lastTask?.id}`}>{ago(item().lastRunAt ?? 0)}</A> <StateWord state={item().lastTask?.state ?? "done"} unmade={item().lastTask?.unmade} class="!text-xs" />
+                <A class="link" href={`${at()}/tasks/${item().lastTask?.id}`}><Ago at={item().lastRunAt ?? 0} /></A> <StateWord state={item().lastTask?.state ?? "done"} unmade={item().lastTask?.unmade} class="t-meta!" />
               </Show>
             </span>
           </p>
-          <Show when={item().skipsNext}><p class="flex items-center gap-1.5 t-meta text-ink-2"><Icon name="lucide-info" class="size-3.5 text-ink-3" />{t("schedule.skips")}</p></Show>
+          <Show when={item().skipsNext}><p class="flex items-center gap-1.5 t-meta text-ink-2"><Icon name="lucide-info" class="size-4 text-ink-3" />{t("schedule.skips")}</p></Show>
         </div>
         <Show when={admin() && item().kind === "schedule"}>
           <div class="flex flex-wrap items-center gap-2">
@@ -105,7 +105,7 @@ export function Scheduled(props: { scope: WorkScope; schedules: Schedules }): JS
       <Ready shape="table" data={props.schedules.data()} error={props.schedules.error()} retry={props.schedules.refetch}>
         {(loaded) => (
           <Show when={shown(loaded().schedules).length > 0} fallback={
-            <Show when={inScope(loaded().schedules).length === 0} fallback={<Empty bordered icon="lucide-search-x" title={t("schedule.noMatch")} />}>
+            <Show when={inScope(loaded().schedules).length === 0} fallback={<NoMatch title={t("schedule.noMatch")} count={1} onClear={props.scope.clear} />}>
               <Empty bordered icon="lucide-calendar-clock" title={t("schedule.empty")} description={t("schedule.empty.text")}
                 action={<Show when={can()}><Button variant="solid" theme="blue" size="md" onClick={() => setAdding(true)}>{t("schedule.add")}</Button></Show>} />
             </Show>

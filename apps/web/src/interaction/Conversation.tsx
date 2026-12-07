@@ -100,7 +100,7 @@ export function Turn(props: { turn: TurnData; /** The goal asked about, when the
         <Show when={reads().length > 0}>
           <details class="rounded-card border border-rule bg-paper px-3 py-1.5" data-testid="turn-reads">
             <summary class="flex cursor-pointer list-none items-center gap-1.5 rounded-control py-1 t-text font-medium text-ink-2 hover:text-ink [&::-webkit-details-marker]:hidden">
-              <Icon name="lucide-chevron-right" class="details-mark size-3.5" />
+              <Icon name="lucide-chevron-right" class="details-mark size-4" />
               {say("read.title", { n: reads().length })}
             </summary>
             <div class="mt-1 flex flex-col gap-2"><For each={reads()}>{(part) => <UI.Part part={part as never} />}</For></div>

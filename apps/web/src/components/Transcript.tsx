@@ -64,7 +64,7 @@ function Run(props: { attempt: Attempt; single: boolean; onSaid: (agent: string)
   const summary = (): JSX.Element => (
     <>
       <span class="font-medium text-ink">{t(running() ? "said.working" : props.attempt.failure ? "said.failed" : "said.ended", { agent: isolate(props.attempt.agent) })}</span>
-      <Show when={costWords()}>{(words) => <span class="font-normal text-ink-3 tabular-nums" data-testid="said-cost">{words()}</span>}</Show>
+      <Show when={costWords()}>{(words) => <span class="font-normal text-ink-3 tabular" data-testid="said-cost">{words()}</span>}</Show>
     </>
   );
   let details: HTMLDetailsElement | undefined;
@@ -104,7 +104,7 @@ function Run(props: { attempt: Attempt; single: boolean; onSaid: (agent: string)
     }>
       <details ref={details} open={opened()} onToggle={(event) => setChosen(event.currentTarget.open)} class="border-b border-rule py-1.5 last:border-b-0" data-testid="said-run" data-running={running() ? "" : undefined}>
         <summary class="flex cursor-pointer list-none flex-wrap items-baseline gap-x-3 gap-y-0.5 rounded-control py-1 t-text [&::-webkit-details-marker]:hidden">
-          <Icon name="lucide-chevron-right" class="details-mark size-3.5 self-center text-ink-2" />
+          <Icon name="lucide-chevron-right" class="details-mark size-4 self-center text-ink-2" />
           {summary()}
           <Show when={!running() && result()}>{(line) => <bdi class="min-w-0 truncate font-normal text-ink-3">{line()}</bdi>}</Show>
         </summary>

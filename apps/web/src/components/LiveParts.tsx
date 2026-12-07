@@ -56,7 +56,7 @@ function Counter(props: { value: number; format?: (value: number) => string; cla
     frame = requestAnimationFrame(step);
   }, { defer: true }));
   onCleanup(() => cancelAnimationFrame(frame));
-  return <span class={`tabular-nums ${props.class ?? ""}`} data-testid={props.testId} data-value={props.value}>{(props.format ?? ((value: number) => String(Math.round(value))))(shown())}</span>;
+  return <span class={`tabular ${props.class ?? ""}`} data-testid={props.testId} data-value={props.value}>{(props.format ?? ((value: number) => String(Math.round(value))))(shown())}</span>;
 }
 
 /** An arc around something: `fraction` of the circle, in the colour of its meaning. Decorative; the number it stands for is written beside it. */
@@ -119,7 +119,7 @@ export function River(props: { counts: StageCounts; activity: readonly number[];
           <path d={shape().area} fill="var(--accent)" fill-opacity="0.12" />
           <path d={shape().line} fill="none" stroke="var(--accent)" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" />
         </svg>
-        <span class="shrink-0 t-meta text-ink-3 tabular-nums">{tn("live.activity", props.activity.reduce((sum, n) => sum + n, 0))}</span>
+        <span class="shrink-0 t-meta text-ink-3 tabular">{tn("live.activity", props.activity.reduce((sum, n) => sum + n, 0))}</span>
       </div>
     </div>
   );
@@ -181,11 +181,11 @@ function Pill(props: { run: QueueRun; samples: readonly number[]; now: number; e
           <span class="absolute -bottom-0.5 -end-0.5 grid size-5 place-items-center rounded-full border border-rule-2 bg-sheet text-ink-2" aria-hidden="true"><Icon name={run().verify ? "lucide-terminal" : kindIcon(run().kind)} class="size-3" /></span>
         </span>
         <div class="min-w-0 flex-1">
-          <p class="flex items-center gap-1.5 truncate t-text font-medium text-ink"><bdi>{run().agent}</bdi><span class="t-meta font-normal text-ink-3 tabular-nums">· <bdi>{props.ending ? t(`state.${props.ending}`) : run().startedAt ? duration(elapsed()) : "…"}</bdi></span></p>
-          <p class="mt-0.5 flex min-w-0 items-center gap-1 t-text text-ink-2"><Icon name="lucide-folder-git-2" class="size-3.5 text-ink-3" /><bdi class="truncate">{run().workspaceName}</bdi></p>
+          <p class="flex items-center gap-1.5 truncate t-text font-medium text-ink"><bdi>{run().agent}</bdi><span class="t-meta font-normal text-ink-3 tabular">· <bdi>{props.ending ? t(`state.${props.ending}`) : run().startedAt ? duration(elapsed()) : "…"}</bdi></span></p>
+          <p class="mt-0.5 flex min-w-0 items-center gap-1 t-text text-ink-2"><Icon name="lucide-folder-git-2" class="size-4 text-ink-3" /><bdi class="truncate">{run().workspaceName}</bdi></p>
         </div>
       </div>
-      <A href={`/w/${run().workspaceSlug}/tasks/${run().rootId}?link=${run().taskId}`} class="flex items-start gap-1.5 t-text text-ink-2 hover:underline" dir="auto"><Icon name="lucide-target" class="mt-0.5 size-3.5 text-ink-3" /><span class="line-clamp-2">{goalNameOf(run())}</span></A>
+      <A href={`/w/${run().workspaceSlug}/tasks/${run().rootId}?link=${run().taskId}`} class="flex items-start gap-1.5 t-text text-ink-2 hover:underline" dir="auto"><Icon name="lucide-target" class="mt-0.5 size-4 text-ink-3" /><span class="line-clamp-2">{goalNameOf(run())}</span></A>
       <Show when={!props.ending}>
         <div class="live-bubble relative rounded-control border border-rule bg-wash px-3 py-2" data-testid="live-bubble">
           <Show when={last()} fallback={<p class="flex items-center gap-2 t-meta text-ink-3"><span class="live-typing" aria-hidden="true"><i /><i /><i /></span>{t("live.doing.thinking")}</p>}>
@@ -203,12 +203,12 @@ function Pill(props: { run: QueueRun; samples: readonly number[]; now: number; e
           </Show>
         </div>
         <Show when={trail().length > 0}>
-          <p class="flex min-w-0 items-center gap-1.5 t-meta text-ink-3"><Icon name="lucide-history" class="size-3.5 shrink-0" /><span class="shrink-0">{t("live.doing.before")}</span><bdi class="truncate">{trail().join(" · ")}</bdi></p>
+          <p class="flex min-w-0 items-center gap-1.5 t-meta text-ink-3"><Icon name="lucide-history" class="size-4 shrink-0" /><span class="shrink-0">{t("live.doing.before")}</span><bdi class="truncate">{trail().join(" · ")}</bdi></p>
         </Show>
         <Show when={drawn() || run().microUsd > 0}>
           <div class="flex items-center justify-end gap-2">
             <Show when={drawn()}><Spark values={props.samples} /></Show>
-            <Show when={run().microUsd > 0}><span class="shrink-0 t-meta text-ink-3 tabular-nums">{money(run().microUsd)}</span></Show>
+            <Show when={run().microUsd > 0}><span class="shrink-0 t-meta text-ink-3 tabular">{money(run().microUsd)}</span></Show>
           </div>
         </Show>
       </Show>
@@ -258,7 +258,7 @@ export function Feed(props: { groups: readonly FeedGroup[]; now: number; shared:
               <Show when={group().agent && !group().kind.startsWith("goal")} fallback={<span class="grid size-8 shrink-0 place-items-center rounded-full bg-wash text-ink-2" aria-hidden="true"><Icon name="lucide-target" /></span>}><Avatar size="xl" theme={themeOf(group().agent ?? "")} label={group().agent ?? ""} /></Show>
               <div class="min-w-0 flex-1">
                 <A href={`/w/${group().slug}/tasks/${group().rootId}?link=${group().taskId}`} class="t-text text-ink hover:underline" dir="auto">{eventText(group())}</A>
-                <Show when={group().count > 1}><span class="ms-2 rounded-full bg-wash-2 px-1.5 t-meta font-semibold leading-[1.125rem] text-ink-gray-8 tabular-nums"><span aria-hidden="true">×{group().count}</span><span class="sr-only">{tn("live.feed.times", group().count)}</span></span></Show>
+                <Show when={group().count > 1}><span class="ms-2 rounded-full bg-wash-2 px-1.5 t-meta font-semibold leading-[1.125rem] text-ink-gray-8 tabular"><span aria-hidden="true">×{group().count}</span><span class="sr-only">{tn("live.feed.times", group().count)}</span></span></Show>
                 <p class="t-meta text-ink-3"><Show when={props.shared}>{group().workspace} · </Show>{ago(group().at, props.now)}</p>
               </div>
               <Icon name={FEED_ICON[group().kind] ?? "lucide-circle-alert"} class={`mt-1 size-4 ${group().kind.endsWith("failed") || group().kind === "check-failed" ? "text-bad" : group().kind === "check-passed" ? "text-ok" : group().kind.endsWith("done") || group().kind === "goal-unmade" || group().kind === "approved" ? "text-ink-2" : group().kind.endsWith("started") ? "text-accent-text" : group().kind === "task-stopped" ? "text-ink-3" : "text-needs-text"}`} />
@@ -304,13 +304,13 @@ export function Tile(props: { workspace: OverviewWorkspace }): JSX.Element {
     <li class={`rounded-card border bg-sheet p-4 ${w().needsYou > 0 ? "border-[var(--needs-line)]" : "border-rule"}`} data-testid="live-tile">
       <button type="button" class="flex w-full items-center gap-3 rounded-control text-start focus-visible:focus-ring" aria-expanded={open()} onClick={() => setOpen(!open())}>
         <Ring fraction={rate()} tone={rate() !== null && (rate() as number) < 0.5 ? "var(--bad)" : "var(--accent)"} size={48}>
-          <span class="t-meta font-semibold text-ink tabular-nums">{rate() === null ? "–" : `${Math.round((rate() as number) * 100)}`}</span>
+          <span class="t-meta font-semibold text-ink tabular">{rate() === null ? "–" : `${Math.round((rate() as number) * 100)}`}</span>
         </Ring>
         <span class="min-w-0 flex-1">
           <span class="block truncate t-text font-medium text-ink">{w().name}</span>
           <span class="block t-meta text-ink-3">{rate() === null ? t("live.tile.rate.none") : t("live.tile.rate", { n: Math.round((rate() as number) * 100) })}</span>
         </span>
-        <span class="flex shrink-0 flex-col items-end gap-0.5 t-meta tabular-nums">
+        <span class="flex shrink-0 flex-col items-end gap-0.5 t-meta tabular">
           <span class="text-ink-2">{t("live.tile.running", { n: w().attemptsRunning })}</span>
           <Show when={w().needsYou > 0}><span class="font-medium text-needs-text">{t("live.tile.needs", { n: w().needsYou })}</span></Show>
         </span>

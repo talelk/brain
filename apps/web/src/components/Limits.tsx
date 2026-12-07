@@ -155,7 +155,7 @@ export function LimitsPanel(props: { snapshot: SnapshotManifest; agent?: string;
                     <p class="t-text font-medium text-ink">{row.label}</p>
                     <p class="t-meta text-ink-3"><span dir="auto">{row.from}</span><Show when={row.used}> · {t("limits.col.used")}: {row.used}</Show></p>
                   </div>
-                  <Show when={editing() !== row.id}><p class="t-text tabular-nums text-ink" dir="auto">{row.shown}</p></Show>
+                  <Show when={editing() !== row.id}><p class="t-text tabular text-ink" dir="auto">{row.shown}</p></Show>
                   <Show when={row.where && !props.readOnly && editing() !== row.id}><Button variant="outline" size="sm" aria-label={t("limits.change.one", { limit: row.label })} onClick={() => { setDraft(undefined); setEditing(row.id); }}>{t("limits.change")}</Button></Show>
                   <Show when={row.id === "slots"}><A href={place.to("/work/queue")} class="link t-text">{t("work.tab.queue")}</A></Show>
                 </div>

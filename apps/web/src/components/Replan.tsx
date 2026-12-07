@@ -27,7 +27,7 @@ function Group(props: { title: string; icon: string; count: number; children: JS
   return (
     <Show when={props.count > 0}>
       <section aria-label={props.title} data-testid={props.testid}>
-        <h3 class="mb-1.5 flex items-center gap-2 t-text font-semibold text-ink"><Icon name={props.icon} class="size-4 shrink-0 text-ink-3" />{props.title}<span class="t-meta font-normal tabular-nums text-ink-3">{props.count}</span></h3>
+        <h3 class="mb-1.5 flex items-center gap-2 t-text font-semibold text-ink"><Icon name={props.icon} class="size-4 shrink-0 text-ink-3" />{props.title}<span class="t-meta font-normal tabular text-ink-3">{props.count}</span></h3>
         {props.children}
       </section>
     </Show>

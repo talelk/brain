@@ -9,7 +9,7 @@ export function HealthStrip(props: { health: OverviewHealth }): JSX.Element {
   const cell = (ok: boolean | null, label: string, value: string, hint: string, verified = false): JSX.Element => (
     <div class="flex items-start gap-2.5 bg-sheet px-4 py-3">
       <Icon name={ok === null ? "lucide-circle-dashed" : !ok ? "lucide-circle-x" : verified ? "lucide-badge-check" : "lucide-circle-check"} class={`mt-0.5 size-4 ${ok === null ? "text-ink-3" : !ok ? "text-bad" : verified ? "text-ok" : "text-ink-2"}`} />
-      <div class="min-w-0"><p class="t-meta text-ink-3">{label}</p><p class="t-head tabular-nums text-ink">{value}</p><p class="t-meta text-ink-3">{hint}</p></div>
+      <div class="min-w-0"><p class="t-meta text-ink-3">{label}</p><p class="t-head tabular text-ink">{value}</p><p class="t-meta text-ink-3">{hint}</p></div>
     </div>
   );
   const h = (): OverviewHealth => props.health;

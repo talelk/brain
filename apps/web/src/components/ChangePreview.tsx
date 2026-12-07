@@ -37,7 +37,7 @@ const Codes = (props: { items: readonly string[] }): JSX.Element => <span class=
 /** A tool's effect: a change of something outside is said in orange words only where it needs weighing most. */
 const Effect = (props: { effect: "read" | "write" | "privileged" }): JSX.Element => (
   <span class={`inline-flex items-center gap-1 whitespace-nowrap t-meta ${props.effect === "privileged" ? "font-semibold text-bad" : props.effect === "write" ? "font-semibold text-ink" : "text-ink-3"}`}>
-    <Icon name={props.effect === "read" ? "lucide-eye" : props.effect === "write" ? "lucide-pencil" : "lucide-shield-alert"} class="size-3.5" />{t(`changes.effect.${props.effect}`)}
+    <Icon name={props.effect === "read" ? "lucide-eye" : props.effect === "write" ? "lucide-pencil" : "lucide-shield-alert"} class="size-4" />{t(`changes.effect.${props.effect}`)}
   </span>
 );
 
@@ -90,7 +90,7 @@ function Body(props: { item: PreviewItem; present: Present; admin: boolean }): J
                           <Code text={secret.name} />
                           <Show when={set() !== undefined}>
                             <span class={`inline-flex items-center gap-1 t-meta ${set() ? "text-ink-3" : "font-semibold text-ink"}`}>
-                              <Icon name={set() ? "lucide-check" : "lucide-key-round"} class="size-3.5" />{t(set() ? "changes.secret.set" : "changes.secret.unset")}
+                              <Icon name={set() ? "lucide-check" : "lucide-key-round"} class="size-4" />{t(set() ? "changes.secret.set" : "changes.secret.unset")}
                             </span>
                           </Show>
                           <Show when={set() === false && props.admin}><A class="link t-meta font-medium" href={place.to("/settings/people")}>{t("changes.secret.add")}</A></Show>
@@ -146,7 +146,7 @@ function Body(props: { item: PreviewItem; present: Present; admin: boolean }): J
         {(item) => (
           <p class="t-text text-ink">
             <span class="sr-only">{t("changes.limit.was")} </span><bdi class="text-ink-2">{value(item().name, item().facts.before)}</bdi>
-            <Icon name="lucide-arrow-right" class="mx-2 inline-block size-3.5 align-middle text-ink-3 rtl:rotate-180" />
+            <Icon name="lucide-arrow-right" class="mx-2 inline-block size-4 align-middle text-ink-3 rtl:rotate-180" />
             <span class="sr-only"> {t("changes.limit.becomes")} </span><strong><bdi>{value(item().name, item().facts.after)}</bdi></strong>
           </p>
         )}
