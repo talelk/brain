@@ -12,7 +12,7 @@ const TONE: Record<Shown, string> = { waiting: "text-ink-3", ready: "text-ink-2"
 const LOUD: ReadonlySet<Shown> = new Set(["needs_you", "failed", "unmade"]);
 const QUIET: ReadonlySet<Shown> = new Set(["done", "waiting", "stopped", "paused"]);
 
-export function StateWord(props: { state: TaskState; /** The work passed a check. */ verified?: boolean; /** Done, but a call with an effect did not go through or is not known to have: said instead of done or checked. */ unmade?: boolean | undefined; /** A person paused it: said of anything open that does not wait for a person. */ paused?: boolean; /** What waits is not for this person to decide. */ others?: boolean; /** In a long list only what needs a person, failed or was not made has loud words; the others keep their icon and say their word in grey. */ row?: boolean; class?: string; iconOnlyOnPhone?: boolean }): JSX.Element {
+export function StateWord(props: { state: TaskState; /** The work passed a check. */ verified?: boolean; /** Done, but a call with an effect did not go through or is not known to have: said instead of done or checked. */ unmade?: boolean | undefined; /** A person paused it: said of anything open that does not wait for a person. */ paused?: boolean; /** What waits is not for this person to decide. */ others?: boolean; /** In a long list only what needs a person, failed or was not made has loud words; the others keep their icon and say their word in grey. */ row?: boolean; class?: string; iconOnlyOnPhone?: boolean; /** The icon alone is drawn, where a heading says the word already; a screen reader still reads it. */ wordless?: boolean }): JSX.Element {
   const shown = (): Shown =>
     props.state === "needs_you" ? (props.others ? "others" : "needs_you")
     : props.paused && (props.state === "waiting" || props.state === "ready" || props.state === "running") ? "paused"
@@ -23,7 +23,7 @@ export function StateWord(props: { state: TaskState; /** The work passed a check
   return (
     <span class={`inline-flex items-center gap-1.5 whitespace-nowrap t-text ${QUIET.has(shown()) || hushed() ? "" : "font-medium"} ${TONE[shown()]} ${props.class ?? ""}`}>
       <Icon name={ICON[shown()]} class={`size-4 ${shown() === "running" ? "working" : ""}`} />
-      <span class={`${props.iconOnlyOnPhone ? "max-sm:sr-only" : ""} ${hushed() ? "text-ink-3" : ""}`}>{word()}</span>
+      <span class={`${props.wordless ? "sr-only" : props.iconOnlyOnPhone ? "max-sm:sr-only" : ""} ${hushed() ? "text-ink-3" : ""}`}>{word()}</span>
     </span>
   );
 }

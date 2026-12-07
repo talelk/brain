@@ -1,7 +1,7 @@
 import { BRIEF_LEAVES_OUT } from "@brain/contracts";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { listSql } from "../../apps/governor/src/tasks/handlers";
+import { listSql } from "../../apps/governor/src/tasks/goals";
 import { enrolRunner, type Driver } from "./driver";
 import { createHarness, type Client, type Harness } from "./harness";
 import { makeWorkspace, pass } from "./work";
@@ -80,10 +80,92 @@ describe("tasks.list", () => {
 
   it("reads either end of a workspace along its index", () => {
     for (const oldest of [false, true]) {
-      const plan = harness.governor.gov.db.prepare(`EXPLAIN QUERY PLAN ${listSql({ state: null, roots: true, parent: false, oldest })}`).all({ workspace: mine, before: null, search: null, limit: 50 }) as Array<{ detail: string }>;
+      const plan = harness.governor.gov.db.prepare(`EXPLAIN QUERY PLAN ${listSql({ state: null, roots: true, parent: false, oldest })}`).all({ workspace: mine, search: null, limit: 50 }) as Array<{ detail: string }>;
       expect(plan[0]?.detail).toContain("USING INDEX tasks_workspace_created (workspace_id=?)");
       expect(plan.some((row) => row.detail.includes("USE TEMP B-TREE"))).toBe(false);
     }
+  });
+});
+
+describe("goals read a page at a time", () => {
+  let paged: string;
+  const admin = (): Client => harness.admin;
+  /** Every page of a question, from the first to the one that says there is no next. */
+  const walk = async (input: Record<string, unknown>, limit = 2): Promise<Array<{ id: string; state: string; play: string | null; waitingForYou: number }>> => {
+    const found: Array<{ id: string; state: string; play: string | null; waitingForYou: number }> = [];
+    for (let cursor: string | undefined, round = 0; round < 50; round += 1) {
+      const page = await admin().query("tasks.list", { workspaceId: paged, rootsOnly: true, limit, ...input, ...(cursor ? { cursor } : {}) } as never);
+      found.push(...page.tasks);
+      if (page.next === null) return found;
+      cursor = page.next;
+    }
+    throw new Error("a list that does not end");
+  };
+  const shown = (task: { state: string; waitingForYou: number }): string => (task.state === "needs_you" || task.waitingForYou > 0 ? "needs_you" : task.state);
+
+  beforeAll(async () => {
+    ({ workspaceId: paged } = await makeWorkspace(harness, "Paged", { agents: { writer: {}, planner: {} }, plays }));
+    for (const title of ["One", "Two", "Three"]) await admin().command("task.create", { workspaceId: paged, play: "checked", title });
+    await admin().command("task.create", { workspaceId: paged, play: "chain", title: "Signed" });
+    await admin().command("task.create", { workspaceId: paged, play: "chain", title: "Signed again" });
+    await driver.drain();
+    await admin().command("task.create", { workspaceId: paged, goal: "Say hello in words.", title: "Typed" });
+    for (const title of ["Stopped one", "Stopped two"]) await admin().command("task.stop", { workspaceId: paged, taskId: (await admin().command("task.create", { workspaceId: paged, play: "checked", title })).taskId });
+    await admin().command("task.create", { workspaceId: paged, play: "checked", title: "Not yet" });
+  });
+
+  it("walks every goal once by the cursor, newest first or oldest first, whatever the size of a page", async () => {
+    const all = (await admin().query("tasks.list", { workspaceId: paged, rootsOnly: true, limit: 200 })).tasks.map((task) => task.id);
+    expect(all).toHaveLength(9);
+    for (const limit of [1, 2, 4, 9, 10]) expect((await walk({}, limit)).map((task) => task.id)).toEqual(all);
+    expect((await walk({ order: "oldest" })).map((task) => task.id)).toEqual([...all].reverse());
+    const last = await admin().query("tasks.list", { workspaceId: paged, rootsOnly: true, limit: 9 });
+    expect(last.next).toBeNull();
+    expect((await admin().query("tasks.list", { workspaceId: paged, rootsOnly: true, limit: 8 })).next).toEqual(expect.stringMatching(/^\d+\.\d+\.$/u));
+    await expect(admin().query("tasks.list", { workspaceId: paged, rootsOnly: true, cursor: "later" } as never)).rejects.toMatchObject({ code: "INVALID_INPUT" });
+  });
+
+  it("counts each state exactly as its list does, and says how many goals the filters leave", async () => {
+    const page = await admin().query("tasks.list", { workspaceId: paged, rootsOnly: true, limit: 1, counts: ["state"] });
+    const counts = page.counts?.state ?? {};
+    expect(counts).toMatchObject({ needs_you: 2, stopped: 2, running: 2 });
+    expect(page.total).toBe(9);
+    expect(Object.values(counts).reduce((sum, n) => sum + n, 0)).toBe(9);
+    for (const state of ["waiting", "ready", "running", "needs_you", "done", "failed", "stopped"] as const) {
+      expect((await walk({ state })).length, state).toBe(counts[state] ?? 0);
+      expect((await admin().query("tasks.list", { workspaceId: paged, rootsOnly: true, state, limit: 1, counts: ["state"] })).total, state).toBe(counts[state] ?? 0);
+    }
+    // A word narrows every count; a Play narrows the states and not the Plays.
+    const narrow = await admin().query("tasks.list", { workspaceId: paged, rootsOnly: true, search: "Signed", limit: 1, counts: ["state", "play"] });
+    expect([narrow.total, narrow.counts?.state, narrow.counts?.play]).toEqual([2, { needs_you: 2 }, { chain: 2 }]);
+    const play = await admin().query("tasks.list", { workspaceId: paged, rootsOnly: true, play: "checked", limit: 1, counts: ["state", "play"] });
+    expect(play.total).toBe(6);
+    expect(play.counts?.play).toMatchObject({ checked: 6, chain: 2, "": 1 });
+    // Goals of no Play are the empty name; a goal is counted for its first step's agent, and one with no step for none.
+    expect((await walk({ play: "" })).map((task) => task.play)).toEqual([null]);
+    const agents = (await admin().query("tasks.list", { workspaceId: paged, rootsOnly: true, limit: 1, counts: ["agent"] })).counts?.agent ?? {};
+    expect(agents["writer"]).toBe((await walk({ agent: "writer" })).length);
+    expect((agents["writer"] ?? 0) + (agents[""] ?? 0)).toBe(9);
+  });
+
+  it("lists by group in the order a person is served, across pages, and counts each group", async () => {
+    const byState = await walk({ group: "state" });
+    const order = ["needs_you", "failed", "running", "ready", "waiting", "stopped", "done"];
+    const ranks = byState.map((task) => order.indexOf(shown(task)));
+    expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
+    expect(new Set(byState.map((task) => task.id)).size).toBe(9);
+    expect(byState.slice(0, 2).map(shown)).toEqual(["needs_you", "needs_you"]);
+    const byPlay = await walk({ group: "play" });
+    expect(byPlay.map((task) => task.play ?? "")).toEqual(["chain", "chain", "checked", "checked", "checked", "checked", "checked", "checked", ""]);
+    expect(new Set(byPlay.map((task) => task.id)).size).toBe(9);
+    const byAgent = await walk({ group: "agent" }, 3);
+    expect(byAgent).toHaveLength(9);
+    // A group narrowed by its own filter is one group; oldest first reads each group from its oldest.
+    expect((await walk({ group: "state", state: "stopped" })).map((task) => task.state)).toEqual(["stopped", "stopped"]);
+    const oldest = await walk({ group: "play", order: "oldest" });
+    expect(oldest.map((task) => task.play ?? "")).toEqual(byPlay.map((task) => task.play ?? ""));
+    expect(oldest.slice(0, 2).map((task) => task.id)).toEqual(byPlay.slice(0, 2).map((task) => task.id).reverse());
+    await expect(admin().query("tasks.list", { workspaceId: paged, group: "state" } as never)).rejects.toMatchObject({ code: "INVALID_INPUT" });
   });
 });
 

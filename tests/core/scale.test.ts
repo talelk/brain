@@ -11,7 +11,7 @@ import { settle } from "../../apps/governor/src/tasks/orchestrator";
 import { RESERVED } from "../../apps/governor/src/attempts/placement";
 import { CACHED, CHANGED_SINCE } from "../../apps/governor/src/tools/cache";
 import { BLOCKED_COUNT, BLOCKED_LISTED, DURATIONS, FOR_A_PERSON, QUEUED_UNDER, REFUSED, REPLANNING, SPENT_OUT, STEERED } from "../../apps/governor/src/tasks/queue";
-import { listSql } from "../../apps/governor/src/tasks/handlers";
+import { listSql } from "../../apps/governor/src/tasks/goals";
 import { PRIORITIES_OF, WAITING } from "../../apps/governor/src/tasks/inbox";
 import { BEFORE, ENDED_GOALS, ENDED_TASKS, OPEN_GOALS } from "../../apps/governor/src/tasks/overview";
 import { LISTED_ATTEMPTS, LISTED_CHECKS, LISTED_LINKS } from "../../apps/governor/src/tasks/record";
@@ -272,7 +272,7 @@ describe("indexes", () => {
     expect(plan(PRIORITIES_OF, "[]")).toContain("events_steered");
     expect(plan(OPEN_GOALS, workspaceId)).toContain("tasks_workspace_state_created");
     for (const query of [ENDED_GOALS, ENDED_TASKS]) expect(plan(query, workspaceId, 1)).toContain("COVERING INDEX tasks_workspace_finished");
-    const list = (state: "needs_you" | "running" | "failed" | null, roots = true): string => plan(listSql({ state, roots, parent: false, oldest: false }), { workspace: workspaceId, before: null, search: null, limit: 50 });
+    const list = (state: "needs_you" | "running" | "failed" | null, roots = true): string => plan(listSql({ state, roots, parent: false, oldest: false }), { workspace: workspaceId, search: null, limit: 50 });
     for (const query of [list("failed"), list("failed", false)]) {
       expect(query).toContain("tasks_workspace_state_created");
       expect(query).not.toContain("USE TEMP B-TREE");
@@ -281,8 +281,17 @@ describe("indexes", () => {
     expect(list("running")).toContain("tasks_workspace_state_created");
     expect(list("needs_you", false)).toContain("tasks_needs_you");
     expect(list(null)).toContain("tasks_workspace_created");
+    // The page after another is read along the same index from the row the cursor names, by a range and not by walking the rows before it; a Play or an agent narrows it.
+    const after = (state: "needs_you" | "running" | "failed" | null, oldest = false): string => plan(listSql({ state, roots: true, parent: false, oldest, after: true, play: "is", agent: "none" }), { workspace: workspaceId, at: 1, seq: 1, play: "p", search: null, limit: 51 });
+    expect(after(null)).toMatch(/tasks_workspace_created \(workspace_id=\? AND created_at_ms<\?\)/u);
+    expect(after(null, true)).toMatch(/tasks_workspace_created \(workspace_id=\? AND created_at_ms>\?\)/u);
+    expect(after("failed")).toContain("tasks_workspace_state_created (workspace_id=? AND state=? AND created_at_ms<?)");
+    expect(after("running")).toContain("tasks_workspace_state_created");
+    expect(after("needs_you")).toContain("tasks_needs_you");
+    // The goals that need a person are few and sorted when read; the rest come in the order of their index.
+    for (const state of [null, "failed", "running"] as const) expect(after(state)).not.toContain("USE TEMP B-TREE FOR ORDER BY");
     // The questions put to a goal are found by the goal they name, never through the workspace's later history.
-    const about = plan(listSql({ state: null, roots: true, parent: false, oldest: false, about: true }), { workspace: workspaceId, about: "t", before: null, search: null, limit: 31 });
+    const about = plan(listSql({ state: null, roots: true, parent: false, oldest: false, about: true }), { workspace: workspaceId, about: "t", search: null, limit: 31 });
     expect(about).toContain("tasks_about (workspace_id=? AND <expr>=?)");
     expect(about).not.toContain("USE TEMP B-TREE");
     const long = [plan(LISTED_ATTEMPTS, "t"), plan(LISTED_CHECKS, "t"), plan(LISTED_LINKS, "t"), plan(BEFORE, { cut: 1 })];

@@ -1622,10 +1622,15 @@ agent's purpose, tools and instructions) and keeps the rest closed; every file s
 as it is; a workspace that uses a pack as shipped is told when a new version of Brain changed
 it ("Shipped version changed"). **New workspace** is one page: a name, what it is for, its packs and, if wished, a
 repository and a model. It ends with the new workspace's readiness and the box that sets it up in
-plain words, and the way to its Home. **Goals** lists the goals of one workspace or all,
-newest first, or oldest first, of them all; ordering by cost, state or who started them orders the
-newest ones listed (200 at most) and says so. They are filtered by state and words;
-each says who started it and shows its **chain**, one link per task of it
+plain words, and the way to its Home. **Goals** lists the goals of one workspace or all, every one of them reachable however many there
+are: the list is read a page at a time as it is scrolled, draws only what is on screen, and says how many goals
+there are and how many each state holds (a goal with something under it that waits for a person is counted and
+listed as needing a person, and in no other state). They are grouped, by default by state with what needs the
+person and what failed first, then what is under way, waiting, stopped and done, or by Play, by the agent of their
+first step, by the day they began, or not at all, newest first or oldest first, and filtered by state, Play,
+agent and words; all of it is in the address, so a view is a link. J and K move through the list, Enter opens a
+goal and X selects it, and coming back from a goal by the browser's Back gives the list as it was, with the same
+place and the same goals selected. Each goal says who started it and shows its **chain**, one link per task of it
 that does the work, and several can be stopped at once. A link is green only when its task is
 **verified**: done, and the last check of its round passed. A task or goal a person accepted
 although what was to prove it had not (its check, or its verification) is waived: done, never

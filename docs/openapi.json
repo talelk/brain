@@ -9403,10 +9403,39 @@
             "minLength": 1,
             "maxLength": 100
           },
-          "before": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
+          "cursor": {
+            "type": "string",
+            "maxLength": 300,
+            "pattern": "^\\d{1,16}\\.\\d{1,16}\\."
+          },
+          "play": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "agent": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "group": {
+            "type": "string",
+            "enum": [
+              "state",
+              "play",
+              "agent"
+            ]
+          },
+          "counts": {
+            "minItems": 1,
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "state",
+                "play",
+                "agent"
+              ]
+            }
           },
           "order": {
             "default": "newest",
@@ -9433,9 +9462,52 @@
             "items": {
               "$ref": "#/components/schemas/TaskSummary"
             }
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "counts": {
+            "type": "object",
+            "properties": {
+              "agent": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number"
+                }
+              },
+              "play": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number"
+                }
+              },
+              "state": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number"
+                }
+              }
+            }
           }
         },
         "required": [
+          "next",
           "tasks"
         ]
       },

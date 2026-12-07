@@ -916,7 +916,20 @@ what it holds has an attempt offered or running: the screens show it as waiting)
   `changed` on a done goal in which a `workspace.fix` was approved and made, whose line says so.
   `tasks.list` takes `rootsOnly` and `search` (title or goal text, case-insensitive), both applied before `limit`, and
   `order` (`newest`, the default, or `oldest`), so a page holds the newest or oldest matches (a search of words reads the
-  goals of the workspaces until the page is full). With no `workspaceId` it lists
+  goals of the workspaces until the page is full). Every list is read a page at a time: it reads one row more than `limit`
+  and answers `next`, the `cursor` of the page after it (a key on the time a task was made and its row, `created_at_ms`
+  and `rowid`, then the group the row was listed under; null at the end), so no goal is lost or read twice while goals
+  arrive and every goal of a thousand or ten thousand is reachable. With `rootsOnly` it takes `play` and `agent` (the Play
+  of a goal, and the agent of its first step, which is what "the agent of a goal" means since a goal has none itself; ""
+  is none) and `counts`, a list of `state`, `play` and `agent`: the answer holds, for each, how many goals each value
+  holds under every other filter, and `total`, how many goals the filters leave. A state is counted as it is listed: a goal
+  with something that waits for a person under it is `needs_you` and in no other state, one of an evaluation's cases is
+  in none (`tasks/goals.ts`; a test holds each count to the length of its list). `group` (`state`, `play` or `agent`)
+  lists the goals group by group, the states as a person is served (needs you, failed, running, ready, waiting, stopped,
+  done), a Play or agent by name with none last, each group newest or oldest first and the cursor going on from one into
+  the next, and `groups` names the group of each goal listed. The counts are one statement each over the workspace's goals
+  (about 20 ms at 10,000 goals, 60,000 tasks, measured with `scripts/bench`'s seed), asked for on a list's first page only;
+  no index was added for them. With no `workspaceId` it lists
   every active workspace the caller sees (a token: its own), reading that end of each along `tasks_workspace_created` and
   summing up only the rows it answers; it checks the caller
   itself (no session: UNAUTHENTICATED; a workspace they do not see: NOT_FOUND). Each goal it lists carries `links`, its chain: one per task of it with no sub-task, the task's state or
@@ -1888,6 +1901,23 @@ light and dark (`data-theme`; dark lifts surfaces by lightness):
   memory entry), on a goal's page, in a step's sheet and in the Inbox alike: it reads the waiting task's own record.
   Menus and dialogs are drawn into one named region of the page (`main.tsx`).
 
+### Long lists
+
+A list that can hold hundreds of rows (Work's Goals) is read a page at a time and drawn a window at a time
+(`components/work/feed.ts`, `Windowed.tsx`), so that its cost follows what is on screen and not what exists: 1,000 goals
+are 386 elements at the first paint against 1,359 for 50 rows of the list before, 575 at most while scrolled through, no
+task of 50 ms or more, and every goal reachable (docs/model.md, "Where things are in the app"). The rules every long list
+follows: the Governor answers pages by a cursor and the counts of what it holds; every item has a height the list knows (a
+row is `--row` as pixels by density, a heading 36 px), never a measured one, so that nothing moves while it is scrolled and
+the position of a row is a sum; the list's own scroll box is the page's (`#app-shell-content`), and what sticks above it
+(`.bar.sticky`) and the phone's bottom bar are left clear when a row is revealed; the rows drawn are keyed by goal, so the
+one with the focus is the same element while a newer answer arrives; the selection, the row the keys are on and the scroll
+position live outside the rows, so they survive being drawn and not drawn. The browser's own find (Ctrl-F) sees only the
+window: the search field and Cmd-K are the way to a goal that is not on screen. A list keeps the place it was left at when
+the router goes back to its history entry (`entryOf`, the `_depth` the router stamps on each entry), never on a fresh
+visit of the same address. Inbox, Queue, Scheduled, Memory and Files are not windowed yet (they are bounded by what they
+list, and their packages are separate).
+
 ### Frame
 
 `components/Shell.tsx`: from 768 px a sidebar (the brand, the workspace switcher, the five destinations, the account;
@@ -1951,11 +1981,28 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   secrets, from `secrets.list` for an admin) and the unexplained files, with the diff under "Show the exact changes". A
   set-up's approval (`Approval.setup`) offers Approve, Ask for changes (a rejection with the reason, while revisions are
   left) and Reject (a rejection with none). Directing a goal of `set-up` is offered to admins only (`directingRole`).
-- **Work** (`components/work/`): one header (Live, Insights, New goal), tabs Goals, Queue and Scheduled, one search field
-  and the switcher's workspace. **Goals** (`Goals.tsx`): state chips and an order (`?order=`: newest and
-  oldest are `tasks.list`'s own; cost, state and who started it order the newest goals loaded, and a line says so while
-  more may exist), rows of state, title, need and who started it, chain, start
-  and cost, several stopped at once. **Queue** (`QueueTab.tsx`): paused queues (grey, with Resume), the waiting list in
+- **Work** (`components/work/`): one header (Live, Insights, New goal), tabs Goals, Queue and Scheduled and one search field
+  on one row (two on a phone), the tabs and the search staying while the list runs under them, and the switcher's workspace.
+  **Goals** (`Goals.tsx`, `feed.ts`, `Windowed.tsx`): state chips that carry the Governor's counts (a state that holds no
+  goal has no chip), a choice of how the goals are grouped (`?group=`: state, the default, with what needs the person and
+  what failed first, Play, agent, day, or none) and of their order (`?order=oldest`), and the Play or agent a heading's "Only
+  these" chose (`?play=`, `?agent=`, `~` for none, shown as a chip to remove); state, group, order, Play, agent and words
+  are all in the address, so a view is a link. On a phone the group and the order are behind one button. The list is a
+  feed (`createFeed`): the first page is a `useQuery` (kept fresh like any other, with the counts), the next ones are read
+  by `next` when the last rows come near the end of what is drawn, 100 at a time; when the first page changes and more
+  were read, the first 200 rows read are read again and merged where the rest begins, so a goal that moved is shown where
+  it is now (what lies beyond keeps what it had until the list is opened anew). `Windowed` draws only the rows in view and six
+  either side in the page's own scroll box: every item has a height the list knows (a row 56 or 40 px by density, a group
+  heading 36), the rest is space above and below, so scrolling moves nothing; a row is about a dozen elements (the state as
+  an icon and a word, the title with a second line, the chain as one bar of segments, the time and the cost) and a
+  thousand goals stay under 600 elements. A group heading says the group and how many goals it holds, and under a state
+  heading a row says its state by its icon alone (a done one still says verified or not made). `J` and `K` (and the arrows
+  in the list) move from row to row, drawing and focusing the row and reading the next page at the end, `Enter` opens the
+  one they are on, `X` selects it, `/` goes to the search; a row reads "n of N" to a screen reader. Several selected goals
+  are stopped from a bar at the foot of the list, after a confirmation. Going into a goal and coming back by the
+  browser's Back or Forward gives the list as it was (the rows, the counts, the scroll position, the selection and the
+  row the keys were on, kept in memory by history entry for fifteen minutes). Goals are the roots; a sub-task is reached
+  through its goal. **Queue** (`QueueTab.tsx`): paused queues (grey, with Resume), the waiting list in
   dispatch order with rank, kind, age, the plain-words reason and an estimated start, with priority, Run next, pause and
   stop for a member; the tasks that wait for another task or a person apart under "Waiting, no runner in use"
   (`blocked`, 100 of each at most); then the runners, closed behind one line, with trust domains, slots, meters of the memory and CPU held

@@ -42,20 +42,16 @@ export default function WorkScreen(): JSX.Element {
         <NewGoal slug={params.slug} />
       </>}>
       {/* The tabs and the search stay at the top while the list runs under them. */}
-      <div class="bar sticky top-0 z-20 -mx-4 bg-paper px-4 pb-3 pt-1 max-sm:pb-2 sm:-mx-6 sm:px-6">
-      <LinkTabs label={t("work.tabs")} value={tab()} items={TABS.map((value) => ({ value, href: `${base()}/work${value === "goals" ? "" : `/${value}`}`, label: value === "queue" ? <>{t("work.tab.queue")}<Count n={waiting()} label={t("queue.waiting")} /></> : t(`work.tab.${value}`) }))} />
-      <div class="mt-2 flex flex-wrap items-center gap-2">
-        <div class="relative min-w-0 flex-1 basis-56 sm:max-w-80">
+      <div class="bar sticky top-0 z-20 -mx-4 flex flex-wrap items-end gap-x-4 gap-y-2 bg-paper px-4 pb-3 pt-1 max-sm:pb-2 sm:-mx-6 sm:flex-nowrap sm:px-6">
+        <LinkTabs class="min-w-0 max-sm:w-full sm:flex-1" label={t("work.tabs")} value={tab()} items={TABS.map((value) => ({ value, href: `${base()}/work${value === "goals" ? "" : `/${value}`}`, label: value === "queue" ? <>{t("work.tab.queue")}<Count n={waiting()} label={t("queue.waiting")} /></> : t(`work.tab.${value}`) }))} />
+        <div class="relative min-w-0 flex-1 basis-56 sm:max-w-72 sm:flex-none sm:basis-72">
           <Icon name="lucide-search" class="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-ink-3" />
           <TextInput size="md" type="search" class="[&_input]:ps-8" aria-label={placeholder()} placeholder={placeholder()} value={scope.search()} onInput={(event) => setSearch({ q: event.currentTarget.value || undefined }, { replace: true })} />
         </div>
-        <span class="ms-auto flex flex-wrap items-center gap-2">
-          <Switch>
-            <Match when={tab() === "queue"}><PauseQueue scope={scope} queue={queue} /></Match>
-            <Match when={tab() === "scheduled"}><AddSchedule scope={scope} /></Match>
-          </Switch>
-        </span>
-      </div>
+        <Switch>
+          <Match when={tab() === "queue"}><span class="flex flex-wrap items-center gap-2"><PauseQueue scope={scope} queue={queue} /></span></Match>
+          <Match when={tab() === "scheduled"}><span class="flex flex-wrap items-center gap-2"><AddSchedule scope={scope} /></span></Match>
+        </Switch>
       </div>
       <div class="mt-3 max-sm:mt-2">
         <Show when={params.slug === undefined || workspace()} fallback={<Empty bordered icon="lucide-folder-x" title={t("workspace.missing.title")} description={t("workspace.missing.text")} action={<A href="/work" class="link">{t("work.all")}</A>} />}>

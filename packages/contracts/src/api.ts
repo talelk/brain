@@ -247,6 +247,9 @@ export interface LinkOutput { readonly link: string; readonly expiresAt: number 
 export interface SecretName { readonly name: string; readonly updatedAt: number }
 
 export const TASK_STATES = ["waiting", "ready", "running", "needs_you", "done", "failed", "stopped"] as const;
+/** What a list of goals is counted and grouped by (`tasks.list`): their state, their Play and the agent of their first step. */
+export const GOAL_DIMENSIONS = ["state", "play", "agent"] as const;
+export type GoalDimension = (typeof GOAL_DIMENSIONS)[number];
 export type TaskState = (typeof TASK_STATES)[number];
 /** One step of a goal as its chain shows it: the task's state, or `verified` when it is done and the last check of its round passed. */
 export type ChainLink = TaskState | "verified";
@@ -1319,13 +1322,21 @@ export const queries = table({
   /**
    * Tasks, newest first, of one workspace or, without `workspaceId`, of every active workspace the caller sees (a token: its own). Like
    * `overview` it answers UNAUTHENTICATED without a session, and a workspace the caller does not see is not found. `search` matches the
-   * title or the goal text; `rootsOnly` leaves out sub-tasks. Both are applied before `limit`.
+   * title or the goal text; `rootsOnly` leaves out sub-tasks. Both are applied before `limit`. Every page names where the next begins
+   * (`next`, given back as `cursor`: a key on the time a task was made and its row, so no goal is lost or read twice while goals arrive).
+   * With `rootsOnly`: `play` and `agent` keep the goals of one Play or whose first step is of one agent ("" is none), `counts` answers how
+   * many goals each state, Play or agent holds under every other filter, with `total`, how many the filters leave; `group` lists the goals
+   * by state (needs you, failed, running, ready, waiting, stopped, done), by Play or by agent, each in the order asked, and the cursor
+   * goes on across the groups.
    */
   "tasks.list": ["public", z.strictObject({ workspaceId: id.optional(), state: z.enum(TASK_STATES).optional(), parentId: id.optional(), rootsOnly: z.boolean().optional(), search: z.string().trim().min(1).max(200).optional(),
     /** The goals started with this goal as their `about` input (the questions put to it in its conversation); names the workspace, and lists goals only. */
     about: id.optional(),
-    before: z.int().optional(), order: z.enum(["newest", "oldest"]).default("newest"), limit: z.int().min(1).max(200).default(50) })
-    .refine((input) => input.about === undefined || (input.workspaceId !== undefined && input.parentId === undefined), "about names the workspace and lists goals, not the steps of one")],
+    cursor: z.string().regex(/^\d{1,16}\.\d{1,16}\./u).max(300).optional(),
+    play: z.string().max(200).optional(), agent: z.string().max(200).optional(), group: z.enum(GOAL_DIMENSIONS).optional(), counts: z.array(z.enum(GOAL_DIMENSIONS)).min(1).max(GOAL_DIMENSIONS.length).optional(),
+    order: z.enum(["newest", "oldest"]).default("newest"), limit: z.int().min(1).max(200).default(50) })
+    .refine((input) => input.about === undefined || (input.workspaceId !== undefined && input.parentId === undefined), "about names the workspace and lists goals, not the steps of one")
+    .refine((input) => input.rootsOnly === true || (input.play === undefined && input.agent === undefined && input.group === undefined && input.counts === undefined), "play, agent, group and counts are of goals: they need rootsOnly")],
   /** A task and what is under it. `view: "summary"` leaves out the tool calls (see `Task`). */
   "task.get": ["viewer", z.strictObject({ ...inWorkspace, taskId: id, view: z.enum(["summary", "full"]).default("full") })],
   /** The events of one attempt after `after`. */
@@ -1403,7 +1414,8 @@ export interface QueryOutputs {
   queue: Queue;
   insights: Insights;
   "schedules.list": { readonly schedules: readonly ScheduleItem[] };
-  "tasks.list": { readonly tasks: readonly TaskSummary[] };
+  /** `next`: the `cursor` of the page after this one, null at the end. `groups`: with `group`, the group each of `tasks` was listed under (a state, a Play or an agent; "" for none). `counts` and `total` answer `counts` of the question (see its input). */
+  "tasks.list": { readonly tasks: readonly TaskSummary[]; readonly next: string | null; readonly groups?: readonly string[]; readonly total?: number; readonly counts?: { readonly [D in GoalDimension]?: Readonly<Record<string, number>> } };
   "task.get": Task;
   /** `more`: the record holds events beyond this page, after the last one, or with `before`, before the first. */
   /** `draft`: the message the agent is writing now, when this read reaches the end of the record and a running attempt has one (never stored). */

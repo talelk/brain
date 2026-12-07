@@ -72,8 +72,10 @@ describe("task views", () => {
     // A match in the goal text, not the title; and the page holds the newest matches, not the newest tasks filtered afterwards.
     expect(await find("Restart.", 50, false)).toEqual(["restart"]);
     expect(await find("plan", 2)).toEqual(["Plan the picnic", "Plan a_b test"]);
-    const older = (await member.query("tasks.list", { workspaceId, search: "plan", rootsOnly: true, limit: 2, before: Date.now() + 1 })).tasks;
-    expect(older).toHaveLength(2);
+    // The next page of a search holds the rest of the matches, and only them.
+    const first = await member.query("tasks.list", { workspaceId, search: "plan", rootsOnly: true, limit: 2 });
+    const rest = (await member.query("tasks.list", { workspaceId, search: "plan", rootsOnly: true, limit: 2, ...(first.next ? { cursor: first.next } : {}) })).tasks.map((task) => task.title);
+    expect(rest).toEqual(["Plan 50% off week"]);
     expect((await member.query("tasks.list", { workspaceId, rootsOnly: true })).tasks.every((task) => task.parentId === null)).toBe(true);
     expect((await member.query("tasks.list", { workspaceId })).tasks.some((task) => task.parentId !== null)).toBe(true);
   });
