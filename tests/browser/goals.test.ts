@@ -1,4 +1,4 @@
-import { expect, onPhone, signIn, starter, test } from "./stack";
+import { expect, goTo, onPhone, signIn, starter, test } from "./stack";
 import type { Page } from "@playwright/test";
 import { seed } from "../../scripts/bench/seed";
 
@@ -103,4 +103,18 @@ test("a hundred and fifty goals are reached by scrolling, counted, grouped, kept
   await expect(page.getByRole("button", { name: /^Play: Goals typed in words/u })).toBeVisible();
   await page.getByRole("button", { name: "Clear filters (2)" }).or(page.getByRole("button", { name: /^Play: Goals typed in words/u })).first().click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1)).toBe(false);
+
+  // A list left by going back past it is not given back to a fresh visit of the same address: it starts at the top, with nothing selected.
+  await page.goto(`${stack.url}/work`);
+  await goTo(page, "Home");
+  await goTo(page, "Work");
+  await expect(rowsIn(page).first()).toBeVisible();
+  await rowsIn(page).first().getByRole("checkbox").check();
+  await readAll(page);
+  await page.goBack();
+  await expect(page).not.toHaveURL(/\/work/u);
+  await goTo(page, "Work");
+  await expect(rowsIn(page).first()).toHaveAttribute("aria-posinset", "1");
+  expect(await scroller(page, 0)).toBe(0);
+  await expect(page.getByRole("region", { name: "Selected goals" })).toHaveCount(0);
 });

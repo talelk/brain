@@ -2475,7 +2475,7 @@ export const fr: Catalog = {
   "goal.segment.stopped": "{n} arrêtées",
   "tasks.view": "Grouper et trier",
   "tasks.group": "Grouper par",
-  "tasks.group.state": "Ce qui vous attend d’abord",
+  "tasks.group.state": "Ce qui vous attend",
   "tasks.group.play": "Play",
   "tasks.group.agent": "Agent",
   "tasks.group.day": "Jour",

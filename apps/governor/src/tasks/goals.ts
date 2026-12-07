@@ -120,6 +120,7 @@ export function pageOf(db: Db, workspaces: readonly string[], ask: Omit<Ask, "st
   };
   if (group === undefined) { read("", cursor); return found; }
   if (cursor) read(cursor.group, cursor);
+  if (found.length > limit) return found;
   // The states are named by the list of them; a Play or an agent by the goals counted under every other filter.
   const named = group === "state" ? STATE_GROUPS.slice() : groupsOf(group, counted(group));
   const only = group === "state" ? filters.state : group === "play" ? filters.play : filters.agent;

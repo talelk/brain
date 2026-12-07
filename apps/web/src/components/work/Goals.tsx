@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, onMount, Show, Switch, type JSX } from "solid-js";
-import { A, useLocation, useNavigate, useSearchParams } from "@solidjs/router";
+import { A, useBeforeLeave, useLocation, useNavigate, useSearchParams } from "@solidjs/router";
 import { Button } from "@talelk/newui-atoms";
 import type { ChainLink, TaskState, TaskSummary } from "@brain/contracts";
 import { command, useAction } from "../../data/api";
@@ -144,6 +144,9 @@ export function Goals(props: { scope: WorkScope }): JSX.Element {
   let leaving = sameView();
   createEffect(() => { const now = sameView(); if (location.pathname === mounted) leaving = now; });
   const here = entryOf();
+  /** The router says a traversal of the history by how many entries it moves: a negative one goes back past this page. */
+  let wentBack = false;
+  useBeforeLeave((event) => { wentBack = typeof event.to === "number" && event.to < 0; });
   const before = left.get(sameView());
   const fresh = before && here !== undefined && before.entry === here && Date.now() - before.at < FRESH_MS ? before : undefined;
   const feed = createFeed(ask, fresh?.held);
@@ -226,7 +229,9 @@ export function Goals(props: { scope: WorkScope }): JSX.Element {
     onCleanup(() => {
       document.removeEventListener("keydown", keys);
       box?.removeEventListener("scroll", watch);
-      left.set(leaving, { entry: here, held: feed.held(), top, selected: selected(), active: active(), at: Date.now() });
+      // Going back past the list (to the page before it) leaves nothing to give back: the next visit, by a link, starts at the top.
+      if (wentBack) left.delete(leaving);
+      else left.set(leaving, { entry: here, held: feed.held(), top, selected: selected(), active: active(), at: Date.now() });
       for (const key of [...left.keys()].slice(0, Math.max(0, left.size - KEPT))) left.delete(key);
     });
   });

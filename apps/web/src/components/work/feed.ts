@@ -37,6 +37,8 @@ export interface Feed {
   readonly held: () => Held;
 }
 
+/** The counts come with the first page only; the pages after it, and the refresh, do not ask for them again. */
+const pageOfAsk = (asked: GoalAsk): GoalAsk => { const { counts, ...rest } = asked; return counts === undefined ? asked : rest; };
 const unique = (rows: readonly Row[]): Row[] => {
   const seen = new Set<string>();
   return rows.filter((row) => { if (seen.has(row.task.id)) return false; seen.add(row.task.id); return true; });
@@ -68,7 +70,7 @@ export function createFeed(ask: Accessor<GoalAsk | undefined>, from?: Held): Fee
     const mine = key();
     setBusy(true);
     setFailed(undefined);
-    query("tasks.list", { ...asked, limit: PAGE, cursor }).then((page) => {
+    query("tasks.list", { ...pageOfAsk(asked), limit: PAGE, cursor }).then((page) => {
       if (mine === key()) setExtra((had) => ({ rows: [...(had?.rows ?? []), ...rowsOf(page)], next: page.next }));
     }, fail).finally(() => setBusy(false));
   };
@@ -82,7 +84,7 @@ export function createFeed(ask: Accessor<GoalAsk | undefined>, from?: Held): Fee
       const mine = key();
       if (!asked) return;
       const old = combined();
-      query("tasks.list", { ...asked, limit: Math.min(REFRESHED, Math.max(HEAD, old.length)) }).then((fresh) => {
+      query("tasks.list", { ...pageOfAsk(asked), limit: Math.min(REFRESHED, Math.max(HEAD, old.length)) }).then((fresh) => {
         if (mine !== key()) return;
         const read = rowsOf(fresh);
         const anchor = read.at(-1);
