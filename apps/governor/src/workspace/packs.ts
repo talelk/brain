@@ -26,7 +26,7 @@ const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
 
 /** The packs the workspace uses that have a newer release than the one it is pinned to (the baseline is 0). */
-export function updatesOf(gov: Gov, manifest: SnapshotManifest): PackUpdate[] {
+export function updatesOf(gov: Gov, manifest: { readonly packs: readonly string[]; readonly pins?: Readonly<Record<string, number>> | undefined }): PackUpdate[] {
   return manifest.packs.flatMap((pack) => {
     const latest = lastRelease(gov, pack);
     const pinned = manifest.pins?.[pack] ?? 0;

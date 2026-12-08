@@ -1,4 +1,4 @@
-import { For, Show, type JSX } from "solid-js";
+import { createSignal, For, Show, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
 import { Badge, Button } from "@talelk/newui-atoms";
 import type { WorkspaceSummary } from "@brain/contracts";
@@ -38,16 +38,28 @@ function Card(props: { workspace: WorkspaceSummary; section: "knowledge" | "sett
   );
 }
 
+/** The cards drawn before the person asks for more: a person with hundreds of workspaces is not given a wall of them. */
+const CARDS = 24;
+
 /** Knowledge and Settings are of one workspace: across all workspaces they first ask which one. */
 export function ChooseWorkspace(props: { section: "knowledge" | "settings" }): JSX.Element {
   const session = useSession();
   const list = (): WorkspaceSummary[] => session.workspaces().filter((workspace) => props.section === "settings" || workspace.status === "active");
   const admin = (): boolean => session.user().instanceAdmin;
+  const [drawn, setDrawn] = createSignal(CARDS);
   return (
     <Page width="list" title={t(`nav.${props.section}`)} description={t(`${props.section}.choose`)}>
       <div class="flex flex-col gap-8">
         <Show when={list().length > 0} fallback={<Empty bordered icon="lucide-folder-git-2" title={t("chooser.none")} description={admin() ? t("chooser.none.text.admin") : t("chooser.none.text")} />}>
-          <ul class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label={t("nav.workspaces")}><For each={list()}>{(workspace) => <Card workspace={workspace} section={props.section} />}</For></ul>
+          <div class="flex flex-col gap-3">
+            <ul class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label={t("nav.workspaces")}><For each={list().slice(0, drawn())}>{(workspace) => <Card workspace={workspace} section={props.section} />}</For></ul>
+            <Show when={list().length > drawn()}>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <p class="t-meta text-ink-3" role="status">{t("memory.found", { n: drawn(), total: list().length })}</p>
+                <Button variant="outline" size="md" onClick={() => setDrawn(drawn() + CARDS)}>{t("files.more")}</Button>
+              </div>
+            </Show>
+          </div>
         </Show>
         <Show when={props.section === "settings" && admin()}>
           <section aria-labelledby="this-brain" class="flex flex-col gap-3">

@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, untra
 import { useLocation, useNavigate } from "@solidjs/router";
 import { query } from "../data/api";
 import { useSession } from "../data/session";
-import { t } from "../i18n";
+import { t, tn } from "../i18n";
 import { DESTINATIONS, hrefOf, whereabouts } from "../lib/destinations";
 import { searchCommands, type CommandEntry } from "../lib/commands";
 import { pageAt, preload } from "../lib/preload";
@@ -15,6 +15,8 @@ import { Icon } from "./ui/Icon";
 /** The server is asked once the person has stopped typing. */
 const SETTLE_MS = 200;
 const FOUND = 8;
+/** A group shows this many of its entries, however many there are (a person with hundreds of workspaces has as many "New goal in" lines); the rest are said and reached by typing. */
+const GROUP_SHOWN = 8;
 
 /**
  * Cmd-K (Ctrl-K): actions, pages and workspaces by name, and goals found by the words of their title or text, on the server, across every
@@ -83,12 +85,16 @@ export function Palette(props: { open: boolean; onOpenChange: (open: boolean) =>
     if (!open || words.length < 2) return;
     let stale = false;
     const timer = setTimeout(() => {
-      query("tasks.list", { search: words.slice(0, 200), rootsOnly: true, limit: FOUND }).then((answer) => {
+      query("tasks.list", { search: words.slice(0, 200), rootsOnly: true, limit: FOUND, counts: ["state"] }).then((answer) => {
         if (stale) return;
-        setFound(answer.tasks.flatMap((task): CommandEntry[] => {
+        const goals = answer.tasks.flatMap((task): CommandEntry[] => {
           const workspace = place(task.workspaceId);
           return workspace ? [{ id: `found-${task.id}`, group: t("palette.goals"), icon: "lucide-target", label: goalName(task), hint: workspace.name, href: `/w/${workspace.slug}/tasks/${task.id}` }] : [];
-        }));
+        });
+        // More goals than the few shown: the last line opens the Work list narrowed by the same words, where every one can be reached.
+        const here = slug();
+        const all: CommandEntry[] = (answer.total ?? 0) > goals.length ? [{ id: "found-all", group: t("palette.goals"), icon: "lucide-list", label: t("palette.goals.all", { n: answer.total ?? 0 }), href: `${here ? `/w/${here}` : ""}/work?q=${encodeURIComponent(words.slice(0, 200))}` }] : [];
+        setFound([...goals, ...all]);
       }, () => undefined);
     }, SETTLE_MS);
     onCleanup(() => { stale = true; clearTimeout(timer); });
@@ -96,8 +102,11 @@ export function Palette(props: { open: boolean; onOpenChange: (open: boolean) =>
 
   const entries = createMemo((): readonly CommandEntry[] => (typed().trim() === "" ? [...fixed(), ...recent()] : [...searchCommands(fixed(), typed()), ...found()]));
   const groups = createMemo((): string[] => [...new Set(entries().map((entry) => entry.group))]);
+  /** What each group shows: its first entries, and the last one that opens the whole list, which always shows. */
+  const shown = (group: string): CommandEntry[] => { const own = entries().filter((entry) => entry.group === group); return [...own.filter((entry) => entry.id !== "found-all").slice(0, GROUP_SHOWN), ...own.filter((entry) => entry.id === "found-all")]; };
+  const left = (group: string): number => entries().filter((entry) => entry.group === group).length - shown(group).length;
   /** The options in the order they are drawn: group by group. */
-  const ordered = createMemo((): readonly CommandEntry[] => groups().flatMap((group) => entries().filter((entry) => entry.group === group)));
+  const ordered = createMemo((): readonly CommandEntry[] => groups().flatMap(shown));
   createEffect(on(typed, () => setAt(0)));
   // The page of the option under the highlight starts coming, so that choosing it rarely waits.
   createEffect(() => { const entry = ordered()[at()]; if (props.open && entry) preload(pageAt(new URL(entry.href, window.location.origin).pathname)); });
@@ -130,7 +139,7 @@ export function Palette(props: { open: boolean; onOpenChange: (open: boolean) =>
               {(group) => (
                 <div role="group" aria-label={group}>
                   <p class="px-2.5 pb-1 pt-2 t-meta font-semibold text-ink-3" aria-hidden="true">{group}</p>
-                  <For each={entries().filter((entry) => entry.group === group)}>
+                  <For each={shown(group)}>
                     {(entry) => {
                       const index = (): number => ordered().findIndex((other) => other.id === entry.id);
                       return (
@@ -142,6 +151,7 @@ export function Palette(props: { open: boolean; onOpenChange: (open: boolean) =>
                       );
                     }}
                   </For>
+                  <Show when={left(group) > 0}><p class="px-2.5 pb-1 pt-0.5 t-meta text-ink-3" role="status">{tn("palette.more", left(group))}</p></Show>
                 </div>
               )}
             </For>

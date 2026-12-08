@@ -37,9 +37,15 @@ export const manifestsKept = (): { readonly count: number; readonly bytes: numbe
  * What a snapshot says of who may see its workspace: asked of every workspace on every request, so kept for every snapshot seen (two words
  * each) and not lost with the manifest it came from. A digest names one content, so it never changes.
  */
-export interface SnapshotFacts { readonly platform: PlatformKind | null; readonly visibility: "private" | "public" }
+export interface SnapshotFacts {
+  readonly platform: PlatformKind | null; readonly visibility: "private" | "public";
+  /** What the lists of every workspace ask of each one (the overview, the health of the models, the queue's paused workspaces): worked out once for a digest, so that three hundred workspaces are not three hundred parses of a manifest of some hundred KB each. */
+  readonly packs: readonly string[]; readonly pins: Readonly<Record<string, number>>; readonly projects: readonly string[]; readonly models: SnapshotManifest["models"]; readonly paused: boolean; readonly capMicroUsd: number;
+}
 const facts = new Map<Digest, SnapshotFacts>();
 const FACTS = 4096;
+/** The facts of the workspace's active snapshot. */
+export const activeFacts = (gov: Gov, workspaceId: string): SnapshotFacts => factsOf(gov, getWorkspace(gov.db, workspaceId).snapshotDigest);
 export function factsOf(gov: Gov, digest: Digest): SnapshotFacts {
   const known = facts.get(digest);
   if (known) return known;
@@ -47,7 +53,10 @@ export function factsOf(gov: Gov, digest: Digest): SnapshotFacts {
   return facts.get(digest) ?? learn(digest, manifest);
 }
 function learn(digest: Digest, manifest: SnapshotManifest): SnapshotFacts {
-  const one: SnapshotFacts = { platform: manifest.platform ?? null, visibility: (manifest as Partial<SnapshotManifest>).visibility ?? "private" };
+  const one: SnapshotFacts = {
+    platform: manifest.platform ?? null, visibility: (manifest as Partial<SnapshotManifest>).visibility ?? "private",
+    packs: manifest.packs, pins: manifest.pins ?? {}, projects: manifest.projects.map((project) => project.name), models: manifest.models, paused: (manifest.limits as { paused?: boolean }).paused === true, capMicroUsd: Math.round(manifest.limits.daily_spend_usd * 1_000_000),
+  };
   if (facts.size >= FACTS) facts.delete(facts.keys().next().value as Digest);
   facts.set(digest, one);
   return one;

@@ -210,7 +210,8 @@ export function ChangePreview(props: { approval: Approval; /** The change was ma
   const admin = (): boolean => place.can("admin");
   /** Which secrets are still unset, asked only where a tool is given one and the person may know. */
   const asks = (): boolean => admin() && (props.approval.state === "pending" || props.made === true) && items().some((item) => item.kind === "tool" && item.facts.secrets.some((secret) => secret.set !== undefined));
-  const secrets = useQuery("secrets.list", () => (asks() ? { workspaceId: place.id() } : undefined));
+  const named = (): string[] => [...new Set(items().flatMap((item) => (item.kind === "tool" ? item.facts.secrets.map((secret) => secret.name) : [])))].slice(0, 50);
+  const secrets = useQuery("secrets.list", () => (asks() && named().length > 0 ? { workspaceId: place.id(), names: named(), limit: 50 } : undefined));
   const present = createMemo((): Present => { const listed = secrets.data(); return listed ? new Set(listed.secrets.map((secret) => secret.name)) : undefined; });
   /** A change of the platform's pack sources names things of a pack, which have no page of this workspace's own. */
   const packs = (): boolean => ((props.approval.subject.input as { files?: Array<{ path?: string }> } | null)?.files ?? []).every((file) => file.path?.startsWith("packs/") === true);

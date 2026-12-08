@@ -42,7 +42,7 @@ describe("a long goal", () => {
     expect([full.attempts.length, full.checks.length, full.notes.length, full.artifacts.length]).toEqual([LISTED.attempts, LISTED.checks, LISTED.notes, LISTED.artifacts]);
     expect([full.toolCalls.length, full.toolCalls[0]?.id, full.toolCallCount, full.unknownCalls.map((call) => call.id)]).toEqual([LISTED.toolCalls + 1, oldest.id, runs * 3, [oldest.id]]);
     const step = full.subtasks[0]!.id;
-    expect(full.omitted).toEqual({ attempts: 150, checks: 150, toolCalls: runs * 3 - LISTED.toolCalls - 1, approvals: 0, notes: runs - LISTED.notes, artifacts: 150, activeMs: 150 * 50_000, runsOf: { [step]: { all: 150, work: 150 } } });
+    expect(full.omitted).toEqual({ attempts: 150, checks: 150, toolCalls: runs * 3 - LISTED.toolCalls - 1, callsBefore: expect.any(String), approvals: 0, notes: runs - LISTED.notes, artifacts: 150, activeMs: 150 * 50_000, runsOf: { [step]: { all: 150, work: 150 } } });
     // The newest of each list are the ones listed, and what the goal found and used counts every run.
     expect([full.notes.at(-1)?.text, full.artifacts.at(-1)?.name, full.progress?.evidence, full.usage.inputTokens]).toEqual([`Seeded note ${runs - 1}.`, `part-${runs - 1}.txt`, runs * 20, runs * 5000]);
     const summary = await member.query("task.get", { workspaceId, taskId: goal, view: "summary" });

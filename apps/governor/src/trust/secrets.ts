@@ -5,6 +5,7 @@ import { closeSync, constants, existsSync, fsyncSync, lstatSync, openSync, readF
 import { join } from "node:path";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
+import { cursorOf, keyOf, likeOf } from "../page";
 
 /**
  * A workspace's secrets, encrypted with AES-256-GCM under a key kept in `<data>/instance.key`. A value is bound to its workspace and name,
@@ -74,8 +75,15 @@ export function deleteSecret(tx: Db, workspaceId: string, name: string): boolean
   return tx.prepare("DELETE FROM secrets WHERE workspace_id=? AND name=?").run(workspaceId, name).changes > 0;
 }
 
-export function listSecrets(db: Db, workspaceId: string): SecretName[] {
-  return db.prepare("SELECT name, updated_at_ms AS updatedAt FROM secrets WHERE workspace_id=? ORDER BY name").all(workspaceId) as SecretName[];
+/** A page of the names in order after `cursor`, the one after it, and how many names `search` finds. */
+export function listSecrets(db: Db, workspaceId: string, ask: { readonly search?: string | undefined; readonly names?: readonly string[] | undefined; readonly cursor?: string | undefined; readonly limit: number }): { secrets: SecretName[]; next: string | null; total: number } {
+  const after = keyOf(ask.cursor, ["string"] as const);
+  const find = { workspaceId, like: ask.search === undefined ? null : likeOf(ask.search), names: ask.names === undefined ? null : JSON.stringify(ask.names) };
+  const where = "workspace_id=@workspaceId AND (@like IS NULL OR lower(name) LIKE @like ESCAPE '\\') AND (@names IS NULL OR name IN (SELECT value FROM json_each(@names)))";
+  const rows = db.prepare(`SELECT name, updated_at_ms AS updatedAt FROM secrets WHERE ${where} AND (@after IS NULL OR name > @after) ORDER BY name LIMIT @limit`).all({ ...find, after: after?.[0] ?? null, limit: ask.limit + 1 }) as SecretName[];
+  const secrets = rows.slice(0, ask.limit);
+  const last = secrets.at(-1);
+  return { secrets, next: rows.length > secrets.length && last ? cursorOf(last.name) : null, total: (db.prepare(`SELECT COUNT(*) AS n FROM secrets WHERE ${where}`).get(find) as { n: number }).n };
 }
 
 export const hasSecret = (gov: Gov, workspaceId: string, name: string): boolean => gov.db.prepare("SELECT 1 FROM secrets WHERE workspace_id=? AND name=?").get(workspaceId, name) !== undefined;

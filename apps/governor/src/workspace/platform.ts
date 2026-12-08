@@ -26,7 +26,7 @@ export const adminWorkspace = (gov: Gov): PlatformWorkspace | undefined => platf
  * The models a workspace calls: its own `[[model]]` entries, or, when it has none, those of the admin workspace (the one place the
  * Brain's model is defined once). `from` is the workspace whose secrets hold the keys.
  */
-export function modelsOf(gov: Gov, workspaceId: string, own: SnapshotManifest): { readonly models: SnapshotManifest["models"]; readonly from: { readonly id: string; readonly slug: string } | null } {
+export function modelsOf(gov: Gov, workspaceId: string, own: Pick<SnapshotManifest, "models">): { readonly models: SnapshotManifest["models"]; readonly from: { readonly id: string; readonly slug: string } | null } {
   if (own.models.length > 0) return { models: own.models, from: null };
   const admin = adminWorkspace(gov);
   if (!admin || admin.id === workspaceId) return { models: [], from: null };

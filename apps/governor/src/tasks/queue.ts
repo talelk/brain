@@ -8,7 +8,7 @@ import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { errorFields, log } from "../log";
 import { capOf, microUsd, overCap, spentToday } from "../trust/usage";
-import { activeManifest, manifestOf } from "../workspace/store";
+import { activeFacts, activeManifest, manifestOf } from "../workspace/store";
 import { exhausted, goalOf, readGoals, type Goal } from "./budget";
 import { storageHeld } from "./storage";
 import { openToolsOf, reconcileWait } from "./reconcile";
@@ -552,6 +552,6 @@ export function queueOf(gov: Gov, user: User, only?: string): Queue {
     id: runner.id, name: runner.name, online: runner.online, domains: runner.domains, slots: runner.slots, freeSlots: runner.freeSlots, resources: runner.resources,
     engines: user.instanceAdmin ? runner.engines : [], capabilities: user.instanceAdmin ? runner.capabilities : [], occupied: lane(runner.id).runs, hiddenOccupied: lane(runner.id).hidden,
   }));
-  const paused = [...mine.values()].filter((workspace) => seen(workspace.id) && isPaused(activeManifest(gov, workspace.id))).map(({ id, slug, name }) => ({ id, slug, name }));
+  const paused = [...mine.values()].filter((workspace) => seen(workspace.id) && activeFacts(gov, workspace.id).paused).map(({ id, slug, name }) => ({ id, slug, name }));
   return { now, runners: shownRunners, waiting, blocked, hidden, later: later.total - later.rows.length, running, paused, admin: user.instanceAdmin };
 }

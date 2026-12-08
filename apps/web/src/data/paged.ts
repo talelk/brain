@@ -3,13 +3,15 @@ import type { QueryOutputs, QueryRequest } from "@brain/contracts";
 import { ApiFailure, query, useQuery } from "./api";
 
 /** The queries that answer a page and the cursor of the page after it (docs/architecture.md section 10, "Long lists"). */
-export type PagedQuery = "memory.list" | "workspace.files";
+export type PagedQuery = "memory.list" | "workspace.files" | "members.list" | "secrets.list" | "tokens.list";
 type Page<T extends PagedQuery> = QueryOutputs[T];
 export type PagedAsk<T extends PagedQuery> = Omit<QueryRequest<T>, "cursor" | "limit">;
 
 export interface Paged<T extends PagedQuery> {
   /** The first page, kept fresh: what only it carries (counts, proposals, folders) is read from it. */
   readonly head: Accessor<Page<T> | undefined>;
+  /** The first page of the question before while this one's is on its way, so that what shows it (a search box) is not torn down by a keystroke. */
+  readonly kept: Accessor<Page<T> | undefined>;
   /** Every page held, the first first. */
   readonly pages: Accessor<readonly Page<T>[]>;
   readonly hasMore: Accessor<boolean>;
@@ -40,6 +42,7 @@ export function createPaged<T extends PagedQuery>(type: T, ask: Accessor<PagedAs
   // Another question keeps the list of the one before until its first page arrives.
   const pages = createMemo((last: readonly Page<T>[] | undefined): readonly Page<T>[] => { const head = first.data(); return head ? [head, ...more()] : (last ?? []); }, undefined);
   const next = (): string | null => nextOf(pages().at(-1));
+  const kept = createMemo((held: Page<T> | undefined) => first.data() ?? held, undefined);
   createRenderEffect(on(key, () => { clearTimeout(timer); setMore([]); setFailed(undefined); }, { defer: true }));
   const loadMore = (): void => {
     const cursor = next();
@@ -70,5 +73,5 @@ export function createPaged<T extends PagedQuery>(type: T, ask: Accessor<PagedAs
       read().then((fresh) => { if (mine === key()) setMore(fresh); }, () => undefined);
     }, SETTLE_MS);
   }, { defer: true }));
-  return { head: first.data, pages, hasMore: () => next() !== null, stale: () => first.data() === undefined && pages().length > 0, busy, error: () => failed() ?? first.error(), loadMore, refetch: () => { setFailed(undefined); first.refetch(); } };
+  return { head: first.data, kept, pages, hasMore: () => next() !== null, stale: () => first.data() === undefined && pages().length > 0, busy, error: () => failed() ?? first.error(), loadMore, refetch: () => { setFailed(undefined); first.refetch(); } };
 }

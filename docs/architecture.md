@@ -1936,6 +1936,19 @@ Measured on a goal of 40 and of 200 steps (seeded by `scripts/bench/seed.ts` `se
 in the Plan and 1,315 / 5,600 in the Timeline before, 734 / 694, 308 / 268, 352 / 312 and 589 / 442 after; a long task of 126 ms (722 ms at 200) on the Evidence is gone.
 The Inbox follows the same rules (below); Memory and Files follow them too (package w20payloads).
 
+Every other list that can grow is read a page at a time or is bounded by its model (package w22pages; the audit is in the ledger). Read by a cursor, with `next` and `total`
+(`apps/governor/src/page.ts`: the sort key of the last row, so rows that share a name are neither lost nor read twice): `members.list` (by name; `search` finds a name or an address; the
+groups with a role there come with the first page, each as a count and its first six people), `secrets.list` (by name; `search`; `names` answers whether some names are set without
+reading them all; `missing` comes with the first page), `tokens.list` (newest first; `standing` live or ended, and `counts` of each), `approvals.list` (newest first across states, a time and
+a row), `task.calls` (the calls of a task that `task.get` leaves out as older than the newest 500: `Omitted.callsBefore` names the call to ask from, a page of 100 comes back oldest first)
+and `users.list` (by page: `group` lists the people of one group, and the groups it lists are a count and six names, the whole set being read by the group dialog before it saves). The web app
+reads them with `createPaged` (`data/paged.ts`), draws `More` under a table and keeps the search box through a new question (`Paged.kept`, `components/ui/SearchBox.tsx`). Lists whose rows are all
+held but too many to draw are drawn a few at a time with a button (`Table` `step`: the Insights workspaces; the cards of Knowledge and Settings; the groups; the workspaces of a pack's rollout), the
+workspace switcher lists twelve (the one open, those that wait for the person, the rest) and sends the person to Cmd-K for the others, and Cmd-K shows eight of each group and says how many are left;
+goals it finds beyond eight end in "See all N goals", which opens Work narrowed by the same words. The Users screen keeps its filters and page in the address. `overview` and `me` list every
+workspace (about 1.2 KB and 170 bytes each: 365 KB and 51 KB at 300 workspaces); what made `overview` 660 ms at 300 workspaces was the parse of every workspace's manifest, which a 4 MB cache cannot
+hold in a walk, so `SnapshotFacts` (`workspace/store.ts`) keeps what the lists ask of a snapshot (packs, pins, projects, models, paused, the cap) once for each digest: 111 ms.
+
 The Queue and Scheduled lists are read whole and are short of any cursor, so they are grouped and windowed on the client
 (package w21lists, `components/work/Grouped.tsx`, used by `QueueTab.tsx` and `Scheduled.tsx`): the answer's rows are put in groups (the queue by
 the `kind` of each task's wait, or workspace, or agent; the schedules by when each starts or by workspace), each group is a heading that opens and closes, a list of more than thirty rows

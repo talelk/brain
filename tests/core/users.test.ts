@@ -47,7 +47,7 @@ describe("groups and the access resolver", () => {
 
     // The workspace's people list shows the group and who gets access through it.
     const members = await harness.admin.query("members.list", { workspaceId });
-    expect(members.groups).toEqual([{ groupId, name: "Reviewers", role: "admin", members: [{ userId: lenaId, name: "lena", email: "lena@example.com" }] }]);
+    expect(members.groups).toEqual([{ groupId, name: "Reviewers", role: "admin", people: 1, members: [{ userId: lenaId, name: "lena", email: "lena@example.com" }] }]);
     // A group admin reaches what an admin does (the workspace's people), though no `members` row says admin.
     await expect(lena.query("members.list", { workspaceId })).resolves.toMatchObject({ members: expect.any(Array) });
 

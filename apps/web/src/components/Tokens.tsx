@@ -3,13 +3,15 @@ import { Button, TextInput } from "@talelk/newui-atoms";
 import { Dialog, Select } from "@talelk/newui-molecules";
 import { Section } from "@talelk/newui-organisms";
 import type { ApiToken, TokenRole } from "@brain/contracts";
-import { command, useAction, useQuery } from "../data/api";
+import { command, useAction } from "../data/api";
+import { createPaged } from "../data/paged";
 import { usePlace } from "../data/session";
 import { t, tn } from "../i18n";
 import { day } from "../lib/format";
 import { ROLES } from "../lib/model";
 import { ConfirmButton } from "./bits";
-import { Failure, Ready, Empty } from "./ui/states";
+import { Failure, Ready, Empty, NoMatch } from "./ui/states";
+import { More } from "./ui/More";
 import { Table, type Column } from "./ui/Table";
 import { CopyBox } from "./UserAdmin";
 
@@ -59,22 +61,36 @@ function NewToken(props: { open: boolean; onOpenChange: (open: boolean) => void 
 /** The workspace's API tokens, for its admins (docs/model.md, API tokens). */
 export function Tokens(): JSX.Element {
   const place = usePlace();
-  const tokens = useQuery("tokens.list", () => ({ workspaceId: place.id() }));
+  const [only, setOnly] = createSignal<"live" | "ended">();
+  const feed = createPaged("tokens.list", () => ({ workspaceId: place.id(), ...(only() ? { standing: only() as "live" } : {}) }), { head: 25, page: 50 });
+  const listed = (): ApiToken[] => feed.pages().flatMap((page) => page.tokens);
   const [adding, setAdding] = createSignal(false);
   const revoke = useAction((tokenId: string) => command("token.revoke", { workspaceId: place.id(), tokenId }));
   const columns: Column<ApiToken>[] = [
-    { id: "name", header: t("field.name"), phone: "title", sort: (token) => token.name, cell: (token) => <span class="flex min-w-0 flex-col"><span class="truncate font-medium text-ink">{token.name}</span><Show when={token.createdByName}>{(by) => <span class="truncate text-ink-2">{t("tokens.by", { name: by() })}</span>}</Show></span> },
-    { id: "role", header: t("people.role"), sort: (token) => token.role, cell: (token) => t(`role.${token.role}`) },
-    { id: "standing", header: t("tokens.state"), sort: (token) => token.expiresAt, cell: (token) => standing(token) },
+    { id: "name", header: t("field.name"), phone: "title", cell: (token) => <span class="flex min-w-0 flex-col"><span class="truncate font-medium text-ink">{token.name}</span><Show when={token.createdByName}>{(by) => <span class="truncate text-ink-2">{t("tokens.by", { name: by() })}</span>}</Show></span> },
+    { id: "role", header: t("people.role"), cell: (token) => t(`role.${token.role}`) },
+    { id: "standing", header: t("tokens.state"), cell: (token) => standing(token) },
     { id: "actions", header: t("table.actions"), phone: "actions", align: "end", cell: (token) => <Show when={holds(token)}><ConfirmButton size="sm" label={t("tokens.revoke")} confirm={t("tokens.revoke.confirm", { name: token.name })} busy={revoke.busy()} onConfirm={() => void revoke.run(token.id)} /></Show> },
   ];
   return (
     <Section title={t("tokens.title")} description={t("tokens.aside")} headingLevel={2} actions={<Button variant="outline" size="md" iconLeft="lucide-plus" onClick={() => setAdding(true)}>{t("tokens.new")}</Button>}>
-      <Ready shape="table" data={tokens.data()} error={tokens.error()} retry={tokens.refetch}>
+      <Ready shape="table" data={feed.kept()} error={feed.error()} retry={feed.refetch}>
         {(loaded) => (
           <div class="flex flex-col gap-3">
-            <Show when={loaded().tokens.length > 0} fallback={<Empty bordered icon="lucide-plug" title={t("tokens.none")} description={t("tokens.none.text")} />}>
-              <Table label={t("tokens.title")} rows={loaded().tokens} by={(token) => token.id} columns={columns} count={tn("table.tokens", loaded().tokens.length)} />
+            <Show when={loaded().counts.live + loaded().counts.ended > 0} fallback={<Empty bordered icon="lucide-plug" title={t("tokens.none")} description={t("tokens.none.text")} />}>
+              <Show when={loaded().counts.ended > 0 || only() !== undefined}>
+                <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label={t("tokens.state")}>
+                  <button type="button" class="chip" aria-pressed={only() === undefined} onClick={() => setOnly(undefined)}>{t("inbox.filter.all")}<span class="tabular text-ink-3">{loaded().counts.live + loaded().counts.ended}</span></button>
+                  <button type="button" class="chip" aria-pressed={only() === "live"} onClick={() => setOnly("live")}>{t("tokens.filter.live")}<span class="tabular text-ink-3">{loaded().counts.live}</span></button>
+                  <button type="button" class="chip" aria-pressed={only() === "ended"} onClick={() => setOnly("ended")}>{t("tokens.filter.ended")}<span class="tabular text-ink-3">{loaded().counts.ended}</span></button>
+                </div>
+              </Show>
+              <Show when={listed().length > 0} fallback={<NoMatch title={t("tokens.noMatch")} count={1} onClear={() => setOnly(undefined)} />}>
+                <div classList={{ "opacity-60": feed.stale() }} aria-busy={feed.stale()}>
+                  <Table label={t("tokens.title")} rows={listed()} by={(token) => token.id} columns={columns} {...(loaded().total <= listed().length ? { count: tn("table.tokens", loaded().total) } : {})} />
+                  <More feed={feed} shown={listed().length} total={loaded().total} />
+                </div>
+              </Show>
             </Show>
             <Failure error={revoke.error()} />
           </div>

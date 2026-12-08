@@ -2,7 +2,7 @@ import { createEffect, createSignal, on, onCleanup, For, Show, type JSX } from "
 import { Avatar, Badge, Button, Checkbox, TextInput } from "@talelk/newui-atoms";
 import { Dialog, Select, toast } from "@talelk/newui-molecules";
 import type { AccessRow, GroupRow, Grants, LinkOutput, Role, SessionRow, SignInRow, UserDetail, UserState } from "@brain/contracts";
-import { command, useAction, useQuery } from "../data/api";
+import { ApiFailure, command, query, useAction, useQuery } from "../data/api";
 import { useSession } from "../data/session";
 import { t } from "../i18n";
 import { ago, dateTime } from "../lib/format";
@@ -116,13 +116,16 @@ export function GroupDialog(props: { open: boolean; onOpenChange: (open: boolean
   const [members, setMembers] = createSignal<string[]>([]);
   const [grants, setGrants] = createSignal<Array<{ workspaceId: string; role: Role }>>([]);
   const [search, setSearch] = createSignal("");
+  /** The group's people, all of them (the list of groups holds the first six): what is saved is the whole set. Undefined while they are read. */
+  const [held, setHeld] = createSignal<ReadonlyArray<{ userId: string; name: string; email: string }>>();
+  const [readFailed, setReadFailed] = createSignal<ApiFailure>();
   // The server finds the people to pick from; the group's own members stay on the list whatever the search says.
   const [asked, setAsked] = createSignal("");
   createEffect(on(search, (text) => { const wait = setTimeout(() => setAsked(text.trim()), 250); onCleanup(() => clearTimeout(wait)); }));
   const found = useQuery("users.list", () => (props.open ? { ...(asked() ? { search: asked() } : {}), status: "active" as const, pageSize: 50 } : undefined));
   const shown = (): ReadonlyArray<{ id: string; name: string; email: string }> => {
     const people = (found.data()?.users ?? []).map((person) => ({ id: person.id, name: person.name, email: person.email }));
-    const own = (props.group?.members ?? []).filter((member) => !people.some((person) => person.id === member.userId) && `${member.name} ${member.email}`.toLowerCase().includes(asked().toLowerCase())).map((member) => ({ id: member.userId, name: member.name, email: member.email }));
+    const own = (held() ?? []).filter((member) => !people.some((person) => person.id === member.userId) && `${member.name} ${member.email}`.toLowerCase().includes(asked().toLowerCase())).map((member) => ({ id: member.userId, name: member.name, email: member.email }));
     return [...own, ...people];
   };
   const save = useAction(async () => {
@@ -131,8 +134,22 @@ export function GroupDialog(props: { open: boolean; onOpenChange: (open: boolean
     props.onOpenChange(false);
   });
   const free = (taken: string): Array<{ label: string; value: string }> => props.workspaces.filter((workspace) => workspace.id === taken || !grants().some((grant) => grant.workspaceId === workspace.id)).map((workspace) => ({ label: workspace.name, value: workspace.id }));
+  /** Reads every person of the group, a hundred at a time. */
+  const readHeld = async (groupId: string): Promise<void> => {
+    const all: Array<{ userId: string; name: string; email: string }> = [];
+    try {
+      for (let page = 0; ; page += 1) {
+        const answer = await query("users.list", { group: groupId, pageSize: 100, page });
+        all.push(...answer.users.map((person) => ({ userId: person.id, name: person.name, email: person.email })));
+        if (all.length >= answer.total || answer.users.length === 0) break;
+      }
+    } catch (failure) { setReadFailed(failure instanceof ApiFailure ? failure : new ApiFailure("INTERNAL", String(failure))); return; }
+    if (props.open && props.group?.id === groupId) { setHeld(all); setMembers(all.map((member) => member.userId)); }
+  };
   const start = (): void => {
-    setName(props.group?.name ?? ""); setMembers((props.group?.members ?? []).map((member) => member.userId));
+    setHeld(props.group ? undefined : []); setReadFailed(undefined);
+    if (props.group) void readHeld(props.group.id);
+    setName(props.group?.name ?? ""); setMembers([]);
     setGrants((props.group?.grants ?? []).map((grant) => ({ workspaceId: grant.workspaceId, role: grant.role }))); setSearch(""); save.clear();
   };
   createEffect(on(() => props.open, (open) => { if (open) start(); }));
@@ -145,6 +162,8 @@ export function GroupDialog(props: { open: boolean; onOpenChange: (open: boolean
           <fieldset class="min-w-0">
             <legend class="mb-1.5 t-text font-medium text-ink-2">{t("groups.members")} <span class="text-ink-3">· {members().length}</span></legend>
             <TextInput size="md" type="search" aria-label={t("users.search")} placeholder={t("users.search")} value={search()} onInput={(event) => setSearch(event.currentTarget.value)} />
+            <Show when={(found.data()?.total ?? 0) > (found.data()?.users.length ?? 0)}><p class="mt-1 t-meta text-ink-3" role="status">{t("groups.narrow", { n: found.data()?.users.length ?? 0, total: found.data()?.total ?? 0 })}</p></Show>
+            <Failure error={readFailed()} />
             <ul class="mt-2 flex max-h-56 flex-col gap-1 overflow-y-auto rounded-card border border-rule p-2">
               <For each={shown()} fallback={<li class="px-2 py-1 t-meta text-ink-3">{t("users.none.match")}</li>}>
                 {(person) => <li><Checkbox size="md" label={<span class="flex min-w-0 flex-wrap items-baseline gap-x-2"><span class="font-medium">{person.name}</span><span class="t-text text-ink-2">{person.email}</span></span>} checked={members().includes(person.id)} onCheckedChange={(on) => setMembers(on ? [...members(), person.id] : members().filter((id) => id !== person.id))} /></li>}
@@ -160,7 +179,7 @@ export function GroupDialog(props: { open: boolean; onOpenChange: (open: boolean
             )}
           </Rows>
           <Failure error={save.error()} />
-          <div class="flex justify-end gap-2"><Button variant="ghost" size="md" onClick={() => props.onOpenChange(false)}>{t("action.cancel")}</Button><Button type="submit" variant="solid" theme="blue" size="md" loading={save.busy()}>{t("action.save")}</Button></div>
+          <div class="flex justify-end gap-2"><Button variant="ghost" size="md" onClick={() => props.onOpenChange(false)}>{t("action.cancel")}</Button><Button type="submit" variant="solid" theme="blue" size="md" loading={save.busy()} disabled={held() === undefined}>{t("action.save")}</Button></div>
         </form>
       </Dialog.Content>
     </Dialog.Root>

@@ -41,11 +41,15 @@ export function HeldBack(props: { held: readonly PackHeld[] }): JSX.Element {
   );
 }
 
+/** The workspaces listed to choose from before the person asks for more; "the rest" moves every other one at once. */
+const LISTED = 30;
+
 export function RolloutDialog(props: { pack: PackInfo; onDone: () => void; onClose: () => void }): JSX.Element {
   const place = usePlace();
   const versions = (): number[] => [...props.pack.released].reverse().concat(props.pack.shipped ? [0] : []);
   const [target, setTarget] = createSignal(props.pack.released.at(-1) ?? 0);
   const [chosen, setChosen] = createSignal<readonly string[]>([]);
+  const [drawn, setDrawn] = createSignal(LISTED);
   const [reason, setReason] = createSignal("");
   const users = (): PackInfo["usedBy"] => props.pack.usedBy;
   const pins = (slug: string): number => users().find((one) => one.slug === slug)?.pin ?? 0;
@@ -98,7 +102,7 @@ export function RolloutDialog(props: { pack: PackInfo; onDone: () => void; onClo
           </Show>
           <fieldset class="flex flex-col gap-2">
             <legend class="mb-2 t-text font-medium text-ink">{t("packs.roll.workspaces")}</legend>
-            <For each={users()}>
+            <For each={users().slice(0, drawn())}>
               {(use) => (
                 <Checkbox
                   size="md" disabled={use.pin === target()} checked={picked().includes(use.slug)}
@@ -107,6 +111,9 @@ export function RolloutDialog(props: { pack: PackInfo; onDone: () => void; onClo
                 />
               )}
             </For>
+            <Show when={users().length > drawn()}>
+              <div class="flex flex-wrap items-center justify-between gap-2"><p class="t-meta text-ink-3" role="status">{t("memory.found", { n: drawn(), total: users().length })}</p><Button variant="outline" size="sm" onClick={() => setDrawn(drawn() + LISTED)}>{t("files.more")}</Button></div>
+            </Show>
           </fieldset>
           <Show when={asks()}>
             <Textarea size="md" label={t("packs.roll.reason")} description={t("packs.roll.reason.help")} rows={2} maxlength={1000} value={reason()} onInput={(event) => setReason(event.currentTarget.value)} />

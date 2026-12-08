@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import type { Governor } from "../app";
 import type { Db } from "../db";
 import { append } from "../events";
+import { cursorOf, keyOf } from "../page";
 import { newId } from "../tasks/store";
 import { manifestOf, getWorkspace } from "../workspace/store";
 
@@ -20,6 +21,8 @@ const digestOf = (key: Buffer, token: string): string => hmacSha256Hex(key, Buff
 
 interface Row { readonly id: string; readonly workspace_id: string; readonly name: string; readonly role: TokenRole }
 const LIVE = "revoked_at_ms IS NULL AND expires_at_ms > ?";
+/** The same, of a row aliased `t`, as the list asks it. */
+const LIVE_AT = "(t.revoked_at_ms IS NULL AND t.expires_at_ms > @now)";
 
 /** The role and workspace of a token's principal, while the token holds. */
 export function tokenGrant(db: Db, userId: string, now: number): { readonly workspaceId: string; readonly role: TokenRole } | undefined {
@@ -60,8 +63,16 @@ export function registerTokens({ gov }: Governor): void {
     append(ctx.db, { type: "token.revoked", workspaceId: input.workspaceId, subject: `token:${input.tokenId}`, payload: {}, actor: ctx.actor });
     return {};
   });
-  registry.query("tokens.list", (ctx, input) => ({
-    tokens: ctx.db.prepare(`SELECT t.id, t.name, t.role, u.name AS createdByName, t.created_at_ms AS createdAt, t.expires_at_ms AS expiresAt, t.revoked_at_ms AS revokedAt
-      FROM api_tokens t LEFT JOIN "user" u ON u.id = t.created_by WHERE t.workspace_id=? ORDER BY t.created_at_ms DESC, t.id`).all(input.workspaceId) as ApiToken[],
-  }));
+  registry.query("tokens.list", (ctx, input) => {
+    const after = keyOf(input.cursor, ["number", "string"] as const);
+    const now = ctx.now();
+    const standing = input.standing === undefined ? "" : input.standing === "live" ? `AND ${LIVE_AT}` : `AND NOT (${LIVE_AT})`;
+    const rows = ctx.db.prepare(`SELECT t.id, t.name, t.role, u.name AS createdByName, t.created_at_ms AS createdAt, t.expires_at_ms AS expiresAt, t.revoked_at_ms AS revokedAt
+      FROM api_tokens t LEFT JOIN "user" u ON u.id = t.created_by WHERE t.workspace_id=@workspaceId ${standing} AND (@at IS NULL OR t.created_at_ms < @at OR (t.created_at_ms = @at AND t.id > @id)) ORDER BY t.created_at_ms DESC, t.id LIMIT @limit`)
+      .all({ workspaceId: input.workspaceId, now, at: after?.[0] ?? null, id: after?.[1] ?? null, limit: input.limit + 1 }) as ApiToken[];
+    const page = rows.slice(0, input.limit);
+    const last = page.at(-1);
+    const count = ctx.db.prepare(`SELECT COALESCE(SUM(${LIVE_AT}), 0) AS live, COUNT(*) AS n FROM api_tokens t WHERE t.workspace_id=@workspaceId`).get({ workspaceId: input.workspaceId, now }) as { live: number; n: number };
+    return { tokens: page, next: rows.length > input.limit && last ? cursorOf(last.createdAt, last.id) : null, total: input.standing === undefined ? count.n : input.standing === "live" ? count.live : count.n - count.live, counts: { live: count.live, ended: count.n - count.live } };
+  });
 }

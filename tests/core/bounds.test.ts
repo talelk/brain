@@ -26,7 +26,7 @@ describe("the manifests kept", () => {
     const kept = manifestsKept();
     expect(kept.bytes).toBeLessThanOrEqual(MANIFEST_BYTES);
     expect(kept.count).toBeLessThan(digests.length);
-    expect(factsOf(gov, digests[0] as Digest)).toEqual({ platform: null, visibility: "private" });
+    expect(factsOf(gov, digests[0] as Digest)).toMatchObject({ platform: null, visibility: "private" });
     // An evicted manifest is read again as it was.
     expect(manifestOf(gov, digests[0] as Digest)).toEqual(first);
     expect(manifestsKept().bytes).toBeLessThanOrEqual(MANIFEST_BYTES);
