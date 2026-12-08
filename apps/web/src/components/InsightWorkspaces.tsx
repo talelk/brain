@@ -5,22 +5,24 @@ import { Section } from "@talelk/newui-organisms";
 import type { OverviewWorkspace } from "@brain/contracts";
 import { useSession } from "../data/session";
 import { intlLocale, t, tn } from "../i18n";
-import { ago, exactMoney, money, sentenceStart, spentToday } from "../lib/format";
-import { DayBars, Trend } from "./InsightCharts";
+import { exactMoney, money, sentenceStart, spentToday } from "../lib/format";
+import { Ago } from "./ui/Ago";
+import { DayBars, Ticks } from "./InsightCharts";
 import { PlatformBadge, VisibilityBadge } from "./ui/Badges";
 import { Icon } from "./ui/Icon";
 import { Ready } from "./ui/states";
 import { NeedsCount } from "./ui/StateWord";
 import { Table, type Column } from "./ui/Table";
+import { intl } from "../lib/intl";
 
-const dayOf = (day: string): string => new Intl.DateTimeFormat(intlLocale(), { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(Date.parse(`${day}T00:00:00Z`));
+const dayOf = (day: string): string => intl(Intl.DateTimeFormat, intlLocale(), { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(Date.parse(`${day}T00:00:00Z`));
 const daily = (workspace: OverviewWorkspace, pick: (day: OverviewWorkspace["days"][number]) => number): number[] => workspace.days.map(pick);
 
 /** Today's spend against the daily cap. */
 function Spend(props: { workspace: OverviewWorkspace }): JSX.Element {
   const spend = () => props.workspace.spend;
   return (
-    <span class="inline-flex min-w-28 flex-col items-end gap-1 tabular-nums max-sm:items-start">
+    <span class="inline-flex min-w-28 flex-col items-end gap-1 tabular max-sm:items-start">
       <span class="text-ink">{spentToday([props.workspace])}<span class="text-ink-3"> / {spend().capMicroUsd > 0 ? exactMoney(spend().capMicroUsd) : t("spend.nocap")}</span></span>
       <Show when={spend().capMicroUsd > 0}><Progress size="sm" value={Math.min(100, (spend().todayMicroUsd / spend().capMicroUsd) * 100)} class="w-24" aria-label={t("insights.now.spend.meter", { name: props.workspace.name })} /></Show>
     </span>
@@ -34,7 +36,7 @@ const unpricedWork = (workspace: OverviewWorkspace): boolean => workspace.spend.
 function Fortnight(props: { workspace: OverviewWorkspace }): JSX.Element {
   const done = (): number[] => daily(props.workspace, (day) => day.done);
   const spent = (): number[] => daily(props.workspace, (day) => day.microUsd);
-  const line = (values: number[], said: string): JSX.Element => <span class="flex items-center gap-2" title={said}><Trend values={values} class="!w-14" /><span class="whitespace-nowrap t-meta text-ink-3">{said}</span></span>;
+  const line = (values: number[], said: string): JSX.Element => <span class="flex items-center gap-2" title={said}><Ticks values={values} class="!w-14" /><span class="whitespace-nowrap t-meta text-ink-3">{said}</span></span>;
   const said = (): string => (total(spent()) === 0 && unpricedWork(props.workspace) ? t("cost.unpriced.head") : money(total(spent())));
   return <span class="flex flex-col">{line(done(), tn("insights.now.trend.goals", total(done())))}{line(spent(), said())}</span>;
 }
@@ -44,7 +46,7 @@ function Figure(props: { label: string; value: JSX.Element; hint?: string; testi
   return (
     <div class="min-w-0 bg-sheet px-4 py-3" data-testid={props.testid}>
       <p class="t-meta text-ink-3">{props.label}</p>
-      <p class="t-title tabular-nums text-ink">{props.value}</p>
+      <p class="t-title tabular text-ink">{props.value}</p>
       <Show when={props.hint}><p class="t-meta text-ink-3">{props.hint}</p></Show>
     </div>
   );
@@ -56,7 +58,7 @@ function Days(props: { workspaces: readonly OverviewWorkspace[] }): JSX.Element 
   const total = (pick: (day: OverviewWorkspace["days"][number]) => number): number[] => days().map((_, at) => props.workspaces.reduce((sum, workspace) => { const day = workspace.days[at]; return sum + (day ? pick(day) : 0); }, 0));
   const chart = (title: string, values: () => number[], show: (value: number) => string, whole: (value: number) => string = show): JSX.Element => (
     <div class="min-w-0 rounded-card border border-rule bg-sheet p-4">
-      <div class="mb-1 flex items-baseline justify-between gap-3"><h3 class="t-text font-medium text-ink-2">{title}</h3><span class="t-head tabular-nums text-ink">{sentenceStart(whole(values().reduce((sum, value) => sum + value, 0)))}</span></div>
+      <div class="mb-1 flex items-baseline justify-between gap-3"><h3 class="t-text font-medium text-ink-2">{title}</h3><span class="t-head tabular text-ink">{sentenceStart(whole(values().reduce((sum, value) => sum + value, 0)))}</span></div>
       <DayBars values={values()} name={title} label={(at) => `${dayOf(days()[at] ?? "")}: ${show(values()[at] ?? 0)}`} />
       <div class="mt-1 flex justify-between t-meta text-ink-3"><span>{dayOf(days()[0] ?? "")}</span><span>{dayOf(days().at(-1) ?? "")}</span></div>
     </div>
@@ -82,7 +84,7 @@ function Workspaces(props: { workspaces: readonly OverviewWorkspace[] }): JSX.El
     { id: "done", header: t("insights.now.col.done"), align: "end", sort: (workspace) => workspace.doneToday, cell: (workspace) => workspace.doneToday },
     { id: "spend", header: t("insights.now.col.spend"), align: "end", sort: (workspace) => workspace.spend.todayMicroUsd, cell: (workspace) => <Spend workspace={workspace} /> },
     { id: "days", header: t("insights.now.col.days"), cell: (workspace) => <Fortnight workspace={workspace} /> },
-    { id: "last", header: t("insights.now.col.last"), sort: (workspace) => workspace.lastActivityAt ?? 0, cell: (workspace) => <span class="whitespace-nowrap">{workspace.lastActivityAt ? ago(workspace.lastActivityAt) : "—"}</span> },
+    { id: "last", header: t("insights.now.col.last"), sort: (workspace) => workspace.lastActivityAt ?? 0, cell: (workspace) => <span class="whitespace-nowrap">{workspace.lastActivityAt ? <Ago at={workspace.lastActivityAt} /> : "—"}</span> },
   ];
   return <Table label={t("insights.now.workspaces")} rows={props.workspaces} by={(workspace) => workspace.id} columns={columns} count={tn("table.workspaces", props.workspaces.length)} />;
 }
@@ -107,7 +109,7 @@ export function Now(props: { slug: string | undefined }): JSX.Element {
                   <Figure testid="done-today" label={t("insights.now.stat.done")} value={sum((workspace) => workspace.doneToday)} {...(sum((workspace) => workspace.failedToday) > 0 ? { hint: tn("insights.now.stat.done.failed", sum((workspace) => workspace.failedToday)) } : {})} />
                   <Figure testid="spend-today" label={t("insights.now.stat.spend")} value={sentenceStart(spentToday(list()))} hint={capped() ? t("insights.now.stat.spend.caps", { caps: exactMoney(sum((workspace) => workspace.spend.capMicroUsd)) }) : t("insights.now.stat.spend.nocap")} />
                 </div>
-                <Show when={list().some((workspace) => workspace.spend.unpriced)}><p class="flex gap-1.5 t-meta text-ink-2" data-testid="unpriced"><Icon name="lucide-info" class="mt-0.5 size-3.5 text-ink-3" /><span>{t("today.spend.unpriced")}</span></p></Show>
+                <Show when={list().some((workspace) => workspace.spend.unpriced)}><p class="flex gap-1.5 t-meta text-ink-2" data-testid="unpriced"><Icon name="lucide-info" class="mt-0.5 size-4 text-ink-3" /><span>{t("today.spend.unpriced")}</span></p></Show>
                 <Days workspaces={list()} />
                 <Workspaces workspaces={list()} />
               </div>

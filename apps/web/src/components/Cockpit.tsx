@@ -7,8 +7,9 @@ import { offline } from "../data/live";
 import { usePlace } from "../data/session";
 import { human, t, tn } from "../i18n";
 import { useNow } from "../lib/clock";
-import { ago, bytes, costOf, count, dateTime, deedText, duration, isolate, money, quoted, sentenceStart, shortHash, spentSentence, titleOf, tokens } from "../lib/format";
-import { activeMs, hasEnded, headlineOf, judgesResult, lastDeed, leafSteps, needsOf, nowOf, replanning, resultFiles, segmentOf, stepsOf, tally, underWay, type Segment, type Step } from "../lib/progress";
+import { bytes, costOf, count, dateTime, deedText, duration, isolate, money, quoted, sentenceStart, shortHash, spentSentence, titleOf, tokens } from "../lib/format";
+import { Ago } from "./ui/Ago";
+import { activeMs, hasEnded, headlineOf, judgesResult, lastDeed, leafSteps, needsOf, nowOf, replanning, resultFiles, segmentOf, paintOf, stepsOf, STRIPED_FROM, tally, underWay, type Step } from "../lib/progress";
 import { goalName, said } from "../lib/said";
 import { TaskDecision } from "./Decision";
 import { GoalLimits } from "./GoalLimits";
@@ -27,6 +28,7 @@ import { UnknownCalls } from "./UnknownCalls";
 import { Waiting } from "./Waiting";
 import { askedText } from "./bits";
 import { Keyed } from "../lib/keyed";
+import { segmentCounts, segmentWords, StepGroups } from "./StepGroups";
 import { ChangePreview } from "./ChangePreview";
 import { Disclosure } from "./ui/Disclosure";
 import { Bubble, Turn } from "./ui/Thread";
@@ -56,15 +58,27 @@ function useMine(record: () => Task): () => boolean {
 
 // --- the head: how the goal stands ---
 
-const SEGMENTS: readonly Segment[] = ["verified", "done", "working", "needs", "failed", "stopped", "waiting"];
-
-/** One segment for each step, in the order they run; the words say the same. `others`: what waits is not the reader's to decide. */
+/** One segment for each step, in the order they run; the words say the same. A long goal's bar is one element painted in stripes, with no shape besides the colour: its words and the counts beside the tabs say the rest. `others`: what waits is not the reader's to decide. */
 function Bar(props: { steps: readonly Step[]; others: boolean }): JSX.Element {
-  const words = (): string => SEGMENTS.flatMap((segment) => { const n = props.steps.filter((step) => segmentOf(step.state) === segment).length; return n > 0 ? [t(`goal.segment.${segment}`, { n })] : []; }).join(", ");
+  const words = (): string => segmentWords(props.steps);
+  const paint = (): JSX.CSSProperties | undefined => { if (props.steps.length < STRIPED_FROM) return undefined; const one = paintOf(props.steps.map((step) => segmentOf(step.state))); return { "background-image": one.image, "background-size": one.size, "background-position": one.position }; };
   return (
-    <div class="segments" role="img" aria-label={t("goal.bar", { steps: words() })} title={words()} data-testid="goal-bar" data-others={props.others ? "" : undefined}>
-      <For each={props.steps}>{(step) => <i data-segment={segmentOf(step.state)} class={segmentOf(step.state) === "working" ? "working" : undefined} />}</For>
+    <div class="segments" role="img" aria-label={t("goal.bar", { steps: words() })} title={words()} data-testid="goal-bar" data-others={props.others ? "" : undefined} data-striped={props.steps.length >= STRIPED_FROM ? "" : undefined}
+      style={paint()}>
+      <Show when={props.steps.length < STRIPED_FROM}><For each={props.steps}>{(step) => <i data-segment={segmentOf(step.state)} class={segmentOf(step.state) === "working" ? "working" : undefined} />}</For></Show>
     </div>
+  );
+}
+
+/** How many steps stand where, beside the tabs: the words of the bar, the same on every view of a goal. */
+export function StepCounts(props: { record: Task }): JSX.Element {
+  const steps = createMemo(() => leafSteps(props.record));
+  return (
+    <Show when={steps().length > 1}>
+      <p class="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 t-meta text-ink-3" data-testid="step-counts">
+        <For each={segmentCounts(steps())}>{(one) => <span class={one.segment === "needs" ? "font-medium text-needs-text" : one.segment === "failed" ? "font-medium text-bad" : ""}>{one.words}</span>}</For>
+      </p>
+    </Show>
   );
 }
 
@@ -129,10 +143,10 @@ function AsItWorks(props: { record: Task }): JSX.Element {
 // --- the side: what it costs and holds ---
 
 const Cell = (props: { label: string; value: string; note?: string | undefined }): JSX.Element => (
-  <div class="min-w-0 rounded-card border border-rule bg-sheet px-4 py-3">
+  <div class="min-w-0 rounded-card border border-rule bg-sheet px-4 py-3 max-sm:flex max-sm:items-baseline max-sm:gap-1.5 max-sm:rounded-none max-sm:border-0 max-sm:bg-transparent max-sm:p-0">
     <p class="t-meta font-medium text-ink-3">{props.label}</p>
-    <p class="t-head tabular-nums text-ink">{sentenceStart(props.value)}</p>
-    <Show when={props.note}>{(note) => <p class="t-meta text-ink-3">{sentenceStart(note())}</p>}</Show>
+    <p class="t-head tabular text-ink max-sm:t-text max-sm:font-semibold">{sentenceStart(props.value)}</p>
+    <Show when={props.note}>{(note) => <p class="t-meta text-ink-3 max-sm:hidden">{sentenceStart(note())}</p>}</Show>
   </div>
 );
 
@@ -159,7 +173,7 @@ export function GoalRail(props: { record: Task; more: boolean; /** The proof sta
   };
   return (
     <>
-      <div class="goal-stats grid grid-cols-2 gap-3">
+      <div class="goal-stats grid grid-cols-2 gap-3 max-sm:flex max-sm:flex-wrap max-sm:gap-x-5 max-sm:gap-y-0">
         <Show when={run()} fallback={<>
           <Cell label={t("task.cost")} value={cost().value} note={cost().note} />
           <Cell label={t("goal.time")} value={brief(activeMs(props.record, now()))} note={elapsed()} />
@@ -319,7 +333,7 @@ function Understood(props: { record: Task }): JSX.Element {
   const reading = (): boolean => record().heals !== undefined || record().learns !== undefined || !!record().settings.when || (!waiting() && !!record().plan?.summary) || (record().plan?.moved.length ?? 0) > 0 || outcomeShown();
   return (
     <>
-    <Turn role="you" aside={<>{record().createdByName ? isolate(record().createdByName ?? "") : ""} <time datetime={new Date(record().createdAt).toISOString()} title={dateTime(record().createdAt)}>{ago(record().createdAt)}</time></>}>
+    <Turn role="you" aside={<>{record().createdByName ? isolate(record().createdByName ?? "") : ""} <Ago at={record().createdAt} /></>}>
       <Bubble testid="goal-asked"><GoalText text={asked()} breaks plain /></Bubble>
     </Turn>
     <GoalDocuments record={record()} />
@@ -400,7 +414,7 @@ function Row(props: { step: Step; /** The step is the goal itself, which is name
               <Show when={step().task.round > 1}><span class="text-ink-3">{t("graph.round", { round: step().task.round })}</span></Show>
             </span>
           </span>
-          <Show when={step().task.microUsd > 0}><span class="mt-0.5 shrink-0 t-meta tabular-nums text-ink-3">{costOf(step().task)}</span></Show>
+          <Show when={step().task.microUsd > 0}><span class="mt-0.5 shrink-0 t-meta tabular text-ink-3">{costOf(step().task)}</span></Show>
         </button>
         <Show when={step().state === "failed" && directs()}><Button variant="outline" size="sm" iconLeft="lucide-rotate-cw" loading={retry.busy()} disabled={offline()} onClick={() => void retry.run()}>{t("task.retry")}</Button></Show>
       </div>
@@ -409,9 +423,19 @@ function Row(props: { step: Step; /** The step is the goal itself, which is name
   );
 }
 
+/** The steps of a goal in the order they run, as rows. The goal's own row has no sheet: what it did is its evidence. */
+export function StepList(props: { record: Task; onSelect: (id: string) => void; onEvidence: () => void }): JSX.Element {
+  const now = useNow(1000);
+  const steps = createMemo(() => stepsOf(props.record));
+  return (
+    <StepGroups steps={steps()} label={t("goal.steps")} class="rounded-card border border-rule bg-sheet px-2" estimate={64}>
+      {(step) => <Row approvals={props.record.approvals} step={step()} goal={step().task.id === props.record.id ? goalName(props.record) : undefined} now={now()} onSelect={(id) => (id === props.record.id ? props.onEvidence() : props.onSelect(id))} />}
+    </StepGroups>
+  );
+}
+
 /** Where the steps stand, with what holds work back above them. */
 function Progress(props: { record: Task; onSelect: (id: string) => void; onEvidence: () => void }): JSX.Element {
-  const now = useNow(1000);
   const steps = createMemo(() => stepsOf(props.record));
   const place = usePlace();
   /** A scheduled checkpoint the reader decides already says where the goal stands, above. */
@@ -444,10 +468,7 @@ function Progress(props: { record: Task; onSelect: (id: string) => void; onEvide
             )}
           </Match>
           <Match when={steps().length > 0}>
-            <ol class="rounded-card border border-rule bg-sheet px-2" aria-label={t("goal.steps")}>
-              {/* The goal's own row has no sheet: what it did is its evidence. */}
-              <Keyed each={steps()} by={(step) => step.task.id}>{(step) => <Row approvals={props.record.approvals} step={step()} goal={step().task.id === props.record.id ? goalName(props.record) : undefined} now={now()} onSelect={(id) => (id === props.record.id ? props.onEvidence() : props.onSelect(id))} />}</Keyed>
-            </ol>
+            <StepList record={props.record} onSelect={props.onSelect} onEvidence={props.onEvidence} />
           </Match>
           <Match when={!props.record.queued}><p class="t-text text-ink-3">{t("goal.steps.none")}</p></Match>
         </Switch>
@@ -475,7 +496,7 @@ function Activity(props: { notes: readonly Note[] }): JSX.Element {
                   <span class="font-semibold text-ink-2"><bdi>{note().author}</bdi></span>
                   <Show when={note().direction && !note().discarded}><span class="inline-flex items-center gap-1 font-semibold text-accent-text"><Icon name="lucide-navigation" class="size-3" />{t("goal.activity.direction")}</span></Show>
                   <Show when={note().discarded}><span class="inline-flex items-center gap-1 font-semibold text-ink-3"><Icon name="lucide-circle-slash-2" class="size-3" />{t("goal.activity.setAside")}</span></Show>
-                  <time datetime={new Date(note().at).toISOString()} title={dateTime(note().at)}>{ago(note().at)}</time>
+                  <Ago at={note().at} />
                 </p>
                 <p class={`whitespace-pre-wrap break-words ${note().discarded ? "text-ink-3 line-through" : "text-ink"}`} dir="auto">{note().direction ? note().text : said(note().text)}</p>
               </li>

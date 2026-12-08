@@ -1,6 +1,7 @@
 import { MEGABYTE } from "@brain/contracts/limits";
 import { intlLocale, t, tn } from "../i18n";
 import { exactMoney } from "./format";
+import { intl } from "./intl";
 
 /** The amounts of a goal's limits as a person reads them beside the limit's name: money in dollars, times in milliseconds, storage in bytes, anything else as a count. */
 
@@ -15,8 +16,8 @@ export function span(ms: number): string {
   return [...(days > 0 ? [tn("time.days", days)] : []), ...(hours > 0 ? [tn("time.hours", hours)] : []), ...(rest > 0 ? [tn("time.minutes", rest)] : [])].join(" ");
 }
 
-const unit = (value: number, name: "megabyte" | "gigabyte", digits: number): string => new Intl.NumberFormat(intlLocale(), { style: "unit", unit: name, maximumFractionDigits: digits }).format(value);
-const number = (value: number, digits: number): string => new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: digits }).format(value);
+const unit = (value: number, name: "megabyte" | "gigabyte", digits: number): string => intl(Intl.NumberFormat, intlLocale(), { style: "unit", unit: name, maximumFractionDigits: digits }).format(value);
+const number = (value: number, digits: number): string => intl(Intl.NumberFormat, intlLocale(), { maximumFractionDigits: digits }).format(value);
 /** A sandbox's or a runner's memory, from MB: in GB from one GB up. */
 export const memory = (mb: number): string => (mb < 1024 ? unit(mb, "megabyte", 0) : unit(mb / 1024, "gigabyte", 1));
 /** CPU, from millicores: "0.5 CPU", "2 CPUs". */
@@ -34,6 +35,6 @@ export function amount(limit: string, value: number): string {
   if (limit === "agent.memory_mb") return memory(value);
   if (limit.endsWith("spend_usd")) return exactMoney(value * 1_000_000);
   if (limit.endsWith("_time")) return span(value);
-  if (limit === "storage") return new Intl.NumberFormat(intlLocale(), { style: "unit", unit: "megabyte", maximumFractionDigits: value < 10 * MEGABYTE ? 1 : 0 }).format(value / MEGABYTE);
-  return new Intl.NumberFormat(intlLocale()).format(value);
+  if (limit === "storage") return intl(Intl.NumberFormat, intlLocale(), { style: "unit", unit: "megabyte", maximumFractionDigits: value < 10 * MEGABYTE ? 1 : 0 }).format(value / MEGABYTE);
+  return intl(Intl.NumberFormat, intlLocale()).format(value);
 }

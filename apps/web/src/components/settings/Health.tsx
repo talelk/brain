@@ -21,7 +21,7 @@ import { noRoom } from "../../lib/queue";
 import { ModelFix } from "../ModelFix";
 import { modelLabel } from "../../lib/model";
 import { Disclosure } from "../ui/Disclosure";
-import { ReadinessPanel, useHealth } from "../Readiness";
+import { ReadinessPanel } from "../Readiness";
 
 function RunnerRow(props: { runner: Runner; admin: boolean }): JSX.Element {
   /** Free slots take nothing while the runner has no room left for a sandbox. */
@@ -126,7 +126,7 @@ function Audit(props: { audit: Answer["audit"]; admin: boolean }): JSX.Element {
 export function Health(): JSX.Element {
   const place = usePlace();
   const session = useSession();
-  const health = useHealth(place.id);
+  const health = place.health;
   const admin = (): boolean => session.user().instanceAdmin;
   /** `?open=runners` or `?open=record`, as a readiness item leads here: that part is brought into view. */
   const [search] = useSearchParams<{ open?: string }>();
@@ -187,7 +187,7 @@ export function Health(): JSX.Element {
                               <Sign ok={model().reachable} yes={t("health.models.reachable")} no={t("health.models.unreachable")} />
                             </Show>
                             <span class="min-w-0 flex-1 basis-48 t-text text-ink-2">{said(model().detail)}</span>
-                            <Show when={!model().priced}><span class="inline-flex items-center gap-1.5 t-meta text-ink-2"><Icon name="lucide-info" class="size-3.5 text-ink-3" />{t("health.models.unpriced")}</span></Show>
+                            <Show when={!model().priced}><span class="inline-flex items-center gap-1.5 t-meta text-ink-2"><Icon name="lucide-info" class="size-4 text-ink-3" />{t("health.models.unpriced")}</span></Show>
                             <Show when={model().inherited}><span class="basis-full t-meta text-ink-3">{model().inherited?.workspace ? t("health.models.inherited", { workspace: model().inherited?.workspace ?? "" }) : t("health.models.inherited.admin")}</span></Show>
                             <Show when={(!model().reachable && !model().pending) || place.can("admin")}><span class="basis-full"><ModelFix model={model()} /></span></Show>
                           </li>

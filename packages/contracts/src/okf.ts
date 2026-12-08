@@ -19,6 +19,8 @@ export interface ConceptFacts {
   readonly status?: string;
   /** As written: from this time on the concept is to be checked again. */
   readonly staleAfter?: string;
+  /** References to the records of the workspace's history the concept came from (`goal:<id>`, `event:<attempt>:<n>`, `check:<n>`), as `history.read` opens them. */
+  readonly sources?: readonly string[];
 }
 export interface Concept { readonly facts: ConceptFacts; readonly title?: string; readonly tags: readonly string[]; readonly body: string }
 
@@ -81,10 +83,12 @@ export function readConcept(source: string): Concept | { readonly problem: strin
   const status = text(fields["status"]);
   const stale = fields["stale_after"];
   const title = text(fields["title"]);
+  const sources = list(fields["sources"]).flatMap((one) => text(one) ?? []);
   return {
     facts: {
       type, trust: trustOf(fields), ...(description === undefined ? {} : { description }), ...(status === undefined || status === "stable" ? {} : { status }),
       ...(stale === undefined || stale === null || stale === "" ? {} : { staleAfter: String(stale) }),
+      ...(sources.length === 0 ? {} : { sources }),
     },
     ...(title === undefined ? {} : { title }),
     tags: list(fields["tags"]).flatMap((tag) => text(typeof tag === "number" ? String(tag) : tag) ?? []),

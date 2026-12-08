@@ -1,4 +1,4 @@
-import { BrainError, roleAtLeast, SET_UP_PLAY, type Inbox, type InboxItem, type InboxKind, type Priority, type Role, type TaskNeed } from "@brain/contracts";
+import { BrainError, INBOX_KINDS, roleAtLeast, SET_UP_PLAY, type InboxGroup, type Inbox, type InboxItem, type InboxKind, type Priority, type Role, type TaskNeed } from "@brain/contracts";
 import { accessOf, visibleWorkspaces } from "../access";
 import type { Governor } from "../app";
 import type { Gov } from "../dispatch";
@@ -30,6 +30,10 @@ export interface Waiting {
   readonly taskId: string | null;
   readonly approvalId: string | null;
   readonly proposalId: string | null;
+  /** The goal it belongs to (the proposing goal of a memory entry, when it is kept), for the grouping by goal. */
+  readonly root: string | null;
+  /** What a search looks in, in lower case: the goal's and the step's titles, what is asked, the call and the entry. */
+  readonly text: string;
   readonly since: number;
   readonly dueAt: number | null;
   /** The place in the order: due within a day, priority, then since when. */
@@ -49,7 +53,7 @@ function mayDecide(workspace: Seen, kind: InboxKind, admins: boolean): boolean {
 const compare = (a: Waiting["order"], b: Waiting["order"]): number => a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || (a[3] < b[3] ? -1 : a[3] > b[3] ? 1 : 0);
 
 /** The tasks of one workspace that wait for a person, each with what its place in the inbox is worked out from, read along `tasks_needs_you`. */
-export const WAITING = `SELECT t.id, json_extract(t.needs_json, '$.kind') AS need, json_extract(t.needs_json, '$.approvalId') AS approval, t.updated_at_ms AS at,
+export const WAITING = `SELECT t.id, t.root_id AS root, lower(t.title || ' ' || r.title || ' ' || COALESCE(json_extract(t.needs_json, '$.question'), json_extract(t.needs_json, '$.findings'), json_extract(t.needs_json, '$.summary'), '') || ' ' || COALESCE(a.tool || ' ' || substr(a.subject_json, 1, 400), '')) AS text, json_extract(t.needs_json, '$.kind') AS need, json_extract(t.needs_json, '$.approvalId') AS approval, t.updated_at_ms AS at,
     CASE json_extract(t.needs_json, '$.kind') WHEN 'checkpoint' THEN json_extract(t.needs_json, '$.until') END AS until,
     CASE json_extract(t.needs_json, '$.kind') WHEN 'reconcile' THEN json_extract(t.needs_json, '$.since') END AS since,
     a.state AS asked_state, a.tool, a.expires_at_ms AS expires, a.created_at_ms AS asked, r.play,
@@ -91,21 +95,21 @@ interface WaitingRead { readonly items: readonly Item[]; readonly openGoals: Rea
 
 function readWaiting(db: Db, workspaceId: string): WaitingRead {
   const items: Item[] = [];
-  const rows = db.prepare(WAITING).all(workspaceId) as Array<{ id: string; need: TaskNeed["kind"] | null; approval: string | null; at: number; until: number | null; since: number | null; asked_state: string | null; tool: string | null; expires: number | null; asked: number | null; play: string | null; open_goal: string | null }>;
+  const rows = db.prepare(WAITING).all(workspaceId) as Array<{ id: string; need: TaskNeed["kind"] | null; approval: string | null; at: number; until: number | null; since: number | null; asked_state: string | null; root: string; text: string; tool: string | null; expires: number | null; asked: number | null; play: string | null; open_goal: string | null }>;
   // A transaction reads what it may roll back, so nothing it finds is kept.
   const ranks = db.inTransaction ? new Map((db.prepare(PRIORITIES_OF).all(JSON.stringify(rows.map((row) => row.id))) as Array<{ task: string; priority: Priority }>).map((row) => [row.task, RANK[row.priority]])) : ranksOf(db, workspaceId, rows.map((row) => row.id));
   for (const row of rows) {
     // A call that was decided a moment ago asks nothing any more.
     if (row.need === null || (row.need === "approval" && row.asked_state !== "pending")) continue;
     items.push({
-      key: `task:${row.id}`, kind: KIND[row.need], workspaceId, taskId: row.id, approvalId: row.need === "approval" ? row.approval : null, proposalId: null,
+      key: `task:${row.id}`, kind: KIND[row.need], workspaceId, taskId: row.id, approvalId: row.need === "approval" ? row.approval : null, proposalId: null, root: row.root, text: row.text,
       since: row.need === "approval" ? (row.asked ?? row.at) : row.need === "reconcile" ? (row.since as number) : row.at,
       dueAt: row.need === "approval" ? row.expires : row.until,
       rank: ranks.get(row.id) ?? RANK.normal, admins: row.play === SET_UP_PLAY || (row.need === "approval" && row.tool === "workspace.fix"),
     });
   }
-  for (const row of db.prepare(`SELECT id, task_id AS task, created_at_ms AS at FROM memory_proposals INDEXED BY memory_proposals_workspace WHERE workspace_id = ? AND state = 'pending'`).all(workspaceId) as Array<{ id: string; task: string | null; at: number }>) {
-    items.push({ key: `memory:${row.id}`, kind: "memory", workspaceId, taskId: row.task, approvalId: null, proposalId: row.id, since: row.at, dueAt: null, rank: RANK.normal, admins: true });
+  for (const row of db.prepare(`SELECT id, task_id AS task, (SELECT root_id FROM tasks WHERE id = task_id) AS root, lower(title || ' ' || substr(body, 1, 400)) AS text, created_at_ms AS at FROM memory_proposals INDEXED BY memory_proposals_workspace WHERE workspace_id = ? AND state = 'pending'`).all(workspaceId) as Array<{ id: string; task: string | null; root: string | null; text: string; at: number }>) {
+    items.push({ key: `memory:${row.id}`, kind: "memory", workspaceId, taskId: row.task, approvalId: null, proposalId: row.id, root: row.root, text: row.text, since: row.at, dueAt: null, rank: RANK.normal, admins: true });
   }
   items.sort((a, b) => a.rank - b.rank || a.since - b.since || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   return { items, openGoals: new Set(rows.flatMap((row) => row.open_goal ?? [])) };
@@ -134,13 +138,39 @@ export function waitingIn(gov: Gov, workspaces: readonly Seen[], now: number): {
   return { mine: [...sorted(soon), ...sorted(later)], forOthers };
 }
 
-/** Where a page ends, as the next one is asked for: the place of its last item, so that what is decided in between moves nothing. */
-const cursorOf = (order: Waiting["order"]): string => order.join("|");
-function placeOf(cursor: string): Waiting["order"] {
-  const [due, priority, since, ...key] = cursor.split("|");
-  const numbers = [Number(due), Number(priority), Number(since)] as const;
-  if (key.length === 0 || numbers.some((value) => !Number.isFinite(value))) throw new BrainError("INVALID_INPUT", "This is not a cursor of the inbox", [{ path: "cursor", message: "send `next` of the answer before" }]);
-  return [...numbers, key.join("|")];
+/**
+ * Where a page ends, as the next one is asked for: the place of its last item (the place of its group, then its own), so that what is decided
+ * in between moves nothing.
+ */
+type Place = readonly [group: string, ...order: Waiting["order"]];
+const cursorOf = (place: Place): string => JSON.stringify(place);
+function placeOf(cursor: string): Place {
+  let found: unknown;
+  try { found = JSON.parse(cursor); } catch { found = undefined; }
+  if (!Array.isArray(found) || found.length !== 5 || typeof found[0] !== "string" || typeof found[4] !== "string" || [1, 2, 3].some((at) => typeof found[at] !== "number" || !Number.isFinite(found[at]))) {
+    throw new BrainError("INVALID_INPUT", "This is not a cursor of the inbox", [{ path: "cursor", message: "send `next` of the answer before" }]);
+  }
+  return found as unknown as Place;
+}
+const compareAt = (a: Place, b: Place): number => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : compare(a.slice(1) as unknown as Waiting["order"], b.slice(1) as unknown as Waiting["order"]));
+
+/** Which group an item is in: its workspace, its goal (a memory entry whose goal is gone, alone), or its kind. */
+const groupId = (one: Waiting, group: InboxGroup): string => (group === "workspace" ? one.workspaceId : group === "goal" ? (one.root ?? one.key) : one.kind);
+/**
+ * The order of the groups, as a string that sorts so: workspaces by name, kinds in the order of `INBOX_KINDS`, goals by the place of the
+ * first of their items (what ends soonest, the most urgent, the longest waiting, comes first).
+ */
+function groupPlaces(list: readonly Waiting[], group: InboxGroup, workspaces: ReadonlyMap<string, Seen>): Map<string, string> {
+  const places = new Map<string, string>();
+  for (const one of list) {
+    const id = groupId(one, group);
+    const place = group === "workspace" ? `${(workspaces.get(one.workspaceId)?.name ?? "").toLowerCase()}\0${id}`
+      : group === "kind" ? String(INBOX_KINDS.indexOf(one.kind)).padStart(2, "0")
+        : `${one.order[0]}${String(one.order[1]).padStart(3, "0")}${String(one.order[2]).padStart(16, "0")}\0${id}`;
+    const had = places.get(id);
+    if (had === undefined || place < had) places.set(id, place);
+  }
+  return places;
 }
 
 /** The items as the Inbox shows them, in the order given. */
@@ -166,11 +196,24 @@ export function registerInbox({ gov }: Governor): void {
     if (input.workspaceId !== undefined && !accessOf(gov, user.id, input.workspaceId)) throw new BrainError("NOT_FOUND", "Workspace not found");
     const seen = visibleWorkspaces(gov, user.id).filter((workspace) => workspace.status === "active" && (input.workspaceId === undefined || workspace.id === input.workspaceId));
     const { mine, forOthers } = waitingIn(gov, seen, ctx.now());
+    const names = new Map(seen.map((workspace) => [workspace.id, workspace]));
+    // What the words ask for is found in the text kept of each item and the name of its workspace; every word must be there.
+    const words = (input.search ?? "").toLowerCase().split(/\s+/u).filter((word) => word !== "");
+    const asked = words.length === 0 ? mine : mine.filter((one) => words.every((word) => `${names.get(one.workspaceId)?.name.toLowerCase() ?? ""} ${one.text}`.includes(word)));
+    // The kinds count what the words leave, so a chip's number is the number of rows that follow it; `total` is everything that waits.
     const counts: Partial<Record<InboxKind, number>> = {};
-    for (const one of mine) counts[one.kind] = (counts[one.kind] ?? 0) + 1;
+    for (const one of asked) counts[one.kind] = (counts[one.kind] ?? 0) + 1;
+    const matching = input.kind ? asked.filter((one) => input.kind?.includes(one.kind)) : asked;
+    const places = input.group ? groupPlaces(matching, input.group, names) : undefined;
+    const placeOfItem = (one: Waiting): Place => [places?.get(groupId(one, input.group as InboxGroup)) ?? "", ...one.order];
+    const ordered = places ? matching.map((one) => [placeOfItem(one), one] as const).sort((a, b) => compareAt(a[0], b[0])).map(([, one]) => one) : matching;
     const after = input.cursor === undefined ? undefined : placeOf(input.cursor);
-    const asked = mine.filter((one) => (!input.kind || input.kind.includes(one.kind)) && (!after || compare(one.order, after) > 0));
-    const page = asked.slice(0, input.limit);
-    return { items: itemsOf(gov, page, new Map(seen.map((workspace) => [workspace.id, workspace]))), total: mine.length, counts, forOthers, next: asked.length > page.length ? cursorOf((page.at(-1) as Waiting).order) : null };
+    const rest = after ? ordered.filter((one) => compareAt(placeOfItem(one), after) > 0) : ordered;
+    const page = rest.slice(0, input.limit);
+    // How many each group of the page holds in all, for its heading.
+    const sizes = new Map<string, number>();
+    if (input.group) for (const one of matching) sizes.set(groupId(one, input.group), (sizes.get(groupId(one, input.group)) ?? 0) + 1);
+    const groups = input.group ? Object.fromEntries(page.map((one) => groupId(one, input.group as InboxGroup)).map((id) => [id, sizes.get(id) ?? 0])) : undefined;
+    return { items: itemsOf(gov, page, names), total: mine.length, found: matching.length, counts, forOthers, ...(groups ? { groups } : {}), next: rest.length > page.length ? cursorOf(placeOfItem(page.at(-1) as Waiting)) : null };
   });
 }

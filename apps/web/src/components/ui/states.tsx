@@ -64,6 +64,14 @@ export function Empty(props: { icon?: string; title: string; description?: strin
   );
 }
 
+/** A list the filters leave empty: the same sentence and one way out everywhere, naming how many filters are set. */
+export function NoMatch(props: { title: string; description?: string | undefined; /** The filters set (words typed count as one). */ count?: number; /** The way out; the button says `label`, "Clear filters" unless the page names it. */ onClear?: () => void; label?: string }): JSX.Element {
+  return (
+    <Empty bordered icon="lucide-search-x" title={props.title} description={props.description}
+      action={<Show when={props.onClear}>{(clear) => <Button variant="outline" size="md" onClick={() => clear()()}>{props.label ?? t("filters.clear")}{props.count ? ` (${props.count})` : ""}</Button>}</Show>} />
+  );
+}
+
 /** What the page will look like, in grey, while its first answer is on its way: the same blocks in the same places, so nothing jumps when the answer lands. */
 export type LoadingShape = "lines" | "table" | "split" | "cards" | "form";
 /** A quick answer shows no skeleton at all. */
@@ -80,11 +88,11 @@ export function Loading(props: { shape?: LoadingShape }): JSX.Element {
         <Switch fallback={<Skeleton lines={3} />}>
           <Match when={props.shape === "table"}>
             <div class="flex gap-3">{bar("h-9 flex-1 max-w-80")}{bar("h-9 w-44 max-sm:hidden")}</div>
-            <div class="flex flex-col gap-3 rounded-card border border-rule bg-sheet p-4">{rows(5, "h-8 w-full")}</div>
+            <div class="flex flex-col gap-px overflow-hidden rounded-card">{rows(6, "h-(--row) w-full rounded-none")}</div>
           </Match>
           <Match when={props.shape === "split"}>
             <div class="grid gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
-              <div class="flex flex-col gap-3">{rows(5, "h-14 w-full")}</div>
+              <div class="flex flex-col gap-3">{rows(5, "h-(--row) w-full")}</div>
               <div class="max-lg:hidden">{bar("h-80 w-full")}</div>
             </div>
           </Match>

@@ -10,7 +10,6 @@ import { isolate } from "../../lib/format";
 import { modelLabel } from "../../lib/model";
 import { offline } from "../../data/live";
 import { Failure } from "../ui/states";
-import { useHealth } from "../Readiness";
 import { Icon } from "../ui/Icon";
 
 /** Whether any agent of the workspace has a model to think with: its own, or the admin workspace's. */
@@ -65,7 +64,7 @@ export function SampleGoal(props: { workspace: WorkspaceBrief }): JSX.Element {
   const hello = () => props.workspace.snapshot.plays["hello"];
   const model = (): string => { const first = props.workspace.snapshot.models[0] ?? props.workspace.inheritedModels[0]; return first ? modelLabel(first) : ""; };
   /** Whether the model answers, as Health last asked it: connected is said only of one that does. */
-  const health = useHealth(() => (model() === "" ? undefined : place.id()));
+  const health = place.health;
   const answers = (): boolean | undefined => { const first = health.data()?.models[0]; return first?.pending ? undefined : first?.reachable; };
   const inherited = (): string | undefined => (props.workspace.snapshot.models.length === 0 ? props.workspace.inheritedModels[0]?.workspace : undefined);
   const start = useAction(async () => {
@@ -83,7 +82,7 @@ export function SampleGoal(props: { workspace: WorkspaceBrief }): JSX.Element {
               <p class="mt-0.5 t-text text-ink-2" dir="auto">{human(play().translations, ["description"], play().description)}</p>
               <Show when={model() !== ""} fallback={<p class="mt-1 t-meta text-ink-3">{t("first.hello.after")}</p>}>
                 <p class={`mt-1 flex items-center gap-1.5 t-meta ${answers() === false ? "font-medium text-bad" : "text-ink-3"}`} data-testid="sample-model">
-                  <Icon name={answers() === false ? "lucide-triangle-alert" : answers() ? "lucide-check" : "lucide-circle-dashed"} class="size-3.5 shrink-0" />
+                  <Icon name={answers() === false ? "lucide-triangle-alert" : answers() ? "lucide-check" : "lucide-circle-dashed"} class="size-4 shrink-0" />
                   <span>{t(answers() === false ? "first.model.silent" : answers() ? "first.model.done" : "first.model.set", { name: isolate(model()) })}</span>
                 </p>
                 <Show when={inherited()}>{(workspace) => <p class="t-meta text-ink-3">{t("first.model.inherited", { workspace: workspace() })}</p>}</Show>

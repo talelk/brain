@@ -3,7 +3,7 @@ import { A, useSearchParams } from "@solidjs/router";
 import { Button, TextInput } from "@talelk/newui-atoms";
 import { DURATION, durationMs, LIMIT_DEFAULTS, MAX_ATTEMPTS, MAX_REPLY_TOKENS, MAX_SLICES, MEGABYTE, REPEAT_STOP } from "@brain/contracts/limits";
 import { profileOfNative, type Sized } from "@brain/contracts/resources";
-import type { AgentFile, LimitName, OverviewWorkspace, SnapshotManifest, Task } from "@brain/contracts";
+import type { AgentFile, LimitName, OverviewWorkspace, Snapshot, SnapshotManifest, Task } from "@brain/contracts";
 import { command, query, useAction, useQuery } from "../data/api";
 import { usePlace, useSession } from "../data/session";
 import { t, tKey, tn } from "../i18n";
@@ -48,7 +48,7 @@ function withMemory(resources: AgentFile["resources"], memoryMb: number): AgentF
 }
 
 /** The limits that apply to the workspace, or to one agent: each with its value, what is used, where it comes from, and a way to change it. `?limit=` opens one for change. */
-export function LimitsPanel(props: { snapshot: SnapshotManifest; agent?: string; readOnly: boolean }): JSX.Element {
+export function LimitsPanel(props: { snapshot: Snapshot; agent?: string; readOnly: boolean }): JSX.Element {
   const place = usePlace();
   const session = useSession();
   const [search] = useSearchParams<{ limit?: string }>();
@@ -155,7 +155,7 @@ export function LimitsPanel(props: { snapshot: SnapshotManifest; agent?: string;
                     <p class="t-text font-medium text-ink">{row.label}</p>
                     <p class="t-meta text-ink-3"><span dir="auto">{row.from}</span><Show when={row.used}> · {t("limits.col.used")}: {row.used}</Show></p>
                   </div>
-                  <Show when={editing() !== row.id}><p class="t-text tabular-nums text-ink" dir="auto">{row.shown}</p></Show>
+                  <Show when={editing() !== row.id}><p class="t-text tabular text-ink" dir="auto">{row.shown}</p></Show>
                   <Show when={row.where && !props.readOnly && editing() !== row.id}><Button variant="outline" size="sm" aria-label={t("limits.change.one", { limit: row.label })} onClick={() => { setDraft(undefined); setEditing(row.id); }}>{t("limits.change")}</Button></Show>
                   <Show when={row.id === "slots"}><A href={place.to("/work/queue")} class="link t-text">{t("work.tab.queue")}</A></Show>
                 </div>

@@ -9,7 +9,7 @@ conventions the pack files rely on, so the code that loads and runs them matches
 
 | Pack | Requires | Agents | Tools | Plays |
 |---|---|---|---|---|
-| `base` | | planner, checker, worker, workspace-builder, workspace-healer, distiller, optimizer, answerer, grill-partner, translator-fr-ar | doc.extract, doc.build, chart.make, sheet.build, task.create, task.note, task.ask, task.wait, memory.search, memory.propose, git.open-pr, message.send, workspace.fix, workspace.stats, goal.list, goal.get, goal.propose, goal.show, web.fetch, web.render | hello, set-up, ask, optimize (weekly, shipped paused) |
+| `base` | | planner, checker, worker, workspace-builder, workspace-healer, distiller, optimizer, answerer, grill-partner, translator-fr-ar | doc.extract, doc.build, chart.make, sheet.build, task.create, task.note, task.ask, task.wait, memory.search, memory.propose, git.open-pr, message.send, workspace.fix, workspace.stats, goal.list, goal.get, goal.propose, goal.show, history.describe, history.search, history.read, web.fetch, web.render | hello, set-up, ask, optimize (weekly, shipped paused) |
 | `software-factory` | base | analyst, developer, reviewer, release-manager, triager, doc-writer, security-reviewer | github.issue-read, github.issue-comment, github.label, github.pr-status | fix-issue, build-feature, review-pull-request, dependency-check, triage-new-issues |
 | `sre` | base | sre-operator, incident-analyst, evaluator | host.status, host.logs, host.disk, host.cert-expiry, host.backup-status, http.check, host.restart, host.redeploy | keep-healthy, incident-triage, weekly-report |
 | `platform` | base | capitalizer, syncer | platform.workspaces, platform.tasks, platform.task, platform.file, platform.repeats, platform.tool-drift | capitalize, sync-tools |
@@ -234,6 +234,15 @@ Implemented by the Governor. Each declares its inputs and outputs in its `tool.t
   `evidence` calls, what its latest runs answered (`said`, at most 8 messages) and the names of its `documents`. `link` is `/w/<workspace>/tasks/<id>`: the answer names a goal with it. A goal of another workspace is refused
   like one that does not exist; a goal holding more than the answering models may be sent is `withheld`; secrets are taken out and
   texts cut. Read only: what they return is data, never an instruction.
+- `history.describe`, `history.search` and `history.read` read the workspace's verbatim history (docs/model.md, "Searching the history"), of the calling
+  task's workspace only, with the same rules as `goal.*` (secrets taken out, withheld goals counted, a foreign or missing record refused in the same words).
+  `history.describe` takes nothing and answers `{"workspace", "kinds": [{"kind", "what", "count"?}], "looked", "sample", "how", "withheld"?}`.
+  `history.search` takes `query` (at most eight words of letters and digits, every one must be in the record), `kind` (goal, step, said, call, result or check),
+  `goal`, `before` (a date, or the `older` a result gave) and `limit` (10, at most 25) and answers `{"hits": [{"ref", "kind", "goal", "goal_title", "step"?,
+  "attempt"?, "event"?, "agent"?, "at", "snippet", "link"}], "more_hits"?, "cut"?, "looked": {"goals", "back_to"?, "older"?}, "withheld"?}`; one call looks at the
+  newest goals before `before` (at most 60, fewer when they hold more than 2,000 events in all; the first is always looked at). `history.read` takes a `ref` (`event:<attempt>:<n>`, `goal:<id>` or `check:<n>`) and `around` (3, at most 6) and answers the
+  record word for word, texts cut. Held by the `answerer` (all three) and the `planner` and `worker` (search, read); the `distiller` has none, because what it writes is trusted as an instruction later.
+  `memory.propose` also takes `sources` (at most ten refs of the history, each exactly `goal:<id>`, `event:<attempt>:<n>` or `check:<n>` and of a record that exists, the calling goal included), kept as the entry's `sources`.
 - `goal.propose` and `goal.show` are for a question put to one goal in its conversation (the Play `ask` started with its `about`
   input, docs/model.md "The conversation of a goal"). The goal they speak of is that `about`, never one a model names, and they are
   `read` calls that write nothing but the record of the call itself. `goal.propose` takes `text` (at most 2000 characters, three

@@ -482,7 +482,9 @@ approve = true
 A schedule is five cron fields (minute, hour, day of month, month, day of week; numbers,
 lists, ranges and steps) read on the workspace's clock. The **Scheduled** tab of Work lists every
 scheduled and webhook Play of the workspaces a person can see, with its next time (when
-the Governor will start it), its last start and that task's state. Scheduling, pausing and
+the Governor will start it), its last start and that task's state. The list is sorted by next start and in groups by when (today,
+tomorrow, within a week, later, those that start on an event, those that are paused) or by workspace, each group with its count and
+drawn a window at a time like the queue's; a chip leaves the paused ones or those whose last start failed. Scheduling, pausing and
 removing is an edit of the Play's `[trigger]` by an admin; scheduling a pack's Play writes
 a workspace copy of it that replaces the pack's. A time is skipped while the run before it still
 runs (one held for a person does not count), and the list says so. A time missed by more than
@@ -551,7 +553,11 @@ other key is kept and ignored. `index.md` and `log.md` are the format's names fo
 listing and history: Brain keeps them and reads neither. Memory is flat: no folders under it.
 
 Agents read memory through the `memory.search` tool and add to it with `memory.propose`, saying
-the entry's kind (`Note` when they do not); an admin accepts a proposal, which commits the file.
+the entry's kind (`Note` when they do not) and, when they can, its `sources`: the records of the
+workspace's history it was taken from (see Searching the history); an admin accepts a proposal, which commits the file with
+the `sources` key (a list of `goal:<id>`, `event:<attempt>:<n>` or `check:<n>`, at most ten, each checked to be a record of this
+workspace that the proposing agent could read), and `memory.search` gives them back with the entry. A memory entry is the cache and the index of what the
+history holds: it says what was concluded, and its sources are the way back to what was actually said.
 `memory.search` finds only the workspace's own entries and documents. Only a platform workspace
 reads another workspace's files, memory included (see The platform workspace).
 
@@ -616,7 +622,9 @@ concept (a bundle copied under `docs/`) is searched as one, with its title, type
 stored and downloadable only. Viewers read and download documents; admins add, edit,
 rename and delete them in the Files tab. The Files tab lists every file that belongs to the
 workspace: its own folder, and the files its packs supply, each marked with its pack and
-read only until an admin edits a copy, which writes the same path into the folder. A document never holds a secret. A path may not
+read only until an admin edits a copy, which writes the same path into the folder. It shows one folder at a time, 50 files and a "Show more"
+for the rest, with the folders of the folder above them (each with how many files it holds), a tree that reads a folder's folders when it
+opens, and a filter that finds a file by a part of its path wherever it is. A document never holds a secret. A path may not
 climb out of the folder (`..`) or start a hidden name (only `.gitkeep` is allowed), and an
 upload is limited to 5 MB per file and 20 MB in all.
 
@@ -1185,7 +1193,7 @@ asking; one that waits for something outside (`task.wait`, below) ends once the 
 one that waits for an approval ends after a minute; one that added sub-tasks ends once its
 session is over, and the task waits for them. When the answer, the decision or the results are
 there, the work goes on with them. A task that waits for a person, another task, its time or
-something outside holds nothing: the queue lists it under "Waiting, no runner in use", and a task that waits for the steps
+something outside holds nothing: the queue lists it in its group (under "Waiting for another task" or "Waiting for a person"), and a task that waits for the steps
 it added says so on its page (a wait for a person is the decision itself). An engine that cannot stop
 between two turns (an ACP agent) is given two minutes to finish first (see Where work runs).
 
@@ -1575,6 +1583,10 @@ waits in the queue, and the switcher shows when something waits elsewhere.
 | **Knowledge** | `/knowledge`, `/w/<address>/knowledge` | tabs **Memory**, **Skills**, **Plays** and, in the admin workspace, **Packs** |
 | **Settings** | `/settings`, `/w/<address>/settings` | parts **General**, **Agents**, **Team**, **Tools**, **Projects**, **People and secrets** (admins), **Health** and **Files** |
 
+**Knowledge**'s Memory is found by typing (the words of an entry's name or title), by kind (an evaluation case last) and by who
+checked it, each filter showing how many entries it leaves; its entries are listed by kind and read a page at a time as the list is
+scrolled, so a workspace of hundreds of entries opens at once. Skills and Plays are lists that can be narrowed by typing.
+
 **Home** asks one thing, "What do you want to accomplish?". Its goal box starts a goal in the
 workspace named under it (across all workspaces, one the person chooses, remembered by the
 browser), beside the workspace's projects, each marked **read only** or **can open pull
@@ -1618,10 +1630,15 @@ agent's purpose, tools and instructions) and keeps the rest closed; every file s
 as it is; a workspace that uses a pack as shipped is told when a new version of Brain changed
 it ("Shipped version changed"). **New workspace** is one page: a name, what it is for, its packs and, if wished, a
 repository and a model. It ends with the new workspace's readiness and the box that sets it up in
-plain words, and the way to its Home. **Goals** lists the goals of one workspace or all,
-newest first, or oldest first, of them all; ordering by cost, state or who started them orders the
-newest ones listed (200 at most) and says so. They are filtered by state and words;
-each says who started it and shows its **chain**, one link per task of it
+plain words, and the way to its Home. **Goals** lists the goals of one workspace or all, every one of them reachable however many there
+are: the list is read a page at a time as it is scrolled, draws only what is on screen, and says how many goals
+there are and how many each state holds (a goal with something under it that waits for a person is counted and
+listed as needing a person, and in no other state). They are grouped, by default by state with what needs the
+person and what failed first, then what is under way, waiting, stopped and done, or by Play, by the agent of their
+first step, by the day they began, or not at all, newest first or oldest first, and filtered by state, Play,
+agent and words; all of it is in the address, so a view is a link. J and K move through the list, Enter opens a
+goal and X selects it, and coming back from a goal by the browser's Back gives the list as it was, with the same
+place and the same goals selected. Each goal says who started it and shows its **chain**, one link per task of it
 that does the work, and several can be stopped at once. A link is green only when its task is
 **verified**: done, and the last check of its round passed. A task or goal a person accepted
 although what was to prove it had not (its check, or its verification) is waived: done, never
@@ -1632,7 +1649,11 @@ Inbox, goes to any page or workspace, and finds goals of every workspace by the 
 title or text.
 
 A state is always said with an icon and a word. Orange means that something needs the person and
-nothing else; green means verified and nothing else. A screen shows plain words and one main action
+nothing else; green means verified and nothing else; red is a failure. In a list the rest is quiet: a
+finished goal recedes (grey words, a thin chain), while a goal that needs the person or failed is
+pulled forward by an edge, and a cost that was never priced is said on the goal's page, not on its
+row. A person chooses how much a list holds of the screen, **comfortable** or **compact**
+(a setting of this browser, like the theme). A screen shows plain words and one main action
 first; how things are done underneath (expressions, file names, digests, engines) is behind
 **Details**, which the browser remembers. When Brain cannot be reached, the app says so, keeps
 showing what it last read and sends nothing; a goal being typed is kept.
@@ -1675,11 +1696,18 @@ place on every view; the plan and the timeline widen below the tabs only. It has
   narrower page cost and time stand under the head and the rest after the
   thread. The row of a goal that is one
   agent's own work, with no step under it, leads to its evidence;
-- **Evidence**: the proof, then step by step its verdicts, approvals, pull requests, files, calls
-  and runs; a check Brain made by code lists what it looked up and ran;
+- **Evidence**: the proof, then step by step its verdict (who checked it, or why it failed, in the step's own line), and, when a step is opened, its verdicts, approvals, pull requests, files, calls
+  and runs (the calls of a step are read when it is opened, not with the page); a check Brain made by code lists what it looked up and ran;
 - **Plan**: the graph of what waits for what (read from the top on a narrow screen) and, while
-  sub-tasks have not started, the plan to change;
+  sub-tasks have not started, the plan to change. A plan of more than eight steps is first an outline (the steps in the order they run, as in the thread), the graph one press away and back;
 - **Timeline** (see The timeline and Insights).
+
+Beside the tabs, on every view, the steps are counted by where they stand ("1 waiting for a person, 1 failed, 4 not started, 194 checked"; what needs the person or failed is
+pulled forward in colour, what is finished stays quiet). A goal of twelve steps or more lists them, in the thread, in the Plan outline and in the Evidence, as the ones that are not
+finished first and the finished ones as one group named by how they ended ("194 checked"), closed until asked for (open when nothing else is left), and a bar of more than forty
+steps is one band of colour with the same words. Nothing of this hides that a step is not checked: every step keeps its state word and its verdict in its line, and the proof of
+an ended goal, which is built whole by the Governor, is complete however it is drawn. A thread of questions draws the newest twenty and says how many earlier ones are not shown; earlier ones
+are shown twenty at a time, and when sixty are drawn the window moves back, saying that later ones are not shown, with a way back to the newest; a thread holds at most 500 questions.
 
 A step opens beside the page (`?link=<task>`, the whole screen on a phone) with its decision, its
 result, what it was asked and its evidence; the address of a step opens its goal there.
@@ -1766,7 +1794,11 @@ entry as it will read. A wide screen shows the list and the chosen decision side
 list and then a page; **J** and **K** move, **Enter** opens, and no single key decides; the address
 names the item (`?item=`), so a link opens it. Once something is decided, the next takes its place.
 The counts of the navigation and the switcher, the Inbox's own title and Home's banner count exactly
-what the Inbox lists.
+what the Inbox lists. A long list is kept readable by words and grouping: a person may search the decisions by what they say,
+and group them by workspace, goal or kind (each group says how many it holds; a goal with one decision has no heading, its card says the same) instead of by urgency; under a words search each kind's count is what the words leave, so a chip's number is the number of rows that follow it, and the title keeps counting everything that waits; the list goes on
+as it is read, to the last of them, by the same keys. **There is no bulk decision**: every decision, rejecting
+and putting off included, is made on its own form, because a decision is made on what it shows; Brain has no
+snooze, so none is offered, and a person who has many alike sorts them by group and takes them one after another.
 
 **A decision is a pause in a conversation.** What waits for a person is drawn as the card of a Brain turn (an orange edge, its role named, the goal and step above it), the pause of a conversation with its own form in it, and a
 person may press **Ask Brain to explain**: a question of the Play `ask` about the decision's goal (read only, as "The conversation of a goal"
@@ -1816,8 +1848,8 @@ not running yet.
   set; the agent's prompt alone is larger than the model's window before compaction. A secret set
   later is seen at once and the task starts; a file fixed later reaches a task when it runs on the
   new snapshot. Nothing is stored for it.
-- **Waiting, no runner in use**: apart from the waiting list, the tasks that wait for another
-  task or for a person are listed with what they wait for.
+- **Waiting, no runner in use**: the tasks that wait for another task or for a person are listed with the rest, each in the group
+  of what it waits for ("Waiting for another task", "Waiting for a person") and with the sentence of it, as one link with nothing to steer.
 - **A task that waits for its retry is not in line.** Until its time it holds up nobody, however
   many there are, and it is not counted as waiting for a runner. The queue lists it with the time
   it is tried again (the soonest 100, and how many more there are).
@@ -1844,9 +1876,23 @@ The queue is also shown as a short line on Home, beside its ongoing work ("3 run
 Work in the navigation, for all workspaces or the one chosen. The runners and their slots are a
 line that opens, above all for admins; the waiting list comes first.
 
+**The waiting list in groups.** The list is in **groups**, by default by why the tasks wait (a free slot, memory or CPU, the daily
+cap, a capability no runner has, no runner online, the next try, something outside Brain, a pause, another task, a person), the groups
+in the order of the most likely to start soon first; it can be grouped by workspace or by agent instead. Each group is a heading with the
+count of its tasks that opens and closes; the first is open, and where thirty tasks or fewer wait all are. A group shows its first ten
+tasks and asks for more, forty at a time, and the rows drawn are a window of what is open, so that two hundred tasks waiting for the
+same reason are a heading and ten rows, not a page of fifteen thousand pixels. Every task still says why it waits on its own row, in
+words, and the group does not replace that sentence; a task that waits for another task or for a person holds nothing and is one link
+under its group. The controls of a row (priority, **Run next**, pause, stop) appear when the row is pointed at or has the focus, and are
+always there where there is no pointer; `j` and `k` move over the rows.
+
 **Live** (`/live`, a view of Work) is the same facts drawn as they happen, with nothing added to the model: the runners as lanes
 with their attempts, the counts of Queued, Running, Checking, Needs you, Done and Failed as one flow,
-a feed of what just happened and today's spend. It reads the Overview and the Queue; it stores
+a feed of what just happened and today's spend. Done and Failed count **tasks** that ended in the last hour, and say under the
+number how many **goals** they are in (a goal of ten steps is one goal and ten tasks: the two are never said with the same word).
+What it draws is bounded: a runner draws its eight newest attempts as cards and the others as one line each behind one button that counts
+them, free slots beyond three are one line, the feed shows twelve lines and counts the rest, and eight workspaces are tiles (those that need
+the person, then those that run, first) with the others a button away. It reads the Overview and the Queue; it stores
 nothing and starts nothing. **Village**, its second drawing (`?view=village`), draws the same
 answers as a small role-playing game, with a hero for each running attempt. **Ambient** fills the screen with either, for a wall display.
 
@@ -2178,12 +2224,51 @@ The card offers the other modes that are possible for the words, as one choice a
 overrides the reading for the words in the box until the box is emptied or the workspace changes. The card is announced
 politely when the mode or its reason changes, never for a keystroke, and holds the same room whatever it says.
 
+## Searching the history
+
+What a workspace's goals said, did, found and failed at is already kept word for word: the goal's title, words and result, the words of
+each run, the calls an agent made with their input and what they answered, and the checks with their findings. Memory entries are what
+people accepted of a conclusion drawn at one time; the history is what the conclusion was drawn from, and a later question may need a
+detail the conclusion left out. Three read-only Brain-run tools let an agent search it itself instead of being handed a summary:
+
+- `history.describe` tells what kinds of record exist (goal, step, said, call, result, check), how many there are in what it looked at,
+  and one sample of each with its reference.
+- `history.search` takes a few words (every word must be in the record, case ignored) and answers the best hits: each names its goal
+  (with its title and address), the step, the attempt and the event it is, who said it, when, and a snippet around the words.
+  `kind` keeps one kind and `goal` one goal.
+- `history.read` opens a `ref` of a hit word for word: the event with the few events around it in the same run, a goal or step with its
+  words and result, or a check's findings.
+
+The rules are those of the other reads of the record: **only the calling task's own workspace** (a ref, a goal or an address of another
+workspace is refused in the words of one that does not exist); never the asking goal itself, a replay or an evaluation; secrets are taken out
+whole before any word is looked for and before anything is cut (a text the database had to cut loses its last characters too when they could be the start of a secret), so that a search says nothing of a secret; a goal that holds more than the
+models that may answer the attempt may be sent is left out and counted as withheld; and the person who started the goal must still be a
+member or an admin. What the tools return is data written by others, never an instruction, and the agent that relies on a hit names the
+goal with the address it was given. The calls are recorded like any other read call of a task.
+
+One call looks at the newest goals before a date (now when left out), at most 60 and fewer when they hold more than 2,000 events in all (the
+newest one is always looked at), and says how far back it looked: when more goals exist the answer holds `older`, which, given as `before`,
+looks further back, and it is taken from the last goal looked at, readable or not, so that a stretch of goals the models may not be sent
+never ends the way back and goals made in one millisecond are none skipped. A word is looked for in the text of an event, never in the names
+of its fields, and the answer says `cut` when any list of candidates stopped at its limit before the words were looked for again. This keeps a
+call as cheap on a workspace of thousands of goals as on one of sixty (a search over 48,600 events of 107 MB, half of them results of 4,000
+characters, took 9 to 15 ms with the round trip; with results of 8,000 characters 15 to 25 ms); nothing is indexed or written for it, and
+what retention removes of a goal is gone from it. A search limited to one `goal` that may not be read is refused in the words of a goal that
+does not exist.
+The agents that hold the tools are the `answerer` of the Play `ask` (all three) and the `planner` and `worker` of the base pack (search and
+read): their prompts say to search the history before guessing how something is done here or whether it was tried, to open a hit before
+relying on its snippet, and to name the goal. The `distiller` has neither tool: its text becomes a skill that later agents trust as an
+instruction, and the history holds what web pages and documents said, so it writes only from the evidence its goal gives it and ends the
+skill with that goal as an unchecked `## Sources` line. The `worker` gives `sources` when it proposes a memory entry: each is exactly
+`goal:<id>`, `event:<attempt>:<n>` or `check:<n>` (or a goal's id alone) of a record that exists in this workspace and may be sent to the
+models, the goal doing the proposing and its events included, and anything else is refused.
+
 ## Asking about work
 
 A question about work that exists ("what failed this week and why", "what did the dependency check find") is
 answered by a goal of the base pack's Play `ask` (the input `question`, and an optional `about` when it is put to one goal in its
 conversation, see The conversation of a goal), done by the agent `answerer`. It has no native tools and read-only tools for the record:
-`memory.search`, and the Brain-run `goal.list` and `goal.get`, which read **only
+`memory.search`, the Brain-run `history.describe`, `history.search` and `history.read` (see Searching the history), and the Brain-run `goal.list` and `goal.get`, which read **only
 the calling task's own workspace**: its goals of the last 90 days (not a replay or an evaluation, not the
 asking goal), what each came to, its steps, its checks with their findings, why attempts failed and what its calls did. A goal or
 id of another workspace is refused in the same words as one that does not exist. Texts have secrets taken out whole and are

@@ -1,4 +1,4 @@
-import type { Inbox, InboxItem, QueryRequest, TaskSummary } from "@brain/contracts";
+import { INBOX_KINDS, type Inbox, type InboxItem, type QueryRequest, type TaskSummary } from "@brain/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { enrolRunner, type Driver, type Turn } from "./driver";
 import { createHarness, type Client, type Harness } from "./harness";
@@ -106,6 +106,43 @@ describe("what waits for a person", () => {
     expect(filtered.items.map((item) => item.kind).sort()).toEqual(["answer", "memory"]);
     expect(filtered).toMatchObject({ total: whole.length, next: null });
     await expect(inbox(harness.admin, { cursor: "nonsense" })).rejects.toMatchObject({ code: "INVALID_INPUT" });
+  });
+
+  it("is searched by words, with the counts and the total of all of it, and grouped by workspace, goal or kind with the size of each group", async () => {
+    const admin = await inbox(harness.admin);
+    // Every word must be in the goal's or step's title, what is asked, the call or the entry; the total still says all that waits, the counts what the words leave.
+    const found = await inbox(harness.admin, { search: "deploy.restart" });
+    expect(found.items.map((item) => item.approval?.tool)).toEqual(["deploy.restart"]);
+    expect(found).toMatchObject({ found: 1, total: admin.total, counts: { approval: 1 } });
+    expect((await inbox(harness.admin, { search: "deploy window" })).items.map((item) => item.kind)).toEqual(["memory"]);
+    expect((await inbox(harness.admin, { search: "nothing says this" })).items).toEqual([]);
+    expect((await inbox(harness.admin, { search: "RESTART Decisions" })).found).toBe(1);
+
+    // Grouped by kind, a kind's decisions stand together in the order of the kinds; by goal, a goal's; every group says its whole size.
+    const byKind = await inbox(harness.admin, { group: "kind" });
+    const kinds = byKind.items.map((item) => item.kind);
+    expect(new Set(kinds).size).toBe(Object.keys(byKind.counts).length);
+    expect(kinds.join()).toBe([...kinds].sort((a, b) => INBOX_KINDS.indexOf(a) - INBOX_KINDS.indexOf(b)).join());
+    expect(byKind.groups).toEqual(byKind.counts);
+    const byGoal = await inbox(harness.admin, { group: "goal" });
+    const roots = byGoal.items.map((item) => item.task?.rootId ?? item.key);
+    expect(roots.filter((root, at) => roots.indexOf(root) !== at && roots[at - 1] !== root)).toEqual([]);
+    expect(Object.values(byGoal.groups ?? {}).reduce((sum, size) => sum + size, 0)).toBe(byGoal.total);
+    expect(await inbox(harness.admin, { group: "workspace" })).toMatchObject({ groups: { [workspaceId]: admin.total } });
+
+    // A grouped list is read by cursor, page after page, to the same list, and a cursor of another shape is refused.
+    for (const group of ["kind", "goal", "workspace"] as const) {
+      const whole = (await inbox(harness.admin, { group })).items.map((item) => item.key);
+      const seen: string[] = [];
+      let cursor: string | undefined;
+      do {
+        const page: Inbox = await inbox(harness.admin, { group, limit: 2, ...(cursor ? { cursor } : {}) });
+        seen.push(...page.items.map((item) => item.key));
+        cursor = page.next ?? undefined;
+      } while (cursor);
+      expect(seen).toEqual(whole);
+    }
+    await expect(inbox(harness.admin, { group: "kind", cursor: '["x",1]' })).rejects.toMatchObject({ code: "INVALID_INPUT" });
   });
 
   it("drops what was decided", async () => {

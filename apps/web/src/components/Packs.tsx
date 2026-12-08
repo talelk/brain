@@ -3,7 +3,7 @@ import { unwrap } from "solid-js/store";
 import { A } from "@solidjs/router";
 import { Badge, Button, Textarea, TextInput } from "@talelk/newui-atoms";
 import { Dialog, Select, toast } from "@talelk/newui-molecules";
-import type { PackHeld, PackImport, PackInfo, PackUpdate, SnapshotManifest, Workspace } from "@brain/contracts";
+import type { PackHeld, PackImport, PackInfo, PackUpdate, Snapshot, Workspace } from "@brain/contracts";
 import { packPath, withPins } from "@brain/contracts/packs";
 import { command, query, useAction, useLive, useQuery, type ApiFailure } from "../data/api";
 import { offline } from "../data/live";
@@ -18,6 +18,7 @@ import { Disclosure } from "./ui/Disclosure";
 import { useEvaluate, Verdict } from "./Evaluation";
 import { PackScorecard, ScoreCompare, scoreOf, versionName, type Side } from "./PackScores";
 import { HeldBack, rolled, RolloutDialog } from "./Rollout";
+import { intl } from "../lib/intl";
 
 /** What differs between two versions of a pack: 0 is the shipped baseline, a number a release, `working` the platform workspace's copy, `none` nothing. */
 type Version = number | "working" | "none";
@@ -106,7 +107,7 @@ function ImportPack(props: { onImported: () => void; onRelease: (name: string) =
 const standing = (pack: PackInfo): string => (pack.released.length > 0 ? t("packs.released.latest", { version: pack.released.at(-1) ?? 0 }) : pack.shipped ? t("packs.shipped") : t("packs.unreleased"));
 /** Who uses a pack, by the version they use: the one Brain ships, or a release. */
 function usedBy(pack: PackInfo): string[] {
-  const names = new Intl.ListFormat(intlLocale(), { type: "conjunction" });
+  const names = intl(Intl.ListFormat, intlLocale(), { type: "conjunction" });
   return [...new Set(pack.usedBy.map((use) => use.pin))].sort((a, b) => a - b).map((pin) => {
     const who = names.format(pack.usedBy.filter((use) => use.pin === pin).map((use) => isolate(use.name)));
     return pin === 0 ? t("packs.usedBy.shipped", { names: who }) : t("packs.usedBy.release", { names: who, version: pin });
@@ -335,7 +336,7 @@ export function BaselineChanges(props: { changes: Workspace["baselines"] }): JSX
 }
 
 /** A workspace whose packs have newer releases: the badge, and for its admin the difference and the button that commits the new pin. */
-export function PackUpdates(props: { snapshot: SnapshotManifest; updates: readonly PackUpdate[]; admin: boolean }): JSX.Element {
+export function PackUpdates(props: { snapshot: Snapshot; updates: readonly PackUpdate[]; admin: boolean }): JSX.Element {
   const place = usePlace();
   const [shown, setShown] = createSignal<string>();
   const update = useAction(async (change: PackUpdate) => {
@@ -343,7 +344,7 @@ export function PackUpdates(props: { snapshot: SnapshotManifest; updates: readon
     const packs = withPins(brain.packs, [change]);
     await command("file.write", { workspaceId: place.id(), files: [{ path: paths.brain, content: brainToml({ ...brain, packs }) }], message: `Update ${change.pack} to v${change.latest}` });
     toast.success({ title: t("packs.updated", { name: change.pack, version: change.latest }) });
-    place.workspace.refetch();
+    place.brief.refetch();
   });
   return (
     <Show when={props.updates.length > 0}>

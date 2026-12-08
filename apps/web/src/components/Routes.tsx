@@ -4,9 +4,10 @@ import type { InsightRoute } from "@brain/contracts";
 import { intlLocale, t, tn } from "../i18n";
 import { duration, money } from "../lib/format";
 import { Table, type Column } from "./ui/Table";
+import { intl } from "../lib/intl";
 
 /** The routes table of Insights (docs/model.md, "Choosing a model by results"): how each agent's work came out with each model. */
-const percent = (value: number | null): string => (value === null ? "–" : new Intl.NumberFormat(intlLocale(), { style: "percent", maximumFractionDigits: 0 }).format(value));
+const percent = (value: number | null): string => (value === null ? "–" : intl(Intl.NumberFormat, intlLocale(), { style: "percent", maximumFractionDigits: 0 }).format(value));
 
 export function Routes(props: { rows: readonly InsightRoute[]; shared: boolean }): JSX.Element {
   const key = (row: InsightRoute): string => `${row.workspaceId}/${row.agent}/${row.model}/${row.engine ?? ""}`;
@@ -24,13 +25,13 @@ export function Routes(props: { rows: readonly InsightRoute[]; shared: boolean }
         </div>
       ),
     },
-    { id: "accepted", header: t("routes.accepted"), sort: (row) => row.acceptance ?? -1, align: "end", cell: (row) => <span class="whitespace-nowrap tabular-nums">{percent(row.acceptance)}<Show when={row.samples > 0}> <span class="t-meta text-ink-3">({t("routes.of", { n: row.accepted, of: row.samples })})</span></Show></span> },
-    { id: "verified", header: t("routes.verified"), sort: (row) => row.verified ?? -1, align: "end", cell: (row) => <span class="whitespace-nowrap tabular-nums">{percent(row.verified)} <span class="t-meta text-ink-3">({tn("routes.tasks", row.tasks)})</span></span> },
-    { id: "cost", header: t("routes.cost"), sort: (row) => row.medianMicroUsd ?? -1, align: "end", cell: (row) => <span class="whitespace-nowrap tabular-nums">{row.medianMicroUsd === null ? "–" : money(row.medianMicroUsd)}</span> },
-    { id: "time", header: t("routes.time"), sort: (row) => row.medianActiveMs ?? -1, align: "end", cell: (row) => <span class="whitespace-nowrap tabular-nums">{row.medianActiveMs === null ? "–" : duration(row.medianActiveMs)}</span> },
-    { id: "asked", header: t("routes.asked"), sort: (row) => row.asked ?? -1, align: "end", cell: (row) => <span class="tabular-nums">{percent(row.asked)}</span> },
-    { id: "recovered", header: t("routes.recovered"), sort: (row) => row.recovered ?? -1, align: "end", cell: (row) => <span class="whitespace-nowrap tabular-nums">{percent(row.recovered)}</span> },
-    { id: "again", header: t("routes.again"), sort: (row) => row.failedAgain ?? -1, align: "end", cell: (row) => <span class="tabular-nums">{percent(row.failedAgain)}</span> },
+    { id: "accepted", header: t("routes.accepted"), sort: (row) => row.acceptance ?? -1, align: "end", cell: (row) => <span class="whitespace-nowrap tabular">{percent(row.acceptance)}<Show when={row.samples > 0}> <span class="t-meta text-ink-3">({t("routes.of", { n: row.accepted, of: row.samples })})</span></Show></span> },
+    { id: "verified", header: t("routes.verified"), sort: (row) => row.verified ?? -1, align: "end", cell: (row) => <span class="whitespace-nowrap tabular">{percent(row.verified)} <span class="t-meta text-ink-3">({tn("routes.tasks", row.tasks)})</span></span> },
+    { id: "cost", header: t("routes.cost"), sort: (row) => row.medianMicroUsd ?? -1, align: "end", cell: (row) => <span class="whitespace-nowrap tabular">{row.medianMicroUsd === null ? "–" : money(row.medianMicroUsd)}</span> },
+    { id: "time", header: t("routes.time"), sort: (row) => row.medianActiveMs ?? -1, align: "end", cell: (row) => <span class="whitespace-nowrap tabular">{row.medianActiveMs === null ? "–" : duration(row.medianActiveMs)}</span> },
+    { id: "asked", header: t("routes.asked"), sort: (row) => row.asked ?? -1, align: "end", cell: (row) => <span class="tabular">{percent(row.asked)}</span> },
+    { id: "recovered", header: t("routes.recovered"), sort: (row) => row.recovered ?? -1, align: "end", cell: (row) => <span class="whitespace-nowrap tabular">{percent(row.recovered)}</span> },
+    { id: "again", header: t("routes.again"), sort: (row) => row.failedAgain ?? -1, align: "end", cell: (row) => <span class="tabular">{percent(row.failedAgain)}</span> },
   ];
   return (
     <Show when={props.rows.length > 0} fallback={<p class="t-text text-ink-3">{t("routes.none")}</p>}>

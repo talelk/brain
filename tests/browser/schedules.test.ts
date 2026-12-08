@@ -21,7 +21,8 @@ test("schedules: one list of every Play that starts by itself, a form to schedul
   const report = row("Weekly report");
   await expect(report.getByText("Every Monday at 08:00, Africa/Tunis")).toHaveCount(1);
   await expect(page.getByText("0 8 * * 1")).toBeHidden();
-  await expect(report.getByText("Never started")).toBeVisible();
+  // A schedule that has not started says nothing of its last start.
+  await expect(report.getByText("Last start")).toHaveCount(0);
   await expect(report.getByText("write")).toBeHidden();
   await report.getByText("Details", { exact: true }).click();
   await expect(report.getByText("write")).toBeVisible();

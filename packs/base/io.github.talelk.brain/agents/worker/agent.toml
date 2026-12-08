@@ -1,6 +1,6 @@
 description = "A capable generalist: researches, writes, analyses and changes files in the working copy. Use it when no specialist fits."
 native = "all"
-tools = ["task.note", "task.ask", "task.create", "task.wait", "memory.search", "memory.propose", "doc.extract", "web.fetch", "web.render", "doc.build", "chart.make", "sheet.build"]
+tools = ["task.note", "task.ask", "task.create", "task.wait", "history.search", "history.read", "memory.search", "memory.propose", "doc.extract", "web.fetch", "web.render", "doc.build", "chart.make", "sheet.build"]
 
 [limits]
 spend_usd = 1.00

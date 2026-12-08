@@ -1,4 +1,4 @@
-import { createRenderEffect, createSignal, on, onCleanup, type Accessor } from "solid-js";
+import { createMemo, createRenderEffect, createSignal, on, onCleanup, type Accessor } from "solid-js";
 import type { ApiError, ApiResponse, CommandOutputs, CommandRequest, CommandType, ErrorCode, Problem, QueryOutputs, QueryRequest, QueryType } from "@brain/contracts";
 import { ONE_WORKSPACE } from "@brain/contracts/live";
 import { invalidate, markFresh, reached, subscribe } from "./live";
@@ -9,7 +9,7 @@ export class ApiFailure extends Error {
 }
 
 /** An answer and the name the Governor gave it, or that the answer the page holds under `have` still stands. */
-type Answer<O> = { readonly output: O; readonly name: string | undefined } | "unchanged";
+export type Answer<O> = { readonly output: O; readonly name: string | undefined } | "unchanged";
 
 declare global {
   /** What `index.html` asked before the app's code had arrived, by the request's text (lib/first.ts). */
@@ -25,7 +25,20 @@ function send(path: string, text: string, have: string | undefined): Promise<Res
   return early.catch(ask);
 }
 
-async function post<O>(path: string, body: unknown, have?: string): Promise<Answer<O>> {
+/** Queries on their way, by their text: readers that ask the same question at once share one request. */
+const flying = new Map<string, Promise<Answer<unknown>>>();
+function post<O>(path: string, body: unknown, have?: string): Promise<Answer<O>> {
+  if (path !== "/v1/query") return post1<O>(path, body, have);
+  const id = `${have ?? ""}\n${JSON.stringify(body)}`;
+  const shared = flying.get(id);
+  if (shared) return shared as Promise<Answer<O>>;
+  const made = post1<O>(path, body, have);
+  flying.set(id, made);
+  const done = (): void => { flying.delete(id); };
+  made.then(done, done);
+  return made;
+}
+async function post1<O>(path: string, body: unknown, have?: string): Promise<Answer<O>> {
   let response: Response;
   try {
     response = await send(path, JSON.stringify(body), have);
@@ -65,7 +78,10 @@ export interface Loaded<T> {
  * without it). `ask` is told the name of the answer on screen, and may answer that it still stands. `key` undefined means "nothing to read
  * yet".
  */
-function useRead<T>(key: Accessor<string | undefined>, ask: (have: string | undefined) => Promise<Answer<T>>, of?: () => string | undefined): Loaded<T> {
+function useRead<T>(asked: Accessor<string | undefined>, ask: (have: string | undefined) => Promise<Answer<T>>, of?: () => string | undefined): Loaded<T> {
+  // A memo: `on` runs for every change of what `key` reads, so a new object that asks the same question (the session's `me` answering
+  // after the remembered one) would read again and drop the answer on its way. A memo tells only a question that is another.
+  const key = createMemo(asked);
   const [data, setData] = createSignal<T>();
   const [error, setError] = createSignal<ApiFailure>();
   let generation = 0;
@@ -99,6 +115,13 @@ function useRead<T>(key: Accessor<string | undefined>, ask: (have: string | unde
   onCleanup(subscribe({ read, ...(of ? { of } : {}) }));
   return { data, error, refetch: read };
 }
+
+/**
+ * A list read by pages, kept fresh: `ask` reads the first page with the name of the answer on screen (`askFirst`), and while that page stands
+ * (its counts and total move with every page) the pages held stay, so a live change that does not touch the list costs one short request.
+ */
+export const useAnswered = useRead;
+export const askFirst = <T extends QueryType>(type: T, input: QueryRequest<T>, have: string | undefined): Promise<Answer<QueryOutputs[T]>> => post<QueryOutputs[T]>("/v1/query", { type, input }, have);
 
 /** Something read by more than one query, or none, kept fresh as a query is. */
 export const useLive = <T>(key: Accessor<string | undefined>, load: () => Promise<T>, of?: () => string | undefined): Loaded<T> =>

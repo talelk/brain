@@ -70,13 +70,13 @@ function Card(props: { goal: OverviewGoal; workspace: WorkspaceSummary | undefin
     <li class={`relative flex flex-col gap-2 rounded-card border bg-sheet p-4 transition-colors hover:border-accent ${goal().state === "needs_you" && !others() ? "border-(--needs-line)" : "border-rule"}`} data-testid="goal-card">
       <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <StateWord state={goal().state} paused={goal().paused} others={others()} verified={allVerified(goal())} unmade={goal().unmade} />
-        <span class="t-meta tabular-nums text-ink-3"><Show when={props.where && props.workspace}><bdi>{props.workspace?.name}</bdi> · </Show><span class="text-ink-2">{costOf(goal())}</span></span>
+        <span class="t-meta tabular text-ink-3"><Show when={props.where && props.workspace}><bdi>{props.workspace?.name}</bdi> · </Show><span class="text-ink-2">{costOf(goal())}</span></span>
       </div>
       <h3 class="t-head text-ink">
         <A href={href()} class="page-start line-clamp-2 after:absolute after:inset-0 after:rounded-card focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-accent" dir="auto">{goalName(goal())}</A>
       </h3>
       <Show when={goal().links.length > 0}>
-        <p class="flex flex-wrap items-center gap-x-3 gap-y-1"><ChainProgress links={goal().links} others={others()} class="max-w-full" /><span class="t-meta tabular-nums text-ink-3">{checked()}</span></p>
+        <p class="flex flex-wrap items-center gap-x-3 gap-y-1"><ChainProgress links={goal().links} others={others()} class="max-w-full" /><span class="t-meta tabular text-ink-3">{checked()}</span></p>
       </Show>
       <Show when={line(goal(), props.needs)}>{(text) => <p class={`line-clamp-2 t-text ${goal().state === "needs_you" ? "text-ink" : "text-ink-2"}`} dir="auto">{text()}</p>}</Show>
       <Show when={acts() && asked()}>

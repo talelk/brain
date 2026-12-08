@@ -8,7 +8,7 @@ function Meter(props: { label: string; runner: string; used: number; total: numb
   const words = (): string => t("capacity.of", props.say(props.used, props.total));
   return (
     <div class="flex min-w-0 flex-col gap-1">
-      <p class="flex flex-wrap items-baseline justify-between gap-x-3 t-meta text-ink-3"><span>{props.label}</span><span class="tabular-nums text-ink-2">{words()}</span></p>
+      <p class="flex flex-wrap items-baseline justify-between gap-x-3 t-meta text-ink-3"><span>{props.label}</span><span class="tabular text-ink-2">{words()}</span></p>
       <div class="h-2 overflow-hidden rounded-full border border-rule-2 bg-wash" role="meter" aria-label={t("capacity.label", { what: props.label, name: props.runner })} aria-valuemin={0} aria-valuemax={props.total} aria-valuenow={Math.min(props.used, props.total)} aria-valuetext={words()}>
         <div class="h-full rounded-full bg-accent transition-[width] motion-reduce:transition-none" style={{ width: `${share()}%` }} />
       </div>

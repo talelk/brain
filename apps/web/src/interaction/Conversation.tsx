@@ -22,6 +22,7 @@ import { answerId, CLIENT_TOOLS } from "./projection";
 import { say } from "./strings";
 import { drafts } from "./drafts";
 import { t } from "../i18n";
+import { Keyed } from "../lib/keyed";
 import { Thread, type AskRecord, type Status } from "./thread";
 import { toolDefinition, useChat, type AnyClientTool, type UIMessage } from "./library";
 
@@ -100,7 +101,7 @@ export function Turn(props: { turn: TurnData; /** The goal asked about, when the
         <Show when={reads().length > 0}>
           <details class="rounded-card border border-rule bg-paper px-3 py-1.5" data-testid="turn-reads">
             <summary class="flex cursor-pointer list-none items-center gap-1.5 rounded-control py-1 t-text font-medium text-ink-2 hover:text-ink [&::-webkit-details-marker]:hidden">
-              <Icon name="lucide-chevron-right" class="details-mark size-3.5" />
+              <Icon name="lucide-chevron-right" class="details-mark size-4" />
               {say("read.title", { n: reads().length })}
             </summary>
             <div class="mt-1 flex flex-col gap-2"><For each={reads()}>{(part) => <UI.Part part={part as never} />}</For></div>
@@ -147,6 +148,10 @@ export function Turn(props: { turn: TurnData; /** The goal asked about, when the
   );
 }
 
+/** How many questions of the thread are drawn at first and each time earlier ones are asked for, and the most that are drawn at once: past it the window slides, and says that later ones are not shown. */
+const SHOWN = 20;
+const MOST_DRAWN = 60;
+
 /** The thread, once it was read: the library draws its messages. */
 function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task; /** A first question to ask once the thread is read. */ start?: string | undefined; /** Put the cursor in the composer once there. */ focus?: boolean | undefined; /** Open the file picker once there. */ attach?: boolean | undefined }): JSX.Element {
   const place = usePlace();
@@ -166,6 +171,15 @@ function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task; /** A
   onCleanup(props.thread.onStatus(setStatus));
   const chat = useChat({ threadId: `goal:${props.record.id}`, connection: props.thread.connection(), initialMessages: props.initial, tools: TOOLS, live: true });
   const turns = createMemo((): TurnData[] => { status(); return turnsOf(chat.messages(), props.thread); });
+  /**
+   * The questions drawn are a window on those held, so that a long thread stays a few hundred elements: the newest `size` of them, `tail` turns
+   * before the newest. Counted from the end, the window does not move when earlier questions are read in front of it.
+   */
+  const [size, setSize] = createSignal(SHOWN);
+  const [tail, setTail] = createSignal(0);
+  const start = (): number => turns().length - tail() - size();
+  const drawn = createMemo((): TurnData[] => turns().slice(Math.max(0, start()), turns().length - tail()));
+  const hiddenBefore = (): number => Math.max(0, start());
   /** The thread is read again: with earlier questions, or with those that someone else asked. Not while a question of this page is being answered. */
   const [reading, setReading] = createSignal(false);
   const again = async (earlier: boolean): Promise<void> => {
@@ -189,6 +203,8 @@ function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task; /** A
   let last = "";
   const ask = async (words: string, withDocuments: boolean): Promise<void> => {
     last = words;
+    // A question asked from a slid window must be seen: the window comes back to the newest.
+    if (tail() > 0) showNewest();
     props.thread.attach(withDocuments ? await attach.request() : undefined);
     if (withDocuments) attach.clear();
     void chat.sendMessage(words).catch(() => undefined);
@@ -217,7 +233,17 @@ function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task; /** A
     onCleanup(() => clearTimeout(timer));
   }, { defer: true }));
   let end: HTMLDivElement | undefined;
-  createEffect(on(() => turns().length, (now, before) => { if (before !== undefined && now > before) end?.scrollIntoView({ block: "nearest" }); }, { defer: true }));
+  createEffect(on(() => turns().length, (now, before) => { if (before !== undefined && now > before && tail() === 0) end?.scrollIntoView({ block: "nearest" }); }, { defer: true }));
+  // A decision that is asked of the person while the window is slid back is not left outside it.
+  createEffect(on(() => needsOf(props.record).length, (now, was) => { if (was !== undefined && now > was && tail() > 0) showNewest(); }, { defer: true }));
+  /** Earlier questions: the held ones first, then those not read yet; the window slides on when it would hold more than it should. */
+  const earlier = async (): Promise<void> => {
+    if (start() <= 0) await again(true);
+    const next = size() + SHOWN;
+    setSize(Math.min(next, MOST_DRAWN));
+    setTail(tail() + Math.max(0, next - MOST_DRAWN));
+  };
+  const showNewest = (): void => { setTail(0); setSize(SHOWN); queueMicrotask(() => end?.scrollIntoView({ block: "nearest" })); };
   /** A presentation button pressed: the page shows it, and the library's tool call is answered. */
   const answer = (part: ToolPart): void => { void chat.addToolResult({ toolCallId: part.id, tool: part.name, output: { shown: true } }); };
   let box: HTMLTextAreaElement | undefined;
@@ -235,17 +261,24 @@ function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task; /** A
       <UI.Interrupts />
       <p class="sr-only" role="status" aria-live="polite" data-testid="conversation-announce">{said()}</p>
       <Show when={status().reconnecting || link() !== "live"}><p class="t-meta text-ink-3" role="status" data-testid="conversation-reconnecting">{say("reconnecting")}</p></Show>
-      <Show when={status().more}>
+      <Show when={hiddenBefore() > 0 || status().more}>
         <div class="flex flex-wrap items-center gap-3" data-testid="older">
-          <p class="t-meta text-ink-3">{say("older")}</p>
-          <Button type="button" variant="outline" size="sm" loading={reading()} disabled={working() || offline()} onClick={() => void again(true)}>{say("older.more")}</Button>
+          <p class="t-meta text-ink-3">{hiddenBefore() > 0 ? say("older.n", { n: hiddenBefore() }) : say("older")}</p>
+          <Button type="button" variant="outline" size="sm" loading={reading()} disabled={offline() || (start() <= 0 && working())} onClick={() => void earlier()}>{say("older.more")}</Button>
         </div>
       </Show>
       <Show when={turns().length === 0} fallback={
         <div role="log" aria-label={say("label")} aria-live="off" data-testid="turns">
           <ol class="thread">
-            <For each={turns()}>{(turn) => <Turn newest={turn.user.id === turns().at(-1)?.user.id} turn={turn} record={props.record} status={status()} onShow={present} onAnswer={answer} may={may()} onAgain={(question) => void ask(question, false)} onStopped={(id) => props.thread.refresh(id)} />}</For>
+            <Keyed each={drawn()} by={(turn) => turn.user.id}>{(turn) => <Turn newest={turn().user.id === turns().at(-1)?.user.id} turn={turn()} record={props.record} status={status()} onShow={present} onAnswer={answer} may={may()} onAgain={(question) => void ask(question, false)} onStopped={(id) => props.thread.refresh(id)} />}</Keyed>
           </ol>
+          <Show when={tail() > 0}>
+            <div class="mt-4 flex flex-wrap items-center gap-3" data-testid="later">
+              <p class="t-meta text-ink-3">{say("later", { n: tail() })}</p>
+              <Button type="button" variant="outline" size="sm" onClick={() => setTail(Math.max(0, tail() - SHOWN))}>{say("later.more")}</Button>
+              <Button type="button" variant="ghost" size="sm" onClick={showNewest}>{say("later.newest")}</Button>
+            </div>
+          </Show>
         </div>
       }>
         <Empty icon="lucide-message-circle" title={t("ask.empty")} description={t("ask.hint")} bordered />

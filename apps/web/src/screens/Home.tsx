@@ -13,7 +13,7 @@ import { GoalBox } from "../components/home/GoalBox";
 import { SuggestionCard } from "../components/home/Suggestion";
 import { GoalCards, GoalsHead } from "../components/home/Ongoing";
 import { Suggested } from "../components/home/Suggested";
-import { Blockers, useHealth } from "../components/Readiness";
+import { Blockers } from "../components/Readiness";
 import { NeedsBanner } from "../components/NeedsBanner";
 import { WorkspaceActions } from "../components/Share";
 import { Page } from "../components/ui/Page";
@@ -28,7 +28,7 @@ const remember = (id: string): void => { try { localStorage.setItem(LAST, id); }
 function Chips(props: { picker: JSX.Element }): JSX.Element {
   const place = usePlace();
   const projects = () => place.brief.data()?.snapshot.projects ?? [];
-  const health = useHealth(place.id);
+  const health = place.health;
   /** Without a git store no work on a project runs: a project is not said to take pull requests. */
   const stopped = (): boolean => health.data()?.readiness.some((item) => item.id === "no-store") === true;
   return (
@@ -39,7 +39,7 @@ function Chips(props: { picker: JSX.Element }): JSX.Element {
           <For each={projects()}>
             {(project) => (
               <li class="inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full border border-rule bg-sheet px-3 t-meta text-ink-2">
-                <Icon name={project.access === "write" ? "lucide-git-pull-request" : "lucide-eye"} class="size-3.5 shrink-0 text-ink-3" />
+                <Icon name={project.access === "write" ? "lucide-git-pull-request" : "lucide-eye"} class="size-4 shrink-0 text-ink-3" />
                 <bdi class="truncate font-medium text-ink">{project.name}</bdi>
                 <span class="whitespace-nowrap">{t(stopped() ? "home.project.stopped" : project.access === "write" ? "home.project.write" : "home.project.read")}</span>
               </li>
@@ -55,7 +55,7 @@ function Chips(props: { picker: JSX.Element }): JSX.Element {
 function Picker(props: { choices: readonly WorkspaceSummary[]; value: string; onChange: (id: string) => void }): JSX.Element {
   return (
     <label class="inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-full border border-rule-2 bg-sheet ps-3 t-meta text-ink-2 has-focus-visible:focus-ring">
-      <Icon name="lucide-folder-git-2" class="size-3.5 shrink-0 text-ink-3" />
+      <Icon name="lucide-folder-git-2" class="size-4 shrink-0 text-ink-3" />
       <span class="whitespace-nowrap">{t("home.workspace")}</span>
       <select class="min-h-8 min-w-0 max-w-48 truncate rounded-full border-0 bg-transparent py-0 pe-8 ps-1 t-text font-medium text-ink focus:ring-0 focus-visible:outline-none" value={props.value} onChange={(event) => props.onChange(event.currentTarget.value)}>
         <For each={props.choices}>{(workspace) => <option value={workspace.id} selected={workspace.id === props.value}>{workspace.name}</option>}</For>

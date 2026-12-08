@@ -10,7 +10,6 @@ import { PlatformBadge, VisibilityBadge } from "./ui/Badges";
 import { Icon } from "./ui/Icon";
 import { Page } from "./ui/Page";
 import { Empty } from "./ui/states";
-import { NeedsCount } from "./ui/StateWord";
 
 function Card(props: { workspace: WorkspaceSummary; section: "knowledge" | "settings" }): JSX.Element {
   const session = useSession();
@@ -32,7 +31,7 @@ function Card(props: { workspace: WorkspaceSummary; section: "knowledge" | "sett
           <Show when={props.workspace.platform}><PlatformBadge /></Show>
           <Show when={props.workspace.status === "archived"}><Badge theme="gray" size="sm" label={t("workspace.archived")} /></Show>
           <Show when={(mine()?.updates ?? 0) > 0}><Badge theme="blue" size="sm" label={t("packs.update.badge")} /></Show>
-          <NeedsCount n={mine()?.needsYou ?? 0} />
+          <Show when={(mine()?.needsYou ?? 0) > 0}><span class="inline-flex items-center gap-1 rounded-full bg-needs-soft px-2 py-0.5 t-meta font-medium text-needs-text"><Icon name="lucide-inbox" class="size-3.5" />{t("live.tile.needs", { n: mine()?.needsYou ?? 0 })}</span></Show>
         </span>
       </A>
     </li>

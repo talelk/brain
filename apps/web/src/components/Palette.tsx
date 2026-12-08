@@ -116,7 +116,7 @@ export function Palette(props: { open: boolean; onOpenChange: (open: boolean) =>
   };
   const optionId = (entry: CommandEntry): string => `palette-option-${entry.id}`;
   return (
-    <dialog ref={dialog} class="palette floating" aria-label={t("palette.label")} onClose={() => props.onOpenChange(false)} onClick={(event) => { if (event.target === dialog) props.onOpenChange(false); }}>
+    <dialog ref={dialog} class="palette" aria-label={t("palette.label")} onClose={() => props.onOpenChange(false)} onClick={(event) => { if (event.target === dialog) props.onOpenChange(false); }}>
       <Show when={props.open}>
         <div class="flex max-h-[min(70dvh,32rem)] flex-col">
           <div class="flex items-center gap-2 border-b border-rule px-3">

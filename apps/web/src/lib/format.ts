@@ -2,6 +2,7 @@ import { OPTIMIZER_AGENT } from "@brain/contracts/strategy";
 import type { QueueAction, TaskState, Usage } from "@brain/contracts";
 import { SET_UP_AGENT } from "@brain/contracts/setup";
 import { human, intlLocale, locale, t, tKey, tn } from "../i18n";
+import { intl } from "./intl";
 
 /** How the app writes money, time, sizes and hashes. Money arrives in micro-USD, times in milliseconds. */
 
@@ -19,7 +20,7 @@ const CENT = 10_000;
 export function exactMoney(microUsd: number): string {
   const size = Math.abs(microUsd);
   const digits = size === 0 || size >= 10 * CENT ? 2 : size >= 500 ? 3 : 6;
-  const said = new Intl.NumberFormat(intlLocale(), { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol", minimumFractionDigits: 2, maximumFractionDigits: digits }).format(microUsd / 1_000_000);
+  const said = intl(Intl.NumberFormat, intlLocale(), { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol", minimumFractionDigits: 2, maximumFractionDigits: digits }).format(microUsd / 1_000_000);
   return locale() === "ar" ? `\u2066${said.replace(/[\u061c\u200e\u200f]/gu, "")}\u2069` : said;
 }
 
@@ -42,10 +43,10 @@ export function costOf(of: { readonly microUsd: number; readonly unpriced?: true
 
 /** What a goal's work cost and how long it took, as one sentence; nothing to say where it neither cost nor worked a second. */
 export function spentSentence(of: { readonly microUsd: number; readonly unpriced?: true | undefined }, time: string | undefined): string | undefined {
-  if (time !== undefined) return sentenceStart(of.unpriced && of.microUsd <= 0 ? t("goal.spent.unpriced", { time }) : t("goal.spent", { cost: costOf(of), time }));
+  if (time !== undefined) return sentenceStart(of.unpriced && of.microUsd <= 0 ? t("goal.spent.unpriced", { time }) : t("goal.spent", { cost: isolate(costOf(of)), time }));
   if (of.microUsd <= 0) return undefined;
-  if (!of.unpriced) return sentenceStart(t("goal.spent.cost", { cost: money(of.microUsd) }));
-  return of.microUsd < CENT ? t("goal.spent.cost.partly", { cost: costOf(of) }) : t("goal.spent.cost.atLeast", { cost: money(of.microUsd) });
+  if (!of.unpriced) return sentenceStart(t("goal.spent.cost", { cost: isolate(money(of.microUsd)) }));
+  return of.microUsd < CENT ? t("goal.spent.cost.partly", { cost: isolate(costOf(of)) }) : t("goal.spent.cost.atLeast", { cost: isolate(money(of.microUsd)) });
 }
 
 /**
@@ -58,7 +59,7 @@ export function spentToday(workspaces: ReadonlyArray<{ readonly spend: { readonl
 }
 
 /** Several things in one phrase, joined as the page's language joins them. */
-export const listed = (items: readonly string[]): string => new Intl.ListFormat(intlLocale(), { type: "conjunction" }).format(items);
+export const listed = (items: readonly string[]): string => intl(Intl.ListFormat, intlLocale(), { type: "conjunction" }).format(items);
 
 /**
  * A count, shortened from ten thousand on. British English writes a million "m", which reads as minutes beside "tokens": the short form is
@@ -66,7 +67,7 @@ export const listed = (items: readonly string[]): string => new Intl.ListFormat(
  */
 export function count(value: number): string {
   const compact = value >= 10_000;
-  return new Intl.NumberFormat(compact && locale() === "en" ? "en-US" : intlLocale(), { notation: compact ? "compact" : "standard", maximumFractionDigits: 1 }).format(value);
+  return intl(Intl.NumberFormat, compact && locale() === "en" ? "en-US" : intlLocale(), { notation: compact ? "compact" : "standard", maximumFractionDigits: 1 }).format(value);
 }
 
 export const tokens = (usage: Usage): string => t("cost.tokens", { input: count(usage.inputTokens), output: count(usage.outputTokens) });
@@ -76,23 +77,23 @@ export function bytes(value: number): string {
   let size = value;
   let unit = 0;
   while (size >= 1000 && unit < units.length - 1) { size /= 1000; unit += 1; }
-  return `${new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: size < 10 && unit > 0 ? 1 : 0 }).format(size)} ${units[unit]}`;
+  return `${intl(Intl.NumberFormat, intlLocale(), { maximumFractionDigits: size < 10 && unit > 0 ? 1 : 0 }).format(size)} ${units[unit]}`;
 }
 
 /** "3 minutes ago", "yesterday"; a date once it is more than a week old. */
-export function ago(at: number, now = Date.now()): string {
+export function ago(at: number, now = Date.now(), narrow = false): string {
   const seconds = Math.round((at - now) / 1000);
   const abs = Math.abs(seconds);
   if (abs < 45) return t("time.now");
-  const relative = new Intl.RelativeTimeFormat(intlLocale(), { numeric: "auto" });
+  const relative = intl(Intl.RelativeTimeFormat, intlLocale(), { numeric: "auto", ...(narrow ? { style: "narrow" as const } : {}) });
   if (abs < 3600) return relative.format(Math.round(seconds / 60), "minute");
   if (abs < 86_400) return relative.format(Math.round(seconds / 3600), "hour");
   if (abs < 7 * 86_400) return relative.format(Math.round(seconds / 86_400), "day");
   return day(at);
 }
 
-export const day = (at: number): string => new Intl.DateTimeFormat(intlLocale(), { day: "numeric", month: "short", year: "numeric" }).format(at);
-export const dateTime = (at: number): string => new Intl.DateTimeFormat(intlLocale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(at);
+export const day = (at: number): string => intl(Intl.DateTimeFormat, intlLocale(), { day: "numeric", month: "short", year: "numeric" }).format(at);
+export const dateTime = (at: number): string => intl(Intl.DateTimeFormat, intlLocale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(at);
 
 /** How long something took, in one unit; under a second says so rather than "0 seconds". */
 export function duration(ms: number): string {

@@ -1,5 +1,5 @@
 import {
-  BrainError, GOAL_LIMITS, MEGABYTE, type CommandInput, isEmptyOutcome, outcomeOf, type ChainLink, type TaskPlan, type TaskState, type AttemptEvent, type Check, type JsonValue, type PlayFile, type SubtaskSummary, type Task, type TaskSummary, fieldSchema, SET_UP_INPUT, SET_UP_PLAY } from "@brain/contracts";
+  BrainError, GOAL_LIMITS, type GoalDimension, MEGABYTE, type CommandInput, isEmptyOutcome, outcomeOf, type ChainLink, type TaskPlan, type TaskState, type AttemptEvent, type Check, type JsonValue, type PlayFile, type SubtaskSummary, type Task, type TaskSummary, fieldSchema, SET_UP_INPUT, SET_UP_PLAY } from "@brain/contracts";
 import type { Governor } from "../app";
 import type { Db } from "../db";
 import type { Ctx, Gov } from "../dispatch";
@@ -26,6 +26,7 @@ import { readGoalHandoff } from "./handoff";
 import { megabytes, storageHeld } from "./storage";
 import { taskProof } from "../trust/proof";
 import { isArchived, lookAgain, lostChanges } from "../trust/retention";
+import { countGoals, cursorText, like, pageOf, readCursor } from "./goals";
 import { approvalsOf, artifactsOf, attemptsOf, callsOf, checksOf, notesOf, omittedOf, pricedModels, pullRequestsOf, TREE } from "./record";
 import { prepareEvaluation, reportOf, startEvaluation, type Prepared } from "../evaluation/run";
 import { isSetUp, onlyAdminSetsUp } from "./setup";
@@ -35,6 +36,7 @@ import { schemaProblem } from "@brain/contracts/validate";
 import { COST } from "../sql";
 import { draftsOf } from "../attempts/drafts";
 import { activateAttached, documentsOf, prepareDocuments, recordDocuments, type Attached } from "./documents";
+import { remember, revisionsOf } from "../revisions";
 
 /** The commands a person steers work with and the queries of the Work and goal screens (docs/architecture.md sections 4 and 10). */
 
@@ -44,36 +46,6 @@ import { activateAttached, documentsOf, prepareDocuments, recordDocuments, type 
 const EVENTS_BYTES = 512 * 1024;
 const RAISED = { spendUsd: "microUsd", tokens: "tokens", activeMinutes: "activeMs", elapsedHours: "elapsedMs" } as const;
 
-/** The tasks of a workspace that wait for a person, and every task above one: those listed as needing a person. */
-const NEEDING = `WITH RECURSIVE up(id) AS (SELECT id FROM tasks INDEXED BY tasks_needs_you WHERE workspace_id = @workspace AND state = 'needs_you'
-  UNION SELECT t.parent_id FROM up CROSS JOIN tasks t ON t.id = up.id WHERE t.parent_id IS NOT NULL)`;
-/** The goals among them, which each waiting task names: no walk up is needed. */
-const NEEDING_GOALS = `WITH up(id) AS (SELECT DISTINCT root_id FROM tasks INDEXED BY tasks_needs_you WHERE workspace_id = @workspace AND state = 'needs_you')`;
-/**
- * The newest (or oldest) tasks of one workspace that `tasks.list` asks for, so that a list of every workspace reads only that end of each.
- * A goal with something that waits under it is listed as needing a person, not as running, and both are read from the work that is not over,
- * never through history. The tasks of another state are read along `tasks_workspace_state_created`, those of any along `tasks_workspace_created`.
- */
-export function listSql(ask: { readonly state: TaskState | null; readonly roots: boolean; readonly parent: boolean; readonly oldest: boolean; /** Only the questions put to one goal (`@about`): goals of the Play `ask`, read along `tasks_about`. */ readonly about?: boolean }): string {
-  const way = ask.oldest ? "ASC" : "DESC";
-  const where = [
-    ask.parent ? "t.parent_id = @parent" : ask.roots ? "t.parent_id IS NULL" : undefined,
-    ask.parent ? undefined : "t.created_by NOT GLOB 'eval:*:*'",
-    "(@before IS NULL OR t.created_at_ms < @before)",
-    "(@search IS NULL OR t.title LIKE @search ESCAPE '\\' OR t.goal LIKE @search ESCAPE '\\')",
-    // The questions put to a goal are found by the goal they name, along an index of exactly those: never through the history of the workspace.
-    ask.about ? "json_extract(t.inputs_json, '$.about') = @about" : undefined,
-  ].filter(Boolean).join(" AND ");
-  // The sub-tasks of one task are read along it; any other list names the index of its order, since the planner would take that of the roots.
-  const along = (index: string): string => `tasks t${ask.parent ? "" : ` INDEXED BY ${index}`}`;
-  const needing = `${ask.roots && !ask.parent ? NEEDING_GOALS : NEEDING} `;
-  const from = ask.about ? { head: "", tables: along("tasks_about"), state: `t.workspace_id = @workspace AND t.play = 'ask' AND t.parent_id IS NULL${ask.state === null ? "" : ` AND t.state = '${ask.state}'`}` }
-    : ask.state === "needs_you" ? { head: needing, tables: "up CROSS JOIN tasks t ON t.id = up.id", state: "t.workspace_id = @workspace" }
-    : ask.state === "running" ? { head: needing, tables: along("tasks_workspace_state_created"), state: "t.workspace_id = @workspace AND t.state = 'running' AND t.id NOT IN up" }
-      : ask.state === null ? { head: "", tables: along("tasks_workspace_created"), state: "t.workspace_id = @workspace" }
-        : { head: "", tables: along("tasks_workspace_state_created"), state: `t.workspace_id = @workspace AND t.state = '${ask.state}'` };
-  return `${from.head}SELECT t.id, t.created_at_ms AS at, t.rowid AS seq FROM ${from.tables} WHERE ${from.state} AND ${where} ORDER BY t.created_at_ms ${way}, t.rowid ${way} LIMIT @limit`;
-}
 /** How many tasks of a task's tree, itself included, wait for a person. */
 const WAITING_FOR_YOU = "(WITH RECURSIVE tree(id) AS (SELECT t.id UNION ALL SELECT c.id FROM tree CROSS JOIN tasks c ON c.parent_id = tree.id) SELECT COUNT(*) FROM tree CROSS JOIN tasks x ON x.id = tree.id WHERE x.state = 'needs_you')";
 /** Whether a task, or one it is under, is paused: the latest \`task.steered\` of each, read along \`events_subject\` (as \`steerOf\` reads it). */
@@ -147,7 +119,6 @@ function playTitle(play: PlayFile, inputs: Readonly<Record<string, JsonValue>>):
   const line = (first ?? "").split("\n").find((text) => text.trim() !== "")?.trim().replace(/\s+/gu, " ") ?? "";
   return line === "" ? play.title : `${play.title}: ${shorten(line, 40)}`;
 }
-const like = (text: string): string => `%${text.replace(/[\\%_]/gu, "\\$&")}%`;
 
 /** The chain of each goal: one link per task of it that does work of its own (no sub-task), verified when its round's last check passed and nothing of it was waived, and waiting when it is running with no run at a runner. */
 export function linksOf(db: Db, rootIds: readonly string[]): ReadonlyMap<string, ChainLink[]> {
@@ -504,15 +475,24 @@ export function registerTasks(governor: Governor): void {
     const oldest = input.order === "oldest";
     const about = input.about !== undefined;
     if (about && ctx.db.prepare("SELECT 1 FROM tasks WHERE id=? AND workspace_id=? AND parent_id IS NULL").get(input.about, input.workspaceId) === undefined) throw new BrainError("NOT_FOUND", "Task not found");
-    const first = ctx.db.prepare(listSql({ state: input.state ?? null, roots: input.rootsOnly === true || about, parent: input.parentId !== undefined, oldest, ...(about ? { about: true } : {}) }));
-    const way = oldest ? 1 : -1;
-    const wanted = { ...(input.parentId === undefined ? {} : { parent: input.parentId }), ...(about ? { about: input.about } : {}), before: input.before ?? null, search: input.search === undefined ? null : like(input.search), limit: input.limit };
-    // That end of each workspace, then that end of those: only the rows that are answered are summed up.
-    const ids = listed(ctx, input.workspaceId).flatMap((workspace) => first.all({ ...wanted, workspace }) as Array<{ id: string; at: number; seq: number }>)
-      .sort((a, b) => way * (a.at - b.at || a.seq - b.seq)).slice(0, input.limit).map((row) => row.id);
-    const answered = summaries(ctx.gov, "t.id IN (SELECT value FROM json_each(?)) ORDER BY t.created_at_ms DESC, t.rowid DESC", JSON.stringify(ids));
-    const tasks = oldest ? [...answered].reverse() : answered;
-    return { tasks: withLinks(ctx.db, tasks) };
+    const workspaces = listed(ctx, input.workspaceId);
+    const filters = { state: input.state, play: input.play, agent: input.agent, search: input.search === undefined ? null : like(input.search) };
+    // What is counted is worked out once for the answer, whoever asks for it, and kept while the workspaces' tasks stand as they are (a live change of a page reads the list again).
+    const worked = new Map<GoalDimension, Record<string, number>>();
+    const counted = (dimension: GoalDimension): Record<string, number> => { let held = worked.get(dimension); if (!held) { held = remember(ctx.db, `goal counts ${dimension} ${JSON.stringify(filters)} ${workspaces.join(",")}`, workspaces.map((id) => revisionsOf(ctx.db).work(id)).join(" "), () => countGoals(ctx.db, workspaces, dimension, filters)); worked.set(dimension, held); } return held; };
+    // That end of each workspace, then that end of those: only the rows that are answered are summed up. One more row than asked for says whether the list goes on.
+    const found = pageOf(ctx.db, workspaces, { roots: input.rootsOnly === true || about, parent: input.parentId !== undefined, oldest, ...(about ? { about: true } : {}) }, filters, input.group,
+      input.cursor === undefined ? undefined : readCursor(input.cursor), input.limit, { ...(input.parentId === undefined ? {} : { parent: input.parentId }), ...(about ? { about: input.about } : {}) }, counted);
+    const page = found.slice(0, input.limit);
+    const last = page.at(-1);
+    const answered = new Map(summaries(ctx.gov, "t.id IN (SELECT value FROM json_each(?))", JSON.stringify(page.map((row) => row.id))).map((task) => [task.id, task]));
+    const tasks = withLinks(ctx.db, page.flatMap((row) => answered.get(row.id) ?? []));
+    const present = page.filter((row) => answered.has(row.id));
+    // The goals each dimension asked for holds, and how many the filters leave: the state's counts say it.
+    const stated = input.counts === undefined ? undefined : counted("state");
+    const counts = input.counts && Object.fromEntries(input.counts.map((dimension) => [dimension, counted(dimension)]));
+    return { tasks, ...(input.group ? { groups: present.map((row) => row.group) } : {}), next: found.length > input.limit && last ? cursorText({ at: last.at, seq: last.seq, group: last.group }) : null,
+      ...(counts && stated ? { counts, total: input.state ? (stated[input.state] ?? 0) : Object.values(stated).reduce((sum, n) => sum + n, 0) } : {}) };
   });
 
   registry.query("task.get", (ctx, input): Task => {

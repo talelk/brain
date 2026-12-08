@@ -411,7 +411,7 @@ waiting reads the end again. The code is a lazy chunk, so the page's entry weigh
 Results as cards (`web/src/lib/cards.ts`, drawn by `components/Cards.tsx`, a chunk of its own that is read when a result is first
 drawn): the registry is one pure function from a recorded text or a JSON value, and what the tool or step declares of its outputs, to a card
 of a fixed kind (error, metrics, table, diff, findings, steps, facts, else text). Declared outputs are read from the open workspace's
-snapshot (`workspace.get`, read the first time a call of a tool is drawn, so a goal page that shows no call does not pay for it); a tool
+snapshot (`workspace.get` in full, read the first time a call of a tool is drawn, so a goal page that shows no call does not pay for it); a tool
 changed since the run only loses a label, since the shape decides the rest. `Evidence`, the transcript's call cards (both through `Call`),
 a step's result (`ResultText`), a decision's result (`Judged`) and a deliverable whose manifest names a `kind` (`Outputs`) draw it; it
 replaced the older `toolview` renderer. A card keeps at most 200 entries and 4000 characters of a text, a diff at most 100 000 characters.
@@ -426,8 +426,9 @@ Commands: `setup.create`, `workspace.create` (its input may carry `platform: "ad
 `task.stop`, `task.steer` (a task's priority and pause, a goal's `instruction` and `keep` for its proof), `task.checkpoint` (continue a goal paused at its checkpoint, with an optional new goal written as a note; events `task.checkpointed` and `task.checkpoint_expired`; docs/model.md, "Checkpoints"), `task.retry`, `task.check` (a person's check or sign-off), `task.answer`,
 `approval.decide`, `memory.decide`, `token.create`, `token.revoke`, `runner.token` (a name and the trust `domains`), `runner.remove`; and for users (docs/model.md, Users, invitations and groups) `user.invite`, `invitation.revoke`, `invitation.accept` (public: it redeems an invitation or a reset link), `user.set` (instance role, active), `user.resetLink`, `session.revoke` (the caller's own, or any person's for an instance admin), `profile.set` (name, password), `group.set`, `group.delete`.
 
-Queries: `setup.status`, `me`, `packs.list`, `workspace.get` (`view: "brief"` leaves out the manifest's tools, memory,
-skills, documents and definition files, which only Settings and Knowledge show: a fifth of the size), `workspace.files`,
+Queries: `setup.status`, `me`, `packs.list`, `workspace.get` (never the memory entries, documents and definition files of the manifest: nothing reads them whole, `memory.list`
+pages the entries; `view: "brief"` also gives each tool only as far as what it may do, where it runs and where it comes from, a
+fifteenth of the size: every page but the tools of Settings and a goal's tool results asks for it), `workspace.files`,
 `file.read`, `pack.files`, `inbox`, `overview`, `schedules.list`, `tasks.list`, `task.get`, `task.events`, `approvals.list`,
 `approval.get`, `queue`, `insights`, `usage.summary`, `memory.list`, `members.list`, `secrets.list` (names
 only), `tokens.list` (never the tokens), `runners.list`, `health`, `audit.verify`, `users.list` (instance admin: one page of people and pending invitations, searched and filtered on the server, with the counts, and the groups), `user.get` (oneself, or any person for an instance admin: sessions, sign-in log, access matrix). `inbox` (`tasks/inbox.ts`; declared `public`: UNAUTHENTICATED without a session, closed to tokens)
@@ -435,11 +436,14 @@ answers what the caller can decide in the active workspaces they see, or in the 
 (`task:<id>` or `memory:<id>`), `kind`, workspace with the caller's role, the task's summary, and for a call the approval,
 for a memory the proposal, `since` and `dueAt` (an approval's expiry, a scheduled checkpoint's end); `total` and `counts`
 by kind of all of it; `forOthers`, what waits there that someone else decides; and `next`, the cursor of the page after
-(`limit` 50, at most 100; `kind` narrows the items). One function, `waitingIn`, says who decides what (a viewer, and one
+(`limit` 50, at most 100; `kind` narrows the items, `search` keeps those whose words (a goal's and a step's titles, what is asked, the
+call, the entry, the workspace's name) hold every word typed, `found` counts them while `total` and `counts` stay those of all of it, and
+`group` (`workspace`, `goal` or `kind`) lists a group's decisions together, workspaces by name, goals by their first decision, kinds in the order of the kinds, with
+`groups` saying how many each group of the page holds in all; the cursor holds the place of the last item in that order, so what is decided between two pages moves nothing). One function, `waitingIn`, says who decides what (a viewer, and one
 who sees a workspace only because it is public, nothing; a member the tasks in `needs_you`, an approval of `workspace.fix`
 excepted, as is anything of a set-up goal; an admin those and the pending memory proposals) and orders it (due within 24 hours, then priority, then
 `since`). What waits in each workspace is read in two statements (along `tasks_needs_you` and
-`memory_proposals_workspace`), kept until the workspace's tasks, approvals, proposals or events change, and the priority of
+`memory_proposals_workspace`, each with the lower-cased words a search looks in), kept until the workspace's tasks, approvals, proposals or events change, and the priority of
 each waiting task is read once and kept until a task of the workspace is steered; only the page answered is summed up.
 `overview` counts and lists with the same function, so every count in the app is the inbox's.
 `overview` answers for the active
@@ -488,7 +492,9 @@ or `webhook`, `paused`), and for a schedule the next time the Governor will star
 last start is the latest goal of that Play a trigger made). A schedule whose previous task still runs says its next time will be
 skipped. `workspace.files` is built from the folder's file list and the packs' files, not from a full load of the folder: it
 gives each file's size, source and, for a workspace file, the last commit that changed it (one pass over the last 300 commits,
-kept per head commit). It also lists what tasks kept, as `out/<task>/<name>`
+kept per head commit); only the paths are worked out for every file, the size and last change for the page returned. Asked with
+`prefix`, `search`, `folder`, `limit` and `cursor` (the last path read) it answers the files of a prefix, of a search over the paths, or
+what is directly in a folder with its folders and what each holds, a page at a time, with the `total`; asked with none, every file. It also lists what tasks kept, as `out/<task>/<name>`
 and `work/<task>/changes.patch` with the source `results`; a folder file of the same path wins. `file.read` and the
 download route read that one file.
 
@@ -916,7 +922,20 @@ what it holds has an attempt offered or running: the screens show it as waiting)
   `changed` on a done goal in which a `workspace.fix` was approved and made, whose line says so.
   `tasks.list` takes `rootsOnly` and `search` (title or goal text, case-insensitive), both applied before `limit`, and
   `order` (`newest`, the default, or `oldest`), so a page holds the newest or oldest matches (a search of words reads the
-  goals of the workspaces until the page is full). With no `workspaceId` it lists
+  goals of the workspaces until the page is full). Every list is read a page at a time: it reads one row more than `limit`
+  and answers `next`, the `cursor` of the page after it (a key on the time a task was made and its row, `created_at_ms`
+  and `rowid`, then the group the row was listed under; null at the end), so no goal is lost or read twice while goals
+  arrive and every goal of a thousand or ten thousand is reachable. With `rootsOnly` it takes `play` and `agent` (the Play
+  of a goal, and the agent of its first step, which is what "the agent of a goal" means since a goal has none itself; ""
+  is none) and `counts`, a list of `state`, `play` and `agent`: the answer holds, for each, how many goals each value
+  holds under every other filter, and `total`, how many goals the filters leave. A state is counted as it is listed: a goal
+  with something that waits for a person under it is `needs_you` and in no other state, one of an evaluation's cases is
+  in none (`tasks/goals.ts`; a test holds each count to the length of its list). `group` (`state`, `play` or `agent`)
+  lists the goals group by group, the states as a person is served (needs you, failed, running, ready, waiting, stopped,
+  done), a Play or agent by name with none last, each group newest or oldest first and the cursor going on from one into
+  the next, and `groups` names the group of each goal listed. The counts are one statement each over the workspace's goals
+  (about 20 ms at 10,000 goals, 60,000 tasks, measured with `scripts/bench`'s seed), asked for on a list's first page only;
+  no index was added for them. With no `workspaceId` it lists
   every active workspace the caller sees (a token: its own), reading that end of each along `tasks_workspace_created` and
   summing up only the rows it answers; it checks the caller
   itself (no session: UNAUTHENTICATED; a workspace they do not see: NOT_FOUND). Each goal it lists carries `links`, its chain: one per task of it with no sub-task, the task's state or
@@ -1086,6 +1105,35 @@ carries `asked`, the goal it was put to), each question a goal, each answer its 
   `tasks_workspace_created` from the goal's `created_at_ms` on.
   On the web, `lib/intent.ts` is the composer's pure rule set (words, Plays, role in; mode, reason, Play and cron out), and
   `Markdown` draws an address `/w/<workspace>/tasks/<goal>` as a link inside the app.
+- **Searching the history** (docs/model.md, "Searching the history"; `tools/history.ts`). `history.describe`, `history.search` and
+  `history.read` (Brain-run, `read`) share `readingOf` with `goal.*` (`tools/ask.ts`: the asking goal, the person still a member or admin,
+  `clearanceOf` against each goal's `levelOf`, the hider of secrets, the address of a goal), so the rules cannot differ. **No table, index, command
+  or query is added and nothing is written on an event.** The choice was measured first (a synthetic 48,600 events of 56 MB over 270 goals,
+  better-sqlite3 on the dev machine): an FTS5 table over the events took 1.1 s to build, added 77 MB to a 109 MB file (+70%) and would cost a
+  second write on every event, with a first query of 41 ms; a substring scan of the whole corpus took 135 ms with `lower()` and 26 ms per
+  10,800 rows with `LIKE`. A call therefore takes the newest 60 root goals before `before` (a time and a row, so that goals of one millisecond are none skipped)
+  along `tasks_workspace_created` (as `goal.list` does for 300), keeps them while the events they hold (one count each, along the primary key)
+  stay within 2,000 (`EVENTS`; the newest is always kept), then reads their records along `tasks_root`, `attempts_task` and the primary key
+  `(attempt_id, seq)` with `LIKE` on each plain word of the event's extracted text (never of its JSON, whose field names would match every
+  event), takes at most 300 candidate rows per kind (`cut` is answered whenever one list reached that), looks for the words again in JavaScript
+  (the database folds ASCII case only) after secrets are taken out of the text as far as the database cut it at 8,000 characters and what could
+  be the start of a secret at that cut is taken off (`scrubDraft`), ranks them by the words found and then by time and answers at most 25.
+  Measured in `vitest` on this machine (270 goals, 48,600 events, 107 MB, half of the events results of 4,000 characters; 204 MB and 8,000
+  characters in brackets): a search 9 to 15 ms (15 to 25 ms) and `history.describe` 10 ms (14 ms) with the round trip, where counting 3,000
+  events instead of 2,000 took 12 to 19 ms (22 to 32 ms) and an earlier scan of 60 goals with `LIKE` on the JSON 51 ms. The scan runs on the
+  Governor's thread and is bounded by those 2,000 events, not by their size: the worst case is 2,000 results of 8,000 characters. The Governor's
+  resident memory was not measured under repeated calls (the test process's rose from 230 to 244 MB while the database file doubled); at most 300 texts of 8,000
+  characters are held per kind, and the harness has no line for history in `pnpm bench:resources`. `pnpm resources` explains
+  the statements (926, none reads a table that grows through). A ref is `event:<attempt>:<seq>`, `goal:<task>` or `check:<id>`; `history.read`
+  resolves it through the attempt's, task's or check's own workspace and then through the goal's `readable`, so a foreign, a missing and an unreadable
+  record are refused in the same words. `sourcesOf` accepts only the exact forms of a ref (`goal:<id>`, `event:<attempt>:<n>`, `check:<n>`, each id at most 64 characters) and opens each
+  with `around: 0` as `history.read` does, which refuses an event number that is not a stored text, the calling goal's own records being allowed; the proposal
+  keeps them as the `sources` key of its stored concept (`memory_proposals.body`), `memory.decide` writes them to `memory/<name>.md` and `memory.search`
+  answers them (`ConceptFacts.sources`, read by `readConcept`). The web shows them under a pending proposal (`MemoryDecision`). What was not measured:
+  the quality of a real model's use of the tools (the fixture proves that a fact only an earlier run said is found, opened and cited, and that no other
+  workspace's history is reachable; `tests/core/history.test.ts`), and a demo-sized database (20,000 audit events, 270 goals) and the Governor's resident memory under repeated calls on the demo host: the
+  check to run later is the Play `ask` with a real model on twenty questions whose answer lies in the words of earlier runs, with and without the
+  three tools, counting the answers that name the right goal.
 - **Improving how work is done** (docs/model.md; constants and types in `contracts/src/strategy.ts`).
   `findingsOf(workspace)` (`tasks/strategy.ts`) reads, with no model, the 1,000 newest ended goals of 90 days that are real
   work (along `tasks_workspace_finished`), groups them into kinds (the Play, else `kind_key`; the 20 with the most verified
@@ -1541,7 +1589,7 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   `memory.propose`, `git.open-pr` (effect `write`), `message.send` (Teams; effect
   `write`), `workspace.fix` (effect `write`, for the agent of a heal task and the task it heals, of a learning task, of a
   set-up goal, of an optimize or revert goal, or for a task of the admin workspace, below), `workspace.stats` (section 5,
-  Improving how work is done), `goal.list`, `goal.get`, `goal.propose` and `goal.show` (the Play `ask`'s read tools, section 7), and the six `platform.*` tools. `task.create`, `task.ask` and `task.wait` are only for the attempt that does a
+  Improving how work is done), `goal.list`, `goal.get`, `goal.propose` and `goal.show` (the Play `ask`'s read tools, section 7), `history.describe`, `history.search` and `history.read` (section 7, "Searching the history"), and the six `platform.*` tools. `task.create`, `task.ask` and `task.wait` are only for the attempt that does a
   task's work, not for one of several candidates. A
   Brain-run call with an effect answers `pending` until its approval is decided;
   the runner then sends the same call again.
@@ -1832,23 +1880,77 @@ light and dark (`data-theme`; dark lifts surfaces by lightness):
 - **Type.** IBM Plex Sans with IBM Plex Sans Arabic; utilities `t-hero` 28/34, `t-title` 20/28, `t-head` 16/24, `t-read`
   15/24, `t-text` 14/20, `t-meta` 12/16, `t-code` (code, ids and file names). The design system's own sizes are set to the
   same scale; nothing is under 12 px (graph and timeline marks use 11). Fields are 16 px on phones; figures are tabular.
+- **Density.** `--row` 56 px and `--pad` 16 px for a row of a list; `data-density="compact"` on the
+  document (`lib/density.ts`, `brain.density` in the browser, chosen in Profile or the account menu) takes them to 40 and 12
+  px and keeps only the second line a row must say (`.row`, `.row-meta`, `data-keep`). A row that needs the person
+  or failed has an orange or red edge on its start side (`data-attn`); a done one recedes (`StateWord` is grey and regular
+  for done, waiting, stopped and paused; loud only for needs you, failed and verified).
 - **Space and shape.** A 4 px grid; radius `--radius-control` 6, `--radius-card` 10, `--radius-goal` 14; borders for
-  structure, one shadow (`--float`) for floating layers. Content widths of `Page`: `reading` 760, `list` 1120, `full`.
+  structure, one shadow (`--float`) for floating layers and a hairline with a 1 px shadow (`.bar`) for a bar that stays
+  while a list runs under it. Icons are 16 px beside text of 14 px and more, 12 px only beside meta text and in badges. Content widths of `Page`: `reading` 760, `list` 1120, `full`.
 - **Controls.** A disabled button is flat with grey words and a dashed edge in every variant; a placeholder is the
   faintest ink that reads; the help under a checkbox starts with its words (`index.css`, unlayered over the design system).
 - **Motion.** `--quick` 120 ms for colour and state, `--enter` 200 ms for what arrives, a short FLIP move for a reordered
   queue, a slow pulse (`.working`) only for work under way; a refresh moves nothing. `prefers-reduced-motion` stops all.
 - **Components** (`src/components/ui/`, reused by every screen): `Page` with `PageHeader` (title, one sentence, actions,
   a way back only where the navigation does not say it); `states.tsx` (`Loading`, a skeleton only after 150 ms; `Ready`,
-  which keeps the last answer; `Empty`, one per page: icon, one sentence, one action; `Failure`, the plain sentence,
+  which keeps the last answer; `Empty`, one per page: icon, one sentence, one action; `NoMatch`, the same where filters leave a list empty, with
+  "Clear filters (n)"; skeleton rows have the height of a row; `Failure`, the plain sentence,
   Try again, and the code and the server's words under Details, `lib/errors.ts`); the offline banner of the shell;
-  `StateWord` (always icon and word), `NeedsMark`, `NeedsCount`; `ChainProgress`, one link per step, filled green only
+  `StateWord` (always icon and word), `NeedsMark`, `Count` and `NeedsCount` (a number as a pill, orange only for what waits); `Ago`
+  (a relative time as a `time` with its date as the title, kept up by one clock of a minute); `lib/clip.ts` (a line cut by an
+  ellipsis says its words as a title when pointed at or focused, on every screen); `ChainProgress`, one link per step, filled green only
   when verified, and otherwise only when done: working, needing a person and failed differ by shape (`lib/progress.ts`); `Disclosure`, the "Details" a browser remembers by its `id`; `Tabs` and `LinkTabs`
   (the page's direction, the chosen one's mark on the row's rule); `toast.ts` (`done`, said once when something was
   done, beside the item moving to its new state). `components/Decision.tsx` is the one control that answers what a task
   waits for (plan, approval, question, check, sign-off, candidates, failed sub-task, checkpoint, "Did this happen?", a
   memory entry), on a goal's page, in a step's sheet and in the Inbox alike: it reads the waiting task's own record.
   Menus and dialogs are drawn into one named region of the page (`main.tsx`).
+
+### Long lists
+
+A decided cut (2026-12-07): Work's Goals lists newest or oldest first, and by state, Play, agent or day; it has no order by cost and none by who started a goal. The Governor has no index for either, and the old orders sorted only the newest goals loaded, so they were wrong where it mattered. What a person asked of them is answered where the data is whole: the cost of the goals is Insights' list, and a person's goals are the Play's or the search of a name. The list's rows read again, 200 at a time, as far as the person has scrolled, when its first page changes, so a goal that moves between groups is where it now is.
+
+A list that can hold hundreds of rows (Work's Goals) is read a page at a time and drawn a window at a time
+(`components/work/feed.ts`, `Windowed.tsx`), so that its cost follows what is on screen and not what exists: 1,000 goals
+are 386 elements at the first paint against 1,359 for 50 rows of the list before, 575 at most while scrolled through, no
+task of 50 ms or more, and every goal reachable (docs/model.md, "Where things are in the app"). The rules every long list
+follows: the Governor answers pages by a cursor and the counts of what it holds; every item has a height the list knows (a
+row is `--row` as pixels by density, a heading 36 px), never a measured one, so that nothing moves while it is scrolled and
+the position of a row is a sum; the list's own scroll box is the page's (`#app-shell-content`), and what sticks above it
+(`.bar.sticky`) and the phone's bottom bar are left clear when a row is revealed; the rows drawn are keyed by goal, so the
+one with the focus is the same element while a newer answer arrives; the selection, the row the keys are on and the scroll
+position live outside the rows, so they survive being drawn and not drawn. The browser's own find (Ctrl-F) sees only the
+window: the search field and Cmd-K are the way to a goal that is not on screen. A list keeps the place it was left at when
+the router goes back to its history entry (`entryOf`, the `_depth` the router stamps on each entry), never on a fresh
+visit of the same address. The goal's page follows them too (package w19goalpage): the steps of a goal of twelve or more (`components/StepGroups.tsx`, used by the thread, the Plan outline and
+the Evidence) are two windowed lists, the steps not finished and, in a closed `Disclosure` made when first opened, those finished; the Plan editor and the Timeline's rows are
+windowed, a row of the Timeline and a card of the Evidence having heights that change (a card opens, a bar holds lanes), so `Windowed` takes `measure`: the drawn rows are
+observed, each height read is kept, and the estimate is only for rows not yet drawn (the one exception to "never a measured one"). The plan graph draws only the boxes
+within a screen of the view (`TaskGraph.tsx`, in the graph's own measures, along the reading direction and down), and the edges that touch them. The Evidence page holds
+no tool call: a step's card asks `task.get` for that step when it is first opened (`StepCalls`). A goal's steps are worked out once for each record read, with the
+attempts, children and checks indexed (`stepsOf`, `lib/progress.ts`): 200 steps were 33 ms of a page load before and are a few after. A conversation draws a window of its turns,
+counted from the newest (`Conversation.tsx`: 20 at first and each time, 60 at most, the window then moves and says that later turns are not shown), reads questions 30 at a time by the
+cursor of `tasks.list` up to 500, and keeps what it read of the questions that are over (`Thread.settled`), so earlier ones cost only the new reads.
+Measured on a goal of 40 and of 200 steps (seeded by `scripts/bench/seed.ts` `seedSteps`; 1440 px): elements 1,097 / 3,017 in the thread, 4,232 / 17,037 in the Evidence, 1,491 / 6,451
+in the Plan and 1,315 / 5,600 in the Timeline before, 734 / 694, 308 / 268, 352 / 312 and 589 / 442 after; a long task of 126 ms (722 ms at 200) on the Evidence is gone.
+The Inbox follows the same rules (below); Memory and Files follow them too (package w20payloads).
+
+The Queue and Scheduled lists are read whole and are short of any cursor, so they are grouped and windowed on the client
+(package w21lists, `components/work/Grouped.tsx`, used by `QueueTab.tsx` and `Scheduled.tsx`): the answer's rows are put in groups (the queue by
+the `kind` of each task's wait, or workspace, or agent; the schedules by when each starts or by workspace), each group is a heading that opens and closes, a list of more than thirty rows
+opens only its first group, a group draws its first ten rows and asks for forty more, and the items (headings, rows, the button) are one
+`Windowed` list whose rows are measured. The groups are worked out from the answer by the client, so no query changed for them; the
+`queue` answer holds at most the dispatcher's 5,000 due attempts, 100 that wait for their next try and 100 that wait for another task or a
+person, and a 1,000-goal installation sends 150 KB of it. At 1,000 goals (about 400 tasks waiting for six reasons and 200 schedules) the queue is 437 elements
+and 1,080 px against 8,306 and 31,928, the schedules 398 elements against 7,862. Live bounds what it draws by the same measure (`LiveParts.tsx`): a lane's eight
+newest attempts are cards, the rest are lines in a `Disclosure` that makes them when opened (forty at most, the others counted), the feed shows twelve lines, eight
+workspaces as tiles in one order whatever their number; `overview` counts `lastHour.goals` (a required field of `OverviewWorkspace`, a deliberate break) beside the tasks it counted, from the same statement that counts a day's goals, over an hour: the two numbers are independent, so Live says "steps, and N goals finished" and never "steps in N goals". Readers that ask the same query at the same moment share one request (`data/api.ts`, the requests in flight, by their text), so a screen and the component under it that read `workspace.get` together cost one. A windowed list tells a screen reader its whole length and each row's place (`aria-setsize`, `aria-posinset`, headings not counted), and a row that is drawn again keeps what a person opened in it (`Disclosure row`). `workspace.get` no longer carries memory, documents and definitions in its full view (a deliberate break; `workspace.files` unpaged is still what the MCP tool returns). Insights: its statements take 33 to 49 ms at 1,000
+goals; what blocked the page for 189 to 350 ms was the screen, which built an `Intl.DateTimeFormat` for each of the hundreds of day and
+weekday labels (1,176 for the weekday-by-hour grid alone); formatters are now made once for a language and a form (`lib/intl.ts`, which every `Intl` formatter of the web app goes through: the Plays list
+of 200 Plays lost a 100 ms task to the same cost), and no task of 50 ms
+or more remains (6 times slower CPU: the two remaining are the module's own evaluation and the first draw). The first reading of a period after the reading thread
+rested (four seconds) takes the thread's start (326 ms under `tsx`), which the cache of the last minute hides from every other reading.
 
 ### Frame
 
@@ -1883,7 +1985,12 @@ the invitation page). Pages come ahead of use (`src/lib/preload.ts`): the Inbox 
 idle after the current page, any other when a link to it is pointed at or focused, and the highlighted result of search.
 The stylesheet scans only the design system's components the app uses (the resource check fails one it misses). A reload
 paints from the tab's last `me` and asks again behind it; a page that waits shows grey blocks in the shape of its
-content. Pages that show no file contents ask for a workspace's `brief` view.
+content. Pages that show no tool files ask for a workspace's `brief` view, and nothing asks for a list of every file or memory
+  entry: Memory is read by `memory.list` a page at a time (searched, by kind and trust, with the counts of the chips; the open entry is asked
+  by its `name`), the Files tab by `workspace.files` a folder and a page at a time with a tree that reads a folder when it opens, and the
+  things of a thing's pane (an agent's, a tool's, a skill's, a Play's, an entry's files) by `prefix`. One question asked by more than one
+  component is one read of the workspace's place (`brief`, `health`), and a query's key is a memo so that a new object asking the same
+  question reads nothing again: a navigation asks for the overview once.
 
 ### Screens
 
@@ -1913,13 +2020,30 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   secrets, from `secrets.list` for an admin) and the unexplained files, with the diff under "Show the exact changes". A
   set-up's approval (`Approval.setup`) offers Approve, Ask for changes (a rejection with the reason, while revisions are
   left) and Reject (a rejection with none). Directing a goal of `set-up` is offered to admins only (`directingRole`).
-- **Work** (`components/work/`): one header (Live, Insights, New goal), tabs Goals, Queue and Scheduled, one search field
-  and the switcher's workspace. **Goals** (`Goals.tsx`): state chips and an order (`?order=`: newest and
-  oldest are `tasks.list`'s own; cost, state and who started it order the newest goals loaded, and a line says so while
-  more may exist), rows of state, title, need and who started it, chain, start
-  and cost, several stopped at once. **Queue** (`QueueTab.tsx`): paused queues (grey, with Resume), the waiting list in
-  dispatch order with rank, kind, age, the plain-words reason and an estimated start, with priority, Run next, pause and
-  stop for a member; the tasks that wait for another task or a person apart under "Waiting, no runner in use"
+- **Work** (`components/work/`): one header (Live, Insights, New goal), tabs Goals, Queue and Scheduled and one search field
+  on one row (two on a phone), the tabs and the search staying while the list runs under them, and the switcher's workspace.
+  **Goals** (`Goals.tsx`, `feed.ts`, `Windowed.tsx`): state chips that carry the Governor's counts (a state that holds no
+  goal has no chip), a choice of how the goals are grouped (`?group=`: state, the default, with what needs the person and
+  what failed first, Play, agent, day, or none) and of their order (`?order=oldest`), and the Play or agent a heading's "Only
+  these" chose (`?play=`, `?agent=`, `~` for none, shown as a chip to remove); state, group, order, Play, agent and words
+  are all in the address, so a view is a link. On a phone the group and the order are behind one button. The list is a
+  feed (`createFeed`): the first page is a `useQuery` (kept fresh like any other, with the counts), the next ones are read
+  by `next` when the last rows come near the end of what is drawn, 100 at a time; when the first page changes and more
+  were read, every row read is read again by cursor, 200 at a time, so a goal that moved is shown where it is now
+  wherever it stood. `Windowed` draws only the rows in view and six
+  either side in the page's own scroll box: every item has a height the list knows (a row 56 or 40 px by density, a group
+  heading 36), the rest is space above and below, so scrolling moves nothing; a row is about a dozen elements (the state as
+  an icon and a word, the title with a second line, the chain as one bar of segments, the time and the cost) and a
+  thousand goals stay under 600 elements. A group heading says the group and how many goals it holds, and under a state
+  heading a row says its state by its icon alone (a done one still says verified or not made). `J` and `K` (and the arrows
+  in the list) move from row to row, drawing and focusing the row and reading the next page at the end, `Enter` opens the
+  one they are on, `X` selects it, `/` goes to the search; a row reads "n of N" to a screen reader. Several selected goals
+  are stopped from a bar at the foot of the list, after a confirmation. Going into a goal and coming back by the
+  browser's Back or Forward gives the list as it was (the rows, the counts, the scroll position, the selection and the
+  row the keys were on, kept in memory by history entry for fifteen minutes). Goals are the roots; a sub-task is reached
+  through its goal. **Queue** (`QueueTab.tsx`): paused queues (grey, with Resume), the waiting list in
+  groups (by why it waits, by workspace or by agent; `Grouped.tsx`, see "Long lists") in dispatch order with rank, kind, age, the plain-words reason and an estimated start, with priority, Run next, pause and
+  stop for a member; the tasks that wait for another task or a person are rows of their own groups, one link each
   (`blocked`, 100 of each at most); then the runners, closed behind one line, with trust domains, slots, meters of the memory and CPU held
   (`components/ui/Capacity.tsx`) and the attempts
   in them, each with its tokens and cost (queue entries, the `task` wait, `task.get.queued` and overview events carry
@@ -1927,16 +2051,23 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   or webhook Play in words (`lib/schedule.ts`: presets, every n minutes or hours, days and times; the cron expression
   only in the editor and under Details), next and last run, what it does under Details, and the form to schedule, pause
   or remove one.
-- **Inbox** (`inbox`, `lib/inbox.ts`, `components/InboxItems.tsx`): filter chips with their counts (`?show=`), the
-  items grouped as due soon and waiting, and the chosen one (`?item=`) beside the list where the page is at least 1000 px
-  wide, else on a page of its own with a way back. The detail wraps the item's workspace (`PlaceProvider`) around its
+- **Inbox** (`inbox`, `lib/inbox.ts`, `components/InboxItems.tsx`): filter chips with their counts (`?show=`), a search
+  (`?q=`, the words after a quarter of a second) and a grouping (`?group=`: urgency, which is due soon and waiting and the
+  default, or workspace, goal or kind, each heading with the group's whole size), the decisions in a windowed list (`Windowed`: a
+  card is 100 px, 68 in the compact density, a heading 36; 1,000 decisions are about 490 elements) read 100 at a time as the
+  list is drawn within 30 rows of its end, so that `J` goes on to the 1,000th with no click (a move past the last row read waits
+  for the next page, and a page is read again together with the ones before it when anything changes), and the chosen one
+  (`?item=`) beside the list, which then has its own scroll box and stays in view while the decision is read, where the page is at least 1000 px
+  wide, else on a page of its own with a way back; a link to an item brings the pages up to it and the list to its row. A card says
+  its kind by a glyph and a word in the same quiet ink, the workspace and step, how long it has waited or when it ends (the
+  one that ends within a day in the colour of what needs a person), the goal's title and one line of what is asked. The detail wraps the item's workspace (`PlaceProvider`) around its
   `Decision`. Once the chosen item is gone the one that stands in its place is chosen; a link to one that no longer waits
   says so. `J`, `K` and the arrows in the list move, Enter opens and focuses it. The tab's title carries the total, which
   is what the navigation's counts add up to (`overview`).
 - **Knowledge** (across all workspaces, cards to choose one): tabs **Memory**, **Skills**, **Plays** and, for the admin
   workspace's admins, **Packs** (`lib/sections.ts`). Memory, Skills and Plays are a list beside a page
   (`components/things/Things.tsx`: on a wide screen the first item is open, a phone shows one of the two; a new thing is
-  named in the list). A memory entry is its rendered body, the translation in the page's language when there is one, and
+  named in the list; the list is a `Windowed` one whose rows are measured, so 200 Plays are 299 elements and not 1,425). A memory entry is its rendered body, the translation in the page's language when there is one, and
   its trust chips (green only for a current review by a person), with pending proposals above; a skill is its `SKILL.md`
   without the frontmatter (`lib/skills.ts`), the agents that list it and its files under Details; a Play is when it runs
   in words, its inputs, its outcome and its steps by name with each one's `verify` (rounds, conditions, requirements,
@@ -2192,7 +2323,8 @@ platform administrator, and Health's Add a runner takes the domains of the token
 - `tests/unit/shell.test.ts`: the pure helpers of the web app's frame and design system: the live, reconnecting and
   offline states and the silent stream; the destination of an address and where another workspace goes; a refusal's plain
   sentence apart from its code and the server's words; a chain's counts; search's matching; schedules said in words.
-- `tests/core/work-lists.test.ts`: a workspace's brief view, compressed answers, and `tasks.list` across workspaces (a person sees only theirs and public ones, one they do not
+- `tests/core/pages.test.ts`: the files of a workspace by prefix, search and folder and page by page, and the memory entries by kind, search, trust and name and page by page. `tests/browser/payloads.test.ts`: Memory of 150 entries and a folder of 130 files, windowed and paged, one overview request per navigation and no full `workspace.get`.
+- `tests/core/work-lists.test.ts`: a workspace's brief view and what `workspace.get` never sends, compressed answers, and `tasks.list` across workspaces (a person sees only theirs and public ones, one they do not
   see is not found, a token only its own, no session refused), newest first, along its index, and each goal's chain with
   `verified` only for a passed check.
 
@@ -2203,7 +2335,7 @@ platform administrator, and Health's Add a runner takes the domains of the token
   the library's own client: rebuilt history equal to what a live run makes, a run already going observed with no message from the person, a goal
   started only for a person's question and never by what the library sends on its own, a refusal said, reading that stops on close and says when
   it is reconnecting. `tests/core/conversation.test.ts`: the thread's query, `goal.propose` and `goal.show` (scope, bounds, what they refuse, nothing
-  written to the goal), what `goal.get` gives of a goal's words, and a viewer. `tests/browser/conversation.test.ts`: asking, typing out, the
+  written to the goal), what `goal.get` gives of a goal's words, and a viewer. `tests/core/history.test.ts`: a fact only an earlier run said is found, named by goal, attempt and event, and opened word for word (and `goal.list` does not find it); another workspace's words, refs and goals are never reached and are refused as a missing one is; secrets are hidden before matching and a goal the models may not be sent is left out; a call looks at 60 goals at most, gives the date to go further back, finds goals made in one millisecond and no field name; a secret split by the cut of a long text is not shown by its start; a goal that may not be read is refused as one that does not exist; a person made a viewer has nothing read; a memory entry's `sources` are kept, checked (only the exact forms, an event that exists, the calling goal allowed), written to the file and given back by `memory.search`. `tests/browser/knowledge.test.ts` shows a pending proposal's sources. `tests/browser/conversation.test.ts`: asking, typing out, the
   evidence cards, a proposal and its sending, a refresh in the middle of an answer, closing, a document, stopped and reconnecting, no library
   requested before the view opens, axe in both themes, a phone, French and Arabic, and a viewer.
   `tests/unit/conversation.test.ts` also holds the projection of one run (`runChunks`: a message for each text, call and save point in the order

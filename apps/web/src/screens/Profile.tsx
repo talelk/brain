@@ -5,6 +5,7 @@ import { Section } from "@talelk/newui-organisms";
 import { command, useAction, useQuery } from "../data/api";
 import { useSession } from "../data/session";
 import { LOCALES, locale, setLocale, t, type Locale, tn } from "../i18n";
+import { density, setDensity, type Density } from "../lib/density";
 import { setTheme, theme } from "../lib/theme";
 import { Failure, Ready } from "../components/ui/states";
 import { Page } from "../components/ui/Page";
@@ -40,9 +41,10 @@ export default function ProfileScreen(): JSX.Element {
               <Button type="submit" variant="outline" size="md" loading={saveName.busy()} disabled={name().trim() === "" || name().trim() === session.user().name}>{t("action.save")}</Button>
             </form>
             <Failure error={saveName.error()} />
-            <div class="grid gap-4 border-t border-rule pt-5 sm:grid-cols-2">
+            <div class="grid gap-4 border-t border-rule pt-5 sm:grid-cols-2 lg:grid-cols-3">
               <div class="flex flex-col gap-1.5"><span class="t-text font-medium text-ink-2" id="profile-language">{t("nav.language")}</span><TabButtons aria-labelledby="profile-language" label={t("nav.language")} value={locale()} onValueChange={(value) => setLocale(value as Locale)} options={LOCALES.map((entry) => ({ value: entry.id, label: entry.label }))} /></div>
               <div class="flex flex-col gap-1.5"><span class="t-text font-medium text-ink-2" id="profile-theme">{t("nav.theme")}</span><TabButtons aria-labelledby="profile-theme" label={t("nav.theme")} value={theme()} onValueChange={(value) => setTheme(value as "light" | "dark" | "system")} options={[{ value: "light", label: t("theme.light") }, { value: "dark", label: t("theme.dark") }, { value: "system", label: t("theme.system") }]} /></div>
+              <div class="flex flex-col gap-1.5"><span class="t-text font-medium text-ink-2" id="profile-density">{t("nav.density")}</span><TabButtons aria-labelledby="profile-density" label={t("nav.density")} value={density()} onValueChange={(value) => setDensity(value as Density)} options={[{ value: "comfortable", label: t("density.comfortable") }, { value: "compact", label: t("density.compact") }]} /></div>
             </div>
             <p class="t-meta text-ink-3">{t("profile.browser")}</p>
           </div>

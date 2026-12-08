@@ -27,8 +27,8 @@ function Given(props: { attempt: Attempt; given: AttemptContext }): JSX.Element 
           <For each={props.given.parts}>
             {(part) => (
               <tr class="border-b border-rule last:border-b-0">
-                <th scope="row" class="py-1 pe-3 text-start font-normal text-ink">{t(`given.part.${part.part}`)}<Show when={part.count !== undefined}> <span class="text-ink-3 tabular-nums">({count(part.count ?? 0)})</span></Show></th>
-                <td class="py-1 text-end tabular-nums text-ink-2">{count(part.chars)}</td>
+                <th scope="row" class="py-1 pe-3 text-start font-normal text-ink">{t(`given.part.${part.part}`)}<Show when={part.count !== undefined}> <span class="text-ink-3 tabular">({count(part.count ?? 0)})</span></Show></th>
+                <td class="py-1 text-end tabular text-ink-2">{count(part.chars)}</td>
               </tr>
             )}
           </For>
@@ -73,7 +73,7 @@ export function GivenRuns(props: { attempts: readonly Attempt[] }): JSX.Element 
         <Keyed each={shown()} by={(attempt) => attempt.id}>
           {(attempt) => (
             <Disclosure class="border-b border-rule py-2 last:border-b-0"
-              summary={<><span class="min-w-0 truncate font-normal text-ink">{t("given.run", { n: props.attempts.findIndex((one) => one.id === attempt().id) + 1, agent: attempt().agent })} · {t(`attempt.kind.${attempt().replan ? "replan" : attempt().kind}`)}</span><span class="ms-auto whitespace-nowrap ps-2 font-normal text-ink-3 tabular-nums">{characters(attempt().context?.chars ?? 0)}</span></>}>
+              summary={<><span class="min-w-0 truncate font-normal text-ink">{t("given.run", { n: props.attempts.findIndex((one) => one.id === attempt().id) + 1, agent: attempt().agent })} · {t(`attempt.kind.${attempt().replan ? "replan" : attempt().kind}`)}</span><span class="ms-auto whitespace-nowrap ps-2 font-normal text-ink-3 tabular">{characters(attempt().context?.chars ?? 0)}</span></>}>
               <Show when={attempt().context}>{(context) => <Given attempt={attempt()} given={context()} />}</Show>
             </Disclosure>
           )}

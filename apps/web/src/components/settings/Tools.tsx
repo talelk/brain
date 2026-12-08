@@ -9,6 +9,7 @@ import { isSlug, slugifyTool } from "../../lib/model";
 import { ToolForm } from "../forms";
 import { AnyHostBadge } from "../Trust";
 import { Things, ThingPane, type Creation, type Thing } from "../things/Things";
+import { OwnFiles } from "../things/OwnFiles";
 import { FileEditor, ModeSwitch } from "../things/FileEditor";
 
 const NEW_TOOL: ToolFile = { description: "", effect: "read", timeout_seconds: 60, needs: ["bash"], network: [], secrets: [], inputs: {} };
@@ -22,7 +23,7 @@ function Tool(props: { name: string; isNew: boolean; workspace: Workspace; files
   const tool = () => props.workspace.snapshot.tools[props.name];
   const [raw, setRaw] = createSignal(false);
   createEffect(on(() => props.name, () => setRaw(false), { defer: true }));
-  const files = (): readonly FileEntry[] => props.files.filter((file) => file.path.startsWith(`tools/${props.name}/`));
+  const files = (): readonly FileEntry[] => props.files;
   const saved = (): void => { if (props.isNew) navigate(`${props.back}/${props.name}`, { replace: true }); };
   return (
     <ThingPane code title={props.name} files={files()} source={tool()?.source ?? ""} isNew={props.isNew} readOnly={readOnly()} back={props.back}
@@ -38,14 +39,14 @@ function Tool(props: { name: string; isNew: boolean; workspace: Workspace; files
 }
 
 /** Tools: what agents may do beyond their sandbox, each with what it changes first. */
-export function Tools(props: { name: string; workspace: Workspace; files: readonly FileEntry[]; href: (name?: string) => string }): JSX.Element {
+export function Tools(props: { name: string; workspace: Workspace; href: (name?: string) => string }): JSX.Element {
   const place = usePlace();
   const items = (): Thing[] => Object.entries(props.workspace.snapshot.tools).map(([name, tool]) => ({
     name, source: tool.source, text: firstSentence(human(tool.translations, ["description"], tool.description)), lead: <>{t(`effect.${tool.effect}`)}<AnyHostBadge network={tool.network} /></>,
   }));
   return (
     <Things kind="tools" items={items()} name={props.name} href={props.href} creation={place.can("admin") ? creation : undefined}>
-      {(name, isNew) => <Tool name={name} isNew={isNew} workspace={props.workspace} files={props.files} back={props.href()} />}
+      {(name, isNew) => <OwnFiles prefix={`tools/${name}/`}>{(files) => <Tool name={name} isNew={isNew} workspace={props.workspace} files={files} back={props.href()} />}</OwnFiles>}
     </Things>
   );
 }

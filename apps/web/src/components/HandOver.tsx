@@ -14,7 +14,7 @@ import { done } from "./ui/toast";
 
 /** The agents a task may go to, each with what it does, and the ones that lack what the task needs said so and left out of the choice. */
 function Choose(props: { task: Task; onClose: () => void }): JSX.Element {
-  const place = useQuery("workspace.get", () => ({ workspaceId: props.task.workspaceId }));
+  const place = useQuery("workspace.get", () => ({ workspaceId: props.task.workspaceId, view: "brief" as const }));
   const [agent, setAgent] = createSignal<string>();
   const send = useAction(async () => {
     const to = agent();
@@ -41,7 +41,7 @@ function Choose(props: { task: Task; onClose: () => void }): JSX.Element {
               <span class="min-w-0">
                 <span class="block t-text font-semibold text-ink"><bdi>{option.name}</bdi></span>
                 <Show when={about(option.name)}><span class="block t-meta text-ink-2" dir="auto">{about(option.name)}</span></Show>
-                <Show when={option.lacks.length > 0}><span class="mt-0.5 flex gap-1.5 t-meta text-ink-3"><Icon name="lucide-circle-slash-2" class="mt-0.5 size-3.5 shrink-0" /><span>{t("handover.lacks", { needs: lacking(option.lacks) })}</span></span></Show>
+                <Show when={option.lacks.length > 0}><span class="mt-0.5 flex gap-1.5 t-meta text-ink-3"><Icon name="lucide-circle-slash-2" class="mt-0.5 size-4 shrink-0" /><span>{t("handover.lacks", { needs: lacking(option.lacks) })}</span></span></Show>
               </span>
             </label>
           )}

@@ -2,7 +2,7 @@ import { createSignal, For, Show, untrack, type JSX } from "solid-js";
 import { useNavigate, useSearchParams } from "@solidjs/router";
 import { Button } from "@talelk/newui-atoms";
 import { durationMs, LIMIT_DEFAULTS } from "@brain/contracts/limits";
-import type { FileEntry, PlayFile, VerifySpec, Workspace } from "@brain/contracts";
+import type { FileEntry, PlayFile, VerifySpec, WorkspaceBrief } from "@brain/contracts";
 import { usePlace } from "../../data/session";
 import { human, t } from "../../i18n";
 import { amount, span } from "../../lib/amounts";
@@ -16,6 +16,7 @@ import { readPlayDraft } from "../../lib/draft";
 import { Disclosure } from "../ui/Disclosure";
 import { Icon } from "../ui/Icon";
 import { Things, ThingPane, type Creation, type Thing } from "../things/Things";
+import { OwnFiles } from "../things/OwnFiles";
 import { FileEditor, ModeSwitch } from "../things/FileEditor";
 
 const creation: Creation = { name: slugify, valid: isSlug, path: paths.play, rule: "workspace.new.name.slug" };
@@ -139,7 +140,7 @@ function Reading(props: { play: PlayFile; zone: string }): JSX.Element {
   );
 }
 
-function Play(props: { name: string; isNew: boolean; workspace: Workspace; files: readonly FileEntry[]; back: string }): JSX.Element {
+function Play(props: { name: string; isNew: boolean; workspace: WorkspaceBrief; files: readonly FileEntry[]; back: string }): JSX.Element {
   const place = usePlace();
   const navigate = useNavigate();
   /** `?edit=<step>` opens the form at that step, as where a step used up its rounds leads. */
@@ -148,7 +149,7 @@ function Play(props: { name: string; isNew: boolean; workspace: Workspace; files
   const play = () => props.workspace.snapshot.plays[props.name];
   const [editing, setEditing] = createSignal(untrack(() => props.isNew || (search.edit !== undefined && place.can("admin"))));
   const [raw, setRaw] = createSignal(false);
-  const files = (): readonly FileEntry[] => props.files.filter((file) => file.path === paths.play(props.name));
+  const files = (): readonly FileEntry[] => props.files;
   const initial = (): PlayFile => play() ?? (search.from === "suggestion" ? readPlayDraft(place.id(), props.name) : undefined) ?? newPlay(search.title || props.name, Object.keys(props.workspace.snapshot.agents)[0] ?? "");
   /** A set-up is started from the goal box, switched to change how the workspace works, by an admin. */
   const startable = (): boolean => place.can(props.name === SET_UP_PLAY ? "admin" : "member");
@@ -172,15 +173,15 @@ function Play(props: { name: string; isNew: boolean; workspace: Workspace; files
 }
 
 /** Plays: the named recipes of the workspace, read as pages, started from here and edited behind Edit. */
-export function Plays(props: { name: string; workspace: Workspace; files: readonly FileEntry[]; href: (name?: string) => string }): JSX.Element {
+export function Plays(props: { name: string; workspace: WorkspaceBrief; href: (name?: string) => string }): JSX.Element {
   const place = usePlace();
   const items = (): Thing[] => Object.entries(props.workspace.snapshot.plays).map(([name, play]) => ({
     name, title: titleOf(play), source: play.source, text: human(play.translations, ["description"], play.description),
-    lead: play.trigger ? <><Icon name="lucide-calendar-clock" class="size-3.5" />{startedBy(play, props.workspace.snapshot.timezone)}</> : undefined,
+    lead: play.trigger ? <><Icon name="lucide-calendar-clock" class="size-4" />{startedBy(play, props.workspace.snapshot.timezone)}</> : undefined,
   }));
   return (
     <Things kind="plays" items={items()} name={props.name} href={props.href} creation={place.can("admin") ? creation : undefined}>
-      {(name, isNew) => <Play name={name} isNew={isNew} workspace={props.workspace} files={props.files} back={props.href()} />}
+      {(name, isNew) => <OwnFiles prefix={`plays/${name}.`}>{(files) => <Play name={name} isNew={isNew} workspace={props.workspace} files={files} back={props.href()} />}</OwnFiles>}
     </Things>
   );
 }

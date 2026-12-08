@@ -3,9 +3,10 @@ import type { Kpi, KpiFigure, KpiName } from "@brain/contracts";
 import { intlLocale, t, tKey, tn } from "../i18n";
 import { count, money, sentenceStart } from "../lib/format";
 import { Icon } from "./ui/Icon";
+import { intl } from "../lib/intl";
 
 /** The outcome measures (docs/model.md, "Outcome measures"): each as a figure with what it was before, and its definition on request. */
-const number = (value: number, options: Intl.NumberFormatOptions = {}): string => new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 2, ...options }).format(value);
+const number = (value: number, options: Intl.NumberFormatOptions = {}): string => intl(Intl.NumberFormat, intlLocale(), { maximumFractionDigits: 2, ...options }).format(value);
 const percent = (value: number): string => number(value, { style: "percent", maximumFractionDigits: 0 });
 const SHARES: readonly KpiName[] = ["verified-success", "recovery", "wasted", "autonomous", "evidence"];
 
@@ -53,10 +54,10 @@ function Measure(props: { kpi: Kpi }): JSX.Element {
       </div>
       <p id={about} class="rounded-control bg-wash px-2 py-1.5 t-meta text-ink" hidden={!open()}>{t(`kpi.${name()}.def`)}</p>
       <Show when={value()} fallback={<p class="t-text font-medium text-ink-3" data-testid="kpi-value">{t("kpi.notMeasured")}</p>}>
-        {(shown) => <p class="t-title tabular-nums text-ink" data-testid="kpi-value">{sentenceStart(shown())}</p>}
+        {(shown) => <p class="t-title tabular text-ink" data-testid="kpi-value">{sentenceStart(shown())}</p>}
       </Show>
       <ul class="t-meta text-ink-3"><For each={detailOf(name(), props.kpi.now)}>{(line) => <li>{line}</li>}</For></ul>
-      <p class="mt-auto pt-1 t-meta tabular-nums text-ink-3" data-testid="kpi-before">{t("kpi.before", { value: shownOf(name(), props.kpi.before) ?? t("kpi.notMeasured.before") })}</p>
+      <p class="mt-auto pt-1 t-meta tabular text-ink-3" data-testid="kpi-before">{t("kpi.before", { value: shownOf(name(), props.kpi.before) ?? t("kpi.notMeasured.before") })}</p>
     </li>
   );
 }

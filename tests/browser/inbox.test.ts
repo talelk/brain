@@ -1,6 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, goTo, home, navigation, onPhone, PASSWORD, signIn, starter, test, type Api, type Stack } from "./stack";
 import { joinPerson } from "./people";
+import { seed as fill } from "../../scripts/bench/seed";
+import type { Page } from "@playwright/test";
 
 const agent = (description: string, tools: string[]): string => `description = "${description}"\nengine = ["pi"]\nnative = "none"\ntools = ${JSON.stringify(tools)}\n[limits]\nturns = 5\ntokens = 20000\nspend_usd = 0\n`;
 const restart = 'description = "Restarts one container."\neffect = "privileged"\nneeds = ["bash"]\n[inputs.container]\ntype = "string"\nrequired = true\n';
@@ -118,4 +120,96 @@ test("a viewer is told nothing waits for them, and what waits for others is coun
   await expect(page.getByTestId("goal-needs")).toContainText("A member of this workspace has to do this.");
   for (const name of ["Steer", "Pause", "Stop", "Send the answer"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
   expect(await serious(page)).toEqual([]);
+});
+
+/** What each of the seven kinds of decision shows to decide it. */
+const FORMS: Record<string, string> = { answer: "Send the answer", approval: "Approve this call", "sign-off": "Sign off", plan: "Confirm plan", checkpoint: "Continue", failed: "Retry the step", memory: "Accept into memory" };
+const everything = (page: Page) => page.getByTestId("inbox-list").getByRole("button");
+
+async function crowd(stack: Stack, size: number): Promise<{ api: Api; workspaceId: string }> {
+  const api = await stack.setUp();
+  const workspace = await starter(api);
+  const person = (await api.query("me", {})).user?.id ?? "";
+  // A quarter wait for an answer, a quarter for a call, and the rest are plans, results, checkpoints, failed steps and memory entries in turn.
+  fill(stack.governor.gov, { workspaceId: workspace.id, person, agent: "worker", suspended: size / 4, approvals: size / 4, decisions: size / 2, events: 1 });
+  return { api, workspaceId: workspace.id };
+}
+
+test("two hundred decisions of seven kinds are counted, grouped, searched and reached one after another by the keyboard, and only what is on screen is drawn", async ({ page, stack }) => {
+  test.setTimeout(240_000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const { api } = await crowd(stack, 200);
+  await signIn(page, stack);
+  await goTo(page, "Inbox");
+  await expect(page).toHaveTitle("(200) Inbox · Brain");
+  for (const [name, count] of [["All", 200], ["Approve", 50], ["Answer", 50], ["Review", 60], ["Plan", 20], ["Knowledge", 20]] as const) await expect(page.getByRole("button", { name: new RegExp(`^${name}\\s*${count}$`, "u") })).toBeVisible();
+  await expect(page.getByText("100 of 200 decisions")).toBeVisible();
+  expect(await everything(page).count()).toBeLessThan(40);
+  expect(await page.evaluate(() => document.getElementsByTagName("*").length)).toBeLessThan(800);
+
+  // Every kind is decided in place, whichever of the two hundred it is: a link opens it and brings the list to its card.
+  const found = await api.query("inbox", { limit: 100 });
+  expect(Object.keys(found.counts).sort()).toEqual(["answer", "approval", "checkpoint", "failed", "memory", "plan", "sign-off"]);
+  for (const [kind, form] of Object.entries(FORMS)) {
+    const item = (await api.query("inbox", { kind: [kind as "answer"], limit: 1 })).items[0];
+    await page.goto(`${stack.url}/inbox?item=${encodeURIComponent(item?.key ?? "")}`);
+    await expect(page.getByTestId("inbox-detail").getByRole("button", { name: form }).first()).toBeVisible();
+    await expect(page.locator(`.inbox-row[data-key="${item?.key}"]`)).toHaveAttribute("aria-current", "true");
+  }
+  expect(await serious(page)).toEqual([]);
+
+  // J goes on past the first page without a click: the next pages are read as the list nears its end, to the last decision.
+  await page.goto(`${stack.url}/inbox`);
+  await expect(everything(page).first()).toHaveAttribute("aria-current", "true");
+  // "/" goes to the search from a page just loaded, where focus rests on nothing.
+  await page.keyboard.press("/");
+  await expect(page.getByPlaceholder("Search the decisions")).toBeFocused();
+  await page.getByRole("heading", { level: 1, name: "Inbox" }).click();
+  for (let at = 1; at < 200; at += 1) await page.keyboard.press("j");
+  await expect(page.getByTestId("inbox-list").locator('[aria-posinset="200"]')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId("inbox-list").locator('[aria-posinset="200"] button')).toHaveAttribute("aria-current", "true");
+  await expect(page.getByText("200 of 200 decisions")).toBeVisible();
+  expect(await page.evaluate(() => document.getElementsByTagName("*").length)).toBeLessThan(800);
+  await page.keyboard.press("j");
+  await expect(page.getByTestId("inbox-list").locator('[aria-posinset="200"] button')).toHaveAttribute("aria-current", "true");
+
+  // Grouped by kind each kind stands together under its own heading with its size; a search narrows what is listed and what each kind counts, and not the title's count of everything that waits.
+  await page.getByLabel("Group by").selectOption("kind");
+  await expect(page.getByTestId("inbox-group").first()).toContainText("50");
+  await expect(page).toHaveURL(/group=kind/u);
+  await page.getByLabel("Group by").selectOption("workspace");
+  await expect(page.getByTestId("inbox-group").first()).toContainText("200");
+  await page.getByPlaceholder("Search the decisions").fill("Seeded goal 78, decisions");
+  await expect(page.getByText("1 of 1 decisions")).toBeVisible();
+  await expect(everything(page)).toHaveCount(1);
+  await expect(page.getByRole("button", { name: /^All\s*1$/u })).toBeVisible();
+  await expect(page).toHaveTitle("(200) Inbox · Brain");
+  await page.getByPlaceholder("Search the decisions").fill("no decision says this");
+  await expect(page.getByText("No decision matches")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Show everything (1)" })).toBeVisible();
+  await page.getByRole("button", { name: /^Show everything/u }).click();
+  await expect(page.getByText("100 of 200 decisions")).toBeVisible();
+  expect(await serious(page)).toEqual([]);
+});
+
+test("a long Inbox is windowed, grouped and searched on a phone, and a card opens its decision @phone", async ({ page, stack }) => {
+  test.setTimeout(120_000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await crowd(stack, 60);
+  await signIn(page, stack);
+  await goTo(page, "Inbox");
+  await expect(page.getByText("60 of 60 decisions")).toBeVisible();
+  expect(await everything(page).count()).toBeLessThan(25);
+  await page.getByLabel("Group by").selectOption("kind");
+  await expect(page.getByTestId("inbox-group").first()).toContainText("15");
+  await page.getByPlaceholder("Search the decisions").fill("Seeded entry");
+  await expect(page.getByText("6 of 6 decisions")).toBeVisible();
+  await everything(page).first().click();
+  await expect(page.getByTestId("inbox-detail").getByRole("button", { name: "Accept into memory" })).toBeVisible();
+  expect(await serious(page)).toEqual([]);
+  // On a phone the decision is a page of its own with a way back; side by side the list stays beside it.
+  if (onPhone(page)) {
+    await page.getByTestId("inbox-detail").getByRole("button", { name: "Back to the list" }).click();
+    await expect(everything(page).first()).toBeVisible();
+  } else await expect(everything(page).first()).toHaveAttribute("aria-current", "true");
 });

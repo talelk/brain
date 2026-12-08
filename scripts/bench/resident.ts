@@ -103,7 +103,7 @@ async function reads(api: Api, workspaceIds: readonly string[], round: number, w
     const tasks = await api.query("tasks.list", { workspaceId, rootsOnly: true, limit: 50 });
     const first = tasks.tasks[round % Math.max(1, tasks.tasks.length)]?.id;
     if (first) await Promise.all([api.query("task.get", { workspaceId, taskId: first }), api.query("approvals.list", { workspaceId })]);
-  } else if (screen === 3) await Promise.all([api.query("workspace.files", { workspaceId }), api.query("memory.list", { workspaceId }), api.query("workspace.get", { workspaceId })]);
+  } else if (screen === 3) await Promise.all([api.query("workspace.files", { workspaceId, folder: "", limit: 50 }), api.query("memory.list", { workspaceId, limit: 40 }), api.query("workspace.get", { workspaceId, view: "brief" })]);
   else if (screen === 4) await Promise.all(worker ? [api.query("health", { workspaceId }), api.query("runners.list", {})] : [api.query("runners.list", {})]);
   else if (screen === 5) await Promise.all(worker ? [api.query("insights", { days: 30, timeZone: "UTC" })] : [api.query("usage.summary", { workspaceId, days: 30 })]);
   else if (screen === 6) await Promise.all([api.query("packs.list", {}), api.query("usage.summary", { workspaceId, days: 30 })]);

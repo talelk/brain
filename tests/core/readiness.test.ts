@@ -1,4 +1,5 @@
 import type { Health, ReadinessItem } from "@brain/contracts";
+import { activeManifest } from "../../apps/governor/src/workspace/store";
 import git from "isomorphic-git";
 import fs from "node:fs";
 import { join } from "node:path";
@@ -115,7 +116,7 @@ describe("readiness", () => {
 
   it("says a newer pack release and a failed push of the files", async () => {
     const { workspaceId } = await makeWorkspace(harness, "Behind", { agents: { planner: {} } });
-    const { snapshot } = await harness.admin.query("workspace.get", { workspaceId });
+    const snapshot = activeManifest(harness.governor.gov, workspaceId);
     const items = readiness({
       manifest: snapshot, models: [], modelKeysUnset: new Map(), routes: () => [], level: "internal", cleared: new Set(), hasSecret: () => true, runners: [], admin: true, now: clock.now, triggers: [], backupAt: clock.now,
       auditProblem: "Event 3 does not chain to the one before", invalid: undefined, updates: 2, push: { ok: false, atMs: clock.now, commit: "abc", message: "the remote refused" }, unpriced: false, store: true, attachedBytes: 0,

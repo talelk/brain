@@ -1,4 +1,5 @@
 import { effectOf, FIX_LOCKED, packPath, type Approval, type BrainToolResponse, type JobOffer, type JsonValue, type SnapshotManifest } from "@brain/contracts";
+import { activeManifest } from "../../apps/governor/src/workspace/store";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parse as parseToml } from "smol-toml";
@@ -20,7 +21,7 @@ let seen = 0;
 const play = (agent: string) => `title = "Job"\n[inputs.what]\ntype = "string"\nrequired = true\n[[step]]\nid = "do"\nagent = "${agent}"\ngoal = "{{what}}"\n`;
 const file = (path: string, content: string) => ({ path, content });
 const read = async (workspaceId: string, path: string): Promise<string> => (await harness.admin.query("file.read", { workspaceId, path })).content;
-const snapshotOf = async (workspaceId: string): Promise<SnapshotManifest> => (await harness.admin.query("workspace.get", { workspaceId })).snapshot;
+const snapshotOf = async (workspaceId: string): Promise<SnapshotManifest> => activeManifest(harness.governor.gov, workspaceId);
 const start = async (client: Client, workspaceId: string, what = "Do it"): Promise<{ goal: string; step: string }> => {
   const { taskId } = await client.command("task.create", { workspaceId, play: "job", inputs: { what } });
   return { goal: taskId, step: step(await getTask(client, workspaceId, taskId), "do").id };

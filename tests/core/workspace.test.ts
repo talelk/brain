@@ -140,7 +140,7 @@ describe("file.write and file.delete", () => {
     expect(await harness.admin.command("file.write", input, "write-style-1")).toEqual(first);
     expect((await log()).length).toBe(commits);
     await expect(harness.admin.command("file.write", { ...input, files: [{ path: "memory/style.md", content: "---\ntype: Note\ntitle: Style\n---\n\nOther.\n" }] }, "write-style-1")).rejects.toMatchObject({ code: "IDEMPOTENCY_CONFLICT" });
-    expect((await harness.admin.query("workspace.get", { workspaceId })).snapshot.memory.map((entry) => entry.name)).toEqual(["style", "welcome"]);
+    expect((await harness.admin.query("memory.list", { workspaceId })).entries.map((entry) => entry.name)).toEqual(["style", "welcome"]);
   });
 
   it("a folder committed just before a stop is activated at the next start", async () => {
@@ -152,7 +152,7 @@ describe("file.write and file.delete", () => {
     await harness.restart();
     const after = await harness.admin.query("workspace.get", { workspaceId });
     expect(after.commit).toBe(commit);
-    expect(after.snapshot.memory.map((entry) => entry.name)).toContain("late");
+    expect((await harness.admin.query("memory.list", { workspaceId })).entries.map((entry) => entry.name)).toContain("late");
   });
 
   it("an archived workspace can be read and no longer changed", async () => {

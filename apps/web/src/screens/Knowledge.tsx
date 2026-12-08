@@ -1,6 +1,5 @@
 import { createMemo, Match, Show, Switch, type JSX } from "solid-js";
 import { useParams } from "@solidjs/router";
-import { useQuery } from "../data/api";
 import { usePlace } from "../data/session";
 import { t } from "../i18n";
 import { knowledgeTabs, type KnowledgeTab } from "../lib/sections";
@@ -20,7 +19,6 @@ function OfWorkspace(): JSX.Element {
   const tabs = (): KnowledgeTab[] => knowledgeTabs(place.summary());
   /** An address that names a part this person does not have opens the first one. */
   const tab = createMemo((): KnowledgeTab => tabs().find((entry) => entry === params.tab) ?? "memory");
-  const files = useQuery("workspace.files", () => ({ workspaceId: place.id() }));
   const href = (to: KnowledgeTab) => (name?: string): string => place.to(`/knowledge/${to}${name ? `/${name}` : ""}`);
   const name = (): string => (params.tab === tab() ? params.name ?? "" : "");
   return (
@@ -29,19 +27,16 @@ function OfWorkspace(): JSX.Element {
       <div class="pt-5">
         <Show when={tab() !== "packs"} fallback={<PacksTab />}>
           <DescribeChange />
-          <Ready shape="split" data={place.workspace.data()} error={place.workspace.error()} retry={place.workspace.refetch}>
-            {(workspace) => (
-              <Ready shape="split" data={files.data()} error={files.error()} retry={files.refetch}>
-                {(listed) => (
-                  <Switch>
-                    <Match when={tab() === "memory"}><Memory name={name()} workspace={workspace()} files={listed().files} href={href("memory")} /></Match>
-                    <Match when={tab() === "skills"}><Skills name={name()} workspace={workspace()} files={listed().files} href={href("skills")} /></Match>
-                    <Match when={tab() === "plays"}><Plays name={name()} workspace={workspace()} files={listed().files} href={href("plays")} /></Match>
-                  </Switch>
-                )}
-              </Ready>
-            )}
-          </Ready>
+          <Show when={tab() === "memory"} fallback={
+            <Ready shape="split" data={place.brief.data()} error={place.brief.error()} retry={place.brief.refetch}>
+              {(workspace) => (
+                <Switch>
+                  <Match when={tab() === "skills"}><Skills name={name()} workspace={workspace()} href={href("skills")} /></Match>
+                  <Match when={tab() === "plays"}><Plays name={name()} workspace={workspace()} href={href("plays")} /></Match>
+                </Switch>
+              )}
+            </Ready>
+          }><Memory name={name()} href={href("memory")} /></Show>
         </Show>
       </div>
     </Page>

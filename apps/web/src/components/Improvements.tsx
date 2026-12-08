@@ -6,7 +6,7 @@ import { OPTIMIZE_PLAY, WATCH_GOALS } from "@brain/contracts/strategy";
 import { command, useAction } from "../data/api";
 import { useSession } from "../data/session";
 import { t } from "../i18n";
-import { ago, dateTime } from "../lib/format";
+import { Ago } from "./ui/Ago";
 import { roleAtLeast } from "../lib/model";
 import { findingWords, measureWords } from "../lib/strategy";
 import { Icon } from "./ui/Icon";
@@ -35,14 +35,14 @@ function Row(props: { item: Improvement; shared: boolean }): JSX.Element {
       <ul class="flex flex-col gap-0.5"><For each={item().expected.flatMap(findingWords)}>{(line) => <li class="t-text text-ink-2">{line}</li>}</For></ul>
       <Show when={item().before}>
         {(before) => (
-          <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-0.5 t-meta text-ink-2 tabular-nums">
+          <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-0.5 t-meta text-ink-2 tabular">
             <dt class="text-ink-3">{t("improve.before")}</dt><dd>{measureWords(before())}</dd>
             <Show when={item().state !== "watching" ? item().after : undefined}>{(after) => <><dt class="text-ink-3">{t("improve.after")}</dt><dd>{measureWords(after())}</dd></>}</Show>
           </dl>
         )}
       </Show>
       <p class="flex flex-wrap gap-x-4 gap-y-1 t-meta text-ink-3">
-        <time datetime={new Date(item().at).toISOString()} title={dateTime(item().at)}>{ago(item().at)}</time>
+        <Ago at={item().at} />
         <Show when={props.shared}><bdi>{workspace()?.name ?? item().workspaceSlug}</bdi></Show>
         {/* Only an admin of its workspace decides it; anyone else may read it. */}
         <Show when={item().state === "proposed"}><A class="link" href={href(item().taskId)}>{t(roleAtLeast(workspace()?.role ?? "viewer", "admin") ? "improve.decide" : "improve.see")}</A></Show>

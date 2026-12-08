@@ -17,6 +17,7 @@ import { applyFix, commitFix, planFix, WorkspaceChanged, type FixPlan } from "./
 import { isSetUp, mayRevise } from "../tasks/setup";
 import { isTrying, startProposal } from "../evaluation/proposal";
 import { runGoals } from "./ask";
+import { runHistory, sourcesOf } from "./history";
 import { clearanceOf, runPlatform } from "./platform";
 import { statsAnswer } from "../tasks/strategy";
 import { ToolRefusal, UnknownOutcome } from "./schema";
@@ -42,10 +43,11 @@ function runNow(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: string, inpu
     if (!isSlug(input["name"] as string)) throw new ToolRefusal("The name must be lower-case words joined by hyphens, such as release-checklist");
     if (isReserved(input["name"] as string)) throw new ToolRefusal("index and log are kept for the memory's listing and history: choose another name");
     if (typeof input["type"] === "string" && input["type"].trim() === EVALUATION_TYPE) throw new ToolRefusal("An evaluation case is saved by a person, who reviews what it expects: it cannot be proposed here");
-    return { id: proposeMemory(gov, attempt, { name: input["name"] as string, title: input["title"] as string, ...(typeof input["type"] === "string" ? { type: input["type"] } : {}), text: input["text"] as string }), status: "proposed" };
+    return { id: proposeMemory(gov, attempt, { name: input["name"] as string, title: input["title"] as string, ...(typeof input["type"] === "string" ? { type: input["type"] } : {}), text: input["text"] as string, sources: sourcesOf(gov, attempt, task, input["sources"]) }), status: "proposed" };
   }
   if (tool.startsWith("platform.")) return runPlatform(gov, attempt, task, tool, input);
   if (tool.startsWith("goal.")) return runGoals(gov, attempt, task, tool, input);
+  if (tool.startsWith("history.")) return runHistory(gov, attempt, task, tool, input);
   // What the workspace's own record says could be done better.
   if (tool === "workspace.stats") {
     const clearance = clearanceOf(gov, attempt, task);

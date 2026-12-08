@@ -12,7 +12,7 @@ function Meter(props: { limit: GoalLimit }): JSX.Element {
     <li class="min-w-0">
       <div class="flex flex-wrap items-baseline justify-between gap-x-3">
         <span class="t-text font-medium text-ink">{t(`goal.limit.${props.limit.name}`)}</span>
-        <span class="t-meta text-ink-2 tabular-nums" aria-hidden="true">{words()}</span>
+        <span class="t-meta text-ink-2 tabular" aria-hidden="true">{words()}</span>
       </div>
       <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-wash-2" role="meter" aria-label={t(`goal.limit.${props.limit.name}`)} aria-valuemin={0} aria-valuemax={props.limit.value} aria-valuenow={Math.min(props.limit.used, props.limit.value)} aria-valuetext={words()}>
         <div class={`h-full rounded-full ${tone()}`} style={{ "inline-size": `${share()}%` }} />

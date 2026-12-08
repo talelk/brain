@@ -1,5 +1,5 @@
-import type { Attempt, AttemptKind, ChainLink, QueueAction, SubtaskSummary, Task, TaskNeed, TaskState } from "@brain/contracts";
-import { isVerified, recordVerified } from "./verified";
+import type { Attempt, Check, AttemptKind, ChainLink, QueueAction, SubtaskSummary, Task, TaskNeed, TaskState } from "@brain/contracts";
+import { recordVerified, verifiedBy } from "./verified";
 
 /** What the links of a goal's chain add up to, for the words beside them (ChainProgress). */
 export interface Progress {
@@ -22,6 +22,18 @@ export const allVerified = (goal: { readonly links?: readonly ChainLink[] | unde
 
 /** More steps than this are drawn as thin segments of one bar. */
 export const DENSE_FROM = 11;
+/** A goal with this many steps or more lists them by where they stand: what is finished is one group, closed until it is asked for and drawn a window at a time. */
+export const GROUPED_FROM = 12;
+/** A bar of this many steps or more is one element painted in stripes, not one element for each. */
+export const STRIPED_FROM = 41;
+
+/** Segments of one bar as one paint: a stripe for each colour, a hairline between them (`--to` follows the reading direction). */
+export function stripes(colors: readonly string[]): string {
+  const part = 100 / colors.length;
+  const gap = Math.min(1.5, part * 0.3);
+  const stops = colors.map((color, index) => `${color} ${index * part}% ${(index + 1) * part - (index < colors.length - 1 ? gap : 0)}%, transparent 0 ${(index + 1) * part}%`);
+  return `linear-gradient(var(--to), ${stops.join(", ")})`;
+}
 
 // --- the page of a goal ---
 
@@ -72,44 +84,70 @@ export function inOrder<T extends { readonly id: string; readonly waitsFor: read
 export const stateShown = (record: Task, task: Pick<Task, "id" | "state" | "idle">): Task["state"] =>
   (task.state === "running" && task.idle) || (task.state === "ready" && record.attempts.some((attempt) => attempt.taskId === task.id && attempt.wait)) ? "waiting" : task.state;
 
-function stepOf(record: Task, task: SubtaskSummary | Task, depth: number): Step {
-  const mine = record.attempts.filter((attempt) => attempt.taskId === task.id);
+/** What the steps of a record are worked out from, read once: a record of two hundred steps is not searched for each of them. */
+interface Index {
+  readonly attempts: ReadonlyMap<string, readonly Attempt[]>;
+  readonly children: ReadonlyMap<string, readonly SubtaskSummary[]>;
+  readonly byId: ReadonlyMap<string, SubtaskSummary | Task>;
+  /** The last check of each task's current round, by task. */
+  readonly last: ReadonlyMap<string, Check>;
+}
+function indexOf(record: Task): Index {
+  const attempts = new Map<string, Attempt[]>();
+  for (const attempt of record.attempts) { const own = attempts.get(attempt.taskId); if (own) own.push(attempt); else attempts.set(attempt.taskId, [attempt]); }
+  const children = new Map<string, SubtaskSummary[]>();
+  for (const sub of record.subtasks) { if (sub.parentId === null) continue; const own = children.get(sub.parentId); if (own) own.push(sub); else children.set(sub.parentId, [sub]); }
+  const last = new Map<string, Check>();
+  const rounds = new Map<string, number>([[record.id, record.round], ...record.subtasks.map((sub): [string, number] => [sub.id, sub.round])]);
+  for (const check of record.checks) if (check.round === rounds.get(check.taskId)) last.set(check.taskId, check);
+  return { attempts, children, byId: new Map<string, SubtaskSummary | Task>([[record.id, record], ...record.subtasks.map((sub): [string, SubtaskSummary] => [sub.id, sub])]), last };
+}
+
+function stepOf(ix: Index, task: SubtaskSummary | Task, depth: number): Step {
+  const mine = ix.attempts.get(task.id) ?? [];
   const running = mine.filter((attempt) => attempt.state === "running").at(-1);
-  const children = record.subtasks.filter((sub) => sub.parentId === task.id);
+  const children = ix.children.get(task.id) ?? [];
   const outside = mine.find((attempt) => attempt.wait)?.wait;
+  const verified = verifiedBy(task, ix.last.get(task.id));
   const state = ((): StepState => {
     if (task.state === "needs_you") return "needs";
     if (task.state === "failed") return "failed";
     if (task.state === "stopped") return "stopped";
     if (task.state === "done") {
-      if (isVerified(record.checks, task)) return "verified";
+      if (verified) return "verified";
       return task.agent !== null && mine.length === 0 && children.length === 0 ? "skipped" : "done";
     }
     if (running) return "working";
     if (task.paused) return "paused";
     // A task that groups others works while they do.
-    if (children.length > 0 && children.some((sub) => record.attempts.some((attempt) => attempt.taskId === sub.id && attempt.state === "running"))) return "working";
+    if (children.length > 0 && children.some((sub) => (ix.attempts.get(sub.id) ?? []).some((attempt) => attempt.state === "running"))) return "working";
     return task.state === "waiting" ? "waiting" : outside ? "outside" : "queued";
   })();
-  const check = state === "verified" ? record.checks.filter((one) => one.taskId === task.id && one.round === task.round).at(-1) : undefined;
-  const last = mine.filter((attempt) => attempt.failure).at(-1);
-  const others = new Map([record, ...record.subtasks].map((one) => [one.id, one]));
+  const check = state === "verified" ? ix.last.get(task.id) : undefined;
+  const failed = mine.filter((attempt) => attempt.failure).at(-1);
   return {
     task, state, depth,
     checkedBy: check ? check.by : null,
-    after: state === "waiting" ? task.waitsFor.flatMap((id) => { const other = others.get(id); return other && other.state !== "done" ? [other] : []; }) : [],
+    after: state === "waiting" ? task.waitsFor.flatMap((id) => { const other = ix.byId.get(id); return other && other.state !== "done" ? [other] : []; }) : [],
     ...(state === "outside" && outside ? { outside } : {}),
     working: running ? { agent: running.agent, kind: running.kind, verify: running.verify === true, since: running.startedAt ?? running.createdAt, doing: lastDeed(running) } : null,
-    reason: state === "failed" ? (last?.failure?.detail ?? null) : null,
+    reason: state === "failed" ? (failed?.failure?.detail ?? null) : null,
   };
 }
 
+/** The steps of a record as its page lists them, worked out once for each record that is read. */
+const KNOWN = new WeakMap<Task, Step[]>();
 /** The steps of a task as its page lists them: what is under it, each in dependency order with what is under it after it. */
 export function stepsOf(record: Task): Step[] {
-  const walk = (parent: string, depth: number): Step[] => inOrder(record.subtasks.filter((sub) => sub.parentId === parent)).flatMap((sub) => [stepOf(record, sub, depth), ...walk(sub.id, depth + 1)]);
+  const known = KNOWN.get(record);
+  if (known) return known;
+  const ix = indexOf(record);
+  const walk = (parent: string, depth: number): Step[] => inOrder(ix.children.get(parent) ?? []).flatMap((sub) => [stepOf(ix, sub, depth), ...walk(sub.id, depth + 1)]);
   const under = walk(record.id, 0);
   // A goal that is the work of one agent is its own only step.
-  return under.length === 0 && record.agent !== null ? [stepOf(record, record, 0)] : under;
+  const found = under.length === 0 && record.agent !== null ? [stepOf(ix, record, 0)] : under;
+  KNOWN.set(record, found);
+  return found;
 }
 
 /** The steps that do work of their own, as the chain of a goal counts them: those with nothing under them. */
@@ -119,6 +157,35 @@ export const leafSteps = (record: Task): Step[] => stepsOf(record).filter((step)
 export type Segment = "verified" | "done" | "working" | "needs" | "failed" | "stopped" | "waiting";
 const SEGMENT: Record<StepState, Segment> = { verified: "verified", done: "done", skipped: "done", working: "working", queued: "waiting", waiting: "waiting", outside: "waiting", paused: "waiting", needs: "needs", failed: "failed", stopped: "stopped" };
 export const segmentOf = (state: StepState): Segment => SEGMENT[state];
+/** The colour of a segment in a striped bar; only finished work is filled. */
+const SEGMENT_COLOR: Record<Segment, string> = { verified: "var(--ok-mark)", done: "var(--ink-2)", working: "var(--accent)", needs: "var(--needs)", failed: "var(--bad)", stopped: "var(--ink-3)", waiting: "var(--ink-3)" };
+/** The mark of a segment that is not filled, laid over its colour, so that no state is told by colour alone (a stripe each: diagonal, steep, upright, level, dots). */
+const HATCH: Partial<Record<Segment, string>> = {
+  working: "repeating-linear-gradient(135deg, var(--sheet) 0 1.5px, transparent 1.5px 5px)",
+  needs: "repeating-linear-gradient(45deg, var(--sheet) 0 2px, transparent 2px 5px)",
+  failed: "repeating-linear-gradient(90deg, var(--sheet) 0 1.5px, transparent 1.5px 4px)",
+  stopped: "repeating-linear-gradient(0deg, var(--sheet) 0 1.5px, transparent 1.5px 4px)",
+  waiting: "radial-gradient(var(--sheet) 0 1px, transparent 1.5px) 0 0 / 4px 4px",
+};
+/** The most runs of marks drawn on one bar; a bar of more alternations is colour alone, its words saying the rest. */
+const MOST_MARKS = 60;
+/** A long goal's bar as paint: one stripe for each step, and over each run of steps that are not finished the mark of its state. */
+export function paintOf(segments: readonly Segment[]): { readonly image: string; readonly size: string; readonly position: string } {
+  const base = stripes(segments.map((segment) => SEGMENT_COLOR[segment]));
+  const runs: Array<{ segment: Segment; from: number; to: number }> = [];
+  segments.forEach((segment, index) => { const last = runs.at(-1); if (last && last.segment === segment) last.to = index + 1; else runs.push({ segment, from: index, to: index + 1 }); });
+  const marked = runs.filter((run) => HATCH[run.segment] !== undefined && run.to - run.from < segments.length);
+  if (marked.length === 0 || marked.length > MOST_MARKS) return { image: base, size: "100% 100%", position: "0 0" };
+  const part = 100 / segments.length;
+  const layers = marked.map((run) => ({ image: HATCH[run.segment] as string, width: (run.to - run.from) * part, left: run.from * part }));
+  return {
+    image: [...layers.map((layer) => layer.image), base].join(", "),
+    size: [...layers.map((layer) => `${layer.width.toFixed(3)}% 100%`), "100% 100%"].join(", "),
+    position: [...layers.map((layer) => `${(layer.left / (100 - layer.width) * 100).toFixed(3)}% 0`), "0 0"].join(", "),
+  };
+}
+/** What is finished, whether or not it was checked. */
+export const finished = (step: Pick<Step, "state">): boolean => step.state === "verified" || step.state === "done" || step.state === "skipped";
 
 export interface Tally { readonly total: number; readonly verified: number; readonly done: number }
 export function tally(steps: readonly Step[]): Tally {

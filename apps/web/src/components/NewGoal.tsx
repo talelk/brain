@@ -23,7 +23,7 @@ export function NewGoal(props: { slug: string | undefined }): JSX.Element {
       <Show when={choices().length > 1} fallback={<Button variant="solid" theme="blue" size="md" iconLeft="lucide-plus" route={newGoalHref(choices()[0]?.slug ?? "")}>{t("work.newGoal")}</Button>}>
         <Menu.Root onSelect={(slug) => navigate(newGoalHref(slug))}>
           <Menu.Trigger class="inline-flex h-8 items-center gap-1.5 rounded-control bg-accent px-3 text-interface-medium text-white hover:opacity-90 dark:text-paper">
-            <span class="lucide-plus size-4" aria-hidden="true" />{t("work.newGoal")}<span class="lucide-chevron-down size-3.5" aria-hidden="true" />
+            <span class="lucide-plus size-4" aria-hidden="true" />{t("work.newGoal")}<span class="lucide-chevron-down size-4" aria-hidden="true" />
           </Menu.Trigger>
           <Menu.Content>
             <Menu.ItemGroup>

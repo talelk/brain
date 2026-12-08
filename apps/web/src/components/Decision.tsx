@@ -1,4 +1,4 @@
-import { createMemo, createSignal, lazy, Show, Suspense, untrack, type JSX } from "solid-js";
+import { createMemo, createSignal, For, lazy, Show, Suspense, untrack, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
 import { Button } from "@talelk/newui-atoms";
 import type { MemoryProposal, Role, TaskNeed, TaskSummary } from "@brain/contracts";
@@ -113,13 +113,21 @@ export function TaskDecision(props: { workspaceId: string; role: Role; task: Pic
 }
 
 /** A change an agent proposes to the memory, read as the text it will be, for an admin to accept or reject. */
-export function MemoryDecision(props: { workspaceId: string; role: Role; proposal: MemoryProposal; /** The goal it was proposed in. */ taskHref?: string | undefined }): JSX.Element {
+export function MemoryDecision(props: { workspaceId: string; role: Role; proposal: MemoryProposal; /** The goal it was proposed in. */ taskHref?: string | undefined; /** The address of a goal, for the sources that are goals. */ goalTo?: ((id: string) => string) | undefined }): JSX.Element {
   const decide = useAction(async (decision: "accept" | "reject") => { await command("memory.decide", { workspaceId: props.workspaceId, proposalId: props.proposal.id, decision }); done(t(decision === "accept" ? "memory.accepted" : "memory.rejected")); });
   return (
     <>
       <h3 class="t-head text-ink" dir="auto">{props.proposal.title}</h3>
       <p class="t-meta text-ink-3" dir="auto">{props.proposal.type}</p>
       <div class="mt-3 max-h-80 overflow-auto rounded-card bg-paper px-4 py-3" tabindex="0" role="region" aria-label={props.proposal.title}><Markdown page text={props.proposal.body} /></div>
+      <Show when={props.proposal.sources.length > 0}>
+        <details class="mt-3 t-meta text-ink-2" data-testid="memory-sources">
+          <summary class="cursor-pointer">{t("memory.proposal.sources")} ({props.proposal.sources.length})</summary>
+          <ul class="mt-1 flex flex-col gap-1">
+            <For each={props.proposal.sources}>{(source) => <li class="font-mono break-all"><bdi dir="ltr">{source.startsWith("goal:") && props.goalTo ? <A class="link" href={props.goalTo(source.slice(5))}>{source}</A> : source}</bdi></li>}</For>
+          </ul>
+        </details>
+      </Show>
       <Failure error={decide.error()} class="mt-3" />
       <Show when={roleAtLeast(props.role, "admin")} fallback={<p class="mt-3 t-text text-ink-2">{t("memory.proposal.admin")}</p>}>
         <div class="mt-4 flex flex-wrap items-center gap-2">

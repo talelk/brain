@@ -96,7 +96,7 @@ export function DayBars(props: { values: readonly number[]; label: (index: numbe
 }
 
 /** A line of values over the window, drawn small beside the number it belongs to. */
-export function Trend(props: { values: readonly number[]; class?: string }): JSX.Element {
+function Trend(props: { values: readonly number[]; class?: string }): JSX.Element {
   const path = (): string => {
     const peak = Math.max(...props.values, 0);
     if (props.values.length < 2 || peak === 0) return "";
@@ -105,6 +105,18 @@ export function Trend(props: { values: readonly number[]; class?: string }): JSX
   return (
     <svg class={`trend ${props.class ?? ""}`} viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true">
       <Show when={path()} fallback={<line x1="0" y1="22" x2="100" y2="22" />}><path d={path()} /></Show>
+    </svg>
+  );
+}
+
+/** A bar for each day over the window, small beside the number it belongs to: a flat baseline always, so that one busy day among empty ones reads as one day. */
+export function Ticks(props: { values: readonly number[]; class?: string }): JSX.Element {
+  const peak = (): number => Math.max(...props.values, 0);
+  const width = (): number => 100 / Math.max(1, props.values.length);
+  return (
+    <svg class={`ticks ${props.class ?? ""}`} viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true">
+      <line x1="0" y1="23.5" x2="100" y2="23.5" />
+      <For each={props.values}>{(value, index) => <Show when={value > 0 && peak() > 0}><rect x={index() * width() + width() * 0.15} y={23 - (value / peak()) * 21} width={width() * 0.7} height={(value / peak()) * 21} /></Show>}</For>
     </svg>
   );
 }

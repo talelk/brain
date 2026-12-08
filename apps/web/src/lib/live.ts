@@ -34,6 +34,12 @@ export function stageCounts(queue: Queue | undefined, overview: Overview | undef
   };
 }
 
+/** The goals themselves that ended in the last hour: the Done and Failed counts above are their tasks (a goal of ten steps is ten tasks), so the two are said apart. */
+export function goalsLastHour(overview: Overview | undefined): { readonly done: number; readonly failed: number } {
+  const ended = (state: "done" | "failed"): number => (overview?.workspaces ?? []).reduce((sum, workspace) => sum + workspace.lastHour.goals[state], 0);
+  return { done: ended("done"), failed: ended("failed") };
+}
+
 export interface FlowLink { readonly from: Stage; readonly to: Stage; readonly value: number }
 
 /**

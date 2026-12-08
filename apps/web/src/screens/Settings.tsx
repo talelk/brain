@@ -50,7 +50,6 @@ function OfWorkspace(): JSX.Element {
   const tabs = createMemo((): SettingsTab[] => settingsTabs(place.summary()));
   /** People keeps its address for a person who may not manage them: the page says who may. Any other unknown part opens General. */
   const tab = createMemo((): SettingsTab => tabs().find((entry) => entry === params.tab) ?? (params.tab === "people" ? "people" : "general"));
-  const files = useQuery("workspace.files", () => ({ workspaceId: place.id() }));
   /** The tasks the Team part reads handoffs from: the most recent ones of the workspace, sub-tasks included. */
   const recent = useQuery("tasks.list", () => (tab() === "team" ? { workspaceId: place.id(), limit: 200 } : undefined));
   const href = (to: SettingsTab) => (name?: string): string => place.to(`/settings/${to}${name ? `/${name}` : ""}`);
@@ -65,26 +64,26 @@ function OfWorkspace(): JSX.Element {
           <Show when={tab() === "agents" || tab() === "tools"}><DescribeChange /></Show>
           <Suspense fallback={<Loading shape="cards" />}>
             <Show when={tab() !== "people" && tab() !== "health"} fallback={<Show when={tab() === "people"} fallback={<Health />}><People /></Show>}>
-              <Ready shape="split" data={place.workspace.data()} error={place.workspace.error()} retry={place.workspace.refetch}>
-                {(workspace) => (
-                  <Switch>
-                    <Match when={tab() === "general"}><General workspace={workspace()} /></Match>
-                    <Match when={tab() === "projects"}><Projects workspace={workspace()} /></Match>
-                    <Match when={tab() === "team"}><TeamGraph snapshot={workspace().snapshot} tasks={recent.data()?.tasks ?? []} href={(agent) => href("agents")(agent)} /></Match>
-                    <Match when={true}>
-                      <Ready shape="split" data={files.data()} error={files.error()} retry={files.refetch}>
-                        {(listed) => (
-                          <Switch>
-                            <Match when={tab() === "agents"}><Agents name={name()} workspace={workspace()} files={listed().files} href={href("agents")} /></Match>
-                            <Match when={tab() === "tools"}><Tools name={name()} workspace={workspace()} files={listed().files} href={href("tools")} /></Match>
-                            <Match when={tab() === "files"}><Files files={listed().files} readOnly={!place.can("admin")} /></Match>
-                          </Switch>
-                        )}
-                      </Ready>
-                    </Match>
-                  </Switch>
-                )}
-              </Ready>
+              <Switch>
+                <Match when={tab() === "files"}><Files readOnly={!place.can("admin")} /></Match>
+                <Match when={tab() === "tools"}>
+                  <Ready shape="split" data={place.workspace.data()} error={place.workspace.error()} retry={place.workspace.refetch}>
+                    {(workspace) => <Tools name={name()} workspace={workspace()} href={href("tools")} />}
+                  </Ready>
+                </Match>
+                <Match when={true}>
+                  <Ready shape="split" data={place.brief.data()} error={place.brief.error()} retry={place.brief.refetch}>
+                    {(workspace) => (
+                      <Switch>
+                        <Match when={tab() === "general"}><General workspace={workspace()} /></Match>
+                        <Match when={tab() === "projects"}><Projects workspace={workspace()} /></Match>
+                        <Match when={tab() === "team"}><TeamGraph snapshot={workspace().snapshot} tasks={recent.data()?.tasks ?? []} href={(agent) => href("agents")(agent)} /></Match>
+                        <Match when={tab() === "agents"}><Agents name={name()} workspace={workspace()} href={href("agents")} /></Match>
+                      </Switch>
+                    )}
+                  </Ready>
+                </Match>
+              </Switch>
             </Show>
           </Suspense>
         </div>

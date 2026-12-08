@@ -83,16 +83,23 @@ export interface WorkspaceSummary {
   /** True when the person is not a member and sees the workspace only because it is public (always `viewer`). */
   readonly viaPublic: boolean;
 }
-/** A workspace as its screens show it: the active snapshot holds its agents, tools, Plays, memory entries, projects and settings. */
 /** A pack the workspace uses that has a newer release than the one it is pinned to (0: the shipped baseline). */
 export interface PackUpdate { readonly pack: string; readonly pinned: number; readonly latest: number }
 /** The last push of the workspace folder to its git remote; null when it has none or has not pushed yet. A failure's message holds no secret. */
 export interface FolderPush { readonly ok: boolean; readonly atMs: number; readonly commit: string; readonly message: string }
-export interface Workspace extends WorkspaceSummary { readonly snapshotDigest: Digest; readonly commit: string; readonly snapshot: SnapshotManifest; /** The models it calls when it has none of its own: those of the admin workspace. */ readonly inheritedModels: ReadonlyArray<{ readonly name: string; readonly model: string; readonly workspace: string }>; readonly updates: readonly PackUpdate[]; /** The packs used as Brain ships them whose content changed with a version of Brain, and when. */ readonly baselines: ReadonlyArray<{ readonly pack: string; readonly at: number }>; readonly folderPush: FolderPush | null }
-/** The parts of a workspace's files that only its Settings and Knowledge read: `workspace.get` with `view: "brief"` leaves them out. */
-export const BRIEF_LEAVES_OUT = ["tools", "memory", "skills", "documents", "definitions"] as const;
-/** A workspace as Home, the Inbox and a goal read it: everything but the contents above, a fifth of the size. */
-export type WorkspaceBrief = Omit<Workspace, "snapshot"> & { readonly snapshot: Omit<SnapshotManifest, (typeof BRIEF_LEAVES_OUT)[number]> };
+/**
+ * The parts of a snapshot no screen reads whole: the memory entries (`memory.list` pages them), the documents and the definition files.
+ * `workspace.get` never sends them.
+ */
+export const APART = ["memory", "documents", "definitions"] as const;
+/** What a tool is as most screens need it: what it may do, where it runs, and where it comes from. */
+export type ToolBrief = Pick<SnapshotManifest["tools"][string], "effect" | "runs" | "source">;
+/** A workspace as `workspace.get` answers it: the snapshot without what `APART` names. */
+export interface Workspace extends WorkspaceSummary { readonly snapshotDigest: Digest; readonly commit: string; readonly snapshot: Omit<SnapshotManifest, (typeof APART)[number]>; /** The models it calls when it has none of its own: those of the admin workspace. */ readonly inheritedModels: ReadonlyArray<{ readonly name: string; readonly model: string; readonly workspace: string }>; readonly updates: readonly PackUpdate[]; /** The packs used as Brain ships them whose content changed with a version of Brain, and when. */ readonly baselines: ReadonlyArray<{ readonly pack: string; readonly at: number }>; readonly folderPush: FolderPush | null }
+/** A workspace as every screen but the tools of Settings reads it (`view: "brief"`): each tool only as far as `ToolBrief`, a fifth of the size. */
+export type WorkspaceBrief = Omit<Workspace, "snapshot"> & { readonly snapshot: Omit<Workspace["snapshot"], "tools"> & { readonly tools: Readonly<Record<string, ToolBrief>> } };
+/** The snapshot as the screens that read a brief hold it; a full one is one too. */
+export type Snapshot = WorkspaceBrief["snapshot"];
 export interface FileEntry {
   readonly path: string;
   readonly bytes: number;
@@ -103,6 +110,8 @@ export interface FileEntry {
   /** For a workspace file with history: the last commit that changed it. */
   readonly lastCommit?: { readonly message: string; readonly atMs: number };
 }
+/** A folder in a listing of `workspace.files`: how many files are under it (not counting `.gitkeep`), the pack when all of them are one pack's, and the last change among them. */
+export interface FolderEntry { readonly path: string; readonly files: number; readonly source: string; readonly lastCommit?: { readonly message: string; readonly atMs: number } }
 /** A file's text, or `binary` and no content when it is not text. */
 export interface FileContent extends FileEntry {
   readonly content: string;
@@ -247,6 +256,9 @@ export interface LinkOutput { readonly link: string; readonly expiresAt: number 
 export interface SecretName { readonly name: string; readonly updatedAt: number }
 
 export const TASK_STATES = ["waiting", "ready", "running", "needs_you", "done", "failed", "stopped"] as const;
+/** What a list of goals is counted and grouped by (`tasks.list`): their state, their Play and the agent of their first step. */
+export const GOAL_DIMENSIONS = ["state", "play", "agent"] as const;
+export type GoalDimension = (typeof GOAL_DIMENSIONS)[number];
 export type TaskState = (typeof TASK_STATES)[number];
 /** One step of a goal as its chain shows it: the task's state, or `verified` when it is done and the last check of its round passed. */
 export type ChainLink = TaskState | "verified";
@@ -922,8 +934,8 @@ export interface OverviewWorkspace {
   readonly attemptsWaiting: number;
   readonly doneToday: number;
   readonly failedToday: number;
-  /** Tasks under a goal that ended in the last hour, counted whatever the number of tasks. */
-  readonly lastHour: { readonly done: number; readonly failed: number };
+  /** Tasks under a goal that ended in the last hour, counted whatever the number of tasks; `goals` are the goals themselves that ended in it (a goal is not a task: a goal of ten steps is one goal and ten tasks). */
+  readonly lastHour: { readonly done: number; readonly failed: number; readonly goals: { readonly done: number; readonly failed: number } };
   readonly spend: Spend;
   readonly lastActivityAt: number | null;
   /** The last 14 days, oldest first, every day present; the last one is today. */
@@ -935,6 +947,9 @@ export interface OverviewWorkspace {
  */
 export const INBOX_KINDS = ["approval", "answer", "plan", "check", "sign-off", "judge", "checkpoint", "reconcile", "failed", "memory"] as const;
 export type InboxKind = (typeof INBOX_KINDS)[number];
+/** How the Inbox lists what waits when it is grouped: the decisions of one workspace, of one goal or of one kind stand together. */
+export const INBOX_GROUPS = ["workspace", "goal", "kind"] as const;
+export type InboxGroup = (typeof INBOX_GROUPS)[number];
 /** One thing that waits for the caller (docs/model.md, "The inbox"). `key` names it as long as it waits. */
 export interface InboxItem {
   readonly key: string;
@@ -955,8 +970,12 @@ export interface Inbox {
   readonly items: readonly InboxItem[];
   /** Everything the caller can decide, whatever `kind` and `cursor` ask for. */
   readonly total: number;
-  /** How many of them there are of each kind that has any. */
+  /** How many of them match the `kind` and `search` asked for. */
+  readonly found: number;
+  /** How many of them match the `search` asked for, of each kind that has any (so a kind's number is the number of rows `kind` leaves). */
   readonly counts: Readonly<Partial<Record<InboxKind, number>>>;
+  /** With `group`: how many of what matches each group of this page holds in all, by the group's id (a workspace's, a goal's or a kind). */
+  readonly groups?: Readonly<Record<string, number>>;
   /** Decisions that wait in the workspaces the caller sees for someone else: a member, or an admin. */
   readonly forOthers: number;
   /** Send it as `cursor` for the next page; null when this one is the last. */
@@ -1082,6 +1101,18 @@ export interface ScheduleItem {
   readonly steps: ReadonlyArray<{ readonly id: string; readonly agent: string }>;
 }
 export interface MemoryItem { readonly name: string; readonly title: string; readonly titles: Readonly<Partial<Record<Language, string>>>; readonly concept?: ConceptFacts; readonly source: string; /** For an evaluation case: what it replays and what its latest run came to. */ readonly evaluation?: CaseFacts & { readonly last?: CaseLast } }
+/** A page of `memory.list`. `found` counts the entries the question matches, `total` all of them; the counts by `kinds` and `trusts` are those of what is left by the search and by the other filter. */
+export interface MemoryPage {
+  readonly entries: readonly MemoryItem[];
+  readonly proposals: readonly MemoryProposal[];
+  readonly found: number;
+  readonly total: number;
+  readonly next: string | null;
+  readonly kinds: Readonly<Record<string, number>>;
+  readonly trusts: Readonly<Record<string, number>>;
+  /** With the first page only: the names of every evaluation case, which one button runs. */
+  readonly cases: readonly string[];
+}
 export interface MemoryProposal {
   readonly id: string;
   readonly name: string;
@@ -1089,6 +1120,8 @@ export interface MemoryProposal {
   /** The kind of knowledge the agent says this is: the entry's `type`. */
   readonly type: string;
   readonly body: string;
+  /** The records of the history it came from: `goal:<id>`, `event:<attempt>:<n>` or `check:<n>`. */
+  readonly sources: readonly string[];
   readonly proposedBy: string;
   readonly taskId: string | null;
   readonly state: "pending" | "accepted" | "rejected";
@@ -1293,12 +1326,17 @@ export const queries = table({
   /** Who is signed in (null when no one is) and the workspaces they are a member of. */
   me: ["public", z.strictObject({})],
   "packs.list": ["instance-admin", z.strictObject({})],
-  /** `view: "brief"` answers a `WorkspaceBrief`. */
+  /** The active snapshot without the memory entries, documents and definition files (`APART`); `view: "brief"` answers a `WorkspaceBrief`. */
   "workspace.get": ["viewer", z.strictObject({ ...inWorkspace, view: z.enum(["brief", "full"]).default("full") })],
   /** The text files of a pack at `0` (shipped), a release, or `working` (the platform workspace's copy). */
   "pack.files": ["admin", z.strictObject({ ...inWorkspace, name: name("a pack name"), version: z.union([z.int().min(0), z.literal("working")]) })],
-  /** Every file of the workspace folder and of its packs, a workspace file hiding the pack file it replaces. */
-  "workspace.files": ["viewer", z.strictObject(inWorkspace)],
+  /**
+   * The files of the workspace folder and of its packs, a workspace file hiding the pack file it replaces, in the order of their paths. With none
+   * of the optional fields: every file. `prefix` keeps the paths that start with it; `search` those that hold the words (never a `.gitkeep`);
+   * `folder` ("" is the top) answers what is directly in that folder: its files, and in `folders` the folders in it with what they hold;
+   * `limit` and `cursor` page `files` (`next` is the cursor of the page after, null at the end). `total` counts the files before paging.
+   */
+  "workspace.files": ["viewer", z.strictObject({ ...inWorkspace, prefix: z.string().min(1).max(500).optional(), search: z.string().trim().min(1).max(100).optional(), folder: z.string().max(500).optional(), cursor: z.string().min(1).max(500).optional(), limit: z.int().min(1).max(500).optional() })],
   "file.read": ["viewer", z.strictObject({ ...inWorkspace, path: filePath })],
   /** What all the caller's workspaces are doing, or one of them. It answers UNAUTHENTICATED without a session, never shows a workspace the caller does not see, and says the instance's health only when none is named. */
   overview: ["public", z.strictObject({ workspaceId: id.optional() })],
@@ -1307,7 +1345,7 @@ export const queries = table({
    * the workspace's files excepted), an admin's also those changes and the memory entries proposed; a viewer has none. Like `overview` it
    * answers UNAUTHENTICATED without a session. `kind` narrows the list, `cursor` goes on from `next` of the answer before.
    */
-  inbox: ["public", z.strictObject({ workspaceId: id.optional(), kind: z.array(z.enum(INBOX_KINDS)).min(1).max(INBOX_KINDS.length).optional(), cursor: z.string().min(1).max(200).optional(), limit: z.int().min(1).max(100).default(50) })],
+  inbox: ["public", z.strictObject({ workspaceId: id.optional(), kind: z.array(z.enum(INBOX_KINDS)).min(1).max(INBOX_KINDS.length).optional(), search: z.string().trim().min(1).max(100).optional(), group: z.enum(INBOX_GROUPS).optional(), cursor: z.string().min(1).max(300).optional(), limit: z.int().min(1).max(100).default(50) })],
   /** Runners and the waiting list, for every workspace the caller sees, or for one; like `overview` it answers UNAUTHENTICATED without a session. */
   queue: ["public", z.strictObject({ workspaceId: id.optional() })],
   /** What happened over the last `days` days, for every workspace the caller sees or for one, in the caller's own days; like `queue` it answers UNAUTHENTICATED without a session. */
@@ -1317,13 +1355,21 @@ export const queries = table({
   /**
    * Tasks, newest first, of one workspace or, without `workspaceId`, of every active workspace the caller sees (a token: its own). Like
    * `overview` it answers UNAUTHENTICATED without a session, and a workspace the caller does not see is not found. `search` matches the
-   * title or the goal text; `rootsOnly` leaves out sub-tasks. Both are applied before `limit`.
+   * title or the goal text; `rootsOnly` leaves out sub-tasks. Both are applied before `limit`. Every page names where the next begins
+   * (`next`, given back as `cursor`: a key on the time a task was made and its row, so no goal is lost or read twice while goals arrive).
+   * With `rootsOnly`: `play` and `agent` keep the goals of one Play or whose first step is of one agent ("" is none), `counts` answers how
+   * many goals each state, Play or agent holds under every other filter, with `total`, how many the filters leave; `group` lists the goals
+   * by state (needs you, failed, running, ready, waiting, stopped, done), by Play or by agent, each in the order asked, and the cursor
+   * goes on across the groups.
    */
   "tasks.list": ["public", z.strictObject({ workspaceId: id.optional(), state: z.enum(TASK_STATES).optional(), parentId: id.optional(), rootsOnly: z.boolean().optional(), search: z.string().trim().min(1).max(200).optional(),
     /** The goals started with this goal as their `about` input (the questions put to it in its conversation); names the workspace, and lists goals only. */
     about: id.optional(),
-    before: z.int().optional(), order: z.enum(["newest", "oldest"]).default("newest"), limit: z.int().min(1).max(200).default(50) })
-    .refine((input) => input.about === undefined || (input.workspaceId !== undefined && input.parentId === undefined), "about names the workspace and lists goals, not the steps of one")],
+    cursor: z.string().regex(/^\d{1,16}\.\d{1,16}\./u).max(300).optional(),
+    play: z.string().max(200).optional(), agent: z.string().max(200).optional(), group: z.enum(GOAL_DIMENSIONS).optional(), counts: z.array(z.enum(GOAL_DIMENSIONS)).min(1).max(GOAL_DIMENSIONS.length).optional(),
+    order: z.enum(["newest", "oldest"]).default("newest"), limit: z.int().min(1).max(200).default(50) })
+    .refine((input) => input.about === undefined || (input.workspaceId !== undefined && input.parentId === undefined), "about names the workspace and lists goals, not the steps of one")
+    .refine((input) => input.rootsOnly === true || (input.play === undefined && input.agent === undefined && input.group === undefined && input.counts === undefined), "play, agent, group and counts are of goals: they need rootsOnly")],
   /** A task and what is under it. `view: "summary"` leaves out the tool calls (see `Task`). */
   "task.get": ["viewer", z.strictObject({ ...inWorkspace, taskId: id, view: z.enum(["summary", "full"]).default("full") })],
   /** The events of one attempt after `after`. */
@@ -1331,7 +1377,11 @@ export const queries = table({
   "approvals.list": ["viewer", z.strictObject({ ...inWorkspace, state: z.enum(["pending", "approved", "rejected", "expired"]).optional(), limit: z.int().min(1).max(200).default(50) })],
   "approval.get": ["viewer", z.strictObject({ ...inWorkspace, approvalId: id })],
   "usage.summary": ["viewer", z.strictObject({ ...inWorkspace, days: z.int().min(1).max(90).default(14) })],
-  "memory.list": ["viewer", z.strictObject(inWorkspace)],
+  /**
+   * The memory entries by kind (an evaluation case last) and name, a page at a time, and the proposals that wait or were decided (with the first
+   * page only). `search` matches names and titles; `kind` is the entry's `type`, `trust` its tier; `name` answers that entry alone.
+   */
+  "memory.list": ["viewer", z.strictObject({ ...inWorkspace, search: z.string().trim().min(1).max(100).optional(), kind: z.string().min(1).max(100).optional(), trust: z.enum(["unverified", "machine-confirmed", "human-reviewed"]).optional(), name: z.string().min(1).max(200).optional(), cursor: z.string().min(1).max(400).optional(), limit: z.int().min(1).max(200).default(100) })],
   "members.list": ["admin", z.strictObject(inWorkspace)],
   "secrets.list": ["admin", z.strictObject(inWorkspace)],
   "tokens.list": ["admin", z.strictObject(inWorkspace)],
@@ -1394,14 +1444,15 @@ export interface QueryOutputs {
   "packs.list": { readonly packs: readonly PackInfo[] };
   "pack.files": { readonly files: ReadonlyArray<{ readonly path: string; readonly content: string }> };
   "workspace.get": Workspace;
-  "workspace.files": { readonly files: readonly FileEntry[] };
+  "workspace.files": { readonly files: readonly FileEntry[]; readonly total: number; readonly next: string | null; /** Only with `folder`. */ readonly folders?: readonly FolderEntry[] };
   "file.read": FileContent;
   inbox: Inbox;
   overview: Overview;
   queue: Queue;
   insights: Insights;
   "schedules.list": { readonly schedules: readonly ScheduleItem[] };
-  "tasks.list": { readonly tasks: readonly TaskSummary[] };
+  /** `next`: the `cursor` of the page after this one, null at the end. `groups`: with `group`, the group each of `tasks` was listed under (a state, a Play or an agent; "" for none). `counts` and `total` answer `counts` of the question (see its input). */
+  "tasks.list": { readonly tasks: readonly TaskSummary[]; readonly next: string | null; readonly groups?: readonly string[]; readonly total?: number; readonly counts?: { readonly [D in GoalDimension]?: Readonly<Record<string, number>> } };
   "task.get": Task;
   /** `more`: the record holds events beyond this page, after the last one, or with `before`, before the first. */
   /** `draft`: the message the agent is writing now, when this read reaches the end of the record and a running attempt has one (never stored). */
@@ -1409,7 +1460,7 @@ export interface QueryOutputs {
   "approvals.list": { readonly approvals: readonly Approval[] };
   "approval.get": Approval;
   "usage.summary": UsageSummary;
-  "memory.list": { readonly entries: readonly MemoryItem[]; readonly proposals: readonly MemoryProposal[] };
+  "memory.list": MemoryPage;
   "members.list": { readonly members: readonly Member[]; readonly groups: readonly MemberGroup[] };
   /** Names only. `missing` are the secrets the active snapshot refers to that are not set. */
   "secrets.list": { readonly secrets: readonly SecretName[]; readonly missing: readonly string[] };

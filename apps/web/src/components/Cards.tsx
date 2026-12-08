@@ -7,6 +7,7 @@ import { isNamedKind, humanise, jsonText } from "../lib/answer";
 import { Code } from "./bits";
 import { Diff } from "./Diff";
 import { Icon } from "./ui/Icon";
+import { intl } from "../lib/intl";
 
 /**
  * Results as cards (docs/model.md, "Results as cards"): a tool's output, a step's answer and a deliverable as the card their data fits,
@@ -21,7 +22,7 @@ const FIRST_CHARS = 280;
 /** A small text button under a card ("Show all", "Raw"): a target of at least 32 px. */
 const MORE = "inline-flex min-h-8 items-center rounded-control px-1.5 t-meta text-ink-3 underline-offset-2 hover:text-ink hover:underline";
 
-const numberText = (value: number, grouped = true): string => new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 2, useGrouping: grouped }).format(value);
+const numberText = (value: number, grouped = true): string => intl(Intl.NumberFormat, intlLocale(), { maximumFractionDigits: 2, useGrouping: grouped }).format(value);
 
 /** A text that may be long: the start of it, and the rest on request. */
 function Bounded(props: { text: string; class?: string; limit?: number }): JSX.Element {
@@ -104,7 +105,7 @@ function Table(props: { card: Extract<Card, { kind: "table" }> }): JSX.Element {
 const standing = (figure: Figure): { readonly text: string; readonly tone: string } | null => {
   const limit = figure.limit;
   if (!limit) return null;
-  const said = (value: number): string => (figure.unit === "%" ? new Intl.NumberFormat(intlLocale(), { style: "percent", maximumFractionDigits: 2 }).format(value / 100) : `${numberText(value)}${figure.unit ? ` ${figure.unit}` : ""}`);
+  const said = (value: number): string => (figure.unit === "%" ? intl(Intl.NumberFormat, intlLocale(), { style: "percent", maximumFractionDigits: 2 }).format(value / 100) : `${numberText(value)}${figure.unit ? ` ${figure.unit}` : ""}`);
   if (limit.kind === "most") return { text: `${t(figure.value > limit.value ? "cards.over" : "cards.within")} · ${t("cards.most")} ${said(limit.value)}`, tone: figure.value > limit.value ? "text-bad" : "text-ink-3" };
   if (limit.kind === "least") return { text: `${t(figure.value < limit.value ? "cards.under" : "cards.within")} · ${t("cards.least")} ${said(limit.value)}`, tone: figure.value < limit.value ? "text-bad" : "text-ink-3" };
   return { text: `${t("cards.target")} ${said(limit.value)}`, tone: "text-ink-3" };
@@ -118,7 +119,7 @@ function Metrics(props: { figures: readonly Figure[] }): JSX.Element {
           <div class="flex min-w-0 flex-col gap-0.5 rounded-card border border-rule bg-sheet px-3.5 py-3">
             <dt class="t-meta font-medium text-ink-3" title={figure.hint} dir="auto">{figure.label}</dt>
             <dd class="m-0 flex flex-col">
-              <span class="t-title tabular-nums text-ink"><bdi>{numberText(figure.value, figure.unit !== undefined)}</bdi>{figure.unit ? <span class="ms-1 t-text font-normal text-ink-3" dir="auto">{figure.unit}</span> : null}</span>
+              <span class="t-title tabular text-ink"><bdi>{numberText(figure.value, figure.unit !== undefined)}</bdi>{figure.unit ? <span class="ms-1 t-text font-normal text-ink-3" dir="auto">{figure.unit}</span> : null}</span>
               <Show when={standing(figure)}>{(state) => <span class={`t-meta ${state().tone}`}>{state().text}</span>}</Show>
             </dd>
           </div>
@@ -141,7 +142,7 @@ function Findings(props: { findings: readonly Finding[]; counts: Readonly<Record
     <div class="flex flex-col gap-2.5" data-testid="card-findings">
       <ul class="flex flex-wrap gap-1.5" aria-label={t("cards.counts")}>
         <For each={SEVERITIES.filter((severity) => props.counts[severity] > 0)}>
-          {(severity) => <li class="flex items-center gap-1.5"><SeverityMark severity={severity} /><span class="t-text font-medium tabular-nums text-ink">{numberText(props.counts[severity])}</span></li>}
+          {(severity) => <li class="flex items-center gap-1.5"><SeverityMark severity={severity} /><span class="t-text font-medium tabular text-ink">{numberText(props.counts[severity])}</span></li>}
         </For>
       </ul>
       <ol class="flex flex-col border-t border-rule pt-2.5">
@@ -181,7 +182,7 @@ function Steps(props: { steps: readonly Step[] }): JSX.Element {
       <Listed items={props.steps}>
         {(step, at) => (
           <li class="flex items-start gap-2.5 t-text" data-state={step.state ?? undefined}>
-            <Show when={stated()} fallback={<span class="mt-px flex size-5 shrink-0 items-center justify-center rounded-full bg-wash t-meta font-medium tabular-nums text-ink-2" aria-hidden="true">{numberText(at + 1)}</span>}><StepMark state={step.state} /></Show>
+            <Show when={stated()} fallback={<span class="mt-px flex size-5 shrink-0 items-center justify-center rounded-full bg-wash t-meta font-medium tabular text-ink-2" aria-hidden="true">{numberText(at + 1)}</span>}><StepMark state={step.state} /></Show>
             <span class={`min-w-0 ${step.state === "done" ? "text-ink-2" : "text-ink"}`}><Bounded text={step.text} limit={240} /></span>
           </li>
         )}
@@ -225,7 +226,7 @@ function declaredOf(tool: string | undefined): Declared | undefined {
 function declaredOfStep(play: string | null | undefined, step: string | null | undefined): Declared | undefined {
   const place = usePlace();
   if (!play || !step) return undefined;
-  return place.workspace.data()?.snapshot.plays[play]?.step.find((one) => one.id === step)?.outputs as Declared | undefined;
+  return place.brief.data()?.snapshot.plays[play]?.step.find((one) => one.id === step)?.outputs as Declared | undefined;
 }
 
 /**

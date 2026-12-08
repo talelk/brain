@@ -27,6 +27,12 @@ type = "string"
 description = "The body of the entry, in Markdown, without the title line."
 required = true
 
+[inputs.sources]
+type = "array"
+description = "The records of the history this entry comes from, as history.search gives their `ref`: goal:<id>, event:<attempt>:<n> or check:<n> (a goal's id alone is also accepted). At most ten. They are kept with the entry so that a person and later agents can open what it was taken from."
+required = false
+items = { type = "string" }
+
 [outputs.id]
 type = "string"
 description = "The id of the proposal."
@@ -49,6 +55,9 @@ description = "La ligne de titre de l'entrée."
 [translations.fr.inputs.type]
 description = "La nature de cette connaissance, en un ou deux mots, par exemple Convention, Runbook ou Réponse. Note si omis."
 
+[translations.fr.inputs.sources]
+description = "Les enregistrements de l'historique dont cette entrée provient, par leur `ref` tel que history.search le donne : goal:<id>, event:<attempt>:<n> ou check:<n> (l'identifiant seul d'un objectif est aussi accepté). Dix au plus. Ils sont gardés avec l'entrée pour qu'une personne et les agents suivants puissent ouvrir ce dont elle est tirée."
+
 [translations.fr.inputs.text]
 description = "Le corps de l'entrée, en Markdown, sans la ligne de titre."
 
@@ -63,6 +72,9 @@ description = "سطر عنوان الإدخال."
 
 [translations.ar.inputs.type]
 description = "نوع هذه المعرفة في كلمة أو كلمتين، مثل: قاعدة معتمدة أو دليل تشغيل أو إجابة. القيمة Note إذا تُرك فارغًا."
+
+[translations.ar.inputs.sources]
+description = "سجلات التاريخ التي يعود إليها هذا الإدخال، بمرجعها `ref` كما يعطيه history.search: goal:<id> أو event:<attempt>:<n> أو check:<n> (ويُقبل أيضًا معرّف الهدف وحده). عشرة على الأكثر. تُحفظ مع الإدخال ليتمكن شخص والوكلاء اللاحقون من فتح ما أُخذ منه."
 
 [translations.ar.inputs.text]
 description = "متن الإدخال بصيغة Markdown، دون سطر العنوان."

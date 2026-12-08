@@ -4,9 +4,9 @@ import { Button } from "@talelk/newui-atoms";
 import type { Overview, OverviewEvent } from "@brain/contracts";
 import { useQuery } from "../data/api";
 import { useSession } from "../data/session";
-import { t } from "../i18n";
+import { t, tn } from "../i18n";
 import { money } from "../lib/format";
-import { activityBuckets, feedEvents, groupFeed, mergeEvents, newGoals, pushSamples, stageCounts, successRate, type Samples, dueOf } from "../lib/live";
+import { activityBuckets, feedEvents, groupFeed, mergeEvents, newGoals, pushSamples, goalsLastHour, stageCounts, successRate, type Samples, dueOf } from "../lib/live";
 import { Feed, Lane, reduced, Ring, River, Tick, Ticker, Tile, useTick, visible, watch, type Ending, type Leaving } from "../components/LiveParts";
 import type { Station, WorldRun } from "../components/World";
 import { Page } from "../components/ui/Page";
@@ -15,6 +15,8 @@ import { goalName, goalNameOf } from "../lib/said";
 import { Failure, Loading, Empty } from "../components/ui/states";
 import { Icon } from "../components/ui/Icon";
 
+/** The workspaces drawn as tiles before the person asks for the rest: those that need them, then those that run, come first. */
+const TILES = 8;
 const LEAVE_MS = 6000;
 const CELEBRATE_MS = 8000;
 
@@ -59,7 +61,15 @@ export default function LiveScreen(): JSX.Element {
     const ids = new Set(places().map((workspace) => workspace.id));
     return { ...data, workspaces: data.workspaces.filter((workspace) => ids.has(workspace.id)), needsYou: data.needsYou.filter((need) => ids.has(need.workspaceId)) };
   });
+  const [allTiles, setAllTiles] = createSignal(false);
+  const tiles = createMemo(() => {
+    const all = overview()?.workspaces ?? [];
+    // One order whatever their number, so that a ninth workspace reorders none of the tiles.
+    const ordered = [...all].sort((a, b) => b.needsYou - a.needsYou || b.attemptsRunning - a.attemptsRunning || (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0));
+    return allTiles() || ordered.length <= TILES ? ordered : ordered.slice(0, TILES);
+  });
   const counts = createMemo(() => stageCounts(queue.data(), overview()));
+  const goalsLast = createMemo(() => goalsLastHour(overview()));
 
   // The feed is told by the Governor's events, each once by its id; what was told stays while newer answers arrive.
   const [told, setTold] = createSignal<ReadonlyMap<number, OverviewEvent>>(new Map());
@@ -200,7 +210,7 @@ export default function LiveScreen(): JSX.Element {
           <Show when={ambient()}>
             <div class="flex items-center gap-4">
               <h2 class="font-display text-2xl font-semibold text-ink">{t(village() ? "nav.village" : "live.title")}{place() ? ` · ${place()?.name}` : ""}</h2>
-              <span class="ms-auto t-title text-ink-2 tabular-nums" dir="ltr"><Tick now={now()} /></span>
+              <span class="ms-auto t-title text-ink-2 tabular" dir="ltr"><Tick now={now()} /></span>
               <Button variant="outline" size="md" iconLeft="lucide-minimize" onClick={leave} class={idle() ? "opacity-0 focus-visible:opacity-100" : ""}>{t("live.ambient.exit")}</Button>
             </div>
           </Show>
@@ -209,7 +219,7 @@ export default function LiveScreen(): JSX.Element {
             <section ref={watch} class="live-attn-bar flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card border border-[var(--needs-line)] bg-needs-soft px-4 py-3" aria-label={t("live.need.title", { n: waitingCount() })} data-testid="live-attention">
               <span class="live-dot size-2.5 rounded-full bg-needs" aria-hidden="true" />
               <p class="t-text font-medium text-ink"><A href={hrefOf("inbox", params.slug)} class="hover:underline">{t("live.need.title", { n: waitingCount() })}</A></p>
-              <ul class="flex min-w-0 flex-1 flex-wrap gap-x-4 gap-y-1 t-text">
+              <ul class="hidden min-w-0 flex-1 flex-wrap gap-x-4 gap-y-1 t-text sm:flex">
                 <For each={needs().slice(0, 3)}>{(need) => <li class="min-w-0 max-w-full"><A href={`/w/${need.workspaceSlug}/tasks/${need.rootId}?link=${need.id}`} class="block max-w-[22rem] truncate text-needs-text hover:underline" dir="auto">{goalName({ ...need, title: need.goalTitle })}</A></li>}</For>
               </ul>
             </section>
@@ -218,7 +228,7 @@ export default function LiveScreen(): JSX.Element {
   <Show when={stations().length > 0}><World stations={stations()} runs={heroes()} leaving={leavers().map((entry) => ({ id: entry.run.attemptId, state: entry.state }))} celebrations={celebrating()} queued={counts().queued} now={now()} ambient={ambient()} spent={money(spent())} progress={totals().progress} rate={totals().rate} /></Show>
           </Show>
           <Show when={!village()}>
-          <River counts={counts()} activity={activity()} ambient={ambient()} />
+          <River counts={counts()} goals={goalsLast()} activity={activity()} ambient={ambient()} />
           <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
             <div class="flex min-w-0 flex-col gap-6">
             <section class="flex min-w-0 flex-col gap-3" aria-labelledby="live-runners">
@@ -233,8 +243,11 @@ export default function LiveScreen(): JSX.Element {
                 <section class="flex flex-col gap-3" aria-labelledby="live-tiles">
                   <h2 id="live-tiles" class="t-head text-ink">{t("live.tiles.title")}</h2>
                   <ul class="grid items-start gap-3 sm:grid-cols-2">
-                    <For each={overview()?.workspaces}>{(workspace) => <Tile workspace={workspace} />}</For>
+                    <For each={tiles()}>{(workspace) => <Tile workspace={workspace} />}</For>
                   </ul>
+                  <Show when={(overview()?.workspaces ?? []).length > TILES}>
+                    <button type="button" class="link self-start t-meta" aria-expanded={allTiles()} onClick={() => setAllTiles(!allTiles())}>{allTiles() ? t("live.tiles.less") : tn("live.tiles.more", (overview()?.workspaces ?? []).length - TILES)}</button>
+                  </Show>
                 </section>
               </Show>
             </div>
