@@ -260,4 +260,4 @@ export function QueueTab(props: { scope: WorkScope; queue: Loaded<Queue> }): JSX
   );
 }
 
-const EMPTY: Queue = { now: 0, runners: [], waiting: [], later: 0, blocked: [], hidden: 0, running: 0, paused: [], admin: false };
+const EMPTY: Queue = { now: 0, runners: [], waiting: [], later: 0, blocked: [], hidden: 0, running: 0, paused: [], admin: false, counts: { waiting: 0, due: 0, byTask: 0, dueByWorkspace: {} } };

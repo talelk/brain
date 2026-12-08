@@ -4,7 +4,7 @@ import { verifyLog } from "../health/health";
 import { retryNow } from "../integrations/outbox";
 import { referencedSecrets } from "../workspace/load";
 import { activeManifest } from "../workspace/store";
-import { deleteSecret, listSecrets, setSecret } from "./secrets";
+import { deleteSecret, hasSecret, listSecrets, setSecret } from "./secrets";
 
 export function registerTrust({ gov: { registry } }: Governor): void {
   registry.command("secret.set", (ctx, input) => {
@@ -18,9 +18,9 @@ export function registerTrust({ gov: { registry } }: Governor): void {
     return {};
   });
   registry.query("secrets.list", (ctx, input) => {
-    const secrets = listSecrets(ctx.db, input.workspaceId);
-    const set = new Set(secrets.map((secret) => secret.name));
-    return { secrets, missing: referencedSecrets(activeManifest(ctx.gov, input.workspaceId)).filter((name) => !set.has(name)) };
+    const { secrets, next, total } = listSecrets(ctx.db, input.workspaceId, input);
+    // What the files refer to and the workspace lacks comes with the first page; the names are those of files, so there are few.
+    return { secrets, next, total, missing: input.cursor === undefined ? referencedSecrets(activeManifest(ctx.gov, input.workspaceId)).filter((name) => !hasSecret(ctx.gov, input.workspaceId, name)) : [] };
   });
   // The whole log, from its first event, read beside the Governor: it takes as long as the log is long and holds nothing else up.
   registry.query("audit.verify", (ctx) => verifyLog(ctx.gov, true));

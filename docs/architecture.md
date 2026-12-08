@@ -1909,6 +1909,15 @@ light and dark (`data-theme`; dark lifts surfaces by lightness):
 
 ### Long lists
 
+**A read that draws no rows asks for counts.** `queue` takes `view: "counts"`: `waiting` and `blocked` come back empty and `counts`
+(`waiting`, `due`, `byTask`, `dueByWorkspace`, always present) says how many there are. Live (polled every five seconds while visible),
+an agent's limits and every Work tab but Queue read it: 0.2 KB where the full answer is 150 KB at 1,000 goals. Home inside a workspace
+reads two overviews, the chrome's (every workspace, for the navigation) and its own (this workspace's goals, decisions and
+suggestions: the global one holds twelve goals of all workspaces, so it cannot stand for it); the second is 44 KB at 1,000 goals and
+is answered 304 while nothing changes. The Suggestion card reads its workspace's brief through the page's own `Place.brief`.
+
+Wave 18 (pagination): the cursor lists of people, secrets, tokens and approvals are read by a prepared statement without a cursor for the first page and with a range condition after it (a row-value comparison for approvals, `name >` for secrets), so a deep page does not read the pages before it. `members.list` and `tokens.list` sort the rows of one workspace by name and by creation time: no index follows either order (a new index would change the schema digest, and a database of another schema is refused), the sort costs 0.7 ms at 1,000 people and 6 ms at 10,000 on `EXPLAIN QUERY PLAN`'s `USE TEMP B-TREE FOR ORDER BY`, and a workspace's people and tokens are not expected to pass thousands. The queue's counts add what the dispatcher's read of 5,000 due attempts leaves out (counted by SQL) and the parked remainder. The Evidence card keeps what it has read of a running goal: the calls that slide out of the newest 500 stay on the page and the earlier pages are read from where the window stood when asked, so a poll leaves no gap, and a call whose outcome is unknown is listed once. A tool change that names more than 50 secrets asks about none of them. Paged tables (members, secrets, tokens) sort their columns only while the whole list is held. The lists of one goal's attempts, checks, artifacts, notes and approvals past their caps (500, 500, 500, 300, 200) are counted and not reachable (see the ledger's Discovered).
+
 A decided cut (2026-12-07): Work's Goals lists newest or oldest first, and by state, Play, agent or day; it has no order by cost and none by who started a goal. The Governor has no index for either, and the old orders sorted only the newest goals loaded, so they were wrong where it mattered. What a person asked of them is answered where the data is whole: the cost of the goals is Insights' list, and a person's goals are the Play's or the search of a name. The list's rows read again, 200 at a time, as far as the person has scrolled, when its first page changes, so a goal that moves between groups is where it now is.
 
 A list that can hold hundreds of rows (Work's Goals) is read a page at a time and drawn a window at a time
@@ -1935,6 +1944,19 @@ cursor of `tasks.list` up to 500, and keeps what it read of the questions that a
 Measured on a goal of 40 and of 200 steps (seeded by `scripts/bench/seed.ts` `seedSteps`; 1440 px): elements 1,097 / 3,017 in the thread, 4,232 / 17,037 in the Evidence, 1,491 / 6,451
 in the Plan and 1,315 / 5,600 in the Timeline before, 734 / 694, 308 / 268, 352 / 312 and 589 / 442 after; a long task of 126 ms (722 ms at 200) on the Evidence is gone.
 The Inbox follows the same rules (below); Memory and Files follow them too (package w20payloads).
+
+Every other list that can grow is read a page at a time or is bounded by its model (package w22pages; the audit is in the ledger). Read by a cursor, with `next` and `total`
+(`apps/governor/src/page.ts`: the sort key of the last row, so rows that share a name are neither lost nor read twice): `members.list` (by name; `search` finds a name or an address; the
+groups with a role there come with the first page, each as a count and its first six people), `secrets.list` (by name; `search`; `names` answers whether some names are set without
+reading them all; `missing` comes with the first page), `tokens.list` (newest first; `standing` live or ended, and `counts` of each), `approvals.list` (newest first across states, a time and
+a row), `task.calls` (the calls of a task that `task.get` leaves out as older than the newest 500: `Omitted.callsBefore` names the call to ask from, a page of 100 comes back oldest first)
+and `users.list` (by page: `group` lists the people of one group, and the groups it lists are a count and six names, the whole set being read by the group dialog before it saves). The web app
+reads them with `createPaged` (`data/paged.ts`), draws `More` under a table and keeps the search box through a new question (`Paged.kept`, `components/ui/SearchBox.tsx`). Lists whose rows are all
+held but too many to draw are drawn a few at a time with a button (`Table` `step`: the Insights workspaces; the cards of Knowledge and Settings; the groups; the workspaces of a pack's rollout), the
+workspace switcher lists twelve (the one open, those that wait for the person, the rest) and sends the person to Cmd-K for the others, and Cmd-K shows eight of each group and says how many are left;
+goals it finds beyond eight end in "See all N goals", which opens Work narrowed by the same words. The Users screen keeps its filters and page in the address. `overview` and `me` list every
+workspace (about 1.2 KB and 170 bytes each: 365 KB and 51 KB at 300 workspaces); what made `overview` 660 ms at 300 workspaces was the parse of every workspace's manifest, which a 4 MB cache cannot
+hold in a walk, so `SnapshotFacts` (`workspace/store.ts`) keeps what the lists ask of a snapshot (packs, pins, projects, models, paused, the cap) once for each digest: 111 ms.
 
 The Queue and Scheduled lists are read whole and are short of any cursor, so they are grouped and windowed on the client
 (package w21lists, `components/work/Grouped.tsx`, used by `QueueTab.tsx` and `Scheduled.tsx`): the answer's rows are put in groups (the queue by

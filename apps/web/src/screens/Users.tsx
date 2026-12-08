@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, type JSX } from "solid-js";
+import { useSearchParams } from "@solidjs/router";
 import { Avatar, Badge, Button } from "@talelk/newui-atoms";
 import { toast } from "@talelk/newui-molecules";
 import { FilterBar, Section, StatGrid } from "@talelk/newui-organisms";
@@ -19,6 +20,8 @@ import { GroupDialog, InstanceRole, InviteDialog, StatusBadge, UserDrawer } from
 
 const STATES: readonly UserState[] = ["active", "invited", "deactivated"];
 const PAGE = 25;
+/** The groups drawn before the person asks for more. */
+const GROUPS_SHOWN = 12;
 
 /** What an invitation not yet used lets an admin do: make a new link (the earlier one stops working), or revoke it. */
 function InvitedActions(props: { user: UserRow; onResend: () => void }): JSX.Element {
@@ -34,21 +37,22 @@ function InvitedActions(props: { user: UserRow; onResend: () => void }): JSX.Ele
 
 function Groups(props: { groups: readonly GroupRow[]; onEdit: (group: GroupRow | undefined) => void }): JSX.Element {
   const remove = useAction((groupId: string) => command("group.delete", { groupId }));
+  const [drawn, setDrawn] = createSignal(GROUPS_SHOWN);
   return (
     <Section title={t("users.tab.groups")} description={t("groups.text")} headingLevel={2} actions={<Button variant="outline" size="md" iconLeft="lucide-plus" onClick={() => props.onEdit(undefined)}>{t("groups.new")}</Button>}>
       <Failure error={remove.error()} class="mb-3" />
       <Show when={props.groups.length > 0} fallback={<Empty bordered icon="lucide-users" title={t("groups.none")} description={t("groups.none.text")} action={<Button variant="solid" theme="blue" onClick={() => props.onEdit(undefined)}>{t("groups.new")}</Button>} />}>
         <ul class="grid gap-3 lg:grid-cols-2">
-          <For each={props.groups}>
+          <For each={props.groups.slice(0, drawn())}>
             {(group) => (
               <li class="flex flex-col gap-3 rounded-card border border-rule bg-paper p-4">
                 <div class="flex items-start gap-2">
                   <span class="grid size-9 shrink-0 place-items-center rounded-card bg-wash text-accent-text"><Icon name="lucide-users" /></span>
-                  <div class="min-w-0 flex-1"><h3 class="truncate t-head text-ink">{group.name}</h3><p class="t-text text-ink-2">{tn("groups.people", group.members.length)}</p></div>
+                  <div class="min-w-0 flex-1"><h3 class="truncate t-head text-ink">{group.name}</h3><p class="t-text text-ink-2">{tn("groups.people", group.people)}</p></div>
                   <Button variant="ghost" size="sm" onClick={() => props.onEdit(group)}>{t("groups.edit.action")}</Button>
                   <ConfirmButton label={t("action.delete")} confirm={t("groups.delete.confirm", { name: group.name })} busy={remove.busy()} onConfirm={() => void remove.run(group.id)} />
                 </div>
-                <p class="line-clamp-2 t-text text-ink-2">{group.members.map((member) => member.name).join(", ") || t("share.groups.empty")}</p>
+                <p class="line-clamp-2 t-text text-ink-2">{group.members.map((member) => member.name).join(", ") || t("share.groups.empty")}{group.people > group.members.length ? ` ${t("share.groups.more", { n: group.people - group.members.length })}` : ""}</p>
                 <p class="flex flex-wrap gap-1.5">
                   <For each={group.grants} fallback={<span class="t-meta text-ink-3">{t("groups.grants.none")}</span>}>{(grant) => <Badge theme={grant.role === "admin" ? "blue" : grant.role === "member" ? "blue" : "gray"} size="md" label={`${grant.name} · ${t(`role.${grant.role}`)}`} />}</For>
                 </p>
@@ -56,6 +60,9 @@ function Groups(props: { groups: readonly GroupRow[]; onEdit: (group: GroupRow |
             )}
           </For>
         </ul>
+        <Show when={props.groups.length > drawn()}>
+          <div class="mt-3 flex flex-wrap items-center justify-between gap-2"><p class="t-meta text-ink-3" role="status">{t("memory.found", { n: drawn(), total: props.groups.length })}</p><Button variant="outline" size="md" data-more onClick={() => setDrawn(drawn() + GROUPS_SHOWN)}>{t("files.more")}</Button></div>
+        </Show>
       </Show>
     </Section>
   );
@@ -64,18 +71,23 @@ function Groups(props: { groups: readonly GroupRow[]; onEdit: (group: GroupRow |
 /** Instance admins: everyone who can sign in to this Brain, invitations, groups, and one person's detail with their access, sessions and sign-ins. */
 export default function UsersScreen(): JSX.Element {
   const session = useSession();
-  const [tab, setTab] = createSignal("people");
-  const [search, setSearch] = createSignal("");
-  const [asked, setAsked] = createSignal("");
-  const [status, setStatus] = createSignal<UserState | "">("");
-  const [role, setRole] = createSignal<"" | "admin" | "member">("");
-  const [page, setPage] = createSignal(0);
+  // The address says what is asked (the words, the status, the role and the page), so that a reload or a shared link comes back to it.
+  const [address, setAddress] = useSearchParams<{ tab?: string; q?: string; status?: string; role?: string; page?: string }>();
+  const [tab, setTab] = createSignal(address.tab === "groups" ? "groups" : "people");
+  const [search, setSearch] = createSignal(address.q ?? "");
+  const [asked, setAsked] = createSignal((address.q ?? "").trim());
+  const [status, setStatus] = createSignal<UserState | "">(STATES.find((state) => state === address.status) ?? "");
+  const [role, setRole] = createSignal<"" | "admin" | "member">(address.role === "admin" || address.role === "member" ? address.role : "");
+  const [page, setPage] = createSignal(Math.max(0, (Number(address.page) || 1) - 1));
   // The server finds the people: the search waits for a pause in typing, and any change of what is asked starts at the first page.
   createEffect(on(search, (text) => { const wait = setTimeout(() => setAsked(text.trim()), 250); onCleanup(() => clearTimeout(wait)); }));
   createEffect(on([asked, status, role], () => setPage(0), { defer: true }));
+  createEffect(on([tab, asked, status, role, page], () => setAddress({ tab: tab() === "groups" ? "groups" : undefined, q: asked() || undefined, status: status() || undefined, role: role() || undefined, page: page() > 0 ? String(page() + 1) : undefined }, { replace: true, scroll: false }), { defer: true }));
   const list = useQuery("users.list", () => (session.user().instanceAdmin ? { ...(asked() ? { search: asked() } : {}), ...(status() ? { status: status() as UserState } : {}), ...(role() ? { role: role() as "admin" | "member" } : {}), page: page(), pageSize: PAGE } : undefined));
   // While another page is on its way the last one stays, so the search box keeps its place.
   const kept = createMemo<ReturnType<typeof list.data>>((last) => list.data() ?? last, undefined);
+  // An address from before people were removed can name a page past the last: the page shown is the last.
+  createEffect(() => { const answer = list.data(); if (answer && page() > 0 && page() * PAGE >= answer.total) setPage(Math.max(0, Math.ceil(answer.total / PAGE) - 1)); });
   const [inviting, setInviting] = createSignal(false);
   const [prefill, setPrefill] = createSignal<{ email: string; grants: NonNullable<UserRow["grants"]> }>();
   const [open, setOpen] = createSignal<string>();

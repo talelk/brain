@@ -105,11 +105,15 @@ function ImportPack(props: { onImported: () => void; onRelease: (name: string) =
 
 /** Where a pack stands, in words: as Brain ships it, never released, or its latest release. */
 const standing = (pack: PackInfo): string => (pack.released.length > 0 ? t("packs.released.latest", { version: pack.released.at(-1) ?? 0 }) : pack.shipped ? t("packs.shipped") : t("packs.unreleased"));
+/** Names of the workspaces on a version that are said before the rest are counted. */
+const NAMED = 8;
 /** Who uses a pack, by the version they use: the one Brain ships, or a release. */
 function usedBy(pack: PackInfo): string[] {
   const names = intl(Intl.ListFormat, intlLocale(), { type: "conjunction" });
   return [...new Set(pack.usedBy.map((use) => use.pin))].sort((a, b) => a - b).map((pin) => {
-    const who = names.format(pack.usedBy.filter((use) => use.pin === pin).map((use) => isolate(use.name)));
+    const users = pack.usedBy.filter((use) => use.pin === pin).map((use) => isolate(use.name));
+    // A pack that hundreds of workspaces use names a few of them and counts the rest.
+    const who = names.format(users.length > NAMED ? [...users.slice(0, NAMED), tn("packs.usedBy.others", users.length - NAMED)] : users);
     return pin === 0 ? t("packs.usedBy.shipped", { names: who }) : t("packs.usedBy.release", { names: who, version: pin });
   });
 }

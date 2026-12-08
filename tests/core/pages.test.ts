@@ -1,115 +1,128 @@
-import { conceptText } from "@brain/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { seed, seedSteps } from "../../scripts/bench/seed";
 import { createHarness, type Harness } from "./harness";
 import { makeWorkspace } from "./work";
 
-/** The long lists of a workspace are read a page at a time (docs/architecture.md, "Long lists"): its files and its memory entries. */
+/** The lists of people, secrets, tokens and approvals are read a page at a time by a cursor (docs/architecture.md, "Long lists"). */
 let harness: Harness;
 let workspaceId: string;
-const kinds = ["Note", "Decision", "Reference"];
-const entry = (index: number, type: string, human: boolean): string =>
-  conceptText({ type, title: `Rule ${index}`, ...(human ? { generated: { by: "worker", at: "2026-01-01T00:00:00Z" }, verified: [{ by: "human:Ada", at: "2026-01-02T00:00:00Z" }] } : {}) }, `Text of rule ${index}.`);
+let person: string;
 
 beforeAll(async () => {
   harness = await createHarness();
-  const memory = Object.fromEntries(Array.from({ length: 30 }, (_, index) => [`rule-${String(index).padStart(2, "0")}`, entry(index, kinds[index % 3] as string, index % 5 === 0)]));
-  ({ workspaceId } = await makeWorkspace(harness, "Pages", { memory }));
-  await harness.admin.command("file.write", {
-    workspaceId,
-    files: [
-      ...Array.from({ length: 6 }, (_, index) => ({ path: `docs/a/note-${index}.md`, content: `# Note ${index}\n` })),
-      ...Array.from({ length: 4 }, (_, index) => ({ path: `docs/b/sheet-${index}.md`, content: `# Sheet ${index}\n` })),
-      { path: "docs/b/inner/.gitkeep", content: "" },
-      { path: "readme.txt", content: "hello\n" },
-    ],
-  });
-});
+  ({ workspaceId } = await makeWorkspace(harness, "Crowd", { agents: { dev: {} }, brain: '[[project]]\nname = "app"\nrepo = "https://example.test/app.git"\ncredential = "secret:needed"\n' }));
+  person = (await harness.admin.query("me", {})).user?.id ?? "";
+}, 60_000);
 afterAll(() => harness.close());
 
-describe("the files of a workspace, a page at a time", () => {
-  it("answers every file when nothing is asked, and a prefix, a search or a folder when it is", async () => {
-    const all = await harness.admin.query("workspace.files", { workspaceId });
-    expect(all).toMatchObject({ total: all.files.length, next: null });
-    expect(all.files.map((file) => file.path)).toEqual([...all.files.map((file) => file.path)].sort());
-    expect(all.files.map((file) => file.path)).toContain("docs/b/inner/.gitkeep");
+/** Reads a whole list by pages of `size`, as a screen that goes on does. */
+async function walk<T extends { next: string | null }, R>(read: (cursor: string | undefined) => Promise<T>, rows: (page: T) => readonly R[]): Promise<{ all: R[]; pages: number }> {
+  const all: R[] = [];
+  let cursor: string | undefined;
+  let pages = 0;
+  do { const page = await read(cursor); all.push(...rows(page)); cursor = page.next ?? undefined; pages += 1; } while (cursor);
+  return { all, pages };
+}
 
-    const prefixed = await harness.admin.query("workspace.files", { workspaceId, prefix: "docs/a/" });
-    expect(prefixed.files.map((file) => file.path)).toEqual(Array.from({ length: 6 }, (_, index) => `docs/a/note-${index}.md`));
-    expect(prefixed.files[0]).toMatchObject({ source: "workspace", bytes: 9 });
+describe("members.list", () => {
+  it("pages the people by name, finds them by a name or an address, counts them, and brings the groups with the first page only", async () => {
+    for (let i = 0; i < 23; i += 1) await harness.member(workspaceId, `person-${String(i).padStart(2, "0")}@example.com`, "member");
+    const everyone = (await harness.admin.query("members.list", { workspaceId, limit: 200 }));
+    expect(everyone.members).toHaveLength(24);
+    expect(everyone.total).toBe(24);
+    expect(everyone.next).toBeNull();
+    const names = everyone.members.map((member) => member.name);
+    expect(names).toEqual([...names].sort());
 
-    // A search is over the whole path, in any case, and never shows a .gitkeep.
-    expect((await harness.admin.query("workspace.files", { workspaceId, search: "SHEET-2" })).files.map((file) => file.path)).toEqual(["docs/b/sheet-2.md"]);
-    expect((await harness.admin.query("workspace.files", { workspaceId, search: "inner" })).files).toEqual([]);
+    const walked = await walk((cursor) => harness.admin.query("members.list", { workspaceId, limit: 5, ...(cursor ? { cursor } : {}) }), (page) => page.members);
+    expect(walked.pages).toBe(5);
+    expect(walked.all).toEqual(everyone.members);
+    const second = await harness.admin.query("members.list", { workspaceId, limit: 5, cursor: (await harness.admin.query("members.list", { workspaceId, limit: 5 })).next ?? "" });
+    expect(second.groups).toEqual([]);
 
-    // A folder: what is directly in it, and its folders with what they hold.
-    const docs = await harness.admin.query("workspace.files", { workspaceId, folder: "docs" });
-    expect(docs.files).toEqual([]);
-    expect(docs.folders?.map((folder) => [folder.path, folder.files])).toEqual([["docs/a", 6], ["docs/b", 4]]);
-    const top = await harness.admin.query("workspace.files", { workspaceId, folder: "" });
-    expect(top.files.map((file) => file.path)).toContain("readme.txt");
-    expect(top.folders?.map((folder) => folder.path)).toEqual(expect.arrayContaining(["docs", "memory"]));
-    expect(top.folders?.find((folder) => folder.path === "docs")?.lastCommit).toMatchObject({ message: expect.any(String) as string });
-    // A folder that holds only a .gitkeep is there, with no file.
-    expect((await harness.admin.query("workspace.files", { workspaceId, folder: "docs/b" })).folders).toEqual([{ path: "docs/b/inner", files: 0, source: "workspace", lastCommit: expect.any(Object) as object }]);
+    const found = await harness.admin.query("members.list", { workspaceId, search: "PERSON-1", limit: 3 });
+    expect(found.total).toBe(10);
+    expect(found.members).toHaveLength(3);
+    expect(found.next).not.toBeNull();
+    expect((await harness.admin.query("members.list", { workspaceId, search: "100%" })).total).toBe(0);
+    await expect(harness.admin.query("members.list", { workspaceId, cursor: "not-one" })).rejects.toMatchObject({ code: "INVALID_INPUT" });
   });
 
-  it("pages by the last path read, and says where the list ends", async () => {
-    const all = (await harness.admin.query("workspace.files", { workspaceId, prefix: "memory/" })).files.map((file) => file.path);
-    const read: string[] = [];
-    let cursor: string | undefined;
-    let pages = 0;
-    for (;;) {
-      const page = await harness.admin.query("workspace.files", { workspaceId, prefix: "memory/", limit: 7, ...(cursor ? { cursor } : {}) });
-      expect(page.total).toBe(all.length);
-      read.push(...page.files.map((file) => file.path));
-      pages += 1;
-      if (page.next === null) break;
-      expect(page.files).toHaveLength(7);
-      cursor = page.next;
-    }
-    expect(read).toEqual(all);
-    expect(pages).toBe(Math.ceil(all.length / 7));
+  it("names a group's people by how many they are, and the first six", async () => {
+    const ids = (await harness.admin.query("members.list", { workspaceId, limit: 200 })).members.map((member) => member.userId);
+    await harness.admin.command("group.set", { name: "Everyone", memberIds: ids.slice(0, 9), grants: [{ workspaceId, role: "viewer" }] });
+    const [group] = (await harness.admin.query("members.list", { workspaceId })).groups;
+    expect(group).toMatchObject({ name: "Everyone", people: 9 });
+    expect(group?.members).toHaveLength(6);
+    // The Users screen's list of groups is as brief, and the people of one group are read by the group, a page at a time.
+    const listed = await harness.admin.query("users.list", { group: group?.groupId ?? "", pageSize: 4, page: 2 });
+    expect(listed).toMatchObject({ total: 9 });
+    expect(listed.users).toHaveLength(1);
+    expect((await harness.admin.query("users.list", {})).groups.find((one) => one.id === group?.groupId)).toMatchObject({ people: 9 });
   });
 });
 
-describe("the memory entries of a workspace, a page at a time", () => {
-  it("lists them by kind and name, a page at a time, with the counts and the proposals on the first page only", async () => {
-    const first = await harness.admin.query("memory.list", { workspaceId, limit: 12 });
-    expect(first).toMatchObject({ found: 31, total: 31, kinds: { Note: 10, Decision: 10, Reference: 11 }, cases: [] });
-    expect(first.entries).toHaveLength(12);
-    expect(first.next).not.toBeNull();
-    // By kind, then by name.
-    expect(first.entries.map((one) => one.concept?.type)).toEqual([...first.entries.map((one) => one.concept?.type)].sort());
-    const names: string[] = first.entries.map((one) => one.name);
-    for (let cursor = first.next; cursor !== null;) {
-      const page = await harness.admin.query("memory.list", { workspaceId, limit: 12, cursor });
-      expect(page.proposals).toEqual([]);
-      names.push(...page.entries.map((one) => one.name));
-      cursor = page.next;
-    }
-    expect(new Set(names).size).toBe(31);
+describe("secrets.list", () => {
+  it("pages the names, finds them, answers the names it is asked about, and says what the files lack with the first page only", async () => {
+    for (let i = 0; i < 12; i += 1) await harness.admin.command("secret.set", { workspaceId, name: `key-${String(i).padStart(2, "0")}`, value: "v" });
+    await harness.admin.command("secret.set", { workspaceId, name: "github", value: "v" });
+    const walked = await walk((cursor) => harness.admin.query("secrets.list", { workspaceId, limit: 5, ...(cursor ? { cursor } : {}) }), (page) => page.secrets.map((secret) => secret.name));
+    expect(walked.all).toEqual(["github", ...Array.from({ length: 12 }, (_, i) => `key-${String(i).padStart(2, "0")}`)]);
+    expect(walked.pages).toBe(3);
+    const first = await harness.admin.query("secrets.list", { workspaceId, limit: 5 });
+    expect(first.total).toBe(13);
+    expect(first.missing).toEqual(["needed"]);
+    expect((await harness.admin.query("secrets.list", { workspaceId, limit: 5, cursor: first.next ?? "" })).missing).toEqual([]);
+    expect((await harness.admin.query("secrets.list", { workspaceId, search: "KEY-1" })).secrets.map((secret) => secret.name)).toEqual(["key-10", "key-11"]);
+    expect((await harness.admin.query("secrets.list", { workspaceId, names: ["github", "nothing", "key-03"] })).secrets.map((secret) => secret.name)).toEqual(["github", "key-03"]);
   });
+});
 
-  it("is searched by words of its names and titles, and narrowed by kind and by trust, each count leaving what the other filters leave", async () => {
-    const found = await harness.admin.query("memory.list", { workspaceId, search: "rule 1" });
-    expect(found.entries.map((one) => one.title).sort()).toEqual(["Rule 1", ...Array.from({ length: 10 }, (_, index) => `Rule ${10 + index}`)].sort());
-    expect(found.found).toBe(found.entries.length);
-    expect(found.total).toBe(31);
-    const decisions = await harness.admin.query("memory.list", { workspaceId, kind: "Decision" });
-    expect(decisions.entries.every((one) => one.concept?.type === "Decision")).toBe(true);
-    expect(decisions.found).toBe(10);
-    // The counts of the kinds do not narrow themselves, and the trusts follow the kind.
-    expect(decisions.kinds).toEqual({ Note: 10, Decision: 10, Reference: 11 });
-    expect(Object.values(decisions.trusts).reduce((sum, n) => sum + n, 0)).toBe(10);
-    const reviewed = await harness.admin.query("memory.list", { workspaceId, trust: "human-reviewed" });
-    expect(reviewed.found).toBe(6);
-    expect(reviewed.entries.every((one) => one.concept?.trust === "human-reviewed")).toBe(true);
-    expect(Object.values(reviewed.kinds).reduce((sum, n) => sum + n, 0)).toBe(6);
-    expect((await harness.admin.query("memory.list", { workspaceId, search: "no such words" })).entries).toEqual([]);
+describe("tokens.list", () => {
+  it("pages the tokens newest first, counts the live and the ended, and narrows by standing", async () => {
+    const made: string[] = [];
+    for (let i = 0; i < 11; i += 1) made.push((await harness.admin.command("token.create", { workspaceId, name: `token-${i}`, role: "viewer" })).tokenId);
+    for (const id of made.slice(0, 4)) await harness.admin.command("token.revoke", { workspaceId, tokenId: id });
+    const all = await harness.admin.query("tokens.list", { workspaceId });
+    expect(all).toMatchObject({ total: 11, counts: { live: 7, ended: 4 }, next: null });
+    const walked = await walk((cursor) => harness.admin.query("tokens.list", { workspaceId, limit: 4, ...(cursor ? { cursor } : {}) }), (page) => page.tokens.map((token) => token.id));
+    expect(walked.all).toEqual(all.tokens.map((token) => token.id));
+    expect(new Set(walked.all).size).toBe(11);
+    const ended = await harness.admin.query("tokens.list", { workspaceId, standing: "ended", limit: 3 });
+    expect(ended.total).toBe(4);
+    expect(ended.tokens.every((token) => token.revokedAt !== null)).toBe(true);
+    expect(ended.next).not.toBeNull();
+    expect((await harness.admin.query("tokens.list", { workspaceId, standing: "live" })).tokens).toHaveLength(7);
   });
+});
 
-  it("answers one entry by its name, and none for a name it does not hold", async () => {
-    expect((await harness.admin.query("memory.list", { workspaceId, name: "rule-07" })).entries.map((one) => one.name)).toEqual(["rule-07"]);
-    expect((await harness.admin.query("memory.list", { workspaceId, name: "rule-99" })).entries).toEqual([]);
+describe("approvals.list", () => {
+  it("pages the approvals newest first across states, and counts those of the state asked", async () => {
+    seed(harness.governor.gov, { workspaceId, person, agent: "dev", approvals: 14 });
+    const all = await harness.admin.query("approvals.list", { workspaceId, limit: 200 });
+    expect(all).toMatchObject({ total: 14, next: null });
+    const walked = await walk((cursor) => harness.admin.query("approvals.list", { workspaceId, limit: 4, ...(cursor ? { cursor } : {}) }), (page) => page.approvals.map((approval) => approval.id));
+    expect(walked.all).toEqual(all.approvals.map((approval) => approval.id));
+    expect(walked.pages).toBe(4);
+    const pending = await harness.admin.query("approvals.list", { workspaceId, state: "pending", limit: 5 });
+    expect(pending.total).toBe(14);
+    expect((await harness.admin.query("approvals.list", { workspaceId, state: "rejected" })).total).toBe(0);
+  });
+});
+
+describe("task.calls", () => {
+  it("reads the calls the record leaves out, oldest first, from the call it names as the oldest it lists, a page at a time", async () => {
+    const goal = seedSteps(harness.governor.gov, { workspaceId, person, agent: "dev" }, 1, 530);
+    const record = await harness.admin.query("task.get", { workspaceId, taskId: goal });
+    expect(record.toolCalls).toHaveLength(500);
+    expect(record.omitted).toMatchObject({ toolCalls: 30 });
+    const first = record.omitted?.callsBefore ?? "";
+    expect(first).toBe(record.toolCalls[0]?.id);
+    const walked = await walk((cursor) => harness.admin.query("task.calls", { workspaceId, taskId: goal, before: cursor ?? first, limit: 12 }), (page) => page.calls.map((call) => call.id).reverse());
+    expect(walked.all).toHaveLength(30);
+    expect(walked.pages).toBe(3);
+    expect(new Set([...walked.all, ...record.toolCalls.map((call) => call.id)]).size).toBe(530);
+    await expect(harness.admin.query("task.calls", { workspaceId, taskId: goal, before: "nothing" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect((await harness.admin.query("task.get", { workspaceId, taskId: goal, view: "summary" })).omitted?.callsBefore).toBeUndefined();
   });
 });

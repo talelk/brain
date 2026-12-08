@@ -287,8 +287,8 @@ export function registerUsers({ gov: { registry } }: Governor): void {
     const people = `WITH people AS (
       SELECT u.id, u.name, u.email, CASE WHEN d.user_id IS NOT NULL THEN 'deactivated' ELSE 'active' END AS status, a.user_id IS NOT NULL AS admin FROM "user" u LEFT JOIN instance_admins a ON a.user_id = u.id LEFT JOIN deactivated_users d ON d.user_id = u.id
       UNION ALL SELECT id, '', email, 'invited', json_extract(grants_json, '$.instanceAdmin') FROM invitations WHERE kind='invite' AND state='pending')`;
-    const match = `WHERE (lower(name) LIKE @like ESCAPE '\\' OR lower(email) LIKE @like ESCAPE '\\') AND (@status IS NULL OR status = @status) AND (@admin IS NULL OR admin = @admin)`;
-    const filter = { like, status: input.status ?? null, admin: input.role === undefined ? null : input.role === "admin" ? 1 : 0 };
+    const match = `WHERE (lower(name) LIKE @like ESCAPE '\\' OR lower(email) LIKE @like ESCAPE '\\') AND (@status IS NULL OR status = @status) AND (@admin IS NULL OR admin = @admin) AND (@group IS NULL OR (status != 'invited' AND id IN (SELECT user_id FROM group_members WHERE group_id = @group)))`;
+    const filter = { like, status: input.status ?? null, admin: input.role === undefined ? null : input.role === "admin" ? 1 : 0, group: input.group ?? null };
     const total = (db.prepare(`${people} SELECT COUNT(*) AS n FROM people ${match}`).get(filter) as { n: number }).n;
     const counted = db.prepare(`${people} SELECT status, COUNT(*) AS n, SUM(admin) AS admins FROM people GROUP BY status`).all() as Array<{ status: UserState; n: number; admins: number }>;
     const counts = { active: 0, invited: 0, deactivated: 0, admins: 0 };
@@ -317,11 +317,13 @@ export function registerUsers({ gov: { registry } }: Governor): void {
       return { id: row.id, name: row.name, email: row.email, status: fact?.off ? "deactivated" : "active", instanceAdmin: fact?.admin === 1, groups: groupsOf.get(row.id) ?? [], workspaces: reach.get(row.id) ?? 0, lastSignInAt: lastSignIn.get(row.id) ?? null, createdAt: ms(fact?.createdAt) };
     });
 
+    // A group's people are counted, and the first six named: one with a thousand people is not sent whole with every page of the people.
     const members = new Map<string, GroupRow["members"][number][]>();
-    for (const row of db.prepare(`SELECT gm.group_id AS groupId, u.id AS userId, u.name, u.email FROM group_members gm JOIN "user" u ON u.id = gm.user_id ORDER BY u.name COLLATE NOCASE`).all() as Array<{ groupId: string; userId: string; name: string; email: string }>) members.set(row.groupId, [...(members.get(row.groupId) ?? []), { userId: row.userId, name: row.name, email: row.email }]);
+    for (const row of db.prepare(`SELECT groupId, userId, name, email FROM (SELECT gm.group_id AS groupId, u.id AS userId, u.name, u.email, ROW_NUMBER() OVER (PARTITION BY gm.group_id ORDER BY u.name COLLATE NOCASE, u.id) AS place FROM group_members gm JOIN "user" u ON u.id = gm.user_id) WHERE place <= 6 ORDER BY groupId, place`).all() as Array<{ groupId: string; userId: string; name: string; email: string }>) members.set(row.groupId, [...(members.get(row.groupId) ?? []), { userId: row.userId, name: row.name, email: row.email }]);
+    const sizes = new Map((db.prepare("SELECT group_id AS groupId, COUNT(*) AS n FROM group_members GROUP BY group_id").all() as Array<{ groupId: string; n: number }>).map((row) => [row.groupId, row.n]));
     const grantsOf = new Map<string, GroupRow["grants"][number][]>();
     for (const row of db.prepare("SELECT gg.group_id AS groupId, gg.workspace_id AS workspaceId, w.name, gg.role FROM group_grants gg JOIN workspaces w ON w.id = gg.workspace_id ORDER BY w.name COLLATE NOCASE").all() as Array<{ groupId: string; workspaceId: string; name: string; role: Role }>) grantsOf.set(row.groupId, [...(grantsOf.get(row.groupId) ?? []), { workspaceId: row.workspaceId, name: row.name, role: row.role }]);
-    const groups: GroupRow[] = (db.prepare("SELECT id, name FROM groups ORDER BY name COLLATE NOCASE").all() as Array<{ id: string; name: string }>).map((group) => ({ id: group.id, name: group.name, members: members.get(group.id) ?? [], grants: grantsOf.get(group.id) ?? [] }));
+    const groups: GroupRow[] = (db.prepare("SELECT id, name FROM groups ORDER BY name COLLATE NOCASE").all() as Array<{ id: string; name: string }>).map((group) => ({ id: group.id, name: group.name, people: sizes.get(group.id) ?? 0, members: members.get(group.id) ?? [], grants: grantsOf.get(group.id) ?? [] }));
     return { users, total, counts, groups, workspaces: db.prepare("SELECT id, name FROM workspaces WHERE status='active' ORDER BY name COLLATE NOCASE").all() as Array<{ id: string; name: string }> };
   });
 

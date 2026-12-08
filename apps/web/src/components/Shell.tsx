@@ -44,6 +44,11 @@ const readCollapsed = (): boolean => { try { return localStorage.getItem(COLLAPS
 const writeCollapsed = (value: boolean): void => { try { localStorage.setItem(COLLAPSED_KEY, value ? "1" : "0"); } catch { /* a per-browser convenience only */ } };
 const ALL = "*";
 const NEW = "+new";
+const FIND = "+find";
+/** The workspaces the switcher lists before it sends the person to search: a menu of hundreds cannot be read, and Cmd-K finds one by its name. */
+const LISTED = 12;
+/** Long enough for a closing menu to have handed focus back to its button: the palette opens after that. */
+const MENU_CLOSE_MS = 80;
 
 /** The counts the navigation shows: what waits for the person, and what waits in the queue, of one workspace or all of them. */
 function useCounts() {
@@ -63,13 +68,21 @@ const Initial = (props: { name: string }): JSX.Element => <span class="grid size
  * Which workspace the app shows: one, or all of them. Choosing keeps the page where that makes sense. The person's workspaces are grouped
  * as theirs, shared with them and public, each with what waits there; an instance admin makes a new one here too.
  */
-function Switcher(props: { compact?: boolean; icon?: boolean }): JSX.Element {
+function Switcher(props: { compact?: boolean; icon?: boolean; onFind: () => void }): JSX.Element {
   const session = useSession();
   const location = useLocation();
   const navigate = useNavigate();
   const counts = useCounts();
   const slug = (): string | undefined => whereabouts(location.pathname).slug;
-  const active = (): readonly WorkspaceSummary[] => session.workspaces().filter((workspace) => workspace.status === "active" || workspace.slug === slug());
+  const everyone = (): readonly WorkspaceSummary[] => session.workspaces().filter((workspace) => workspace.status === "active" || workspace.slug === slug());
+  /** Up to `LISTED` of them: the one open, then those that wait for the person, then the others as the person has them. */
+  const active = (): readonly WorkspaceSummary[] => {
+    const all = everyone();
+    if (all.length <= LISTED) return all;
+    const rank = (workspace: WorkspaceSummary): number => (workspace.slug === slug() ? -2 : counts.needs(workspace.slug) > 0 ? -1 : 0);
+    const chosen = new Set([...all].sort((a, b) => rank(a) - rank(b)).slice(0, LISTED).map((workspace) => workspace.id));
+    return all.filter((workspace) => chosen.has(workspace.id));
+  };
   const current = (): WorkspaceSummary | undefined => session.workspaces().find((workspace) => workspace.slug === slug());
   const name = (): string => current()?.name ?? t("switcher.all");
   const groups = (): ReadonlyArray<{ label: "nav.workspaces.mine" | "nav.workspaces.shared" | "nav.workspaces.public"; list: readonly WorkspaceSummary[] }> => [
@@ -81,6 +94,8 @@ function Switcher(props: { compact?: boolean; icon?: boolean }): JSX.Element {
   const elsewhere = (): boolean => current() !== undefined && counts.needs(undefined) - counts.needs(slug()) > 0;
   const select = (value: string): void => {
     if (value === NEW) navigate("/new");
+    // The menu hands focus back to its button as it closes: the palette opens after that, or its field would lose focus to it.
+    else if (value === FIND) setTimeout(props.onFind, MENU_CLOSE_MS);
     else navigate(inScope(location.pathname, value === ALL ? undefined : value));
   };
   const check = (on: boolean): JSX.Element => <Show when={on}><Icon name="lucide-check" class="size-4 text-accent-text" /></Show>;
@@ -95,6 +110,7 @@ function Switcher(props: { compact?: boolean; icon?: boolean }): JSX.Element {
         <Show when={elsewhere()}><span class="absolute -end-1 -top-1 size-2.5 rounded-full bg-needs ring-2 ring-paper"><span class="sr-only">{t("switcher.elsewhere")}</span></span></Show>
       </Menu.Trigger>
       <Menu.Content class="max-h-[min(70dvh,32rem)] min-w-60 overflow-y-auto">
+        <Show when={everyone().length > LISTED}><Menu.Item value={FIND}><Icon name="lucide-search" class="size-4 text-ink-3" /><span class="flex-1">{t("switcher.find", { n: everyone().length })}</span></Menu.Item><Menu.Separator /></Show>
         <Menu.Item value={ALL}><Icon name="lucide-layers" class="size-4 text-ink-3" /><span class="flex-1">{t("switcher.all")}</span><NeedsCount n={counts.needs(undefined)} />{check(current() === undefined)}</Menu.Item>
         <For each={groups()}>
           {(group) => (<>
@@ -114,7 +130,7 @@ function Switcher(props: { compact?: boolean; icon?: boolean }): JSX.Element {
             </Menu.ItemGroup>
           </>)}
         </For>
-        <Show when={session.user().instanceAdmin}><Menu.Separator /><Menu.Item value={NEW}><Icon name="lucide-plus" class="size-4" />{t("nav.newWorkspace")}</Menu.Item></Show>
+                <Show when={session.user().instanceAdmin}><Menu.Separator /><Menu.Item value={NEW}><Icon name="lucide-plus" class="size-4" />{t("nav.newWorkspace")}</Menu.Item></Show>
       </Menu.Content>
     </Menu.Root>
   );
@@ -251,7 +267,7 @@ export function Shell(props: { children: JSX.Element }): JSX.Element {
                 </button>
               </Show>
             </div>
-            <Switcher icon={icons()} />
+            <Switcher icon={icons()} onFind={search} />
             <nav aria-label={t("nav.main")} class="flex min-h-0 w-full flex-1 flex-col gap-1 overflow-y-auto"><Destinations icons={icons()} /></nav>
             <Account compact={icons()} />
           </aside>
@@ -260,7 +276,7 @@ export function Shell(props: { children: JSX.Element }): JSX.Element {
           <header class="flex min-h-13 shrink-0 items-center gap-2 border-b border-rule bg-paper px-4 sm:px-6" data-slot="app-shell-header">
             <Show when={phone()}>
               <Brand icon />
-              <div class="min-w-0 max-w-[11rem]"><Switcher compact /></div>
+              <div class="min-w-0 max-w-[11rem]"><Switcher compact onFind={search} /></div>
             </Show>
             <span class="ms-auto flex shrink-0 items-center gap-2 sm:gap-3">
               <Indicator />

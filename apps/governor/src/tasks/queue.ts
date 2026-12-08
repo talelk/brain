@@ -8,7 +8,7 @@ import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { errorFields, log } from "../log";
 import { capOf, microUsd, overCap, spentToday } from "../trust/usage";
-import { activeManifest, manifestOf } from "../workspace/store";
+import { activeFacts, activeManifest, manifestOf } from "../workspace/store";
 import { exhausted, goalOf, readGoals, type Goal } from "./budget";
 import { storageHeld } from "./storage";
 import { openToolsOf, reconcileWait } from "./reconcile";
@@ -85,6 +85,8 @@ function entriesOf(db: Db, attempts: readonly AttemptRow[]): Entry[] {
 const SUSPENDED_LISTED = 100;
 /** The most attempts that wait for their next try one reading lists, soonest first. */
 const PARKED_LISTED = 100;
+/** The most due attempts the dispatcher reads at once. */
+const QUEUED_READ = 5000;
 /**
  * The attempts of an active workspace that wait for their next try, of some workspaces. The dispatcher never reads them (they are
  * not due), so any number of them hides nothing that is ready; what a person looks at reads them apart.
@@ -102,7 +104,7 @@ function parked(gov: Gov, workspaceIds: readonly string[]): { rows: AttemptRow[]
  */
 export function dispatchOrder(gov: Gov, now = gov.clock.nowMs()): Entry[] {
   const { db } = gov;
-  const queued = db.prepare("SELECT a.* FROM attempts a JOIN workspaces w ON w.id = a.workspace_id WHERE a.state='queued' AND a.available_at_ms <= ? AND w.status='active' ORDER BY a.created_at_ms, a.rowid LIMIT 5000").all(now) as AttemptRow[];
+  const queued = db.prepare(`SELECT a.* FROM attempts a JOIN workspaces w ON w.id = a.workspace_id WHERE a.state='queued' AND a.available_at_ms <= ? AND w.status='active' ORDER BY a.created_at_ms, a.rowid LIMIT ${QUEUED_READ}`).all(now) as AttemptRow[];
   if (queued.length === 0) return [];
   const running = runningTasks(gov);
   // Within a priority and a workspace: oldest first, and of the `high` ones the task promoted last.
@@ -474,7 +476,7 @@ export const FOR_A_PERSON = `SELECT t.* FROM tasks t INDEXED BY tasks_workspace_
   AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.task_id = t.id AND +a.state IN ${ACTIVE_ATTEMPT}) ORDER BY t.updated_at_ms LIMIT ${SUSPENDED_LISTED}`;
 
 /** The queue for a person: every workspace they see (an instance admin sees all of them), or one. */
-export function queueOf(gov: Gov, user: User, only?: string): Queue {
+export function queueOf(gov: Gov, user: User, only?: string, view?: "counts"): Queue {
   const { db } = gov;
   const now = gov.clock.nowMs();
   const mine = new Map<string, { id: string; slug: string; name: string; role: Role }>();
@@ -552,6 +554,12 @@ export function queueOf(gov: Gov, user: User, only?: string): Queue {
     id: runner.id, name: runner.name, online: runner.online, domains: runner.domains, slots: runner.slots, freeSlots: runner.freeSlots, resources: runner.resources,
     engines: user.instanceAdmin ? runner.engines : [], capabilities: user.instanceAdmin ? runner.capabilities : [], occupied: lane(runner.id).runs, hiddenOccupied: lane(runner.id).hidden,
   }));
-  const paused = [...mine.values()].filter((workspace) => seen(workspace.id) && isPaused(activeManifest(gov, workspace.id))).map(({ id, slug, name }) => ({ id, slug, name }));
-  return { now, runners: shownRunners, waiting, blocked, hidden, later: later.total - later.rows.length, running, paused, admin: user.instanceAdmin };
+  const paused = [...mine.values()].filter((workspace) => seen(workspace.id) && activeFacts(gov, workspace.id).paused).map(({ id, slug, name }) => ({ id, slug, name }));
+  const dueByWorkspace: Record<string, number> = {};
+  let dueCount = 0;
+  for (const entry of waiting) if (entry.wait.kind !== "backoff" && entry.wait.kind !== "external") { dueCount += 1; dueByWorkspace[entry.workspaceSlug] = (dueByWorkspace[entry.workspaceSlug] ?? 0) + 1; }
+  // The dispatcher reads at most QUEUED_READ due attempts: a deeper queue is counted by SQL, so the badge does not stop at the cap.
+  const beyond = due.items.length < QUEUED_READ ? 0 : Math.max(0, (db.prepare("SELECT COUNT(*) AS n FROM attempts a JOIN workspaces w ON w.id = a.workspace_id WHERE a.state='queued' AND a.available_at_ms <= ? AND w.status='active' AND a.workspace_id IN (SELECT value FROM json_each(?))").get(now, JSON.stringify(shown)) as { n: number }).n - due.items.filter((one) => seen(one.entry.attempt.workspace_id)).length);
+  const counts = { waiting: waiting.length + beyond + (later.total - later.rows.length), due: dueCount + beyond, byTask: blocked.filter((entry) => entry.wait.kind === "task").length, dueByWorkspace };
+  return { now, runners: shownRunners, waiting: view === "counts" ? [] : waiting, blocked: view === "counts" ? [] : blocked, hidden, later: later.total - later.rows.length, running, paused, admin: user.instanceAdmin, counts };
 }

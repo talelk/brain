@@ -130,6 +130,19 @@ describe("the queue", () => {
     await (driver as Driver).drain();
   });
 
+  it("counts the waiting list for the screens that draw no rows, and leaves the lists out when asked", async () => {
+    await goal(ann, alpha.workspaceId);
+    const full = await waiting(harness.admin);
+    const counts = await harness.admin.query("queue", { view: "counts" });
+    expect(counts.waiting).toEqual([]);
+    expect(counts.blocked).toEqual([]);
+    expect(counts.counts).toEqual(full.counts);
+    expect(full.counts.waiting).toBe(full.waiting.length);
+    expect(full.counts.due).toBeGreaterThan(0);
+    expect(Object.values(full.counts.dueByWorkspace).reduce((sum, n) => sum + n, 0)).toBe(full.counts.due);
+    await (driver as Driver).drain();
+  });
+
   it("shows a person only their workspaces' tasks, and counts the others", async () => {
     await goal(ann, alpha.workspaceId);
     const mine = await waiting(bob);

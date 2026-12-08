@@ -30,20 +30,21 @@ export default function WorkScreen(): JSX.Element {
   const workspace = createMemo(() => (params.slug === undefined ? undefined : session.workspaces().find((entry) => entry.slug === params.slug)));
   const scope: WorkScope = { workspace, search: () => (typeof search.q === "string" ? search.q : ""), clear: () => setSearch({ q: undefined }, { replace: true }) };
   const base = (): string => (params.slug === undefined ? "" : `/w/${params.slug}`);
-  const queue = useQuery("queue", () => (params.slug === undefined ? {} : workspace() ? { workspaceId: (workspace() as { id: string }).id } : undefined));
+  // The Queue tab draws the rows; the other tabs only its count.
+  const queue = useQuery("queue", () => { const view = tab() === "queue" ? {} : { view: "counts" as const }; return params.slug === undefined ? view : workspace() ? { ...view, workspaceId: (workspace() as { id: string }).id } : undefined; });
   const schedules = useQuery("schedules.list", () => (tab() === "scheduled" ? {} : undefined));
   /** The Queue tab counts the tasks that wait for a runner, as the navigation does: those that wait for another task, a person or a next try have their own groups and counts under it. */
-  const waiting = (): number => queue.data()?.waiting.length ?? 0;
+  const waiting = (): number => queue.data()?.counts.waiting ?? 0;
   const placeholder = (): string => t(tab() === "goals" ? "tasks.search" : tab() === "queue" ? "queue.search" : "schedule.search");
   return (
-    <Page width="list" title={t("nav.work")} text={workspace() ? `${t("nav.work")} · ${workspace()?.name}` : t("nav.work")} description={workspace() ? t("work.text.workspace", { name: workspace()?.name ?? "" }) : t("work.text")}
+    <Page width="list" title={t("nav.work")} text={workspace() ? `${t("nav.work")} · ${workspace()?.name}` : t("nav.work")} description={<span class="max-sm:hidden">{workspace() ? t("work.text.workspace", { name: workspace()?.name ?? "" }) : t("work.text")}</span>}
       actions={<>
         <Button variant="ghost" size="md" iconLeft="lucide-activity" route={`${base()}/live`}><span class="max-sm:sr-only">{t("nav.live")}</span></Button>
         <Button variant="ghost" size="md" iconLeft="lucide-chart-no-axes-combined" route={`${base()}/insights`}><span class="max-sm:sr-only">{t("nav.insights")}</span></Button>
         <NewGoal slug={params.slug} />
       </>}>
       {/* The tabs and the search stay at the top while the list runs under them. */}
-      <div class="bar sticky top-0 z-20 -mx-4 flex flex-wrap items-end gap-x-4 gap-y-2 bg-paper px-4 pb-3 pt-1 max-sm:pb-2 sm:-mx-6 sm:flex-nowrap sm:px-6">
+      <div class="bar sticky top-0 z-20 -mx-4 flex flex-wrap items-end gap-x-4 gap-y-2 bg-paper px-4 pb-3 pt-1 max-sm:pb-1 sm:-mx-6 sm:flex-nowrap sm:px-6">
         <LinkTabs class="min-w-0 max-sm:w-full sm:flex-1" label={t("work.tabs")} value={tab()} items={TABS.map((value) => ({ value, href: `${base()}/work${value === "goals" ? "" : `/${value}`}`, label: value === "queue" ? <>{t("work.tab.queue")}<Count n={waiting()} label={t("queue.waiting")} /></> : t(`work.tab.${value}`) }))} />
         <div class="relative min-w-0 flex-1 basis-56 sm:max-w-72 sm:flex-none sm:basis-72">
           <Icon name="lucide-search" class="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-ink-3" />
@@ -54,7 +55,7 @@ export default function WorkScreen(): JSX.Element {
           <Match when={tab() === "scheduled"}><span class="flex flex-wrap items-center gap-2"><AddSchedule scope={scope} /></span></Match>
         </Switch>
       </div>
-      <div class="mt-3 max-sm:mt-2">
+      <div class="mt-3 max-sm:mt-1">
         <Show when={params.slug === undefined || workspace()} fallback={<Empty bordered icon="lucide-folder-x" title={t("workspace.missing.title")} description={t("workspace.missing.text")} action={<A href="/work" class="link">{t("work.all")}</A>} />}>
           <Switch>
             <Match when={tab() === "goals"}><Goals scope={scope} /></Match>

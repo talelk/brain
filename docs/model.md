@@ -1872,6 +1872,18 @@ within a quarter of a minute. A call that carries out an approval is never ended
 them, nor is a call with an effect that is being made cut short; plans, checks and judgements run to
 their end.
 
+The queue answer always carries its counts (those waiting, those due now, those waiting for another task, the due ones of each
+workspace); a screen that draws no rows (the Work tabs' badge, Live, an agent's limits) asks for the counts only and reads a few
+hundred bytes where the lists, at a thousand goals, are 150 KB.
+
+A list that can grow is read a page at a time and says how many there are: the people, secrets, tokens and approvals of a
+workspace, the people of a group, the files and memory entries, goals, the calls of a long record, and the people of the
+Users screen. What is typed to narrow a list is asked of the server, and a table that holds only some of its rows has no sort of
+its own, since a sort of some rows would say a wrong first or newest. The workspace switcher shows twelve workspaces and a line
+that opens Cmd-K, and each group of Cmd-K shows eight lines and a last line that shows the rest; found goals end in "See all",
+which opens Work narrowed by the same words. A button that shows more of a list leaves focus on the line that says how many are
+shown when the last of them is shown.
+
 The queue is also shown as a short line on Home, beside its ongoing work ("3 running, 5 waiting"), and as a count beside
 Work in the navigation, for all workspaces or the one chosen. The runners and their slots are a
 line that opens, above all for admins; the waiting list comes first.

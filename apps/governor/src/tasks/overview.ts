@@ -9,8 +9,8 @@ import { listRunners } from "../attempts/runners";
 import { updatesOf } from "../workspace/packs";
 import { approvalsWhere } from "../trust/approvals";
 import { waitingIn, waitingOf } from "./inbox";
-import { capOf, hasUnpricedModel, spentToday } from "../trust/usage";
-import { activeManifest } from "../workspace/store";
+import { hasUnpricedModel, spentToday } from "../trust/usage";
+import { activeFacts } from "../workspace/store";
 import { linksOf, summaries, UNMADE } from "./handlers";
 import { queuedOf } from "./queue";
 import { json, namedByBrain, utcDay, type AttemptRow } from "./store";
@@ -55,7 +55,7 @@ const windowOf = (now: number): string[] => Array.from({ length: DAYS }, (_, ind
 async function healthOf(gov: Gov, now: number): Promise<OverviewHealth> {
   const runners = listRunners(gov);
   const answers = await Promise.all((gov.db.prepare("SELECT id FROM workspaces WHERE status='active'").all() as Array<{ id: string }>)
-    .flatMap(({ id }) => activeManifest(gov, id).models.map((model) => modelAnswer(gov, id, model, now, MODEL_WAIT_MS).catch(() => ({ reachable: false })))));
+    .flatMap(({ id }) => activeFacts(gov, id).models.map((model) => modelAnswer(gov, id, model, now, MODEL_WAIT_MS).catch(() => ({ reachable: false })))));
   const settled = answers.filter((answer) => answer !== undefined);
   return {
     runnersOnline: runners.filter((runner) => runner.online).length, runnersTotal: runners.length,
@@ -221,11 +221,11 @@ export function registerOverview({ gov }: Governor): void {
       }
       const cost = new Map((spent.get(workspace.id) ?? []).map((row) => [row.day, row.micro]));
       const series = days.map((day): OverviewDay => ({ day, done: done.get(day) ?? 0, microUsd: cost.get(day) ?? 0 }));
-      const manifest = activeManifest(gov, workspace.id);
+      const facts = activeFacts(gov, workspace.id);
       return {
-        id: workspace.id, slug: workspace.slug, name: workspace.name, role: workspace.role, visibility: workspace.visibility, platform: workspace.platform, updates: updatesOf(gov, manifest).length, viaPublic: workspace.viaPublic, projects: manifest.projects.map((project) => project.name), needsYou: decisions.get(workspace.id) ?? 0, running,
+        id: workspace.id, slug: workspace.slug, name: workspace.name, role: workspace.role, visibility: workspace.visibility, platform: workspace.platform, updates: updatesOf(gov, facts).length, viaPublic: workspace.viaPublic, projects: [...facts.projects], needsYou: decisions.get(workspace.id) ?? 0, running,
         doneToday: done.get(today) ?? 0, failedToday, lastHour: hour,
-        attemptsRunning: (attemptCounts.get(workspace.id) ?? []).filter((row) => row.state !== "queued").reduce((sum, row) => sum + row.n, 0), attemptsWaiting: (attemptCounts.get(workspace.id) ?? []).find((row) => row.state === "queued")?.n ?? 0, spend: { todayMicroUsd: spentToday(gov, workspace.id), capMicroUsd: capOf(manifest), unpriced: hasUnpricedModel(gov, workspace.id, manifest) }, lastActivityAt: last.get(workspace.id) ?? null, days: series,
+        attemptsRunning: (attemptCounts.get(workspace.id) ?? []).filter((row) => row.state !== "queued").reduce((sum, row) => sum + row.n, 0), attemptsWaiting: (attemptCounts.get(workspace.id) ?? []).find((row) => row.state === "queued")?.n ?? 0, spend: { todayMicroUsd: spentToday(gov, workspace.id), capMicroUsd: facts.capMicroUsd, unpriced: hasUnpricedModel(gov, workspace.id, facts) }, lastActivityAt: last.get(workspace.id) ?? null, days: series,
       };
     });
     const named = new Map(mine.map((workspace) => [workspace.id, workspace]));

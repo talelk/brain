@@ -228,11 +228,21 @@ export function approvalsWhere(gov: Gov, where: string, ...values: unknown[]): A
 export function registerApprovals(governor: Governor): void {
   const { gov } = governor;
   gov.registry.query("approvals.list", (ctx, input) => {
-    // The newest of each state, each read from its end along `approvals_workspace_state`, then the newest of those: never every approval.
-    const newest = ctx.db.prepare("SELECT rowid AS n, created_at_ms AS at FROM approvals WHERE workspace_id=? AND state=? ORDER BY created_at_ms DESC, rowid DESC LIMIT ?");
-    const listed = (input.state ? [input.state] : APPROVAL_STATES).flatMap((state) => newest.all(input.workspaceId, state, input.limit) as Array<{ n: number; at: number }>)
-      .sort((a, b) => b.at - a.at || b.n - a.n).slice(0, input.limit).map((row) => row.n);
-    return { approvals: approvalsWhere(ctx.gov, "a.rowid IN (SELECT value FROM json_each(?)) ORDER BY a.created_at_ms DESC, a.rowid DESC", JSON.stringify(listed)) };
+    // The newest of each state, each read from its end along `approvals_workspace_state` after the cursor (a time and a row, so that approvals
+    // that share a millisecond are neither lost nor read twice), then the newest of those: never every approval.
+    const after = input.cursor === undefined ? undefined : /^(\d{1,16})\.(\d{1,16})$/u.exec(input.cursor);
+    if (input.cursor !== undefined && !after) throw new BrainError("INVALID_INPUT", "That cursor is not one this list gave");
+    const states = input.state ? [input.state] : APPROVAL_STATES;
+    const newest = ctx.db.prepare("SELECT rowid AS n, created_at_ms AS at FROM approvals WHERE workspace_id=@workspaceId AND state=@state ORDER BY created_at_ms DESC, rowid DESC LIMIT @limit");
+    // After a cursor the row-value comparison is one range of the index, so a deep page does not read the pages before it.
+    const later = ctx.db.prepare("SELECT rowid AS n, created_at_ms AS at FROM approvals WHERE workspace_id=@workspaceId AND state=@state AND (created_at_ms, rowid) < (@at, @n) ORDER BY created_at_ms DESC, rowid DESC LIMIT @limit");
+    const listed = states.flatMap((state) => (after ? later : newest).all({ workspaceId: input.workspaceId, state, ...(after ? { at: Number(after[1]), n: Number(after[2]) } : {}), limit: input.limit + 1 }) as Array<{ n: number; at: number }>)
+      .sort((a, b) => b.at - a.at || b.n - a.n);
+    const page = listed.slice(0, input.limit);
+    const last = page.at(-1);
+    const count = ctx.db.prepare("SELECT COUNT(*) AS n FROM approvals WHERE workspace_id=? AND state=?");
+    const total = states.reduce((sum, state) => sum + (count.get(input.workspaceId, state) as { n: number }).n, 0);
+    return { approvals: approvalsWhere(ctx.gov, "a.rowid IN (SELECT value FROM json_each(?)) ORDER BY a.created_at_ms DESC, a.rowid DESC", JSON.stringify(page.map((row) => row.n))), next: listed.length > input.limit && last ? `${last.at}.${last.n}` : null, total };
   });
   gov.registry.query("approval.get", (ctx, input) => {
     const [approval] = approvalsWhere(ctx.gov, "a.workspace_id=? AND a.id=?", input.workspaceId, input.approvalId);

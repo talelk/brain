@@ -209,7 +209,7 @@ export interface PackInfo extends PackSummary {
 /** `active` is false for a deactivated person: their role stays and works again when they are reactivated. */
 export interface Member { readonly userId: string; readonly name: string; readonly email: string; readonly role: Role; readonly active: boolean }
 /** A group with a role in the workspace, and the people who get it through the group. */
-export interface MemberGroup { readonly groupId: string; readonly name: string; readonly role: Role; readonly members: ReadonlyArray<{ readonly userId: string; readonly name: string; readonly email: string }> }
+export interface MemberGroup { readonly groupId: string; readonly name: string; readonly role: Role; /** How many people the group has; `members` are the first six by name. */ readonly people: number; readonly members: ReadonlyArray<{ readonly userId: string; readonly name: string; readonly email: string }> }
 
 // Users (docs/model.md, Users, invitations and groups).
 export const USER_STATES = ["active", "invited", "deactivated"] as const;
@@ -237,6 +237,8 @@ export interface UserRow {
 export interface GroupRow {
   readonly id: string;
   readonly name: string;
+  /** How many people the group has; `members` are the first six by name (`users.list` with `group` reads them all). */
+  readonly people: number;
   readonly members: ReadonlyArray<{ readonly userId: string; readonly name: string; readonly email: string }>;
   readonly grants: ReadonlyArray<{ readonly workspaceId: string; readonly name: string; readonly role: Role }>;
 }
@@ -546,6 +548,8 @@ export interface PullRequest { readonly taskId: string; readonly project: string
 export interface Omitted {
   readonly attempts: number; readonly checks: number; readonly toolCalls: number; readonly approvals: number; readonly notes: number; readonly artifacts: number; readonly activeMs: number;
   readonly runsOf: Readonly<Record<string, { readonly all: number; readonly work: number }>>;
+  /** With `toolCalls` above 0: the call to give `task.calls` as `before`, to read the calls older than the oldest the list holds. */
+  readonly callsBefore?: string;
 }
 /**
  * Everything a goal's page shows of a task and of what is under it. `task.get` with `view: "summary"` leaves out the tool calls, whose
@@ -792,7 +796,14 @@ export interface Queue {
   /** Workspaces whose queue is paused, among those the caller sees. */
   readonly paused: ReadonlyArray<{ readonly id: string; readonly slug: string; readonly name: string }>;
   readonly admin: boolean;
+  /**
+   * How many there are, always: the screens that draw no rows (the Work tabs' badge, Live) ask `view: "counts"`, which leaves `waiting` and `blocked`
+   * empty and costs a few hundred bytes where the lists are 150 KB at a thousand goals.
+   */
+  readonly counts: QueueCounts;
 }
+/** `waiting`: every task in the list; `due`: those a runner could take now (not waiting for a next try or for something outside Brain); `byTask`: those listed as waiting for another task; `dueByWorkspace`: `due` by workspace slug. */
+export interface QueueCounts { readonly waiting: number; readonly due: number; readonly byTask: number; readonly dueByWorkspace: Readonly<Record<string, number>> }
 /** The windows Insights can look over, in days. */
 export type InsightDays = 7 | 30 | 90;
 /** One thing time or money went to, over the window. `msPerDay` and `microPerDay` have one entry per day of `Insights.days`. */
@@ -1346,8 +1357,8 @@ export const queries = table({
    * answers UNAUTHENTICATED without a session. `kind` narrows the list, `cursor` goes on from `next` of the answer before.
    */
   inbox: ["public", z.strictObject({ workspaceId: id.optional(), kind: z.array(z.enum(INBOX_KINDS)).min(1).max(INBOX_KINDS.length).optional(), search: z.string().trim().min(1).max(100).optional(), group: z.enum(INBOX_GROUPS).optional(), cursor: z.string().min(1).max(300).optional(), limit: z.int().min(1).max(100).default(50) })],
-  /** Runners and the waiting list, for every workspace the caller sees, or for one; like `overview` it answers UNAUTHENTICATED without a session. */
-  queue: ["public", z.strictObject({ workspaceId: id.optional() })],
+  /** Runners and the waiting list, for every workspace the caller sees, or for one; like `overview` it answers UNAUTHENTICATED without a session. `view: "counts"` leaves the lists out and keeps `counts`. */
+  queue: ["public", z.strictObject({ workspaceId: id.optional(), view: z.enum(["counts"]).optional() })],
   /** What happened over the last `days` days, for every workspace the caller sees or for one, in the caller's own days; like `queue` it answers UNAUTHENTICATED without a session. */
   insights: ["public", z.strictObject({ workspaceId: id.optional(), days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30), timeZone: z.string().max(64).refine((zone) => { try { new Intl.DateTimeFormat("en", { timeZone: zone }); return true; } catch { return false; } }, "a time zone name such as Europe/Paris").default("UTC") })],
   /** Every scheduled and webhook Play of the active workspaces the caller can see; like `overview` it takes no workspace and answers UNAUTHENTICATED without a session. */
@@ -1370,11 +1381,14 @@ export const queries = table({
     order: z.enum(["newest", "oldest"]).default("newest"), limit: z.int().min(1).max(200).default(50) })
     .refine((input) => input.about === undefined || (input.workspaceId !== undefined && input.parentId === undefined), "about names the workspace and lists goals, not the steps of one")
     .refine((input) => input.rootsOnly === true || (input.play === undefined && input.agent === undefined && input.group === undefined && input.counts === undefined), "play, agent, group and counts are of goals: they need rootsOnly")],
+  /** The calls of a task and what is under it that `task.get` leaves out as older than the newest it lists: a page of `limit`, oldest first, of those before the call `before` names (see `Omitted.callsBefore`); `next` is the `before` of the page after. */
+  "task.calls": ["viewer", z.strictObject({ ...inWorkspace, taskId: id, before: id, limit: z.int().min(1).max(200).default(100) })],
   /** A task and what is under it. `view: "summary"` leaves out the tool calls (see `Task`). */
   "task.get": ["viewer", z.strictObject({ ...inWorkspace, taskId: id, view: z.enum(["summary", "full"]).default("full") })],
   /** The events of one attempt after `after`. */
   "task.events": ["viewer", z.strictObject({ ...inWorkspace, taskId: id, attemptId: id, after: z.int().min(0).default(0), before: z.int().min(1).optional(), limit: z.int().min(1).max(1000).default(200) })],
-  "approvals.list": ["viewer", z.strictObject({ ...inWorkspace, state: z.enum(["pending", "approved", "rejected", "expired"]).optional(), limit: z.int().min(1).max(200).default(50) })],
+  /** The approvals of the workspace, newest first, a page of `limit` at a time: `next` goes back as `cursor` (a key on the time an approval was asked and its row), and `total` counts those of `state`. */
+  "approvals.list": ["viewer", z.strictObject({ ...inWorkspace, state: z.enum(["pending", "approved", "rejected", "expired"]).optional(), cursor: z.string().min(1).max(100).optional(), limit: z.int().min(1).max(200).default(50) })],
   "approval.get": ["viewer", z.strictObject({ ...inWorkspace, approvalId: id })],
   "usage.summary": ["viewer", z.strictObject({ ...inWorkspace, days: z.int().min(1).max(90).default(14) })],
   /**
@@ -1382,14 +1396,17 @@ export const queries = table({
    * page only). `search` matches names and titles; `kind` is the entry's `type`, `trust` its tier; `name` answers that entry alone.
    */
   "memory.list": ["viewer", z.strictObject({ ...inWorkspace, search: z.string().trim().min(1).max(100).optional(), kind: z.string().min(1).max(100).optional(), trust: z.enum(["unverified", "machine-confirmed", "human-reviewed"]).optional(), name: z.string().min(1).max(200).optional(), cursor: z.string().min(1).max(400).optional(), limit: z.int().min(1).max(200).default(100) })],
-  "members.list": ["admin", z.strictObject(inWorkspace)],
-  "secrets.list": ["admin", z.strictObject(inWorkspace)],
-  "tokens.list": ["admin", z.strictObject(inWorkspace)],
+  /** The people with a role here, by name, a page at a time (`next` goes back as `cursor`; `total` counts those `search` finds in a name or an address). The groups and `missing` come with the first page. */
+  "members.list": ["admin", z.strictObject({ ...inWorkspace, search: z.string().trim().min(1).max(100).optional(), cursor: z.string().min(1).max(400).optional(), limit: z.int().min(1).max(200).default(50) })],
+  /** The secrets' names, a page at a time like `members.list`; `search` matches a name, and `names` keeps those of the names that are set (to ask whether some are, without reading them all). */
+  "secrets.list": ["admin", z.strictObject({ ...inWorkspace, search: z.string().trim().min(1).max(100).optional(), names: z.array(z.string().min(1).max(100)).min(1).max(50).optional(), cursor: z.string().min(1).max(400).optional(), limit: z.int().min(1).max(200).default(50) })],
+  /** The tokens, newest first, a page at a time; `ended` is the revoked and the expired, `live` the others, and `counts` says how many of each there are. */
+  "tokens.list": ["admin", z.strictObject({ ...inWorkspace, standing: z.enum(["live", "ended"]).optional(), cursor: z.string().min(1).max(100).optional(), limit: z.int().min(1).max(200).default(50) })],
   "runners.list": ["instance-admin", z.strictObject({})],
   health: ["viewer", z.strictObject(inWorkspace)],
   "audit.verify": ["instance-admin", z.strictObject({})],
   /** One page of the people and pending invitations (`search` matches name or address; `status` and `role` narrow it), how many match (`total`) and how many people there are of each kind (`counts`), and all the groups and the workspaces to give roles on. */
-  "users.list": ["instance-admin", z.strictObject({ search: z.string().trim().max(100).optional(), status: z.enum(USER_STATES).optional(), role: z.enum(["admin", "member"]).optional(), page: z.int().min(0).default(0), pageSize: z.int().min(1).max(100).default(25) })],
+  "users.list": ["instance-admin", z.strictObject({ search: z.string().trim().max(100).optional(), status: z.enum(USER_STATES).optional(), role: z.enum(["admin", "member"]).optional(), /** Only the people of this group (no invitation is one). */ group: id.optional(), page: z.int().min(0).default(0), pageSize: z.int().min(1).max(100).default(25) })],
   /** One person's detail: oneself (`userId` left out) or, for an instance admin, anyone. */
   "user.get": ["public", z.strictObject({ userId: id.optional() })],
 });
@@ -1454,17 +1471,18 @@ export interface QueryOutputs {
   /** `next`: the `cursor` of the page after this one, null at the end. `groups`: with `group`, the group each of `tasks` was listed under (a state, a Play or an agent; "" for none). `counts` and `total` answer `counts` of the question (see its input). */
   "tasks.list": { readonly tasks: readonly TaskSummary[]; readonly next: string | null; readonly groups?: readonly string[]; readonly total?: number; readonly counts?: { readonly [D in GoalDimension]?: Readonly<Record<string, number>> } };
   "task.get": Task;
+  "task.calls": { readonly calls: readonly ToolCall[]; readonly next: string | null; /** How many calls the task and what is under it recorded. */ readonly total: number };
   /** `more`: the record holds events beyond this page, after the last one, or with `before`, before the first. */
   /** `draft`: the message the agent is writing now, when this read reaches the end of the record and a running attempt has one (never stored). */
   "task.events": { readonly events: readonly AttemptEvent[]; readonly more: boolean; readonly draft?: AttemptDraft };
-  "approvals.list": { readonly approvals: readonly Approval[] };
+  "approvals.list": { readonly approvals: readonly Approval[]; readonly next: string | null; readonly total: number };
   "approval.get": Approval;
   "usage.summary": UsageSummary;
   "memory.list": MemoryPage;
-  "members.list": { readonly members: readonly Member[]; readonly groups: readonly MemberGroup[] };
+  "members.list": { readonly members: readonly Member[]; readonly next: string | null; readonly total: number; /** Only with the first page. */ readonly groups: readonly MemberGroup[] };
   /** Names only. `missing` are the secrets the active snapshot refers to that are not set. */
-  "secrets.list": { readonly secrets: readonly SecretName[]; readonly missing: readonly string[] };
-  "tokens.list": { readonly tokens: readonly ApiToken[] };
+  "secrets.list": { readonly secrets: readonly SecretName[]; readonly next: string | null; readonly total: number; readonly missing: readonly string[] };
+  "tokens.list": { readonly tokens: readonly ApiToken[]; readonly next: string | null; readonly total: number; readonly counts: { readonly live: number; readonly ended: number } };
   "runners.list": { readonly runners: readonly Runner[] };
   health: Health;
   "audit.verify": AuditVerifyResult;

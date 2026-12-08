@@ -86,7 +86,7 @@ function Workspaces(props: { workspaces: readonly OverviewWorkspace[] }): JSX.El
     { id: "days", header: t("insights.now.col.days"), cell: (workspace) => <Fortnight workspace={workspace} /> },
     { id: "last", header: t("insights.now.col.last"), sort: (workspace) => workspace.lastActivityAt ?? 0, cell: (workspace) => <span class="whitespace-nowrap">{workspace.lastActivityAt ? <Ago at={workspace.lastActivityAt} /> : "—"}</span> },
   ];
-  return <Table label={t("insights.now.workspaces")} rows={props.workspaces} by={(workspace) => workspace.id} columns={columns} count={tn("table.workspaces", props.workspaces.length)} />;
+  return <Table label={t("insights.now.workspaces")} rows={props.workspaces} by={(workspace) => workspace.id} columns={columns} step={25} count={tn("table.workspaces", props.workspaces.length)} />;
 }
 
 /** Today and the last 14 days, of every workspace the person sees or of one: what runs and waits, spend against the caps, and each workspace. */

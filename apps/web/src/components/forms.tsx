@@ -522,7 +522,7 @@ function useBrain(snapshot: Snapshot): { brain: Brain; set: ReturnType<typeof cr
 export function ProjectsForm(props: { snapshot: Snapshot; readOnly: boolean }): JSX.Element {
   const place = usePlace();
   const { brain, set, write, save } = useBrain(props.snapshot);
-  const secrets = useQuery("secrets.list", () => (props.readOnly ? undefined : { workspaceId: place.id() }));
+  const secrets = useQuery("secrets.list", () => (props.readOnly ? undefined : { workspaceId: place.id(), names: ["github"], limit: 1 }));
   const hasGithubSecret = (): boolean => (secrets.data()?.secrets ?? []).some((secret) => secret.name === "github");
   /** Typing the address fills what follows from it, until the person writes their own: the name, and the GitHub credential when this workspace has one. */
   const typed = (project: Project, repo: string): Project => {

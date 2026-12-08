@@ -6,6 +6,7 @@ import { direction, loadLocale, locale, t } from "./i18n";
 import "./lib/theme";
 import "./lib/density";
 import "./lib/clip";
+import "./lib/more";
 import "./index.css";
 
 /** A page's code that is gone (the app was deployed again while this tab was open): load the new app once. */

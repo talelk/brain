@@ -8,6 +8,7 @@ import type { Governor } from "../app";
 import type { Gov } from "../dispatch";
 import { append } from "../events";
 import { commitNewWorkspace, createWorkspace, starterWorkspace, type NewWorkspace } from "../workspace/handlers";
+import { cursorOf, keyOf, likeOf } from "../page";
 import { redacted } from "./users";
 
 const tokenPath = (dataDir: string): string => join(dataDir, "setup.token");
@@ -103,11 +104,18 @@ export function registerAuth({ gov: { registry } }: Governor): void {
     return {};
   });
 
-  registry.query("members.list", (ctx, input) => ({
-    members: (ctx.db.prepare(`SELECT m.user_id AS userId, u.name, u.email, m.role, d.user_id IS NULL AS active FROM members m JOIN "user" u ON u.id = m.user_id LEFT JOIN deactivated_users d ON d.user_id = m.user_id WHERE m.workspace_id=? ORDER BY u.name`).all(input.workspaceId) as Array<{ userId: string; name: string; email: string; role: Role; active: number }>).map((row) => ({ ...row, active: row.active === 1 })),
-    // The groups with a role here, and the people who have it through them.
-    groups: (ctx.db.prepare("SELECT g.id AS groupId, g.name, gg.role FROM group_grants gg JOIN groups g ON g.id = gg.group_id WHERE gg.workspace_id=? ORDER BY g.name COLLATE NOCASE").all(input.workspaceId) as Array<{ groupId: string; name: string; role: Role }>).map((group) => ({
-      ...group, members: ctx.db.prepare(`SELECT u.id AS userId, u.name, u.email FROM group_members gm JOIN "user" u ON u.id = gm.user_id WHERE gm.group_id=? ORDER BY u.name`).all(group.groupId) as Array<{ userId: string; name: string; email: string }>,
-    })),
-  }));
+  // The people of one workspace by name, a page at a time; the groups with a role here come with the first page, each with how many people it has and the first six.
+  registry.query("members.list", (ctx, input) => {
+    const after = keyOf(input.cursor, ["string", "string"] as const);
+    const find = `FROM members m JOIN "user" u ON u.id = m.user_id LEFT JOIN deactivated_users d ON d.user_id = m.user_id WHERE m.workspace_id=@workspaceId AND (@like IS NULL OR lower(u.name) LIKE @like ESCAPE '\\' OR lower(u.email) LIKE @like ESCAPE '\\')`;
+    const ask = { workspaceId: input.workspaceId, like: input.search === undefined ? null : likeOf(input.search) };
+    const rows = (ctx.db.prepare(`SELECT m.user_id AS userId, u.name, u.email, m.role, d.user_id IS NULL AS active ${find} AND (@name IS NULL OR u.name > @name OR (u.name = @name AND m.user_id > @id)) ORDER BY u.name, m.user_id LIMIT @limit`).all({ ...ask, name: after?.[0] ?? null, id: after?.[1] ?? null, limit: input.limit + 1 }) as Array<{ userId: string; name: string; email: string; role: Role; active: number }>).map((row) => ({ ...row, active: row.active === 1 }));
+    const page = rows.slice(0, input.limit);
+    const last = page.at(-1);
+    const total = (ctx.db.prepare(`SELECT COUNT(*) AS n ${find}`).get(ask) as { n: number }).n;
+    const groups = after ? [] : (ctx.db.prepare("SELECT g.id AS groupId, g.name, gg.role, (SELECT COUNT(*) FROM group_members WHERE group_id = g.id) AS people FROM group_grants gg JOIN groups g ON g.id = gg.group_id WHERE gg.workspace_id=? ORDER BY g.name COLLATE NOCASE").all(input.workspaceId) as Array<{ groupId: string; name: string; role: Role; people: number }>).map((group) => ({
+      ...group, members: ctx.db.prepare(`SELECT u.id AS userId, u.name, u.email FROM group_members gm JOIN "user" u ON u.id = gm.user_id WHERE gm.group_id=? ORDER BY u.name LIMIT 6`).all(group.groupId) as Array<{ userId: string; name: string; email: string }>,
+    }));
+    return { members: page, next: rows.length > input.limit && last ? cursorOf(last.name, last.userId) : null, total, groups };
+  });
 }

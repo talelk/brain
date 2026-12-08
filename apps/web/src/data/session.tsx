@@ -62,6 +62,8 @@ export function PlaceProvider(props: { summary: Accessor<WorkspaceSummary>; chil
   };
   return <PlaceContext.Provider value={place}>{props.children}</PlaceContext.Provider>;
 }
+/** The place the page stands in, when it stands in one: a card shown on Home among all workspaces may also be in the workspace chosen. */
+export function useOptionalPlace(): Place | undefined { return useContext(PlaceContext); }
 export function usePlace(): Place {
   const value = useContext(PlaceContext);
   if (!value) throw new Error("no workspace");

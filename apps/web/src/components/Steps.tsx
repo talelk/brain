@@ -1,4 +1,4 @@
-import { For, Show, type JSX } from "solid-js";
+import { For, lazy, Show, Suspense, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
 import { Button } from "@talelk/newui-atoms";
 import { Dialog } from "@talelk/newui-molecules";
@@ -15,7 +15,6 @@ import { StepGroups } from "./StepGroups";
 import { isVerified, recordVerified } from "../lib/verified";
 import { ApprovalView } from "./ApprovalView";
 import { TaskDecision } from "./Decision";
-import { Evidence } from "./Evidence";
 import { LimitNotice, QueuedNotice } from "./Limits";
 import { GoalText } from "./GoalText";
 import { HandOverButton } from "./HandOver";
@@ -27,6 +26,8 @@ import { UnknownCalls } from "./UnknownCalls";
 import { Waiting } from "./Waiting";
 import { ConfirmButton } from "./bits";
 import { Keyed } from "../lib/keyed";
+/** What was done, call by call: its code comes when a record has evidence to show, not with the page. */
+const Evidence = lazy(async () => ({ default: (await import("./Evidence")).Evidence }));
 import { Disclosure } from "./ui/Disclosure";
 import { Icon } from "./ui/Icon";
 import { Failure, Loading } from "./ui/states";
@@ -92,7 +93,7 @@ function StepRecord(props: { task: Task; onSelect: (id: string) => void }): JSX.
         <Part title={t("task.check")} aside={task().settings.reviewBy ? tn("task.check.by", task().settings.maxRounds, { agent: task().settings.reviewBy ?? "" }) : undefined}><CheckList checks={task().checks} record={task()} /></Part>
       </Show>
       <Show when={!(task().state === "done" && task().result === "skipped") && (task().attempts.length > 0 || task().toolCalls.length > 0)}>
-        <Part title={t("task.evidence")}><Evidence task={task()} withoutFiles={judged()} /></Part>
+        <Part title={t("task.evidence")}><Suspense fallback={<Loading shape="lines" />}><Evidence task={task()} withoutFiles={judged()} /></Suspense></Part>
       </Show>
       <Show when={decided().length > 0}>
         <Part title={t("task.approvals")}>
@@ -141,7 +142,7 @@ function StepCalls(props: { record: Task; step: Step }): JSX.Element {
   const read = useQuery("task.get", () => ({ workspaceId: place.id(), taskId: props.step.task.id }));
   return (
     <Show when={read.data()} fallback={<Show when={read.error()} fallback={<Loading shape="lines" />}><Failure error={read.error()} retry={read.refetch} /></Show>}>
-      {(full) => <Evidence task={partOf(full(), props.step.task.id)} />}
+      {(full) => <Suspense fallback={<Loading shape="lines" />}><Evidence task={partOf(full(), props.step.task.id)} /></Suspense>}
     </Show>
   );
 }
@@ -178,6 +179,9 @@ function StepEvidence(props: { record: Task; step: Step; onSelect: (id: string) 
   );
 }
 
+/** Whether the goal has anything for Where it stands to count: evidence, something new, criteria or verifications. */
+const counted = (record: Task): boolean => { const progress = record.progress; return !!progress && (progress.evidence > 0 || progress.fresh > 0 || progress.criteria.total > 0 || progress.verifications.total > 0); };
+
 /** The evidence of a goal: its proof once it has ended (where it stands before), then each step with its verdict, and, when it is opened, its files, approvals and calls. A long goal groups its steps by where they stand. */
 export function EvidenceView(props: { record: Task; onSelect: (id: string) => void }): JSX.Element {
   const place = usePlace();
@@ -191,7 +195,8 @@ export function EvidenceView(props: { record: Task; onSelect: (id: string) => vo
   };
   return (
     <div class="mx-auto flex w-full max-w-[47.5rem] flex-col gap-3">
-      <Show when={props.record.proof} fallback={<ProgressNote task={props.record} />}>{(proof) => <ProofCard task={props.record} proof={proof()} />}</Show>
+      {/* Where it stands says on this tab what the thread said: a goal with nothing counted has no card here. */}
+      <Show when={props.record.proof} fallback={<Show when={counted(props.record)}><ProgressNote task={props.record} /></Show>}>{(proof) => <ProofCard task={props.record} proof={proof()} />}</Show>
       <StepGroups steps={own()} label={t("goal.steps")} class="flex flex-col" estimate={56}>
         {(step) => <li class="pb-3"><StepEvidence record={props.record} step={step()} onSelect={props.onSelect} open={own().length === 1} /></li>}
       </StepGroups>

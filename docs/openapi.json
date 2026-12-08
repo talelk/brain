@@ -3601,6 +3601,9 @@
                 "work"
               ]
             }
+          },
+          "callsBefore": {
+            "type": "string"
           }
         },
         "required": [
@@ -5888,11 +5891,15 @@
           },
           "admin": {
             "type": "boolean"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/QueueCounts"
           }
         },
         "required": [
           "admin",
           "blocked",
+          "counts",
           "hidden",
           "later",
           "now",
@@ -5909,6 +5916,12 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 100
+          },
+          "view": {
+            "type": "string",
+            "enum": [
+              "counts"
+            ]
           }
         },
         "additionalProperties": false
@@ -5939,6 +5952,32 @@
           "at",
           "kind",
           "label"
+        ]
+      },
+      "QueueCounts": {
+        "type": "object",
+        "properties": {
+          "waiting": {
+            "type": "number"
+          },
+          "due": {
+            "type": "number"
+          },
+          "byTask": {
+            "type": "number"
+          },
+          "dueByWorkspace": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "byTask",
+          "due",
+          "dueByWorkspace",
+          "waiting"
         ]
       },
       "QueueItem": {

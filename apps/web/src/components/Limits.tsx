@@ -52,7 +52,7 @@ export function LimitsPanel(props: { snapshot: Snapshot; agent?: string; readOnl
   const place = usePlace();
   const session = useSession();
   const [search] = useSearchParams<{ limit?: string }>();
-  const queue = useQuery("queue", () => (props.agent === undefined ? {} : undefined));
+  const queue = useQuery("queue", () => (props.agent === undefined ? { view: "counts" as const } : undefined));
   const [editing, setEditing] = createSignal<string | undefined>(search.limit);
   const [draft, setDraft] = createSignal<string>();
   const mine = (): OverviewWorkspace | undefined => session.overview.data()?.workspaces.find((workspace) => workspace.id === place.id());

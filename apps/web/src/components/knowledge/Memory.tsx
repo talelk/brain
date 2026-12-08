@@ -171,8 +171,7 @@ export function Memory(props: { name: string; href: (name?: string) => string })
   const type = (value: string): void => { setTyped(value); clearTimeout(typing); typing = setTimeout(() => setWords(value.trim()), TYPING_MS); };
   const clear = (): void => { clearTimeout(typing); setTyped(""); setWords(""); setKind(undefined); setTrust(undefined); };
   const feed = createPaged("memory.list", () => ({ workspaceId: place.id(), ...(words() ? { search: words() } : {}), ...(kind() ? { kind: kind() as string } : {}), ...(trust() ? { trust: trust() as "unverified" } : {}) }), { head: HEAD, page: PAGE });
-  // The first page of the question before stays while another is asked: the screen, its search box included, is not torn down by a keystroke.
-  const head = createMemo((held: ReturnType<typeof feed.head> | undefined) => feed.head() ?? held, undefined);
+  const head = feed.kept;
   const proposals = (): MemoryProposal[] => (head()?.proposals ?? []).filter((proposal) => proposal.state === "pending");
   const lines = createMemo((): Line[] => {
     let before: string | undefined;

@@ -27,7 +27,7 @@ import { megabytes, storageHeld } from "./storage";
 import { taskProof } from "../trust/proof";
 import { isArchived, lookAgain, lostChanges } from "../trust/retention";
 import { countGoals, cursorText, like, pageOf, readCursor } from "./goals";
-import { approvalsOf, artifactsOf, attemptsOf, callsOf, checksOf, notesOf, omittedOf, pricedModels, pullRequestsOf, TREE } from "./record";
+import { approvalsOf, artifactsOf, attemptsOf, callsBefore, callsOf, checksOf, notesOf, omittedOf, pricedModels, pullRequestsOf, TREE } from "./record";
 import { prepareEvaluation, reportOf, startEvaluation, type Prepared } from "../evaluation/run";
 import { isSetUp, onlyAdminSetsUp } from "./setup";
 import { levelOf } from "../attempts/cleared";
@@ -468,7 +468,7 @@ export function registerTasks(governor: Governor): void {
 
   registry.query("queue", (ctx, input) => {
     if (!ctx.user) throw new BrainError("UNAUTHENTICATED", "Sign in first");
-    return queueOf(ctx.gov, ctx.user, input.workspaceId);
+    return queueOf(ctx.gov, ctx.user, input.workspaceId, input.view);
   });
 
   registry.query("tasks.list", (ctx, input) => {
@@ -504,11 +504,11 @@ export function registerTasks(governor: Governor): void {
     const checks = checked.list.map((c): Check => ({ id: c.id, taskId: c.task_id, round: c.round, by: { kind: c.by_kind, id: c.by_id, name: c.name ?? (c.by_kind === "agent" && c.by_id === "brain" ? "Brain" : c.by_id) }, pass: c.pass === 1, score: c.score, findings: c.findings, at: c.created_at_ms }));
     const byBrain = checks.filter((check) => check.by.id === "brain").map((check) => check.id);
     const verified = new Map(byBrain.length > 0 ? verificationsOf(db, row.id, byBrain).map((one) => [one.checkId, one.rows] as const) : []);
-    const { calls: toolCalls, count: toolCallCount, unknown: unknownCalls, omitted: callsLeft } = callsOf(ctx.gov, row, input.view);
+    const { calls: toolCalls, count: toolCallCount, unknown: unknownCalls, omitted: callsLeft, before: callsBefore } = callsOf(ctx.gov, row, input.view);
     const approvals = approvalsOf(ctx.gov, row.id);
     const notes = notesOf(db, row.root_id);
     const artifacts = artifactsOf(db, row.id);
-    const omitted = omittedOf({ attempts: runs.omitted, checks: checked.omitted, toolCalls: callsLeft, approvals: approvals.omitted, notes: notes.omitted, artifacts: artifacts.omitted }, runs);
+    const omitted = omittedOf({ attempts: runs.omitted, checks: checked.omitted, toolCalls: callsLeft, approvals: approvals.omitted, notes: notes.omitted, artifacts: artifacts.omitted }, runs, callsBefore);
     const evaluation = replayOf(row);
     return {
       report: evaluation ? reportOf(ctx.gov, taskOf(db, evaluation.run)) : null,
@@ -531,6 +531,14 @@ export function registerTasks(governor: Governor): void {
       heal: startedFor(db, `${HEAL}${row.id}`),
       learned: row.parent_id === null ? startedFor(db, `${LEARN}${row.id}`) : null,
     };
+  });
+
+  registry.query("task.calls", (ctx, input) => {
+    const row = ctx.db.prepare(`${SUMMARY} WHERE t.id=? AND t.workspace_id=?`).get(input.taskId, input.workspaceId) as SummaryRow | undefined;
+    if (!row) throw new BrainError("NOT_FOUND", "Task not found");
+    const page = callsBefore(ctx.gov, row, input.before, input.limit);
+    if (!page) throw new BrainError("NOT_FOUND", "Call not found");
+    return page;
   });
 
   registry.query("task.events", (ctx, input) => {

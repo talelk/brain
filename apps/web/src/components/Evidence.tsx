@@ -1,7 +1,7 @@
-import { createMemo, createSignal, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, on, Show, type JSX } from "solid-js";
 import { Button } from "@talelk/newui-atoms";
 import type { Attempt, AttemptEvent, Task, ToolCall } from "@brain/contracts";
-import { artifactUrl, useQuery } from "../data/api";
+import { artifactUrl, query, useAction, useQuery } from "../data/api";
 import { usePlace } from "../data/session";
 import { t, tn } from "../i18n";
 import { dateTime, show } from "../lib/format";
@@ -55,7 +55,7 @@ function Activity(props: { attempt: Attempt }): JSX.Element {
   return (
     <Show when={events.data()} fallback={<Show when={events.error()} fallback={<Loading />}><Failure error={events.error()} /></Show>}>
       <Show when={calls().length > 0} fallback={<p class="t-meta text-ink-3">{t("evidence.native.none")}</p>}>
-        <Show when={starts().length > limit()}><Button variant="ghost" size="sm" class="mb-1" onClick={() => setLimit(limit() + NATIVE_SHOWN)}>{t("evidence.more", { n: starts().length - limit() })}</Button></Show>
+        <Show when={starts().length > limit()}><Button variant="ghost" size="sm" class="mb-1" data-more onClick={() => setLimit(limit() + NATIVE_SHOWN)}>{t("evidence.more", { n: starts().length - limit() })}</Button></Show>
         <Entries attempt={props.attempt.id} events={shown()} draft={undefined} />
       </Show>
     </Show>
@@ -72,6 +72,35 @@ const Heading = (props: { children: JSX.Element }): JSX.Element => <h4 class="mb
 export function Evidence(props: { task: Task; /** The files are shown elsewhere on the same page. */ withoutFiles?: boolean }): JSX.Element {
   const [opened, setOpened] = createSignal<readonly string[]>([]);
   const [calls, setCalls] = createSignal(CALLS_SHOWN);
+  /** The calls older than the newest the record lists, read a page at a time (`task.calls`), and the call the next page goes back from. */
+  const [older, setOlder] = createSignal<{ readonly calls: readonly ToolCall[]; readonly next: string | null | undefined }>({ calls: [], next: undefined });
+  const before = (): string | null | undefined => (older().next === undefined ? props.task.omitted?.callsBefore : older().next);
+  const earlier = useAction(async () => {
+    const from = before();
+    if (!from) return;
+    const page = await query("task.calls", { workspaceId: props.task.workspaceId, taskId: props.task.id, before: from, limit: 100 });
+    setOlder({ calls: [...page.calls, ...older().calls], next: page.next });
+    setCalls(calls() + page.calls.length);
+  });
+  /** Calls that were in the newest window and slid out of it while the goal ran: kept, so the polled record never leaves a gap between the window and the earlier calls. */
+  const [slid, setSlid] = createSignal<readonly ToolCall[]>([]);
+  let last: readonly ToolCall[] = props.task.toolCalls;
+  createEffect(on(() => props.task.toolCalls, (now) => {
+    const here = new Set(now.map((call) => call.id));
+    const gone = last.filter((call) => !here.has(call.id) && call.unknown !== true);
+    if (gone.length > 0) setSlid([...slid(), ...gone]);
+    last = now;
+  }, { defer: true }));
+  // Another record on the same card starts from its own newest window.
+  createEffect(on(() => props.task.id, () => { setOlder({ calls: [], next: undefined }); setSlid([]); last = props.task.toolCalls; }, { defer: true }));
+  /** Every call held, once, oldest first: an old call whose outcome is unknown is in the record's window and in the pages before it. */
+  const listed = createMemo((): readonly ToolCall[] => {
+    const byId = new Map<string, ToolCall>();
+    for (const call of [...older().calls, ...slid(), ...props.task.toolCalls]) byId.set(call.id, call);
+    return [...byId.values()].sort((a, b) => a.at - b.at);
+  });
+  /** How many calls the record holds that are not on the page yet. */
+  const unread = (): number => props.task.toolCalls.length + (props.task.omitted?.toolCalls ?? 0) - listed().length;
   const [activity, setActivity] = createSignal(ACTIVITY_SHOWN);
   const runs = (): Attempt[] => props.task.attempts.filter((attempt) => attempt.kind === "work" || attempt.kind === "plan");
   /** The runs of a long record that are not listed, which came before those that are. */
@@ -98,10 +127,12 @@ export function Evidence(props: { task: Task; /** The files are shown elsewhere 
         <Show when={props.task.toolCalls.length > 0}>
           <div>
             <Heading>{tn("evidence.calls", props.task.toolCalls.length + (props.task.omitted?.toolCalls ?? 0))}</Heading>
-            <Keyed each={props.task.toolCalls.slice(0, calls())} by={(call) => call.id}>
+            <Show when={unread() > 0 && before()}><Button variant="ghost" size="sm" class="mb-1" data-more loading={earlier.busy()} onClick={() => void earlier.run()}>{t("evidence.earlierCalls", { n: unread() })}</Button></Show>
+            <Failure error={earlier.error()} />
+            <Keyed each={listed().slice(0, calls())} by={(call) => call.id}>
               {(call) => <Call name={call().tool} tool={call().tool} meta={`${t(`effect.${call().effect}`)}, ${dateTime(call().at)}`} outcome={outcomeOf(call()).label} tone={outcomeOf(call()).tone} note={call().reusedFrom === undefined ? settled(call()) : t("evidence.reusedFrom", { time: dateTime(call().reusedFrom as number) })} input={show(call().input)} output={outputOf(call()) === null ? null : show(outputOf(call()))} />}
             </Keyed>
-            <Show when={props.task.toolCalls.length > calls()}><Button variant="ghost" size="sm" class="mt-1" onClick={() => setCalls(calls() + CALLS_SHOWN * 5)}>{t("evidence.more", { n: props.task.toolCalls.length - calls() })}</Button></Show>
+            <Show when={listed().length > calls()}><Button variant="ghost" size="sm" class="mt-1" data-more onClick={() => setCalls(calls() + CALLS_SHOWN * 5)}>{t("evidence.more", { n: listed().length - calls() })}</Button></Show>
           </div>
         </Show>
         <Show when={runs().length > 0}>

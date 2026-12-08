@@ -83,7 +83,7 @@ export function checksOf(db: Db, task: TaskRow): Listed<CheckRow> {
 type CallRow = { id: string; attempt_id: string; tool: string; effect: ToolCall["effect"]; input_json: string; output_json: string | null; outcome: ToolCall["outcome"]; approval_id: string | null; created_at_ms: number; finished_at_ms: number | null };
 
 /** The calls of a task and what is under it as a view asks for them: the newest of them, or only those whose outcome is unknown; and how many there are. */
-export function callsOf(gov: Gov, task: TaskRow, view: "summary" | "full"): { calls: ToolCall[]; count: number; unknown: ToolCall[]; omitted: number } {
+export function callsOf(gov: Gov, task: TaskRow, view: "summary" | "full"): { calls: ToolCall[]; count: number; unknown: ToolCall[]; omitted: number; before: string | undefined } {
   const { db } = gov;
   const mine = `${TREE} SELECT c.*, c.rowid AS n FROM tree CROSS JOIN tool_calls c ON c.task_id = tree.id`;
   // Every call whose outcome is unknown is listed however old: a person may have to say what became of it.
@@ -91,13 +91,21 @@ export function callsOf(gov: Gov, task: TaskRow, view: "summary" | "full"): { ca
   const newest = view === "full" ? (db.prepare(`${mine} ORDER BY c.rowid DESC LIMIT ${LISTED.toolCalls}`).all(task.id) as CallRow[]).reverse() : [];
   const among = new Set(newest.map((row) => row.id));
   const rows = view === "full" ? [...open.filter((row) => !among.has(row.id)), ...newest] : open;
+  const shown = callsFrom(gov, task, rows);
+  const count = countOf(db, "tool_calls", task.id);
+  return { calls: view === "full" ? shown : [], count, unknown: shown.filter((call) => call.unknown === true), omitted: view === "full" ? count - shown.length : 0, before: newest[0]?.id };
+}
+
+/** The calls of rows read from a task and what is under it, as a person sees them. */
+function callsFrom(gov: Gov, task: TaskRow, rows: readonly CallRow[]): ToolCall[] {
+  const { db } = gov;
   /** The calls an `act` made again to settle them: their result says how it went. */
   const repeated = new Set((db.prepare(`${TREE} SELECT json_extract(a.payload_json, '$.act.reconciles') AS id FROM tree CROSS JOIN attempts a ON a.task_id = tree.id WHERE a.kind='act' AND json_extract(a.payload_json, '$.act.how')='repeat'`).all(task.id) as Array<{ id: string }>).map((one) => one.id));
   /** The listed calls that were answered from an earlier run, as their attempts note it. */
   const reused = new Map((db.prepare("SELECT r.key AS call, r.value AS at FROM json_each(?) j CROSS JOIN attempts a ON a.id = j.value CROSS JOIN json_each(a.payload_json, '$.reused') r").all(JSON.stringify([...new Set(rows.map((row) => row.attempt_id))])) as Array<{ call: string; at: number }>).map((one) => [one.call, one.at]));
   const { tools } = manifestOf(gov, task.snapshot_digest);
   const replay = replayOf(task)?.name !== undefined;
-  const shown = rows.map((c): ToolCall => {
+  return rows.map((c): ToolCall => {
     const output = c.outcome === "pending" ? null : json<{ unknown?: unknown; reconciled?: Reconciled; replayed?: unknown }>(c.output_json);
     const unknown = c.outcome === "failed" && output?.unknown === true;
     const reconciled = output?.reconciled ?? (repeated.has(c.id) && c.outcome === "succeeded" ? { happened: true, by: "repeat" as const, at: c.finished_at_ms ?? c.created_at_ms } : undefined);
@@ -108,8 +116,16 @@ export function callsOf(gov: Gov, task: TaskRow, view: "summary" | "full"): { ca
       ...(unknown ? { unknown: true as const } : {}), ...(output?.replayed === undefined ? {} : { replayed: true as const }), ...(reused.has(c.id) ? { reusedFrom: reused.get(c.id) as number } : {}), ...(reconciled ? { reconciled } : {}), ...(compensate === undefined ? {} : { compensate }),
     };
   });
-  const count = countOf(db, "tool_calls", task.id);
-  return { calls: view === "full" ? shown : [], count, unknown: shown.filter((call) => call.unknown === true), omitted: view === "full" ? count - shown.length : 0 };
+}
+
+/** One page of the calls older than `before`, oldest first, and the call to ask the page before it with (null when there is none). */
+export function callsBefore(gov: Gov, task: TaskRow, before: string, limit: number): { calls: ToolCall[]; next: string | null; total: number } | undefined {
+  const { db } = gov;
+  const at = db.prepare(`${TREE} SELECT c.rowid AS n FROM tree CROSS JOIN tool_calls c ON c.task_id = tree.id WHERE c.id=?`).get(task.id, before) as { n: number } | undefined;
+  if (!at) return undefined;
+  const rows = (db.prepare(`${TREE} SELECT c.*, c.rowid AS n FROM tree CROSS JOIN tool_calls c ON c.task_id = tree.id WHERE c.rowid < ? ORDER BY c.rowid DESC LIMIT ?`).all(task.id, at.n, limit + 1) as CallRow[]);
+  const page = rows.slice(0, limit).reverse();
+  return { calls: callsFrom(gov, task, page), next: rows.length > limit ? (page[0]?.id ?? null) : null, total: countOf(db, "tool_calls", task.id) };
 }
 
 /** The newest notes of a goal's shared board, and the newest directions of a person however much was written after them. */
@@ -148,6 +164,6 @@ export const pullRequestsOf = (db: Db, taskId: string): PullRequest[] =>
   db.prepare(`${TREE} SELECT p.task_id AS taskId, p.project, p.branch, p.url, p.number, p.state, p.created_at_ms AS at FROM tree CROSS JOIN pull_requests p ON p.task_id = tree.id ORDER BY p.id`).all(taskId) as PullRequest[];
 
 /** The counts of what is left out; undefined when nothing is. */
-export function omittedOf(parts: Omit<Omitted, "activeMs" | "runsOf">, runs: Pick<Omitted, "activeMs" | "runsOf">): Omitted | undefined {
-  return Object.values(parts).every((count) => count === 0) ? undefined : { ...parts, activeMs: runs.activeMs, runsOf: runs.runsOf };
+export function omittedOf(parts: Omit<Omitted, "activeMs" | "runsOf" | "callsBefore">, runs: Pick<Omitted, "activeMs" | "runsOf">, callsBefore?: string): Omitted | undefined {
+  return Object.values(parts).every((count) => count === 0) ? undefined : { ...parts, activeMs: runs.activeMs, runsOf: runs.runsOf, ...(parts.toolCalls > 0 && callsBefore !== undefined ? { callsBefore } : {}) };
 }

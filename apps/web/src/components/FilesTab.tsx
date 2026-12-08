@@ -379,7 +379,7 @@ export function FilesTab(props: { readOnly: boolean }): JSX.Element {
         <Show when={feed.hasMore() && !sorted()}>
           <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
             <p class="t-meta text-ink-3" role="status">{t("memory.found", { n: listed().length, total: feed.head()?.total ?? listed().length })}</p>
-            <Button variant="outline" size="md" loading={feed.busy()} onClick={() => feed.loadMore()}>{t("files.more")}</Button>
+            <Button variant="outline" size="md" loading={feed.busy()} data-more onClick={() => feed.loadMore()}>{t("files.more")}</Button>
           </div>
         </Show>
       </Show>

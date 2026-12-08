@@ -1,15 +1,18 @@
-import { createSignal, Show, type JSX } from "solid-js";
+import { createEffect, createSignal, on, Show, type JSX } from "solid-js";
+import { useSearchParams } from "@solidjs/router";
 import { Button, TextInput } from "@talelk/newui-atoms";
 import { Dialog, Select } from "@talelk/newui-molecules";
 import { Section } from "@talelk/newui-organisms";
 import type { ApiToken, TokenRole } from "@brain/contracts";
-import { command, useAction, useQuery } from "../data/api";
+import { command, useAction } from "../data/api";
+import { createPaged } from "../data/paged";
 import { usePlace } from "../data/session";
 import { t, tn } from "../i18n";
 import { day } from "../lib/format";
 import { ROLES } from "../lib/model";
 import { ConfirmButton } from "./bits";
-import { Failure, Ready, Empty } from "./ui/states";
+import { Failure, Ready, Empty, NoMatch } from "./ui/states";
+import { More } from "./ui/More";
 import { Table, type Column } from "./ui/Table";
 import { CopyBox } from "./UserAdmin";
 
@@ -59,7 +62,12 @@ function NewToken(props: { open: boolean; onOpenChange: (open: boolean) => void 
 /** The workspace's API tokens, for its admins (docs/model.md, API tokens). */
 export function Tokens(): JSX.Element {
   const place = usePlace();
-  const tokens = useQuery("tokens.list", () => ({ workspaceId: place.id() }));
+  // The standing asked for is in the address, so a reload or a shared link comes back to it.
+  const [address, setAddress] = useSearchParams<{ tokens?: string }>();
+  const [only, setOnly] = createSignal<"live" | "ended" | undefined>(address.tokens === "live" || address.tokens === "ended" ? address.tokens : undefined);
+  createEffect(on(only, (now) => setAddress({ tokens: now }, { replace: true, scroll: false }), { defer: true }));
+  const feed = createPaged("tokens.list", () => ({ workspaceId: place.id(), ...(only() ? { standing: only() as "live" } : {}) }), { head: 25, page: 50 });
+  const listed = (): ApiToken[] => feed.pages().flatMap((page) => page.tokens);
   const [adding, setAdding] = createSignal(false);
   const revoke = useAction((tokenId: string) => command("token.revoke", { workspaceId: place.id(), tokenId }));
   const columns: Column<ApiToken>[] = [
@@ -70,11 +78,23 @@ export function Tokens(): JSX.Element {
   ];
   return (
     <Section title={t("tokens.title")} description={t("tokens.aside")} headingLevel={2} actions={<Button variant="outline" size="md" iconLeft="lucide-plus" onClick={() => setAdding(true)}>{t("tokens.new")}</Button>}>
-      <Ready shape="table" data={tokens.data()} error={tokens.error()} retry={tokens.refetch}>
+      <Ready shape="table" data={feed.kept()} error={feed.error()} retry={feed.refetch}>
         {(loaded) => (
           <div class="flex flex-col gap-3">
-            <Show when={loaded().tokens.length > 0} fallback={<Empty bordered icon="lucide-plug" title={t("tokens.none")} description={t("tokens.none.text")} />}>
-              <Table label={t("tokens.title")} rows={loaded().tokens} by={(token) => token.id} columns={columns} count={tn("table.tokens", loaded().tokens.length)} />
+            <Show when={loaded().counts.live + loaded().counts.ended > 0} fallback={<Empty bordered icon="lucide-plug" title={t("tokens.none")} description={t("tokens.none.text")} />}>
+              <Show when={loaded().counts.ended > 0 || only() !== undefined}>
+                <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label={t("tokens.state")}>
+                  <button type="button" class="chip" aria-pressed={only() === undefined} onClick={() => setOnly(undefined)}>{t("inbox.filter.all")}<span class="tabular text-ink-3">{loaded().counts.live + loaded().counts.ended}</span></button>
+                  <button type="button" class="chip" aria-pressed={only() === "live"} onClick={() => setOnly("live")}>{t("tokens.filter.live")}<span class="tabular text-ink-3">{loaded().counts.live}</span></button>
+                  <button type="button" class="chip" aria-pressed={only() === "ended"} onClick={() => setOnly("ended")}>{t("tokens.filter.ended")}<span class="tabular text-ink-3">{loaded().counts.ended}</span></button>
+                </div>
+              </Show>
+              <Show when={listed().length > 0} fallback={<NoMatch title={t("tokens.noMatch")} onClear={() => setOnly(undefined)} />}>
+                <div classList={{ "opacity-60": feed.stale() }} aria-busy={feed.stale()}>
+                  <Table label={t("tokens.title")} rows={listed()} by={(token) => token.id} columns={columns} partial={loaded().total > listed().length} {...(loaded().total <= listed().length ? { count: tn("table.tokens", loaded().total) } : {})} />
+                  <More feed={feed} shown={listed().length} total={loaded().total} />
+                </div>
+              </Show>
             </Show>
             <Failure error={revoke.error()} />
           </div>
