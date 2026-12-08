@@ -28,6 +28,7 @@ const MORE_PX = 44;
 type Item<T> = { readonly kind: "heading"; readonly key: string; readonly group: Group<T>; readonly open: boolean } | { readonly kind: "row"; readonly key: string; readonly entry: T } | { readonly kind: "more"; readonly key: string; readonly group: Group<T>; readonly left: number };
 
 export function GroupedList<T>(props: {
+  /** The level of the groups' headings: one below the heading the list stands under. */ level: 2 | 3;
   groups: readonly Group<T>[]; keyOf: (entry: T) => string; /** What a row is estimated to take; the rows drawn are measured. */ height: number; label: string;
   /** A row: an `li` that carries `data-key` as `keyOf` says and holds the link the keys go to. */ children: (entry: Accessor<T>, index: Accessor<number>) => JSX.Element;
 }): JSX.Element {
@@ -90,13 +91,13 @@ export function GroupedList<T>(props: {
             <Match when={item().kind === "heading" && (item() as Extract<Item<T>, { kind: "heading" }>)}>
               {(heading) => (
                 <li class="group-heading" style={{ height: `${scaled(HEADING_PX)}px` }} data-testid="group">
-                  <h3 class="m-0 flex min-w-0 flex-1 text-base font-normal">
+                  <div role="heading" aria-level={props.level} class="m-0 flex min-w-0 flex-1 text-base font-normal">
                     <button type="button" class="flex min-w-0 flex-1 items-center gap-2 rounded-control py-1 text-start t-text font-semibold text-ink" aria-expanded={heading().open} onClick={() => toggle(heading().group, heading().open)}>
                       <Icon name="lucide-chevron-right" class={`size-4 shrink-0 text-ink-3 transition-transform ${heading().open ? "rotate-90 rtl:-rotate-90" : "rtl:rotate-180"}`} />
                       <span class="min-w-0 truncate" dir="auto">{heading().group.label}</span>
                       <Count n={heading().group.entries.length} needs={heading().group.needs === true} />
                     </button>
-                  </h3>
+                  </div>
                 </li>
               )}
             </Match>

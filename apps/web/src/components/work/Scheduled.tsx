@@ -51,11 +51,11 @@ function Row(props: { item: ScheduleItem; shared: boolean; onEdit: (item: Schedu
       <div class="flex flex-wrap items-start gap-x-4 gap-y-2">
         <div class="min-w-0 flex-1 basis-64">
           <div class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-            <h2 class="flex flex-wrap items-center gap-x-2 gap-y-1 t-head text-ink">
+            <h3 class="flex flex-wrap items-center gap-x-2 gap-y-1 t-head text-ink">
               <A class="rounded-control hover:underline" href={`${at()}/knowledge/plays/${item().play}`}><bdi>{title()}</bdi></A>
               <Show when={item().kind === "webhook"}><Badge theme="gray" size="sm" prefix={<Icon name="lucide-webhook" class="size-3" />} label={t("schedule.kind.webhook")} /></Show>
               <Show when={item().kind === "schedule" && item().paused}><Badge theme="gray" size="sm" prefix={<Icon name="lucide-pause" class="size-3" />} label={t("schedule.paused")} /></Show>
-            </h2>
+            </h3>
             <p class="t-text text-ink-2">{item().kind === "schedule" ? words(item().spec, item().timezone) : webhookWords(item().spec)}</p>
           </div>
           <p class="flex flex-wrap gap-x-3 t-meta text-ink-3">
@@ -163,7 +163,7 @@ export function Scheduled(props: { scope: WorkScope; schedules: Schedules }): JS
               </Show>
             </div>
             <Show when={groups(loaded().schedules).length > 0} fallback={<NoMatch title={t("schedule.noMatch")} onClear={() => setParams({ show: undefined }, { replace: true })} label={t("work.filters.clear")} />}>
-              <GroupedList groups={groups(loaded().schedules)} keyOf={(item) => `${item.workspaceId}:${item.play}`} height={84} label={t("work.tab.scheduled")}>
+              <GroupedList level={2} groups={groups(loaded().schedules)} keyOf={(item) => `${item.workspaceId}:${item.play}`} height={84} label={t("work.tab.scheduled")}>
                 {(item) => <Row item={item()} shared={!props.scope.workspace()} onEdit={setEditing} />}
               </GroupedList>
             </Show>
