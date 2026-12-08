@@ -245,7 +245,7 @@ export function QueueTab(props: { scope: WorkScope; queue: Loaded<Queue> }): JSX
             </div>
             <Show when={entries(data()).length > 0} fallback={<Show when={props.scope.search()} fallback={<Empty bordered icon="lucide-check-check" title={t("queue.waiting.none")} description={t("queue.waiting.none.text")} />}><NoMatch title={t("queue.waiting.noMatch")} onClear={props.scope.clear} /></Show>}>
               <div ref={setList}>
-                <GroupedList level={3} groups={groups(data())} keyOf={(entry) => entry.item.taskId} height={64} label={t("queue.waiting")}>
+                <GroupedList level={3} unit={(n) => tn("routes.tasks", n)} groups={groups(data())} keyOf={(entry) => entry.item.taskId} height={64} label={t("queue.waiting")}>
                   {(entry) => (entry().resting ? <Resting item={entry().item} shared={props.scope.workspace() === undefined} /> : <Row item={entry().item} shared={props.scope.workspace() === undefined} />)}
                 </GroupedList>
               </div>

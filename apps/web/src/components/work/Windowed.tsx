@@ -25,6 +25,8 @@ export function Windowed<T>(props: {
   onNear?: (last: number) => void; ref?: (list: WindowedList) => void; class?: string;
   /** The heights are estimates: each row drawn is measured, and its height is kept for as long as the list holds it (a card that opens, a row that wraps, a bar that holds lanes). */
   measure?: boolean;
+  /** Which items are the list's entries for a screen reader (a heading or a "show more" line is not): all by default. */
+  counted?: (item: T) => boolean;
 }): JSX.Element {
   let list: HTMLUListElement | undefined;
   /** What is scrolled, how much of it shows, and where the list begins in it. */
@@ -97,6 +99,22 @@ export function Windowed<T>(props: {
         if (moved) setSeen(next);
       });
       drawn.forEach((item, at) => { const row = list?.children[at] as HTMLElement | undefined; if (row) { row.dataset["windowKey"] = props.key(item); watch?.observe(row); } });
+    });
+  });
+  // A screen reader is told where a drawn row stands in the whole list, not in the few drawn; a row that says so itself keeps its words.
+  const ranks = createMemo(() => { let n = 0; return { each: props.items.map((item) => (props.counted && !props.counted(item) ? 0 : ++n)), total: n }; });
+  createEffect(() => {
+    const first = range().first;
+    const { each, total } = ranks();
+    slice();
+    queueMicrotask(() => {
+      Array.from(list?.children ?? []).forEach((row, at) => {
+        const place = each[first + at] ?? 0;
+        if (place === 0 || (row.hasAttribute("aria-setsize") && !row.hasAttribute("data-ranked"))) return;
+        row.setAttribute("data-ranked", "");
+        row.setAttribute("aria-setsize", String(total));
+        row.setAttribute("aria-posinset", String(place));
+      });
     });
   });
   const places = createMemo(() => new Map(props.items.map((item, index) => [props.key(item), index])));

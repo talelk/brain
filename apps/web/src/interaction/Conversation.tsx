@@ -203,6 +203,8 @@ function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task; /** A
   let last = "";
   const ask = async (words: string, withDocuments: boolean): Promise<void> => {
     last = words;
+    // A question asked from a slid window must be seen: the window comes back to the newest.
+    if (tail() > 0) showNewest();
     props.thread.attach(withDocuments ? await attach.request() : undefined);
     if (withDocuments) attach.clear();
     void chat.sendMessage(words).catch(() => undefined);
@@ -232,6 +234,8 @@ function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task; /** A
   }, { defer: true }));
   let end: HTMLDivElement | undefined;
   createEffect(on(() => turns().length, (now, before) => { if (before !== undefined && now > before && tail() === 0) end?.scrollIntoView({ block: "nearest" }); }, { defer: true }));
+  // A decision that is asked of the person while the window is slid back is not left outside it.
+  createEffect(on(() => needsOf(props.record).length, (now, was) => { if (was !== undefined && now > was && tail() > 0) showNewest(); }, { defer: true }));
   /** Earlier questions: the held ones first, then those not read yet; the window slides on when it would hold more than it should. */
   const earlier = async (): Promise<void> => {
     if (start() <= 0) await again(true);

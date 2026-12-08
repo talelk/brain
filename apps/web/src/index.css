@@ -318,6 +318,13 @@ body {
 }
 /* The composer of a thread stays at the foot of it, above the phone's bar, with the thread running on under a fade. */
 .composer-dock { position: sticky; bottom: calc(var(--bottom-bar) + 0.5rem); z-index: 4; margin-block-start: 1.5rem; padding-block-start: 1rem; background: linear-gradient(to bottom, transparent, var(--paper) 1rem); }
+/* On a phone the composer is one line until it has the focus or words in it (the send button stays at its end), so that the thread keeps the room and the bar of tabs is not stacked under a second one. */
+@media (max-width: 639px) {
+  .composer:not(:focus-within):not(:has(#ask-keys[data-wait])):has(textarea:placeholder-shown) { flex-direction: row; align-items: center; padding-block: 0.5rem; }
+  .composer:not(:focus-within):not(:has(#ask-keys[data-wait])):has(textarea:placeholder-shown) .composer-foot { flex: none; margin-inline-start: auto; }
+  .composer:not(:focus-within):not(:has(#ask-keys[data-wait])):has(textarea:placeholder-shown) .composer-foot > :not([type="submit"]) { display: none; }
+  .composer:not(:focus-within) textarea:placeholder-shown { min-height: 1.5rem; height: 1.5rem; flex: 1; }
+}
 .composer-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .context-chip { display: inline-flex; align-items: center; gap: 0.375rem; border-radius: 999px; background: var(--wash); padding: 0.125rem 0.625rem; font-size: 0.75rem; line-height: 1rem; color: var(--ink-2); }
 

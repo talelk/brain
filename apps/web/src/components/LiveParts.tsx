@@ -99,13 +99,13 @@ export function River(props: { counts: StageCounts; goals: { readonly done: numb
         </For>
       </ul>
       {/* Wide screens: ribbons between the columns. Phones: one bar with each stage's share. */}
-      <svg viewBox="0 0 600 100" preserveAspectRatio="none" class="mt-2 hidden h-28 w-full overflow-visible sm:block rtl:scale-x-[-1]" aria-hidden="true" fill="none">
+      <svg viewBox="0 0 600 100" preserveAspectRatio="none" class="mt-5 hidden h-28 w-full overflow-visible sm:block rtl:scale-x-[-1]" aria-hidden="true" fill="none">
         <For each={links()}>
           {(link) => {
             // Down from where it starts, across, and up into where it ends: nested ribbons never meet.
             const path = `M${link.start} 0 C${link.start} ${link.depth * 1.33} ${link.end} ${link.depth * 1.33} ${link.end} 0`;
             return (<>
-              <path d={path} stroke={STAGE_TONE[link.to]} stroke-opacity="0.26" stroke-width={link.width} vector-effect="non-scaling-stroke" />
+              <path d={path} stroke={STAGE_TONE[link.to]} stroke-opacity="0.26" stroke-width={link.width} stroke-linecap="round" vector-effect="non-scaling-stroke" />
               <path d={path} stroke={STAGE_TONE[link.to]} stroke-opacity="0.75" stroke-width="1.5" stroke-dasharray="3 9" class="live-flow" vector-effect="non-scaling-stroke" />
             </>);
           }}
@@ -230,8 +230,8 @@ function Line(props: { run: QueueRun; now: number }): JSX.Element {
   return (
     <li class="flex min-w-0 items-center gap-3 border-t border-rule py-1.5 first:border-t-0 t-text" data-testid="live-run-line">
       <Avatar size="sm" theme={themeOf(run().agent)} label={run().agent} />
-      <bdi class="shrink-0 font-medium text-ink">{run().agent}</bdi>
-      <A href={`/w/${run().workspaceSlug}/tasks/${run().rootId}?link=${run().taskId}`} class="min-w-0 flex-1 truncate text-ink-2 hover:underline" dir="auto">{goalNameOf(run())}</A>
+      <bdi class="max-w-[40%] shrink-0 truncate font-medium text-ink" title={run().agent}>{run().agent}</bdi>
+      <A href={`/w/${run().workspaceSlug}/tasks/${run().rootId}?link=${run().taskId}`} class="min-w-0 flex-1 truncate text-ink-2 hover:underline" dir="auto" title={goalNameOf(run())}>{goalNameOf(run())}</A>
       <span class="shrink-0 t-meta text-ink-3 tabular">{run().startedAt ? duration(Math.max(0, props.now - (run().startedAt as number))) : "…"}</span>
     </li>
   );

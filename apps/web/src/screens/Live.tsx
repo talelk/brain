@@ -64,9 +64,9 @@ export default function LiveScreen(): JSX.Element {
   const [allTiles, setAllTiles] = createSignal(false);
   const tiles = createMemo(() => {
     const all = overview()?.workspaces ?? [];
-    if (all.length <= TILES) return all;
+    // One order whatever their number, so that a ninth workspace reorders none of the tiles.
     const ordered = [...all].sort((a, b) => b.needsYou - a.needsYou || b.attemptsRunning - a.attemptsRunning || (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0));
-    return allTiles() ? ordered : ordered.slice(0, TILES);
+    return allTiles() || ordered.length <= TILES ? ordered : ordered.slice(0, TILES);
   });
   const counts = createMemo(() => stageCounts(queue.data(), overview()));
   const goalsLast = createMemo(() => goalsLastHour(overview()));
@@ -219,7 +219,7 @@ export default function LiveScreen(): JSX.Element {
             <section ref={watch} class="live-attn-bar flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card border border-[var(--needs-line)] bg-needs-soft px-4 py-3" aria-label={t("live.need.title", { n: waitingCount() })} data-testid="live-attention">
               <span class="live-dot size-2.5 rounded-full bg-needs" aria-hidden="true" />
               <p class="t-text font-medium text-ink"><A href={hrefOf("inbox", params.slug)} class="hover:underline">{t("live.need.title", { n: waitingCount() })}</A></p>
-              <ul class="flex min-w-0 flex-1 flex-wrap gap-x-4 gap-y-1 t-text">
+              <ul class="hidden min-w-0 flex-1 flex-wrap gap-x-4 gap-y-1 t-text sm:flex">
                 <For each={needs().slice(0, 3)}>{(need) => <li class="min-w-0 max-w-full"><A href={`/w/${need.workspaceSlug}/tasks/${need.rootId}?link=${need.id}`} class="block max-w-[22rem] truncate text-needs-text hover:underline" dir="auto">{goalName({ ...need, title: need.goalTitle })}</A></li>}</For>
               </ul>
             </section>

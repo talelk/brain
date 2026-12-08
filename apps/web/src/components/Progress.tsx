@@ -22,8 +22,10 @@ function lines(progress: GoalProgress): string[] {
 /** Shown once a run of the goal has ended: before that there is nothing to count. `inside`: it stands in a decision, as no part of the page of its own. */
 export function ProgressNote(props: { task: Task; inside?: boolean }): JSX.Element {
   const ran = (): boolean => props.task.attempts.some((attempt) => attempt.finishedAt !== null);
+  // "No evidence, nothing new" beside steps that passed their checks says the opposite of the page: the card is left out until it has something to count.
+  const silent = (): boolean => { const progress = props.task.progress; return !!progress && progress.evidence === 0 && progress.fresh === 0 && progress.criteria.total === 0 && progress.verifications.total === 0 && props.task.checks.some((check) => check.pass); };
   return (
-    <Show when={ran() && props.task.progress}>
+    <Show when={ran() && !silent() && props.task.progress}>
       {(progress) => (
         <Dynamic component={props.inside ? "div" : "section"} class="rounded-card border border-rule bg-sheet px-4 py-3" aria-label={props.inside ? undefined : t("progress.title")} data-testid="progress">
           <p class="mb-1 t-text font-semibold text-ink-2" title={t("progress.help")}>{t("progress.title")}</p>

@@ -7,6 +7,7 @@ import { offline } from "../../data/live";
 import { useSession } from "../../data/session";
 import { human, t, tn } from "../../i18n";
 import { Ago } from "../ui/Ago";
+import { useNow } from "../../lib/clock";
 import { inZone, webhookWords, words } from "../../lib/schedule";
 import { saveTrigger, ScheduleDialog } from "../Schedule";
 import { Disclosure } from "../ui/Disclosure";
@@ -63,11 +64,11 @@ function Row(props: { item: ScheduleItem; shared: boolean; onEdit: (item: Schedu
             <span>
               {t("schedule.next")}: <Show when={item().nextRunAt} fallback={<span class="text-ink-2">{item().kind === "webhook" ? t("schedule.next.webhook") : item().paused ? t("schedule.next.paused") : t("schedule.next.none")}</span>}>{(next) => <time class="text-ink-2" datetime={new Date(next()).toISOString()}>{inZone(next(), item().timezone)}</time>}</Show>
             </span>
-            <span class="inline-flex items-center gap-1">
-              {t("schedule.last")}: <Show when={item().lastTask && item().lastRunAt} fallback={<span class="text-ink-2">{t("schedule.last.never")}</span>}>
-                <A class="link" href={`${at()}/tasks/${item().lastTask?.id}`}><Ago at={item().lastRunAt ?? 0} /></A> <StateWord state={item().lastTask?.state ?? "done"} unmade={item().lastTask?.unmade} class="t-meta!" />
-              </Show>
-            </span>
+            <Show when={item().lastTask && item().lastRunAt}>
+              <span class="inline-flex items-center gap-1">
+                {t("schedule.last")}: <A class="link" href={`${at()}/tasks/${item().lastTask?.id}`}><Ago at={item().lastRunAt ?? 0} /></A> <StateWord state={item().lastTask?.state ?? "done"} unmade={item().lastTask?.unmade} class="t-meta!" />
+              </span>
+            </Show>
           </p>
           <Show when={item().skipsNext}><p class="flex items-center gap-1.5 t-meta text-ink-2"><Icon name="lucide-info" class="size-4 text-ink-3" />{t("schedule.skips")}</p></Show>
         </div>
@@ -79,7 +80,7 @@ function Row(props: { item: ScheduleItem; shared: boolean; onEdit: (item: Schedu
         </Show>
       </div>
       <Failure error={toggle.error()} class="mt-2" />
-      <Disclosure lazy class="-mt-0.5">
+      <Disclosure lazy class="-mt-0.5" row={`schedule:${item().workspaceId}:${item().play}`}>
         <dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 t-meta">
           <dt class="text-ink-3">{t("schedule.does")}</dt>
           <dd><ol class="flex flex-col gap-0.5 text-ink-2"><For each={item().steps}>{(step, index) => <li><span class="text-ink-3">{index() + 1}.</span> <span class="t-code" dir="ltr">{step.id}</span> · {step.agent}</li>}</For></ol></dd>
@@ -106,7 +107,8 @@ type When = (typeof WHEN)[number];
 /** When a schedule next starts, in the person's own days: today, tomorrow, within a week, later; a webhook starts on an event and a paused schedule does not start. */
 function whenOf(item: ScheduleItem, now: number): When {
   if (item.kind === "webhook") return "event";
-  if (item.paused || !item.nextRunAt) return "paused";
+  if (item.paused) return "paused";
+  if (!item.nextRunAt) return "later";
   const midnight = new Date(now).setHours(0, 0, 0, 0);
   const away = Math.floor((item.nextRunAt - midnight) / DAY_MS);
   return away <= 0 ? "today" : away === 1 ? "tomorrow" : away < 7 ? "week" : "later";
@@ -116,8 +118,10 @@ const failing = (item: ScheduleItem): boolean => item.lastTask?.state === "faile
 /** Every Play that starts by itself, across the workspaces the person can see or in one: sorted by next start and grouped by when, or by workspace, with the paused and the failing a chip away. */
 export function Scheduled(props: { scope: WorkScope; schedules: Schedules }): JSX.Element {
   const [params, setParams] = useSearchParams<{ group?: string; show?: string }>();
-  const by = (): By => ((BY as readonly string[]).includes(params.group ?? "") ? (params.group as By) : "when");
+  const by = (): By => ((BY as readonly string[]).includes(params.group ?? "") && !(params.group === "workspace" && props.scope.workspace()) ? (params.group as By) : "when");
   const filter = (): Filter => ((FILTERS as readonly string[]).includes(params.show ?? "") ? (params.show as Filter) : "all");
+  // The days are the person's own, so that after midnight "Today" is the new day without anything changing in the data.
+  const clock = useNow(60_000);
   const [editing, setEditing] = createSignal<ScheduleItem>();
   const [adding, setAdding] = createSignal(false);
   const can = useCanSchedule(props.scope);
@@ -126,7 +130,7 @@ export function Scheduled(props: { scope: WorkScope; schedules: Schedules }): JS
   const kept = (item: ScheduleItem): boolean => filter() === "all" || (filter() === "paused" ? item.kind === "schedule" && item.paused === true : failing(item));
   const soonest = (a: ScheduleItem, b: ScheduleItem): number => (a.nextRunAt ?? Infinity) - (b.nextRunAt ?? Infinity) || human(a.translations, ["title"], a.title).localeCompare(human(b.translations, ["title"], b.title));
   const groups = (all: readonly ScheduleItem[]): Group<ScheduleItem>[] => {
-    const now = Date.now();
+    const now = clock();
     const made = new Map<string, Group<ScheduleItem> & { entries: ScheduleItem[] }>();
     for (const item of named(all).filter(kept).sort(soonest)) {
       const key = by() === "when" ? whenOf(item, now) : item.workspaceId;
@@ -163,7 +167,7 @@ export function Scheduled(props: { scope: WorkScope; schedules: Schedules }): JS
               </Show>
             </div>
             <Show when={groups(loaded().schedules).length > 0} fallback={<NoMatch title={t("schedule.noMatch")} onClear={() => setParams({ show: undefined }, { replace: true })} label={t("work.filters.clear")} />}>
-              <GroupedList level={2} groups={groups(loaded().schedules)} keyOf={(item) => `${item.workspaceId}:${item.play}`} height={84} label={t("work.tab.scheduled")}>
+              <GroupedList level={2} unit={(n) => tn("schedule.count", n)} groups={groups(loaded().schedules)} keyOf={(item) => `${item.workspaceId}:${item.play}`} height={84} label={t("work.tab.scheduled")}>
                 {(item) => <Row item={item()} shared={!props.scope.workspace()} onEdit={setEditing} />}
               </GroupedList>
             </Show>

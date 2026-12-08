@@ -96,9 +96,10 @@ export function registerMemory({ gov }: Governor): void {
       for (const entry of entries) found[by(entry)] = (found[by(entry)] ?? 0) + 1;
       return found;
     };
+    const trustOf = (entry: (typeof memory)[number]): string => entry.concept?.trust ?? "unverified";
     const searched = memory.filter(matches);
     const ofKind = (entry: (typeof memory)[number]): boolean => input.kind === undefined || typeOf(entry) === (input.kind === "-" ? "" : input.kind);
-    const ofTrust = (entry: (typeof memory)[number]): boolean => input.trust === undefined || entry.concept?.trust === input.trust;
+    const ofTrust = (entry: (typeof memory)[number]): boolean => input.trust === undefined || trustOf(entry) === input.trust;
     const matching = (input.name === undefined ? searched.filter((entry) => ofKind(entry) && ofTrust(entry)) : memory.filter((entry) => entry.name === input.name)).sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : 1));
     const from = input.cursor === undefined ? 0 : matching.findIndex((entry) => keyOf(entry) > (input.cursor as string));
     const start = from < 0 ? matching.length : from;
@@ -114,7 +115,7 @@ export function registerMemory({ gov }: Governor): void {
       found: matching.length, total: memory.length,
       next: start + page.length < matching.length ? keyOf(page.at(-1) as (typeof memory)[number]) : null,
       kinds: counted(searched.filter(ofTrust), (entry) => typeOf(entry) || "-"),
-      trusts: counted(searched.filter(ofKind), (entry) => entry.concept?.trust ?? "unverified"),
+      trusts: counted(searched.filter(ofKind), trustOf),
       cases: first ? memory.filter(isCase).map((entry) => entry.name) : [],
     };
   });

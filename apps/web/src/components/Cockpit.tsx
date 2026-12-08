@@ -9,7 +9,7 @@ import { human, t, tn } from "../i18n";
 import { useNow } from "../lib/clock";
 import { bytes, costOf, count, dateTime, deedText, duration, isolate, money, quoted, sentenceStart, shortHash, spentSentence, titleOf, tokens } from "../lib/format";
 import { Ago } from "./ui/Ago";
-import { activeMs, hasEnded, headlineOf, judgesResult, lastDeed, leafSteps, needsOf, nowOf, replanning, resultFiles, segmentOf, SEGMENT_COLOR, stepsOf, stripes, STRIPED_FROM, tally, underWay, type Step } from "../lib/progress";
+import { activeMs, hasEnded, headlineOf, judgesResult, lastDeed, leafSteps, needsOf, nowOf, replanning, resultFiles, segmentOf, paintOf, stepsOf, STRIPED_FROM, tally, underWay, type Step } from "../lib/progress";
 import { goalName, said } from "../lib/said";
 import { TaskDecision } from "./Decision";
 import { GoalLimits } from "./GoalLimits";
@@ -61,9 +61,10 @@ function useMine(record: () => Task): () => boolean {
 /** One segment for each step, in the order they run; the words say the same. A long goal's bar is one element painted in stripes, with no shape besides the colour: its words and the counts beside the tabs say the rest. `others`: what waits is not the reader's to decide. */
 function Bar(props: { steps: readonly Step[]; others: boolean }): JSX.Element {
   const words = (): string => segmentWords(props.steps);
+  const paint = (): JSX.CSSProperties | undefined => { if (props.steps.length < STRIPED_FROM) return undefined; const one = paintOf(props.steps.map((step) => segmentOf(step.state))); return { "background-image": one.image, "background-size": one.size, "background-position": one.position }; };
   return (
     <div class="segments" role="img" aria-label={t("goal.bar", { steps: words() })} title={words()} data-testid="goal-bar" data-others={props.others ? "" : undefined} data-striped={props.steps.length >= STRIPED_FROM ? "" : undefined}
-      style={props.steps.length >= STRIPED_FROM ? { "background-image": stripes(props.steps.map((step) => SEGMENT_COLOR[segmentOf(step.state)])) } : undefined}>
+      style={paint()}>
       <Show when={props.steps.length < STRIPED_FROM}><For each={props.steps}>{(step) => <i data-segment={segmentOf(step.state)} class={segmentOf(step.state) === "working" ? "working" : undefined} />}</For></Show>
     </div>
   );
@@ -142,10 +143,10 @@ function AsItWorks(props: { record: Task }): JSX.Element {
 // --- the side: what it costs and holds ---
 
 const Cell = (props: { label: string; value: string; note?: string | undefined }): JSX.Element => (
-  <div class="min-w-0 rounded-card border border-rule bg-sheet px-4 py-3">
+  <div class="min-w-0 rounded-card border border-rule bg-sheet px-4 py-3 max-sm:flex max-sm:items-baseline max-sm:gap-1.5 max-sm:rounded-none max-sm:border-0 max-sm:bg-transparent max-sm:p-0">
     <p class="t-meta font-medium text-ink-3">{props.label}</p>
-    <p class="t-head tabular text-ink">{sentenceStart(props.value)}</p>
-    <Show when={props.note}>{(note) => <p class="t-meta text-ink-3">{sentenceStart(note())}</p>}</Show>
+    <p class="t-head tabular text-ink max-sm:t-text max-sm:font-semibold">{sentenceStart(props.value)}</p>
+    <Show when={props.note}>{(note) => <p class="t-meta text-ink-3 max-sm:hidden">{sentenceStart(note())}</p>}</Show>
   </div>
 );
 
@@ -172,7 +173,7 @@ export function GoalRail(props: { record: Task; more: boolean; /** The proof sta
   };
   return (
     <>
-      <div class="goal-stats grid grid-cols-2 gap-3">
+      <div class="goal-stats grid grid-cols-2 gap-3 max-sm:flex max-sm:flex-wrap max-sm:gap-x-5 max-sm:gap-y-0">
         <Show when={run()} fallback={<>
           <Cell label={t("task.cost")} value={cost().value} note={cost().note} />
           <Cell label={t("goal.time")} value={brief(activeMs(props.record, now()))} note={elapsed()} />

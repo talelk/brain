@@ -5,9 +5,10 @@ import type { Check, Task, TaskSummary } from "@brain/contracts";
  * One a person accepted over what was to prove it (waived) is done, not verified.
  */
 export function isVerified(checks: readonly Check[], task: Pick<TaskSummary, "id" | "state" | "round" | "waived">): boolean {
-  if (task.state !== "done" || task.waived) return false;
-  return checks.filter((check) => check.taskId === task.id && check.round === task.round).at(-1)?.pass === true;
+  return verifiedBy(task, checks.filter((check) => check.taskId === task.id && check.round === task.round).at(-1));
 }
+/** The rule itself, for a caller that already holds the last check of the task's current round. */
+export const verifiedBy = (task: Pick<TaskSummary, "state" | "waived">, last: Check | undefined): boolean => task.state === "done" && !task.waived && last?.pass === true;
 
 /**
  * A task's record is verified when its own last check passed, or, for one that groups sub-tasks, when every sub-task that does work of

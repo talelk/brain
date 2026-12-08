@@ -1,5 +1,5 @@
 import type { Attempt, Check, AttemptKind, ChainLink, QueueAction, SubtaskSummary, Task, TaskNeed, TaskState } from "@brain/contracts";
-import { recordVerified } from "./verified";
+import { recordVerified, verifiedBy } from "./verified";
 
 /** What the links of a goal's chain add up to, for the words beside them (ChainProgress). */
 export interface Progress {
@@ -103,12 +103,12 @@ function indexOf(record: Task): Index {
   return { attempts, children, byId: new Map<string, SubtaskSummary | Task>([[record.id, record], ...record.subtasks.map((sub): [string, SubtaskSummary] => [sub.id, sub])]), last };
 }
 
-function stepOf(record: Task, ix: Index, task: SubtaskSummary | Task, depth: number): Step {
+function stepOf(ix: Index, task: SubtaskSummary | Task, depth: number): Step {
   const mine = ix.attempts.get(task.id) ?? [];
   const running = mine.filter((attempt) => attempt.state === "running").at(-1);
   const children = ix.children.get(task.id) ?? [];
   const outside = mine.find((attempt) => attempt.wait)?.wait;
-  const verified = task.state === "done" && !task.waived && ix.last.get(task.id)?.pass === true;
+  const verified = verifiedBy(task, ix.last.get(task.id));
   const state = ((): StepState => {
     if (task.state === "needs_you") return "needs";
     if (task.state === "failed") return "failed";
@@ -142,10 +142,10 @@ export function stepsOf(record: Task): Step[] {
   const known = KNOWN.get(record);
   if (known) return known;
   const ix = indexOf(record);
-  const walk = (parent: string, depth: number): Step[] => inOrder(ix.children.get(parent) ?? []).flatMap((sub) => [stepOf(record, ix, sub, depth), ...walk(sub.id, depth + 1)]);
+  const walk = (parent: string, depth: number): Step[] => inOrder(ix.children.get(parent) ?? []).flatMap((sub) => [stepOf(ix, sub, depth), ...walk(sub.id, depth + 1)]);
   const under = walk(record.id, 0);
   // A goal that is the work of one agent is its own only step.
-  const found = under.length === 0 && record.agent !== null ? [stepOf(record, ix, record, 0)] : under;
+  const found = under.length === 0 && record.agent !== null ? [stepOf(ix, record, 0)] : under;
   KNOWN.set(record, found);
   return found;
 }
@@ -158,7 +158,32 @@ export type Segment = "verified" | "done" | "working" | "needs" | "failed" | "st
 const SEGMENT: Record<StepState, Segment> = { verified: "verified", done: "done", skipped: "done", working: "working", queued: "waiting", waiting: "waiting", outside: "waiting", paused: "waiting", needs: "needs", failed: "failed", stopped: "stopped" };
 export const segmentOf = (state: StepState): Segment => SEGMENT[state];
 /** The colour of a segment in a striped bar; only finished work is filled. */
-export const SEGMENT_COLOR: Record<Segment, string> = { verified: "var(--ok-mark)", done: "var(--ink-2)", working: "var(--accent)", needs: "var(--needs)", failed: "var(--bad)", stopped: "var(--rule-2)", waiting: "var(--rule-2)" };
+const SEGMENT_COLOR: Record<Segment, string> = { verified: "var(--ok-mark)", done: "var(--ink-2)", working: "var(--accent)", needs: "var(--needs)", failed: "var(--bad)", stopped: "var(--ink-3)", waiting: "var(--ink-3)" };
+/** The mark of a segment that is not filled, laid over its colour, so that no state is told by colour alone (a stripe each: diagonal, steep, upright, level, dots). */
+const HATCH: Partial<Record<Segment, string>> = {
+  working: "repeating-linear-gradient(135deg, var(--sheet) 0 1.5px, transparent 1.5px 5px)",
+  needs: "repeating-linear-gradient(45deg, var(--sheet) 0 2px, transparent 2px 5px)",
+  failed: "repeating-linear-gradient(90deg, var(--sheet) 0 1.5px, transparent 1.5px 4px)",
+  stopped: "repeating-linear-gradient(0deg, var(--sheet) 0 1.5px, transparent 1.5px 4px)",
+  waiting: "radial-gradient(var(--sheet) 0 1px, transparent 1.5px) 0 0 / 4px 4px",
+};
+/** The most runs of marks drawn on one bar; a bar of more alternations is colour alone, its words saying the rest. */
+const MOST_MARKS = 60;
+/** A long goal's bar as paint: one stripe for each step, and over each run of steps that are not finished the mark of its state. */
+export function paintOf(segments: readonly Segment[]): { readonly image: string; readonly size: string; readonly position: string } {
+  const base = stripes(segments.map((segment) => SEGMENT_COLOR[segment]));
+  const runs: Array<{ segment: Segment; from: number; to: number }> = [];
+  segments.forEach((segment, index) => { const last = runs.at(-1); if (last && last.segment === segment) last.to = index + 1; else runs.push({ segment, from: index, to: index + 1 }); });
+  const marked = runs.filter((run) => HATCH[run.segment] !== undefined && run.to - run.from < segments.length);
+  if (marked.length === 0 || marked.length > MOST_MARKS) return { image: base, size: "100% 100%", position: "0 0" };
+  const part = 100 / segments.length;
+  const layers = marked.map((run) => ({ image: HATCH[run.segment] as string, width: (run.to - run.from) * part, left: run.from * part }));
+  return {
+    image: [...layers.map((layer) => layer.image), base].join(", "),
+    size: [...layers.map((layer) => `${layer.width.toFixed(3)}% 100%`), "100% 100%"].join(", "),
+    position: [...layers.map((layer) => `${(layer.left / (100 - layer.width) * 100).toFixed(3)}% 0`), "0 0"].join(", "),
+  };
+}
 /** What is finished, whether or not it was checked. */
 export const finished = (step: Pick<Step, "state">): boolean => step.state === "verified" || step.state === "done" || step.state === "skipped";
 

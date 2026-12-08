@@ -40,16 +40,31 @@ function keptBy(gov: Gov, workspaceId: string): Kept[] {
  * What a workspace holds, without loading and validating the folder (docs/architecture.md section 4): the folder's files from HEAD's tree,
  * and the files of its packs, in the order `loadWorkspace` applies them (required packs first, a later pack over an earlier one, the folder over all).
  */
-async function placed(gov: Gov, workspaceId: string): Promise<{ dir: string; commit: string; blobs: Map<string, string>; packs: Map<string, { source: string; bytes: Uint8Array }> }> {
+async function placed(gov: Gov, workspaceId: string): Promise<{ dir: string; commit: string; blobs: Map<string, string>; packs: ReadonlyMap<string, PackFile> }> {
   const workspace = getWorkspace(gov.db, workspaceId);
   const dir = workspaceDir(gov, workspace.slug);
   const head = await listHead(dir);
-  const packs = new Map<string, { source: string; bytes: Uint8Array }>();
-  const manifest = manifestOf(gov, workspace.snapshotDigest);
+  return { dir, ...head, packs: packFiles(gov, workspace.snapshotDigest) };
+}
+
+interface PackFile { readonly source: string; readonly bytes: number }
+/** The files of a snapshot's packs with their sizes, read once for the snapshot: a page, a keystroke or a folder opened does not read the packs again. */
+const packTables = new Map<string, ReadonlyMap<string, PackFile>>();
+function packFiles(gov: Gov, snapshotDigest: Parameters<typeof manifestOf>[1]): ReadonlyMap<string, PackFile> {
+  const key = `${gov.dataDir}\0${snapshotDigest}`;
+  const known = packTables.get(key);
+  if (known) return known;
+  const packs = new Map<string, PackFile>();
+  const manifest = manifestOf(gov, snapshotDigest);
   for (const name of manifest.packs) {
-    for (const [path, bytes] of packContents(readPack(gov.packsDir, name, manifest.pins?.[name], releasedDirOf(gov.dataDir)) ?? new Map<string, Uint8Array>()).files) packs.set(path, { source: name, bytes });
+    for (const [path, bytes] of packContents(readPack(gov.packsDir, name, manifest.pins?.[name], releasedDirOf(gov.dataDir)) ?? new Map<string, Uint8Array>()).files) packs.set(path, { source: name, bytes: bytes.length });
   }
-  return { dir, ...head, packs };
+  // Only a snapshot whose packs are all pinned to a release cannot change under the same digest.
+  if (manifest.packs.every((name) => manifest.pins?.[name] !== undefined)) {
+    if (packTables.size >= 16) packTables.clear();
+    packTables.set(key, packs);
+  }
+  return packs;
 }
 
 /** Where a listed path comes from: the folder (its blob), a pack, or what a goal kept. */
@@ -69,7 +84,7 @@ export async function listFiles(gov: Gov, workspaceId: string, ask: FilesAsk = {
   const { dir, commit, blobs, packs } = await placed(gov, workspaceId);
   const origins = new Map<string, Origin>();
   for (const [path, oid] of blobs) origins.set(path, { kind: "own", oid });
-  for (const [path, file] of packs) if (!blobs.has(path)) origins.set(path, { kind: "pack", source: file.source, bytes: file.bytes.length });
+  for (const [path, file] of packs) if (!blobs.has(path)) origins.set(path, { kind: "pack", source: file.source, bytes: file.bytes });
   for (const kept of keptBy(gov, workspaceId)) if (!blobs.has(kept.path)) origins.set(kept.path, { kind: "kept", entry: kept });
   const commits = await lastCommits(dir, commit, new Set(blobs.keys()));
   const words = ask.search?.toLowerCase();

@@ -7,7 +7,7 @@ import { useSession } from "../data/session";
 import { intlLocale, t, tn } from "../i18n";
 import { exactMoney, money, sentenceStart, spentToday } from "../lib/format";
 import { Ago } from "./ui/Ago";
-import { DayBars, Trend } from "./InsightCharts";
+import { DayBars, Ticks } from "./InsightCharts";
 import { PlatformBadge, VisibilityBadge } from "./ui/Badges";
 import { Icon } from "./ui/Icon";
 import { Ready } from "./ui/states";
@@ -36,7 +36,7 @@ const unpricedWork = (workspace: OverviewWorkspace): boolean => workspace.spend.
 function Fortnight(props: { workspace: OverviewWorkspace }): JSX.Element {
   const done = (): number[] => daily(props.workspace, (day) => day.done);
   const spent = (): number[] => daily(props.workspace, (day) => day.microUsd);
-  const line = (values: number[], said: string): JSX.Element => <span class="flex items-center gap-2" title={said}><Trend values={values} class="!w-14" /><span class="whitespace-nowrap t-meta text-ink-3">{said}</span></span>;
+  const line = (values: number[], said: string): JSX.Element => <span class="flex items-center gap-2" title={said}><Ticks values={values} class="!w-14" /><span class="whitespace-nowrap t-meta text-ink-3">{said}</span></span>;
   const said = (): string => (total(spent()) === 0 && unpricedWork(props.workspace) ? t("cost.unpriced.head") : money(total(spent())));
   return <span class="flex flex-col">{line(done(), tn("insights.now.trend.goals", total(done())))}{line(spent(), said())}</span>;
 }

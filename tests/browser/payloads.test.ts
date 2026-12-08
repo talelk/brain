@@ -36,6 +36,9 @@ test("Memory of 150 entries is searched, narrowed by kind and read a page at a t
   await page.getByRole("searchbox", { name: "Search memory" }).fill("rule 149");
   await expect(list.getByRole("link")).toHaveCount(1);
   await expect(list.getByRole("link", { name: /Rule 149/u })).toBeVisible();
+  // The screen is not torn down while the answer to the new question comes: the search box keeps its place and its words.
+  await expect(page.getByRole("searchbox", { name: "Search memory" })).toBeFocused();
+  await expect(page.getByRole("searchbox", { name: "Search memory" })).toHaveValue("rule 149");
   await page.getByRole("searchbox", { name: "Search memory" }).fill("billing");
   await expect(page.getByRole("group", { name: "Show by kind" }).getByRole("button", { name: /^Decision/u })).toBeVisible();
   await page.getByRole("group", { name: "Show by kind" }).getByRole("button", { name: /^Decision/u }).click();
@@ -49,6 +52,25 @@ test("Memory of 150 entries is searched, narrowed by kind and read a page at a t
   await page.goto(`${page.url().replace(/\/knowledge\/.*$/u, "")}/knowledge/memory/rule-149`);
   await expect(page.getByRole("heading", { level: 2, name: "Rule 149 about support" })).toBeVisible();
   await expect(page.getByText("The text of rule 149.")).toBeVisible();
+});
+
+test("Home of a workspace asks the workspace once, and every list that is windowed tells a screen reader its whole length @phone", async ({ page, stack }) => {
+  const api = await stack.setUp();
+  const workspace = await starter(api);
+  await workspace.write(Object.fromEntries(Array.from({ length: 60 }, (_, index) => [`memory/rule-${String(index).padStart(3, "0")}.md`, entry(index)])));
+  await signIn(page, stack);
+  await openWorkspace(page, "Starter");
+  const seen = record(page);
+  seen.clear();
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  expect(seen.sent().filter((type) => type === "workspace.get:brief").length).toBeLessThanOrEqual(1);
+  expect(seen.sent().filter((type) => type === "workspace.get")).toEqual([]);
+  await page.goto(`${page.url().replace(/\/$/u, "")}/knowledge/memory`);
+  const rows = page.getByRole("list", { name: "Memory" }).getByRole("link");
+  await expect(rows.first()).toBeVisible();
+  await expect(page.getByRole("list", { name: "Memory" }).locator("li[aria-setsize]").first()).toHaveAttribute("aria-setsize", /^\d+$/u);
 });
 
 test("Files reads a folder of 130 files a page at a time and finds a file by a part of its name @phone", async ({ page, stack }) => {

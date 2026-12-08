@@ -75,7 +75,7 @@ export function PlanEditor(props: { root: Task; onOrder?: (ids: readonly string[
                     </Show>
                   </div>
                   <Show when={task().waitsFor.length > 0}><p class="t-meta text-ink-3">{t("plan.after", { names: task().waitsFor.map(nameOf).join(", ") })}</p></Show>
-                  <Disclosure lazy class="mt-1" summary={editable(task()) ? t("plan.wording.edit") : t("plan.wording")}>
+                  <Disclosure lazy class="mt-1" row={`wording:${task().id}`} summary={editable(task()) ? t("plan.wording.edit") : t("plan.wording")}>
                     <Show when={editable(task())} fallback={<p class="whitespace-pre-wrap t-text text-ink-2" dir="auto">{task().goal}</p>}>
                       <div class="flex flex-col gap-2">
                         <TextInput size="md" label={t("plan.title")} value={draftTitle() ?? task().title} onInput={(event) => setDraftTitle(event.currentTarget.value)} maxlength={200} />

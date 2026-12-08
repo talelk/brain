@@ -43,10 +43,10 @@ export function costOf(of: { readonly microUsd: number; readonly unpriced?: true
 
 /** What a goal's work cost and how long it took, as one sentence; nothing to say where it neither cost nor worked a second. */
 export function spentSentence(of: { readonly microUsd: number; readonly unpriced?: true | undefined }, time: string | undefined): string | undefined {
-  if (time !== undefined) return sentenceStart(of.unpriced && of.microUsd <= 0 ? t("goal.spent.unpriced", { time }) : t("goal.spent", { cost: costOf(of), time }));
+  if (time !== undefined) return sentenceStart(of.unpriced && of.microUsd <= 0 ? t("goal.spent.unpriced", { time }) : t("goal.spent", { cost: isolate(costOf(of)), time }));
   if (of.microUsd <= 0) return undefined;
-  if (!of.unpriced) return sentenceStart(t("goal.spent.cost", { cost: money(of.microUsd) }));
-  return of.microUsd < CENT ? t("goal.spent.cost.partly", { cost: costOf(of) }) : t("goal.spent.cost.atLeast", { cost: money(of.microUsd) });
+  if (!of.unpriced) return sentenceStart(t("goal.spent.cost", { cost: isolate(money(of.microUsd)) }));
+  return of.microUsd < CENT ? t("goal.spent.cost.partly", { cost: isolate(costOf(of)) }) : t("goal.spent.cost.atLeast", { cost: isolate(money(of.microUsd)) });
 }
 
 /**

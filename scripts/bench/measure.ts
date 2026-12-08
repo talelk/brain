@@ -157,7 +157,7 @@ const queries: ReadonlyArray<readonly [string, object, string?]> = [
   ...(["needs_you", "running", "done", "failed", "waiting"] as const).map((state) => ["tasks.list", { workspaceId, rootsOnly: true, state, limit: 50 }, `tasks.list ${state}`] as const),
   ["tasks.list", { workspaceId, search: "item 77", limit: 50 }, "tasks.list search"],
   ["task.get", { workspaceId, taskId: root }], ["schedules.list", {}], ["approvals.list", { workspaceId }], ["memory.list", { workspaceId }], ["usage.summary", { workspaceId, days: 90 }],
-  ["workspace.get", { workspaceId }], ["workspace.files", { workspaceId }], ["file.read", { workspaceId, path: "brain.toml" }], ["packs.list", {}], ["health", { workspaceId }], ["runners.list", {}],
+  ["workspace.get", { workspaceId }], ["workspace.get", { workspaceId, view: "brief" }, "workspace.get brief"], ["workspace.files", { workspaceId }], ["workspace.files", { workspaceId, folder: "", limit: 50 }, "workspace.files a page of the folder"], ["workspace.files", { workspaceId, search: "brain", limit: 5 }, "workspace.files a search"], ["memory.list", { workspaceId, limit: 40 }, "memory.list a page"], ["file.read", { workspaceId, path: "brain.toml" }], ["packs.list", {}], ["health", { workspaceId }], ["runners.list", {}],
   ["secrets.list", { workspaceId }], ["tokens.list", { workspaceId }], ["members.list", { workspaceId }], ["users.list", {}], ["user.get", {}], ["setup.status", {}], ["insights", { days: 30, timeZone: "UTC" }],
 ];
 for (const [type, input, name] of queries) await time(`query ${name ?? type}`, 20, () => api(send, "query", type, input));

@@ -29,6 +29,7 @@ type Item<T> = { readonly kind: "heading"; readonly key: string; readonly group:
 
 export function GroupedList<T>(props: {
   /** The level of the groups' headings: one below the heading the list stands under. */ level: 2 | 3;
+  /** What a heading's count counts, said to a screen reader: "12 tasks". */ unit: (n: number) => string;
   groups: readonly Group<T>[]; keyOf: (entry: T) => string; /** What a row is estimated to take; the rows drawn are measured. */ height: number; label: string;
   /** A row: an `li` that carries `data-key` as `keyOf` says and holds the link the keys go to. */ children: (entry: Accessor<T>, index: Accessor<number>) => JSX.Element;
 }): JSX.Element {
@@ -36,11 +37,13 @@ export function GroupedList<T>(props: {
   /** What a person opened or closed, by group; every other group is as `OPEN_ALL` says. */
   const [chosen, setChosen] = createSignal<ReadonlyMap<string, boolean>>(new Map());
   const [shown, setShown] = createSignal<ReadonlyMap<string, number>>(new Map());
-  const isOpen = (group: Group<T>, index: number): boolean => (chosen().get(group.key) ?? (total() <= OPEN_ALL || index === 0));
+  // The group a long list opens by itself stays the same one while it exists, however the groups are sorted again by a refresh.
+  const leading = createMemo((was: string | undefined): string | undefined => { const keys = props.groups.map((group) => group.key); return was !== undefined && keys.includes(was) ? was : keys[0]; }, undefined);
+  const isOpen = (group: Group<T>): boolean => (chosen().get(group.key) ?? (total() <= OPEN_ALL || group.key === leading()));
   const items = createMemo((): Item<T>[] => {
     const list: Item<T>[] = [];
-    props.groups.forEach((group, index) => {
-      const open = isOpen(group, index);
+    props.groups.forEach((group) => {
+      const open = isOpen(group);
       list.push({ kind: "heading", key: `group:${group.key}`, group, open });
       if (!open) return;
       const upto = shown().get(group.key) ?? FIRST;
@@ -84,18 +87,18 @@ export function GroupedList<T>(props: {
 
   return (
     <div ref={box} class="relative overflow-hidden rounded-card border border-rule bg-sheet" onFocusIn={(event) => { const row = (event.target as HTMLElement).closest<HTMLElement>("[data-key]"); if (row?.dataset["key"] && row.dataset["key"] !== active()) setActive(row.dataset["key"]); }}>
-      <Windowed measure items={items()} key={(item) => item.key} height={height} label={props.label} class="divide-y divide-rule" ref={(api) => { list = api; }}>
+      <Windowed measure items={items()} key={(item) => item.key} height={height} counted={(item) => item.kind === "row"} label={props.label} class="divide-y divide-rule" ref={(api) => { list = api; }}>
         {(item, index) => (
           <Switch>
             <Match when={item().kind === "row" && (item() as Extract<Item<T>, { kind: "row" }>)}>{(row) => props.children(() => row().entry, () => places().get(row().key) ?? index() + 1)}</Match>
             <Match when={item().kind === "heading" && (item() as Extract<Item<T>, { kind: "heading" }>)}>
               {(heading) => (
-                <li class="group-heading" style={{ height: `${scaled(HEADING_PX)}px` }} data-testid="group">
+                <li class="group-heading" style={{ "min-height": `${scaled(HEADING_PX)}px` }} data-testid="group">
                   <div role="heading" aria-level={props.level} class="m-0 flex min-w-0 flex-1 text-base font-normal">
                     <button type="button" class="flex min-w-0 flex-1 items-center gap-2 rounded-control py-1 text-start t-text font-semibold text-ink" aria-expanded={heading().open} onClick={() => toggle(heading().group, heading().open)}>
                       <Icon name="lucide-chevron-right" class={`size-4 shrink-0 text-ink-3 transition-transform ${heading().open ? "rotate-90 rtl:-rotate-90" : "rtl:rotate-180"}`} />
-                      <span class="min-w-0 truncate" dir="auto">{heading().group.label}</span>
-                      <Count n={heading().group.entries.length} needs={heading().group.needs === true} />
+                      <span class="min-w-0 line-clamp-2" dir="auto" title={typeof heading().group.label === "string" ? (heading().group.label as string) : undefined}>{heading().group.label}</span>
+                      <Count n={heading().group.entries.length} label={props.unit(heading().group.entries.length)} needs={heading().group.needs === true} />
                     </button>
                   </div>
                 </li>

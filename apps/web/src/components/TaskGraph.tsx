@@ -149,7 +149,7 @@ export function TaskGraph(props: { record: Task; order?: readonly string[]; sele
       <Show when={wider()}>
         <div class="graph-tools"><Button variant="ghost" size="sm" iconLeft={fit() ? "lucide-maximize-2" : "lucide-minimize-2"} onClick={() => setFit(!fit())} aria-pressed={fit()}>{fit() ? t("graph.full") : t("graph.fit")}</Button></div>
       </Show>
-    <div class="graph-scroll" ref={scroller} role="group" aria-label={t("graph.label")} onScroll={() => { edges(); look(); }} data-more-start={more().start} data-more-end={more().end}>
+    <div class="graph-scroll" ref={scroller} role="group" aria-label={`${t("graph.label")} · ${t("goal.steps")}: ${tasks().length}`} onScroll={() => { edges(); look(); }} data-more-start={more().start} data-more-end={more().end}>
       <div class="graph" ref={drawing} style={{ width: `${shape().width}px`, height: `${shape().height}px`, zoom: scale() === 1 ? undefined : scale() }}>
         <svg class="graph-edges" width={shape().width} height={shape().height} aria-hidden="true">
           <defs>

@@ -92,6 +92,10 @@
 /* A trend line and ranked bars. */
 .trend { inline-size: 5rem; block-size: 1.5rem; fill: none; stroke: var(--ink-3); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .trend path, .trend line { vector-effect: non-scaling-stroke; }
+.ticks { inline-size: 5rem; block-size: 1.5rem; flex: none; }
+.ticks line { stroke: var(--rule-2); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.ticks rect { fill: var(--ink-3); }
+:root[dir="rtl"] .ticks { transform: scaleX(-1); }
 :root[dir="rtl"] .trend { transform: scaleX(-1); }
 .rank { display: flex; flex-direction: column; gap: 0.625rem; }
 .rank-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.25rem 0.75rem; align-items: center; }

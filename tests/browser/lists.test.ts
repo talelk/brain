@@ -41,11 +41,11 @@ test("the queue is in groups by why a task waits, each with its count, the first
   const kinds = await page.evaluate(async (workspaceId) => {
     const answer = await (await fetch("/v1/query", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "queue", input: { workspaceId } }) })).json();
     const out = answer.output ?? answer;
-    return { waiting: out.waiting.length + out.blocked.length, later: out.later, kinds: new Set<string>([...out.waiting, ...out.blocked].map((item: { wait: { kind: string } }) => item.wait.kind)).size };
+    return { waiting: out.waiting.length + out.blocked.length, queued: out.waiting.length, later: out.later, kinds: new Set<string>([...out.waiting, ...out.blocked].map((item: { wait: { kind: string } }) => item.wait.kind)).size };
   }, workspace);
   expect(kinds.waiting).toBeGreaterThan(150);
-  // The tab counts what the groups hold, and what it says waits for its next try beyond them.
-  await expect(page.getByRole("navigation", { name: "Parts of Work" }).getByRole("link", { name: /^Queue/u })).toContainText(String(kinds.waiting + kinds.later));
+  // The tab counts the tasks that wait for a runner, as the navigation does; the other groups carry their own counts.
+  await expect(page.getByRole("navigation", { name: "Parts of Work" }).getByRole("link", { name: /^Queue/u })).toContainText(String(kinds.queued));
   await expect(groups.first().getByRole("button")).toHaveAttribute("aria-expanded", "true");
   // The headings below the open group are reached by scrolling to them: what is drawn is a window.
   expect(kinds.kinds).toBeGreaterThan(1);
@@ -170,7 +170,7 @@ test("Live draws eight attempts of a runner as cards and the rest as lines, a fe
   expect(await nodes(page)).toBeLessThan(1200);
 
   // Done and Failed count steps and say how many goals they are in.
-  await expect(page.getByTestId("river")).toContainText(/steps in \d+ goals?, last hour/u);
+  await expect(page.getByTestId("river")).toContainText(/steps · \d+ goals? finished, last hour/u);
 
   // The feed shows its first lines and counts the others; the workspaces are eight tiles and one more on request.
   await expect(page.getByRole("button", { name: /^Show \d+ earlier events?$/u })).toBeVisible();

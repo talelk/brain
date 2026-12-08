@@ -25,7 +25,20 @@ function send(path: string, text: string, have: string | undefined): Promise<Res
   return early.catch(ask);
 }
 
-async function post<O>(path: string, body: unknown, have?: string): Promise<Answer<O>> {
+/** Queries on their way, by their text: readers that ask the same question at once share one request. */
+const flying = new Map<string, Promise<Answer<unknown>>>();
+function post<O>(path: string, body: unknown, have?: string): Promise<Answer<O>> {
+  if (path !== "/v1/query") return post1<O>(path, body, have);
+  const id = `${have ?? ""}\n${JSON.stringify(body)}`;
+  const shared = flying.get(id);
+  if (shared) return shared as Promise<Answer<O>>;
+  const made = post1<O>(path, body, have);
+  flying.set(id, made);
+  const done = (): void => { flying.delete(id); };
+  made.then(done, done);
+  return made;
+}
+async function post1<O>(path: string, body: unknown, have?: string): Promise<Answer<O>> {
   let response: Response;
   try {
     response = await send(path, JSON.stringify(body), have);
