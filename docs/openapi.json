@@ -3601,6 +3601,9 @@
                 "work"
               ]
             }
+          },
+          "callsBefore": {
+            "type": "string"
           }
         },
         "required": [
