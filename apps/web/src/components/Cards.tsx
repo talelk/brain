@@ -225,7 +225,7 @@ function declaredOf(tool: string | undefined): Declared | undefined {
 function declaredOfStep(play: string | null | undefined, step: string | null | undefined): Declared | undefined {
   const place = usePlace();
   if (!play || !step) return undefined;
-  return place.workspace.data()?.snapshot.plays[play]?.step.find((one) => one.id === step)?.outputs as Declared | undefined;
+  return place.brief.data()?.snapshot.plays[play]?.step.find((one) => one.id === step)?.outputs as Declared | undefined;
 }
 
 /**

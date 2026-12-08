@@ -86,13 +86,36 @@ export function registerMemory({ gov }: Governor): void {
 
   registry.query("memory.list", (ctx, input) => {
     const { memory } = activeManifest(ctx.gov, input.workspaceId);
-    const last = memory.some(isCase) ? lastCases(ctx.db, input.workspaceId) : undefined;
+    const typeOf = (entry: (typeof memory)[number]): string => entry.concept?.type ?? "";
+    /** Cases come last, then the kinds by name, then the entries: the order the cursor stands in. */
+    const keyOf = (entry: (typeof memory)[number]): string => `${isCase(entry) ? 1 : 0}\u0001${typeOf(entry)}\u0001${entry.name}`;
+    const words = input.search?.toLowerCase();
+    const matches = (entry: (typeof memory)[number]): boolean => words === undefined || entry.name.includes(words) || [entry.title, ...Object.values(entry.titles)].some((title) => title?.toLowerCase().includes(words));
+    const counted = (entries: readonly (typeof memory)[number][], by: (entry: (typeof memory)[number]) => string): Record<string, number> => {
+      const found: Record<string, number> = {};
+      for (const entry of entries) found[by(entry)] = (found[by(entry)] ?? 0) + 1;
+      return found;
+    };
+    const searched = memory.filter(matches);
+    const ofKind = (entry: (typeof memory)[number]): boolean => input.kind === undefined || typeOf(entry) === (input.kind === "-" ? "" : input.kind);
+    const ofTrust = (entry: (typeof memory)[number]): boolean => input.trust === undefined || entry.concept?.trust === input.trust;
+    const matching = (input.name === undefined ? searched.filter((entry) => ofKind(entry) && ofTrust(entry)) : memory.filter((entry) => entry.name === input.name)).sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : 1));
+    const from = input.cursor === undefined ? 0 : matching.findIndex((entry) => keyOf(entry) > (input.cursor as string));
+    const start = from < 0 ? matching.length : from;
+    const page = matching.slice(start, start + input.limit);
+    const last = page.some(isCase) ? lastCases(ctx.db, input.workspaceId) : undefined;
+    const first = input.cursor === undefined && input.name === undefined;
     return {
-      entries: memory.map((entry) => {
+      entries: page.map((entry) => {
         const run = last?.get(entry.name);
         return { name: entry.name, title: entry.title, titles: entry.titles, ...(entry.concept ? { concept: entry.concept } : {}), source: entry.source, ...(entry.evaluation ? { evaluation: { ...entry.evaluation, ...(run ? { last: run } : {}) } } : {}) };
       }),
-      proposals: listedProposals(ctx.db, input.workspaceId),
+      proposals: first ? listedProposals(ctx.db, input.workspaceId) : [],
+      found: matching.length, total: memory.length,
+      next: start + page.length < matching.length ? keyOf(page.at(-1) as (typeof memory)[number]) : null,
+      kinds: counted(searched.filter(ofTrust), (entry) => typeOf(entry) || "-"),
+      trusts: counted(searched.filter(ofKind), (entry) => entry.concept?.trust ?? "unverified"),
+      cases: first ? memory.filter(isCase).map((entry) => entry.name) : [],
     };
   });
 

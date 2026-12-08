@@ -3,7 +3,7 @@ import { createStore, reconcile, unwrap } from "solid-js/store";
 import { useSearchParams } from "@solidjs/router";
 import { Button, Switch, Textarea, TextInput } from "@talelk/newui-atoms";
 import { Select, toast } from "@talelk/newui-molecules";
-import type { AgentFile, InputSpec, PlayFile, Problem, SnapshotManifest, StepSpec, ToolFile, VerifySpec } from "@brain/contracts";
+import type { AgentFile, InputSpec, PlayFile, Problem, Snapshot, SnapshotManifest, StepSpec, ToolFile, VerifySpec } from "@brain/contracts";
 import { EFFECT_FLOOR, EFFECTS, effectOf } from "@brain/contracts/effects";
 import { DISCOVERY_ABOVE, durationMs, LIMIT_DEFAULTS, ROUTING_DEFAULTS, TOOL_DISCOVERY, type ToolDiscovery } from "@brain/contracts/limits";
 import { span } from "../lib/amounts";
@@ -110,7 +110,7 @@ type Sourced<T> = T & { readonly source?: string };
 const strip = <T extends object>(value: Sourced<T>): T => { const { source: _source, ...rest } = unwrap(value) as Sourced<T> & Record<string, unknown>; return rest as unknown as T; };
 const names = (record: Readonly<Record<string, unknown>>): { label: string; value: string }[] => Object.keys(record).map((name) => ({ label: name, value: name }));
 
-export function AgentForm(props: { name: string; initial: AgentFile; isNew: boolean; snapshot: SnapshotManifest; readOnly: boolean; onSaved: () => void }): JSX.Element {
+export function AgentForm(props: { name: string; initial: AgentFile; isNew: boolean; snapshot: Snapshot; readOnly: boolean; onSaved: () => void }): JSX.Element {
   const [agent, setAgent] = createStore<AgentFile>(structuredClone(strip(props.initial)));
   const [prompt, setPrompt, promptError, promptEdit] = useFileText(() => paths.prompt(props.name), `# ${props.name}\n\n`, props.isNew);
   const form = useChanged(() => JSON.stringify(agent));
@@ -381,7 +381,7 @@ export function ToolForm(props: { name: string; initial: ToolFile; isNew: boolea
 
 const blankStep = (agent: string): StepSpec => ({ id: "", agent, goal: "", after: [], requires: [], max_rounds: LIMIT_DEFAULTS.max_rounds, approve: false });
 
-export function PlayForm(props: { name: string; initial: PlayFile; isNew: boolean; snapshot: SnapshotManifest; readOnly: boolean; /** The step whose checks and rounds are shown open and brought into view. */ focus?: string | undefined; onSaved: () => void }): JSX.Element {
+export function PlayForm(props: { name: string; initial: PlayFile; isNew: boolean; snapshot: Snapshot; readOnly: boolean; /** The step whose checks and rounds are shown open and brought into view. */ focus?: string | undefined; onSaved: () => void }): JSX.Element {
   const [play, setPlay] = createStore<PlayFile>(structuredClone(strip(props.initial)));
   const [inputs, setInputs] = createSignal(toRows(props.initial.inputs));
   const [trigger, setTrigger] = createSignal<"none" | "schedule" | "webhook">(props.initial.trigger?.schedule ? "schedule" : props.initial.trigger?.webhook ? "webhook" : "none");
@@ -513,13 +513,13 @@ function SecretField(props: { label: string; description?: string; value: string
   return <TextInput size="md" class="t-code" label={props.label} description={props.description ?? t("field.secret.help")} value={bare(props.value)} onChange={(event) => props.onChange(ref(event.currentTarget.value.trim()))} disabled={props.disabled} />;
 }
 
-function useBrain(snapshot: SnapshotManifest): { brain: Brain; set: ReturnType<typeof createStore<Brain>>[1]; write: Write; save: (message: string) => void } {
+function useBrain(snapshot: Snapshot): { brain: Brain; set: ReturnType<typeof createStore<Brain>>[1]; write: Write; save: (message: string) => void } {
   const [brain, set] = createStore<Brain>(structuredClone(brainOf(snapshot)));
   const write = useWrite();
   return { brain, set, write, save: (message) => void write.run([{ path: paths.brain, content: brainToml(unwrap(brain)) }], message) };
 }
 
-export function ProjectsForm(props: { snapshot: SnapshotManifest; readOnly: boolean }): JSX.Element {
+export function ProjectsForm(props: { snapshot: Snapshot; readOnly: boolean }): JSX.Element {
   const place = usePlace();
   const { brain, set, write, save } = useBrain(props.snapshot);
   const secrets = useQuery("secrets.list", () => (props.readOnly ? undefined : { workspaceId: place.id() }));
@@ -576,7 +576,7 @@ function More(props: { id: string; summary: JSX.Element; children: JSX.Element }
   return <div ref={place}><Disclosure id={`settings-${props.id}`} open={named} class="border-t border-rule py-3" summary={props.summary}>{props.children}</Disclosure></div>;
 }
 
-export function SettingsForm(props: { snapshot: SnapshotManifest; readOnly: boolean }): JSX.Element {
+export function SettingsForm(props: { snapshot: Snapshot; readOnly: boolean }): JSX.Element {
   const session = useSession();
   const place = usePlace();
   const { brain, set, write, save } = useBrain(props.snapshot);
@@ -652,7 +652,7 @@ export function SettingsForm(props: { snapshot: SnapshotManifest; readOnly: bool
           <TextInput size="md" class="t-code" type="url" label={t("settings.git.remote")} placeholder="https://github.com/acme/workspace-files.git" value={brain.git?.remote ?? ""} onInput={(event) => set("git", event.currentTarget.value.trim() === "" ? undefined : { ...brain.git, remote: event.currentTarget.value.trim() })} disabled={props.readOnly} />
           <SecretField label={t("settings.git.credential")} description={t("settings.git.credential.help")} value={brain.git?.credential} onChange={(credential) => { if (brain.git) set("git", { remote: brain.git.remote, ...(credential ? { credential } : {}) }); }} disabled={props.readOnly || !brain.git} />
         </div>
-        <Show when={props.snapshot.git}><PushStatus push={place.workspace.data()?.folderPush} /></Show>
+        <Show when={props.snapshot.git}><PushStatus push={place.brief.data()?.folderPush} /></Show>
       </Group>
       <Group title={t("settings.teams")} text={t("settings.teams.text")}>
         <div class="max-w-sm"><SecretField label={t("settings.teams.webhook")} value={brain.teams?.webhook} onChange={(webhook) => set("teams", webhook ? { webhook } : undefined)} disabled={props.readOnly} /></div>

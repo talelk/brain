@@ -620,7 +620,9 @@ concept (a bundle copied under `docs/`) is searched as one, with its title, type
 stored and downloadable only. Viewers read and download documents; admins add, edit,
 rename and delete them in the Files tab. The Files tab lists every file that belongs to the
 workspace: its own folder, and the files its packs supply, each marked with its pack and
-read only until an admin edits a copy, which writes the same path into the folder. A document never holds a secret. A path may not
+read only until an admin edits a copy, which writes the same path into the folder. It shows one folder at a time, 50 files and a "Show more"
+for the rest, with the folders of the folder above them (each with how many files it holds), a tree that reads a folder's folders when it
+opens, and a filter that finds a file by a part of its path wherever it is. A document never holds a secret. A path may not
 climb out of the folder (`..`) or start a hidden name (only `.gitkeep` is allowed), and an
 upload is limited to 5 MB per file and 20 MB in all.
 
@@ -1578,6 +1580,10 @@ waits in the queue, and the switcher shows when something waits elsewhere.
 | **Inbox** | `/inbox`, `/w/<address>/inbox` | the decisions that wait for the person (see The inbox) |
 | **Knowledge** | `/knowledge`, `/w/<address>/knowledge` | tabs **Memory**, **Skills**, **Plays** and, in the admin workspace, **Packs** |
 | **Settings** | `/settings`, `/w/<address>/settings` | parts **General**, **Agents**, **Team**, **Tools**, **Projects**, **People and secrets** (admins), **Health** and **Files** |
+
+**Knowledge**'s Memory is found by typing (the words of an entry's name or title), by kind (an evaluation case last) and by who
+checked it, each filter showing how many entries it leaves; its entries are listed by kind and read a page at a time as the list is
+scrolled, so a workspace of hundreds of entries opens at once. Skills and Plays are lists that can be narrowed by typing.
 
 **Home** asks one thing, "What do you want to accomplish?". Its goal box starts a goal in the
 workspace named under it (across all workspaces, one the person chooses, remembered by the

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { activeManifest } from "../../apps/governor/src/workspace/store";
 import { enrolRunner, type Driver } from "./driver";
 import { createHarness, type Harness } from "./harness";
 import { makeWorkspace, pass } from "./work";
@@ -41,10 +42,10 @@ describe("translations", () => {
     const { snapshot } = await harness.admin.query("workspace.get", { workspaceId: french.workspaceId });
     expect(snapshot.plays["learn"]?.translations?.fr).toEqual({ title: "Apprendre", description: "Étudier l'espace de travail." });
     expect(snapshot.agents["scholar"]?.translations?.fr?.description).toBe("Le savant.");
-    expect(snapshot.memory.find((entry) => entry.name === "entry")?.titles).toEqual({ fr: "L'entrée" });
+    expect(activeManifest(harness.governor.gov, french.workspaceId).memory.find((entry) => entry.name === "entry")?.titles).toEqual({ fr: "L'entrée" });
     const { entries } = await harness.admin.query("memory.list", { workspaceId: french.workspaceId });
     expect(entries.map((entry) => entry.name)).not.toContain("entry.fr");
-    expect(snapshot.memory.map((entry) => entry.name)).not.toContain("entry.fr");
+    expect(activeManifest(harness.governor.gov, french.workspaceId).memory.map((entry) => entry.name)).not.toContain("entry.fr");
   });
 
   it("of a memory entry are never found by memory.search, and an unknown language or key is refused", async () => {

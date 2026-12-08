@@ -1,6 +1,6 @@
-import { packContents, BrainError, type Digest, type FileEntry } from "@brain/contracts";
+import { packContents, BrainError, type Digest, type FileEntry, type FolderEntry } from "@brain/contracts";
 import type { Gov } from "../dispatch";
-import { blobSize, lastCommits, listHead, readBlobAt } from "./git";
+import { blobSize, lastCommits, listHead, readBlobAt, type LastCommit } from "./git";
 import { readPack, releasedDirOf } from "./files";
 import { getWorkspace, manifestOf, workspaceDir } from "./store";
 import { startOfArtifact } from "../trust/artifacts";
@@ -52,18 +52,68 @@ async function placed(gov: Gov, workspaceId: string): Promise<{ dir: string; com
   return { dir, ...head, packs };
 }
 
-export async function listFiles(gov: Gov, workspaceId: string): Promise<FileEntry[]> {
+/** Where a listed path comes from: the folder (its blob), a pack, or what a goal kept. */
+type Origin = { readonly kind: "own"; readonly oid: string } | { readonly kind: "pack"; readonly source: string; readonly bytes: number } | { readonly kind: "kept"; readonly entry: Kept };
+
+const isKeep = (path: string): boolean => path === ".gitkeep" || path.endsWith("/.gitkeep");
+/** The order of paths and of the cursors that stand between two pages: plain code order, the same wherever the list is read. */
+const before = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+export interface FilesAsk { readonly prefix?: string | undefined; readonly search?: string | undefined; readonly folder?: string | undefined; readonly cursor?: string | undefined; readonly limit?: number | undefined }
+
+/**
+ * The files a question names (`workspace.files`), as the folder, its packs and what goals kept hold them. Only the paths are worked out for
+ * all of them; the size and last change are read for the page that is returned.
+ */
+export async function listFiles(gov: Gov, workspaceId: string, ask: FilesAsk = {}): Promise<{ files: FileEntry[]; total: number; next: string | null; folders?: FolderEntry[] }> {
   const { dir, commit, blobs, packs } = await placed(gov, workspaceId);
+  const origins = new Map<string, Origin>();
+  for (const [path, oid] of blobs) origins.set(path, { kind: "own", oid });
+  for (const [path, file] of packs) if (!blobs.has(path)) origins.set(path, { kind: "pack", source: file.source, bytes: file.bytes.length });
+  for (const kept of keptBy(gov, workspaceId)) if (!blobs.has(kept.path)) origins.set(kept.path, { kind: "kept", entry: kept });
   const commits = await lastCommits(dir, commit, new Set(blobs.keys()));
-  const entries: FileEntry[] = [];
-  for (const [path, oid] of blobs) {
-    const replaced = packs.get(path)?.source;
-    const last = commits.get(path);
-    entries.push({ path, bytes: await blobSize(dir, oid, path), source: "workspace", ...(replaced ? { replaces: replaced } : {}), ...(last ? { lastCommit: last } : {}) });
+  const words = ask.search?.toLowerCase();
+  const base = ask.folder === undefined ? "" : ask.folder === "" ? "" : `${ask.folder.replace(/\/+$/u, "")}/`;
+  const prefix = ask.prefix ?? "";
+  const hidden = words !== undefined || ask.folder !== undefined;
+  const wanted = [...origins.keys()].filter((path) => path.startsWith(prefix) && path.startsWith(base) && (!hidden || !isKeep(path)) && (words === undefined || path.toLowerCase().includes(words))).sort(before);
+  // A folder: what is directly in it, and the folders in it with what they hold.
+  const direct: string[] = [];
+  const folders = new Map<string, { files: number; sources: Set<string>; last: LastCommit | undefined }>();
+  if (ask.folder !== undefined && words === undefined) {
+    for (const path of [...origins.keys()].filter((one) => one.startsWith(base) && one.startsWith(prefix)).sort(before)) {
+      const rest = path.slice(base.length);
+      const slash = rest.indexOf("/");
+      if (slash < 0) { if (!isKeep(path)) direct.push(path); continue; }
+      const name = rest.slice(0, slash);
+      const held = folders.get(name) ?? { files: 0, sources: new Set<string>(), last: undefined };
+      const origin = origins.get(path) as Origin;
+      if (!isKeep(path)) held.files += 1;
+      held.sources.add(origin.kind === "pack" ? origin.source : origin.kind === "kept" ? RESULTS : "workspace");
+      const last = origin.kind === "own" ? commits.get(path) : origin.kind === "kept" ? { message: origin.entry.title, atMs: origin.entry.atMs } : undefined;
+      if (last && (!held.last || last.atMs > held.last.atMs)) held.last = last;
+      folders.set(name, held);
+    }
   }
-  for (const [path, file] of packs) if (!blobs.has(path)) entries.push({ path, bytes: file.bytes.length, source: file.source });
-  for (const kept of keptBy(gov, workspaceId)) if (!blobs.has(kept.path)) entries.push({ path: kept.path, bytes: kept.bytes, source: RESULTS, lastCommit: { message: kept.title, atMs: kept.atMs } });
-  return entries.sort((a, b) => a.path.localeCompare(b.path));
+  const listed = ask.folder !== undefined && words === undefined ? direct : wanted;
+  const after = ask.cursor === undefined ? 0 : listed.findIndex((path) => before(path, ask.cursor as string) > 0);
+  const start = after < 0 ? listed.length : after;
+  const page = ask.limit === undefined ? listed.slice(start) : listed.slice(start, start + ask.limit);
+  const files: FileEntry[] = [];
+  for (const path of page) {
+    const origin = origins.get(path) as Origin;
+    if (origin.kind === "own") {
+      const replaced = packs.get(path)?.source;
+      const last = commits.get(path);
+      files.push({ path, bytes: await blobSize(dir, origin.oid, path), source: "workspace", ...(replaced ? { replaces: replaced } : {}), ...(last ? { lastCommit: last } : {}) });
+    } else if (origin.kind === "pack") files.push({ path, bytes: origin.bytes, source: origin.source });
+    else files.push({ path, bytes: origin.entry.bytes, source: RESULTS, lastCommit: { message: origin.entry.title, atMs: origin.entry.atMs } });
+  }
+  const next = start + page.length < listed.length ? (page.at(-1) ?? null) : null;
+  return {
+    files, total: listed.length, next,
+    ...(ask.folder !== undefined ? { folders: [...folders].sort(([a], [b]) => before(a, b)).map(([name, held]): FolderEntry => ({ path: `${base}${name}`, files: held.files, source: held.sources.size === 1 ? ([...held.sources][0] as string) : "workspace", ...(held.last ? { lastCommit: held.last } : {}) })) } : {}),
+  };
 }
 
 /** What a goal kept that is listed under `path`; none for a path of the folder or a pack. */

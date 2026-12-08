@@ -47,7 +47,7 @@ function flip(list: () => HTMLElement | undefined, order: () => readonly string[
 
 /** Writes `[limits] paused` into the workspace's brain.toml: nothing of it starts while true, what runs goes on. */
 async function setPaused(workspaceId: string, paused: boolean): Promise<void> {
-  const brain = brainOf((await query("workspace.get", { workspaceId })).snapshot);
+  const brain = brainOf((await query("workspace.get", { workspaceId, view: "brief" })).snapshot);
   await command("file.write", { workspaceId, files: [{ path: paths.brain, content: brainToml({ ...brain, limits: { ...brain.limits, paused } }) }], message: paused ? "Pause the queue" : "Resume the queue" });
   done(t(paused ? "toast.queuePaused" : "toast.queueResumed"));
 }

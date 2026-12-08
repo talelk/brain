@@ -1,7 +1,7 @@
 import { createEffect, createSignal, Match, on, Show, Switch, untrack, type JSX } from "solid-js";
 import { TextInput } from "@talelk/newui-atoms";
 import { Select } from "@talelk/newui-molecules";
-import type { JsonValue, SnapshotManifest, VerifySpec } from "@brain/contracts";
+import type { JsonValue, Snapshot, VerifySpec } from "@brain/contracts";
 import { t } from "../i18n";
 import { Rows } from "./fields";
 
@@ -40,7 +40,7 @@ function Input(props: { value: VerifySpec["with"]; onChange: (value: VerifySpec[
   );
 }
 
-export function VerifyRows(props: { value: readonly VerifySpec[]; onChange: (value: VerifySpec[]) => void; snapshot: SnapshotManifest; disabled: boolean }): JSX.Element {
+export function VerifyRows(props: { value: readonly VerifySpec[]; onChange: (value: VerifySpec[]) => void; snapshot: Snapshot; disabled: boolean }): JSX.Element {
   const projects = (): { label: string; value: string }[] => [{ label: t("verify.project.all"), value: "" }, ...props.snapshot.projects.map((project) => ({ label: project.name, value: project.name }))];
   /** Only a tool that reads, and that a runner runs, can verify. */
   const tools = (): { label: string; value: string }[] => Object.entries(props.snapshot.tools).filter(([, tool]) => tool.effect === "read" && tool.runs !== "brain").map(([name]) => ({ label: name, value: name }));

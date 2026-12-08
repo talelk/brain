@@ -1,4 +1,4 @@
-import { createEffect, createSignal, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, Show, type JSX } from "solid-js";
 import { A, useNavigate, useSearchParams } from "@solidjs/router";
 import { Button, TextInput } from "@talelk/newui-atoms";
 import { PaneLayout } from "@talelk/newui-templates";
@@ -29,6 +29,9 @@ export interface Thing {
   readonly heading?: JSX.Element;
 }
 export type ThingKind = "agents" | "tools" | "plays" | "memory" | "skills";
+
+/** A list of more things than this can be narrowed by typing. */
+const FILTER_FROM = 8;
 
 /** How a thing of one kind is made: the name a person types becomes the name its file takes. */
 export interface Creation {
@@ -74,23 +77,45 @@ export function Things(props: {
   /** The address of the list, or of one thing in it. */
   href: (name?: string) => string;
   creation?: Creation | undefined;
+  /**
+   * A list that is its own (searched, grouped and read a page at a time: Memory) in place of the default one, with: whether the open thing
+   * exists when it is not among `items`, and whether the kind has nothing at all (a list a search leaves empty is not that).
+   */
+  list?: JSX.Element | undefined;
+  exists?: (() => boolean) | undefined;
+  empty?: (() => boolean) | undefined;
+  /** Whether the first thing opens by itself on a wide screen; a list that is narrowed by what a person typed does not. */
+  autoOpen?: (() => boolean) | undefined;
   /** The open thing. `isNew` is true while it has no file yet. */
   children: (name: string, isNew: boolean) => JSX.Element;
 }): JSX.Element {
   const navigate = useNavigate();
   const [search] = useSearchParams<{ new?: string }>();
-  const exists = (): boolean => props.items.some((item) => item.name === props.name);
+  const exists = (): boolean => (props.exists ? props.exists() : props.items.some((item) => item.name === props.name));
   const isNew = (): boolean => !exists() && search.new !== undefined;
   /** On a wide screen a list never opens beside an empty panel: its first item is open already. A phone keeps the list first. */
   createEffect(() => {
     const first = props.items[0];
-    if (!props.name && first && search.new === undefined && window.matchMedia("(min-width: 1024px)").matches) navigate(props.href(first.name), { replace: true });
+    if (!props.name && first && search.new === undefined && (props.autoOpen?.() ?? true) && window.matchMedia("(min-width: 1024px)").matches) navigate(props.href(first.name), { replace: true });
   });
   const create = (): JSX.Element => <Show when={props.creation}>{(creation) => <NewThing kind={props.kind} creation={creation()} items={props.items} onCreate={(name, title) => navigate(`${props.href(name)}?new=1&title=${encodeURIComponent(title)}`)} />}</Show>;
+  const [typed, setTyped] = createSignal("");
+  /** A long list can be narrowed by the words of its names, titles and texts. */
+  const shown = createMemo((): readonly Thing[] => {
+    const words = typed().trim().toLowerCase();
+    return words === "" ? props.items : props.items.filter((item) => [item.name, item.title, item.text].some((part) => part?.toLowerCase().includes(words)));
+  });
   const list = (): JSX.Element => (
     <div class={props.name ? "max-lg:hidden" : ""}>
+      <Show when={props.items.length > FILTER_FROM}>
+        <div class="relative mb-2" role="search">
+          <Icon name="lucide-search" class="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-ink-3" />
+          <TextInput size="md" type="search" class="[&_input]:ps-8" aria-label={t("things.search")} placeholder={t("things.search")} value={typed()} onInput={(event) => setTyped(event.currentTarget.value)} />
+        </div>
+      </Show>
+      <Show when={shown().length > 0 || typed().trim() === ""} fallback={<p class="px-3 py-2 t-text text-ink-3" role="status">{t("files.noMatch")}</p>}>
       <ul class="flex flex-col gap-0.5" aria-label={t(`workspace.tab.${props.kind}`)}>
-        <Keyed each={props.items} by={(item) => item.name}>
+        <Keyed each={shown()} by={(item) => item.name}>
           {(item) => (
             <li class={item().heading ? "mt-3" : undefined}>
               {item().heading}
@@ -103,13 +128,14 @@ export function Things(props: {
           )}
         </Keyed>
       </ul>
+      </Show>
       {create()}
     </div>
   );
   return (
     // A list with nothing in it is the page's one empty state, with the one way to put something in it.
-    <Show when={props.items.length > 0 || props.name !== ""} fallback={<Empty bordered icon="lucide-file-plus" title={t(`workspace.empty.${props.kind}`)} description={t(`workspace.about.${props.kind}`)} action={props.creation ? create() : undefined} />}>
-    <PaneLayout active={props.name ? "end" : "start"} defaultSize={30} minStartSize={22} maxStartSize={45} resizeLabel={t("workspace.resize")} start={<div class="lg:pe-5">{list()}</div>}
+    <Show when={!(props.empty ? props.empty() : props.items.length === 0) || props.name !== ""} fallback={<Empty bordered icon="lucide-file-plus" title={t(`workspace.empty.${props.kind}`)} description={t(`workspace.about.${props.kind}`)} action={props.creation ? create() : undefined} />}>
+    <PaneLayout active={props.name ? "end" : "start"} defaultSize={30} minStartSize={22} maxStartSize={45} resizeLabel={t("workspace.resize")} start={<div class="lg:pe-5">{props.list ? <div>{props.list}<div class={props.name ? "max-lg:hidden" : ""}>{create()}</div></div> : list()}</div>}
       end={
         <div class="min-w-0 lg:ps-6">
           <Show when={props.name} keyed fallback={<div class="max-lg:hidden"><Empty bordered icon="lucide-mouse-pointer-click" title={t(`workspace.pick.${props.kind}`)} description={t(`workspace.about.${props.kind}`)} /></div>}>

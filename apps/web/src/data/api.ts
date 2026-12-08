@@ -1,4 +1,4 @@
-import { createRenderEffect, createSignal, on, onCleanup, type Accessor } from "solid-js";
+import { createMemo, createRenderEffect, createSignal, on, onCleanup, type Accessor } from "solid-js";
 import type { ApiError, ApiResponse, CommandOutputs, CommandRequest, CommandType, ErrorCode, Problem, QueryOutputs, QueryRequest, QueryType } from "@brain/contracts";
 import { ONE_WORKSPACE } from "@brain/contracts/live";
 import { invalidate, markFresh, reached, subscribe } from "./live";
@@ -65,7 +65,10 @@ export interface Loaded<T> {
  * without it). `ask` is told the name of the answer on screen, and may answer that it still stands. `key` undefined means "nothing to read
  * yet".
  */
-function useRead<T>(key: Accessor<string | undefined>, ask: (have: string | undefined) => Promise<Answer<T>>, of?: () => string | undefined): Loaded<T> {
+function useRead<T>(asked: Accessor<string | undefined>, ask: (have: string | undefined) => Promise<Answer<T>>, of?: () => string | undefined): Loaded<T> {
+  // A memo: `on` runs for every change of what `key` reads, so a new object that asks the same question (the session's `me` answering
+  // after the remembered one) would read again and drop the answer on its way. A memo tells only a question that is another.
+  const key = createMemo(asked);
   const [data, setData] = createSignal<T>();
   const [error, setError] = createSignal<ApiFailure>();
   let generation = 0;

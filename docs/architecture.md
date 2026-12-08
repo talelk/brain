@@ -411,7 +411,7 @@ waiting reads the end again. The code is a lazy chunk, so the page's entry weigh
 Results as cards (`web/src/lib/cards.ts`, drawn by `components/Cards.tsx`, a chunk of its own that is read when a result is first
 drawn): the registry is one pure function from a recorded text or a JSON value, and what the tool or step declares of its outputs, to a card
 of a fixed kind (error, metrics, table, diff, findings, steps, facts, else text). Declared outputs are read from the open workspace's
-snapshot (`workspace.get`, read the first time a call of a tool is drawn, so a goal page that shows no call does not pay for it); a tool
+snapshot (`workspace.get` in full, read the first time a call of a tool is drawn, so a goal page that shows no call does not pay for it); a tool
 changed since the run only loses a label, since the shape decides the rest. `Evidence`, the transcript's call cards (both through `Call`),
 a step's result (`ResultText`), a decision's result (`Judged`) and a deliverable whose manifest names a `kind` (`Outputs`) draw it; it
 replaced the older `toolview` renderer. A card keeps at most 200 entries and 4000 characters of a text, a diff at most 100 000 characters.
@@ -426,8 +426,9 @@ Commands: `setup.create`, `workspace.create` (its input may carry `platform: "ad
 `task.stop`, `task.steer` (a task's priority and pause, a goal's `instruction` and `keep` for its proof), `task.checkpoint` (continue a goal paused at its checkpoint, with an optional new goal written as a note; events `task.checkpointed` and `task.checkpoint_expired`; docs/model.md, "Checkpoints"), `task.retry`, `task.check` (a person's check or sign-off), `task.answer`,
 `approval.decide`, `memory.decide`, `token.create`, `token.revoke`, `runner.token` (a name and the trust `domains`), `runner.remove`; and for users (docs/model.md, Users, invitations and groups) `user.invite`, `invitation.revoke`, `invitation.accept` (public: it redeems an invitation or a reset link), `user.set` (instance role, active), `user.resetLink`, `session.revoke` (the caller's own, or any person's for an instance admin), `profile.set` (name, password), `group.set`, `group.delete`.
 
-Queries: `setup.status`, `me`, `packs.list`, `workspace.get` (`view: "brief"` leaves out the manifest's tools, memory,
-skills, documents and definition files, which only Settings and Knowledge show: a fifth of the size), `workspace.files`,
+Queries: `setup.status`, `me`, `packs.list`, `workspace.get` (never the memory entries, documents and definition files of the manifest: nothing reads them whole, `memory.list`
+pages the entries; `view: "brief"` also gives each tool only as far as what it may do, where it runs and where it comes from, a
+fifteenth of the size: every page but the tools of Settings and a goal's tool results asks for it), `workspace.files`,
 `file.read`, `pack.files`, `inbox`, `overview`, `schedules.list`, `tasks.list`, `task.get`, `task.events`, `approvals.list`,
 `approval.get`, `queue`, `insights`, `usage.summary`, `memory.list`, `members.list`, `secrets.list` (names
 only), `tokens.list` (never the tokens), `runners.list`, `health`, `audit.verify`, `users.list` (instance admin: one page of people and pending invitations, searched and filtered on the server, with the counts, and the groups), `user.get` (oneself, or any person for an instance admin: sessions, sign-in log, access matrix). `inbox` (`tasks/inbox.ts`; declared `public`: UNAUTHENTICATED without a session, closed to tokens)
@@ -491,7 +492,9 @@ or `webhook`, `paused`), and for a schedule the next time the Governor will star
 last start is the latest goal of that Play a trigger made). A schedule whose previous task still runs says its next time will be
 skipped. `workspace.files` is built from the folder's file list and the packs' files, not from a full load of the folder: it
 gives each file's size, source and, for a workspace file, the last commit that changed it (one pass over the last 300 commits,
-kept per head commit). It also lists what tasks kept, as `out/<task>/<name>`
+kept per head commit); only the paths are worked out for every file, the size and last change for the page returned. Asked with
+`prefix`, `search`, `folder`, `limit` and `cursor` (the last path read) it answers the files of a prefix, of a search over the paths, or
+what is directly in a folder with its folders and what each holds, a page at a time, with the `total`; asked with none, every file. It also lists what tasks kept, as `out/<task>/<name>`
 and `work/<task>/changes.patch` with the source `results`; a folder file of the same path wins. `file.read` and the
 download route read that one file.
 
@@ -1967,7 +1970,12 @@ the invitation page). Pages come ahead of use (`src/lib/preload.ts`): the Inbox 
 idle after the current page, any other when a link to it is pointed at or focused, and the highlighted result of search.
 The stylesheet scans only the design system's components the app uses (the resource check fails one it misses). A reload
 paints from the tab's last `me` and asks again behind it; a page that waits shows grey blocks in the shape of its
-content. Pages that show no file contents ask for a workspace's `brief` view.
+content. Pages that show no tool files ask for a workspace's `brief` view, and nothing asks for a list of every file or memory
+  entry: Memory is read by `memory.list` a page at a time (searched, by kind and trust, with the counts of the chips; the open entry is asked
+  by its `name`), the Files tab by `workspace.files` a folder and a page at a time with a tree that reads a folder when it opens, and the
+  things of a thing's pane (an agent's, a tool's, a skill's, a Play's, an entry's files) by `prefix`. One question asked by more than one
+  component is one read of the workspace's place (`brief`, `health`), and a query's key is a memo so that a new object asking the same
+  question reads nothing again: a navigation asks for the overview once.
 
 ### Screens
 
@@ -2300,7 +2308,8 @@ platform administrator, and Health's Add a runner takes the domains of the token
 - `tests/unit/shell.test.ts`: the pure helpers of the web app's frame and design system: the live, reconnecting and
   offline states and the silent stream; the destination of an address and where another workspace goes; a refusal's plain
   sentence apart from its code and the server's words; a chain's counts; search's matching; schedules said in words.
-- `tests/core/work-lists.test.ts`: a workspace's brief view, compressed answers, and `tasks.list` across workspaces (a person sees only theirs and public ones, one they do not
+- `tests/core/pages.test.ts`: the files of a workspace by prefix, search and folder and page by page, and the memory entries by kind, search, trust and name and page by page. `tests/browser/payloads.test.ts`: Memory of 150 entries and a folder of 130 files, windowed and paged, one overview request per navigation and no full `workspace.get`.
+- `tests/core/work-lists.test.ts`: a workspace's brief view and what `workspace.get` never sends, compressed answers, and `tasks.list` across workspaces (a person sees only theirs and public ones, one they do not
   see is not found, a token only its own, no session refused), newest first, along its index, and each goal's chain with
   `verified` only for a passed check.
 

@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
-import type { SnapshotManifest, TaskSummary } from "@brain/contracts";
+import type { Snapshot, TaskSummary } from "@brain/contracts";
 import { human, t, tn } from "../i18n";
 import { CLOSE, handoffs, ROOMY, teamArrows, teamLayout, type Handoff } from "../lib/team";
 import { Empty } from "./ui/states";
@@ -18,7 +18,7 @@ const words = (edge: Handoff): string => {
  * names it. Agents stand in columns, whoever hands over before whoever receives, and the drawing is fitted to its place; an agent with no
  * handoff is named under it, so the drawing holds only what is connected. A phone reads the handoffs as a list.
  */
-export function TeamGraph(props: { snapshot: SnapshotManifest; tasks: readonly TaskSummary[]; href: (agent: string) => string }): JSX.Element {
+export function TeamGraph(props: { snapshot: Snapshot; tasks: readonly TaskSummary[]; href: (agent: string) => string }): JSX.Element {
   const [near, setNear] = createSignal<string>();
   const edges = createMemo(() => handoffs(props.snapshot, props.tasks));
   const seen = (): boolean => edges().some((edge) => edge.count > 0);

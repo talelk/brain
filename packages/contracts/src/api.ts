@@ -83,16 +83,23 @@ export interface WorkspaceSummary {
   /** True when the person is not a member and sees the workspace only because it is public (always `viewer`). */
   readonly viaPublic: boolean;
 }
-/** A workspace as its screens show it: the active snapshot holds its agents, tools, Plays, memory entries, projects and settings. */
 /** A pack the workspace uses that has a newer release than the one it is pinned to (0: the shipped baseline). */
 export interface PackUpdate { readonly pack: string; readonly pinned: number; readonly latest: number }
 /** The last push of the workspace folder to its git remote; null when it has none or has not pushed yet. A failure's message holds no secret. */
 export interface FolderPush { readonly ok: boolean; readonly atMs: number; readonly commit: string; readonly message: string }
-export interface Workspace extends WorkspaceSummary { readonly snapshotDigest: Digest; readonly commit: string; readonly snapshot: SnapshotManifest; /** The models it calls when it has none of its own: those of the admin workspace. */ readonly inheritedModels: ReadonlyArray<{ readonly name: string; readonly model: string; readonly workspace: string }>; readonly updates: readonly PackUpdate[]; /** The packs used as Brain ships them whose content changed with a version of Brain, and when. */ readonly baselines: ReadonlyArray<{ readonly pack: string; readonly at: number }>; readonly folderPush: FolderPush | null }
-/** The parts of a workspace's files that only its Settings and Knowledge read: `workspace.get` with `view: "brief"` leaves them out. */
-export const BRIEF_LEAVES_OUT = ["tools", "memory", "skills", "documents", "definitions"] as const;
-/** A workspace as Home, the Inbox and a goal read it: everything but the contents above, a fifth of the size. */
-export type WorkspaceBrief = Omit<Workspace, "snapshot"> & { readonly snapshot: Omit<SnapshotManifest, (typeof BRIEF_LEAVES_OUT)[number]> };
+/**
+ * The parts of a snapshot no screen reads whole: the memory entries (`memory.list` pages them), the documents and the definition files.
+ * `workspace.get` never sends them.
+ */
+export const APART = ["memory", "documents", "definitions"] as const;
+/** What a tool is as most screens need it: what it may do, where it runs, and where it comes from. */
+export type ToolBrief = Pick<SnapshotManifest["tools"][string], "effect" | "runs" | "source">;
+/** A workspace as `workspace.get` answers it: the snapshot without what `APART` names. */
+export interface Workspace extends WorkspaceSummary { readonly snapshotDigest: Digest; readonly commit: string; readonly snapshot: Omit<SnapshotManifest, (typeof APART)[number]>; /** The models it calls when it has none of its own: those of the admin workspace. */ readonly inheritedModels: ReadonlyArray<{ readonly name: string; readonly model: string; readonly workspace: string }>; readonly updates: readonly PackUpdate[]; /** The packs used as Brain ships them whose content changed with a version of Brain, and when. */ readonly baselines: ReadonlyArray<{ readonly pack: string; readonly at: number }>; readonly folderPush: FolderPush | null }
+/** A workspace as every screen but the tools of Settings reads it (`view: "brief"`): each tool only as far as `ToolBrief`, a fifth of the size. */
+export type WorkspaceBrief = Omit<Workspace, "snapshot"> & { readonly snapshot: Omit<Workspace["snapshot"], "tools"> & { readonly tools: Readonly<Record<string, ToolBrief>> } };
+/** The snapshot as the screens that read a brief hold it; a full one is one too. */
+export type Snapshot = WorkspaceBrief["snapshot"];
 export interface FileEntry {
   readonly path: string;
   readonly bytes: number;
@@ -103,6 +110,8 @@ export interface FileEntry {
   /** For a workspace file with history: the last commit that changed it. */
   readonly lastCommit?: { readonly message: string; readonly atMs: number };
 }
+/** A folder in a listing of `workspace.files`: how many files are under it (not counting `.gitkeep`), the pack when all of them are one pack's, and the last change among them. */
+export interface FolderEntry { readonly path: string; readonly files: number; readonly source: string; readonly lastCommit?: { readonly message: string; readonly atMs: number } }
 /** A file's text, or `binary` and no content when it is not text. */
 export interface FileContent extends FileEntry {
   readonly content: string;
@@ -1092,6 +1101,18 @@ export interface ScheduleItem {
   readonly steps: ReadonlyArray<{ readonly id: string; readonly agent: string }>;
 }
 export interface MemoryItem { readonly name: string; readonly title: string; readonly titles: Readonly<Partial<Record<Language, string>>>; readonly concept?: ConceptFacts; readonly source: string; /** For an evaluation case: what it replays and what its latest run came to. */ readonly evaluation?: CaseFacts & { readonly last?: CaseLast } }
+/** A page of `memory.list`. `found` counts the entries the question matches, `total` all of them; the counts by `kinds` and `trusts` are those of what is left by the search and by the other filter. */
+export interface MemoryPage {
+  readonly entries: readonly MemoryItem[];
+  readonly proposals: readonly MemoryProposal[];
+  readonly found: number;
+  readonly total: number;
+  readonly next: string | null;
+  readonly kinds: Readonly<Record<string, number>>;
+  readonly trusts: Readonly<Record<string, number>>;
+  /** With the first page only: the names of every evaluation case, which one button runs. */
+  readonly cases: readonly string[];
+}
 export interface MemoryProposal {
   readonly id: string;
   readonly name: string;
@@ -1305,12 +1326,17 @@ export const queries = table({
   /** Who is signed in (null when no one is) and the workspaces they are a member of. */
   me: ["public", z.strictObject({})],
   "packs.list": ["instance-admin", z.strictObject({})],
-  /** `view: "brief"` answers a `WorkspaceBrief`. */
+  /** The active snapshot without the memory entries, documents and definition files (`APART`); `view: "brief"` answers a `WorkspaceBrief`. */
   "workspace.get": ["viewer", z.strictObject({ ...inWorkspace, view: z.enum(["brief", "full"]).default("full") })],
   /** The text files of a pack at `0` (shipped), a release, or `working` (the platform workspace's copy). */
   "pack.files": ["admin", z.strictObject({ ...inWorkspace, name: name("a pack name"), version: z.union([z.int().min(0), z.literal("working")]) })],
-  /** Every file of the workspace folder and of its packs, a workspace file hiding the pack file it replaces. */
-  "workspace.files": ["viewer", z.strictObject(inWorkspace)],
+  /**
+   * The files of the workspace folder and of its packs, a workspace file hiding the pack file it replaces, in the order of their paths. With none
+   * of the optional fields: every file. `prefix` keeps the paths that start with it; `search` those that hold the words (never a `.gitkeep`);
+   * `folder` ("" is the top) answers what is directly in that folder: its files, and in `folders` the folders in it with what they hold;
+   * `limit` and `cursor` page `files` (`next` is the cursor of the page after, null at the end). `total` counts the files before paging.
+   */
+  "workspace.files": ["viewer", z.strictObject({ ...inWorkspace, prefix: z.string().min(1).max(500).optional(), search: z.string().trim().min(1).max(100).optional(), folder: z.string().max(500).optional(), cursor: z.string().min(1).max(500).optional(), limit: z.int().min(1).max(500).optional() })],
   "file.read": ["viewer", z.strictObject({ ...inWorkspace, path: filePath })],
   /** What all the caller's workspaces are doing, or one of them. It answers UNAUTHENTICATED without a session, never shows a workspace the caller does not see, and says the instance's health only when none is named. */
   overview: ["public", z.strictObject({ workspaceId: id.optional() })],
@@ -1351,7 +1377,11 @@ export const queries = table({
   "approvals.list": ["viewer", z.strictObject({ ...inWorkspace, state: z.enum(["pending", "approved", "rejected", "expired"]).optional(), limit: z.int().min(1).max(200).default(50) })],
   "approval.get": ["viewer", z.strictObject({ ...inWorkspace, approvalId: id })],
   "usage.summary": ["viewer", z.strictObject({ ...inWorkspace, days: z.int().min(1).max(90).default(14) })],
-  "memory.list": ["viewer", z.strictObject(inWorkspace)],
+  /**
+   * The memory entries by kind (an evaluation case last) and name, a page at a time, and the proposals that wait or were decided (with the first
+   * page only). `search` matches names and titles; `kind` is the entry's `type`, `trust` its tier; `name` answers that entry alone.
+   */
+  "memory.list": ["viewer", z.strictObject({ ...inWorkspace, search: z.string().trim().min(1).max(100).optional(), kind: z.string().min(1).max(100).optional(), trust: z.enum(["unverified", "machine-confirmed", "human-reviewed"]).optional(), name: z.string().min(1).max(200).optional(), cursor: z.string().min(1).max(400).optional(), limit: z.int().min(1).max(200).default(100) })],
   "members.list": ["admin", z.strictObject(inWorkspace)],
   "secrets.list": ["admin", z.strictObject(inWorkspace)],
   "tokens.list": ["admin", z.strictObject(inWorkspace)],
@@ -1414,7 +1444,7 @@ export interface QueryOutputs {
   "packs.list": { readonly packs: readonly PackInfo[] };
   "pack.files": { readonly files: ReadonlyArray<{ readonly path: string; readonly content: string }> };
   "workspace.get": Workspace;
-  "workspace.files": { readonly files: readonly FileEntry[] };
+  "workspace.files": { readonly files: readonly FileEntry[]; readonly total: number; readonly next: string | null; /** Only with `folder`. */ readonly folders?: readonly FolderEntry[] };
   "file.read": FileContent;
   inbox: Inbox;
   overview: Overview;
@@ -1430,7 +1460,7 @@ export interface QueryOutputs {
   "approvals.list": { readonly approvals: readonly Approval[] };
   "approval.get": Approval;
   "usage.summary": UsageSummary;
-  "memory.list": { readonly entries: readonly MemoryItem[]; readonly proposals: readonly MemoryProposal[] };
+  "memory.list": MemoryPage;
   "members.list": { readonly members: readonly Member[]; readonly groups: readonly MemberGroup[] };
   /** Names only. `missing` are the secrets the active snapshot refers to that are not set. */
   "secrets.list": { readonly secrets: readonly SecretName[]; readonly missing: readonly string[] };

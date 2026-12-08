@@ -1,7 +1,7 @@
 import { createSignal, Show, type JSX } from "solid-js";
 import { Button, TextInput } from "@talelk/newui-atoms";
 import { Dialog } from "@talelk/newui-molecules";
-import type { SnapshotManifest } from "@brain/contracts";
+import type { Snapshot, SnapshotManifest } from "@brain/contracts";
 import { command, useAction } from "../../data/api";
 import { offline } from "../../data/live";
 import { usePlace } from "../../data/session";
@@ -24,7 +24,7 @@ function sooner(before: Days, after: Days): string[] {
 }
 
 /** `[retention]` of the workspace, with a question before anything is kept for less time. */
-export function Retention(props: { snapshot: SnapshotManifest; readOnly: boolean }): JSX.Element {
+export function Retention(props: { snapshot: Snapshot; readOnly: boolean }): JSX.Element {
   const place = usePlace();
   const current = (): Days => brainOf(props.snapshot).retention;
   const [draft, setDraft] = createSignal<Partial<Record<keyof Days, string>>>({});

@@ -1,7 +1,6 @@
-import { createEffect, createMemo, For, onCleanup, Show, type JSX } from "solid-js";
+import { createMemo, For, Show, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
 import type { Health, ReadinessItem } from "@brain/contracts";
-import { useQuery, type Loaded } from "../data/api";
 import { usePlace } from "../data/session";
 import { t, tKey, tn } from "../i18n";
 import { isolate, levelWord } from "../lib/format";
@@ -93,7 +92,7 @@ const Items = (props: { items: readonly ReadinessItem[]; models: Health["models"
 /** Home: what stops work in the workspace, above the goal box. Nothing while all is well. */
 export function Blockers(): JSX.Element {
   const place = usePlace();
-  const health = useHealth(place.id);
+  const health = place.health;
   const shown = createMemo(() => homeItems(health.data()?.readiness ?? []));
   const stopping = (): number => shown().filter((item) => item.level === "blocker").length;
   return (
@@ -107,23 +106,10 @@ export function Blockers(): JSX.Element {
   );
 }
 
-/** How long a model that has not answered is given before it is asked about again. */
-const ASK_AGAIN_MS = 3000;
-/** The workspace's health, read again shortly while a model has not answered yet: until then it is neither well nor silent. */
-export function useHealth(workspaceId: () => string | undefined): Loaded<Health> {
-  const health = useQuery("health", () => { const id = workspaceId(); return id === undefined ? undefined : { workspaceId: id }; });
-  createEffect(() => {
-    if (!health.data()?.models.some((model) => model.pending)) return;
-    const timer = setTimeout(() => health.refetch(), ASK_AGAIN_MS);
-    onCleanup(() => clearTimeout(timer));
-  });
-  return health;
-}
-
 /** The whole report: "Ready to work", or how many things stop work, then each item. It leads Health and ends New workspace. */
 export function ReadinessPanel(): JSX.Element {
   const place = usePlace();
-  const health = useHealth(place.id);
+  const health = place.health;
   return (
     <Ready shape="lines" data={health.data()} error={health.error()} retry={health.refetch}>
       {(loaded) => {

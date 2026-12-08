@@ -1,4 +1,4 @@
-import { BRIEF_LEAVES_OUT } from "@brain/contracts";
+import { APART } from "@brain/contracts";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { listSql } from "../../apps/governor/src/tasks/goals";
@@ -170,10 +170,14 @@ describe("goals read a page at a time", () => {
 });
 
 describe("what a page is sent", () => {
-  it("leaves the files' contents out of a workspace's brief view, and compresses an answer larger than a packet for a caller that takes it", async () => {
+  it("never sends the memory entries, documents and definitions of a workspace, gives each tool of a brief view only as far as a tool brief, and compresses an answer larger than a packet for a caller that takes it", async () => {
     const full = await member.query("workspace.get", { workspaceId: mine });
     const brief = await member.query("workspace.get", { workspaceId: mine, view: "brief" });
-    expect(Object.keys(full.snapshot).filter((part) => !(part in brief.snapshot)).sort()).toEqual([...BRIEF_LEAVES_OUT].filter((part) => part in full.snapshot).sort());
+    for (const part of APART) expect(full.snapshot).not.toHaveProperty(part);
+    expect(Object.keys(brief.snapshot).sort()).toEqual(Object.keys(full.snapshot).sort());
+    expect(Object.keys(brief.snapshot.tools)).toEqual(Object.keys(full.snapshot.tools));
+    for (const tool of Object.values(brief.snapshot.tools)) expect(Object.keys(tool).every((key) => ["effect", "runs", "source"].includes(key))).toBe(true);
+    expect(JSON.stringify(brief).length).toBeLessThan(JSON.stringify(full).length);
     expect([brief.snapshot.agents, brief.snapshot.plays, brief.snapshot.models, brief.commit]).toEqual([full.snapshot.agents, full.snapshot.plays, full.snapshot.models, full.commit]);
 
     const asked = (accept: string, input: object) => member.fetch("/v1/query", { method: "POST", headers: { "content-type": "application/json", "accept-encoding": accept }, body: JSON.stringify({ type: "workspace.get", input }) });

@@ -1,4 +1,4 @@
-import type { SnapshotManifest, TaskSummary } from "@brain/contracts";
+import type { Snapshot, TaskSummary } from "@brain/contracts";
 import { layout, NODE_W, type Layout, type Placed } from "./graph";
 
 /**
@@ -16,7 +16,7 @@ export interface Handoff {
   readonly planned: boolean;
 }
 
-export function handoffs(snapshot: SnapshotManifest, tasks: readonly TaskSummary[]): Handoff[] {
+export function handoffs(snapshot: Snapshot, tasks: readonly TaskSummary[]): Handoff[] {
   const agents = snapshot.agents;
   const edges = new Map<string, { kind: Handoff["kind"]; from: string; to: string; count: number; planned: boolean }>();
   const add = (kind: Handoff["kind"], from: string | null | undefined, to: string | null | undefined, count: number, planned = false): void => {

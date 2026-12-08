@@ -13,7 +13,7 @@ import { GoalBox } from "../components/home/GoalBox";
 import { SuggestionCard } from "../components/home/Suggestion";
 import { GoalCards, GoalsHead } from "../components/home/Ongoing";
 import { Suggested } from "../components/home/Suggested";
-import { Blockers, useHealth } from "../components/Readiness";
+import { Blockers } from "../components/Readiness";
 import { NeedsBanner } from "../components/NeedsBanner";
 import { WorkspaceActions } from "../components/Share";
 import { Page } from "../components/ui/Page";
@@ -28,7 +28,7 @@ const remember = (id: string): void => { try { localStorage.setItem(LAST, id); }
 function Chips(props: { picker: JSX.Element }): JSX.Element {
   const place = usePlace();
   const projects = () => place.brief.data()?.snapshot.projects ?? [];
-  const health = useHealth(place.id);
+  const health = place.health;
   /** Without a git store no work on a project runs: a project is not said to take pull requests. */
   const stopped = (): boolean => health.data()?.readiness.some((item) => item.id === "no-store") === true;
   return (

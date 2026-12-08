@@ -1,4 +1,4 @@
-import type { FileEntry, ToolCall } from "@brain/contracts";
+import type { FileEntry, FolderEntry, ToolCall } from "@brain/contracts";
 
 /**
  * The documents of a workspace folder, as the Files tab handles them (docs/model.md, Documents). The limits and the name rules are the
@@ -55,49 +55,14 @@ export interface Row {
 }
 const isKeep = (path: string): boolean => path === ".gitkeep" || path.endsWith("/.gitkeep");
 
-/** What is directly in `folder` ("" is the top): folders first, then files. `.gitkeep` makes its folder exist and is not shown. */
-export function rowsOf(files: readonly FileEntry[], folder: string): Row[] {
+/** The lines of the folder being looked at, from what `workspace.files` answers for it: its folders first, then its files. `.gitkeep` makes its folder exist and is not shown. */
+export function rowsOf(folder: string, folders: readonly FolderEntry[], files: readonly FileEntry[]): Row[] {
   const prefix = folder === "" ? "" : `${folder}/`;
-  const folders = new Map<string, FileEntry[]>();
-  const rows: Row[] = [];
-  for (const file of files) {
-    if (!file.path.startsWith(prefix)) continue;
-    const rest = file.path.slice(prefix.length);
-    const [head = "", ...more] = rest.split("/");
-    if (more.length > 0) folders.set(head, [...(folders.get(head) ?? []), file]);
-    else if (!isKeep(file.path)) rows.push({ kind: "file", name: head, path: file.path, bytes: file.bytes, count: 0, source: file.source, ...(file.replaces ? { replaces: file.replaces } : {}), ...(file.lastCommit ? { lastCommit: file.lastCommit } : {}) });
-  }
-  for (const [name, inside] of folders) {
-    const shown = inside.filter((file) => !isKeep(file.path));
-    const sources = new Set(inside.map((file) => file.source));
-    const last = inside.reduce<Row["lastCommit"]>((best, file) => (file.lastCommit && (!best || file.lastCommit.atMs > best.atMs) ? file.lastCommit : best), undefined);
-    rows.push({ kind: "folder", name, path: `${prefix}${name}`, bytes: shown.reduce((sum, file) => sum + file.bytes, 0), count: shown.length, source: sources.size === 1 ? ([...sources][0] ?? "workspace") : "workspace", ...(last ? { lastCommit: last } : {}) });
-  }
-  return rows;
+  return [
+    ...folders.map((one): Row => ({ kind: "folder", name: one.path.slice(prefix.length), path: one.path, bytes: 0, count: one.files, source: one.source, ...(one.lastCommit ? { lastCommit: one.lastCommit } : {}) })),
+    ...files.filter((file) => !isKeep(file.path)).map((file): Row => ({ kind: "file", name: file.path.slice(prefix.length), path: file.path, bytes: file.bytes, count: 0, source: file.source, ...(file.replaces ? { replaces: file.replaces } : {}), ...(file.lastCommit ? { lastCommit: file.lastCommit } : {}) })),
+  ];
 }
-
-/** Every folder that holds a file, as nested items for a tree, with the number of files under each. */
-export interface FolderItem { value: string; label: string; children: FolderItem[]; count: number; [key: string]: unknown }
-export function foldersOf(files: readonly FileEntry[]): FolderItem[] {
-  const root: FolderItem = { value: "", label: "", children: [], count: 0 };
-  for (const file of files) {
-    let at = root;
-    const parts = file.path.split("/").slice(0, -1);
-    for (const [index, name] of parts.entries()) {
-      const path = parts.slice(0, index + 1).join("/");
-      let next = at.children.find((child) => child.value === path);
-      if (!next) { next = { value: path, label: name, children: [], count: 0 }; at.children.push(next); }
-      if (!isKeep(file.path)) next.count += 1;
-      at = next;
-    }
-  }
-  const order = (items: FolderItem[]): FolderItem[] => items.sort((a, b) => a.label.localeCompare(b.label)).map((item) => ({ ...item, label: `${item.label} (${item.count})`, children: order(item.children) }));
-  return order(root.children);
-}
-
-/** The files a selection stands for: each selected file, and every file under each selected folder. */
-export const under = (files: readonly FileEntry[], selected: ReadonlySet<string>): FileEntry[] =>
-  files.filter((file) => [...selected].some((path) => file.path === path || file.path.startsWith(`${path}/`)));
 
 export type Conflict = "skip" | "replace" | "both";
 export interface Planned { readonly from: string; readonly to: string }
@@ -105,8 +70,8 @@ export interface Planned { readonly from: string; readonly to: string }
  * Where each selected file goes when the selection is copied or moved into `destination`: a selected folder keeps its name and what is
  * under it. A path that already exists is skipped, replaced, or given a new name ("a copy.md", "a copy 2.md"), by `conflict`.
  */
-export function plan(files: readonly FileEntry[], selected: ReadonlySet<string>, destination: string, conflict: Conflict): { moves: Planned[]; skipped: string[] } {
-  const taken = new Set(files.map((file) => file.path));
+export function plan(files: readonly FileEntry[], selected: ReadonlySet<string>, destination: string, conflict: Conflict, held: ReadonlySet<string>): { moves: Planned[]; skipped: string[] } {
+  const taken = new Set(held);
   const moves: Planned[] = [];
   const skipped: string[] = [];
   for (const top of selected) {

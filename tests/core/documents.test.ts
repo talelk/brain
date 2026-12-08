@@ -1,4 +1,5 @@
 import { sha256Digest } from "@brain/contracts";
+import { activeManifest } from "../../apps/governor/src/workspace/store";
 import { ATTACHED_WARN_BYTES } from "@brain/contracts/documents";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readiness } from "../../apps/governor/src/health/readiness";
@@ -207,7 +208,7 @@ describe("documents after the goal", () => {
   });
 
   it("are warned of in readiness when they grow large", async () => {
-    const { snapshot } = await harness.admin.query("workspace.get", { workspaceId });
+    const snapshot = activeManifest(harness.governor.gov, workspaceId);
     const input = { manifest: snapshot, models: [], modelKeysUnset: new Map(), routes: () => [], level: "internal" as const, cleared: new Set<string>(), hasSecret: () => true, runners: [], admin: true, now: Date.now(), triggers: [], backupAt: Date.now(), auditProblem: null, invalid: undefined, updates: 0, push: undefined, unpriced: false, store: true };
     expect(readiness({ ...input, attachedBytes: ATTACHED_WARN_BYTES }).some((item) => item.id === "documents-large")).toBe(false);
     expect(readiness({ ...input, attachedBytes: ATTACHED_WARN_BYTES + 1 }).find((item) => item.id === "documents-large")).toMatchObject({ level: "warning", params: { mb: 200 }, fix: { screen: "files", anchor: "attached" } });

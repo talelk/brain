@@ -1,13 +1,14 @@
-import { createEffect, createSignal, For, on, type JSX } from "solid-js";
+import { createEffect, createSignal, on, type JSX } from "solid-js";
 import { Button, TextInput } from "@talelk/newui-atoms";
-import { Dialog, toast, Tree } from "@talelk/newui-molecules";
+import { Dialog, toast } from "@talelk/newui-molecules";
 import type { FileEntry } from "@brain/contracts";
 import { ApiFailure, command, query, useAction } from "../data/api";
 import { usePlace } from "../data/session";
 import { t, tn } from "../i18n";
-import { base64Of, cleanPath, downloadUrl, foldersOf, pathOk, plan, under, type Conflict } from "../lib/documents";
+import { base64Of, cleanPath, downloadUrl, pathOk, plan, type Conflict } from "../lib/documents";
 import { Failure } from "./ui/states";
 import { Choice } from "./fields";
+import { FolderTree } from "./FolderTree";
 
 /** Copy and move of files and folders (one commit each), and delete: what the Files tab's selection bar does. */
 
@@ -21,19 +22,21 @@ const bytesOf = async (workspaceId: string, path: string): Promise<{ content: st
 };
 
 /** Where to put the selection: a folder picked in a tree or typed, and what to do with a name that is taken. */
-export function TransferDialog(props: { mode: "copy" | "move" | undefined; files: readonly FileEntry[]; selected: ReadonlySet<string>; start: string; onClose: () => void; onDone: (folder: string) => void }): JSX.Element {
+export function TransferDialog(props: { mode: "copy" | "move" | undefined; sources: readonly FileEntry[]; selected: ReadonlySet<string>; start: string; onClose: () => void; onDone: (folder: string) => void }): JSX.Element {
   const place = usePlace();
   const [destination, setDestination] = createSignal("");
   const [conflict, setConflict] = createSignal<Conflict>("skip");
   createEffect(on(() => props.mode, (mode) => { if (mode) { setDestination(props.start); setConflict("skip"); } }));
   const folder = (): string => cleanPath(destination());
   const ready = (): boolean => (folder() === "" || pathOk(folder())) && props.selected.size > 0;
-  const sources = (): readonly FileEntry[] => under(props.files, props.selected);
+  const sources = (): readonly FileEntry[] => props.sources;
   const inside = (): boolean => props.mode === "move" && [...props.selected].some((path) => folder() === path || folder().startsWith(`${path}/`));
   const run = useAction(async () => {
     const mode = props.mode;
     if (!mode) return;
-    const { moves, skipped } = plan(props.files, props.selected, folder(), conflict());
+    // What is in the destination is read now, so that a name that is taken is told from one that is free.
+    const held = await query("workspace.files", { workspaceId: place.id(), ...(folder() ? { prefix: `${folder()}/` } : {}) });
+    const { moves, skipped } = plan(props.sources, props.selected, folder(), conflict(), new Set(held.files.map((file) => file.path)));
     if (moves.length > 200) throw new Error(t("files.transfer.tooMany"));
     const written = await Promise.all(moves.map(async (move) => ({ path: move.to, ...(await bytesOf(place.id(), move.from)) })));
     const message = `${mode === "move" ? "Move" : "Copy"} ${moves.length === 1 ? (moves[0]?.from ?? "") : `${moves.length} files`} to ${folder() || "the top"}`;
@@ -52,10 +55,7 @@ export function TransferDialog(props: { mode: "copy" | "move" | undefined; files
           <div>
             <p class="mb-1 t-text font-medium text-ink-2" id="pick-folder">{t("files.transfer.pick")}</p>
             <div class="max-h-52 overflow-auto rounded-control border border-rule p-1">
-              <Tree.Root items={foldersOf(props.files)} selectedValue={[folder()]} onSelectionChange={(value) => setDestination(value[0] ?? "")} defaultExpandedValue={folder().split("/").map((_, index, parts) => parts.slice(0, index + 1).join("/"))}>
-                <Tree.Label class="sr-only">{t("files.tree")}</Tree.Label>
-                <Tree.Tree aria-labelledby="pick-folder"><For each={foldersOf(props.files)}>{(node, index) => <Tree.Node node={node} indexPath={[index()]} />}</For></Tree.Tree>
-              </Tree.Root>
+              <FolderTree selected={folder()} onSelect={setDestination} labelledby="pick-folder" />
             </div>
           </div>
           <TextInput size="md" class="t-code" label={t("files.transfer.to")} description={t("files.transfer.to.help")} value={destination()} onInput={(event) => setDestination(event.currentTarget.value)} error={folder() !== "" && !pathOk(folder()) ? t("files.upload.error.folder", { folder: folder() }) : inside() ? t("files.move.inside") : undefined} />

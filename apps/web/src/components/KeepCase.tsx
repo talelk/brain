@@ -24,7 +24,6 @@ export function KeepCase(props: { task: Task; onClose: () => void }): JSX.Elemen
   const session = useSession();
   const navigate = useNavigate();
   const draft = useQuery("file.read", () => ({ workspaceId: place.id(), path: evaluationDraftPath(props.task.id) }));
-  const memory = useQuery("memory.list", () => ({ workspaceId: place.id() }));
   // The draft is read once: what the person writes is theirs, whatever Brain would draft a moment later.
   const [text, setText] = createSignal<string>();
   createEffect(() => { const content = draft.data()?.content; if (content !== undefined && text() === undefined) setText(content); });
@@ -33,7 +32,8 @@ export function KeepCase(props: { task: Task; onClose: () => void }): JSX.Elemen
   /** The task's first words, cut between two of them. */
   const named = (): string => { const slug = slugify(props.task.title); return slug.length <= 50 ? slug : slug.slice(0, 51).replace(/-[^-]*$/u, ""); };
   const name = (): string => typed() ?? `eval-${named() || "case"}`;
-  const taken = (): boolean => memory.data()?.entries.some((entry) => entry.name === name()) === true;
+  const there = useQuery("workspace.files", () => (isSlug(name()) ? { workspaceId: place.id(), prefix: paths.memory(name()), limit: 5 } : undefined));
+  const taken = (): boolean => there.data()?.files.some((file) => file.path === paths.memory(name())) === true;
   const problem = (): string | undefined => (!isSlug(name()) ? t("workspace.new.name.slug") : taken() ? t("workspace.new.exists", { name: name() }) : undefined);
   const field = (which: CaseField): string | undefined => caseField(text() ?? "", which);
   const set = (which: CaseField, value: string): void => void setText(withCaseField(text() ?? "", which, value));

@@ -35,7 +35,7 @@ export function SuggestionCard(props: { suggestions: readonly Suggestion[]; work
   const [dismissed, setDismissed] = createSignal(0);
   const found = createMemo(() => { dismissed(); return props.suggestions.find((one) => !isDismissed(one.id) && props.workspaces.some((workspace) => workspace.id === one.workspaceId)); });
   const home = (): WorkspaceSummary | undefined => props.workspaces.find((workspace) => workspace.id === found()?.workspaceId);
-  const workspace = useQuery("workspace.get", () => { const one = found(); return one ? { workspaceId: one.workspaceId } : undefined; });
+  const workspace = useQuery("workspace.get", () => { const one = found(); return one ? { workspaceId: one.workspaceId, view: "brief" as const } : undefined; });
   const loaded = () => (workspace.data()?.id === found()?.workspaceId ? workspace.data() : undefined);
   const [scheduling, setScheduling] = createSignal(false);
   const drop = (id: string): void => { dismiss(id); setDismissed((n) => n + 1); };

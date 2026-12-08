@@ -14,7 +14,7 @@ import { done } from "./ui/toast";
 
 /** The agents a task may go to, each with what it does, and the ones that lack what the task needs said so and left out of the choice. */
 function Choose(props: { task: Task; onClose: () => void }): JSX.Element {
-  const place = useQuery("workspace.get", () => ({ workspaceId: props.task.workspaceId }));
+  const place = useQuery("workspace.get", () => ({ workspaceId: props.task.workspaceId, view: "brief" as const }));
   const [agent, setAgent] = createSignal<string>();
   const send = useAction(async () => {
     const to = agent();

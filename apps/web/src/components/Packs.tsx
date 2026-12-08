@@ -3,7 +3,7 @@ import { unwrap } from "solid-js/store";
 import { A } from "@solidjs/router";
 import { Badge, Button, Textarea, TextInput } from "@talelk/newui-atoms";
 import { Dialog, Select, toast } from "@talelk/newui-molecules";
-import type { PackHeld, PackImport, PackInfo, PackUpdate, SnapshotManifest, Workspace } from "@brain/contracts";
+import type { PackHeld, PackImport, PackInfo, PackUpdate, Snapshot, Workspace } from "@brain/contracts";
 import { packPath, withPins } from "@brain/contracts/packs";
 import { command, query, useAction, useLive, useQuery, type ApiFailure } from "../data/api";
 import { offline } from "../data/live";
@@ -335,7 +335,7 @@ export function BaselineChanges(props: { changes: Workspace["baselines"] }): JSX
 }
 
 /** A workspace whose packs have newer releases: the badge, and for its admin the difference and the button that commits the new pin. */
-export function PackUpdates(props: { snapshot: SnapshotManifest; updates: readonly PackUpdate[]; admin: boolean }): JSX.Element {
+export function PackUpdates(props: { snapshot: Snapshot; updates: readonly PackUpdate[]; admin: boolean }): JSX.Element {
   const place = usePlace();
   const [shown, setShown] = createSignal<string>();
   const update = useAction(async (change: PackUpdate) => {
@@ -343,7 +343,7 @@ export function PackUpdates(props: { snapshot: SnapshotManifest; updates: readon
     const packs = withPins(brain.packs, [change]);
     await command("file.write", { workspaceId: place.id(), files: [{ path: paths.brain, content: brainToml({ ...brain, packs }) }], message: `Update ${change.pack} to v${change.latest}` });
     toast.success({ title: t("packs.updated", { name: change.pack, version: change.latest }) });
-    place.workspace.refetch();
+    place.brief.refetch();
   });
   return (
     <Show when={props.updates.length > 0}>

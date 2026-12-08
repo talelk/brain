@@ -66,7 +66,7 @@ const withTrigger = (play: PlayFile & { source?: string }, trigger: PlayFile["tr
 };
 /** Writes a Play's `[trigger]` into its workspace file (a copy over the pack's, when it comes from a pack); one commit. */
 export async function saveTrigger(workspaceId: string, play: string, trigger: PlayFile["trigger"]): Promise<void> {
-  const workspace = await query("workspace.get", { workspaceId });
+  const workspace = await query("workspace.get", { workspaceId, view: "brief" });
   const current = workspace.snapshot.plays[play];
   if (!current) return;
   await command("file.write", { workspaceId, files: [{ path: paths.play(play), content: playToml(withTrigger(current, trigger)) }], message: trigger ? `Schedule the Play ${play}` : `Unschedule the Play ${play}` });
@@ -82,7 +82,7 @@ export function ScheduleDialog(props: { open: boolean; onOpenChange: (open: bool
   const [cron, setCron] = createSignal("");
   const [paused, setPaused] = createSignal(false);
   const workspaceId = (): string | undefined => props.item?.workspaceId ?? chosen() ?? admins().find((workspace) => workspace.id === props.workspaceId)?.id ?? admins()[0]?.id;
-  const loaded = useQuery("workspace.get", () => (props.open && workspaceId() ? { workspaceId: workspaceId() as string } : undefined));
+  const loaded = useQuery("workspace.get", () => (props.open && workspaceId() ? { workspaceId: workspaceId() as string, view: "brief" as const } : undefined));
   // A set-up is an admin's to start by hand: scheduled, it would propose nothing.
   const plays = () => Object.entries(loaded.data()?.snapshot.plays ?? {}).filter(([name, spec]) => spec.trigger?.webhook === undefined && name !== SET_UP_PLAY);
   const playName = (): string | undefined => props.item?.play ?? play() ?? (props.play && loaded.data()?.snapshot.plays[props.play] ? props.play : undefined) ?? plays()[0]?.[0];

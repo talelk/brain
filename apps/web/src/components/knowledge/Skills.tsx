@@ -1,7 +1,7 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
 import { A, useNavigate } from "@solidjs/router";
 import { Button } from "@talelk/newui-atoms";
-import type { FileEntry, Workspace } from "@brain/contracts";
+import type { FileEntry, WorkspaceBrief } from "@brain/contracts";
 import { useQuery } from "../../data/api";
 import { usePlace } from "../../data/session";
 import { t } from "../../i18n";
@@ -13,12 +13,13 @@ import { Markdown } from "../Markdown";
 import { Disclosure } from "../ui/Disclosure";
 import { Failure, Loading } from "../ui/states";
 import { Things, ThingPane, type Creation, type Thing } from "../things/Things";
+import { OwnFiles } from "../things/OwnFiles";
 
 const path = (name: string): string => `skills/${name}/SKILL.md`;
 const creation: Creation = { name: slugify, valid: isSkillName, path, rule: "workspace.new.name.slug" };
 
 /** One skill: what it is for, who reads it, and its procedure as a page; the file is behind Edit. */
-function Skill(props: { name: string; isNew: boolean; workspace: Workspace; files: readonly FileEntry[]; back: string }): JSX.Element {
+function Skill(props: { name: string; isNew: boolean; workspace: WorkspaceBrief; files: readonly FileEntry[]; back: string }): JSX.Element {
   const place = usePlace();
   const navigate = useNavigate();
   const readOnly = (): boolean => !place.can("admin");
@@ -30,7 +31,7 @@ function Skill(props: { name: string; isNew: boolean; workspace: Workspace; file
   const write = useWrite(() => { setEditing(false); if (props.isNew) navigate(`${props.back}/${props.name}`, { replace: true }); });
   const text = (): string | undefined => draft() ?? file.data()?.content;
   const save = async (): Promise<void> => { if (await write.run([{ path: path(props.name), content: text() ?? "" }], `${props.isNew ? "Add" : "Change"} the skill ${props.name}`)) { file.refetch(); setDraft(undefined); } };
-  const files = (): readonly FileEntry[] => props.files.filter((entry) => entry.path.startsWith(`skills/${props.name}/`));
+  const files = (): readonly FileEntry[] => props.files;
   return (
     <ThingPane code title={props.name} files={files()} source={skill()?.source ?? ""} isNew={props.isNew} readOnly={readOnly()} back={props.back} packNote={editing()} description={skill()?.description}
       actions={<Show when={!readOnly() && !editing()}><Button variant="outline" size="md" iconLeft="lucide-pencil" onClick={() => setEditing(true)}>{t("action.edit")}</Button></Show>}>
@@ -64,12 +65,12 @@ function Skill(props: { name: string; isNew: boolean; workspace: Workspace; file
 }
 
 /** Skills: the procedures agents read, each a folder of the Agent Skills format. */
-export function Skills(props: { name: string; workspace: Workspace; files: readonly FileEntry[]; href: (name?: string) => string }): JSX.Element {
+export function Skills(props: { name: string; workspace: WorkspaceBrief; href: (name?: string) => string }): JSX.Element {
   const place = usePlace();
   const items = (): Thing[] => Object.entries(props.workspace.snapshot.skills ?? {}).map(([name, skill]) => ({ name, source: skill.source, text: skill.description }));
   return (
     <Things kind="skills" items={items()} name={props.name} href={props.href} creation={place.can("admin") ? creation : undefined}>
-      {(name, isNew) => <Skill name={name} isNew={isNew} workspace={props.workspace} files={props.files} back={props.href()} />}
+      {(name, isNew) => <OwnFiles prefix={`skills/${name}/`}>{(files) => <Skill name={name} isNew={isNew} workspace={props.workspace} files={files} back={props.href()} />}</OwnFiles>}
     </Things>
   );
 }

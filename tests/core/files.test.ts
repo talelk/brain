@@ -1,4 +1,5 @@
 import git from "isomorphic-git";
+import { activeManifest } from "../../apps/governor/src/workspace/store";
 import fs from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -68,7 +69,7 @@ describe("documents", () => {
     expect(["reports/scan.pdf", "docs/dump.txt"].map((path) => listed.find((file) => file.path === path)?.bytes)).toEqual([large.length, large.length]);
     expect(Buffer.from(await (await viewer.fetch(`/v1/workspaces/${workspaceId}/files/reports/scan.pdf`)).arrayBuffer()).equals(large)).toBe(true);
     expect(searchMemory(harness.governor.gov, workspaceId, "marmot")).toHaveLength(1);
-    expect((await harness.admin.query("workspace.get", { workspaceId })).snapshot.documents.map((document) => document.path).sort()).toEqual(["docs/handbook.md", "docs/small.md"]);
+    expect(activeManifest(harness.governor.gov, workspaceId).documents.map((document) => document.path).sort()).toEqual(["docs/handbook.md", "docs/small.md"]);
     const commits = (await git.log({ fs, dir: dir() })).length;
     await write([{ path: "reports/scan.pdf", content: b64(large), encoding: "base64" }]);
     expect((await git.log({ fs, dir: dir() })).length).toBe(commits);

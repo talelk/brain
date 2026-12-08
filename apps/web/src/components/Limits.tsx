@@ -3,7 +3,7 @@ import { A, useSearchParams } from "@solidjs/router";
 import { Button, TextInput } from "@talelk/newui-atoms";
 import { DURATION, durationMs, LIMIT_DEFAULTS, MAX_ATTEMPTS, MAX_REPLY_TOKENS, MAX_SLICES, MEGABYTE, REPEAT_STOP } from "@brain/contracts/limits";
 import { profileOfNative, type Sized } from "@brain/contracts/resources";
-import type { AgentFile, LimitName, OverviewWorkspace, SnapshotManifest, Task } from "@brain/contracts";
+import type { AgentFile, LimitName, OverviewWorkspace, Snapshot, SnapshotManifest, Task } from "@brain/contracts";
 import { command, query, useAction, useQuery } from "../data/api";
 import { usePlace, useSession } from "../data/session";
 import { t, tKey, tn } from "../i18n";
@@ -48,7 +48,7 @@ function withMemory(resources: AgentFile["resources"], memoryMb: number): AgentF
 }
 
 /** The limits that apply to the workspace, or to one agent: each with its value, what is used, where it comes from, and a way to change it. `?limit=` opens one for change. */
-export function LimitsPanel(props: { snapshot: SnapshotManifest; agent?: string; readOnly: boolean }): JSX.Element {
+export function LimitsPanel(props: { snapshot: Snapshot; agent?: string; readOnly: boolean }): JSX.Element {
   const place = usePlace();
   const session = useSession();
   const [search] = useSearchParams<{ limit?: string }>();

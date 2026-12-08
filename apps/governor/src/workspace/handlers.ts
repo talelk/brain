@@ -1,5 +1,5 @@
 import { modelsOf } from "./platform";
-import { BRIEF_LEAVES_OUT, BrainError, isSlug, slugify, MAX_FILE_BYTES, MAX_WRITE_BYTES, type CommandInput, type CommandOutputs, type WorkspaceSummary, gitAuthorization } from "@brain/contracts";
+import { APART, BrainError, isSlug, slugify, MAX_FILE_BYTES, MAX_WRITE_BYTES, type CommandInput, type CommandOutputs, type WorkspaceSummary, gitAuthorization } from "@brain/contracts";
 import { randomBytes } from "node:crypto";
 import git from "isomorphic-git";
 import { existsSync, rmSync } from "node:fs";
@@ -174,12 +174,13 @@ export function registerWorkspace({ gov: { registry }, gov, app }: Governor): vo
       id: workspace.id, slug: workspace.slug, name: workspace.name, description: workspace.description, status: workspace.status, role: ctx.role ?? "viewer",
       visibility: snapshot.visibility === "public" ? "public" : "private", platform: snapshot.platform ?? null, viaPublic: ctx.user ? (accessOf(ctx.gov, ctx.user.id, workspace.id)?.viaPublic ?? false) : false,
     };
-    // A page that shows no file contents is not sent them. What a client leaves out of its answer is typed `WorkspaceBrief`.
-    const shown = input.view === "brief" ? (Object.fromEntries(Object.entries(snapshot).filter(([part]) => !(BRIEF_LEAVES_OUT as readonly string[]).includes(part))) as unknown as typeof snapshot) : snapshot;
+    // What no screen reads whole is never sent (`APART`); a brief has each tool only as far as `ToolBrief`.
+    const kept = Object.fromEntries(Object.entries(snapshot).filter(([part]) => !(APART as readonly string[]).includes(part)));
+    const shown = (input.view === "brief" ? { ...kept, tools: Object.fromEntries(Object.entries(snapshot.tools).map(([name, tool]) => [name, { effect: tool.effect, ...(tool.runs ? { runs: tool.runs } : {}), source: tool.source }])) } : kept) as unknown as typeof snapshot;
     return { ...summary, snapshotDigest: workspace.snapshotDigest, commit: commitOf(ctx.db, workspace.id, workspace.snapshotDigest), snapshot: shown, inheritedModels: (() => { const found = modelsOf(ctx.gov, workspace.id, snapshot); return found.from ? found.models.map((model) => ({ name: model.name, model: model.model, workspace: ctx.user?.instanceAdmin ? (found.from?.slug ?? "") : "" })) : []; })(), updates: updatesOf(ctx.gov, snapshot), baselines: baselineChanges(ctx.db, workspace.id, snapshot), folderPush: snapshot.git ? lastPush(ctx.gov, workspace.id) : null };
   });
 
-  registry.query("workspace.files", async (ctx, input) => ({ files: await listFiles(ctx.gov, input.workspaceId) }));
+  registry.query("workspace.files", async (ctx, input) => listFiles(ctx.gov, input.workspaceId, input));
   registry.query("file.read", async (ctx, input) => {
     const { bytes, start, ...origin } = await startOfFile(ctx.gov, input.workspaceId, input.path, MAX_FILE_BYTES);
     const cut = start.length < bytes;

@@ -21,7 +21,7 @@ import { noRoom } from "../../lib/queue";
 import { ModelFix } from "../ModelFix";
 import { modelLabel } from "../../lib/model";
 import { Disclosure } from "../ui/Disclosure";
-import { ReadinessPanel, useHealth } from "../Readiness";
+import { ReadinessPanel } from "../Readiness";
 
 function RunnerRow(props: { runner: Runner; admin: boolean }): JSX.Element {
   /** Free slots take nothing while the runner has no room left for a sandbox. */
@@ -126,7 +126,7 @@ function Audit(props: { audit: Answer["audit"]; admin: boolean }): JSX.Element {
 export function Health(): JSX.Element {
   const place = usePlace();
   const session = useSession();
-  const health = useHealth(place.id);
+  const health = place.health;
   const admin = (): boolean => session.user().instanceAdmin;
   /** `?open=runners` or `?open=record`, as a readiness item leads here: that part is brought into view. */
   const [search] = useSearchParams<{ open?: string }>();

@@ -1,5 +1,5 @@
 import { createSignal, Show, untrack, type JSX } from "solid-js";
-import type { Workspace } from "@brain/contracts";
+import type { WorkspaceBrief } from "@brain/contracts";
 import { usePlace } from "../../data/session";
 import { t } from "../../i18n";
 import { SettingsForm } from "../forms";
@@ -10,7 +10,7 @@ import { FileEditor } from "../things/FileEditor";
 import { Retention } from "./Retention";
 
 /** General: what the workspace is, what it may use and what it is connected to. */
-export function General(props: { workspace: Workspace }): JSX.Element {
+export function General(props: { workspace: WorkspaceBrief }): JSX.Element {
   const place = usePlace();
   const readOnly = (): boolean => !place.can("admin");
   /** The file is read once its disclosure is open. */
