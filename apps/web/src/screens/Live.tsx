@@ -6,7 +6,7 @@ import { useQuery } from "../data/api";
 import { useSession } from "../data/session";
 import { t, tn } from "../i18n";
 import { money } from "../lib/format";
-import { activityBuckets, feedEvents, groupFeed, mergeEvents, newGoals, pushSamples, goalsLastHour, stageCounts, successRate, type Samples, dueOf } from "../lib/live";
+import { activityBuckets, feedEvents, groupFeed, mergeEvents, newGoals, pushSamples, goalsLastHour, stageCounts, successRate, type Samples } from "../lib/live";
 import { Feed, Lane, reduced, Ring, River, Tick, Ticker, Tile, useTick, visible, watch, type Ending, type Leaving } from "../components/LiveParts";
 import type { Station, WorldRun } from "../components/World";
 import { Page } from "../components/ui/Page";
@@ -50,7 +50,7 @@ export default function LiveScreen(): JSX.Element {
   const now = useTick(1000);
   const slow = useTick(15_000);
 
-  const queue = useQuery("queue", () => (params.slug === undefined ? {} : place() ? { workspaceId: (place() as { id: string }).id } : undefined));
+  const queue = useQuery("queue", () => (params.slug === undefined ? { view: "counts" as const } : place() ? { workspaceId: (place() as { id: string }).id, view: "counts" as const } : undefined));
   // Tokens move between live changes: a slow read keeps the streams moving while the page is on screen.
   const poll = setInterval(() => { if (visible()) queue.refetch(); }, 5000);
   onCleanup(() => clearInterval(poll));
@@ -178,7 +178,7 @@ export default function LiveScreen(): JSX.Element {
   const stations = createMemo((): Station[] => (overview()?.workspaces ?? []).map((workspace) => {
     const busy = new Set(runs().filter((entry) => entry.run.workspaceSlug === workspace.slug).map((entry) => entry.run.agent));
     const recent = [...new Set(events().filter((event) => event.slug === workspace.slug && event.agent !== null).map((event) => event.agent as string))].filter((agent) => !busy.has(agent)).slice(0, 3);
-    return { slug: workspace.slug, name: workspace.name, platform: workspace.platform !== null, recent, needs: workspace.needsYou, waiting: dueOf(queue.data()).filter((item) => item.workspaceSlug === workspace.slug).length, done: workspace.doneToday, failed: workspace.failedToday, running: runs().filter((entry) => entry.run.workspaceSlug === workspace.slug).length, rate: successRate(workspace.doneToday, workspace.failedToday) };
+    return { slug: workspace.slug, name: workspace.name, platform: workspace.platform !== null, recent, needs: workspace.needsYou, waiting: queue.data()?.counts.dueByWorkspace[workspace.slug] ?? 0, done: workspace.doneToday, failed: workspace.failedToday, running: runs().filter((entry) => entry.run.workspaceSlug === workspace.slug).length, rate: successRate(workspace.doneToday, workspace.failedToday) };
   }));
   const heroes = createMemo((): WorldRun[] => runs().map(({ run }) => ({ id: run.attemptId, agent: run.agent, kind: run.kind, slug: run.workspaceSlug, workspace: run.workspaceName, goal: goalNameOf(run), rootId: run.rootId, href: `/w/${run.workspaceSlug}/tasks/${run.rootId}?link=${run.taskId}`, doing: run.doing, startedAt: run.startedAt, microUsd: run.microUsd })));
   const totals = createMemo(() => { const done = stations().reduce((n, s) => n + s.done, 0); const failed = stations().reduce((n, s) => n + s.failed, 0); const c = counts(); const open = c.queued + c.running + c.checking + c.needs; return { rate: successRate(done, failed), progress: done + failed + open === 0 ? 0 : (done + failed) / (done + failed + open) }; });

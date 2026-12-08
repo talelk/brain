@@ -12,9 +12,6 @@ export const STAGES = ["queued", "running", "checking", "needs", "done", "failed
 export type Stage = (typeof STAGES)[number];
 export type StageCounts = Readonly<Record<Stage, number>>;
 
-/** The tasks that wait to start now: one that waits for its next try, or for something outside Brain, waits for nothing a runner can give. */
-export const dueOf = (queue: Queue | undefined): Queue["waiting"] => (queue?.waiting ?? []).filter((item) => item.wait.kind !== "backoff" && item.wait.kind !== "external");
-
 /**
  * How many are at each stage: Queued and Running are what the Queue says now (a check running is counted under Checking, not Running),
  * Needs you is what waits for a person, Done and Failed are the tasks of the last hour that ended, as the Governor counted them (goals themselves are not counted twice).
@@ -25,7 +22,8 @@ export function stageCounts(queue: Queue | undefined, overview: Overview | undef
   const running = Math.max(0, (queue?.running ?? runs.length) - checking);
   const ended = (state: "done" | "failed"): number => (overview?.workspaces ?? []).reduce((sum, workspace) => sum + workspace.lastHour[state], 0);
   return {
-    queued: dueOf(queue).length + (queue?.blocked.filter((item) => item.wait.kind === "task").length ?? 0),
+    // The tasks that wait to start now (one that waits for its next try, or for something outside Brain, waits for nothing a runner can give) and those that wait for another task.
+    queued: (queue?.counts.due ?? 0) + (queue?.counts.byTask ?? 0),
     running,
     checking,
     needs: (overview?.workspaces ?? []).reduce((sum, workspace) => sum + workspace.needsYou, 0),

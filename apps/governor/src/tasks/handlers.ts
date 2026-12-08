@@ -468,7 +468,7 @@ export function registerTasks(governor: Governor): void {
 
   registry.query("queue", (ctx, input) => {
     if (!ctx.user) throw new BrainError("UNAUTHENTICATED", "Sign in first");
-    return queueOf(ctx.gov, ctx.user, input.workspaceId);
+    return queueOf(ctx.gov, ctx.user, input.workspaceId, input.view);
   });
 
   registry.query("tasks.list", (ctx, input) => {

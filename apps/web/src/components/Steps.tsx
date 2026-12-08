@@ -178,6 +178,9 @@ function StepEvidence(props: { record: Task; step: Step; onSelect: (id: string) 
   );
 }
 
+/** Whether the goal has anything for Where it stands to count: evidence, something new, criteria or verifications. */
+const counted = (record: Task): boolean => { const progress = record.progress; return !!progress && (progress.evidence > 0 || progress.fresh > 0 || progress.criteria.total > 0 || progress.verifications.total > 0); };
+
 /** The evidence of a goal: its proof once it has ended (where it stands before), then each step with its verdict, and, when it is opened, its files, approvals and calls. A long goal groups its steps by where they stand. */
 export function EvidenceView(props: { record: Task; onSelect: (id: string) => void }): JSX.Element {
   const place = usePlace();
@@ -191,7 +194,8 @@ export function EvidenceView(props: { record: Task; onSelect: (id: string) => vo
   };
   return (
     <div class="mx-auto flex w-full max-w-[47.5rem] flex-col gap-3">
-      <Show when={props.record.proof} fallback={<ProgressNote task={props.record} />}>{(proof) => <ProofCard task={props.record} proof={proof()} />}</Show>
+      {/* Where it stands says on this tab what the thread said: a goal with nothing counted has no card here. */}
+      <Show when={props.record.proof} fallback={<Show when={counted(props.record)}><ProgressNote task={props.record} /></Show>}>{(proof) => <ProofCard task={props.record} proof={proof()} />}</Show>
       <StepGroups steps={own()} label={t("goal.steps")} class="flex flex-col" estimate={56}>
         {(step) => <li class="pb-3"><StepEvidence record={props.record} step={step()} onSelect={props.onSelect} open={own().length === 1} /></li>}
       </StepGroups>

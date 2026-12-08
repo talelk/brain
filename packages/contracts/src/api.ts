@@ -796,7 +796,14 @@ export interface Queue {
   /** Workspaces whose queue is paused, among those the caller sees. */
   readonly paused: ReadonlyArray<{ readonly id: string; readonly slug: string; readonly name: string }>;
   readonly admin: boolean;
+  /**
+   * How many there are, always: the screens that draw no rows (the Work tabs' badge, Live) ask `view: "counts"`, which leaves `waiting` and `blocked`
+   * empty and costs a few hundred bytes where the lists are 150 KB at a thousand goals.
+   */
+  readonly counts: QueueCounts;
 }
+/** `waiting`: every task in the list; `due`: those a runner could take now (not waiting for a next try or for something outside Brain); `byTask`: those listed as waiting for another task; `dueByWorkspace`: `due` by workspace slug. */
+export interface QueueCounts { readonly waiting: number; readonly due: number; readonly byTask: number; readonly dueByWorkspace: Readonly<Record<string, number>> }
 /** The windows Insights can look over, in days. */
 export type InsightDays = 7 | 30 | 90;
 /** One thing time or money went to, over the window. `msPerDay` and `microPerDay` have one entry per day of `Insights.days`. */
@@ -1350,8 +1357,8 @@ export const queries = table({
    * answers UNAUTHENTICATED without a session. `kind` narrows the list, `cursor` goes on from `next` of the answer before.
    */
   inbox: ["public", z.strictObject({ workspaceId: id.optional(), kind: z.array(z.enum(INBOX_KINDS)).min(1).max(INBOX_KINDS.length).optional(), search: z.string().trim().min(1).max(100).optional(), group: z.enum(INBOX_GROUPS).optional(), cursor: z.string().min(1).max(300).optional(), limit: z.int().min(1).max(100).default(50) })],
-  /** Runners and the waiting list, for every workspace the caller sees, or for one; like `overview` it answers UNAUTHENTICATED without a session. */
-  queue: ["public", z.strictObject({ workspaceId: id.optional() })],
+  /** Runners and the waiting list, for every workspace the caller sees, or for one; like `overview` it answers UNAUTHENTICATED without a session. `view: "counts"` leaves the lists out and keeps `counts`. */
+  queue: ["public", z.strictObject({ workspaceId: id.optional(), view: z.enum(["counts"]).optional() })],
   /** What happened over the last `days` days, for every workspace the caller sees or for one, in the caller's own days; like `queue` it answers UNAUTHENTICATED without a session. */
   insights: ["public", z.strictObject({ workspaceId: id.optional(), days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30), timeZone: z.string().max(64).refine((zone) => { try { new Intl.DateTimeFormat("en", { timeZone: zone }); return true; } catch { return false; } }, "a time zone name such as Europe/Paris").default("UTC") })],
   /** Every scheduled and webhook Play of the active workspaces the caller can see; like `overview` it takes no workspace and answers UNAUTHENTICATED without a session. */

@@ -1909,6 +1909,13 @@ light and dark (`data-theme`; dark lifts surfaces by lightness):
 
 ### Long lists
 
+**A read that draws no rows asks for counts.** `queue` takes `view: "counts"`: `waiting` and `blocked` come back empty and `counts`
+(`waiting`, `due`, `byTask`, `dueByWorkspace`, always present) says how many there are. Live (polled every five seconds while visible),
+an agent's limits and every Work tab but Queue read it: 0.2 KB where the full answer is 150 KB at 1,000 goals. Home inside a workspace
+reads two overviews, the chrome's (every workspace, for the navigation) and its own (this workspace's goals, decisions and
+suggestions: the global one holds twelve goals of all workspaces, so it cannot stand for it); the second is 44 KB at 1,000 goals and
+is answered 304 while nothing changes. The Suggestion card reads its workspace's brief through the page's own `Place.brief`.
+
 A decided cut (2026-12-07): Work's Goals lists newest or oldest first, and by state, Play, agent or day; it has no order by cost and none by who started a goal. The Governor has no index for either, and the old orders sorted only the newest goals loaded, so they were wrong where it mattered. What a person asked of them is answered where the data is whole: the cost of the goals is Insights' list, and a person's goals are the Play's or the search of a name. The list's rows read again, 200 at a time, as far as the person has scrolled, when its first page changes, so a goal that moves between groups is where it now is.
 
 A list that can hold hundreds of rows (Work's Goals) is read a page at a time and drawn a window at a time

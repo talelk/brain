@@ -1872,6 +1872,10 @@ within a quarter of a minute. A call that carries out an approval is never ended
 them, nor is a call with an effect that is being made cut short; plans, checks and judgements run to
 their end.
 
+The queue answer always carries its counts (those waiting, those due now, those waiting for another task, the due ones of each
+workspace); a screen that draws no rows (the Work tabs' badge, Live, an agent's limits) asks for the counts only and reads a few
+hundred bytes where the lists, at a thousand goals, are 150 KB.
+
 The queue is also shown as a short line on Home, beside its ongoing work ("3 running, 5 waiting"), and as a count beside
 Work in the navigation, for all workspaces or the one chosen. The runners and their slots are a
 line that opens, above all for admins; the waiting list comes first.

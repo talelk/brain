@@ -256,7 +256,7 @@ export function Goals(props: { scope: WorkScope }): JSX.Element {
   const shown = (): number => feed.rows().length;
   const [options, setOptions] = createSignal(false);
   return (
-    <div class="flex flex-col gap-3" data-goals>
+    <div class="flex flex-col gap-3 max-sm:gap-1.5" data-goals>
       <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
         <div class="order-1 flex min-w-0 flex-1 gap-1.5 overflow-x-auto py-1 max-sm:[mask-image:linear-gradient(var(--to),#000_calc(100%-1.5rem),transparent)] sm:flex-wrap" role="group" aria-label={t("tasks.filter")}>
           <For each={chips()}>

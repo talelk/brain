@@ -264,9 +264,14 @@ test("Home says what stops work, offers a Play for a goal typed again and again 
   }
   // The suggestions are found anew once the files change.
   await workspace.write({ "docs/notes.md": "# Notes\n" });
+  // The card reads the brief of its workspace through the page's own read: one `workspace.get` of the brief at Home, not two.
+  const briefs: string[] = [];
+  page.on("request", (request) => { if (request.url().endsWith("/v1/query") && /"type":"workspace.get"/u.test(request.postData() ?? "") && /"view":"brief"/u.test(request.postData() ?? "")) briefs.push(request.postData() ?? ""); });
   await page.goto(`${stack.url}/w/starter`);
   const card = page.getByTestId("suggestion");
   await expect(card).toContainText("You have asked for this 3 times");
+  await page.waitForTimeout(500);
+  expect(briefs.length).toBe(1);
   await expect(card).toHaveCount(1);
 
   // While a goal is typed, the card says what Brain understood: a Play that already does it, started from the card, or taken for a goal in one click.

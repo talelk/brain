@@ -7,6 +7,7 @@ import { slugify } from "@brain/contracts/slug";
 import type { PlayFile, Suggestion, WorkspaceSummary } from "@brain/contracts";
 import { command, useAction, useQuery } from "../../data/api";
 import { offline } from "../../data/live";
+import { useOptionalPlace, type Place } from "../../data/session";
 import { t, tn } from "../../i18n";
 import { dismiss, isDismissed, keepPlayDraft } from "../../lib/draft";
 import { isolate } from "../../lib/format";
@@ -35,8 +36,11 @@ export function SuggestionCard(props: { suggestions: readonly Suggestion[]; work
   const [dismissed, setDismissed] = createSignal(0);
   const found = createMemo(() => { dismissed(); return props.suggestions.find((one) => !isDismissed(one.id) && props.workspaces.some((workspace) => workspace.id === one.workspaceId)); });
   const home = (): WorkspaceSummary | undefined => props.workspaces.find((workspace) => workspace.id === found()?.workspaceId);
-  const workspace = useQuery("workspace.get", () => { const one = found(); return one ? { workspaceId: one.workspaceId, view: "brief" as const } : undefined; });
-  const loaded = () => (workspace.data()?.id === found()?.workspaceId ? workspace.data() : undefined);
+  // The workspace the page stands in has its brief read already (`Place.brief`): the card reads another workspace's only for itself.
+  const here = useOptionalPlace();
+  const inPlace = (): boolean => found() !== undefined && here?.id() === found()?.workspaceId;
+  const workspace = useQuery("workspace.get", () => { const one = found(); return one && !inPlace() ? { workspaceId: one.workspaceId, view: "brief" as const } : undefined; });
+  const loaded = () => { const read = inPlace() ? (here as Place).brief : workspace; return read.data()?.id === found()?.workspaceId ? read.data() : undefined; };
   const [scheduling, setScheduling] = createSignal(false);
   const drop = (id: string): void => { dismiss(id); setDismissed((n) => n + 1); };
   const create = (one: MakePlay): void => {

@@ -331,3 +331,36 @@ test("a thread is shared and honest: who asked is said, only the asker sends wha
   if (phone) await page.getByTestId("ask-form").scrollIntoViewIfNeeded();
   expect(await violations(page)).toEqual([]);
 });
+
+test("a thread slid back to older questions comes back to the newest when a question is asked, and the question and its answer are on screen @phone", async ({ page, stack }) => {
+  test.setTimeout(420_000);
+  const { api, workspace, goal } = await setUp(stack);
+  const phone = (page.viewportSize()?.width ?? 1440) < 640;
+  await workspace.write({ "plays/ask.toml": ask("FIXTURE @work reply Fine.") });
+  const HELD = 70;
+  for (let n = 1; n <= HELD; n += 1) await api.command("task.create", { workspaceId: workspace.id, play: "ask", goal: `Slid question ${n}?`, title: `Slid question ${n}?`, inputs: { question: `Slid question ${n}?`, about: goal } });
+  await expect.poll(async () => (await api.query("tasks.list", { workspaceId: workspace.id, about: goal, state: "running" })).tasks.length, { timeout: 300_000 }).toBe(0);
+  await signIn(page, stack);
+  await page.goto(`${stack.url}/w/starter/tasks/${goal}`);
+  const panel = page.getByTestId("conversation");
+  const turns = panel.getByTestId("turn");
+  await expect(turns).toHaveCount(20, { timeout: 60_000 });
+  // Earlier questions are asked for until the window is full (sixty) and slides: the newest are then not drawn.
+  const more = page.getByRole("button", { name: "Show earlier questions" });
+  const later = page.getByTestId("later");
+  for (let click = 0; click < 4 && (await later.count()) === 0; click += 1) { await more.click(); await expect(more.or(later)).toBeEnabled({ timeout: 60_000 }); }
+  await expect(later).toContainText("later questions are not shown.");
+  await expect(turns.last()).not.toContainText(`Slid question ${HELD}?`);
+  expect(await turns.count()).toBeLessThanOrEqual(60);
+  // A question asked from there is seen: the window returns to the newest, with the new question and no gap.
+  await panel.getByRole("textbox", { name: "Ask about this goal" }).fill("Asked from a slid window?");
+  await panel.getByRole("button", { name: "Ask", exact: true }).click();
+  await expect(later).toHaveCount(0);
+  await expect(turns.last()).toContainText("Asked from a slid window?", { timeout: 60_000 });
+  await expect(turns.last().getByTestId("turn-text")).toContainText("Fine.", { timeout: 120_000 });
+  await expect(turns.last()).toBeInViewport();
+  expect(await turns.count()).toBe(20);
+  expect(await sideways(page)).toBe(false);
+  if (phone) await page.getByTestId("ask-form").scrollIntoViewIfNeeded();
+  expect(await violations(page)).toEqual([]);
+});

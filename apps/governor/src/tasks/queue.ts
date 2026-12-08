@@ -474,7 +474,7 @@ export const FOR_A_PERSON = `SELECT t.* FROM tasks t INDEXED BY tasks_workspace_
   AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.task_id = t.id AND +a.state IN ${ACTIVE_ATTEMPT}) ORDER BY t.updated_at_ms LIMIT ${SUSPENDED_LISTED}`;
 
 /** The queue for a person: every workspace they see (an instance admin sees all of them), or one. */
-export function queueOf(gov: Gov, user: User, only?: string): Queue {
+export function queueOf(gov: Gov, user: User, only?: string, view?: "counts"): Queue {
   const { db } = gov;
   const now = gov.clock.nowMs();
   const mine = new Map<string, { id: string; slug: string; name: string; role: Role }>();
@@ -553,5 +553,9 @@ export function queueOf(gov: Gov, user: User, only?: string): Queue {
     engines: user.instanceAdmin ? runner.engines : [], capabilities: user.instanceAdmin ? runner.capabilities : [], occupied: lane(runner.id).runs, hiddenOccupied: lane(runner.id).hidden,
   }));
   const paused = [...mine.values()].filter((workspace) => seen(workspace.id) && activeFacts(gov, workspace.id).paused).map(({ id, slug, name }) => ({ id, slug, name }));
-  return { now, runners: shownRunners, waiting, blocked, hidden, later: later.total - later.rows.length, running, paused, admin: user.instanceAdmin };
+  const dueByWorkspace: Record<string, number> = {};
+  let dueCount = 0;
+  for (const entry of waiting) if (entry.wait.kind !== "backoff" && entry.wait.kind !== "external") { dueCount += 1; dueByWorkspace[entry.workspaceSlug] = (dueByWorkspace[entry.workspaceSlug] ?? 0) + 1; }
+  const counts = { waiting: waiting.length, due: dueCount, byTask: blocked.filter((entry) => entry.wait.kind === "task").length, dueByWorkspace };
+  return { now, runners: shownRunners, waiting: view === "counts" ? [] : waiting, blocked: view === "counts" ? [] : blocked, hidden, later: later.total - later.rows.length, running, paused, admin: user.instanceAdmin, counts };
 }
