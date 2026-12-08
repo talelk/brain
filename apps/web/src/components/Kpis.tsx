@@ -3,9 +3,10 @@ import type { Kpi, KpiFigure, KpiName } from "@brain/contracts";
 import { intlLocale, t, tKey, tn } from "../i18n";
 import { count, money, sentenceStart } from "../lib/format";
 import { Icon } from "./ui/Icon";
+import { intl } from "../lib/intl";
 
 /** The outcome measures (docs/model.md, "Outcome measures"): each as a figure with what it was before, and its definition on request. */
-const number = (value: number, options: Intl.NumberFormatOptions = {}): string => new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 2, ...options }).format(value);
+const number = (value: number, options: Intl.NumberFormatOptions = {}): string => intl(Intl.NumberFormat, intlLocale(), { maximumFractionDigits: 2, ...options }).format(value);
 const percent = (value: number): string => number(value, { style: "percent", maximumFractionDigits: 0 });
 const SHARES: readonly KpiName[] = ["verified-success", "recovery", "wasted", "autonomous", "evidence"];
 

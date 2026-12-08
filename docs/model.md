@@ -482,7 +482,9 @@ approve = true
 A schedule is five cron fields (minute, hour, day of month, month, day of week; numbers,
 lists, ranges and steps) read on the workspace's clock. The **Scheduled** tab of Work lists every
 scheduled and webhook Play of the workspaces a person can see, with its next time (when
-the Governor will start it), its last start and that task's state. Scheduling, pausing and
+the Governor will start it), its last start and that task's state. The list is sorted by next start and in groups by when (today,
+tomorrow, within a week, later, those that start on an event, those that are paused) or by workspace, each group with its count and
+drawn a window at a time like the queue's; a chip leaves the paused ones or those whose last start failed. Scheduling, pausing and
 removing is an edit of the Play's `[trigger]` by an admin; scheduling a pack's Play writes
 a workspace copy of it that replaces the pack's. A time is skipped while the run before it still
 runs (one held for a person does not count), and the list says so. A time missed by more than
@@ -1191,7 +1193,7 @@ asking; one that waits for something outside (`task.wait`, below) ends once the 
 one that waits for an approval ends after a minute; one that added sub-tasks ends once its
 session is over, and the task waits for them. When the answer, the decision or the results are
 there, the work goes on with them. A task that waits for a person, another task, its time or
-something outside holds nothing: the queue lists it under "Waiting, no runner in use", and a task that waits for the steps
+something outside holds nothing: the queue lists it in its group (under "Waiting for another task" or "Waiting for a person"), and a task that waits for the steps
 it added says so on its page (a wait for a person is the decision itself). An engine that cannot stop
 between two turns (an ACP agent) is given two minutes to finish first (see Where work runs).
 
@@ -1846,8 +1848,8 @@ not running yet.
   set; the agent's prompt alone is larger than the model's window before compaction. A secret set
   later is seen at once and the task starts; a file fixed later reaches a task when it runs on the
   new snapshot. Nothing is stored for it.
-- **Waiting, no runner in use**: apart from the waiting list, the tasks that wait for another
-  task or for a person are listed with what they wait for.
+- **Waiting, no runner in use**: the tasks that wait for another task or for a person are listed with the rest, each in the group
+  of what it waits for ("Waiting for another task", "Waiting for a person") and with the sentence of it, as one link with nothing to steer.
 - **A task that waits for its retry is not in line.** Until its time it holds up nobody, however
   many there are, and it is not counted as waiting for a runner. The queue lists it with the time
   it is tried again (the soonest 100, and how many more there are).
@@ -1874,9 +1876,23 @@ The queue is also shown as a short line on Home, beside its ongoing work ("3 run
 Work in the navigation, for all workspaces or the one chosen. The runners and their slots are a
 line that opens, above all for admins; the waiting list comes first.
 
+**The waiting list in groups.** The list is in **groups**, by default by why the tasks wait (a free slot, memory or CPU, the daily
+cap, a capability no runner has, no runner online, the next try, something outside Brain, a pause, another task, a person), the groups
+in the order of the most likely to start soon first; it can be grouped by workspace or by agent instead. Each group is a heading with the
+count of its tasks that opens and closes; the first is open, and where thirty tasks or fewer wait all are. A group shows its first ten
+tasks and asks for more, forty at a time, and the rows drawn are a window of what is open, so that two hundred tasks waiting for the
+same reason are a heading and ten rows, not a page of fifteen thousand pixels. Every task still says why it waits on its own row, in
+words, and the group does not replace that sentence; a task that waits for another task or for a person holds nothing and is one link
+under its group. The controls of a row (priority, **Run next**, pause, stop) appear when the row is pointed at or has the focus, and are
+always there where there is no pointer; `j` and `k` move over the rows.
+
 **Live** (`/live`, a view of Work) is the same facts drawn as they happen, with nothing added to the model: the runners as lanes
 with their attempts, the counts of Queued, Running, Checking, Needs you, Done and Failed as one flow,
-a feed of what just happened and today's spend. It reads the Overview and the Queue; it stores
+a feed of what just happened and today's spend. Done and Failed count **tasks** that ended in the last hour, and say under the
+number how many **goals** they are in (a goal of ten steps is one goal and ten tasks: the two are never said with the same word).
+What it draws is bounded: a runner draws its eight newest attempts as cards and the others as one line each behind one button that counts
+them, free slots beyond three are one line, the feed shows twelve lines and counts the rest, and eight workspaces are tiles (those that need
+the person, then those that run, first) with the others a button away. It reads the Overview and the Queue; it stores
 nothing and starts nothing. **Village**, its second drawing (`?view=village`), draws the same
 answers as a small role-playing game, with a hero for each running attempt. **Ambient** fills the screen with either, for a wall display.
 

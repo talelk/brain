@@ -4,9 +4,9 @@ import { Button } from "@talelk/newui-atoms";
 import type { Overview, OverviewEvent } from "@brain/contracts";
 import { useQuery } from "../data/api";
 import { useSession } from "../data/session";
-import { t } from "../i18n";
+import { t, tn } from "../i18n";
 import { money } from "../lib/format";
-import { activityBuckets, feedEvents, groupFeed, mergeEvents, newGoals, pushSamples, stageCounts, successRate, type Samples, dueOf } from "../lib/live";
+import { activityBuckets, feedEvents, groupFeed, mergeEvents, newGoals, pushSamples, goalsLastHour, stageCounts, successRate, type Samples, dueOf } from "../lib/live";
 import { Feed, Lane, reduced, Ring, River, Tick, Ticker, Tile, useTick, visible, watch, type Ending, type Leaving } from "../components/LiveParts";
 import type { Station, WorldRun } from "../components/World";
 import { Page } from "../components/ui/Page";
@@ -15,6 +15,8 @@ import { goalName, goalNameOf } from "../lib/said";
 import { Failure, Loading, Empty } from "../components/ui/states";
 import { Icon } from "../components/ui/Icon";
 
+/** The workspaces drawn as tiles before the person asks for the rest: those that need them, then those that run, come first. */
+const TILES = 8;
 const LEAVE_MS = 6000;
 const CELEBRATE_MS = 8000;
 
@@ -59,7 +61,15 @@ export default function LiveScreen(): JSX.Element {
     const ids = new Set(places().map((workspace) => workspace.id));
     return { ...data, workspaces: data.workspaces.filter((workspace) => ids.has(workspace.id)), needsYou: data.needsYou.filter((need) => ids.has(need.workspaceId)) };
   });
+  const [allTiles, setAllTiles] = createSignal(false);
+  const tiles = createMemo(() => {
+    const all = overview()?.workspaces ?? [];
+    if (all.length <= TILES) return all;
+    const ordered = [...all].sort((a, b) => b.needsYou - a.needsYou || b.attemptsRunning - a.attemptsRunning || (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0));
+    return allTiles() ? ordered : ordered.slice(0, TILES);
+  });
   const counts = createMemo(() => stageCounts(queue.data(), overview()));
+  const goalsLast = createMemo(() => goalsLastHour(overview()));
 
   // The feed is told by the Governor's events, each once by its id; what was told stays while newer answers arrive.
   const [told, setTold] = createSignal<ReadonlyMap<number, OverviewEvent>>(new Map());
@@ -218,7 +228,7 @@ export default function LiveScreen(): JSX.Element {
   <Show when={stations().length > 0}><World stations={stations()} runs={heroes()} leaving={leavers().map((entry) => ({ id: entry.run.attemptId, state: entry.state }))} celebrations={celebrating()} queued={counts().queued} now={now()} ambient={ambient()} spent={money(spent())} progress={totals().progress} rate={totals().rate} /></Show>
           </Show>
           <Show when={!village()}>
-          <River counts={counts()} activity={activity()} ambient={ambient()} />
+          <River counts={counts()} goals={goalsLast()} activity={activity()} ambient={ambient()} />
           <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
             <div class="flex min-w-0 flex-col gap-6">
             <section class="flex min-w-0 flex-col gap-3" aria-labelledby="live-runners">
@@ -233,8 +243,11 @@ export default function LiveScreen(): JSX.Element {
                 <section class="flex flex-col gap-3" aria-labelledby="live-tiles">
                   <h2 id="live-tiles" class="t-head text-ink">{t("live.tiles.title")}</h2>
                   <ul class="grid items-start gap-3 sm:grid-cols-2">
-                    <For each={overview()?.workspaces}>{(workspace) => <Tile workspace={workspace} />}</For>
+                    <For each={tiles()}>{(workspace) => <Tile workspace={workspace} />}</For>
                   </ul>
+                  <Show when={(overview()?.workspaces ?? []).length > TILES}>
+                    <button type="button" class="link self-start t-meta" aria-expanded={allTiles()} onClick={() => setAllTiles(!allTiles())}>{allTiles() ? t("live.tiles.less") : tn("live.tiles.more", (overview()?.workspaces ?? []).length - TILES)}</button>
+                  </Show>
                 </section>
               </Show>
             </div>

@@ -18,6 +18,7 @@ import { Disclosure } from "./ui/Disclosure";
 import { useEvaluate, Verdict } from "./Evaluation";
 import { PackScorecard, ScoreCompare, scoreOf, versionName, type Side } from "./PackScores";
 import { HeldBack, rolled, RolloutDialog } from "./Rollout";
+import { intl } from "../lib/intl";
 
 /** What differs between two versions of a pack: 0 is the shipped baseline, a number a release, `working` the platform workspace's copy, `none` nothing. */
 type Version = number | "working" | "none";
@@ -106,7 +107,7 @@ function ImportPack(props: { onImported: () => void; onRelease: (name: string) =
 const standing = (pack: PackInfo): string => (pack.released.length > 0 ? t("packs.released.latest", { version: pack.released.at(-1) ?? 0 }) : pack.shipped ? t("packs.shipped") : t("packs.unreleased"));
 /** Who uses a pack, by the version they use: the one Brain ships, or a release. */
 function usedBy(pack: PackInfo): string[] {
-  const names = new Intl.ListFormat(intlLocale(), { type: "conjunction" });
+  const names = intl(Intl.ListFormat, intlLocale(), { type: "conjunction" });
   return [...new Set(pack.usedBy.map((use) => use.pin))].sort((a, b) => a - b).map((pin) => {
     const who = names.format(pack.usedBy.filter((use) => use.pin === pin).map((use) => isolate(use.name)));
     return pin === 0 ? t("packs.usedBy.shipped", { names: who }) : t("packs.usedBy.release", { names: who, version: pin });

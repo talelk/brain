@@ -4,9 +4,10 @@ import type { InsightRoute } from "@brain/contracts";
 import { intlLocale, t, tn } from "../i18n";
 import { duration, money } from "../lib/format";
 import { Table, type Column } from "./ui/Table";
+import { intl } from "../lib/intl";
 
 /** The routes table of Insights (docs/model.md, "Choosing a model by results"): how each agent's work came out with each model. */
-const percent = (value: number | null): string => (value === null ? "–" : new Intl.NumberFormat(intlLocale(), { style: "percent", maximumFractionDigits: 0 }).format(value));
+const percent = (value: number | null): string => (value === null ? "–" : intl(Intl.NumberFormat, intlLocale(), { style: "percent", maximumFractionDigits: 0 }).format(value));
 
 export function Routes(props: { rows: readonly InsightRoute[]; shared: boolean }): JSX.Element {
   const key = (row: InsightRoute): string => `${row.workspaceId}/${row.agent}/${row.model}/${row.engine ?? ""}`;

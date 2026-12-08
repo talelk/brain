@@ -1,6 +1,7 @@
 import { nextCron } from "@brain/contracts/cron";
 import { listed } from "./format";
 import { direction, intlLocale, t, tn } from "../i18n";
+import { intl } from "./intl";
 
 /** Schedules as people say them: the presets of the form, the plain-words reading of a cron expression, and the next times in a time zone. */
 export type Preset =
@@ -39,7 +40,7 @@ export function cronOf(preset: Preset): string {
 const two = (value: number): string => String(value).padStart(2, "0");
 export const clock = (hour: number, minute: number): string => `${two(hour)}:${two(minute)}`;
 /** A weekday's name in the language of the page (0 is Sunday). */
-export const weekday = (day: number): string => new Intl.DateTimeFormat(intlLocale(), { weekday: "long", timeZone: "UTC" }).format(Date.UTC(2024, 0, 7 + day));
+export const weekday = (day: number): string => intl(Intl.DateTimeFormat, intlLocale(), { weekday: "long", timeZone: "UTC" }).format(Date.UTC(2024, 0, 7 + day));
 
 /** The other shapes people write, said in words; the rest is "a custom schedule", whose expression is in the editor and under Details. */
 export type Shape =
@@ -118,7 +119,7 @@ export function upcoming(cron: string, timeZone: string, count: number, from = D
 
 /** A moment on the clock of a time zone: "Mon 17 Nov, 08:00". */
 export const inZone = (at: number, timeZone: string): string =>
-  new Intl.DateTimeFormat(intlLocale(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone }).format(at);
+  intl(Intl.DateTimeFormat, intlLocale(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone }).format(at);
 
 /** "github.issues.opened" as "on GitHub issues opened". */
 export const webhookWords = (event: string): string => t("schedule.words.webhook", { event: event.split(".").slice(1).join(" ").replaceAll("_", " ") });

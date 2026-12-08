@@ -7,6 +7,7 @@ import { direction, intlLocale, t, tn } from "../i18n";
 import { useNow } from "../lib/clock";
 import { dateTime, duration, isolate, money, titleOf } from "../lib/format";
 import { buildTimeline, elapsedLabel, fractionOf, pan, SHORT_SPAN_MS, ticks, zoom, type Timeline as Model, type TimelineBar, type TimelineRow, type TimelineWait, type View } from "../lib/timeline";
+import { intl } from "../lib/intl";
 
 /**
  * The Timeline of a goal: a Gantt of its attempts (lib/timeline.ts has the data and the arithmetic). Bars, marks and ticks are drawn as elements positioned by
@@ -24,7 +25,7 @@ const STRIP = 24;
 const NARROW = "(max-width: 639px)";
 
 const tickLabel = (at: number, span: number): string =>
-  new Intl.DateTimeFormat(intlLocale(), span > 2 * 86_400_000 ? { day: "numeric", month: "short" } : span > 600_000 ? { hour: "2-digit", minute: "2-digit" } : { minute: "2-digit", second: "2-digit" }).format(at);
+  intl(Intl.DateTimeFormat, intlLocale(), span > 2 * 86_400_000 ? { day: "numeric", month: "short" } : span > 600_000 ? { hour: "2-digit", minute: "2-digit" } : { minute: "2-digit", second: "2-digit" }).format(at);
 
 export function Timeline(props: { record: Task; selected: string; onSelect: (id: string) => void }): JSX.Element {
   const now = useNow(3000);

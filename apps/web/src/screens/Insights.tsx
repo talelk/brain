@@ -7,6 +7,7 @@ import { useQuery } from "../data/api";
 import { useSession } from "../data/session";
 import { intlLocale, t, tn } from "../i18n";
 import { count, duration, money, sentenceStart } from "../lib/format";
+import { intl } from "../lib/intl";
 import { FAILURE_BUCKETS, INSIGHT_DAYS } from "../lib/model";
 import { Page } from "../components/ui/Page";
 import { hrefOf } from "../lib/destinations";
@@ -19,8 +20,15 @@ import { Kpis } from "../components/Kpis";
 
 /** Insights: what happened over the last 7, 30 or 90 days, for the workspaces a person sees or for one (docs/model.md, "The timeline and Insights"). */
 const UTC = { timeZone: "UTC" } as const;
-const dayOf = (day: string, options: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short" }): string => new Intl.DateTimeFormat(intlLocale(), { ...options, ...UTC }).format(Date.parse(`${day}T00:00:00Z`));
-const weekdays = (style: "short" | "long"): string[] => Array.from({ length: 7 }, (_, index) => new Intl.DateTimeFormat(intlLocale(), { weekday: style, ...UTC }).format(Date.UTC(2024, 0, 1 + index)));
+const dayOf = (day: string, options: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short" }): string => intl(Intl.DateTimeFormat, intlLocale(), { ...options, ...UTC }).format(Date.parse(`${day}T00:00:00Z`));
+/** The names of the weekdays, once for each language and form: a grid of 168 cells asks for them for each cell. */
+const names = new Map<string, string[]>();
+const weekdays = (style: "short" | "long"): string[] => {
+  const key = `${intlLocale()} ${style}`;
+  let found = names.get(key);
+  if (!found) { found = Array.from({ length: 7 }, (_, index) => intl(Intl.DateTimeFormat, intlLocale(), { weekday: style, ...UTC }).format(Date.UTC(2024, 0, 1 + index))); names.set(key, found); }
+  return found;
+};
 const hour = (value: number): string => `${String(value).padStart(2, "0")}:00`;
 const peak = (values: readonly number[]): number => Math.max(0, ...values);
 type Dimension = "workspace" | "agent" | "play" | "tool";

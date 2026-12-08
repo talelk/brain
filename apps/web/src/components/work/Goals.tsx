@@ -21,6 +21,7 @@ import { done } from "../ui/toast";
 import { createFeed, type GoalAsk, type Held, type Row } from "./feed";
 import type { WorkScope } from "./scope";
 import { scaled, Windowed, type WindowedList } from "./Windowed";
+import { intl } from "../../lib/intl";
 
 /** The goals of Work (docs/model.md, "Where things are in the app"; docs/architecture.md section 10, "Long lists"). */
 const ATTENTION: ReadonlySet<TaskState> = new Set(["needs_you", "failed"]);
@@ -101,8 +102,8 @@ function dayName(key: string): string {
   const then = new Date(year, month - 1, date);
   const today = new Date();
   const away = Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() - then.getTime()) / 86_400_000);
-  if (away === 0 || away === 1) { const name = new Intl.RelativeTimeFormat(intlLocale(), { numeric: "auto" }).format(-away, "day"); return name.charAt(0).toLocaleUpperCase(intlLocale()) + name.slice(1); }
-  return new Intl.DateTimeFormat(intlLocale(), { weekday: "long", day: "numeric", month: "long", ...(then.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }) }).format(then);
+  if (away === 0 || away === 1) { const name = intl(Intl.RelativeTimeFormat, intlLocale(), { numeric: "auto" }).format(-away, "day"); return name.charAt(0).toLocaleUpperCase(intlLocale()) + name.slice(1); }
+  return intl(Intl.DateTimeFormat, intlLocale(), { weekday: "long", day: "numeric", month: "long", ...(then.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }) }).format(then);
 }
 
 /** What a list was when the person went into a goal: given back, as far as it is still fresh, when they return by the back button. */

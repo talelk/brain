@@ -7,6 +7,7 @@ import { count, duration, exactMoney, isolate } from "../lib/format";
 import { Verdict } from "./Evaluation";
 import { Table, type Column } from "./ui/Table";
 import { Icon } from "./ui/Icon";
+import { intl } from "../lib/intl";
 
 /**
  * Scorecards (docs/model.md, "Scorecards"): how the work of each version of a pack went over the last 30 days. Under five goals a version
@@ -21,10 +22,10 @@ export const heldBy = (pack: PackInfo, score: PackScore | undefined): PackScore 
 /** The scorecard of a release, or of the version Brain ships now (0). */
 export const scoreOf = (pack: PackInfo, release: number): PackScore | undefined => pack.scores.find((score) => score.release === release && (release > 0 || score.current === true));
 
-export const share = (part: number, whole: number): string => new Intl.NumberFormat(intlLocale(), { style: "percent", maximumFractionDigits: 0 }).format(whole === 0 ? 0 : part / whole);
+export const share = (part: number, whole: number): string => intl(Intl.NumberFormat, intlLocale(), { style: "percent", maximumFractionDigits: 0 }).format(whole === 0 ? 0 : part / whole);
 /** What a goal cost: money where it has a price, else the tokens it used. */
 const cost = (score: PackScore): string => (score.microUsd > 0 ? exactMoney(score.microUsd) : t("eval.used.tokens", { n: count(score.tokens) }));
-const perGoal = (score: PackScore): string => new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 1 }).format(score.goals === 0 ? 0 : score.interventions / score.goals);
+const perGoal = (score: PackScore): string => intl(Intl.NumberFormat, intlLocale(), { maximumFractionDigits: 1 }).format(score.goals === 0 ? 0 : score.interventions / score.goals);
 
 /** A figure of a version that did enough work; a dash otherwise. */
 const Figure = (props: { score: PackScore; children: JSX.Element }): JSX.Element => <Show when={props.score.enough} fallback={<span class="text-ink-3" aria-label={t("packs.score.few")}>–</span>}>{props.children}</Show>;

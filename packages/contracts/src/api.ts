@@ -934,8 +934,8 @@ export interface OverviewWorkspace {
   readonly attemptsWaiting: number;
   readonly doneToday: number;
   readonly failedToday: number;
-  /** Tasks under a goal that ended in the last hour, counted whatever the number of tasks. */
-  readonly lastHour: { readonly done: number; readonly failed: number };
+  /** Tasks under a goal that ended in the last hour, counted whatever the number of tasks; `goals` are the goals themselves that ended in it (a goal is not a task: a goal of ten steps is one goal and ten tasks). */
+  readonly lastHour: { readonly done: number; readonly failed: number; readonly goals: { readonly done: number; readonly failed: number } };
   readonly spend: Spend;
   readonly lastActivityAt: number | null;
   /** The last 14 days, oldest first, every day present; the last one is today. */

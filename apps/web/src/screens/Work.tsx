@@ -32,7 +32,8 @@ export default function WorkScreen(): JSX.Element {
   const base = (): string => (params.slug === undefined ? "" : `/w/${params.slug}`);
   const queue = useQuery("queue", () => (params.slug === undefined ? {} : workspace() ? { workspaceId: (workspace() as { id: string }).id } : undefined));
   const schedules = useQuery("schedules.list", () => (tab() === "scheduled" ? {} : undefined));
-  const waiting = (): number => (queue.data()?.waiting.length ?? 0) + (queue.data()?.later ?? 0);
+  /** What the Queue tab holds or counts: the waiting list, the tasks that wait for another task or a person, and those it says wait for their next try. */
+  const waiting = (): number => (queue.data()?.waiting.length ?? 0) + (queue.data()?.blocked.length ?? 0) + (queue.data()?.later ?? 0);
   const placeholder = (): string => t(tab() === "goals" ? "tasks.search" : tab() === "queue" ? "queue.search" : "schedule.search");
   return (
     <Page width="list" title={t("nav.work")} text={workspace() ? `${t("nav.work")} · ${workspace()?.name}` : t("nav.work")} description={workspace() ? t("work.text.workspace", { name: workspace()?.name ?? "" }) : t("work.text")}

@@ -1,9 +1,10 @@
 import type { StrategyFinding, StrategyMeasure } from "@brain/contracts";
 import { intlLocale, t, tn } from "../i18n";
 import { count, exactMoney, isolate, money } from "./format";
+import { intl } from "./intl";
 
 /** What Brain found that could be done better, and what came of a change, in plain words (docs/model.md, "Improving how work is done"). */
-const percent = (value: number | null | undefined): string => (value === null || value === undefined ? "–" : new Intl.NumberFormat(intlLocale(), { style: "percent", maximumFractionDigits: 0 }).format(value));
+const percent = (value: number | null | undefined): string => (value === null || value === undefined ? "–" : intl(Intl.NumberFormat, intlLocale(), { style: "percent", maximumFractionDigits: 0 }).format(value));
 
 const amountOf = (name: string, value: number): string => (name === "spend_usd" ? exactMoney(value * 1_000_000) : count(value));
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Overview, OverviewEvent, Queue } from "@brain/contracts";
-import { activityBuckets, feedEvents, flowLinks, groupFeed, mergeEvents, newGoals, pushSamples, ribbons, stageCounts, successRate } from "../../apps/web/src/lib/live";
+import { activityBuckets, feedEvents, flowLinks, groupFeed, mergeEvents, newGoals, goalsLastHour, pushSamples, ribbons, stageCounts, successRate } from "../../apps/web/src/lib/live";
 
 const NOW = 10 * 3_600_000;
 const PLACES = new Map([["w", { slug: "shop", name: "Shop" }]]);
@@ -10,13 +10,19 @@ const queue = (running: number, kinds: string[], waiting: number): Queue => ({
   now: NOW, running, waiting: [...Array.from({ length: waiting }, () => ({ wait: { kind: "slot" } }) as never), { wait: { kind: "backoff" } } as never, { wait: { kind: "external" } } as never], blocked: [], hidden: 0, later: 0, paused: [], admin: true,
   runners: [{ id: "r", name: "r", online: true, domains: [], slots: 2, resources: null, freeSlots: 0, engines: [], capabilities: [], hiddenOccupied: 0, occupied: kinds.map((kind, index) => ({ attemptId: `a${index}`, kind, tokens: 10 }) as never) }],
 });
-const overview = (workspaces: Array<{ needsYou: number; done?: number; failed?: number }>): Overview => ({
-  workspaces: workspaces.map((workspace) => ({ needsYou: workspace.needsYou, lastHour: { done: workspace.done ?? 0, failed: workspace.failed ?? 0 } }) as never), needsYou: [], running: [], events: [], goals: [], goalsDone: [], health: null, suggestions: [],
+const overview = (workspaces: Array<{ needsYou: number; done?: number; failed?: number; goalsDone?: number; goalsFailed?: number }>): Overview => ({
+  workspaces: workspaces.map((workspace) => ({ needsYou: workspace.needsYou, lastHour: { done: workspace.done ?? 0, failed: workspace.failed ?? 0, goals: { done: workspace.goalsDone ?? 0, failed: workspace.goalsFailed ?? 0 } } }) as never), needsYou: [], running: [], events: [], goals: [], goalsDone: [], health: null, suggestions: [],
 });
 
 describe("Live: the flow", () => {
   it("counts the queue now without what waits for its next try or for something outside Brain, what needs a person, and what ended in the last hour as the Governor counted it", () => {
     expect(stageCounts(queue(2, ["work", "check"], 3), overview([{ needsYou: 1, done: 40, failed: 2 }, { needsYou: 2, done: 300 }]))).toEqual({ queued: 3, running: 1, checking: 1, needs: 3, done: 340, failed: 2 });
+  });
+  it("counts the goals that ended in the last hour apart from their tasks, so that the same word never says two numbers", () => {
+    const view = overview([{ needsYou: 0, done: 40, failed: 2, goalsDone: 12, goalsFailed: 1 }, { needsYou: 0, done: 300, goalsDone: 80 }]);
+    expect(goalsLastHour(view)).toEqual({ done: 92, failed: 1 });
+    expect(stageCounts(queue(0, [], 0), view).done).toBe(340);
+    expect(goalsLastHour(undefined)).toEqual({ done: 0, failed: 0 });
   });
   it("draws a ribbon only into a stage something reached, as wide as it is", () => {
     const links = flowLinks({ queued: 4, running: 1, checking: 0, needs: 2, done: 3, failed: 0 });

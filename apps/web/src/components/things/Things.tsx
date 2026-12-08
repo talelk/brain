@@ -7,7 +7,7 @@ import { command, useAction } from "../../data/api";
 import { usePlace } from "../../data/session";
 import { t, type MessageKey } from "../../i18n";
 import { ConfirmButton } from "../bits";
-import { Keyed } from "../../lib/keyed";
+import { Windowed, scaled } from "../work/Windowed";
 import { Disclosure } from "../ui/Disclosure";
 import { Empty, Failure } from "../ui/states";
 import { Icon } from "../ui/Icon";
@@ -114,10 +114,10 @@ export function Things(props: {
         </div>
       </Show>
       <Show when={shown().length > 0 || typed().trim() === ""} fallback={<p class="px-3 py-2 t-text text-ink-3" role="status">{t("files.noMatch")}</p>}>
-      <ul class="flex flex-col gap-0.5" aria-label={t(`workspace.tab.${props.kind}`)}>
-        <Keyed each={shown()} by={(item) => item.name}>
+      {/* Drawn a window at a time: a workspace of hundreds of Plays or tools stays a few hundred elements. A row's height is measured once it is drawn. */}
+      <Windowed measure items={shown()} key={(item) => item.name} height={(item) => scaled(item.heading ? 104 : 72)} label={t(`workspace.tab.${props.kind}`)}>
           {(item) => (
-            <li class={item().heading ? "mt-3" : undefined}>
+            <li class={`pb-0.5 ${item().heading ? "pt-3" : ""}`}>
               {item().heading}
               <A href={props.href(item().name)} end aria-current={props.name === item().name ? "page" : undefined} class="flex min-h-11 flex-col justify-center rounded-control px-3 py-2 hover:bg-wash aria-[current=page]:bg-wash-2 focus-visible:focus-ring">
                 <span class="flex items-baseline justify-between gap-2"><span class={`min-w-0 truncate t-text font-semibold text-ink ${item().title ? "" : "t-code"}`} dir="auto">{item().title ?? item().name}</span><Show when={item().source !== "workspace"}><span class="shrink-0 t-meta text-ink-2">{item().source}</span></Show></span>
@@ -126,8 +126,7 @@ export function Things(props: {
               </A>
             </li>
           )}
-        </Keyed>
-      </ul>
+      </Windowed>
       </Show>
       {create()}
     </div>

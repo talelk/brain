@@ -13,8 +13,9 @@ import { Icon } from "./ui/Icon";
 import { Ready } from "./ui/states";
 import { NeedsCount } from "./ui/StateWord";
 import { Table, type Column } from "./ui/Table";
+import { intl } from "../lib/intl";
 
-const dayOf = (day: string): string => new Intl.DateTimeFormat(intlLocale(), { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(Date.parse(`${day}T00:00:00Z`));
+const dayOf = (day: string): string => intl(Intl.DateTimeFormat, intlLocale(), { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(Date.parse(`${day}T00:00:00Z`));
 const daily = (workspace: OverviewWorkspace, pick: (day: OverviewWorkspace["days"][number]) => number): number[] => workspace.days.map(pick);
 
 /** Today's spend against the daily cap. */

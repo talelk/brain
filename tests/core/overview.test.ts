@@ -136,6 +136,9 @@ describe("overview", () => {
     expect(view.events.some((event) => event.taskId === taskId && event.type === "task.done" && event.goal)).toBe(true);
     expect(view.events.map((event) => event.id)).toEqual(view.events.map((event) => event.id).sort((a, b) => b - a));
     expect((view.workspaces.find((workspace) => workspace.id === alpha.workspaceId) as OverviewWorkspace).lastHour.done).toBeGreaterThan(0);
+    // The goals themselves are counted apart from their tasks: the goal that finished is one goal, however many tasks it had.
+    const hour = (view.workspaces.find((workspace) => workspace.id === alpha.workspaceId) as OverviewWorkspace).lastHour;
+    expect(hour.goals.done).toBeGreaterThan(0);
     expect((await bob.query("overview", {})).events.every((event) => event.workspaceId === beta.workspaceId)).toBe(true);
   });
 });

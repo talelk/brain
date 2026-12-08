@@ -1934,8 +1934,23 @@ counted from the newest (`Conversation.tsx`: 20 at first and each time, 60 at mo
 cursor of `tasks.list` up to 500, and keeps what it read of the questions that are over (`Thread.settled`), so earlier ones cost only the new reads.
 Measured on a goal of 40 and of 200 steps (seeded by `scripts/bench/seed.ts` `seedSteps`; 1440 px): elements 1,097 / 3,017 in the thread, 4,232 / 17,037 in the Evidence, 1,491 / 6,451
 in the Plan and 1,315 / 5,600 in the Timeline before, 734 / 694, 308 / 268, 352 / 312 and 589 / 442 after; a long task of 126 ms (722 ms at 200) on the Evidence is gone.
-The Inbox follows the same rules (below); Queue, Scheduled, Memory and Files are not windowed yet (they
-are bounded by what they list, and their packages are separate).
+The Inbox follows the same rules (below); Memory and Files follow them too (package w20payloads).
+
+The Queue and Scheduled lists are read whole and are short of any cursor, so they are grouped and windowed on the client
+(package w21lists, `components/work/Grouped.tsx`, used by `QueueTab.tsx` and `Scheduled.tsx`): the answer's rows are put in groups (the queue by
+the `kind` of each task's wait, or workspace, or agent; the schedules by when each starts or by workspace), each group is a heading that opens and closes, a list of more than thirty rows
+opens only its first group, a group draws its first ten rows and asks for forty more, and the items (headings, rows, the button) are one
+`Windowed` list whose rows are measured. The groups are worked out from the answer by the client, so no query changed for them; the
+`queue` answer holds at most the dispatcher's 5,000 due attempts, 100 that wait for their next try and 100 that wait for another task or a
+person, and a 1,000-goal installation sends 150 KB of it. At 1,000 goals (about 400 tasks waiting for six reasons and 200 schedules) the queue is 437 elements
+and 1,080 px against 8,306 and 31,928, the schedules 398 elements against 7,862. Live bounds what it draws by the same measure (`LiveParts.tsx`): a lane's eight
+newest attempts are cards, the rest are lines in a `Disclosure` that makes them when opened (forty at most, the others counted), the feed shows twelve lines, eight
+workspaces as tiles; `overview` counts `lastHour.goals` beside the tasks it counted, from the same statement that counts a day's goals, over an hour. Insights: its statements take 33 to 49 ms at 1,000
+goals; what blocked the page for 189 to 350 ms was the screen, which built an `Intl.DateTimeFormat` for each of the hundreds of day and
+weekday labels (1,176 for the weekday-by-hour grid alone); formatters are now made once for a language and a form (`lib/intl.ts`, which every `Intl` formatter of the web app goes through: the Plays list
+of 200 Plays lost a 100 ms task to the same cost), and no task of 50 ms
+or more remains (6 times slower CPU: the two remaining are the module's own evaluation and the first draw). The first reading of a period after the reading thread
+rested (four seconds) takes the thread's start (326 ms under `tsx`), which the cache of the last minute hides from every other reading.
 
 ### Frame
 
@@ -2027,8 +2042,8 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   browser's Back or Forward gives the list as it was (the rows, the counts, the scroll position, the selection and the
   row the keys were on, kept in memory by history entry for fifteen minutes). Goals are the roots; a sub-task is reached
   through its goal. **Queue** (`QueueTab.tsx`): paused queues (grey, with Resume), the waiting list in
-  dispatch order with rank, kind, age, the plain-words reason and an estimated start, with priority, Run next, pause and
-  stop for a member; the tasks that wait for another task or a person apart under "Waiting, no runner in use"
+  groups (by why it waits, by workspace or by agent; `Grouped.tsx`, see "Long lists") in dispatch order with rank, kind, age, the plain-words reason and an estimated start, with priority, Run next, pause and
+  stop for a member; the tasks that wait for another task or a person are rows of their own groups, one link each
   (`blocked`, 100 of each at most); then the runners, closed behind one line, with trust domains, slots, meters of the memory and CPU held
   (`components/ui/Capacity.tsx`) and the attempts
   in them, each with its tokens and cost (queue entries, the `task` wait, `task.get.queued` and overview events carry
@@ -2052,7 +2067,7 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
 - **Knowledge** (across all workspaces, cards to choose one): tabs **Memory**, **Skills**, **Plays** and, for the admin
   workspace's admins, **Packs** (`lib/sections.ts`). Memory, Skills and Plays are a list beside a page
   (`components/things/Things.tsx`: on a wide screen the first item is open, a phone shows one of the two; a new thing is
-  named in the list). A memory entry is its rendered body, the translation in the page's language when there is one, and
+  named in the list; the list is a `Windowed` one whose rows are measured, so 200 Plays are 299 elements and not 1,425). A memory entry is its rendered body, the translation in the page's language when there is one, and
   its trust chips (green only for a current review by a person), with pending proposals above; a skill is its `SKILL.md`
   without the frontmatter (`lib/skills.ts`), the agents that list it and its files under Details; a Play is when it runs
   in words, its inputs, its outcome and its steps by name with each one's `verify` (rounds, conditions, requirements,

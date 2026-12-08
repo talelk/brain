@@ -7,6 +7,7 @@ import { isNamedKind, humanise, jsonText } from "../lib/answer";
 import { Code } from "./bits";
 import { Diff } from "./Diff";
 import { Icon } from "./ui/Icon";
+import { intl } from "../lib/intl";
 
 /**
  * Results as cards (docs/model.md, "Results as cards"): a tool's output, a step's answer and a deliverable as the card their data fits,
@@ -21,7 +22,7 @@ const FIRST_CHARS = 280;
 /** A small text button under a card ("Show all", "Raw"): a target of at least 32 px. */
 const MORE = "inline-flex min-h-8 items-center rounded-control px-1.5 t-meta text-ink-3 underline-offset-2 hover:text-ink hover:underline";
 
-const numberText = (value: number, grouped = true): string => new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 2, useGrouping: grouped }).format(value);
+const numberText = (value: number, grouped = true): string => intl(Intl.NumberFormat, intlLocale(), { maximumFractionDigits: 2, useGrouping: grouped }).format(value);
 
 /** A text that may be long: the start of it, and the rest on request. */
 function Bounded(props: { text: string; class?: string; limit?: number }): JSX.Element {
@@ -104,7 +105,7 @@ function Table(props: { card: Extract<Card, { kind: "table" }> }): JSX.Element {
 const standing = (figure: Figure): { readonly text: string; readonly tone: string } | null => {
   const limit = figure.limit;
   if (!limit) return null;
-  const said = (value: number): string => (figure.unit === "%" ? new Intl.NumberFormat(intlLocale(), { style: "percent", maximumFractionDigits: 2 }).format(value / 100) : `${numberText(value)}${figure.unit ? ` ${figure.unit}` : ""}`);
+  const said = (value: number): string => (figure.unit === "%" ? intl(Intl.NumberFormat, intlLocale(), { style: "percent", maximumFractionDigits: 2 }).format(value / 100) : `${numberText(value)}${figure.unit ? ` ${figure.unit}` : ""}`);
   if (limit.kind === "most") return { text: `${t(figure.value > limit.value ? "cards.over" : "cards.within")} · ${t("cards.most")} ${said(limit.value)}`, tone: figure.value > limit.value ? "text-bad" : "text-ink-3" };
   if (limit.kind === "least") return { text: `${t(figure.value < limit.value ? "cards.under" : "cards.within")} · ${t("cards.least")} ${said(limit.value)}`, tone: figure.value < limit.value ? "text-bad" : "text-ink-3" };
   return { text: `${t("cards.target")} ${said(limit.value)}`, tone: "text-ink-3" };

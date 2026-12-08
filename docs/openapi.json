@@ -4769,11 +4769,27 @@
               },
               "failed": {
                 "type": "number"
+              },
+              "goals": {
+                "type": "object",
+                "properties": {
+                  "done": {
+                    "type": "number"
+                  },
+                  "failed": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "done",
+                  "failed"
+                ]
               }
             },
             "required": [
               "done",
-              "failed"
+              "failed",
+              "goals"
             ]
           },
           "spend": {

@@ -9,6 +9,7 @@ import { goalNameOf } from "../lib/said";
 import { Keyed } from "../lib/keyed";
 import { Disclosure } from "./ui/Disclosure";
 import { Icon } from "./ui/Icon";
+import { intl } from "../lib/intl";
 
 /** The drawings of the Live screen. Motion is CSS (`.live-*` in index.css) and one counter on `requestAnimationFrame`; all of it stops while the tab is hidden and under `prefers-reduced-motion`. */
 
@@ -37,7 +38,7 @@ export function useTick(everyMs: number): Accessor<number> {
 }
 
 /** The time of day, for the wall display. */
-export const Tick = (props: { now: number }): JSX.Element => <>{new Intl.DateTimeFormat(intlLocale(), { hour: "2-digit", minute: "2-digit" }).format(props.now)}</>;
+export const Tick = (props: { now: number }): JSX.Element => <>{intl(Intl.DateTimeFormat, intlLocale(), { hour: "2-digit", minute: "2-digit" }).format(props.now)}</>;
 
 /** A number that glides to its new value; it jumps when the tab is hidden or the person asked for less motion. */
 function Counter(props: { value: number; format?: (value: number) => string; class?: string; testId?: string }): JSX.Element {
@@ -78,7 +79,7 @@ export function Ring(props: { fraction: number | null; size?: number; tone?: str
 const STAGE_TONE: Record<Stage, string> = { queued: "var(--ink-gray-5)", running: "var(--accent)", checking: "var(--ink-blue-8)", needs: "var(--needs)", done: "var(--ink-gray-8)", failed: "var(--bad)" };
 
 /** The flow of work: the six counts in a row, thin ribbons between them whose width follows the count, and the last hour's activity underneath. */
-export function River(props: { counts: StageCounts; activity: readonly number[]; ambient?: boolean }): JSX.Element {
+export function River(props: { counts: StageCounts; goals: { readonly done: number; readonly failed: number }; activity: readonly number[]; ambient?: boolean }): JSX.Element {
   const links = createMemo(() => ribbons(flowLinks(props.counts)));
   const total = (): number => STAGES.reduce((sum, stage) => sum + props.counts[stage], 0);
   const shape = createMemo(() => areaPath(props.activity, 240, 28));
@@ -92,7 +93,7 @@ export function River(props: { counts: StageCounts; activity: readonly number[];
                 <Counter value={props.counts[stage]} testId={`stage-${stage}`} class={`font-display font-semibold leading-none text-ink ${props.ambient ? "text-[4.5rem]" : "text-[2.75rem]"}`} />
               </span>
               <span class="mt-2 flex items-center gap-1.5 t-text font-medium text-ink-2"><span class="size-2 rounded-full" style={{ background: STAGE_TONE[stage] }} aria-hidden="true" />{t(`live.stage.${stage}`)}</span>
-              <span class="t-meta text-ink-3 min-h-[1.4em]">{stage === "done" || stage === "failed" ? t("live.stage.hour") : ""}</span>
+              <span class="t-meta text-ink-3 min-h-[1.4em] max-w-[11rem]">{stage === "done" || stage === "failed" ? tn("live.stage.ended", props.goals[stage]) : ""}</span>
             </li>
           )}
         </For>
@@ -216,12 +217,35 @@ function Pill(props: { run: QueueRun; samples: readonly number[]; now: number; e
   );
 }
 
-/** A runner as a lane: its slots in a row, each holding the attempt that runs there, one that just ended (leaving), or nothing. */
+/** The most attempts a lane draws as cards, newest first; the rest are one compact line each, behind one button. */
+const PILLS = 8;
+/** The most compact lines drawn for the rest, the rest of those being counted. */
+const LINES = 40;
+/** Free slots are drawn one by one up to this many; more are one line that counts them. */
+const FREE_DRAWN = 3;
+
+/** An attempt that runs past the cards a lane draws: its agent, its goal and how long it has run, on one line. */
+function Line(props: { run: QueueRun; now: number }): JSX.Element {
+  const run = (): QueueRun => props.run;
+  return (
+    <li class="flex min-w-0 items-center gap-3 border-t border-rule py-1.5 first:border-t-0 t-text" data-testid="live-run-line">
+      <Avatar size="sm" theme={themeOf(run().agent)} label={run().agent} />
+      <bdi class="shrink-0 font-medium text-ink">{run().agent}</bdi>
+      <A href={`/w/${run().workspaceSlug}/tasks/${run().rootId}?link=${run().taskId}`} class="min-w-0 flex-1 truncate text-ink-2 hover:underline" dir="auto">{goalNameOf(run())}</A>
+      <span class="shrink-0 t-meta text-ink-3 tabular">{run().startedAt ? duration(Math.max(0, props.now - (run().startedAt as number))) : "…"}</span>
+    </li>
+  );
+}
+
+/** A runner as a lane: its slots in a row, each holding the attempt that runs there, one that just ended (leaving), or nothing. Beyond eight attempts the lane draws the newest as cards and the rest as lines. */
 export function Lane(props: { runner: QueueRunner; samples: ReadonlyMap<string, readonly number[]>; leaving: readonly Leaving[]; now: number; ambient?: boolean }): JSX.Element {
   const r = (): QueueRunner => props.runner;
-  const mine = (): readonly Leaving[] => props.leaving.filter((entry) => entry.runner === r().id);
+  const mine = (): readonly Leaving[] => props.leaving.filter((entry) => entry.runner === r().id).slice(0, PILLS);
   const used = (): number => r().occupied.length + r().hiddenOccupied;
   const free = (): number => Math.max(0, r().slots - used() - mine().length);
+  const newest = createMemo((): readonly QueueRun[] => [...r().occupied].sort((a, b) => (b.startedAt ?? Infinity) - (a.startedAt ?? Infinity)));
+  const cards = (): readonly QueueRun[] => newest().slice(0, PILLS);
+  const rest = (): readonly QueueRun[] => newest().slice(PILLS);
   return (
     <li ref={watch} class="rounded-card border border-rule bg-sheet p-4" data-testid="live-lane">
       <div class="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -230,11 +254,26 @@ export function Lane(props: { runner: QueueRunner; samples: ReadonlyMap<string, 
         <span class="t-meta text-ink-3">{r().online ? t("queue.runner.online") : t("queue.runner.offline")} · <span data-testid="live-slots">{tn("queue.runner.slots", r().slots, { used: used() })}</span></span>
       </div>
       <ul class="grid gap-3 sm:grid-cols-2">
-        <Keyed each={r().occupied} by={(run) => run.attemptId}>{(run) => <Pill run={run()} samples={props.samples.get(run().attemptId) ?? []} now={props.now} ambient={props.ambient} />}</Keyed>
+        <Keyed each={cards()} by={(run) => run.attemptId}>{(run) => <Pill run={run()} samples={props.samples.get(run().attemptId) ?? []} now={props.now} ambient={props.ambient} />}</Keyed>
         <For each={mine()}>{(entry) => <Pill run={entry.run} samples={[]} now={props.now} ending={entry.state} ambient={props.ambient} />}</For>
-        <For each={Array.from({ length: r().hiddenOccupied })}>{() => <li class="flex min-h-[7rem] items-center rounded-control border border-dashed border-rule-2 bg-wash px-3 t-meta text-ink-3">{t("queue.slot.hidden")}</li>}</For>
-        <For each={Array.from({ length: free() })}>{() => <li class="live-free flex min-h-[7rem] items-center rounded-control border border-dashed border-rule-2 px-3 t-meta text-ink-3">{t("queue.slot.free")}</li>}</For>
+        <Show when={free() > 0 && free() <= FREE_DRAWN}>
+          <For each={Array.from({ length: free() })}>{() => <li class="live-free flex min-h-[7rem] items-center rounded-control border border-dashed border-rule-2 px-3 t-meta text-ink-3">{t("queue.slot.free")}</li>}</For>
+        </Show>
       </ul>
+      <Show when={rest().length > 0}>
+        <Disclosure lazy id={`live-rest-${r().id}`} class="mt-3" summary={<span class="t-text text-ink-2">{tn("live.lane.more", rest().length)}</span>}>
+          <ul class="mt-1" aria-label={t("live.lane.more.list", { name: r().name })}>
+            <For each={rest().slice(0, LINES)}>{(run) => <Line run={run} now={props.now} />}</For>
+          </ul>
+          <Show when={rest().length > LINES}><p class="mt-1 t-meta text-ink-3">{tn("live.lane.rest", rest().length - LINES)}</p></Show>
+        </Disclosure>
+      </Show>
+      <Show when={r().hiddenOccupied > 0 || free() > FREE_DRAWN}>
+        <p class="mt-3 flex flex-wrap gap-x-4 gap-y-1 t-meta text-ink-3">
+          <Show when={r().hiddenOccupied > 0}><span>{tn("live.lane.hidden", r().hiddenOccupied)}</span></Show>
+          <Show when={free() > FREE_DRAWN}><span>{tn("live.lane.free", free())}</span></Show>
+        </p>
+      </Show>
     </li>
   );
 }
@@ -248,11 +287,14 @@ const FEED_ICON: Record<string, string> = {
 };
 
 /** The feed: one line per kind of thing that happened to a goal, newest first, with a count when it happened many times. */
+const FEED_SHOWN = 12;
 export function Feed(props: { groups: readonly FeedGroup[]; now: number; shared: boolean }): JSX.Element {
+  const [all, setAll] = createSignal(false);
+  const drawn = (): readonly FeedGroup[] => (all() ? props.groups : props.groups.slice(0, FEED_SHOWN));
   return (
     <Show when={props.groups.length > 0} fallback={<p class="px-1 py-6 text-center t-meta text-ink-3">{t("live.feed.empty")}</p>}>
       <ol class="flex flex-col" data-testid="live-feed">
-        <Keyed each={props.groups} by={(group) => group.id}>
+        <Keyed each={drawn()} by={(group) => group.id}>
           {(group) => (
             <li class="live-arrive flex items-start gap-3 border-b border-rule py-2.5 last:border-b-0">
               <Show when={group().agent && !group().kind.startsWith("goal")} fallback={<span class="grid size-8 shrink-0 place-items-center rounded-full bg-wash text-ink-2" aria-hidden="true"><Icon name="lucide-target" /></span>}><Avatar size="xl" theme={themeOf(group().agent ?? "")} label={group().agent ?? ""} /></Show>
@@ -266,6 +308,9 @@ export function Feed(props: { groups: readonly FeedGroup[]; now: number; shared:
           )}
         </Keyed>
       </ol>
+      <Show when={props.groups.length > FEED_SHOWN}>
+        <button type="button" class="link mt-2 t-meta" aria-expanded={all()} onClick={() => setAll(!all())}>{all() ? t("live.feed.less") : tn("live.feed.more", props.groups.length - FEED_SHOWN)}</button>
+      </Show>
     </Show>
   );
 }

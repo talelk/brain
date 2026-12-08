@@ -80,17 +80,20 @@ export const ENDED_TASKS = `SELECT state, COUNT(*) AS n FROM tasks INDEXED BY ta
 export const ENDED_GOALS = `SELECT finished_at_ms / ${DAY_MS} AS day, state, COUNT(*) AS n FROM tasks INDEXED BY tasks_workspace_finished WHERE workspace_id = ? AND finished_at_ms >= ? AND parent_id IS NULL AND state IN ('done','failed') AND ${REAL_WORK("created_by")} GROUP BY day, state`;
 
 /** What of a workspace's card is counted over many tasks: read anew only once its tasks changed, or a minute passed. */
-interface Counted { readonly running: number; readonly finished: ReadonlyArray<{ day: string; state: string; n: number }>; readonly hour: { readonly done: number; readonly failed: number } }
+interface Counted { readonly running: number; readonly finished: ReadonlyArray<{ day: string; state: string; n: number }>; readonly hour: { readonly done: number; readonly failed: number; readonly goals: { readonly done: number; readonly failed: number } } }
 function counted(db: Db, workspaceId: string, since: number, now: number): Counted {
   return remember(db, `counted ${workspaceId}`, `${revisionsOf(db).work(workspaceId)} ${since} ${Math.floor(now / 60_000)}`, () => {
     const hour = rows<{ state: string; n: number }>(db, ENDED_TASKS, workspaceId, now - HOUR_MS);
     const of = (state: string): number => hour.find((row) => row.state === state)?.n ?? 0;
+    // The goals themselves, by the statement that counts them by day over a shorter window.
+    const goals = rows<{ state: string; n: number }>(db, ENDED_GOALS, workspaceId, now - HOUR_MS);
+    const goalsOf = (state: string): number => goals.filter((row) => row.state === state).reduce((sum, row) => sum + row.n, 0);
     return {
       // The goals started or running that wait for nothing from a person: those not over, but for those with a task that waits.
       running: (db.prepare(OPEN_GOALS).get(workspaceId) as { n: number }).n - waitingOf(db, workspaceId).openGoals.size,
       // Counted by the number of the day, and named once for each day: naming the day of every goal costs more than counting them.
       finished: rows<{ day: number; state: string; n: number }>(db, ENDED_GOALS, workspaceId, since).map((row) => ({ ...row, day: utcDay(row.day * DAY_MS) })),
-      hour: { done: of("done"), failed: of("failed") },
+      hour: { done: of("done"), failed: of("failed"), goals: { done: goalsOf("done"), failed: goalsOf("failed") } },
     };
   });
 }
