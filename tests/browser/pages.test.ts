@@ -16,8 +16,11 @@ test("people, secrets and tokens are paged and searchable, and the Users screen 
   const members = page.getByRole("table", { name: "Members" });
   await expect(members.getByRole("row")).toHaveCount(26);
   await expect(page.getByText("25 of 31").first()).toBeVisible();
-  await page.getByRole("button", { name: "Show more" }).first().click();
+  await page.getByRole("button", { name: "Show more" }).first().focus();
+  await page.keyboard.press("Enter");
   await expect(members.getByRole("row")).toHaveCount(32);
+  // The button went with the last page: focus did not fall to the top of the page.
+  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
 
   // A search finds on the server what is not yet read.
   await page.getByRole("searchbox", { name: "Search people by name or email" }).fill("pat 29");
@@ -40,4 +43,31 @@ test("people, secrets and tokens are paged and searchable, and the Users screen 
   await page.goto(`${stack.url}/users?q=pat&page=2`);
   await expect(page.getByRole("searchbox", { name: "Search by name or email" })).toHaveValue("pat");
   await expect(page.getByText("Page 2 of 2")).toBeVisible();
+  // A page past the last (a link from before people were removed) shows the last.
+  await page.goto(`${stack.url}/users?page=99`);
+  await expect(page.getByText("Page 2 of 2")).toBeVisible();
+  await expect(page.getByRole("table", { name: "Users" }).getByRole("row")).not.toHaveCount(0);
+});
+
+test("a long list in Cmd-K shows eight lines and a last line that shows the rest, and the search and the standing of the tokens come back from the address", async ({ page, stack }) => {
+  const api = await stack.setUp();
+  const workspace = await starter(api);
+  for (let at = 0; at < 14; at += 1) await api.command("workspace.create", { name: `Crowd ${String(at).padStart(2, "0")}`, packs: ["base"] });
+  const made: string[] = [];
+  for (let i = 0; i < 4; i += 1) made.push((await api.command("token.create", { workspaceId: workspace.id, name: `ci ${i}`, role: "viewer" })).tokenId);
+  await api.command("token.revoke", { workspaceId: workspace.id, tokenId: made[0] as string });
+  await signIn(page, stack);
+  await page.goto(`${stack.url}/`);
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByRole("combobox", { name: "Search" }).fill("Crowd");
+  const options = page.getByRole("listbox").getByRole("option");
+  const before = await options.count();
+  const more = page.getByRole("option", { name: /^Show \d+ more$/u }).first();
+  await expect(more).toBeVisible();
+  await more.click();
+  await expect.poll(() => options.count()).toBeGreaterThan(before);
+
+  await page.goto(`${stack.url}/w/starter/settings/people?tokens=ended`);
+  await expect(page.getByRole("button", { name: /^Ended/u })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("table", { name: "API tokens" }).getByRole("row")).toHaveCount(2);
 });

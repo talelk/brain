@@ -1,4 +1,5 @@
-import { createSignal, Show, type JSX } from "solid-js";
+import { createEffect, createSignal, on, Show, type JSX } from "solid-js";
+import { useSearchParams } from "@solidjs/router";
 import { Button, TextInput } from "@talelk/newui-atoms";
 import { Dialog, Select } from "@talelk/newui-molecules";
 import { Section } from "@talelk/newui-organisms";
@@ -61,15 +62,18 @@ function NewToken(props: { open: boolean; onOpenChange: (open: boolean) => void 
 /** The workspace's API tokens, for its admins (docs/model.md, API tokens). */
 export function Tokens(): JSX.Element {
   const place = usePlace();
-  const [only, setOnly] = createSignal<"live" | "ended">();
+  // The standing asked for is in the address, so a reload or a shared link comes back to it.
+  const [address, setAddress] = useSearchParams<{ tokens?: string }>();
+  const [only, setOnly] = createSignal<"live" | "ended" | undefined>(address.tokens === "live" || address.tokens === "ended" ? address.tokens : undefined);
+  createEffect(on(only, (now) => setAddress({ tokens: now }, { replace: true, scroll: false }), { defer: true }));
   const feed = createPaged("tokens.list", () => ({ workspaceId: place.id(), ...(only() ? { standing: only() as "live" } : {}) }), { head: 25, page: 50 });
   const listed = (): ApiToken[] => feed.pages().flatMap((page) => page.tokens);
   const [adding, setAdding] = createSignal(false);
   const revoke = useAction((tokenId: string) => command("token.revoke", { workspaceId: place.id(), tokenId }));
   const columns: Column<ApiToken>[] = [
-    { id: "name", header: t("field.name"), phone: "title", cell: (token) => <span class="flex min-w-0 flex-col"><span class="truncate font-medium text-ink">{token.name}</span><Show when={token.createdByName}>{(by) => <span class="truncate text-ink-2">{t("tokens.by", { name: by() })}</span>}</Show></span> },
-    { id: "role", header: t("people.role"), cell: (token) => t(`role.${token.role}`) },
-    { id: "standing", header: t("tokens.state"), cell: (token) => standing(token) },
+    { id: "name", header: t("field.name"), phone: "title", sort: (token) => token.name, cell: (token) => <span class="flex min-w-0 flex-col"><span class="truncate font-medium text-ink">{token.name}</span><Show when={token.createdByName}>{(by) => <span class="truncate text-ink-2">{t("tokens.by", { name: by() })}</span>}</Show></span> },
+    { id: "role", header: t("people.role"), sort: (token) => token.role, cell: (token) => t(`role.${token.role}`) },
+    { id: "standing", header: t("tokens.state"), sort: (token) => token.expiresAt, cell: (token) => standing(token) },
     { id: "actions", header: t("table.actions"), phone: "actions", align: "end", cell: (token) => <Show when={holds(token)}><ConfirmButton size="sm" label={t("tokens.revoke")} confirm={t("tokens.revoke.confirm", { name: token.name })} busy={revoke.busy()} onConfirm={() => void revoke.run(token.id)} /></Show> },
   ];
   return (
@@ -85,9 +89,9 @@ export function Tokens(): JSX.Element {
                   <button type="button" class="chip" aria-pressed={only() === "ended"} onClick={() => setOnly("ended")}>{t("tokens.filter.ended")}<span class="tabular text-ink-3">{loaded().counts.ended}</span></button>
                 </div>
               </Show>
-              <Show when={listed().length > 0} fallback={<NoMatch title={t("tokens.noMatch")} count={1} onClear={() => setOnly(undefined)} />}>
+              <Show when={listed().length > 0} fallback={<NoMatch title={t("tokens.noMatch")} onClear={() => setOnly(undefined)} />}>
                 <div classList={{ "opacity-60": feed.stale() }} aria-busy={feed.stale()}>
-                  <Table label={t("tokens.title")} rows={listed()} by={(token) => token.id} columns={columns} {...(loaded().total <= listed().length ? { count: tn("table.tokens", loaded().total) } : {})} />
+                  <Table label={t("tokens.title")} rows={listed()} by={(token) => token.id} columns={columns} partial={loaded().total > listed().length} {...(loaded().total <= listed().length ? { count: tn("table.tokens", loaded().total) } : {})} />
                   <More feed={feed} shown={listed().length} total={loaded().total} />
                 </div>
               </Show>

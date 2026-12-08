@@ -144,7 +144,7 @@ export function GroupDialog(props: { open: boolean; onOpenChange: (open: boolean
         if (all.length >= answer.total || answer.users.length === 0) break;
       }
     } catch (failure) { setReadFailed(failure instanceof ApiFailure ? failure : new ApiFailure("INTERNAL", String(failure))); return; }
-    if (props.open && props.group?.id === groupId) { setHeld(all); setMembers(all.map((member) => member.userId)); }
+    if (props.open && props.group?.id === groupId) { setHeld(all); setMembers((chosen) => [...new Set([...all.map((member) => member.userId), ...chosen])]); }  // a person ticked while the group was being read stays ticked
   };
   const start = (): void => {
     setHeld(props.group ? undefined : []); setReadFailed(undefined);

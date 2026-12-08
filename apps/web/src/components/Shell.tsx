@@ -47,6 +47,8 @@ const NEW = "+new";
 const FIND = "+find";
 /** The workspaces the switcher lists before it sends the person to search: a menu of hundreds cannot be read, and Cmd-K finds one by its name. */
 const LISTED = 12;
+/** Long enough for a closing menu to have handed focus back to its button: the palette opens after that. */
+const MENU_CLOSE_MS = 80;
 
 /** The counts the navigation shows: what waits for the person, and what waits in the queue, of one workspace or all of them. */
 function useCounts() {
@@ -92,7 +94,8 @@ function Switcher(props: { compact?: boolean; icon?: boolean; onFind: () => void
   const elsewhere = (): boolean => current() !== undefined && counts.needs(undefined) - counts.needs(slug()) > 0;
   const select = (value: string): void => {
     if (value === NEW) navigate("/new");
-    else if (value === FIND) props.onFind();
+    // The menu hands focus back to its button as it closes: the palette opens after that, or its field would lose focus to it.
+    else if (value === FIND) setTimeout(props.onFind, MENU_CLOSE_MS);
     else navigate(inScope(location.pathname, value === ALL ? undefined : value));
   };
   const check = (on: boolean): JSX.Element => <Show when={on}><Icon name="lucide-check" class="size-4 text-accent-text" /></Show>;
@@ -107,6 +110,7 @@ function Switcher(props: { compact?: boolean; icon?: boolean; onFind: () => void
         <Show when={elsewhere()}><span class="absolute -end-1 -top-1 size-2.5 rounded-full bg-needs ring-2 ring-paper"><span class="sr-only">{t("switcher.elsewhere")}</span></span></Show>
       </Menu.Trigger>
       <Menu.Content class="max-h-[min(70dvh,32rem)] min-w-60 overflow-y-auto">
+        <Show when={everyone().length > LISTED}><Menu.Item value={FIND}><Icon name="lucide-search" class="size-4 text-ink-3" /><span class="flex-1">{t("switcher.find", { n: everyone().length })}</span></Menu.Item><Menu.Separator /></Show>
         <Menu.Item value={ALL}><Icon name="lucide-layers" class="size-4 text-ink-3" /><span class="flex-1">{t("switcher.all")}</span><NeedsCount n={counts.needs(undefined)} />{check(current() === undefined)}</Menu.Item>
         <For each={groups()}>
           {(group) => (<>
@@ -126,8 +130,7 @@ function Switcher(props: { compact?: boolean; icon?: boolean; onFind: () => void
             </Menu.ItemGroup>
           </>)}
         </For>
-        <Show when={everyone().length > LISTED}><Menu.Separator /><Menu.Item value={FIND}><Icon name="lucide-search" class="size-4 text-ink-3" /><span class="flex-1">{t("switcher.find", { n: everyone().length })}</span></Menu.Item></Show>
-        <Show when={session.user().instanceAdmin}><Menu.Separator /><Menu.Item value={NEW}><Icon name="lucide-plus" class="size-4" />{t("nav.newWorkspace")}</Menu.Item></Show>
+                <Show when={session.user().instanceAdmin}><Menu.Separator /><Menu.Item value={NEW}><Icon name="lucide-plus" class="size-4" />{t("nav.newWorkspace")}</Menu.Item></Show>
       </Menu.Content>
     </Menu.Root>
   );

@@ -245,17 +245,31 @@ function Decisions(props: { workspaceId: string | undefined; slug: string | unde
   const focusRow = (key: string): void => { queueMicrotask(() => { const row = frame?.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`); row?.focus({ preventScroll: true }); }); };
   const focusDetail = (): void => { queueMicrotask(() => requestAnimationFrame(() => frame?.querySelector<HTMLElement>("#inbox-goal")?.focus())); };
   let waits: string | undefined;
-  /** J and K (and the arrows, within the list) move from one decision to the next; Enter opens it. Nothing decides with one key. */
-  const move = (step: 1 | -1, from: string | undefined): void => {
+  /** The presses of J that came while the next page was on its way: each is made when it lands, none is lost. */
+  let owed = 0;
+  /** J and K (and the arrows, within the list) move from one decision to the next; Enter opens it. Nothing decides with one key. Answers the decision it moved to, none while it waits for a page. */
+  const move = (step: 1 | -1, from: string | undefined): string | undefined => {
     const at = items().findIndex((item) => item.key === from);
     // Past the last one read, the next page is read and the move is made when it arrives.
-    if (at + step >= items().length && step === 1 && inbox.data()?.next && at >= 0) { waits = from; inbox.loadMore(); return; }
+    if (at + step >= items().length && step === 1 && inbox.data()?.next && at >= 0) { waits ??= from; owed += 1; inbox.loadMore(); return undefined; }
     const next = items()[at < 0 ? 0 : Math.max(0, Math.min(items().length - 1, at + step))];
-    if (!next) return;
+    if (!next) return undefined;
     if (wide() || search.item !== undefined) choose(next.key);
     if (wide() || search.item === undefined) { list?.reveal(indexOf(next.key)); focusRow(next.key); }
+    return next.key;
   };
-  createEffect(on(() => items().length, () => { const from = waits; waits = undefined; if (from !== undefined) move(1, from); }, { defer: true }));
+  createEffect(on(() => items().length, () => {
+    let from = waits;
+    let steps = owed;
+    waits = undefined;
+    owed = 0;
+    while (from !== undefined && steps > 0) {
+      const to = move(1, from);
+      steps -= 1;
+      if (to === undefined) { owed += steps; break; }
+      from = to;
+    }
+  }, { defer: true }));
   const keys = (event: KeyboardEvent): void => {
     const target = event.target as HTMLElement;
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || target.closest("input,textarea,select,[contenteditable],[role=dialog],[role=menu],[role=listbox]")) return;

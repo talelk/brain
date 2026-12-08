@@ -45,7 +45,7 @@ function RoleSelect(props: { member: Member }): JSX.Element {
 
 function Secrets(): JSX.Element {
   const place = usePlace();
-  const search = createSearch();
+  const search = createSearch("secrets");
   const feed = createPaged("secrets.list", () => ({ workspaceId: place.id(), ...(search.words() ? { search: search.words() } : {}) }), { head: HEAD, page: PAGE });
   const names = (): SecretName[] => feed.pages().flatMap((page) => page.secrets);
   const [open, setOpen] = createSignal(false);
@@ -59,8 +59,8 @@ function Secrets(): JSX.Element {
   const suggestions = (): string[] => [...new Set([...(feed.kept()?.missing ?? []), ...(github.data()?.secrets.length === 0 ? ["github"] : [])])];
   const edit = (secret: string): void => { setName(secret); setOpen(true); };
   const columns: Column<SecretName>[] = [
-    { id: "name", header: t("field.name"), phone: "title", cell: (secret) => <code class="t-code code-ltr block truncate font-medium text-ink">{secret.name}</code> },
-    { id: "updated", header: t("secrets.updated.col"), phone: "wide", cell: (secret) => t("secrets.updated", { when: ago(secret.updatedAt) }) },
+    { id: "name", header: t("field.name"), phone: "title", sort: (secret) => secret.name, cell: (secret) => <code class="t-code code-ltr block truncate font-medium text-ink">{secret.name}</code> },
+    { id: "updated", header: t("secrets.updated.col"), phone: "wide", sort: (secret) => secret.updatedAt, cell: (secret) => t("secrets.updated", { when: ago(secret.updatedAt) }) },
     { id: "actions", header: t("table.actions"), phone: "actions", align: "end", cell: (secret) => <span class="flex items-center justify-end gap-1"><Button variant="ghost" size="sm" onClick={() => edit(secret.name)}>{t("secrets.replace")}</Button><ConfirmButton size="sm" label={t("action.delete")} confirm={t("secrets.delete.confirm", { name: secret.name })} busy={remove.busy()} onConfirm={() => void remove.run(secret.name)} /></span> },
   ];
   return (
@@ -77,7 +77,7 @@ function Secrets(): JSX.Element {
               <Show when={loaded().total > HEAD || search.words() !== ""}><SearchBox search={search} label={t("secrets.search")} class="max-w-sm" /></Show>
               <Show when={names().length > 0} fallback={<NoMatch title={t("secrets.noMatch")} description={t("secrets.noMatch.text")} count={1} onClear={search.clear} />}>
                 <div classList={{ "opacity-60": feed.stale() }} aria-busy={feed.stale()}>
-                  <Table label={t("secrets.title")} rows={names()} by={(secret) => secret.name} columns={columns} {...(loaded().total <= names().length ? { count: tn("table.secrets", loaded().total) } : {})} />
+                  <Table label={t("secrets.title")} rows={names()} by={(secret) => secret.name} columns={columns} partial={loaded().total > names().length} {...(loaded().total <= names().length ? { count: tn("table.secrets", loaded().total) } : {})} />
                   <More feed={feed} shown={names().length} total={loaded().total} />
                 </div>
               </Show>
@@ -108,12 +108,12 @@ function Secrets(): JSX.Element {
 export function People(): JSX.Element {
   const place = usePlace();
   const [adding, setAdding] = createSignal(false);
-  const search = createSearch();
+  const search = createSearch("people");
   const feed = createPaged("members.list", () => (place.can("admin") ? { workspaceId: place.id(), ...(search.words() ? { search: search.words() } : {}) } : undefined), { head: HEAD, page: PAGE });
   const people = (): Member[] => feed.pages().flatMap((page) => page.members);
   const columns: Column<Member>[] = [
-    { id: "person", header: t("people.col.person"), phone: "title", cell: (member) => <span class="flex min-w-0 flex-col"><span class="truncate font-medium text-ink">{member.name}<Show when={!member.active}> <Badge theme="gray" size="sm" label={t("users.status.deactivated")} /></Show></span><span class="truncate text-ink-2">{member.email}</span></span> },
-    { id: "role", header: t("people.role"), phone: "wide", cell: (member) => <RoleSelect member={member} /> },
+    { id: "person", header: t("people.col.person"), phone: "title", sort: (member) => member.name, cell: (member) => <span class="flex min-w-0 flex-col"><span class="truncate font-medium text-ink">{member.name}<Show when={!member.active}> <Badge theme="gray" size="sm" label={t("users.status.deactivated")} /></Show></span><span class="truncate text-ink-2">{member.email}</span></span> },
+    { id: "role", header: t("people.role"), phone: "wide", sort: (member) => ROLES.indexOf(member.role), cell: (member) => <RoleSelect member={member} /> },
     { id: "actions", header: t("table.actions"), phone: "actions", align: "end", cell: (member) => <MemberActions member={member} /> },
   ];
   return (
@@ -128,7 +128,7 @@ export function People(): JSX.Element {
                   <Show when={loaded().total > HEAD || search.words() !== ""}><SearchBox search={search} label={t("people.search")} class="max-w-sm" /></Show>
                   <Show when={people().length > 0} fallback={<NoMatch title={t("people.noMatch")} description={t("people.noMatch.text")} count={1} onClear={search.clear} />}>
                     <div classList={{ "opacity-60": feed.stale() }} aria-busy={feed.stale()}>
-                      <Table label={t("people.members")} rows={people()} by={(member) => member.userId} columns={columns} {...(loaded().total <= people().length ? { count: tn("table.members", loaded().total) } : {})} />
+                      <Table label={t("people.members")} rows={people()} by={(member) => member.userId} columns={columns} partial={loaded().total > people().length} {...(loaded().total <= people().length ? { count: tn("table.members", loaded().total) } : {})} />
                       <More feed={feed} shown={people().length} total={loaded().total} />
                     </div>
                   </Show>

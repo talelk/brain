@@ -68,8 +68,8 @@ export function registerTokens({ gov }: Governor): void {
     const now = ctx.now();
     const standing = input.standing === undefined ? "" : input.standing === "live" ? `AND ${LIVE_AT}` : `AND NOT (${LIVE_AT})`;
     const rows = ctx.db.prepare(`SELECT t.id, t.name, t.role, u.name AS createdByName, t.created_at_ms AS createdAt, t.expires_at_ms AS expiresAt, t.revoked_at_ms AS revokedAt
-      FROM api_tokens t LEFT JOIN "user" u ON u.id = t.created_by WHERE t.workspace_id=@workspaceId ${standing} AND (@at IS NULL OR t.created_at_ms < @at OR (t.created_at_ms = @at AND t.id > @id)) ORDER BY t.created_at_ms DESC, t.id LIMIT @limit`)
-      .all({ workspaceId: input.workspaceId, now, at: after?.[0] ?? null, id: after?.[1] ?? null, limit: input.limit + 1 }) as ApiToken[];
+      FROM api_tokens t LEFT JOIN "user" u ON u.id = t.created_by WHERE t.workspace_id=@workspaceId ${standing} ${after ? "AND (t.created_at_ms < @at OR (t.created_at_ms = @at AND t.id > @id))" : ""} ORDER BY t.created_at_ms DESC, t.id LIMIT @limit`)
+      .all({ workspaceId: input.workspaceId, now, ...(after ? { at: after[0], id: after[1] } : {}), limit: input.limit + 1 }) as ApiToken[];
     const page = rows.slice(0, input.limit);
     const last = page.at(-1);
     const count = ctx.db.prepare(`SELECT COALESCE(SUM(${LIVE_AT}), 0) AS live, COUNT(*) AS n FROM api_tokens t WHERE t.workspace_id=@workspaceId`).get({ workspaceId: input.workspaceId, now }) as { live: number; n: number };

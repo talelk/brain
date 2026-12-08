@@ -121,7 +121,7 @@ export function Timeline(props: { record: Task; selected: string; onSelect: (id:
           </Keyed>
         </tbody>
       </table>
-      <Show when={bars().length > rows()}><Button variant="ghost" size="sm" class="mt-1" onClick={() => setRows(rows() + TABLE_ROWS)}>{t("evidence.more", { n: bars().length - rows() })}</Button></Show>
+      <Show when={bars().length > rows()}><Button variant="ghost" size="sm" class="mt-1" data-more onClick={() => setRows(rows() + TABLE_ROWS)}>{t("evidence.more", { n: bars().length - rows() })}</Button></Show>
     </div>
   );
 

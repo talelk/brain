@@ -9,7 +9,7 @@ export function More<T extends PagedQuery>(props: { feed: Paged<T>; shown: numbe
     <Show when={props.feed.hasMore() || props.shown < props.total}>
       <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
         <p class="t-meta text-ink-3" role="status">{t("memory.found", { n: props.shown, total: props.total })}</p>
-        <Show when={props.feed.hasMore()}><Button variant="outline" size="md" loading={props.feed.busy()} onClick={() => props.feed.loadMore()}>{t("files.more")}</Button></Show>
+        <Show when={props.feed.hasMore()}><Button variant="outline" size="md" loading={props.feed.busy()} data-more onClick={() => props.feed.loadMore()}>{t("files.more")}</Button></Show>
       </div>
     </Show>
   );

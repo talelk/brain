@@ -44,7 +44,7 @@ export function GroupAccess(props: { groups: readonly MemberGroup[] }): JSX.Elem
           </For>
         </ul>
         <Show when={props.groups.length > drawn()}>
-          <div class="mt-2 flex flex-wrap items-center justify-between gap-2"><p class="t-meta text-ink-3" role="status">{t("memory.found", { n: drawn(), total: props.groups.length })}</p><Button variant="outline" size="sm" onClick={() => setDrawn(drawn() + GROUPS_SHOWN)}>{t("files.more")}</Button></div>
+          <div class="mt-2 flex flex-wrap items-center justify-between gap-2"><p class="t-meta text-ink-3" role="status">{t("memory.found", { n: drawn(), total: props.groups.length })}</p><Button variant="outline" size="sm" data-more onClick={() => setDrawn(drawn() + GROUPS_SHOWN)}>{t("files.more")}</Button></div>
         </Show>
       </section>
     </Show>

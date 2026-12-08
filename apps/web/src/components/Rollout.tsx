@@ -112,7 +112,7 @@ export function RolloutDialog(props: { pack: PackInfo; onDone: () => void; onClo
               )}
             </For>
             <Show when={users().length > drawn()}>
-              <div class="flex flex-wrap items-center justify-between gap-2"><p class="t-meta text-ink-3" role="status">{t("memory.found", { n: drawn(), total: users().length })}</p><Button variant="outline" size="sm" onClick={() => setDrawn(drawn() + LISTED)}>{t("files.more")}</Button></div>
+              <div class="flex flex-wrap items-center justify-between gap-2"><p class="t-meta text-ink-3" role="status">{t("memory.found", { n: drawn(), total: users().length })}</p><Button variant="outline" size="sm" data-more onClick={() => setDrawn(drawn() + LISTED)}>{t("files.more")}</Button></div>
             </Show>
           </fieldset>
           <Show when={asks()}>

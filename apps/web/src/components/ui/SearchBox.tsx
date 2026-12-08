@@ -1,4 +1,5 @@
-import { createSignal, onCleanup, type Accessor, type JSX } from "solid-js";
+import { createEffect, createSignal, on, onCleanup, type Accessor, type JSX } from "solid-js";
+import { useSearchParams } from "@solidjs/router";
 import { TextInput } from "@talelk/newui-atoms";
 import { Icon } from "./Icon";
 
@@ -8,9 +9,13 @@ const TYPING_MS = 250;
 /** What a search box holds, and the words the server is asked once typing has paused; `clear` empties both at once. */
 export interface Search { readonly typed: Accessor<string>; readonly words: Accessor<string>; readonly type: (value: string) => void; readonly clear: () => void }
 
-export function createSearch(): Search {
-  const [typed, setTyped] = createSignal("");
-  const [words, setWords] = createSignal("");
+/** With `address`, the words are kept in that parameter of the page's address, so a reload or a shared link comes back to the same list. */
+export function createSearch(address?: string): Search {
+  const [params, setParams] = useSearchParams();
+  const first = address === undefined ? "" : String(params[address] ?? "").slice(0, 200);
+  const [typed, setTyped] = createSignal(first);
+  const [words, setWords] = createSignal(first.trim());
+  if (address !== undefined) createEffect(on(words, (now) => setParams({ [address]: now || undefined }, { replace: true, scroll: false }), { defer: true }));
   let waiting: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(waiting));
   return {

@@ -56,7 +56,7 @@ export function ChooseWorkspace(props: { section: "knowledge" | "settings" }): J
             <Show when={list().length > drawn()}>
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <p class="t-meta text-ink-3" role="status">{t("memory.found", { n: drawn(), total: list().length })}</p>
-                <Button variant="outline" size="md" onClick={() => setDrawn(drawn() + CARDS)}>{t("files.more")}</Button>
+                <Button variant="outline" size="md" data-more onClick={() => setDrawn(drawn() + CARDS)}>{t("files.more")}</Button>
               </div>
             </Show>
           </div>

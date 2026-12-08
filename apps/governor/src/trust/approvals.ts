@@ -233,8 +233,10 @@ export function registerApprovals(governor: Governor): void {
     const after = input.cursor === undefined ? undefined : /^(\d{1,16})\.(\d{1,16})$/u.exec(input.cursor);
     if (input.cursor !== undefined && !after) throw new BrainError("INVALID_INPUT", "That cursor is not one this list gave");
     const states = input.state ? [input.state] : APPROVAL_STATES;
-    const newest = ctx.db.prepare("SELECT rowid AS n, created_at_ms AS at FROM approvals WHERE workspace_id=@workspaceId AND state=@state AND (@at IS NULL OR created_at_ms < @at OR (created_at_ms = @at AND rowid < @n)) ORDER BY created_at_ms DESC, rowid DESC LIMIT @limit");
-    const listed = states.flatMap((state) => newest.all({ workspaceId: input.workspaceId, state, at: after ? Number(after[1]) : null, n: after ? Number(after[2]) : null, limit: input.limit + 1 }) as Array<{ n: number; at: number }>)
+    const newest = ctx.db.prepare("SELECT rowid AS n, created_at_ms AS at FROM approvals WHERE workspace_id=@workspaceId AND state=@state ORDER BY created_at_ms DESC, rowid DESC LIMIT @limit");
+    // After a cursor the row-value comparison is one range of the index, so a deep page does not read the pages before it.
+    const later = ctx.db.prepare("SELECT rowid AS n, created_at_ms AS at FROM approvals WHERE workspace_id=@workspaceId AND state=@state AND (created_at_ms, rowid) < (@at, @n) ORDER BY created_at_ms DESC, rowid DESC LIMIT @limit");
+    const listed = states.flatMap((state) => (after ? later : newest).all({ workspaceId: input.workspaceId, state, ...(after ? { at: Number(after[1]), n: Number(after[2]) } : {}), limit: input.limit + 1 }) as Array<{ n: number; at: number }>)
       .sort((a, b) => b.at - a.at || b.n - a.n);
     const page = listed.slice(0, input.limit);
     const last = page.at(-1);

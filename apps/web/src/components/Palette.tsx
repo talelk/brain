@@ -15,7 +15,7 @@ import { Icon } from "./ui/Icon";
 /** The server is asked once the person has stopped typing. */
 const SETTLE_MS = 200;
 const FOUND = 8;
-/** A group shows this many of its entries, however many there are (a person with hundreds of workspaces has as many "New goal in" lines); the rest are said and reached by typing. */
+/** A group shows this many of its entries, however many there are (a person with hundreds of workspaces has as many "New goal in" lines); a last line shows the rest. */
 const GROUP_SHOWN = 8;
 
 /**
@@ -102,19 +102,31 @@ export function Palette(props: { open: boolean; onOpenChange: (open: boolean) =>
 
   const entries = createMemo((): readonly CommandEntry[] => (typed().trim() === "" ? [...fixed(), ...recent()] : [...searchCommands(fixed(), typed()), ...found()]));
   const groups = createMemo((): string[] => [...new Set(entries().map((entry) => entry.group))]);
-  /** What each group shows: its first entries, and the last one that opens the whole list, which always shows. */
-  const shown = (group: string): CommandEntry[] => { const own = entries().filter((entry) => entry.group === group); return [...own.filter((entry) => entry.id !== "found-all").slice(0, GROUP_SHOWN), ...own.filter((entry) => entry.id === "found-all")]; };
-  const left = (group: string): number => entries().filter((entry) => entry.group === group).length - shown(group).length;
+  /** The groups the person asked to see whole. */
+  const [grown, setGrown] = createSignal<readonly string[]>([]);
+  const MORE = "more:";
+  /** What each group shows: its first entries (all of them once asked), then the last one that opens the whole list, which always shows, then the line that shows the rest. */
+  const shown = (group: string): CommandEntry[] => {
+    const own = entries().filter((entry) => entry.group === group);
+    const rows = own.filter((entry) => entry.id !== "found-all");
+    const some = grown().includes(group) ? rows : rows.slice(0, GROUP_SHOWN);
+    const rest = rows.length - some.length;
+    return [...some, ...own.filter((entry) => entry.id === "found-all"), ...(rest > 0 ? [{ id: `${MORE}${group}`, group, icon: "lucide-chevrons-down", label: tn("palette.more", rest), href: "" }] : [])];
+  };
   /** The options in the order they are drawn: group by group. */
   const ordered = createMemo((): readonly CommandEntry[] => groups().flatMap(shown));
-  createEffect(on(typed, () => setAt(0)));
+  createEffect(on(typed, () => { setAt(0); setGrown([]); }));
   // The page of the option under the highlight starts coming, so that choosing it rarely waits.
-  createEffect(() => { const entry = ordered()[at()]; if (props.open && entry) preload(pageAt(new URL(entry.href, window.location.origin).pathname)); });
+  createEffect(() => { const entry = ordered()[at()]; if (props.open && entry && entry.href !== "") preload(pageAt(new URL(entry.href, window.location.origin).pathname)); });
   createEffect(on(() => props.open, (open) => {
     if (open) { setTyped(untrack(() => props.begun) ?? ""); setAt(0); queueMicrotask(() => { if (dialog?.isConnected && !dialog.open) dialog.showModal(); field?.focus(); }); }
     else if (dialog?.open) dialog.close();
   }));
-  const choose = (entry: CommandEntry | undefined): void => { if (!entry) return; props.onOpenChange(false); navigate(entry.href); };
+  const choose = (entry: CommandEntry | undefined): void => {
+    if (!entry) return;
+    // The line that shows the rest of a group opens no page: it grows the group, and the highlight stays on it.
+    if (entry.id.startsWith(MORE)) { setGrown([...grown(), entry.group]); return; }
+    props.onOpenChange(false); navigate(entry.href); };
   const move = (event: KeyboardEvent): void => {
     const count = ordered().length;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -151,7 +163,6 @@ export function Palette(props: { open: boolean; onOpenChange: (open: boolean) =>
                       );
                     }}
                   </For>
-                  <Show when={left(group) > 0}><p class="px-2.5 pb-1 pt-0.5 t-meta text-ink-3" role="status">{tn("palette.more", left(group))}</p></Show>
                 </div>
               )}
             </For>

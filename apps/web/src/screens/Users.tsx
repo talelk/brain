@@ -61,7 +61,7 @@ function Groups(props: { groups: readonly GroupRow[]; onEdit: (group: GroupRow |
           </For>
         </ul>
         <Show when={props.groups.length > drawn()}>
-          <div class="mt-3 flex flex-wrap items-center justify-between gap-2"><p class="t-meta text-ink-3" role="status">{t("memory.found", { n: drawn(), total: props.groups.length })}</p><Button variant="outline" size="md" onClick={() => setDrawn(drawn() + GROUPS_SHOWN)}>{t("files.more")}</Button></div>
+          <div class="mt-3 flex flex-wrap items-center justify-between gap-2"><p class="t-meta text-ink-3" role="status">{t("memory.found", { n: drawn(), total: props.groups.length })}</p><Button variant="outline" size="md" data-more onClick={() => setDrawn(drawn() + GROUPS_SHOWN)}>{t("files.more")}</Button></div>
         </Show>
       </Show>
     </Section>
@@ -86,6 +86,8 @@ export default function UsersScreen(): JSX.Element {
   const list = useQuery("users.list", () => (session.user().instanceAdmin ? { ...(asked() ? { search: asked() } : {}), ...(status() ? { status: status() as UserState } : {}), ...(role() ? { role: role() as "admin" | "member" } : {}), page: page(), pageSize: PAGE } : undefined));
   // While another page is on its way the last one stays, so the search box keeps its place.
   const kept = createMemo<ReturnType<typeof list.data>>((last) => list.data() ?? last, undefined);
+  // An address from before people were removed can name a page past the last: the page shown is the last.
+  createEffect(() => { const answer = list.data(); if (answer && page() > 0 && page() * PAGE >= answer.total) setPage(Math.max(0, Math.ceil(answer.total / PAGE) - 1)); });
   const [inviting, setInviting] = createSignal(false);
   const [prefill, setPrefill] = createSignal<{ email: string; grants: NonNullable<UserRow["grants"]> }>();
   const [open, setOpen] = createSignal<string>();

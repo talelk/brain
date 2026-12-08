@@ -80,7 +80,7 @@ export function listSecrets(db: Db, workspaceId: string, ask: { readonly search?
   const after = keyOf(ask.cursor, ["string"] as const);
   const find = { workspaceId, like: ask.search === undefined ? null : likeOf(ask.search), names: ask.names === undefined ? null : JSON.stringify(ask.names) };
   const where = "workspace_id=@workspaceId AND (@like IS NULL OR lower(name) LIKE @like ESCAPE '\\') AND (@names IS NULL OR name IN (SELECT value FROM json_each(@names)))";
-  const rows = db.prepare(`SELECT name, updated_at_ms AS updatedAt FROM secrets WHERE ${where} AND (@after IS NULL OR name > @after) ORDER BY name LIMIT @limit`).all({ ...find, after: after?.[0] ?? null, limit: ask.limit + 1 }) as SecretName[];
+  const rows = db.prepare(`SELECT name, updated_at_ms AS updatedAt FROM secrets WHERE ${where}${after ? " AND name > @after" : ""} ORDER BY name LIMIT @limit`).all({ ...find, ...(after ? { after: after[0] } : {}), limit: ask.limit + 1 }) as SecretName[];
   const secrets = rows.slice(0, ask.limit);
   const last = secrets.at(-1);
   return { secrets, next: rows.length > secrets.length && last ? cursorOf(last.name) : null, total: (db.prepare(`SELECT COUNT(*) AS n FROM secrets WHERE ${where}`).get(find) as { n: number }).n };
