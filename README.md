@@ -1,4 +1,5 @@
 # Keyrus Brain
+> A simplified rewrite of Brain is in progress on the `simplify` branch.
 
 Brain runs agents on your projects and keeps a record you can trust: what ran, what it
 cost, what was checked, and who approved.
