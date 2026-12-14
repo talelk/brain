@@ -16,3 +16,6 @@ Dated notes of what was decided, found and measured, with the commit they were t
 
 ## Interaction
 - [TanStack AI as Brain's interaction layer](tanstack-ai-interaction-layer.md): the proposal, the spike and the code map of 2026-12-02, and the first slice.
+
+## History and scale
+- [History search and the UI at scale](history-search-and-ui-at-scale.md): waves 15 to 18, the audit behind them, what is still open.
