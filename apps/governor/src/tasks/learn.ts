@@ -7,8 +7,8 @@ import { hiddenValue, hiderOf } from "../tools/hider";
 import { leavesCallsOpen } from "../trust/proof";
 import { BRAINS_OWN } from "../tools/repeats";
 import { activeManifest, getWorkspace } from "../workspace/store";
-import { chainOf, cut, filesOf, pathsOf, recordOf, type Row } from "./heal";
-import { mayStart } from "./starters";
+import { chainOf, cut, note, filesOf, pathsOf, recordOf, type Row } from "./heal";
+import { startRefusal } from "./starters";
 import { insertTask, queueAttempt, taskOf, utcDay, type TaskRow } from "./store";
 
 /**
@@ -83,7 +83,9 @@ function learn(gov: Gov, rootId: string): void {
   const workspace = getWorkspace(db, root.workspace_id);
   if (workspace.status !== "active") return;
   const active = activeManifest(gov, workspace.id);
-  if (active.learning.mode === "off" || !active.agents[DISTILLER] || !mayStart(active.agents, DISTILLER, "learn") || !firstTime(db, rootId)) return;
+  if (active.learning.mode === "off" || !active.agents[DISTILLER] || !firstTime(db, rootId)) return;
+  const refused = startRefusal(active.agents, DISTILLER, "learn");
+  if (refused !== undefined) return note(gov, root, `"${root.title}" was not learned from: ${refused}.`);
   const calls = callsOfGoal(db, rootId);
   if (calls.total < LEARN_MIN_CALLS) return;
   // The platform's upkeep is Brain's own, however well it went. Otherwise, the busiest agent that can read the skill it would be given.

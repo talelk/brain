@@ -29,7 +29,7 @@ const FILE_MAX = 6000;
 const TOTAL_MAX = 40_000;
 
 /** What is written on the failed task's goal when no heal task is started, so a person knows why. */
-function note(gov: Gov, failed: TaskRow, text: string): void {
+export function note(gov: Gov, failed: TaskRow, text: string): void {
   // The same words once: a task that fails again for the same reason does not write them again.
   if (gov.db.prepare("SELECT 1 FROM notes WHERE root_id=? AND author=? AND text=?").get(failed.root_id, NOTE_FROM_BRAIN, text)) return;
   writeNote(gov, failed, NOTE_FROM_BRAIN, null, text);

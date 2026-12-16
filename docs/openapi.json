@@ -5340,6 +5340,18 @@
           },
           "commandsCallModel": {
             "const": true
+          },
+          "startedBy": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "startedByWas": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -5348,6 +5360,7 @@
           "limits",
           "native",
           "skills",
+          "startedBy",
           "tools"
         ]
       },

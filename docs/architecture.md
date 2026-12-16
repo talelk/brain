@@ -631,9 +631,9 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
 - **Sampling** (docs/model.md, "Sampling"; `tasks/sample.ts`). Where `review` would ask a reviewer, `leftOutOfCheck` reads the step's `sample` through
   `stepOf` (no column: the schema is unchanged) and leaves the result out when `inSample` (the first four bytes of `sha256("sample:" + id)`, modulo 100,
   below `sample`) says no, unless the step has `approve`, `candidates` or `judge`, the task is a replay, in a later round or has a failed check, or its
-  work made a call whose effect is not `read`. The task is then `passed` with the check code made of it, if any, after one `task.sampled {round,
+  work made a call whose effect is not `read` or left a patch (`attempts.working_copy`). The task is then `passed` with the check code made of it, if any, after one `task.sampled {round,
   percent, title, attemptId}` event by `brain`. `task.get` carries `sampledOut` (the percent) for a done task whose latest `task.sampled` is of its round;
-  the proof lists the task as `unchecked` with `sampled: N` (the page words it, the proof document says it in English) when no check passed. `learn` and `noteFixOutcome` read the
+  the proof lists the task as `unchecked` with `sampled: N` (the page words it, the proof document says it in English), whether or not code checked it, and the goal is not `verified`. `learn` and `noteFixOutcome` read the
   event as a task a person did not accept, and the exploration of `routing.ts` skips tasks `sampledOutOf` says it leaves out.
 - **Who may start an agent** (docs/model.md, "An agent"; `tasks/starters.ts`). `insertTask` derives the starter of a task given an agent (`starterOf`: an
   explicit `starter`; `heal`, `learn`, `revert` from `created_by`; `play:<name>` for a step; `person` for a person's or token's actor; none for a replay

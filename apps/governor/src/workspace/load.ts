@@ -419,6 +419,7 @@ export function loadWorkspace(workspace: Files, packsDir: string, releasedDir?: 
 
   // A starter that names nothing would refuse the agent's work for good.
   for (const [name, agent] of Object.entries(agents)) {
+    if (STARTERS.includes(name)) problems.push({ path: shown(`agents/${name}/agent.toml`), message: `"${name}" is a starter's name (a person or Brain's own): an agent cannot be called that` });
     for (const starter of agent.started_by ?? []) {
       const unknown = starter.startsWith("play:") ? plays[starter.slice(5)] === undefined : !STARTERS.includes(starter) && !agentNames.has(starter);
       if (unknown) problems.push({ path: shown(`agents/${name}/agent.toml`), message: `started_by names "${starter}", which is no agent or Play of this workspace` });

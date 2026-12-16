@@ -65,6 +65,12 @@ function Body(props: { item: PreviewItem; present: Present; admin: boolean }): J
             <Show when={item().facts.model}>{(model) => <Fact label={t("changes.agent.model")}><Code text={model()} /></Fact>}</Show>
             <Show when={item().facts.routing}>{(routing) => <Fact label={t("changes.agent.routing")}><span class="flex flex-col gap-0.5"><Codes items={routing().models} /><span class="t-meta text-ink-2">{tn("changes.agent.routing.when", routing().minSamples, { percent: Math.round(routing().minAcceptance * 100) })}</span></span></Fact>}</Show>
             <Show when={item().facts.skills.length > 0}><Fact label={t("changes.agent.skills")}><Codes items={item().facts.skills} /></Fact></Show>
+            <Show when={item().facts.startedBy.length > 0 || item().facts.startedByWas !== undefined}>
+              <Fact label={t("agent.startedBy")}>
+                <Show when={item().facts.startedByWas}>{(was) => <><Show when={was().length > 0} fallback={t("tasks.filter.all")}><Codes items={was()} /></Show> {t("changes.limit.becomes")} </>}</Show>
+                <Show when={item().facts.startedBy.length > 0} fallback={t("tasks.filter.all")}><Codes items={item().facts.startedBy} /></Show>
+              </Fact>
+            </Show>
             <Show when={item().facts.commandsCallModel}><Fact label={t("changes.agent.commands")}>{t("changes.yes")}</Fact></Show>
           </Facts>
         )}
@@ -115,6 +121,8 @@ function Body(props: { item: PreviewItem; present: Present; admin: boolean }): J
                     <li class="flex flex-wrap items-baseline gap-x-2">
                       <span class="text-ink-3">{index() + 1}.</span><bdi>{titleOf({ title: step.id, stepId: step.id })}</bdi><Code text={step.agent} />
                       <Show when={step.reviewBy}>{(by) => <span class="t-meta text-ink-3">{t("play.step.tag.review", { agent: by() })}</span>}</Show>
+                      <Show when={step.sample !== undefined}><span class="t-meta text-ink-3">{t("play.step.sample")}: {step.sample}%</span></Show>
+                      <Show when={step.judge}>{(by) => <span class="t-meta text-ink-3">{t("play.step.judge")}: {by()}</span>}</Show>
                       <Show when={step.approve}><span class="t-meta text-ink-3">{t("play.step.tag.approve")}</span></Show>
                     </li>
                   )}

@@ -15,12 +15,13 @@ export function sampledOutOf(gov: Gov, task: TaskRow): number | undefined {
   return inSample(task.id, percent) ? undefined : percent;
 }
 
-/** As `sampledOutOf`, once the work is done: a task sent back, or whose work made a call that is not a read, is always checked. */
+/** As `sampledOutOf`, once the work is done: a task sent back, or whose work made a call that is not a read or left a patch, is always checked. */
 export function leftOutOfCheck(gov: Gov, task: TaskRow): number | undefined {
   const percent = sampledOutOf(gov, task);
   if (percent === undefined || task.round > 1) return undefined;
   const { db } = gov;
   if (db.prepare("SELECT 1 FROM checks WHERE task_id=? AND pass=0 LIMIT 1").get(task.id) !== undefined) return undefined;
+  if (db.prepare("SELECT 1 FROM attempts INDEXED BY attempts_task WHERE task_id=? AND kind='work' AND working_copy IS NOT NULL LIMIT 1").get(task.id) !== undefined) return undefined;
   if (db.prepare("SELECT 1 FROM tool_calls INDEXED BY tool_calls_task WHERE task_id=? AND effect != 'read' LIMIT 1").get(task.id) !== undefined) return undefined;
   return percent;
 }

@@ -1,7 +1,7 @@
 import { levelOf, modelsAt, type LeveledTask } from "./cleared";
 import { namedModel, resultsSaid } from "../tasks/routing";
 import { givenDocuments } from "../tasks/documents";
-import { effectOf, SET_UP_AGENT, hostCapability, MODEL_DEFAULTS, secretName, signStoreGrant, type VerifyItem, type BlobRef, type Digest, type JobOffer, type JsonValue, type OfferProject, type OfferTool, type OfferToolCall, type SnapshotManifest, type ToolOutcome, type ModelRoute, speaks, fieldSchema, type Reconciled, type Size, wordsOf } from "@brain/contracts";
+import { effectOf, hostCapability, MODEL_DEFAULTS, secretName, signStoreGrant, type VerifyItem, type BlobRef, type Digest, type JobOffer, type JsonValue, type OfferProject, type OfferTool, type OfferToolCall, type SnapshotManifest, type ToolOutcome, type ModelRoute, speaks, fieldSchema, type Reconciled, type Size, wordsOf } from "@brain/contracts";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { repoPath } from "../integrations/github";
@@ -18,7 +18,7 @@ import { endedWaits, reachWait } from "../tasks/wait";
 import { replanOffer, withheld } from "../tasks/replan";
 import { readGoalHandoff } from "../tasks/handoff";
 import { isSetUp, mayRevise } from "../tasks/setup";
-import { PLANNER_STARTER, startableBy } from "../tasks/starters";
+import { PLANNER_STARTER, startableBy, starterOfAgent } from "../tasks/starters";
 import { NOBODY_DECIDED } from "../trust/approvals";
 
 /** What a claimed attempt is handed (docs/architecture.md section 6): the JobOffer, built from the task, its snapshot and the record so far. */
@@ -372,8 +372,8 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
     results, notes: said.notes.map(({ byAgent: _by, ...note }) => note), directions: directions.map(plain), ...(documents.length > 0 ? { documents } : {}), answers, ...(waits.length > 0 ? { waits } : {}), ...(handed ? { handoff: handed } : {}), ...(payload.replan ? { replan: replanOffer(gov, task, attempt) } : {}),
     ...(outcome ? { outcome } : {}), ...(payload.verification ? { verification: payload.verification } : {}), ...(review.length > 0 ? { review } : {}), ...(memory.length > 0 ? { memory } : {}),
   };
-  // Whoever hands out work is shown the agents that take it from them: a plan, the planner's; a task that adds sub-tasks, its agent's. A set-up reads them all.
-  const starter = attempt.kind === "plan" ? PLANNER_STARTER : attempt.kind === "work" && agent.tools.includes("task.create") && attempt.agent !== SET_UP_AGENT ? attempt.agent : undefined;
+  // Whoever hands out work is shown the agents that take it from them: a plan, the planner's; a task that adds sub-tasks, its agent's (the set-up's is the Play `set-up`).
+  const starter = attempt.kind === "plan" ? PLANNER_STARTER : attempt.kind === "work" && agent.tools.includes("task.create") ? starterOfAgent(attempt.agent) : undefined;
   const agents = describe(starter === undefined ? manifest.agents : Object.fromEntries(startableBy(manifest.agents, starter)));
   // A planner chooses among agents by what their work has come to, where there is enough to say.
   const catalog = {

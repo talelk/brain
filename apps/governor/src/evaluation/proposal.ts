@@ -50,6 +50,11 @@ function rewrites(before: SnapshotManifest, after: SnapshotManifest, name: strin
 }
 /** The judging agents of `before` that a change rewrites. */
 export const judgesChanged = (before: SnapshotManifest, after: SnapshotManifest): string[] => judgesOf(before).filter((name) => rewrites(before, after, name));
+/** Whether a change moves what a replay never meets: a step's `sample` and an agent's `started_by`. A trial cannot show their effect, so it proves nothing of them. */
+const unmet = (before: SnapshotManifest, after: SnapshotManifest): boolean => {
+  const held = (manifest: SnapshotManifest): string => canonical({ samples: Object.entries(manifest.plays).map(([name, play]) => [name, play.step.map((step) => [step.id, step.sample ?? null])]), starters: Object.entries(manifest.agents).map(([name, agent]) => [name, agent.started_by ?? null]) });
+  return held(before) !== held(after);
+};
 /** The planner says what done means where nobody did: a change of it may be proposed, and its trial proves nothing. */
 const planning = (before: SnapshotManifest, after: SnapshotManifest): Pick<ProposalSpec, "planner"> => (before.agents["planner"] && rewrites(before, after, "planner") ? { planner: true } : {});
 
@@ -166,7 +171,7 @@ export async function packProposal(gov: Gov, workspaceId: string, write: Readonl
   const proofs = reached.proofs.filter((tool) => names.includes(after.manifest.tools[tool]!.source));
   return {
     snapshotDigest: after.snapshotDigest, commit: head.commit,
-    spec: { ...(base ? { base: base.digest } : {}), tried: base ? savedCases(gov, workspace.id, base, after.manifest, reached) : [], ...scripts(tools), ...(base && judgesChanged(base.manifest, after.manifest).length > 0 ? { judges: true as const } : {}), ...(base ? planning(base.manifest, after.manifest) : {}) },
+    spec: { ...(base ? { base: base.digest } : {}), tried: base ? savedCases(gov, workspace.id, base, after.manifest, reached) : [], ...scripts(tools), ...(base && (judgesChanged(base.manifest, after.manifest).length > 0 || unmet(base.manifest, after.manifest)) ? { judges: true as const } : {}), ...(base ? planning(base.manifest, after.manifest) : {}) },
     proofs: Object.keys(after.manifest.agents).length > 0 ? proofs : [],
   };
 }

@@ -9,7 +9,7 @@ import { continueAfter, settle } from "../tasks/orchestrator";
 import { callOf, isExecuting, markUnknown } from "../tasks/reconcile";
 import { startWait, WAIT_TOOL, wakeUrl } from "../tasks/wait";
 import { running } from "./running";
-import { startableBy, startRefusal } from "../tasks/starters";
+import { startableBy, startRefusal, starterOfAgent } from "../tasks/starters";
 import { insertTask, isReplay, taskOf, type AttemptRow, type TaskRow, writeNote } from "../tasks/store";
 import { assertSameCall, authorizeCall, callRowId, finishCall, openCall, type PullRequestChange } from "../trust/approvals";
 import { activeManifest, getWorkspace, manifestOf, type Committed } from "../workspace/store";
@@ -61,10 +61,10 @@ function runNow(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: string, inpu
   if (tool === WAIT_TOOL) return startWait(gov, attempt, task, input, manifestOf(gov, task.snapshot_digest));
   const agent = input["agent"] as string;
   const all = manifestOf(gov, task.snapshot_digest).agents;
-  const agents = startableBy(all, attempt.agent).map(([name]) => name);
+  const agents = startableBy(all, starterOfAgent(attempt.agent)).map(([name]) => name);
   if (!all[agent]) throw new ToolRefusal(`There is no agent "${agent}". The agents of this workspace are: ${agents.join(", ")}`);
   // A replay runs as it was: nothing starts differently there.
-  const refused = isReplay(task) ? undefined : startRefusal(all, agent, attempt.agent);
+  const refused = isReplay(task) ? undefined : startRefusal(all, agent, starterOfAgent(attempt.agent));
   if (refused !== undefined) throw new ToolRefusal(`${refused}. The agents you may give work to are: ${agents.join(", ")}`);
   const after = (input["after"] as string[] | undefined) ?? [];
   const siblings = new Set((db.prepare("SELECT id FROM tasks WHERE parent_id=?").all(task.id) as Array<{ id: string }>).map((row) => row.id));
@@ -74,7 +74,7 @@ function runNow(gov: Gov, attempt: AttemptRow, task: TaskRow, tool: string, inpu
   if (capped) throw new ToolRefusal(`${capped.said}. Do the rest of the work yourself.`);
   const child = insertTask(gov, actor, {
     workspaceId: task.workspace_id, parent: task, snapshotDigest: task.snapshot_digest, title: (input["title"] as string).trim().slice(0, 200) || "Sub-task", goal: input["goal"] as string, agent, state: "waiting",
-    createdBy: isReplay(task) ? task.created_by : `agent:${attempt.id}`, after, starter: attempt.agent,
+    createdBy: isReplay(task) ? task.created_by : `agent:${attempt.id}`, after, starter: starterOfAgent(attempt.agent),
   });
   // The calling task waits for its sub-task: when its attempt ends it is run again, with the sub-task's result in its context.
   db.prepare("INSERT INTO task_deps(task_id, waits_for) VALUES (?,?)").run(task.id, child.id);

@@ -214,7 +214,7 @@ play:fix-issue, not from person`. A Play that names an agent which does not list
 when the Play is saved, so the answer comes at the file and not when a goal reaches the step; a
 planner and an agent that adds sub-tasks are not shown the agents that refuse them, so no plan
 is made for one. A healing, learning or revert goal whose agent refuses it is not started and
-says so in a note. A replay is not limited: it runs the case as it was. Who may start an agent is
+says so in a note. The set-up agent hands work out as the Play `set-up`. Only giving an agent a task is limited: an agent asked to review or judge a result (`review_by`, `judge`, `checker`) is not given a task, so `started_by` does not apply to it. An agent cannot be named `person`, `heal`, `learn` or `revert`. A replay is not limited: it runs the case as it was. Who may start an agent is
 not the optimizer's, a heal's, a learning task's or a set-up's to change, as who judges work is
 not.
 
@@ -997,7 +997,7 @@ happens to it. A result left out is **done without a model's check**:
 the task ends done with whatever code checked of it, the record says `task.sampled` and the task's
 page says "Not checked: sampled out (20%)". Where code checked nothing it is, in the proof, *done
 with no independent check*, so the goal is never shown as verified; where a verification passed,
-that is its check, as for a step that names `verify` and no reviewer. It counts for nothing where results are judged (the shares accepted at the first check,
+that is the only check it has, and the goal is not shown as verified: the proof lists it. It counts for nothing where results are judged (the shares accepted at the first check,
 what is learned or tried from it, so a model is never tried on unchecked work), and it is not a
 result a person accepted.
 
@@ -1007,7 +1007,7 @@ all of that runs for every result); a step with
 `approve`, `candidates` or `judge`, where a person or a judge decides (both are refused with
 `sample` when the Play is saved); a task that has no reviewer or `checker` to ask, so a person
 judges it; a task that has had a check fail or was sent back; a task whose work made any call
-that is not a read, since what changes something is judged every time;
+that is not a read or that left a patch of project files, since what changes something is judged every time;
 a replay; a goal's own check of what done means; or a plan. `sample = 0` leaves out every model check the rules allow.
 
 ## The proof of a goal
@@ -1173,8 +1173,8 @@ included, changes nothing and is not written, so a pack's file never becomes the
 unseen; a file that would hold the value of a secret is refused. A heal, a learning task and a set-up
 change no agent that judges work (`checker`, a Play's `review_by` and `judge`), nor the `review_by`,
 `judge`, `target_score`, `sample` or `approve` of a step, nor an agent's `started_by`: an admin does that in the files. A change of pack
-sources that rewrites such an agent is tried, and reads **Not verified**, since the agent it changes
-judged it. The `planner` judges nothing and may be changed, but it says what done means where nobody
+sources that rewrites such an agent, or that changes a step's `sample` or an agent's `started_by` (which no replay meets), is tried and reads **Not verified**, since the agent it changes
+judged it, or the trial cannot see the change. The `planner` judges nothing and may be changed, but it says what done means where nobody
 did: a change of it is tried and reads **Not verified**.
 
 The trial is a goal of its own, "Evaluation of a proposal: *message*", which runs as any

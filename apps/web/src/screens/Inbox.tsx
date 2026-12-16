@@ -240,7 +240,12 @@ function Decisions(props: { workspaceId: string | undefined; slug: string | unde
     const key = search.item;
     const at = key === undefined ? -1 : indexOf(key);
     if (key === undefined) shownTo = undefined;
-    else if (at >= 0 && shownTo !== key) { shownTo = key; queueMicrotask(() => list?.reveal(at)); }
+    else if (at >= 0 && shownTo !== key) {
+      shownTo = key;
+      queueMicrotask(() => list?.reveal(at));
+      // A list not laid out yet, or rows that changed height, may leave the item outside what is drawn: once more when the frame has painted.
+      requestAnimationFrame(() => { const again = indexOf(key); if (again >= 0 && !frame?.querySelector(`[data-key="${CSS.escape(key)}"]`)) list?.reveal(again); });
+    }
   });
   const focusRow = (key: string): void => { queueMicrotask(() => { const row = frame?.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`); row?.focus({ preventScroll: true }); }); };
   const focusDetail = (): void => { queueMicrotask(() => requestAnimationFrame(() => frame?.querySelector<HTMLElement>("#inbox-goal")?.focus())); };

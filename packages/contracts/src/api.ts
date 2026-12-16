@@ -433,6 +433,8 @@ interface Previewed<K extends string, F> { readonly kind: K; readonly name: stri
 export interface PreviewAgent {
   readonly description: string; readonly tools: ReadonlyArray<{ readonly name: string; readonly effect: Effect }>; readonly native: "none" | "read" | "all";
   readonly limits: { readonly turns: number; readonly tokens: number; readonly spendUsd: number }; readonly engines: readonly string[]; readonly model?: string; /** `[routing]`: the models it chooses among, cheapest first, and what it asks of a cheaper one. */ readonly routing?: { readonly models: readonly string[]; readonly minAcceptance: number; readonly minSamples: number }; readonly skills: readonly string[]; readonly commandsCallModel?: true;
+  /** Who may hand it work, as it would be (empty: anyone), and as it was when that changed. */
+  readonly startedBy: readonly string[]; readonly startedByWas?: readonly string[];
 }
 export interface PreviewTool {
   readonly description: string; readonly effect: Effect; readonly hosts: readonly string[];
@@ -443,7 +445,7 @@ export interface PreviewTool {
 }
 export interface PreviewPlay {
   readonly title: string; readonly description: string; readonly inputs: readonly string[];
-  readonly steps: ReadonlyArray<{ readonly id: string; readonly agent: string; readonly approve?: true; readonly reviewBy?: string }>;
+  readonly steps: ReadonlyArray<{ readonly id: string; readonly agent: string; readonly approve?: true; readonly reviewBy?: string; /** The share of its results a reviewer judges, when the step names one. */ readonly sample?: number; readonly judge?: string; readonly targetScore?: number }>;
   /** Commands the Play's steps run to prove the work. */
   readonly commands: readonly string[];
   readonly webhook?: string;

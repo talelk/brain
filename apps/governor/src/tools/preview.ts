@@ -44,6 +44,7 @@ const agentItem = (after: SnapshotManifest, name: string, change: PreviewChange,
     description: is.description, tools: is.tools.map((tool) => ({ name: tool, effect: (manifest.tools[tool] ?? after.tools[tool])?.effect ?? "privileged" })), native: is.native,
     limits: { turns: is.limits.turns, tokens: is.limits.tokens, spendUsd: is.limits.spend_usd }, engines: [...is.engine], ...(is.model === undefined ? {} : { model: is.model }), ...(is.routing ? { routing: { models: [...is.routing.models], minAcceptance: is.routing.min_acceptance, minSamples: is.routing.min_samples } } : {}), skills: [...(is.skills ?? [])],
     ...(is.model_in_commands === true ? { commandsCallModel: true as const } : {}),
+    startedBy: [...(is.started_by ?? [])], ...(change === "changed" && !same(was?.started_by, is.started_by) ? { startedByWas: [...(was?.started_by ?? [])] } : {}),
   },
 });
 
@@ -74,7 +75,7 @@ function playItems(input: PreviewOf, name: string, change: PreviewChange, was: S
       kind: "play", name, change, fields: fieldsOf(change, without(was), without(is) as Held, { step: "steps" }),
       facts: {
         title: is.title, description: is.description, inputs: Object.keys(is.inputs),
-        steps: is.step.map((step) => ({ id: step.id, agent: step.agent ?? (Array.isArray(step.candidates) ? step.candidates.join(", ") : ""), ...(step.approve ? { approve: true as const } : {}), ...(step.review_by !== undefined ? { reviewBy: step.review_by } : {}) })),
+        steps: is.step.map((step) => ({ id: step.id, agent: step.agent ?? (Array.isArray(step.candidates) ? step.candidates.join(", ") : ""), ...(step.approve ? { approve: true as const } : {}), ...(step.review_by !== undefined ? { reviewBy: step.review_by } : {}), ...(step.sample !== undefined ? { sample: step.sample } : {}), ...(step.judge !== undefined ? { judge: step.judge } : {}), ...(step.target_score !== undefined ? { targetScore: step.target_score } : {}) })),
         commands: is.step.flatMap((step) => (step.verify ?? []).flatMap((entry) => (entry.command === undefined ? [] : [entry.command]))),
         ...(is.trigger?.webhook !== undefined ? { webhook: is.trigger.webhook } : {}),
       },

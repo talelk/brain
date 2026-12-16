@@ -1,4 +1,4 @@
-import type { SnapshotManifest } from "@brain/contracts";
+import { SET_UP_AGENT, SET_UP_PLAY, type SnapshotManifest } from "@brain/contracts";
 
 /**
  * Who may start an agent (docs/model.md, "An agent"). A starter is an agent's name, `play:<name>`, `person`, or one of Brain's own (`heal`,
@@ -9,6 +9,8 @@ export const PERSON_STARTER = "person";
 /** The starters that are no agent or Play: a person, and Brain's own. */
 export const STARTERS: readonly string[] = [PERSON_STARTER, "heal", "learn", "revert"];
 export const playStarter = (play: string): string => `play:${play}`;
+/** The starter an agent's `task.create` carries: its name, and for the set-up agent the Play `set-up`. */
+export const starterOfAgent = (agent: string): string => (agent === SET_UP_AGENT ? playStarter(SET_UP_PLAY) : agent);
 
 type Agents = SnapshotManifest["agents"];
 
