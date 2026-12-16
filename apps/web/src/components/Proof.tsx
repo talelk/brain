@@ -78,6 +78,7 @@ function Open(props: { item: Uncertainty; task: Task }): JSX.Element {
       <Icon name={call() ? (props.item.kind === "failed-call" ? "lucide-circle-x" : "lucide-circle-help") : "lucide-circle-dashed"} class={`mt-0.5 size-4 shrink-0 ${call() ? "text-bad" : "text-ink-3"}`} />
       <span class="min-w-0 break-words">
         {t(`proof.item.${props.item.kind}`)}<Show when={props.item.text}>: <bdi>{openText(props.item, props.task)}</bdi></Show>
+        <Show when={props.item.sampled !== undefined}><span class="block t-meta text-ink-2">{t("proof.item.sampled", { percent: props.item.sampled ?? 0 })}</span></Show>
         <Show when={props.item.reason}>{(reason) => <span class="block t-meta text-ink-2" dir="auto">{said(reason())}</span>}</Show>
       </span>
     </li>

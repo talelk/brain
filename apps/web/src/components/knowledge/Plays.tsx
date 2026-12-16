@@ -66,6 +66,7 @@ function StepMore(props: { step: PlayFile["step"][number] }): JSX.Element {
         {fact(t("play.step.idAuto"), step().id)}
         {fact(t("play.step.maxRounds"), String(step().max_rounds))}
         {fact(t("play.step.targetScore"), step().target_score === undefined ? undefined : String(step().target_score))}
+        {fact(t("play.step.sample"), step().sample === undefined ? undefined : String(step().sample))}
         {fact(t("play.step.when"), step().when)}
         {fact(t("play.step.forEach"), step().for_each)}
         {fact(t("play.step.candidates"), candidates())}

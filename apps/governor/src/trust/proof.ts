@@ -61,7 +61,7 @@ export interface OpenFacts {
   readonly missingFiles: readonly string[];
   readonly checker: readonly string[];
   /** Every task that does work (one with no sub-task); `passed`: the latest check of its round passed. */
-  readonly tasks: ReadonlyArray<{ readonly title: string; readonly state: string; readonly skipped: boolean; readonly passed: boolean }>;
+  readonly tasks: ReadonlyArray<{ readonly title: string; readonly state: string; readonly skipped: boolean; readonly passed: boolean; /** The percentage of the step's results a reviewer judges, where this one was left out of it. */ readonly sampled?: number }>;
   readonly failedVerifications: readonly string[];
   /** The calls with an effect that are open: which, and why. */
   readonly unknownCalls: ReadonlyArray<{ readonly text: string; readonly reason?: string }>;
@@ -116,7 +116,7 @@ export function uncertaintyOf(facts: OpenFacts): Uncertainty[] {
     ...facts.failedCalls.map((call) => ({ kind: "failed-call" as const, ...call })),
     ...facts.failedVerifications.map((text) => ({ kind: "verification" as const, text })),
     ...facts.tasks.filter((task) => task.state !== "done").map((task) => ({ kind: "unfinished" as const, text: task.title })),
-    ...facts.tasks.filter((task) => task.state === "done" && !task.skipped && !task.passed).map((task) => ({ kind: "unchecked" as const, text: task.title })),
+    ...facts.tasks.filter((task) => task.state === "done" && !task.skipped && !task.passed).map((task) => ({ kind: "unchecked" as const, text: task.title, ...(task.sampled === undefined ? {} : { sampled: task.sampled }) })),
     ...facts.tasks.filter((task) => task.skipped).map((task) => ({ kind: "skipped" as const, text: task.title })),
     ...facts.checker.map((text) => ({ kind: "checker" as const, text })),
     ...facts.unpriced.map((text) => ({ kind: "unpriced" as const, text })),
@@ -157,6 +157,8 @@ function proofOf(gov: Gov, root: TaskRow): { readonly record: ProofRecord; reado
   const passedNow = (task: TaskRow): boolean => checksOf.get(task.id)?.findLast((check) => check.round === task.round)?.pass === 1;
   /** The tasks a person accepted although what was to prove their work had not: done, never verified. */
   const accepted = new Set(all<{ id: string }>(db, `SELECT t.id FROM tasks t WHERE t.root_id=? AND t.state='done' AND EXISTS (SELECT 1 FROM events e JOIN checks w ON w.id = json_extract(e.payload_json, '$.checkId') AND w.round = t.round WHERE e.subject = 'task:' || t.id AND e.type = 'task.waived')`, root.id).map((row) => row.id));
+  /** The tasks a step's `sample` left out of its model check, with the percentage. */
+  const sampled = new Map(all<{ id: string; percent: number }>(db, `SELECT t.id, json_extract(e.payload_json, '$.percent') AS percent FROM tasks t JOIN events e ON e.subject = 'task:' || t.id AND e.type = 'task.sampled' AND json_extract(e.payload_json, '$.round') = t.round WHERE t.root_id=? AND t.state='done' ORDER BY e.seq`, root.id).map((row) => [row.id, row.percent] as const));
   const verified = verificationsOf(db, root.id);
   const rowsOf = new Map(verified.map((check) => [check.checkId, check.rows]));
   /** The latest verification of each task: what holds now. */
@@ -228,7 +230,7 @@ function proofOf(gov: Gov, root: TaskRow): { readonly record: ProofRecord; reado
   const baseline = measurement && measured !== "" ? { task: measurement.task, measured } : null;
   const uncertainty = uncertaintyOf({
     criteria, missingFiles: deliverables.filter((one) => one.file === null).map((one) => one.path), checker: outcome?.uncertainty ?? [],
-    tasks: leaves.map((task) => ({ title: task.title, state: task.state, skipped: task.state === "done" && task.result === "skipped", passed: passedNow(task) })),
+    tasks: leaves.map((task) => ({ title: task.title, state: task.state, skipped: task.state === "done" && task.result === "skipped", passed: passedNow(task), ...(sampled.has(task.id) ? { sampled: sampled.get(task.id) as number } : {}) })),
     failedVerifications: latestRows.filter((one) => !one.row.pass).map((one) => `${title(one.task)}: ${one.row.name}`),
     unknownCalls: points(open.unknown), failedCalls: points(open.failed), unpriced,
   });
@@ -350,7 +352,7 @@ export function proofMarkdown(proof: ProofRecord): string {
     ]],
     ["Execution", list(proof.execution.map((one) => `- ${one.kind} of ${line(one.task)} by ${one.agent}, ${one.state}; ${one.engine && one.engine !== "none" ? `engine ${one.engine}, ` : ""}${one.model ? `model ${one.model}` : "no model"}, runner ${one.runner ?? "none"}; receipt ${one.receipt ?? "none"}`), "No run was made.", "execution")],
     ["Approvals", list(proof.approvals.map((one) => `- ${one.state}${one.state === "approved" && one.outcome && one.outcome !== "done" ? ` (${CALL_ENDED[one.outcome]})` : ""}: ${one.tool} (${one.effect}) for ${line(one.task)}, ${one.standing ? "by a standing approval" : one.by ? `by ${line(one.by)}` : "by nobody"}${one.at === null ? "" : `, ${at(one.at)}`}${one.reason ? `: ${line(one.reason)}` : ""}; shown: ${line(one.input)}; ${one.subject}`), "No call needed an approval.", "approvals")],
-    ["Remaining uncertainty", list(proof.uncertainty.map((one) => `- ${OPEN_SAID[one.kind]}: ${line(one.text)}${one.reason ? `. ${line(one.reason)}` : ""}`), "Nothing is recorded as open. That is not proof that nothing is.", "uncertainty")],
+    ["Remaining uncertainty", list(proof.uncertainty.map((one) => `- ${OPEN_SAID[one.kind]}: ${line(one.text)}${one.reason ? `. ${line(one.reason)}` : ""}${one.sampled === undefined ? "" : `. Left out of the check by the step's sample: ${one.sampled}% of its results are checked`}`), "Nothing is recorded as open. That is not proof that nothing is.", "uncertainty")],
     ["Cost", [
       `- ${costSaid(cost)}`,
       `- ${cost.inputTokens} tokens in, ${cost.outputTokens} out, ${cost.cachedInputTokens} read from a cache`, `- ${time(cost.activeMs)} of running, ${time(cost.elapsedMs)} from start to end`,

@@ -251,6 +251,11 @@
             "default": false,
             "type": "boolean"
           },
+          "sample": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
           "outputs": {
             "type": "object",
             "propertyNames": {

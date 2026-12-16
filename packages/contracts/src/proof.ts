@@ -18,7 +18,7 @@ export interface ProofFile { readonly task: string; readonly name: string; reado
  */
 export const UNCERTAINTY_KINDS = ["unknown-call", "failed-call", "unfinished", "criterion", "missing-file", "verification", "waived", "unchecked", "skipped", "checker", "unpriced"] as const;
 export type UncertaintyKind = (typeof UNCERTAINTY_KINDS)[number];
-export interface Uncertainty { readonly kind: UncertaintyKind; readonly text: string; /** For a call: why, as the record says it. */ readonly reason?: string }
+export interface Uncertainty { readonly kind: UncertaintyKind; readonly text: string; /** For a call: why, as the record says it. */ readonly reason?: string; /** For a task done with no check: the percentage of its step's results that are checked (`sample`), and this one was left out. */ readonly sampled?: number }
 
 /** What a task measured before the work, as it saved it in `/out/baseline.md`. */
 export interface ProofBaseline { readonly task: string; readonly measured: string }

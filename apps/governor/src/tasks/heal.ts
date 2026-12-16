@@ -5,6 +5,7 @@ import { currentText } from "../tools/fix";
 import { hiddenValue, hiderOf } from "../tools/hider";
 import { outcomeSaid } from "../tools/schema";
 import { activeManifest, getWorkspace } from "../workspace/store";
+import { startRefusal } from "./starters";
 import { fixesOf, insertTask, isReplay, taskOf, utcDay, type TaskRow, NOTE_FROM_BRAIN, writeNote } from "./store";
 import { learnedBy } from "./learn";
 import { revertedBy } from "./optimize";
@@ -157,6 +158,8 @@ export function healFailed(gov: Gov, failed: TaskRow): void {
   const workspace = getWorkspace(db, failed.workspace_id);
   const active = activeManifest(gov, workspace.id);
   if (active.healing.mode === "off" || !active.agents[HEALER]) return;
+  const refused = startRefusal(active.agents, HEALER, "heal");
+  if (refused !== undefined) return note(gov, failed, `"${failed.title}" was not analysed: ${refused}.`);
   // An attempt that ended held may carry the limit that ended its task's work.
   const failures = (db.prepare("SELECT failure_json FROM attempts WHERE task_id=? AND (state='failed' OR (state='held' AND failure_json IS NOT NULL))").all(failed.id) as Array<{ failure_json: string | null }>).map((row) => (row.failure_json ? (JSON.parse(row.failure_json) as AttemptFailure) : undefined));
   if (failures.length > 0 && failures.every((failure) => failure?.infrastructure === true)) return note(gov, failed, `"${failed.title}" failed only for infrastructure reasons (${failures.at(-1)?.reason ?? "runner"}: ${cut(failures.at(-1)?.detail ?? "", 300)}); no change of the workspace would help, so it was not analysed. Try it again once the cause is gone.`);

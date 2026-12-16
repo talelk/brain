@@ -183,6 +183,9 @@ function caseOf(gov: Gov, task: Pick<TaskRow, "created_by" | "snapshot_digest">)
   return name === undefined ? undefined : caseIn(gov, manifestOf(gov, task.snapshot_digest), name)?.file;
 }
 
+/** The commits a replay's case pins its projects to (docs/model.md, "Evaluation cases"); none for any other goal. */
+export const pinsOf = (gov: Gov, root: TaskRow): Readonly<Record<string, string>> => caseOf(gov, root)?.commits ?? {};
+
 /**
  * The step an agent's case was drawn from, as a snapshot holds it: who reviews it, in how many rounds, to what score, and the fields its
  * answer is to have. What it verifies is the case's own `[expect]`.

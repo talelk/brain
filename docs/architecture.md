@@ -194,6 +194,9 @@ that process said in this start and ends with 1; what did start goes on until `p
   one (in the folder, a pack it uses or the admin workspace's pack sources). `work/<task>/evaluation.md` is no stored file:
   `readFileOf` writes the draft from the record of an ended task (`evaluation/draft.ts`, secrets by `hiderOf`, private
   strings by `evaluation/scrub.ts`).
+  A case's `commits` pin projects: `pinsOf` (`evaluation/run.ts`) reads them from the case of a replay goal and `baseCommits` (`attempts/offer.ts`) gives them
+  before a pull request's head and before what the first attempt found, so the offer's `baseCommit` is the pinned one; `evaluationDraft` writes the
+  commits of the task's attempts (`base_commits_json`) into the draft. The loader refuses a project the workspace lacks.
 - A step's `requires` names memory entries (`*` matches any characters); it is read when the step could start (section 5).
 - In a step, `goal` may contain `{{<input name>}}` and `{{steps.<id>.result}}` (or a
   field of a JSON result, `{{steps.<id>.result.<field>}}`); `when` is one comparison
@@ -625,6 +628,19 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   verification did not run, appends `task.waived` on that task (`unverified`, `orchestrator.ts`). Such an attempt calls no model
   (`usesModel`, `tasks/store.ts`): the queue holds it for no budget and no cap, `unready` asks only for the projects'
   credentials, and `missing` for an engine of the agent and `native-tools` when it runs a command, and what its tools need.
+- **Sampling** (docs/model.md, "Sampling"; `tasks/sample.ts`). Where `review` would ask a reviewer, `leftOutOfCheck` reads the step's `sample` through
+  `stepOf` (no column: the schema is unchanged) and leaves the result out when `inSample` (the first four bytes of `sha256("sample:" + id)`, modulo 100,
+  below `sample`) says no, unless the step has `approve`, `candidates` or `judge`, the task is a replay, in a later round or has a failed check, or its
+  work made a call whose effect is not `read`. The task is then `passed` with the check code made of it, if any, after one `task.sampled {round,
+  percent, title, attemptId}` event by `brain`. `task.get` carries `sampledOut` (the percent) for a done task whose latest `task.sampled` is of its round;
+  the proof lists the task as `unchecked` with `sampled: N` (the page words it, the proof document says it in English) when no check passed. `learn` and `noteFixOutcome` read the
+  event as a task a person did not accept, and the exploration of `routing.ts` skips tasks `sampledOutOf` says it leaves out.
+- **Who may start an agent** (docs/model.md, "An agent"; `tasks/starters.ts`). `insertTask` derives the starter of a task given an agent (`starterOf`: an
+  explicit `starter`; `heal`, `learn`, `revert` from `created_by`; `play:<name>` for a step; `person` for a person's or token's actor; none for a replay
+  and for Brain's own upkeep) and refuses with `startRefusal`. `createPlanned` and `replan` name `planner`; `task.create` of an agent names the agent;
+  `agentKnown` and `handOver` name `person`; heal, learning and a revert goal check before they start. The planner's and a task-adding agent's catalogue
+  (`attempts/offer.ts`) and `agentCapsOf(manifest, starter)` leave out the agents that refuse them. The loader checks each Play step, and each
+  `started_by` entry, at the write. `workspace.fix` may not change `started_by` or `sample` where it may not change who judges.
 - **The check of a goal** (`checkGoal`). When every sub-task of a goal is done and its outcome has criteria or
   deliverables, and its round has no passing check and the goal no active attempt: missing deliverables are a failed
   check by `brain`; else, with criteria, a `check` attempt by `checker` over the accepted attempts

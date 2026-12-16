@@ -114,6 +114,8 @@ export function AgentForm(props: { name: string; initial: AgentFile; isNew: bool
   const [agent, setAgent] = createStore<AgentFile>(structuredClone(strip(props.initial)));
   const [prompt, setPrompt, promptError, promptEdit] = useFileText(() => paths.prompt(props.name), `# ${props.name}\n\n`, props.isNew);
   const form = useChanged(() => JSON.stringify(agent));
+  /** Who may hand the agent work: a person, Brain's own, the other agents and the Plays. */
+  const starters = (): { label: string; value: string }[] => [...["person", "heal", "learn", "revert"], ...Object.keys(props.snapshot.agents).filter((name) => name !== props.name), ...Object.keys(props.snapshot.plays).map((name) => `play:${name}`)].map((value) => ({ label: value, value }));
   const write = useWrite(() => { form.saved(); promptEdit.saved(); props.onSaved(); });
   const save = (): void => { const text = prompt(); if (text === undefined) return; void write.run([{ path: paths.agent(props.name), content: agentToml(unwrap(agent)) }, { path: paths.prompt(props.name), content: text }], `${props.isNew ? "Add" : "Change"} the agent ${props.name}`); };
   const engines = (): string[] => [...new Set([...ENGINES, ...agent.engine])];
@@ -143,6 +145,7 @@ export function AgentForm(props: { name: string; initial: AgentFile; isNew: bool
           </Show>
           <ResourcesField agent={agent} onChange={(resources) => setAgent("resources", reconcile(resources))} disabled={props.readOnly} />
           <Select size="md" label={t("agent.discovery")} description={t("agent.discovery.help", { n: DISCOVERY_ABOVE })} options={TOOL_DISCOVERY.map((mode) => ({ label: t(`agent.discovery.${mode}`), value: mode }))} value={agent.tool_discovery} onValueChange={(value) => { if (value) setAgent("tool_discovery", value as ToolDiscovery); }} disabled={props.readOnly} />
+          <PickMany label={t("agent.startedBy")} description={t("agent.startedBy.help")} options={starters()} value={agent.started_by ?? []} onChange={(value) => setAgent("started_by", value.length > 0 ? value : undefined)} disabled={props.readOnly} />
           <Show when={agent.native === "all"}>
             <Switch label={t("agent.modelInCommands")} description={t("agent.modelInCommands.help")} checked={agent.model_in_commands} onCheckedChange={(on) => setAgent("model_in_commands", on)} disabled={props.readOnly} />
           </Show>
@@ -468,6 +471,7 @@ export function PlayForm(props: { name: string; initial: PlayFile; isNew: boolea
                       <div class="grid gap-4 pt-1 sm:grid-cols-2">
                         <Select size="md" label={t("play.step.reviewBy")} description={t(current().verify?.length ? "play.step.reviewBy.verified.help" : "play.step.reviewBy.help")} options={[{ label: t(current().verify?.length ? "play.step.reviewBy.verified" : "play.step.reviewBy.default"), value: "" }, ...agents().filter((agent) => agent.value !== current().agent)]} value={current().review_by ?? ""} onValueChange={(value) => step(index, { review_by: value || undefined })} disabled={props.readOnly} />
                         <NumberField label={t("play.step.maxRounds")} min={1} max={10} step={1} value={current().max_rounds} onChange={(value) => step(index, { max_rounds: value ?? LIMIT_DEFAULTS.max_rounds })} disabled={props.readOnly} />
+                        <NumberField label={t("play.step.sample")} description={t("play.step.sample.help")} min={0} max={100} step={5} value={current().sample} onChange={(value) => step(index, { sample: value === undefined || value >= 100 ? undefined : value })} disabled={props.readOnly || current().approve || current().candidates !== undefined || Boolean(current().judge)} />
                         <NumberField label={t("play.step.targetScore")} description={t("play.step.targetScore.help")} min={0} max={1} step={0.05} value={current().target_score} onChange={(value) => step(index, { target_score: value })} disabled={props.readOnly} />
                         <TextInput size="md" label={t("play.step.when")} description={t("play.step.when.help")} class="t-code" value={current().when ?? ""} onInput={(event) => step(index, { when: event.currentTarget.value || undefined })} disabled={props.readOnly} />
                         <TextInput size="md" label={t("play.step.forEach")} description={t("play.step.forEach.help")} class="t-code" value={current().for_each ?? ""} onInput={(event) => step(index, { for_each: event.currentTarget.value || undefined })} disabled={props.readOnly} />

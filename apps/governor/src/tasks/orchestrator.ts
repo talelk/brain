@@ -1,4 +1,5 @@
 import { ATTEMPT_COMPLETED_EVENT, BrainError, hasGoalCheck, MAX_ATTEMPTS, SET_UP_AGENT, type Actor, type AttemptFailure, type JsonValue, type LimitHit, type Outcome, type TaskNeed, type VerificationRow, type YieldReason } from "@brain/contracts";
+import { PLANNER_STARTER } from "./starters";
 import { resourcesOf } from "../attempts/runners";
 import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
@@ -14,6 +15,7 @@ import { judgeSlice, roundSpent, slicesSpent } from "./slices";
 import { closeSuperseded } from "./superseded";
 import { approvedBy, isSetUp } from "./setup";
 import { revertedBy } from "./optimize";
+import { leftOutOfCheck } from "./sample";
 import { afterCheck, missingMemory, blockedReason, claimedFiles, unkeptClaim, afterPersonCheck, afterWork, checkerOf, doers, groupOutcome, promote, readJudgement, readPlan, readVerdict, passes, renderGoal, recoveryOf, judgeGoal, readRows, repeats, unchanged, verificationFindings, ANSWER_TRIES, SKIPPED, type RecoveryHistory, type Verdict, type WorkFacts, type WorkState } from "./decide";
 import { advanceReconcile, endCalls, openCalls, redoneOf, resolveUnknown, settledBy } from "./reconcile";
 import {
@@ -375,8 +377,12 @@ function check(gov: Gov, task: TaskRow, work: AttemptRow): void {
 /** Queues the reviewer of a result: the step's, else the `checker` agent, never the one that produced it; with neither, a person. */
 function review(gov: Gov, task: TaskRow, work: AttemptRow, verification?: readonly VerificationRow[]): void {
   const by = checkerOf(settingsOf(task), work.agent, agentsOf(manifestOf(gov, task.snapshot_digest)));
-  if (by === null) needsPerson(gov, task, { kind: "check", findings: "" });
-  else queueAttempt(gov, { task, kind: "check", agent: by, payload: { review: [work.id], ...(verification ? { verification } : {}) } });
+  if (by === null) return needsPerson(gov, task, { kind: "check", findings: "" });
+  const percent = leftOutOfCheck(gov, task);
+  if (percent === undefined) return void queueAttempt(gov, { task, kind: "check", agent: by, payload: { review: [work.id], ...(verification ? { verification } : {}) } });
+  // The step's sample leaves this result out of the reviewer's judgement: it is done with what code checked of it, and the record says so.
+  append(gov.db, { type: "task.sampled", workspaceId: task.workspace_id, subject: `task:${task.id}`, payload: { round: task.round, percent, title: task.title, attemptId: work.id }, actor: { kind: "agent", id: "brain", attemptId: work.id } });
+  passed(gov, task);
 }
 
 /**
@@ -530,7 +536,7 @@ function afterPlanEnded(gov: Gov, task: TaskRow, attempt: AttemptRow): void {
   };
   if (attempt.state !== "succeeded") return giveUpPlan(`The plan could not be made: ${failureOf(attempt)?.detail ?? attempt.state}`);
   const manifest = manifestOf(gov, task.snapshot_digest);
-  const read = readPlan(attempt.result ?? "", json<JsonValue>(attempt.output_json), agentCapsOf(manifest), Object.keys(manifest.tools));
+  const read = readPlan(attempt.result ?? "", json<JsonValue>(attempt.output_json), agentCapsOf(manifest, PLANNER_STARTER), Object.keys(manifest.tools));
   // A plan with more tasks than the goal may have is one that cannot be used.
   const capped = "problem" in read ? null : capProblem(gov, task, read.tasks.length);
   const plan = capped ? { problem: capped.said } : read;

@@ -6,6 +6,7 @@ import { errorFields, log } from "../log";
 import { costWords } from "../trust/usage";
 import { activeManifest } from "../workspace/store";
 import { chooseModel, explores, kindOf, measuresOf, runsOf, type Run } from "./stats";
+import { sampledOutOf } from "./sample";
 import { isReplay, payloadOf, taskOf, type AttemptRow, type TaskRow } from "./store";
 
 /**
@@ -109,7 +110,7 @@ export function routeOf(gov: Gov, taskId: string, attempt: AttemptRow, manifest:
     candidates, runs: resultsOf(gov, task.workspace_id, attempt.agent), kind: kindOf(root, task.step_id),
     minSamples: agent.routing.min_samples, minAcceptance: agent.routing.min_acceptance, escalate,
     // Only work somebody checks may try a model: unchecked work would teach nothing. A replay is to show what the files do, every time.
-    explore: !escalate && task.review_by !== null && !isReplay(task) && explores(task.id),
+    explore: !escalate && task.review_by !== null && !isReplay(task) && sampledOutOf(gov, task) === undefined && explores(task.id),
   });
 }
 

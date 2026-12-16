@@ -8,6 +8,7 @@ import { currentText } from "../tools/fix";
 import { ToolRefusal } from "../tools/schema";
 import { activeManifest, getWorkspace } from "../workspace/store";
 import { median, STATS_DAYS } from "./stats";
+import { mayStart } from "./starters";
 import { insertTask, queueAttempt, setState, taskOf, type TaskRow } from "./store";
 import { fileOf, findingsOf } from "./strategy";
 
@@ -201,11 +202,13 @@ const dollars = (micro: number | null): string => (micro === null ? "unpriced" :
 function openRevert(gov: Gov, workspaceId: string, watch: Watch, after: StrategyMeasure): string | undefined {
   const workspace = getWorkspace(gov.db, workspaceId);
   if (workspace.status !== "active") return undefined;
-  const proposes = activeManifest(gov, workspaceId).agents[OPTIMIZER_AGENT] !== undefined;
+  const agents = activeManifest(gov, workspaceId).agents;
+  // An optimizer that takes no revert from Brain proposes nothing: the goal waits for a person.
+  const proposes = agents[OPTIMIZER_AGENT] !== undefined && mayStart(agents, OPTIMIZER_AGENT, "revert");
   const files = watch.replaces.map((file) => `### ${file.path}\n\`\`\`\n${file.content}\`\`\``).join("\n\n");
   const figures = `The change "${watch.message}" made things worse over the ${after.goals} goals worked on it: accepted without a failed check ${percent(watch.before.acceptance)} before and ${percent(after.acceptance)} since; median cost ${dollars(watch.before.medianMicroUsd)} before and ${dollars(after.medianMicroUsd)} since.`;
   const goal = insertTask(gov, SYSTEM, {
-    workspaceId, parent: null, snapshotDigest: workspace.snapshotDigest, title: `Revert: ${watch.message}`.slice(0, 200), agent: OPTIMIZER_AGENT, state: proposes ? "ready" : "waiting", createdBy: `${REVERT}${watch.approvalId}`,
+    workspaceId, parent: null, snapshotDigest: workspace.snapshotDigest, title: `Revert: ${watch.message}`.slice(0, 200), agent: proposes ? OPTIMIZER_AGENT : null, state: proposes ? "ready" : "waiting", createdBy: `${REVERT}${watch.approvalId}`,
     goal: `${figures} ${proposes ? `Propose to take it back: call workspace.fix once with exactly the files below, each whole and unchanged, the message "Revert: ${watch.message}" and those figures as why. An admin decides.` : "These were the files before it."}\n\n${files}`,
   });
   if (proposes) queueAttempt(gov, { task: goal, kind: "work", agent: OPTIMIZER_AGENT });

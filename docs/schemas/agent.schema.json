@@ -83,6 +83,15 @@
         "all"
       ]
     },
+    "started_by": {
+      "minItems": 1,
+      "maxItems": 50,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^(?:play:)?[a-z][a-z0-9-]{0,62}$"
+      }
+    },
     "model_in_commands": {
       "default": false,
       "type": "boolean"

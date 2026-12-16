@@ -8,6 +8,7 @@ import { classifyPath, packDigest, readPack, readRelease, type Files } from "./f
 import { readSkill } from "./skill";
 import { schemaProblem, schemaUnreadable } from "@brain/contracts/validate";
 import { factsOf, readCase } from "../evaluation/case";
+import { playStarter, startRefusal, STARTERS } from "../tasks/starters";
 
 /**
  * A workspace folder and its packs, read into a snapshot (docs/architecture.md section 2). Pure apart from reading the packs directory:
@@ -128,7 +129,7 @@ function resolvePacks(refs: readonly string[], packsDir: string, releasedDir: st
 }
 
 /** What of a workspace a Play's steps may name. */
-interface Named { readonly agents: ReadonlySet<string>; readonly tools: SnapshotManifest["tools"]; readonly projects: ReadonlySet<string> }
+interface Named { readonly agents: ReadonlySet<string>; readonly tools: SnapshotManifest["tools"]; readonly projects: ReadonlySet<string>; readonly starters?: SnapshotManifest["agents"] }
 
 /** What is wrong with a step's `verify` entry that names a tool: it must be a `read` tool a runner runs, given the inputs it takes. */
 function toolProblem(entry: VerifySpec, tools: Named["tools"]): string | undefined {
@@ -144,7 +145,7 @@ function toolProblem(entry: VerifySpec, tools: Named["tools"]): string | undefin
 }
 
 /** What is wrong with one Play: its steps, the agents, tools and projects they name and the values their templates refer to. */
-function playProblems(play: PlayFile, named: Named): string[] {
+function playProblems(name: string, play: PlayFile, named: Named): string[] {
   const { agents } = named;
   const found: string[] = [];
   const inputNames = new Set(Object.keys(play.inputs));
@@ -178,6 +179,12 @@ function playProblems(play: PlayFile, named: Named): string[] {
     for (const id of step.after) if (!earlier.has(id)) say(`after names "${id}", which is not an earlier step`);
     if (step.review_by && doers.includes(step.review_by)) say(`review_by must differ from the agent that does the step ("${step.review_by}")`);
     if (step.judge && doers.includes(step.judge)) say(`judge must differ from the agents that attempt the step ("${step.judge}")`);
+    // Who may start an agent is answered here, at the file, and not when a goal reaches the step.
+    for (const agent of doers) {
+      const refused = named.starters === undefined ? undefined : startRefusal(named.starters, agent, playStarter(name));
+      if (refused !== undefined) say(refused);
+    }
+    if (step.sample !== undefined && (step.approve || step.candidates !== undefined || step.judge !== undefined)) say("sample is not for a step with approve, candidates or judge: a person or a judge decides there");
     if (step.candidates !== undefined && !step.judge) say("candidates needs a judge: an agent, or \"person\"");
     if (step.judge && step.candidates === undefined) say("judge is only for a step with candidates");
 
@@ -244,6 +251,7 @@ function caseProblems(file: EvaluationFile, named: Named, plays: SnapshotManifes
     }
   }
   if (file.agent !== undefined && !named.agents.has(file.agent)) found.push(`agent "${file.agent}" does not exist`);
+  for (const project of Object.keys(file.commits)) if (!named.projects.has(project)) found.push(`commits names the project "${project}", which this workspace does not have`);
   for (const entry of file.expect.verify) {
     if (entry.project !== undefined && !named.projects.has(entry.project)) found.push(`expect.verify names the project "${entry.project}", which this workspace does not have`);
     const wrong = entry.tool === undefined ? undefined : toolProblem(entry, named.tools);
@@ -405,8 +413,16 @@ export function loadWorkspace(workspace: Files, packsDir: string, releasedDir?: 
     const file = files.get(path) as LoadedFile;
     const play = readToml(PlayFile, file.bytes, shown(path), problems);
     if (!play) continue;
-    for (const message of playProblems(play, { agents: agentNames, tools, projects: new Set(brain.project.map((project) => project.name)) })) problems.push({ path: shown(path), message });
+    for (const message of playProblems(name, play, { agents: agentNames, tools, projects: new Set(brain.project.map((project) => project.name)), starters: agents })) problems.push({ path: shown(path), message });
     plays[name] = { ...play, source: file.source };
+  }
+
+  // A starter that names nothing would refuse the agent's work for good.
+  for (const [name, agent] of Object.entries(agents)) {
+    for (const starter of agent.started_by ?? []) {
+      const unknown = starter.startsWith("play:") ? plays[starter.slice(5)] === undefined : !STARTERS.includes(starter) && !agentNames.has(starter);
+      if (unknown) problems.push({ path: shown(`agents/${name}/agent.toml`), message: `started_by names "${starter}", which is no agent or Play of this workspace` });
+    }
   }
 
   const skills: Record<string, NonNullable<SnapshotManifest["skills"]>[string]> = {};

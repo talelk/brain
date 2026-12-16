@@ -135,8 +135,8 @@ function unifiedDiff(path: string, before: string | undefined, after: string): s
 /** What a Play says proves its work: a fix that could change it could make any failure pass, or run a command of its own. */
 const proofOf = (play: SnapshotManifest["plays"][string] | undefined): JsonValue => (play ? { outcome: play.outcome ?? null, verify: Object.fromEntries(play.step.filter((step) => step.verify?.length).map((step) => [step.id, step.verify])) } as unknown as JsonValue : { outcome: null, verify: {} });
 /** Who judges a Play's steps and how strictly: who reviews and picks, the score to reach, and the person's sign-off. */
-const judgingOf = (play: SnapshotManifest["plays"][string] | undefined): JsonValue => Object.fromEntries((play?.step ?? []).flatMap(({ id, review_by, judge, target_score, approve }) =>
-  (review_by === undefined && judge === undefined && target_score === undefined && !approve ? [] : [[id, { review_by: review_by ?? null, judge: judge ?? null, target_score: target_score ?? null, approve: approve === true }]])));
+const judgingOf = (play: SnapshotManifest["plays"][string] | undefined): JsonValue => Object.fromEntries((play?.step ?? []).flatMap(({ id, review_by, judge, target_score, approve, sample }) =>
+  (review_by === undefined && judge === undefined && target_score === undefined && sample === undefined && !approve ? [] : [[id, { review_by: review_by ?? null, judge: judge ?? null, target_score: target_score ?? null, sample: sample ?? null, approve: approve === true }]])));
 
 /**
  * Checks a proposal before a person is asked: who may propose it, one proposal at a time, only files they may change, and the workspace stays
@@ -230,8 +230,10 @@ export async function planFix(gov: Gov, attempt: AttemptRow, task: TaskRow, rowI
   if (failed || learning || setup || optimizing) {
     const [judge] = judgesChanged(active, manifest);
     if (judge !== undefined) throw new ToolRefusal(`A fix does not change the agent ${judge}, which judges work: an admin decides what it does`);
+    const started = Object.keys(active.agents).find((name) => manifest.agents[name] && differs((manifest.agents[name]?.started_by ?? null) as JsonValue, (active.agents[name]?.started_by ?? null) as JsonValue));
+    if (started !== undefined) throw new ToolRefusal(`A fix does not change who may start the agent ${started} (started_by): an admin decides`);
     for (const name of Object.keys(active.plays)) {
-      if (manifest.plays[name] && differs(judgingOf(manifest.plays[name]), judgingOf(active.plays[name]))) throw new ToolRefusal(`A fix does not change who judges the steps of the Play ${name}: their review_by, judge, target_score and approve are decided by an admin`);
+      if (manifest.plays[name] && differs(judgingOf(manifest.plays[name]), judgingOf(active.plays[name]))) throw new ToolRefusal(`A fix does not change who judges the steps of the Play ${name}: their review_by, judge, target_score, sample and approve are decided by an admin`);
     }
   }
   if (failed?.agent && !manifest.agents[failed.agent]) throw new ToolRefusal(`The change removes the agent ${failed.agent}, which the failed task needs`);

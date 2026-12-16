@@ -324,6 +324,8 @@ export interface TaskSummary {
   readonly waived?: true;
   /** A goal that is done although a call with an effect did not go through, or is not known to have: never shown as checked, as its proof says. */
   readonly unmade?: true;
+  /** A task that is done although no model checked it: its step's `sample` left it out, at this percentage (docs/model.md, "Sampling"). */
+  readonly sampledOut?: number;
   /** A person paused it, or a task it is under, and it has not ended: nothing more of it starts until it is resumed. */
   readonly paused: boolean;
   /** Running, with no run of it at a runner now: its work waits, so it is shown as waiting. */

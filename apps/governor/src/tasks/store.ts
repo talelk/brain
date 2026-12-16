@@ -16,6 +16,7 @@ import type { Allowance } from "./budget";
 import type { Progress } from "./progress";
 import { type AgentCaps, renderGoal, type PlannedTask, type Scope, type StepSettings } from "./decide";
 import { EVALUATION } from "../sql";
+import { PERSON_STARTER, PLANNER_STARTER, playStarter, startableBy, startRefusal } from "./starters";
 
 /** Tasks and attempts as rows, and the few writes every part of the work side shares. */
 export interface TaskRow {
@@ -264,6 +265,21 @@ export interface NewTask {
   readonly step?: StepSpec; readonly item?: { readonly index: number; readonly value: JsonValue }; readonly after?: readonly string[];
   /** Given when the task is to be named by its own id before it is made. */
   readonly id?: string;
+  /** Who hands the agent this work, where that is not plain from the rest (docs/model.md, "An agent"). */
+  readonly starter?: string;
+}
+
+/** Who a new task's agent is given work by: the starter named, else a heal, learning or revert goal, else the Play of a step, else a person. Undefined for a replay and for Brain's own upkeep. */
+function starterOf(db: Db, input: NewTask, actor: Actor): string | undefined {
+  const by = /^(heal|learn|revert|eval):/u.exec(input.createdBy)?.[1];
+  if (by === "eval") return undefined;
+  if (input.starter !== undefined) return input.starter;
+  if (by !== undefined) return by;
+  if (input.step !== undefined && input.parent !== null) {
+    const play = db.prepare("SELECT play FROM tasks WHERE id=?").get(input.parent.root_id) as { play: string | null } | undefined;
+    return play?.play ? playStarter(play.play) : undefined;
+  }
+  return actor.kind === "person" || actor.kind === "token" ? PERSON_STARTER : undefined;
 }
 /** Inserts a task. A task made from a step carries the step's settings; the copies of a `for_each` step carry them instead of their group. */
 export function insertTask(gov: Gov, actor: Actor, input: NewTask): TaskRow {
@@ -273,6 +289,9 @@ export function insertTask(gov: Gov, actor: Actor, input: NewTask): TaskRow {
   const { step, parent } = input;
   const forEach = input.item === undefined ? step?.for_each : undefined;
   const group = forEach !== undefined;
+  const starter = !group && input.agent !== null ? starterOf(db, input, actor) : undefined;
+  const refused = starter === undefined ? undefined : startRefusal(manifestOf(gov, input.snapshotDigest).agents, input.agent as string, starter);
+  if (refused !== undefined) throw new BrainError("CONFLICT", refused);
   const position = input.position ?? (parent ? (db.prepare("SELECT COALESCE(MAX(position), -1) + 1 AS next FROM tasks WHERE parent_id=?").get(parent.id) as { next: number }).next : 0);
   db.prepare(`INSERT INTO tasks(id, workspace_id, parent_id, root_id, position, title, goal, agent, state, snapshot_digest, play, inputs_json, step_id, item_index, item_json, for_each, when_expr,
       review_by, max_rounds, target_score, approve, candidates_json, judge, created_by, created_at_ms, updated_at_ms, kind_key) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
@@ -344,7 +363,7 @@ function noteFixOutcome(gov: Gov, task: TaskRow, state: "done" | "failed", byChe
   const { db } = gov;
   const fix = fixesOf(db, task.id).at(-1);
   if (!fix || fix.outcome !== undefined) return;
-  if (state === "done" && db.prepare("SELECT 1 FROM events WHERE subject=? AND type='task.waived' AND created_at_ms>=? LIMIT 1").get(`task:${task.id}`, fix.at)) return;
+  if (state === "done" && db.prepare("SELECT 1 FROM events WHERE subject=? AND type IN ('task.waived','task.sampled') AND created_at_ms>=? LIMIT 1").get(`task:${task.id}`, fix.at)) return;
   // A check that failed says something of the fix, whatever else the infrastructure did.
   if (state === "failed" && !byCheck) {
     const failures = (db.prepare("SELECT failure_json AS failure FROM attempts WHERE task_id=? AND created_at_ms>=? AND failure_json IS NOT NULL").all(task.id, fix.at) as Array<{ failure: string }>).map((row) => JSON.parse(row.failure) as AttemptFailure);
@@ -396,7 +415,7 @@ function playOutcome(declared: OutcomeInput, scope: Scope): Outcome | null {
 /** The agents a snapshot holds. */
 export const agentsOf = (manifest: SnapshotManifest): ReadonlySet<string> => new Set(Object.keys(manifest.agents));
 /** The agents of a workspace, each with what it can do. */
-export const agentCapsOf = (manifest: SnapshotManifest): ReadonlyMap<string, AgentCaps> => new Map(Object.entries(manifest.agents).map(([name, agent]) => [name, { tools: agent.tools, writes: agent.native === "all" }]));
+export const agentCapsOf = (manifest: SnapshotManifest, starter?: string): ReadonlyMap<string, AgentCaps> => new Map((starter === undefined ? Object.entries(manifest.agents) : startableBy(manifest.agents, starter)).map(([name, agent]) => [name, { tools: agent.tools, writes: agent.native === "all" }]));
 
 /** The root task of a Play and one sub-task per step, each waiting for the steps it names in `after`. An outcome given with it replaces the Play's. */
 export function createFromPlay(gov: Gov, actor: Actor, input: { workspaceId: string; snapshotDigest: Digest; play: string; inputs: Readonly<Record<string, JsonValue>>; title?: string | undefined; goal?: string | undefined; createdBy: string; outcome?: Outcome | undefined }): TaskRow {
@@ -430,7 +449,7 @@ export function createPlanned(gov: Gov, actor: Actor, parent: TaskRow, tasks: re
   for (const planned of tasks) {
     const task = insertTask(gov, actor, {
       workspaceId: parent.workspace_id, parent, snapshotDigest: parent.snapshot_digest, title: planned.title, goal: planned.goal, agent: planned.agent, state: "waiting",
-      createdBy: parent.created_by, after: [...since, ...planned.after.map((title) => byTitle.get(title) as string)],
+      createdBy: parent.created_by, after: [...since, ...planned.after.map((title) => byTitle.get(title) as string)], starter: PLANNER_STARTER,
     });
     byTitle.set(planned.title, task.id);
   }

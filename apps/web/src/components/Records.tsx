@@ -141,6 +141,9 @@ export function ResultText(props: { task: Task }): JSX.Element {
     <Show when={!skipped()} fallback={<p class="t-text text-ink-2">{t("task.skipped")}</p>}>
       <Show when={task().state === "failed"} fallback={
         <>
+          <Show when={task().state === "done" && task().sampledOut !== undefined}>
+            <p class="rounded-card bg-sheet px-4 py-2 t-text text-ink-2" data-testid="sampled-out">{t("task.sampled", { percent: task().sampledOut ?? 0 })}</p>
+          </Show>
           <Show when={!answerOnly()}>
             <Show when={looksLikeData()} fallback={words()}><Shown text={task().result ?? ""} otherwise={words()} /></Show>
           </Show>

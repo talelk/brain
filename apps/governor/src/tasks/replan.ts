@@ -1,4 +1,5 @@
 import { domainDigest, type Actor, type JsonValue, type OutsideEffect, type Replan, type ReplanOffer, type ReplanOfferTask, type ReplanStep, type TaskNeed } from "@brain/contracts";
+import { PLANNER_STARTER } from "./starters";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
@@ -214,7 +215,7 @@ export function replanEnded(gov: Gov, root: TaskRow, attempt: AttemptRow): void 
   const asked = payloadOf(attempt).replan as NonNullable<ReturnType<typeof payloadOf>["replan"]>;
   if (attempt.state !== "succeeded") return noChange(gov, root, asked, `The planner did not answer: ${(JSON.parse(attempt.failure_json ?? "{}") as { detail?: string }).detail ?? attempt.state}`);
   const manifest = manifestOf(gov, root.snapshot_digest);
-  let read = readReplan(attempt.result ?? "", attempt.output_json === null ? null : (JSON.parse(attempt.output_json) as JsonValue), { tasks: replanFacts(gov, root), play: root.play !== null, agents: agentCapsOf(manifest), tools: Object.keys(manifest.tools) });
+  let read = readReplan(attempt.result ?? "", attempt.output_json === null ? null : (JSON.parse(attempt.output_json) as JsonValue), { tasks: replanFacts(gov, root), play: root.play !== null, agents: agentCapsOf(manifest, PLANNER_STARTER), tools: Object.keys(manifest.tools) });
   if (!("problem" in read) && read.add.length > 0) { const capped = capProblem(gov, root, read.add.length); if (capped) read = { problem: capped.said }; }
   if ("problem" in read) {
     gov.db.prepare("UPDATE attempts SET payload_json=json_set(payload_json, '$.refused', ?) WHERE id=?").run(read.problem, attempt.id);
@@ -354,7 +355,7 @@ function applyReplan(gov: Gov, root: TaskRow, proposal: Replan, actor: Actor): v
   }
   const byName = new Map(tasksUnder(db, root.id).flatMap((task) => [[task.title, task.id], [task.id, task.id]] as const));
   for (const planned of proposal.add) {
-    const task = insertTask(gov, actor, { workspaceId: root.workspace_id, parent: taskOf(db, root.id), snapshotDigest: root.snapshot_digest, title: planned.title, goal: planned.goal, agent: planned.agent, state: "waiting", createdBy: root.created_by, after: planned.after.flatMap((name) => byName.get(name) ?? []) });
+    const task = insertTask(gov, actor, { workspaceId: root.workspace_id, parent: taskOf(db, root.id), snapshotDigest: root.snapshot_digest, title: planned.title, goal: planned.goal, agent: planned.agent, state: "waiting", createdBy: root.created_by, after: planned.after.flatMap((name) => byName.get(name) ?? []), starter: PLANNER_STARTER });
     byName.set(planned.title, task.id);
     byName.set(task.id, task.id);
   }

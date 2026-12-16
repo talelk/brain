@@ -177,6 +177,7 @@ model = "main"              # optional; the workspace's first model otherwise. O
 # min_samples = 10           # after at least this many judged results (the default)
 model_in_commands = false   # true: the commands it runs may call the model (see below)
 tool_discovery = "auto"     # "auto" (when not written) or "all": see Finding tools
+started_by = ["planner", "play:fix-issue"]   # optional: who may hand it work (see Who may start an agent)
 
 [resources]                # optional: how large its sandbox is (see Where work runs)
 profile = "standard"       # "light", "standard" or "build"; or memory_mb and cpus of its own
@@ -200,6 +201,22 @@ model API: `pi`, `opencode` and `codex` the OpenAI one, `claude` the Anthropic o
 attempt goes to the first engine of the list that a runner has and that can call a model of
 the workspace that may be sent what the goal holds (see What a model may receive): the agent's own
 `model` when it names one that may, any of them otherwise.
+
+**Who may start an agent.** Left out, any task may be given to an agent. `started_by` limits it to
+the **starters** it lists, and every way a task gets an agent asks the same question. A starter
+is: an agent's name (the agent whose work adds the sub-task with `task.create`, and `planner` for
+the tasks of a plan, however often the plan is changed), `play:<name>` (a step of that Play,
+however its goal was started: by hand, by a schedule or by a webhook, and the set-up is the Play
+`set-up`), `person` (a member or a token that hands a task over, or adds or changes one in a plan
+in Steering a goal), and Brain's own `heal`, `learn` and `revert`. A task from another starter
+is refused with who it came from and who may: `reviewer takes work only from planner and
+play:fix-issue, not from person`. A Play that names an agent which does not list it is refused
+when the Play is saved, so the answer comes at the file and not when a goal reaches the step; a
+planner and an agent that adds sub-tasks are not shown the agents that refuse them, so no plan
+is made for one. A healing, learning or revert goal whose agent refuses it is not started and
+says so in a note. A replay is not limited: it runs the case as it was. Who may start an agent is
+not the optimizer's, a heal's, a learning task's or a set-up's to change, as who judges work is
+not.
 
 An agent has two kinds of tools:
 
@@ -504,6 +521,7 @@ Step fields, and nothing else:
 | `after` | Steps this one waits for. |
 | `for_each` | One copy per item of an earlier result, run in parallel. |
 | `review_by`, `max_rounds`, `target_score` | A second agent checks the result and sends it back until it passes. |
+| `sample` | A percentage from 0 to 100 (100 when not written): of the results that only a reviewer or the `checker` would judge, this many are judged and the rest are done without a check. Chosen by the task's id, so the same task is always in or out. See Sampling. |
 | `candidates`, `judge` | Several attempts at the step, by that many copies of its agent (`candidates = 3`) or by listed agents; a judge agent, or a person, keeps one. |
 | `when` | Run only if a condition on an earlier result holds. |
 | `outputs` | What the step's result holds, in the form of a tool's inputs: `outputs = { healthy = { type = "boolean", required = true } }`. The agent is told to answer with that JSON object and its answer is checked. A `{{steps.<id>.result.<field>}}`, `when` or `for_each` that names a field the step does not declare, or compares it with a value of another type, is refused when the Play is saved. |
@@ -829,7 +847,7 @@ shapes, `template-*` memory) lets a new domain be written from the same parts.
    model and a model before a person: what Brain can see in the report and among the files kept,
    the step's and its projects' verifications (see Verification), the step's reviewer or the base
    pack's `checker`, and a person where judgement or risk asks for one. Only a checked task is done (a skipped
-   step, and a task that only groups others, have nothing to check). When a
+   step, a task that only groups others, and a task its step's `sample` left out of its model check, have nothing to check: see Sampling). When a
    reviewer's verdict repeats almost word for word the one before, the rounds stop there and a
    person is asked at once, with that said: another round would change nothing.
    Brain also checks, in code and before any reviewer is asked, what a report says it did: a
@@ -970,6 +988,28 @@ was. A verification calls no model, so it waits for no budget; its time counts a
 time. Commands wait for a runner that offers `native-tools` and one of the agent's engines, and a
 tool for a runner that has what it needs; commands never run outside a sandbox.
 
+## Sampling
+
+A step that runs often and whose results are alike may not need a reviewer every time. `sample = 20`
+on a step has the reviewer (`review_by`, else the `checker`) judge one result in five. Which ones
+is chosen by the task's id (a hash of it, with nothing else), so a task is in or out whatever
+happens to it. A result left out is **done without a model's check**:
+the task ends done with whatever code checked of it, the record says `task.sampled` and the task's
+page says "Not checked: sampled out (20%)". Where code checked nothing it is, in the proof, *done
+with no independent check*, so the goal is never shown as verified; where a verification passed,
+that is its check, as for a step that names `verify` and no reviewer. It counts for nothing where results are judged (the shares accepted at the first check,
+what is learned or tried from it, so a model is never tried on unchecked work), and it is not a
+result a person accepted.
+
+Sampling only leaves out a model's judgement of work, and only where nothing else asked for a
+check. It is never applied to: what code checks first (the report, the files kept, `verify`:
+all of that runs for every result); a step with
+`approve`, `candidates` or `judge`, where a person or a judge decides (both are refused with
+`sample` when the Play is saved); a task that has no reviewer or `checker` to ask, so a person
+judges it; a task that has had a check fail or was sent back; a task whose work made any call
+that is not a read, since what changes something is judged every time;
+a replay; a goal's own check of what done means; or a plan. `sample = 0` leaves out every model check the rules allow.
+
 ## The proof of a goal
 
 A goal that ends, `done`, `failed` or `stopped` (the goal of an evaluation excepted, which leaves
@@ -1031,6 +1071,7 @@ agent = "developer"           # or play = "fix-issue" with [inputs]; neither: th
 # step = { play = "fix-issue", id = "fix" }   # an agent's case of one step: reviewed and asked for outputs as it says
 goal = "Make the invoice total round half up."
 repeat = 1                    # 1 to 5: a model does not answer the same way twice
+commits = { billing = "9f2c1e0a4b7d5c3e8a6f1b2d4c6e8a0b1d3f5a7c" }   # optional: each project's commit the replay works on
 
 [expect]                      # what must hold of a replay
 acceptance = ["The total rounds half up"]
@@ -1052,16 +1093,24 @@ snapshot = "sha256:…"
 ```
 ````
 
-The loader checks it (the Play, its inputs, the agent and what `verify` names must exist). **No
+The loader checks it (the Play, its inputs, the agent, what `verify` names and the project of each
+`commits` entry must exist, and each commit is a full hexadecimal one). **No
 agent is ever shown a case**: `memory.search`, the copy of the workspace an agent reads, a step's
 `requires` and `platform.file` leave it out, no agent proposes one, and a `workspace.fix` never
 changes or removes one. A heal or learning task adds none either, since it would write what judges
 it; the platform's agents may propose a new one, which an admin approves and which judges only
 later changes. What a case expects is what judges a change, so only a person changes it.
 
+**Repeatable on the same code.** A replay works on the branch head of its projects as they stand,
+which moves; `commits` pins a project to a commit instead, as a goal started by a pull request works on
+its head commit. A project it does not name is at its head. A replay of a case with `commits` is
+answered the same way on the same commits: running one set of cases on the workspace as it is, and
+again on a candidate, shows what the files changed and nothing else. A case drawn from a task names the
+commits that task worked on.
+
 **Drawing one.** Reading `work/<task>/evaluation.md` for a task that ended gives a draft written
 from the record: what to replay (for one step of a Play, its `step`, and what the step verifies,
-filled in as it was for that task), the answers its calls got (a question with the answer a person
+filled in as it was for that task, and the `commits` it worked on), the answers its calls got (a question with the answer a person
 gave, a wait as over), the outcome, a person's findings that sent it back as criteria, and limits
 half as much again as a success used. The workspace's secrets are taken out, and so are e-mail
 addresses, private keys, passwords and key-like strings. Nothing is stored: an admin reviews the
@@ -1123,7 +1172,7 @@ What is tried, found by code:
 included, changes nothing and is not written, so a pack's file never becomes the workspace's own
 unseen; a file that would hold the value of a secret is refused. A heal, a learning task and a set-up
 change no agent that judges work (`checker`, a Play's `review_by` and `judge`), nor the `review_by`,
-`judge`, `target_score` or `approve` of a step: an admin does that in the files. A change of pack
+`judge`, `target_score`, `sample` or `approve` of a step, nor an agent's `started_by`: an admin does that in the files. A change of pack
 sources that rewrites such an agent is tried, and reads **Not verified**, since the agent it changes
 judged it. The `planner` judges nothing and may be changed, but it says what done means where nobody
 did: a change of it is tried and reads **Not verified**.

@@ -8,6 +8,7 @@ import { leavesCallsOpen } from "../trust/proof";
 import { BRAINS_OWN } from "../tools/repeats";
 import { activeManifest, getWorkspace } from "../workspace/store";
 import { chainOf, cut, filesOf, pathsOf, recordOf, type Row } from "./heal";
+import { mayStart } from "./starters";
 import { insertTask, queueAttempt, taskOf, utcDay, type TaskRow } from "./store";
 
 /**
@@ -37,7 +38,7 @@ function firstTime(db: Db, rootId: string): boolean {
   const found = db.prepare(`${TREE} SELECT
     EXISTS (SELECT 1 FROM tree CROSS JOIN checks c ON c.task_id = tree.id WHERE c.pass = 1) AS checked,
     EXISTS (SELECT 1 FROM tree CROSS JOIN checks c ON c.task_id = tree.id WHERE c.pass = 0) OR
-    EXISTS (SELECT 1 FROM tree CROSS JOIN events e ON e.subject = 'task:' || tree.id WHERE e.type IN ('task.failed','task.stopped','task.edited','task.instructed','task.replanned','task.handed_over','task.waived')) OR
+    EXISTS (SELECT 1 FROM tree CROSS JOIN events e ON e.subject = 'task:' || tree.id WHERE e.type IN ('task.failed','task.stopped','task.edited','task.instructed','task.replanned','task.handed_over','task.waived','task.sampled')) OR
     EXISTS (SELECT 1 FROM tree CROSS JOIN approvals p ON p.task_id = tree.id WHERE p.state = 'rejected') OR
     EXISTS (SELECT 1 FROM tree CROSS JOIN attempts a ON a.task_id = tree.id WHERE a.state = 'failed' AND NOT COALESCE(json_extract(a.failure_json, '$.infrastructure'), 0)) AS corrected`).get(rootId) as { checked: number; corrected: number };
   return found.checked === 1 && found.corrected === 0 && !leavesCallsOpen(db, rootId);
@@ -82,7 +83,7 @@ function learn(gov: Gov, rootId: string): void {
   const workspace = getWorkspace(db, root.workspace_id);
   if (workspace.status !== "active") return;
   const active = activeManifest(gov, workspace.id);
-  if (active.learning.mode === "off" || !active.agents[DISTILLER] || !firstTime(db, rootId)) return;
+  if (active.learning.mode === "off" || !active.agents[DISTILLER] || !mayStart(active.agents, DISTILLER, "learn") || !firstTime(db, rootId)) return;
   const calls = callsOfGoal(db, rootId);
   if (calls.total < LEARN_MIN_CALLS) return;
   // The platform's upkeep is Brain's own, however well it went. Otherwise, the busiest agent that can read the skill it would be given.

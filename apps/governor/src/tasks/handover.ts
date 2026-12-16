@@ -2,6 +2,7 @@ import { BrainError, type Actor, type SnapshotManifest, type Task } from "@brain
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { BRAINS_OWN } from "../tools/repeats";
+import { mayStart, PERSON_STARTER, startRefusal } from "./starters";
 import { lostChanges } from "../trust/retention";
 import { manifestOf } from "../workspace/store";
 import { fitting } from "./decide";
@@ -41,7 +42,7 @@ function neededBy(gov: Gov, task: TaskRow): string[] {
 }
 
 /** The agents that may be given work: Brain's own are started by Brain and take no other. */
-const takers = (manifest: SnapshotManifest, current: string | null): ReturnType<typeof agentCapsOf> => new Map([...agentCapsOf(manifest)].filter(([name]) => name === current || !BRAINS_OWN.includes(name)));
+const takers = (manifest: SnapshotManifest, current: string | null): ReturnType<typeof agentCapsOf> => new Map([...agentCapsOf(manifest)].filter(([name]) => name === current || (!BRAINS_OWN.includes(name) && mayStart(manifest.agents, name, PERSON_STARTER))));
 
 /** The agents a task may be handed to, each with what it lacks of what the task needs; null for a task that cannot be handed over. */
 export function handoverOf(gov: Gov, task: TaskRow): Task["handover"] {
@@ -57,6 +58,8 @@ export function handOver(gov: Gov, task: TaskRow, agent: string, by: string, act
   const manifest = manifestOf(gov, task.snapshot_digest);
   if (!manifest.agents[agent]) throw new BrainError("INVALID_INPUT", `There is no agent ${agent}`, [{ path: "agent", message: "not an agent of the workspace as this task was created on it" }]);
   if (task.agent === agent) throw new BrainError("CONFLICT", `"${task.title}" is ${agent}'s already`);
+  const refused = startRefusal(manifest.agents, agent, PERSON_STARTER);
+  if (refused !== undefined) throw new BrainError("CONFLICT", refused);
   if (BRAINS_OWN.includes(agent)) throw new BrainError("CONFLICT", `${agent} is one of Brain's own agents: it is started by Brain and takes no other work`);
   if (forgotten(db, task)) throw new BrainError("CONFLICT", `"${task.title}" cannot be handed over: ${FORGOTTEN}`);
   if (!handoverOpen(db, task)) throw new BrainError("CONFLICT", `"${task.title}" cannot be handed over: only a task one agent does, started, not done and with no tasks under it`);

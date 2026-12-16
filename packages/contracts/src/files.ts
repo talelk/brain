@@ -276,6 +276,8 @@ export const AgentFile = z.strictObject({
   }).optional(),
   /** `auto`: an agent with many tools is shown the ones its task asks for and finds the others (docs/model.md, "An agent"); `all`: every one. */
   tool_discovery: z.enum(TOOL_DISCOVERY).default("auto"),
+  /** Who may hand it work (docs/model.md, "An agent"): agents, `play:<name>`, `person`, `heal`, `learn` or `revert`. Left out: anyone. */
+  started_by: z.array(z.string().regex(/^(?:play:)?[a-z][a-z0-9-]{0,62}$/u, "a starter is an agent's name, play:<name>, person, heal, learn or revert")).min(1).max(50).optional(),
   /** The commands the agent runs may call the model through the gateway, with the attempt's token (docs/model.md, "An agent"). */
   model_in_commands: z.boolean().default(false),
   /**
@@ -365,6 +367,8 @@ export const StepSpec = z.strictObject({
   /** Memory entry names the step needs (`*` matches any run of characters): when one has no entry, the step is skipped. */
   requires: z.array(z.string().regex(/^[a-z0-9*][a-z0-9*._-]*$/u, "must be a memory entry name, with * for any run of characters")).default([]),
   approve: z.boolean().default(false),
+  /** The percentage of this step's results a reviewer judges, chosen by the task's id; 100 when left out (docs/model.md, "Sampling"). */
+  sample: z.int().min(0).max(100).optional(),
   /** What the step's result holds: the agent is asked for that JSON object, its answer is checked, and later steps may read these fields only. */
   outputs: outputFields,
   /** What Brain proves of the work with code before anyone judges it: files kept, commands run, tools read. */
@@ -427,6 +431,8 @@ export const EvaluationFile = z.strictObject({
   inputs: z.record(z.string(), z.json()).default({}),
   /** How often it is replayed: a model does not answer the same way twice. */
   repeat: z.int().min(1).max(5).default(1),
+  /** The commit each named project is worked on at, so a replay does not move with the branch (docs/model.md, "Evaluation cases"). */
+  commits: z.record(slug("a project name"), z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u, "a full commit id of 40 or 64 hexadecimal digits")).default({}),
   recorded: z.array(z.strictObject({ tool: toolName, input: jsonText.default("{}"), output: jsonText, outcome: z.enum(["succeeded", "failed", "rejected"]).default("succeeded") })).max(200).default([]),
   /** What must hold of a replay: what done means (judged as a goal's), what is proved by code, and what it may use. 0 is no limit. */
   expect: z.strictObject({ ...outcomeShape, verify: z.array(VerifySpec).max(10).default([]), max_tokens: z.int().min(0).default(0), max_usd: z.number().min(0).default(0) }).prefault({}),

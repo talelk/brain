@@ -4576,6 +4576,9 @@
           "unmade": {
             "const": true
           },
+          "sampledOut": {
+            "type": "number"
+          },
           "paused": {
             "type": "boolean"
           },
@@ -7370,6 +7373,9 @@
           "unmade": {
             "const": true
           },
+          "sampledOut": {
+            "type": "number"
+          },
           "paused": {
             "type": "boolean"
           },
@@ -8368,6 +8374,9 @@
           },
           "unmade": {
             "const": true
+          },
+          "sampledOut": {
+            "type": "number"
           },
           "paused": {
             "type": "boolean"
@@ -10021,6 +10030,9 @@
           "unmade": {
             "const": true
           },
+          "sampledOut": {
+            "type": "number"
+          },
           "paused": {
             "type": "boolean"
           },
@@ -10175,6 +10187,9 @@
           },
           "reason": {
             "type": "string"
+          },
+          "sampled": {
+            "type": "number"
           }
         },
         "required": [

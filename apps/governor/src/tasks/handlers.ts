@@ -1,5 +1,6 @@
 import {
   BrainError, GOAL_LIMITS, type GoalDimension, MEGABYTE, type CommandInput, isEmptyOutcome, outcomeOf, type ChainLink, type TaskPlan, type TaskState, type AttemptEvent, type Check, type JsonValue, type PlayFile, type SubtaskSummary, type Task, type TaskSummary, fieldSchema, SET_UP_INPUT, SET_UP_PLAY } from "@brain/contracts";
+import { PERSON_STARTER, PLANNER_STARTER, startRefusal } from "./starters";
 import type { Governor } from "../app";
 import type { Db } from "../db";
 import type { Ctx, Gov } from "../dispatch";
@@ -73,11 +74,12 @@ const SUMMARY = `SELECT t.*, r.title AS goal_title, r.play AS root_play, COALESC
   ELSE (SELECT ${SPENT} FROM usage u WHERE u.task_id = t.id) END AS spent,
   ${WAITING_FOR_YOU} AS waiting_for_you,
   (t.state = 'done' AND ${waivedOf("t")}) AS waived,
+  CASE WHEN t.state = 'done' THEN (SELECT json_extract(e.payload_json, '$.percent') FROM events e WHERE e.subject = 'task:' || t.id AND e.type = 'task.sampled' AND json_extract(e.payload_json, '$.round') = t.round ORDER BY e.seq DESC LIMIT 1) END AS sampled,
   ${UNMADE} AS unmade,
   (t.state NOT IN ('done','failed','stopped') AND ${PAUSED}) AS paused,
   ${IDLE} AS idle
   FROM tasks t JOIN tasks r ON r.id = t.root_id LEFT JOIN "user" who ON who.id = t.created_by LEFT JOIN api_tokens k ON t.created_by = 'token:' || k.id`;
-type SummaryRow = TaskRow & { readonly spent: string; readonly goal_title: string; readonly root_play: string | null; readonly created_by_name: string | null; readonly waiting_for_you: number; readonly superseded: string | null; readonly heals_title: string | null; readonly heals_root: string | null; readonly heals_step: string | null; readonly learns_title: string | null; readonly asked_id: string | null; readonly asked_title: string | null; readonly waived: number; readonly unmade: number; readonly paused: number; readonly idle: number };
+type SummaryRow = TaskRow & { readonly spent: string; readonly goal_title: string; readonly root_play: string | null; readonly created_by_name: string | null; readonly waiting_for_you: number; readonly superseded: string | null; readonly heals_title: string | null; readonly heals_root: string | null; readonly heals_step: string | null; readonly learns_title: string | null; readonly asked_id: string | null; readonly asked_title: string | null; readonly waived: number; readonly sampled: number | null; readonly unmade: number; readonly paused: number; readonly idle: number };
 const supersededOf = (text: string): NonNullable<TaskSummary["supersededBy"]> => {
   const event = JSON.parse(text) as { by: string; byRoot: string; byState: "done" | "check"; hours: number; at: number };
   return { taskId: event.by, rootId: event.byRoot, state: event.byState, hours: event.hours, at: event.at };
@@ -93,7 +95,7 @@ const summary = (gov: Gov, row: SummaryRow): TaskSummary => ({
   play: row.root_play, stepId: row.step_id, round: row.round, ...costOf(gov, row), createdAt: row.created_at_ms, updatedAt: row.updated_at_ms, finishedAt: row.finished_at_ms,
   ...(row.created_by_name !== null ? { createdByName: row.created_by_name } : {}), waitingForYou: row.waiting_for_you,
   ...(row.superseded !== null && row.state === "stopped" ? { supersededBy: supersededOf(row.superseded) } : {}),
-  ...(row.waived === 1 ? { waived: true as const } : {}), ...(row.unmade === 1 ? { unmade: true as const } : {}), paused: row.paused === 1, ...(row.idle === 1 ? { idle: true as const } : {}),
+  ...(row.waived === 1 ? { waived: true as const } : {}), ...(row.sampled !== null ? { sampledOut: row.sampled } : {}), ...(row.unmade === 1 ? { unmade: true as const } : {}), paused: row.paused === 1, ...(row.idle === 1 ? { idle: true as const } : {}),
   ...(isReplay(row) ? { evaluation: row.created_by === `eval:${row.root_id}` ? "run" as const : "case" as const } : {}),
   ...(row.heals_title !== null ? { heals: { id: row.created_by.slice(HEAL.length), rootId: row.heals_root as string, title: inWords(row.heals_title, row.heals_step) } } : {}),
   ...(row.learns_title !== null ? { learns: { id: row.created_by.slice(LEARN.length), title: row.learns_title } } : {}),
@@ -145,7 +147,10 @@ function listed(ctx: Ctx, workspaceId: string | undefined): string[] {
 const notStarted = (db: Db, task: TaskRow): boolean => (task.state === "waiting" || task.state === "ready") && !db.prepare("SELECT 1 FROM attempts WHERE task_id=? LIMIT 1").get(task.id) && !db.prepare("SELECT 1 FROM tasks WHERE parent_id=? LIMIT 1").get(task.id);
 
 function agentKnown(ctx: Ctx, parent: TaskRow, agent: string): void {
-  if (!manifestOf(ctx.gov, parent.snapshot_digest).agents[agent]) throw new BrainError("INVALID_INPUT", `There is no agent ${agent}`, [{ path: "agent", message: "not an agent of the workspace as this task was created on it" }]);
+  const agents = manifestOf(ctx.gov, parent.snapshot_digest).agents;
+  if (!agents[agent]) throw new BrainError("INVALID_INPUT", `There is no agent ${agent}`, [{ path: "agent", message: "not an agent of the workspace as this task was created on it" }]);
+  const refused = startRefusal(agents, agent, PERSON_STARTER);
+  if (refused !== undefined) throw new BrainError("CONFLICT", refused);
 }
 /** Sets what a sub-task waits for: other sub-tasks of the same parent. That none waits for itself, through the others, is checked once the whole edit is made. */
 function setAfter(db: Db, parent: TaskRow, taskId: string, after: readonly string[]): void {
@@ -188,7 +193,7 @@ function planOf(gov: Gov, task: TaskRow): TaskPlan | null {
   const attempt = gov.db.prepare("SELECT result, output_json FROM attempts WHERE task_id=? AND kind='plan' AND state='succeeded' AND json_type(payload_json, '$.refused') IS NULL AND json_type(payload_json, '$.replan') IS NULL ORDER BY rowid DESC LIMIT 1").get(task.id) as { result: string | null; output_json: string | null } | undefined;
   if (!attempt) return null;
   const manifest = manifestOf(gov, task.snapshot_digest);
-  const plan = readPlan(attempt.result ?? "", json<JsonValue>(attempt.output_json), agentCapsOf(manifest), Object.keys(manifest.tools));
+  const plan = readPlan(attempt.result ?? "", json<JsonValue>(attempt.output_json), agentCapsOf(manifest, PLANNER_STARTER), Object.keys(manifest.tools));
   return "problem" in plan ? null : { summary: plan.summary, moved: plan.moved };
 }
 

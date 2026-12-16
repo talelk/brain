@@ -1,7 +1,7 @@
 import { levelOf, modelsAt, type LeveledTask } from "./cleared";
 import { namedModel, resultsSaid } from "../tasks/routing";
 import { givenDocuments } from "../tasks/documents";
-import { effectOf, hostCapability, MODEL_DEFAULTS, secretName, signStoreGrant, type VerifyItem, type BlobRef, type Digest, type JobOffer, type JsonValue, type OfferProject, type OfferTool, type OfferToolCall, type SnapshotManifest, type ToolOutcome, type ModelRoute, speaks, fieldSchema, type Reconciled, type Size, wordsOf } from "@brain/contracts";
+import { effectOf, SET_UP_AGENT, hostCapability, MODEL_DEFAULTS, secretName, signStoreGrant, type VerifyItem, type BlobRef, type Digest, type JobOffer, type JsonValue, type OfferProject, type OfferTool, type OfferToolCall, type SnapshotManifest, type ToolOutcome, type ModelRoute, speaks, fieldSchema, type Reconciled, type Size, wordsOf } from "@brain/contracts";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { repoPath } from "../integrations/github";
@@ -9,7 +9,7 @@ import { attemptOf, json, payloadOf, taskOf, type AttemptRow, type TaskRow, step
 import { searchMemory } from "../memory/memory";
 import { linkArtifact, putArtifact } from "../trust/artifacts";
 import { assembleContext, MEMORY_HITS } from "./context";
-import { mocksOf } from "../evaluation/run";
+import { mocksOf, pinsOf } from "../evaluation/run";
 import { outcomeOfGoal } from "../tasks/outcome";
 import { manifestOf } from "../workspace/store";
 import { resumeOf, runStart } from "./savepoint";
@@ -18,6 +18,7 @@ import { endedWaits, reachWait } from "../tasks/wait";
 import { replanOffer, withheld } from "../tasks/replan";
 import { readGoalHandoff } from "../tasks/handoff";
 import { isSetUp, mayRevise } from "../tasks/setup";
+import { PLANNER_STARTER, startableBy } from "../tasks/starters";
 import { NOBODY_DECIDED } from "../trust/approvals";
 
 /** What a claimed attempt is handed (docs/architecture.md section 6): the JobOffer, built from the task, its snapshot and the record so far. */
@@ -167,8 +168,10 @@ function inheritedStates(db: Db, task: TaskRow, whole: boolean): Array<{ attempt
 }
 
 /** The commit each project is worked on at: the head of the pull request that started the goal, else the commit the goal's first attempt found. */
-function baseCommits(db: Db, root: TaskRow, manifest: SnapshotManifest): Record<string, string> {
-  const commits: Record<string, string> = {};
+function baseCommits(gov: Gov, root: TaskRow, manifest: SnapshotManifest): Record<string, string> {
+  const { db } = gov;
+  // The commits a case pins its replay to come first: a replay does not move with the branch.
+  const commits: Record<string, string> = Object.fromEntries(Object.entries(pinsOf(gov, root)).filter(([project]) => manifest.projects.some((one) => one.name === project)));
   const delivery = json<{ delivery?: { repository?: { full_name?: unknown }; pull_request?: { head?: { sha?: unknown } } } }>(root.inputs_json)?.delivery;
   const head = delivery?.pull_request?.head?.sha;
   if (typeof head === "string" && typeof delivery?.repository?.full_name === "string") {
@@ -179,7 +182,7 @@ function baseCommits(db: Db, root: TaskRow, manifest: SnapshotManifest): Record<
   }
   return commits;
 }
-export const baseCommitOf = (gov: Gov, task: TaskRow, project: string): string | undefined => baseCommits(gov.db, taskOf(gov.db, task.root_id), manifestOf(gov, task.snapshot_digest))[project];
+export const baseCommitOf = (gov: Gov, task: TaskRow, project: string): string | undefined => baseCommits(gov, taskOf(gov.db, task.root_id), manifestOf(gov, task.snapshot_digest))[project];
 
 /** The most calls of an attempt an offer reads, and the agent notes of a goal it lists: the newest. The record keeps them all. */
 const CALLS_OFFERED = 200;
@@ -323,7 +326,7 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
   // The work itself continues from what the task's work last pushed: its state is the last one merged.
   const own = attempt.kind === "work" || attempt.kind === "act" ? earlierState(db, task, attempt) : undefined;
   if (own) inherited.push(own);
-  const commits = baseCommits(db, taskOf(db, task.root_id), manifest);
+  const commits = baseCommits(gov, taskOf(db, task.root_id), manifest);
   const level = levelOf(gov, task);
   const { allowed } = modelsAt(gov, attempt.workspace_id, manifest, level);
   /** Restricted data goes to named hosts only: `"*"` is not granted, and whose lists named it is said. */
@@ -369,7 +372,9 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
     results, notes: said.notes.map(({ byAgent: _by, ...note }) => note), directions: directions.map(plain), ...(documents.length > 0 ? { documents } : {}), answers, ...(waits.length > 0 ? { waits } : {}), ...(handed ? { handoff: handed } : {}), ...(payload.replan ? { replan: replanOffer(gov, task, attempt) } : {}),
     ...(outcome ? { outcome } : {}), ...(payload.verification ? { verification: payload.verification } : {}), ...(review.length > 0 ? { review } : {}), ...(memory.length > 0 ? { memory } : {}),
   };
-  const agents = describe(manifest.agents);
+  // Whoever hands out work is shown the agents that take it from them: a plan, the planner's; a task that adds sub-tasks, its agent's. A set-up reads them all.
+  const starter = attempt.kind === "plan" ? PLANNER_STARTER : attempt.kind === "work" && agent.tools.includes("task.create") && attempt.agent !== SET_UP_AGENT ? attempt.agent : undefined;
+  const agents = describe(starter === undefined ? manifest.agents : Object.fromEntries(startableBy(manifest.agents, starter)));
   // A planner chooses among agents by what their work has come to, where there is enough to say.
   const catalog = {
     agents: attempt.kind === "plan" ? agents.map((one) => { const said = resultsSaid(gov, attempt.workspace_id, one.name); return said === "" ? one : { ...one, description: `${one.description} (${said})` }; }) : agents,

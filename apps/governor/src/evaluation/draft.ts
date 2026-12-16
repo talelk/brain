@@ -116,6 +116,14 @@ export function evaluationDraft(gov: Gov, workspaceId: string, taskId: string): 
   const maxUsd = done && spent.micro > 0 ? Math.ceil((spent.micro * 1.5) / 10_000) / 100 : 0;
   const inputs = scrubPrivateValue((json<JsonValue>(root.inputs_json) ?? {}) as JsonValue, hidden) as { readonly [key: string]: JsonValue };
   const declared = play === null ? {} : (manifestOf(gov, task.snapshot_digest).plays[play]?.inputs ?? {});
+  // The commits the task worked on, so a replay of it works on the same code and not on the branch as it has moved on.
+  const manifest = manifestOf(gov, task.snapshot_digest);
+  const commits: Record<string, string> = {};
+  for (const row of db.prepare(`${tree} SELECT a.base_commits_json AS commits FROM tree CROSS JOIN attempts a ON a.task_id = tree.id WHERE a.base_commits_json IS NOT NULL ORDER BY a.rowid`).all(task.id) as Array<{ commits: string }>) {
+    for (const [project, commit] of Object.entries(JSON.parse(row.commits) as Record<string, string>)) {
+      if (/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(commit) && manifest.projects.some((one) => one.name === project)) commits[project] ??= commit;
+    }
+  }
   const described = `Drawn from the task "${clean(task.title)}", which ended ${task.state}.`;
   const toml = [
     `description = ${quoted(cut(described, 1900))}`,
@@ -125,6 +133,7 @@ export function evaluationDraft(gov: Gov, workspaceId: string, taskId: string): 
     ...(step ? [`step = ${value(step)}`] : []),
     ...(play === null ? [`goal = ${quoted(cut(clean(goal), MOST_GOAL))}`] : []),
     "repeat = 1",
+    ...(Object.keys(commits).length > 0 ? [`commits = ${value(commits)}`] : []),
     // Only what the Play declares: a webhook's delivery and the like are no input a person gives.
     ...(play !== null ? ["", "[inputs]", ...Object.entries(inputs).filter(([name, item]) => name in declared && item !== null).map(([name, item]) => `${name} = ${value(item)}`)] : []),
     "", "# What must hold of a replay. Criteria are judged by the checker; commands and tools are proved by code.",
