@@ -48,16 +48,19 @@ describe("the caps", () => {
 });
 
 describe("the workspace of a task", () => {
-  test("holds the suite's projects read-only, verified by their commands and the task's, and the task's goal limits; the rest is kept", () => {
+  test("holds the suite's projects read-only, verified by their commands and the task's, the task's goal limits, no upkeep and the caps' day; the rest is kept", () => {
     const suite = readSuite(example);
     const task = suite.task[1]!;
     const before = 'name = "Bench"\npacks = ["base"]\n[[model]]\nname = "main"\nprovider = "openai-compatible"\nurl = "https://model.example/v1"\nmodel = "m"\nkey = "secret:model"\n[[project]]\nname = "ms"\nrepo = "https://example.com/old.git"\n[[project]]\nname = "own"\nrepo = "https://example.com/own.git"\n[limits]\ndaily_spend_usd = 20\n';
-    const after = parse(workspaceToml(before, suite, task)) as { model: unknown[]; project: Array<Record<string, unknown>>; limits: Record<string, unknown> };
+    const after = parse(workspaceToml(before, suite, task, 7.5)) as { model: unknown[]; project: Array<Record<string, unknown>>; limits: Record<string, unknown>; healing: unknown; learning: unknown };
     expect(after.model).toHaveLength(1);
     expect(after.project.map((one) => one["name"])).toEqual(["own", "camelcase", "ms", "escape-string-regexp"]);
     expect(after.project.find((one) => one["name"] === "ms")).toMatchObject({ repo: "https://github.com/vercel/ms.git", access: "read", verify: ["corepack pnpm run test:nodejs"] });
     expect(after.project.find((one) => one["name"] === "camelcase")?.["verify"]).toBeUndefined();
-    expect(after.limits).toEqual({ daily_spend_usd: 20, goal_spend_usd: 2, goal_tokens: 0 });
+    // Brain's own day cap is what the bench's caps leave; no heal or learning goal spends outside them or changes the agents mid-suite.
+    expect(after.limits).toEqual({ daily_spend_usd: 7.5, goal_spend_usd: 2, goal_tokens: 0 });
+    expect(after.healing).toEqual({ mode: "off" });
+    expect(after.learning).toEqual({ mode: "off", auto_accept: false });
   });
 });
 

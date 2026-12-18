@@ -142,7 +142,10 @@ works on at a full commit: the same code every week), `repeat`, `minutes` (defau
 `constraints`, `deliverables`, `verify` (`{ command, project }`), `max_tokens` and `max_usd` (required). `scripts/bench/suites/example.toml`
 is three tasks on public repositories; an operator's own suite holds the 20 to 30 tasks the work is really about. Before each goal the
 bench writes into the workspace's `brain.toml` the suite's projects (read-only, so no pull request is opened, with no credential; each
-verified by its own commands and the task's) and `goal_spend_usd`/`goal_tokens` from the task, then starts the goal with `task.create`
+verified by its own commands and the task's), `goal_spend_usd`/`goal_tokens` from the task, `[healing]` and `[learning]` off (Brain is
+measured without self-repair or learning: no heal or learning goal spends outside the caps or changes the agents between two tasks of one
+run), and `daily_spend_usd` set to what the workspace spent today and what the caps leave, so Brain itself refuses a run past them whatever
+the bench sees, then starts the goal with `task.create`
 (`goal`, `outcome`, `commits`): a goal like any other, planned, checked, and asking people what it asks them. It signs in as
 `BRAIN_ADMIN_EMAIL` (`BRAIN_ADMIN_PASSWORD`) at `BRAIN_URL`, an admin of the workspace.
 
@@ -155,7 +158,8 @@ time. Per goal the report keeps what the record says: verified as the outcome me
 with an effect is open), attempts (runs that started), cost, wall time, and the proof's People row: decisions asked and minutes
 waited. It writes `<out>/real-<suite>-<day>.json` after every goal (so a run cut short says what it spent) and a short Markdown report
 with the headline (verified goals per person-minute waited, success rate, cost per verified goal), each beside the suite's previous
-report, and what changed per task. It ends with 1 when the run is partial. `tests/core/bench-real.test.ts` runs it on the fixture
+report, and what changed per task. It ends with 1 when the run is partial. A goal the bench stopped (a cap, its minutes) counts in the
+report as attempted and not verified; Insights reads it as stopped by a person, withdrawn, so the two success rates differ when that happens. `tests/core/bench-real.test.ts` runs it on the fixture
 engine; nothing in the repository runs it against a paid model.
 
 **Every week** is a line the operator adds to the crontab of a machine that has the checkout and the account in its environment

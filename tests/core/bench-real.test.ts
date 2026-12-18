@@ -53,7 +53,8 @@ async function run(workspace: string, tasks: string, caps: Caps, monthBefore = 0
   return { report, saved };
 }
 
-const workspace = async (name: string): Promise<string> => (await makeWorkspace(harness, name, { brain: "[healing]\nmode = \"off\"\n", agents: { planner: {}, dev: {} } })).workspaceId;
+// A healer is there, as in a real workspace: what keeps it from starting is the bench, not its absence.
+const workspace = async (name: string): Promise<string> => (await makeWorkspace(harness, name, { agents: { planner: {}, dev: {}, "workspace-healer": { tools: ["workspace.fix", "task.ask"] } } })).workspaceId;
 
 beforeAll(async () => {
   harness = await createHarness({ clock });
@@ -86,6 +87,8 @@ describe("a suite of real work", () => {
     const toml = parse((await harness.admin.query("file.read", { workspaceId, path: "brain.toml" })).content) as { project: Array<Record<string, unknown>>; limits: Record<string, unknown> };
     expect(toml.project.map((one) => [one["name"], one["access"], one["verify"]])).toEqual([["shop", "read", ["npm run lint", "npm test"]], ["site", "read", undefined]]);
     expect(toml.limits["goal_spend_usd"]).toBe(0.5);
+    // Brain refuses runs past what the caps leave: 10 for the run, less the 0.8 spent before the last goal.
+    expect(toml.limits["daily_spend_usd"]).toBeCloseTo(10, 5);
 
     // Insights works out the same headline: three verified goals over nine minutes waited.
     const kpis = (await harness.admin.query("insights", { workspaceId, days: 7 })).kpis;
@@ -133,6 +136,17 @@ describe("a suite of real work", () => {
     expect(report).toMatchObject({ partial: "month-cap", rows: [], notRun: ["alpha"], spentMicroUsd: 0 });
     expect(saved).toHaveLength(1);
     expect((await harness.admin.query("tasks.list", { workspaceId, rootsOnly: true })).tasks).toHaveLength(0);
+  });
+
+  it("runs with healing and learning off: a task that fails starts no goal the bench does not see", async () => {
+    const workspaceId = await workspace("Failing");
+    driver.script({ dev: () => ({ outcome: "failed", result: "", failure: { reason: "limit", detail: "Out of turns", infrastructure: false }, usage: { inputTokens: 10, outputTokens: 1, microUsd: 1000 } }) });
+    const { report } = await run(workspaceId, task("alpha", "minutes = 60"), { monthlyMicroUsd: 50 * USD, runMicroUsd: 10 * USD });
+    driver.script({ dev: (turn) => { seen.push(Object.fromEntries(turn.offer.projects.map((project) => [project.name, project.baseCommit]))); return { result: "Done.", usage: { inputTokens: 1000, outputTokens: 100, microUsd: devCost } }; } });
+    // Its sub-task failed every attempt and waited for a person, who never came; no heal goal was started for it.
+    expect(report.rows).toMatchObject([{ task: "alpha", verified: false, state: "stopped", stopped: "timeout" }]);
+    const roots = (await harness.admin.query("tasks.list", { workspaceId, rootsOnly: true })).tasks;
+    expect(roots.map((one) => one.title)).toEqual(["Bench fixture: alpha"]);
   });
 
   it("stops a goal that waits for a person longer than its task's minutes, and counts the wait", async () => {

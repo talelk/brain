@@ -93,9 +93,11 @@ export const leftOf = (caps: Caps, monthBefore: number, run: number): number => 
 
 /**
  * The workspace's brain.toml for one task: the suite's projects (read-only: no pull request is opened on a public repository) in place of any
- * of the same name, each verified by its own commands and the task's, and the goal limits the task names. The rest is kept as it is.
+ * of the same name, each verified by its own commands and the task's, and the goal limits the task names. Healing and learning are off, so
+ * no goal the bench does not see spends money or changes the agents between two tasks, and the day's cap is `dailyUsd`: Brain itself refuses
+ * any run past what the bench's caps leave. The rest is kept as it is.
  */
-export function workspaceToml(current: string, suite: Suite, task: SuiteTask): string {
+export function workspaceToml(current: string, suite: Suite, task: SuiteTask, dailyUsd: number): string {
   const file = parse(current) as Record<string, unknown> & { project?: Array<Record<string, unknown>>; limits?: Record<string, unknown> };
   const ours = new Set(suite.project.map((one) => one.name));
   const projects = suite.project.map((project) => {
@@ -104,7 +106,9 @@ export function workspaceToml(current: string, suite: Suite, task: SuiteTask): s
     return { ...rest, access: "read", ...(verify.length > 0 ? { verify: verify.slice(0, 10) } : {}) };
   });
   file.project = [...(file.project ?? []).filter((one) => !ours.has(String(one["name"]))), ...projects];
-  file.limits = { ...file.limits, goal_spend_usd: task.expect.max_usd, goal_tokens: task.expect.max_tokens };
+  file.limits = { ...file.limits, goal_spend_usd: task.expect.max_usd, goal_tokens: task.expect.max_tokens, daily_spend_usd: Math.max(0.000001, Math.floor(dailyUsd * 1e6) / 1e6) };
+  file["healing"] = { ...(file["healing"] as object | undefined), mode: "off" };
+  file["learning"] = { ...(file["learning"] as object | undefined), mode: "off", auto_accept: false };
   return stringify(file);
 }
 
@@ -270,7 +274,9 @@ export async function runSuite(options: RunOptions): Promise<Report> {
       return reportNow(index);
     }
     const current = (await brain.query("file.read", { workspaceId, path: "brain.toml" }) as { content: string }).content;
-    await brain.command("file.write", { workspaceId, files: [{ path: "brain.toml", content: workspaceToml(current, suite, task) }], message: `Real-work benchmark ${suite.name}: ${task.name}` });
+    // The workspace's own cap of the day: what it spent today and what the bench's caps leave.
+    const today = (await brain.query("usage.summary", { workspaceId, days: 1 }) as { spend: { todayMicroUsd: number } }).spend.todayMicroUsd;
+    await brain.command("file.write", { workspaceId, files: [{ path: "brain.toml", content: workspaceToml(current, suite, task, (today + left) / USD) }], message: `Real-work benchmark ${suite.name}: ${task.name}` });
     const { taskId } = await brain.command("task.create", {
       workspaceId, goal: task.goal, title: `Bench ${suite.name}: ${task.name}`.slice(0, 200), commits: task.commits,
       outcome: { acceptance: task.expect.acceptance, constraints: task.expect.constraints, deliverables: task.expect.deliverables },
