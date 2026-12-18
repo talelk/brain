@@ -663,7 +663,7 @@ export function SettingsForm(props: { snapshot: Snapshot; readOnly: boolean }): 
       </Group>
       <Group title={t("settings.teams")} text={t("settings.teams.text")}>
         <div class="max-w-sm"><SecretField label={t("settings.teams.webhook")} value={brain.teams?.webhook} onChange={(webhook) => set("teams", webhook ? { webhook, digest: brain.teams?.digest ?? true } : undefined)} disabled={props.readOnly} /></div>
-        <Show when={brain.teams}>{(teams) => <div class="mt-4"><Switch label={t("settings.teams.digest")} description={t("settings.teams.digest.help")} checked={teams().digest} onCheckedChange={(digest) => set("teams", { webhook: teams().webhook, digest })} disabled={props.readOnly} /></div>}</Show>
+        <Show when={brain.teams}>{(teams) => <div class="mt-4"><Switch label={t("settings.teams.digest")} description={t("settings.teams.digest.help")} checked={teams().digest !== false} onCheckedChange={(digest) => set("teams", { webhook: teams().webhook, digest })} disabled={props.readOnly} /></div>}</Show>
       </Group>
       <Group title={t("settings.webhook")} text={t("settings.webhook.text")}>
         <div class="grid gap-4 sm:grid-cols-2">

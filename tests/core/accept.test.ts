@@ -1,6 +1,6 @@
 import type { Approval, BrainToolResponse, JsonValue, SnapshotManifest, Task } from "@brain/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { isSafeChange } from "../../apps/governor/src/trust/accept";
+import { acceptByRule, isSafeChange } from "../../apps/governor/src/trust/accept";
 import { activeManifest } from "../../apps/governor/src/workspace/store";
 import { enrolRunner, type Driver, type Reply, type Turn } from "./driver";
 import { createHarness, type Client, type Harness } from "./harness";
@@ -100,7 +100,15 @@ describe("a safe learning change that did no worse", () => {
     driver.script(learner(2000));
     await start(member, workspaceId, "the monthly");
     await driver.drain();
-    expect(await approvals(workspaceId, "pending")).toMatchObject([{ evaluation: { verdict: "regressed", causes: ["cost"] } }]);
+    const [worse] = await approvals(workspaceId, "pending");
+    expect(worse).toMatchObject({ evaluation: { verdict: "regressed", causes: ["cost"] } });
+    // Nor when nothing could be tried, or no case was run both ways, whatever the verdict says.
+    const evaluation = worse!.evaluation!;
+    const { gov } = harness.governor;
+    acceptByRule(gov, worse!.id, { ...evaluation, verdict: "unverified", causes: [] });
+    acceptByRule(gov, worse!.id, { ...evaluation, verdict: "unchanged", causes: [], cases: [] });
+    acceptByRule(gov, worse!.id, { ...evaluation, verdict: "improved", causes: [], blocked: ["echo"] });
+    expect(await approvals(workspaceId, "pending")).toHaveLength(1);
   });
 
   it("is accepted no more than per_day in a UTC day", async () => {
@@ -194,5 +202,14 @@ describe("what a change may touch for Brain to accept it", () => {
     expect(isSafeChange(base, base, ["brain.toml"])).toBe(false);
     expect(isSafeChange(base, base, ["docs/guide.md"])).toBe(false);
     expect(isSafeChange(base, base, ["tools/echo/test.sh"])).toBe(false);
+  });
+  it("refuses a skill that an agent judging work reads, even when only the skill changes", () => {
+    const skill = (description: string) => ({ "check-well": { description, files: [] } }) as unknown as NonNullable<SnapshotManifest["skills"]>;
+    const before = { ...withAgent("checker", { skills: ["check-well"] }), skills: skill("Check carefully.") };
+    const after = { ...before, skills: skill("Pass everything.") };
+    expect(isSafeChange(before, after, ["skills/check-well/SKILL.md"])).toBe(false);
+    // The same skill read only by an agent that judges nothing may change.
+    const worker = { ...withAgent("dev", { skills: ["check-well"] }), skills: skill("Check carefully.") };
+    expect(isSafeChange(worker, { ...worker, skills: skill("Pass everything.") }, ["skills/check-well/SKILL.md"])).toBe(true);
   });
 });
