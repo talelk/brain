@@ -14,6 +14,7 @@ import { ItemLabel, ItemSummary } from "../components/InboxItems";
 import { scaled, Windowed, type WindowedList } from "../components/work/Windowed";
 import { Count } from "../components/ui/StateWord";
 import { Page } from "../components/ui/Page";
+import { Digest } from "../components/Digest";
 import { Empty, Failure, Loading, NoMatch } from "../components/ui/states";
 import { Icon } from "../components/ui/Icon";
 import { Turn } from "../components/ui/Thread";
@@ -364,6 +365,7 @@ function Decisions(props: { workspaceId: string | undefined; slug: string | unde
       description={props.name ? t("inbox.text.workspace", { name: props.name }) : t("inbox.text")}>
       <div ref={frame} class="min-w-0" data-inbox-frame>
         <Show when={inbox.data()} fallback={<Show when={inbox.error()} fallback={<Loading shape="table" />}><Failure error={inbox.error()} retry={inbox.refetch} /></Show>}>
+          <Show when={search.item === undefined || wide() ? inbox.data()?.digest : undefined}>{(digest) => <Digest digest={digest()} />}</Show>
           <Show when={total() > 0 || filter() !== "all" || words() !== ""}>
             <div class="mb-3 flex flex-wrap items-center gap-2" role="group" aria-label={t("inbox.filter")}>
               <For each={FILTERS}>

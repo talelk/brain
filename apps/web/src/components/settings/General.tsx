@@ -8,6 +8,7 @@ import { BaselineChanges, PackUpdates } from "../Packs";
 import { Disclosure } from "../ui/Disclosure";
 import { FileEditor } from "../things/FileEditor";
 import { Retention } from "./Retention";
+import { Learned } from "./Learned";
 
 /** General: what the workspace is, what it may use and what it is connected to. */
 export function General(props: { workspace: WorkspaceBrief }): JSX.Element {
@@ -25,6 +26,7 @@ export function General(props: { workspace: WorkspaceBrief }): JSX.Element {
       </div>
       <Show when={props.workspace.commit} keyed><Retention snapshot={untrack(() => props.workspace.snapshot)} readOnly={readOnly()} /></Show>
       <LimitsPanel snapshot={props.workspace.snapshot} readOnly={readOnly()} />
+      <Learned items={props.workspace.learned} />
       <Disclosure class="mt-4" summary={t("settings.file")} onOpen={() => setFile(true)}>
         <Show when={file()}><FileEditor files={[{ path: "brain.toml", bytes: 0, source: "workspace" }]} readOnly={readOnly()} /></Show>
       </Disclosure>

@@ -8,6 +8,7 @@ import { learnedBy, learnerOf } from "../tasks/learn";
 import { decidedOf, isSetUp, mayPropose } from "../tasks/setup";
 import { checkOptimization, checkRevert, optimizes, replacedBy, revertedBy, startWatch } from "../tasks/optimize";
 import { hasSecret } from "../trust/secrets";
+import { isSafeChange, ownFiles } from "../trust/accept";
 import { hiderOf } from "./hider";
 import { parse as parseToml } from "smol-toml";
 import { previewOf, type Preview } from "./preview";
@@ -61,7 +62,7 @@ const bytes = (value: string): Uint8Array => new TextEncoder().encode(value);
 
 interface FixInput { readonly task?: string | undefined; readonly files: ReadonlyArray<{ readonly path: string; readonly content: string }>; readonly message: string; readonly why: string }
 /** What a proposal is bound to, the diff the approver reads and the commit it was made on, and what it is tried on before they decide. */
-export interface FixPlan extends Preview, Pick<ApprovalSubject, "expected" | "replaces"> { readonly patchDigest: Digest; readonly baseCommit: string; readonly proposal: ProposalPlan }
+export interface FixPlan extends Preview, Pick<ApprovalSubject, "expected" | "replaces" | "safe" | "before"> { readonly patchDigest: Digest; readonly baseCommit: string; readonly proposal: ProposalPlan }
 
 function inputOf(input: JsonValue): FixInput {
   const value = input as { readonly [name: string]: JsonValue };
@@ -299,7 +300,9 @@ export async function planFix(gov: Gov, attempt: AttemptRow, task: TaskRow, rowI
     after: broken ? undefined : packs ? manifestOf(gov, proposal.snapshotDigest) : manifest,
     written: altered, nowMs: gov.clock.nowMs(), ...(packs ? {} : { secretSet: (name: string) => hasSecret(gov, workspace.id, name) }),
   });
-  return { patchDigest, baseCommit: commitOf(db, workspace.id, workspace.snapshotDigest), proposal, ...said, ...(expected ? { expected, replaces: replaces! } : {}) };
+  // A heal's or a learning task's change that Brain may accept by itself where the workspace allows it, with the folder's files as they were for Undo.
+  const accepting = failed || learning ? { safe: isSafeChange(active, manifest, altered), before: ownFiles(gov, workspace.slug, altered) } : undefined;
+  return { patchDigest, baseCommit: commitOf(db, workspace.id, workspace.snapshotDigest), proposal, ...said, ...(expected ? { expected, replaces: replaces! } : {}), ...(accepting ? { ...(accepting.safe ? { safe: true as const } : {}), before: accepting.before } : {}) };
 }
 
 /** A learning task changes one thing of an agent: the skills it lists, adding ones it writes and dropping none. */

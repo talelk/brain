@@ -24,6 +24,7 @@ import { observe } from "./health/metrics";
 import { registerGithub } from "./integrations/github";
 import { registerWake } from "./tasks/wait";
 import { registerOutbox } from "./integrations/outbox";
+import { registerDigest } from "./integrations/digest";
 import { registerMemory } from "./memory/memory";
 import { registerTasks } from "./tasks/handlers";
 import { registerInbox } from "./tasks/inbox";
@@ -311,7 +312,7 @@ export async function createGovernor(options: GovernorOptions): Promise<Governor
   });
 
   // Each module registers its commands, queries, routes and timers here, before the web app's catch-all route below.
-  for (const register of [registerAuth, registerUsers, registerTokens, registerWorkspace, registerPacks, registerTrust, registerUsage, registerApprovals, registerRetention, registerMemory, registerTriggers, registerTasks, registerInbox, registerOverview, registerInsights, registerRunners, registerAttempts, registerGateway, registerGithub, registerWake, registerOutbox, registerHealth, registerLookups]) register(governor);
+  for (const register of [registerAuth, registerUsers, registerTokens, registerWorkspace, registerPacks, registerTrust, registerUsage, registerApprovals, registerRetention, registerMemory, registerTriggers, registerTasks, registerInbox, registerOverview, registerInsights, registerRunners, registerAttempts, registerGateway, registerGithub, registerWake, registerOutbox, registerDigest, registerHealth, registerLookups]) register(governor);
   governor.every("audit.checkpoint", 15 * 60_000, () => checkpoint(gov));
   governor.every("db.checkpoint", 60_000, idleCheckpoint(db));
   governor.every("db.optimize", 24 * 3_600_000, () => optimize(db));

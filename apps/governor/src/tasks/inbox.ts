@@ -4,6 +4,7 @@ import type { Governor } from "../app";
 import type { Gov } from "../dispatch";
 import { proposalsWhere } from "../memory/memory";
 import { approvalsWhere } from "../trust/approvals";
+import { personalDigest } from "../integrations/digest";
 import { summaries } from "./handlers";
 import { RANK } from "./queue";
 import type { Db } from "../db";
@@ -214,6 +215,8 @@ export function registerInbox({ gov }: Governor): void {
     const sizes = new Map<string, number>();
     if (input.group) for (const one of matching) sizes.set(groupId(one, input.group), (sizes.get(groupId(one, input.group)) ?? 0) + 1);
     const groups = input.group ? Object.fromEntries(page.map((one) => groupId(one, input.group as InboxGroup)).map((id) => [id, sizes.get(id) ?? 0])) : undefined;
-    return { items: itemsOf(gov, page, names), total: mine.length, found: matching.length, counts, forOthers, ...(groups ? { groups } : {}), next: rest.length > page.length ? cursorOf(placeOfItem(page.at(-1) as Waiting)) : null };
+    // The first page is headed by the person's daily digest, of the workspaces where they may decide.
+    const digest = input.cursor === undefined ? personalDigest(gov, user.id, seen.filter((one) => !one.viaPublic && roleAtLeast(one.role, "member")).map((one) => one.id), mine.length) : undefined;
+    return { items: itemsOf(gov, page, names), total: mine.length, found: matching.length, counts, forOthers, ...(groups ? { groups } : {}), next: rest.length > page.length ? cursorOf(placeOfItem(page.at(-1) as Waiting)) : null, ...(digest ? { digest } : {}) };
   });
 }

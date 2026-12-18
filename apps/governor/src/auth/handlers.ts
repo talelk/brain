@@ -10,6 +10,7 @@ import { append } from "../events";
 import { commitNewWorkspace, createWorkspace, starterWorkspace, type NewWorkspace } from "../workspace/handlers";
 import { cursorOf, keyOf, likeOf } from "../page";
 import { redacted } from "./users";
+import { digestOn } from "../integrations/digest";
 
 const tokenPath = (dataDir: string): string => join(dataDir, "setup.token");
 const setupDone = (db: Db): boolean => getInstance(db, "setup") === "done";
@@ -69,7 +70,7 @@ export function registerAuth({ gov: { registry } }: Governor): void {
 
   registry.query("me", (ctx) => {
     if (!ctx.user) return { user: null, workspaces: [] };
-    return { user: ctx.user, workspaces: visibleWorkspaces(ctx.gov, ctx.user.id) };
+    return { user: ctx.user, workspaces: visibleWorkspaces(ctx.gov, ctx.user.id), digest: digestOn(ctx.gov, ctx.user.id) };
   });
 
   registry.command<"member.set", { userId: string; created: boolean }>("member.set", {

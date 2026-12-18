@@ -1,4 +1,4 @@
-import { secretName, type TaskNeed } from "@brain/contracts";
+import { secretName, type DailyDigest, type TaskNeed } from "@brain/contracts";
 import type { Gov } from "../dispatch";
 import { mayHaveHappened, ToolRefusal, UnknownOutcome } from "../tools/schema";
 import { readSecret } from "../trust/secrets";
@@ -49,6 +49,27 @@ export async function sendCard(gov: Gov, workspaceId: string, event: { readonly 
   const text = event.progress ? `${happened}\n\n${event.progress}` : happened;
   try {
     await postTeams(gov, workspaceId, text, event.url);
+    return null;
+  } catch (e) {
+    return e instanceof ToolRefusal ? e.message : "it did not answer";
+  }
+}
+
+/** The words of a daily digest, as its Teams card says them. */
+function digestWords(digest: DailyDigest): string {
+  const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+  const parts = [
+    `${plural(digest.finished, "goal", "goals")} finished`, `${digest.failed} failed`,
+    ...(digest.learned > 0 ? [`Brain learned ${plural(digest.learned, "thing", "things")} by itself`] : []),
+    `cost $${(digest.microUsd / 1_000_000).toFixed(2)}`,
+  ];
+  return `Yesterday (${digest.day}): ${parts.join(", ")}. ${digest.waiting === 0 ? "Nothing waits for a person." : `${plural(digest.waiting, "decision waits", "decisions wait")} for a person.`}`;
+}
+
+/** Sends the daily digest of a workspace once; the reason when Teams did not take it. */
+export async function sendDigest(gov: Gov, workspaceId: string, digest: DailyDigest, url: string): Promise<string | null> {
+  try {
+    await postTeams(gov, workspaceId, digestWords(digest), url);
     return null;
   } catch (e) {
     return e instanceof ToolRefusal ? e.message : "it did not answer";

@@ -1,5 +1,5 @@
 import { createEffect, createSignal, on, Show, type JSX } from "solid-js";
-import { Avatar, Button, TextInput } from "@talelk/newui-atoms";
+import { Avatar, Button, Switch, TextInput } from "@talelk/newui-atoms";
 import { TabButtons } from "@talelk/newui-molecules";
 import { Section } from "@talelk/newui-organisms";
 import { command, useAction, useQuery } from "../data/api";
@@ -26,6 +26,9 @@ export default function ProfileScreen(): JSX.Element {
     setCurrent(""); setNext("");
     done(t("profile.password.saved"));
   });
+  /** Whether the daily digest heads the Inbox: one's own, kept on the server. */
+  const me = useQuery("me", () => ({}));
+  const setDigest = useAction(async (on: boolean) => { await command("profile.set", { digest: on }); me.refetch(); done(t(on ? "profile.digest.on" : "profile.digest.off")); });
   const others = useAction(async () => { const answer = await command("session.revoke", { keepCurrent: true }); done(tn("profile.sessions.ended", answer.revoked)); });
   return (
     <Page width="reading" title={t("profile.title")} description={t("profile.text")}>
@@ -47,6 +50,10 @@ export default function ProfileScreen(): JSX.Element {
               <div class="flex flex-col gap-1.5"><span class="t-text font-medium text-ink-2" id="profile-density">{t("nav.density")}</span><TabButtons aria-labelledby="profile-density" label={t("nav.density")} value={density()} onValueChange={(value) => setDensity(value as Density)} options={[{ value: "comfortable", label: t("density.comfortable") }, { value: "compact", label: t("density.compact") }]} /></div>
             </div>
             <p class="t-meta text-ink-3">{t("profile.browser")}</p>
+            <div class="border-t border-rule pt-5" id="digest">
+              <Switch label={t("profile.digest")} description={t("profile.digest.help")} checked={me.data()?.digest ?? true} disabled={me.data() === undefined || setDigest.busy()} onCheckedChange={(on) => void setDigest.run(on)} data-testid="digest-switch" />
+              <Failure error={setDigest.error()} />
+            </div>
           </div>
         </Section>
 

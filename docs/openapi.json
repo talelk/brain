@@ -1041,6 +1041,24 @@
             "required": [
               "at"
             ]
+          },
+          "rule": {
+            "type": "object",
+            "properties": {
+              "verdict": {
+                "type": "string",
+                "enum": [
+                  "improved",
+                  "unchanged"
+                ]
+              }
+            },
+            "required": [
+              "verdict"
+            ]
+          },
+          "suggested": {
+            "$ref": "#/components/schemas/StandingSuggestion"
           }
         },
         "required": [
@@ -1137,6 +1155,34 @@
             "type": "array",
             "items": {
               "type": "string"
+            }
+          },
+          "safe": {
+            "const": true
+          },
+          "before": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "content": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "content",
+                "path"
+              ]
             }
           }
         },
@@ -3520,6 +3566,9 @@
             "items": {
               "$ref": "#/components/schemas/WorkspaceSummary"
             }
+          },
+          "digest": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -6826,6 +6875,36 @@
           "capMicroUsd",
           "todayMicroUsd",
           "unpriced"
+        ]
+      },
+      "StandingSuggestion": {
+        "type": "object",
+        "properties": {
+          "tool": {
+            "type": "string"
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "per_day": {
+            "type": "number"
+          },
+          "until": {
+            "type": "string"
+          },
+          "approved": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "approved",
+          "per_day",
+          "targets",
+          "tool",
+          "until"
         ]
       },
       "StrategyFinding": {

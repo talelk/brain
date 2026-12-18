@@ -35,6 +35,7 @@ function hangs(checks: readonly Check[], approvals: readonly Approval[]): Hang[]
   const approved = approvals.map((approval): Hang => {
     if (approval.state === "pending") return { tone: "needs", text: t("hang.approval.pending", { tool: isolate(approval.tool) }) };
     if (approval.standing) return { tone: "ink", text: t("hang.approval.standing", { tool: isolate(approval.tool) }) };
+    if (approval.rule) return { tone: "ink", text: t("hang.approval.rule", { tool: isolate(approval.tool) }) };
     if (approval.state === "approved") return { tone: "ink", text: t("hang.approval.approved", { tool: isolate(approval.tool), by: isolate(approval.decidedBy?.name ?? "") }) };
     return { tone: approval.state === "rejected" ? "bad" : "quiet", text: t(`hang.approval.${approval.state}`, { tool: isolate(approval.tool), by: isolate(approval.decidedBy?.name ?? "") }) };
   });

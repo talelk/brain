@@ -1,5 +1,5 @@
 import {
-  approvalSubjectDigest, boundedEventValue, BrainError, domainDigest, effectOf, OPTIMIZE_PLAY, type AnsweredCall, type Approval, type ApprovalState, type ApprovalSubject, type BrainFile, type Digest, type Effect, type JsonValue, type SnapshotManifest, type ToolOutcome,
+  approvalSubjectDigest, boundedEventValue, roleAtLeast, BrainError, domainDigest, effectOf, OPTIMIZE_PLAY, type Actor, type AnsweredCall, type Approval, type ApprovalState, type ApprovalSubject, type BrainFile, type Digest, type Effect, type JsonValue, type SnapshotManifest, type ToolOutcome,
 } from "@brain/contracts";
 import type { Governor } from "../app";
 import { tx } from "../db";
@@ -11,6 +11,7 @@ import { revertedBy } from "../tasks/optimize";
 import { isSetUp, revisionsLeft } from "../tasks/setup";
 import { attemptOf, needOf, newId, payloadOf, queueAttempt, setState, taskOf, utcDay, type AttemptRow, type TaskRow } from "../tasks/store";
 import { manifestOf } from "../workspace/store";
+import { suggestionFor } from "./suggest";
 import { proposalEvaluation, stopProposal } from "../evaluation/proposal";
 import { callOf, doneBefore, isIdempotent, isUnknownCall, openTwin, replayedBefore, resolveUnknown, type CallRow } from "../tasks/reconcile";
 
@@ -25,7 +26,7 @@ const APPROVAL_STATES: readonly ApprovalState[] = ["pending", "approved", "rejec
  * What a call carries besides its input: the diff to read, the state commit whose tree a pull request becomes, the commit it is made on when
  * one is known, and what a change of the workspace's files adds, changes and removes.
  */
-export interface PullRequestChange extends Pick<ApprovalSubject, "preview" | "unexplained" | "expected" | "replaces"> { readonly patchDigest?: Digest | undefined; readonly stateCommit?: string | undefined; readonly baseCommit?: string | undefined }
+export interface PullRequestChange extends Pick<ApprovalSubject, "preview" | "unexplained" | "expected" | "replaces" | "safe" | "before"> { readonly patchDigest?: Digest | undefined; readonly stateCommit?: string | undefined; readonly baseCommit?: string | undefined }
 
 /** The tool as agents and runners know it: the translations only people read are not part of what an approval binds. */
 function toolWithoutTranslations(tool: SnapshotManifest["tools"][string] | undefined): JsonValue {
@@ -41,6 +42,7 @@ export function approvalSubject(manifest: SnapshotManifest, call: { tool: string
     taskId: call.taskId, snapshotDigest: call.snapshotDigest, ...(call.patchDigest !== undefined ? { patchDigest: call.patchDigest } : {}), ...(call.stateCommit !== undefined ? { stateCommit: call.stateCommit } : {}), ...(call.baseCommit !== undefined ? { baseCommit: call.baseCommit } : {}),
     ...(call.preview !== undefined ? { preview: call.preview, unexplained: call.unexplained ?? [] } : {}),
     ...(call.expected !== undefined ? { expected: call.expected } : {}), ...(call.replaces !== undefined ? { replaces: call.replaces } : {}),
+    ...(call.safe ? { safe: true as const } : {}), ...(call.before !== undefined ? { before: call.before } : {}),
   };
 }
 
@@ -101,7 +103,9 @@ export function finishCall(gov: Gov, id: string, outcome: ToolOutcome, output: J
 
 // --- asking and deciding ---
 
-interface ApprovalRow {
+/** What `decided_by` holds for an approval Brain's rule decided (docs/model.md, "What Brain accepts by itself"). */
+export const BY_RULE = "rule";
+export interface ApprovalRow {
   readonly id: string; readonly workspace_id: string; readonly task_id: string; readonly attempt_id: string; readonly tool: string; readonly effect: Effect; readonly subject_json: string;
   readonly subject_digest: Digest; readonly state: ApprovalState; readonly standing: number; readonly expires_at_ms: number | null; readonly decided_by: string | null;
   readonly decided_at_ms: number | null; readonly reason: string | null; readonly created_at_ms: number; readonly version: number;
@@ -149,7 +153,7 @@ export function authorizeCall(gov: Gov, attempt: AttemptRow, call: { callId: str
   }
   ready?.();
   const manifest = manifestOf(gov, task.snapshot_digest);
-  const subject = approvalSubject(manifest, { tool: call.tool, input: call.input, taskId: task.id, snapshotDigest: task.snapshot_digest, patchDigest: call.patchDigest, stateCommit: call.stateCommit, baseCommit: call.baseCommit, ...(call.preview ? { preview: call.preview, unexplained: call.unexplained ?? [] } : {}), ...(call.expected ? { expected: call.expected } : {}), ...(call.replaces ? { replaces: call.replaces } : {}) });
+  const subject = approvalSubject(manifest, { tool: call.tool, input: call.input, taskId: task.id, snapshotDigest: task.snapshot_digest, patchDigest: call.patchDigest, stateCommit: call.stateCommit, baseCommit: call.baseCommit, ...(call.preview ? { preview: call.preview, unexplained: call.unexplained ?? [] } : {}), ...(call.expected ? { expected: call.expected } : {}), ...(call.replaces ? { replaces: call.replaces } : {}), ...(call.safe ? { safe: true as const } : {}), ...(call.before ? { before: call.before } : {}) });
   const now = gov.clock.nowMs();
   const today = utcDay(now);
   const used = (db.prepare("SELECT count FROM standing_uses WHERE workspace_id=? AND tool=? AND day=?").get(task.workspace_id, call.tool, today) as { count: number } | undefined)?.count ?? 0;
@@ -218,7 +222,8 @@ function ofFix(gov: Gov, row: ViewRow): Pick<Approval, "evaluation" | "fixed" | 
 const view = (row: ViewRow): Omit<Approval, "evaluation" | "fixed" | "setup" | "tuning" | "applied"> => ({
   id: row.id, workspaceId: row.workspace_id, taskId: row.task_id, taskTitle: row.task_title, rootTaskId: row.root_task_id, goalTitle: row.goal_title, attemptId: row.attempt_id, agent: row.agent, tool: row.tool, effect: row.effect,
   subject: JSON.parse(row.subject_json) as ApprovalSubject, subjectDigest: row.subject_digest, state: row.state, standing: row.standing === 1, requestedAt: row.created_at_ms, expiresAt: row.expires_at_ms,
-  decidedBy: row.decided_by ? { id: row.decided_by, name: row.decided_name ?? row.decided_by } : null, decidedAt: row.decided_at_ms, reason: row.reason, version: row.version,
+  decidedBy: row.decided_by && row.decided_by !== BY_RULE ? { id: row.decided_by, name: row.decided_name ?? row.decided_by } : null, decidedAt: row.decided_at_ms, reason: row.reason, version: row.version,
+  ...(row.decided_by === BY_RULE && (row.reason === "improved" || row.reason === "unchanged") ? { rule: { verdict: row.reason } } : {}),
 });
 /** Approvals as the screens show them: `where` is a condition on `approvals a`. */
 export function approvalsWhere(gov: Gov, where: string, ...values: unknown[]): Approval[] {
@@ -247,7 +252,9 @@ export function registerApprovals(governor: Governor): void {
   gov.registry.query("approval.get", (ctx, input) => {
     const [approval] = approvalsWhere(ctx.gov, "a.workspace_id=? AND a.id=?", input.workspaceId, input.approvalId);
     if (!approval) throw new BrainError("NOT_FOUND", "Approval not found");
-    return approval;
+    // A kind of call people approved again and again is offered as a standing approval, to an admin who reads it here.
+    const suggested = approval.state === "pending" && roleAtLeast(ctx.role ?? "viewer", "admin") ? suggestionFor(ctx.gov, approval.workspaceId, approval.subject) : undefined;
+    return suggested ? { ...approval, suggested } : approval;
   });
 
   gov.registry.command("approval.decide", (ctx, input) => {
@@ -270,24 +277,34 @@ export function registerApprovals(governor: Governor): void {
     if (state === "approved" && tried?.blocked) throw new BrainError("CONFLICT", `The test of ${tried.blocked.join(", ")} did not pass, so this change cannot be approved: reject it, and a new proposal can fix it`, [{ path: "evaluation", message: "proof" }]);
     const worse = state === "approved" && tried?.verdict === "regressed";
     if (worse && input.reason === "") throw new BrainError("INVALID_INPUT", tried?.causes.every((cause) => cause === "test") ? "This change rewrites the test that judges it: say why you approve it" : "This change did worse than before: say why you approve it anyway", [{ path: "reason", message: "give the reason" }]);
-    db.prepare("UPDATE approvals SET state=?, decided_by=?, decided_at_ms=?, reason=?, version=version+1 WHERE id=?").run(state, ctx.actor.id, ctx.now(), input.reason, row.id);
-    append(db, { type: `approval.${state}`, workspaceId: row.workspace_id, subject: `approval:${row.id}`, payload: { taskId: row.task_id, tool: row.tool, subjectDigest: row.subject_digest, reason: input.reason, ...(tried ? { evaluation: tried.verdict } : {}), ...(worse ? { despiteRegression: true } : {}) }, actor: ctx.actor });
-    if (state === "rejected" && tried) stopProposal(ctx.gov, row.id, ctx.actor);
-    const call = db.prepare("SELECT id, input_json FROM tool_calls WHERE approval_id=?").get(row.id) as { id: string; input_json: string };
-    if (state === "rejected") finishCall(ctx.gov, call.id, "rejected", { error: input.reason === "" ? "A person declined this call" : `A person declined this call: ${input.reason}` });
-    const attempt = attemptOf(db, row.attempt_id);
-    const task = taskOf(db, row.task_id);
-    // A set-up's change rejected without asking for another ends its goal: nothing more of it would be proposed.
-    if (state === "rejected" && input.reason === "" && row.tool === "workspace.fix" && isSetUp(db, task)) stopTask(ctx.gov, taskOf(db, task.root_id), ctx.actor);
-    else if (attempt.state === "held") {
-      // The attempt gave up waiting: an approved call is carried out by an attempt of its own, and then the task is queued again.
-      if (state === "approved") queueAttempt(ctx.gov, { task, kind: "act", agent: attempt.agent, payload: { act: { callId: call.id, approvalId: row.id, tool: row.tool, input: JSON.parse(call.input_json) as JsonValue } } });
-      attemptEnded(ctx.gov, attempt.id);
-    } else showNext(ctx.gov, task);
+    decideApproval(ctx.gov, row, { state, actor: ctx.actor, reason: input.reason, said: { ...(tried ? { evaluation: tried.verdict } : {}), ...(worse ? { despiteRegression: true } : {}) } });
     return { state };
   });
 
   governor.every("approvals.expire", 60_000, () => expireDue(gov));
+}
+
+/**
+ * Records a decision of a pending approval and moves its task on: a person's (`approval.decide`), or Brain's rule for a change it may accept by
+ * itself (`acceptByRule`, whose `actor` is the Governor and whose row says `rule`). `said` is added to the audit event.
+ */
+export function decideApproval(gov: Gov, row: ApprovalRow, decision: { readonly state: "approved" | "rejected"; readonly actor: Actor; readonly reason: string; readonly said: { readonly [key: string]: JsonValue }; readonly rule?: true }): void {
+  const { db } = gov;
+  const { state, actor, reason } = decision;
+  db.prepare("UPDATE approvals SET state=?, decided_by=?, decided_at_ms=?, reason=?, version=version+1 WHERE id=?").run(state, decision.rule ? BY_RULE : actor.id, gov.clock.nowMs(), reason, row.id);
+  append(db, { type: `approval.${state}`, workspaceId: row.workspace_id, subject: `approval:${row.id}`, payload: { taskId: row.task_id, tool: row.tool, subjectDigest: row.subject_digest, reason, ...decision.said }, actor });
+  if (state === "rejected" && row.tool === "workspace.fix") stopProposal(gov, row.id, actor);
+  const call = db.prepare("SELECT id, input_json FROM tool_calls WHERE approval_id=?").get(row.id) as { id: string; input_json: string };
+  if (state === "rejected") finishCall(gov, call.id, "rejected", { error: reason === "" ? "A person declined this call" : `A person declined this call: ${reason}` });
+  const attempt = attemptOf(db, row.attempt_id);
+  const task = taskOf(db, row.task_id);
+  // A set-up's change rejected without asking for another ends its goal: nothing more of it would be proposed.
+  if (state === "rejected" && reason === "" && row.tool === "workspace.fix" && isSetUp(db, task)) stopTask(gov, taskOf(db, task.root_id), actor);
+  else if (attempt.state === "held") {
+    // The attempt gave up waiting: an approved call is carried out by an attempt of its own, and then the task is queued again.
+    if (state === "approved") queueAttempt(gov, { task, kind: "act", agent: attempt.agent, payload: { act: { callId: call.id, approvalId: row.id, tool: row.tool, input: JSON.parse(call.input_json) as JsonValue } } });
+    attemptEnded(gov, attempt.id);
+  } else showNext(gov, task);
 }
 
 /** Expires the approvals nobody decided in time. */

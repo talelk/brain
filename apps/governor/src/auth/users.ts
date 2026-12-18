@@ -2,7 +2,8 @@ import { BrainError, hmacSha256Hex, type AccessRow, type Grants, type GroupRow, 
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Governor } from "../app";
 import type { Ctx, Gov } from "../dispatch";
-import { tx } from "../db";
+import { setInstance, tx } from "../db";
+import { digestOffKey } from "../integrations/digest";
 import { append, SYSTEM } from "../events";
 import { mailConfigured, sendMail } from "./mail";
 
@@ -231,7 +232,10 @@ export function registerUsers({ gov: { registry } }: Governor): void {
         ctx.db.prepare(`UPDATE account SET password=?, "updatedAt"=? WHERE "userId"=? AND "providerId"='credential'`).run(hash, new Date(ctx.now()).toISOString(), me.id);
         endSessions(ctx, me.id, me.sessionId);
       }
-      append(ctx.db, { type: "user.profile_set", subject: `user:${me.id}`, payload: { userId: me.id, name: input.name !== undefined, password: hash !== "" }, actor: ctx.actor });
+      // The digest is on unless the person turned it off.
+      if (input.digest === true) ctx.db.prepare("DELETE FROM instance WHERE key=?").run(digestOffKey(me.id));
+      if (input.digest === false) setInstance(ctx.db, digestOffKey(me.id), "1");
+      append(ctx.db, { type: "user.profile_set", subject: `user:${me.id}`, payload: { userId: me.id, name: input.name !== undefined, password: hash !== "", ...(input.digest !== undefined ? { digest: input.digest } : {}) }, actor: ctx.actor });
       return {};
     },
   });

@@ -263,7 +263,7 @@ function Changes(props: { record: Task }): JSX.Element {
             <div class="flex flex-col gap-3">
               <p class="flex items-start gap-2 t-text text-ink-2">
                 <Icon name="lucide-circle-check" class="mt-0.5 size-4 shrink-0 text-ok" />
-                <span>{approval().decidedBy ? t("goal.changes.by", { name: isolate(approval().decidedBy?.name ?? ""), when: dateTime(approval().applied?.at ?? 0) }) : t("goal.changes.standing", { when: dateTime(approval().applied?.at ?? 0) })}</span>
+                <span>{approval().rule ? t("goal.changes.rule", { when: dateTime(approval().applied?.at ?? 0) }) : approval().decidedBy ? t("goal.changes.by", { name: isolate(approval().decidedBy?.name ?? ""), when: dateTime(approval().applied?.at ?? 0) }) : t("goal.changes.standing", { when: dateTime(approval().applied?.at ?? 0) })}</span>
               </p>
               <ChangePreview approval={approval()} made />
             </div>

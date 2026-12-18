@@ -1,4 +1,4 @@
-import { RETRY_DELAYS_MS, type DeliveryHealth, type JsonValue, type TaskNeed } from "@brain/contracts";
+import { RETRY_DELAYS_MS, type DailyDigest, type DeliveryHealth, type JsonValue, type TaskNeed } from "@brain/contracts";
 import type { Governor } from "../app";
 import { getInstance, setInstance, tx } from "../db";
 import type { Gov } from "../dispatch";
@@ -7,7 +7,7 @@ import { errorFields, log } from "../log";
 import { progressOf, progressWords } from "../tasks/progress";
 import type { TaskRow } from "../tasks/store";
 import { activeManifest } from "../workspace/store";
-import { sendCard } from "./teams";
+import { sendCard, sendDigest } from "./teams";
 import { sendEvent } from "./webhook";
 
 /**
@@ -25,7 +25,11 @@ const GIVE_UP_AFTER_MS = 24 * 3600_000;
 /** The most events one page of the reader looks at, and the most Health counts. */
 const PAGE = 1000;
 /** The events that are sent. Nothing of an evaluation is told: its tasks are not real work. */
-const SENT = "((type = 'task.needs_you' OR (type IN ('task.done', 'task.failed') AND json_extract(payload_json, '$.root') = 1)) AND json_type(payload_json, '$.evaluation') IS NULL)";
+const TOLD = "((type = 'task.needs_you' OR (type IN ('task.done', 'task.failed') AND json_extract(payload_json, '$.root') = 1)) AND json_type(payload_json, '$.evaluation') IS NULL)";
+/** What a channel is sent: Teams is also sent the daily digest, which is for people (docs/model.md, "The daily digest"). */
+const sentOn = (channel: Channel): string => (channel === "teams" ? `(${TOLD} OR type = 'workspace.digest')` : TOLD);
+/** Whatever is sent on some channel. */
+const SENT = sentOn("teams");
 
 interface Cursor {
   /** The last event delivered, or given up. */
@@ -90,6 +94,7 @@ const doneInPart = (gov: Gov, ended: Row): boolean => (gov.db.prepare("SELECT js
 /** Sends one event through a channel; the reason when the other side did not take it. */
 async function send(gov: Gov, workspaceId: string, channel: Channel, row: Row): Promise<string | null> {
   const { slug } = gov.db.prepare("SELECT slug FROM workspaces WHERE id=?").get(workspaceId) as { slug: string };
+  if (row.type === "workspace.digest") return sendDigest(gov, workspaceId, JSON.parse(row.payload) as DailyDigest, `${gov.baseUrl}/w/${slug}/inbox`);
   const payload = JSON.parse(row.payload) as { title: string; root: boolean; need?: TaskNeed };
   const taskId = row.subject.slice("task:".length);
   const url = `${gov.baseUrl}/w/${slug}/tasks/${taskId}`;
@@ -116,7 +121,7 @@ async function deliver(gov: Gov, workspaceId: string, channel: Channel): Promise
     if (!cursor || cursor.nextAt > gov.clock.nowMs()) return;
     if (!named(gov, workspaceId, channel)) return drop(gov, key);
     const head = headOf(gov);
-    const row = gov.db.prepare(`SELECT seq, type, subject, payload_json AS payload, created_at_ms AS at FROM events WHERE workspace_id=? AND seq > ? AND ${SENT} ORDER BY seq LIMIT 1`)
+    const row = gov.db.prepare(`SELECT seq, type, subject, payload_json AS payload, created_at_ms AS at FROM events WHERE workspace_id=? AND seq > ? AND ${sentOn(channel)} ORDER BY seq LIMIT 1`)
       .get(workspaceId, Math.max(cursor.seq, through.get(key) ?? 0)) as Row | undefined;
     if (!row) { through.set(key, head); return; }
     const problem = await send(gov, workspaceId, channel, row);
@@ -131,7 +136,7 @@ async function deliver(gov: Gov, workspaceId: string, channel: Channel): Promise
       const wait = RETRY_DELAYS_MS[Math.min(latest.tries, RETRY_DELAYS_MS.length - 1)] as number;
       return save(gov, key, { seq: latest.seq, tries: latest.tries + 1, nextAt: now + wait, since, error: problem });
     }
-    const failed: JsonValue = { channel, event: row.seq, type: row.type, taskId: row.subject.slice("task:".length), message: problem };
+    const failed: JsonValue = { channel, event: row.seq, type: row.type, ...(row.subject.startsWith("task:") ? { taskId: row.subject.slice("task:".length) } : {}), message: problem };
     tx(gov.db, () => {
       append(gov.db, { type: "webhook.failed", workspaceId, subject: `workspace:${workspaceId}`, payload: failed, actor: SYSTEM });
       // The channel is failing still: the next one is tried at once, and given up at once only if it too has waited a day.
@@ -168,7 +173,7 @@ export const deliveriesSettled = async (gov: Gov): Promise<void> => { await Prom
 export function deliveryHealth(gov: Gov, workspaceId: string): DeliveryHealth[] {
   return CHANNELS.filter((channel) => named(gov, workspaceId, channel)).map((channel) => {
     const cursor = cursorOf(gov, keyOf(channel, workspaceId));
-    const waiting = cursor ? (gov.db.prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM events WHERE workspace_id=? AND seq > ? AND ${SENT} LIMIT ${PAGE})`).get(workspaceId, cursor.seq) as { n: number }).n : 0;
+    const waiting = cursor ? (gov.db.prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM events WHERE workspace_id=? AND seq > ? AND ${sentOn(channel)} LIMIT ${PAGE})`).get(workspaceId, cursor.seq) as { n: number }).n : 0;
     return { channel, waiting, lastError: cursor?.error ?? null, failingSince: cursor?.since ?? null, nextTryAt: cursor && cursor.nextAt > 0 ? cursor.nextAt : null };
   });
 }

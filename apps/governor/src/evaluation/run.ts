@@ -18,6 +18,7 @@ import { releaseContent, releaseFirst } from "../workspace/pack-content";
 import { candidateSnapshot, manifestOf, storeSnapshot, workspaceDir, type WorkspaceRow } from "../workspace/store";
 import { isCase, readCase } from "./case";
 import { specOf, type ProposalSpec, type RunSpec } from "./results";
+import { acceptByRule } from "../trust/accept";
 import { COST } from "../sql";
 
 /**
@@ -488,7 +489,11 @@ function finish(gov: Gov, run: TaskRow): void {
     });
   }
   // The run's goal keeps how the cases tried both ways did, which is what says whether changes help (docs/model.md, "Outcome measures").
-  if (compared) return void setState(gov, run, compared.verdict === "regressed" ? "failed" : "done", { result: PROPOSAL_SAID[compared.verdict], output: { compared: bothSides(compared.cases) } });
+  if (compared) {
+    setState(gov, run, compared.verdict === "regressed" ? "failed" : "done", { result: PROPOSAL_SAID[compared.verdict], output: { compared: bothSides(compared.cases) } });
+    // A safe change that did no worse is accepted here where the workspace allows it; anything else waits for a person.
+    return acceptByRule(gov, run.id, compared);
+  }
   const skipped = report.proofs.filter((proof) => proof.state === "skipped").length;
   const tools = report.proofs.length > 0 ? `Tool tests: ${report.proofs.filter((proof) => proof.state === "passed").length} of ${report.proofs.length} passed${skipped > 0 ? `, ${skipped} skipped` : ""}.` : "";
   const replayed = cases.length > 0 ? `Cases: ${report.cases.filter((one) => one.runs > 0 && one.passed === one.runs).length} of ${cases.length} passed.` : "";

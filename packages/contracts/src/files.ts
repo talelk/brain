@@ -197,7 +197,11 @@ export const BrainFile = z.strictObject({
    * What happens when a goal succeeds at the first try after much work: Brain's distiller writes down how, as a skill an admin approves.
    * `per_day` is the learning goals of a UTC day; 0 is no cap.
    */
-  learning: z.strictObject({ mode: z.enum(["auto", "off"]).default("auto"), per_day: z.int().min(0).default(LIMIT_DEFAULTS.learning_per_day) }).prefault({}),
+  learning: z.strictObject({
+    mode: z.enum(["auto", "off"]).default("auto"), per_day: z.int().min(0).default(LIMIT_DEFAULTS.learning_per_day),
+    /** Brain accepts a safe learning or heal change that did no worse on its trial (docs/model.md, "What Brain accepts by itself"). */
+    auto_accept: z.boolean().default(false),
+  }).prefault({}),
   /** A goal waiting for a person is closed when a newer identical one has a result and it has waited this many hours; 0 is never. */
   cleanup: z.strictObject({ superseded_after_hours: z.int().min(0).default(24) }).prefault({}),
   model: z.array(z.strictObject({
@@ -235,7 +239,8 @@ export const BrainFile = z.strictObject({
   github: z.strictObject({ credential: secretRef, webhook_secret: secretRef.optional() }).optional(),
   /** A git remote that receives the workspace folder after every commit (docs/model.md, "A workspace folder"). `credential` defaults to the GitHub one. */
   git: z.strictObject({ remote: z.string().refine(isRemoteAddress, "must be an http or https address without a password in it"), credential: secretRef.optional() }).optional(),
-  teams: z.strictObject({ webhook: secretRef }).optional(),
+  /** `digest`: the daily digest card (docs/model.md, "The daily digest"); true when left out. */
+  teams: z.strictObject({ webhook: secretRef, digest: z.boolean().default(true) }).optional(),
   /** Another system told what Teams is told, as signed CloudEvents (docs/model.md, "Systems that follow work"). */
   webhook: z.strictObject({ url: z.string().refine(isRemoteAddress, "must be an http or https address without a password in it"), secret: secretRef }).optional(),
   approvals: z.record(toolName, z.strictObject({ targets: z.array(z.string().min(1)).min(1), per_day: z.int().min(1), until: day })).default({}),

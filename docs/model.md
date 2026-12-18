@@ -81,6 +81,7 @@ per_day = 5                 # heal tasks a day; 0 means no cap
 [learning]                  # what happens when a goal succeeds at the first try; see When a goal succeeds
 mode = "auto"              # or "off"
 per_day = 1                 # learning tasks a day (the default); 0 means no cap
+auto_accept = false         # true: a safe learning or heal change that did no worse is accepted by Brain; see What Brain accepts by itself
 
 [cleanup]
 superseded_after_hours = 24 # close a goal waiting for a person once a newer identical one has a result; 0 means never
@@ -120,6 +121,7 @@ credential = "secret:github"    # left out: the [github] credential
 
 [teams]
 webhook = "secret:teams-webhook"
+digest = true               # the daily digest card (the default); false sends none; see The daily digest
 
 [approvals."deploy.restart"]    # a standing approval: named targets, a limit, an end date
 targets = ["kios-rh-new-1"]
@@ -341,6 +343,18 @@ cannot stop between two turns, such as an ACP agent, is told instead that the ca
 two minutes to write its answer before it is ended). An approval given later runs that call in an attempt of its
 own (`act`), and the work goes on with its result. A call nobody decides in seven days expires and
 does not happen.
+
+**A kind of call approved again and again is offered as a standing approval.** When people of the
+workspace approved calls of the same tool with the same targets (the text inputs of the call, as a
+standing approval reads them) at least **5 times in 30 days** and rejected none of them, the next
+approval of that kind, and Settings, offer an admin **Approve this kind of call from now on**: a
+standing approval filled in with those targets, `per_day` the most of them approved in one day and
+`until` 90 days ahead, which the admin reads, may change, and saves as any edit of `brain.toml`.
+Nothing is saved without that press, and the call shown is still decided on its own. It is never
+offered for `workspace.fix`, for a `privileged` tool (Brain has no class of its own for a tool that
+moves money or deletes, so every privileged tool is kept out), for a call whose input holds the value
+of a secret, nor where a standing approval already covers it. Only calls a person approved count:
+those a standing approval or Brain's rule allowed do not.
 
 An approval is for exactly one call: the tool, its input, the task and its snapshot. It never
 carries out another call, and an attempt that is run again asks anew. A call whose runner had not
@@ -1201,12 +1215,39 @@ the change adds or alters has not passed (it was skipped, the trial was stopped,
 not load), approval is refused whatever reason is given: it is rejected, and a new proposal may fix
 it.
 
-Nothing activates by itself, whatever the verdict: no standing approval covers a change of the
-workspace's files. For a fix of a failed task, how that task ends
+Nothing activates by itself, whatever the verdict, except what the workspace allowed below (What
+Brain accepts by itself): no standing approval covers a change of the workspace's files. For a fix of a failed task, how that task ends
 when it runs again is recorded on the approval (`fix.verified` or `fix.failed`, the latter as soon
 as its work waits for a person because a check failed) and shown beside the
 decision; a failure only the infrastructure caused, or a result a person passed over a failed check,
 says nothing of the fix.
+
+### What Brain accepts by itself
+
+A workspace whose `brain.toml` says `[learning] auto_accept = true` (false by default; an admin
+switches it on in Settings) lets Brain accept a change that is safe and did no worse, so a person is
+not asked about each skill it learns. Code decides, when the trial ends, and every condition must
+hold:
+
+- the change was proposed by a learning goal or a heal goal (never a set-up, the optimizer, a revert
+  or the platform's pack sources);
+- its trial's verdict is **Did better** or **Nothing got worse**, with at least one case run both
+  ways (a tool test alone, or a pass resting on a call no recording answered, is no case), and no tool
+  is blocked;
+- it changes only skills, memory entries that are not evaluation cases, the prompts of agents, and of
+  an `agent.toml` only its `skills` list; and of what it changes no agent judges work or plans
+  (`checker`, a `review_by` or `judge` of a Play, the `planner`, nor a skill one of them reads). It
+  changes no tool or `test.sh`, nothing of `brain.toml` (its limits, approvals and `[learning]`
+  included), no Play, and no `started_by` or `sample`;
+- fewer changes were accepted this way in the UTC day than its `per_day` (`[learning]` for a
+  learning goal, `[healing]` for a heal; 0 is no cap).
+
+Brain then approves it as a person would, with the same checks; the audit log records it as approved
+by the rule, with the trial's verdict, and the change is applied as any approved one (a healed task
+runs again). Anything else still waits for a person. Settings lists what **Brain learned** this way,
+newest first, each with **Undo**, which an admin presses to write the files back as they were before
+it (an edit of the folder like any other), while nobody changed them since. Since `[learning]` is
+an admin's to set, no fix can switch the rule on.
 
 ## Progress
 
@@ -1453,7 +1494,7 @@ secret = "secret:brain-webhook"
 ```
 
 It is sent what Teams is sent: every task that comes to need a person, and every goal that is
-done or failed. Each is a [CloudEvent](https://cloudevents.io) (JSON, `type` such as
+done or failed (not the daily digest, which is for people). Each is a [CloudEvent](https://cloudevents.io) (JSON, `type` such as
 `brain.task.done`, `subject` the task, `data` its title, whether it is a goal, what it needs,
 its address, `inPart` for a done goal with a call that did not go through or may not have, and,
 for a goal that ended or paused at a checkpoint, its progress), with `x-brain-signature-256: sha256=<HMAC-SHA256 of the body>` made with
@@ -1469,6 +1510,18 @@ of the workspace's files or the setting of a secret tries at once what waits. A 
 shows, for each of the two, how many events wait and why the last try failed. A slow receiver
 delays only its own workspace. Only an admin writes the webhook, and a healer's fix cannot change
 it.
+
+## The daily digest
+
+Once a day each person is told, in one summary, what came of the day before (a UTC day) in the
+workspaces where they may decide: the goals that finished, those that failed, what Brain learned by
+itself (What Brain accepts by itself), what it cost, and how many decisions wait for them now. It is
+not a new channel: it heads the person's Inbox while it has anything to say, and a workspace with a
+Teams channel is sent it as one card a day, said of that workspace (a Teams channel is the
+workspace's, not a person's) and sent the way the other cards are. A person turns their own digest
+off in their profile, and an admin the Teams card with `[teams] digest = false`. A day in which
+nothing finished, failed, was learned or cost anything gives no digest. Evaluations and replays are
+not work, so they are not counted.
 
 ## Trust domains
 
@@ -1837,6 +1890,8 @@ waited longest.
 A change of the workspace's files is decided where its trial's result is read (see A proposal is
 tried before it is approved): the list says how the trial stands, and approval waits for it.
 
+The Inbox is headed by the person's daily digest (see The daily digest) while it has anything to say.
+
 Every decision is taken where it is listed, with everything it needs: the call as it will run, the
 result under check with its files, the plan to change, the candidates, the checkpoint's figures, the
 entry as it will read. A wide screen shows the list and the chosen decision side by side, a phone the
@@ -2097,7 +2152,8 @@ finds the cause of the repeated failure. It then does one of two things:
   network host, a tool script): it calls the tool `workspace.fix` with the
   minimal change to the workspace's files. That call is a `write`: the change is tried on past
   work (above), and an admin sees the files as a diff with the reason and what the trial found,
-  and approves exactly that change. The change is
+  and approves exactly that change (or Brain does, for a safe change that did no worse where the
+  workspace allows it: see What Brain accepts by itself). The change is
   committed like any edit of the folder, and the failed task, and only it, runs again on
   that new commit. A rejection ends the goal; the failed task shows the healer's analysis
   and the proposal. When the workspace changed after the proposal was made, the approval no
@@ -2116,7 +2172,7 @@ admin workspace's) and does not ask a person about them. The
 healer never edits project code and never retries by itself. `[healing]` in `brain.toml`
 turns this off or caps the heal tasks a workspace starts in a UTC day. `workspace.fix`
 changes only `brain.toml`, `agents/`, `tools/`, `plays/`, `memory/` and `docs/`, and only an
-admin may approve it. Of `brain.toml` it never changes what an admin decides in Settings:
+admin may approve it (or Brain, where What Brain accepts by itself allows it). Of `brain.toml` it never changes what an admin decides in Settings:
 `approvals`, `github`, `git`, `teams`, `webhook`, `platform`, `models`, `projects` (the
 `[[model]]` and `[[project]]` entries), `visibility`, `runner_domain`, `data` and what a goal may use
 (`limits.goal_spend_usd`, `limits.goal_tokens`, `limits.goal_active_time`,
@@ -2155,8 +2211,9 @@ The distiller reads the evidence (the goal and its tasks, the calls, the checks,
 workspace has) and either says nothing is worth keeping, or calls `workspace.fix` with a skill:
 files under `skills/<name>/` and, so the agent is given it, the `skills` list of that agent's
 `agent.toml`, with nothing else of it changed. It may write nothing else. The proposal is tried on
-the goal replayed from its record and on the agent's saved cases, and **an admin approves it**;
-nothing activates by itself and nothing runs again. The goal's page leads to it.
+the goal replayed from its record and on the agent's saved cases, and **an admin approves it**,
+unless the workspace lets Brain accept a safe change that did no worse (see What Brain accepts by
+itself); nothing runs again. The goal's page leads to it.
 
 ## Improving how work is done
 
@@ -2678,6 +2735,8 @@ workspace up in plain words, edit the workspace's files, secrets and members, de
 workspace's files (`workspace.fix`) and archive the workspace: an archived one takes no more
 changes. An admin shares a workspace by adding people by email with a role; an address with no
 account gets one, with the name and first password the admin gives.
+
+A person's profile holds their name, their password and whether they get the daily digest.
 
 A person's workspaces are grouped as **My workspaces** (those they admin), **Shared with
 me** (those they are a viewer or member of) and **Public workspaces**. A workspace is

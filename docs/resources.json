@@ -5,8 +5,8 @@
   "web": {
     "entry": 75,
     "css": 40,
-    "pages": { "home": 68, "work": 71, "inbox": 78, "task": 97, "knowledge": 146, "settings": 102, "newWorkspace": 21, "users": 62, "profile": 59, "insights": 89, "live": 21 },
-    "locales": { "en": 42.4, "fr": 48.1, "ar": 51.8 },
+    "pages": { "home": 68, "work": 71, "inbox": 78, "task": 97.3, "knowledge": 146, "settings": 102, "newWorkspace": 21, "users": 62, "profile": 59, "insights": 89, "live": 21 },
+    "locales": { "en": 42.9, "fr": 48.7, "ar": 52.4 },
     "lazy": { "interaction": 73 }
   },
   "statements": { "settle": 25, "claim": 57, "claim refused": 15, "task.get": 64, "task.get queued": 80 },

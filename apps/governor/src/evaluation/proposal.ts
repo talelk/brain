@@ -41,7 +41,7 @@ export const judgesOf = (manifest: SnapshotManifest): string[] =>
   [...new Set(["checker", ...Object.values(manifest.plays).flatMap((play) => play.step.flatMap((step) => [step.review_by, step.judge]))])].filter((name): name is string => name !== undefined && manifest.agents[name] !== undefined);
 
 /** Whether a change rewrites an agent of `before`: its definition, or a skill it reads. */
-function rewrites(before: SnapshotManifest, after: SnapshotManifest, name: string): boolean {
+export function rewrites(before: SnapshotManifest, after: SnapshotManifest, name: string): boolean {
   const held = (manifest: SnapshotManifest): string => {
     const { source: _source, overridden: _overridden, replaces: _replaces, ...agent } = (manifest.agents[name] ?? {}) as SnapshotManifest["agents"][string] & { replaces?: string };
     return canonical({ agent, skills: (agent.skills ?? []).map((skill) => manifest.skills?.[skill] ?? null) });

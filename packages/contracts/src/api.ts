@@ -95,7 +95,7 @@ export const APART = ["memory", "documents", "definitions"] as const;
 /** What a tool is as most screens need it: what it may do, where it runs, and where it comes from. */
 export type ToolBrief = Pick<SnapshotManifest["tools"][string], "effect" | "runs" | "source">;
 /** A workspace as `workspace.get` answers it: the snapshot without what `APART` names. */
-export interface Workspace extends WorkspaceSummary { readonly snapshotDigest: Digest; readonly commit: string; readonly snapshot: Omit<SnapshotManifest, (typeof APART)[number]>; /** The models it calls when it has none of its own: those of the admin workspace. */ readonly inheritedModels: ReadonlyArray<{ readonly name: string; readonly model: string; readonly workspace: string }>; readonly updates: readonly PackUpdate[]; /** The packs used as Brain ships them whose content changed with a version of Brain, and when. */ readonly baselines: ReadonlyArray<{ readonly pack: string; readonly at: number }>; readonly folderPush: FolderPush | null }
+export interface Workspace extends WorkspaceSummary { readonly snapshotDigest: Digest; readonly commit: string; readonly snapshot: Omit<SnapshotManifest, (typeof APART)[number]>; /** The models it calls when it has none of its own: those of the admin workspace. */ readonly inheritedModels: ReadonlyArray<{ readonly name: string; readonly model: string; readonly workspace: string }>; readonly updates: readonly PackUpdate[]; /** The packs used as Brain ships them whose content changed with a version of Brain, and when. */ readonly baselines: ReadonlyArray<{ readonly pack: string; readonly at: number }>; readonly folderPush: FolderPush | null; /** Standing approvals Brain offers to fill in. */ readonly suggested: readonly StandingSuggestion[]; /** What Brain accepted by itself in 30 days, newest first. */ readonly learned: readonly LearnedChange[] }
 /** A workspace as every screen but the tools of Settings reads it (`view: "brief"`): each tool only as far as `ToolBrief`, a fifth of the size. */
 export type WorkspaceBrief = Omit<Workspace, "snapshot"> & { readonly snapshot: Omit<Workspace["snapshot"], "tools"> & { readonly tools: Readonly<Record<string, ToolBrief>> } };
 /** The snapshot as the screens that read a brief hold it; a full one is one too. */
@@ -481,6 +481,48 @@ export interface ApprovalSubject {
   /** For one, the files as they were before it: what a revert writes back. */
   readonly replaces?: ReadonlyArray<{ readonly path: string; readonly content: string }>;
   readonly unexplained?: readonly string[];
+  /**
+   * For a heal's or a learning task's change: it touches only what Brain may accept by itself where the workspace allows it (docs/model.md,
+   * "What Brain accepts by itself"), and the folder's own files it writes as they were (null: the folder did not hold it), which Undo writes back.
+   */
+  readonly safe?: true;
+  readonly before?: ReadonlyArray<{ readonly path: string; readonly content: string | null }>;
+}
+/** A standing approval Brain offers to fill in, from calls people approved again and again (docs/model.md, "A tool"). */
+export interface StandingSuggestion {
+  readonly tool: string;
+  /** What the standing approval would list: these targets, with those the tool's standing approval already has. */
+  readonly targets: readonly string[];
+  readonly per_day: number;
+  /** `YYYY-MM-DD`, 90 days ahead. */
+  readonly until: string;
+  /** How many such calls people approved in 30 days. */
+  readonly approved: number;
+}
+/** A change Brain accepted by itself (docs/model.md, "What Brain accepts by itself"), for the list in Settings. */
+export interface LearnedChange {
+  readonly approvalId: string;
+  readonly taskId: string;
+  readonly message: string;
+  readonly verdict: "improved" | "unchanged";
+  readonly at: number;
+  /** The files as they were: what Undo writes back (null: remove it). */
+  readonly before: ReadonlyArray<{ readonly path: string; readonly content: string | null }>;
+  /** Undo still fits: every file the change wrote is as it wrote it. */
+  readonly undoable: boolean;
+  /** The files are as they were before it again: it was undone. */
+  readonly undone: boolean;
+}
+/** What came of the day before, for a person (docs/model.md, "The daily digest"). */
+export interface DailyDigest {
+  /** The UTC day, `YYYY-MM-DD`. */
+  readonly day: string;
+  readonly finished: number;
+  readonly failed: number;
+  readonly learned: number;
+  readonly microUsd: number;
+  /** What waits for the person now. */
+  readonly waiting: number;
 }
 export interface Approval {
   readonly id: string;
@@ -515,6 +557,10 @@ export interface Approval {
   readonly fixed?: { readonly outcome: "verified" | "failed"; readonly at: number };
   /** For a `workspace.fix` that was approved and then made: when it was made. */
   readonly applied?: { readonly at: number };
+  /** Approved by Brain's rule, not a person (docs/model.md, "What Brain accepts by itself"), on this verdict of its trial. */
+  readonly rule?: { readonly verdict: "improved" | "unchanged" };
+  /** Of `approval.get`, for a pending call of a kind people approved again and again: the standing approval Brain would fill in. */
+  readonly suggested?: StandingSuggestion;
 }
 export interface ToolCall {
   readonly id: string;
@@ -995,6 +1041,8 @@ export interface Inbox {
   readonly forOthers: number;
   /** Send it as `cursor` for the next page; null when this one is the last. */
   readonly next: string | null;
+  /** The caller's daily digest; left out when they turned it off or the day had nothing. */
+  readonly digest?: DailyDigest;
 }
 /** A task that waits for a person, with the workspace it is in and, for a call to approve, the approval itself. */
 export interface OverviewNeed extends TaskSummary { readonly workspaceName: string; readonly workspaceSlug: string; readonly approval: Approval | null }
@@ -1330,7 +1378,7 @@ export const commands = table({
   /** Ends sessions: the caller's own (`userId` left out), or any person's for an instance admin. `sessionId` names one; `keepCurrent` spares the session making the request. */
   "session.revoke": ["public", z.strictObject({ userId: id.optional(), sessionId: id.optional(), keepCurrent: z.boolean().default(false) })],
   /** The caller's own name and password. Changing the password ends the other sessions. */
-  "profile.set": ["public", z.strictObject({ name: personName.optional(), currentPassword: password.optional(), newPassword: password.optional() }).refine((input) => input.name !== undefined || input.newPassword !== undefined, "give a name or a new password").refine((input) => (input.newPassword === undefined) === (input.currentPassword === undefined), "give the current and the new password together")],
+  "profile.set": ["public", z.strictObject({ name: personName.optional(), currentPassword: password.optional(), newPassword: password.optional(), digest: z.boolean().optional() }).refine((input) => input.name !== undefined || input.newPassword !== undefined || input.digest !== undefined, "give a name, a new password or the digest").refine((input) => (input.newPassword === undefined) === (input.currentPassword === undefined), "give the current and the new password together")],
   /** Makes or changes a group: the whole set of its people and of its roles on workspaces. */
   "group.set": ["instance-admin", z.strictObject({ groupId: id.optional(), name: z.string().trim().min(1).max(60), memberIds: z.array(id).max(1000).default([]), grants: z.array(z.strictObject({ workspaceId, role })).max(200).default([]) })],
   "group.delete": ["instance-admin", z.strictObject({ groupId: id })],
@@ -1461,7 +1509,7 @@ export interface CommandOutputs {
 }
 export interface QueryOutputs {
   "setup.status": { readonly setupRequired: boolean };
-  me: { readonly user: User | null; readonly workspaces: readonly WorkspaceSummary[] };
+  me: { readonly user: User | null; readonly workspaces: readonly WorkspaceSummary[]; /** Whether the person gets the daily digest. */ readonly digest?: boolean };
   "packs.list": { readonly packs: readonly PackInfo[] };
   "pack.files": { readonly files: ReadonlyArray<{ readonly path: string; readonly content: string }> };
   "workspace.get": Workspace;

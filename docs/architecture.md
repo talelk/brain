@@ -1625,12 +1625,32 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   schedules (three next times by `nextCron`), changed `limits`, `healing` and `cleanup` keys, skills, memory entries and
   documents, and the changed files no item accounts for, all bound by the subject digest. `Approval.setup` says how
   often a set-up's admin may still ask for changes. A standing approval never
-  covers it (`authorizeCall`), only an admin decides it, and it is refused when the workspace's commit is no longer `baseCommit`. When it is
+  covers it (`authorizeCall`), only an admin decides it (or the rule below), and it is refused when the workspace's commit is no longer `baseCommit`. When it is
   approved the Governor commits (as `file.write` does, the message ending with the failed task's id), activates the
   snapshot, moves the failed task and its sub-tasks to it and queues the task again (`reviveTask`), in one transaction with
   the call's outcome. A heal task makes one fix, a learning task one proposal; a learned skill is committed ending
   `Learned from task <id>` and revives nothing. Each proposal is tried before it is decided (section 5, Trials of
   proposals).
+- **Accepted by the rule** (`trust/accept.ts`; docs/model.md, "What Brain accepts by itself"). For a heal or a learning
+  task `planFix` works out whether the change is one Brain may accept (`ApprovalSubject.safe`: it writes only
+  `skills/`, `memory/` and `agents/<name>/agent.toml|prompt.md`, every agent it changes differs only in `skills` and
+  `prompt`, no tool or Play differs, no judging agent and not the planner is rewritten, `judgesChanged`) and keeps the
+  folder's own files as they were (`ApprovalSubject.before`, null for a file the folder did not hold). When the trial's
+  run is scored (`finish` in `evaluation/run.ts`), `acceptByRule` decides a still pending approval in the same
+  transaction where `[learning] auto_accept` is on, the verdict is `improved` or `unchanged` with nothing `blocked`,
+  at least one case was run both ways with no unanswered call, and the day's accepts by the rule of that kind (heal,
+  learning) are under its `per_day`. It decides as `approval.decide` does (`decideApproval`, one function for both):
+  `decided_by` is `rule`, the reason the verdict, and `approval.approved` carries `rule` and `evaluation`, actor the
+  Governor. `Workspace.learned` lists them (newest 20 of 30 days) with whether **Undo** still fits (each file the
+  change wrote is as it wrote it); Undo is a `file.write` of `before`, removing what was added.
+- **Suggested standing approvals** (`trust/suggest.ts`; docs/model.md, "A tool"). Read along
+  `approvals_workspace_state` over 30 days (at most 500 decided rows a state), grouped by tool and the sorted strings of
+  the input: at least 5 approved by a person (`decided_by` neither null nor `rule`, `standing = 0`), none rejected,
+  never `workspace.fix` or a `privileged` call, no string the secret hider changes, and not covered already by the
+  standing approval of that tool. `Workspace.suggested` lists them for Settings and `approval.get` answers
+  `Approval.suggested` for a pending call of such a kind; on the press the web writes `brain.toml` with `file.write`, the
+  form filling in the Settings rows, or the approval card replacing only that tool's table in the file's text
+  (`lib/standing.ts`, every other line kept); the offer's code is loaded only where a call waits.
 - **Brain-run tools** (`runs = "brain"`), executed by the Governor as the attempt:
   `task.create` (add a sub-task), `task.note` (write the shared board), `task.ask`
   (question to a person: it returns `{"status": "waiting"}`, the attempt ends (at once on an engine that yields, with a
@@ -1865,6 +1885,14 @@ still runs ends that run first.
   (`events_workspace`), sends it and moves the cursor only when it was taken: at least once, in order, across any stop.
   The end of a goal whose proof, the next `task.proved` of it in the log, leaves a call with an effect open is sent as
   done in part: a Teams card says so, and a webhook's `data.inPart` is true.
+- **The daily digest** (`integrations/digest.ts`; docs/model.md, "The daily digest") is worked out from indexes, never
+  from a scan: goals that ended in the day along `tasks_finished_roots` (evaluations left out), cost along
+  `usage_workspace_day`, what Brain accepted by itself along `approvals_workspace_state` (`decided_by = 'rule'`), what
+  waits from the Inbox's own count. A person's is the `digest` of the `inbox` answer, kept in memory per person and UTC
+  day (only the count of what waits is read live), left out when they turned it off (`profile.set {digest}`, the
+  `instance` key `digest_off:<user>`) or when the day has nothing. A workspace with `[teams]` and `digest` not false gets
+  one `workspace.digest` event a day (`instance` key `digest_day:<workspace>`), appended by a check every minute once a
+  UTC day has ended; it is in the outbox's events for the Teams channel only, and the card says it.
   A try that fails keeps the cursor and waits as `RETRY_DELAYS_MS` says (the last wait repeating). When the channel has
   been failing for 24 hours and the event tried is 24 hours old, `webhook.failed` (channel, event, type, task, reason) is
   appended and the cursor moves on, keeping since when the channel fails, so events queued behind it that are as old go

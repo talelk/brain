@@ -586,6 +586,8 @@ export function SettingsForm(props: { snapshot: Snapshot; readOnly: boolean }): 
   const { brain, set, write, save } = useBrain(props.snapshot);
   const form = useChanged(() => JSON.stringify(brain));
   const approvals = (): Array<{ tool: string; targets: string[]; per_day: number; until: string }> => Object.entries(brain.approvals).map(([tool, rule]) => ({ tool, ...rule, targets: [...rule.targets] }));
+  /** The standing approvals Brain offers that the form does not hold yet: a press fills one in, and the person saves it with the rest. */
+  const offered = () => (place.brief.data()?.suggested ?? []).filter((one) => { const rule = brain.approvals[one.tool]; return !(rule && one.targets.every((target) => rule.targets.includes(target))); });
   const effectTools = (): { label: string; value: string }[] => Object.entries(props.snapshot.tools).filter(([, tool]) => tool.effect !== "read").map(([name]) => ({ label: name, value: name }));
   /** The values of the lines a person opens, said on the line. */
   const modelsLine = (): string => (brain.models.length === 0 ? t("settings.models.none") : brain.models.map((model) => model.model || model.name).filter(Boolean).join(", "));
@@ -637,6 +639,7 @@ export function SettingsForm(props: { snapshot: Snapshot; readOnly: boolean }): 
           <Choice label={t("settings.learning.mode")} value={brain.learning.mode} onChange={(value) => set("learning", "mode", value)} disabled={props.readOnly} options={[{ value: "auto", label: t("settings.learning.auto"), help: t("settings.learning.auto.help") }, { value: "off", label: t("settings.learning.off"), help: t("settings.learning.off.help") }]} />
           <NumberField label={t("settings.learning.perDay")} description={t("field.zeroNoCap")} min={0} step={1} value={brain.learning.per_day} onChange={(value) => set("learning", "per_day", value ?? 0)} disabled={props.readOnly} />
         </div>
+        <div class="mt-4"><Switch label={t("settings.learning.accept")} description={t("settings.learning.accept.help")} checked={brain.learning.auto_accept} onCheckedChange={(on) => set("learning", "auto_accept", on)} disabled={props.readOnly} data-testid="auto-accept" /></div>
       </Group>
       <Group title={t("settings.cleanup")} text={t("settings.cleanup.text")}>
         <NumberField label={t("settings.cleanup.hours")} description={t("settings.cleanup.never")} min={0} step={1} value={brain.cleanup.superseded_after_hours} onChange={(value) => set("cleanup", "superseded_after_hours", value ?? 0)} disabled={props.readOnly} />
@@ -659,7 +662,8 @@ export function SettingsForm(props: { snapshot: Snapshot; readOnly: boolean }): 
         <Show when={props.snapshot.git}><PushStatus push={place.brief.data()?.folderPush} /></Show>
       </Group>
       <Group title={t("settings.teams")} text={t("settings.teams.text")}>
-        <div class="max-w-sm"><SecretField label={t("settings.teams.webhook")} value={brain.teams?.webhook} onChange={(webhook) => set("teams", webhook ? { webhook } : undefined)} disabled={props.readOnly} /></div>
+        <div class="max-w-sm"><SecretField label={t("settings.teams.webhook")} value={brain.teams?.webhook} onChange={(webhook) => set("teams", webhook ? { webhook, digest: brain.teams?.digest ?? true } : undefined)} disabled={props.readOnly} /></div>
+        <Show when={brain.teams}>{(teams) => <div class="mt-4"><Switch label={t("settings.teams.digest")} description={t("settings.teams.digest.help")} checked={teams().digest} onCheckedChange={(digest) => set("teams", { webhook: teams().webhook, digest })} disabled={props.readOnly} /></div>}</Show>
       </Group>
       <Group title={t("settings.webhook")} text={t("settings.webhook.text")}>
         <div class="grid gap-4 sm:grid-cols-2">
@@ -671,6 +675,18 @@ export function SettingsForm(props: { snapshot: Snapshot; readOnly: boolean }): 
       </More>
       <More id="approvals" summary={t("settings.approvals")}>
         <p class="max-w-[62ch] t-text text-ink-2">{t("settings.approvals.text")}</p>
+        <Show when={!props.readOnly && offered().length > 0}>
+          <ul class="flex flex-col gap-2" data-testid="standing-suggestions">
+            <For each={offered()}>
+              {(one) => (
+                <li class="flex flex-wrap items-center justify-between gap-3 rounded-control border border-rule bg-wash px-4 py-3">
+                  <p class="min-w-0 flex-1 basis-64 t-text text-ink-2">{t("standing.offer", { n: one.approved, tool: one.tool })} <bdi class="t-code text-ink">{one.targets.join(", ")}</bdi></p>
+                  <Button variant="outline" size="md" iconLeft="lucide-plus" onClick={() => set("approvals", one.tool, { targets: [...one.targets], per_day: one.per_day, until: one.until })}>{t("standing.fill")}</Button>
+                </li>
+              )}
+            </For>
+          </ul>
+        </Show>
         <Rows label={t("settings.approvals")} items={approvals()} add={t("settings.approvals.add")} disabled={props.readOnly} blank={() => ({ tool: "", targets: [], per_day: 1, until: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10) })}
           onChange={(rows) => set("approvals", Object.fromEntries(rows.map((row) => [row.tool, { targets: row.targets, per_day: row.per_day, until: row.until }])))}>
           {(rule, change) => (

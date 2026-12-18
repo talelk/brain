@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
+import { createMemo, createSignal, For, lazy, Match, Show, Suspense, Switch, type JSX } from "solid-js";
 import { Button, Textarea } from "@talelk/newui-atoms";
 import type { Approval, JsonValue, ProposalVerdict } from "@brain/contracts";
 import { command, useAction } from "../data/api";
@@ -14,6 +14,9 @@ import { findingWords } from "../lib/strategy";
 import { done } from "./ui/toast";
 import { ChangePreview } from "./ChangePreview";
 import { card, said as spoken, Turns, type Draw } from "../interaction/turns";
+
+/** What an admin is offered after calls of a kind were approved again and again: loaded only where a call waits. */
+const StandingOffer = lazy(async () => ({ default: (await import("./StandingOffer")).StandingOffer }));
 
 const fields = (input: JsonValue): Array<[string, JsonValue]> => (input !== null && typeof input === "object" && !Array.isArray(input) ? Object.entries(input) : [["input", input]]);
 
@@ -131,10 +134,15 @@ export function ApprovalView(props: { approval: Approval; workspaceId: string; c
       </Show>
       <Show when={approval().state === "pending"} fallback={
         <p class="t-text text-ink-2">
-          {approval().standing ? t("approval.standing") : t(`approval.was.${approval().state}`, { name: approval().decidedBy?.name ?? "", when: approval().decidedAt ? dateTime(approval().decidedAt ?? 0) : "" })}
-          <Show when={approval().reason}> {t("approval.reason", { reason: approval().reason ?? "" })}</Show>
+          <Show when={approval().rule} fallback={<>
+            {approval().standing ? t("approval.standing") : t(`approval.was.${approval().state}`, { name: approval().decidedBy?.name ?? "", when: approval().decidedAt ? dateTime(approval().decidedAt ?? 0) : "" })}
+            <Show when={approval().reason}> {t("approval.reason", { reason: approval().reason ?? "" })}</Show>
+          </>}>
+            {(rule) => <span data-testid="approval-rule">{t("approval.byRule", { verdict: t(`proposal.verdict.${rule().verdict}`), when: dateTime(approval().decidedAt ?? 0) })}</span>}
+          </Show>
         </p>
       }>
+        <Show when={approval().subject.safe}><p class="t-meta text-ink-3" data-testid="approval-safe">{t("approval.safe")}</p></Show>
         <Show when={props.canDecide} fallback={<p class="t-text text-ink-2">{t(fix() ? "approval.viewer.fix" : "approval.viewer")}</p>}>
           <div ref={actions} class="flex flex-col gap-3">
           <Show when={rejecting() && !setup()}>
@@ -171,6 +179,7 @@ export function ApprovalView(props: { approval: Approval; workspaceId: string; c
             </Switch>
             <span class="ms-auto t-meta text-ink-3">{t("approval.requested", { when: ago(approval().requestedAt) })}<Show when={approval().expiresAt}>{(at) => <> {t("approval.expires", { when: dateTime(at()) })}</>}</Show></span>
           </div>
+          <Show when={!fix()}><Suspense fallback={null}><StandingOffer approval={approval()} workspaceId={props.workspaceId} /></Suspense></Show>
           </div>
         </Show>
       </Show>

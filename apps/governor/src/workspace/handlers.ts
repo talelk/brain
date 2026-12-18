@@ -1,5 +1,5 @@
 import { modelsOf } from "./platform";
-import { APART, BrainError, isSlug, slugify, MAX_FILE_BYTES, MAX_WRITE_BYTES, type CommandInput, type CommandOutputs, type WorkspaceSummary, gitAuthorization } from "@brain/contracts";
+import { APART, BrainError, isSlug, slugify, MAX_FILE_BYTES, MAX_WRITE_BYTES, type CommandInput, type CommandOutputs, type WorkspaceSummary, gitAuthorization, roleAtLeast } from "@brain/contracts";
 import { randomBytes } from "node:crypto";
 import git from "isomorphic-git";
 import { existsSync, rmSync } from "node:fs";
@@ -12,6 +12,8 @@ import { append } from "../events";
 import { httpOver } from "../integrations/pull-request";
 import { fileResponse, openArtifact } from "../trust/artifacts";
 import { setSecret } from "../trust/secrets";
+import { learnedOf } from "../trust/accept";
+import { suggestedStanding } from "../trust/suggest";
 import { classifyPath, readPack } from "./files";
 import type { Author } from "./git";
 import { keptDigest, listFiles, readFileOf, startOfFile } from "./listing";
@@ -170,6 +172,7 @@ export function registerWorkspace({ gov: { registry }, gov, app }: Governor): vo
   registry.query("workspace.get", (ctx, input) => {
     const workspace = getWorkspace(ctx.db, input.workspaceId);
     const snapshot = manifestOf(ctx.gov, workspace.snapshotDigest);
+    const admin = roleAtLeast(ctx.role ?? "viewer", "admin");
     const summary: WorkspaceSummary = {
       id: workspace.id, slug: workspace.slug, name: workspace.name, description: workspace.description, status: workspace.status, role: ctx.role ?? "viewer",
       visibility: snapshot.visibility === "public" ? "public" : "private", platform: snapshot.platform ?? null, viaPublic: ctx.user ? (accessOf(ctx.gov, ctx.user.id, workspace.id)?.viaPublic ?? false) : false,
@@ -177,7 +180,9 @@ export function registerWorkspace({ gov: { registry }, gov, app }: Governor): vo
     // What no screen reads whole is never sent (`APART`); a brief has each tool only as far as `ToolBrief`.
     const kept = Object.fromEntries(Object.entries(snapshot).filter(([part]) => !(APART as readonly string[]).includes(part)));
     const shown = (input.view === "brief" ? { ...kept, tools: Object.fromEntries(Object.entries(snapshot.tools).map(([name, tool]) => [name, { effect: tool.effect, ...(tool.runs ? { runs: tool.runs } : {}), source: tool.source }])) } : kept) as unknown as typeof snapshot;
-    return { ...summary, snapshotDigest: workspace.snapshotDigest, commit: commitOf(ctx.db, workspace.id, workspace.snapshotDigest), snapshot: shown, inheritedModels: (() => { const found = modelsOf(ctx.gov, workspace.id, snapshot); return found.from ? found.models.map((model) => ({ name: model.name, model: model.model, workspace: ctx.user?.instanceAdmin ? (found.from?.slug ?? "") : "" })) : []; })(), updates: updatesOf(ctx.gov, snapshot), baselines: baselineChanges(ctx.db, workspace.id, snapshot), folderPush: snapshot.git ? lastPush(ctx.gov, workspace.id) : null };
+    return { ...summary, snapshotDigest: workspace.snapshotDigest, commit: commitOf(ctx.db, workspace.id, workspace.snapshotDigest), snapshot: shown, inheritedModels: (() => { const found = modelsOf(ctx.gov, workspace.id, snapshot); return found.from ? found.models.map((model) => ({ name: model.name, model: model.model, workspace: ctx.user?.instanceAdmin ? (found.from?.slug ?? "") : "" })) : []; })(), updates: updatesOf(ctx.gov, snapshot), baselines: baselineChanges(ctx.db, workspace.id, snapshot), folderPush: snapshot.git ? lastPush(ctx.gov, workspace.id) : null,
+      // What only an admin acts on is worked out only for one: a standing approval to fill in, and what Brain accepted by itself to undo.
+      suggested: admin ? suggestedStanding(ctx.gov, workspace.id) : [], learned: roleAtLeast(ctx.role ?? "viewer", "member") ? learnedOf(ctx.gov, workspace.id) : [] };
   });
 
   registry.query("workspace.files", async (ctx, input) => listFiles(ctx.gov, input.workspaceId, input));
