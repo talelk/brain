@@ -3,7 +3,7 @@ import type { AuditVerifyResult } from "./audit-chain";
 import type { DataLevel } from "./data";
 import type { Improvement, StrategyFinding } from "./strategy";
 import { MAX_REPLAYS, type CaseFacts, type CaseLast, type EvaluationReport, type PackEvaluation, type ProposalEvaluation } from "./evaluation";
-import { MAX_FILE_BYTES, networkHost, PLATFORM_KINDS, type PlatformKind, type Language, type PlayFile, type Problem, type SnapshotManifest, packRef, isRemoteAddress, OutcomeInput } from "./files";
+import { MAX_FILE_BYTES, networkHost, PLATFORM_KINDS, type PlatformKind, type Language, type PlayFile, type Problem, type SnapshotManifest, packRef, isRemoteAddress, OutcomeInput, CommitPins } from "./files";
 import { isSlug } from "./slug";
 import type { TaskOutcome, VerificationRow } from "./outcome";
 import type { PackExtension } from "./plugin";
@@ -893,13 +893,14 @@ export interface InsightRoute extends RouteMeasures {
   /** The model the route gives the next task of no particular kind, outside its exploring tenth. */
   readonly chosen?: true;
 }
-/** The ten outcome measures of docs/model.md, "Outcome measures", in the order Insights shows them. */
-export type KpiName = "verified-success" | "cost-per-verified" | "recovery" | "wasted" | "intervention" | "autonomous" | "capitalization" | "learning" | "resource" | "evidence";
+/** The eleven outcome measures of docs/model.md, "Outcome measures", in the order Insights shows them. */
+export type KpiName = "verified-success" | "cost-per-verified" | "attention" | "recovery" | "wasted" | "intervention" | "autonomous" | "capitalization" | "learning" | "resource" | "evidence";
 /** Why a measure has no value: what it is worked out from does not exist in the window. It is then not measured, never zero. */
-export type KpiMissing = "no-goals" | "no-verified" | "no-interrupted" | "no-usage" | "no-price" | "no-patterns" | "no-trials" | "no-reservations" | "no-criteria";
+export type KpiMissing = "no-goals" | "no-verified" | "no-interrupted" | "no-usage" | "no-price" | "no-patterns" | "no-trials" | "no-reservations" | "no-criteria" | "no-wait";
 /**
  * One measure over one window. `value` is a share from 0 to 1 (`verified-success`, `recovery`, `wasted`, `autonomous`, `evidence`), micro-USD
- * (`cost-per-verified`), a ratio (`intervention`: decisions per verified goal; `capitalization`: capabilities per recurring pattern), the
+ * (`cost-per-verified`), a ratio (`intervention`: decisions per verified goal; `capitalization`: capabilities per recurring pattern;
+ * `attention`: verified goals per minute the goals waited for a person, `part` verified goals over `of` minutes), the
  * change of the pass share a tried change made, from -1 to 1 (`learning`), or verified goals per reserved CPU-hour (`resource`). Null exactly
  * when `missing` says why.
  */
@@ -925,7 +926,7 @@ export interface Insights {
   readonly now: number;
   /** Local days (`YYYY-MM-DD`), oldest first, the last one today. */
   readonly days: readonly string[];
-  /** The outcome measures of the window and of the one before it, always ten. */
+  /** The outcome measures of the window and of the one before it, always eleven. */
   readonly kpis: readonly Kpi[];
   readonly totals: { readonly goals: number; readonly done: number; readonly failed: number; readonly stopped: number; readonly asked: number; readonly attempts: number; readonly microUsd: number; readonly tokens: number; readonly runMs: number };
   /** Goals started per day. */
@@ -1325,6 +1326,8 @@ export const commands = table({
   "token.revoke": ["admin", z.strictObject({ ...inWorkspace, tokenId: id })],
   /** A goal, a Play with its inputs, or an evaluation (docs/model.md, "Evaluation cases"), which only an admin starts. */
   "task.create": ["member", z.strictObject({ ...inWorkspace, goal: text.optional(), title: z.string().trim().min(1).max(200).optional(), play: name("a Play name").optional(), inputs: z.record(z.string(), z.json()).default({}), outcome: OutcomeInput.optional(),
+    /** A goal's work starts from these commits of the named projects instead of their branch heads (docs/model.md, "Evaluation cases"). Not with a Play. */
+    commits: CommitPins.optional(),
     /** Documents the goal is given: kept in the workspace's Files, read by its agents. A goal or a Play, not an evaluation. */
     documents: goalDocuments.optional(),
     /**
@@ -1335,7 +1338,8 @@ export const commands = table({
       cases: z.array(name("a case name")).min(1).max(MAX_REPLAYS).optional(), pack: name("a pack name").optional(),
       candidate: z.strictObject({ files: z.array(z.strictObject({ path: filePath, content: z.string().max(1_000_000) })).max(50).default([]), remove: z.array(filePath).max(50).default([]) }).optional(),
     }).refine((evaluate) => (evaluate.pack === undefined) !== (evaluate.cases === undefined) && (evaluate.candidate === undefined || evaluate.pack === undefined), "give cases (with a candidate, if any), or a pack").optional() })
-    .refine((input) => (input.evaluate === undefined ? input.goal !== undefined || input.play !== undefined : input.goal === undefined && input.play === undefined && input.outcome === undefined && input.documents === undefined && Object.keys(input.inputs).length === 0), "give a goal or a Play, or an evaluation and nothing else")],
+    .refine((input) => (input.evaluate === undefined ? input.goal !== undefined || input.play !== undefined : input.goal === undefined && input.play === undefined && input.outcome === undefined && input.documents === undefined && Object.keys(input.inputs).length === 0), "give a goal or a Play, or an evaluation and nothing else")
+    .refine((input) => input.commits === undefined || (input.play === undefined && input.evaluate === undefined), "commits pin a goal's own words, not a Play or an evaluation")],
   /** Accepts the plan proposed for a root task, or the change of it; `discard` sets a proposed change aside and keeps the plan as it was. */
   "task.confirm": ["member", z.strictObject({ ...inWorkspace, taskId: id, discard: z.literal(true).optional(), proposal: z.string().min(1).max(100).optional() })],
   /** Changes, adds or removes sub-tasks that have not started. The whole list is one edit: it is checked as it ends up, whatever the order of its changes. */

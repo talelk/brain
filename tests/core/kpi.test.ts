@@ -57,6 +57,8 @@ beforeAll(async () => {
   await driver.drain();
   const asking = await start("ask");
   await driver.drain();
+  // A person answers two minutes after the question was asked.
+  clock.advance(120_000);
   await harness.admin.command("task.answer", { workspaceId, taskId: step(await getTask(harness.admin, workspaceId, asking), "work").id, answer: "Blue" });
   await driver.drain();
   // One a person stopped: it was not attempted to the end.
@@ -103,9 +105,9 @@ describe("outcome measures from the record", () => {
     expect(ends.length).toBeGreaterThan(1);
   });
 
-  it("works the ten measures out of the goals that ended in the window", async () => {
+  it("works the eleven measures out of the goals that ended in the window", async () => {
     const insights: Insights = await harness.admin.query("insights", { workspaceId, days: 7 });
-    expect(insights.kpis).toHaveLength(10);
+    expect(insights.kpis).toHaveLength(11);
     // Six goals were attempted (the stopped one was not): the one whose call did not go through is not verified.
     expect(figure(insights.kpis, "verified-success").now).toEqual({ value: 5 / 6, part: 5, of: 6, sentBack: 0 });
     expect(figure(insights.kpis, "recovery").now).toEqual({ value: 1, part: 1, of: 1 });
@@ -114,13 +116,15 @@ describe("outcome measures from the record", () => {
     expect(figure(insights.kpis, "autonomous").now).toEqual({ value: 4 / 6, part: 4, of: 6 });
     // Four runs of 2,000 micro-USD and no other cost, over the five verified goals.
     expect(figure(insights.kpis, "cost-per-verified").now).toMatchObject({ value: 8000 / 5, of: 5 });
+    // The question waited two minutes for its answer; the approval was decided the moment it was asked.
+    expect(figure(insights.kpis, "attention").now).toEqual({ value: 5 / 2, part: 5, of: 2 });
     // `good` was started four times: one recurring kind of work, and nothing was capitalised from it.
     expect(figure(insights.kpis, "capitalization").now).toEqual({ value: 0, part: 0, of: 1 });
     expect(figure(insights.kpis, "learning").now).toEqual({ value: null, missing: "no-trials" });
     expect(figure(insights.kpis, "resource").now.value).toBeGreaterThan(0);
     expect(figure(insights.kpis, "evidence").now).toEqual({ value: null, missing: "no-criteria" });
     // The window before holds nothing: nothing is measured there, and nothing is zero.
-    expect(insights.kpis.map((one) => one.before.value)).toEqual(Array.from({ length: 10 }, () => null));
+    expect(insights.kpis.map((one) => one.before.value)).toEqual(Array.from({ length: 11 }, () => null));
   });
 
   it("counts criteria that were met, and moves a goal to the window before once the days pass", async () => {
@@ -140,7 +144,7 @@ describe("outcome measures from the record", () => {
     try {
       const text = await (await harness.anonymous.fetch("/metrics", { headers: { authorization: "Bearer scrape-token-123" } })).text();
       const samples = [...text.matchAll(/^brain_kpi\{name="([a-z-]+)"\} (\S+)$/gmu)].map((match) => match[1]);
-      expect(samples).toEqual(expect.arrayContaining(["verified-success", "evidence", "resource-per-cpu-hour", "resource-per-gb-hour"]));
+      expect(samples).toEqual(expect.arrayContaining(["verified-success", "attention", "evidence", "resource-per-cpu-hour", "resource-per-gb-hour"]));
       expect(samples).not.toContain("learning");
       expect(text).not.toMatch(/brain_kpi\{name="learning"\}/u);
     } finally { delete process.env["BRAIN_METRICS_TOKEN"]; }

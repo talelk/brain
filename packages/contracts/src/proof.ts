@@ -45,6 +45,8 @@ export interface ProofSummary {
   readonly approvals: { readonly person: number; readonly standing: number; readonly personFailed?: number; readonly personUnknown?: number; readonly standingFailed?: number; readonly standingUnknown?: number };
   /** The calls with an effect that the proof leaves open. Absent when there is none. */
   readonly calls?: { readonly failed: number; readonly unknown: number };
+  /** The decisions a person was asked for, and the time during which at least one task of the goal waited for a person. */
+  readonly people: { readonly asked: number; readonly waitedMs: number };
   /** Runs whose end an enrolled runner signed, of all the runs. */
   readonly receipts: { readonly signed: number; readonly runs: number };
   readonly files: number;

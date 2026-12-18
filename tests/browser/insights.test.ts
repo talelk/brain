@@ -81,6 +81,11 @@ test("a goal's timeline selects the attempt a bar shows, and Insights counts goa
   await grid.getByRole("gridcell").first().focus();
   await page.keyboard.press("ArrowDown");
   await expect(page.getByText(/runs? started$/u).first()).toBeVisible();
+  // The headline of the real-work benchmark is a measure here too: these goals asked nobody, so there is no minute to count per.
+  const attention = page.locator('[data-kpi="attention"]');
+  await expect(attention.getByRole("heading", { name: "Verified per person-minute" })).toBeVisible();
+  await expect(attention).toContainText("No goal waited for a person");
+  await expect(page.getByTestId("kpi")).toHaveCount(11);
   await expect(page.getByRole("heading", { level: 2, name: "Where time and money go" })).toBeVisible();
   await expect(page.getByRole("list", { name: "Agent", exact: true })).toBeVisible();
   expect(await serious(page)).toEqual([]);

@@ -1,7 +1,7 @@
 import type { Kpi, KpiFigure, KpiMissing, KpiName, TaskNeed } from "@brain/contracts";
 
 /**
- * The outcome measures (docs/model.md, "Outcome measures"): ten figures about what work came to, worked out from facts that were read from
+ * The outcome measures (docs/model.md, "Outcome measures"): eleven figures about what work came to, worked out from facts that were read from
  * the record. Pure: it reads nothing, so a test states exact values, and the benchmark measures the Governors it ran the same way
  * (reader/kpis.ts gathers the facts). A measure whose inputs do not exist says why, and is never zero.
  */
@@ -30,6 +30,8 @@ export interface GoalFacts {
   readonly planned: number;
   /** A person failed a check of one of its tasks. */
   readonly sentBack: boolean;
+  /** How long it waited for a person, as its proof says; null where its proof does not say. */
+  readonly waitedMs: number | null;
   /** CPU cores and gigabytes reserved by its runs, times the hours they ran. */
   readonly cpuHours: number;
   readonly gbHours: number;
@@ -46,6 +48,43 @@ export interface WindowFacts {
   /** The kinds of work that were started three times or more in the window. */
   readonly patterns: number;
   readonly trials: readonly TrialFacts[];
+}
+
+/** A change of a task's state as its event says it: where it came from and, to `needs_you`, the kind of need. */
+export interface StateChange { readonly task: string; readonly to: string; readonly from: string; readonly need?: string | null; readonly at: number }
+
+/**
+ * What the people of a goal were asked (docs/model.md, "The proof of a goal", People): each time a task came to need a person, once for each
+ * kind while it kept needing one; and the time during which at least one task needed a person, up to `endAt` for a wait that never ended.
+ * The changes are in the order they were recorded.
+ */
+export function peopleOf(changes: readonly StateChange[], endAt: number): { asked: number; waitedMs: number } {
+  const needing = new Map<string, string>();
+  const since = new Map<string, number>();
+  const spans: Array<[number, number]> = [];
+  let asked = 0;
+  for (const change of changes) {
+    if (change.to === "needs_you") {
+      const kind = change.need ?? "";
+      if (!(change.from === "needs_you" && needing.get(change.task) === kind)) asked += 1;
+      needing.set(change.task, kind);
+      if (!since.has(change.task)) since.set(change.task, change.at);
+    } else if (since.has(change.task)) {
+      spans.push([since.get(change.task) as number, change.at]);
+      since.delete(change.task);
+      needing.delete(change.task);
+    }
+  }
+  for (const start of since.values()) spans.push([start, Math.max(start, endAt)]);
+  // Two tasks waiting at once are one wait of the goal.
+  let waitedMs = 0;
+  let reached = -Infinity;
+  for (const [start, end] of spans.sort((a, b) => a[0] - b[0])) {
+    if (end <= reached) continue;
+    waitedMs += end - Math.max(start, reached);
+    reached = end;
+  }
+  return { asked, waitedMs };
 }
 
 /** A decision a task waited for, as the record has it. */
@@ -101,6 +140,10 @@ function figures(facts: WindowFacts): Record<KpiName, KpiFigure> {
   const trials = facts.trials.filter((one) => one.candidate.runs > 0 && one.baseline.runs > 0);
   const passShare = (side: "candidate" | "baseline"): number => sum(trials, (one) => one[side].passed) / sum(trials, (one) => one[side].runs);
   const none: KpiMissing = judged.length === 0 ? "no-goals" : "no-verified";
+  // Only the goals whose proof says how long they waited: one written before proofs said it counts for neither side.
+  const timed = judged.filter((one) => one.waitedMs !== null);
+  const minutes = sum(timed, (one) => one.waitedMs ?? 0) / 60_000;
+  const timedVerified = timed.filter((one) => one.verified === true).length;
   const success = share(verified.length, judged.length, "no-goals");
   const intervention: KpiFigure = verified.length === 0 ? missing(none) : { value: unplanned / verified.length, part: unplanned, of: verified.length, planned: sum(judged, (one) => one.planned) };
   const cost: KpiFigure = verified.length === 0 ? missing(none)
@@ -109,6 +152,7 @@ function figures(facts: WindowFacts): Record<KpiName, KpiFigure> {
   return {
     "verified-success": success.value === null ? success : { ...success, sentBack: judged.filter((one) => one.sentBack).length / judged.length },
     "cost-per-verified": cost,
+    attention: timedVerified === 0 ? missing(none) : minutes === 0 ? missing("no-wait") : { value: timedVerified / minutes, part: timedVerified, of: Math.round(minutes * 10) / 10 },
     recovery: share(interrupted.filter((one) => one.verified === true).length, interrupted.length, judged.length === 0 ? "no-goals" : "no-interrupted"),
     wasted: share(sum(facts.goals, (one) => one.wastedTokens), tokens, "no-usage"),
     intervention,
@@ -120,9 +164,9 @@ function figures(facts: WindowFacts): Record<KpiName, KpiFigure> {
   };
 }
 
-const KPI_ORDER: readonly KpiName[] = ["verified-success", "cost-per-verified", "recovery", "wasted", "intervention", "autonomous", "capitalization", "learning", "resource", "evidence"];
+const KPI_ORDER: readonly KpiName[] = ["verified-success", "cost-per-verified", "attention", "recovery", "wasted", "intervention", "autonomous", "capitalization", "learning", "resource", "evidence"];
 
-/** The ten measures of a window and of the one before it. */
+/** The eleven measures of a window and of the one before it. */
 export function kpisOf(now: WindowFacts, before: WindowFacts): Kpi[] {
   const [current, earlier] = [figures(now), figures(before)];
   return KPI_ORDER.map((name) => ({ name, now: current[name], before: earlier[name] }));

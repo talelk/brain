@@ -424,6 +424,8 @@ export function parseMemoryTranslationName(file: string): { name: string; lang: 
 
 /** A tool's input or answer as the JSON text it was, since TOML cannot say `null`. */
 const jsonText = z.string().max(100_000).refine((text) => { try { JSON.parse(text); return true; } catch { return false; } }, "must be a JSON value written as text");
+/** The commit each named project is worked on at, instead of its branch head: of a case's replay, or of a goal (docs/model.md, "Evaluation cases"). */
+export const CommitPins = z.record(slug("a project name"), z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u, "a full commit id of 40 or 64 hexadecimal digits"));
 export const EvaluationFile = z.strictObject({
   description: z.string().trim().min(1).max(2000),
   kind: z.enum(CASE_KINDS),
@@ -437,7 +439,7 @@ export const EvaluationFile = z.strictObject({
   /** How often it is replayed: a model does not answer the same way twice. */
   repeat: z.int().min(1).max(5).default(1),
   /** The commit each named project is worked on at, so a replay does not move with the branch (docs/model.md, "Evaluation cases"). */
-  commits: z.record(slug("a project name"), z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u, "a full commit id of 40 or 64 hexadecimal digits")).default({}),
+  commits: CommitPins.default({}),
   recorded: z.array(z.strictObject({ tool: toolName, input: jsonText.default("{}"), output: jsonText, outcome: z.enum(["succeeded", "failed", "rejected"]).default("succeeded") })).max(200).default([]),
   /** What must hold of a replay: what done means (judged as a goal's), what is proved by code, and what it may use. 0 is no limit. */
   expect: z.strictObject({ ...outcomeShape, verify: z.array(VerifySpec).max(10).default([]), max_tokens: z.int().min(0).default(0), max_usd: z.number().min(0).default(0) }).prefault({}),

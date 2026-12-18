@@ -58,7 +58,8 @@ scripts/       brain.ts (`pnpm brain`: start, stop, status, logs, runner, backup
                mcp-tools), bundle.mjs (the processes' bundles), gen-docs.ts and generated-docs.ts (`pnpm docs:gen`:
                docs/environment.md, docs/openapi.json and docs/schemas/), openapi.ts, pack-check.ts (`pnpm brain check`),
                mcp-tools.ts (`pnpm brain mcp-tools`), complexity.mjs and resources.mjs with resources/ (the budgets,
-               section 11), bench-resources.ts, bench-gateway.ts and bench/ (measurements), with-tmpdir.mjs,
+               section 11), bench-resources.ts, bench-gateway.ts, bench-real.ts and bench/ (measurements; bench/suites/
+               holds the example suite of the real-work benchmark), with-tmpdir.mjs,
                build-sandbox-images.sh, playground.ts (`pnpm playground`), deliver-packs.ts (`pnpm packs:deliver`),
                brain-client.ts (the operator scripts' API client), deploy-demo.sh, and the operator's commands
                (`pnpm ops`, below): ops.sh, ops.ts, schema-indexes.ts, on-host.sh
@@ -132,6 +133,38 @@ Governor again and stops), then starts the new one. At the end it delivers the p
 account, and prints one summary, also when it stopped early, with the step it stopped at. A call of `brain-client.ts` that fails on the
 connection (it timed out, was refused or reset, or the proxy answered 502 to 504) is tried again after 5, 10 and 20 seconds, a command
 with the same idempotency key, so the Governor makes it once; an answer of Brain that refuses is never tried again.
+
+**The real-work benchmark** (`pnpm bench:real <suite.toml> [--out bench] [--poll 15]`, `scripts/bench-real.ts` and
+`scripts/bench/real.ts`). Everything else is measured with the fixture engine; this measures Brain on real work with a real model. A
+**suite** is a TOML file: its `name`, the `workspace` it runs in (id or address), the `[[project]]` tables it works on (as in
+`brain.toml`), and 1 to 30 `[[task]]` entries with the fields of an evaluation case a real run uses: `goal`, `commits` (each project it
+works on at a full commit: the same code every week), `repeat`, `minutes` (default 120) and `[task.expect]` with `acceptance`,
+`constraints`, `deliverables`, `verify` (`{ command, project }`), `max_tokens` and `max_usd` (required). `scripts/bench/suites/example.toml`
+is three tasks on public repositories; an operator's own suite holds the 20 to 30 tasks the work is really about. Before each goal the
+bench writes into the workspace's `brain.toml` the suite's projects (read-only, so no pull request is opened, with no credential; each
+verified by its own commands and the task's) and `goal_spend_usd`/`goal_tokens` from the task, then starts the goal with `task.create`
+(`goal`, `outcome`, `commits`): a goal like any other, planned, checked, and asking people what it asks them. It signs in as
+`BRAIN_ADMIN_EMAIL` (`BRAIN_ADMIN_PASSWORD`) at `BRAIN_URL`, an admin of the workspace.
+
+It refuses to start without `BRAIN_BENCH_MONTHLY_USD` and `BRAIN_BENCH_RUN_USD` (USD above 0, the run's not above the month's): no
+default. The month is the sum of the reports of this UTC month in the output folder, whatever their suite. A goal starts only when what
+both caps leave covers its task's `max_usd`; while it runs the bench reads it every `--poll` seconds and stops it (`task.stop`) when the
+run or the month reaches its cap, when it reaches its own `max_usd`, after its `minutes`, or when it used a model with no price (no cap
+can hold then). A cap reached, or no price, ends the run: the report is **partial** and names the tasks not run. Goals run one at a
+time. Per goal the report keeps what the record says: verified as the outcome measures read it (the proof says verified and no call
+with an effect is open), attempts (runs that started), cost, wall time, and the proof's People row: decisions asked and minutes
+waited. It writes `<out>/real-<suite>-<day>.json` after every goal (so a run cut short says what it spent) and a short Markdown report
+with the headline (verified goals per person-minute waited, success rate, cost per verified goal), each beside the suite's previous
+report, and what changed per task. It ends with 1 when the run is partial. `tests/core/bench-real.test.ts` runs it on the fixture
+engine; nothing in the repository runs it against a paid model.
+
+**Every week** is a line the operator adds to the crontab of a machine that has the checkout and the account in its environment
+(nothing runs it by default):
+
+```
+# m h dom mon dow   the real-work benchmark, Mondays at 06:00 UTC
+0 6 * * 1  cd /path/to/brain && set -a && . "$HOME/.config/brain-bench.env" && set +a && pnpm bench:real my-suite.toml >> bench/cron.log 2>&1
+```
 
 **A refusal at start** (`contracts/src/startup.ts`). A process that cannot start prints two lines on its error output
 and ends with 1: `<who> did not start: <what is wrong>.` and `What to do: <it>`, never its own source or a trace. So it
@@ -384,7 +417,7 @@ workspace changes). Nothing is kept inside a transaction.
 
 **The reading worker** (`reader/`). What costs by how much history there is runs on a thread of its own with read-only
 connections, so that the Governor goes on answering: verifying the audit log, Insights with the outcome measures (`reader/kpis.ts`
-reads the facts, the pure `tasks/kpi.ts` works the ten figures out of them), the bytes of a workspace's proofs
+reads the facts, the pure `tasks/kpi.ts` works the eleven figures out of them), the bytes of a workspace's proofs
 and its archived goals for Health, the scorecards of packs, and the results a planner's catalogue says of the agents. A verification has a connection to itself and is set aside
 every 2,000 events for whatever else is asked. The thread starts with the first of these and ends after 4 idle seconds (it holds 15 to 30 MB once it has read the whole
 log, which the system gets back only when the thread ends, and a scraper asking for the outcome measures once a minute
@@ -2245,7 +2278,7 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   wide, no word in one under 40 px, an axis that counts from the start for a short goal, and under 640 px its table first.
 - **Insights** (`/insights`, `/w/<slug>/insights`, a view of Work): first today and the last 14 days from `overview`
   (running, needs, done today, spend against the caps, the unpriced note, goals and spend per day, and a table of
-  workspaces with their 14-day lines), then 7, 30 or 90 days from `insights`, which opens with its totals and the ten
+  workspaces with their 14-day lines), then 7, 30 or 90 days from `insights`, which opens with its totals and the eleven
   outcome measures (`components/Kpis.tsx`, each definition behind a button); hand-built SVG with the design tokens, no
   chart library: calendar and weekday-by-hour heatmaps, small multiples of outcomes per day, ranked bars with sparklines,
   percentiles, queue wait, failure reasons with links, repeated work; every chart has its table and heatmap cells are
@@ -2330,6 +2363,9 @@ platform administrator, and Health's Add a runner takes the domains of the token
   override, orchestration decisions as pure functions, the approval subject digest, the audit chain.
 - `tests/unit/kpi.test.ts` states the outcome measures from facts; `tests/core/kpi.test.ts` reads them from a record made by real
   commands, with the "Done in part" of a goal whose call did not go through, the window before, and `brain_kpi`.
+- `tests/unit/bench-real.test.ts`: the real-work benchmark's suite, caps, workspace file and report; `tests/core/bench-real.test.ts` runs
+  a suite on the fixture engine: goals pinned to commits, what the report says of each, a cap held before a goal and while it runs, a goal
+  over its minutes, and the headline Insights gives too (verified per person-minute).
 - `tests/core/insights.test.ts`: the `insights` query on a seeded set (counts per day, p50 and p90, the 7-day range leaving an older run out, failure buckets with their tasks, a person seeing only their workspaces). `tests/unit/timeline.test.ts`: the Timeline's lane packing, critical path, zoom, pan and ticks, and the rows of a goal.
 - `tests/core`: access rules (private hides, public is read only, the roles of a shared workspace), schedules' next and last run, the files listing with pack files; a Governor in a temp directory plus a scripted runner
   (`driver.ts`) that speaks `/runner/v1` and answers each attempt from the test's script. The orchestration patterns, each

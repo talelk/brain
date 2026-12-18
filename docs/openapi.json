@@ -3478,12 +3478,14 @@
           "no-reservations",
           "no-trials",
           "no-usage",
-          "no-verified"
+          "no-verified",
+          "no-wait"
         ]
       },
       "KpiName": {
         "type": "string",
         "enum": [
+          "attention",
           "autonomous",
           "capitalization",
           "cost-per-verified",
@@ -5614,6 +5616,21 @@
               "unknown"
             ]
           },
+          "people": {
+            "type": "object",
+            "properties": {
+              "asked": {
+                "type": "number"
+              },
+              "waitedMs": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "asked",
+              "waitedMs"
+            ]
+          },
           "receipts": {
             "type": "object",
             "properties": {
@@ -5659,6 +5676,7 @@
           "files",
           "open",
           "openCount",
+          "people",
           "pullRequests",
           "receipts",
           "result",
@@ -8738,6 +8756,17 @@
               }
             },
             "additionalProperties": false
+          },
+          "commits": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,62}$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+            }
           },
           "documents": {
             "minItems": 1,

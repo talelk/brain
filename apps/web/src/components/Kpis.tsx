@@ -29,6 +29,7 @@ function detailOf(name: KpiName, figure: KpiFigure): string[] {
   if (figure.value === null) return [t(`kpi.missing.${figure.missing ?? "no-goals"}`)];
   const said: string[] = [];
   if (name === "wasted") said.push(t("kpi.wasted.sub", { part: count(part ?? 0), of: count(over ?? 0) }));
+  else if (name === "attention") said.push(t("kpi.attention.sub", { part: count(part ?? 0), of: number(over ?? 0, { maximumFractionDigits: 1 }) }));
   else if (part !== undefined) said.push(tKey(`kpi.${name}.sub`, "", { part: count(part), of: count(over ?? 0) }));
   else if (over !== undefined) said.push(tKey(`kpi.${name}.sub`, "", { of: count(over) }));
   if (figure.sentBack !== undefined) said.push(t("kpi.sentBack", { share: percent(figure.sentBack) }));
@@ -64,7 +65,7 @@ function Measure(props: { kpi: Kpi }): JSX.Element {
 
 export function Kpis(props: { kpis: readonly Kpi[] }): JSX.Element {
   return (
-    <ul class="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 min-[1100px]:grid-cols-5" aria-label={t("kpi.title")}>
+    <ul class="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 min-[1100px]:grid-cols-4" aria-label={t("kpi.title")}>
       <For each={props.kpis}>{(kpi) => <Measure kpi={kpi} />}</For>
     </ul>
   );

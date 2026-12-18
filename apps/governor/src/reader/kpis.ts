@@ -33,7 +33,7 @@ type Facts = { -readonly [key in keyof GoalFacts]: GoalFacts[key] };
 function goalsOf(db: Db, roots: readonly Root[]): Facts[] {
   const found = new Map<string, Facts>(roots.map((root) => [root.id, {
     kind: UPKEEP_BY.some((prefix) => root.createdBy.startsWith(prefix)) || UPKEEP_PLAYS.includes(root.play ?? "") ? "upkeep" : "goal",
-    withdrawn: false, state: root.state, verified: null, criteria: null, microUsd: 0, tokens: 0, wastedTokens: 0, unpriced: false, interrupted: false, unplanned: 0, planned: 0, sentBack: false, cpuHours: 0, gbHours: 0,
+    withdrawn: false, state: root.state, verified: null, criteria: null, microUsd: 0, tokens: 0, wastedTokens: 0, unpriced: false, interrupted: false, unplanned: 0, planned: 0, sentBack: false, waitedMs: null, cpuHours: 0, gbHours: 0,
   }]));
   const ids = JSON.stringify(roots.map((root) => root.id));
   const of = (id: string): Facts => found.get(id) as Facts;
@@ -46,8 +46,9 @@ function goalsOf(db: Db, roots: readonly Root[]): Facts[] {
     FROM json_each(?) g`, ids)) {
     const goal = of(row.id);
     goal.withdrawn = goal.state === "stopped" && (row.superseded === 1 || row.stopper === "person" || row.stopper === "token");
-    const proof = row.proof === null ? undefined : JSON.parse(row.proof) as { verified?: boolean; criteria?: ProofSummary["criteria"]; calls?: ProofSummary["calls"] };
+    const proof = row.proof === null ? undefined : JSON.parse(row.proof) as { verified?: boolean; criteria?: ProofSummary["criteria"]; calls?: ProofSummary["calls"]; waitedMs?: number };
     if (proof?.verified === undefined) continue;
+    goal.waitedMs = proof.waitedMs ?? null;
     goal.verified = proof.verified && proof.calls === undefined;
     goal.criteria = proof.criteria ?? null;
   }
@@ -132,6 +133,6 @@ export function windowFacts(db: Db, workspaceIds: readonly string[], from: numbe
   };
 }
 
-/** The ten measures of what ended from `since` on, beside those of what ended from `earlier` until then. */
+/** The eleven measures of what ended from `since` on, beside those of what ended from `earlier` until then. */
 export const computeKpis = (db: Db, workspaceIds: readonly string[], since: number, earlier: number): Kpi[] =>
   kpisOf(windowFacts(db, workspaceIds, since, Number.MAX_SAFE_INTEGER), windowFacts(db, workspaceIds, earlier, since));

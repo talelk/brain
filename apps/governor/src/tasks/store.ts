@@ -255,7 +255,8 @@ function canonical(value: unknown): string {
  */
 function kindKeyOf(input: NewTask): string | null {
   if (input.parent !== null || /^(?:heal|eval|revert):/u.test(input.createdBy)) return null;
-  const said = input.play === undefined ? [null, input.goal] : [input.play, input.inputs ?? {}];
+  // A goal's words on other commits are other work.
+  const said = input.play === undefined ? [null, input.goal, ...(input.inputs?.["commits"] ? [input.inputs["commits"]] : [])] : [input.play, input.inputs ?? {}];
   return createHash("sha256").update(canonical(said)).digest("hex");
 }
 

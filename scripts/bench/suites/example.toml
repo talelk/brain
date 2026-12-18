@@ -1,0 +1,66 @@
+# An example suite of the real-work benchmark (docs/architecture.md section 1, "The real-work benchmark"): three tasks on public
+# repositories, each pinned to a commit so that every run works on the same code. An operator's own suite holds 20 to 30 tasks chosen
+# from the repositories the work is really about. Run it with:
+#
+#   BRAIN_BENCH_MONTHLY_USD=50 BRAIN_BENCH_RUN_USD=10 BRAIN_URL=https://brain.example BRAIN_ADMIN_EMAIL=... BRAIN_ADMIN_PASSWORD=... \
+#     pnpm bench:real scripts/bench/suites/example.toml
+#
+# The workspace must exist, with a model that has a price; the bench writes the projects below into its brain.toml (read-only: no pull
+# request is ever opened) and sets its goal limits to each task's own before the task's goal starts.
+
+name = "example"
+description = "Three small tasks on public JavaScript libraries."
+workspace = "bench"
+
+[[project]]
+name = "camelcase"
+repo = "https://github.com/sindresorhus/camelcase.git"
+branch = "main"
+network = ["registry.npmjs.org"]
+
+[[project]]
+name = "ms"
+repo = "https://github.com/vercel/ms.git"
+branch = "main"
+setup = "corepack pnpm install --frozen-lockfile"
+network = ["registry.npmjs.org"]
+
+[[project]]
+name = "escape-string-regexp"
+repo = "https://github.com/sindresorhus/escape-string-regexp.git"
+branch = "main"
+setup = "npm install --no-audit --no-fund"
+network = ["registry.npmjs.org"]
+
+[[task]]
+name = "camelcase-separators"
+description = "A test that pins what is already true, written in the repository's own style."
+goal = "In the camelcase repository, add a test to test.js saying that a string made only of separators ('-', '_', '.', spaces, or a mix such as ' -_. ') gives an empty string, for both the default options and pascalCase: true. Change index.js only if a case fails."
+commits = { camelcase = "78cb275991c513b7fc824a4ba8f6a99de021df57" }
+minutes = 60
+[task.expect]
+acceptance = ["test.js has a test of strings made only of separators, with and without pascalCase", "Every test passes"]
+verify = [{ command = "node --test", project = "camelcase" }]
+max_usd = 1.0
+
+[[task]]
+name = "ms-fractional-units"
+description = "Tests of a behaviour across every long unit name, fixing what fails."
+goal = "In the ms repository, add tests to src/parse.test.ts that parse a fractional value with every long unit name, singular and plural (for example '1.5 hours', '2.5 days', '0.5 weeks', '1.5 years'), and check the number of milliseconds. Fix src/index.ts if one of them fails."
+commits = { ms = "4ff48cec099f0514c3e9bbca18706c9c21122bfb" }
+minutes = 90
+[task.expect]
+acceptance = ["src/parse.test.ts tests a fractional value with every long unit name, singular and plural", "The Node.js tests pass"]
+verify = [{ command = "corepack pnpm run test:nodejs", project = "ms" }]
+max_usd = 2.0
+
+[[task]]
+name = "escape-dash-in-class"
+description = "Documentation and a test of why the dash is escaped."
+goal = "In the escape-string-regexp repository, explain in readme.md, with a short example, why the dash is escaped (the result is safe inside a character class such as `[...]`), and add a test to test.js showing that an escaped string with a dash, used inside a character class with the u and v flags, matches only its own characters."
+commits = { escape-string-regexp = "a7f7dabaf336bda98d2166848af15d9168b10bcf" }
+minutes = 60
+[task.expect]
+acceptance = ["readme.md explains with an example why the dash is escaped", "test.js tests an escaped string with a dash inside a character class with the u and v flags", "Every test passes"]
+verify = [{ command = "npx ava", project = "escape-string-regexp" }]
+max_usd = 1.0

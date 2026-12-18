@@ -201,8 +201,11 @@ function planOf(gov: Gov, task: TaskRow): TaskPlan | null {
 /** What refuses a goal before anything is made or stored: who may start a set-up, and a Play that exists, takes its inputs and fits the sub-task limit. */
 function checkGoal(ctx: Ctx, input: CommandInput<"task.create">): void {
   if (input.play === SET_UP_PLAY) onlyAdminSetsUp(ctx.role ?? undefined, ctx.actor.id);
-  if (input.play === undefined) return;
   const manifest = manifestOf(ctx.gov, getWorkspace(ctx.db, input.workspaceId).snapshotDigest);
+  // A pinned project is one of the workspace's, as a case's are.
+  const unknown = Object.keys(input.commits ?? {}).filter((project) => !manifest.projects.some((one) => one.name === project));
+  if (unknown.length > 0) throw new BrainError("INVALID_INPUT", `The workspace has no project ${unknown.join(", ")}`, unknown.map((project) => ({ path: `commits.${project}`, message: "no project of the workspace has this name" })));
+  if (input.play === undefined) return;
   const play = manifest.plays[input.play];
   if (!play) throw new BrainError("NOT_FOUND", `The workspace has no Play ${input.play}`);
   const max = manifest.limits.max_subtasks;
@@ -225,7 +228,8 @@ function createGoal(ctx: Ctx, input: CommandInput<"task.create">): TaskRow {
     return createFromPlay(ctx.gov, ctx.actor, { workspaceId: workspace.id, snapshotDigest: workspace.snapshotDigest, play: input.play, inputs: input.inputs as Record<string, JsonValue>, title: input.title ?? playTitle(play, input.inputs as Record<string, JsonValue>), goal: input.goal ?? (typeof asked === "string" && asked.trim() !== "" ? asked : undefined), createdBy, outcome });
   }
   const goal = input.goal as string;
-  const root = insertTask(ctx.gov, ctx.actor, { workspaceId: workspace.id, parent: null, snapshotDigest: workspace.snapshotDigest, title: input.title ?? titleOf(goal), goal, agent: null, state: "running", createdBy });
+  const pinned = input.commits && Object.keys(input.commits).length > 0 ? { inputs: { commits: input.commits } } : {};
+  const root = insertTask(ctx.gov, ctx.actor, { workspaceId: workspace.id, parent: null, snapshotDigest: workspace.snapshotDigest, title: input.title ?? titleOf(goal), goal, agent: null, state: "running", createdBy, ...pinned });
   if (outcome) writeOutcome(ctx.gov, ctx.actor, root, outcome);
   startPlan(ctx.gov, root);
   return root;
@@ -256,7 +260,7 @@ export function registerTasks(governor: Governor): void {
       }
       if (input.play === SET_UP_PLAY && input.documents) throw new BrainError("INVALID_INPUT", "A set-up takes no documents: say what to change in words", [{ path: "documents", message: "a set-up takes no documents" }]);
       // Nothing is stored for a goal that would be refused.
-      if (input.documents) checkGoal(ctx, input);
+      if (input.documents || input.commits) checkGoal(ctx, input);
       return input.documents ? { attached: await prepareDocuments(ctx, input.workspaceId, input.documents) } : {};
     },
     run(ctx, input, prepared) {

@@ -14,6 +14,7 @@ import { dropLinks, linkArtifact, putArtifact, readArtifact } from "./artifacts"
 import { isArchived, retentionOf } from "./retention";
 import { costWords } from "./usage";
 import { COST } from "../sql";
+import { peopleOf, type StateChange } from "../tasks/kpi";
 
 /**
  * The proof of a goal (docs/model.md, "The proof of a goal"): what happened, why it can be trusted and what is open, assembled from the
@@ -237,6 +238,10 @@ function proofOf(gov: Gov, root: TaskRow): { readonly record: ProofRecord; reado
     unknownCalls: points(open.unknown), failedCalls: points(open.failed), unpriced,
   });
   const ran = attempts.filter((attempt) => attempt.started_at_ms !== null);
+  // What its people were asked, from the changes of state that came to need one or left it.
+  const changes = all<StateChange>(db, `SELECT substr(e.subject, 6) AS task, substr(e.type, 6) AS "to", json_extract(e.payload_json, '$.from') AS "from", json_extract(e.payload_json, '$.need.kind') AS need, e.created_at_ms AS at
+    FROM json_each(?) g CROSS JOIN events e ON e.subject = 'task:' || g.value WHERE e.type GLOB 'task.*' AND (e.type = 'task.needs_you' OR json_extract(e.payload_json, '$.from') = 'needs_you') ORDER BY e.seq`, JSON.stringify(ids));
+  const people = peopleOf(changes, endedAt);
   const passed = checks.filter((check) => check.pass === 1);
   const level = levelOf(gov, root);
   const summary: ProofSummary = {
@@ -251,6 +256,7 @@ function proofOf(gov: Gov, root: TaskRow): { readonly record: ProofRecord; reado
       ...(byStanding.failed ? { standingFailed: byStanding.failed } : {}), ...(byStanding.unknown ? { standingUnknown: byStanding.unknown } : {}),
     },
     ...(open.failed.length + open.unknown.length > 0 ? { calls: { failed: points(open.failed).length, unknown: points(open.unknown).length } } : {}),
+    people,
     receipts: { signed: ran.filter((attempt) => attempt.receipt_signature !== null).length, runs: ran.length },
     files: files.length, changes: diffs.length, pullRequests: pulls.length, open: uncertainty.slice(0, OPEN_SHOWN), openCount: uncertainty.length, unpriced: unpriced.length > 0,
   };
@@ -359,6 +365,7 @@ export function proofMarkdown(proof: ProofRecord): string {
       `- ${costSaid(cost)}`,
       `- ${cost.inputTokens} tokens in, ${cost.outputTokens} out, ${cost.cachedInputTokens} read from a cache`, `- ${time(cost.activeMs)} of running, ${time(cost.elapsedMs)} from start to end`,
     ]],
+    ["People", [summary.people.asked === 0 ? "No person was asked for a decision." : `A person was asked for ${summary.people.asked} decision${summary.people.asked === 1 ? "" : "s"}; the goal waited ${time(summary.people.waitedMs)} for one.`]],
     ["Failures and retries", [`${proof.retries} run${proof.retries === 1 ? " was" : "s were"} a retry.`, ...list(proof.failures.map((one) => `- ${line(one.task)}: ${one.reason}: ${line(one.detail)}`), "No run failed.", "failures")]],
   ];
   const stated = goal.state === "done" ? (summary.verified ? "Done and checked" : summary.waived ? "Done: accepted by a person although its check had not passed" : "Done, not every part checked") : goal.state === "failed" ? "Failed" : "Stopped";
@@ -394,8 +401,8 @@ export function writeProof(gov: Gov, rootId: string): void {
   for (const [digest, name] of proven) if (!held.has(digest)) link(digest, name, "proven", "application/octet-stream");
   dropLinks(gov, before);
   // The event says what the goal came to, so that lists and the outcome measures read it without the document.
-  const { verified, criteria, calls } = record.summary;
-  append(db, { type: "task.proved", workspaceId: root.workspace_id, subject: `task:${root.id}`, payload: { title: root.title, state: root.state, digest: json, markdown, verified, ...(criteria.total > 0 ? { criteria } : {}), ...(calls ? { calls } : {}) }, actor: SYSTEM });
+  const { verified, criteria, calls, people } = record.summary;
+  append(db, { type: "task.proved", workspaceId: root.workspace_id, subject: `task:${root.id}`, payload: { title: root.title, state: root.state, digest: json, markdown, verified, ...(criteria.total > 0 ? { criteria } : {}), ...(calls ? { calls } : {}), waitedMs: people.waitedMs }, actor: SYSTEM });
 }
 
 /** The proof of a goal that ended, with until when it is kept; null for one that has not ended, or that has none. */

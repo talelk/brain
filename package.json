@@ -27,6 +27,7 @@
     "bench:resources": "tsx scripts/bench-resources.ts",
     "bench:stream": "tsx scripts/bench/stream.ts --dir ${BRAIN_BENCH_DIR:-$HOME/.cache/brain-bench-stream}",
     "bench:gateway": "tsx scripts/bench-gateway.ts",
+    "bench:real": "tsx scripts/bench-real.ts",
     "verify": "pnpm lint && pnpm check:biome && pnpm exec knip && pnpm typecheck && pnpm typecheck:web && pnpm test:unit && pnpm test:runner && pnpm test:core && pnpm test:e2e && pnpm complexity && pnpm resources",
     "build": "pnpm --filter @brain/web build",
     "brain": "tsx scripts/brain.ts",

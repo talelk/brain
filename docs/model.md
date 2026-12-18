@@ -1046,6 +1046,7 @@ counts. It holds:
 | Approval | each call that needed one, what was shown, and the person or standing approval that decided it |
 | Remaining uncertainty | every call with an effect whose outcome is not known or that did not go through (failed, or allowed and then never made), each with why, unless the same work made the same call again with success; work not finished, criteria not shown to hold or waived, files missing, failed verifications, work done with no independent check, steps skipped, what the checker was not sure of and cost that could not be priced |
 | Cost | tokens, money, running and elapsed time, and the failures and retries |
+| People | how many decisions a person was asked for (each time a task came to need one, once for each kind while it kept needing one) and how long the goal waited for one: the minutes during which at least one of its tasks needed a person |
 
 The shipped planner has the first task of work that changes something measurable measure it first
 and save `baseline.md`; a Play's step or the goal's own words can ask for the same.
@@ -1121,6 +1122,12 @@ its head commit. A project it does not name is at its head. A replay of a case w
 answered the same way on the same commits: running one set of cases on the workspace as it is, and
 again on a candidate, shows what the files changed and nothing else. A case drawn from a task names the
 commits that task worked on.
+
+A real goal may be pinned the same way: `task.create` with a goal (not a Play) takes `commits`, each
+project of the workspace's snapshot to a full commit id, and the goal's work starts from those
+commits instead of the branch heads. This is how real work is measured on the same code week after
+week (docs/architecture.md, "The real-work benchmark"): the cases of a suite are run as real goals,
+nothing answered from recordings, so they spend money and their effects are real.
 
 **Drawing one.** Reading `work/<task>/evaluation.md` for a task that ended gives a draft written
 from the record: what to replay (for one step of a Play, its `step`, and what the step verifies,
@@ -2096,7 +2103,7 @@ recorded for every task (attempts, tool calls, approvals, checks, usage).
   only what is drawn. A table behind the chart lists the same attempts; a phone shows the table first.
 - **Insights**, at `/insights` (every workspace the person sees) and `/w/<address>/insights`,
   over the last 7, 30 or 90 days (days are the person's own days):
-  the ten **outcome measures** (below), each with its definition and what it was in the period before;
+  the eleven **outcome measures** (below), each with its definition and what it was in the period before;
   goals started per day (calendar heatmap) and attempts started by weekday and hour (load);
   per day, goals finished and failed and the times a person was asked (approvals and
   questions); where time and money go, ranked by workspace, agent and Play with a small
@@ -2111,7 +2118,7 @@ recorded for every task (attempts, tool calls, approvals, checks, usage).
 
 ## Outcome measures
 
-Ten figures say what work came to, not how clever a model is. They are about the **goals** that
+Eleven figures say what work came to, not how clever a model is. They are about the **goals** that
 ended in the period: root tasks someone asked for. Brain's own upkeep (heals, learning, reverts,
 set-ups, optimizing) is no goal, though it costs; evaluation runs and replays count nowhere. A goal a
 person stopped, or one Brain closed because a newer identical one had a result, was not attempted to
@@ -2129,6 +2136,7 @@ which sets off no fireworks for it, and what Teams and a webhook are sent.
 | Wasted computation | tokens of runs that failed for the infrastructure, and those a taken-back run had used since its last save point / all tokens |
 | Unplanned decisions | decisions a person was asked for that the work was not set up to ask (a question, a failed sub-task, an unknown call, a pause for a limit or a stall, a check that fell to a person although something else was to decide) per verified goal. Approvals, plan confirmations, sign-offs, scheduled checkpoints and the checks and choices a person is named for are said beside it |
 | Done without help | verified goals that asked no unplanned decision / goals attempted to the end |
+| Verified per person-minute | verified goals / the minutes the goals attempted to the end waited for a person (the People row of their proofs). It counts waiting, not attention: the record does not know how long a person looked at a decision. When no goal waited for a person it is not measured |
 | Capitalisation | memory entries, and Plays, tools and skills written by an approved change, per kind of work (a Play, else the same words) started three times or more |
 | Learning effect | how much more often the cases of past work passed with a proposed change than without it, over those tried both ways |
 | Goals per CPU-hour | verified goals per reserved CPU core for an hour; per GB-hour beside it |
@@ -2503,7 +2511,7 @@ never deleted, and the audit chain says why) when all of this holds:
 - every task of it that waits for a person has waited at least `superseded_after_hours` (`[cleanup]` in
   `brain.toml`, 24 by default, 0 turns it off);
 - a newer goal in the workspace is exactly the same: the same Play with equal inputs, or,
-  without a Play, the same goal text; and its task that corresponds to the waiting one (the
+  without a Play, the same goal text pinned to the same commits (see Evaluation cases); and its task that corresponds to the waiting one (the
   same step, agent and title; the goal itself for a waiting goal) is `done` or itself waits
   for a check. A merely running or waiting one does not count;
 - nothing else of the old goal is running or about to run, and every task of it that

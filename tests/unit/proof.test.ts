@@ -34,7 +34,7 @@ describe("what leaves the proof", () => {
 describe("the document", () => {
   const record: ProofRecord = {
     version: 1,
-    summary: { state: "done", verified: false, waived: true, result: "", criteria: { met: 0, total: 1 }, verifications: { passing: 0, total: 0 }, checks: { brain: 0, agent: 0, person: 1 }, approvals: { person: 0, standing: 0 }, receipts: { signed: 1, runs: 1 }, files: 0, changes: 0, pullRequests: 0, open: [], openCount: 1, unpriced: false },
+    summary: { state: "done", verified: false, waived: true, result: "", criteria: { met: 0, total: 1 }, verifications: { passing: 0, total: 0 }, checks: { brain: 0, agent: 0, person: 1 }, approvals: { person: 0, standing: 0 }, people: { asked: 2, waitedMs: 1_500_000 }, receipts: { signed: 1, runs: 1 }, files: 0, changes: 0, pullRequests: 0, open: [], openCount: 1, unpriced: false },
     goal: { taskId: "t_1", title: "Make it\nfast", state: "done", startedBy: "Ann", startedAt: 0, endedAt: 3_600_000 },
     objective: { text: "Make the page fast.\n## Not a heading of the proof", constraints: ["Read only"] },
     criteria: [{ text: "Under a second", state: "waived", evidence: "" }], baseline: null, result: "It is faster.", verification: [],
@@ -46,8 +46,9 @@ describe("the document", () => {
 
   it("answers every question of the proof, says what it cannot, and keeps what agents wrote apart from its own headings", () => {
     const text = proofMarkdown(record);
-    expect(text.split("\n").filter((line) => line.startsWith("## "))).toEqual(["Objective", "Baseline", "Result", "Verification", "Changes", "Configuration", "Execution", "Approvals", "Remaining uncertainty", "Cost", "Failures and retries"].map((name) => `## ${name}`));
+    expect(text.split("\n").filter((line) => line.startsWith("## "))).toEqual(["Objective", "Baseline", "Result", "Verification", "Changes", "Configuration", "Execution", "Approvals", "Remaining uncertainty", "Cost", "People", "Failures and retries"].map((name) => `## ${name}`));
     expect(text).toContain("# Proof of work: Make it fast");
+    expect(text).toContain("## People\n\nA person was asked for 2 decisions; the goal waited 25 min for one.");
     expect(text).toContain("accepted by a person although its check had not passed");
     expect(text).toContain("A receipt shows which enrolled runner signed what it sent, not that the conclusion is right.");
     expect(text).toContain("Not recorded: no task saved what it measured before the work, as baseline.md.");
