@@ -51,8 +51,9 @@ scripts/deploy-demo.sh             # needs BRAIN_DEPLOY_SUDO_PASSWORD
 ```
 
 The host, port and sudo password come from the environment (`BRAIN_DEPLOY_HOST`, `BRAIN_DEPLOY_PORT`,
-`BRAIN_DEPLOY_SUDO_PASSWORD`); a dev machine keeps them in `~/.config/brain-dev/credentials.env`, which the
-script reads by itself. Never copy the values anywhere else. The steps are listed at the top of the script.
+`BRAIN_DEPLOY_SUDO_PASSWORD`); a dev machine keeps them in the file `BRAIN_OPS_ENV_FILE` names
+(`~/.config/brain-dev/credentials.env` when unset), which the script reads by itself (`scripts/on-host.sh`, shared with
+`pnpm ops backup` and `pnpm ops remote`). Never copy the values anywhere else. The steps are listed at the top of the script.
 It deploys one commit, `HEAD` unless `BRAIN_DEPLOY_REF` names another; to go back, deploy the earlier commit.
 
 The first deploy of the simplified model (no `/srv/demos/brain/.simplified-model` yet) moves the earlier
@@ -77,17 +78,21 @@ call that was cut is settled as an unknown one.
 ## A commit with another database schema
 
 There are no migrations: a Governor opens only a database whose `instance.schema_digest` is the digest of its own
-`auth.sql` and `schema.sql` (a table, column or index changed counts). The deploy compares the two before it stops
-anything, and where they differ it ends there, with the old stack running, and prints the digest the commit expects.
-Then, on the host:
+`auth.sql` and `schema.sql` (a table, column or index changed counts). The deploy reads the host's database (with the
+host's `python3`, read only) before it stops anything and compares it with the commit's schema (`pnpm ops indexes plan`):
 
-1. Back up: `cd /srv/demos/brain/src && BRAIN_HOME=/srv/demos/brain pnpm brain backup /tmp/brain-before-upgrade.tar.gz`.
-2. Either keep the data: stop the runner, launcher, store and Governor, run the statements the release notes give on
-   `data/brain.db`, set `UPDATE instance SET value='<the digest>' WHERE key='schema_digest'`, and deploy again; or start
-   over (see Starting over below), and deploy again.
+- the same: it goes on;
+- only indexes the database lacks: it goes on, and once the image is built it stops the Governor and adds them
+  (`pnpm ops indexes apply`: refused while anything has the database open, a backup to
+  `archive/brain-before-indexes-<time>.db` first, one transaction that commits only when the database is then exactly the
+  commit's schema with every row it had). If that fails the earlier Governor is started again and the deploy stops;
+- anything else: it ends there, with the old stack running. Then back up (`pnpm ops backup --fetch <folder>`), and either
+  stop the runner, launcher, store and Governor, run the statements the release notes give on `data/brain.db`, set
+  `UPDATE instance SET value='<the digest>' WHERE key='schema_digest'` and deploy again; or start over (see Starting over
+  below), and deploy again.
 
-The check reads the database with the host's `python3`. Locally the same holds: `pnpm brain start` fails with
-"was made by another version of Brain", and the data is kept as it is.
+Locally the same holds: `pnpm brain start` fails with "was made by another version of Brain", and the data is kept as it
+is; after `pnpm brain stop`, `pnpm ops indexes apply` adds what a commit of indexes alone adds.
 
 ## Shipped packs
 
@@ -104,6 +109,10 @@ neither setting, so what runs at that moment is taken back and run again.
 ## Day to day
 
 ```bash
+pnpm ops check                                      # every workspace: blockers, warnings, inbox, what runs (BRAIN_URL, BRAIN_ADMIN_*)
+pnpm ops memory                                     # the Governor's resident memory against its budget
+pnpm ops backup --fetch ~/brain-backups             # pnpm brain backup on the host, and a copy here
+echo 'as_root systemctl status brain-runner' | pnpm ops remote -
 ssh <host> 'cd /srv/demos/brain && docker compose logs --tail=100 governor'
 ssh <host> 'journalctl -u brain-runner -n 100'      # or brain-launcher, brain-store
 ssh <host> 'cd /srv/demos/brain/src && BRAIN_HOME=/srv/demos/brain pnpm brain backup /tmp/brain.tar.gz'

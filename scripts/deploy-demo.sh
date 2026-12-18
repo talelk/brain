@@ -28,18 +28,22 @@
 #      of the earlier stack that no longer exist, stop the earlier Governor, MOVE data/ to archive/data-<time>/ (data kept
 #      in the earlier stack's Docker volume is copied there instead, and the volume is left as it is), move the earlier
 #      run/ and configuration to archive/config-<time>/, and make an empty data/. Nothing is deleted.
-#   1a. Check that the host's data/brain.db was made by the schema of the commit (a Governor refuses another: there are no
-#      migrations). If not, stop here, while the old stack still runs untouched, and say what to do: back it up, then either
-#      upgrade it by hand (the statements of the release notes, then instance.schema_digest) or start over
-#      (docs/wiki/ops-live-server.md, "A commit with another database schema"). A host with no database passes.
+#   1a. Take the commit out of git, read the host's data/brain.db (only read, with the host's python3) and compare it with the commit's
+#      schema (a Governor refuses another: there are no migrations). The same: go on. Only indexes to add (scripts/schema-indexes.ts):
+#      go on, and step 5 adds them. Anything else: stop here, while the old stack still runs untouched, and say what to do: back it up
+#      (pnpm ops backup), then either upgrade it by hand (the statements of the release notes, then instance.schema_digest) or start
+#      over (docs/wiki/ops-live-server.md, "A commit with another database schema"). A host with no database passes.
 #   1b. Stop the runner, which drains (below), before anything it runs from changes.
-#   2. Take the commit out of git and sync it. To go back, deploy the earlier commit: BRAIN_DEPLOY_REF=<commit>.
+#   2. Sync the commit. To go back, deploy the earlier commit: BRAIN_DEPLOY_REF=<commit>.
 #   3. Install docker-compose.yml, .env and /etc/brain/host-commands.json (deploy/demo/host-commands.json of the commit).
 #   4. Build the Governor image and the sandbox images.
-#   5. Move a release folder of data/released that has no release.digest to archive/released-<time>/, start the Governor (which
-#      writes it again from its tag) and wait for /health/ready. (The metrics token is made in step 3 and handed to it; a vmagent job
-#      for /metrics is added to the host's /srv/demos/victoria/vmagent.yml between marker lines, only when that stack is there.)
-#   6. Node, the dependencies of the launcher, the store and the runner on the host, and their bundles.
+#   4b. Node, the dependencies of the launcher, the store, the runner and the operator's commands on the host, and the bundles.
+#   5. With indexes to add: stop the Governor and add them (pnpm ops indexes apply: refused while anything has the database open,
+#      a backup to archive/brain-before-indexes-<time>.db first, one transaction, checked against the schema; on failure the earlier
+#      Governor is started again and the deploy stops). Move a release folder of data/released that has no release.digest to
+#      archive/released-<time>/, start the Governor (which writes it again from its tag) and wait for /health/ready. (The metrics token
+#      is made in step 3 and handed to it; a vmagent job for /metrics is added to the host's /srv/demos/victoria/vmagent.yml between
+#      marker lines, only when that stack is there.)
 #   7. The users brain-launcher, brain-runner and brain-store and the group brain, and the ownership of their folders (a host of an
 #      earlier version, where all three ran as the deploy user, changes hands here: ownership only, nothing is moved or deleted).
 #   8. Start the egress proxy, the only way a sandbox reaches a network.
@@ -48,16 +52,16 @@
 #  10. The backup timers, when /srv/demos/brain/backup.env exists.
 #  11. Checks, and on a fresh install the setup link.
 #  12. The shipped packs of the commit, delivered into the admin workspace and released (pnpm packs:deliver), when
-#      BRAIN_ADMIN_EMAIL and BRAIN_ADMIN_PASSWORD are set; otherwise it says what to run.
+#      BRAIN_ADMIN_EMAIL and BRAIN_ADMIN_PASSWORD are set; otherwise it says what to run. A call that times out is tried again.
+#  13. With the same account: every workspace's readiness, inbox and work (pnpm ops check) and the Governor's memory against its
+#      budget (pnpm ops memory). Then one summary of the deploy, also when it stopped early, saying where.
 # The runner is stopped first and drains: what it runs saves its progress and is given back, to go on once it is started again. An approved
 # call that is running finishes first, however long its tool lets it take (an hour at most); a command of an agent longer than the drain time
 # is cut, and its work goes on from what was last saved.
 #
-# Environment:
+# Environment (the host, the user, the directory, the domain, the sudo password and the file they may be kept in: scripts/on-host.sh):
 #   BRAIN_DEPLOY_REF (HEAD)   the commit to deploy
-#   BRAIN_DEPLOY_HOST (demos.mykeyrus.tn)  BRAIN_DEPLOY_PORT (42242)  BRAIN_DEPLOY_USER (talel)  BRAIN_DEPLOY_DIR (/srv/demos/brain)
-#   BRAIN_DEPLOY_SUDO_PASSWORD   the deploy user's sudo password; never stored in the repository
-#   BRAIN_DEMO_DOMAIN (brain.mykeyrus.tn)
+#   BRAIN_ADMIN_EMAIL  BRAIN_ADMIN_PASSWORD   an instance admin of the Brain deployed, for steps 12 and 13
 #   BRAIN_DEPLOY_ENGINES (pi,claude)  BRAIN_DEPLOY_RUNNER_SLOTS (8)
 #   BRAIN_DEPLOY_SANDBOX_CPU_MILLICORES (2000)  BRAIN_DEPLOY_SANDBOX_MEMORY_MB (4096)  the most one sandbox gets
 #   BRAIN_DEPLOY_RUNNER_MEMORY_MB  BRAIN_DEPLOY_RUNNER_CPU_MILLICORES  what the runner may hold at once (slots x the sandbox
@@ -74,16 +78,9 @@ for arg in "$@"; do
   esac
 done
 
-# A dev machine keeps the deploy host, port and sudo password in a private file. A dry run reads no credential.
-if [ "$DRY" != 1 ] && [ -z "${BRAIN_DEPLOY_SUDO_PASSWORD:-}" ] && [ -r "$HOME/.config/brain-dev/credentials.env" ]; then
-  set -a; . "$HOME/.config/brain-dev/credentials.env"; set +a
-fi
-
-HOST="${BRAIN_DEPLOY_HOST:-demos.mykeyrus.tn}"
-PORT="${BRAIN_DEPLOY_PORT:-42242}"
-USER_SSH="${BRAIN_DEPLOY_USER:-talel}"
-REMOTE_DIR="${BRAIN_DEPLOY_DIR:-/srv/demos/brain}"
-DOMAIN="${BRAIN_DEMO_DOMAIN:-brain.mykeyrus.tn}"
+cd "$(dirname "$0")/.."
+# shellcheck source=scripts/on-host.sh
+. scripts/on-host.sh
 ENGINES="${BRAIN_DEPLOY_ENGINES:-pi,claude}"
 SLOTS="${BRAIN_DEPLOY_RUNNER_SLOTS:-8}"
 SANDBOX_CPU="${BRAIN_DEPLOY_SANDBOX_CPU_MILLICORES:-2000}"
@@ -91,63 +88,38 @@ SANDBOX_MEMORY="${BRAIN_DEPLOY_SANDBOX_MEMORY_MB:-4096}"
 RUNNER_MEMORY="${BRAIN_DEPLOY_RUNNER_MEMORY_MB:-}"
 RUNNER_CPU="${BRAIN_DEPLOY_RUNNER_CPU_MILLICORES:-}"
 PROXY_DNS="${BRAIN_DEPLOY_PROXY_DNS-1.1.1.1,8.8.8.8}"
-TARGET="$USER_SSH@$HOST"
+# Set by step 1a: the commit's schema adds indexes to the host's database, which step 5 adds while the Governor is stopped.
+UPGRADE=0
+HOST_VARS+=(ENGINES SLOTS SANDBOX_CPU SANDBOX_MEMORY RUNNER_MEMORY RUNNER_CPU PROXY_DNS UPGRADE)
+host_settings
 
-for value in "$PORT" "$SLOTS" "$SANDBOX_CPU" "$SANDBOX_MEMORY"; do
-  [[ "$value" =~ ^[1-9][0-9]*$ ]] || { echo "the port, the slots and the sandbox limits must be positive integers" >&2; exit 1; }
+for value in "$SLOTS" "$SANDBOX_CPU" "$SANDBOX_MEMORY"; do
+  [[ "$value" =~ ^[1-9][0-9]*$ ]] || { echo "the slots and the sandbox limits must be positive integers" >&2; exit 1; }
 done
 [[ "$RUNNER_MEMORY" =~ ^([1-9][0-9]*)?$ && "$RUNNER_CPU" =~ ^([1-9][0-9]*)?$ ]] || { echo "the runner's memory and CPU are positive integers" >&2; exit 1; }
-[[ "$REMOTE_DIR" =~ ^/[A-Za-z0-9._/-]+$ && "$DOMAIN" =~ ^[a-z0-9.-]+$ && "$ENGINES" =~ ^[a-z,]+$ && "$USER_SSH" =~ ^[a-z_][a-z0-9_-]*$ ]] || { echo "the deploy directory, the domain, the engines or the user is not written as expected" >&2; exit 1; }
+[[ "$ENGINES" =~ ^[a-z,]+$ ]] || { echo "the engines are not written as expected" >&2; exit 1; }
 
 [[ "$PROXY_DNS" =~ ^([0-9]{1,3}(\.[0-9]{1,3}){3}(,[0-9]{1,3}(\.[0-9]{1,3}){3})*)?$ ]] || { echo "the proxy's resolvers are IPv4 addresses separated by commas" >&2; exit 1; }
 
-cd "$(dirname "$0")/.."
 REF="${BRAIN_DEPLOY_REF:-HEAD}"
 COMMIT="$(git rev-parse --verify --quiet "$REF^{commit}")" || { echo "BRAIN_DEPLOY_REF does not name a commit: $REF" >&2; exit 1; }
 if [ -n "$(git status --porcelain)" ]; then echo "note: the changes of the working tree that are not committed are NOT deployed" >&2; fi
+need_sudo_password
 if [ "$DRY" = 1 ]; then
-  SUDO_PASSWORD="<the sudo password>"
   echo "DRY RUN: nothing below is done. It is what a deploy to $TARGET (port $PORT), directory $REMOTE_DIR, would do."
 else
   command -v rsync >/dev/null || { echo "rsync is required" >&2; exit 1; }
-  : "${BRAIN_DEPLOY_SUDO_PASSWORD:?set BRAIN_DEPLOY_SUDO_PASSWORD to the sudo password of the deploy user}"
-  SUDO_PASSWORD="$BRAIN_DEPLOY_SUDO_PASSWORD"
 fi
-
-# What every script run on the host starts with. The sudo password travels in the script, on the connection's standard input:
-# it is never in a command line, on either machine, and never in a file.
-prelude() {
-  printf 'set -euo pipefail\n'
-  printf 'REMOTE_DIR=%q DOMAIN=%q DEPLOY_USER=%q ENGINES=%q SLOTS=%q SANDBOX_CPU=%q SANDBOX_MEMORY=%q\n' "$REMOTE_DIR" "$DOMAIN" "$USER_SSH" "$ENGINES" "$SLOTS" "$SANDBOX_CPU" "$SANDBOX_MEMORY"
-  printf 'RUNNER_MEMORY=%q RUNNER_CPU=%q\n' "$RUNNER_MEMORY" "$RUNNER_CPU"
-  printf 'PROXY_DNS=%q COMMIT=%q\n' "$PROXY_DNS" "$COMMIT"
-  printf 'SUDO_PASSWORD=%q\n' "$SUDO_PASSWORD"
-  printf 'as_root() { sudo -k -S -p "" "$@" <<<"$SUDO_PASSWORD"; }\n'
+TSX=node_modules/.bin/tsx
+STAGE=""
+on_exit() {
+  local status=$?
+  print_summary "$status"
+  if [ "$DRY" != 1 ] && [ -n "$STAGE" ]; then rm -rf "$STAGE"; fi
+  exit "$status"
 }
-
-# on_host "what it does" <<'SCRIPT' ... SCRIPT     runs the script on the host, or prints it in a dry run.
-# The script is one group with no standard input, so the host's shell has read all of it before any command of it could.
-on_host() {
-  local body
-  body="$(cat)"
-  echo "==> $1"
-  if [ "$DRY" = 1 ]; then
-    { prelude; printf '{\n%s\n} </dev/null\n' "$body"; } | sed "s/^/    [on $HOST] /"
-    return 0
-  fi
-  { prelude; printf '{\n%s\n} </dev/null\n' "$body"; } | ssh -p "$PORT" -o ConnectTimeout=15 "$TARGET" 'bash -s'
-}
-
-# locally "what it does" command...     runs a command on this machine, or prints it in a dry run.
-locally() {
-  echo "==> $1"
-  shift
-  if [ "$DRY" = 1 ]; then
-    printf '    [here]'; printf ' %q' "$@"; printf '\n'
-    return 0
-  fi
-  "$@"
-}
+trap on_exit EXIT
+note "commit ${COMMIT:0:12} to $HOST, directory $REMOTE_DIR"
 
 # ---- 1. once, before the first deploy of this version: archive what the earlier version left, and start empty ----
 on_host "Before the first deploy of this version: archive the earlier data (moved, never deleted) and retire the earlier units" <<'SCRIPT'
@@ -219,30 +191,51 @@ chmod 700 "$REMOTE_DIR/data" "$REMOTE_DIR/run/governor"
 SCRIPT
 
 # ---- 1a. the database of the host must be one the commit's Governor opens, before anything is stopped ----
-# The digest openDb works out (apps/governor/src/db.ts): the two schema files of the commit, a newline between them.
-SCHEMA="sha256:$({ git show "$COMMIT:apps/governor/src/auth/auth.sql"; printf '\n'; git show "$COMMIT:apps/governor/src/schema.sql"; } | sha256sum | cut -d' ' -f1)"
-on_host "Check that the data was made by the commit's database schema (${SCHEMA:0:19}), before anything is stopped" <<SCRIPT
-SCHEMA='$SCHEMA'
-$(cat <<'CHECK'
-DB="$REMOTE_DIR/data/brain.db"
-if [ ! -e "$DB" ]; then
-  echo "    there is no database yet"
+# The files of the commit, which step 2 syncs: the schema is read from them.
+if [ "$DRY" = 1 ]; then
+  STAGE="<a temporary folder>"
 else
-  command -v python3 >/dev/null || { echo "!! python3 is needed on the host to read the schema of $DB: nothing was changed" >&2; exit 1; }
-  FOUND="$(python3 -I -c 'import sqlite3, sys
-row = sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True).execute("SELECT value FROM instance WHERE key = ?", ("schema_digest",)).fetchone()
-print(row[0] if row else "")' "$DB")" || { echo "!! the schema of $DB could not be read: nothing was changed" >&2; exit 1; }
-  if [ "$FOUND" != "$SCHEMA" ]; then
-    echo "!! $DB was made by another database schema ($FOUND), which the Governor of this commit refuses. Nothing was changed: the old stack still runs." >&2
-    echo "!! Back it up first: cd $REMOTE_DIR/src && BRAIN_HOME=$REMOTE_DIR pnpm brain backup <file>. Then either upgrade it with the statements of the release notes" >&2
-    echo "!! and set instance.schema_digest to $SCHEMA, or start over (docs/wiki/ops-live-server.md, A commit with another database schema), and deploy again." >&2
-    exit 1
-  fi
-  echo "    the database is of this schema"
+  STAGE="$(mktemp -d)"
+  chmod 755 "$STAGE"
 fi
-CHECK
-)
+locally "Take commit $COMMIT out of git" bash -c 'set -o pipefail; git archive "$1" | tar -x -C "$2"' _ "$COMMIT" "$STAGE"
+# What the host's database holds, read with the host's python3 (the database is only read): its schema digest and its objects.
+STEP="Read the schema of the host's database"
+FOUND="$(from_host "Read the schema of the host's database (read only)" <<'SCRIPT'
+DB="$REMOTE_DIR/data/brain.db"
+[ -e "$DB" ] || exit 0
+command -v python3 >/dev/null || { echo "!! python3 is needed on the host to read the schema of $DB: nothing was changed" >&2; exit 1; }
+python3 -I -c 'import json, sqlite3, sys
+db = sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True)
+has = db.execute("SELECT 1 FROM sqlite_master WHERE type = ? AND name = ?", ("table", "instance")).fetchone()
+row = db.execute("SELECT value FROM instance WHERE key = ?", ("schema_digest",)).fetchone() if has else None
+objects = [{"type": t, "name": n, "tbl_name": b, "sql": s} for (t, n, b, s) in db.execute("SELECT type, name, tbl_name, sql FROM sqlite_master")]
+print(json.dumps({"digest": row[0] if row else None, "objects": objects}))' "$DB" || { echo "!! the schema of $DB could not be read: nothing was changed" >&2; exit 1; }
 SCRIPT
+)"
+# Compared here with the commit's schema (scripts/schema-indexes.ts): the same, indexes to add (step 5 adds them), or refused.
+STEP="Compare the host's database with the commit's schema"
+echo "==> $STEP"
+if [ "$DRY" = 1 ]; then
+  printf '    [here] %s indexes plan --source %q   < what the host read\n' "$TSX scripts/ops.ts" "$STAGE"
+  note "schema: not compared (dry run)"
+elif [ -z "$FOUND" ]; then
+  echo "    there is no database yet"
+  note "schema: no database yet"
+else
+  PLANNED=0
+  SAID="$(printf '%s' "$FOUND" | "$TSX" scripts/ops.ts indexes plan --source "$STAGE")" || PLANNED=$?
+  echo "$SAID" | sed 's/^/    /'
+  case "$PLANNED" in
+    0) note "schema: the database is of this schema" ;;
+    3) UPGRADE=1; note "schema: $SAID (added in step 5, after a backup, while the Governor is stopped)" ;;
+    *)
+      echo "!! $REMOTE_DIR/data/brain.db was made by another database schema, which the Governor of this commit refuses and which is not a change of indexes alone. Nothing was changed: the old stack still runs." >&2
+      echo "!! Back it up first (pnpm ops backup). Then either upgrade it by hand with the statements of the release notes, or start over" >&2
+      echo "!! (docs/wiki/ops-live-server.md, A commit with another database schema), and deploy again." >&2
+      exit 1 ;;
+  esac
+fi
 
 # ---- 1b. drain the runner, while the code it runs is still the one it started with and the Governor answers ----
 on_host "Drain the runner: what it runs saves its progress and is given back (about two minutes; longer while an approved call runs), while the Governor still answers" <<'SCRIPT'
@@ -254,15 +247,7 @@ else
 fi
 SCRIPT
 
-# ---- 2. the source: the files of the commit, never the working tree ----
-if [ "$DRY" = 1 ]; then
-  STAGE="<a temporary folder>"
-else
-  STAGE="$(mktemp -d)"
-  trap 'rm -rf "$STAGE"' EXIT
-  chmod 755 "$STAGE"
-fi
-locally "Take commit $COMMIT out of git" bash -c 'set -o pipefail; git archive "$1" | tar -x -C "$2"' _ "$COMMIT" "$STAGE"
+# ---- 2. the source: the files of the commit taken out in 1a, never the working tree ----
 # The excludes also keep what the host made in src/ (dependencies, builds) from being deleted.
 locally "Sync commit ${COMMIT:0:12} to $TARGET:$REMOTE_DIR/src (nothing else is ever synced)" \
   rsync -az --delete --checksum --info=stats1 -e "ssh -p $PORT -o ConnectTimeout=15" \
@@ -295,9 +280,45 @@ docker compose build governor
 bash src/scripts/build-sandbox-images.sh >/dev/null
 SCRIPT
 
+# ---- 4b. Node, the dependencies of the launcher, the store and the runner, and their bundles (and of the index step of 5) ----
+on_host "Node 24, pnpm, the dependencies and the bundles of the launcher, the store and the runner on the host" <<'SCRIPT'
+# A private folder: a predictable name in /tmp, written as root, could be a link someone else planted.
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+if ! node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 24 ? 0 : 1)' 2>/dev/null; then
+  curl -fsSL https://deb.nodesource.com/setup_24.x -o "$WORK/node-setup.sh"
+  as_root bash "$WORK/node-setup.sh" >/dev/null
+  as_root apt-get install -y nodejs >/dev/null
+fi
+command -v pnpm >/dev/null || as_root npm install -g pnpm@12.11.2 >/dev/null
+cd "$REMOTE_DIR/src"
+# Installed again when the lockfile is not the one the dependencies were installed from, an earlier one included.
+if ! sha256sum --status -c node_modules/.brain-lock.sha256 2>/dev/null; then
+  pnpm install --frozen-lockfile > "$WORK/install.log" 2>&1 || { tail -n 30 "$WORK/install.log" >&2; exit 1; }
+  sha256sum pnpm-lock.yaml > node_modules/.brain-lock.sha256
+fi
+# What the services run, made from the commit just synced.
+node scripts/bundle.mjs launcher store runner
+# The code and its dependencies hold no secret; the users of the services read them.
+chmod -R a+rX "$REMOTE_DIR/src"
+SCRIPT
+
 # ---- 5. the Governor ----
-on_host "Start the Governor and wait for /health/ready" <<'SCRIPT'
+on_host "Start the Governor and wait for /health/ready$([ "$UPGRADE" = 1 ] && echo ', after adding the indexes of the commit')" <<'SCRIPT'
 cd "$REMOTE_DIR"
+# The indexes the commit's schema adds (step 1a), while nothing has the database open: the Governor is stopped for it. The step refuses
+# while any process has it open, backs it up to archive/, and changes nothing unless the result is exactly the commit's schema.
+if [ "$UPGRADE" = 1 ]; then
+  [ -f src/scripts/ops.ts ] || { echo "!! commit ${COMMIT:0:12} has no index step (scripts/ops.ts): the Governor was not stopped" >&2; exit 1; }
+  docker compose stop governor >/dev/null
+  mkdir -p archive
+  BACKUP="$REMOTE_DIR/archive/brain-before-indexes-$(date -u +%Y%m%dT%H%M%SZ).db"
+  if ! (cd src && BRAIN_DATA_DIR="$REMOTE_DIR/data" node_modules/.bin/tsx scripts/ops.ts indexes apply --backup "$BACKUP" | sed 's/^/    /'); then
+    echo "!! the indexes were not added and the database is as it was; the earlier Governor is started again" >&2
+    docker compose start governor >/dev/null || true
+    exit 1
+  fi
+fi
 # A release folder without the digest of its files (release.digest) is used by nothing: it is moved aside, never deleted, and the
 # Governor writes it again from its tag as it starts.
 ASIDE="archive/released-$(date -u +%Y%m%dT%H%M%SZ)"
@@ -357,29 +378,6 @@ cat "$WORK/new.yml" > "$VMA"
 chmod 640 "$VMA"
 docker kill --signal=HUP victoria-vmagent >/dev/null
 echo "    vmagent reloaded its configuration with the brain-governor job"
-SCRIPT
-
-# ---- 6. Node, the dependencies of the launcher, the store and the runner, and their bundles ----
-on_host "Node 24, pnpm, the dependencies and the bundles of the launcher, the store and the runner on the host" <<'SCRIPT'
-# A private folder: a predictable name in /tmp, written as root, could be a link someone else planted.
-WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
-if ! node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 24 ? 0 : 1)' 2>/dev/null; then
-  curl -fsSL https://deb.nodesource.com/setup_24.x -o "$WORK/node-setup.sh"
-  as_root bash "$WORK/node-setup.sh" >/dev/null
-  as_root apt-get install -y nodejs >/dev/null
-fi
-command -v pnpm >/dev/null || as_root npm install -g pnpm@12.11.2 >/dev/null
-cd "$REMOTE_DIR/src"
-# Installed again when the lockfile is not the one the dependencies were installed from, an earlier one included.
-if ! sha256sum --status -c node_modules/.brain-lock.sha256 2>/dev/null; then
-  pnpm install --frozen-lockfile > "$WORK/install.log" 2>&1 || { tail -n 30 "$WORK/install.log" >&2; exit 1; }
-  sha256sum pnpm-lock.yaml > node_modules/.brain-lock.sha256
-fi
-# What the services run, made from the commit just synced.
-node scripts/bundle.mjs launcher store runner
-# The code and its dependencies hold no secret; the users of the services read them.
-chmod -R a+rX "$REMOTE_DIR/src"
 SCRIPT
 
 # ---- 7. the users of the services and their folders ----
@@ -646,13 +644,35 @@ fi
 SCRIPT
 
 # ---- 12. the packs shipped with the commit ----
-# A workspace reads a pack from a release of the admin workspace's copy, which the sync above does not touch.
+# A workspace reads a pack from a release of the admin workspace's copy, which the sync above does not touch. A call that fails on the
+# connection is tried again after 5, 10 and 20 seconds (scripts/brain-client.ts), with the same idempotency key.
 DELIVER="BRAIN_URL=https://$DOMAIN BRAIN_ADMIN_EMAIL=... BRAIN_ADMIN_PASSWORD=... pnpm packs:deliver   (from a checkout of ${COMMIT:0:12})"
-if [ "$DRY" = 1 ] || { [ -n "${BRAIN_ADMIN_EMAIL:-}" ] && [ -n "${BRAIN_ADMIN_PASSWORD:-}" ]; }; then
-  locally "Deliver the shipped packs: write them into the admin workspace's copies, release those that changed, move every workspace to them" \
-    env BRAIN_URL="https://$DOMAIN" node_modules/.bin/tsx scripts/deliver-packs.ts "$STAGE/packs" || echo "!! the packs were not delivered; run: $DELIVER" >&2
+ADMIN=0
+if [ "$DRY" = 1 ] || { [ -n "${BRAIN_ADMIN_EMAIL:-}" ] && [ -n "${BRAIN_ADMIN_PASSWORD:-}" ]; }; then ADMIN=1; fi
+if [ "$ADMIN" = 1 ]; then
+  if locally "Deliver the shipped packs: write them into the admin workspace's copies, release those that changed, move every workspace to them"     env BRAIN_URL="https://$DOMAIN" "$TSX" scripts/deliver-packs.ts "$STAGE/packs"; then
+    note "packs: $([ "$DRY" = 1 ] && echo "not delivered (dry run)" || echo delivered)"
+  else
+    echo "!! the packs were not delivered; run: $DELIVER" >&2
+    note "!! packs: NOT delivered; run: $DELIVER"
+  fi
 else
   echo "!! the shipped packs were not delivered (no BRAIN_ADMIN_EMAIL and BRAIN_ADMIN_PASSWORD): workspaces keep the releases they have. Run: $DELIVER"
+  note "!! packs: not delivered (no admin account given)"
 fi
 
-echo "==> Done. https://$DOMAIN"
+# ---- 13. what the Brain says of itself: every workspace's readiness and the Governor's memory (scripts/ops.ts) ----
+# Read only; what they find is said in the summary and does not fail the deploy.
+if [ "$ADMIN" = 1 ]; then
+  for what in check memory; do
+    SAID="" STATUS=0
+    SAID="$(locally "Read the $what of the Brain at https://$DOMAIN (pnpm ops $what)" env BRAIN_URL="https://$DOMAIN" "$TSX" scripts/ops.ts "$what" 2>&1)" || STATUS=$?
+    echo "$SAID"
+    if [ "$DRY" = 1 ]; then note "$what: not read (dry run)"
+    else note "$([ "$STATUS" = 0 ] || printf '!! ')$what: $(printf '%s\n' "$SAID" | tail -n 1)"; fi
+  done
+else
+  note "check and memory: not read (no admin account given)"
+fi
+
+note "https://$DOMAIN"

@@ -4,8 +4,8 @@ How the model in [model.md](model.md) is built. This is the build contract: code
 it, and it changes in the same commit as the code. Anything not needed by model.md does
 not exist.
 
-Rules for all code: no backward compatibility, no migration code, no feature flags for
-old behaviour. A test exists only if it checks behaviour named in model.md or here.
+Rules for all code: no backward compatibility, no migration code (the operator's index step of
+section 1 adds indexes and nothing else), no feature flags for old behaviour. A test exists only if it checks behaviour named in model.md or here.
 The previous implementation is in git under the tag `pre-simplification-2026-11-16`; copy a
 piece only when this document names what it is for, and strip what the model does not use.
 
@@ -60,7 +60,8 @@ scripts/       brain.ts (`pnpm brain`: start, stop, status, logs, runner, backup
                mcp-tools.ts (`pnpm brain mcp-tools`), complexity.mjs and resources.mjs with resources/ (the budgets,
                section 11), bench-resources.ts, bench-gateway.ts and bench/ (measurements), with-tmpdir.mjs,
                build-sandbox-images.sh, playground.ts (`pnpm playground`), deliver-packs.ts (`pnpm packs:deliver`),
-               deploy-demo.sh
+               brain-client.ts (the operator scripts' API client), deploy-demo.sh, and the operator's commands
+               (`pnpm ops`, below): ops.sh, ops.ts, schema-indexes.ts, on-host.sh
 deploy/        the sandbox images; demo/ (the demo host's compose file, maintenance page, backup scripts and units)
 packs/         base, software-factory, sre, platform, customer-operations, presales, data-engineering,
                frontend-qa, security, modernization, ai-factory
@@ -98,6 +99,39 @@ generation, V8 choosing size over speed, one thread for its collector, no baseli
 (`MALLOC_MMAP_THRESHOLD_`, `MALLOC_TRIM_THRESHOLD_`, `MALLOC_TOP_PAD_`), so that memory a burst of work used goes back
 (`tests/e2e/bundle.test.ts` holds the image and the demo's units to them). The Governor's connection keeps at most 4 MB
 of the database, each of the reading thread's 2 MB; the system's cache of the file holds the rest.
+
+**Operator commands** (`pnpm ops`, `scripts/ops.sh`). What a deploy depends on is in the repository. The host and the accounts come
+from the environment, or from a dotenv file named by `BRAIN_OPS_ENV_FILE` (`~/.config/brain-dev/credentials.env` when unset); only
+`on-host.sh`'s defaults name the demo. `pnpm brain` stays
+the one Brain on this machine; `pnpm ops` is for a Brain elsewhere.
+
+- `check` signs in at `BRAIN_URL` as `BRAIN_ADMIN_EMAIL` (`BRAIN_ADMIN_PASSWORD`) and says, for every workspace the account sees (Home's
+  overview: an instance admin who is no member of a workspace does not see it), its readiness blockers and warnings, the inbox's count by
+  kind, the goals running and needing a person, and the attempts running and waiting. It ends with 1 when any workspace has a blocker.
+- `memory` reads the Governor's resident memory against its budget from Health (`resources`, instance admins only); 1 when over.
+- `backup [--fetch <folder>]` runs `pnpm brain backup` on the host into `<dir>/backups/`, and copies the archive here with `--fetch`.
+- `remote <script>` runs a script on the host. Both go through `scripts/on-host.sh`, which `deploy-demo.sh` uses for every step:
+  ssh to `BRAIN_DEPLOY_USER@BRAIN_DEPLOY_HOST` on `BRAIN_DEPLOY_PORT`, the script sent on standard input as one group after a prelude
+  that sets `REMOTE_DIR` (`BRAIN_DEPLOY_DIR`), `DOMAIN` (`BRAIN_DEMO_DOMAIN`), `DEPLOY_USER` and `as_root`, which gives
+  `BRAIN_DEPLOY_SUDO_PASSWORD` to `sudo` on its standard input, so the password is never in a command line or a file. `--dry-run`
+  prints the script and connects to nothing.
+- `indexes` is the one schema step there is (`scripts/schema-indexes.ts`), for a commit whose schema adds indexes and changes nothing
+  else. `indexes plan` compares what a database holds (`sqlite_master` and its digest, as JSON) with a fresh database of the schema in
+  memory, statement by statement with comments and runs of spaces left out: the same digest is "the same"; indexes the database lacks,
+  and nothing else different, is "indexes" (exit 3); any other difference, an index of the same name made otherwise included, is refused.
+  `indexes apply` (on `BRAIN_DATA_DIR`, else `<BRAIN_HOME>/data`) refuses while any process has the database, its log or its shared
+  memory open (seen in `/proc`, and by taking SQLite's exclusive lock, which it then keeps), backs the database up with SQLite's backup
+  API (`--backup <file>`, never over a file that is there), and in one transaction adds the indexes and sets `instance.schema_digest`
+  to the digest `openDb` computes (`schemaDigest` in `db.ts`); the transaction commits only when the database then has exactly the
+  objects of the fresh one, every table the rows it had, and `integrity_check` passes. A database of the schema already is left as it
+  is, with no backup, so a second run changes nothing. Any other change of the schema still means starting over or a hand upgrade.
+
+The demo deploy reads the host's database before it stops anything and plans with the commit's schema: it stops there, the old stack
+untouched, unless the plan is the same or indexes; with indexes it stops the Governor, applies (on failure it starts the earlier
+Governor again and stops), then starts the new one. At the end it delivers the packs, runs `check` and `memory` with the same admin
+account, and prints one summary, also when it stopped early, with the step it stopped at. A call of `brain-client.ts` that fails on the
+connection (it timed out, was refused or reset, or the proxy answered 502 to 504) is tried again after 5, 10 and 20 seconds, a command
+with the same idempotency key, so the Governor makes it once; an answer of Brain that refuses is never tried again.
 
 **A refusal at start** (`contracts/src/startup.ts`). A process that cannot start prints two lines on its error output
 and ends with 1: `<who> did not start: <what is wrong>.` and `What to do: <it>`, never its own source or a trace. So it

@@ -8,9 +8,13 @@ import { noteSlow } from "./slow";
 
 export type Db = Database.Database;
 
-const sql = (name: string): string => readFileSync(new URL(name, import.meta.url), "utf8");
-/** The whole schema: the sign-in tables better-auth owns, then everything else. */
-const schema = (): string => `${sql("./auth/auth.sql")}\n${sql("./schema.sql")}`;
+/** The schema's files, beside this one: the sign-in tables better-auth owns, then everything else. */
+const SCHEMA_FILES = ["auth/auth.sql", "schema.sql"] as const;
+const sql = (name: string): string => readFileSync(new URL(`./${name}`, import.meta.url), "utf8");
+/** The whole schema, its files read by `read` (this commit's own by default), a newline between them. */
+export const schemaSource = (read: (name: string) => string = sql): string => SCHEMA_FILES.map(read).join("\n");
+/** What `instance.schema_digest` holds for a database made by `source`: a Governor opens no other. */
+export const schemaDigest = (source: string): string => `sha256:${createHash("sha256").update(source).digest("hex")}`;
 
 const STATEMENTS = 512;
 /** The most of the database a connection keeps in this process, in KB: the system's own cache of the file holds the rest. */
@@ -63,8 +67,8 @@ export function openDb(dataDir: string): Db {
     db.pragma(`cache_size = -${CACHE_KB}`);
     // How many rows of an index `optimize` samples: its statistics cost the same however large the database grows.
     db.pragma("analysis_limit = 400");
-    const source = schema();
-    const digest = `sha256:${createHash("sha256").update(source).digest("hex")}`;
+    const source = schemaSource();
+    const digest = schemaDigest(source);
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' LIMIT 1").get()) {
       tx(db, () => {
         db.exec(source);
