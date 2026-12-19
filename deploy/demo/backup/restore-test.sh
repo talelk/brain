@@ -3,7 +3,8 @@
 # `pnpm brain restore` does) and verify the audit log of the restored data (`pnpm brain audit-verify`). Exits non-zero when any step fails
 # or the whole takes more than 30 minutes; the unit's state and journal are the record. It never touches the live data.
 set -euo pipefail
-ROOT="${BRAIN_DEPLOY_DIR:-/srv/demos/brain}"
+# The deploy folder: this script is its src/deploy/demo/backup/.
+ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 [ -r "$ROOT/backup.env" ] && { set -a; . "$ROOT/backup.env"; set +a; }
 : "${BRAIN_BACKUP_HOST:?set BRAIN_BACKUP_HOST in $ROOT/backup.env}"
 BUSER="${BRAIN_BACKUP_USER:-brain-backup}"; BDIR="${BRAIN_BACKUP_DIR:-/srv/brain-backups}"; KEY="$ROOT/backup.key"

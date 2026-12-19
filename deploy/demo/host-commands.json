@@ -74,7 +74,7 @@
         "docker",
         "compose",
         "--project-directory",
-        "/srv/demos/{stack}",
+        "@STACKS@/{stack}",
         "up",
         "-d",
         "--pull",

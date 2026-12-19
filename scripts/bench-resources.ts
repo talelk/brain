@@ -14,7 +14,7 @@ import { connectModel, REPO, signedIn, startBrain, used, wait, type Api, type Br
 import { enrol, hello, type Send } from "./bench/runner";
 import { seed, seedInto } from "./bench/seed";
 import { browser, firstScreens, PROFILES, steadyCpu, type Shown } from "./bench/screens";
-import { bundle } from "./bundle.mjs";
+import { bundle, RUN_ENV } from "./bundle.mjs";
 import { measuredLines, type Measured } from "./resources/measured.mjs";
 
 /**
@@ -23,10 +23,15 @@ import { measuredLines, type Measured } from "./resources/measured.mjs";
  * empty with a runner of Pi and Claude beside the launcher and with none; that no sandbox is started while nothing runs; how long queries, commands and a settle take; how long a page takes to show its heading on a slow
  * network and processor; and what the village costs. Writes `bench/resources-<commit>.json` and fails over a budget of docs/resources.json.
  *
- *   pnpm bench:resources [--suspended 10000] [--idle 60] [--tolerance 1.5] [--skip screens]
+ * The seeded installation also holds `--decided` goals whose call a person approved, each with a text of `--decided-kb` KB, which the
+ * standing approvals Brain offers and what it learned are read from: `workspace.get` and `approval.get` are timed on their first call too,
+ * before anything is kept. `--jemalloc <library>` runs every part with that library and the image's MALLOC_CONF (Dockerfile) in place of the
+ * C library's settings, as the image does, and writes `bench/resources-<commit>-jemalloc.json`.
+ *
+ *   pnpm bench:resources [--suspended 10000] [--decided 1000] [--decided-kb 300] [--idle 60] [--tolerance 1.5] [--skip screens] [--jemalloc /usr/lib/x86_64-linux-gnu/libjemalloc.so.2]
  */
 const budget = JSON.parse(readFileSync(join(REPO, "docs", "resources.json"), "utf8")) as { installation: Record<string, number>; screens: Record<string, number>; tolerance: { ci: number } };
-const { values } = parseArgs({ options: { suspended: { type: "string", default: String(budget.installation["suspended"]) }, idle: { type: "string", default: "60" }, tolerance: { type: "string" }, skip: { type: "string", default: "" } } });
+const { values } = parseArgs({ options: { suspended: { type: "string", default: String(budget.installation["suspended"]) }, decided: { type: "string", default: "1000" }, "decided-kb": { type: "string", default: "300" }, idle: { type: "string", default: "60" }, tolerance: { type: "string" }, skip: { type: "string", default: "" }, jemalloc: { type: "string" } } });
 const suspended = Number(values.suspended);
 const idleSeconds = Number(values.idle);
 // Shared machines of a continuous integration are slower and noisier: each figure of time, memory and processor may pass its budget by this.
@@ -39,6 +44,27 @@ const commit = ((): string => {
 
 /** The attempts queued while claims are timed. */
 const CLAIM_QUEUE = 1000;
+/** Pending calls seeded beside the decided ones, for `approval.get` and a decision. */
+const PENDING = 30;
+
+/**
+ * What every part runs with for `--jemalloc`: the library, and the image's own MALLOC_CONF read from the Dockerfile, so that the two cannot
+ * differ. The C library's MALLOC_ settings are left out, as the image leaves them out.
+ */
+const allocator = ((): { env: Record<string, string>; drop: readonly string[] } | undefined => {
+  if (!values.jemalloc) return undefined;
+  const conf = /MALLOC_CONF=(\S+)/u.exec(readFileSync(join(REPO, "Dockerfile"), "utf8"))?.[1];
+  if (!existsSync(values.jemalloc) || !conf) throw new Error(`--jemalloc needs a library that exists (${values.jemalloc}) and the Dockerfile's MALLOC_CONF`);
+  return { env: { LD_PRELOAD: values.jemalloc, MALLOC_CONF: conf }, drop: Object.keys(RUN_ENV) };
+})();
+/** Every part runs on the allocator it was meant to: a library that could not be preloaded is only a warning, and would measure the C library's. */
+const onAllocator = (running: Brain): void => {
+  if (!allocator) return;
+  for (const part of PARTS) {
+    const one = running.parts[part];
+    if (one && !readFileSync(`/proc/${one.pid}/maps`, "utf8").includes("libjemalloc")) throw new Error(`the ${part} does not run on jemalloc:\n${one.output().slice(-2000)}`);
+  }
+};
 
 const home = mkdtempSync(join(tmpdir(), "brain-resources-"));
 /** A `docker` for the launcher that only writes down what it was asked: no container may be started while nothing runs. */
@@ -106,7 +132,8 @@ async function claims(governor: Governor, base: string, cookie: string, token: s
 const measured: Measured = {};
 let brain: Brain | undefined;
 const begin = async (parts: readonly Part[] = PARTS, engines?: string): Promise<{ brain: Brain; api: Api }> => {
-  brain = await startBrain(home, { parts, ...(engines ? { engines } : {}), ...(port === undefined ? {} : { port }), ...(storePort === undefined ? {} : { storePort }) });
+  brain = await startBrain(home, { parts, ...(engines ? { engines } : {}), ...(port === undefined ? {} : { port }), ...(storePort === undefined ? {} : { storePort }), ...(allocator ? { env: allocator.env, drop: allocator.drop } : {}) });
+  onAllocator(brain);
   return { brain, api: await signedIn(brain) };
 };
 let port: number | undefined;
@@ -164,7 +191,7 @@ try {
 
   // --- many goals waiting ---
   console.log(`seeding ${suspended} waiting and ${suspended} finished goals`);
-  await seedInto(brain!.data, workspaceId, { suspended, finished: suspended, events: 10 });
+  await seedInto(brain!.data, workspaceId, { suspended, finished: suspended, events: 10, approvals: PENDING, decided: Number(values.decided), decidedKb: Number(values["decided-kb"]) });
   // Counted as seeded: the commands timed below answer some of them.
   const counter = await createGovernor({ dataDir: brain!.data, baseUrl: brain!.url, fetch: (async () => Response.json({ data: [] })) as typeof fetch });
   measured.suspended = (counter.gov.db.prepare("SELECT COUNT(*) AS n FROM tasks WHERE parent_id IS NOT NULL AND state='needs_you'").get() as { n: number }).n;
@@ -179,6 +206,19 @@ try {
   measured.seeded = await idle(brain!, idleSeconds);
   console.log({ reading: measured.reading, seeded: measured.seeded });
   measured.sandboxesStarted = sandboxesStarted();
+
+  // The first calls after a start, and after a decision, work out the offers and what Brain learned from every decided call of 30 days.
+  const once = async (run: () => Promise<unknown>): Promise<number> => { const began = performance.now(); await run(); return Math.round((performance.now() - began) * 10) / 10; };
+  const pending = (await api.query("inbox", { kind: ["approval"] })).items.flatMap((item) => (item.approval ? [item.approval] : [])).slice(0, 2);
+  if (pending.length < 2) throw new Error(`the measure needs two pending calls in the Inbox, and it shows ${pending.length}`);
+  const decide = (one: (typeof pending)[number]): Promise<unknown> => api.command("approval.decide", { workspaceId, approvalId: one.id, decision: "approve", subjectDigest: one.subjectDigest });
+  measured.firstCallMs = { "workspace.get": await once(() => api.query("workspace.get", { workspaceId, view: "brief" })) };
+  await decide(pending[0]!);
+  measured.firstCallMs["approval.get after a decision"] = await once(() => api.query("approval.get", { workspaceId, approvalId: pending[1]!.id }));
+  await decide(pending[1]!);
+  measured.firstCallMs["workspace.get after a decision"] = await once(() => api.query("workspace.get", { workspaceId, view: "brief" }));
+  measured.offered = (await api.query("workspace.get", { workspaceId, view: "brief" })).suggested.length;
+  console.log({ firstCallMs: measured.firstCallMs, offered: measured.offered });
 
   const waiting = (await api.query("tasks.list", { workspaceId, rootsOnly: true, state: "needs_you", limit: 100 })).tasks;
   const task = waiting[0]!.id;
@@ -226,10 +266,10 @@ try {
     governor.close();
   }
 
-  const out = join(REPO, "bench", `resources-${commit}.json`);
+  const out = join(REPO, "bench", `resources-${commit}${allocator ? "-jemalloc" : ""}.json`);
   const lines = measuredLines(measured, budget, tolerance);
   mkdirSync(join(REPO, "bench"), { recursive: true });
-  writeFileSync(out, `${JSON.stringify({ commit, at: new Date().toISOString(), machine: { cores: cpus().length, memoryGb: Math.round(totalmem() / 1_073_741_824), node: process.version }, tolerance, measured, lines }, null, 2)}\n`);
+  writeFileSync(out, `${JSON.stringify({ commit, at: new Date().toISOString(), machine: { cores: cpus().length, memoryGb: Math.round(totalmem() / 1_073_741_824), node: process.version }, ...(allocator ? { allocator: allocator.env } : {}), tolerance, measured, lines }, null, 2)}\n`);
   for (const line of lines) console.log(`${line.ok ? "ok  " : "OVER"} ${line.text}`);
   console.log(`written to ${out}`);
   if (lines.some((line) => !line.ok)) { console.error("A resource budget is passed (docs/resources.json)."); process.exitCode = 1; }

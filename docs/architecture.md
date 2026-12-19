@@ -2532,7 +2532,11 @@ destinations (the entries of `DESTINATIONS`) exceed the budget written in `docs/
 
 **On a machine** (`pnpm bench:resources`, its own job in CI, where each time, memory and processor figure may pass its
 budget by half; strict elsewhere). A Brain of the bundled processes with the fixture engine and no Docker, empty and then
-with 10,000 goals waiting and 10,000 finished; it writes `bench/resources-<commit>.json`.
+with 10,000 goals waiting and 10,000 finished, 30 calls waiting for approval, and 1,000 calls a person approved over 30 days, nine
+in ten with a text of 300 KB (what the standing approvals Brain offers and what it learned are read from); `workspace.get` and
+`approval.get` are also timed on their first call after a start or a decision, before anything is kept. It writes
+`bench/resources-<commit>.json`. With `--jemalloc <library>` every part runs on that library with the image's `MALLOC_CONF` (read from
+the Dockerfile) in place of `RUN_ENV`, and the run stops unless each part has it mapped.
 
 | Target | Budget |
 |---|---|

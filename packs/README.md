@@ -352,7 +352,7 @@ host-command file (`BRAIN_LAUNCHER_HOST_COMMANDS`; `pnpm brain start` reads `hos
 | `host.cert-expiry` | read | | the expiry date of each certificate under `/etc/letsencrypt/live` |
 | `host.backup-status` | read | | `systemctl show` of Brain's backup and restore-test timers and services |
 | `host.restart` | privileged | `container` (not Brain's own) | `docker restart {container}` |
-| `host.redeploy` | privileged | `stack` (any but `brain`) | `docker compose --project-directory /srv/demos/{stack} up -d --pull always` |
+| `host.redeploy` | privileged | `stack` (any but `brain`) | `docker compose --project-directory <folder beside Brain's>/{stack} up -d --pull always` |
 
 The privileged ones (`host.restart`, `host.redeploy`) wait for a person's approval, call by call. A
 runner offers only the commands its launcher's file lists: Health shows them, and a call to another

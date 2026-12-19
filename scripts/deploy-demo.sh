@@ -264,7 +264,10 @@ install -m 0644 src/deploy/demo/docker-compose.yml docker-compose.yml
 if ! id -nG "$DEPLOY_USER" | tr ' ' '\n' | grep -qx docker; then as_root usermod -aG docker "$DEPLOY_USER"; fi
 # The only host commands that exist (host.status, host.logs, host.restart, ...): root's file, which no service of Brain can change.
 as_root install -d -o root -g root -m 0755 /etc/brain
-as_root install -o root -g root -m 0644 src/deploy/demo/host-commands.json /etc/brain/host-commands.json
+# A stack's folder is beside Brain's on the host (host.redeploy).
+sed "s|@STACKS@|$(dirname "$REMOTE_DIR")|g" src/deploy/demo/host-commands.json > run/host-commands.json
+as_root install -o root -g root -m 0644 run/host-commands.json /etc/brain/host-commands.json
+rm -f run/host-commands.json
 BRIDGE_IP="$(docker network inspect bridge --format '{{range .IPAM.Config}}{{.Gateway}} {{end}}' | tr ' ' '\n' | grep -E '^[0-9]+(\.[0-9]+){3}$' | head -n 1)"
 [ -n "$BRIDGE_IP" ] || { echo "Docker's bridge network has no IPv4 gateway address" >&2; exit 1; }
 umask 077
@@ -607,8 +610,11 @@ SCRIPT
 on_host "The nightly backup and the monthly restore rehearsal (only with $REMOTE_DIR/backup.env)" <<'SCRIPT'
 if [ -r "$REMOTE_DIR/backup.env" ]; then
   chmod +x "$REMOTE_DIR/src/deploy/demo/backup/backup-live.sh" "$REMOTE_DIR/src/deploy/demo/backup/restore-test.sh"
-  as_root install -m 0644 "$REMOTE_DIR/src/deploy/demo/backup/brain-backup.service" "$REMOTE_DIR/src/deploy/demo/backup/brain-backup.timer" \
-    "$REMOTE_DIR/src/deploy/demo/backup/brain-restore-test.service" "$REMOTE_DIR/src/deploy/demo/backup/brain-restore-test.timer" /etc/systemd/system/
+  # The units name the scripts in this deploy folder.
+  for unit in brain-backup.service brain-restore-test.service; do sed "s|@DIR@|$REMOTE_DIR|g" "$REMOTE_DIR/src/deploy/demo/backup/$unit" > "$REMOTE_DIR/run/$unit"; done
+  as_root install -m 0644 "$REMOTE_DIR/run/brain-backup.service" "$REMOTE_DIR/src/deploy/demo/backup/brain-backup.timer" \
+    "$REMOTE_DIR/run/brain-restore-test.service" "$REMOTE_DIR/src/deploy/demo/backup/brain-restore-test.timer" /etc/systemd/system/
+  rm -f "$REMOTE_DIR/run/brain-backup.service" "$REMOTE_DIR/run/brain-restore-test.service"
   as_root systemctl daemon-reload
   as_root systemctl enable --now brain-backup.timer brain-restore-test.timer >/dev/null 2>&1
   echo "    the backup timers are on"

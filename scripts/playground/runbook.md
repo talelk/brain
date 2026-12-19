@@ -8,15 +8,15 @@ Rule zero: Brain agents here look at the real server through the `host.*` tools 
 To make an agent do the looking, start the Play "Triage an incident" with a description of what is wrong; its `sre-operator` agent observes the host.
 
 ## A demo site is down
-1. Public check: `curl -sI https://<name>.mykeyrus.tn | head -1`.
+1. Public check: `curl -sI https://<the site's public name, in the inventory> | head -1`.
 2. Upstream check: `curl -sI http://127.0.0.1:<port>` using the port in the inventory.
 3. Container: `docker ps -a --filter name=<name>`, then `docker logs --tail 100 <container>`.
 4. nginx: `sudo nginx -t`, then `sudo systemctl status nginx`.
-5. Restart only the one project: `cd /srv/demos/<folder> && docker compose up -d` (never `down -v`: it deletes volumes).
+5. Restart only the one project: `cd <the demos folder, in the inventory>/<folder> && docker compose up -d` (never `down -v`: it deletes volumes).
 6. Verify the public URL again and record what you did.
 
 ## Disk filling up
-1. `df -h /srv`, then `du -xh --max-depth=1 /srv/demos | sort -h | tail`.
+1. `df -h <the demos folder>`, then `du -xh --max-depth=1 <the demos folder> | sort -h | tail`.
 2. Known large items: `backups/synthetic-*-control-plane.db` (about 3 GB), `brain-src-backup-*.tar.gz`, docker images (`docker system df`).
 3. Propose, with sizes, what could go. Deleting backups or volumes always needs the owner's yes.
 

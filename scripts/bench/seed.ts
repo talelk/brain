@@ -3,7 +3,7 @@ import { tx } from "../../apps/governor/src/db";
 import type { Gov } from "../../apps/governor/src/dispatch";
 import { SYSTEM } from "../../apps/governor/src/events";
 import { attemptOf, insertTask, queueAttempt, setState, takeDue, taskOf, writeNote } from "../../apps/governor/src/tasks/store";
-import { authorizeCall } from "../../apps/governor/src/trust/approvals";
+import { type ApprovalRow, authorizeCall, decideApproval, finishCall } from "../../apps/governor/src/trust/approvals";
 
 /**
  * Fills a workspace with goals for measurements and tests of scale, through the Governor's own writes, so that the audit chain is whole and
@@ -34,11 +34,19 @@ export interface Seed {
   readonly approvals?: number;
   /** Goals that wait for a person to confirm a plan, sign a result off, continue at a checkpoint, decide a failed sub-task or accept a memory entry (in turn). */
   readonly decisions?: number;
+  /**
+   * Done goals whose call a person approved, spread over the last 29 days: what the standing approvals Brain offers and what it learned are
+   * read from (trust/suggest.ts, trust/accept.ts). One in ten is the same short message, so an offer is made; the others each carry a text
+   * of `decidedKb` KB, as a file's content or a pull request's body would.
+   */
+  readonly decided?: number;
+  readonly decidedKb?: number;
 }
-type Kind = "suspended" | "finished" | "queued" | "parked" | "approvals" | "decisions";
+type Kind = "suspended" | "finished" | "queued" | "parked" | "approvals" | "decisions" | "decided";
 export type Seeded = Readonly<Record<Kind, readonly string[]>>;
 
 const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
 const DECISIONS = ["plan", "sign-off", "checkpoint", "failed", "memory"] as const;
 const AT_ONCE = 500;
 
@@ -48,7 +56,8 @@ export function seed(gov: Gov, input: Seed): Seeded {
   const waitedHours = input.waitedHours ?? 30;
   const reports = input.events ?? 10;
   const from = (db.prepare("SELECT COUNT(*) AS n FROM tasks WHERE parent_id IS NULL AND workspace_id=?").get(input.workspaceId) as { n: number }).n;
-  const made: Record<Kind, string[]> = { suspended: [], finished: [], queued: [], parked: [], approvals: [], decisions: [] };
+  const made: Record<Kind, string[]> = { suspended: [], finished: [], queued: [], parked: [], approvals: [], decisions: [], decided: [] };
+  const long = "Seeded words of a long message, as a file or a pull request would hold. ".repeat(Math.ceil(((input.decidedKb ?? 100) * 1024) / 72));
 
   const goal = (at: number, kind: Kind): void => {
     const waits = kind === "queued" || kind === "parked";
@@ -78,6 +87,20 @@ export function seed(gov: Gov, input: Seed): Seeded {
       }
       return;
     }
+    if (kind === "decided") {
+      db.prepare("UPDATE attempts SET state='running', engine='fixture', started_at_ms=? WHERE id=?").run(gov.clock.nowMs(), attempt);
+      setState(gov, task, "running");
+      const text = (at - from) % 10 === 0 ? "The daily note is ready." : `Seeded message ${at}. ${long}`;
+      const asked = authorizeCall(gov, attemptOf(db, attempt), { callId: "send", tool: "message.send", effect: "write", input: { text } });
+      db.prepare("UPDATE attempts SET state='succeeded', result='Done.', finished_at_ms=? WHERE id=?").run(gov.clock.nowMs(), attempt);
+      decideApproval(gov, db.prepare("SELECT * FROM approvals WHERE id=?").get(asked.approvalId) as ApprovalRow, { state: "approved", actor: { kind: "person", id: input.person }, reason: "", said: {} });
+      finishCall(gov, asked.rowId, "succeeded", { sent: true });
+      const when = gov.clock.nowMs() - ((at - from) % 29) * DAY_MS - 60_000;
+      db.prepare("UPDATE approvals SET created_at_ms=?, decided_at_ms=? WHERE id=?").run(when, when + 30_000, asked.approvalId);
+      setState(gov, taskOf(db, task.id), "done", { result: "Sent." });
+      setState(gov, taskOf(db, root.id), "done", { result: "Sent." });
+      return;
+    }
     if (kind === "approvals") {
       db.prepare("UPDATE attempts SET state='running', engine='fixture', started_at_ms=? WHERE id=?").run(gov.clock.nowMs(), attempt);
       setState(gov, task, "running");
@@ -105,7 +128,7 @@ export function seed(gov: Gov, input: Seed): Seeded {
     }
   };
 
-  const kinds: readonly Kind[] = ["suspended", "finished", "queued", "parked", "approvals", "decisions"];
+  const kinds: readonly Kind[] = ["suspended", "finished", "queued", "parked", "approvals", "decisions", "decided"];
   let at = from;
   for (const kind of kinds) {
     for (let left = input[kind] ?? 0; left > 0; left -= AT_ONCE) {

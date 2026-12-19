@@ -112,7 +112,7 @@ module.exports = {
     // ---------- DÉPLOIEMENT ----------
     const py = 1200, p1 = py + 40;
     s += lane(16, py, 1288, 112, "DÉPLOIEMENT · HÔTE DE DÉMO");
-    s += bchip({ x: X(0), y: p1, w: W, logo: "nginx", name: "nginx", sub: "TLS, brain.mykeyrus.tn" });
+    s += bchip({ x: X(0), y: p1, w: W, logo: "nginx", name: "nginx", sub: "TLS, nom public" });
     s += bchip({ x: X(1), y: p1, w: W, logo: "docker", name: "Governor en conteneur", sub: "compose, /health/ready" });
     s += bchip({ x: X(2), y: p1, w: W, logo: "linux", name: "Launcher, store, runner", sub: "services systemd de l'hôte" });
     s += bchip({ x: X(3), y: p1, w: W, logo: "backup", name: "Sauvegarde", sub: "archive tar.gz, minuterie" });

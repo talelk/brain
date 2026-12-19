@@ -2,11 +2,12 @@
 # Nightly encrypted backup of the live Brain data to a second host. Runs ON the demo server (systemd timer).
 #   * `pnpm brain backup` makes one archive while the Governor runs: a consistent copy of brain.db (SQLite's backup API), cas/,
 #     workspaces/, the instance key, the audit key and the git store, and leaves data/backup.marker, whose time the Health screen shows
-#   * AES-256 encryption with a key that never leaves this host and the owner's safe (/srv/demos/brain/backup.key)
+#   * AES-256 encryption with a key that never leaves this host and the owner's safe (backup.key in the deploy folder)
 #   * copy to BRAIN_BACKUP_HOST; keep 14 nightly + 8 weekly (Sundays) there
-# Env (from /srv/demos/brain/backup.env): BRAIN_BACKUP_HOST (required), BRAIN_BACKUP_USER, BRAIN_BACKUP_DIR.
+# Env (from backup.env in the deploy folder): BRAIN_BACKUP_HOST (required), BRAIN_BACKUP_USER, BRAIN_BACKUP_DIR.
 set -euo pipefail
-ROOT="${BRAIN_DEPLOY_DIR:-/srv/demos/brain}"
+# The deploy folder: this script is its src/deploy/demo/backup/.
+ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 [ -r "$ROOT/backup.env" ] && { set -a; . "$ROOT/backup.env"; set +a; }
 : "${BRAIN_BACKUP_HOST:?set BRAIN_BACKUP_HOST in $ROOT/backup.env}"
 BUSER="${BRAIN_BACKUP_USER:-brain-backup}"

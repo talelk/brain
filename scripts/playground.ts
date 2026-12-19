@@ -11,7 +11,9 @@ import { deliverPacks } from "./deliver-packs";
  *
  * Environment: BRAIN_URL (default http://localhost:3100), BRAIN_ADMIN_EMAIL, BRAIN_ADMIN_PASSWORD, BRAIN_GITHUB_TOKEN (read from the
  * private credentials file by the caller), BRAIN_MODEL_URL, BRAIN_MODEL_NAME, optional BRAIN_MODEL_KEY, BRAIN_MODEL_INPUT_USD_PER_MTOK,
- * BRAIN_MODEL_OUTPUT_USD_PER_MTOK, BRAIN_MODEL_CONTEXT_TOKENS (the model's window, to compact before it), BRAIN_MODEL_IMAGES=true (the model accepts images; no model is assumed to, whatever its name), BRAIN_MODEL_COMPACT_AT, BRAIN_TIMEZONE (default Africa/Tunis).
+ * BRAIN_MODEL_OUTPUT_USD_PER_MTOK, BRAIN_MODEL_CONTEXT_TOKENS (the model's window, to compact before it), BRAIN_MODEL_IMAGES=true (the model accepts images; no model is assumed to, whatever its name), BRAIN_MODEL_COMPACT_AT, BRAIN_TIMEZONE (default Africa/Tunis),
+ * BRAIN_PLAYGROUND_PRIVATE_DIR (the operator's folder of the memory entries that describe a real host, which this repository does not hold;
+ * without it those entries are left as the workspace has them).
  */
 const HERE = dirname(fileURLToPath(import.meta.url));
 const env = (name: string, fallback?: string): string => {
@@ -20,6 +22,7 @@ const env = (name: string, fallback?: string): string => {
   return value;
 };
 const URL_ = env("BRAIN_URL", "http://localhost:3100").replace(/\/$/u, "");
+const PRIVATE = process.env["BRAIN_PLAYGROUND_PRIVATE_DIR"] || undefined;
 
 interface Repo {
   readonly repo: string;
@@ -37,6 +40,8 @@ interface Workspace {
   /** The first project is made with the workspace; the others are added to brain.toml. */
   readonly projects?: readonly Repo[];
   readonly memory?: readonly string[];
+  /** Memory entries of BRAIN_PLAYGROUND_PRIVATE_DIR: what names a real host, its domains and its folders. */
+  readonly privateMemory?: readonly string[];
   readonly limits?: { readonly daily_spend_usd: number; readonly running_tasks: number };
   readonly healing?: "off";
   readonly learning?: "off";
@@ -59,7 +64,7 @@ const PLAYGROUND: readonly Workspace[] = [
   { slug: "data-bi", name: "Data and BI", description: "Associative BI, analytics and ETL lineage.", packs: ["base", "software-factory", "data-engineering"], projects: [{ repo: GH("talelk/newmoon"), network: PYTHON }, { repo: GH("talelk/kamaris"), network: PYTHON }, { repo: GH("keyrustunisie/mg-etl-intelligence"), network: PYTHON }] },
   { slug: "bff-platform", name: "BFF platform", description: "The configuration-aware customer BFF: Studio and runtime.", packs: ["base", "software-factory"], projects: [{ repo: GH("keyrustunisie/360v3"), setup: "bun install", network: NPM }] },
   { slug: "kios-newrh", name: "Kios RH", description: "Workforce cost platform (Nuxt, Prisma).", packs: ["base", "software-factory"], projects: [{ repo: GH("keyrustunisie/kios-newrh"), branch: "master", setup: "pnpm install --frozen-lockfile", network: PRISMA }] },
-  { slug: "ops", name: "Ops", description: "The demos host: health, incidents, restarts.", packs: ["base", "sre"], memory: ["inventory", "monitoring", "runbook"] },
+  { slug: "ops", name: "Ops", description: "The demos host: health, incidents, restarts.", packs: ["base", "sre"], memory: ["runbook"], privateMemory: ["inventory", "monitoring"] },
   { slug: "brain-admin", name: "Brain admin", description: "Optimizing the platform: its configuration, its workspaces and what they keep repeating. Reads every workspace; each change it proposes waits for an admin.", packs: ["base", "platform"], platform: "admin" },
 ];
 
@@ -120,7 +125,10 @@ for (const entry of WITH_STARTER) {
     // Self-healing: a restart of a named container needs no person, within a daily limit and until a date. A redeploy always waits for one.
     config["approvals"] = { "host.restart": { targets: RESTARTABLE, per_day: 3, until: new TomlDate("2027-02-28") } };
   }
-  const files = [{ path: "brain.toml", content: stringify(config) }, ...(entry.memory ?? []).map((name) => ({ path: `memory/${name}.md`, content: readFileSync(join(HERE, "playground", `${name}.md`), "utf8") }))];
+  const kept = entry.privateMemory ?? [];
+  if (kept.length > 0 && !PRIVATE) console.warn(`${entry.slug}: no BRAIN_PLAYGROUND_PRIVATE_DIR, so memory/${kept.join(".md, memory/")}.md are left as they are`);
+  const own = PRIVATE ? kept.map((name) => ({ path: `memory/${name}.md`, content: readFileSync(join(PRIVATE, `${name}.md`), "utf8") })) : [];
+  const files = [{ path: "brain.toml", content: stringify(config) }, ...(entry.memory ?? []).map((name) => ({ path: `memory/${name}.md`, content: readFileSync(join(HERE, "playground", `${name}.md`), "utf8") })), ...own];
   await command("file.write", { workspaceId: id, files, message: known ? "Apply the playground manifest" : "Set up the playground workspace" });
   console.log(`${known ? "updated" : "created"}  ${entry.slug}  ${id}`);
 }

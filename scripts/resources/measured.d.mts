@@ -11,6 +11,10 @@ export interface Measured {
   sandboxesStarted?: number;
   suspended?: number;
   queryP95Ms?: Record<string, number>;
+  /** Queries timed once, on the first call after a start or a decision, before anything they work out is kept. */
+  firstCallMs?: Record<string, number>;
+  /** How many standing approvals the seeded decisions made Brain offer. */
+  offered?: number;
   commandP95Ms?: Record<string, number>;
   settleP95Ms?: number;
   /** Claims with many attempts queued. */

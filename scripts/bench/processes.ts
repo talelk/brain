@@ -56,9 +56,10 @@ export async function until(what: string, done: () => boolean | Promise<boolean>
   }
 }
 
-/** Starts one bundle of `out` (the repository, unless bundles were made elsewhere) with this environment and nothing else of the caller's. */
-export function start(part: Part, env: Record<string, string>, out = REPO): Running {
-  const child: ChildProcess = spawn(process.execPath, [...NODE_FLAGS, join(out, bundleOf(part))], { cwd: out, env: { ...RUN_ENV, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+/** Starts one bundle of `out` (the repository, unless bundles were made elsewhere) with this environment and nothing else of the caller's; `drop` names settings of RUN_ENV to leave out. */
+export function start(part: Part, env: Record<string, string>, out = REPO, drop: readonly string[] = []): Running {
+  const settings = Object.fromEntries(Object.entries(RUN_ENV).filter(([name]) => !drop.includes(name)));
+  const child: ChildProcess = spawn(process.execPath, [...NODE_FLAGS, join(out, bundleOf(part))], { cwd: out, env: { ...settings, ...env }, stdio: ["ignore", "pipe", "pipe"] });
   let said = "";
   const keep = (chunk: Buffer): void => { said = `${said}${chunk.toString("utf8")}`.slice(-200_000); };
   child.stdout?.on("data", keep);
@@ -89,9 +90,9 @@ export interface Brain {
 /**
  * A Brain in `home`: the Governor, then whatever else `parts` names. The runner is the fixture engine's unless `engines` names others,
  * uses the launcher where one is started, and has no sandbox. `home` may hold an earlier run's data, which is used as it is. `env` is
- * added to every part's.
+ * added to every part's, and the settings of RUN_ENV `drop` names are left out of it.
  */
-export async function startBrain(home: string, options: { readonly parts?: readonly Part[]; readonly out?: string; readonly port?: number; readonly storePort?: number; readonly env?: Record<string, string>; readonly slots?: number; readonly engines?: string } = {}): Promise<Brain> {
+export async function startBrain(home: string, options: { readonly parts?: readonly Part[]; readonly out?: string; readonly port?: number; readonly storePort?: number; readonly env?: Record<string, string>; readonly drop?: readonly string[]; readonly slots?: number; readonly engines?: string } = {}): Promise<Brain> {
   const parts = options.parts ?? ["governor", "store", "launcher", "runner"];
   const out = options.out ?? REPO;
   const port = options.port ?? (await freePort());
@@ -112,17 +113,17 @@ export async function startBrain(home: string, options: { readonly parts?: reado
     try { await until(`the ${part} starting`, ready, 60_000); } catch (error) { const said = running[part]?.output(); await brain.stop(); throw new Error(`${error instanceof Error ? error.message : error}\n${said}`); }
   };
   if (parts.includes("governor")) {
-    running.governor = start("governor", { ...base, BRAIN_DATA_DIR: data, PORT: String(port), BRAIN_BASE_URL: url, BRAIN_PACKS_DIR: join(REPO, "packs"), BRAIN_STORE_URL: brain.storeUrl, BRAIN_LOCAL_RUNNER_TOKEN_FILE: tokenFile }, out);
+    running.governor = start("governor", { ...base, BRAIN_DATA_DIR: data, PORT: String(port), BRAIN_BASE_URL: url, BRAIN_PACKS_DIR: join(REPO, "packs"), BRAIN_STORE_URL: brain.storeUrl, BRAIN_LOCAL_RUNNER_TOKEN_FILE: tokenFile }, out, options.drop);
     await started("governor", () => answers(`${url}/health/ready`));
   }
   if (parts.includes("store")) {
-    running.store = start("store", { ...base, BRAIN_STORE_DIR: join(home, "store"), BRAIN_STORE_PUBLIC_KEY_FILE: join(data, "store.pub"), PORT: String(storePort) }, out);
+    running.store = start("store", { ...base, BRAIN_STORE_DIR: join(home, "store"), BRAIN_STORE_PUBLIC_KEY_FILE: join(data, "store.pub"), PORT: String(storePort) }, out, options.drop);
     await started("store", () => answers(`${brain.storeUrl}/health`));
   }
   const socket = join(home, "launcher", "launcher.sock");
   if (parts.includes("launcher")) {
     // Its PATH holds nothing but what the caller puts there (a `docker` that only notes what it is asked), never the machine's Docker.
-    running.launcher = start("launcher", { ...base, PATH: none, DOCKER_HOST: `unix://${join(none, "docker.sock")}`, BRAIN_LAUNCHER_SOCKET: socket }, out);
+    running.launcher = start("launcher", { ...base, PATH: none, DOCKER_HOST: `unix://${join(none, "docker.sock")}`, BRAIN_LAUNCHER_SOCKET: socket }, out, options.drop);
     await started("launcher", () => (running.launcher as Running).output().includes("launcher listening"));
   }
   if (parts.includes("runner")) {
@@ -132,7 +133,7 @@ export async function startBrain(home: string, options: { readonly parts?: reado
       ...(parts.includes("launcher") ? { BRAIN_LAUNCHER_SOCKET: socket } : {}),
       BRAIN_RUNNER_CAPABILITIES: "bash,python3,curl,git", BRAIN_RUNNER_SLOTS: String(options.slots ?? 2),
       ...(existsSync(tokenFile) && !existsSync(join(state, "credential")) ? { BRAIN_RUNNER_ENROLL_TOKEN: readFileSync(tokenFile, "utf8").trim() } : {}),
-    }, out);
+    }, out, options.drop);
     await started("runner", () => (running.runner as Running).output().includes("connected to"));
   }
   return brain;

@@ -1,4 +1,4 @@
-# The demo host's Governor (scripts/deploy-demo.sh installs this file as /srv/demos/brain/docker-compose.yml and writes .env).
+# The demo host's Governor (scripts/deploy-demo.sh installs this file as docker-compose.yml in BRAIN_DEPLOY_DIR and writes .env).
 # Layout there: src/ (this repository), data/ (the Governor's data, a plain folder owned by the deploy user so that
 # `pnpm brain backup` reads it from the host), run/ (launcher socket, runner folder, egress grants), archive/ (data kept from before).
 # nginx serves the public name from 127.0.0.1:3100. The same port is published on Docker's bridge address, which is where the

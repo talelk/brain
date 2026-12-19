@@ -13,6 +13,7 @@ export function measuredLines(measured, budget, tolerance = 1) {
   lines.push({ ok: measured.sandboxesStarted === installation.idleSandboxes, text: `sandboxes started while nothing ran: ${measured.sandboxesStarted ?? "not measured"} of ${installation.idleSandboxes}` });
   lines.push({ ok: (measured.suspended ?? 0) >= installation.suspended, text: `goals waiting while measured: ${measured.suspended ?? "not measured"}, at least ${installation.suspended}` });
   for (const [name, figure] of Object.entries(measured.queryP95Ms ?? { queries: undefined })) under(`query ${name}, p95`, figure, installation.queryP95Ms, "ms");
+  for (const [name, figure] of Object.entries(measured.firstCallMs ?? {})) under(`query ${name}, first call`, figure, installation.queryP95Ms, "ms");
   for (const [name, figure] of Object.entries(measured.commandP95Ms ?? { commands: undefined })) under(`command ${name}, p95`, figure, installation.commandP95Ms, "ms");
   under("settle of one goal, p95", measured.settleP95Ms, installation.settleP95Ms, "ms");
   under("claim with 1000 attempts queued, p95", measured.claims?.queuedP95Ms, installation.claimP95Ms, "ms");

@@ -2,4 +2,4 @@
 Description=Brain monthly restore rehearsal
 [Service]
 Type=oneshot
-ExecStart=/srv/demos/brain/src/deploy/demo/backup/restore-test.sh
+ExecStart=@DIR@/src/deploy/demo/backup/restore-test.sh
