@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "./harness";
-import { makeWorkspace } from "./work";
+import { makeWorkspace, testClock } from "./work";
 
 /** GET /metrics (docs/architecture.md section 9): absent without a token, closed to a request that came through a proxy, and the measures in Prometheus text. */
 let harness: Harness;
@@ -38,10 +38,29 @@ describe("metrics", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("text/plain");
     const text = await response.text();
-    for (const name of ["brain_build_info", "brain_uptime_seconds", "brain_workspaces", "brain_goals_today", "brain_approvals_pending", "brain_oldest_queued_seconds", "brain_schedules_overdue", "brain_runners", "brain_runner_free_slots", "brain_sqlite_bytes", "brain_audit_events", "brain_event_loop_lag_seconds", "brain_process_resident_memory_bytes"]) {
+    for (const name of ["brain_build_info", "brain_uptime_seconds", "brain_workspaces", "brain_goals_today", "brain_approvals_pending", "brain_oldest_queued_seconds", "brain_schedules_overdue", "brain_runners", "brain_runner_free_slots", "brain_sqlite_bytes", "brain_audit_events", "brain_event_loop_lag_seconds", "brain_process_resident_memory_bytes", "brain_process_heap_bytes"]) {
       expect(text).toContain(`# TYPE ${name} gauge`);
     }
     expect(text).toMatch(/brain_http_request_duration_seconds_count\{route="v1\/query",status="2xx"\} [1-9]/u);
     expect(text).not.toContain("scrape-token-123");
+  });
+
+  it("works the outcome measures out at most every fifteen minutes, so that a scraper does not start the reading thread every minute", async () => {
+    process.env["BRAIN_METRICS_TOKEN"] = "scrape-token-123";
+    const clock = testClock();
+    const own = await createHarness({ clock });
+    try {
+      const reader = own.governor.gov.reader;
+      const run = reader.run.bind(reader);
+      let asked = 0;
+      reader.run = ((job, input) => { if (job === "kpis") asked += 1; return run(job, input); }) as typeof reader.run;
+      const counts: number[] = [];
+      for (const minutes of [0, 1, 13, 1]) {
+        clock.advance(minutes * 60_000);
+        expect((await own.anonymous.fetch("/metrics", { headers: bearer })).status).toBe(200);
+        counts.push(asked);
+      }
+      expect(counts).toEqual([1, 1, 1, 2]);
+    } finally { own.close(); }
   });
 });

@@ -24,6 +24,14 @@ RUN node scripts/bundle.mjs governor \
 FROM node:24-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
 
 WORKDIR /app
+# jemalloc in place of the C library's allocator (docs/architecture.md section 11): the reading thread, started and ended many times a day,
+# left about 20 MB of freed blocks in the C library's pool, which that library never gives back by itself; jemalloc gives freed pages back
+# within a second. It comes from the base image's own Debian archive (about 1 MB) and is linked to a path that is the same on every
+# architecture.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends libjemalloc2 \
+  && rm -rf /var/lib/apt/lists/* \
+  && ln -s "$(dpkg -L libjemalloc2 | grep '/libjemalloc\.so\.2$')" /usr/local/lib/libjemalloc.so.2
 COPY --from=build /runtime/better-sqlite3 node_modules/better-sqlite3
 COPY --from=build /app/apps/governor/dist apps/governor/dist
 COPY --from=build /app/apps/web/dist apps/web/dist
@@ -39,10 +47,8 @@ ENV NODE_ENV=production \
     PORT=3100 \
     BRAIN_BIND_HOST=0.0.0.0 \
     BRAIN_BASE_URL=http://localhost:3100 \
-    MALLOC_ARENA_MAX=1 \
-    MALLOC_MMAP_THRESHOLD_=131072 \
-    MALLOC_TRIM_THRESHOLD_=131072 \
-    MALLOC_TOP_PAD_=0
+    LD_PRELOAD=/usr/local/lib/libjemalloc.so.2 \
+    MALLOC_CONF=narenas:1,background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0
 
 RUN mkdir -p /data && chown node:node /data
 USER node
@@ -51,5 +57,5 @@ EXPOSE 3100
 HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=6 \
   CMD node -e "fetch('http://127.0.0.1:3100/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 WORKDIR /app/apps/governor
-# The flags of scripts/bundle.mjs (and the MALLOC_ settings above), so that an idle Governor gives memory back.
+# The flags of scripts/bundle.mjs (with jemalloc above in place of its MALLOC_ settings), so that an idle Governor gives memory back.
 CMD ["node", "--max-semi-space-size=1", "--optimize-for-size", "--v8-pool-size=1", "--no-sparkplug", "dist/main.mjs"]

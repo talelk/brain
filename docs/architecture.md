@@ -97,7 +97,8 @@ bundles the host's three services after installing. Development and the tests ru
 Every bundle is started with the flags `scripts/bundle.mjs` names, so that it holds little memory: a 1 MB young
 generation, V8 choosing size over speed, one thread for its collector, no baseline compiler (`--no-sparkplug`), and the C library set to one memory pool
 (`MALLOC_ARENA_MAX=1`) and to take a block of 128 KB or more from the system and give it back when it is freed
-(`MALLOC_MMAP_THRESHOLD_`, `MALLOC_TRIM_THRESHOLD_`, `MALLOC_TOP_PAD_`), so that memory a burst of work used goes back
+(`MALLOC_MMAP_THRESHOLD_`, `MALLOC_TRIM_THRESHOLD_`, `MALLOC_TOP_PAD_`), so that memory a burst of work used goes back.
+The Governor's image loads jemalloc in place of the C library's allocator instead of those settings (section 11)
 (`tests/e2e/bundle.test.ts` holds the image and the demo's units to them). The Governor's connection keeps at most 4 MB
 of the database, each of the reading thread's 2 MB; the system's cache of the file holds the rest.
 
@@ -425,7 +426,8 @@ reads the facts, the pure `tasks/kpi.ts` works the eleven figures out of them), 
 and its archived goals for Health, the scorecards of packs, and the results a planner's catalogue says of the agents. A verification has a connection to itself and is set aside
 every 2,000 events for whatever else is asked. The thread starts with the first of these and ends after 4 idle seconds (it holds 15 to 30 MB once it has read the whole
 log, which the system gets back only when the thread ends, and a scraper asking for the outcome measures once a minute
-would keep a longer-lived thread for ever), handing what it verified of the log to the next one. Their answers are asked for at most once a minute (`lately.ts`): the
+would keep a longer-lived thread for ever), handing what it verified of the log to the next one. Their answers are asked for at most once a minute (`lately.ts`; the
+outcome measures of `/metrics` at most every fifteen minutes, so that a scraper does not start the thread every minute): the
 first reader waits, a later one takes the answer there is and waits 50 ms at most for a newer one (the audit verdict is
 answered at once).
 
@@ -1958,6 +1960,8 @@ still runs ends that run first.
   `X-Forwarded-For` or `X-Real-IP`, so the public reverse proxy, which sets both, cannot expose it even to someone who has the token.
   The answer is built from indexed queries (today's rows are read from today's end of an index) and kept 15 seconds. Labels are few: workspace slug, state, kind, route class; never an id.
   All names start `brain_`: `build_info{version,commit,node}` (the commit is `BRAIN_COMMIT`, which the deploy and `pnpm brain start` set from git; the `health` query shows it after the version), `uptime_seconds`, `process_resident_memory_bytes`,
+  `process_heap_bytes{kind=used|total|external}` (the main thread's JavaScript heap and what its objects hold outside it, so that a scraper
+  that keeps days tells a growth of the heap from one of the C library's pools),
   `event_loop_lag_seconds{quantile}` (since the last scrape), `workspaces`, `tasks{workspace,state}`, `goals_today{result=started|done|failed}`
   (root tasks, since 00:00 UTC), `attempts_today{kind,state}`, `tokens_today{workspace,direction}`, `micro_usd_today{workspace}`,
   `approvals_pending`, `tasks_waiting{wait}` (the kinds of `Wait`: slot, daily-cap, task, no-runner, domain, capability, backoff, ...),
@@ -1965,7 +1969,7 @@ still runs ends that run first.
   `gateway_overhead_seconds` (section 6), `schedules_overdue` (a scheduled Play more than 5 minutes past its time and not started), `runners{state=enrolled|online}`,
   `runner_slots`, `runner_free_slots`, `runner_memory_mb{state=capacity|reserved}`, `sqlite_bytes{file=db|wal}`, `audit_events` (length of the chain),
   `slow_total{kind=timer|transaction}` (those that took over a second since the process started), `kpi{name}` (the outcome
-  measures of every active workspace over the last 30 days, computed by the reading worker and asked for at most once a minute;
+  measures of every active workspace over the last 30 days, computed by the reading worker at most every fifteen minutes, so that a scraper does not start that thread every minute;
   `resource` as `resource-per-cpu-hour` and `resource-per-gb-hour`; no sample for one that is not measured) and the histogram
   `http_request_duration_seconds{route,status}` (route class: `v1/command`, `v1/query`, `v1/events`, `v1/artifacts`, `runner`, `model`, `hooks`,
   `api/auth`, `health`, `metrics`, `web`; status class `2xx`..`5xx`). `tests/core/metrics.test.ts` covers the token, the 404s and the presence of the metrics.
@@ -2669,6 +2673,45 @@ seen on the demo was not found**: no cache or map that grows with time was ident
 scorecard, evicted oldest first, and the reading thread's idle end), and nothing was run for hours; the heap and the C library's counters read on the
 demo at the deploy and a day later are what would settle it. About uploads: they leave nothing of their own (fourth reading); the third reading's
 "part of what the uploads took stays" is the free blocks of the C library's pools, which the uploading fills, not a growth that follows them.
+
+**A fifth reading (2026-12-18): three hours of the demo's day, and jemalloc.** The demo read 143 MB after a deploy and 150 MB eight days later;
+its scraper keeps two days, whose highest at 12-hour steps were 148, 142 and 148 MB, so it swings more than it climbs. `scripts/bench/resident.ts
+--day` is that day: three pages kept open that read again when the stream says something changed (Home, a goal, Live), `/metrics` read every
+30 seconds, a person going from screen to screen for ten minutes of every thirty, a goal that searches the history every three minutes, each
+workspace's Play due every half hour (which searches it too), and a pack released and rolled out every twenty minutes; the C library's
+counters are the Governor's own (the probe writes its process id: an earlier harness mixed another process's lines into them). Seven runs of
+three hours on copies of one seed (11 workspaces, 260 goals, 20,000 events), side by side on one machine (14 processors, Node 24.12), so
+their figures compare with each other better than with the budget:
+
+| Three hours of the demo's day | Resident median | 90th | Highest | Means of the thirds | Anonymous median | At rest after | Processor |
+|---|---|---|---|---|---|---|---|
+| Before (`1a6e5c4e`) | 146 MB | 158 | 169 | 152, 146, 144 | 85 MB | 139 to 142, up to 151 every minute | 5.6 % |
+| Outcome measures of `/metrics` every 15 minutes | 142 MB | 153 | 160 | 146, 142, 142 | 82 MB | 140 to 141, flat | 4.5 % |
+| The same, the C library's pages given back every minute (`malloc_trim`) | 125 MB | 143 | 163 | 130, 127, 126 | 64 MB | 121 to 125 | 5.0 % |
+| The same on jemalloc as it comes | 134 MB | 151 | 164 | 138, 136, 135 | 74 MB | 129 to 135 | 4.9 % |
+| **On jemalloc, one arena, freed pages back after a second (now, in the image)** | **127 MB** | **144** | **163** | 133, 128, 128 | **66 MB** | **122 to 128** | 4.9 % |
+| jemalloc with freed pages back at once | 128 MB | 140 | 150 | 130, 128, 131 | 65 MB | 125 to 128 | 6.6 % |
+| jemalloc without its thread caches | 130 MB | 144 | 161 | 134, 133, 133 | 68 MB | 127 to 128 | 6.9 % |
+
+(Processor: the Governor's share of one core over the same 140 minutes. The last two started 35 minutes after the others.) None of them grows
+over three hours: every slope is between -4 and +0.1 MB an hour. What swings is the reading thread: it started about three times a minute while
+the person read (Health, Insights and Packs each start it, and it ends 4 seconds after its last job) and a few times in the twenty minutes
+between, and before this change a scraper's outcome measures started it every minute for ever, at rest too (141 to 150 MB with a tenth thread,
+every minute). They are now worked out at most every fifteen minutes. The JavaScript heap is 29 to 42 MB used and does not grow (a snapshot:
+36 MB, of which 13 MB of strings, 3 MB of them the bundle's own source); what each start and end of the thread leaves is in the C library's
+pool, which held 40 to 46 MB of which a median of 22 to 23 MB were free blocks it never gave back, the same in every run on it. Giving them back is the
+remaining gap, and two ways were compared. `malloc_trim` cannot be called from JavaScript: the one package that does it with prebuilt
+binaries (`@photostructure/memory`) was two days old with one maintainer, and taking it means a native module kept out of the bundle,
+copied into the image beside the database driver and called after each end of the thread, for at most the 2 MB it holds over jemalloc here.
+jemalloc is Debian's `libjemalloc2` (5.3.0) from the base image's own archive, about 1.1 MB more in the image and no code of Brain's: the
+image installs it, links it to `/usr/local/lib/libjemalloc.so.2` and loads it with `LD_PRELOAD`, with `MALLOC_CONF=narenas:1,
+background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0` (one arena, as one pool of the C library before; a thread of its own that
+gives back freed pages a second after they are freed, so an idle Governor gives them back too). The C library's `MALLOC_` settings, which
+do nothing beside it, left the image; `pnpm brain start` and the demo's host services keep them, since jemalloc is not on every machine.
+It takes about 0.4 % of a core more than the C library; giving pages back at once or without thread caches costs 35 to 40 % more processor
+for no gain beyond a run's difference. **On the harness the Governor's median under the demo's day is 127 MB with jemalloc, 15 MB under the budget, and its
+highest 163 MB for a moment**; the means of its thirds are 128 to 133. The demo was not measured after it:
+`brain_process_heap_bytes{kind}` on `/metrics` now tells a growth of the heap from the allocator's over the days its scraper keeps.
 
 Drafts of running attempts are bounded and now also observed: at most 512 of 8,192 characters, 4 MB of Latin text and 8 MB of Arabic at the very
 worst, about 16 KB for each attempt that is writing: the runs above had them writing (two runner slots) all hour, and the resident size does not follow them.

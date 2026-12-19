@@ -103,12 +103,20 @@ const KPI_DAYS = 30;
 const measured = new WeakMap<Gov, Known<Kpi[]>>();
 
 /**
- * The outcome measures of every workspace over the last 30 days (docs/model.md, "Outcome measures"), worked out by the reading worker and
- * asked for at most once a minute; none when it could not be asked.
+ * How long the measures of a scrape stand. Measures of 30 days move little in a quarter of an hour, and each working out starts the reading
+ * thread, whose start and end leave the C library's pools a few MB fuller: a scraper asking every minute did that sixty times an hour
+ * (docs/architecture.md section 11).
+ */
+const KPI_EVERY_MS = 15 * 60_000;
+
+/**
+ * The outcome measures of every workspace over the last 30 days (docs/model.md, "Outcome measures"), worked out by the reading worker at
+ * most every fifteen minutes; none when it could not be asked.
  */
 async function kpisOfBrain(gov: Gov, now: number): Promise<readonly Kpi[]> {
   let known = measured.get(gov);
   if (!known) measured.set(gov, (known = { at: -Infinity }));
+  if (known.answer !== undefined && now - known.at < KPI_EVERY_MS) return known.answer;
   const ask = (): Promise<Kpi[]> => gov.reader.run("kpis", { ids: (gov.db.prepare("SELECT id FROM workspaces WHERE status='active'").all() as Array<{ id: string }>).map((row) => row.id), since: now - KPI_DAYS * 86_400_000, earlier: now - 2 * KPI_DAYS * 86_400_000 });
   try { return await lately(known, { now, ask }); } catch (error) { log("warn", "metrics.kpis_failed", errorFields(error)); return []; }
 }
@@ -131,7 +139,11 @@ function collect(gov: Gov, build: Build, now: number, kpis: readonly Kpi[]): str
 
   page.gauge("brain_build_info", "Which build runs: always 1.", 1, { ...build, node: process.version });
   page.gauge("brain_uptime_seconds", "Seconds since the Governor process started.", Math.round((Date.now() - STARTED) / 1000));
-  page.gauge("brain_process_resident_memory_bytes", "Resident set size of the Governor process.", process.memoryUsage().rss);
+  const usage = process.memoryUsage();
+  page.gauge("brain_process_resident_memory_bytes", "Resident set size of the Governor process.", usage.rss);
+  page.gauge("brain_process_heap_bytes", "The main thread's JavaScript heap (used, total) and what its objects hold outside it (external).", usage.heapUsed, { kind: "used" });
+  page.gauge("brain_process_heap_bytes", "", usage.heapTotal, { kind: "total" });
+  page.gauge("brain_process_heap_bytes", "", usage.external, { kind: "external" });
   page.gauge("brain_event_loop_lag_seconds", "Event loop delay since the last scrape: the 99th percentile and the longest.", Number.isFinite(lag.percentile(99)) ? lag.percentile(99) / 1e9 : 0, { quantile: "0.99" });
   page.gauge("brain_event_loop_lag_seconds", "", Number.isFinite(lag.max) ? lag.max / 1e9 : 0, { quantile: "1" });
   lag.reset();

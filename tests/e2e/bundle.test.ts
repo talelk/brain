@@ -43,13 +43,16 @@ describe("the bundled processes", () => {
     }
   });
 
-  it("are started the same way by the image and the demo's services as by `pnpm brain start`", () => {
-    const flags = [...NODE_FLAGS, ...Object.entries(RUN_ENV).map(([name, value]) => `${name}=${value}`)];
+  it("are started with the flags of `pnpm brain start` by the image and the demo's services, the image's Governor on jemalloc", () => {
     const image = readFileSync(join(REPO, "Dockerfile"), "utf8");
     const deploy = readFileSync(join(REPO, "scripts", "deploy-demo.sh"), "utf8");
-    for (const flag of flags) expect([flag, image.includes(flag), deploy.includes(flag)]).toEqual([flag, true, true]);
+    for (const flag of Object.entries(RUN_ENV).map(([name, value]) => `${name}=${value}`)) expect([flag, deploy.includes(flag), image.includes(flag)]).toEqual([flag, true, false]);
     for (const part of ["launcher", "store", "runner"]) expect(deploy).toContain(`ExecStart=$NODE ${NODE_FLAGS.join(" ")} apps/${part}/dist/main.mjs`);
     expect(image).toContain(`CMD ["node", ${NODE_FLAGS.map((flag) => `"${flag}"`).join(", ")}, "dist/main.mjs"]`);
+    // The C library's settings do nothing beside jemalloc, which the image installs and loads first (docs/architecture.md section 11).
+    expect(image).toMatch(/apt-get install -y --no-install-recommends libjemalloc2\b/u);
+    expect(image).toMatch(/^\s+LD_PRELOAD=\/usr\/local\/lib\/libjemalloc\.so\.2 \\$/mu);
+    expect(image).toMatch(/^\s+MALLOC_CONF=narenas:1,background_thread:true,[a-z_:0-9,]+$/mu);
   });
 
   it("start a Governor that makes its database, reads the packs, says its version and verifies its log in the reading thread", async () => {

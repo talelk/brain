@@ -70,7 +70,8 @@
   },
   "ignoreBinaries": [
     "tesseract",
-    "tail"
+    "tail",
+    "cc"
   ],
   "ignoreDependencies": [
     "@tailwindcss/forms",

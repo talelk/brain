@@ -1,11 +1,12 @@
+import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { createGovernor } from "../../apps/governor/src/app";
 import { takeDue } from "../../apps/governor/src/tasks/store";
 import { bundle } from "../bundle.mjs";
-import { type Api, EMAIL, PASSWORD, REPO, signedIn, startBrain, until, used, wait } from "./processes";
+import { type Api, EMAIL, PASSWORD, REPO, signedIn, startBrain, used, wait } from "./processes";
 import { seed } from "./seed";
 
 /**
@@ -23,9 +24,19 @@ import { seed } from "./seed";
  * The last workspace is a platform workspace, so that listing the packs reads its folder.
  * `--askFor` stops the questions after that many minutes while the reads go on, which tells a rise that follows the data from one that does not
  * (0 on a copy of a finished run's data, `--from`, is that data read with nothing added). The Governor's report is written at minute 10 and at the end.
+ * `--day` is the load of the demo's day instead of a person reading without a pause (docs/architecture.md section 11): three pages kept open
+ * that read again when the stream says something changed (Home, a goal, Live), a scraper of `/metrics` every 30 seconds, a person who goes
+ * from screen to screen for ten minutes of every thirty, a goal that searches the history every three minutes beside the scheduled ones
+ * (every half hour, which search it too), and a release of a pack rolled out to the workspaces that use it every twenty minutes.
+ * `--probe` loads scripts/bench/malloc-probe.c beside the Governor (built with the machine's C compiler) and notes the C library's pools every
+ * minute; `--trim` makes it give their freed pages back each minute (what a `malloc_trim` would hold); `--preload <library>` loads another
+ * allocator (jemalloc). Every minute's figures go to `reports/samples.jsonl`, and the end prints the median, the 90th percentile, the means of
+ * the thirds, the highest and the slope in MB an hour. `--scrape <seconds>` is how often `/metrics` is read with `--day` (0: never); the heap is known only from it.
+ * `--built <folder>` runs the bundles already in that folder (its `apps/<part>/dist`, with `node_modules` linked to this repository's), so
+ * that the code before a change and after it are measured side by side on copies of one seed.
  * It calls no model and starts no sandbox. The folder is removed first.
  */
-const { values } = parseArgs({ options: { dir: { type: "string" }, minutes: { type: "string", default: "30" }, events: { type: "string", default: "20000" }, port: { type: "string", default: "3231" }, goals: { type: "string", default: "260" }, seedOnly: { type: "boolean", default: false }, noWorker: { type: "boolean", default: false }, rest: { type: "string", default: "0" }, snapshot: { type: "boolean", default: false }, from: { type: "string" }, env: { type: "string", multiple: true }, keep: { type: "boolean", default: false }, use: { type: "boolean", default: false }, askFor: { type: "string" } } });
+const { values } = parseArgs({ options: { dir: { type: "string" }, minutes: { type: "string", default: "30" }, events: { type: "string", default: "20000" }, port: { type: "string", default: "3231" }, goals: { type: "string", default: "260" }, seedOnly: { type: "boolean", default: false }, noWorker: { type: "boolean", default: false }, rest: { type: "string", default: "0" }, snapshot: { type: "boolean", default: false }, from: { type: "string" }, env: { type: "string", multiple: true }, keep: { type: "boolean", default: false }, use: { type: "boolean", default: false }, askFor: { type: "string" }, day: { type: "boolean", default: false }, probe: { type: "boolean", default: false }, trim: { type: "boolean", default: false }, preload: { type: "string" }, scrape: { type: "string", default: "30" }, built: { type: "string" } } });
 if (!values.dir) throw new Error("--dir names the folder to make the Brain in");
 const home = resolve(values.dir);
 const [minutes, eventsWanted, port, goals] = [values.minutes, values.events, values.port, values.goals].map(Number) as [number, number, number, number];
@@ -36,6 +47,12 @@ const PACKS = [["base"], ["base", "software-factory"], ["base", "sre"], ["base",
 
 // An engine that writes its words as it goes, for a minute and a half: what a running attempt's draft holds.
 const TALK = `title = "Talk"\ndescription = "A long answer, written as it goes."\n\n[[step]]\nid = "say"\nagent = "worker"\ngoal = "FIXTURE @work stream 400 ${"A word of a long answer. ".repeat(40).trim()}"\n`;
+
+/** A Play whose one step searches the history twice before it answers, as the base pack's worker is told to do. */
+function play(title: string, description: string, trigger: string): string {
+  const search = ['tool history.search {"query":"line team knows"}', 'tool history.search {"query":"looked line"}', "reply Looked: %last%"].map((line) => `FIXTURE @work ${line}`).join("\n");
+  return `title = "${title}"\ndescription = "${description}"\n${trigger}\n[[step]]\nid = "look"\nagent = "worker"\ngoal = '''\n${search}\n'''\n`;
+}
 
 async function seedHome(): Promise<void> {
   if (existsSync(home) && readdirSync(home).length > 0 && !existsSync(join(data, "brain.db"))) throw new Error(`${home} holds something else than a Brain: name another folder`);
@@ -58,8 +75,8 @@ async function seedHome(): Promise<void> {
     for (const [at, packs] of PACKS.entries()) {
       const made = await call<{ workspaceId: string }>("command", "workspace.create", { name: `Team ${at + 1}`, packs, ...(packs.includes("platform") ? { platform: "admin" } : {}), model: { name: "main", provider: "openai-compatible", url: "https://model.example/v1", model: "bench" } });
       ids.push(made.workspaceId);
-      // A Play that is due every ten minutes, in the way a real workspace has scheduled work every half hour.
-      await call("command", "file.write", { workspaceId: made.workspaceId, files: [{ path: "plays/pulse.toml", content: 'title = "Pulse"\ndescription = "A scheduled look."\n\n[trigger]\nschedule = "*/10 * * * *"\n\n[[step]]\nid = "look"\nagent = "worker"\ngoal = "Look at the state of things and say what you see."\n' }, { path: "plays/talk.toml", content: TALK }, { path: "memory/notes.md", content: `---\ntype: Note\n---\n\n# Notes of team ${at + 1}\n\n${"A line of what the team knows. ".repeat(60)}\n` }] });
+      // A Play that is due every half hour, as the demo's scheduled work is, and that searches the workspace's history first.
+      await call("command", "file.write", { workspaceId: made.workspaceId, files: [{ path: "plays/pulse.toml", content: play("Pulse", "A scheduled look.", '\n[trigger]\nschedule = "*/30 * * * *"\n') }, { path: "plays/recall.toml", content: play("Recall", "What was said before.", "") }, { path: "plays/talk.toml", content: TALK }, { path: "memory/notes.md", content: `---\ntype: Note\n---\n\n# Notes of team ${at + 1}\n\n${"A line of what the team knows. ".repeat(60)}\n` }] });
     }
     // Goals ran over days while the files kept changing: every goal is made on the snapshot of its moment, so that the tasks span as many
     // snapshots as the files changed in all.
@@ -113,7 +130,7 @@ async function reads(api: Api, workspaceIds: readonly string[], round: number, w
 const one_pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==";
 let asked = 0;
 const askUntil = values.askFor === undefined ? Number.POSITIVE_INFINITY : Date.now() + Number(values.askFor) * 60_000;
-const done = { about: 0, events: 0, before: 0, refused: 0, talked: 0, drafts: 0, draftMost: 0, packs: 0 };
+const done = { about: 0, events: 0, before: 0, refused: 0, talked: 0, drafts: 0, draftMost: 0, packs: 0, releases: 0, kept: 0 };
 let talking: { workspaceId: string; taskId: string } | undefined;
 /** What the Conversation and the transcript ask for: a question with documents, the questions of a goal, an attempt's events from the end and before. */
 async function uses(api: Api, workspaceIds: readonly string[], round: number): Promise<void> {
@@ -153,10 +170,84 @@ async function uses(api: Api, workspaceIds: readonly string[], round: number): P
   await api.query("task.events", { workspaceId, taskId: step, attemptId: attempt, before: last, limit: 50 }).then(() => { done.before += 1; }, () => { done.refused += 1; });
 }
 
-function memoryOf(pid: number): { anon: number; file: number; rss: number } {
+/** A page left open: it holds the stream and, when the stream says something changed, reads its queries again, a second apart at most. */
+async function keptOpen(api: Api, workspaceIds: readonly string[], page: "home" | "goal" | "live", signal: AbortSignal): Promise<void> {
+  const workspaceId = workspaceIds[0] as string;
+  const goal = (await api.query("tasks.list", { workspaceId, rootsOnly: true, limit: 5 })).tasks[0]?.id;
+  const read = async (): Promise<void> => {
+    if (page === "home") await Promise.all([api.query("me", {}), api.query("overview", {}), api.query("inbox", {})]);
+    else if (page === "goal" && goal) await Promise.all([api.query("task.get", { workspaceId, taskId: goal }), api.query("tasks.list", { workspaceId, parentId: goal, limit: 50 })]);
+    else await Promise.all([api.query("queue", {}), api.query("runners.list", {}), api.query("overview", { workspaceId })]);
+    done.kept += 1;
+  };
+  let dirty = true;
+  let last = 0;
+  void (async () => { while (!signal.aborted) { if (dirty && Date.now() - last >= 1000) { dirty = false; last = Date.now(); await read().catch(() => undefined); } await wait(250); } })();
+  // The Governor ends a stream every few minutes; the browser opens a new one and reads once for the gap.
+  while (!signal.aborted) {
+    try {
+      const response = await fetch(`${base}/v1/events`, { headers: { cookie: api.cookie }, signal });
+      const reader = response.body?.getReader();
+      const decoder = new TextDecoder();
+      for (;;) {
+        const chunk = await reader?.read();
+        if (!chunk || chunk.done) break;
+        if (decoder.decode(chunk.value, { stream: true }).includes("event: changed")) dirty = true;
+      }
+    } catch { /* ended or aborted */ }
+    dirty = true;
+    await wait(1000);
+  }
+}
+
+/** The Governor's heap as its `/metrics` says, as the demo's scraper reads it. */
+async function scrape(token: string): Promise<{ used: number; total: number; external: number }> {
+  const text = await (await fetch(`${base}/metrics`, { headers: { authorization: `Bearer ${token}` } })).text();
+  const of = (kind: string): number => Number(new RegExp(`brain_process_heap_bytes\\{kind="${kind}"\\} (\\d+)`, "u").exec(text)?.[1] ?? 0);
+  return { used: of("used"), total: of("total"), external: of("external") };
+}
+
+interface Pools { pid: number; arena: number; used: number; free: number; top: number; mapped: number; trimmedFree?: number }
+interface Sample { minute: number; label: string; rss: number; anon: number; file: number; swap: number; threads: number; rssLow: number; rssHigh: number; threadsHigh: number; heapUsed: number; heapTotal: number; external: number; pools?: Pools }
+
+/** The probe's last line of that process, when it is loaded. */
+function lastPools(file: string, pid: number): Pools | undefined {
+  if (!existsSync(file)) return undefined;
+  return readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line) as Pools).findLast((one) => one.pid === pid);
+}
+
+/** A change of a pack in the platform workspace, released and rolled out to the workspaces that use it, as the demo's packs are. */
+async function release(api: Api, platform: string, n: number): Promise<void> {
+  const ROTATION = ["presales", "sre", "security", "data-engineering", "frontend-qa"];
+  const name = n === 1 ? "base" : (ROTATION[(n - 2) % ROTATION.length] as string);
+  await api.command("file.write", { workspaceId: platform, files: [{ path: `packs/${name}/io.github.talelk.brain/memory/release-notes.md`, content: `---\ntype: Note\ntitle: Release notes\n---\n\nChange ${n} of ${name}. ${"What changed in this release. ".repeat(20)}\n` }] });
+  await api.command("pack.release", { workspaceId: platform, name, override: "measured by the resident harness" } as never);
+  await api.command("packs.updateAll", { workspaceId: platform, pack: name, override: "measured by the resident harness" } as never);
+  done.releases += 1;
+}
+
+/** What a reading says: the median, the 90th percentile, the means of the thirds, the highest and the slope, of the resident size under load. */
+function summary(samples: readonly Sample[]): string {
+  const load = samples.filter((one) => one.minute > 0);
+  if (load.length < 3) return "too few samples";
+  const rss = load.map((one) => one.rss);
+  const sorted = [...rss].sort((a, b) => a - b);
+  const at = (q: number): number => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] as number;
+  const third = Math.floor(load.length / 3);
+  const mean = (list: readonly number[]): number => list.reduce((sum, one) => sum + one, 0) / Math.max(1, list.length);
+  const thirds = [rss.slice(0, third), rss.slice(third, 2 * third), rss.slice(2 * third)].map((list) => mean(list).toFixed(0));
+  const xs = load.map((one) => one.minute / 60);
+  const [mx, my] = [mean(xs), mean(rss)];
+  const slope = xs.reduce((sum, x, i) => sum + (x - mx) * ((rss[i] as number) - my), 0) / Math.max(1e-9, xs.reduce((sum, x) => sum + (x - mx) ** 2, 0));
+  const free = load.flatMap((one) => (one.pools ? [one.pools.free / 1048576] : []));
+  const heap = load.map((one) => one.heapUsed / 1048576).filter((one) => one > 0);
+  return `resident under load over ${load.length} minutes: median ${at(0.5).toFixed(0)} MB, 90th ${at(0.9).toFixed(0)}, highest ${sorted.at(-1)?.toFixed(0)}, means of the thirds ${thirds.join(", ")}, slope ${slope.toFixed(1)} MB an hour; swapped at most ${Math.max(...load.map((one) => one.swap)).toFixed(0)} MB; mean of the minute's highest ${mean(load.map((one) => one.rssHigh)).toFixed(0)} and lowest ${mean(load.map((one) => one.rssLow)).toFixed(0)}; anonymous median ${[...load.map((one) => one.anon)].sort((a, b) => a - b)[Math.floor(load.length / 2)]?.toFixed(0)}${heap.length ? `; heap used ${Math.min(...heap).toFixed(0)} to ${Math.max(...heap).toFixed(0)} MB` : ""}${free.length ? `; free in the pools ${Math.min(...free).toFixed(0)} to ${Math.max(...free).toFixed(0)} MB, median ${[...free].sort((a, b) => a - b)[Math.floor(free.length / 2)]?.toFixed(0)}` : ""}`;
+}
+
+function memoryOf(pid: number): { anon: number; file: number; rss: number; swap: number } {
   const status = readFileSync(`/proc/${pid}/status`, "utf8");
   const of = (key: string): number => Number(new RegExp(`${key}:\\s+(\\d+)`, "u").exec(status)?.[1] ?? 0) / 1024;
-  return { anon: of("RssAnon"), file: of("RssFile"), rss: of("VmRSS") };
+  return { anon: of("RssAnon"), file: of("RssFile"), rss: of("VmRSS"), swap: of("VmSwap") };
 }
 
 /** Where the anonymous memory is: the largest mappings by resident size, and what the small ones add up to (Linux). */
@@ -183,50 +274,83 @@ if (values.seedOnly) process.exit(0);
 
 const reportDir = join(home, "reports");
 mkdirSync(reportDir, { recursive: true });
-await bundle(["governor", "runner"]);
-const brain = await startBrain(home, { parts: ["governor", "runner"], port, env: { ...Object.fromEntries((values.env ?? []).map((one) => [one.slice(0, one.indexOf("=")), one.slice(one.indexOf("=") + 1)])), NODE_OPTIONS: `${values.snapshot ? `--heapsnapshot-signal=SIGUSR1 --diagnostic-dir=${reportDir} ` : ""}--report-on-signal --report-signal=SIGUSR2 --report-directory=${reportDir} --report-compact` }, slots: 2 });
+const probeFile = join(reportDir, "malloc.jsonl");
+const preload: string[] = [];
+if (values.preload) preload.push(resolve(values.preload));
+if (values.probe || values.trim) {
+  const library = join(reportDir, "malloc-probe.so");
+  execFileSync("cc", ["-shared", "-fPIC", "-O2", "-o", library, join(REPO, "scripts/bench/malloc-probe.c"), "-lpthread"]);
+  preload.push(library);
+}
+const METRICS_TOKEN = randomBytes(16).toString("hex");
+if (!values.built) await bundle(["governor", "runner"]);
+const extra = Object.fromEntries((values.env ?? []).map((one) => [one.slice(0, one.indexOf("=")), one.slice(one.indexOf("=") + 1)]));
+const brain = await startBrain(home, { parts: ["governor", "runner"], port, env: { ...extra, BRAIN_METRICS_TOKEN: METRICS_TOKEN, ...(preload.length > 0 ? { LD_PRELOAD: preload.join(" "), BRAIN_PROBE_FILE: probeFile, ...(values.trim ? { BRAIN_PROBE_TRIM: "1" } : {}) } : {}), NODE_OPTIONS: `${values.snapshot ? `--heapsnapshot-signal=SIGUSR1 --diagnostic-dir=${reportDir} ` : ""}--report-on-signal --report-signal=SIGUSR2 --report-directory=${reportDir} --report-compact` }, slots: 2, ...(values.built ? { out: resolve(values.built) } : {}) });
+const ac = new AbortController();
 try {
   const api = await signedIn(brain);
   const ids = JSON.parse(readFileSync(join(home, "workspaces.json"), "utf8")) as string[];
-  // A page that stays open holds the stream.
-  const stream = new AbortController();
-  void fetch(`${base}/v1/events`, { headers: { cookie: api.cookie }, signal: stream.signal }).then(async (response) => { const reader = response.body?.getReader(); while (reader && !(await reader.read()).done); }).catch(() => undefined);
   const pid = brain.parts.governor?.pid as number;
-  const rows: string[] = [];
-  const note = async (label: string): Promise<void> => {
-    const { anon, file, rss } = memoryOf(pid);
+  // A page that stays open holds the stream; with `--day` three of them read again when it says something changed.
+  if (values.day) for (const page of ["home", "goal", "live"] as const) void keptOpen(api, ids, page, ac.signal);
+  else void fetch(`${base}/v1/events`, { headers: { cookie: api.cookie }, signal: ac.signal }).then(async (response) => { const reader = response.body?.getReader(); while (reader && !(await reader.read()).done); }).catch(() => undefined);
+  const heap = { used: 0, total: 0, external: 0 };
+  const every = Number(values.scrape) * 1000;
+  if (values.day && every > 0) void (async () => { while (!ac.signal.aborted) { Object.assign(heap, await scrape(METRICS_TOKEN).catch(() => heap)); await wait(every); } })();
+  const samples: Sample[] = [];
+  // Every 15 seconds between the minutes: the reading thread lives for seconds, so a minute's sample alone misses its swing.
+  const quick: Array<{ rss: number; threads: number }> = [];
+  void (async () => { while (!ac.signal.aborted) { await wait(15_000); try { quick.push({ rss: memoryOf(pid).rss, threads: readdirSync(`/proc/${pid}/task`).length }); } catch { /* ended */ } } })();
+  const note = async (label: string, minute: number): Promise<void> => {
+    const { anon, file, rss, swap } = memoryOf(pid);
     const threads = readdirSync(`/proc/${pid}/task`).length;
-    const line = `${label.padEnd(8)} resident ${rss.toFixed(0)} MB (anonymous ${anon.toFixed(0)}, file ${file.toFixed(0)}), ${threads} threads`;
-    rows.push(line);
-    console.log(line);
+    const between = { rssLow: Math.min(rss, ...quick.map((one) => one.rss)), rssHigh: Math.max(rss, ...quick.map((one) => one.rss)), threadsHigh: Math.max(threads, ...quick.map((one) => one.threads)) };
+    quick.length = 0;
+    const pools = lastPools(probeFile, pid);
+    const sample: Sample = { minute, label, rss, anon, file, swap, threads, ...between, heapUsed: heap.used, heapTotal: heap.total, external: heap.external, ...(pools ? { pools } : {}) };
+    samples.push(sample);
+    appendFileSync(join(reportDir, "samples.jsonl"), `${JSON.stringify(sample)}\n`);
+    const mb = (bytes: number): string => (bytes / 1048576).toFixed(0);
+    console.log(`${label.padEnd(8)} resident ${rss.toFixed(0)} MB (anonymous ${anon.toFixed(0)}, file ${file.toFixed(0)}${swap > 0 ? `, swapped ${swap.toFixed(0)}` : ""}), ${between.rssLow.toFixed(0)} to ${between.rssHigh.toFixed(0)} in the minute, ${threads} threads (${between.threadsHigh} at most), heap ${mb(heap.used)}/${mb(heap.total)} external ${mb(heap.external)}${pools ? `, pools ${mb(pools.arena)} used ${mb(pools.used)} free ${mb(pools.free)} mapped ${mb(pools.mapped)}` : ""}`);
   };
   await wait(5_000);
-  await note("start");
+  await note("start", 0);
   await pages();
-  const end = Date.now() + minutes * 60_000;
+  const began = Date.now();
+  const end = began + minutes * 60_000;
   let round = 0;
-  let next = Date.now() + 60_000;
+  let next = began + 60_000;
   let minute = 0;
+  let recalls = 0;
+  let released = 0;
   while (Date.now() < end) {
-    await reads(api, ids, round, !values.noWorker);
-    if (values.use) await uses(api, ids, round);
-    round += 1;
-    if (round % 150 === 0 && !values.noWorker) await api.query("audit.verify", {});
+    const into = (Date.now() - began) / 60_000;
+    // With `--day` a person reads for ten minutes of every thirty, one screen every three seconds; the kept pages read all the time.
+    const reading = !values.day || into % 30 < 10;
+    if (reading) {
+      await reads(api, ids, round, !values.noWorker);
+      if (values.use) await uses(api, ids, round);
+      round += 1;
+      if (round % 150 === 0 && !values.noWorker) await api.query("audit.verify", {});
+    }
+    if (values.day && into >= recalls * 3) { recalls += 1; await api.command("task.create", { workspaceId: ids[recalls % (ids.length - 1)], play: "recall", inputs: {} } as never).catch((error: unknown) => console.log(`recall: ${String(error)}`)); }
+    if (values.day && into >= 5 + released * 20) { released += 1; await release(api, ids.at(-1) as string, released).catch((error: unknown) => console.log(`release: ${String(error)}`)); }
     if (Date.now() >= next) {
-      minute += 1; next += 60_000; await note(`${minute} min`);
+      minute += 1; next += 60_000; await note(`${minute} min`, minute);
       if (minute === 10) process.kill(pid, "SIGUSR2");
     }
-    await wait(2_000);
+    await wait(values.day ? 3_000 : 2_000);
   }
   if (values.use) console.log(`asked ${asked}, lists about a goal ${done.about}, transcripts read ${done.events}, earlier pages ${done.before}, refused ${done.refused}, long answers ${done.talked}, drafts read ${done.drafts} of up to ${done.draftMost} characters`);
+  if (values.day) console.log(`recalls started ${recalls}, packs released ${released} (${done.releases} rolled out), kept pages read ${done.kept} times`);
   console.log(`mappings under load: ${mappingsOf(pid)}`);
-  for (let at = 1; at <= Number(values.rest); at += 1) { await wait(60_000); await note(`rest ${at}`); }
+  console.log(summary(samples));
+  for (let at = 1; at <= Number(values.rest); at += 1) { await wait(60_000); await note(`rest ${at}`, minute + at); }
   if (values.snapshot) { process.kill(pid, "SIGUSR1"); await wait(15_000); }
   process.kill(pid, "SIGUSR2");
   await wait(3_000);
   console.log(`end: ${used(pid).rss.toFixed(0)} MB with its children; reports in ${reportDir}`);
-  stream.abort();
-  await until("the stream ending", () => true);
 } finally {
+  ac.abort();
   await brain.stop();
 }

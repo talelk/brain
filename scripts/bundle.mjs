@@ -28,7 +28,8 @@ export const PARTS = {
  * thread (a second pool kept 3 to 5 MB of free blocks that the first reuses), and a fixed size from which the library takes memory from the
  * system for each block and hands it back when it is freed, where it would otherwise raise that size for as long as the process runs and
  * keep every block of a burst of answers in its pools (measured over 20 minutes of reads: 10 to 15 MB less, and flat). `scripts/brain.ts`, the Governor's
- * image and the demo's services start the processes so; a test holds them to it.
+ * image and the demo's services start the processes so, except that the image's Governor uses jemalloc in place of the C library's
+ * allocator, whose settings these are (docs/architecture.md section 11); a test holds them to it.
  */
 export const NODE_FLAGS = ["--max-semi-space-size=1", "--optimize-for-size", "--v8-pool-size=1", "--no-sparkplug"];
 export const RUN_ENV = { MALLOC_ARENA_MAX: "1", MALLOC_MMAP_THRESHOLD_: "131072", MALLOC_TRIM_THRESHOLD_: "131072", MALLOC_TOP_PAD_: "0" };
