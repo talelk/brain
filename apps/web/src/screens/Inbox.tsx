@@ -235,7 +235,7 @@ function Decisions(props: { workspaceId: string | undefined; slug: string | unde
   // What was near the end of another list says nothing of this one: the list drawn for it says so again.
   createRenderEffect(on(() => inbox.data()?.of, () => setNear(false), { defer: true }));
   createEffect(() => { if (near() && inbox.data()?.next && !inbox.busy() && !inbox.error() && !inbox.stale()) inbox.loadMore(); });
-  // A link to an item brings the list to it, once.
+  // A link to an item brings the list to it, once it is drawn.
   let shownTo: string | undefined;
   createEffect(() => {
     const key = search.item;
@@ -244,8 +244,16 @@ function Decisions(props: { workspaceId: string | undefined; slug: string | unde
     else if (at >= 0 && shownTo !== key) {
       shownTo = key;
       queueMicrotask(() => list?.reveal(at));
-      // A list not laid out yet, or rows that changed height, may leave the item outside what is drawn: once more when the frame has painted.
-      requestAnimationFrame(() => { const again = indexOf(key); if (again >= 0 && !frame?.querySelector(`[data-key="${CSS.escape(key)}"]`)) list?.reveal(again); });
+      // A list not laid out yet, or rows that changed height while a loaded machine paints slowly, may leave the item outside what is
+      // drawn: it is brought again at each painted frame until it is drawn, for sixty frames at most.
+      let frames = 60;
+      const again = (): void => void requestAnimationFrame(() => {
+        if (search.item !== key || frame?.querySelector(`[data-key="${CSS.escape(key)}"]`)) return;
+        const now = indexOf(key);
+        if (now >= 0) list?.reveal(now);
+        if ((frames -= 1) > 0) again();
+      });
+      again();
     }
   });
   const focusRow = (key: string): void => { queueMicrotask(() => { const row = frame?.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`); row?.focus({ preventScroll: true }); }); };
