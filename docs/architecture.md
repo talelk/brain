@@ -2693,11 +2693,15 @@ their figures compare with each other better than with the budget:
 | jemalloc with freed pages back at once | 128 MB | 140 | 150 | 130, 128, 131 | 65 MB | 125 to 128 | 6.6 % |
 | jemalloc without its thread caches | 130 MB | 144 | 161 | 134, 133, 133 | 68 MB | 127 to 128 | 6.9 % |
 
-(Processor: the Governor's share of one core over the same 140 minutes. The last two started 35 minutes after the others.) None of them grows
+(Processor: the Governor's share of one core over the same 140 minutes. The last two started 35 minutes after the others.) At minute 78 to 80
+of the first five runs (minute 40 of the last two: the same moment on the host) the system took back about 9 MB of the Node binary's pages
+(file-backed resident 66 MB, then 57), which lowered every run alike from then on, and the column at rest was read after it; with those
+pages resident all along (the anonymous median plus 66 MB) the medians are 151, 148, 130, 140, 132, 131 and 134 MB. None of them grows
 over three hours: every slope is between -4 and +0.1 MB an hour. What swings is the reading thread: it started about three times a minute while
 the person read (Health, Insights and Packs each start it, and it ends 4 seconds after its last job) and a few times in the twenty minutes
 between, and before this change a scraper's outcome measures started it every minute for ever, at rest too (141 to 150 MB with a tenth thread,
-every minute). They are now worked out at most every fifteen minutes. The JavaScript heap is 29 to 42 MB used and does not grow (a snapshot:
+every minute). They are now worked out at most every fifteen minutes, and at rest the Governor stays at 140 to 141 MB with nine threads; under
+load the medians of the first two rows differ by less than one run differs from another. The JavaScript heap is 29 to 42 MB used and does not grow (a snapshot:
 36 MB, of which 13 MB of strings, 3 MB of them the bundle's own source); what each start and end of the thread leaves is in the C library's
 pool, which held 40 to 46 MB of which a median of 22 to 23 MB were free blocks it never gave back, the same in every run on it. Giving them back is the
 remaining gap, and two ways were compared. `malloc_trim` cannot be called from JavaScript: the one package that does it with prebuilt
@@ -2709,8 +2713,8 @@ background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0` (one arena, as one 
 gives back freed pages a second after they are freed, so an idle Governor gives them back too). The C library's `MALLOC_` settings, which
 do nothing beside it, left the image; `pnpm brain start` and the demo's host services keep them, since jemalloc is not on every machine.
 It takes about 0.4 % of a core more than the C library; giving pages back at once or without thread caches costs 35 to 40 % more processor
-for no gain beyond a run's difference. **On the harness the Governor's median under the demo's day is 127 MB with jemalloc, 15 MB under the budget, and its
-highest 163 MB for a moment**; the means of its thirds are 128 to 133. The demo was not measured after it:
+for no gain beyond a run's difference. **On the harness the Governor's median under the demo's day is 127 MB with jemalloc as measured and about 132 MB with the Node binary's
+pages resident throughout, 18 MB under the budget, and its highest 163 MB for a moment**; the means of its thirds are 128 to 133. The demo was not measured after it:
 `brain_process_heap_bytes{kind}` on `/metrics` now tells a growth of the heap from the allocator's over the days its scraper keeps.
 
 Drafts of running attempts are bounded and now also observed: at most 512 of 8,192 characters, 4 MB of Latin text and 8 MB of Arabic at the very
