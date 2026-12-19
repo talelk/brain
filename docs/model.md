@@ -1256,7 +1256,8 @@ hold:
 - fewer changes were accepted this way in the UTC day than its `per_day` (`[learning]` for a
   learning goal, `[healing]` for a heal; 0 is no cap).
 
-While the trial of such a change runs where the rule is on, nobody is sent a Teams card or webhook
+While the trial of such a change runs where the rule is on, for five minutes at most (the channel's
+later cards wait behind it), nobody is sent a Teams card or webhook
 about it (the Inbox shows it, saying Brain accepts it by itself if its trial does no worse); once
 Brain took the decision, nobody is sent one at all. Brain then approves it as a person would, with the same checks; the audit log records it as approved
 by the rule, with the trial's verdict, and the change is applied as any approved one (a healed task

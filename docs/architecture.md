@@ -1685,8 +1685,9 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   at least one case was run both ways with no unanswered call, and the day's accepts by the rule of that kind (heal,
   learning) are under its `per_day`. It decides as `approval.decide` does (`decideApproval`, one function for both):
   `decided_by` is `rule`, the reason the verdict, and `approval.approved` carries `rule` and `evaluation`, actor the
-  Governor. The outbox holds a `task.needs_you` for such an approval (pending, `safe`, the rule on) while its trial runs, looking
-  again every 30 s, and skips it once the rule decided it; the proof counts a rule's approval apart (`approvals.rule`) and its
+  Governor. The outbox holds a `task.needs_you` for such an approval (pending, `safe`, the rule on) while its trial runs, for at
+  most 5 minutes since the event (the channel's later events wait behind it), looking again at each round of deliveries and
+  writing nothing, so Health sees no failing channel; it skips it once the rule decided it; the proof counts a rule's approval apart (`approvals.rule`) and its
   wait asked no person (`people`), as `reader/scores.ts` does. `Workspace.learned` lists them (newest 20 of 30 days) with whether **Undo** still fits (each file the
   change wrote is as it wrote it); Undo is a `file.write` of `before`, removing what was added.
 - **Suggested standing approvals** (`trust/suggest.ts`; docs/model.md, "A tool"). Read along
@@ -1696,7 +1697,7 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   of that tool yet, and no call of the tool a person rejected whose strings are all among the targets (as `standingCovers`
   reads it); one kind a tool, the most approved, never merged. The offers and `Workspace.learned` are kept per
   workspace until `decidedRevision` (count and newest rowid of the decided approvals of the window, read from
-  `approvals_workspace_state` alone, and the active snapshot) or the day changes. `Workspace.suggested` lists them for Settings and `approval.get` answers
+  `approvals_workspace_state` alone, the active snapshot, and the count and newest change of its own secrets) or the day changes. `Workspace.suggested` lists them for Settings and `approval.get` answers
   `Approval.suggested` for a pending call of such a kind; on the press the web writes `brain.toml` with `file.write`, the
   form filling in the Settings rows, or the approval card replacing only that tool's table in the file's text
   (`lib/standing.ts`, every other line kept); the offer's code is loaded only where a call waits.

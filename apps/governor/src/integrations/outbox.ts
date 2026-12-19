@@ -87,12 +87,16 @@ function notice(gov: Gov): void {
 
 interface Row { readonly seq: number; readonly type: string; readonly subject: string; readonly payload: string; readonly at: number }
 
-/** How long a decision Brain may still take by itself is held back before it is looked at again. */
-const HOLD_MS = 30_000;
+/**
+ * The longest a card of a decision Brain may still take by itself is held back: the channel's later cards wait behind it, so a trial that
+ * runs longer is told of as any decision is.
+ */
+const HOLD_MAX_MS = 5 * 60_000;
 
 /**
  * A decision Brain may take by itself (docs/model.md, "What Brain accepts by itself") is no person's to be told of while its trial runs:
- * `hold` while a safe change waits for its trial where the workspace's rule is on, `skip` once the rule decided it; nothing otherwise.
+ * `hold` while a safe change waits for its trial where the workspace's rule is on, for at most `HOLD_MAX_MS`; `skip` once the rule decided
+ * it; nothing otherwise. The trial is started in the transaction that asks for the approval, so it is there before the card is.
  */
 function ruleMayDecide(gov: Gov, workspaceId: string, row: Row): "hold" | "skip" | undefined {
   if (row.type !== "task.needs_you") return undefined;
@@ -101,7 +105,7 @@ function ruleMayDecide(gov: Gov, workspaceId: string, row: Row): "hold" | "skip"
   const approval = gov.db.prepare("SELECT state, decided_by AS by, json_extract(subject_json, '$.safe') AS safe FROM approvals WHERE id=?").get(need.approvalId) as { state: string; by: string | null; safe: number | null } | undefined;
   if (approval?.by === BY_RULE) return "skip";
   if (approval?.state !== "pending" || approval.safe !== 1 || !activeManifest(gov, workspaceId).learning.auto_accept) return undefined;
-  return isTrying(gov, need.approvalId) ? "hold" : undefined;
+  return gov.clock.nowMs() - row.at < HOLD_MAX_MS && isTrying(gov, need.approvalId) ? "hold" : undefined;
 }
 
 /**
@@ -145,7 +149,8 @@ async function deliver(gov: Gov, workspaceId: string, channel: Channel): Promise
     if (!row) { through.set(key, head); return; }
     const rule = ruleMayDecide(gov, workspaceId, row);
     if (rule === "skip") { save(gov, key, { ...cursor, seq: row.seq }); continue; }
-    if (rule === "hold") return save(gov, key, { ...cursor, nextAt: gov.clock.nowMs() + HOLD_MS });
+    // Looked at again at the next round of deliveries (every 3 s), with nothing written: Health sees no channel failing.
+    if (rule === "hold") return;
     const problem = await send(gov, workspaceId, channel, row);
     if (!gov.db.open) return;
     const latest = cursorOf(gov, key);

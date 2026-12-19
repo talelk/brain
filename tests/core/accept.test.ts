@@ -170,9 +170,9 @@ describe("a safe learning change that did no worse", () => {
     acceptByRule(gov, waiting!.id, goodTrial!);
     expect(await approvals(workspaceId, "pending")).toHaveLength(1);
   });
-  it("tells nobody of the decision while its trial runs, nor once Brain took it; without the rule the person is told", async () => {
+  it("tells nobody of the decision while its trial runs, for five minutes at most, nor once Brain took it; without the rule the person is told", async () => {
     const told = async (): Promise<string[]> => { deliverNotifications(harness.governor.gov); await deliveriesSettled(harness.governor.gov); return teams.filter((body) => body.includes("has a call waiting for approval")); };
-    const run = async (name: string, rule: string): Promise<{ trial: string[]; after: string[] }> => {
+    const run = async (name: string, rule: string, slow = false): Promise<{ trial: string[]; after: string[] }> => {
       const { workspaceId, member } = await workspace(name, `${rule}[teams]\nwebhook = "secret:teams"\n`);
       await harness.admin.command("secret.set", { workspaceId, name: "teams", value: "https://teams.example/hook" });
       teams.length = 0;
@@ -181,6 +181,8 @@ describe("a safe learning change that did no worse", () => {
       await start(member, workspaceId, `the ${name}`);
       for (let at = 0; at < 40 && proposed === 0; at += 1) await driver.step();
       const trial = await told();
+      // A trial still running five minutes on: the card is held no longer, since the channel's later cards wait behind it.
+      if (slow) { clock.advance(5 * 60_000); return { trial, after: await told() }; }
       await driver.drain();
       clock.advance(60_000);
       return { trial, after: await told() };
@@ -188,6 +190,8 @@ describe("a safe learning change that did no worse", () => {
     expect(await run("told nothing", "[learning]\nauto_accept = true\n")).toEqual({ trial: [], after: [] });
     const without = await run("told", "");
     expect(without.trial).toHaveLength(1);
+    expect(await run("told late", "[learning]\nauto_accept = true\n", true)).toMatchObject({ trial: [], after: [expect.any(String)] });
+    await driver.drain();
   });
 });
 
