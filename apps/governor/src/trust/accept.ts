@@ -91,7 +91,7 @@ export function acceptByRule(gov: Gov, approvalId: string, evaluation: ProposalE
 /** The changes of this kind Brain accepted by itself in the UTC day: along `approvals_workspace_state`, asked within the week an approval lasts. */
 function acceptedToday(gov: Gov, workspaceId: string, kind: "healing" | "learning"): number {
   const day = Date.parse(utcDay(gov.clock.nowMs()));
-  const rows = gov.db.prepare("SELECT a.task_id AS taskId FROM approvals a WHERE a.workspace_id=? AND a.state='approved' AND a.created_at_ms>=? AND a.decided_by=? AND a.decided_at_ms>=?")
+  const rows = gov.db.prepare("SELECT a.task_id AS taskId FROM approvals a WHERE a.workspace_id=? AND a.state='approved' AND a.created_at_ms>=? AND a.tool='workspace.fix' AND a.decided_by=? AND a.decided_at_ms>=?")
     .all(workspaceId, day - 8 * DAY_MS, BY_RULE, day) as Array<{ taskId: string }>;
   return rows.filter((one) => kindOf(taskOf(gov.db, one.taskId)) === kind).length;
 }
@@ -113,7 +113,7 @@ export function learnedOf(gov: Gov, workspaceId: string): LearnedChange[] {
 const keptLearned = new WeakMap<Gov, Map<string, { readonly key: string; readonly learned: LearnedChange[] }>>();
 
 function readLearned(gov: Gov, workspaceId: string, since: number): LearnedChange[] {
-  const rows = gov.db.prepare(`SELECT id, task_id AS taskId, subject_json AS subject, reason, decided_at_ms AS at FROM approvals WHERE workspace_id=? AND state='approved' AND created_at_ms>=? AND decided_by=? ORDER BY created_at_ms DESC LIMIT ${LEARNED_SHOWN}`)
+  const rows = gov.db.prepare(`SELECT id, task_id AS taskId, subject_json AS subject, reason, decided_at_ms AS at FROM approvals WHERE workspace_id=? AND state='approved' AND created_at_ms>=? AND tool='workspace.fix' AND decided_by=? ORDER BY created_at_ms DESC LIMIT ${LEARNED_SHOWN}`)
     .all(workspaceId, since, BY_RULE) as Array<{ id: string; taskId: string; subject: string; reason: string; at: number }>;
   if (rows.length === 0) return [];
   const { slug } = getWorkspace(gov.db, workspaceId);

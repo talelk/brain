@@ -105,6 +105,11 @@ describe("a kind of call approved again and again", () => {
     // A standing approval checks only the strings: calls that held a number are never offered, the same number every time or not.
     await times(counted.workspaceId, counted.member, 5, { tool: "notes.write", input: { page: "ledger", version: 10 } });
     expect((await harness.admin.query("workspace.get", { workspaceId: counted.workspaceId, view: "brief" })).suggested).toEqual([]);
+
+    const large = await workspace("Large");
+    // Calls of more than 64 KB are not read to look for a kind: the same page of 70 KB approved five times is not offered.
+    await times(large.workspaceId, large.member, 5, { tool: "notes.write", input: { page: "p".repeat(70_000) } });
+    expect((await harness.admin.query("workspace.get", { workspaceId: large.workspaceId, view: "brief" })).suggested).toEqual([]);
   });
 });
 

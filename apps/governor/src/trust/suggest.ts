@@ -10,7 +10,8 @@ import { BY_RULE, decidedRevision } from "./approvals";
  * approved at least `SUGGEST_AFTER` times in `WINDOW_DAYS` days. The offer is exactly that kind: never several kinds of a tool merged (which
  * would allow combinations nobody approved), never one whose calls held anything but strings (a standing approval checks only the strings,
  * so it would allow any number or object there), never one that would cover a call a person rejected, never for `workspace.fix`, a
- * `privileged` tool or a call whose input holds a secret's value, and never where the tool has a standing approval already. Nothing is saved
+ * `privileged` tool or a call whose input holds a secret's value, never from approved calls of more than `MOST_BYTES` (a file's content or a
+ * pull request's body, which no two calls share), and never where the tool has a standing approval already. Nothing is saved
  * here: a person saves it as an edit of `brain.toml`.
  */
 const SUGGEST_AFTER = 5;
@@ -19,6 +20,8 @@ const UNTIL_DAYS = 90;
 /** The most decided approvals of one state read: the newest. */
 const READ = 500;
 const DAY_MS = 86_400_000;
+/** The largest approved call read; its size is in the row's header, so a larger one is passed over without reading it. */
+const MOST_BYTES = 65_536;
 
 /** The targets a call names, as a standing approval reads them (`standingCovers`): the strings among its inputs. */
 const targetsOf = (input: JsonValue): string[] =>
@@ -43,10 +46,11 @@ export function suggestedStanding(gov: Gov, workspaceId: string): StandingSugges
   const held = mine.get(workspaceId);
   if (held?.key === key) return held.offers;
   // Along `approvals_workspace_state`, the newest of each state since the window opened.
-  const read = gov.db.prepare(`SELECT tool, effect, json_extract(subject_json, '$.input') AS input, decided_by AS by, standing, COALESCE(decided_at_ms, created_at_ms) AS at
-    FROM approvals WHERE workspace_id=? AND state=? AND created_at_ms>=? AND tool != 'workspace.fix' ORDER BY created_at_ms DESC LIMIT ${READ}`);
-  const approved = read.all(workspaceId, "approved", since) as Decided[];
-  const rejected = (read.all(workspaceId, "rejected", since) as Decided[]).filter((one) => one.by !== null && one.by !== BY_RULE);
+  // Every rejected call is read, however large: one that an offer would allow rules the offer out.
+  const read = (state: "approved" | "rejected"): Decided[] => gov.db.prepare(`SELECT tool, effect, json_extract(subject_json, '$.input') AS input, decided_by AS by, standing, COALESCE(decided_at_ms, created_at_ms) AS at
+    FROM approvals WHERE workspace_id=? AND state=? AND created_at_ms>=? AND tool != 'workspace.fix'${state === "approved" ? ` AND octet_length(subject_json) <= ${MOST_BYTES}` : ""} ORDER BY created_at_ms DESC LIMIT ${READ}`).all(workspaceId, state, since) as Decided[];
+  const approved = read("approved");
+  const rejected = read("rejected").filter((one) => one.by !== null && one.by !== BY_RULE);
   const manifest = activeManifest(gov, workspaceId);
   const hide = hiderOf(gov);
   const groups = new Map<string, { tool: string; targets: string[]; days: Map<string, number>; plain: boolean }>();

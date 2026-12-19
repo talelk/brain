@@ -29,7 +29,7 @@ function dayOf(gov: Gov, workspaceId: string, day: string): DayFacts {
     .all(workspaceId, from, to) as Array<{ state: string; n: number }>;
   const cost = gov.db.prepare(`SELECT COALESCE(SUM(${COST}), 0) AS micro FROM usage u WHERE u.workspace_id=? AND u.day=?`).get(workspaceId, day) as { micro: number };
   // An approval lasts a week at most, so one decided in the day was asked within the eight days before its end.
-  const learned = gov.db.prepare("SELECT COUNT(*) AS n FROM approvals WHERE workspace_id=? AND state='approved' AND created_at_ms>=? AND decided_by=? AND decided_at_ms>=? AND decided_at_ms<?")
+  const learned = gov.db.prepare("SELECT COUNT(*) AS n FROM approvals WHERE workspace_id=? AND state='approved' AND created_at_ms>=? AND tool='workspace.fix' AND decided_by=? AND decided_at_ms>=? AND decided_at_ms<?")
     .get(workspaceId, from - 8 * DAY_MS, BY_RULE, from, to) as { n: number };
   const count = (state: string): number => ended.find((one) => one.state === state)?.n ?? 0;
   return { finished: count("done"), failed: count("failed"), learned: learned.n, microUsd: cost.micro };

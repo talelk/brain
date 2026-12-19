@@ -231,8 +231,9 @@ try {
   ];
   measured.queryP95Ms = {};
   for (const [name, run] of queries) { await run(); measured.queryP95Ms[name] = await p95(30, run); }
-  const sub = async (goal: string): Promise<string> => (await api.query("task.get", { workspaceId, taskId: goal, view: "summary" })).subtasks.find((one) => one.state === "needs_you")!.id;
-  const asked = await Promise.all(waiting.slice(0, 30).map((one) => sub(one.id)));
+  // Sub-tasks that wait for an answer (a goal whose call was approved above runs again instead).
+  const sub = async (goal: string): Promise<string[]> => (await api.query("task.get", { workspaceId, taskId: goal, view: "summary" })).subtasks.filter((one) => one.state === "needs_you" && one.needs?.kind === "answer").map((one) => one.id);
+  const asked = (await Promise.all(waiting.slice(0, 40).map((one) => sub(one.id)))).flat().slice(0, 30);
   const made: string[] = [];
   measured.commandP95Ms = {
     "task.answer": await p95(asked.length, (at) => api.command("task.answer", { workspaceId, taskId: asked[at]!, answer: "This one." })),
