@@ -354,9 +354,9 @@ Nothing is saved without that press, and the call shown is still decided on its 
 offered for `workspace.fix`, for a `privileged` tool (Brain has no class of its own for a tool that
 moves money or deletes, so every privileged tool is kept out), for a call whose input holds the value
 of a secret, for a tool that has a standing approval already, for calls that held anything but
-text (a standing approval checks only the text inputs, so it would allow any number there), for calls
-of more than 64 KB (a file's content or a pull request's body, which no two calls share: Brain does not
-read them to look for a kind), nor when
+text (a standing approval checks only the text inputs, so it would allow any number there), for a tool
+with an approved call of more than 64 KB in those 30 days (a file's content or a pull request's body:
+Brain does not read such a call to see its kind, so it cannot tell what else it held), nor when
 it would allow a call of that tool a person rejected in those 30 days. Several kinds of one tool are
 never merged into one offer, which would allow combinations nobody approved: the kind approved most
 is offered. Only calls a person approved count: those a standing approval or Brain's rule allowed do

@@ -10,8 +10,8 @@ import { BY_RULE, decidedRevision } from "./approvals";
  * approved at least `SUGGEST_AFTER` times in `WINDOW_DAYS` days. The offer is exactly that kind: never several kinds of a tool merged (which
  * would allow combinations nobody approved), never one whose calls held anything but strings (a standing approval checks only the strings,
  * so it would allow any number or object there), never one that would cover a call a person rejected, never for `workspace.fix`, a
- * `privileged` tool or a call whose input holds a secret's value, never from approved calls of more than `MOST_BYTES` (a file's content or a
- * pull request's body, which no two calls share), and never where the tool has a standing approval already. Nothing is saved
+ * `privileged` tool or a call whose input holds a secret's value, never for a tool with an approved call of more than `MOST_BYTES` (a file's
+ * content or a pull request's body: such a call is not read to see its kind), and never where the tool has a standing approval already. Nothing is saved
  * here: a person saves it as an edit of `brain.toml`.
  */
 const SUGGEST_AFTER = 5;
@@ -20,7 +20,7 @@ const UNTIL_DAYS = 90;
 /** The most decided approvals of one state read: the newest. */
 const READ = 500;
 const DAY_MS = 86_400_000;
-/** The largest approved call read; its size is in the row's header, so a larger one is passed over without reading it. */
+/** The largest approved call read; its size is in the row's header, so a larger one is passed over without reading it, and its tool is offered nothing. */
 const MOST_BYTES = 65_536;
 
 /** The targets a call names, as a standing approval reads them (`standingCovers`): the strings among its inputs. */
@@ -50,6 +50,9 @@ export function suggestedStanding(gov: Gov, workspaceId: string): StandingSugges
   const read = (state: "approved" | "rejected"): Decided[] => gov.db.prepare(`SELECT tool, effect, json_extract(subject_json, '$.input') AS input, decided_by AS by, standing, COALESCE(decided_at_ms, created_at_ms) AS at
     FROM approvals WHERE workspace_id=? AND state=? AND created_at_ms>=? AND tool != 'workspace.fix'${state === "approved" ? ` AND octet_length(subject_json) <= ${MOST_BYTES}` : ""} ORDER BY created_at_ms DESC LIMIT ${READ}`).all(workspaceId, state, since) as Decided[];
   const approved = read("approved");
+  // A call not read might be of an offered kind with more than strings in it, which the offer would allow: its tool is offered nothing.
+  const large = new Set((gov.db.prepare(`SELECT DISTINCT tool FROM approvals WHERE workspace_id=? AND state='approved' AND created_at_ms>=? AND tool != 'workspace.fix' AND octet_length(subject_json) > ${MOST_BYTES}`)
+    .all(workspaceId, since) as Array<{ tool: string }>).map((row) => row.tool));
   const rejected = read("rejected").filter((one) => one.by !== null && one.by !== BY_RULE);
   const manifest = activeManifest(gov, workspaceId);
   const hide = hiderOf(gov);
@@ -70,7 +73,7 @@ export function suggestedStanding(gov: Gov, workspaceId: string): StandingSugges
   const byTool = new Map<string, StandingSuggestion>();
   for (const group of groups.values()) {
     const approvedCount = [...group.days.values()].reduce((sum, n) => sum + n, 0);
-    if (approvedCount < SUGGEST_AFTER || !group.plain) continue;
+    if (approvedCount < SUGGEST_AFTER || !group.plain || large.has(group.tool)) continue;
     // The tool as the workspace has it now: one that became privileged, or is gone, is offered nothing; nor one with a standing approval.
     if (manifest.tools[group.tool]?.effect !== "write" || manifest.approvals[group.tool] !== undefined) continue;
     if (group.targets.some((target) => hide(workspaceId, target) !== target)) continue;

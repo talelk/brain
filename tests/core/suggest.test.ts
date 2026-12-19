@@ -16,7 +16,7 @@ let harness: Harness;
 let driver: Driver;
 let seen = 0;
 
-const tool = (effect: "write" | "privileged"): string => `description = "Writes a page."\neffect = "${effect}"\nneeds = ["bash"]\n[inputs.page]\ntype = "string"\nrequired = true\n[inputs.section]\ntype = "string"\n[inputs.version]\ntype = "integer"\n`;
+const tool = (effect: "write" | "privileged"): string => `description = "Writes a page."\neffect = "${effect}"\nneeds = ["bash"]\n[inputs.page]\ntype = "string"\nrequired = true\n[inputs.section]\ntype = "string"\n[inputs.version]\ntype = "integer"\n[inputs.data]\ntype = "array"\n`;
 const play = 'title = "Write"\n[inputs.what]\ntype = "string"\nrequired = true\n[[step]]\nid = "write"\nagent = "writer"\ngoal = "{{what}}"\n';
 
 async function workspace(name: string, brain = ""): Promise<{ workspaceId: string; member: Client }> {
@@ -107,8 +107,9 @@ describe("a kind of call approved again and again", () => {
     expect((await harness.admin.query("workspace.get", { workspaceId: counted.workspaceId, view: "brief" })).suggested).toEqual([]);
 
     const large = await workspace("Large");
-    // Calls of more than 64 KB are not read to look for a kind: the same page of 70 KB approved five times is not offered.
-    await times(large.workspaceId, large.member, 5, { tool: "notes.write", input: { page: "p".repeat(70_000) } });
+    // A call of more than 64 KB is not read to see its kind: one of the same page that held 70 KB of numbers rules the tool out.
+    await times(large.workspaceId, large.member, 5, { tool: "notes.write", input: { page: "handbook" } });
+    await times(large.workspaceId, large.member, 1, { tool: "notes.write", input: { page: "handbook", data: Array.from({ length: 5_000 }, (_, at) => 123_456_789_012_345 + at) } });
     expect((await harness.admin.query("workspace.get", { workspaceId: large.workspaceId, view: "brief" })).suggested).toEqual([]);
   });
 });

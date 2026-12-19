@@ -36,8 +36,8 @@ export interface Seed {
   readonly decisions?: number;
   /**
    * Done goals whose call a person approved, spread over the last 29 days: what the standing approvals Brain offers and what it learned are
-   * read from (trust/suggest.ts, trust/accept.ts). One in ten is the same short message, so an offer is made; the others each carry a text
-   * of `decidedKb` KB, as a file's content or a pull request's body would.
+   * read from (trust/suggest.ts, trust/accept.ts). One in ten is the same short message, so an offer is made; the others are pull requests
+   * whose body is `decidedKb` KB.
    */
   readonly decided?: number;
   readonly decidedKb?: number;
@@ -90,8 +90,9 @@ export function seed(gov: Gov, input: Seed): Seeded {
     if (kind === "decided") {
       db.prepare("UPDATE attempts SET state='running', engine='fixture', started_at_ms=? WHERE id=?").run(gov.clock.nowMs(), attempt);
       setState(gov, task, "running");
-      const text = (at - from) % 10 === 0 ? "The daily note is ready." : `Seeded message ${at}. ${long}`;
-      const asked = authorizeCall(gov, attemptOf(db, attempt), { callId: "send", tool: "message.send", effect: "write", input: { text } });
+      const short = (at - from) % 10 === 0;
+      const call = short ? { tool: "message.send", input: { text: "The daily note is ready." } } : { tool: "git.open-pr", input: { project: "app", title: `Seeded change ${at}`, body: long } };
+      const asked = authorizeCall(gov, attemptOf(db, attempt), { callId: "send", effect: "write", ...call });
       db.prepare("UPDATE attempts SET state='succeeded', result='Done.', finished_at_ms=? WHERE id=?").run(gov.clock.nowMs(), attempt);
       decideApproval(gov, db.prepare("SELECT * FROM approvals WHERE id=?").get(asked.approvalId) as ApprovalRow, { state: "approved", actor: { kind: "person", id: input.person }, reason: "", said: {} });
       finishCall(gov, asked.rowId, "succeeded", { sent: true });
