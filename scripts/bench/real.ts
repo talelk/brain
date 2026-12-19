@@ -106,7 +106,10 @@ export function workspaceToml(current: string, suite: Suite, task: SuiteTask, da
     return { ...rest, access: "read", ...(verify.length > 0 ? { verify: verify.slice(0, 10) } : {}) };
   });
   file.project = [...(file.project ?? []).filter((one) => !ours.has(String(one["name"]))), ...projects];
-  file.limits = { ...file.limits, goal_spend_usd: task.expect.max_usd, goal_tokens: task.expect.max_tokens, daily_spend_usd: Math.max(0.000001, Math.floor(dailyUsd * 1e6) / 1e6) };
+  // Never above a cap of the day the admin set lower: the bench only lowers it to what its caps leave.
+  const held = Number(file.limits?.["daily_spend_usd"] ?? 0);
+  const daily = Math.max(0.000001, Math.floor(dailyUsd * 1e6) / 1e6);
+  file.limits = { ...file.limits, goal_spend_usd: task.expect.max_usd, goal_tokens: task.expect.max_tokens, daily_spend_usd: held > 0 ? Math.min(held, daily) : daily };
   file["healing"] = { ...(file["healing"] as object | undefined), mode: "off" };
   file["learning"] = { ...(file["learning"] as object | undefined), mode: "off", auto_accept: false };
   return stringify(file);
@@ -115,13 +118,14 @@ export function workspaceToml(current: string, suite: Suite, task: SuiteTask, da
 // --- what one goal came to ---
 
 /** Why the bench stopped a goal, or the whole run. */
-export type Stop = "run-cap" | "month-cap" | "task-cap" | "timeout" | "unpriced";
+export type Stop = "run-cap" | "month-cap" | "task-cap" | "timeout" | "unpriced" | "interrupted";
 export const STOPS: Record<Stop, string> = {
   "run-cap": "the run reached BRAIN_BENCH_RUN_USD",
   "month-cap": "the month reached BRAIN_BENCH_MONTHLY_USD",
   "task-cap": "the goal reached the max_usd of its task",
   timeout: "the goal took longer than the minutes of its task",
   unpriced: "a model used has no price, so no cap can be held",
+  interrupted: "the bench was interrupted or failed",
 };
 
 export interface Row {
@@ -173,7 +177,8 @@ export interface Headline {
 export function headlineOf(rows: readonly Row[]): Headline {
   const verified = rows.filter((row) => row.verified).length;
   const spent = rows.reduce((total, row) => total + row.microUsd, 0);
-  const waitedMinutes = rows.reduce((total, row) => total + row.waitedMs, 0) / 60_000;
+  // As Insights counts it (tasks/kpi.ts, waitedMinutes): a goal that waited at all counts as at least one minute.
+  const waitedMinutes = rows.reduce((total, row) => total + (row.waitedMs > 0 ? Math.max(1, row.waitedMs / 60_000) : 0), 0);
   return {
     goals: rows.length, verified,
     successRate: rows.length === 0 ? null : verified / rows.length,
@@ -239,6 +244,16 @@ export interface RunOptions {
   /** Called with the report as it stands after every goal, so a run cut short still says what it spent. */
   readonly save: (report: Report) => void;
   readonly say?: (text: string) => void;
+  /** Aborted when the bench is asked to end (SIGINT, SIGTERM): the goal under way is stopped and counted, and the run ends partial. */
+  readonly signal?: AbortSignal;
+}
+
+/** What the workspace spent this UTC month, as Brain counts it: a run cut short, or reports kept in another folder, are in it too. */
+async function monthOf(brain: Brain, workspaceId: string, nowMs: number): Promise<number> {
+  const month = new Date(nowMs).toISOString().slice(0, 7);
+  const days = Number(new Date(nowMs).toISOString().slice(8, 10));
+  const usage = await brain.query("usage.summary", { workspaceId, days }) as { byDay: ReadonlyArray<{ day: string; microUsd: number }> };
+  return usage.byDay.filter((one) => one.day.startsWith(month)).reduce((total, one) => total + one.microUsd, 0);
 }
 
 /** The workspace's id, from its id or its address among those the account sees. */
@@ -255,70 +270,95 @@ async function workspaceIdOf(brain: Brain, wanted: string): Promise<string> {
  * has no price. A cap reached ends the run there: the report is partial and names the tasks not run.
  */
 export async function runSuite(options: RunOptions): Promise<Report> {
-  const { brain, suite, caps, monthBefore, now, wait, save, say = () => undefined } = options;
+  const { brain, suite, caps, now, wait, save, signal, say = () => undefined } = options;
   const workspaceId = await workspaceIdOf(brain, suite.workspace);
+  // The month is what the reports say or what Brain says the workspace spent, whichever is more.
+  const monthBefore = Math.max(options.monthBefore, await monthOf(brain, workspaceId, now()));
   const rows: Row[] = [];
   const queue = suite.task.flatMap((task) => Array.from({ length: task.repeat }, (_, index) => ({ task, repeat: index + 1 })));
   const label = (one: { task: SuiteTask; repeat: number }): string => `${one.task.name}${one.task.repeat > 1 ? ` #${one.repeat}` : ""}`;
   let partial: Stop | null = null;
   let spent = 0;
-  const reportNow = (from: number): Report => ({ ...options.report, spentMicroUsd: spent, partial, rows: [...rows], notRun: queue.slice(from).map(label) });
-
-  for (let index = 0; index < queue.length; index += 1) {
-    const { task, repeat } = queue[index]!;
-    const left = leftOf(caps, monthBefore, spent);
-    if (task.expect.max_usd * USD > left) {
-      partial = caps.runMicroUsd - spent <= caps.monthlyMicroUsd - monthBefore - spent ? "run-cap" : "month-cap";
-      say(`${label(queue[index]!)} is not started: it may cost ${usd(task.expect.max_usd * USD)} and ${usd(Math.max(0, left))} is left (${STOPS[partial]}).`);
-      save(reportNow(index));
-      return reportNow(index);
-    }
-    const current = (await brain.query("file.read", { workspaceId, path: "brain.toml" }) as { content: string }).content;
-    // The workspace's own cap of the day: what it spent today and what the bench's caps leave.
-    const today = (await brain.query("usage.summary", { workspaceId, days: 1 }) as { spend: { todayMicroUsd: number } }).spend.todayMicroUsd;
-    await brain.command("file.write", { workspaceId, files: [{ path: "brain.toml", content: workspaceToml(current, suite, task, (today + left) / USD) }], message: `Real-work benchmark ${suite.name}: ${task.name}` });
-    const { taskId } = await brain.command("task.create", {
-      workspaceId, goal: task.goal, title: `Bench ${suite.name}: ${task.name}`.slice(0, 200), commits: task.commits,
-      outcome: { acceptance: task.expect.acceptance, constraints: task.expect.constraints, deliverables: task.expect.deliverables },
-    }) as { taskId: string };
-    say(`${label(queue[index]!)}: goal ${taskId}`);
-    const started = now();
-    let stopped: Stop | undefined;
-    let goal = await brain.query("task.get", { workspaceId, taskId, view: "summary" }) as Task;
-    while (!["done", "failed", "stopped"].includes(goal.state)) {
-      const total = spent + goal.microUsd;
-      const reached: Stop | undefined = goal.unpriced ? "unpriced"
-        : total >= caps.runMicroUsd ? "run-cap"
-          : monthBefore + total >= caps.monthlyMicroUsd ? "month-cap"
-            : goal.microUsd >= task.expect.max_usd * USD ? "task-cap"
-              : now() - started >= task.minutes * 60_000 ? "timeout" : undefined;
-      // Stopped once; what it was running may take a moment to end.
-      if (reached && !stopped) {
-        stopped = reached;
-        say(`${label(queue[index]!)}: stopped, ${STOPS[stopped]}`);
-        // It may have ended between the look and the stop (refused as already ended); anything else is tried again at the next look.
-        await brain.command("task.stop", { workspaceId, taskId }).catch((error: unknown) => { say(`could not stop it yet: ${error instanceof Error ? error.message : String(error)}`); stopped = undefined; });
-        if (!stopped) await wait();
-      } else await wait();
-      goal = await brain.query("task.get", { workspaceId, taskId, view: "summary" }) as Task;
-    }
-    const proof = goal.proof?.summary ?? null;
-    spent += goal.microUsd;
-    rows.push({
-      task: task.name, repeat, goalId: taskId, state: goal.state,
-      verified: proof !== null && proof.verified && proof.calls === undefined,
-      attempts: proof?.receipts.runs ?? 0, microUsd: goal.microUsd, unpriced: goal.unpriced === true,
-      wallMs: Math.max(0, (goal.finishedAt ?? now()) - goal.createdAt),
-      decisions: proof?.people.asked ?? 0, waitedMs: proof?.people.waitedMs ?? 0,
-      ...(stopped ? { stopped } : {}),
-    });
-    // A cap reached, or work no cap can hold, ends the run; a goal over its own limit or its time does not.
-    if (stopped === "run-cap" || stopped === "month-cap" || stopped === "unpriced") {
-      partial = stopped;
+  const reportNow = (from: number): Report => ({ ...options.report, caps: { ...options.report.caps, monthSpentBeforeUsd: monthBefore / USD }, spentMicroUsd: spent, partial, rows: [...rows], notRun: queue.slice(from).map(label) });
+  // The workspace's brain.toml as it was: written back when the run ends however it ends, so its caps and upkeep are the admin's again.
+  const original = (await brain.query("file.read", { workspaceId, path: "brain.toml" }) as { content: string }).content;
+  let index = 0;
+  let under: { taskId: string; row: Omit<Row, "goalId" | "state" | "verified" | "attempts" | "microUsd" | "unpriced" | "wallMs" | "decisions" | "waitedMs">; started: number } | undefined;
+  try {
+    for (; index < queue.length; index += 1) {
+      const { task, repeat } = queue[index]!;
+      if (signal?.aborted) { partial = "interrupted"; break; }
+      const left = leftOf(caps, monthBefore, spent);
+      if (task.expect.max_usd * USD > left) {
+        partial = caps.runMicroUsd - spent <= caps.monthlyMicroUsd - monthBefore - spent ? "run-cap" : "month-cap";
+        say(`${label(queue[index]!)} is not started: it may cost ${usd(task.expect.max_usd * USD)} and ${usd(Math.max(0, left))} is left (${STOPS[partial]}).`);
+        break;
+      }
+      const current = (await brain.query("file.read", { workspaceId, path: "brain.toml" }) as { content: string }).content;
+      // The workspace's own cap of the day: what it spent today and what the bench's caps leave.
+      const today = (await brain.query("usage.summary", { workspaceId, days: 1 }) as { spend: { todayMicroUsd: number } }).spend.todayMicroUsd;
+      await brain.command("file.write", { workspaceId, files: [{ path: "brain.toml", content: workspaceToml(current, suite, task, (today + left) / USD) }], message: `Real-work benchmark ${suite.name}: ${task.name}` });
+      const { taskId } = await brain.command("task.create", {
+        workspaceId, goal: task.goal, title: `Bench ${suite.name}: ${task.name}`.slice(0, 200), commits: task.commits,
+        outcome: { acceptance: task.expect.acceptance, constraints: task.expect.constraints, deliverables: task.expect.deliverables },
+      }) as { taskId: string };
+      say(`${label(queue[index]!)}: goal ${taskId}`);
+      const started = now();
+      under = { taskId, row: { task: task.name, repeat }, started };
+      let stopped: Stop | undefined;
+      let goal = await brain.query("task.get", { workspaceId, taskId, view: "summary" }) as Task;
+      while (!["done", "failed", "stopped"].includes(goal.state)) {
+        const total = spent + goal.microUsd;
+        const reached: Stop | undefined = signal?.aborted ? "interrupted" : goal.unpriced ? "unpriced"
+          : total >= caps.runMicroUsd ? "run-cap"
+            : monthBefore + total >= caps.monthlyMicroUsd ? "month-cap"
+              : goal.microUsd >= task.expect.max_usd * USD ? "task-cap"
+                : now() - started >= task.minutes * 60_000 ? "timeout" : undefined;
+        // Stopped once; what it was running may take a moment to end.
+        if (reached && !stopped) {
+          stopped = reached;
+          say(`${label(queue[index]!)}: stopped, ${STOPS[stopped]}`);
+          // It may have ended between the look and the stop (refused as already ended); anything else is tried again at the next look.
+          await brain.command("task.stop", { workspaceId, taskId }).catch((error: unknown) => { say(`could not stop it yet: ${error instanceof Error ? error.message : String(error)}`); stopped = undefined; });
+          if (!stopped) await wait();
+        } else await wait();
+        goal = await brain.query("task.get", { workspaceId, taskId, view: "summary" }) as Task;
+      }
+      spent += goal.microUsd;
+      rows.push(rowOf(under, goal, now(), stopped));
+      under = undefined;
+      // A cap reached, or work no cap can hold, ends the run; a goal over its own limit or its time does not.
+      if (stopped === "run-cap" || stopped === "month-cap" || stopped === "unpriced" || stopped === "interrupted") { partial = stopped; index += 1; break; }
       save(reportNow(index + 1));
-      return reportNow(index + 1);
     }
-    save(reportNow(index + 1));
+  } catch (error) {
+    // The bench failed under a goal: it is stopped and what it spent is counted, so the month's total misses nothing.
+    partial = "interrupted";
+    say(`the run failed: ${error instanceof Error ? error.message : String(error)}`);
+    if (under) {
+      const { taskId } = under;
+      await brain.command("task.stop", { workspaceId, taskId }).catch(() => undefined);
+      const goal = await brain.query("task.get", { workspaceId, taskId, view: "summary" }).catch(() => undefined) as Task | undefined;
+      if (goal) { spent += goal.microUsd; rows.push(rowOf(under, goal, now(), "interrupted")); index += 1; }
+    }
+    throw error;
+  } finally {
+    save(reportNow(index));
+    await brain.command("file.write", { workspaceId, files: [{ path: "brain.toml", content: original }], message: `Real-work benchmark ${suite.name}: the workspace's own settings again` })
+      .catch((error: unknown) => say(`brain.toml could not be written back: ${error instanceof Error ? error.message : String(error)}`));
   }
-  return reportNow(queue.length);
+  return reportNow(index);
+}
+
+/** The row of a goal that ended, or was left as it stood. */
+function rowOf(under: { taskId: string; row: { task: string; repeat: number } }, goal: Task, nowMs: number, stopped: Stop | undefined): Row {
+  const proof = goal.proof?.summary ?? null;
+  return {
+    ...under.row, goalId: under.taskId, state: goal.state,
+    verified: proof !== null && proof.verified && proof.calls === undefined,
+    attempts: proof?.receipts.runs ?? 0, microUsd: goal.microUsd, unpriced: goal.unpriced === true,
+    wallMs: Math.max(0, (goal.finishedAt ?? nowMs) - goal.createdAt),
+    decisions: proof?.people.asked ?? 0, waitedMs: proof?.people.waitedMs ?? 0,
+    ...(stopped ? { stopped } : {}),
+  };
 }

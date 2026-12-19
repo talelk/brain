@@ -153,23 +153,30 @@ describe("roles", () => {
   });
 
   it("a change in a workspace reaches the event stream of its members only", async () => {
-    const read = async (client: Client): Promise<string> => {
-      const response = await client.fetch("/v1/events");
-      const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+    /** A stream, read until it says `wanted` or `deadline` passes; what it said so far. */
+    const open = async (client: Client) => {
+      const reader = ((await client.fetch("/v1/events")).body as ReadableStream<Uint8Array>).getReader();
       let text = "";
-      const until = Date.now() + 1500;
-      while (Date.now() < until && !text.includes("event: changed")) {
-        const chunk = await Promise.race([reader.read(), new Promise<undefined>((resolve) => setTimeout(resolve, 300))]);
-        if (chunk?.value) text += new TextDecoder().decode(chunk.value);
-      }
-      void reader.cancel();
-      return text;
+      const until = async (wanted: string, ms: number): Promise<string> => {
+        const deadline = Date.now() + ms;
+        while (Date.now() < deadline && !text.includes(wanted)) {
+          const chunk = await Promise.race([reader.read(), new Promise<undefined>((resolve) => setTimeout(resolve, 100))]);
+          if (chunk?.value) text += new TextDecoder().decode(chunk.value);
+        }
+        return text;
+      };
+      return { until, close: () => void reader.cancel() };
     };
-    const [forViewer, forOutsider] = [read(viewer), read(outsider)];
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    const [forViewer, forOutsider] = await Promise.all([open(viewer), open(outsider)]);
+    // Both are subscribed once the stream says so: the change is made after that, whatever the machine's load.
+    expect(await forViewer.until(": connected", 10_000)).toContain(": connected");
+    expect(await forOutsider.until(": connected", 10_000)).toContain(": connected");
     await harness.admin.command("file.write", memory("streamed"));
-    expect(await forViewer).toContain(`event: changed\ndata: {"workspaceId":"${workspaceId}"}`);
-    expect(await forOutsider).not.toContain("event: changed");
+    expect(await forViewer.until("event: changed", 10_000)).toContain(`event: changed\ndata: {"workspaceId":"${workspaceId}"}`);
+    // Sent to both at once if at all: the outsider's stream is read a moment longer than the viewer's needed.
+    expect(await forOutsider.until("event: changed", 500)).not.toContain("event: changed");
+    forViewer.close();
+    forOutsider.close();
   });
 });
 

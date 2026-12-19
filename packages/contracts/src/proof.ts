@@ -41,8 +41,11 @@ export interface ProofSummary {
   readonly verifications: { readonly passing: number; readonly total: number };
   /** Checks that passed, by who made them. */
   readonly checks: { readonly brain: number; readonly agent: number; readonly person: number };
-  /** Calls that were allowed, by a person or a standing approval; `failed` and `unknown` count those among them that were not seen to happen. */
-  readonly approvals: { readonly person: number; readonly standing: number; readonly personFailed?: number; readonly personUnknown?: number; readonly standingFailed?: number; readonly standingUnknown?: number };
+  /**
+   * Calls that were allowed, by a person or a standing approval, and changes Brain accepted by itself (`rule`); `failed` and `unknown` count
+   * those among them that were not seen to happen.
+   */
+  readonly approvals: { readonly person: number; readonly standing: number; readonly rule?: number; readonly personFailed?: number; readonly personUnknown?: number; readonly standingFailed?: number; readonly standingUnknown?: number };
   /** The calls with an effect that the proof leaves open. Absent when there is none. */
   readonly calls?: { readonly failed: number; readonly unknown: number };
   /** The decisions a person was asked for, and the time during which at least one task of the goal waited for a person. */
@@ -86,7 +89,7 @@ export interface ProofRecord {
     /** The digest of the receipt the runner signed; null for a run that ended with none. */
     readonly receipt: Digest | null;
   }>;
-  readonly approvals: ReadonlyArray<{ readonly task: string; readonly tool: string; readonly effect: string; readonly input: string; readonly state: string; readonly standing: boolean; readonly by: string | null; readonly at: number | null; readonly reason: string | null; readonly subject: Digest; /** How the call it was asked for ended. */ readonly outcome?: "done" | "failed" | "rejected" | "unknown" | "held" }>;
+  readonly approvals: ReadonlyArray<{ readonly task: string; readonly tool: string; readonly effect: string; readonly input: string; readonly state: string; readonly standing: boolean; /** Brain's rule accepted it by itself. */ readonly rule?: true; readonly by: string | null; readonly at: number | null; readonly reason: string | null; readonly subject: Digest; /** How the call it was asked for ended. */ readonly outcome?: "done" | "failed" | "rejected" | "unknown" | "held" }>;
   readonly uncertainty: readonly Uncertainty[];
   readonly cost: { readonly microUsd: number; readonly inputTokens: number; readonly outputTokens: number; readonly cachedInputTokens: number; readonly unpriced: boolean; readonly activeMs: number; readonly elapsedMs: number };
   readonly failures: ReadonlyArray<{ readonly task: string; readonly attempt: string; readonly reason: string; readonly detail: string }>;

@@ -1,5 +1,6 @@
 import type { Approval, BrainToolResponse, JsonValue, SnapshotManifest, Task } from "@brain/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { deliverNotifications, deliveriesSettled } from "../../apps/governor/src/integrations/outbox";
 import { acceptByRule, isSafeChange } from "../../apps/governor/src/trust/accept";
 import { activeManifest } from "../../apps/governor/src/workspace/store";
 import { enrolRunner, type Driver, type Reply, type Turn } from "./driver";
@@ -14,6 +15,10 @@ const clock = testClock();
 let harness: Harness;
 let driver: Driver;
 let seen = 0;
+/** The trial of the first change accepted below: a case run both ways that did no worse. */
+let goodTrial: Approval["evaluation"];
+/** What was posted to Teams. */
+const teams: string[] = [];
 
 const play = 'title = "Report"\n[inputs.what]\ntype = "string"\nrequired = true\n[[step]]\nid = "write"\nagent = "dev"\ngoal = "{{what}}"\n';
 const agents = { dev: { native: "all" as const, tools: ["memory.search"] }, planner: {}, distiller: { tools: ["workspace.fix", "memory.search"] }, "workspace-healer": { tools: ["workspace.fix", "task.ask"] } };
@@ -57,7 +62,7 @@ function learner(replayTokens: number): Parameters<Driver["script"]>[0] {
 }
 
 beforeAll(async () => {
-  harness = await createHarness({ clock });
+  harness = await createHarness({ clock, fetch: (input, init) => { if (!String(input).startsWith("https://teams.example/")) return Promise.reject(new Error("no network")); teams.push(String(init?.body)); return Promise.resolve(new Response("1")); } });
   driver = await enrolRunner(harness, { checker: () => pass() });
 });
 afterAll(() => harness.close());
@@ -70,6 +75,7 @@ describe("a safe learning change that did no worse", () => {
     await driver.drain();
     expect(await approvals(workspaceId, "pending")).toEqual([]);
     const [accepted] = await approvals(workspaceId, "approved");
+    goodTrial = accepted!.evaluation;
     expect(accepted).toMatchObject({ tool: "workspace.fix", decidedBy: null, rule: { verdict: "unchanged" }, reason: "unchanged", subject: { safe: true, before: [{ path: "skills/weekly-report/SKILL.md", content: null }, { path: "agents/dev/agent.toml", content: devFile("") }] }, evaluation: { verdict: "unchanged" } });
     expect(await content(workspaceId, "skills/weekly-report/SKILL.md")).toBe(SKILL);
     // The audit log says the rule approved it, with the trial's verdict, and the Governor did.
@@ -126,6 +132,63 @@ describe("a safe learning change that did no worse", () => {
     expect(await approvals(workspaceId, "approved")).toHaveLength(1);
     expect(await approvals(workspaceId, "pending")).toMatchObject([{ evaluation: { verdict: "unchanged" } }]);
   });
+  it("waits for a person when the workspace changed while its trial ran, and is not listed as learned", async () => {
+    const { workspaceId, member } = await workspace("Moved on", "[learning]\nauto_accept = true\n");
+    let proposed = 0;
+    driver.script({ ...learner(1000), distiller: async (turn) => { const done = await learner(1000).distiller!(turn); if (!turn.offer.act && turn.offer.task.findings.length === 0) proposed += 1; return done; } });
+    await start(member, workspaceId, "the moved");
+    for (let at = 0; at < 40 && proposed === 0; at += 1) await driver.step();
+    expect(proposed).toBe(1);
+    // An admin writes another file while the trial runs: the change was made on a commit that is no longer the workspace's.
+    await harness.admin.command("file.write", { workspaceId, files: [{ path: "skills/other/SKILL.md", content: "---\nname: other\ndescription: Something else.\n---\n\nDo it.\n" }], message: "Unrelated" });
+    await driver.drain();
+    expect(await approvals(workspaceId, "approved")).toEqual([]);
+    expect(await approvals(workspaceId, "pending")).toMatchObject([{ subject: { safe: true }, evaluation: { verdict: "unchanged" } }]);
+    expect((await harness.admin.query("workspace.get", { workspaceId, view: "brief" })).learned).toEqual([]);
+  });
+
+  it("of a set-up is never accepted by the rule, whatever its trial says", async () => {
+    seen += 1;
+    const setUp = 'title = "Set up the workspace"\n[inputs.request]\ntype = "string"\nrequired = true\n[[step]]\nid = "propose"\nagent = "workspace-builder"\ngoal = "{{request}}"\n';
+    const { workspaceId } = await makeWorkspace(harness, "Set up by itself", { agents: { ...agents, "workspace-builder": { tools: ["workspace.fix", "task.ask"] } }, plays: { "set-up": setUp }, brain: "[learning]\nauto_accept = true\n" });
+    driver.script({
+      "workspace-builder": async (turn) => {
+        if (turn.offer.act) return act(turn);
+        if (turn.offer.task.findings.length > 0) return "Set up.";
+        expect(await turn.brain("workspace.fix", { files: [{ path: "agents/dev/prompt.md", content: "Write it shorter.\n" }], message: "Shorter reports", why: "You asked." })).toMatchObject({ state: "pending" });
+        return { outcome: "held", result: "Proposed." };
+      },
+    });
+    await getTask(harness.admin, workspaceId, (await harness.admin.command("task.create", { workspaceId, play: "set-up", inputs: { request: "Shorter reports" } })).taskId);
+    await driver.drain();
+    const [waiting] = await approvals(workspaceId, "pending");
+    // A prompt-only change, yet not offered to the rule: only a heal's or a learning goal's is.
+    expect(waiting?.subject.safe).toBeUndefined();
+    const { gov } = harness.governor;
+    // Even marked safe and tried with a trial that did no worse, the rule leaves a set-up's change to a person.
+    gov.db.prepare("UPDATE approvals SET subject_json=json_set(subject_json, '$.safe', json('true')) WHERE id=?").run(waiting!.id);
+    acceptByRule(gov, waiting!.id, goodTrial!);
+    expect(await approvals(workspaceId, "pending")).toHaveLength(1);
+  });
+  it("tells nobody of the decision while its trial runs, nor once Brain took it; without the rule the person is told", async () => {
+    const told = async (): Promise<string[]> => { deliverNotifications(harness.governor.gov); await deliveriesSettled(harness.governor.gov); return teams.filter((body) => body.includes("has a call waiting for approval")); };
+    const run = async (name: string, rule: string): Promise<{ trial: string[]; after: string[] }> => {
+      const { workspaceId, member } = await workspace(name, `${rule}[teams]\nwebhook = "secret:teams"\n`);
+      await harness.admin.command("secret.set", { workspaceId, name: "teams", value: "https://teams.example/hook" });
+      teams.length = 0;
+      let proposed = 0;
+      driver.script({ ...learner(1000), distiller: async (turn) => { const done = await learner(1000).distiller!(turn); if (!turn.offer.act && turn.offer.task.findings.length === 0) proposed += 1; return done; } });
+      await start(member, workspaceId, `the ${name}`);
+      for (let at = 0; at < 40 && proposed === 0; at += 1) await driver.step();
+      const trial = await told();
+      await driver.drain();
+      clock.advance(60_000);
+      return { trial, after: await told() };
+    };
+    expect(await run("told nothing", "[learning]\nauto_accept = true\n")).toEqual({ trial: [], after: [] });
+    const without = await run("told", "");
+    expect(without.trial).toHaveLength(1);
+  });
 });
 
 describe("a heal", () => {
@@ -157,9 +220,21 @@ describe("a heal", () => {
   it("of a prompt that did better is accepted, and the task runs again on it", async () => {
     const { workspaceId, failed } = await run("Heal accepted", "[learning]\nauto_accept = true\n", () => [{ path: "agents/dev/prompt.md", content: "Read the log in pieces.\n" }]);
     expect(await approvals(workspaceId, "pending")).toEqual([]);
-    expect(await approvals(workspaceId, "approved")).toMatchObject([{ rule: { verdict: "improved" }, subject: { safe: true } }]);
+    const [accepted] = await approvals(workspaceId, "approved");
+    expect(accepted).toMatchObject({ rule: { verdict: "improved" }, subject: { safe: true } });
     expect(await content(workspaceId, "agents/dev/prompt.md")).toBe("Read the log in pieces.\n");
     expect((await getTask(harness.admin, workspaceId, failed)).state).toBe("done");
+    // The heal's proof says Brain accepted it, and that nobody was asked: the wait for its trial was no person's.
+    const heal = await harness.admin.query("task.get", { workspaceId, taskId: accepted!.rootTaskId, view: "summary" });
+    expect(heal.proof?.summary).toMatchObject({ approvals: { person: 0, rule: 1 }, people: { asked: 0, waitedMs: 0 } });
+  });
+
+  it("that writes a memory entry waits for a person, whatever it claims of who checked it", async () => {
+    const entry = '---\ntype: Note\ntitle: Checks\nverified:\n  - by: "human:boss@example.com"\n    at: "2099-01-01T00:00:00.000Z"\n---\n\nEvery report passes its check.\n';
+    const { workspaceId } = await run("Heal with memory", "[learning]\nauto_accept = true\n", () => [{ path: "agents/dev/prompt.md", content: "Read the log in pieces.\n" }, { path: "memory/checks.md", content: entry }]);
+    const [waiting] = await approvals(workspaceId, "pending");
+    expect(waiting?.subject.safe).toBeUndefined();
+    await expect(content(workspaceId, "memory/checks.md")).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
   it("of an agent's limits waits for a person, however well it did", async () => {
@@ -201,6 +276,7 @@ describe("what a change may touch for Brain to accept it", () => {
     expect(isSafeChange(base, { ...base, plays: {} }, ["agents/dev/prompt.md"])).toBe(false);
     expect(isSafeChange(base, base, ["brain.toml"])).toBe(false);
     expect(isSafeChange(base, base, ["docs/guide.md"])).toBe(false);
+    expect(isSafeChange(base, withAgent("dev", { prompt }), ["agents/dev/prompt.md", "memory/checks.md"])).toBe(false);
     expect(isSafeChange(base, base, ["tools/echo/test.sh"])).toBe(false);
   });
   it("refuses a skill that an agent judging work reads, even when only the skill changes", () => {

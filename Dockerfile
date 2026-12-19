@@ -31,7 +31,8 @@ WORKDIR /app
 RUN apt-get update \
   && apt-get install -y --no-install-recommends libjemalloc2 \
   && rm -rf /var/lib/apt/lists/* \
-  && ln -s "$(dpkg -L libjemalloc2 | grep '/libjemalloc\.so\.2$')" /usr/local/lib/libjemalloc.so.2
+  && ln -s "$(dpkg -L libjemalloc2 | grep '/libjemalloc\.so\.2$')" /usr/local/lib/libjemalloc.so.2 \
+  && dpkg-query -W libjemalloc2
 COPY --from=build /runtime/better-sqlite3 node_modules/better-sqlite3
 COPY --from=build /app/apps/governor/dist apps/governor/dist
 COPY --from=build /app/apps/web/dist apps/web/dist
@@ -49,6 +50,10 @@ ENV NODE_ENV=production \
     BRAIN_BASE_URL=http://localhost:3100 \
     LD_PRELOAD=/usr/local/lib/libjemalloc.so.2 \
     MALLOC_CONF=narenas:1,background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0
+# A library that cannot be preloaded is only a warning, and Node would run on the C library's allocator with none of its settings: the
+# build fails instead unless jemalloc is mapped in a Node started as the Governor is, and its settings are taken without a complaint.
+RUN node -e "const maps = require('node:fs').readFileSync('/proc/self/maps', 'utf8'); process.exit(maps.includes('libjemalloc') ? 0 : 1)" 2>/tmp/allocator \
+  && test ! -s /tmp/allocator && rm /tmp/allocator
 
 RUN mkdir -p /data && chown node:node /data
 USER node

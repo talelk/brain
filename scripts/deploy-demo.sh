@@ -6,7 +6,7 @@
 #   scripts/deploy-demo.sh --dry-run   print every action, local and remote, and do none of them: no connection is made, no
 #                                      credential is read
 #
-# Layout on the host, under /srv/demos/brain:
+# Layout on the host, under BRAIN_DEPLOY_DIR:
 #   src/                 the files of the deployed commit (rsync; nothing else is ever synced)
 #   data/                the Governor's data, mounted into its container; `pnpm brain backup` reads it from the host
 #   store/               the git store's repositories: brain-store writes them, the deploy user reads them (backups)
@@ -24,7 +24,7 @@
 # further and is not set up here (docs/wiki/ops-live-server.md).
 #
 # Steps, in order:
-#   1. Once, before the first deploy of this version (no /srv/demos/brain/.simplified-model yet): stop and disable the units
+#   1. Once, before the first deploy of this version (no .simplified-model in BRAIN_DEPLOY_DIR yet): stop and disable the units
 #      of the earlier stack that no longer exist, stop the earlier Governor, MOVE data/ to archive/data-<time>/ (data kept
 #      in the earlier stack's Docker volume is copied there instead, and the volume is left as it is), move the earlier
 #      run/ and configuration to archive/config-<time>/, and make an empty data/. Nothing is deleted.
@@ -42,14 +42,14 @@
 #      a backup to archive/brain-before-indexes-<time>.db first, one transaction, checked against the schema; on failure the earlier
 #      Governor is started again and the deploy stops). Move a release folder of data/released that has no release.digest to
 #      archive/released-<time>/, start the Governor (which writes it again from its tag) and wait for /health/ready. (The metrics token
-#      is made in step 3 and handed to it; a vmagent job for /metrics is added to the host's /srv/demos/victoria/vmagent.yml between
+#      is made in step 3 and handed to it; a vmagent job for /metrics is added to victoria/vmagent.yml beside BRAIN_DEPLOY_DIR between
 #      marker lines, only when that stack is there.)
 #   7. The users brain-launcher, brain-runner and brain-store and the group brain, and the ownership of their folders (a host of an
 #      earlier version, where all three ran as the deploy user, changes hands here: ownership only, nothing is moved or deleted).
 #   8. Start the egress proxy, the only way a sandbox reaches a network.
 #   9. The systemd units brain-launcher, brain-store (the git store, port 3110 on this host only) and brain-runner; the runner enrols by itself the first time, with the token the
 #      Governor leaves while it has no runner.
-#  10. The backup timers, when /srv/demos/brain/backup.env exists.
+#  10. The backup timers, when backup.env exists in BRAIN_DEPLOY_DIR.
 #  11. Checks, and on a fresh install the setup link.
 #  12. The shipped packs of the commit, delivered into the admin workspace and released (pnpm packs:deliver), when
 #      BRAIN_ADMIN_EMAIL and BRAIN_ADMIN_PASSWORD are set; otherwise it says what to run. A call that times out is tried again.
@@ -340,8 +340,8 @@ exit 1
 SCRIPT
 
 # ---- 5b. the metrics scrape job ----
-on_host "Let the host's vmagent scrape the Governor's /metrics (a marked block of /srv/demos/victoria/vmagent.yml; skipped when that stack is not there)" <<'SCRIPT'
-VMA=/srv/demos/victoria/vmagent.yml
+on_host "Let the host's vmagent scrape the Governor's /metrics (a marked block of victoria/vmagent.yml beside Brain's folder; skipped when that stack is not there)" <<'SCRIPT'
+VMA="$(dirname "$REMOTE_DIR")/victoria/vmagent.yml"
 if [ ! -f "$VMA" ] || ! docker inspect victoria-vmagent >/dev/null 2>&1; then
   echo "    no vmagent on this host: Brain's metrics are not scraped (see docs/wiki/ops-live-server.md)"
   exit 0
@@ -422,7 +422,7 @@ for user in brain-launcher brain-runner brain-store; do
   as_root runuser -u "$user" -- sh -c 'cd "$1" && "$2" --check "apps/$3/dist/main.mjs"' sh "$REMOTE_DIR/src" "$NODE" "${user#brain-}" || { echo "!! $user cannot run Brain from $REMOTE_DIR/src: every folder above it must be searchable by that user, and Node installed for the whole host" >&2; exit 1; }
 done
 # What the host commands read beyond Docker. The launcher is given nothing here by itself: the operator decides, and the line says how.
-for stack in /srv/demos/*/; do
+for stack in "$(dirname "$REMOTE_DIR")"/*/; do
   [ "$stack" = "$REMOTE_DIR/" ] && continue
   for file in "$stack"docker-compose.yml "$stack"compose.yaml "$stack".env; do
     [ -e "$file" ] || continue

@@ -68,9 +68,10 @@ export function digestWorkspaces(gov: Gov): void {
       tx(gov.db, () => {
         const key = `digest_day:${id}`;
         if (getInstance(gov.db, key) === day) return;
+        // Looked at once a day, whatever it finds: a manifest is not read again every minute for a workspace that sends nothing.
+        setInstance(gov.db, key, day);
         const teams = activeManifest(gov, id).teams;
         if (!teams || teams.digest === false) return;
-        setInstance(gov.db, key, day);
         const facts = dayOf(gov, id, day);
         if (empty(facts)) return;
         const waiting = (gov.db.prepare("SELECT COUNT(*) AS n FROM tasks WHERE workspace_id=? AND state='needs_you'").get(id) as { n: number }).n;

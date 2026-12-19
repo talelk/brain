@@ -346,15 +346,19 @@ does not happen.
 
 **A kind of call approved again and again is offered as a standing approval.** When people of the
 workspace approved calls of the same tool with the same targets (the text inputs of the call, as a
-standing approval reads them) at least **5 times in 30 days** and rejected none of them, the next
+standing approval reads them) at least **5 times in 30 days**, the next
 approval of that kind, and Settings, offer an admin **Approve this kind of call from now on**: a
 standing approval filled in with those targets, `per_day` the most of them approved in one day and
 `until` 90 days ahead, which the admin reads, may change, and saves as any edit of `brain.toml`.
 Nothing is saved without that press, and the call shown is still decided on its own. It is never
 offered for `workspace.fix`, for a `privileged` tool (Brain has no class of its own for a tool that
 moves money or deletes, so every privileged tool is kept out), for a call whose input holds the value
-of a secret, nor where a standing approval already covers it. Only calls a person approved count:
-those a standing approval or Brain's rule allowed do not.
+of a secret, for a tool that has a standing approval already, for calls that held anything but
+text (a standing approval checks only the text inputs, so it would allow any number there), nor when
+it would allow a call of that tool a person rejected in those 30 days. Several kinds of one tool are
+never merged into one offer, which would allow combinations nobody approved: the kind approved most
+is offered. Only calls a person approved count: those a standing approval or Brain's rule allowed do
+not.
 
 An approval is for exactly one call: the tool, its input, the task and its snapshot. It never
 carries out another call, and an attempt that is run again asks anew. A call whose runner had not
@@ -1241,15 +1245,20 @@ hold:
 - its trial's verdict is **Did better** or **Nothing got worse**, with at least one case run both
   ways (a tool test alone, or a pass resting on a call no recording answered, is no case), and no tool
   is blocked;
-- it changes only skills, memory entries that are not evaluation cases, the prompts of agents, and of
-  an `agent.toml` only its `skills` list; and of what it changes no agent judges work or plans
+- it changes only skills, the prompts of agents, and of an `agent.toml` only its `skills` list (never
+  a memory entry: what an agent knows is proposed through `memory.propose` and a person keeps it,
+  and judges read memory too); and of what it changes no agent judges work or plans
   (`checker`, a `review_by` or `judge` of a Play, the `planner`, nor a skill one of them reads). It
   changes no tool or `test.sh`, nothing of `brain.toml` (its limits, approvals and `[learning]`
   included), no Play, and no `started_by` or `sample`;
+- the workspace's files are still those the change was proposed on (else it could not be applied,
+  and a person sees why);
 - fewer changes were accepted this way in the UTC day than its `per_day` (`[learning]` for a
   learning goal, `[healing]` for a heal; 0 is no cap).
 
-Brain then approves it as a person would, with the same checks; the audit log records it as approved
+While the trial of such a change runs where the rule is on, nobody is sent a Teams card or webhook
+about it (the Inbox shows it, saying Brain accepts it by itself if its trial does no worse); once
+Brain took the decision, nobody is sent one at all. Brain then approves it as a person would, with the same checks; the audit log records it as approved
 by the rule, with the trial's verdict, and the change is applied as any approved one (a healed task
 runs again). Anything else still waits for a person. Settings lists what **Brain learned** this way,
 newest first, each with **Undo**, which an admin presses to write the files back as they were before
@@ -2136,7 +2145,7 @@ which sets off no fireworks for it, and what Teams and a webhook are sent.
 | Wasted computation | tokens of runs that failed for the infrastructure, and those a taken-back run had used since its last save point / all tokens |
 | Unplanned decisions | decisions a person was asked for that the work was not set up to ask (a question, a failed sub-task, an unknown call, a pause for a limit or a stall, a check that fell to a person although something else was to decide) per verified goal. Approvals, plan confirmations, sign-offs, scheduled checkpoints and the checks and choices a person is named for are said beside it |
 | Done without help | verified goals that asked no unplanned decision / goals attempted to the end |
-| Verified per person-minute | verified goals / the minutes the goals attempted to the end waited for a person (the People row of their proofs). It counts waiting, not attention: the record does not know how long a person looked at a decision. When no goal waited for a person it is not measured |
+| Verified per person-minute | verified goals / the minutes the goals attempted to the end waited for a person (the People row of their proofs), a goal that waited at all counting as at least one minute. It counts waiting, not attention: the record does not know how long a person looked at a decision. When no goal waited for a person it is not measured |
 | Capitalisation | memory entries, and Plays, tools and skills written by an approved change, per kind of work (a Play, else the same words) started three times or more |
 | Learning effect | how much more often the cases of past work passed with a proposed change than without it, over those tried both ways |
 | Goals per CPU-hour | verified goals per reserved CPU core for an hour; per GB-hour beside it |

@@ -103,8 +103,9 @@ The Governor's image loads jemalloc in place of the C library's allocator instea
 of the database, each of the reading thread's 2 MB; the system's cache of the file holds the rest.
 
 **Operator commands** (`pnpm ops`, `scripts/ops.sh`). What a deploy depends on is in the repository. The host and the accounts come
-from the environment, or from a dotenv file named by `BRAIN_OPS_ENV_FILE` (`~/.config/brain-dev/credentials.env` when unset); only
-`on-host.sh`'s defaults name the demo. `pnpm brain` stays
+from the environment, or from a dotenv file named by `BRAIN_OPS_ENV_FILE` (no default); nothing of an instance is in the repository:
+`BRAIN_DEPLOY_HOST`, `BRAIN_DEPLOY_PORT`, `BRAIN_DEPLOY_USER`, `BRAIN_DEPLOY_DIR` and `BRAIN_DEMO_DOMAIN` are required, and a run without
+one stops (a dry run prints stand-ins). `pnpm brain` stays
 the one Brain on this machine; `pnpm ops` is for a Brain elsewhere.
 
 - `check` signs in at `BRAIN_URL` as `BRAIN_ADMIN_EMAIL` (`BRAIN_ADMIN_PASSWORD`) and says, for every workspace the account sees (Home's
@@ -145,13 +146,17 @@ is three tasks on public repositories; an operator's own suite holds the 20 to 3
 bench writes into the workspace's `brain.toml` the suite's projects (read-only, so no pull request is opened, with no credential; each
 verified by its own commands and the task's), `goal_spend_usd`/`goal_tokens` from the task, `[healing]` and `[learning]` off (Brain is
 measured without self-repair or learning: no heal or learning goal spends outside the caps or changes the agents between two tasks of one
-run), and `daily_spend_usd` set to what the workspace spent today and what the caps leave, so Brain itself refuses a run past them whatever
-the bench sees, then starts the goal with `task.create`
+run), and `daily_spend_usd` set to what the workspace spent today and what the caps leave (never above a lower cap the admin set), so Brain
+itself refuses a run past them whatever the bench sees; when the run ends, however it ends, it writes the workspace's `brain.toml` back as
+it found it. It then starts the goal with `task.create`
 (`goal`, `outcome`, `commits`): a goal like any other, planned, checked, and asking people what it asks them. It signs in as
 `BRAIN_ADMIN_EMAIL` (`BRAIN_ADMIN_PASSWORD`) at `BRAIN_URL`, an admin of the workspace.
 
 It refuses to start without `BRAIN_BENCH_MONTHLY_USD` and `BRAIN_BENCH_RUN_USD` (USD above 0, the run's not above the month's): no
-default. The month is the sum of the reports of this UTC month in the output folder, whatever their suite. A goal starts only when what
+default. The month is the sum of the reports of this UTC month in the output folder, whatever their suite, or what Brain says the
+workspace spent this UTC month (`usage.summary`) when that is more: a run cut short, or reports kept in another folder, are counted.
+SIGINT or SIGTERM, or an error under a goal, stops the goal under way, counts what it spent, saves the report as partial
+(`interrupted`) and writes `brain.toml` back; a second signal leaves at once. A goal starts only when what
 both caps leave covers its task's `max_usd`; while it runs the bench reads it every `--poll` seconds and stops it (`task.stop`) when the
 run or the month reaches its cap, when it reaches its own `max_usd`, after its `minutes`, or when it used a model with no price (no cap
 can hold then). A cap reached, or no price, ends the run: the report is **partial** and names the tasks not run. Goals run one at a
@@ -1672,21 +1677,26 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   proposals).
 - **Accepted by the rule** (`trust/accept.ts`; docs/model.md, "What Brain accepts by itself"). For a heal or a learning
   task `planFix` works out whether the change is one Brain may accept (`ApprovalSubject.safe`: it writes only
-  `skills/`, `memory/` and `agents/<name>/agent.toml|prompt.md`, every agent it changes differs only in `skills` and
+  `skills/` and `agents/<name>/agent.toml|prompt.md`, never `memory/`, every agent it changes differs only in `skills` and
   `prompt`, no tool or Play differs, no judging agent and not the planner is rewritten, `judgesChanged`) and keeps the
   folder's own files as they were (`ApprovalSubject.before`, null for a file the folder did not hold). When the trial's
   run is scored (`finish` in `evaluation/run.ts`), `acceptByRule` decides a still pending approval in the same
-  transaction where `[learning] auto_accept` is on, the verdict is `improved` or `unchanged` with nothing `blocked`,
+  transaction where `[learning] auto_accept` is on, the workspace's commit is still the approval's `baseCommit`, the verdict is `improved` or `unchanged` with nothing `blocked`,
   at least one case was run both ways with no unanswered call, and the day's accepts by the rule of that kind (heal,
   learning) are under its `per_day`. It decides as `approval.decide` does (`decideApproval`, one function for both):
   `decided_by` is `rule`, the reason the verdict, and `approval.approved` carries `rule` and `evaluation`, actor the
-  Governor. `Workspace.learned` lists them (newest 20 of 30 days) with whether **Undo** still fits (each file the
+  Governor. The outbox holds a `task.needs_you` for such an approval (pending, `safe`, the rule on) while its trial runs, looking
+  again every 30 s, and skips it once the rule decided it; the proof counts a rule's approval apart (`approvals.rule`) and its
+  wait asked no person (`people`), as `reader/scores.ts` does. `Workspace.learned` lists them (newest 20 of 30 days) with whether **Undo** still fits (each file the
   change wrote is as it wrote it); Undo is a `file.write` of `before`, removing what was added.
 - **Suggested standing approvals** (`trust/suggest.ts`; docs/model.md, "A tool"). Read along
   `approvals_workspace_state` over 30 days (at most 500 decided rows a state), grouped by tool and the sorted strings of
-  the input: at least 5 approved by a person (`decided_by` neither null nor `rule`, `standing = 0`), none rejected,
-  never `workspace.fix` or a `privileged` call, no string the secret hider changes, and not covered already by the
-  standing approval of that tool. `Workspace.suggested` lists them for Settings and `approval.get` answers
+  the input: at least 5 approved by a person (`decided_by` neither null nor `rule`, `standing = 0`), every input of
+  each a string, never `workspace.fix` or a `privileged` call, no string the secret hider changes, no standing approval
+  of that tool yet, and no call of the tool a person rejected whose strings are all among the targets (as `standingCovers`
+  reads it); one kind a tool, the most approved, never merged. The offers and `Workspace.learned` are kept per
+  workspace until `decidedRevision` (count and newest rowid of the decided approvals of the window, read from
+  `approvals_workspace_state` alone, and the active snapshot) or the day changes. `Workspace.suggested` lists them for Settings and `approval.get` answers
   `Approval.suggested` for a pending call of such a kind; on the press the web writes `brain.toml` with `file.write`, the
   form filling in the Settings rows, or the approval card replacing only that tool's table in the file's text
   (`lib/standing.ts`, every other line kept); the offer's code is loaded only where a call waits.
@@ -1931,7 +1941,8 @@ still runs ends that run first.
   day (only the count of what waits is read live), left out when they turned it off (`profile.set {digest}`, the
   `instance` key `digest_off:<user>`) or when the day has nothing. A workspace with `[teams]` and `digest` not false gets
   one `workspace.digest` event a day (`instance` key `digest_day:<workspace>`), appended by a check every minute once a
-  UTC day has ended; it is in the outbox's events for the Teams channel only, and the card says it.
+  UTC day has ended (the key is written before the manifest is read, so each active workspace is looked at once a day,
+  and `[teams]` set later in a day gives a digest from the next); it is in the outbox's events for the Teams channel only, and the card says it.
   A try that fails keeps the cursor and waits as `RETRY_DELAYS_MS` says (the last wait repeating). When the channel has
   been failing for 24 hours and the event tried is 24 hours old, `webhook.failed` (channel, event, type, task, reason) is
   appended and the cursor moves on, keeping since when the channel fails, so events queued behind it that are as old go
@@ -2689,7 +2700,7 @@ their figures compare with each other better than with the budget:
 | Outcome measures of `/metrics` every 15 minutes | 142 MB | 153 | 160 | 146, 142, 142 | 82 MB | 140 to 141, flat | 4.5 % |
 | The same, the C library's pages given back every minute (`malloc_trim`) | 125 MB | 143 | 163 | 130, 127, 126 | 64 MB | 121 to 125 | 5.0 % |
 | The same on jemalloc as it comes | 134 MB | 151 | 164 | 138, 136, 135 | 74 MB | 129 to 135 | 4.9 % |
-| **On jemalloc, one arena, freed pages back after a second (now, in the image)** | **127 MB** | **144** | **163** | 133, 128, 128 | **66 MB** | **122 to 128** | 4.9 % |
+| **On jemalloc, one arena, freed pages back after a second (the image's setting, measured with the host's Ubuntu jemalloc 5.3.0-4)** | **127 MB** | **144** | **163** | 133, 128, 128 | **66 MB** | **122 to 128** | 4.9 % |
 | jemalloc with freed pages back at once | 128 MB | 140 | 150 | 130, 128, 131 | 65 MB | 125 to 128 | 6.6 % |
 | jemalloc without its thread caches | 130 MB | 144 | 161 | 134, 133, 133 | 68 MB | 127 to 128 | 6.9 % |
 
@@ -2714,7 +2725,13 @@ gives back freed pages a second after they are freed, so an idle Governor gives 
 do nothing beside it, left the image; `pnpm brain start` and the demo's host services keep them, since jemalloc is not on every machine.
 It takes about 0.4 % of a core more than the C library; giving pages back at once or without thread caches costs 35 to 40 % more processor
 for no gain beyond a run's difference. **On the harness the Governor's median under the demo's day is 127 MB with jemalloc as measured and about 132 MB with the Node binary's
-pages resident throughout, 18 MB under the budget, and its highest 163 MB for a moment**; the means of its thirds are 128 to 133. The demo was not measured after it:
+pages resident throughout (2 MB above the 130 MB the work aimed at, 18 MB under the 150 MB budget), and its highest 163 MB for a moment,
+13 MB over the budget**; the means of its thirds are 128 to 133. These were measured with the host's jemalloc (Ubuntu 5.3.0-4, glibc 2.43);
+the image has Debian bookworm's 5.3.0-1 on glibc 2.36, the same upstream version, and was only built and started (92 MB on empty data):
+it was not run under the three hours, nor on arm64. `pnpm bench:resources` runs the bundles on the C library with `RUN_ENV`, so its
+budgets were not checked against jemalloc either. The image's build fails unless a Node started as the Governor has jemalloc mapped and
+takes its settings without a complaint. A longer idle of the reading thread (it ends 4 seconds after its last job) was not tried as the
+JavaScript way to the same end. The demo was not measured after it:
 `brain_process_heap_bytes{kind}` on `/metrics` now tells a growth of the heap from the allocator's over the days its scraper keeps.
 
 Drafts of running attempts are bounded and now also observed: at most 512 of 8,192 characters, 4 MB of Latin text and 8 MB of Arabic at the very

@@ -619,6 +619,8 @@ details[open] > summary > .details-mark { transform: rotate(90deg); }
 .team-count { position: absolute; z-index: 1; pointer-events: none; translate: -50% -50%; min-width: 1.5rem; padding-inline: 0.25rem; border: 1px solid var(--rule-2); border-radius: 999px; background: var(--sheet); color: var(--ink); font-size: 0.6875rem; font-weight: 600; line-height: 1rem; text-align: center; font-variant-numeric: tabular-nums; }
 .team-count[data-lit="true"] { border-color: var(--accent); }
 :root[dir="rtl"] .team-count { translate: 50% -50%; }
+/* A switch that is on: its thumb moves toward the end, which is the left in a right-to-left page (the atom translates it rightward). */
+:root[dir="rtl"] [data-scope="switch"][data-part="thumb"][data-state="checked"] { translate: calc(-1 * var(--tw-translate-x)) var(--tw-translate-y); }
 .team-key path { fill: none; stroke-width: 1.75; }
 .gnode-agent-box .gnode-main { height: 100%; justify-content: center; text-decoration: none; }
 

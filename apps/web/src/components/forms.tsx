@@ -12,7 +12,7 @@ import { type ApiFailure, command, useAction, useQuery, type Action } from "../d
 import { usePlace, useSession } from "../data/session";
 import { isolate } from "../lib/format";
 import { said } from "../lib/said";
-import { t } from "../i18n";
+import { t, tn } from "../i18n";
 import { agentToml, brainOf, brainToml, paths, playToml, toolToml, type Brain, type Model, type Project } from "../lib/files";
 import { ENGINES, NATIVE_LEVELS, slugify } from "../lib/model";
 import { onGithub, projectNameOf } from "../lib/repo";
@@ -680,7 +680,7 @@ export function SettingsForm(props: { snapshot: Snapshot; readOnly: boolean }): 
             <For each={offered()}>
               {(one) => (
                 <li class="flex flex-wrap items-center justify-between gap-3 rounded-control border border-rule bg-wash px-4 py-3">
-                  <p class="min-w-0 flex-1 basis-64 t-text text-ink-2">{t("standing.offer", { n: one.approved, tool: one.tool })} <bdi class="t-code text-ink">{one.targets.join(", ")}</bdi></p>
+                  <p class="min-w-0 flex-1 basis-64 t-text text-ink-2">{tn("standing.offer", one.approved, { tool: isolate(one.tool) })} <bdi class="t-code code-ltr text-ink">{one.targets.join(", ")}</bdi></p>
                   <Button variant="outline" size="md" iconLeft="lucide-plus" onClick={() => set("approvals", one.tool, { targets: [...one.targets], per_day: one.per_day, until: one.until })}>{t("standing.fill")}</Button>
                 </li>
               )}

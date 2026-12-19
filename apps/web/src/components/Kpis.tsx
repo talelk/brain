@@ -46,7 +46,7 @@ function Measure(props: { kpi: Kpi }): JSX.Element {
   const value = (): string | null => shownOf(name(), props.kpi.now);
   const about = `kpi-about-${props.kpi.name}`;
   return (
-    <li class="flex min-w-0 flex-col gap-1 rounded-card border border-rule bg-sheet p-3" data-testid="kpi" data-kpi={name()}>
+    <li class="flex min-w-0 flex-col gap-1 rounded-card border border-rule bg-sheet p-3 min-[360px]:first:col-span-2" data-testid="kpi" data-kpi={name()}>
       <div class="flex items-start justify-between gap-1">
         <h3 class="min-w-0 t-meta font-medium text-ink-2">{label()}</h3>
         <button type="button" class="-m-2 grid size-9 shrink-0 place-items-center rounded-control text-ink-3 hover:bg-wash hover:text-ink" aria-expanded={open()} aria-controls={about} aria-label={t("kpi.definition", { name: label() })} onClick={() => setOpen(!open())}>
@@ -63,6 +63,7 @@ function Measure(props: { kpi: Kpi }): JSX.Element {
   );
 }
 
+/** Eleven measures: the first is two cells wide, so the rows of two and of four are full. */
 export function Kpis(props: { kpis: readonly Kpi[] }): JSX.Element {
   return (
     <ul class="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 min-[1100px]:grid-cols-4" aria-label={t("kpi.title")}>

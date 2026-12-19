@@ -63,6 +63,8 @@ describe("the outcome measures", () => {
     // Goals no person was asked about: there is no minute to divide by, which is not shown as a number.
     expect(of(kpisOf(window([goal()]), nothing), "attention")).toEqual({ value: null, missing: "no-wait" });
     expect(of(kpisOf(window([goal({ state: "failed", verified: false, waitedMs: 60_000 })]), nothing), "attention")).toEqual({ value: null, missing: "no-verified" });
+    // A goal that waited seconds counts as one minute: the measure does not run to hundreds on a short wait.
+    expect(of(kpisOf(window([goal({ waitedMs: 4_000 })]), nothing), "attention")).toEqual({ value: 1, part: 1, of: 1 });
   });
 
   test("tell from the changes of state how often a person was asked and how long the goal waited for one", () => {

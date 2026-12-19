@@ -10,7 +10,8 @@ import { capsOf, readSuite, reportMarkdown, runSuite, spentThisMonth, type Repor
  * real-work benchmark") and writes `<out>/real-<suite>-<day>.json` and `.md`, compared with the suite's previous report there.
  *
  * It signs in at BRAIN_URL as BRAIN_ADMIN_EMAIL (BRAIN_ADMIN_PASSWORD), an admin of the suite's workspace. It refuses to start without
- * BRAIN_BENCH_MONTHLY_USD and BRAIN_BENCH_RUN_USD: the month's cap counts every report of this UTC month in <out>.
+ * BRAIN_BENCH_MONTHLY_USD and BRAIN_BENCH_RUN_USD: the month's cap counts every report of this UTC month in <out>, or what Brain says
+ * the workspace spent this month when that is more. SIGINT or SIGTERM stops the goal under way, counts it and writes brain.toml back.
  */
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { out: { type: "string", default: "bench" }, poll: { type: "string", default: "15" } } });
 const fail = (text: string): never => { console.error(text); process.exit(2); };
@@ -44,8 +45,19 @@ const save = (report: Report): void => {
   }
 };
 
+// Asked to end: the goal under way is stopped and counted, the report saved and brain.toml written back; asked again, it ends at once.
+const ending = new AbortController();
+for (const name of ["SIGINT", "SIGTERM"] as const) {
+  process.on(name, () => {
+    if (ending.signal.aborted) process.exit(130);
+    console.log("Ending: the goal under way is stopped and counted (press again to leave at once).");
+    ending.abort();
+  });
+}
+
 const brain = await signIn(url, email, password);
 const report = await runSuite({
+  signal: ending.signal,
   brain, suite, caps, monthBefore, now: Date.now,
   report: { suite: suite.name, at: new Date(now).toISOString(), brain: new URL(url).origin, commit, caps: { monthlyUsd: caps.monthlyMicroUsd / 1e6, runUsd: caps.runMicroUsd / 1e6, monthSpentBeforeUsd: monthBefore / 1e6 } },
   wait: () => new Promise((done) => setTimeout(done, pollMs)),

@@ -44,10 +44,24 @@ async function world(workspaceId: string): Promise<void> {
   await driver.step();
 }
 
-async function run(workspace: string, tasks: string, caps: Caps, monthBefore = 0): Promise<{ report: Report; saved: Report[] }> {
+/** The brain.toml the bench wrote for its goals, last first. */
+const written: string[] = [];
+async function run(workspace: string, tasks: string, caps: Caps, monthBefore = 0, ending?: { readonly after: number }): Promise<{ report: Report; saved: Report[] }> {
   const saved: Report[] = [];
+  written.length = 0;
+  const controller = new AbortController();
+  let looks = 0;
+  const own: Brain = {
+    query: brain.query,
+    command: (type, input) => {
+      const files = (input as { files?: Array<{ path: string; content: string }>; message?: string }).files;
+      if (type === "file.write" && files?.[0]?.path === "brain.toml" && !(input as { message: string }).message.endsWith("own settings again")) written.unshift(files[0].content);
+      return brain.command(type, input);
+    },
+  };
   const report = await runSuite({
-    brain, suite: readSuite(suiteText(workspace, tasks)), caps, monthBefore, now: clock.nowMs, wait: () => world(workspace), save: (one) => saved.push(one),
+    brain: own, suite: readSuite(suiteText(workspace, tasks)), caps, monthBefore, now: clock.nowMs, save: (one) => saved.push(one), signal: controller.signal,
+    wait: async () => { looks += 1; if (ending && looks === ending.after) controller.abort(); await world(workspace); },
     report: { suite: "fixture", at: new Date(clock.now).toISOString(), brain: "http://localhost:3100", commit: "test", caps: { monthlyUsd: caps.monthlyMicroUsd / USD, runUsd: caps.runMicroUsd / USD, monthSpentBeforeUsd: monthBefore / USD } },
   });
   return { report, saved };
@@ -81,10 +95,10 @@ describe("a suite of real work", () => {
     // The work started from the pinned commit; the project no task pinned is at its head.
     expect(seen).toEqual([{ shop: SHA, site: undefined }, { shop: SHA, site: undefined }, { shop: SHA, site: undefined }]);
     // The report is saved after each goal, so a run cut short still says what it spent.
-    expect(saved.map((one) => one.rows.length)).toEqual([1, 2, 3]);
+    expect(saved.map((one) => one.rows.length)).toEqual([1, 2, 3, 3]);
 
     // The workspace ran it with the suite's projects, read-only, each verified by its own commands and the task's, and the task's limit.
-    const toml = parse((await harness.admin.query("file.read", { workspaceId, path: "brain.toml" })).content) as { project: Array<Record<string, unknown>>; limits: Record<string, unknown> };
+    const toml = parse(written[0]!) as { project: Array<Record<string, unknown>>; limits: Record<string, unknown> };
     expect(toml.project.map((one) => [one["name"], one["access"], one["verify"]])).toEqual([["shop", "read", ["npm run lint", "npm test"]], ["site", "read", undefined]]);
     expect(toml.limits["goal_spend_usd"]).toBe(0.5);
     // Brain refuses runs past what the caps leave: 10 for the run, less the 0.8 spent before the last goal.
@@ -159,5 +173,25 @@ describe("a suite of real work", () => {
     expect(report.rows[0]).toMatchObject({ task: "alpha", state: "stopped", verified: false, stopped: "timeout", decisions: 1 });
     expect(report.rows[0]!.waitedMs).toBeGreaterThanOrEqual(9 * 60_000);
     expect(report.rows[1]).toMatchObject({ task: "beta", state: "done", verified: true });
+  });
+
+  it("writes brain.toml back as it found it, and never raises a cap of the day the admin set lower", async () => {
+    const workspaceId = await workspace("Kept");
+    const before = (await harness.admin.query("file.read", { workspaceId, path: "brain.toml" })).content;
+    const own = `${before}\n[limits]\ndaily_spend_usd = 2\n`;
+    await harness.admin.command("file.write", { workspaceId, files: [{ path: "brain.toml", content: own }] });
+    await run(workspaceId, task("alpha"), { monthlyMicroUsd: 50 * USD, runMicroUsd: 10 * USD });
+    expect((parse(written[0]!) as { limits: Record<string, unknown> }).limits["daily_spend_usd"]).toBe(2);
+    expect((await harness.admin.query("file.read", { workspaceId, path: "brain.toml" })).content).toBe(own);
+  });
+
+  it("asked to end, stops the goal under way, counts what it spent and says the run was cut short", async () => {
+    const workspaceId = await workspace("Interrupted");
+    const before = (await harness.admin.query("file.read", { workspaceId, path: "brain.toml" })).content;
+    const { report, saved } = await run(workspaceId, `${task("alpha")}${task("beta")}`, { monthlyMicroUsd: 50 * USD, runMicroUsd: 10 * USD }, 0, { after: 1 });
+    expect(report).toMatchObject({ partial: "interrupted", notRun: ["beta"], rows: [{ task: "alpha", state: "stopped", stopped: "interrupted" }] });
+    expect(report.spentMicroUsd).toBe(report.rows[0]!.microUsd);
+    expect(saved.at(-1)).toEqual(report);
+    expect((await harness.admin.query("file.read", { workspaceId, path: "brain.toml" })).content).toBe(before);
   });
 });

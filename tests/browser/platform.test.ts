@@ -64,6 +64,8 @@ const job = 'title = "Job"\n[inputs.what]\ntype = "string"\nrequired = true\n[[s
 const refused = '\nFIXTURE @check json {"pass": false, "score": 0.2, "findings": "Say more."}';
 
 test("a release that did worse shows it on its card, is rolled out further only with a reason, and is put back @phone", async ({ page, stack }) => {
+  // Four workspaces and ten goals before the page opens: 30 s on a desktop run, past the default minute on a loaded machine.
+  test.setTimeout(180_000);
   // A button measured while it turns on is read at part of its contrast.
   await page.emulateMedia({ reducedMotion: "reduce" });
   const api = await stack.setUp();

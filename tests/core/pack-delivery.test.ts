@@ -31,5 +31,7 @@ describe("delivering the shipped packs", () => {
     const released = await releases();
     await deliverPacks(brain, shipped);
     expect(await releases()).toBe(released);
-  });
+    // Every shipped pack is written, released and rolled out twice: 17 s on a quiet machine, 33 s alone at a load of 10, over a minute beside
+    // three other test files there.
+  }, 240_000);
 });

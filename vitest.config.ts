@@ -11,5 +11,7 @@ export default defineConfig({
     // Each worker is a few hundred megabytes; more than four have exhausted the machine's memory.
     maxWorkers: 4,
     testTimeout: 60_000,
+    // A suite's beforeAll makes workspaces and runs goals as a test does: under a loaded machine 10 s (the default) cut such hooks short.
+    hookTimeout: 60_000,
   },
 });

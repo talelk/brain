@@ -2,11 +2,12 @@
 # What scripts/deploy-demo.sh and scripts/ops.sh share (sourced by both, never run): where the host is, and how a script runs there.
 # The caller sets DRY (1: print every action, do none, read no credential) and may add names to HOST_VARS before it calls host_settings.
 #
-# Environment:
-#   BRAIN_OPS_ENV_FILE (~/.config/brain-dev/credentials.env)   a dotenv file read when BRAIN_DEPLOY_SUDO_PASSWORD is not set; it may
-#                            hold any variable below. Its values are never printed.
+# Environment (nothing of an instance is in this repository: each comes from the environment or the private file, and a run without one
+# stops; a dry run prints stand-ins):
+#   BRAIN_OPS_ENV_FILE   a dotenv file read when BRAIN_DEPLOY_SUDO_PASSWORD is not set; it may hold any variable below. Its values
+#                            are never printed. No default: unset, only the environment is read.
 #   BRAIN_DEPLOY_HOST  BRAIN_DEPLOY_PORT  BRAIN_DEPLOY_USER  BRAIN_DEPLOY_DIR  BRAIN_DEMO_DOMAIN   the host, its ssh port, the user that
-#                            deploys, Brain's folder there and Brain's public name (the defaults are the demo's)
+#                            deploys, Brain's folder there and Brain's public name (all required)
 #   BRAIN_DEPLOY_SUDO_PASSWORD   the deploy user's sudo password, for the scripts that need root (need_sudo_password)
 
 HOST_VARS=(REMOTE_DIR DOMAIN DEPLOY_USER COMMIT)
@@ -15,17 +16,23 @@ STEP=""
 
 # Reads the settings, and the private file when there is no password in the environment (never in a dry run).
 host_settings() {
-  local file="${BRAIN_OPS_ENV_FILE:-$HOME/.config/brain-dev/credentials.env}"
-  if [ "$DRY" != 1 ] && [ -z "${BRAIN_DEPLOY_SUDO_PASSWORD:-}" ] && [ -r "$file" ]; then
+  local file="${BRAIN_OPS_ENV_FILE:-}" name missing=()
+  if [ "$DRY" != 1 ] && [ -z "${BRAIN_DEPLOY_SUDO_PASSWORD:-}" ] && [ -n "$file" ] && [ -r "$file" ]; then
     set -a; # shellcheck disable=SC1090
     . "$file"; set +a
   fi
-  HOST="${BRAIN_DEPLOY_HOST:-demos.mykeyrus.tn}"
-  PORT="${BRAIN_DEPLOY_PORT:-42242}"
-  USER_SSH="${BRAIN_DEPLOY_USER:-talel}"
+  for name in BRAIN_DEPLOY_HOST BRAIN_DEPLOY_PORT BRAIN_DEPLOY_USER BRAIN_DEPLOY_DIR BRAIN_DEMO_DOMAIN; do [ -n "${!name:-}" ] || missing+=("$name"); done
+  if [ "${#missing[@]}" -gt 0 ] && [ "$DRY" != 1 ]; then
+    echo "set ${missing[*]} (in the environment, or in the file BRAIN_OPS_ENV_FILE names): nothing of the host is in the repository" >&2
+    exit 1
+  fi
+  # A dry run without them prints stand-ins, and connects to nothing.
+  HOST="${BRAIN_DEPLOY_HOST:-host.example}"
+  PORT="${BRAIN_DEPLOY_PORT:-22}"
+  USER_SSH="${BRAIN_DEPLOY_USER:-deploy}"
   DEPLOY_USER="$USER_SSH"
-  REMOTE_DIR="${BRAIN_DEPLOY_DIR:-/srv/demos/brain}"
-  DOMAIN="${BRAIN_DEMO_DOMAIN:-brain.mykeyrus.tn}"
+  REMOTE_DIR="${BRAIN_DEPLOY_DIR:-/srv/brain}"
+  DOMAIN="${BRAIN_DEMO_DOMAIN:-brain.example}"
   TARGET="$USER_SSH@$HOST"
   COMMIT="${COMMIT:-}"
   SUDO_PASSWORD=""

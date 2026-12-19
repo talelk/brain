@@ -16,7 +16,7 @@ let harness: Harness;
 let driver: Driver;
 let seen = 0;
 
-const tool = (effect: "write" | "privileged"): string => `description = "Writes a page."\neffect = "${effect}"\nneeds = ["bash"]\n[inputs.page]\ntype = "string"\nrequired = true\n[inputs.version]\ntype = "integer"\n`;
+const tool = (effect: "write" | "privileged"): string => `description = "Writes a page."\neffect = "${effect}"\nneeds = ["bash"]\n[inputs.page]\ntype = "string"\nrequired = true\n[inputs.section]\ntype = "string"\n[inputs.version]\ntype = "integer"\n`;
 const play = 'title = "Write"\n[inputs.what]\ntype = "string"\nrequired = true\n[[step]]\nid = "write"\nagent = "writer"\ngoal = "{{what}}"\n';
 
 async function workspace(name: string, brain = ""): Promise<{ workspaceId: string; member: Client }> {
@@ -44,7 +44,12 @@ async function calls(workspaceId: string, member: Client, made: ReadonlyArray<{ 
   await driver.drain();
   return last;
 }
-const five = (tool: string, page: string, decision: "approve" | "reject" = "approve") => Array.from({ length: 5 }, (_, at) => ({ tool, input: { page, version: at }, decision }));
+/** `n` goals, each making this one call once, decided as `decision` says (a task that makes the same call again is not asked again). */
+async function times(workspaceId: string, member: Client, n: number, call: { tool: string; input: JsonValue; decision?: "approve" | "reject" }): Promise<string | undefined> {
+  let last: string | undefined;
+  for (let at = 0; at < n; at += 1) last = await calls(workspaceId, member, [{ decision: "approve", ...call }]);
+  return last;
+}
 const brainToml = async (workspaceId: string): Promise<string> => (await harness.admin.query("file.read", { workspaceId, path: "brain.toml" })).content;
 
 beforeAll(async () => {
@@ -57,7 +62,8 @@ describe("a kind of call approved again and again", () => {
   it("is offered to an admin as a standing approval filled in, and nothing is saved until they save it", async () => {
     const { workspaceId, member } = await workspace("Offered");
     const file = await brainToml(workspaceId);
-    const pendingId = await calls(workspaceId, member, [...five("notes.write", "handbook"), { tool: "notes.write", input: { page: "handbook", version: 9 } }]);
+    await times(workspaceId, member, 5, { tool: "notes.write", input: { page: "handbook" } });
+    const pendingId = await calls(workspaceId, member, [{ tool: "notes.write", input: { page: "handbook" } }]);
     const until = new Date(clock.now + 90 * 86_400_000).toISOString().slice(0, 10);
     const offer = { tool: "notes.write", targets: ["handbook"], per_day: 5, until, approved: 5 };
     expect((await harness.admin.query("approval.get", { workspaceId, approvalId: pendingId ?? "" })).suggested).toEqual(offer);
@@ -74,13 +80,31 @@ describe("a kind of call approved again and again", () => {
   it("is not offered after a rejection, for a privileged tool, for fewer than five, or for a secret's value", async () => {
     const { workspaceId, member } = await workspace("Not offered");
     await harness.admin.command("secret.set", { workspaceId, name: "token", value: "s3cr3t-page-name" });
-    await calls(workspaceId, member, [
-      ...five("notes.write", "wiki"), { tool: "notes.write", input: { page: "wiki", version: 7 }, decision: "reject" },
-      ...five("vault.write", "keys"),
-      ...five("notes.write", "faq").slice(0, 4),
-      ...five("notes.write", "s3cr3t-page-name"),
-    ]);
+    await times(workspaceId, member, 5, { tool: "notes.write", input: { page: "wiki" } });
+    await calls(workspaceId, member, [{ tool: "notes.write", input: { page: "wiki" }, decision: "reject" }]);
+    await times(workspaceId, member, 5, { tool: "vault.write", input: { page: "keys" } });
+    await times(workspaceId, member, 4, { tool: "notes.write", input: { page: "faq" } });
+    await times(workspaceId, member, 5, { tool: "notes.write", input: { page: "s3cr3t-page-name" } });
     expect((await harness.admin.query("workspace.get", { workspaceId, view: "brief" })).suggested).toEqual([]);
+  });
+
+  it("allows no call a person rejected, no combination nobody approved, and no number nobody saw", async () => {
+    const { workspaceId, member } = await workspace("Exactly that kind");
+    // A call rejected once whose targets are among those approved five times since: the offer would allow it, so there is none.
+    await calls(workspaceId, member, [{ tool: "notes.write", input: { page: "handbook" }, decision: "reject" }]);
+    await times(workspaceId, member, 5, { tool: "notes.write", input: { page: "handbook", section: "intro" } });
+    expect((await harness.admin.query("workspace.get", { workspaceId, view: "brief" })).suggested).toEqual([]);
+
+    const other = await workspace("Two kinds");
+    // Two kinds of one tool: one is offered as it was approved, never both merged into targets that allow {a, b}.
+    await times(other.workspaceId, other.member, 6, { tool: "notes.write", input: { page: "a" } });
+    await times(other.workspaceId, other.member, 5, { tool: "notes.write", input: { page: "b" } });
+    expect((await harness.admin.query("workspace.get", { workspaceId: other.workspaceId, view: "brief" })).suggested).toMatchObject([{ tool: "notes.write", targets: ["a"], approved: 6, per_day: 6 }]);
+
+    const counted = await workspace("A number");
+    // A standing approval checks only the strings: calls that held a number are never offered, the same number every time or not.
+    await times(counted.workspaceId, counted.member, 5, { tool: "notes.write", input: { page: "ledger", version: 10 } });
+    expect((await harness.admin.query("workspace.get", { workspaceId: counted.workspaceId, view: "brief" })).suggested).toEqual([]);
   });
 });
 

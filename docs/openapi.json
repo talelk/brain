@@ -5583,6 +5583,9 @@
               "standing": {
                 "type": "number"
               },
+              "rule": {
+                "type": "number"
+              },
               "personFailed": {
                 "type": "number"
               },

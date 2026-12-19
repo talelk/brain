@@ -47,6 +47,7 @@ function trustLines(summary: ProofSummary): string[] {
     ...(checked.length > 0 ? checked : [t("proof.checks.none")]),
     ...allowed("proof.approvals.person", approvals.person, approvals.personFailed, approvals.personUnknown),
     ...allowed("proof.approvals.standing", approvals.standing, approvals.standingFailed, approvals.standingUnknown),
+    ...counted("proof.approvals.rule", approvals.rule ?? 0),
     ...(receipts.runs > 0 ? [tn("proof.receipts", receipts.runs, { signed: receipts.signed })] : []),
   ];
 }

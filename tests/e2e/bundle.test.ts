@@ -52,6 +52,8 @@ describe("the bundled processes", () => {
     // The C library's settings do nothing beside jemalloc, which the image installs and loads first (docs/architecture.md section 11).
     expect(image).toMatch(/apt-get install -y --no-install-recommends libjemalloc2\b/u);
     expect(image).toMatch(/^\s+LD_PRELOAD=\/usr\/local\/lib\/libjemalloc\.so\.2 \\$/mu);
+    // The build fails unless a Node started as the Governor has jemalloc mapped: a preload that fails is only a warning.
+    expect(image).toMatch(/^RUN node -e .*\/proc\/self\/maps.*libjemalloc/mu);
     expect(image).toMatch(/^\s+MALLOC_CONF=narenas:1,background_thread:true,[a-z_:0-9,]+$/mu);
   });
 

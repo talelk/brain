@@ -13,7 +13,7 @@ const WAIVED = (task: string, round: string): string =>
 const STUCK = (task: string): string =>
   `(${task}.state = 'needs_you' AND json_extract(${task}.needs_json, '$.kind') IN ('check','checkpoint') AND EXISTS (SELECT 1 FROM checks f WHERE f.task_id = ${task}.id AND f.pass = 0))`;
 /** What a person did on one task: decisions on its calls, and what they said or changed of it; with `retries`, bringing it back too. */
-const PERSON = (task: string, retries: boolean): string => `((SELECT COUNT(*) FROM approvals p WHERE p.task_id = ${task} AND p.standing = 0 AND p.decided_by IS NOT NULL)
+const PERSON = (task: string, retries: boolean): string => `((SELECT COUNT(*) FROM approvals p WHERE p.task_id = ${task} AND p.standing = 0 AND p.decided_by IS NOT NULL AND p.decided_by != 'rule')
   + (SELECT COUNT(*) FROM events e WHERE e.subject = 'task:' || ${task} AND e.actor_kind IN ('person','token') AND (e.type IN ('task.checked','task.answered','task.instructed','task.edited','task.handed_over','task.budget_raised','task.woken')${retries ? ` OR (e.type IN ('task.waiting','task.running') AND json_extract(e.payload_json, '$.from') IN ('failed','stopped'))` : ""})))`;
 
 /** One task group per snapshot, agent and goal, of one workspace's real work since a moment. Reached along `tasks_workspace_created`. */

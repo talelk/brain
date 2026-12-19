@@ -7,17 +7,20 @@ import { judgesChanged, judgesOf, rewrites } from "../evaluation/proposal";
 import { healedBy } from "../tasks/heal";
 import { learnedBy } from "../tasks/learn";
 import { taskOf, utcDay, type TaskRow } from "../tasks/store";
-import { activeManifest, getWorkspace, workspaceDir } from "../workspace/store";
-import { BY_RULE, decideApproval, type ApprovalRow } from "./approvals";
+import { activeManifest, commitOf, getWorkspace, workspaceDir } from "../workspace/store";
+import { BY_RULE, decidedRevision, decideApproval, type ApprovalRow } from "./approvals";
 
 /**
  * What Brain accepts by itself (docs/model.md, "What Brain accepts by itself"): a heal's or a learning task's change that touches only
- * skills, memory entries and prompts of agents that judge nothing, whose trial did no worse on at least one case run both ways, where the
+ * skills and prompts of agents that judge nothing, whose trial did no worse on at least one case run both ways, where the
  * workspace says `[learning] auto_accept = true`, up to the day's `per_day` of its kind. Everything else waits for a person.
  */
 
-/** The files such a change may write: skills, memory entries, and an agent's definition (of which only `skills` may differ) or prompt. */
-const SAFE_PATH = /^(?:skills\/.+|memory\/.+|agents\/[^/]+\/(?:agent\.toml|prompt\.md))$/u;
+/**
+ * The files such a change may write: skills, and an agent's definition (of which only `skills` may differ) or prompt. Never a memory entry:
+ * one written here would keep whatever `verified` it says and be read by judges through memory.search, so memory goes through memory.propose.
+ */
+const SAFE_PATH = /^(?:skills\/.+|agents\/[^/]+\/(?:agent\.toml|prompt\.md))$/u;
 const LEARNED_DAYS = 30;
 const LEARNED_SHOWN = 20;
 const DAY_MS = 86_400_000;
@@ -31,7 +34,7 @@ const bare = (agent: SnapshotManifest["agents"][string]): unknown => {
 };
 
 /**
- * Whether a change of the files `written`, from `before` to `after`, is one Brain may accept by itself: only skills, memory entries and
+ * Whether a change of the files `written`, from `before` to `after`, is one Brain may accept by itself: only skills and
  * prompts or skill lists of agents that exist, no tool, Play or setting of `brain.toml`, and no agent that judges work, nor the planner, rewritten.
  */
 export function isSafeChange(before: SnapshotManifest, after: SnapshotManifest, written: readonly string[]): boolean {
@@ -62,7 +65,8 @@ const ranBothWays = (evaluation: ProposalEvaluation): boolean =>
 
 /**
  * When the trial of an approval's proposal is scored, in its transaction: accepts the change where the rule allows it. The approval must still
- * be pending, its change safe (`ApprovalSubject.safe`, worked out when it was proposed), the workspace's `[learning] auto_accept` on, the verdict
+ * be pending, its change safe (`ApprovalSubject.safe`, worked out when it was proposed) and made on the workspace's commit of now (else it
+ * could not be applied: it waits, and a person sees why), the workspace's `[learning] auto_accept` on, the verdict
  * Did better or Nothing got worse with no tool blocked and a case run both ways, and the day's accepts of its kind under `per_day`.
  */
 export function acceptByRule(gov: Gov, approvalId: string, evaluation: ProposalEvaluation): void {
@@ -73,7 +77,8 @@ export function acceptByRule(gov: Gov, approvalId: string, evaluation: ProposalE
   if (subject.safe !== true) return;
   const task = taskOf(db, row.task_id);
   const kind = kindOf(task);
-  if (kind === undefined || getWorkspace(db, row.workspace_id).status !== "active") return;
+  const workspace = getWorkspace(db, row.workspace_id);
+  if (kind === undefined || workspace.status !== "active" || subject.baseCommit !== commitOf(db, workspace.id, workspace.snapshotDigest)) return;
   const manifest = activeManifest(gov, row.workspace_id);
   if (!manifest.learning.auto_accept) return;
   const verdict = evaluation.verdict;
@@ -94,6 +99,20 @@ function acceptedToday(gov: Gov, workspaceId: string, kind: "healing" | "learnin
 /** What Brain accepted by itself in a workspace, newest first, each with the files as they were and whether Undo still fits. */
 export function learnedOf(gov: Gov, workspaceId: string): LearnedChange[] {
   const since = gov.clock.nowMs() - LEARNED_DAYS * DAY_MS;
+  // Kept until a decision or the folder changes (whether Undo fits reads the folder's files), or the day does.
+  const key = `${utcDay(gov.clock.nowMs())}\u0000${decidedRevision(gov, workspaceId, since)}`;
+  const mine = keptLearned.get(gov) ?? new Map<string, { key: string; learned: LearnedChange[] }>();
+  keptLearned.set(gov, mine);
+  const held = mine.get(workspaceId);
+  if (held?.key === key) return held.learned;
+  const learned = readLearned(gov, workspaceId, since);
+  mine.set(workspaceId, { key, learned });
+  return learned;
+}
+
+const keptLearned = new WeakMap<Gov, Map<string, { readonly key: string; readonly learned: LearnedChange[] }>>();
+
+function readLearned(gov: Gov, workspaceId: string, since: number): LearnedChange[] {
   const rows = gov.db.prepare(`SELECT id, task_id AS taskId, subject_json AS subject, reason, decided_at_ms AS at FROM approvals WHERE workspace_id=? AND state='approved' AND created_at_ms>=? AND decided_by=? ORDER BY created_at_ms DESC LIMIT ${LEARNED_SHOWN}`)
     .all(workspaceId, since, BY_RULE) as Array<{ id: string; taskId: string; subject: string; reason: string; at: number }>;
   if (rows.length === 0) return [];

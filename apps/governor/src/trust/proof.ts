@@ -13,6 +13,7 @@ import { manifestOf } from "../workspace/store";
 import { dropLinks, linkArtifact, putArtifact, readArtifact } from "./artifacts";
 import { isArchived, retentionOf } from "./retention";
 import { costWords } from "./usage";
+import { BY_RULE } from "./approvals";
 import { COST } from "../sql";
 import { peopleOf, type StateChange } from "../tasks/kpi";
 
@@ -206,12 +207,14 @@ function proofOf(gov: Gov, root: TaskRow): { readonly record: ProofRecord; reado
   const points = (list: readonly CallFacts[]): Array<{ text: string; reason?: string }> => [...new Map(list.map(said).map((one) => [JSON.stringify(one), one])).values()];
   /** How the calls of the allowed approvals ended, by who allowed them. */
   const byApproval = new Map(calls.flatMap((call) => (call.approval_id === null ? [] : [[call.approval_id, outcomeOfCall(call)] as const])));
-  const allowed = (standing: number): { all: number; failed: number; unknown: number } => {
-    const mine = approvals.filter((one) => one.state === "approved" && one.standing === standing).map((one) => byApproval.get(one.id));
+  // Who allowed it: a person, a standing approval, or Brain's rule for a change it accepts by itself (docs/model.md, "What Brain accepts by itself").
+  const allowed = (by: "person" | "standing" | "rule"): { all: number; failed: number; unknown: number } => {
+    const mine = approvals.filter((one) => one.state === "approved" && (by === "standing" ? one.standing === 1 : one.standing === 0 && (one.decided_by === BY_RULE) === (by === "rule"))).map((one) => byApproval.get(one.id));
     return { all: mine.length, failed: mine.filter((end) => end !== undefined && end !== "done" && end !== "unknown").length, unknown: mine.filter((end) => end === "unknown").length };
   };
-  const byPerson = allowed(0);
-  const byStanding = allowed(1);
+  const byPerson = allowed("person");
+  const byStanding = allowed("standing");
+  const byRule = allowed("rule");
   const pulls = all<{ project: string; number: number; url: string; state: string }>(db, `SELECT project, number, url, state FROM pull_requests WHERE task_id IN (${marks}) ORDER BY id`, ...ids);
 
   const manifest = manifestOf(gov, root.snapshot_digest);
@@ -238,9 +241,10 @@ function proofOf(gov: Gov, root: TaskRow): { readonly record: ProofRecord; reado
     unknownCalls: points(open.unknown), failedCalls: points(open.failed), unpriced,
   });
   const ran = attempts.filter((attempt) => attempt.started_at_ms !== null);
-  // What its people were asked, from the changes of state that came to need one or left it.
+  // What its people were asked, from the changes of state that came to need one or left it; a decision Brain's rule took asked nobody.
   const changes = all<StateChange>(db, `SELECT substr(e.subject, 6) AS task, substr(e.type, 6) AS "to", json_extract(e.payload_json, '$.from') AS "from", json_extract(e.payload_json, '$.need.kind') AS need, e.created_at_ms AS at
-    FROM json_each(?) g CROSS JOIN events e ON e.subject = 'task:' || g.value WHERE e.type GLOB 'task.*' AND (e.type = 'task.needs_you' OR json_extract(e.payload_json, '$.from') = 'needs_you') ORDER BY e.seq`, JSON.stringify(ids));
+    FROM json_each(?) g CROSS JOIN events e ON e.subject = 'task:' || g.value WHERE e.type GLOB 'task.*' AND (e.type = 'task.needs_you' OR json_extract(e.payload_json, '$.from') = 'needs_you')
+      AND NOT EXISTS (SELECT 1 FROM approvals p WHERE e.type = 'task.needs_you' AND p.id = json_extract(e.payload_json, '$.need.approvalId') AND p.decided_by = '${BY_RULE}') ORDER BY e.seq`, JSON.stringify(ids));
   const people = peopleOf(changes, endedAt);
   const passed = checks.filter((check) => check.pass === 1);
   const level = levelOf(gov, root);
@@ -251,7 +255,7 @@ function proofOf(gov: Gov, root: TaskRow): { readonly record: ProofRecord; reado
     verifications: { passing: latestRows.filter((one) => one.row.pass).length, total: latestRows.length },
     checks: { brain: passed.filter((check) => check.by_id === "brain").length, agent: passed.filter((check) => check.by_kind === "agent" && check.by_id !== "brain").length, person: passed.filter((check) => check.by_kind === "person").length },
     approvals: {
-      person: byPerson.all, standing: byStanding.all,
+      person: byPerson.all, standing: byStanding.all, ...(byRule.all > 0 ? { rule: byRule.all } : {}),
       ...(byPerson.failed ? { personFailed: byPerson.failed } : {}), ...(byPerson.unknown ? { personUnknown: byPerson.unknown } : {}),
       ...(byStanding.failed ? { standingFailed: byStanding.failed } : {}), ...(byStanding.unknown ? { standingUnknown: byStanding.unknown } : {}),
     },
@@ -285,7 +289,7 @@ function proofOf(gov: Gov, root: TaskRow): { readonly record: ProofRecord; reado
     approvals: kept("approvals", approvals.map((one) => ({
       task: title(one.task_id), tool: one.tool, effect: one.effect, input: JSON.stringify((JSON.parse(one.subject_json) as { input: JsonValue }).input), state: one.state, standing: one.standing === 1,
       ...(byApproval.has(one.id) ? { outcome: byApproval.get(one.id)! } : {}),
-      by: one.name ?? (one.standing === 1 ? null : one.decided_by), at: one.decided_at_ms, reason: one.reason, subject: one.subject_digest,
+      by: one.name ?? (one.standing === 1 || one.decided_by === BY_RULE ? null : one.decided_by), ...(one.decided_by === BY_RULE ? { rule: true as const } : {}), at: one.decided_at_ms, reason: one.reason, subject: one.subject_digest,
     }))),
     uncertainty: kept("uncertainty", uncertainty),
     cost: { microUsd: usage.micro, inputTokens: usage.input, outputTokens: usage.output, cachedInputTokens: usage.cached, unpriced: unpriced.length > 0, activeMs, elapsedMs: Math.max(0, endedAt - root.created_at_ms) },
@@ -359,7 +363,7 @@ export function proofMarkdown(proof: ProofRecord): string {
       ...(proof.configuration.packs.length === 0 ? ["- No pack"] : proof.configuration.packs.map((pack) => `- Pack ${pack.name}${pack.release === null ? " (as Brain ships it)" : `@${pack.release}`}${pack.digest ? `, ${pack.digest}` : ""}`)),
     ]],
     ["Execution", list(proof.execution.map((one) => `- ${one.kind} of ${line(one.task)} by ${one.agent}, ${one.state}; ${one.engine && one.engine !== "none" ? `engine ${one.engine}, ` : ""}${one.model ? `model ${one.model}` : "no model"}, runner ${one.runner ?? "none"}; receipt ${one.receipt ?? "none"}`), "No run was made.", "execution")],
-    ["Approvals", list(proof.approvals.map((one) => `- ${one.state}${one.state === "approved" && one.outcome && one.outcome !== "done" ? ` (${CALL_ENDED[one.outcome]})` : ""}: ${one.tool} (${one.effect}) for ${line(one.task)}, ${one.standing ? "by a standing approval" : one.by ? `by ${line(one.by)}` : "by nobody"}${one.at === null ? "" : `, ${at(one.at)}`}${one.reason ? `: ${line(one.reason)}` : ""}; shown: ${line(one.input)}; ${one.subject}`), "No call needed an approval.", "approvals")],
+    ["Approvals", list(proof.approvals.map((one) => `- ${one.state}${one.state === "approved" && one.outcome && one.outcome !== "done" ? ` (${CALL_ENDED[one.outcome]})` : ""}: ${one.tool} (${one.effect}) for ${line(one.task)}, ${one.standing ? "by a standing approval" : one.rule ? "by Brain by itself, on its trial's verdict" : one.by ? `by ${line(one.by)}` : "by nobody"}${one.at === null ? "" : `, ${at(one.at)}`}${one.reason ? `: ${line(one.reason)}` : ""}; shown: ${line(one.input)}; ${one.subject}`), "No call needed an approval.", "approvals")],
     ["Remaining uncertainty", list(proof.uncertainty.map((one) => `- ${OPEN_SAID[one.kind]}: ${line(one.text)}${one.reason ? `. ${line(one.reason)}` : ""}${one.sampled === undefined ? "" : `. Left out of the check by the step's sample: ${one.sampled}% of its results are checked`}`), "Nothing is recorded as open. That is not proof that nothing is.", "uncertainty")],
     ["Cost", [
       `- ${costSaid(cost)}`,

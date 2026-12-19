@@ -103,6 +103,16 @@ export function finishCall(gov: Gov, id: string, outcome: ToolOutcome, output: J
 
 // --- asking and deciding ---
 
+/**
+ * What changes when an approval of a workspace created since `sinceMs` is decided, or its active folder changes: read from the index
+ * `approvals_workspace_state` alone (no row, so no input however large), for the answers kept until it changes (suggest.ts, accept.ts).
+ */
+export function decidedRevision(gov: Gov, workspaceId: string, sinceMs: number): string {
+  const row = gov.db.prepare(`SELECT (SELECT COUNT(*) || ':' || COALESCE(MAX(rowid), 0) FROM approvals INDEXED BY approvals_workspace_state WHERE workspace_id=? AND state IN ('approved', 'rejected') AND created_at_ms>=?) AS decided,
+    (SELECT active_snapshot FROM workspaces WHERE id=?) AS snapshot`).get(workspaceId, sinceMs, workspaceId) as { decided: string; snapshot: string };
+  return `${row.decided}\u0000${row.snapshot}`;
+}
+
 /** What `decided_by` holds for an approval Brain's rule decided (docs/model.md, "What Brain accepts by itself"). */
 export const BY_RULE = "rule";
 export interface ApprovalRow {

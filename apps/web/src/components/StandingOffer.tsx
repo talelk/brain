@@ -3,7 +3,7 @@ import { Button, TextInput } from "@talelk/newui-atoms";
 import type { Approval, StandingSuggestion } from "@brain/contracts";
 import { command, useAction, useQuery } from "../data/api";
 import { invalidate, offline } from "../data/live";
-import { t } from "../i18n";
+import { t, tn } from "../i18n";
 import { isolate } from "../lib/format";
 import { withStanding } from "../lib/standing";
 import { Failure } from "./ui/states";
@@ -37,14 +37,16 @@ function Offer(props: { offer: StandingSuggestion; workspaceId: string; onSaved:
     const held = file.data();
     if (!held) return;
     const rule = { targets: targets(), per_day: perDay() ?? 1, until: until() };
-    await command("file.write", { workspaceId: props.workspaceId, files: [{ path: "brain.toml", content: withStanding(held.content, props.offer.tool, rule) }], message: `Approve ${props.offer.tool} from now on` });
+    const content = withStanding(held.content, props.offer.tool, rule);
+    if (content === undefined) throw new Error(t("standing.inline"));
+    await command("file.write", { workspaceId: props.workspaceId, files: [{ path: "brain.toml", content }], message: `Approve ${props.offer.tool} from now on` });
     props.onSaved();
     invalidate(true, props.workspaceId);
     done(t("standing.saved"));
   });
   return (
     <div class="flex flex-col gap-3 rounded-card border border-rule bg-wash px-3.5 py-3" data-testid="standing-offer">
-      <p class="t-text text-ink-2">{t("standing.offer", { n: props.offer.approved, tool: isolate(props.offer.tool) })} <bdi class="t-code code-ltr text-ink">{props.offer.targets.join(", ")}</bdi></p>
+      <p class="t-text text-ink-2">{tn("standing.offer", props.offer.approved, { tool: isolate(props.offer.tool) })} <bdi class="t-code code-ltr text-ink">{props.offer.targets.join(", ")}</bdi></p>
       <Show when={open()} fallback={<div><Button variant="outline" size="md" iconLeft="lucide-repeat" disabled={offline()} onClick={() => setOpen(true)}>{t("standing.button")}</Button></div>}>
         <form class="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); void save.run(); }}>
           <p class="t-meta text-ink-3">{t("standing.help")}</p>

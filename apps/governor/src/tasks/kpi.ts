@@ -58,6 +58,9 @@ export interface StateChange { readonly task: string; readonly to: string; reado
  * kind while it kept needing one; and the time during which at least one task needed a person, up to `endAt` for a wait that never ended.
  * The changes are in the order they were recorded.
  */
+/** The minutes a goal waited for a person, as the outcome measure and the real-work benchmark count them: at least one when it waited at all. */
+const waitedMinutes = (waitedMs: number): number => (waitedMs > 0 ? Math.max(1, waitedMs / 60_000) : 0);
+
 export function peopleOf(changes: readonly StateChange[], endAt: number): { asked: number; waitedMs: number } {
   const needing = new Map<string, string>();
   const since = new Map<string, number>();
@@ -142,7 +145,8 @@ function figures(facts: WindowFacts): Record<KpiName, KpiFigure> {
   const none: KpiMissing = judged.length === 0 ? "no-goals" : "no-verified";
   // Only the goals whose proof says how long they waited: one written before proofs said it counts for neither side.
   const timed = judged.filter((one) => one.waitedMs !== null);
-  const minutes = sum(timed, (one) => one.waitedMs ?? 0) / 60_000;
+  // A goal that waited at all counts as at least one minute: a wait of seconds would make the measure run to hundreds.
+  const minutes = sum(timed, (one) => waitedMinutes(one.waitedMs ?? 0));
   const timedVerified = timed.filter((one) => one.verified === true).length;
   const success = share(verified.length, judged.length, "no-goals");
   const intervention: KpiFigure = verified.length === 0 ? missing(none) : { value: unplanned / verified.length, part: unplanned, of: verified.length, planned: sum(judged, (one) => one.planned) };

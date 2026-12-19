@@ -1,6 +1,6 @@
 # Live server operations
 
-The demo is `https://brain.mykeyrus.tn`, on the demos host under `/srv/demos/brain`. The model is
+The demo is `https://$BRAIN_DEMO_DOMAIN`, on the demos host under `$BRAIN_DEPLOY_DIR`. The model is
 [docs/model.md](../model.md); this page is only how the demo host is run.
 
 ## Layout on the host
@@ -40,7 +40,7 @@ unprivileged user. It is not the default: a sandbox's bind mounts then need user
 commands, which manage the containers of the host's root daemon, would need their own way in. Neither is designed.
 
 To go back to a version where the three ran as the deploy user: deploy that commit, then
-`sudo chown -R <deploy user> /srv/demos/brain/run /srv/demos/brain/store` and restart the three units. Nothing was moved
+`sudo chown -R <deploy user> $BRAIN_DEPLOY_DIR/run $BRAIN_DEPLOY_DIR/store` and restart the three units. Nothing was moved
 (the launcher's record of privileged commands was copied into `run/launcher/`).
 
 ## Deploy
@@ -50,13 +50,13 @@ scripts/deploy-demo.sh --dry-run   # prints every local and remote action; conne
 scripts/deploy-demo.sh             # needs BRAIN_DEPLOY_SUDO_PASSWORD
 ```
 
-The host, port and sudo password come from the environment (`BRAIN_DEPLOY_HOST`, `BRAIN_DEPLOY_PORT`,
-`BRAIN_DEPLOY_SUDO_PASSWORD`); a dev machine keeps them in the file `BRAIN_OPS_ENV_FILE` names
-(`~/.config/brain-dev/credentials.env` when unset), which the script reads by itself (`scripts/on-host.sh`, shared with
+The host, port, user, folder, domain and sudo password come from the environment (`BRAIN_DEPLOY_HOST`, `BRAIN_DEPLOY_PORT`,
+`BRAIN_DEPLOY_USER`, `BRAIN_DEPLOY_DIR`, `BRAIN_DEMO_DOMAIN`, `BRAIN_DEPLOY_SUDO_PASSWORD`; all required, nothing of the host is in the
+repository); a dev machine keeps them in the private file `BRAIN_OPS_ENV_FILE` names, which the script reads by itself (`scripts/on-host.sh`, shared with
 `pnpm ops backup` and `pnpm ops remote`). Never copy the values anywhere else. The steps are listed at the top of the script.
 It deploys one commit, `HEAD` unless `BRAIN_DEPLOY_REF` names another; to go back, deploy the earlier commit.
 
-The first deploy of the simplified model (no `/srv/demos/brain/.simplified-model` yet) moves the earlier
+The first deploy of the simplified model (no `$BRAIN_DEPLOY_DIR/.simplified-model` yet) moves the earlier
 `data/` to `archive/data-<time>/`, retires the earlier units, and starts on an empty `data/`; it prints the
 setup link with the setup token. Later deploys keep `data/` as it is.
 
@@ -113,13 +113,13 @@ pnpm ops check                                      # every workspace: blockers,
 pnpm ops memory                                     # the Governor's resident memory against its budget
 pnpm ops backup --fetch ~/brain-backups             # pnpm brain backup on the host, and a copy here
 echo 'as_root systemctl status brain-runner' | pnpm ops remote -
-ssh <host> 'cd /srv/demos/brain && docker compose logs --tail=100 governor'
+ssh <host> 'cd $BRAIN_DEPLOY_DIR && docker compose logs --tail=100 governor'
 ssh <host> 'journalctl -u brain-runner -n 100'      # or brain-launcher, brain-store
-ssh <host> 'cd /srv/demos/brain/src && BRAIN_HOME=/srv/demos/brain pnpm brain backup /tmp/brain.tar.gz'
-ssh <host> 'cd /srv/demos/brain/src && BRAIN_HOME=/srv/demos/brain pnpm brain audit-verify'
+ssh <host> 'cd $BRAIN_DEPLOY_DIR/src && BRAIN_HOME=$BRAIN_DEPLOY_DIR pnpm brain backup /tmp/brain.tar.gz'
+ssh <host> 'cd $BRAIN_DEPLOY_DIR/src && BRAIN_HOME=$BRAIN_DEPLOY_DIR pnpm brain audit-verify'
 ```
 
-Restore on the host: `docker compose stop governor`, then `BRAIN_HOME=/srv/demos/brain pnpm brain restore <file>`
+Restore on the host: `docker compose stop governor`, then `BRAIN_HOME=$BRAIN_DEPLOY_DIR pnpm brain restore <file>`
 (it refuses while the Governor answers; the data and the store that were in place are moved to
 `data.before-restore-<time>` and `store.before-restore-<time>`),
 then `docker compose start governor` and deploy again: the restored `store/` belongs to whoever ran the restore until the
@@ -128,12 +128,12 @@ deploy hands it to `brain-store`.
 ## Brain's own metrics
 
 The Governor answers `GET /metrics` (Prometheus text; the list is in [docs/architecture.md](../architecture.md) section 9) to a bearer token
-only. The deploy makes the token once in `/srv/demos/brain/metrics.token` (mode 600, never printed), gives it to the Governor as
-`BRAIN_METRICS_TOKEN`, and adds a scrape job to the host's vmagent (`/srv/demos/victoria/vmagent.yml`) between the lines
+only. The deploy makes the token once in `$BRAIN_DEPLOY_DIR/metrics.token` (mode 600, never printed), gives it to the Governor as
+`BRAIN_METRICS_TOKEN`, and adds a scrape job to the host's vmagent (`victoria/vmagent.yml beside it`) between the lines
 `# >>> brain-governor` and `# <<< brain-governor`. It checks the new file with `vmagent -dryRun` first, keeps the original once as
 `vmagent.yml.before-brain`, writes the file in place (it is a single-file bind mount), makes it mode 640 because the token is inside, and
 reloads vmagent with SIGHUP (no restart). If vmagent does not accept the file, the deploy leaves it alone and says so. The same job by hand, appended
-under `scrape_configs:` (the token is `cat /srv/demos/brain/metrics.token`), then `docker kill --signal=HUP victoria-vmagent`:
+under `scrape_configs:` (the token is `cat $BRAIN_DEPLOY_DIR/metrics.token`), then `docker kill --signal=HUP victoria-vmagent`:
 
 ```yaml
   - job_name: brain-governor
@@ -144,12 +144,12 @@ under `scrape_configs:` (the token is `cat /srv/demos/brain/metrics.token`), the
 ```
 
 The public name cannot reach it: nginx adds `X-Forwarded-For`, and the Governor answers 404 to any request that has it or `X-Real-IP`. The scrape goes to
-`127.0.0.1:3100` directly. Series are labelled `env="demos"`, `host="demos.mykeyrus.tn"`, `job="brain-governor"`; VictoriaMetrics keeps one day.
+`127.0.0.1:3100` directly. Series are labelled `env="demos"`, `host="<the host>"`, `job="brain-governor"`; VictoriaMetrics keeps one day.
 
-Look without Grafana (`https://victoria.mykeyrus.tn/vm/` is behind the host's basic auth; the API path is `/vm/api/v1/query`):
+Look without Grafana (`https://$VICTORIA_DOMAIN/vm/` is behind the host's basic auth; the API path is `/vm/api/v1/query`):
 
 ```bash
-q() { curl -fsS -u "$VM_USER:$VM_PASS" --data-urlencode "query=$1" https://victoria.mykeyrus.tn/vm/api/v1/query; }
+q() { curl -fsS -u "$VM_USER:$VM_PASS" --data-urlencode "query=$1" https://$VICTORIA_DOMAIN/vm/api/v1/query; }
 q 'sum by (state) (brain_tasks{job="brain-governor"})'                                   # queue depth and what is running
 q 'sum by (wait) (brain_tasks_waiting)'                                                  # why tasks wait (daily-cap, slot, no-runner, ...)
 q 'brain_oldest_queued_seconds'                                                          # longest wait for a slot
@@ -174,7 +174,7 @@ To start a Brain from empty without losing the old one, move the data aside; nev
 store belong together (the store checks its tokens with `data/store.pub`), so they move together.
 
 ```bash
-export BRAIN_HOME=/srv/demos/brain            # locally: ~/.local/share/brain
+export BRAIN_HOME=$BRAIN_DEPLOY_DIR            # locally: ~/.local/share/brain
 SRC=$BRAIN_HOME/src                            # locally: your checkout
 (cd "$SRC" && pnpm brain backup /tmp/brain-before-reset.tar.gz)   # skip when data/ holds no brain.db
 (cd "$BRAIN_HOME" && docker compose stop governor)   # locally instead: (cd "$SRC" && pnpm brain stop)
@@ -201,7 +201,7 @@ archived folders back while the Governor is stopped.
   `deploy/demo/host-commands.json` (`host.status`, `host.logs`, `host.disk`, `host.cert-expiry`, `host.backup-status`,
   `host.restart`, `host.redeploy`; a change of the list is a commit). Privileged ones wait for approval, and Health shows
   what a runner offers. `host.logs` and `host.restart` take a container's name, never one of Brain's own. The launcher
-  runs them as `brain-launcher`: `host.redeploy` (a folder under `/srv/demos` other than `brain`) needs that user to read
+  runs them as `brain-launcher`: `host.redeploy` (a folder beside Brain's) needs that user to read
   the stack's compose file and `.env`, and `host.cert-expiry` the certificates; the deploy prints the `setfacl` line for
   each it cannot read. `host.redeploy` pulls with that user's own registry logins, not the deploy user's: for a stack
   with a private image run `sudo -u brain-launcher env HOME=/var/lib/brain-launcher docker login <registry>` once (the

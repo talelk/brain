@@ -22,8 +22,8 @@ export function Digest(props: { digest: DailyDigest }): JSX.Element {
         <h2 id="digest-title" class="t-text font-semibold text-ink">{t("digest.title")}</h2>
         <p class="t-text text-ink-2">{facts().join(" · ")}</p>
         <p class="t-meta text-ink-3">
-          {props.digest.waiting === 0 ? t("digest.nothingWaits") : tn("digest.waiting", props.digest.waiting)}
-          {" "}<A class="link" href="/profile#digest">{t("digest.off")}</A>
+          {/* When nothing waits, the Inbox's own empty state says so below. */}
+          {props.digest.waiting === 0 ? "" : `${tn("digest.waiting", props.digest.waiting)} `}<A class="link" href="/profile#digest">{t("digest.off")}</A>
         </p>
       </div>
     </section>
