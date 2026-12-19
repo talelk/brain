@@ -2733,8 +2733,9 @@ for no gain beyond a run's difference. **On the harness the Governor's median un
 pages resident throughout (2 MB above the 130 MB the work aimed at, 18 MB under the 150 MB budget), and its highest 163 MB for a moment,
 13 MB over the budget**; the means of its thirds are 128 to 133. These were measured with the host's jemalloc (Ubuntu 5.3.0-4, glibc 2.43);
 the image has Debian bookworm's 5.3.0-1 on glibc 2.36, the same upstream version, and was only built and started (92 MB on empty data):
-it was not run under the three hours, nor on arm64. `pnpm bench:resources` runs the bundles on the C library with `RUN_ENV`, so its
-budgets were not checked against jemalloc either. The image's build fails unless a Node started as the Governor has jemalloc mapped and
+it was not run under the three hours, nor on arm64. `pnpm bench:resources --jemalloc` with the host's library passed every budget
+on 2026-12-19 (52581fcd, 14 processors, load under 5): Governor idle 107 MB empty and 116 MB with goals waiting (121 on the C
+library), control plane 339 MB; its settle and claims are timed in the bench's own process, which is on the C library. The image's build fails unless a Node started as the Governor has jemalloc mapped and
 takes its settings without a complaint. A longer idle of the reading thread (it ends 4 seconds after its last job) was not tried as the
 JavaScript way to the same end. The demo was not measured after it:
 `brain_process_heap_bytes{kind}` on `/metrics` now tells a growth of the heap from the allocator's over the days its scraper keeps.
