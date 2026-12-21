@@ -16,3 +16,4 @@ Dated record. Claims name the commit they were true at; nothing here describes t
 
 ## Deploys
 - On 2026-12-06 waves 13 and 14 (`b4d2ed09`), on 2026-12-08 waves 15 to 17 (`f30fc964`) and wave 18 (`f922e16c`) were deployed to the local Brain and the demo, with no schema change; the demo's Governor read 148, 146 and 143 MB right after each restart (budget 150). A reading a day later, to settle the creep, was not yet taken.
+- Lint note of 2026-12-21: the open memory item above is followed up in [autonomy-and-real-work-benchmark.md](autonomy-and-real-work-benchmark.md) (jemalloc, wave 20).
