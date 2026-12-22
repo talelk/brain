@@ -333,7 +333,7 @@ describe("what a proposal cannot do to be believed", () => {
     const original = (await harness.admin.query("workspace.get", { workspaceId })).snapshotDigest;
     let blocked = true;
     driver.script({
-      dev: ({ offer }) => (offer.task.goal.includes("Summarise a short log") ? { result: "Done.", usage: { inputTokens: offer.snapshotDigest === original ? 1000 : 300, turns: 1 } } : blocked ? "BLOCKED: I have no log." : failing),
+      dev: ({ offer }) => (offer.task.goal.includes("Summarise a short log") ? { result: "Done.", usage: { inputTokens: offer.snapshotDigest === original ? 1000 : 300, turns: 1 } } : blocked ? "BLOCKED: I have no log." : offer.snapshotDigest === original ? failing : "Summarised."),
       checker: () => pass(), "workspace-healer": healer((task) => fix(task)),
     });
     // Something waits already when the proposal is made.
@@ -344,7 +344,7 @@ describe("what a proposal cannot do to be believed", () => {
     await start(member, workspaceId);
     await driver.drain();
     const [approval] = await pending(workspaceId);
-    expect(approval!.evaluation).toMatchObject({ verdict: "unchanged", cost: { unit: "tokens", before: 1000, after: 300 } });
+    expect(approval!.evaluation).toMatchObject({ verdict: "improved", cost: { unit: "tokens", before: 1000, after: 300 } });
     const listed = (await harness.admin.query("inbox", { workspaceId })).items.map((item) => item.kind);
     expect(listed.length).toBeGreaterThan(1);
     expect(listed[0]).toBe("approval");

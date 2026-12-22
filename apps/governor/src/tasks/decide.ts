@@ -107,7 +107,7 @@ export const backoffMs = (tries: number): number => RETRY_DELAYS_MS[Math.min(Mat
 /** The most times the work is asked for an answer in the JSON Brain asks for before a person looks. */
 export const ANSWER_TRIES = 3;
 /** How many times in a row work asks for a model that cannot be reached before its tries count: about four days. */
-const MAX_OUTAGES = 100;
+export const MAX_OUTAGES = 100;
 /** The longest wait a provider's Retry-After is taken at its word. */
 const LONGEST_WAIT_MS = 86_400_000;
 
@@ -391,14 +391,14 @@ const CLAIMED = /\/(?:out|work)\/[^\s`'"()[\]]+/gu;
 
 /**
  * The files under `/out` and `/work` that a result says it saved, wrote or produced: the lines that say so are the claim, a path read or merely
- * named is not, nor one in a sentence that says something is absent: the reviewer, who is given the files kept, judges those. A name may hold `*`.
+ * named is not, nor one in a sentence that says something is absent: the reviewer, who is given the files kept, judges those (`doubtful`: named all the same). A name may hold `*`.
  */
-export function claimedFiles(result: string): string[] {
+export function claimedFiles(result: string, doubtful = false): string[] {
   const claims = new Set<string>();
   for (const line of result.split("\n")) {
     if (!/\b(?:sav|wr[io]t|creat|deliver|produc|stor)\w*/iu.test(line)) continue;
     for (const sentence of line.split(/(?<=[.;!?])\s+/u)) {
-      if (ABSENT.test(sentence)) continue;
+      if (!doubtful && ABSENT.test(sentence)) continue;
       for (const [path] of sentence.matchAll(CLAIMED)) {
         // `<id>` stands for any text; any other angle bracket is markup, which ends the name.
         const found = path.replace(/<[^<>/]*>/gu, "*").replace(/[<>].*$/u, "");
@@ -444,10 +444,12 @@ export function unkeptClaim(claims: readonly string[], kept: ReadonlySet<string>
  * The file an agent that cannot write files means its answer to be: the one plain name under `/out` it claims (no folder, no `*`), of those
  * the task asks for when it asks for any. One answer is one file: undefined when several names are left, or none.
  */
-export function answerFile(claims: readonly string[], asked: string): string | undefined {
-  const plain = claims.flatMap((claim) => /^\/out\/([^/*]+\.\w+)$/u.exec(claim)?.[1] ?? []);
-  const wanted = plain.filter((name) => asked.includes(name));
-  const [only, ...others] = wanted.length > 0 ? wanted : plain;
+export function answerFile(result: string, asked: string): string | undefined {
+  const plain = (claims: readonly string[]): string[] => claims.flatMap((claim) => /^\/out\/([^/*]+\.\w+)$/u.exec(claim)?.[1] ?? []);
+  const claimed = plain(claimedFiles(result));
+  // A name the task asks for counts whatever its sentence says ("saved, with no open issue"): the answer is that file or nothing is.
+  const wanted = plain(claimedFiles(result, true)).filter((name) => asked.includes(name));
+  const [only, ...others] = wanted.length > 0 ? wanted : claimed;
   return others.length === 0 ? only : undefined;
 }
 

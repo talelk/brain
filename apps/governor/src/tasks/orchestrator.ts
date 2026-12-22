@@ -445,11 +445,11 @@ function reportProblem(gov: Gov, task: TaskRow, work: AttemptRow): string | unde
   const blocked = blockedReason(work.result ?? "");
   if (blocked !== undefined) return `The agent said it cannot do this task as it is set up: ${blocked}`;
   const claims = claimedFiles(work.result ?? "");
-  if (claims.length === 0) return undefined;
+  if (claims.length === 0 && claimedFiles(work.result ?? "", true).length === 0) return undefined;
   const kept = new Set((gov.db.prepare("SELECT name FROM artifact_links WHERE attempt_id=? AND kind='output'").all(work.id) as Array<{ name: string }>).map((row) => row.name));
   const manifest = manifestOf(gov, task.snapshot_digest);
   // An agent that cannot write files has only its answer to save: Brain keeps the answer as the one /out file it was to be.
-  const name = manifest.agents[work.agent]?.native === "all" ? undefined : answerFile(claims, task.goal);
+  const name = manifest.agents[work.agent]?.native === "all" ? undefined : answerFile(work.result ?? "", task.goal);
   if (name !== undefined && !kept.has(name)) {
     linkArtifact(gov.db, { digest: putArtifact(gov, new TextEncoder().encode(work.result ?? "")), workspaceId: task.workspace_id, taskId: task.id, attemptId: work.id, name, kind: "output", mediaType: name.endsWith(".md") ? "text/markdown" : "text/plain" }, gov.clock.nowMs());
     kept.add(name);
@@ -590,7 +590,7 @@ function recover(gov: Gov, task: TaskRow, attempt: AttemptRow, failure: AttemptF
     const bad = (before?.badAnswers ?? 0) + (failure.cause === "bad-answer" ? 1 : 0);
     // A sandbox that ran out of memory stays one size up for the rest of the round.
     const over = failure.cause === "memory" ? failure.limit?.value : before?.over;
-    const kept = { ...(failure.cause ? { cause: failure.cause } : {}), ...(bad > 0 ? { badAnswers: bad } : {}), ...(recovery.compact || before?.compacted ? { compacted: true } : {}), ...(recovery.compact ? { compact: true } : {}), ...(over === undefined ? {} : { over }), ...(failure.cause === "endpoint" && !recovery.countsAsTry ? { outages: (before?.outages ?? 0) + 1 } : {}) };
+    const kept = { ...(failure.cause ? { cause: failure.cause } : {}), ...(bad > 0 ? { badAnswers: bad } : {}), ...(recovery.compact || before?.compacted ? { compacted: true } : {}), ...(recovery.compact ? { compact: true } : {}), ...(over === undefined ? {} : { over }), ...(failure.cause === "endpoint" && payloadOf(attempt).unreachable ? { outages: (before?.outages ?? 0) + 1 } : {}) };
     // A failure that is tried again gives nothing up: what the round used still counts.
     gov.db.prepare("UPDATE attempts SET payload_json=json_set(payload_json, '$.retried', json('true')) WHERE id=?").run(attempt.id);
     // What this attempt pushed and saved stays on it: the retry finds it there, until it pushes and saves its own.

@@ -98,6 +98,17 @@ describe("a report", () => {
 });
 
 describe("the files work kept", () => {
+  it("of a task a change of the plan dropped are handed to nobody", async () => {
+    let use: JobOffer | undefined;
+    driver.script({ hands: ({ offer }) => { if (offer.task.goal === "Make it.") return { result: "Made.", files: { "a.csv": "1" } }; use = offer; return "Used."; }, checker: () => pass() });
+    const goal = await getTask(member, workspaceId, (await member.command("task.create", { workspaceId, play: "chain" })).taskId);
+    while (step(await getTask(member, workspaceId, goal.id), "make").state !== "done") await driver.step();
+    harness.governor.gov.db.prepare("UPDATE tasks SET result='skipped' WHERE id=?").run(step(goal, "make").id);
+    await driver.drain();
+    expect(use?.context.results).toMatchObject([{ result: "skipped" }]);
+    expect(use?.context.results[0]?.files).toBeUndefined();
+  });
+
   it("are given back to the next round, and to the task that waits for it", async () => {
     let makes = 0;
     const offers: JobOffer[] = [];

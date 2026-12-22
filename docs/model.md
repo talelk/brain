@@ -1227,7 +1227,7 @@ The verdict, read live from the trial's goals:
 | Needs your reason | the change rewrites a `test.sh` that was there, so the test that judges it changed too | approve with a written reason |
 | Not verified | nothing could be tried, a person stopped the trial, the change rewrites an agent that judges it or the planner, or every pass rests on a call that changes something and has no recording | approve, knowing nothing shows how it does |
 
-A change that did no worse and saves a quarter of the cost or more says so beside its verdict, and comes
+A change that did no worse, with every case tried passing, and saves a quarter of the cost or more says so beside its verdict, and comes
 before the other decisions of its priority in the Inbox.
 
 Cost is compared between runs measured the same way: the record of a failed task, with every attempt

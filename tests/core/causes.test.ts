@@ -66,16 +66,19 @@ describe("a model's rate limit", () => {
 });
 
 describe("a model that cannot be reached", () => {
-  it("is waited for without using a try, and the queue says so", async () => {
+  it("is waited for without using a try, 100 times in a row, and the queue says so", async () => {
     away = true;
     const taskId = await start();
-    for (let outage = 1; outage <= 15; outage += 1) {
+    for (let outage = 1; outage <= 102; outage += 1) {
       const offer = await claim();
       const token = await modelTokenOf(driver, offer);
       const answer = await driver.fetch("/model/v1/chat/completions", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify({ messages: [] }) });
       expect(answer.status).toBe(502);
       await done(offer, failed("endpoint", "The model main could not be reached"));
-      expect((await task(taskId)).queued).toMatchObject({ wait: { kind: "backoff", cause: "endpoint", outage: true, tries: 0 } });
+      const { wait } = (await task(taskId)).queued!;
+      // About four days of it are free; an outage that goes on starts to count, and is not free again.
+      expect(wait).toMatchObject({ kind: "backoff", cause: "endpoint", tries: Math.max(0, outage - 100) });
+      expect("outage" in wait).toBe(outage <= 100);
       clock.advance(3_600_000);
     }
     away = false;

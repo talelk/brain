@@ -1,4 +1,4 @@
-import { expectHolds, MAX_ATTEMPTS, MAX_SLICES, parseExpect, type TaskNeed } from "@brain/contracts";
+import { expectHolds, savingOf, type ProposalCase, MAX_ATTEMPTS, MAX_SLICES, parseExpect, type TaskNeed } from "@brain/contracts";
 import { describe, expect, it } from "vitest";
 import {
   afterCheck, afterPersonCheck, afterWork, repeats, fillInput, judgeGoal, passes, readRows, unchanged, verificationFindings, backoffMs, checkerOf, doers, forEachItems, groupOutcome, promote, readJudgement, readPlan, readReplan, readVerdict, answerFile, blockedReason, claimedFiles, missingMemory, unkeptClaim, renderGoal, resultObject, recoveryOf, whenHolds,
@@ -191,11 +191,14 @@ describe("what an agent says it did", () => {
     expect(unkeptClaim(claims, new Set(["a.md", "raw/7.txt"]), [])).toContain('"/out/runs-*.json" was saved');
   });
   it("is one plain file for an agent that cannot write: the one its task asks for", () => {
-    expect(answerFile(["/out/report.md"], "Do the job.")).toBe("report.md");
-    expect(answerFile(["/out/raw/", "/out/raw/*.txt", "/out/report.md"], "Do the job.")).toBe("report.md");
-    expect(answerFile(["/out/notes.md", "/out/report.md"], "Leave /out/report.md.")).toBe("report.md");
-    expect(answerFile(["/out/notes.md", "/out/report.md"], "Do the job.")).toBeUndefined();
-    expect(answerFile(["/out/raw/a.txt", "/out/raw"], "Do the job.")).toBeUndefined();
+    expect(answerFile("Saved to /out/report.md.", "Do the job.")).toBe("report.md");
+    expect(answerFile("Saved /out/raw/, /out/raw/*.txt and /out/report.md.", "Do the job.")).toBe("report.md");
+    expect(answerFile("Saved /out/notes.md and /out/report.md.", "Leave /out/report.md.")).toBe("report.md");
+    expect(answerFile("Saved /out/notes.md and /out/report.md.", "Do the job.")).toBeUndefined();
+    expect(answerFile("Saved /out/raw/a.txt and /out/raw.", "Do the job.")).toBeUndefined();
+    // A sentence in doubt names it only when the task asks for it.
+    expect(answerFile("Saved to /out/report.md with no open issues.", "Leave /out/report.md.")).toBe("report.md");
+    expect(answerFile("Saved to /out/report.md with no open issues.", "Do the job.")).toBeUndefined();
   });
   it("finds nothing wrong when every claimed file is kept, and says what is lost otherwise", () => {
     expect(unkeptClaim(["/out/a.md"], new Set(["a.md"]), [])).toBeUndefined();
@@ -283,6 +286,17 @@ describe("an attempt that fails, recovered by its cause", () => {
   it("waits for a budget without using a try, and asks a person about a merge conflict", () => {
     expect(recoveryOf("budget", { tries: 4 }, { infrastructure: false })).toEqual({ action: "wait", tries: 4, delayMs: 0, countsAsTry: false });
     expect(recoveryOf("conflict", { tries: 0 }, { infrastructure: false })).toMatchObject({ action: "person", why: "conflict" });
+  });
+});
+
+describe("a proposal's saving", () => {
+  it("is said when it is large and all that was tried passes, never for work that only fails faster", () => {
+    const tried = (state: "passed" | "failed"): ProposalCase[] => [{ name: "a", title: "A", before: { state, runs: 1, passed: 1, tokens: 1000, microUsd: 0 }, after: { state, runs: 1, passed: 1, tokens: 300, microUsd: 0 } }];
+    const cost = { unit: "tokens" as const, before: 1000, after: 300 };
+    expect(savingOf({ verdict: "unchanged", cases: tried("passed"), cost })).toBeCloseTo(0.7);
+    expect(savingOf({ verdict: "unchanged", cases: tried("failed"), cost })).toBeUndefined();
+    expect(savingOf({ verdict: "regressed", cases: tried("passed"), cost })).toBeUndefined();
+    expect(savingOf({ verdict: "unchanged", cases: tried("passed"), cost: { ...cost, after: 800 } })).toBeUndefined();
   });
 });
 

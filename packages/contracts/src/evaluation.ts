@@ -143,9 +143,9 @@ export interface ProposalEvaluation {
 export const REGRESSION_COST = 1.25;
 /** The share of the cost a change must save, with nothing doing worse, for the saving to be said and its proposal to come first in the Inbox. */
 export const LARGE_SAVING = 0.25;
-/** The share of its cost past work saves with a proposal that did no worse, when it is a large one. */
-export function savingOf({ verdict, cost }: Pick<ProposalEvaluation, "verdict" | "cost">): number | undefined {
-  if ((verdict !== "unchanged" && verdict !== "improved") || cost === null || cost.before <= 0) return undefined;
+/** The share of its cost past work saves with a proposal that did no worse, when it is a large one. Work that fails with the change saves nothing. */
+export function savingOf({ verdict, cases, cost }: Pick<ProposalEvaluation, "verdict" | "cases" | "cost">): number | undefined {
+  if ((verdict !== "unchanged" && verdict !== "improved") || cost === null || cost.before <= 0 || !cases.every((one) => one.after?.state === "passed")) return undefined;
   const saved = 1 - cost.after / cost.before;
   return saved >= LARGE_SAVING ? saved : undefined;
 }

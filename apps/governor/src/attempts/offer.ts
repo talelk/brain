@@ -19,6 +19,7 @@ import { replanOffer, withheld } from "../tasks/replan";
 import { readGoalHandoff } from "../tasks/handoff";
 import { isSetUp, mayRevise } from "../tasks/setup";
 import { PLANNER_STARTER, startableBy, starterOfAgent } from "../tasks/starters";
+import { SKIPPED } from "../tasks/decide";
 import { NOBODY_DECIDED } from "../trust/approvals";
 
 /** What a claimed attempt is handed (docs/architecture.md section 6): the JobOffer, built from the task, its snapshot and the record so far. */
@@ -168,7 +169,7 @@ function keptBefore(db: Db, attempt: AttemptRow): NamedBlob[] {
 /** How much of the files of the tasks it waits for an attempt is given, over all of them. */
 const RESULT_FILES = 200;
 const RESULT_FILE_BYTES = 64 * MEGABYTE;
-/** The files each of these tasks was accepted with (a task that groups others: theirs, the newest of a name), as many as there is room for. */
+/** The files each of these tasks, none of them dropped, was accepted with (a task that groups others: theirs, the newest of a name), as many as there is room for. */
 function acceptedFiles(db: Db, taskIds: readonly string[]): Map<string, { files: NamedBlob[]; filesLeft?: number }> {
   let count = 0;
   let bytes = 0;
@@ -332,7 +333,7 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
     .map((row) => ({ taskId: row.id, title: row.title, result: row.result ?? "", ...(row.output_json !== null ? { output: JSON.parse(row.output_json) as JsonValue } : {}) }));
   // An approved call and a check that runs verifications run no engine session: nothing is chosen for a model.
   const composed = payload.act === undefined && payload.verify === undefined;
-  const files = composed && agent.native !== "none" ? acceptedFiles(db, waitedFor.map((row) => row.taskId)) : undefined;
+  const files = composed && agent.native !== "none" ? acceptedFiles(db, waitedFor.filter((row) => row.result !== SKIPPED).map((row) => row.taskId)) : undefined;
   const results = waitedFor.map((row): JobOffer["context"]["results"][number] => { const found = files?.get(row.taskId); return found && found.files.length + (found.filesLeft ?? 0) > 0 ? { ...row, ...found } : row; });
   // A direction set aside reaches no one; one an API token gave that waits to be allowed reaches only the planner that answers it.
   const kept = payload.replan ? new Set<number>() : withheld(db, task.root_id);
