@@ -132,6 +132,8 @@ export interface AttemptContext {
   readonly tools?: { readonly presented: number; readonly of: number };
 }
 
+export interface NamedBlob extends BlobRef { readonly name: string }
+
 export interface JobOffer {
   readonly attemptId: string;
   readonly fence: number;
@@ -145,9 +147,11 @@ export interface JobOffer {
    * whole goal against its outcome. `followUp`: this plan adds the tasks that a goal check found missing.
    */
   readonly task: { readonly id: string; readonly title: string; readonly goal: string; readonly round: number; readonly findings: ReadonlyArray<string>; readonly outputSchema?: JsonSchema; readonly goalCheck?: true; readonly followUp?: true };
+  /** For a new round of work by an agent that writes files: what the round before kept in `/out`, put back there. */
+  readonly kept?: ReadonlyArray<NamedBlob>;
   readonly context: {
     /** Results of the tasks this one waits for; they share a fixed room, and a longer one is cut. */
-    readonly results: ReadonlyArray<{ readonly taskId: string; readonly title: string; readonly result: string; readonly output?: JsonValue; readonly cut?: CutText }>;
+    readonly results: ReadonlyArray<{ readonly taskId: string; readonly title: string; readonly result: string; readonly output?: JsonValue; readonly cut?: CutText; /** The files it was accepted with, for an agent that reads files; `filesLeft` more found no room. */ readonly files?: ReadonlyArray<NamedBlob>; readonly filesLeft?: number }>;
     /** The shared board of the root task, directions apart: every note of Brain and the newest of the agents. */
     readonly notes: ReadonlyArray<{ readonly author: string; readonly text: string; readonly at: number }>;
     /** The earlier notes of agents that are left out of `notes`. */
@@ -291,7 +295,7 @@ export interface SavePoint {
   /** What the attempt had used so far. */
   readonly usage: AttemptUsage & { readonly turns: number };
 }
-export interface SavedOutputs { readonly files: ReadonlyArray<BlobRef & { readonly name: string }> }
+export interface SavedOutputs { readonly files: ReadonlyArray<NamedBlob> }
 
 /** A call recorded for the work a resumed attempt goes on from. `unknown`: it was started and whether it happened is not known. */
 export interface ResumeCall {

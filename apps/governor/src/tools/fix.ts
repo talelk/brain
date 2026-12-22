@@ -288,13 +288,13 @@ export async function planFix(gov: Gov, attempt: AttemptRow, task: TaskRow, rowI
     : learning ? await workspaceProposal(gov, workspace.id, { task: learning.source, kind: "succeeded", agent: learning.agent }, write)
     : setup || tuning ? await workspaceProposal(gov, workspace.id, undefined, write, tools)
     : await packProposal(gov, task.workspace_id, write, tools);
-  const unproved = proposal.spec.invalid === undefined && proposal.spec.unreadable === undefined ? [...tools.mustProve, ...tools.retested].find((tool) => !proposal.proofs.includes(tool)) : undefined;
+  const unproved = proposal.spec.unreadable === undefined ? [...tools.mustProve, ...tools.retested].find((tool) => !proposal.proofs.includes(tool)) : undefined;
   if (unproved !== undefined) throw new ToolRefusal(`The test of ${unproved} cannot be run: no agent runs where the tool is. A pack with tools requires a pack with an agent, such as "base"`);
   const patchDigest = putArtifact(gov, bytes(`${parts.join("\n")}\n`));
   linkArtifact(db, { digest: patchDigest, workspaceId: task.workspace_id, taskId: task.id, attemptId: attempt.id, name: "workspace-fix.patch", kind: "patch", mediaType: "text/x-diff" }, gov.clock.nowMs());
   // What it adds, changes and removes: of the workspace's own files, or of the pack sources it touches, as they load before and after.
   const packs = !failed && !learning && !setup && !tuning;
-  const broken = packs && (proposal.spec.invalid !== undefined || proposal.spec.unreadable !== undefined);
+  const broken = packs && proposal.spec.unreadable !== undefined;
   const said = previewOf({
     before: packs ? (proposal.spec.base === undefined ? undefined : manifestOf(gov, proposal.spec.base)) : active,
     after: broken ? undefined : packs ? manifestOf(gov, proposal.snapshotDigest) : manifest,

@@ -1,4 +1,4 @@
-import type { JsonValue } from "@brain/contracts";
+import type { JobOffer, JsonValue } from "@brain/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { enrolRunner, type Driver } from "./driver";
 import { createHarness, type Client, type Harness } from "./harness";
@@ -10,8 +10,9 @@ import { getTask, makeWorkspace, pass, fail, step, testClock } from "./work";
  */
 const clock = testClock();
 const inventory = 'description = "Lists what exists."\neffect = "read"\n';
-const agents = { planner: {}, analyst: {}, lister: { tools: ["inventory.list"] }, dev: {}, "workspace-healer": { tools: ["task.ask"] } };
+const agents = { hands: { native: "all" as const }, planner: {}, analyst: {}, lister: { tools: ["inventory.list"] }, dev: {}, "workspace-healer": { tools: ["task.ask"] } };
 const play = 'title = "Job"\n[[step]]\nid = "do"\nagent = "dev"\ngoal = "Do the job."\nmax_rounds = 3\n';
+const chain = 'title = "Chain"\n[[step]]\nid = "make"\nagent = "hands"\ngoal = "Make it."\nmax_rounds = 3\n[[step]]\nid = "use"\nagent = "hands"\ngoal = "Use it."\nafter = ["make"]\n';
 let harness: Harness;
 let driver: Driver;
 let member: Client;
@@ -21,7 +22,8 @@ const plan = (agent: string, needs: string[] = ["inventory.list"]): JsonValue =>
 
 beforeAll(async () => {
   harness = await createHarness({ clock });
-  ({ workspaceId } = await makeWorkspace(harness, "Recovery", { agents, tools: { "inventory.list": inventory, "nothing.stale": inventory }, plays: { job: play } }));
+  ({ workspaceId } = await makeWorkspace(harness, "Recovery", { agents, tools: { "inventory.list": inventory, "nothing.stale": inventory }, plays: { job: play, chain },
+    brain: '[[project]]\nname = "shop"\nrepo = "https://git.example/shop.git"\n' }));
   member = await harness.member(workspaceId, "max@example.com", "member");
   driver = await enrolRunner(harness, { checker: () => pass() });
 });
@@ -76,6 +78,15 @@ describe("a report", () => {
     expect(step(await getTask(member, workspaceId, goal.id), "do")).toMatchObject({ state: "done", round: 1 });
   });
 
+  it("of a change saved in a project's folder, by its name, goes to the reviewer", async () => {
+    let checks = 0;
+    driver.script({ dev: () => "Wrote the fix to /work/shop/src/login.ts.", checker: () => { checks += 1; return pass(); } });
+    const goal = await getTask(member, workspaceId, (await member.command("task.create", { workspaceId, play: "job" })).taskId);
+    await driver.drain();
+    expect(step(await getTask(member, workspaceId, goal.id), "do")).toMatchObject({ state: "done", round: 1 });
+    expect(checks).toBe(1);
+  });
+
   it("that starts with BLOCKED goes back with the reason and is never reviewed", async () => {
     let checks = 0;
     driver.script({ dev: () => "BLOCKED: I have no tool to write a file.", checker: () => { checks += 1; return pass(); } });
@@ -83,6 +94,32 @@ describe("a report", () => {
     await driver.drain();
     expect(step(await getTask(member, workspaceId, goal.id), "do")).toMatchObject({ state: "needs_you", round: 2, needs: { kind: "check", repeated: true, findings: expect.stringContaining("I have no tool to write a file") } });
     expect(checks).toBe(0);
+  });
+});
+
+describe("the files work kept", () => {
+  it("are given back to the next round, and to the task that waits for it", async () => {
+    let makes = 0;
+    const offers: JobOffer[] = [];
+    driver.script({
+      hands: ({ offer }) => {
+        offers.push(offer);
+        if (offer.task.goal !== "Make it.") return "Used.";
+        makes += 1;
+        return { result: "Made.", files: makes === 1 ? { "data/a.csv": "1", "old.md": "x" } : { "data/a.csv": "2" } };
+      },
+      checker: ({ offer }) => (offer.task.goal === "Make it." && offer.task.round === 1 ? fail("The second row of the table is wrong.") : pass()),
+    });
+    await member.command("task.create", { workspaceId, play: "chain" });
+    await driver.drain();
+    const [first, second, use] = offers;
+    expect(first?.kept).toBeUndefined();
+    expect(second?.kept?.map((file) => file.name)).toEqual(["data/a.csv", "old.md"]);
+    // The task that waits is given what was accepted, not what the round before kept, and its runner may read it.
+    expect(use?.context.results).toMatchObject([{ files: [{ name: "data/a.csv", bytes: 1 }] }]);
+    expect(use?.kept).toBeUndefined();
+    const payload = harness.governor.gov.db.prepare("SELECT payload_json AS payload FROM attempts WHERE id=?").get(use!.attemptId) as { payload: string };
+    expect((JSON.parse(payload.payload) as { offered: string[] }).offered).toContain(use!.context.results[0]!.files![0]!.digest);
   });
 });
 

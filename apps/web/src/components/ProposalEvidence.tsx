@@ -1,9 +1,10 @@
 import { For, Show, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
 import type { ProposalCase, ProposalEvaluation, ProposalOutcome, ProposalVerdict } from "@brain/contracts";
+import { savingOf } from "@brain/contracts/evaluation";
 import { useSession } from "../data/session";
 import { t, tn } from "../i18n";
-import { count, exactMoney } from "../lib/format";
+import { count, exactMoney, percent } from "../lib/format";
 import { said } from "../lib/said";
 import { Proofs, Verdict, whyWords } from "./Evaluation";
 import { Table } from "./ui/Table";
@@ -22,11 +23,12 @@ const LOOK: Record<ProposalVerdict, { icon: string; tone: string }> = {
 export function ProposalWord(props: { evaluation: ProposalEvaluation; class?: string }): JSX.Element {
   const verdict = (): ProposalVerdict => props.evaluation.verdict;
   const reason = (): boolean => verdict() === "regressed" && props.evaluation.causes.every((cause) => cause === "test");
+  const saving = (): number | undefined => savingOf(props.evaluation);
   const look = () => (reason() ? { icon: "lucide-circle-alert", tone: "text-needs-text" } : LOOK[verdict()]);
   return (
     <span class={`inline-flex items-center gap-1.5 font-semibold ${look().tone} ${props.class ?? "t-text"}`} data-proposal={verdict()}>
       <Icon name={look().icon} class={`size-4 shrink-0 ${verdict() === "running" ? "working" : ""}`} />
-      <span>{t(reason() ? "proposal.verdict.reason" : `proposal.verdict.${verdict()}`)}</span>
+      <span>{t(reason() ? "proposal.verdict.reason" : `proposal.verdict.${verdict()}`)}<Show when={saving()}>{(saved) => <>{t("proposal.saves", { share: percent(saved()) })}</>}</Show></span>
     </span>
   );
 }

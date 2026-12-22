@@ -113,9 +113,12 @@ async function forward(gov: Gov, c: Context, provider: Provider, fromCommand = f
   let last = refusal(502, "No model of this workspace could be reached");
   /** The soonest a model that refused for quota said it may be asked again. */
   let again: number | undefined;
+  /** Whether every model asked was away: a call that was cut off or took too long says nothing of the model. */
+  let away = true;
   for (const model of tried) {
     const key = model.key ? readSecret(gov, from?.id ?? attempt.workspace_id, secretName(model.key)) : undefined;
     if (model.key && key === undefined) {
+      away = false;
       last = refusal(502, `The secret ${secretName(model.key)} of the model ${model.name} is not set`);
       continue;
     }
@@ -132,12 +135,14 @@ async function forward(gov: Gov, c: Context, provider: Provider, fromCommand = f
       upstream = await gov.fetch(url, { method: "POST", headers, body: JSON.stringify({ ...(model.images === true ? call : noPictures), model: model.model }), signal: abort, redirect: "error" });
     } catch (e) {
       log("warn", "gateway.upstream_unreachable", { attempt: attempt.id, model: model.name, ms: Date.now() - started, ...errorFields(e) });
+      if (abort.aborted) away = false;
       last = refusal(502, `The model ${model.name} could not be reached`);
       continue;
     }
     // Out of quota, rate limited or down: the next model of the workspace is tried.
     if (upstream.status === 402 || upstream.status === 429 || upstream.status >= 500) {
       log("warn", "gateway.upstream_failed", { attempt: attempt.id, model: model.name, status: upstream.status, ms: Date.now() - started });
+      if (upstream.status < 502 || upstream.status > 504) away = false;
       const after = upstream.headers.get("retry-after");
       const wait = retryAfterMs(after, gov.clock.nowMs());
       if (wait !== undefined && (upstream.status === 429 || upstream.status === 402)) again = Math.min(again ?? Number.POSITIVE_INFINITY, wait);
@@ -145,11 +150,12 @@ async function forward(gov: Gov, c: Context, provider: Provider, fromCommand = f
       continue;
     }
     // A model answered: what was noted of an earlier refusal no longer holds.
-    gov.db.prepare("UPDATE attempts SET payload_json=json_remove(payload_json, '$.limited') WHERE id=? AND json_type(payload_json, '$.limited') IS NOT NULL").run(attempt.id);
+    gov.db.prepare("UPDATE attempts SET payload_json=json_remove(payload_json, '$.limited', '$.unreachable') WHERE id=? AND (json_type(payload_json, '$.limited') IS NOT NULL OR json_type(payload_json, '$.unreachable') IS NOT NULL)").run(attempt.id);
     return relay(gov, upstream, attempt.id, attempt.workspace_id, model);
   }
   // Every route refused: should the attempt fail for it, the retry waits at least this long.
   if (again !== undefined && gov.db.open) gov.db.prepare("UPDATE attempts SET payload_json=json_set(payload_json, '$.limited', ?) WHERE id=?").run(gov.clock.nowMs() + again, attempt.id);
+  if (gov.db.open) gov.db.prepare(away ? "UPDATE attempts SET payload_json=json_set(payload_json, '$.unreachable', json('true')) WHERE id=?" : "UPDATE attempts SET payload_json=json_remove(payload_json, '$.unreachable') WHERE id=?").run(attempt.id);
   return last;
 }
 

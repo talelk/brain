@@ -1,7 +1,7 @@
 import { levelOf, modelsAt, type LeveledTask } from "./cleared";
 import { namedModel, resultsSaid } from "../tasks/routing";
 import { givenDocuments } from "../tasks/documents";
-import { effectOf, hostCapability, MODEL_DEFAULTS, secretName, signStoreGrant, type VerifyItem, type BlobRef, type Digest, type JobOffer, type JsonValue, type OfferProject, type OfferTool, type OfferToolCall, type SnapshotManifest, type ToolOutcome, type ModelRoute, speaks, fieldSchema, type Reconciled, type Size, wordsOf } from "@brain/contracts";
+import { effectOf, hostCapability, MEGABYTE, MODEL_DEFAULTS, type NamedBlob, secretName, signStoreGrant, type VerifyItem, type BlobRef, type Digest, type JobOffer, type JsonValue, type OfferProject, type OfferTool, type OfferToolCall, type SnapshotManifest, type ToolOutcome, type ModelRoute, speaks, fieldSchema, type Reconciled, type Size, wordsOf } from "@brain/contracts";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { repoPath } from "../integrations/github";
@@ -10,7 +10,7 @@ import { searchMemory } from "../memory/memory";
 import { linkArtifact, putArtifact } from "../trust/artifacts";
 import { assembleContext, MEMORY_HITS } from "./context";
 import { mocksOf, pinsOf } from "../evaluation/run";
-import { outcomeOfGoal } from "../tasks/outcome";
+import { acceptedOfGoal, outcomeOfGoal } from "../tasks/outcome";
 import { manifestOf } from "../workspace/store";
 import { resumeOf, runStart } from "./savepoint";
 import { operationIdOf, redoneOf } from "../tasks/reconcile";
@@ -155,6 +155,36 @@ function earlierState(db: Db, task: TaskRow, attempt: AttemptRow): { attemptId: 
   return earlier && commits ? { attemptId: earlier.id, commits } : undefined;
 }
 
+const KEPT = "SELECT l.name, l.digest, a.bytes FROM artifact_links l JOIN artifacts a ON a.digest=l.digest WHERE l.attempt_id=? AND l.kind='output' ORDER BY l.id";
+/** The files an attempt kept as results. */
+const keptBy = (db: Db, attemptId: string): NamedBlob[] => db.prepare(KEPT).all(attemptId) as NamedBlob[];
+
+/** What the last run of this work that came to its end kept, for the round that goes on from it. */
+function keptBefore(db: Db, attempt: AttemptRow): NamedBlob[] {
+  const earlier = db.prepare("SELECT id FROM attempts WHERE task_id=? AND kind='work' AND candidate IS ? AND id != ? AND state='succeeded' ORDER BY rowid DESC LIMIT 1").get(attempt.task_id, attempt.candidate, attempt.id) as { id: string } | undefined;
+  return earlier ? keptBy(db, earlier.id) : [];
+}
+
+/** How much of the files of the tasks it waits for an attempt is given, over all of them. */
+const RESULT_FILES = 200;
+const RESULT_FILE_BYTES = 64 * MEGABYTE;
+/** The files each of these tasks was accepted with (a task that groups others: theirs, the newest of a name), as many as there is room for. */
+function acceptedFiles(db: Db, taskIds: readonly string[]): Map<string, { files: NamedBlob[]; filesLeft?: number }> {
+  let count = 0;
+  let bytes = 0;
+  return new Map(taskIds.map((id) => {
+    const own = db.prepare("SELECT attempt_id AS id FROM checks WHERE task_id=? AND pass=1 AND attempt_id IS NOT NULL ORDER BY id DESC LIMIT 1").get(id) as { id: string } | undefined;
+    const all = [...new Map((own ? [own.id] : acceptedOfGoal(db, id)).flatMap((attempt) => keptBy(db, attempt)).map((file) => [file.name, file])).values()];
+    const files = all.filter((file) => {
+      if (count >= RESULT_FILES || bytes + file.bytes > RESULT_FILE_BYTES) return false;
+      count += 1;
+      bytes += file.bytes;
+      return true;
+    });
+    return [id, { files, ...(files.length < all.length ? { filesLeft: all.length - files.length } : {}) }];
+  }));
+}
+
 /** The state commits a task starts from: those of the attempts whose changes were accepted, oldest first, each once (the store's side of `inheritedPatches`). */
 function inheritedStates(db: Db, task: TaskRow, whole: boolean): Array<{ attemptId: string; commits: Record<string, string> }> {
   const states: Array<{ attemptId: string; commits: Record<string, string> }> = [];
@@ -296,10 +326,14 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
   const outcome = payload.goal ? { ...(outcomeOfGoal(db, task.root_id) ?? { constraints: [], deliverables: [] }), acceptance: payload.goal.criteria } : contract;
 
   // A `for_each` step is given as its copies, not as the list that groups them. A follow-up plan is given what the goal's tasks came to.
-  const results = (db.prepare(`SELECT t.id, t.title, t.result, t.output_json FROM tasks t WHERE t.for_each IS NULL AND (t.id IN (SELECT waits_for FROM task_deps WHERE task_id=?)
+  const waitedFor = (db.prepare(`SELECT t.id, t.title, t.result, t.output_json FROM tasks t WHERE t.for_each IS NULL AND (t.id IN (SELECT waits_for FROM task_deps WHERE task_id=?)
     OR t.parent_id IN (SELECT d.waits_for FROM task_deps d JOIN tasks g ON g.id = d.waits_for WHERE d.task_id=? AND g.for_each IS NOT NULL) OR (? AND t.parent_id=? AND t.state='done')) ORDER BY t.rowid`).all(task.id, task.id, payload.followUp ? 1 : 0, task.id) as
     Array<{ id: string; title: string; result: string | null; output_json: string | null }>)
     .map((row) => ({ taskId: row.id, title: row.title, result: row.result ?? "", ...(row.output_json !== null ? { output: JSON.parse(row.output_json) as JsonValue } : {}) }));
+  // An approved call and a check that runs verifications run no engine session: nothing is chosen for a model.
+  const composed = payload.act === undefined && payload.verify === undefined;
+  const files = composed && agent.native !== "none" ? acceptedFiles(db, waitedFor.map((row) => row.taskId)) : undefined;
+  const results = waitedFor.map((row): JobOffer["context"]["results"][number] => { const found = files?.get(row.taskId); return found && found.files.length + (found.filesLeft ?? 0) > 0 ? { ...row, ...found } : row; });
   // A direction set aside reaches no one; one an API token gave that waits to be allowed reaches only the planner that answers it.
   const kept = payload.replan ? new Set<number>() : withheld(db, task.root_id);
   const said = boardOf(db, task.root_id);
@@ -315,7 +349,7 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
     return {
       attemptId: id, agent: reviewed.agent, result: reviewed.result ?? "", ...(reviewed.output_json !== null ? { output: JSON.parse(reviewed.output_json) as JsonValue } : {}),
       toolCalls: calls(id), ...(reviewed.working_copy !== null ? { diff: blob(db, reviewed.working_copy) } : {}),
-      files: (db.prepare("SELECT l.name, l.digest, a.bytes FROM artifact_links l JOIN artifacts a ON a.digest=l.digest WHERE l.attempt_id=? AND l.kind='output' ORDER BY l.id").all(id) as Array<{ name: string; digest: Digest; bytes: number }>),
+      files: keptBy(db, id),
     };
   });
 
@@ -362,8 +396,8 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
   const saved = resumeOf(gov, task, attempt);
   const handed = saved ? undefined : handedTo(gov, task, attempt);
   const findings = findingsOf(db, task);
-  // An approved call and a check that runs verifications run no engine session: nothing is chosen for a model.
-  const composed = payload.act === undefined && payload.verify === undefined;
+  // An agent that cannot write files has only its answer: what Brain kept of the one before is not its to go on from.
+  const keptFiles = attempt.kind === "work" && task.round > 1 && !saved && agent.native === "all" ? keptBefore(db, attempt) : [];
   // The documents people gave the goal, and with the directions this attempt reads: data for it to read, placed by the runner.
   const documents = composed ? givenDocuments(gov, { id: task.root_id, workspace_id: task.workspace_id }, new Set(directions.map((note) => note.id))) : [];
   const words = composed ? [...wordsOf(`${task.title} ${task.goal}`)].join(" ") : "";
@@ -392,13 +426,13 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
     return { name: file.name, digest, bytes: bytes.length };
   });
   const context: JobOffer["context"] = assembly ? { ...assembly.context, ...(referenced.length > 0 ? { referenced } : {}) } : { ...gathered, notes: [], catalog: { agents: [], tools: [], plays: [] } };
-  const offered = [...review.flatMap((entry) => [...(entry.diff ? [entry.diff.digest] : []), ...entry.files.map((file) => file.digest)]), ...(saved?.digests ?? []), ...referenced.map((file) => file.digest)];
+  const offered = [...review.flatMap((entry) => [...(entry.diff ? [entry.diff.digest] : []), ...entry.files.map((file) => file.digest)]), ...results.flatMap((entry) => (entry.files ?? []).map((file) => file.digest)), ...keptFiles.map((file) => file.digest), ...(saved?.digests ?? []), ...referenced.map((file) => file.digest)];
   const latest = Math.max(0, ...directions.map((note) => note.id));
   db.prepare("UPDATE attempts SET payload_json=? WHERE id=?").run(JSON.stringify({ ...payload, snapshot: task.snapshot_digest, offered, narrowed: withheldHosts.size > 0 ? true : undefined, said: latest, run: runStart(db, attempt, saved?.resume), ...(assembly ? { context: assembly.record } : {}) }), attempt.id);
   return {
     attemptId: attempt.id, fence: attempt.fence, kind: attempt.kind, workspaceId: attempt.workspace_id, offerExpiresAt: attempt.offer_expires_at_ms ?? 0, reserve: payload.reserve as Size,
     task: { id: task.id, title: task.title, goal: task.goal, round: task.round, findings, ...(attempt.kind === "work" && declared ? { outputSchema: fieldSchema(declared, "outputs") } : {}), ...(whole ? { goalCheck: true as const } : {}), ...(payload.followUp ? { followUp: true as const } : {}) },
-    context,
+    ...(keptFiles.length > 0 ? { kept: keptFiles } : {}), context,
     snapshotDigest: task.snapshot_digest,
     agent: {
       name: attempt.agent, promptDigest: agent.prompt.digest, engines: agent.engine, native: agent.native, modelInCommands: agent.model_in_commands,

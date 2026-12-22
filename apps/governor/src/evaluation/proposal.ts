@@ -12,6 +12,7 @@ import { evaluationDraft } from "./draft";
 import { baselineOf, type ProposalSpec, type TriedCase } from "./results";
 import { caseIn, comparisonOf, packSnapshot, startRun } from "./run";
 import { COST } from "../sql";
+import { ToolRefusal } from "../tools/schema";
 
 /**
  * Trying a proposal of `workspace.fix` on past work before it is approved (docs/model.md, "A proposal is tried before it is approved"). What
@@ -162,9 +163,9 @@ export async function packProposal(gov: Gov, workspaceId: string, write: Readonl
   const after = attempt(new Map([...head.files, ...write]), names);
   const why = (error: Error): string => [error.message, ...((error as { problems?: ReadonlyArray<{ path: string; message: string }> }).problems ?? []).slice(0, 5).map((problem) => `${problem.path}: ${problem.message}`)].join("; ").slice(0, 1000);
   if (after instanceof Error) {
-    // Packs that load as they are and not with the change are broken by it; otherwise nothing can be said of the change.
-    const broken = before !== undefined && !(before instanceof Error);
-    return { snapshotDigest: workspace.snapshotDigest, commit: head.commit, spec: { tried: [], ...scripts(tools), ...(broken ? { invalid: why(after) } : { unreadable: why(after) }) }, proofs: [] };
+    // Packs that do not load without the change either say nothing of it; else the change breaks them, or makes one that does not load.
+    if (!(before instanceof Error)) throw new ToolRefusal(`With this change the packs would not load, so nobody is asked. Correct the files and propose it again: ${why(after)}`);
+    return { snapshotDigest: workspace.snapshotDigest, commit: head.commit, spec: { tried: [], ...scripts(tools), unreadable: why(after) }, proofs: [] };
   }
   const base = before === undefined || before instanceof Error ? undefined : { digest: before.snapshotDigest, manifest: before.manifest };
   const reached = reach(base?.manifest, after.manifest);
@@ -179,7 +180,7 @@ export async function packProposal(gov: Gov, workspaceId: string, write: Readonl
 /** Starts the run that tries the proposal of an approval, when there is anything to try or to say. */
 export function startProposal(gov: Gov, actor: Actor, task: TaskRow, approvalId: string, message: string, plan: ProposalPlan): void {
   const { spec, proofs } = plan;
-  if (spec.tried.length === 0 && proofs.length === 0 && spec.invalid === undefined && spec.unreadable === undefined) return;
+  if (spec.tried.length === 0 && proofs.length === 0 && spec.unreadable === undefined) return;
   startRun(gov, actor, task.workspace_id, {
     id: approvalId, title: `Evaluation of a proposal: ${message}`, goal: `Try the proposal "${message}" on past work before it is approved: ${proofs.length} tool tests and ${spec.tried.length} cases.`,
     snapshotDigest: plan.snapshotDigest, commit: plan.commit, proofs, spec: { cases: spec.tried.map((one) => one.name), proposal: spec },

@@ -58,6 +58,8 @@ export interface AttemptPayload {
   readonly recovery?: Recovering;
   /** When every route of the model refused for quota: the earliest it may be asked again (`attempts/gateway.ts`). */
   readonly limited?: number;
+  /** No model it was offered could be reached at its last call (`attempts/gateway.ts`). */
+  readonly unreachable?: true;
   /** The failure of this attempt was tried again: it gives nothing of the round up. */
   readonly retried?: boolean;
   readonly offered?: readonly Digest[];
@@ -109,12 +111,12 @@ export interface AttemptPayload {
 }
 /**
  * Why an attempt waits to be tried again (`cause`), what was tried already, for a lost runner the number of the save point at the last
- * loss and how many there were, and `over`, the MB its sandbox ran out of: it is tried once with the next size up.
+ * loss and how many there were, `outages`, how many tries in a row found no model to reach, and `over`, the MB its sandbox ran out of: it is tried once with the next size up.
  */
-interface Recovering { readonly cause?: FailureCause; readonly badAnswers?: number; readonly compacted?: boolean; readonly compact?: boolean; readonly savepoint?: number; readonly losses?: number; readonly over?: number }
+interface Recovering { readonly cause?: FailureCause; readonly badAnswers?: number; readonly compacted?: boolean; readonly compact?: boolean; readonly savepoint?: number; readonly losses?: number; readonly outages?: number; readonly over?: number }
 /** What an attempt that does the same work again is given of the one before: what it is to do, and nothing its run left. */
 export function carried(payload: AttemptPayload): AttemptPayload {
-  const { stateCommits: _pushed, changed: _changed, offered: _offered, savepoint: _saved, run: _run, lost: _lost, allowance: _allowed, reserve: _reserved, context: _given, reused: _reused, asked: _asked, direct: _direct, said: _said, heard: _heard, yield: _yielded, turns: _turns, moved: _moved, progress: _found, native: _native, recovery: _tried, limited: _limited, retried: _retried, wait: _waited, route: _routed, ...rest } = payload;
+  const { stateCommits: _pushed, changed: _changed, offered: _offered, savepoint: _saved, run: _run, lost: _lost, allowance: _allowed, reserve: _reserved, context: _given, reused: _reused, asked: _asked, direct: _direct, said: _said, heard: _heard, yield: _yielded, turns: _turns, moved: _moved, progress: _found, native: _native, recovery: _tried, limited: _limited, unreachable: _unreachable, retried: _retried, wait: _waited, route: _routed, ...rest } = payload;
   return rest;
 }
 /** A save point as the Governor keeps it: its number within the attempt, when it was recorded and the last event before it. */

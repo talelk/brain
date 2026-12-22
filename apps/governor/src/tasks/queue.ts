@@ -236,8 +236,8 @@ export function blockOf(gov: Gov, entry: Entry, at: Standing): Wait | null {
   const outside = waitBlock(gov.db, attempt, at.now);
   if (outside) return outside;
   if (attempt.available_at_ms > at.now) {
-    const cause = payloadOf(attempt).recovery?.cause;
-    return { kind: "backoff", until: attempt.available_at_ms, tries: attempt.tries, ...(cause ? { cause } : {}) };
+    const { cause, outages } = payloadOf(attempt).recovery ?? {};
+    return { kind: "backoff", until: attempt.available_at_ms, tries: attempt.tries, ...(cause ? { cause } : {}), ...(outages ? { outage: true as const } : {}) };
   }
   const cannot = at.once(`unready ${sort(entry)} ${reading(entry, at)}`, () => unready(gov, attempt, task, at.active(attempt.workspace_id)));
   if (cannot) return cannot;

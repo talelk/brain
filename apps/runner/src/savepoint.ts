@@ -6,6 +6,7 @@ import { isJsonObject } from "./engines/json-reply";
 import type { EngineCapabilities } from "./engines/port";
 import { type GovernorClient, isDamaged, isStorageFull } from "./governor-client";
 import { listOutputs, openedInside, outputStamp, readOutput, type WorkingCopy } from "./working-copy";
+import { placeFiles } from "./workspace-files";
 
 /**
  * Save points (docs/architecture.md section 8): what lets a `work` attempt go on after its runner is lost. A save point is the state commit
@@ -250,18 +251,8 @@ export async function restoreOutputs(client: Blobs, saved: BlobRef, outDir: stri
   let list: SavedOutputs;
   try { list = JSON.parse(new TextDecoder().decode(await client.blob(saved))) as SavedOutputs; }
   catch (error) { if (!isDamaged(error)) throw error; return { restored: 0, missing: ["every file that was saved in /out (the list of them is damaged)"] }; }
-  const missing: string[] = [];
-  let restored = 0;
-  for (const file of list.files) {
-    const name = file.name.split("/").filter((part) => part !== "" && part !== "." && part !== "..").join("/");
-    if (name === "") continue;
-    let bytes: Uint8Array;
-    try { bytes = await client.blob(file); } catch (error) { if (!isDamaged(error)) throw error; missing.push(name); continue; }
-    mkdirSync(dirname(join(outDir, name)), { recursive: true });
-    writeFileSync(join(outDir, name), bytes, { flag: "wx" });
-    restored += 1;
-  }
-  return { restored, missing };
+  const { placed, missing } = await placeFiles(client, list.files, outDir);
+  return { restored: placed.size, missing };
 }
 
 /** Where a saved session is put back, relative to the state folder. */

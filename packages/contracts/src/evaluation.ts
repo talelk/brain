@@ -91,9 +91,9 @@ export interface EvaluationReport {
 export type ProposalVerdict = "running" | "improved" | "unchanged" | "regressed" | "unverified";
 /**
  * Why a proposal did worse, or is approved only with a reason: a case that passed fails, a tool's test fails, a case costs a quarter more,
- * a pack would not load, or the change rewrites the test that judges it.
+ * or the change rewrites the test that judges it.
  */
-export type RegressionCause = "case" | "proof" | "cost" | "invalid" | "test";
+export type RegressionCause = "case" | "proof" | "cost" | "test";
 
 /** What a case came to on one side. `recorded`: read from the record of earlier work, not run for this proposal. */
 export interface ProposalOutcome {
@@ -141,6 +141,14 @@ export interface ProposalEvaluation {
 
 /** The share of cost above which a case that did as well did worse. */
 export const REGRESSION_COST = 1.25;
+/** The share of the cost a change must save, with nothing doing worse, for the saving to be said and its proposal to come first in the Inbox. */
+export const LARGE_SAVING = 0.25;
+/** The share of its cost past work saves with a proposal that did no worse, when it is a large one. */
+export function savingOf({ verdict, cost }: Pick<ProposalEvaluation, "verdict" | "cost">): number | undefined {
+  if ((verdict !== "unchanged" && verdict !== "improved") || cost === null || cost.before <= 0) return undefined;
+  const saved = 1 - cost.after / cost.before;
+  return saved >= LARGE_SAVING ? saved : undefined;
+}
 /** The most saved cases tried for a proposal, besides the task it is about. */
 export const PROPOSAL_CASES = 5;
 

@@ -6419,7 +6419,6 @@
         "enum": [
           "case",
           "cost",
-          "invalid",
           "proof",
           "test"
         ]
@@ -10730,6 +10729,9 @@
                   "setup",
                   "stalled"
                 ]
+              },
+              "outage": {
+                "const": true
               }
             },
             "required": [

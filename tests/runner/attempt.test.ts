@@ -343,6 +343,18 @@ describe("plan, check and judge attempts", () => {
     expect(gov.completions.get(blind.attemptId)).toMatchObject({ outcome: "succeeded" });
   });
 
+  it("puts back what the round before kept and gives the files of the tasks it waits for, two names in each other's way included", async () => {
+    const { gov, runner } = await runnerWorld();
+    const kept = [{ name: "report.md", ...gov.blob("# Round 1") }];
+    const files = [{ name: "raw/a.txt", ...gov.blob("a") }, { name: "raw", ...gov.blob("the answer") }];
+    const offer = gov.offer({ agent: { name: "worker", native: "all" }, kept, task: { round: 2 }, prompt: "FIXTURE read .workspace/results/t1/raw/a.txt\nFIXTURE read .workspace/results/t1/2-raw", context: { results: [{ taskId: "t1", title: "Look", result: "Looked.", files }] } });
+    await runner.runOnce();
+    expect(gov.completions.get(offer.attemptId)).toMatchObject({ outcome: "succeeded" });
+    expect(gov.eventsOf(offer.attemptId, "native.result").map((event) => event.output)).toEqual(["a", "the answer"]);
+    // What stays in /out is kept again; what was given to read is not.
+    expect(gov.artifacts.filter((one) => one.kind === "output").map((one) => one.name)).toEqual(["report.md"]);
+  });
+
   it("asks once for a correction when the answer is not the required JSON, and fails clearly when it still is not", async () => {
     const { gov, runner } = await runnerWorld();
     const corrected = gov.offer({ kind: "check", prompt: 'FIXTURE @check reply It looks fine to me.\nFIXTURE @correction json {"pass": true, "score": 0.8, "findings": "fine"}' });

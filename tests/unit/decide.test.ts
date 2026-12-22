@@ -1,7 +1,7 @@
 import { expectHolds, MAX_ATTEMPTS, MAX_SLICES, parseExpect, type TaskNeed } from "@brain/contracts";
 import { describe, expect, it } from "vitest";
 import {
-  afterCheck, afterPersonCheck, afterWork, repeats, fillInput, judgeGoal, passes, readRows, unchanged, verificationFindings, backoffMs, checkerOf, doers, forEachItems, groupOutcome, promote, readJudgement, readPlan, readReplan, readVerdict, blockedReason, claimedFiles, missingMemory, unkeptClaim, renderGoal, resultObject, recoveryOf, whenHolds,
+  afterCheck, afterPersonCheck, afterWork, repeats, fillInput, judgeGoal, passes, readRows, unchanged, verificationFindings, backoffMs, checkerOf, doers, forEachItems, groupOutcome, promote, readJudgement, readPlan, readReplan, readVerdict, answerFile, blockedReason, claimedFiles, missingMemory, unkeptClaim, renderGoal, resultObject, recoveryOf, whenHolds,
   type ReplanTask, type Scope, type StepSettings, type WorkFacts,
 } from "../../apps/governor/src/tasks/decide";
 
@@ -180,6 +180,23 @@ describe("what an agent says it did", () => {
     expect(claimedFiles("Saved /out/logs/{a.txt,b.txt}.")).toEqual(["/out/logs/a.txt", "/out/logs/b.txt"]);
     expect(claimedFiles("I wrote /out/a.md after reading /work/.workspace/manifest.json and /work/.workspace/memory/x.md")).toEqual(["/out/a.md"]);
   });
+  it("claims nothing in a sentence that says a file is absent, and leaves it to the reviewer", () => {
+    for (const line of ["- /out/raw/a.json was never written", "I wrote nothing under /out/raw/.", "No file saved: /out/x.json is not present", "The claim on /out/b.md is withdrawn; it wasn't created"]) expect(claimedFiles(line), line).toEqual([]);
+    expect(claimedFiles("Saved /out/a.md. /out/b.md was not written.")).toEqual(["/out/a.md"]);
+  });
+  it("matches a name that holds a wildcard with the files kept", () => {
+    const claims = claimedFiles("Saved /out/runs-*.json, **/out/a.md** and /out/raw/<id>.txt, and all of /out/raw/*.");
+    expect(claims).toEqual(["/out/runs-*.json", "/out/a.md", "/out/raw/*.txt", "/out/raw/*"]);
+    expect(unkeptClaim(claims, new Set(["runs-1.json", "a.md", "raw/7.txt"]), [])).toBeUndefined();
+    expect(unkeptClaim(claims, new Set(["a.md", "raw/7.txt"]), [])).toContain('"/out/runs-*.json" was saved');
+  });
+  it("is one plain file for an agent that cannot write: the one its task asks for", () => {
+    expect(answerFile(["/out/report.md"], "Do the job.")).toBe("report.md");
+    expect(answerFile(["/out/raw/", "/out/raw/*.txt", "/out/report.md"], "Do the job.")).toBe("report.md");
+    expect(answerFile(["/out/notes.md", "/out/report.md"], "Leave /out/report.md.")).toBe("report.md");
+    expect(answerFile(["/out/notes.md", "/out/report.md"], "Do the job.")).toBeUndefined();
+    expect(answerFile(["/out/raw/a.txt", "/out/raw"], "Do the job.")).toBeUndefined();
+  });
   it("finds nothing wrong when every claimed file is kept, and says what is lost otherwise", () => {
     expect(unkeptClaim(["/out/a.md"], new Set(["a.md"]), [])).toBeUndefined();
     expect(unkeptClaim(["/work/app/src/x.ts"], new Set(), ["app"])).toBeUndefined();
@@ -230,6 +247,13 @@ describe("an attempt that fails, recovered by its cause", () => {
 
   it("fails an attempt that went round in circles: another run would too, and it is looked into", () => {
     expect(recoveryOf("stalled", { tries: 0 }, { infrastructure: false })).toEqual({ action: "fail", tries: 0, delayMs: 0, countsAsTry: false });
+  });
+
+  it("waits for a model that cannot be reached without using a try, and counts tries after 100 times in a row", () => {
+    const away = { ...infra, unreachable: true };
+    expect(recoveryOf("endpoint", { tries: 2 }, away)).toEqual({ ...retry(2, 5_000), countsAsTry: false });
+    expect(recoveryOf("endpoint", { tries: MAX_ATTEMPTS - 1 }, { ...away, outages: 40 })).toEqual({ ...retry(MAX_ATTEMPTS - 1, 3_600_000), countsAsTry: false });
+    expect(recoveryOf("endpoint", { tries: 0 }, { ...away, outages: 100 })).toEqual(retry(1, 5_000));
   });
 
   it("waits at least as long as a rate limit asks", () => {
