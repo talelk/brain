@@ -230,3 +230,9 @@ As of `b4d2ed09` this page is written in the present tense without a date per cl
 that last touched it (`git log -- docs/wiki/ops-live-server.md`), not as a description of the host today. Facts that moved since:
 the deploy now starts every bundle with `--no-sparkplug` and `MALLOC_ARENA_MAX=1` (`scripts/deploy-demo.sh`, wave 13), and the last
 step of the deploy, delivering packs, timed out reaching the demo's address on 2026-12-04 and 2026-12-06 (`pnpm packs:deliver` by hand).
+
+## Lint note of 2026-12-21
+
+The note of 2026-12-07 above says the deploy starts every bundle with `MALLOC_ARENA_MAX=1`; as of `8cbb9dea` (wave 20) the Governor image
+loads jemalloc instead and the glibc `MALLOC_` lines were dropped from the Dockerfile. The packs step that timed out on 2026-12-04 and
+2026-12-06 went through on the first try on 2026-12-08, 2026-12-18 and 2026-12-19, and the deploy now retries it.

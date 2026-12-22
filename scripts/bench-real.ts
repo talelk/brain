@@ -58,7 +58,7 @@ for (const name of ["SIGINT", "SIGTERM"] as const) {
 const brain = await signIn(url, email, password);
 const report = await runSuite({
   signal: ending.signal,
-  brain, suite, caps, monthBefore, now: Date.now,
+  brain, suite, caps, monthBefore, now: Date.now, awake: () => performance.now(),
   report: { suite: suite.name, at: new Date(now).toISOString(), brain: new URL(url).origin, commit, caps: { monthlyUsd: caps.monthlyMicroUsd / 1e6, runUsd: caps.runMicroUsd / 1e6, monthSpentBeforeUsd: monthBefore / 1e6 } },
   wait: () => new Promise((done) => setTimeout(done, pollMs)),
   save, say: (text) => console.log(text),

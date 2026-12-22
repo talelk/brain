@@ -106,6 +106,8 @@ export function missingMemory(requires: readonly string[], names: readonly strin
 export const backoffMs = (tries: number): number => RETRY_DELAYS_MS[Math.min(Math.max(0, tries - 1), RETRY_DELAYS_MS.length - 1)] as number;
 /** The most times the work is asked for an answer in the JSON Brain asks for before a person looks. */
 export const ANSWER_TRIES = 3;
+/** How many times in a row work asks for a model that cannot be reached before its tries count: about four days. */
+export const MAX_OUTAGES = 100;
 /** The longest wait a provider's Retry-After is taken at its word. */
 const LONGEST_WAIT_MS = 86_400_000;
 
@@ -125,6 +127,9 @@ export interface RecoveryHistory {
   /** For a sandbox that ran out of memory: whether this work was already given more once, and whether its runner has more to give. */
   readonly grown?: boolean;
   readonly canGrow?: boolean;
+  /** For `endpoint`: that no model could be reached at all, and how many tries in a row ended so before this one. */
+  readonly unreachable?: boolean;
+  readonly outages?: number;
 }
 
 /**
@@ -133,7 +138,7 @@ export interface RecoveryHistory {
  * `fail`: the task fails (`spent`: because it was tried as many times as allowed). `tries` is the count the next attempt carries.
  */
 export type Recovery =
-  | { readonly action: "retry"; readonly delayMs: number; readonly countsAsTry: true; readonly tries: number; readonly compact?: true }
+  | { readonly action: "retry"; readonly delayMs: number; readonly countsAsTry: boolean; readonly tries: number; readonly compact?: true }
   | { readonly action: "wait"; readonly delayMs: 0; readonly countsAsTry: false; readonly tries: number }
   | { readonly action: "person"; readonly delayMs: 0; readonly countsAsTry: false; readonly tries: number; readonly why: "bad-answer" | "conflict" }
   | { readonly action: "fail"; readonly delayMs: 0; readonly countsAsTry: false; readonly tries: number; readonly spent?: true };
@@ -159,6 +164,9 @@ export function recoveryOf(cause: FailureCause | undefined, attempt: { readonly 
       return again(history.savedSince ? 0 : tries, (next) => (next === 1 ? 0 : backoffMs(next - 1)));
     }
     case "rate-limit": return again(tries, (next) => Math.max(Math.min(history.retryAfterMs ?? 0, LONGEST_WAIT_MS), backoffMs(next)));
+    // While no model can be reached the work waits for one, and no try is used; an outage without end starts to count at last.
+    case "endpoint": return history.unreachable && (history.outages ?? 0) < MAX_OUTAGES
+      ? { action: "retry", delayMs: backoffMs((history.outages ?? 0) + 1), countsAsTry: false, tries } : history.infrastructure ? again(tries, backoffMs) : stop(tries);
     case "overflow": return history.compacted ? stop(tries) : again(tries, () => 0, true);
     // One size up, once: more of the same would end the same way.
     case "memory": return history.grown || !history.canGrow ? stop(tries) : again(tries, () => 0);
@@ -376,32 +384,73 @@ export function blockedReason(result: string): string | undefined {
   return match ? (match[1]?.trim() || "no reason given") : undefined;
 }
 
-/** The files under `/out` and `/work` that a result says it saved, wrote or produced: the lines that say so are the claim, a path read or merely named is not. */
-export function claimedFiles(result: string): string[] {
+/** Words that say something is not there: a sentence with one may be saying that a file was never written, so it claims none. */
+const ABSENT = /\b(?:no|not|never|nothing|none|neither|nor|without|cannot|withdrawn|absent|missing|instead of)\b|n['’]t\b/iu;
+/** A path under `/out` or `/work`, with what `<id>` in it or markup after it leaves to `claimedFiles`. */
+const CLAIMED = /\/(?:out|work)\/[^\s`'"()[\]]+/gu;
+
+/**
+ * The files under `/out` and `/work` that a result says it saved, wrote or produced: the lines that say so are the claim, a path read or merely
+ * named is not, nor one in a sentence that says something is absent: the reviewer, who is given the files kept, judges those (`doubtful`: named all the same). A name may hold `*`.
+ */
+export function claimedFiles(result: string, doubtful = false): string[] {
   const claims = new Set<string>();
   for (const line of result.split("\n")) {
     if (!/\b(?:sav|wr[io]t|creat|deliver|produc|stor)\w*/iu.test(line)) continue;
-    for (const found of line.matchAll(/\/(?:out|work)\/[^\s`'"()[\]<>]+/gu)) {
-      // /work/.workspace is the workspace's own files, given to read and never kept: naming it in a line that says "wrote" is not a claim.
-      if (/^\/work\/\.workspace(?:\/|$)/u.test(found[0])) continue;
-      // A brace list names several files: /out/logs/{a.txt,b.txt} claims /out/logs/a.txt and /out/logs/b.txt.
-      const braces = /^(.*?)\{([^{}]*)\}(.*)$/u.exec(found[0]);
-      for (const path of braces ? (braces[2] ?? "").split(",").map((part) => `${braces[1]}${part}${braces[3]}`) : [found[0]]) claims.add(path.replace(/[.,;:!?*]+$/u, ""));
+    for (const sentence of line.split(/(?<=[.;!?])\s+/u)) {
+      if (!doubtful && ABSENT.test(sentence)) continue;
+      for (const [path] of sentence.matchAll(CLAIMED)) {
+        // `<id>` stands for any text; any other angle bracket is markup, which ends the name.
+        const found = path.replace(/<[^<>/]*>/gu, "*").replace(/[<>].*$/u, "");
+        // /work/.workspace is the workspace's own files, given to read and never kept: naming it in a line that says "wrote" is not a claim.
+        if (/^\/work\/\.workspace(?:\/|$)/u.test(found)) continue;
+        // A brace list names several files: /out/logs/{a.txt,b.txt} claims /out/logs/a.txt and /out/logs/b.txt.
+        const braces = /^(.*?)\{([^{}]*)\}(.*)$/u.exec(found);
+        for (const name of braces ? (braces[2] ?? "").split(",").map((part) => `${braces[1]}${part}${braces[3]}`) : [found]) {
+          // The end of a sentence and of bold or slanted text is no part of the name; a lone star after anything but an extension is.
+          claims.add(name.replace(/[.,;:!?]+(\**)$/u, "$1").replace(/\*\*+$/u, "").replace(/(\.\w+)\*$/u, "$1").replace(/[.,;:!?]+$/u, ""));
+        }
+      }
     }
   }
   return [...claims];
+}
+
+/** Whether a claimed name, in which `*` stands for any text, is one of these or a folder that holds one. Read piece by piece: an agent wrote the name. */
+function isAmong(name: string, there: Iterable<string>): boolean {
+  const [start = "", ...pieces] = `${name}/`.split(/\*+/u);
+  for (const file of there) {
+    const whole = `${file}/`;
+    if (!whole.startsWith(start)) continue;
+    let at = start.length;
+    if (pieces.every((piece) => { const found = whole.indexOf(piece, at); at = found + piece.length; return found >= 0; })) return true;
+  }
+  return false;
 }
 
 /** What is wrong with the files a result claims, given the file names the attempt kept and the project folders of the workspace; undefined when nothing is. */
 export function unkeptClaim(claims: readonly string[], kept: ReadonlySet<string>, projects: readonly string[]): string | undefined {
   const missing = claims.filter((claim) => {
     const [, root = "", ...rest] = claim.split("/");
-    // A folder of /out is kept when a file under it is; a trailing slash names a folder.
+    // A trailing slash names a folder.
     const name = rest.join("/").replace(/\/+$/u, "");
-    return root === "out" ? name !== "" && !kept.has(name) && ![...kept].some((file) => file.startsWith(`${name}/`)) : !projects.includes(rest[0] ?? "");
+    return root === "out" ? name !== "" && !isAmong(name, kept) : !isAmong(rest[0] ?? "", projects);
   });
   if (missing.length === 0) return undefined;
   return `Your result says ${missing.map((path) => `"${path}"`).join(", ")} ${missing.length === 1 ? "was" : "were"} saved, but nothing was kept there: only files saved in /out${projects.length > 0 ? ` and changes to the project folders under /work (${projects.join(", ")})` : ""} are kept, and a file anywhere else is lost when the attempt ends. Save the file in /out, or take the claim out of your result.`;
+}
+
+/**
+ * The file an agent that cannot write files means its answer to be: the one plain name under `/out` it claims (no folder, no `*`), of those
+ * the task asks for when it asks for any. One answer is one file: undefined when several names are left, or none.
+ */
+export function answerFile(result: string, asked: string): string | undefined {
+  const plain = (claims: readonly string[]): string[] => claims.flatMap((claim) => /^\/out\/([^/*]+\.\w+)$/u.exec(claim)?.[1] ?? []);
+  const claimed = plain(claimedFiles(result));
+  // A name the task asks for counts whatever its sentence says ("saved, with no open issue"): the answer is that file or nothing is.
+  const wanted = plain(claimedFiles(result, true)).filter((name) => asked.includes(name));
+  const [only, ...others] = wanted.length > 0 ? wanted : claimed;
+  return others.length === 0 ? only : undefined;
 }
 
 // --- a plan ---

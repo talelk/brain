@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { CRITERION_STATUSES, isAttemptId, MODEL_DEFAULTS, MAX_CRITERIA, resultDigest, scrubDraft, signReceipt, routeOf, speaks } from "@brain/contracts";
 import type { AttemptEventBody, AttemptFailure, BlobRef, CompleteRequest, JobOffer, JsonValue, LeaseResponse, ModelRoute, Yield } from "@brain/contracts";
 import { sandboxSize, type RunnerConfig } from "./config";
@@ -20,7 +20,7 @@ import { restoreOutputs, restoreSession, SavePoints } from "./savepoint";
 import { ToolCalls } from "./tools/calls";
 import { discover } from "./tools/discovery";
 import { REDACTED, redacted } from "./tools/script";
-import { placeContext, placeDocuments, placeSkills, placeWorkspaceFiles, type PlacedDocument } from "./workspace-files";
+import { placeContext, placeDocuments, placeFiles, placeSkills, placeWorkspaceFiles, type PlacedDocument } from "./workspace-files";
 import { documentsHeard } from "./task-text";
 import { collectOutputs, prepareWorkingCopy, SetupError, type WorkingCopy } from "./working-copy";
 import { schemaProblem } from "@brain/contracts/validate";
@@ -33,6 +33,16 @@ export interface AttemptContext {
   /** Whether this runner can start engine sandboxes right now. */
   readonly sandboxAvailable: boolean;
 }
+
+/**
+ * A file or folder of the attempt that is not what its name should be: the next try would find the same, so it fails at once. A disk that is
+ * full or broken, and a program that could not be started, are the machine's: another try may do.
+ */
+const LOCAL_FILE_ERRORS = new Set(["EISDIR", "ENOTDIR", "EEXIST", "ENOENT", "ENOTEMPTY", "ENAMETOOLONG", "ELOOP", "EACCES", "EPERM"]);
+export const isLocalFileError = (error: unknown): error is NodeJS.ErrnoException => {
+  const { code, syscall } = error instanceof Error ? error as NodeJS.ErrnoException : {};
+  return code !== undefined && syscall !== undefined && LOCAL_FILE_ERRORS.has(code) && !/^(?:spawn|connect)/u.test(syscall);
+};
 
 /** How often the lease is renewed, and how long before its end the attempt is given up when no renewal got through. */
 const RENEW_MS = 15_000;
@@ -255,21 +265,22 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
       const seesFiles = offer.agent.native !== "none";
       const paths = sandboxed ? SANDBOX_PATHS : { work: join(attemptDir, "work"), out: join(attemptDir, "out"), state: join(attemptDir, "state") };
       const reviewed = new Map<string, ReviewPatch>();
+      const sayMissing = (which: string, missing: readonly string[]): void => {
+        if (missing.length > 0) emit({ kind: "status", phase: "setup", detail: `files ${which} that could not be given to the agent, because the stored bytes are gone or damaged: ${missing.slice(0, 20).join(", ")}` });
+      };
       // The files a reviewed attempt kept: a file the agent can read, or (when it can read no files) the start of its text.
       const reviewedFiles = new Map<string, ReviewPatch>();
       for (const entry of offer.context.review ?? []) {
-        for (const file of entry.files) {
-          const name = file.name.split("/").filter((part) => part && part !== "..").join("/") || "file";
-          const text = new TextDecoder().decode(await client.blob(file));
-          if (!seesFiles) {
+        if (seesFiles) {
+          const { placed, missing } = await placeFiles(client, entry.files, join(attemptDir, "work", ".brain", entry.attemptId, "files"));
+          for (const [name, at] of placed) reviewedFiles.set(`${entry.attemptId}/${name}`, { path: `${paths.work}/.brain/${entry.attemptId}/files/${at}` });
+          sayMissing("to check", missing);
+        } else {
+          for (const file of entry.files) {
+            const text = new TextDecoder().decode(await client.blob(file));
             if (text.length > INLINE_PATCH_CHARS) emit({ kind: "status", phase: "setup", detail: `${file.name} is longer than an agent that reads no files is given`, omitted: { part: "review", why: "long", count: 1, chars: text.length - INLINE_PATCH_CHARS } });
             reviewedFiles.set(`${entry.attemptId}/${file.name}`, { inline: text.length > INLINE_PATCH_CHARS ? `${text.slice(0, INLINE_PATCH_CHARS)}\n[cut: ${text.length} characters in all]` : text });
-            continue;
           }
-          const target = join(attemptDir, "work", ".brain", entry.attemptId, "files", name);
-          mkdirSync(dirname(target), { recursive: true });
-          writeFileSync(target, text);
-          reviewedFiles.set(`${entry.attemptId}/${file.name}`, { path: `${paths.work}/.brain/${entry.attemptId}/files/${name}` });
         }
         if (!entry.diff) continue;
         // The diff is `git diff` text with every path under its project's folder, as the files lie in the working copy.
@@ -296,6 +307,17 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
       // What the offer cut is placed beside them, whole.
       const context = seesFiles && offer.context.referenced ? `${paths.work}/.workspace/context` : undefined;
       if (context) await placeContext(client, offer.context.referenced!, join(attemptDir, "work", ".workspace", "context"));
+      // The files the tasks this one waits for were accepted with, each task's in a folder of its own.
+      const resultFiles = new Map<string, string>();
+      for (const result of seesFiles ? offer.context.results : []) {
+        const folder = `.workspace/results/${result.taskId}`;
+        const { placed, missing } = await placeFiles(client, result.files ?? [], join(attemptDir, "work", folder));
+        for (const [name, at] of placed) resultFiles.set(`${result.taskId}/${name}`, `${paths.work}/${folder}/${at}`);
+        sayMissing(`of the task ${result.taskId}`, missing);
+      }
+      // What the round before kept goes on from where it was; a save point of this round has it already.
+      const kept = offer.kept && !offer.resume ? await placeFiles(client, offer.kept, join(attemptDir, "out")) : undefined;
+      if (kept) sayMissing("of the round before", kept.missing);
       // The documents people gave the goal, beside the workspace's copy; one that cannot be fetched is named in the record, and the agent is not told of a file it lacks.
       // An agent that reads no files but has `doc.extract` is given what that tool reads (it runs on the attempt's working copy, which is mounted at `/work`).
       const toolReads = !seesFiles && offer.agent.tools.includes("doc.extract");
@@ -397,7 +419,7 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
         const left = [...pictures.kept.values()].length;
         if (left > 0) emit({ kind: "status", phase: "setup", detail: `${left} of the pictures given to the goal are not sent to the model as pictures: ${[...new Set(pictures.kept.values())].join("; ")}` });
       }
-      const places = { extracts: offer.agent.tools.includes("doc.extract"), ...(pictures ? { images: { sent: new Set(pictures.sent.map((image) => image.digest)), kept: pictures.kept } } : {}), ...(seesFiles ? { work: paths.work } : {}), ...(workspace ? { workspace } : {}), ...(context ? { context } : {}), ...(placedDocuments.length > 0 ? { documents: { dir: `${paths.work}/.workspace/${DOCUMENTS}`, placed: placedDocuments } } : {}), ...(seesFiles && offer.skills.length > 0 ? { skills: `${paths.work}/.workspace/skills` } : {}), out: paths.out };
+      const places = { extracts: offer.agent.tools.includes("doc.extract"), ...(pictures ? { images: { sent: new Set(pictures.sent.map((image) => image.digest)), kept: pictures.kept } } : {}), ...(seesFiles ? { work: paths.work } : {}), ...(workspace ? { workspace } : {}), ...(context ? { context } : {}), resultFiles, ...(kept ? { kept: [...kept.placed.values()] } : {}), ...(placedDocuments.length > 0 ? { documents: { dir: `${paths.work}/.workspace/${DOCUMENTS}`, placed: placedDocuments } } : {}), ...(seesFiles && offer.skills.length > 0 ? { skills: `${paths.work}/.workspace/skills` } : {}), out: paths.out };
       const conflicts = copy && copy.conflicts.length > 0 ? `\n\n# Resolve these first\nThe changes of the tasks you wait for conflict in these files, which hold conflict markers (lines starting <<<<<<<, ======= and >>>>>>>). Resolve every one before anything else, keeping what each side meant, and leave no marker:\n${copy.conflicts.slice(0, 100).map((path) => `- ${paths.work}/${path}`).join("\n")}` : "";
       if (conflicts) emit({ kind: "status", phase: "setup", detail: `the changes this task starts from conflict in ${copy!.conflicts.slice(0, 20).join(", ")}: the agent resolves them first` });
       const setupFailed = setupNotes.length > 0 ? `\n\n# Setup did not finish\n${setupNotes.join("\n")}\nDependencies may be missing; run what you need yourself, or say so in your result if you cannot.` : "";
@@ -467,6 +489,7 @@ export async function runAttempt(context: AttemptContext, offer: JobOffer, abort
       : isStorageFull(error) ? { reason: "limit", cause: "budget", detail: error.message.slice(0, 1000), infrastructure: false, limit: { name: "storage", value: 0, used: null } }
       : error instanceof SetupError ? { reason: "setup", detail: error.message.slice(0, 1000), infrastructure: error.infrastructure, ...(error.conflict ? { cause: "conflict" as const } : error.infrastructure ? { cause: "setup" as const } : {}) }
       : isLeaseLost(error) || cause === "lease" ? { reason: "runner", cause: "runner-lost", detail: "the lease on the attempt was lost", infrastructure: true }
+      : isLocalFileError(error) ? { reason: "runner", detail: `The runner could not place or read a file of this attempt: ${error.message}`.slice(0, 1000), infrastructure: false }
       : engineFailure(error instanceof Error ? error.message : "the runner failed");
     outOfMemory = error instanceof OutOfMemory;
     ended = asked ? { outcome: "held", result: "", yield: { reason: asked } }

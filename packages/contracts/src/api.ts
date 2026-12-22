@@ -753,7 +753,7 @@ export type Wait =
   | { readonly kind: "paused-workspace" }
   | { readonly kind: "paused-task" }
   | { readonly kind: "unready"; readonly problem: "no-model" | "data-class" | "model-key" | "engine-model" | "credential" | "prompt"; readonly name: string }
-  | { readonly kind: "backoff"; readonly until: number; readonly tries: number; readonly cause?: FailureCause }
+  | { readonly kind: "backoff"; readonly until: number; readonly tries: number; readonly cause?: FailureCause; /** No model could be reached: it waits for one, and no try is used. */ readonly outage?: true }
   /**
    * It waits for something outside Brain (`task.wait`), with no runner in use: `why` is the agent's words, `until` when it is woken at the
    * latest, `name` the check's tool or the event, and `next` when its check runs next.

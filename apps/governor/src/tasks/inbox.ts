@@ -37,7 +37,7 @@ export interface Waiting {
   readonly text: string;
   readonly since: number;
   readonly dueAt: number | null;
-  /** The place in the order: due within a day, priority, then since when. */
+  /** The place in the order: due within a day, priority (a change that saves much before the others of its own), then since when. */
   readonly order: readonly [number, number, number, string];
 }
 
@@ -58,6 +58,7 @@ export const WAITING = `SELECT t.id, t.root_id AS root, lower(t.title || ' ' || 
     CASE json_extract(t.needs_json, '$.kind') WHEN 'checkpoint' THEN json_extract(t.needs_json, '$.until') END AS until,
     CASE json_extract(t.needs_json, '$.kind') WHEN 'reconcile' THEN json_extract(t.needs_json, '$.since') END AS since,
     a.state AS asked_state, a.tool, a.expires_at_ms AS expires, a.created_at_ms AS asked, r.play,
+    (SELECT json_extract(x.output_json, '$.saves') FROM tasks x WHERE x.id = a.id AND x.created_by = 'eval:' || a.id) AS saves,
     CASE WHEN r.state IN ('waiting','ready','running') AND ${REAL_WORK("r.created_by")} THEN r.id END AS open_goal
   FROM tasks t INDEXED BY tasks_needs_you CROSS JOIN tasks r ON r.id = t.root_id LEFT JOIN approvals a ON a.id = json_extract(t.needs_json, '$.approvalId')
   WHERE t.workspace_id = ? AND t.state = 'needs_you'`;
@@ -96,7 +97,7 @@ interface WaitingRead { readonly items: readonly Item[]; readonly openGoals: Rea
 
 function readWaiting(db: Db, workspaceId: string): WaitingRead {
   const items: Item[] = [];
-  const rows = db.prepare(WAITING).all(workspaceId) as Array<{ id: string; need: TaskNeed["kind"] | null; approval: string | null; at: number; until: number | null; since: number | null; asked_state: string | null; root: string; text: string; tool: string | null; expires: number | null; asked: number | null; play: string | null; open_goal: string | null }>;
+  const rows = db.prepare(WAITING).all(workspaceId) as Array<{ id: string; need: TaskNeed["kind"] | null; approval: string | null; at: number; until: number | null; since: number | null; asked_state: string | null; root: string; text: string; tool: string | null; expires: number | null; saves: number | null; asked: number | null; play: string | null; open_goal: string | null }>;
   // A transaction reads what it may roll back, so nothing it finds is kept.
   const ranks = db.inTransaction ? new Map((db.prepare(PRIORITIES_OF).all(JSON.stringify(rows.map((row) => row.id))) as Array<{ task: string; priority: Priority }>).map((row) => [row.task, RANK[row.priority]])) : ranksOf(db, workspaceId, rows.map((row) => row.id));
   for (const row of rows) {
@@ -106,7 +107,8 @@ function readWaiting(db: Db, workspaceId: string): WaitingRead {
       key: `task:${row.id}`, kind: KIND[row.need], workspaceId, taskId: row.id, approvalId: row.need === "approval" ? row.approval : null, proposalId: null, root: row.root, text: row.text,
       since: row.need === "approval" ? (row.asked ?? row.at) : row.need === "reconcile" ? (row.since as number) : row.at,
       dueAt: row.need === "approval" ? row.expires : row.until,
-      rank: ranks.get(row.id) ?? RANK.normal, admins: row.play === SET_UP_PLAY || (row.need === "approval" && row.tool === "workspace.fix"),
+      // A change that saves much is worth more the sooner it is decided: it comes before the others of its priority.
+      rank: (ranks.get(row.id) ?? RANK.normal) - (row.saves === null ? 0 : 0.5), admins: row.play === SET_UP_PLAY || (row.need === "approval" && row.tool === "workspace.fix"),
     });
   }
   for (const row of db.prepare(`SELECT id, task_id AS task, (SELECT root_id FROM tasks WHERE id = task_id) AS root, lower(title || ' ' || substr(body, 1, 400)) AS text, created_at_ms AS at FROM memory_proposals INDEXED BY memory_proposals_workspace WHERE workspace_id = ? AND state = 'pending'`).all(workspaceId) as Array<{ id: string; task: string | null; root: string | null; text: string; at: number }>) {

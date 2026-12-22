@@ -14,6 +14,8 @@ let harness: Harness;
 let driver: Driver;
 let member: Client;
 let workspaceId: string;
+/** The model server answers nothing at all. */
+let away = false;
 
 const claim = async (): Promise<JobOffer> => {
   const offer = await driver.claim();
@@ -30,7 +32,7 @@ beforeAll(async () => {
   harness = await createHarness({
     clock,
     // The model refuses every call for its rate limit and says when it may be asked again.
-    fetch: (input) => (String(input).startsWith("https://model.example") ? Promise.resolve(new Response('{"error":{"message":"rate limited"}}', { status: 429, headers: { "retry-after": "900", "content-type": "application/json" } })) : Promise.reject(new Error("tests do not reach the network"))),
+    fetch: (input) => (away ? Promise.reject(new TypeError("fetch failed")) : String(input).startsWith("https://model.example") ? Promise.resolve(new Response('{"error":{"message":"rate limited"}}', { status: 429, headers: { "retry-after": "900", "content-type": "application/json" } })) : Promise.reject(new Error("tests do not reach the network"))),
   });
   ({ workspaceId } = await makeWorkspace(harness, "Causes", {
     brain: '[limits]\ndaily_spend_usd = 1\n[[model]]\nname = "main"\nprovider = "openai-compatible"\nurl = "https://model.example/v1"\nmodel = "m"\ninput_usd_per_mtok = 1\noutput_usd_per_mtok = 1\n',
@@ -60,6 +62,29 @@ describe("a model's rate limit", () => {
     clock.advance(1_000);
     await done(await claim(), "Done.");
     expect(step(await task((await task(taskId)).rootId), "work").state).toBe("running");
+  });
+});
+
+describe("a model that cannot be reached", () => {
+  it("is waited for without using a try, 100 times in a row, and the queue says so", async () => {
+    away = true;
+    const taskId = await start();
+    for (let outage = 1; outage <= 102; outage += 1) {
+      const offer = await claim();
+      const token = await modelTokenOf(driver, offer);
+      const answer = await driver.fetch("/model/v1/chat/completions", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify({ messages: [] }) });
+      expect(answer.status).toBe(502);
+      await done(offer, failed("endpoint", "The model main could not be reached"));
+      const { wait } = (await task(taskId)).queued!;
+      // About four days of it are free; an outage that goes on starts to count, and is not free again.
+      expect(wait).toMatchObject({ kind: "backoff", cause: "endpoint", tries: Math.max(0, outage - 100) });
+      expect("outage" in wait).toBe(outage <= 100);
+      clock.advance(3_600_000);
+    }
+    away = false;
+    await done(await claim(), "Done.");
+    expect((await task(taskId)).attempts.filter((one) => one.kind === "work").at(-1)).toMatchObject({ state: "succeeded" });
+    expect(await heals()).toBe(0);
   });
 });
 

@@ -139,3 +139,6 @@ export function titleOf(task: { readonly title: string; readonly stepId: string 
   const words = task.title.replace(/[-_]+/gu, " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
+
+/** A share as a whole percentage. */
+export const percent = (value: number | null | undefined): string => (value === null || value === undefined ? "–" : intl(Intl.NumberFormat, intlLocale(), { style: "percent", maximumFractionDigits: 0 }).format(value));

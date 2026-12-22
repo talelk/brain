@@ -158,7 +158,8 @@ workspace spent this UTC month (`usage.summary`) when that is more: a run cut sh
 SIGINT or SIGTERM, or an error under a goal, stops the goal under way, counts what it spent, saves the report as partial
 (`interrupted`) and writes `brain.toml` back; a second signal leaves at once. A goal starts only when what
 both caps leave covers its task's `max_usd`; while it runs the bench reads it every `--poll` seconds and stops it (`task.stop`) when the
-run or the month reaches its cap, when it reaches its own `max_usd`, after its `minutes`, or when it used a model with no price (no cap
+run or the month reaches its cap, when it reaches its own `max_usd`, after its `minutes` (counted by a clock that stands still while the bench's machine sleeps: `sleptMs` and a line of the
+report say when it did, as the goal's times then say nothing), or when it used a model with no price (no cap
 can hold then). A cap reached, or no price, ends the run: the report is **partial** and names the tasks not run. Goals run one at a
 time. Per goal the report keeps what the record says: verified as the outcome measures read it (the proof says verified and no call
 with an effect is open), attempts (runs that started), cost, wall time, and the proof's People row: decisions asked and minutes
@@ -679,7 +680,7 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   newest's planned tasks; and Plays without a trigger or required input started by a person (along
   `tasks_workspace_created`, 42 days) at one weekday and hour of the workspace's zone in three weeks or more. The answer
   holds at most three, the most often first; `id` stays while a group grows, so the app's dismissal holds.
-- Before a reviewer is asked (`check` in `tasks/orchestrator.ts`), `reportProblem` reads the result: a first line `BLOCKED:`, or a file the result says it saved that was not kept (one under `/out` with no `output` artifact link, or one under `/work` outside the project folders; for an agent that cannot write files, Brain keeps its answer as the claimed `/out` file), records a failed check by `brain` and decides the round as any failed check does.
+- Before a reviewer is asked (`check` in `tasks/orchestrator.ts`), `reportProblem` reads the result: a first line `BLOCKED:`, or a file the result says it saved that was not kept (one under `/out` with no `output` artifact link, or one under `/work` outside the project folders; `*` and `<id>` in a name stand for any text, and a sentence with a word of absence claims nothing; for an agent that cannot write files, Brain keeps its answer as the one plain `/out` name it claims, `answerFile`), records a failed check by `brain` and decides the round as any failed check does.
 - A step's goal is filled in when its task becomes `ready` (inputs and items are already shown while it waits). A goal a
   person rewrote with `task.edit` is kept as they wrote it.
 - **Outcome** (`tasks/outcome.ts`; docs/model.md, "What done means"). A goal's outcome is the latest audit event
@@ -895,7 +896,7 @@ and, apart from them, 1,000 files of proofs).
   `eval.finished` on the base snapshot (`baselineOf`), and the changed script tools with a `test.sh`; for the platform's
   pack sources, `packSnapshot` of the touched packs as the folder has them and as the proposal makes them. In the
   transaction that creates the pending approval, `startProposal` makes the run: a root whose **id is the approval's**,
-  `created_by = eval:<approval>`, `inputs.evaluation = {cases, proposal: {base?, tried, mustProve?, retested?, judges?, planner?, invalid?, unreadable?}}`, its
+  `created_by = eval:<approval>`, `inputs.evaluation = {cases, proposal: {base?, tried, mustProve?, retested?, judges?, planner?, unreadable?}}`, its
   tool tests queued. `settleReplays` starts its replays only once those pass (a skipped test holds them back only where
   `mustProve` names its tool) (`startCases`: `eval:<approval>:<case>` on
   the candidate, `eval:<approval>:<case>:base` on the base for a case with no recorded baseline). `comparisonOf` reads the
@@ -909,7 +910,9 @@ and, apart from them, 1,000 files of proofs).
   `planFix` writes, tries and previews only the files whose text differs from what the workspace has, its packs'
   included (`changedFiles`, again at the commit), refuses one that would hold a secret's value, and for a heal, a
   learning task and a set-up any change of a judging agent (`judgesOf`) or of a step's `review_by`, `judge`,
-  `target_score` or `approve`.
+  `target_score` or `approve`. A change of pack sources that would not load is refused (`packProposal`) unless the packs do
+  not load without it either. When the run ends, `savingOf` (a quarter or more) is kept as `saves` in its goal's output,
+  which the order of the inbox reads.
 - **Fix outcomes** (`tasks/store.ts`). `applyFix` appends `fix.applied {approvalId, heal, commit}` on the healed task; the
   first time that task then ends `done` or `failed`, or needs a person after a failed check, `setState` appends `fix.verified` or `fix.failed` on
   `approval:<id>`, unless every failure since was the infrastructure's or a person waived a check.
@@ -1045,7 +1048,10 @@ what it holds has an attempt offered or running: the screens show it as waiting)
   once, no try; `blockOf` holds it), `person` (a `check` need with `cause` for work, else the check or judge goes to a
   person as before; a plan fails) or `fail`. Waits grow from 5 seconds to an hour, 13 tries in all (about seven hours:
   `RETRY_DELAYS_MS`); a rate limit waits at least the provider's `retry-after` (at most a day), which the gateway notes on
-  the attempt (`payload.limited`) when every route refuses; a bad answer is tried 3 times in all (`ANSWER_TRIES`); an
+  the attempt (`payload.limited`) when every route refuses; `endpoint` counts no try while the gateway notes that every model asked was away
+  (`payload.unreachable`: no connection, or 502 to 504; a call that was cut off or timed out says nothing), at most 100
+  times in a row (`recovery.outages`), and the wait then carries `outage`; a file error of the runner itself
+  (`isLocalFileError`) is no infrastructure and fails at once; a bad answer is tried 3 times in all (`ANSWER_TRIES`); an
   overflow once more with `payload.recovery.compact`, which the offer carries as `resume.compact`. The retry is an attempt
   of its own that carries the payload of the failed one, without what its run left (what it pushed and saved is found on
   the failed one, and its offer, allowance and yield are its own), with `payload.recovery` saying why and what was tried;
@@ -1363,6 +1369,11 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   hour (a Governor that starts again renews the lease and takes it; one that had given the attempt away answers
   `LEASE_LOST`). Each may arrive twice and counts once: events by their number, calls by their id, a completion by its
   signature.
+- **Files that go on** (`attempts/offer.ts`). For a `work` attempt of a later round with no save point to go on from, by an agent whose `native` is
+  `all`, the offer's `kept` names the `output` artifacts of the newest `work` attempt of the task (and candidate) that succeeded, and
+  the runner puts them back in `/out` (`placeFiles`). For an agent that reads files each entry of `context.results` names the
+  `files` that task was accepted with (a group's: those of its tasks, the newest of a name), 200 files and 64 MB over all, and how
+  many are left out (`filesLeft`). What they name is in the attempt's `offered`, so its runner may read it.
 - **Save points** (`attempts/savepoint.ts`). A `work` attempt reports where it stands with the event `savepoint`:
   `{engine, engineVersion?, session?, outputs?, stateCommits, baseCommits, usage}`. `session` and `outputs` are blobs the
   runner uploaded first as artifacts of kind `session`: the engine's session (at most 16 MiB) and a list
@@ -1760,7 +1771,7 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   attempts/<attempt>/work/<project>/   working copy at the project's branch head
   attempts/<attempt>/state/            engine state; a reopened session is put at <engine>/sessions/resume.jsonl
   attempts/<attempt>/out/              files the agent wants kept as artifacts
-  attempts/<attempt>/work/.workspace/  the workspace's files, the agent's skills and, under context/, what the offer cut, to read
+  attempts/<attempt>/work/.workspace/  the workspace's files, the agent's skills and, under context/, what the offer cut and, under results/<task>/, the files of the tasks it waits for, to read
   attempts/<attempt>/work/.brain/      diffs and files of the results under review
   attempts/<attempt>/git/              the runner's own index and objects for the diff and state commit
   attempts/<attempt>/tools/<tool>/     a tool's files, mounted at /tools

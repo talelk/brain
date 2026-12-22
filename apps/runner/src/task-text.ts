@@ -6,7 +6,7 @@ import type { CutText, JobOffer, JsonValue, OfferToolCall, Outcome, Verification
  */
 
 /** Where the attempt's folders are, as the engine sees them; `work` is absent when the engine sees no working copy. */
-export interface AttemptPaths { readonly work?: string; readonly out: string; /** The read-only copy of the workspace's own definition, when the agent is given it. */ readonly workspace?: string; /** The folder of the agent's skills, when it has some and reads files. */ readonly skills?: string; /** The folder that holds whole what was cut, when the agent reads files and something was. */ readonly context?: string; /** The documents people gave the goal, as they were placed under `.workspace/documents/`: the folder and each file. */ readonly documents?: { readonly dir: string; readonly placed: ReadonlyArray<{ readonly name: string; readonly digest: string; readonly file: string; readonly bytes: number; readonly type: string; readonly kind: string }> }; /** Whether the agent has the tool `doc.extract`, which reads PDF, Word, Excel, PowerPoint and image files (true when absent). */ readonly extracts?: boolean; /** The pictures among them: those sent to the model as pictures (by digest), and why each other is not. */ readonly images?: { readonly sent: ReadonlySet<string>; readonly kept: ReadonlyMap<string, string> } }
+export interface AttemptPaths { readonly work?: string; readonly out: string; /** Where each file of the tasks this one waits for was placed, by `<task>/<name>`. */ readonly resultFiles?: ReadonlyMap<string, string>; /** What the round before kept, back in `out`. */ readonly kept?: readonly string[]; /** The read-only copy of the workspace's own definition, when the agent is given it. */ readonly workspace?: string; /** The folder of the agent's skills, when it has some and reads files. */ readonly skills?: string; /** The folder that holds whole what was cut, when the agent reads files and something was. */ readonly context?: string; /** The documents people gave the goal, as they were placed under `.workspace/documents/`: the folder and each file. */ readonly documents?: { readonly dir: string; readonly placed: ReadonlyArray<{ readonly name: string; readonly digest: string; readonly file: string; readonly bytes: number; readonly type: string; readonly kind: string }> }; /** Whether the agent has the tool `doc.extract`, which reads PDF, Word, Excel, PowerPoint and image files (true when absent). */ readonly extracts?: boolean; /** The pictures among them: those sent to the model as pictures (by digest), and why each other is not. */ readonly images?: { readonly sent: ReadonlySet<string>; readonly kept: ReadonlyMap<string, string> } }
 
 /** What a review entry's patch became for this attempt: a file the agent can read, or (when it can read no files) the start of its text. */
 export interface ReviewPatch { readonly path?: string; readonly inline?: string }
@@ -171,7 +171,13 @@ export function resumeNote(offer: JobOffer, paths: AttemptPaths, restored: Resto
   ].join("\n\n");
 }
 
-const waitedFor = (results: JobOffer["context"]["results"], paths: AttemptPaths): string => `# Results of the tasks this one waits for\n${results.map((entry) => `## ${entry.title} (task ${entry.taskId})\n${entry.result}${cutMark(entry.cut, paths)}`).join("\n\n")}`;
+const waitedFor = (results: JobOffer["context"]["results"], paths: AttemptPaths): string => `# Results of the tasks this one waits for\n${results.map((entry) => `## ${entry.title} (task ${entry.taskId})\n${entry.result}${cutMark(entry.cut, paths)}${filesOf(entry, paths)}`).join("\n\n")}`;
+/** The files a task was accepted with, each with where this attempt reads it. */
+function filesOf({ taskId, files = [], filesLeft = 0 }: JobOffer["context"]["results"][number], paths: AttemptPaths): string {
+  const placed = files.flatMap((file) => { const at = paths.resultFiles?.get(`${taskId}/${file.name}`); return at === undefined ? [] : [`- ${file.name} (${sizeOf(file.bytes)}): ${at}`]; });
+  if (placed.length === 0) return "";
+  return `\n### Files it kept: copies to read, not kept again\n${placed.join("\n")}${filesLeft > 0 ? `\n[${filesLeft} more files are not given]` : ""}`;
+}
 /** The board, led by what of it is not here. */
 function board({ notes, olderNotes }: JobOffer["context"], paths: AttemptPaths): string {
   const where = olderNotes?.file && paths.context ? `, in ${paths.context}/${olderNotes.file}` : "";
@@ -225,6 +231,7 @@ export function composeTask(offer: JobOffer, paths: AttemptPaths, patches: Reado
   if (context.directions.length > 0) parts.push(directed(context.directions));
   if (context.documents && context.documents.length > 0) parts.push(documented(context.documents, paths));
   if (task.findings.length > 0) parts.push(`# Findings of earlier rounds\nThis is round ${task.round}. What follows was found by earlier checks of this task, or says why a change of the plan has it done again; each point must be dealt with.\n${task.findings.map((finding, index) => `${index + 1}. ${finding}`).join("\n")}`);
+  if (paths.kept && paths.kept.length > 0) parts.push(`# Files of the round before\n${paths.out} holds again what your last round kept. Correct what the findings name and delete what should not stay: what ${paths.out} holds at the end is what is kept.\n${bullets(paths.kept)}`);
   if (context.results.length > 0) parts.push(waitedFor(context.results, paths));
   if (context.memory) parts.push(remembered(offer));
   if (context.notes.length > 0 || context.olderNotes) parts.push(board(context, paths));

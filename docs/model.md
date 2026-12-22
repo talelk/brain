@@ -851,6 +851,10 @@ shapes, `template-*` memory) lets a new domain be written from the same parts.
    The task text tells every agent what is kept (the project folders under `/work`, and the files in `/out`;
    a file written anywhere else is lost when the attempt ends) and not to search the rest of the
    file system, and what the model is sent of one tool's answer is bounded, Pi's own tools included.
+   A task starts with the files of the tasks it waits for: an agent that can read files finds what each
+   was accepted with under `/work/.workspace/results/<task>` (copies to read, 200 files and 64 MB in all).
+   A new round starts with `/out` as the round before left it, for an agent that can write files: it
+   corrects what was found, and what `/out` holds at the end is what is kept.
    What is kept in `/out` (any folders, up to 200 files of at most 32 MB each) is shown by its type, where the task's
    Evidence and the Files tab list it, grouped by folder with each file's size, and with all of it as one
    zip. The type comes from the file's name, in one table shared by runner, Governor and web app. Markdown
@@ -877,8 +881,11 @@ shapes, `template-*` memory) lets a new domain be written from the same parts.
    up: it goes back the same way, with its reason, and the reviewer is not asked. Every agent is
    told so in its task text; both count as rounds, so they end at the step's limit and a person
    is asked. A block reason or a failed check that comes back unchanged ends the rounds at once,
-   with the reason said. An agent that cannot write files has only its answer to save, so when
-   its result says it saved `/out/<name>` Brain keeps the result itself as that file.
+   with the reason said. Only what is surely wrong goes back: a name may hold `*`, and a sentence
+   that says a file is absent claims none, so what is in doubt is left to the reviewer, who is given
+   the files kept. An agent that cannot write files has only its answer to save, so when its result
+   says it saved `/out/<name>` Brain keeps the result itself as that file: one answer is one file,
+   under a plain name, the one its goal asks for when it asks for any.
 6. Code changes leave only as a pull request opened from the working copy's diff.
 7. A goal that says what done means (see below) is checked as a whole once its tasks are done.
 
@@ -1192,8 +1199,8 @@ What is tried, found by code:
   alters, the Plays it alters), at most five, only those that existed before it, unchanged. How one
   did without the change is its latest run on the same files; a case with none is run on them too.
 - A change of the admin workspace's **pack sources** is tried on a workspace of the packs it
-  touches alone, as a pack test is, with those packs' cases and tool tests. Packs that load as they
-  are and not with the change count as doing worse.
+  touches alone, as a pack test is, with those packs' cases and tool tests. A change with which the
+  packs would not load is refused with the reasons, before anyone is asked, so that the agent corrects it.
 
 **Only what is shown is written.** A file sent as the workspace already has it, from a pack
 included, changes nothing and is not written, so a pack's file never becomes the workspace's own
@@ -1216,16 +1223,19 @@ The verdict, read live from the trial's goals:
 |---|---|---|
 | Did better | a case that failed passes, and nothing did worse | approve |
 | Nothing got worse | everything tried did as before | approve |
-| **Did worse** | a case that passed fails, a tool test fails, the packs would not load, or a case that did as well as before, or those cases together, cost over a quarter more | approve **with a written reason**, kept in the audit log as approved despite a regression |
+| **Did worse** | a case that passed fails, a tool test fails, or a case that did as well as before, or those cases together, cost over a quarter more | approve **with a written reason**, kept in the audit log as approved despite a regression |
 | Needs your reason | the change rewrites a `test.sh` that was there, so the test that judges it changed too | approve with a written reason |
 | Not verified | nothing could be tried, a person stopped the trial, the change rewrites an agent that judges it or the planner, or every pass rests on a call that changes something and has no recording | approve, knowing nothing shows how it does |
+
+A change that did no worse, with every case tried passing, and saves a quarter of the cost or more says so beside its verdict, and comes
+before the other decisions of its priority in the Inbox.
 
 Cost is compared between runs measured the same way: the record of a failed task, with every attempt
 and retry, is no measure of its replay.
 
 **A tool that is not proven is not taken.** While a tool's test failed, or the test of a script tool
-the change adds or alters has not passed (it was skipped, the trial was stopped, or the packs would
-not load), approval is refused whatever reason is given: it is rejected, and a new proposal may fix
+the change adds or alters has not passed (it was skipped, the trial was stopped, or the packs could
+not be read), approval is refused whatever reason is given: it is rejected, and a new proposal may fix
 it.
 
 Nothing activates by itself, whatever the verdict, except what the workspace allowed below (What
@@ -1460,6 +1470,8 @@ save point; the queue says why a task waits and until when.
 | The runner was lost | Offers the attempt again at once, then after growing waits; a save point newer than the last loss starts that count afresh (100 losses at most) |
 | The model refused for quota or rate (429) | Tries again no sooner than the provider asked (`retry-after`; the gateway tries the workspace's other models first) |
 | The model or a service did not answer, or the attempt could not be set up | Tries again after 5, 20 and 80 seconds, 5, 15 and 30 minutes, then hourly, 13 tries in all (about seven hours) |
+| No model of the workspace can be reached | The work waits for one: it asks again after the same growing waits, then hourly, and no try is used (after 100 times in a row, about four days, tries count) |
+| A file of the attempt could not be placed or read on its runner | The task fails, and is healed: another try would find the same |
 | The conversation outgrew the model's window | Goes on once with the conversation compacted (an engine that cannot reopen it goes on from the record); a second time fails |
 | The answer was not the JSON Brain asked for, even after one correction | Asks three times in all, then a person checks the result (a plan fails) |
 | The daily cap or a goal's limit was reached mid-attempt | The work waits for room (tomorrow's budget, or a raised limit); no try is used |
@@ -1903,8 +1915,8 @@ and a memory entry an agent proposes. Each person is listed only what they can d
 anyone who sees a workspace only because it is public, nothing; a member what tasks need, except a
 change of the workspace's files (`workspace.fix`) and anything of a set-up goal; an admin those too, and the proposed memory
 entries. What waits for someone else is counted, not listed. What ends within a day comes first (an
-approval that expires, a scheduled checkpoint that stops its goal), then by priority, then what has
-waited longest.
+approval that expires, a scheduled checkpoint that stops its goal), then by priority (a change
+whose trial shows a large saving before the others of its own), then what has waited longest.
 
 A change of the workspace's files is decided where its trial's result is read (see A proposal is
 tried before it is approved): the list says how the trial stands, and approval waits for it.

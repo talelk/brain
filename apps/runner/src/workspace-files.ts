@@ -1,7 +1,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { EVALUATION_TYPE, fileSchemas, type AttachedDocument, type BlobRef, type JobOffer, type SnapshotManifest } from "@brain/contracts";
+import { EVALUATION_TYPE, fileSchemas, type AttachedDocument, type BlobRef, type JobOffer, type NamedBlob, type SnapshotManifest } from "@brain/contracts";
 import { placedName } from "@brain/contracts/documents";
+import { isDamaged } from "./governor-client";
 
 /** What the folder of the workspace shows an agent: no file bigger than this, no more files than this, no more bytes than this in all. */
 const MAX_FILE_BYTES = 128 * 1024;
@@ -49,6 +50,35 @@ export async function placeWorkspaceFiles(client: { blob(ref: Pick<BlobRef, "dig
     total += bytes.length;
   }
   return written;
+}
+
+/** The errors of a name that another file already stands in the way of: a file `raw` beside `raw/a.txt`. */
+const TAKEN = new Set(["EEXIST", "EISDIR", "ENOTDIR"]);
+
+/**
+ * Writes files an attempt kept under `dir`, each at its name; one whose name another stands in the way of goes beside it under a name of its
+ * own. Returns where each was written, by its name, and those whose stored bytes are gone or damaged.
+ */
+export async function placeFiles(client: { blob(ref: BlobRef): Promise<Uint8Array> }, files: readonly NamedBlob[], dir: string): Promise<{ placed: ReadonlyMap<string, string>; missing: string[] }> {
+  const placed = new Map<string, string>();
+  const missing: string[] = [];
+  const write = (name: string, bytes: Uint8Array): string => {
+    mkdirSync(dirname(join(dir, name)), { recursive: true });
+    writeFileSync(join(dir, name), bytes, { flag: "wx" });
+    return name;
+  };
+  for (const file of files) {
+    const name = safe(file.name);
+    if (name === "") continue;
+    let bytes: Uint8Array;
+    try { bytes = await client.blob(file); } catch (error) { if (!isDamaged(error)) throw error; missing.push(name); continue; }
+    try { placed.set(file.name, write(name, bytes)); }
+    catch (error) {
+      if (!TAKEN.has((error as NodeJS.ErrnoException).code ?? "")) throw error;
+      placed.set(file.name, write(`${placed.size + 1}-${name.replaceAll("/", "-")}`, bytes));
+    }
+  }
+  return { placed, missing };
 }
 
 /** Writes under `dir` the texts that hold whole what the offer cut, each at the name the task text gives it. */

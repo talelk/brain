@@ -20,3 +20,4 @@ Dated notes of what was decided, found and measured, with the commit they were t
 ## History and scale
 - [History search and the UI at scale](history-search-and-ui-at-scale.md): waves 15 to 18, the audit behind them, what is still open.
 - [Open Factory Spec](open-factory-spec.md): Warp's file format for agent factories, how it maps to Brain, and what we take from it.
+- [Autonomy and the real-work benchmark](autonomy-and-real-work-benchmark.md): waves 19 and 20, the lost cache, the first real-work runs.

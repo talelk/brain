@@ -31,7 +31,7 @@ export function waitText(wait: Wait): string {
     case "unready": return t(`queue.wait.unready.${wait.problem}`, { name: wait.problem === "data-class" ? levelWord(wait.name) : wait.name });
     case "replan": return t("queue.wait.replan");
     case "external": return t(`queue.wait.external.${wait.on}`, { why: isolate(quoted(wait.why)), until: dateTime(wait.until), name: wait.on === "event" ? eventWords(wait.name ?? "") : isolate(wait.name ?? ""), next: dateTime(wait.next ?? wait.until) });
-    case "backoff": return t(wait.cause && wait.cause !== "budget" && wait.cause !== "conflict" && wait.cause !== "stalled" ? `queue.wait.backoff.${wait.cause}` : "queue.wait.backoff", { time: dateTime(wait.until), tries: wait.tries });
+    case "backoff": return wait.outage ? t("queue.wait.backoff.outage", { time: dateTime(wait.until) }) : t(wait.cause && wait.cause !== "budget" && wait.cause !== "conflict" && wait.cause !== "stalled" ? `queue.wait.backoff.${wait.cause}` : "queue.wait.backoff", { time: dateTime(wait.until), tries: wait.tries });
   }
 }
 

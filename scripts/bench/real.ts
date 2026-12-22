@@ -140,6 +140,8 @@ export interface Row {
   readonly microUsd: number;
   readonly unpriced: boolean;
   readonly wallMs: number;
+  /** How long the machine of the bench slept while the goal ran: the minutes of its task leave it out. */
+  readonly sleptMs?: number;
   /** Decisions a person was asked for, and the minutes the goal waited for one (the proof's People row). */
   readonly decisions: number;
   readonly waitedMs: number;
@@ -190,6 +192,9 @@ export function headlineOf(rows: readonly Row[]): Headline {
   };
 }
 
+/** A difference between the two clocks that is no drift: the machine slept. */
+const SLEPT_MS = 60_000;
+
 const usd = (micro: number): string => `$${(micro / USD).toFixed(micro < 10 * USD ? 4 : 2)}`;
 const minutes = (ms: number): string => `${Math.round(ms / 6_000) / 10}`;
 const share = (value: number | null): string => (value === null ? "not measured" : `${Math.round(value * 1000) / 10}%`);
@@ -219,6 +224,7 @@ export function reportMarkdown(report: Report, previous: Report | null): string 
       const was = earlier.get(`${row.task}#${row.repeat}`);
       return `| ${cell(row.task)}${row.repeat > 1 ? ` #${row.repeat}` : ""} | ${row.goalId} | ${row.verified ? "yes" : "no"}${was && was.verified !== row.verified ? ` (was ${was.verified ? "yes" : "no"})` : ""} | ${row.attempts} | ${usd(row.microUsd)}${row.unpriced ? " (unpriced)" : ""}${change(row.microUsd, was?.microUsd ?? null, usd)} | ${minutes(row.wallMs)} | ${row.decisions} | ${minutes(row.waitedMs)} | ${row.stopped ? cell(STOPS[row.stopped]) : ""} |`;
     }),
+    ...(report.rows.some((row) => row.sleptMs !== undefined) ? ["", `The machine of the bench slept while these ran, so their minutes say nothing: ${report.rows.filter((row) => row.sleptMs !== undefined).map((row) => `${cell(row.task)}${row.repeat > 1 ? ` #${row.repeat}` : ""} (${minutes(row.sleptMs ?? 0)} minutes)`).join(", ")}.`] : []),
     ...(report.notRun.length > 0 ? ["", `Not run: ${report.notRun.join(", ")}.`] : []), "",
   ].join("\n");
 }
@@ -239,6 +245,8 @@ export interface RunOptions {
   readonly monthBefore: number;
   readonly report: Omit<Report, "spentMicroUsd" | "partial" | "rows" | "notRun">;
   readonly now: () => number;
+  /** A clock that stands still while the machine sleeps, in milliseconds. */
+  readonly awake: () => number;
   /** Waits between two looks at a goal (the command waits seconds; a test lets its runner work). */
   readonly wait: () => Promise<void>;
   /** Called with the report as it stands after every goal, so a run cut short still says what it spent. */
@@ -270,7 +278,7 @@ async function workspaceIdOf(brain: Brain, wanted: string): Promise<string> {
  * has no price. A cap reached ends the run there: the report is partial and names the tasks not run.
  */
 export async function runSuite(options: RunOptions): Promise<Report> {
-  const { brain, suite, caps, now, wait, save, signal, say = () => undefined } = options;
+  const { brain, suite, caps, now, awake, wait, save, signal, say = () => undefined } = options;
   const workspaceId = await workspaceIdOf(brain, suite.workspace);
   // The month is what the reports say or what Brain says the workspace spent, whichever is more.
   const monthBefore = Math.max(options.monthBefore, await monthOf(brain, workspaceId, now()));
@@ -282,6 +290,7 @@ export async function runSuite(options: RunOptions): Promise<Report> {
   const reportNow = (from: number): Report => ({ ...options.report, caps: { ...options.report.caps, monthSpentBeforeUsd: monthBefore / USD }, spentMicroUsd: spent, partial, rows: [...rows], notRun: queue.slice(from).map(label) });
   // The workspace's brain.toml as it was: written back when the run ends however it ends, so its caps and upkeep are the admin's again.
   const original = (await brain.query("file.read", { workspaceId, path: "brain.toml" }) as { content: string }).content;
+  if ((parse(original) as { limits?: { confirm_plans?: unknown } }).limits?.confirm_plans !== "auto") say('Every plan of this workspace waits for a person to confirm it, which counts against the minutes of its task: set confirm_plans = "auto" under [limits] to measure the work alone.');
   let index = 0;
   let under: { taskId: string; row: Omit<Row, "goalId" | "state" | "verified" | "attempts" | "microUsd" | "unpriced" | "wallMs" | "decisions" | "waitedMs">; started: number } | undefined;
   try {
@@ -304,6 +313,7 @@ export async function runSuite(options: RunOptions): Promise<Report> {
       }) as { taskId: string };
       say(`${label(queue[index]!)}: goal ${taskId}`);
       const started = now();
+      const awakeAt = awake();
       under = { taskId, row: { task: task.name, repeat }, started };
       let stopped: Stop | undefined;
       let goal = await brain.query("task.get", { workspaceId, taskId, view: "summary" }) as Task;
@@ -313,7 +323,7 @@ export async function runSuite(options: RunOptions): Promise<Report> {
           : total >= caps.runMicroUsd ? "run-cap"
             : monthBefore + total >= caps.monthlyMicroUsd ? "month-cap"
               : goal.microUsd >= task.expect.max_usd * USD ? "task-cap"
-                : now() - started >= task.minutes * 60_000 ? "timeout" : undefined;
+                : awake() - awakeAt >= task.minutes * 60_000 ? "timeout" : undefined;
         // Stopped once; what it was running may take a moment to end.
         if (reached && !stopped) {
           stopped = reached;
@@ -325,7 +335,10 @@ export async function runSuite(options: RunOptions): Promise<Report> {
         goal = await brain.query("task.get", { workspaceId, taskId, view: "summary" }) as Task;
       }
       spent += goal.microUsd;
-      rows.push(rowOf(under, goal, now(), stopped));
+      const sleptMs = now() - started - (awake() - awakeAt);
+      const slept = sleptMs >= SLEPT_MS;
+      if (slept) say(`${label(queue[index]!)}: this machine slept ${minutes(sleptMs)} minutes meanwhile, so its times say nothing.`);
+      rows.push({ ...rowOf(under, goal, now(), stopped), ...(slept ? { sleptMs } : {}) });
       under = undefined;
       // A cap reached, or work no cap can hold, ends the run; a goal over its own limit or its time does not.
       if (stopped === "run-cap" || stopped === "month-cap" || stopped === "unpriced" || stopped === "interrupted") { partial = stopped; index += 1; break; }

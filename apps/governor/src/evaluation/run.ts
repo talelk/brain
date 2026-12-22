@@ -1,5 +1,5 @@
 import {
-  BrainError, deliverableName, domainDigest, isEmptyOutcome, keptAs, MAX_REPLAYS, outcomeOf, PLATFORM_PACK, REGRESSION_COST, REPLAY_LIVE_TOOLS,
+  BrainError, deliverableName, domainDigest, isEmptyOutcome, keptAs, MAX_REPLAYS, outcomeOf, PLATFORM_PACK, REGRESSION_COST, savingOf, REPLAY_LIVE_TOOLS,
   type Actor, type CaseResult, type CommandInput, type Digest, type Effect, type StepSpec, type EvaluationFile, type EvaluationReport, type JsonValue, type ProposalCase, type ProposalEvaluation, type ProposalOutcome, type ProposalVerdict, type RegressionCause, type ReplayFailure, type ReplayMock, type SnapshotManifest, type TaskNeed, type ToolProof, type VerificationRow, type VerifyItem,
 } from "@brain/contracts";
 import { parse as parseToml, stringify } from "smol-toml";
@@ -409,7 +409,7 @@ const dearer = (cost: ProposalEvaluation["cost"]): boolean => cost !== null && c
 
 /**
  * How a proposal did on past work (docs/model.md, "A proposal is tried before it is approved"). It did worse when a case that passed fails,
- * a tool's test fails, the change would break the packs or rewrites the test that judges it, or a case that did as well, or those cases
+ * a tool's test fails, the change rewrites the test that judges it, or a case that did as well, or those cases
  * together, cost a quarter more. A pass that rests on a call no recording answered says nothing, and the record of a failed task, with all
  * its retries, is no measure of cost.
  */
@@ -434,7 +434,6 @@ export function comparisonOf(gov: Gov, run: TaskRow): ProposalEvaluation {
   const alike = measured.filter((one) => one.before.state === one.after.state);
   const improved = both.some((one) => one.before.state === "failed" && one.after.state === "passed");
   const causes: RegressionCause[] = [];
-  if (proposal.invalid !== undefined) causes.push("invalid");
   if (proofs.some((proof) => proof.state === "failed")) causes.push("proof");
   if (both.some((one) => one.before.state === "passed" && one.after.state === "failed")) causes.push("case");
   if (alike.some((one) => dearer(costOf([one]))) || dearer(costOf(alike))) causes.push("cost");
@@ -444,7 +443,7 @@ export function comparisonOf(gov: Gov, run: TaskRow): ProposalEvaluation {
     : proposal.judges ? "judge" as const : proposal.planner ? "planner" as const : tried.length > both.length && !improved ? "unmatched" as const : both.length === 0 && proofs.every((proof) => proof.state !== "passed") && !proofs.some((proof) => proof.state === "failed") ? "nothing" as const : undefined;
   const verdict: ProposalVerdict = !ended ? "running" : causes.length > 0 ? "regressed" : unverified ? "unverified" : improved ? "improved" : "unchanged";
   const cost = costOf(measured);
-  const detail = proposal.invalid ?? proposal.unreadable;
+  const detail = proposal.unreadable;
   // A test that failed, or one a changed script needs that never passed (stopped, or never run): either keeps the change from being approved.
   const passed = new Set(proofsOf(gov, run).filter((proof) => proof.state === "passed").map((proof) => proof.tool));
   const blocked = ended ? [...new Set([...proofs.filter((proof) => proof.state === "failed").map((proof) => proof.tool), ...(proposal.mustProve ?? []).filter((tool) => !passed.has(tool))])] : [];
@@ -491,7 +490,8 @@ function finish(gov: Gov, run: TaskRow): void {
   }
   // The run's goal keeps how the cases tried both ways did, which is what says whether changes help (docs/model.md, "Outcome measures").
   if (compared) {
-    setState(gov, run, compared.verdict === "regressed" ? "failed" : "done", { result: PROPOSAL_SAID[compared.verdict], output: { compared: bothSides(compared.cases) } });
+    const saves = savingOf(compared);
+    setState(gov, run, compared.verdict === "regressed" ? "failed" : "done", { result: PROPOSAL_SAID[compared.verdict], output: { compared: bothSides(compared.cases), ...(saves === undefined ? {} : { saves }) } });
     // A safe change that did no worse is accepted here where the workspace allows it; anything else waits for a person.
     return acceptByRule(gov, run.id, compared);
   }
