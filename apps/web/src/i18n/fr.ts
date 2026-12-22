@@ -1417,7 +1417,7 @@ export const fr: Catalog = {
   "queue.wait.backoff.runner-lost": "Son exécuteur a été perdu : elle reprend depuis la dernière sauvegarde le {time} (essai {tries}).",
   "queue.wait.backoff.rate-limit": "La limite de débit du modèle la retient jusqu’au {time} (essai {tries}).",
   "queue.wait.backoff.endpoint": "Le modèle n’a pas répondu : nouvel essai le {time} (essai {tries}).",
-  "queue.wait.backoff.outage": "Aucun modèle n’est joignable : nouvelle demande le {time}, sans compter d’essai.",
+  "queue.wait.backoff.outage": "Aucun modèle joignable : nouvelle demande le {time}, sans compter d’essai.",
   "queue.wait.backoff.setup": "La préparation a échoué : nouvel essai le {time} (essai {tries}).",
   "queue.wait.backoff.overflow": "La conversation dépasse le modèle : elle reprend, compactée, le {time} (essai {tries}).",
   "queue.wait.backoff.memory": "Le bac à sable a manqué de mémoire : nouvel essai avec davantage le {time} (essai {tries}).",

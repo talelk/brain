@@ -1563,7 +1563,7 @@ export const ar: Catalog = {
   "queue.wait.backoff.runner-lost": "فُقد منفّذها: تستأنف من آخر حفظ في {time} (المحاولة {tries}).",
   "queue.wait.backoff.rate-limit": "يوقفها حدّ معدّل النموذج حتى {time} (المحاولة {tries}).",
   "queue.wait.backoff.endpoint": "لم يُجب النموذج: تُعاد المحاولة في {time} (المحاولة {tries}).",
-  "queue.wait.backoff.outage": "لا يمكن الوصول إلى أي نموذج: يُعاد الطلب في {time} دون احتساب محاولة.",
+  "queue.wait.backoff.outage": "لا نموذج متاح: يُعاد الطلب في {time} دون احتساب محاولة.",
   "queue.wait.backoff.setup": "تعذّر إعدادها: تُعاد المحاولة في {time} (المحاولة {tries}).",
   "queue.wait.backoff.overflow": "تجاوزت المحادثة سعة النموذج: تستأنف بعد ضغطها في {time} (المحاولة {tries}).",
   "queue.wait.backoff.memory": "نفدت ذاكرة بيئة العزل: تعاد المحاولة بذاكرة أكبر في {time} (المحاولة {tries}).",
