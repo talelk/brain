@@ -1,7 +1,7 @@
 import type { JsonValue } from "@brain/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parse } from "smol-toml";
-import { readSuite, runSuite, type Brain, type Caps, type Report } from "../../scripts/bench/real";
+import { readSuite, reportMarkdown, runSuite, type Brain, type Caps, type Report } from "../../scripts/bench/real";
 import { enrolRunner, type Driver, type Reply, type Turn } from "./driver";
 import { createHarness, type Harness } from "./harness";
 import { makeWorkspace, pass, testClock } from "./work";
@@ -23,6 +23,10 @@ let devCost = 400_000;
 const seen: Array<Record<string, string | undefined>> = [];
 /** The task whose plans nobody confirms; a person confirms every other plan the bench's goals wait on. */
 let unanswered = "";
+/** How long the machine of the bench has slept. */
+let asleep = 0;
+/** How long it sleeps at the next look. */
+let sleeps = 0;
 
 const suiteText = (workspace: string, tasks: string): string => `name = "fixture"\nworkspace = "${workspace}"\n
 [[project]]\nname = "shop"\nrepo = "https://git.example/shop.git"\nverify = ["npm run lint"]\n
@@ -37,7 +41,9 @@ const checker = (turn: Turn): Reply => (turn.offer.task.goalCheck
 
 /** One step of the world between two looks of the bench: three minutes pass, a person confirms the plans that wait, a runner does one run. */
 async function world(workspaceId: string): Promise<void> {
-  clock.advance(180_000);
+  clock.advance(180_000 + sleeps);
+  asleep += sleeps;
+  sleeps = 0;
   for (const waiting of (await harness.admin.query("tasks.list", { workspaceId, state: "needs_you" })).tasks) {
     if (waiting.needs?.kind === "confirm-plan" && (unanswered === "" || !waiting.title.endsWith(unanswered))) await harness.admin.command("task.confirm", { workspaceId, taskId: waiting.id, proposal: waiting.needs.proposal });
   }
@@ -60,7 +66,7 @@ async function run(workspace: string, tasks: string, caps: Caps, monthBefore = 0
     },
   };
   const report = await runSuite({
-    brain: own, suite: readSuite(suiteText(workspace, tasks)), caps, monthBefore, now: clock.nowMs, save: (one) => saved.push(one), signal: controller.signal,
+    brain: own, suite: readSuite(suiteText(workspace, tasks)), caps, monthBefore, now: clock.nowMs, awake: () => clock.now - asleep, save: (one) => saved.push(one), signal: controller.signal,
     wait: async () => { looks += 1; if (ending && looks === ending.after) controller.abort(); await world(workspace); },
     report: { suite: "fixture", at: new Date(clock.now).toISOString(), brain: "http://localhost:3100", commit: "test", caps: { monthlyUsd: caps.monthlyMicroUsd / USD, runUsd: caps.runMicroUsd / USD, monthSpentBeforeUsd: monthBefore / USD } },
   });
@@ -161,6 +167,14 @@ describe("a suite of real work", () => {
     expect(report.rows).toMatchObject([{ task: "alpha", verified: false, state: "stopped", stopped: "timeout" }]);
     const roots = (await harness.admin.query("tasks.list", { workspaceId, rootsOnly: true })).tasks;
     expect(roots.map((one) => one.title)).toEqual(["Bench fixture: alpha"]);
+  });
+
+  it("leaves the time its machine slept out of a task's minutes, and says that it slept", async () => {
+    const workspaceId = await workspace("Asleep");
+    sleeps = 4 * 3_600_000;
+    const { report } = await run(workspaceId, task("alpha", "minutes = 60"), { monthlyMicroUsd: 50 * USD, runMicroUsd: 10 * USD });
+    expect(report.rows).toMatchObject([{ task: "alpha", state: "done", sleptMs: 4 * 3_600_000 }]);
+    expect(reportMarkdown(report, null)).toContain("alpha (240 minutes)");
   });
 
   it("stops a goal that waits for a person longer than its task's minutes, and counts the wait", async () => {
