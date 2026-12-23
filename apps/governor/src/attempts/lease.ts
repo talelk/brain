@@ -10,11 +10,12 @@ import { attemptOf, payloadOf, taskOf } from "../tasks/rows";
 import { setState } from "../tasks/store";
 import { expireApprovals } from "../trust/approvals";
 import { manifestOf } from "../workspace/store";
-import { OFFER_FOR_MS } from "./offer";
 import { noteLost } from "./savepoint";
 
 /** What holds an attempt on its runner (docs/architecture.md section 6): the lease it renews, and how the attempt is taken back once it is lost. */
 export const LEASE_MS = 60_000;
+/** How long a runner has to acknowledge an attempt it was offered. */
+export const OFFER_FOR_MS = 30_000;
 
 /**
  * Takes an attempt back from its runner, which is refused from then on, and puts it in the queue again as `recoveryOf` says for a lost

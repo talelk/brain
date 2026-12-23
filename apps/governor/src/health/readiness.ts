@@ -1,7 +1,8 @@
 import { ATTACHED_WARN_BYTES, ATTACHED_DIR } from "@brain/contracts/documents";
 import { secretName, speaks, type DataLevel, type FolderPush, type Health, type ModelRoute, type Problem, type ReadinessFix, type ReadinessItem, type Runner, type SnapshotManifest } from "@brain/contracts";
 import { hostCapability } from "@brain/contracts/launcher";
-import { agentLacks, credentialOf, placeable, serves } from "../attempts/offer";
+import { agentLacks, placeable, serves } from "../attempts/placement";
+import { credentialOf } from "../attempts/states";
 import { GOAL_CHECKER } from "../tasks/outcome";
 
 /**

@@ -273,7 +273,7 @@ that process said in this start and ends with 1; what did start goes on until `p
   one (in the folder, a pack it uses or the admin workspace's pack sources). `work/<task>/evaluation.md` is no stored file:
   `readFileOf` writes the draft from the record of an ended task (`evaluation/draft.ts`, secrets by `hiderOf`, private
   strings by `evaluation/scrub.ts`).
-  A case's `commits` pin projects: `pinsOf` (`evaluation/run.ts`) reads them from the case of a replay goal and `baseCommits` (`attempts/offer.ts`) gives them
+  A case's `commits` pin projects: `pinsOf` (`evaluation/run.ts`) reads them from the case of a replay goal and `baseCommits` (`attempts/states.ts`) gives them
   before a pull request's head and before what the first attempt found, so the offer's `baseCommit` is the pinned one; `evaluationDraft` writes the
   commits of the task's attempts (`base_commits_json`) into the draft. The loader refuses a project the workspace lacks.
 - A step's `requires` names memory entries (`*` matches any characters); it is read when the step could start (section 5).
@@ -985,7 +985,7 @@ and, apart from them, 1,000 files of proofs).
   task that failed or was stopped, and with it its sub-tasks that did; it also takes a task that needs a person because a
   sub-task failed or was stopped. A revived task loses its old result, a revived goal starts its stall count again, and a
   goal whose last state before it ended was waiting for its plan to be confirmed waits for that again.
-- **Context** (`attempts/context.ts`, a pure function; `offer.ts` reads the record; docs/model.md, "What an agent is
+- **Context** (`attempts/context.ts`, a pure function; `attempts/record.ts` reads the record; docs/model.md, "What an agent is
   given"). A task's offer holds its goal, what done means, what happened to it before (findings of failed checks, why a
   change of the plan had it done again, the
   outcome of calls a person decided after an attempt ended), the answers to its questions and every direction of its
@@ -1308,7 +1308,7 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   or it is the fixture; and `host:<name>` for each host command its launcher's health lists, which the operator cannot
   declare by hand), engines, free slots and resources (below). A tool's
   `needs` are matched against them. `heartbeat` answers the attempts the runner should stop.
-- **Placement** (`missing`, `attempts/offer.ts`, used by `claim` and by the queue). First the trust domain: `runner.token`
+- **Placement** (`missing`, `attempts/placement.ts`, used by `claim` and by the queue). First the trust domain: `runner.token`
   stores `domains` on the token, enrolment copies them to the runner (`runners.domains_json`, recorded in
   `runner.enrolled`) and nothing a runner sends writes them. A runner fits when the workspace's **active** snapshot names
   no `runner_domain` and the runner has no domain, or names one of the runner's. Then an engine of the agent, the tools'
@@ -1370,7 +1370,7 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   hour (a Governor that starts again renews the lease and takes it; one that had given the attempt away answers
   `LEASE_LOST`). Each may arrive twice and counts once: events by their number, calls by their id, a completion by its
   signature.
-- **Files that go on** (`attempts/offer.ts`). For a `work` attempt of a later round with no save point to go on from, by an agent whose `native` is
+- **Files that go on** (`keptBefore`, `attempts/record.ts`). For a `work` attempt of a later round with no save point to go on from, by an agent whose `native` is
   `all`, the offer's `kept` names the `output` artifacts of the newest `work` attempt of the task (and candidate) that succeeded, and
   the runner puts them back in `/out` (`placeFiles`). For an agent that reads files each entry of `context.results` names the
   `files` that task was accepted with (a group's: those of its tasks, the newest of a name), 200 files and 64 MB over all, and how

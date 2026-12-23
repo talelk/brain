@@ -6,7 +6,7 @@ import { hasSecret } from "../trust/secrets";
 import { levelOf, modelsAt, type LeveledTask } from "./cleared";
 import { activeManifest, manifestOf } from "../workspace/store";
 import { routesAmong } from "./models";
-import { credentialOf } from "./offer";
+import { credentialOf } from "./states";
 import { namedModel } from "../tasks/routing";
 
 /** A prompt takes about a token in four bytes. */

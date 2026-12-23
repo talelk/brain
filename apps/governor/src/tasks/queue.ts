@@ -1,8 +1,7 @@
 import { BrainError, fits, GOAL_FLOORS, roleAtLeast, type AttemptKind, type Queue, type QueueItem, type QueueRun, type QueueRunner, type Role, type RunnerUse, type Size, type SnapshotManifest, type User, type Wait } from "@brain/contracts";
 import { accessOf, visibleWorkspaces } from "../access";
 import { listRunners } from "../attempts/runners";
-import { missing, placeable, type Placeable } from "../attempts/offer";
-import { freeOf, reservationOf, starved } from "../attempts/placement";
+import { freeOf, missing, placeable, type Placeable, reservationOf, starved } from "../attempts/placement";
 import { unready } from "../attempts/preflight";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";

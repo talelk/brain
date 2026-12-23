@@ -30,12 +30,13 @@ import { readSecret } from "../trust/secrets";
 import { reserveUsage, settleUsage } from "../trust/usage";
 import { allowanceFor, goalOf } from "../tasks/budget";
 import { manifestOf } from "../workspace/store";
-import { buildOffer, credentialOf, OFFER_FOR_MS, placeable, serves, storeTokenOf } from "./offer";
+import { buildOffer } from "./offer";
+import { credentialOf, storeTokenOf } from "./states";
 import { noteChanged, noteSavepoint } from "./savepoint";
 import { blockOf, dispatchOrder, heldAtOnce, isPaused, lacks, passOver, standing, type Entry, type Standing } from "../tasks/queue";
 import { body, runnerOf } from "./runners";
-import { LEASE_MS, sweepAttempts } from "./lease";
-import { freeOf, reservationOf, reservedByRunner, resourcesOf, starved } from "./placement";
+import { LEASE_MS, OFFER_FOR_MS, sweepAttempts } from "./lease";
+import { freeOf, placeable, reservationOf, reservedByRunner, resourcesOf, serves, starved } from "./placement";
 import { schemaProblem } from "@brain/contracts/validate";
 
 /** The queue and the life of an attempt on a runner (docs/architecture.md section 6): claim, lease, events, tool calls, completion. */

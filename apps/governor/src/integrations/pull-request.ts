@@ -3,7 +3,7 @@ import git, { type HttpClient } from "isomorphic-git";
 import fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { baseCommitOf, credentialOf } from "../attempts/offer";
+import { baseCommitOf, credentialOf } from "../attempts/states";
 import { tx } from "../db";
 import type { Gov } from "../dispatch";
 import { append } from "../events";
