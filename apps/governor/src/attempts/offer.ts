@@ -1,13 +1,14 @@
 import { levelOf, modelsAt, type LeveledTask } from "./cleared";
 import { namedModel, resultsSaid } from "../tasks/routing";
 import { givenDocuments } from "../tasks/documents";
-import { effectOf, hostCapability, MEGABYTE, MODEL_DEFAULTS, type NamedBlob, secretName, signStoreGrant, type VerifyItem, type BlobRef, type Digest, type JobOffer, type JsonValue, type OfferProject, type OfferTool, type OfferToolCall, type SnapshotManifest, type ToolOutcome, type ModelRoute, speaks, fieldSchema, type Reconciled, type Size, wordsOf } from "@brain/contracts";
+import { effectOf, hostCapability, MEGABYTE, type NamedBlob, secretName, signStoreGrant, type VerifyItem, type BlobRef, type Digest, type JobOffer, type JsonValue, type OfferProject, type OfferTool, type OfferToolCall, type SnapshotManifest, type ToolOutcome, type ModelRoute, speaks, fieldSchema, type Reconciled, type Size, wordsOf } from "@brain/contracts";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { repoPath } from "../integrations/github";
-import { attemptOf, json, payloadOf, taskOf, type AttemptRow, type TaskRow, stepOf, IS_DIRECTION, IS_DISCARDED, isReplay, replayOf, NOTE_FROM_BRAIN } from "../tasks/store";
+import { attemptOf, json, payloadOf, taskOf, type AttemptRow, type TaskRow, stepOf, IS_DIRECTION, IS_DISCARDED, isReplay, replayOf, NOTE_FROM_BRAIN } from "../tasks/rows";
 import { searchMemory } from "../memory/memory";
 import { linkArtifact, putArtifact } from "../trust/artifacts";
+import { routesAmong } from "./models";
 import { assembleContext, MEMORY_HITS } from "./context";
 import { mocksOf, pinsOf } from "../evaluation/run";
 import { acceptedOfGoal, outcomeOfGoal } from "../tasks/outcome";
@@ -91,26 +92,6 @@ export function agentLacks(manifest: SnapshotManifest, agent: SnapshotManifest["
   return capability(needed.find((name) => !runner.capabilities.has(name)) ?? (agent.native !== "none" && !runner.capabilities.has("native-tools") ? "native-tools" : undefined));
 }
 const verifyTools = (items: readonly VerifyItem[]): string[] => items.flatMap((item) => (item.kind === "tool" || item.kind === "proof" ? [item.tool] : []));
-type Model = SnapshotManifest["models"][number];
-/** The models an agent is offered: the one it names, or else the workspace's first model of each API, in the order of `brain.toml`. */
-function offeredModels<M extends Model>(all: readonly M[], named: string | undefined): readonly M[] {
-  const own = all.find((model) => model.name === named);
-  return own ? [own] : all.filter((model, index) => all.findIndex((other) => other.provider === model.provider) === index);
-}
-/**
- * The models the gateway tries for a call of one API: those preferred first, in their order (the one the attempt was given, then the one its
- * route trusts), then every other of that API, as one that refuses is followed by the next.
- */
-export function candidatesOf<M extends Model>(all: readonly M[], provider: Model["provider"], ...preferred: ReadonlyArray<string | undefined>): M[] {
-  const place = (model: Model): number => { const at = preferred.indexOf(model.name); return at < 0 ? preferred.length : at; };
-  return all.filter((model) => model.provider === provider).sort((a, b) => place(a) - place(b));
-}
-/** Every model that may answer an agent: the candidates of each API it is offered a route of. */
-export const reachableModels = <M extends Model>(all: readonly M[], named: string | undefined): M[] => offeredModels(all, named).flatMap((model) => candidatesOf(all, model.provider, named));
-
-/** The routes an agent may call among a workspace's models: of the model it names, or else of the first of each API. */
-export const routesAmong = (models: readonly Model[], named: string | undefined): ModelRoute[] =>
-  offeredModels(models, named).map((model) => ({ provider: model.provider, route: model.name, contextTokens: model.context_tokens ?? MODEL_DEFAULTS.context_tokens, compactAt: model.compact_at ?? MODEL_DEFAULTS.compact_at, images: model.images === true }));
 const capability = (name: string | undefined): { what: "capability"; name: string } | null => (name === undefined ? null : { what: "capability", name });
 
 const blob = (db: Db, digest: Digest): BlobRef => ({ digest, bytes: (db.prepare("SELECT bytes FROM artifacts WHERE digest=?").get(digest) as { bytes: number }).bytes });

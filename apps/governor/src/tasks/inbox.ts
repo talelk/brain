@@ -6,7 +6,7 @@ import { proposalsWhere } from "../memory/memory";
 import { approvalsWhere } from "../trust/approvals";
 import { personalDigest } from "../integrations/digest";
 import { summaries } from "./handlers";
-import { RANK } from "./queue";
+import { RANK } from "./priority";
 import type { Db } from "../db";
 import { remember, revisionsOf } from "../revisions";
 import { REAL_WORK } from "../sql";

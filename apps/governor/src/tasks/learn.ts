@@ -9,7 +9,9 @@ import { BRAINS_OWN } from "../tools/repeats";
 import { activeManifest, getWorkspace } from "../workspace/store";
 import { chainOf, cut, note, filesOf, pathsOf, recordOf, type Row } from "./heal";
 import { startRefusal } from "./starters";
-import { insertTask, queueAttempt, taskOf, utcDay, type TaskRow } from "./store";
+import { taskOf, type TaskRow } from "./rows";
+import { insertTask, queueAttempt } from "./store";
+import { utcDay } from "../ids";
 
 /**
  * Learning from success (docs/model.md, "When a goal succeeds"): a goal that succeeded at the first try after much work gets one goal, run by

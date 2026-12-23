@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { sha256Digest, type AttemptEventBody, type BlobRef, type JobOffer, type JsonValue, type SavedOutputs } from "@brain/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { sweepAttempts } from "../../apps/governor/src/attempts/routes";
+import { sweepAttempts } from "../../apps/governor/src/attempts/lease";
 import { casPath, readArtifact } from "../../apps/governor/src/trust/artifacts";
 import { forgetEnded } from "../../apps/governor/src/trust/retention";
 import { enrolRunner, type Driver } from "./driver";

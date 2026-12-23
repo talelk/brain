@@ -9,7 +9,9 @@ import { append, SYSTEM } from "../events";
 import { attemptEnded, stopTask } from "../tasks/orchestrator";
 import { revertedBy } from "../tasks/optimize";
 import { isSetUp, revisionsLeft } from "../tasks/setup";
-import { attemptOf, needOf, newId, payloadOf, queueAttempt, setState, taskOf, utcDay, type AttemptRow, type TaskRow } from "../tasks/store";
+import { callRowId, attemptOf, needOf, taskOf, type AttemptRow, type TaskRow } from "../tasks/rows";
+import { queueAttempt, setState } from "../tasks/store";
+import { newId, utcDay } from "../ids";
 import { manifestOf } from "../workspace/store";
 import { suggestionFor } from "./suggest";
 import { proposalEvaluation, stopProposal } from "../evaluation/proposal";
@@ -58,8 +60,6 @@ export function standingCovers(standing: BrainFile["approvals"][string] | undefi
 
 // --- recorded calls ---
 
-/** The row of a call: the attempt's own call id, except in an `act` attempt, which carries the id of the call it was approved to run. */
-export const callRowId = (attempt: AttemptRow, callId: string): string => (payloadOf(attempt).act?.callId === callId ? callId : `${attempt.id}:${callId}`);
 
 const inputDigestOf = (input: JsonValue): Digest => domainDigest("brain:tool-input:v1", input);
 

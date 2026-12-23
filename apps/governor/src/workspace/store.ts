@@ -5,10 +5,9 @@ import { tx, type Db } from "../db";
 import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { putArtifact, readArtifact } from "../trust/artifacts";
-import { classifyPath, releasedDirOf, type Files } from "./files";
+import { classifyPath, releasedDirOf, seedPacks, type Files } from "./files";
 import { commitChange, findCommit, readBlobAt, readHead, type Author, UNREAD } from "./git";
 import { loadWorkspace, type Loaded } from "./load";
-import { seedPacks } from "./packs";
 import { guardPlatform, guardRunnerDomain } from "./platform";
 import { log } from "../log";
 
@@ -168,7 +167,7 @@ export function commitFolder(gov: Gov, slug: string, change: FolderChange): Prom
     guardRunnerDomain(head?.files, made.loaded.manifest, change.instanceAdmin);
     // The commit that makes a workspace the platform workspace also gives it an editable copy of every shipped pack.
     if (guardPlatform(gov, slug, head?.files, made.loaded.manifest, change.instanceAdmin)) {
-      const seeds = [...seedPacks(gov)].filter(([path]) => !head?.files.has(path) && !change.write.has(path));
+      const seeds = [...seedPacks(gov.packsDir)].filter(([path]) => !head?.files.has(path) && !change.write.has(path));
       made = applied(head, { ...recorded, write: new Map([...seeds, ...recorded.write]) }, packs);
     }
     const { write, loaded } = made;

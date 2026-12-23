@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { BrainToolResponse, JobOffer, JsonValue, Task, ToolCallResponse } from "@brain/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { sweepAttempts } from "../../apps/governor/src/attempts/routes";
+import { sweepAttempts } from "../../apps/governor/src/attempts/lease";
 import { commitFix } from "../../apps/governor/src/tools/fix";
 import { lookupsSettled } from "../../apps/governor/src/tools/lookup";
-import { taskOf } from "../../apps/governor/src/tasks/store";
+import { taskOf } from "../../apps/governor/src/tasks/rows";
 import { enrolRunner, type Driver, type Reply } from "./driver";
 import { createHarness, type Client, type Harness } from "./harness";
 import { getTask, makeWorkspace, pass, step, testClock } from "./work";

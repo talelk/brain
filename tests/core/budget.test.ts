@@ -316,7 +316,7 @@ describe("the daily cap", () => {
     expect(await driver.claim()).toBeNull();
     // An attempt taken back holds nothing while it waits.
     clock.advance(61_000);
-    const { sweepAttempts } = await import("../../apps/governor/src/attempts/routes");
+    const { sweepAttempts } = await import("../../apps/governor/src/attempts/lease");
     sweepAttempts(harness.governor.gov);
     expect((await made.member.query("overview", { workspaceId: made.id })).workspaces[0]!.spend.todayMicroUsd).toBe(0);
     expect(first.attemptId).not.toBe(second.attemptId);

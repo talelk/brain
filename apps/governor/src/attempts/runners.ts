@@ -4,13 +4,14 @@ import type { Context } from "hono";
 import { createPublicKey, randomBytes, verify } from "node:crypto";
 import { rmSync, writeFileSync } from "node:fs";
 import type { z } from "zod";
-import { readJson, type Governor } from "../app";
+import type { Governor } from "../app";
+import { readJson } from "../body-limit";
 import { tx, type Db } from "../db";
 import type { Gov } from "../dispatch";
 import { append, markEveryWorkspace, SYSTEM } from "../events";
-import { newId } from "../tasks/store";
-import { reservedByRunner } from "./placement";
-import { releaseAttempt } from "./routes";
+import { newId } from "../ids";
+import { releaseAttempt } from "./lease";
+import { reservedByRunner, resourcesOf } from "./placement";
 
 /**
  * The runner registry (docs/architecture.md section 6): enrolment with a one-use token and a public key, a challenge the runner signs to
@@ -41,8 +42,6 @@ export function runnerOf(gov: Gov, c: Context): string {
 }
 
 interface RunnerRow { id: string; name: string; state: string; capabilities_json: string; engines_json: string; domains_json: string; slots: number; free_slots: number; resources_json: string; version: string; last_seen_at_ms: number | null }
-/** What a runner said it may hold; null for one that has not said hello since it was enrolled. */
-export const resourcesOf = (stored: string): RunnerResources | null => { const said = JSON.parse(stored) as Partial<RunnerResources>; return said.sandbox ? (said as RunnerResources) : null; };
 export function listRunners(gov: Pick<Gov, "db" | "clock">): Runner[] {
   const now = gov.clock.nowMs();
   const held = reservedByRunner(gov.db);

@@ -5,7 +5,7 @@ import { approvalsWhere } from "../trust/approvals";
 import { manifestOf } from "../workspace/store";
 import { UNKNOWN_CALL } from "./reconcile";
 import { ACTIVE_ATTEMPT } from "./states";
-import { attemptOf, doingOf, IS_DIRECTION, IS_DISCARDED, json, replayOf, type TaskRow } from "./store";
+import { attemptOf, doingOf, IS_DIRECTION, IS_DISCARDED, json, replayOf, type TaskRow } from "./rows";
 import { waitBlock } from "./wait";
 import { COST } from "../sql";
 

@@ -3,7 +3,7 @@ import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { activeManifest } from "../workspace/store";
-import { markDue, taskOf, type TaskRow } from "./store";
+import { markDue, taskOf, type TaskRow } from "./rows";
 
 /**
  * The storage of a goal (docs/model.md, "The limits of a goal"): the bytes its tasks hold, each stored thing once, may not pass

@@ -8,7 +8,8 @@ import { log } from "../log";
 import { activeManifest, manifestOf } from "../workspace/store";
 import { UNMADE } from "./handlers";
 import { settle } from "./orchestrator";
-import { createFromPlay, TERMINAL, type TaskRow } from "./store";
+import { TERMINAL, type TaskRow } from "./rows";
+import { createFromPlay } from "./store";
 
 /** Triggers (docs/architecture.md section 9): what starts a Play without a person. Schedules run here; webhook bindings are read by integrations/github.ts. */
 

@@ -7,7 +7,7 @@ import { costWords } from "../trust/usage";
 import { activeManifest } from "../workspace/store";
 import { chooseModel, explores, kindOf, measuresOf, runsOf, type Run } from "./stats";
 import { sampledOutOf } from "./sample";
-import { isReplay, payloadOf, taskOf, type AttemptRow, type TaskRow } from "./store";
+import { isReplay, payloadOf, taskOf, type AttemptRow, type TaskRow } from "./rows";
 
 /**
  * Which model an attempt of an agent with `[routing]` is given (docs/model.md, "Choosing a model by results"). Data clearance filters first:

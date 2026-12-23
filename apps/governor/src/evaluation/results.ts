@@ -1,6 +1,6 @@
 import type { CaseLast, Digest, PackEvaluation, ProposalOutcome } from "@brain/contracts";
 import type { Db } from "../db";
-import type { TaskRow } from "../tasks/store";
+import type { TaskRow } from "../tasks/rows";
 
 /** What evaluations came to, read from the audit log (`eval.finished`, `pack.evaluated`) and the runs that are still under way. */
 

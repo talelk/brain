@@ -6,7 +6,7 @@ import { createGovernor, type Governor } from "../../apps/governor/src/app";
 import { tx } from "../../apps/governor/src/db";
 import { settle } from "../../apps/governor/src/tasks/orchestrator";
 import { noteProgress } from "../../apps/governor/src/tasks/progress";
-import { takeDue } from "../../apps/governor/src/tasks/store";
+import { takeDue } from "../../apps/governor/src/tasks/rows";
 import { settleAll, tick } from "../../apps/governor/src/tasks/tick";
 import { bundle } from "../bundle.mjs";
 import { start, used } from "./processes";

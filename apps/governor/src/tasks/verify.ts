@@ -2,7 +2,7 @@ import { deliverableName, keptAs, type VerificationRow, type VerifyItem, type Ve
 import type { Gov } from "../dispatch";
 import { manifestOf } from "../workspace/store";
 import { fillInput, renderGoal } from "./decide";
-import { payloadOf, scopeOf, stepOf, type AttemptRow, type TaskRow } from "./store";
+import { payloadOf, scopeOf, stepOf, type AttemptRow, type TaskRow } from "./rows";
 
 /**
  * What Brain proves of a work attempt with code before anyone judges it (docs/model.md, "Verification"): the `verify` of its Play step and,

@@ -9,7 +9,8 @@ import { ToolRefusal } from "../tools/schema";
 import { activeManifest, getWorkspace } from "../workspace/store";
 import { median, STATS_DAYS } from "./stats";
 import { startRefusal } from "./starters";
-import { insertTask, queueAttempt, setState, taskOf, type TaskRow } from "./store";
+import { taskOf, type TaskRow } from "./rows";
+import { insertTask, queueAttempt, setState } from "./store";
 import { fileOf, findingsOf } from "./strategy";
 
 /**

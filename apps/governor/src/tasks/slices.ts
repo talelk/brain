@@ -5,7 +5,7 @@ import { microUsd } from "../trust/usage";
 import { manifestOf } from "../workspace/store";
 import { agentRemainder, gaveUp, roundUse } from "./budget";
 import { latestNote, sinceOf } from "./checkpoint";
-import { failureOf, payloadOf, taskOf, type AttemptRow, type TaskRow } from "./store";
+import { failureOf, payloadOf, taskOf, type AttemptRow, type TaskRow } from "./rows";
 
 /**
  * The work of a task cut into slices (docs/model.md, "Long work"): whether a slice moved the work on, when it has stopped moving, and when a

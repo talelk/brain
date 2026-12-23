@@ -1,7 +1,7 @@
 import { levelOf, modelsAt } from "./cleared";
 import { namedModel, readingAhead, routeOf } from "../tasks/routing";
 import {
-  ATTEMPT_COMPLETED_EVENT, BrainError, fits, hmacSha256Hex, isDigest, MAX_ATTEMPTS, receiptShapeProblem, receiptSignatureOk, REPLAY_LIVE_TOOLS, resultDigest, RUNNER_REQUESTS, RUNNER_ROUTES, secretName,
+  ATTEMPT_COMPLETED_EVENT, BrainError, fits, hmacSha256Hex, isDigest, receiptShapeProblem, receiptSignatureOk, REPLAY_LIVE_TOOLS, resultDigest, RUNNER_REQUESTS, RUNNER_ROUTES, secretName,
   type AckResponse, type ApprovalPollResponse, type AttemptEventBody, type ArtifactUploadResponse, type AttemptFailure, type ClaimResponse, type CompleteResponse, type EventsResponse, type JsonValue, type LeaseResponse, type ModelTokenResponse,
   type ReportedOutcome, type RunReceipt, type SavePoint, type SecretResponse, type ToolCallResponse, type JobOffer, type Size,
 } from "@brain/contracts";
@@ -10,21 +10,20 @@ import { timingSafeEqual } from "node:crypto";
 import type { Governor } from "../app";
 import { tx } from "../db";
 import type { Gov } from "../dispatch";
-import { log } from "../log";
 import { draftsOf } from "./drafts";
-import { append, markChanged, SYSTEM } from "../events";
-import { recoveryOf } from "../tasks/decide";
-import { advanceReconcile, callOf, endCalls, isExecuting, isIdempotent, markUnknown, openTwin, operationIdOf, reported, type CallRow } from "../tasks/reconcile";
+import { append, markChanged } from "../events";
+import { callOf, endCalls, isExecuting, isIdempotent, markUnknown, openTwin, operationIdOf, reported, type CallRow } from "../tasks/reconcile";
 import { withLimit } from "./limits";
-import { attemptEnded, closeAttempt, settle } from "../tasks/orchestrator";
+import { attemptEnded } from "../tasks/orchestrator";
 import { refuseUpload } from "../tasks/storage";
 import { directionsAfter } from "../tasks/steer";
 import { documentOfGoal } from "../tasks/documents";
-import { attemptOf, isReplay, payloadOf, queueAttempt, setState, taskOf, type AttemptRow } from "../tasks/store";
+import { callRowId, attemptOf, isReplay, payloadOf, taskOf, type AttemptRow } from "../tasks/rows";
+import { queueAttempt, setState } from "../tasks/store";
 import { isCase } from "../evaluation/case";
 import { runBrainTool } from "../tools/brain";
 import { cachedCall } from "../tools/cache";
-import { authorizeCall, callRowId, expireApprovals, finishCall, openCall } from "../trust/approvals";
+import { authorizeCall, expireApprovals, finishCall, openCall } from "../trust/approvals";
 import { isSetUp, mayRevise } from "../tasks/setup";
 import { discardStaged, keepStaged, linkArtifact, openArtifact, stageStream } from "../trust/artifacts";
 import { readSecret } from "../trust/secrets";
@@ -32,14 +31,14 @@ import { reserveUsage, settleUsage } from "../trust/usage";
 import { allowanceFor, goalOf } from "../tasks/budget";
 import { manifestOf } from "../workspace/store";
 import { buildOffer, credentialOf, OFFER_FOR_MS, placeable, serves, storeTokenOf } from "./offer";
-import { noteChanged, noteLost, noteSavepoint } from "./savepoint";
+import { noteChanged, noteSavepoint } from "./savepoint";
 import { blockOf, dispatchOrder, heldAtOnce, isPaused, lacks, passOver, standing, type Entry, type Standing } from "../tasks/queue";
-import { body, resourcesOf, runnerOf } from "./runners";
-import { freeOf, reservationOf, reservedByRunner, starved } from "./placement";
+import { body, runnerOf } from "./runners";
+import { LEASE_MS, sweepAttempts } from "./lease";
+import { freeOf, reservationOf, reservedByRunner, resourcesOf, starved } from "./placement";
 import { schemaProblem } from "@brain/contracts/validate";
 
 /** The queue and the life of an attempt on a runner (docs/architecture.md section 6): claim, lease, events, tool calls, completion. */
-const LEASE_MS = 60_000;
 const MAX_ARTIFACT_BYTES = 64 * 1024 * 1024;
 
 /** The attempt a request is about, when the caller is the runner that holds it under the fence it names. */
@@ -109,63 +108,8 @@ function noteGiven(gov: Gov, attemptId: string, { omitted, tools }: Extract<Atte
 /** The last event of an attempt the Governor holds; 0 for none. */
 const lastSeq = (gov: Gov, attemptId: string): number => (gov.db.prepare("SELECT COALESCE(MAX(seq), 0) AS seq FROM attempt_events WHERE attempt_id=?").get(attemptId) as { seq: number }).seq;
 
-/**
- * Takes an attempt back from its runner, which is refused from then on, and puts it in the queue again as `recoveryOf` says for a lost
- * runner (its next offer moves the fence); tried too often, it fails. An `act` that had started and runs a call with an effect on the runner
- * is not put back: it fails, its call is unknown, and settling it is a matter of its own (tasks/reconcile.ts). A call Brain carries out
- * itself runs once however often it is asked, so its `act` is put back.
- */
-export function releaseAttempt(gov: Gov, attemptId: string, why: string): void {
-  const { db } = gov;
-  const attempt = attemptOf(db, attemptId);
-  const failure: AttemptFailure = { reason: "runner", cause: "runner-lost", detail: why, infrastructure: true };
-  noteLost(gov, attempt, attempt.lease_expires_at_ms === null ? gov.clock.nowMs() : Math.min(gov.clock.nowMs(), attempt.lease_expires_at_ms - LEASE_MS));
-  const payload = payloadOf(attempt);
-  const act = payload.act;
-  const call = act ? callOf(db, act.callId) : undefined;
-  const effect = act ? manifestOf(gov, taskOf(db, attempt.task_id).snapshot_digest).tools[act.tool] : undefined;
-  const cut = attempt.state === "running" && call !== undefined && call.effect !== "read" && effect?.runs !== "brain";
-  const saved = payload.savepoint?.seq;
-  const losses = payload.recovery?.losses ?? 0;
-  const recovery = recoveryOf("runner-lost", attempt, { infrastructure: true, savedSince: (saved ?? 0) > (payload.recovery?.savepoint ?? 0), losses });
-  if (cut || recovery.action !== "retry") {
-    closeAttempt(gov, attempt, "failed", cut ? failure : { ...failure, limit: { name: "attempts", value: MAX_ATTEMPTS, used: attempt.tries + 1 } });
-    return attemptEnded(gov, attempt.id);
-  }
-  const next = { ...payload.recovery, cause: "runner-lost" as const, losses: losses + 1, ...(saved === undefined ? {} : { savepoint: saved }) };
-  db.prepare("UPDATE attempts SET state='queued', runner_id=NULL, tries=?, available_at_ms=?, offer_expires_at_ms=NULL, lease_expires_at_ms=NULL, payload_json=json_set(payload_json, '$.recovery', json(?)) WHERE id=?")
-    .run(recovery.tries, gov.clock.nowMs() + recovery.delayMs, JSON.stringify(next), attempt.id);
-  // Nothing is held for an attempt that waits to be claimed again: it reserves anew then.
-  db.prepare("UPDATE usage SET reserved_micro_usd=0 WHERE attempt_id=?").run(attempt.id);
-  expireApprovals(gov, { attemptId: attempt.id }, why);
-  endCalls(gov, attempt, why, "released");
-  append(db, { type: "attempt.requeued", workspaceId: attempt.workspace_id, subject: `attempt:${attempt.id}`, payload: { taskId: attempt.task_id, why, tries: recovery.tries }, actor: SYSTEM });
-  const task = taskOf(db, attempt.task_id);
-  if (attempt.kind === "work" && (task.state === "running" || task.state === "needs_you")) setState(gov, task, "ready");
-  advanceReconcile(gov, taskOf(db, attempt.task_id));
-  settle(gov, task.root_id);
-}
 
-/**
- * Gives every attempt that is offered or running one fresh offer or lease: called when the Governor starts, so that a restart shorter than a
- * lease takes nothing back from a runner that kept its attempt.
- */
-export function renewLeases(gov: Gov): void {
-  const now = gov.clock.nowMs();
-  gov.db.prepare("UPDATE attempts SET lease_expires_at_ms=? WHERE state='running'").run(now + LEASE_MS);
-  gov.db.prepare("UPDATE attempts SET offer_expires_at_ms=? WHERE state='offered'").run(now + OFFER_FOR_MS);
-}
 
-/** Takes back every attempt whose offer was not acknowledged or whose lease ran out. */
-export function sweepAttempts(gov: Gov): void {
-  const now = gov.clock.nowMs();
-  const due = gov.db.prepare("SELECT id, state FROM attempts WHERE (state='offered' AND offer_expires_at_ms<=?) OR (state='running' AND lease_expires_at_ms<=?)").all(now, now) as Array<{ id: string; state: string }>;
-  // One attempt at a time, each in its own transaction: one that cannot be released must not hold back the others.
-  for (const row of due) {
-    try { tx(gov.db, () => releaseAttempt(gov, row.id, row.state === "offered" ? "The runner did not acknowledge the offer" : "The runner stopped renewing its lease")); }
-    catch (error) { log("error", "attempt.sweep_failed", { attemptId: row.id, error: String(error) }); }
-  }
-}
 
 /** What steering asks of an attempt, for the answer that gives or keeps its lease: to yield, or to hear the directions given since its offer. */
 function askedOf(gov: Gov, attempt: AttemptRow): Pick<LeaseResponse, "yield" | "steer"> {

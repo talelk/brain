@@ -12,7 +12,7 @@ import { isSafeChange, ownFiles } from "../trust/accept";
 import { hiderOf } from "./hider";
 import { parse as parseToml } from "smol-toml";
 import { previewOf, type Preview } from "./preview";
-import { FIX_APPLIED, taskOf, type AttemptRow, type TaskRow } from "../tasks/store";
+import { FIX_APPLIED, taskOf, type AttemptRow, type TaskRow } from "../tasks/rows";
 import { append } from "../events";
 import { judgesChanged, packProposal, workspaceProposal, type ProposalPlan } from "../evaluation/proposal";
 import { linkArtifact, putArtifact } from "../trust/artifacts";

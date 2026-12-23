@@ -4,9 +4,11 @@ import type { Gov } from "../dispatch";
 import { append } from "../events";
 import { manifestOf } from "../workspace/store";
 import { closeAttempt, continueAfter, startPlan } from "./orchestrator";
-import { steerOf } from "./queue";
+import { steerOf } from "./priority";
 import { hasSteps, openReplan, replanNeed, withheld } from "./replan";
-import { ACTIVE_ATTEMPT, carried, directionAuthor, IS_DIRECTION, IS_DISCARDED, needOf, payloadOf, queueAttempt, setState, taskOf, writeNote, type AttemptRow, type TaskRow } from "./store";
+import { carried, directionAuthor, IS_DIRECTION, IS_DISCARDED, needOf, payloadOf, taskOf, writeNote, type AttemptRow, type TaskRow } from "./rows";
+import { ACTIVE_ATTEMPT } from "./states";
+import { queueAttempt, setState } from "./store";
 import { wakeTree } from "./wait";
 import { documentsByNote, recordDocuments, type Attached } from "./documents";
 

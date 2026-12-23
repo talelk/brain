@@ -112,3 +112,10 @@ export function listPacks(packsDir: string): PackSummary[] {
   if (!existsSync(packsDir)) return [];
   return readdirSync(packsDir).sort().flatMap((name) => { const files = readPack(packsDir, name); const summary = files ? summaryOf(name, files, true) : undefined; return summary ? [summary] : []; });
 }
+
+/** `packs/<name>/<path>` for every file of every shipped pack: what the platform workspace starts with. */
+export function seedPacks(packsDir: string): Map<string, Uint8Array> {
+  const seed = new Map<string, Uint8Array>();
+  for (const pack of listPacks(packsDir)) for (const [path, bytes] of readPack(packsDir, pack.name) ?? []) seed.set(`packs/${pack.name}/${path}`, bytes);
+  return seed;
+}

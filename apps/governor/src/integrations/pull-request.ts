@@ -7,7 +7,7 @@ import { baseCommitOf, credentialOf } from "../attempts/offer";
 import { tx } from "../db";
 import type { Gov } from "../dispatch";
 import { append } from "../events";
-import { attemptOf, type AttemptRow, type TaskRow } from "../tasks/store";
+import { attemptOf, type AttemptRow, type TaskRow } from "../tasks/rows";
 import type { PullRequestChange } from "../trust/approvals";
 import { linkArtifact, putArtifact, readArtifact } from "../trust/artifacts";
 import { readSecret } from "../trust/secrets";

@@ -12,7 +12,9 @@ import { closeAttempt } from "./orchestrator";
 import { startCountAgain } from "./progress";
 import { markCarried, openCalls, redoWords } from "./reconcile";
 import { askToYield, deliver, resumeOwnWork } from "./steer";
-import { ACTIVE_ATTEMPT, agentCapsOf, cancelWaits, carried, insertTask, needOf, NOTE_FROM_BRAIN, payloadOf, queueAttempt, setState, taskOf, writeNote, type AttemptRow, type TaskRow } from "./store";
+import { carried, needOf, NOTE_FROM_BRAIN, payloadOf, taskOf, writeNote, type AttemptRow, type TaskRow } from "./rows";
+import { ACTIVE_ATTEMPT } from "./states";
+import { agentCapsOf, cancelWaits, insertTask, queueAttempt, setState } from "./store";
 
 /**
  * Changing the plan of a goal that is under way (docs/model.md, "Steering a goal"). A direction to a goal with tasks, or a goal that stopped

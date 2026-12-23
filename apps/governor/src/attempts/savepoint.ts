@@ -2,7 +2,7 @@ import { BrainError, isDigest, type AttemptUsage, type Digest, type JsonValue, t
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { readGoalHandoff, readHandoff } from "../tasks/handoff";
-import { attemptOf, json, payloadOf, taskOf, type AttemptRow, type SavedProgress, type TaskRow } from "../tasks/store";
+import { attemptOf, json, payloadOf, taskOf, type AttemptRow, type SavedProgress, type TaskRow } from "../tasks/rows";
 import { manifestOf } from "../workspace/store";
 import { dropLinks, readArtifact } from "../trust/artifacts";
 

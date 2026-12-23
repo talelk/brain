@@ -6,7 +6,8 @@ import { errorFields, log } from "../log";
 import { activeManifest } from "../workspace/store";
 import { settle, stopTask } from "./orchestrator";
 import { openCalls } from "./reconcile";
-import { setState, taskOf, type TaskRow } from "./store";
+import { taskOf, type TaskRow } from "./rows";
+import { setState } from "./store";
 
 /**
  * Archiving (docs/model.md, "The limits of a goal"): an unfinished goal in which nothing happened for `archive_after_days` is stopped, saying

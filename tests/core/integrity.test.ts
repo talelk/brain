@@ -1,6 +1,6 @@
 import type { JobOffer, JsonValue } from "@brain/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { sweepAttempts } from "../../apps/governor/src/attempts/routes";
+import { sweepAttempts } from "../../apps/governor/src/attempts/lease";
 import { enrolRunner, type Driver } from "./driver";
 import { createHarness, type Client, type Harness } from "./harness";
 import { getTask, makeWorkspace, pass, step, testClock } from "./work";

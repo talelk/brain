@@ -5,7 +5,7 @@ import { log, errorFields } from "../log";
 import { budgetRootOf, elapsedLimitOf, limitsOf } from "./budget";
 import { DUE_CHECKPOINTS } from "./checkpoint";
 import { settle } from "./orchestrator";
-import { takeDue, type TaskRow } from "./store";
+import { takeDue, type TaskRow } from "./rows";
 import { activeManifest } from "../workspace/store";
 import { HOUR_MS, supersededAfter, supersededCandidates } from "./superseded";
 

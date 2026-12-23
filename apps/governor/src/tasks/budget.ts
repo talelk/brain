@@ -1,12 +1,12 @@
 import { durationMs, GOAL_FLOORS, UNPRICED_BOUNDS, type AttemptFailure, type DataLevel, type GoalBudget, type GoalLimitName, type SnapshotManifest, type TaskNeed } from "@brain/contracts";
 import { levelOf, modelsAt } from "../attempts/cleared";
-import { reachableModels } from "../attempts/offer";
+import { reachableModels } from "../attempts/models";
 import { namedModel } from "./routing";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { capOf, microUsd, spentToday } from "../trust/usage";
 import { activeManifest, manifestOf } from "../workspace/store";
-import { json, MODEL_ATTEMPT, payloadOf, taskOf, usesModel, type AttemptRow, type TaskRow } from "./store";
+import { json, MODEL_ATTEMPT, payloadOf, taskOf, usesModel, type AttemptRow, type TaskRow } from "./rows";
 
 /**
  * What a whole goal may use and has used (docs/model.md, "The limits of a goal"), and what each attempt of it is given. A goal's tasks, and

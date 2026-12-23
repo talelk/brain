@@ -1,11 +1,12 @@
 import type { SnapshotManifest, Wait } from "@brain/contracts";
 import { MODEL_DEFAULTS, secretName, speaks } from "@brain/contracts";
 import type { Gov } from "../dispatch";
-import { isReplay, payloadOf, type AttemptRow, type TaskRow } from "../tasks/store";
+import { isReplay, payloadOf, type AttemptRow, type TaskRow } from "../tasks/rows";
 import { hasSecret } from "../trust/secrets";
 import { levelOf, modelsAt, type LeveledTask } from "./cleared";
 import { activeManifest, manifestOf } from "../workspace/store";
-import { credentialOf, routesAmong } from "./offer";
+import { routesAmong } from "./models";
+import { credentialOf } from "./offer";
 import { namedModel } from "../tasks/routing";
 
 /** A prompt takes about a token in four bytes. */

@@ -1,6 +1,6 @@
 import type { Insights, Kpi, KpiName } from "@brain/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { sweepAttempts } from "../../apps/governor/src/attempts/routes";
+import { sweepAttempts } from "../../apps/governor/src/attempts/lease";
 import { deliveriesSettled, deliverNotifications } from "../../apps/governor/src/integrations/outbox";
 import { enrolRunner, type Driver } from "./driver";
 import { createHarness, type Harness } from "./harness";

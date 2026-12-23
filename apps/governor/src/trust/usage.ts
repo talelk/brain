@@ -2,7 +2,8 @@ import type { AttemptUsage, SnapshotManifest, Spend, Usage } from "@brain/contra
 import type { Governor } from "../app";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
-import { utcDay, type AttemptRow } from "../tasks/store";
+import type { AttemptRow } from "../tasks/rows";
+import { utcDay } from "../ids";
 import { COST } from "../sql";
 import { modelsOf } from "../workspace/platform";
 import { activeManifest } from "../workspace/store";

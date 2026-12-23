@@ -35,13 +35,14 @@ apps/governor/src/
   revisions.ts (what changed in the database since the start)  lately.ts (answers asked for once a minute)
   sql.ts       the SQL fragments both the Governor and its reading worker use; it imports nothing
   reader/      the worker thread, with read-only connections of its own, that does the reads that grow with history
-  access.ts (who sees a workspace, as what)  body-limit.ts  log.ts
+  access.ts (who sees a workspace, as what)  body-limit.ts (a request's body, capped and strict)  ids.ts  log.ts
   dispatch.ts  commands and queries: input, role, idempotency, one transaction
   auth/        sign-in (better-auth), members, roles, users, groups, invitations, API tokens, mail
   workspace/   folders, TOML loading, validation, skills, packs and pack import, platform workspaces,
                git commits and push, snapshots
-  tasks/       tasks, Plays to tasks, orchestrator, checks, notes, queue order, triggers, checkpoints,
-               healing, learning, superseded goals, Home's overview, Insights
+  tasks/       rows.ts (tasks and attempts as rows and what is read of them), store.ts (their changes, which stand on
+               it and never the other way), Plays to tasks, orchestrator, checks, notes, priorities, queue order,
+               triggers, checkpoints, healing, learning, superseded goals, Home's overview, Insights
   attempts/    claim, offer, context (what an attempt is given), lease, completion, runner registry, placement,
                model gateway
   trust/       approvals, standing approvals, usage ledger, audit service, artifacts (CAS), secrets, retention, proofs
@@ -705,7 +706,7 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   `verify` and no `review_by` (or of a judged candidate with no `review_by`), else the reviewer's `check` attempt is
   given the rows (`payload.verification`). A person's pass over a round whose latest Brain check failed, or whose
   verification did not run, appends `task.waived` on that task (`unverified`, `orchestrator.ts`). Such an attempt calls no model
-  (`usesModel`, `tasks/store.ts`): the queue holds it for no budget and no cap, `unready` asks only for the projects'
+  (`usesModel`, `tasks/rows.ts`): the queue holds it for no budget and no cap, `unready` asks only for the projects'
   credentials, and `missing` for an engine of the agent and `native-tools` when it runs a command, and what its tools need.
 - **Sampling** (docs/model.md, "Sampling"; `tasks/sample.ts`). Where `review` would ask a reviewer, `leftOutOfCheck` reads the step's `sample` through
   `stepOf` (no column: the schema is unchanged) and leaves the result out when `inSample` (the first four bytes of `sha256("sample:" + id)`, modulo 100,
@@ -761,7 +762,7 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   each in its own transaction, letting other work in between (`settleAll`); a goal that cannot settle is logged and holds
   back no other.
 - A **priority** (`low`, `normal`, `high`) and a **pause** of a task are the audit event `task.steered` (`{priority, paused}`, the latest of the task wins; the schema has no column for them).
-  A task's priority is its own, else that of the nearest ancestor that has one; it is paused when it or any ancestor is. `tasks/queue.ts` reads them and holds the one function that orders the queue; a task summary's `paused` reads the same events in SQL.
+  A task's priority is its own, else that of the nearest ancestor that has one; it is paused when it or any ancestor is. `tasks/priority.ts` reads them and `tasks/queue.ts` holds the one function that orders the queue; a task summary's `paused` reads the same events in SQL.
 - **Directions** (`tasks/steer.ts`). `task.steer {instruction}` on a goal that has not ended (INVALID_INPUT for a sub-task)
   writes a note with no attempt under the person's or token's name and the audit event `task.instructed`; it never writes
   `task.steered`, whose latest row orders Run next. A note with no attempt and not Brain's own is a direction (the changed
@@ -1480,7 +1481,7 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   answer to `usage`: the cost the answer reports (`usage.cost`, in dollars), or else its token counts at the model's
   `input_usd_per_mtok` and `output_usd_per_mtok`. A model with no prices whose server reports no cost records zero, and
   `task.get` marks such an attempt `priced: false`; the token bounds that unpriced models make mandatory look at every
-  model the gateway may try for the agent (`reachableModels`, `attempts/offer.ts`), those of a goal at every agent of
+  model the gateway may try for the agent (`reachableModels`, `attempts/models.ts`), those of a goal at every agent of
   its snapshot. The gateway refuses a call once the attempt has used the tokens or the
   money of its allowance, whatever its agent, or the workspace its daily cap. The commands of
   an agent with `model_in_commands` are given `/model/v1/commands` as their address, the same two endpoints under it, which
@@ -2526,7 +2527,8 @@ platform administrator, and Health's Add a runner takes the domains of the token
 
 `pnpm verify` = lint (ESLint, Biome and knip), typecheck, unit, runner (which runs every pack tool's `test.sh`), core and e2e tests,
 `scripts/complexity.mjs`, which fails when tables, commands plus queries, glossary terms, step fields, screens or primary
-destinations (the entries of `DESTINATIONS`) exceed the budget written in `docs/complexity.json`, and
+destinations (the entries of `DESTINATIONS`) exceed the budget written in `docs/complexity.json`, or when the largest
+import cycle (files of the apps that reach each other through their imports, types apart) holds more files than it, and
 `scripts/resources.mjs`, the resource budget below.
 
 ### Resource budget

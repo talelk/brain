@@ -1,6 +1,6 @@
 import { NO_SIZE, sandboxOf, steppedUp, TOOL_SANDBOX, type RunnerResources, type Size, type SnapshotManifest } from "@brain/contracts";
 import type { Db } from "../db";
-import { payloadOf, type AttemptRow } from "../tasks/store";
+import { payloadOf, type AttemptRow } from "../tasks/rows";
 
 /**
  * Where an attempt fits (docs/architecture.md section 6, "Resources"): what its sandbox takes of a runner, and what the attempts a runner
@@ -14,6 +14,9 @@ import { payloadOf, type AttemptRow } from "../tasks/store";
 export const STARVED_AFTER_MS = 10 * 60_000;
 /** Whether an attempt has waited so long since it could start that nothing behind it may be given to a runner that could hold it. */
 export const starved = (attempt: Pick<AttemptRow, "created_at_ms" | "available_at_ms">, now: number): boolean => now - Math.max(attempt.created_at_ms, attempt.available_at_ms) >= STARVED_AFTER_MS;
+
+/** What a runner said it may hold; null for one that has not said hello since it was enrolled. */
+export const resourcesOf = (stored: string): RunnerResources | null => { const said = JSON.parse(stored) as Partial<RunnerResources>; return said.sandbox ? (said as RunnerResources) : null; };
 
 const smaller = (a: Size, b: Size): Size => ({ memoryMb: Math.min(a.memoryMb, b.memoryMb), cpuMillicores: Math.min(a.cpuMillicores, b.cpuMillicores) });
 const larger = (a: Size, b: Size): Size => ({ memoryMb: Math.max(a.memoryMb, b.memoryMb), cpuMillicores: Math.max(a.cpuMillicores, b.cpuMillicores) });

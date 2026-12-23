@@ -6,7 +6,8 @@ import { SYSTEM } from "../events";
 import { judgesChanged, judgesOf, rewrites } from "../evaluation/proposal";
 import { healedBy } from "../tasks/heal";
 import { learnedBy } from "../tasks/learn";
-import { taskOf, utcDay, type TaskRow } from "../tasks/store";
+import { taskOf, type TaskRow } from "../tasks/rows";
+import { utcDay } from "../ids";
 import { activeManifest, commitOf, getWorkspace, workspaceDir } from "../workspace/store";
 import { BY_RULE, decidedRevision, decideApproval, type ApprovalRow } from "./approvals";
 

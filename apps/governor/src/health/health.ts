@@ -1,7 +1,7 @@
 import { modelsAt } from "../attempts/cleared";
 import { namedModel } from "../tasks/routing";
 import { modelsOf } from "../workspace/platform";
-import { routesAmong } from "../attempts/offer";
+import { routesAmong } from "../attempts/models";
 import { updatesOf } from "../workspace/packs";
 import { readiness } from "./readiness";
 import { dataOf, GOVERNOR_MEMORY_BUDGET_MB, MEGABYTE, secretName, type AuditVerifyResult, type Health } from "@brain/contracts";

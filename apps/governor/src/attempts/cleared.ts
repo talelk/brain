@@ -1,7 +1,7 @@
 import { dataOf, DEFAULT_DATA, highestData, lowestData, mayReceive, type DataLevel, type SnapshotManifest } from "@brain/contracts";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
-import type { TaskRow } from "../tasks/store";
+import type { TaskRow } from "../tasks/rows";
 import { modelsOf } from "../workspace/platform";
 import { activeManifest, manifestOf } from "../workspace/store";
 

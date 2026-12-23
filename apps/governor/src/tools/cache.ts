@@ -2,7 +2,7 @@ import { canonicalJsonBytes, durationMs, sha256Digest, type JsonValue, type Snap
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { callOf } from "../tasks/reconcile";
-import { attemptOf, payloadOf, type AttemptRow } from "../tasks/store";
+import { attemptOf, payloadOf, type AttemptRow } from "../tasks/rows";
 import { authorizeCall, finishCall } from "../trust/approvals";
 import { activeManifest } from "../workspace/store";
 

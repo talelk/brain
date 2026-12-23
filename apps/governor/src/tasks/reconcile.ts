@@ -6,7 +6,9 @@ import { lookUp } from "../tools/lookup";
 import { running } from "../tools/running";
 import { finishCall } from "../trust/approvals";
 import { manifestOf } from "../workspace/store";
-import { ACTIVE_ATTEMPT, attemptOf, isReplay, needOf, payloadOf, queueAttempt, setState, taskOf, TERMINAL, type AttemptRow, type TaskRow } from "./store";
+import { attemptOf, isReplay, needOf, payloadOf, taskOf, TERMINAL, type AttemptRow, type TaskRow } from "./rows";
+import { ACTIVE_ATTEMPT } from "./states";
+import { queueAttempt, setState } from "./store";
 
 /**
  * Calls whose outcome is unknown (docs/model.md, "A tool"; docs/architecture.md section 7). A call with an effect is **open** while its end is

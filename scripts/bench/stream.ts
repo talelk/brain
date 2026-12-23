@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import type { JobOffer } from "../../packages/contracts/src";
 import { createGovernor } from "../../apps/governor/src/app";
-import { takeDue } from "../../apps/governor/src/tasks/store";
+import { takeDue } from "../../apps/governor/src/tasks/rows";
 import { enrol, hello, type Send } from "./runner";
 import { seed } from "./seed";
 

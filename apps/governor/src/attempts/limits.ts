@@ -2,7 +2,7 @@ import type { AttemptFailure, AttemptUsage, LimitHit } from "@brain/contracts";
 import type { Gov } from "../dispatch";
 import { agentRemainder, goalOf, roundUse } from "../tasks/budget";
 import { storageOf } from "../tasks/storage";
-import { payloadOf, taskOf, type AttemptRow } from "../tasks/store";
+import { payloadOf, taskOf, type AttemptRow } from "../tasks/rows";
 import { capOf, spentBesides } from "../trust/usage";
 import { activeManifest, manifestOf } from "../workspace/store";
 import { COST } from "../sql";

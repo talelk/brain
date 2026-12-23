@@ -1,6 +1,6 @@
 import type { AckResponse, JobOffer, LeaseResponse, Task } from "@brain/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { directionAuthor } from "../../apps/governor/src/tasks/store";
+import { directionAuthor } from "../../apps/governor/src/tasks/rows";
 import { enrolRunner, type Driver, type Turn } from "./driver";
 import { createHarness, type Client, type Harness } from "./harness";
 import { getTask, makeWorkspace, pass, step } from "./work";

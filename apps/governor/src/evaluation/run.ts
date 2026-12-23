@@ -7,9 +7,10 @@ import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { acceptedOfGoal, verificationsOf } from "../tasks/outcome";
 import { decideReplan } from "../tasks/replan";
-import {
-  ACTIVE_ATTEMPT, attemptOf, createFromPlay, insertTask, json, needOf, newId, payloadOf, queueAttempt, replayOf, setState, taskOf, TERMINAL, writeOutcome, type AttemptRow, type TaskRow,
-} from "../tasks/store";
+import { newId } from "../ids";
+import { attemptOf, json, needOf, payloadOf, replayOf, taskOf, TERMINAL, type AttemptRow, type TaskRow } from "../tasks/rows";
+import { ACTIVE_ATTEMPT } from "../tasks/states";
+import { createFromPlay, insertTask, queueAttempt, setState, writeOutcome } from "../tasks/store";
 import { readArtifact } from "../trust/artifacts";
 import { loadWorkspace } from "../workspace/load";
 import { releasedDirOf, type Files } from "../workspace/files";

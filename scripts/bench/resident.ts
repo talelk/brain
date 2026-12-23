@@ -4,7 +4,7 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSyn
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { createGovernor } from "../../apps/governor/src/app";
-import { takeDue } from "../../apps/governor/src/tasks/store";
+import { takeDue } from "../../apps/governor/src/tasks/rows";
 import { bundle } from "../bundle.mjs";
 import { type Api, EMAIL, PASSWORD, REPO, signedIn, startBrain, used, wait } from "./processes";
 import { seed } from "./seed";
