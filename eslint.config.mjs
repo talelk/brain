@@ -33,6 +33,18 @@ export default tseslint.config(
     },
   },
   {
+    // Rules that read types. A promise nobody waits for ends its process when it fails, and these processes serve every workspace.
+    files: ["apps/*/src/**/*.{ts,tsx}", "packages/contracts/src/**/*.ts"],
+    languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
+    rules: {
+      "@typescript-eslint/no-floating-promises": "error",
+      "@typescript-eslint/no-misused-promises": "error",
+      "@typescript-eslint/await-thenable": "error",
+      "@typescript-eslint/only-throw-error": "error",
+      "@typescript-eslint/switch-exhaustiveness-check": ["error", { considerDefaultExhaustiveForUnions: true }],
+    },
+  },
+  {
     // The whole contracts package holds server code: a value taken from it breaks the page that loads it. The web app takes types from it, and values from its subpaths.
     files: ["apps/web/src/**/*.{ts,tsx}"],
     rules: {

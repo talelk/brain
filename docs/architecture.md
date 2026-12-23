@@ -1842,7 +1842,9 @@ still runs ends that run first.
 - The engine sandbox mounts `work/` (read-write for `native = "all"`, read-only for
   `"read"`, absent for `"none"`), `state/` and `out/`. Its network is the egress proxy
   with the model gateway, the project `network` hosts, and nothing else. `"*"` is any public host; a pattern such as
-  `*.example.com` is not granted, and the attempt says so. The task text tells an agent that runs commands which hosts
+  `*.example.com` is not granted, and the attempt says so. One proxy process serves every sandbox: it lets through what the
+  sandbox's own grant lists, never an internal address a granted name resolves to, and whatever a site answers (an invalid
+  status, half an answer, none) ends that one request alone, on a connection no other request uses. The task text tells an agent that runs commands which hosts
   they reach; an attempt that runs a `setup` with no host to reach says so first.
   The image (`deploy/engine-sandbox.Dockerfile`) carries what a project's `setup` commonly
   needs: node, pnpm, bun, git, and a compiler, make and python3 for native Node modules.
