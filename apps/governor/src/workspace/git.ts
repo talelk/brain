@@ -17,20 +17,30 @@ const sizeIn = (dir: string, path: string): number | undefined => {
 };
 
 /**
+ * The files of a commit that `wanted` takes, in the order of their paths; those `unread` takes are listed and not read. The folders are read
+ * once and each file by its id: git finds a file by its path by reading every folder above it, for each file anew.
+ */
+async function filesAt(dir: string, commit: string, wanted: (path: string) => boolean, unread: (path: string) => boolean = () => false): Promise<Array<[path: string, bytes: Uint8Array]>> {
+  const found: Array<[string, Uint8Array]> = [];
+  await git.walk({
+    fs, dir, trees: [git.TREE({ ref: commit })],
+    map: async (path, [entry]) => {
+      if (entry && (await entry.type()) === "blob" && wanted(path)) found.push([path, unread(path) ? UNREAD : (await entry.content()) as Uint8Array]);
+      return path;
+    },
+  });
+  return found.sort(([a], [b]) => (a < b ? -1 : 1));
+}
+
+/**
  * The commit HEAD names and every file of it, or those `only` takes. A change of the folder reads it whole, so a document nothing that follows
  * looks into is listed and not read: one that is not indexed (what a person uploaded, what goals were given under `attached/`), or one larger
  * than what is indexed. Its entry is `UNREAD`; whoever needs it reads the folder or the artifact store.
  */
 export async function readHead(dir: string, only?: (path: string) => boolean): Promise<{ commit: string; files: Files }> {
-  const cache = {};
   const commit = await git.resolveRef({ fs, dir, ref: "HEAD" });
-  const files: Files = new Map();
-  for (const path of await git.listFiles({ fs, dir, ref: commit, cache })) {
-    if (only && !only(path)) continue;
-    const unread = stored(path) && (!isIndexedDocument(path) || (sizeIn(dir, path) ?? 0) > MAX_INDEXED_BYTES);
-    files.set(path, unread ? UNREAD : (await git.readBlob({ fs, dir, oid: commit, filepath: path, cache })).blob);
-  }
-  return { commit, files };
+  const unread = (path: string): boolean => stored(path) && (!isIndexedDocument(path) || (sizeIn(dir, path) ?? 0) > MAX_INDEXED_BYTES);
+  return { commit, files: new Map(await filesAt(dir, commit, only ?? (() => true), unread)) };
 }
 
 /** Writes and removes files in the folder and commits exactly that. Returns the new commit. */
@@ -40,8 +50,9 @@ export async function commitChange(dir: string, change: Change): Promise<string>
   for (const [path, bytes] of change.write) {
     fs.mkdirSync(dirname(join(dir, path)), { recursive: true });
     fs.writeFileSync(join(dir, path), bytes);
-    await git.add({ fs, dir, filepath: path, cache });
   }
+  // All at once: git's list of files is written again for each call.
+  if (change.write.size > 0) await git.add({ fs, dir, filepath: [...change.write.keys()], cache });
   for (const path of change.remove) {
     fs.rmSync(join(dir, path), { force: true });
     await git.remove({ fs, dir, filepath: path, cache });
@@ -136,8 +147,5 @@ export async function tags(dir: string): Promise<Map<string, string>> {
 }
 /** The files of a commit under a folder, with paths relative to it. */
 export async function readFolderAt(dir: string, commit: string, prefix: string): Promise<Files> {
-  const cache = {};
-  const files: Files = new Map();
-  for (const path of await git.listFiles({ fs, dir, ref: commit, cache })) if (path.startsWith(prefix)) files.set(path.slice(prefix.length), (await git.readBlob({ fs, dir, oid: commit, filepath: path, cache })).blob);
-  return files;
+  return new Map((await filesAt(dir, commit, (path) => path.startsWith(prefix))).map(([path, bytes]) => [path.slice(prefix.length), bytes]));
 }
