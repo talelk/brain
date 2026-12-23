@@ -43,7 +43,7 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-async function startStack(storeUrl: string | undefined): Promise<{ stack: Stack; stop(): Promise<void> }> {
+async function startStack(storeUrl: string | undefined, approvalWaitMs: number): Promise<{ stack: Stack; stop(): Promise<void> }> {
   const base = join(process.env["TMPDIR"] ?? join(homedir(), ".cache", "brain-tmp"));
   mkdirSync(base, { recursive: true });
   const home = mkdtempSync(join(base, "brain-browser-"));
@@ -58,7 +58,7 @@ async function startStack(storeUrl: string | undefined): Promise<{ stack: Stack;
   // The real runner, on the fixture engine standing in for the engines the packs name. Two slots, claiming at once instead of every two seconds.
   const config: RunnerConfig = {
     governorUrl: url, stateDir: join(home, "runner"), name: "browser runner", enrollToken: readFileSync(tokenFile, "utf8").trim(), capabilities: ["bash", "python3", "curl", "git"], engines: ["fixture"],
-    fixtureFor: ["pi", "claude", "opencode", "codex"], slots: 2, attemptTimeoutMs: 60_000, drainMs: 5_000, renewEveryMs: 500, sandbox: { cpuMillicores: 1000, memoryMb: 512 }, unsandboxedForTests: true, approval: { pollMs: 250, waitMs: 20_000 },
+    fixtureFor: ["pi", "claude", "opencode", "codex"], slots: 2, attemptTimeoutMs: 60_000, drainMs: 5_000, renewEveryMs: 500, sandbox: { cpuMillicores: 1000, memoryMb: 512 }, unsandboxedForTests: true, approval: { pollMs: 250, waitMs: approvalWaitMs },
   };
   const runner = await Runner.connect(config);
   let stopping = false;
@@ -98,11 +98,12 @@ async function startStack(storeUrl: string | undefined): Promise<{ stack: Stack;
   };
 }
 
-/** `storeUrl`: the git store the Governor is told of; none unless a test says one. */
-export const test = base.extend<{ stack: Stack; storeUrl: string | undefined }>({
+/** `storeUrl`: the git store the Governor is told of; none unless a test says one. `approvalWaitMs`: how long an attempt stays on its runner for a call that waits for a person. */
+export const test = base.extend<{ stack: Stack; storeUrl: string | undefined; approvalWaitMs: number }>({
   storeUrl: [undefined, { option: true }],
-  stack: async ({ storeUrl }, use) => {
-    const running = await startStack(storeUrl);
+  approvalWaitMs: [20_000, { option: true }],
+  stack: async ({ storeUrl, approvalWaitMs }, use) => {
+    const running = await startStack(storeUrl, approvalWaitMs);
     try { await use(running.stack); } finally { await running.stop(); }
   },
 });

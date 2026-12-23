@@ -7,12 +7,12 @@ import { en } from "../../apps/web/src/i18n/en";
 import { fr } from "../../apps/web/src/i18n/fr";
 import { ar } from "../../apps/web/src/i18n/ar";
 import { joinPerson } from "./people";
-import { EMAIL, expect, onPhone, PASSWORD, signIn, starter, test, type Api, type Stack } from "./stack";
+import { EMAIL, expect, onPhone, PASSWORD, starter, test, type Api, type Stack } from "./stack";
 
 /**
  * Every screen in every language, theme and width, and a 1180×760 laptop: nothing runs off the page or scrolls past the frame, axe finds
  * nothing, French and Arabic show no English that the UI owns, Arabic tabs start on the right with their mark on the row's rule, and a
- * goal's page keeps one reading column of a readable width. `MATRIX_SHOTS=<dir>` also saves a 1:1 screenshot of each cell, to look at.
+ * goal's page keeps one reading column of a readable width. `--grep "dark, phone"` looks at one of them. `MATRIX_SHOTS=<dir>` also saves a 1:1 screenshot of each cell, to look at.
  */
 const editor = 'description = "Polishes what the others wrote."\nengine = ["pi"]\nnative = "none"\ntools = []\n[limits]\nturns = 5\ntokens = 20000\nspend_usd = 0\n';
 const operator = 'description = "Restarts containers."\nengine = ["pi"]\nnative = "none"\ntools = ["deploy.restart"]\n[limits]\nturns = 5\ntokens = 20000\nspend_usd = 0\n';
@@ -129,9 +129,13 @@ const clipped = (page: Page): Promise<string[]> => page.evaluate(() => {
   return Array.from(place.querySelectorAll(".gnode")).filter((node) => node.getClientRects().length > 0).filter((node) => { const box = node.getBoundingClientRect(); return box.left < bounds.left - 1 || box.right > bounds.right + 1; }).map((node) => `the box ${node.textContent?.slice(0, 20)} is cut by the drawing's edge`);
 });
 
-test("every screen reads right in every language, theme and width", async ({ page, stack }) => {
+/** The laptop is looked at in one theme: its widths are what it adds. */
+const LOOKS = SIZES.flatMap((size) => (size.name === "laptop" ? ["light"] as const : ["light", "dark"] as const).map((scheme) => ({ scheme, size })));
+// One test for each theme and size, each with a Brain of its own, so that they can be shared among workers and machines.
+test.describe.configure({ mode: "parallel" });
+for (const { scheme, size } of LOOKS) test(`every screen reads right in every language, ${scheme}, ${size.name} @matrix`, async ({ page, stack }) => {
   const shots = process.env["MATRIX_SHOTS"];
-  test.setTimeout(shots ? 2_400_000 : 1_500_000);
+  test.setTimeout(shots ? 900_000 : 600_000);
   const api = await stack.setUp();
   const { slug, wide } = await seed(stack, api);
   if (shots) mkdirSync(shots, { recursive: true });
@@ -146,18 +150,14 @@ test("every screen reads right in every language, theme and width", async ({ pag
   ];
   // Without MATRIX_SHOTS (a normal run) the screens that between them carry every kind of component; with it, every screen.
   const kinds = new Set(["home", "wshome", "work", "queue", "scheduled", "inbox", "task", "evidence", "plan", "timeline", "team", "knowledge", "memory", "skills", "plays", "projects", "people", "health", "settingsall", "limits", "agents", "team", "tools", "health", "files", "live", "insights", "new", "users", "profile"]);
-  const only = process.env["MATRIX_ONLY"]?.split(",");
   const problems: string[] = [];
   const authored = packEnglish();
   /** A task's title is a record of the goal as it was started, so the screens that list tasks may show a Play's title in the language it was started in. */
   const recordsTitles = new Set(["home", "wshome", "work", "wswork", "queue", "inbox", "wsinbox", "task", "evidence", "plan", "timeline", "step", "live", "liveall", "village", "insights"]);
-  for (const lang of LANGS) for (const scheme of ["light", "dark"] as const) for (const size of SIZES) {
-    // The laptop is looked at in one theme: its widths are what it adds.
-    if (size.name === "laptop" && scheme === "dark") continue;
-    if (only && !only.includes(`${lang}-${scheme}-${size.name}`)) continue;
-    await page.setViewportSize({ width: size.width, height: size.height });
-    await page.emulateMedia({ colorScheme: scheme });
-    await page.addInitScript(([theme]) => { try { localStorage.setItem("brain.theme", theme ?? "light"); } catch { /* none */ } }, [scheme]);
+  await page.setViewportSize({ width: size.width, height: size.height });
+  await page.emulateMedia({ colorScheme: scheme });
+  await page.addInitScript(([theme]) => { try { localStorage.setItem("brain.theme", theme ?? "light"); } catch { /* none */ } }, [scheme]);
+  for (const lang of LANGS) {
     const cell = `${lang}-${scheme}-${size.name}`;
     await page.context().clearCookies();
     await page.goto(`${stack.url}/?lang=${lang}`);
@@ -208,7 +208,6 @@ test("every screen reads right in every language, theme and width", async ({ pag
       }
     }
   }
-  if (shots) writeFileSync(join(shots, "problems.txt"), problems.join("\n"));
+  if (shots) writeFileSync(join(shots, `problems-${scheme}-${size.name}.txt`), problems.join("\n"));
   expect(problems).toEqual([]);
-  void signIn;
 });

@@ -17,6 +17,8 @@ const serious = async (page: Page): Promise<string[]> =>
     .map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).slice(0, 3).join(" | ")}`);
 
 test.describe.configure({ timeout: 120_000 });
+// The agent whose call waits is looked at from the first check to the last, however slow the machine: it stays on its runner that long.
+test.use({ approvalWaitMs: 55_000 });
 
 test("Live shows the runner's lane, the numbers of the flow, what just happened and what needs you, and is accessible in both themes and with reduced motion @phone", async ({ page, stack }) => {
   const api = await stack.setUp();

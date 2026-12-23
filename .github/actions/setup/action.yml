@@ -1,0 +1,25 @@
+name: setup
+description: Node, pnpm and the locked dependencies, and Chromium for the jobs that open a browser.
+inputs:
+  browser:
+    description: Whether the job opens a browser.
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+        cache: pnpm
+    - run: pnpm install --frozen-lockfile
+      shell: bash
+    # The download of Chromium has taken up to 19 minutes: kept, it is only checked, and its system libraries are installed.
+    - if: inputs.browser == 'true'
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+    - if: inputs.browser == 'true'
+      run: pnpm exec playwright install --with-deps chromium
+      shell: bash

@@ -1,6 +1,8 @@
 name: ci
+# A branch is checked through its pull request: a push to one runs nothing more.
 on:
   push:
+    branches: [main]
   pull_request:
 concurrency:
   group: ci-${{ github.ref }}
@@ -11,28 +13,18 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - run: pnpm verify
   resources:
     # The measured part of the resource budget (docs/architecture.md section 11): memory, processor, response times and first screens
-    # of a bundled Brain, with a shared machine's tolerance.
-    needs: verify
+    # of a bundled Brain, with a shared machine's tolerance. Its times are measured one after another, so it is the longest job and waits for none.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/setup
         with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
+          browser: true
       - run: pnpm bench:resources
       - uses: actions/upload-artifact@v4
         if: always()
@@ -46,12 +38,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - run: pnpm bench --deterministic
       - uses: actions/upload-artifact@v4
         if: always()
@@ -59,26 +46,29 @@ jobs:
           name: reliability
           path: bench/
   browser:
-    # The first-time-user walkthrough in a real browser, against a Governor and a runner on the fixture engine.
+    # The first-time-user walkthrough in a real browser, against a Governor and a runner on the fixture engine, and every screen in every
+    # language, theme and width (`@matrix`): each shared among three machines.
     needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        tests: [--grep-invert, --grep]
+        part: [1, 2, 3]
+    name: browser (${{ matrix.tests == '--grep' && 'matrix' || 'walkthrough' }} ${{ matrix.part }} of 3)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/setup
         with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
+          browser: true
       # The browser test of pictures reads them with the pack's doc.extract on this host: tesseract (English and French), Pillow and the poppler tools.
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-fra poppler-utils python3-pil
-      - run: pnpm test:browser
+      - run: pnpm test:browser ${{ matrix.tests }} @matrix --shard=${{ matrix.part }}/3
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report-${{ strategy.job-index }}
           path: |
             playwright-report/
             test-results/
