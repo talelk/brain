@@ -3,14 +3,15 @@ import { render } from "solid-js/web";
 import { UIProvider } from "@talelk/newui-atoms";
 import { App } from "./app";
 import { direction, loadLocale, locale, t } from "./i18n";
+import { onlyAhead } from "./lib/preload";
 import "./lib/theme";
 import "./lib/density";
 import "./lib/clip";
 import "./lib/more";
 import "./index.css";
 
-/** A page's code that is gone (the app was deployed again while this tab was open): load the new app once. */
-window.addEventListener("vite:preloadError", () => { try { if (sessionStorage.getItem("brain.reloaded") === "1") return; sessionStorage.setItem("brain.reloaded", "1"); } catch { /* reload anyway */ } location.reload(); });
+/** A page's code that is gone when it is needed (the app was deployed again while this tab was open): load the new app once. */
+window.addEventListener("vite:preloadError", () => { if (onlyAhead()) return; try { if (sessionStorage.getItem("brain.reloaded") === "1") return; sessionStorage.setItem("brain.reloaded", "1"); } catch { /* reload anyway */ } location.reload(); });
 /** Where menus and dialogs are drawn: a named section of the page, so a screen reader finds what opened, and a dialog's header stays its own. */
 function layers(): HTMLElement {
   const element = document.body.appendChild(document.createElement("section"));

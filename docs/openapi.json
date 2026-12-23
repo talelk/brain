@@ -4199,13 +4199,13 @@
           "workspaceSlug": {
             "type": "string"
           },
-          "approval": {
+          "tool": {
             "anyOf": [
               {
                 "type": "null"
               },
               {
-                "$ref": "#/components/schemas/Approval"
+                "type": "string"
               }
             ]
           },
@@ -4646,7 +4646,6 @@
         },
         "required": [
           "agent",
-          "approval",
           "createdAt",
           "finishedAt",
           "goalTitle",
@@ -4661,6 +4660,7 @@
           "state",
           "stepId",
           "title",
+          "tool",
           "updatedAt",
           "waitingForYou",
           "workspaceId",
@@ -9712,13 +9712,13 @@
                   "type": "number"
                 }
               },
-              "play": {
+              "state": {
                 "type": "object",
                 "additionalProperties": {
                   "type": "number"
                 }
               },
-              "state": {
+              "play": {
                 "type": "object",
                 "additionalProperties": {
                   "type": "number"

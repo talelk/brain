@@ -1,11 +1,11 @@
 import { dataOf, highestData, lowestData, mayReceive, pathProblem, type AttemptFailure, type DataLevel, type Digest, type JsonValue } from "@brain/contracts";
 import { levelOf, modelsAt, type LeveledTask } from "../attempts/cleared";
-import { reachableModels } from "../attempts/offer";
+import { reachableModels } from "../attempts/models";
 import { namedModel } from "../tasks/routing";
 import type { Gov } from "../dispatch";
 import { append } from "../events";
 import { healedBy } from "../tasks/heal";
-import { isReplay, type AttemptRow, type TaskRow } from "../tasks/store";
+import { isReplay, type AttemptRow, type TaskRow } from "../tasks/rows";
 import { platformOf } from "../workspace/platform";
 import { manifestOf } from "../workspace/store";
 import { currentText } from "./fix";

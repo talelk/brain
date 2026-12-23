@@ -1,4 +1,4 @@
-import { For, lazy, Show, Suspense, type JSX } from "solid-js";
+import { createEffect, createSignal, For, lazy, Show, Suspense, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
 import { Button } from "@talelk/newui-atoms";
 import { Dialog } from "@talelk/newui-molecules";
@@ -14,7 +14,7 @@ import { said } from "../lib/said";
 import { StepGroups } from "./StepGroups";
 import { isVerified, recordVerified } from "../lib/verified";
 import { ApprovalView } from "./ApprovalView";
-import { TaskDecision } from "./Decision";
+import { formsReady, TaskDecision } from "./Decision";
 import { LimitNotice, QueuedNotice } from "./Limits";
 import { GoalText } from "./GoalText";
 import { HandOverButton } from "./HandOver";
@@ -74,7 +74,7 @@ function StepRecord(props: { task: Task; onSelect: (id: string) => void }): JSX.
       <Failure error={stop.error() ?? retry.error()} />
       <Waiting task={task()} />
       <Superseded task={task()} />
-      <Show when={task().needs}><TaskDecision workspaceId={place.id()} role={place.summary().role} task={task()} onSelect={props.onSelect} /></Show>
+      <Show when={task().needs}><TaskDecision workspaceId={place.id()} role={place.summary().role} task={task()} record={task()} onSelect={props.onSelect} /></Show>
       <SavedProgress task={task()} />
       <UnknownCalls task={task()} />
       <QueuedNotice task={task()} />
@@ -112,13 +112,16 @@ function StepRecord(props: { task: Task; onSelect: (id: string) => void }): JSX.
 function Sheet(props: { taskId: string; onSelect: (id: string) => void }): JSX.Element {
   const place = usePlace();
   const record = useQuery("task.get", () => ({ workspaceId: place.id(), taskId: props.taskId }));
+  /** A decision stands first in the sheet: the rest is drawn with it, not pushed down when its forms arrive. */
+  const [drawn, setDrawn] = createSignal(false);
+  createEffect(() => { const read = record.data(); if (read && !drawn()) void (read.needs ? formsReady() : Promise.resolve()).then(() => setDrawn(true)); });
   return (
     <>
       <div class="mb-3 flex items-start gap-3">
         <Dialog.Title class="page-start min-w-0 flex-1 !t-head [overflow-wrap:anywhere]"><bdi>{record.data() ? titleOf(record.data() as Task & { stepId: string | null }) : t("common.loading")}</bdi></Dialog.Title>
         <Dialog.Close class="grid size-9 shrink-0 place-items-center rounded-control text-ink-2 hover:bg-wash"><Icon name="lucide-x" class="size-5" /><span class="sr-only">{t("step.close")}</span></Dialog.Close>
       </div>
-      <Show when={record.data()} fallback={<Show when={record.error()} fallback={<Loading />}><Failure error={record.error()} retry={record.refetch} /></Show>}>
+      <Show when={drawn() && record.data()} fallback={<Show when={record.error()} fallback={<Loading />}><Failure error={record.error()} retry={record.refetch} /></Show>}>
         {(task) => <StepRecord task={task()} onSelect={props.onSelect} />}
       </Show>
     </>

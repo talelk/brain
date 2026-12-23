@@ -50,12 +50,6 @@ function pinned(text: string, updates: ReadonlyArray<{ readonly pack: string; re
   return text.slice(0, text.indexOf("[", start) + 1) + after + text.slice(end);
 }
 
-/** `packs/<name>/<path>` for every file of every shipped pack: what the platform workspace starts with. */
-export function seedPacks(gov: Gov): Map<string, Uint8Array> {
-  const seed = new Map<string, Uint8Array>();
-  for (const pack of listPacks(gov.packsDir)) for (const [path, bytes] of readPack(gov.packsDir, pack.name) ?? []) seed.set(`packs/${pack.name}/${path}`, bytes);
-  return seed;
-}
 
 /** The files of a pack compared without the version its manifest names. */
 const sameFiles = (a: Files, b: Files): boolean => {

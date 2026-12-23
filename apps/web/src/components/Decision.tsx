@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, lazy, Show, Suspense, untrack, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
 import { Button } from "@talelk/newui-atoms";
-import type { MemoryProposal, Role, TaskNeed, TaskSummary } from "@brain/contracts";
+import type { MemoryProposal, Role, Task, TaskNeed, TaskSummary } from "@brain/contracts";
 import { command, useAction, useQuery } from "../data/api";
 import { offline } from "../data/live";
 import { usePlace } from "../data/session";
@@ -22,6 +22,8 @@ import { done } from "./ui/toast";
  * ask for it as soon as a decision is drawn, and the frame, the title and the way to explain it are there at once.
  */
 const Body = lazy(() => import("./DecisionBody"));
+/** Resolves once the forms can be drawn at once, or cannot be had: a page that waits for it draws the decision and what stands below it together. */
+export const formsReady = (): Promise<void> => Body.preload().then(() => undefined, () => undefined);
 
 /** What a person is asked, in words, for Brain to explain: the question, the summary or the findings where the need has one, never only the kind. */
 function explainable(need: TaskNeed): string {
@@ -87,9 +89,10 @@ export function Decided(props: { id: string; pause: Pause; /** The goal the deci
  * The decision one task waits for, read from its record: the call to approve, the question, the plan, the result to judge. Nothing once it
  * waits for nothing.
  */
-export function TaskDecision(props: { workspaceId: string; role: Role; task: Pick<TaskSummary, "id">; onSelect: (taskId: string) => void; where?: JSX.Element }): JSX.Element {
+export function TaskDecision(props: { workspaceId: string; role: Role; task: Pick<TaskSummary, "id">; /** The task's record, when the page holds it already. */ record?: Task | undefined; onSelect: (taskId: string) => void; where?: JSX.Element }): JSX.Element {
   /** Everything a decision reads is in the summary, the call whose outcome is asked about included: never the calls of the whole tree. */
-  const record = useQuery("task.get", () => ({ workspaceId: props.workspaceId, taskId: props.task.id, view: "summary" }));
+  const own = useQuery("task.get", () => (props.record ? undefined : { workspaceId: props.workspaceId, taskId: props.task.id, view: "summary" }));
+  const record = { ...own, data: (): Task | undefined => props.record ?? own.data() };
   /** Names what is asked, so what a person typed for one need is not kept for the next. */
   const asked = (): string | undefined => { const read = record.data(); return read?.needs ? `${read.id}:${JSON.stringify(read.needs)}` : undefined; };
   return (

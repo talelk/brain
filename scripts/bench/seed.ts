@@ -2,7 +2,8 @@ import { createGovernor } from "../../apps/governor/src/app";
 import { tx } from "../../apps/governor/src/db";
 import type { Gov } from "../../apps/governor/src/dispatch";
 import { SYSTEM } from "../../apps/governor/src/events";
-import { attemptOf, insertTask, queueAttempt, setState, takeDue, taskOf, writeNote } from "../../apps/governor/src/tasks/store";
+import { attemptOf, takeDue, taskOf, writeNote } from "../../apps/governor/src/tasks/rows";
+import { insertTask, queueAttempt, setState } from "../../apps/governor/src/tasks/store";
 import { type ApprovalRow, authorizeCall, decideApproval, finishCall } from "../../apps/governor/src/trust/approvals";
 
 /**

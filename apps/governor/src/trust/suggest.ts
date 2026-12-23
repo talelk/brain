@@ -1,6 +1,6 @@
 import type { JsonValue, StandingSuggestion } from "@brain/contracts";
 import type { Gov } from "../dispatch";
-import { utcDay } from "../tasks/store";
+import { utcDay } from "../ids";
 import { hiderOf } from "../tools/hider";
 import { activeManifest } from "../workspace/store";
 import { BY_RULE, decidedRevision } from "./approvals";

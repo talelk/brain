@@ -8,7 +8,9 @@ import { progressOf, progressWords, stagnationOf, startCountAgain } from "./prog
 import { advanceReconcile } from "./reconcile";
 import { storageNeed, storageStop } from "./storage";
 import { mayReplanStalled, openReplan, replanOpen } from "./replan";
-import { ACTIVE_ATTEMPT, NOTE_FROM_BRAIN, directionAuthor, isReplay, MODEL_ATTEMPT, needOf, setState, taskOf, writeNote, type AttemptRow, type TaskRow } from "./store";
+import { NOTE_FROM_BRAIN, directionAuthor, isReplay, MODEL_ATTEMPT, needOf, taskOf, writeNote, type AttemptRow, type TaskRow } from "./rows";
+import { ACTIVE_ATTEMPT } from "./states";
+import { setState } from "./store";
 import { COST } from "../sql";
 import { costWords } from "../trust/usage";
 

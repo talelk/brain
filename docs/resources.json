@@ -5,7 +5,7 @@
   "web": {
     "entry": 75,
     "css": 40,
-    "pages": { "home": 68, "work": 71, "inbox": 78, "task": 97.4, "knowledge": 146, "settings": 102, "newWorkspace": 21.1, "users": 62, "profile": 59, "insights": 89, "live": 21 },
+    "pages": { "home": 68, "work": 71, "inbox": 78, "task": 97.4, "knowledge": 146, "settings": 102, "newWorkspace": 21.4, "users": 62, "profile": 59, "insights": 89, "live": 21 },
     "locales": { "en": 43, "fr": 48.9, "ar": 52.7 },
     "lazy": { "interaction": 73 }
   },

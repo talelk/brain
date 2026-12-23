@@ -10,7 +10,7 @@ import { lately, type Known } from "../lately";
 import { errorFields, log } from "../log";
 import { slowCounts } from "../slow";
 import { waitKinds } from "../tasks/queue";
-import { utcDay } from "../tasks/store";
+import { utcDay } from "../ids";
 import { COST, REAL_WORK } from "../sql";
 
 /** `GET /metrics` (docs/architecture.md section 9): what the Governor is doing, in Prometheus text, for the VictoriaMetrics beside it. */

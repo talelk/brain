@@ -4,7 +4,8 @@ import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { activeManifest } from "../workspace/store";
 import { HEAL } from "./heal";
-import { ACTIVE_ATTEMPT, needOf, taskOf, TERMINAL, type TaskRow } from "./store";
+import { needOf, taskOf, TERMINAL, type TaskRow } from "./rows";
+import { ACTIVE_ATTEMPT } from "./states";
 
 /**
  * A goal that waits for a person is closed when a newer identical one has a result (docs/model.md, "When a newer identical task made a

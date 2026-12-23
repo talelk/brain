@@ -7,7 +7,7 @@ import { activeManifest } from "../workspace/store";
 import { readVerdict } from "./decide";
 import { outcomeView, verificationsOf } from "./outcome";
 import { storageOf } from "./storage";
-import { attemptOf, json, payloadOf, taskOf, type AttemptRow, type TaskRow } from "./store";
+import { attemptOf, json, payloadOf, taskOf, type AttemptRow, type TaskRow } from "./rows";
 
 /**
  * Progress (docs/model.md, "Progress"): what an attempt left that nothing before it in its goal had, measured from the record and never asked

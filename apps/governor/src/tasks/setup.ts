@@ -4,7 +4,7 @@ import { isTokenId } from "../auth/tokens";
 import type { Db } from "../db";
 import type { Gov } from "../dispatch";
 import { revertedBy } from "./optimize";
-import { taskOf, type TaskRow } from "./store";
+import { taskOf, type TaskRow } from "./rows";
 
 /**
  * Setting a workspace up in plain words (docs/model.md, "Setting up in plain words"): a goal of the Play `set-up`, whose agent

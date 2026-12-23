@@ -6,7 +6,7 @@ import { human, t } from "../../i18n";
 import { firstSentence, translated } from "../../lib/format";
 import { paths } from "../../lib/files";
 import { isSlug, slugifyTool } from "../../lib/model";
-import { ToolForm } from "../forms";
+import { ToolForm } from "./ToolForm";
 import { AnyHostBadge } from "../Trust";
 import { Things, ThingPane, type Creation, type Thing } from "../things/Things";
 import { OwnFiles } from "../things/OwnFiles";

@@ -51,10 +51,10 @@ export function* readEvents(db: Db, afterSeq = 0): Generator<AuditEvent> {
 // --- "something changed in this workspace": what `GET /v1/events` tells its clients ---
 
 type Listener = (workspaceIds: ReadonlySet<string>) => void;
-const watchers = new WeakMap<Db, { listeners: Set<Listener>; pending: Set<string> }>();
+const watchers = new WeakMap<Db, { listeners: Set<Listener>; pending: Set<string>; /** When each workspace last changed. */ lately: Map<string, number> }>();
 const watcher = (db: Db) => {
   let entry = watchers.get(db);
-  if (!entry) watchers.set(db, (entry = { listeners: new Set(), pending: new Set() }));
+  if (!entry) watchers.set(db, (entry = { listeners: new Set(), pending: new Set(), lately: new Map() }));
   return entry;
 };
 
@@ -64,6 +64,7 @@ const watcher = (db: Db) => {
  */
 export function markChanged(db: Db, workspaceId: string): void {
   const entry = watcher(db);
+  entry.lately.set(workspaceId, performance.now());
   if (entry.listeners.size === 0) return;
   if (entry.pending.size === 0) {
     setTimeout(() => {
@@ -80,9 +81,12 @@ export function markEveryWorkspace(db: Db): void {
   for (const { id } of db.prepare("SELECT id FROM workspaces WHERE status='active'").all() as Array<{ id: string }>) markChanged(db, id);
 }
 
-/** Hears every change until the returned function is called. */
-export function onChanged(db: Db, listener: Listener): () => void {
+/** Hears every change until the returned function is called, those of the last `agoMs` first. */
+export function onChanged(db: Db, agoMs: number, listener: Listener): () => void {
   const entry = watcher(db);
   entry.listeners.add(listener);
+  const since = performance.now() - agoMs;
+  const lately = [...entry.lately].flatMap(([workspaceId, at]) => (at >= since ? [workspaceId] : []));
+  if (lately.length > 0) listener(new Set(lately));
   return () => entry.listeners.delete(listener);
 }

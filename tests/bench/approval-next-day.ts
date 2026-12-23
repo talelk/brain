@@ -1,5 +1,5 @@
 import { strictEqual } from "node:assert/strict";
-import { sweepAttempts } from "../../apps/governor/src/attempts/routes";
+import { sweepAttempts } from "../../apps/governor/src/attempts/lease";
 import { clock, db, decide, harness, pendingApproval, record, runs, start, toRest } from "../e2e/world";
 import { inWorld, type Scenario } from "./scenario";
 

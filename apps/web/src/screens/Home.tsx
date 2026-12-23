@@ -1,8 +1,8 @@
-import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show, type JSX } from "solid-js";
 import { useParams, useSearchParams } from "@solidjs/router";
 import { Button } from "@talelk/newui-atoms";
 import type { Overview, WorkspaceSummary } from "@brain/contracts";
-import { useQuery, type Loaded } from "../data/api";
+import { settled, useQuery, type Loaded } from "../data/api";
 import { PlaceProvider, usePlace, useSession } from "../data/session";
 import { t } from "../i18n";
 import { homeWorkspace, orderedPlays, splitGoals, startable } from "../lib/home";
@@ -17,7 +17,7 @@ import { Blockers } from "../components/Readiness";
 import { NeedsBanner } from "../components/NeedsBanner";
 import { WorkspaceActions } from "../components/Share";
 import { Page } from "../components/ui/Page";
-import { Empty, Ready } from "../components/ui/states";
+import { Empty, Loading, Ready } from "../components/ui/states";
 import { Icon } from "../components/ui/Icon";
 
 const LAST = "brain.home.workspace";
@@ -64,15 +64,23 @@ function Picker(props: { choices: readonly WorkspaceSummary[]; value: string; on
   );
 }
 
-/** Where work starts: the connect-model card while there is no model, else the goal box, with the Plays worth starting under it. */
-function Start(props: { picker?: JSX.Element; suggestion?: JSX.Element }): JSX.Element {
+/**
+ * Where work starts: what stops it, then the connect-model card while there is no model, else the goal box, with the Plays worth starting
+ * under it. All of it is drawn at once, when each part has its answer, so that nothing moves under a person who reads or types; `onDrawn`
+ * then lets what stands below be drawn.
+ */
+function Start(props: { picker?: JSX.Element; suggestion?: JSX.Element; overview: Loaded<Overview>; onDrawn: () => void }): JSX.Element {
   const place = usePlace();
   const [search, setSearch] = useSearchParams<{ play?: string; new?: string; setup?: string }>();
   /** The goals the workspace started last: they order the Plays, and none at all means a first run. */
   const recent = useQuery("tasks.list", () => ({ workspaceId: place.id(), rootsOnly: true, limit: 50 }));
   const chosen = (): string | undefined => (typeof search.play === "string" ? search.play : undefined);
   const pick = (name: string | undefined): void => setSearch({ play: name }, { replace: true, scroll: false });
+  const known = (): boolean => settled(place.health, props.overview, ...(place.can("member") ? [place.brief, recent] : []));
+  createEffect(() => { if (known()) props.onDrawn(); });
   return (
+    <Show when={known()} fallback={<Loading shape="form" />}>
+    <Blockers />
     <Show when={place.can("member")} fallback={<p class="rounded-card border border-rule bg-sheet px-4 py-3 t-text text-ink-2" data-testid="home-viewer">{t("goal.viewer")}</p>}>
       <Ready shape="form" data={place.brief.data()} error={place.brief.error()} retry={place.brief.refetch}>
         {(workspace) => {
@@ -84,13 +92,13 @@ function Start(props: { picker?: JSX.Element; suggestion?: JSX.Element }): JSX.E
                   setup={place.can("admin") && canSetUp(workspace().snapshot)} startSetup={search.setup !== undefined} chips={<Chips picker={props.picker} />} />
                 <Show when={fresh()}><SampleGoal workspace={workspace()} /></Show>
                 {props.suggestion}
-                {/* Suggested once the last goals are known, so the order does not change under the pointer. */}
                 <Show when={recent.data()}>{(loaded) => <Suggested plays={workspace().snapshot.plays} names={orderedPlays(workspace().snapshot, loaded().tasks).filter((name) => !(fresh() && name === "hello"))} chosen={chosen()} onPick={pick} />}</Show>
               </Show>
             </div>
           );
         }}
       </Ready>
+    </Show>
     </Show>
   );
 }
@@ -108,7 +116,7 @@ function Ongoing(props: { overview: Loaded<Overview>; slug: string | undefined; 
     <GoalCards label={label} goals={goals} workspaces={session.workspaces()} where={props.slug === undefined && session.workspaces().length > 1} needs={needs} />
   );
   return (
-    <Ready shape="lines" data={props.overview.data()} error={props.overview.error()} retry={props.overview.refetch}>
+    <Ready shape="lines" data={settled(waiting) ? props.overview.data() : undefined} error={props.overview.error()} retry={props.overview.refetch}>
       {(loaded) => {
         const goals = createMemo(() => splitGoals(loaded().goals));
         return (
@@ -144,6 +152,7 @@ function Everywhere(): JSX.Element {
   const chosen = createMemo(() => homeWorkspace(session.workspaces(), last()));
   const [, setSearch] = useSearchParams<{ play?: string }>();
   const admin = (): boolean => session.user().instanceAdmin;
+  const [drawn, setDrawn] = createSignal(false);
   /** A Play chosen in one workspace is not carried into another. */
   const choose = (id: string): void => { remember(id); setLast(id); setSearch({ play: undefined }, { replace: true, scroll: false }); };
   return (
@@ -157,13 +166,12 @@ function Everywhere(): JSX.Element {
           <Show when={chosen()} fallback={<p class="rounded-card border border-rule bg-sheet px-4 py-3 t-text text-ink-2" data-testid="home-viewer">{t("goal.viewer")}</p>}>
             {(workspace) => (
               <PlaceProvider summary={workspace}>
-                <Blockers />
-                <Start picker={<Picker choices={startable(session.workspaces())} value={workspace().id} onChange={choose} />}
+                <Start overview={session.overview} onDrawn={() => setDrawn(true)} picker={<Picker choices={startable(session.workspaces())} value={workspace().id} onChange={choose} />}
                   suggestion={<SuggestionCard suggestions={session.overview.data()?.suggestions ?? []} workspaces={session.workspaces()} where={session.workspaces().length > 1} />} />
               </PlaceProvider>
             )}
           </Show>
-          <Ongoing overview={session.overview} slug={undefined} startsHere={chosen() !== undefined} />
+          <Show when={drawn() || !chosen()}><Ongoing overview={session.overview} slug={undefined} startsHere={chosen() !== undefined} /></Show>
         </Show>
       </div>
     </Page>
@@ -173,15 +181,15 @@ function Everywhere(): JSX.Element {
 function InWorkspace(): JSX.Element {
   const place = usePlace();
   const overview = useQuery("overview", () => ({ workspaceId: place.id() }));
+  const [drawn, setDrawn] = createSignal(false);
   const about = (): string => [place.summary().name, place.summary().description].filter(Boolean).join(" · ");
   return (
     <Page width="reading" title={t("home.title")} text={`${t("nav.home")} · ${place.summary().name}`} description={<bdi>{about()}</bdi>} actions={<WorkspaceActions />}>
       <div class="flex flex-col gap-6">
         <Show when={place.summary().status === "active"} fallback={<p class="rounded-card border border-rule bg-sheet px-4 py-3 t-text text-ink-2">{t("workspace.archived.text")}</p>}>
-          <Blockers />
-          <Start suggestion={<SuggestionCard suggestions={overview.data()?.suggestions ?? []} workspaces={[place.summary()]} />} />
+          <Start overview={overview} onDrawn={() => setDrawn(true)} suggestion={<SuggestionCard suggestions={overview.data()?.suggestions ?? []} workspaces={[place.summary()]} />} />
         </Show>
-        <Ongoing overview={overview} slug={place.summary().slug} startsHere={place.can("member") && place.summary().status === "active"} />
+        <Show when={drawn() || place.summary().status !== "active"}><Ongoing overview={overview} slug={place.summary().slug} startsHere={place.can("member") && place.summary().status === "active"} /></Show>
       </div>
     </Page>
   );

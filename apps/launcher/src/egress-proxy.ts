@@ -176,7 +176,7 @@ interface EgressProxyOptions {
   readonly allowInternal?: readonly string[];
 }
 
-async function startEgressProxy(options: EgressProxyOptions): Promise<EgressProxy> {
+export async function startEgressProxy(options: EgressProxyOptions): Promise<EgressProxy> {
   const log = options.log ?? (() => undefined);
   const refuse = (res: ServerResponse, status: number, text: string): void => {
     res.writeHead(status, { "content-type": "text/plain", "content-length": Buffer.byteLength(text), ...(status === 407 ? { "proxy-authenticate": 'Basic realm="brain-egress"' } : {}) });
@@ -211,7 +211,8 @@ async function startEgressProxy(options: EgressProxyOptions): Promise<EgressProx
     return { ok: true, host: addresses[0]!, port: where.port };
   };
 
-  const server: Server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+  /** One plain-HTTP request. Whatever the site answers, or leaves out, ends this request and nothing else: the proxy serves every sandbox. */
+  const forward = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     // A plain-HTTP request to an origin names its absolute URL; https goes through CONNECT, which is the only way a client asks for it.
     let url: URL;
     try { url = new URL(req.url ?? ""); } catch { refuse(res, 400, "send absolute-URI requests through the proxy\n"); return; }
@@ -222,18 +223,28 @@ async function startEgressProxy(options: EgressProxyOptions): Promise<EgressProx
     const headers: Record<string, string | string[]> = {};
     for (const [name, value] of Object.entries(req.headers)) if (value !== undefined && !HOP_BY_HOP.has(name)) headers[name] = value;
     headers["host"] = url.host;
-    const upstream = httpRequest({ host: verdict.host, port: verdict.port, method: req.method, path: `${url.pathname}${url.search}`, headers, timeout: 30_000 }, (answer) => {
+    // A connection of its own: a kept one may be closed already, and would carry one sandbox's request on another's connection.
+    const upstream = httpRequest({ agent: false, host: verdict.host, port: verdict.port, method: req.method, path: `${url.pathname}${url.search}`, headers, timeout: 30_000 }, (answer) => {
+      // A status no answer may carry cannot be passed on, and writing it throws.
+      const status = answer.statusCode ?? 0;
+      if (status < 200 || status > 999) { refuse(res, 502, "upstream answered with an invalid status\n"); upstream.destroy(); return; }
       const forwarded: Record<string, string | string[]> = {};
       for (const [name, value] of Object.entries(answer.headers)) if (value !== undefined && !HOP_BY_HOP.has(name)) forwarded[name] = value;
-      res.writeHead(answer.statusCode ?? 502, forwarded);
+      res.writeHead(status, forwarded);
       answer.pipe(res);
+      // An answer cut half way is cut for the sandbox too, which would wait for the rest for ever.
+      answer.on("close", () => { if (!answer.complete) res.destroy(); });
     });
     upstream.on("timeout", () => upstream.destroy());
     upstream.on("error", () => { if (!res.headersSent) refuse(res, 502, "upstream unreachable\n"); else res.destroy(); });
+    // Closed with no answer at all (a protocol switch nobody asked for).
+    upstream.on("close", () => { if (!res.headersSent) refuse(res, 502, "upstream closed without an answer\n"); });
+    res.on("close", () => upstream.destroy());
     req.pipe(upstream);
-  });
+  };
 
-  server.on("connect", async (req: IncomingMessage, client: Socket, head: Buffer) => {
+  /** One tunnel (https and any other protocol): bytes both ways once the place is allowed. */
+  const tunnel = async (req: IncomingMessage, client: Socket, head: Buffer): Promise<void> => {
     client.on("error", () => client.destroy());
     client.pause();
     const where = target(req.url ?? "", 443);
@@ -253,7 +264,11 @@ async function startEgressProxy(options: EgressProxyOptions): Promise<EgressProx
     upstream.on("error", () => { if (!established && client.writable) client.end("HTTP/1.1 502 Bad Gateway\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"); else client.destroy(); });
     client.on("close", () => upstream.destroy());
     upstream.on("close", () => client.destroy());
-  });
+  };
+
+  const failed = (what: string, error: unknown): void => log(`error ${what}: ${error instanceof Error ? error.message : String(error)}`);
+  const server: Server = createServer((req, res) => { forward(req, res).catch((error: unknown) => { failed("request", error); res.destroy(); }); });
+  server.on("connect", (req: IncomingMessage, client: Socket, head: Buffer) => { tunnel(req, client, head).catch((error: unknown) => { failed("tunnel", error); client.destroy(); }); });
 
   await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(options.port, options.bindHost ?? "0.0.0.0", resolve); });
   const address = server.address();

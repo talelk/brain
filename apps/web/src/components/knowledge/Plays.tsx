@@ -10,7 +10,7 @@ import { titleOf as stepTitle } from "../../lib/format";
 import { paths } from "../../lib/files";
 import { isSlug, slugify } from "../../lib/model";
 import { webhookWords, words } from "../../lib/schedule";
-import { PlayForm } from "../forms";
+import { PlayForm } from "./PlayForm";
 import { SET_UP_PLAY } from "@brain/contracts/setup";
 import { readPlayDraft } from "../../lib/draft";
 import { Disclosure } from "../ui/Disclosure";

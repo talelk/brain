@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Gov } from "../dispatch";
-import { isReplay, stepOf, type TaskRow } from "./store";
+import { isReplay, stepOf, type TaskRow } from "./rows";
 
 /** Whether a task's id falls in the share of `percent` that is judged. A hash of the id alone, apart from the one that chooses the models to try. */
 const inSample = (taskId: string, percent: number): boolean => createHash("sha256").update(`sample:${taskId}`).digest().readUInt32BE(0) % 100 < percent;

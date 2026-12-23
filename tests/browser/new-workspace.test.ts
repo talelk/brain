@@ -136,6 +136,23 @@ test("the other forms infer what can be inferred: file names from titles, step i
   await page.getByRole("button", { name: "Create", exact: true }).click();
   await expect(page.getByRole("textbox", { name: /^Title/u })).toHaveValue("Weekly report");
   await expect(page.getByTestId("step-id").first()).toContainText("answerer");
+
+  // Save goes to a field that has nothing in it, and sends nothing; a refusal is listed beside Save.
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  const title = page.getByRole("textbox", { name: /^Title/u });
+  let sent = 0;
+  page.on("request", (request) => { if ((request.postData() ?? "").includes('"file.write"')) sent += 1; });
+  await title.fill("");
+  await save.click();
+  await expect(title).toBeFocused();
+  expect(sent).toBe(0);
+  await title.fill("Weekly report");
+  await page.getByText("Check, sign-off and conditions").first().click();
+  await page.getByRole("textbox", { name: "Run only if" }).fill("steps.nothing.result.ok == true");
+  await save.click();
+  const refused = page.getByRole("alert").filter({ hasText: "Nothing was saved" });
+  await expect(refused).toContainText("plays/weekly-report.toml");
+  await expect(refused.getByRole("listitem").first()).toBeInViewport();
 });
 
 const advisories = 'description = "Reads the security advisories of the dependencies."\neffect = "read"\nneeds = ["bash"]\nnetwork = ["api.osv.dev"]\nsecrets = ["advisories-token"]\n[inputs.project]\ntype = "string"\n';

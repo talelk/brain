@@ -4,7 +4,7 @@ import type { Governor } from "../app";
 import type { Db } from "../db";
 import { append } from "../events";
 import { cursorOf, keyOf } from "../page";
-import { newId } from "../tasks/store";
+import { newId } from "../ids";
 import { manifestOf, getWorkspace } from "../workspace/store";
 
 /**

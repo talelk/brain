@@ -1,4 +1,4 @@
-import { BrainError, OPTIMIZE_PLAY, type Approval, type AttemptFailure, type AttemptKind, type Overview, type OverviewDay, type OverviewDoing, type OverviewEvent, type OverviewGoal, type OverviewHealth, type OverviewNeed, type OverviewRun, type OverviewWorkspace, type TaskNeed } from "@brain/contracts";
+import { BrainError, OPTIMIZE_PLAY, type AttemptFailure, type AttemptKind, type Overview, type OverviewDay, type OverviewDoing, type OverviewEvent, type OverviewGoal, type OverviewHealth, type OverviewNeed, type OverviewRun, type OverviewWorkspace, type TaskNeed } from "@brain/contracts";
 import { visibleWorkspaces } from "../access";
 import type { Governor } from "../app";
 import type { Db } from "../db";
@@ -7,13 +7,13 @@ import { remember, revisionsOf } from "../revisions";
 import { auditProblem, modelAnswer } from "../health/health";
 import { listRunners } from "../attempts/runners";
 import { updatesOf } from "../workspace/packs";
-import { approvalsWhere } from "../trust/approvals";
 import { waitingIn, waitingOf } from "./inbox";
 import { hasUnpricedModel, spentToday } from "../trust/usage";
 import { activeFacts } from "../workspace/store";
 import { linksOf, summaries, UNMADE } from "./handlers";
 import { queuedOf } from "./queue";
-import { json, namedByBrain, utcDay, type AttemptRow } from "./store";
+import { json, namedByBrain, type AttemptRow } from "./rows";
+import { utcDay } from "../ids";
 import { suggestionsFor } from "./suggestions";
 import { isTokenId } from "../auth/tokens";
 import { waitBlock } from "./wait";
@@ -236,8 +236,8 @@ export function registerOverview({ gov }: Governor): void {
     const first = waiting.filter((one) => one.kind !== "memory").slice(0, NEEDS_LIMIT).map((one) => one.taskId as string);
     const found = new Map(summaries(gov, "t.id IN (SELECT value FROM json_each(?))", JSON.stringify(first)).map((task) => [task.id, task]));
     const waitingTasks = first.flatMap((id) => found.get(id) ?? []);
-    const approvals = new Map<string, Approval>(approvalsWhere(gov, "a.state='pending' AND a.task_id IN (SELECT value FROM json_each(?))", JSON.stringify(waitingTasks.map((task) => task.id))).map((approval) => [approval.id, approval]));
-    const needsYou = waitingTasks.map((task): OverviewNeed => ({ ...task, ...place(task), approval: task.needs?.kind === "approval" ? (approvals.get(task.needs.approvalId) ?? null) : null }));
+    const tools = new Map(rows<{ id: string; tool: string }>(db, "SELECT id, tool FROM approvals WHERE id IN (SELECT value FROM json_each(?))", JSON.stringify(waitingTasks.flatMap((task) => (task.needs?.kind === "approval" ? [task.needs.approvalId] : [])))).map((row) => [row.id, row.tool]));
+    const needsYou = waitingTasks.map((task): OverviewNeed => ({ ...task, ...place(task), tool: task.needs?.kind === "approval" ? (tools.get(task.needs.approvalId) ?? null) : null }));
 
     const attempts = rows<{ id: string; kind: OverviewRun["kind"]; agent: string; workspace_id: string; task_id: string; started_at_ms: number | null; root_id: string; title: string; step_id: string | null; created_by: string; goal_title: string; micro: number }>(db,
       `SELECT a.id, a.kind, a.agent, a.workspace_id, a.task_id, a.started_at_ms, t.root_id, t.title, t.step_id, t.created_by, r.title AS goal_title, COALESCE(${COST}, 0) AS micro

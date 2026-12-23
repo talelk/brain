@@ -4,7 +4,7 @@ import { levelOf } from "../attempts/cleared";
 import type { Gov } from "../dispatch";
 import { REAL_WORK } from "../sql";
 import { documentsOf } from "../tasks/documents";
-import { isReplay, taskOf, type AttemptRow, type TaskRow } from "../tasks/store";
+import { isReplay, taskOf, type AttemptRow, type TaskRow } from "../tasks/rows";
 import { isTokenId } from "../auth/tokens";
 import { activeManifest, getWorkspace } from "../workspace/store";
 import { clearanceOf, cut, dollars } from "./platform";

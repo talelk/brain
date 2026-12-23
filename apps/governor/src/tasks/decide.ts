@@ -554,13 +554,37 @@ export interface Replanned {
 const entries = (value: JsonValue | undefined): ReadonlyArray<{ readonly [key: string]: JsonValue }> | undefined =>
   (value === undefined || value === null ? [] : Array.isArray(value) ? (value as readonly JsonValue[]).map(record) : undefined);
 
-/**
- * A planner's answer to a change of a plan, `{summary, keep: [id], redo: [{id, why, goal?, agent?}], drop: [{id, why}], add: [task]}`, checked
- * against the goal's tasks. Doing a task again does again every task under a group it names and every task that builds on a task done again or
- * dropped and has started, unless the planner keeps it by name; dropping one drops what is under it. A Play's goal keeps its steps: none is
- * added and none changes hands. Pure.
- */
-export function readReplan(result: string, output: JsonValue | null | undefined, facts: { readonly tasks: readonly ReplanTask[]; readonly play: boolean; readonly agents: ReadonlyMap<string, AgentCaps>; readonly tools: readonly string[] }): Replanned | { readonly problem: string } {
+/** What a change of a plan is read against: the goal's tasks, whether a Play made it, and who may be given work. */
+interface ReplanFacts { readonly tasks: readonly ReplanTask[]; readonly play: boolean; readonly agents: ReadonlyMap<string, AgentCaps>; readonly tools: readonly string[] }
+/** A change as the planner wrote it: every task it names is one of the goal's, and named once. */
+interface Change {
+  readonly summary: string;
+  readonly named: ReadonlyMap<string, "keep" | "redo" | "drop">;
+  readonly redo: Map<string, Redone>;
+  readonly drop: Map<string, { readonly id: string; readonly why: string }>;
+  readonly add: readonly PlannedTask[];
+  readonly moved: readonly string[];
+}
+type Refused = { readonly problem: string };
+
+/** One task the change does again, or why it cannot. */
+function readRedone({ why, goal, agent }: { readonly [key: string]: JsonValue }, task: ReplanTask, facts: ReplanFacts): Redone | Refused {
+  if (typeof why !== "string" || why.trim() === "") return { problem: `"${task.title}" is done again for no reason: say why` };
+  const reworded = typeof goal === "string" && goal.trim() !== "" ? goal : undefined;
+  const handed = agent !== undefined && agent !== null;
+  // A task made of others has no work of its own: its words and its agent are theirs.
+  if (task.group && childrenOf(facts.tasks, task.id).length > 0 && (reworded !== undefined || handed)) return { problem: `"${task.title}" is made of the tasks under it: give new words or another agent to those` };
+  if (handed) {
+    if (facts.play) return { problem: `"${task.title}" is a step of a Play: its agent stays` };
+    if (typeof agent !== "string" || !facts.agents.has(agent)) return { problem: `"${task.title}" goes to "${String(agent)}", which is no agent of this workspace` };
+    const { lacking, owners } = fitting(facts.agents, agent, task.needs ?? []);
+    if (lacking.length > 0) return { problem: `"${task.title}" cannot go to ${agent}: it lacks ${lacking.join(", ")}, which the task needs: ${owners}` };
+  }
+  return { id: task.id, why: why.trim().slice(0, 2000), ...(reworded === undefined ? {} : { goal: reworded }), ...(typeof agent === "string" ? { agent } : {}) };
+}
+
+/** Reads the change the planner wrote, `{summary, keep: [id], redo: [{id, why, goal?, agent?}], drop: [{id, why}], add: [task]}`. */
+function readChange(result: string, output: JsonValue | null | undefined, facts: ReplanFacts): Change | Refused {
   const value = output !== null && typeof output === "object" && !Array.isArray(output) ? (output as { readonly [key: string]: JsonValue }) : resultObject(result);
   const kept = value?.["keep"] ?? [];
   const redone = entries(value?.["redo"]);
@@ -569,59 +593,54 @@ export function readReplan(result: string, output: JsonValue | null | undefined,
   if (!value || !Array.isArray(kept) || !redone || !dropped || !Array.isArray(added)) return { problem: 'The change is not {"summary", "keep": [ids], "redo": [{"id", "why"}], "drop": [{"id", "why"}], "add": [tasks]}' };
   const byId = new Map(facts.tasks.map((task) => [task.id, task]));
   const named = new Map<string, "keep" | "redo" | "drop">();
-  const name = (id: JsonValue | undefined, as: "keep" | "redo" | "drop"): string | undefined => {
-    if (typeof id !== "string" || !byId.has(id)) return `"${String(id)}" is no task of this goal`;
-    const before = named.get(id);
-    if (before !== undefined) return `The change names "${byId.get(id)?.title}" twice (${before} and ${as}): each task is named once`;
-    named.set(id, as);
-    return undefined;
+  const name = (id: JsonValue | undefined, as: "keep" | "redo" | "drop"): ReplanTask | Refused => {
+    const task = typeof id === "string" ? byId.get(id) : undefined;
+    if (!task) return { problem: `"${String(id)}" is no task of this goal` };
+    const before = named.get(task.id);
+    if (before !== undefined) return { problem: `The change names "${task.title}" twice (${before} and ${as}): each task is named once` };
+    named.set(task.id, as);
+    return task;
   };
-  for (const id of kept as readonly JsonValue[]) { const problem = name(id, "keep"); if (problem) return { problem }; }
+  for (const id of kept as readonly JsonValue[]) { const task = name(id, "keep"); if ("problem" in task) return task; }
   const redo = new Map<string, Redone>();
   for (const entry of redone) {
-    const problem = name(entry["id"], "redo");
-    if (problem) return { problem };
-    const id = entry["id"] as string;
-    const { why, goal, agent } = entry;
-    const task = byId.get(id) as ReplanTask;
-    if (typeof why !== "string" || why.trim() === "") return { problem: `"${task.title}" is done again for no reason: say why` };
-    // A task made of others has no work of its own: its words and its agent are theirs.
-    if (task.group && facts.tasks.some((other) => other.parent === id) && ((typeof goal === "string" && goal.trim() !== "") || (agent !== undefined && agent !== null))) return { problem: `"${task.title}" is made of the tasks under it: give new words or another agent to those` };
-    if (agent !== undefined && agent !== null) {
-      if (facts.play) return { problem: `"${task.title}" is a step of a Play: its agent stays` };
-      if (typeof agent !== "string" || !facts.agents.has(agent)) return { problem: `"${task.title}" goes to "${String(agent)}", which is no agent of this workspace` };
-      const { lacking, owners } = fitting(facts.agents, agent, task.needs ?? []);
-      if (lacking.length > 0) return { problem: `"${task.title}" cannot go to ${agent}: it lacks ${lacking.join(", ")}, which the task needs: ${owners}` };
-    }
-    redo.set(id, { id, why: why.trim().slice(0, 2000), ...(typeof goal === "string" && goal.trim() !== "" ? { goal } : {}), ...(typeof agent === "string" ? { agent } : {}) });
+    const task = name(entry["id"], "redo");
+    if ("problem" in task) return task;
+    const again = readRedone(entry, task, facts);
+    if ("problem" in again) return again;
+    redo.set(task.id, again);
   }
   const drop = new Map<string, { id: string; why: string }>();
   for (const entry of dropped) {
-    const problem = name(entry["id"], "drop");
-    if (problem) return { problem };
-    const why = typeof entry["why"] === "string" ? entry["why"].trim().slice(0, 2000) : "";
-    drop.set(entry["id"] as string, { id: entry["id"] as string, why });
+    const task = name(entry["id"], "drop");
+    if ("problem" in task) return task;
+    drop.set(task.id, { id: task.id, why: typeof entry["why"] === "string" ? entry["why"].trim().slice(0, 2000) : "" });
   }
   if (facts.play && (added as unknown[]).length > 0) return { problem: "A Play's goal keeps its steps: add no task" };
   const read = readTasks(added as readonly JsonValue[], facts.agents, facts.tools, new Set(facts.tasks.flatMap((task) => [task.id, task.title])));
   if ("problem" in read) return read;
+  return { summary: typeof value["summary"] === "string" ? value["summary"] : "", named, redo, drop, add: read.tasks, moved: read.moved };
+}
 
-  const under = (id: string): ReplanTask[] => facts.tasks.filter((task) => task.parent === id);
-  // What is under a dropped task goes with it.
-  for (const entry of [...drop.values()]) {
-    const walk = (parent: string): string | undefined => {
-      for (const child of under(parent)) {
-        const as = named.get(child.id);
-        if (as === "keep" || as === "redo") return `The change drops "${byId.get(entry.id)?.title}" but ${as === "keep" ? "keeps" : "does again"} "${child.title}", which is under it`;
-        if (!drop.has(child.id)) drop.set(child.id, { id: child.id, why: entry.why });
-        const problem = walk(child.id);
-        if (problem) return problem;
-      }
-      return undefined;
-    };
-    const problem = walk(entry.id);
-    if (problem) return { problem };
+const childrenOf = (tasks: readonly ReplanTask[], id: string): ReplanTask[] => tasks.filter((task) => task.parent === id);
+
+/** Drops what is under every dropped task with it, or says which task the change names otherwise. */
+function dropUnder({ named, drop }: Change, tasks: readonly ReplanTask[]): Refused | undefined {
+  for (const { id: top, why } of [...drop.values()]) {
+    const below = childrenOf(tasks, top);
+    for (let task = below.shift(); task; task = below.shift()) {
+      const as = named.get(task.id);
+      if (as === "keep" || as === "redo") return { problem: `The change drops "${tasks.find((one) => one.id === top)?.title}" but ${as === "keep" ? "keeps" : "does again"} "${task.title}", which is under it` };
+      if (!drop.has(task.id)) drop.set(task.id, { id: task.id, why });
+      below.unshift(...childrenOf(tasks, task.id));
+    }
   }
+  return undefined;
+}
+
+/** Does again every task under a group that is done again, and every started task that builds on one done again or dropped, unless the planner keeps it by name. */
+function redoBuiltOn({ named, redo, drop }: Change, tasks: readonly ReplanTask[]): void {
+  const byId = new Map(tasks.map((task) => [task.id, task]));
   /** The tasks whose work is no longer theirs to build on, still to be followed. */
   const changed: string[] = [...redo.keys(), ...drop.keys()].filter((id) => byId.get(id)?.started);
   const again = (task: ReplanTask, entry: Redone): void => {
@@ -629,28 +648,41 @@ export function readReplan(result: string, output: JsonValue | null | undefined,
     redo.set(task.id, entry);
     changed.push(task.id);
   };
-  const followed = new Set<string>();
-  // A group named to be done again does again what is under it.
-  const groups = [...redo.values()].filter((entry) => byId.get(entry.id)?.group && under(entry.id).length > 0);
+  const groups = [...redo.values()].filter((entry) => byId.get(entry.id)?.group && childrenOf(tasks, entry.id).length > 0);
   for (const entry of groups) {
     redo.delete(entry.id);
-    for (const child of under(entry.id)) again(child, { id: child.id, why: entry.why, because: entry.id });
+    for (const child of childrenOf(tasks, entry.id)) again(child, { id: child.id, why: entry.why, because: entry.id });
   }
-  for (let at = 0; at < changed.length; at += 1) {
-    const id = changed[at] as string;
+  const followed = new Set<string>();
+  // `changed` grows while it is read.
+  for (const id of changed) {
     // What builds on this task, or on a group it is part of.
     for (let from: string | null = id; from !== null; from = byId.get(from)?.parent ?? null) {
       if (followed.has(from)) continue;
       followed.add(from);
-      for (const task of facts.tasks) {
+      for (const task of tasks) {
         if (!task.after.includes(from) || !task.started) continue;
-        if (task.group && under(task.id).length > 0) for (const child of under(task.id)) { if (child.started) again(child, { id: child.id, why: "", because: id }); }
-        else again(task, { id: task.id, why: "", because: id });
+        const below = task.group ? childrenOf(tasks, task.id) : [];
+        for (const one of below.length > 0 ? below.filter((child) => child.started) : [task]) again(one, { id: one.id, why: "", because: id });
       }
     }
   }
-  const keep = facts.tasks.filter((task) => !redo.has(task.id) && !drop.has(task.id) && !(task.group && under(task.id).length > 0)).map((task) => task.id);
-  return { summary: typeof value["summary"] === "string" ? value["summary"] : "", keep, redo: [...redo.values()], drop: [...drop.values()], add: read.tasks, moved: read.moved };
+}
+
+/**
+ * A planner's answer to a change of a plan, checked against the goal's tasks. Doing a task again does again every task under a group it names
+ * and every task that builds on a task done again or dropped and has started, unless the planner keeps it by name; dropping one drops what is
+ * under it. A Play's goal keeps its steps: none is added and none changes hands. Pure.
+ */
+export function readReplan(result: string, output: JsonValue | null | undefined, facts: ReplanFacts): Replanned | Refused {
+  const change = readChange(result, output, facts);
+  if ("problem" in change) return change;
+  const refused = dropUnder(change, facts.tasks);
+  if (refused) return refused;
+  redoBuiltOn(change, facts.tasks);
+  const { summary, redo, drop, add, moved } = change;
+  const keep = facts.tasks.filter((task) => !redo.has(task.id) && !drop.has(task.id) && !(task.group && childrenOf(facts.tasks, task.id).length > 0)).map((task) => task.id);
+  return { summary, keep, redo: [...redo.values()], drop: [...drop.values()], add, moved };
 }
 
 // --- a task with sub-tasks ---

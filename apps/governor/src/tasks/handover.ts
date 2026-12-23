@@ -10,7 +10,9 @@ import { closeAttempt, reviveTask } from "./orchestrator";
 import { markCarried, openCalls } from "./reconcile";
 import { declaredNeeds, dropOpen } from "./replan";
 import { askToYield } from "./steer";
-import { ACTIVE_ATTEMPT, agentCapsOf, needOf, NOTE_FROM_BRAIN, setState, taskOf, TERMINAL, writeNote, type AttemptRow, type TaskRow } from "./store";
+import { needOf, NOTE_FROM_BRAIN, taskOf, TERMINAL, writeNote, type AttemptRow, type TaskRow } from "./rows";
+import { ACTIVE_ATTEMPT } from "./states";
+import { agentCapsOf, setState } from "./store";
 
 /**
  * Handing a task to another agent (docs/model.md, "Handing work to another agent"). The new agent goes on from the work the task left, in the

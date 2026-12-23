@@ -1,7 +1,7 @@
 import { BrainError, conceptText, EVALUATION_TYPE, REPLAY_LIVE_TOOLS, type CaseKind, type JsonValue, type VerifySpec } from "@brain/contracts";
 import type { Gov } from "../dispatch";
 import { outcomeOfGoal } from "../tasks/outcome";
-import { isReplay, json, payloadOf, scopeOf, stepOf, taskOf, TERMINAL, type AttemptRow, type TaskRow } from "../tasks/store";
+import { isReplay, json, payloadOf, scopeOf, stepOf, taskOf, TERMINAL, type AttemptRow, type TaskRow } from "../tasks/rows";
 import { fillInput, renderGoal, SKIPPED } from "../tasks/decide";
 import { hiderOf } from "../tools/hider";
 import { manifestOf } from "../workspace/store";

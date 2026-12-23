@@ -10,9 +10,9 @@
   "dependencies": {
     "@brain/contracts": "workspace:*",
     "@hono/node-server": "2.1.9",
-    "better-auth": "1.7.14",
+    "better-auth": "1.7.16",
     "better-sqlite3": "13.0.3",
-    "hono": "4.13.19",
+    "hono": "4.13.26",
     "isomorphic-git": "1.44.8",
     "smol-toml": "1.9.1",
     "yaml": "2.9.1",

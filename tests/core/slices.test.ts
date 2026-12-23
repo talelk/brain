@@ -1,6 +1,6 @@
 import { MAX_SLICES, type JobOffer, type Task } from "@brain/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { sweepAttempts } from "../../apps/governor/src/attempts/routes";
+import { sweepAttempts } from "../../apps/governor/src/attempts/lease";
 import { meterUsage } from "../../apps/governor/src/trust/usage";
 import { enrolRunner, type Driver, type Turn } from "./driver";
 import { createHarness, type Client, type Harness } from "./harness";

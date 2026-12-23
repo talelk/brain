@@ -8,7 +8,7 @@ import { createGovernor, type Governor } from "../apps/governor/src/app";
 import { tx } from "../apps/governor/src/db";
 import { settle } from "../apps/governor/src/tasks/orchestrator";
 import { queueOf } from "../apps/governor/src/tasks/queue";
-import { takeDue } from "../apps/governor/src/tasks/store";
+import { takeDue } from "../apps/governor/src/tasks/rows";
 import type { User } from "../packages/contracts/src/api";
 import { connectModel, REPO, signedIn, startBrain, used, wait, type Api, type Brain, type Part } from "./bench/processes";
 import { enrol, hello, type Send } from "./bench/runner";

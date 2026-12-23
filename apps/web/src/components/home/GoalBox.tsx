@@ -239,7 +239,8 @@ export function GoalBox(props: {
             onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); submit(); } }} />
         </Show>
         {/* The module is already read when `attach` is set, so this renders at once: a lazy component here would suspend the page and lose what was typed. */}
-        <Show when={kit()}>
+        {/* Its button's place is kept until then, so that the box does not grow under the reader. */}
+        <Show when={kit()} fallback={<Show when={attachable()}><div class="mt-2 h-21 sm:h-10" /></Show>}>
           {(parts) => <Dynamic component={parts().GoalAttachments} attach={attach() as Attachments} attachable={attachable()} wordless={goal().trim() === "" && !chosen()} busy={start.busy()} onUseAsText={(text: string) => { setGoal(goal().trim() === "" ? text : `${goal().trimEnd()}\n\n${text}`); return true; }} />}
         </Show>
         <div class="mt-2 flex items-center justify-between gap-3">

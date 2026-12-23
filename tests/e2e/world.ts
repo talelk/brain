@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
-import { sweepAttempts } from "../../apps/governor/src/attempts/routes";
+import { sweepAttempts } from "../../apps/governor/src/attempts/lease";
 import { onChanged } from "../../apps/governor/src/events";
 import { startStore, type Store } from "../../apps/store/src/store";
 import { startGitServer, type GitServer } from "../core/git-server";
@@ -157,7 +157,7 @@ export function until<T>(read: () => T | undefined, what: string): Promise<T> {
       clearTimeout(limit);
       resolve(found);
     };
-    const stop = onChanged(db(), look);
+    const stop = onChanged(db(), 0, look);
     const limit = setTimeout(() => { stop(); reject(new Error(`never happened: ${what}`)); }, 30_000);
     look();
   });

@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { sweepAttempts } from "../../apps/governor/src/attempts/routes";
+import { sweepAttempts } from "../../apps/governor/src/attempts/lease";
 import { deliveriesSettled, deliverNotifications } from "../../apps/governor/src/integrations/outbox";
 import { casPath, readArtifact } from "../../apps/governor/src/trust/artifacts";
 import { manifestOf } from "../../apps/governor/src/workspace/store";

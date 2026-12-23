@@ -11,7 +11,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit --pretty false -p tsconfig.typecheck.json",
     "typecheck:web": "pnpm --filter @brain/web typecheck",
-    "lint": "eslint . --max-warnings 0",
+    "lint": "eslint . --max-warnings 0 --concurrency auto",
     "check:biome": "biome lint",
     "format": "biome format --write",
     "format:check": "biome format",

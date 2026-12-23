@@ -1,7 +1,7 @@
 import type { JsonValue } from "@brain/contracts";
 import type { Gov } from "../dispatch";
 import { REAL_WORK } from "../sql";
-import { isReplay, type AttemptRow, type TaskRow } from "../tasks/store";
+import { isReplay, type AttemptRow, type TaskRow } from "../tasks/rows";
 import { readingOf } from "./ask";
 import { cut } from "./platform";
 import { ToolRefusal } from "./schema";

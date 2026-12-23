@@ -138,7 +138,7 @@ export class EventSpool {
     for (let attempt = 0; attempt < 5; attempt++) {
       try { await this.flush(); if (this.pending.length === 0 || this.dead) return; } catch (error) { failure = error; if (this.dead) return; await pause(200 * (attempt + 1)); }
     }
-    if (this.pending.length > 0) throw failure ?? new Error("the attempt's events could not be delivered");
+    if (this.pending.length > 0) throw failure instanceof Error ? failure : new Error("the attempt's events could not be delivered", { cause: failure });
   }
 
   /** The fence moved: nothing more is sent. */

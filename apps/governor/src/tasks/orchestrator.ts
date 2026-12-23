@@ -1,6 +1,6 @@
 import { ATTEMPT_COMPLETED_EVENT, BrainError, hasGoalCheck, MAX_ATTEMPTS, SET_UP_AGENT, type Actor, type AttemptFailure, type JsonValue, type LimitHit, type Outcome, type TaskNeed, type VerificationRow, type YieldReason } from "@brain/contracts";
 import { PLANNER_STARTER } from "./starters";
-import { resourcesOf } from "../attempts/runners";
+import { resourcesOf } from "../attempts/placement";
 import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { expireApprovals } from "../trust/approvals";
@@ -18,10 +18,9 @@ import { revertedBy } from "./optimize";
 import { leftOutOfCheck } from "./sample";
 import { afterCheck, missingMemory, answerFile, blockedReason, claimedFiles, unkeptClaim, afterPersonCheck, afterWork, checkerOf, doers, groupOutcome, promote, readJudgement, readPlan, readVerdict, passes, renderGoal, recoveryOf, judgeGoal, readRows, repeats, unchanged, verificationFindings, ANSWER_TRIES, SKIPPED, type RecoveryHistory, type Verdict, type WorkFacts, type WorkState } from "./decide";
 import { advanceReconcile, endCalls, openCalls, redoneOf, resolveUnknown, settledBy } from "./reconcile";
-import {
-  ACTIVE_ATTEMPT, agentCapsOf, agentsOf, attemptOf, carried, createPlanned, failureOf, insertTask, isReplay, isRunGoal, json, needOf, payloadOf, queueAttempt, scopeOf, setState, settingsOf, stepOf, taskOf, TERMINAL, writeOutcome,
-  type AttemptRow, type TaskRow, NOTE_FROM_BRAIN, writeNote,
-} from "./store";
+import { attemptOf, carried, failureOf, isReplay, isRunGoal, json, needOf, payloadOf, scopeOf, settingsOf, stepOf, taskOf, TERMINAL, type AttemptRow, type TaskRow, NOTE_FROM_BRAIN, writeNote } from "./rows";
+import { ACTIVE_ATTEMPT } from "./states";
+import { agentCapsOf, agentsOf, createPlanned, insertTask, queueAttempt, setState, writeOutcome } from "./store";
 import { acceptedOfGoal, GOAL_CHECKER, deliverableRows, deliverablesOf, lastCheck, outcomeOfGoal, outcomeView } from "./outcome";
 import { verificationOf } from "./verify";
 import { checkEnded, openWait, queueWaiting } from "./wait";

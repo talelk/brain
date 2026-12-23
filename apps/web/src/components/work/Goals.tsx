@@ -167,7 +167,7 @@ export function Goals(props: { scope: WorkScope }): JSX.Element {
     }
     setSelected(new Set([...selected()].filter((id) => !stopped.has(id))));
     if (stopped.size > 0) done(tn("toast.goalsStopped", stopped.size));
-    if (refusal !== undefined) throw refusal;
+    if (refusal !== undefined) throw refusal instanceof Error ? refusal : new Error(String(refusal));
   });
   const select = (id: string, on: boolean): void => { const next = new Set(selected()); if (on) next.add(id); else next.delete(id); setSelected(next); };
 

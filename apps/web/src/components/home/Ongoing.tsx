@@ -16,7 +16,7 @@ import { said, goalName } from "../../lib/said";
 const open = (goal: OverviewGoal): boolean => goal.state === "waiting" || goal.state === "ready" || goal.state === "running";
 
 /** Whether the call a goal waits on is a change of the workspace's files, proposed by Brain's own agents. */
-const changesFiles = (goal: OverviewGoal, needs: readonly OverviewNeed[]): boolean => goal.doing?.kind === "needs" && needs.find((one) => one.id === (goal.doing as { taskId: string }).taskId)?.approval?.tool === "workspace.fix";
+const changesFiles = (goal: OverviewGoal, needs: readonly OverviewNeed[]): boolean => goal.doing?.kind === "needs" && needs.find((one) => one.id === (goal.doing as { taskId: string }).taskId)?.tool === "workspace.fix";
 
 /** Whether what waits is only an answer to read: a set-up that changed nothing. */
 const readsOnly = (need: TaskNeed): boolean => need.kind === "check" && need.cause === "unchanged";
@@ -36,7 +36,7 @@ function line(goal: OverviewGoal, needs: readonly OverviewNeed[]): string {
     if (doing.mine && need.kind === "judge") return tn("inbox.candidates", need.attemptIds.length);
     // A change of the workspace's own files is said as what it is, not as the tool that makes it.
     if (changesFiles(goal, needs)) return t("home.goal.change");
-    const asked = need.kind === "answer" ? need.question : need.kind === "approval" ? needs.find((one) => one.id === doing.taskId)?.approval?.tool : need.kind === "reconcile" ? need.tool : undefined;
+    const asked = need.kind === "answer" ? need.question : need.kind === "approval" ? needs.find((one) => one.id === doing.taskId)?.tool : need.kind === "reconcile" ? need.tool : undefined;
     return asked ? t("home.goal.needs", { need: needText(need), what: asked.split("\n")[0] ?? "" }) : needText(need);
   }
   if (doing?.kind === "running") {

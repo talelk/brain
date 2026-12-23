@@ -85,7 +85,8 @@ export function App(): JSX.Element {
       <Show when={me()?.user} fallback={<SignIn setupRequired={setup.data()?.setupRequired ?? false} onDone={refetch} />}>
         {(user) => (
           <SessionProvider value={{ user, workspaces: () => me()?.workspaces ?? [], overview, refetch }}>
-            <Router root={Frame}>
+            {/* `lib/preload.ts` fetches pages ahead: the router would keep a fetch that failed for good, and the page would never open. */}
+            <Router root={Frame} preload={false}>
               <Route path="/" component={Home} />
               <Route path="/work/:tab?" component={Work} />
               <Route path="/inbox" component={Inbox} />

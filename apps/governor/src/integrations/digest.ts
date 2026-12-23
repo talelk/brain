@@ -5,7 +5,7 @@ import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { errorFields, log } from "../log";
 import { COST, REAL_WORK } from "../sql";
-import { utcDay } from "../tasks/store";
+import { utcDay } from "../ids";
 import { BY_RULE } from "../trust/approvals";
 import { activeManifest } from "../workspace/store";
 

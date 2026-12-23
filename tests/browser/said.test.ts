@@ -19,12 +19,22 @@ test("what a running attempt says is on the goal page and rebuilt on a refresh, 
     "tools/deploy.show/tool.toml": 'description = "Shows the deploy key."\neffect = "read"\nsecrets = ["deploy-key"]\n',
     "tools/deploy.show/run.sh": '#!/bin/sh\ncat > /dev/null\nprintf \'{"key": "%s"}\' "$BRAIN_SECRET_DEPLOY_KEY"\n',
   });
+  // Both people are signed in before the work starts: what follows has to be seen while it runs.
+  await signIn(page, stack);
+  await joinPerson(stack, api, "reader@example.com", "Rana Reader");
+  const context = await browser.newContext({ viewport: page.viewportSize() ?? { width: 1440, height: 900 } });
+  const guest = await context.newPage();
+  await guest.goto(stack.url);
+  await guest.getByLabel("Email").fill("reader@example.com");
+  await guest.getByLabel("Password").fill(PASSWORD);
+  await guest.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(home(guest)).toBeVisible();
+
   const goal = (await api.command("task.create", { workspaceId: workspace.id, play: "show", inputs: {} })).taskId;
   const attempt = async () => (await api.query("task.get", { workspaceId: workspace.id, taskId: goal })).attempts.find((one) => one.kind === "work");
   await expect.poll(async () => (await attempt())?.state, { timeout: 30_000 }).toBe("running");
   const address = `${stack.url}/w/starter/tasks/${goal}`;
 
-  await signIn(page, stack);
   await page.goto(address);
   const live = page.getByTestId("said");
   // What it says, as it says it: the narration, the call as a card, what it cost so far.
@@ -46,14 +56,6 @@ test("what a running attempt says is on the goal page and rebuilt on a refresh, 
   expect((await attempt())?.state).toBe("running");
 
   // A reader of a public workspace is given what the API gives them, and no more.
-  await joinPerson(stack, api, "reader@example.com", "Rana Reader");
-  const context = await browser.newContext({ viewport: page.viewportSize() ?? { width: 1440, height: 900 } });
-  const guest = await context.newPage();
-  await guest.goto(stack.url);
-  await guest.getByLabel("Email").fill("reader@example.com");
-  await guest.getByLabel("Password").fill(PASSWORD);
-  await guest.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(home(guest)).toBeVisible();
   await guest.goto(address);
   const seen = guest.getByTestId("said");
   await expect(seen.getByTestId("said-entry").filter({ hasText: "calling deploy.show" })).toBeVisible();

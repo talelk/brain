@@ -8,7 +8,9 @@ import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { ToolRefusal } from "../tools/schema";
 import { closeAttempt, settle } from "./orchestrator";
-import { ACTIVE_ATTEMPT, attemptOf, payloadOf, queueAttempt, taskOf, type AttemptRow, type TaskRow } from "./store";
+import { attemptOf, payloadOf, taskOf, type AttemptRow, type TaskRow } from "./rows";
+import { ACTIVE_ATTEMPT } from "./states";
+import { queueAttempt } from "./store";
 
 /**
  * Waiting for something outside Brain (docs/model.md, "Waiting for something outside"). A wait is the output of the task's `task.wait` call:

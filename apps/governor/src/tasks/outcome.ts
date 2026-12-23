@@ -1,7 +1,7 @@
 import { isEmptyOutcome, keptAs, type CriterionState, type CriterionVerdict, type Digest, type JsonValue, type Outcome, type TaskOutcome, type VerificationRow } from "@brain/contracts";
 import type { Db } from "../db";
 import { readVerdict } from "./decide";
-import { json, payloadOf, type AttemptRow, type TaskRow } from "./store";
+import { json, payloadOf, type AttemptRow, type TaskRow } from "./rows";
 
 /**
  * The outcome of a goal (docs/model.md, "What done means"): what must be true when it is done. It is part of the task and has no column: the

@@ -3,7 +3,7 @@ import {
 } from "@brain/contracts";
 import type { Gov } from "../dispatch";
 import { settle, stopTask } from "../tasks/orchestrator";
-import { taskOf, TERMINAL, type TaskRow } from "../tasks/store";
+import { taskOf, TERMINAL, type TaskRow } from "../tasks/rows";
 import type { Files } from "../workspace/files";
 import { readHead } from "../workspace/git";
 import { candidateSnapshot, getWorkspace, manifestOf, workspaceDir } from "../workspace/store";

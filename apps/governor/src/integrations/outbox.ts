@@ -7,7 +7,7 @@ import { errorFields, log } from "../log";
 import { isTrying } from "../evaluation/proposal";
 import { progressOf, progressWords } from "../tasks/progress";
 import { BY_RULE } from "../trust/approvals";
-import type { TaskRow } from "../tasks/store";
+import type { TaskRow } from "../tasks/rows";
 import { activeManifest } from "../workspace/store";
 import { sendCard, sendDigest } from "./teams";
 import { sendEvent } from "./webhook";

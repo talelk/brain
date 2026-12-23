@@ -6,7 +6,7 @@ import type { Gov } from "../dispatch";
 import { append, SYSTEM } from "../events";
 import { HEAL } from "../tasks/heal";
 import { outcomeView, verificationsOf } from "../tasks/outcome";
-import { payloadOf, replayOf, taskOf, TERMINAL, failureOf, usesModel, type AttemptRow, type TaskRow } from "../tasks/store";
+import { payloadOf, replayOf, taskOf, TERMINAL, failureOf, usesModel, type AttemptRow, type TaskRow } from "../tasks/rows";
 import { levelOf } from "../attempts/cleared";
 import { hiderOf } from "../tools/hider";
 import { manifestOf } from "../workspace/store";

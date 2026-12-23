@@ -6,7 +6,7 @@ import { findPullRequest } from "../integrations/pull-request";
 import { log, errorFields } from "../log";
 import { continueAfter } from "../tasks/orchestrator";
 import { callOf, isUnknownCall, resolveUnknown, type CallRow } from "../tasks/reconcile";
-import { attemptOf, taskOf, TERMINAL, type TaskRow } from "../tasks/store";
+import { attemptOf, taskOf, TERMINAL, type TaskRow } from "../tasks/rows";
 import type { ApprovalSubject } from "@brain/contracts";
 import { applyFix, findFix } from "./fix";
 

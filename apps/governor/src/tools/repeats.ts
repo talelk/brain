@@ -2,8 +2,7 @@ import { OPTIMIZER_AGENT, SET_UP_AGENT, similar, wordsOf, type Digest, type Json
 import { scrubPrivate, scrubPrivateValue } from "@brain/contracts/private";
 import type { Gov } from "../dispatch";
 import { hiderOf } from "./hider";
-import { callRowId } from "../trust/approvals";
-import type { AttemptRow } from "../tasks/store";
+import { callRowId, type AttemptRow } from "../tasks/rows";
 import { COST, NOISE, REAL_WORK } from "../sql";
 
 /**

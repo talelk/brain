@@ -101,7 +101,7 @@ export async function startLauncher(env: NodeJS.ProcessEnv = process.env): Promi
   const usedInvocations = new Set<string>(existsSync(ledgerPath) ? readFileSync(ledgerPath, "utf8").split("\n").filter(Boolean) : []);
   if (existsSync(socket)) unlinkSync(socket);
 
-  const server = createServer(async (req, res) => {
+  const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     // A runner that stops waiting (its attempt was stopped, or it is gone) closes the connection: what ran for it stops with it.
     const gone = new AbortController();
     res.on("close", () => { if (!res.writableFinished) gone.abort(); });
@@ -164,7 +164,9 @@ export async function startLauncher(env: NodeJS.ProcessEnv = process.env): Promi
     } catch (error) {
       json(res, 500, { error: error instanceof Error ? error.message : "launcher error" });
     }
-  });
+  };
+  // An answer that cannot even be written ends its own request, never the launcher.
+  const server = createServer((req, res) => { handle(req, res).catch(() => res.destroy()); });
   await listenOn(server, socket, group);
   // Nothing of an earlier launcher can be reattached: its containers go, and with them every grant at the proxy.
   await removeLeftovers(ENGINE_LABEL);

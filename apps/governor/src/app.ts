@@ -1,4 +1,4 @@
-import { BrainError, ERROR_STATUS, hmacSha256Hex, isDigest, MAX_UPLOAD_STRING, parseStrictJson, type ApiError, type Clock } from "@brain/contracts";
+import { BrainError, ERROR_STATUS, hmacSha256Hex, isDigest, type ApiError, type Clock } from "@brain/contracts";
 import { Hono, type Context } from "hono";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -8,7 +8,8 @@ import { brotliCompress, brotliCompressSync, constants as zlib, gzip, gzipSync }
 import { fileURLToPath } from "node:url";
 import { visibleWorkspaces } from "./access";
 import { registerGateway } from "./attempts/gateway";
-import { registerAttempts, renewLeases } from "./attempts/routes";
+import { renewLeases } from "./attempts/lease";
+import { registerAttempts } from "./attempts/routes";
 import { offerLocalRunnerToken, registerRunners } from "./attempts/runners";
 import { createAuth } from "./auth/auth";
 import { ensureSetupToken, registerAuth } from "./auth/handlers";
@@ -36,7 +37,7 @@ import { registerApprovals } from "./trust/approvals";
 import { registerLookups } from "./tools/lookup";
 import { registerRetention } from "./trust/retention";
 import { clearIncoming, fileResponse, openArtifact, readableLink } from "./trust/artifacts";
-import { readCapped } from "./body-limit";
+import { readJson } from "./body-limit";
 import { createReader } from "./reader/reader";
 import { checkpoint, ensureAuditKey } from "./trust/audit";
 import { registerTrust } from "./trust/handlers";
@@ -75,9 +76,6 @@ export interface Governor {
 
 const repo = (path: string): string => fileURLToPath(new URL(`../../../${path}`, import.meta.url));
 const systemClock: Clock = { nowMs: () => Date.now(), monotonicMs: () => performance.now() };
-const MAX_BODY = 4 * 1024 * 1024;
-/** A command from a signed-in person may carry an upload: a bit over 20 MB of files is about 34 MB as base64, */
-const MAX_UPLOAD_BODY = 36 * 1024 * 1024;
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml",
   ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json",
@@ -124,6 +122,8 @@ function staticResponse(file: string, path: string, acceptEncoding: string): Res
 
 /** An answer smaller than this goes as it is: it fits the first packet, compressed or not. */
 const SMALL_ANSWER = 1400;
+/** The furthest back a page that opens its stream is told what changed. A page open for longer reads everything again when its stream comes back. */
+const LONGEST_AGO_MS = 60_000;
 const brotli = promisify(brotliCompress);
 const gzipped = promisify(gzip);
 /** A JSON answer, compressed beside the event loop when it is worth it: what a page reads shrinks to a fifth or less on the way. */
@@ -149,16 +149,6 @@ function refusal(c: Context, e: unknown): Response {
   return c.json({ error }, status);
 }
 
-/** The body of a request, read as strict JSON. */
-export async function readJson(request: Request, upload = false): Promise<unknown> {
-  const bytes = await readCapped(request, upload ? MAX_UPLOAD_BODY : MAX_BODY);
-  if (!bytes) throw new BrainError("INVALID_INPUT", "The request is too large");
-  try {
-    return parseStrictJson(new TextDecoder("utf-8", { fatal: true }).decode(bytes), upload ? MAX_UPLOAD_STRING : undefined);
-  } catch {
-    throw new BrainError("INVALID_INPUT", "The request is not valid JSON");
-  }
-}
 
 export async function createGovernor(options: GovernorOptions): Promise<Governor> {
   const dataDir = resolve(options.dataDir);
@@ -267,10 +257,12 @@ export async function createGovernor(options: GovernorOptions): Promise<Governor
   });
 
   // One stream per signed-in page: a `changed` frame names a workspace that has something new, and the page reads it again. A `ping` frame
-  // every 15 seconds lets the page tell a quiet stream from a dead one.
+  // every 15 seconds lets the page tell a quiet stream from a dead one. A page reads before its stream is open: `ago` says how many
+  // milliseconds ago it began, and what changed since then is named at once, or it would stay unseen until something else changes.
   app.get("/v1/events", async (c) => {
     const user = await gov.auth.user(c.req.raw.headers);
     if (!user) throw new BrainError("UNAUTHENTICATED", "Sign in first");
+    const ago = Math.min(Math.max(Number(c.req.query("ago")) || 0, 0), LONGEST_AGO_MS);
     const encoder = new TextEncoder();
     let end = (): void => undefined;
     const stream = new ReadableStream<Uint8Array>({
@@ -278,7 +270,7 @@ export async function createGovernor(options: GovernorOptions): Promise<Governor
         const send = (frame: string): void => {
           try { controller.enqueue(encoder.encode(frame)); } catch { end(); }
         };
-        const stop = onChanged(db, (workspaceIds) => {
+        const stop = onChanged(db, ago, (workspaceIds) => {
           // Worked out again only once who may see what changed.
           const mine = visibleWorkspaces(gov, user.id);
           for (const workspaceId of workspaceIds) if (mine.some((workspace) => workspace.id === workspaceId)) send(`event: changed\ndata: ${JSON.stringify({ workspaceId })}\n\n`);

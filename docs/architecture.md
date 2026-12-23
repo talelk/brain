@@ -35,13 +35,14 @@ apps/governor/src/
   revisions.ts (what changed in the database since the start)  lately.ts (answers asked for once a minute)
   sql.ts       the SQL fragments both the Governor and its reading worker use; it imports nothing
   reader/      the worker thread, with read-only connections of its own, that does the reads that grow with history
-  access.ts (who sees a workspace, as what)  body-limit.ts  log.ts
+  access.ts (who sees a workspace, as what)  body-limit.ts (a request's body, capped and strict)  ids.ts  log.ts
   dispatch.ts  commands and queries: input, role, idempotency, one transaction
   auth/        sign-in (better-auth), members, roles, users, groups, invitations, API tokens, mail
   workspace/   folders, TOML loading, validation, skills, packs and pack import, platform workspaces,
                git commits and push, snapshots
-  tasks/       tasks, Plays to tasks, orchestrator, checks, notes, queue order, triggers, checkpoints,
-               healing, learning, superseded goals, Home's overview, Insights
+  tasks/       rows.ts (tasks and attempts as rows and what is read of them), store.ts (their changes, which stand on
+               it and never the other way), Plays to tasks, orchestrator, checks, notes, priorities, queue order,
+               triggers, checkpoints, healing, learning, superseded goals, Home's overview, Insights
   attempts/    claim, offer, context (what an attempt is given), lease, completion, runner registry, placement,
                model gateway
   trust/       approvals, standing approvals, usage ledger, audit service, artifacts (CAS), secrets, retention, proofs
@@ -272,7 +273,7 @@ that process said in this start and ends with 1; what did start goes on until `p
   one (in the folder, a pack it uses or the admin workspace's pack sources). `work/<task>/evaluation.md` is no stored file:
   `readFileOf` writes the draft from the record of an ended task (`evaluation/draft.ts`, secrets by `hiderOf`, private
   strings by `evaluation/scrub.ts`).
-  A case's `commits` pin projects: `pinsOf` (`evaluation/run.ts`) reads them from the case of a replay goal and `baseCommits` (`attempts/offer.ts`) gives them
+  A case's `commits` pin projects: `pinsOf` (`evaluation/run.ts`) reads them from the case of a replay goal and `baseCommits` (`attempts/states.ts`) gives them
   before a pull request's head and before what the first attempt found, so the offer's `baseCommit` is the pinned one; `evaluationDraft` writes the
   commits of the task's attempts (`base_commits_json`) into the draft. The loader refuses a project the workspace lacks.
 - A step's `requires` names memory entries (`*` matches any characters); it is read when the step could start (section 5).
@@ -465,7 +466,8 @@ dispatcher lets a token call only what `TOKEN_MAY` names, all of it published an
 `access.ts` gives it its one role in its one workspace; a request carrying a token that no longer holds is refused even beside a
 session cookie. Its audit actor is `token`, id `token:<id>`. `GET /v1/events` is server-sent events: one
 `changed` frame per workspace when anything changed (the client reads again what may show it), and a `ping` frame every
-15 seconds, so a page tells a quiet stream from a dead one. A runner enrolled or removed says `changed` for every active
+15 seconds, so a page tells a quiet stream from a dead one. A page reads before its stream is open: `?ago=<ms>` says how long ago it
+began, and what changed since is named as soon as the stream opens. A runner enrolled or removed says `changed` for every active
 workspace.
 
 A query's answer larger than a packet is sent compressed (Brotli, else gzip, at a fast level, beside the event loop) to a
@@ -705,7 +707,7 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   `verify` and no `review_by` (or of a judged candidate with no `review_by`), else the reviewer's `check` attempt is
   given the rows (`payload.verification`). A person's pass over a round whose latest Brain check failed, or whose
   verification did not run, appends `task.waived` on that task (`unverified`, `orchestrator.ts`). Such an attempt calls no model
-  (`usesModel`, `tasks/store.ts`): the queue holds it for no budget and no cap, `unready` asks only for the projects'
+  (`usesModel`, `tasks/rows.ts`): the queue holds it for no budget and no cap, `unready` asks only for the projects'
   credentials, and `missing` for an engine of the agent and `native-tools` when it runs a command, and what its tools need.
 - **Sampling** (docs/model.md, "Sampling"; `tasks/sample.ts`). Where `review` would ask a reviewer, `leftOutOfCheck` reads the step's `sample` through
   `stepOf` (no column: the schema is unchanged) and leaves the result out when `inSample` (the first four bytes of `sha256("sample:" + id)`, modulo 100,
@@ -761,7 +763,7 @@ States: `waiting` (has unfinished prerequisites), `ready`, `running`, `needs_you
   each in its own transaction, letting other work in between (`settleAll`); a goal that cannot settle is logged and holds
   back no other.
 - A **priority** (`low`, `normal`, `high`) and a **pause** of a task are the audit event `task.steered` (`{priority, paused}`, the latest of the task wins; the schema has no column for them).
-  A task's priority is its own, else that of the nearest ancestor that has one; it is paused when it or any ancestor is. `tasks/queue.ts` reads them and holds the one function that orders the queue; a task summary's `paused` reads the same events in SQL.
+  A task's priority is its own, else that of the nearest ancestor that has one; it is paused when it or any ancestor is. `tasks/priority.ts` reads them and `tasks/queue.ts` holds the one function that orders the queue; a task summary's `paused` reads the same events in SQL.
 - **Directions** (`tasks/steer.ts`). `task.steer {instruction}` on a goal that has not ended (INVALID_INPUT for a sub-task)
   writes a note with no attempt under the person's or token's name and the audit event `task.instructed`; it never writes
   `task.steered`, whose latest row orders Run next. A note with no attempt and not Brain's own is a direction (the changed
@@ -984,7 +986,7 @@ and, apart from them, 1,000 files of proofs).
   task that failed or was stopped, and with it its sub-tasks that did; it also takes a task that needs a person because a
   sub-task failed or was stopped. A revived task loses its old result, a revived goal starts its stall count again, and a
   goal whose last state before it ended was waiting for its plan to be confirmed waits for that again.
-- **Context** (`attempts/context.ts`, a pure function; `offer.ts` reads the record; docs/model.md, "What an agent is
+- **Context** (`attempts/context.ts`, a pure function; `attempts/record.ts` reads the record; docs/model.md, "What an agent is
   given"). A task's offer holds its goal, what done means, what happened to it before (findings of failed checks, why a
   change of the plan had it done again, the
   outcome of calls a person decided after an attempt ended), the answers to its questions and every direction of its
@@ -1307,7 +1309,7 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   or it is the fixture; and `host:<name>` for each host command its launcher's health lists, which the operator cannot
   declare by hand), engines, free slots and resources (below). A tool's
   `needs` are matched against them. `heartbeat` answers the attempts the runner should stop.
-- **Placement** (`missing`, `attempts/offer.ts`, used by `claim` and by the queue). First the trust domain: `runner.token`
+- **Placement** (`missing`, `attempts/placement.ts`, used by `claim` and by the queue). First the trust domain: `runner.token`
   stores `domains` on the token, enrolment copies them to the runner (`runners.domains_json`, recorded in
   `runner.enrolled`) and nothing a runner sends writes them. A runner fits when the workspace's **active** snapshot names
   no `runner_domain` and the runner has no domain, or names one of the runner's. Then an engine of the agent, the tools'
@@ -1369,7 +1371,7 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   hour (a Governor that starts again renews the lease and takes it; one that had given the attempt away answers
   `LEASE_LOST`). Each may arrive twice and counts once: events by their number, calls by their id, a completion by its
   signature.
-- **Files that go on** (`attempts/offer.ts`). For a `work` attempt of a later round with no save point to go on from, by an agent whose `native` is
+- **Files that go on** (`keptBefore`, `attempts/record.ts`). For a `work` attempt of a later round with no save point to go on from, by an agent whose `native` is
   `all`, the offer's `kept` names the `output` artifacts of the newest `work` attempt of the task (and candidate) that succeeded, and
   the runner puts them back in `/out` (`placeFiles`). For an agent that reads files each entry of `context.results` names the
   `files` that task was accepted with (a group's: those of its tasks, the newest of a name), 200 files and 64 MB over all, and how
@@ -1480,7 +1482,7 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   answer to `usage`: the cost the answer reports (`usage.cost`, in dollars), or else its token counts at the model's
   `input_usd_per_mtok` and `output_usd_per_mtok`. A model with no prices whose server reports no cost records zero, and
   `task.get` marks such an attempt `priced: false`; the token bounds that unpriced models make mandatory look at every
-  model the gateway may try for the agent (`reachableModels`, `attempts/offer.ts`), those of a goal at every agent of
+  model the gateway may try for the agent (`reachableModels`, `attempts/models.ts`), those of a goal at every agent of
   its snapshot. The gateway refuses a call once the attempt has used the tokens or the
   money of its allowance, whatever its agent, or the workspace its daily cap. The commands of
   an agent with `model_in_commands` are given `/model/v1/commands` as their address, the same two endpoints under it, which
@@ -1842,7 +1844,9 @@ still runs ends that run first.
 - The engine sandbox mounts `work/` (read-write for `native = "all"`, read-only for
   `"read"`, absent for `"none"`), `state/` and `out/`. Its network is the egress proxy
   with the model gateway, the project `network` hosts, and nothing else. `"*"` is any public host; a pattern such as
-  `*.example.com` is not granted, and the attempt says so. The task text tells an agent that runs commands which hosts
+  `*.example.com` is not granted, and the attempt says so. One proxy process serves every sandbox: it lets through what the
+  sandbox's own grant lists, never an internal address a granted name resolves to, and whatever a site answers (an invalid
+  status, half an answer, none) ends that one request alone, on a connection no other request uses. The task text tells an agent that runs commands which hosts
   they reach; an attempt that runs a `setup` with no host to reach says so first.
   The image (`deploy/engine-sandbox.Dockerfile`) carries what a project's `setup` commonly
   needs: node, pnpm, bun, git, and a compiler, make and python3 for native Node modules.
@@ -2128,7 +2132,7 @@ waits in each, and offers New workspace to an instance admin. The top bar says w
 (`data/live.ts`, `lib/link.ts`: live while the stream is heard, reconnecting when it is closed or silent for 40 seconds,
 offline when the browser says so or a request did not arrive) and opens search; offline, a banner says so, submit
 buttons are disabled and the goal box keeps its words per workspace (`lib/draft.ts`). A `changed` frame has the mounted
-queries read again, those of `ONE_WORKSPACE` only when it names their workspace; each sends the name of the answer it
+queries read again, those of `ONE_WORKSPACE` only when it names their workspace, and a stream that opens after another ended has them all read again; each sends the name of the answer it
 holds and keeps it when told 304 (`data/api.ts`). Search (`components/Palette.tsx`,
 Cmd-K) is a combobox of actions (New goal, Open inbox), pages, the open workspace's sections and workspaces, matched by
 `lib/commands.ts`, and goals found by the server (`tasks.list` with `search`, every workspace).
@@ -2147,6 +2151,12 @@ pages share, grouped by which use it, a group under 8 KB (`entriesAwareMergeThre
 only when asked comes when asked (search, saving a case, a goal's plan and timeline, a file's frontmatter reader,
 the invitation page). Pages come ahead of use (`src/lib/preload.ts`): the Inbox and a goal's page once the browser is
 idle after the current page, any other when a link to it is pointed at or focused, and the highlighted result of search.
+Code that is needed and gone (Brain was deployed again) loads the new app once; code only fetched ahead of its use that does not
+arrive leaves the page, and what is typed there, as it is.
+Nothing a person reads or is about to press moves when a late answer lands: a page draws its first part once every answer that
+decides its height has come (`settled` of `data/api.ts`: on Home what stops work, the last goals and the workspace), and a step's
+sheet its decision and its record together (`formsReady`). `tests/browser/steady.test.ts` opens the pages with each answer
+arriving on its own and fails when what is on one moves by more than 0.1 (the browser's layout shift).
 The stylesheet scans only the design system's components the app uses (the resource check fails one it misses). A reload
 paints from the tab's last `me` and asks again behind it; a page that waits shows grey blocks in the shape of its
 content. Pages that show no tool files ask for a workspace's `brief` view, and nothing asks for a list of every file or memory
@@ -2154,7 +2164,8 @@ content. Pages that show no tool files ask for a workspace's `brief` view, and n
   by its `name`), the Files tab by `workspace.files` a folder and a page at a time with a tree that reads a folder when it opens, and the
   things of a thing's pane (an agent's, a tool's, a skill's, a Play's, an entry's files) by `prefix`. One question asked by more than one
   component is one read of the workspace's place (`brief`, `health`), and a query's key is a memo so that a new object asking the same
-  question reads nothing again: a navigation asks for the overview once.
+  question reads nothing again: a navigation asks for the overview once. Parts of a page that ask one question one after another share its
+  answer for two seconds, until something changes (`changeCount` of `data/live.ts`) or it is asked again on purpose.
 
 ### Screens
 
@@ -2277,7 +2288,8 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   drawn with narrower boxes, and read as the list of handoffs where even that would be cut; counts stand clear of the
   boxes, and the others are named under it; the handoffs are read from the Plays' steps and the recent
   tasks, with no query of its own. **Projects** says what a project is when there is none, and offers Save once
-  something changed. **Health** (`components/settings/Health.tsx`): runners (their memory and CPU held and the most a sandbox gets;
+  something changed. Save in a form, the Play's too, takes the person to a field in sight that needs a value and has none, and
+  sends nothing; what the Governor refuses is listed beside Save (`SaveBar`). **Health** (`components/settings/Health.tsx`): runners (their memory and CPU held and the most a sandbox gets;
   engines, capabilities, host commands and
   Remove under each one's Details, for an instance admin), Add a runner closed, models, per notification channel what
   waits, the last error and the next try (`components/Deliveries.tsx`), the audit record and its check, backups, and for
@@ -2483,8 +2495,8 @@ platform administrator, and Health's Add a runner takes the domains of the token
   and the real runner on the fixture engine, in the test process (`stack.ts`). It acts as a first-time user: setup link to
   a checked result with its cost; a typed goal, its plan changed and confirmed; an approval approved and one rejected with
   a reason; an agent's prompt edited (pack file to workspace file) and a broken file refused on its line; a workspace made
-  from a pack with its first goal; Files (browse, edit and save a document, a broken `brain.toml` refused, upload with an overwrite confirmation and a size refusal, download, delete; a pack's file listed and a copy edited; selection by box, range and key, copy, move, bulk download and delete, and a dropped file; axe light and dark at 390; Arabic); Work's Scheduled tab (the list in words, the form with its live check and preview, pause and remove); users (invite, accept, sign in, deactivate); sharing (adding a person by email, the private and public switch, the invited person's grouped switcher and a public workspace read only); Home and the Inbox across several workspaces (the five destinations, goals as cards, a call decided in the Inbox, a jump into a task, global goals and search, Insights' workspace table); every decision taken in the Inbox by keyboard and pointer, on a phone as a list and a page, and a viewer told what waits for others; a goal steered, paused, resumed and stopped while it runs; Home's goal box, project chips, suggested Plays and a card with what is checked, and a viewer's Home without a member's controls; Settings on all workspaces, no jargon before details, and no Compare for a member; the Live view (the runner lane and its slots, the numbers of the flow, a need that pulses, the Village toggle, axe in light, dark and reduced motion); axe on Home, Knowledge and Task (light and dark) and an Arabic right-to-left check; a goal's plan, a step's sheet and Team; a failed goal healed, its fix tried on past work before it is approved; a skill learned from a goal proposed and approved; the Timeline and Insights; the Queue tab; saved files shown by type; a pack released and a workspace updated; a superseded goal; every screen in every language, theme and width, 1180×760 included (no sideways or document scroll, no axe violation (contrast in dark), French and Arabic with no English of the interface, Arabic tabs on the right, a goal's reading column between 515 and 760 px with its rail beside it only on the wide screen, a step's sheet, the badge of ten or more decisions and a team of four columns). It is not
-  part of `pnpm verify`.
+  from a pack with its first goal; Files (browse, edit and save a document, a broken `brain.toml` refused, upload with an overwrite confirmation and a size refusal, download, delete; a pack's file listed and a copy edited; selection by box, range and key, copy, move, bulk download and delete, and a dropped file; axe light and dark at 390; Arabic); Work's Scheduled tab (the list in words, the form with its live check and preview, pause and remove); users (invite, accept, sign in, deactivate); sharing (adding a person by email, the private and public switch, the invited person's grouped switcher and a public workspace read only); Home and the Inbox across several workspaces (the five destinations, goals as cards, a call decided in the Inbox, a jump into a task, global goals and search, Insights' workspace table); every decision taken in the Inbox by keyboard and pointer, on a phone as a list and a page, and a viewer told what waits for others; a goal steered, paused, resumed and stopped while it runs; Home's goal box, project chips, suggested Plays and a card with what is checked, and a viewer's Home without a member's controls; Settings on all workspaces, no jargon before details, and no Compare for a member; the Live view (the runner lane and its slots, the numbers of the flow, a need that pulses, the Village toggle, axe in light, dark and reduced motion); axe on Home, Knowledge and Task (light and dark) and an Arabic right-to-left check; a goal's plan, a step's sheet and Team; a failed goal healed, its fix tried on past work before it is approved; a skill learned from a goal proposed and approved; the Timeline and Insights; the Queue tab; saved files shown by type; a pack released and a workspace updated; a superseded goal; every screen in every language, theme and width, 1180×760 included (no sideways or document scroll, no axe violation (contrast in dark), French and Arabic with no English of the interface, Arabic tabs on the right, a goal's reading column between 515 and 760 px with its rail beside it only on the wide screen, a step's sheet, the badge of ten or more decisions and a team of four columns: one test for each theme and width, tagged `@matrix`). It is not
+  part of `pnpm verify`; CI shares the walkthrough and the matrix among three machines each.
 
 - `tests/unit/mcp.test.ts`: the MCP server against a stub Brain (the tool list and read-only mode with no human gate offered, the request each tool sends, sign-in again when the session ends, a refusal reported with its problems).
 - `tests/unit/shell.test.ts`: the pure helpers of the web app's frame and design system: the live, reconnecting and
@@ -2517,7 +2529,8 @@ platform administrator, and Health's Add a runner takes the domains of the token
 
 `pnpm verify` = lint (ESLint, Biome and knip), typecheck, unit, runner (which runs every pack tool's `test.sh`), core and e2e tests,
 `scripts/complexity.mjs`, which fails when tables, commands plus queries, glossary terms, step fields, screens or primary
-destinations (the entries of `DESTINATIONS`) exceed the budget written in `docs/complexity.json`, and
+destinations (the entries of `DESTINATIONS`) exceed the budget written in `docs/complexity.json`, or when the largest
+import cycle (files of the apps that reach each other through their imports, types apart) holds more files than it, and
 `scripts/resources.mjs`, the resource budget below.
 
 ### Resource budget

@@ -1,5 +1,6 @@
 import { StreamProcessor, type SubscribeConnectionAdapter, type StreamChunk, type UIMessage } from "./library";
 import type { AttemptDraft, AttemptEvent, AttemptState, TaskState } from "@brain/contracts";
+import { QUESTIONS } from "../data/questions";
 import { Projector, questionId, type AskSlice, type AttemptSlice } from "./projection";
 import { Feed, Pauses, type Pause } from "./pauses";
 
@@ -42,8 +43,6 @@ export interface Source {
   hidden(): boolean;
 }
 
-/** How many questions of the thread are read at first, newest, and how many more each time earlier ones are asked for. */
-const MOST = 30;
 /** The most questions a thread holds: the list is read page by page (`tasks.list` answers 200 at most), and a thread longer than this reads on from the newest 500. */
 const CEILING = 500;
 /** How many questions are read at once. */
@@ -84,7 +83,7 @@ export class Thread {
   private documents: ReadonlyArray<{ readonly name: string; readonly content: string }> | undefined;
   private carried: Map<string, { readonly slice: AskSlice; readonly cursors: Map<string, number> }> | undefined;
   private shown: Status = { running: new Set(), reconnecting: false, refused: undefined, records: new Map(), more: false, cut: new Set() };
-  private limit = MOST;
+  private limit = QUESTIONS;
   /** The projections of the questions that were over when the thread was read: said once, and not said again if they are read again. */
   private readonly over = new Map<string, Projector>();
   /** The questions the thread holds: those read, and those started here. */
@@ -146,7 +145,7 @@ export class Thread {
   }
 
   /** Asks for the questions before those held: the thread is read again with more of them. */
-  loadEarlier(): Promise<UIMessage[]> { this.limit = Math.min(this.limit + MOST, CEILING); return this.load(); }
+  loadEarlier(): Promise<UIMessage[]> { this.limit = Math.min(this.limit + QUESTIONS, CEILING); return this.load(); }
 
   /** Follows the questions of a thread that is read again, those that are still being answered. */
   resume(): void {

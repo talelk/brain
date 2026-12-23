@@ -1,5 +1,6 @@
 import { createContext, createMemo, For, Show, useContext, type JSX } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import { useOptionalPlace, type Place } from "../data/session";
 import { goalLink, markdownBlocks, parseInline, type Block, type ListNode } from "../lib/markdown-parse";
 
 /**
@@ -10,17 +11,18 @@ import { goalLink, markdownBlocks, parseInline, type Block, type ListNode } from
 const PlainLinks = createContext(false);
 
 /** A goal's address is a link only within the workspace the page is of: an address of another is shown in words, as an agent's text may name any. */
-const ofHere = (href: string): boolean => !goalLink(href) || window.location.pathname.startsWith(`${href.slice(0, href.indexOf("/tasks/"))}/`);
+const ofHere = (href: string, place: Place | undefined): boolean => !goalLink(href) || (place !== undefined && href.startsWith(place.to("/tasks/")));
 
 function Inline(props: { text: string }): JSX.Element {
   const plain = useContext(PlainLinks);
+  const place = useOptionalPlace();
   return (
     <For each={parseInline(props.text)}>
       {(part) => {
         if (part.kind === "strong") return <strong><Inline text={part.text} /></strong>;
         if (part.kind === "em") return <em><Inline text={part.text} /></em>;
         if (part.kind === "code") return <code class="code-ltr">{part.text}</code>;
-        if (part.kind === "link") return plain || !ofHere(part.href) ? <>{part.text}{part.text === part.href ? "" : ` (${part.href})`}</> : <a href={part.href} {...(goalLink(part.href) ? {} : { target: "_blank", rel: "noreferrer noopener" })}>{part.text}</a>;
+        if (part.kind === "link") return plain || !ofHere(part.href, place) ? <>{part.text}{part.text === part.href ? "" : ` (${part.href})`}</> : <a href={part.href} {...(goalLink(part.href) ? {} : { target: "_blank", rel: "noreferrer noopener" })}>{part.text}</a>;
         return part.text;
       }}
     </For>

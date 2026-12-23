@@ -125,3 +125,19 @@ test("the keyboard reaches the frame and the goals with a visible focus, and red
   for (const name of ["Skip to the page", "Home", "Work", "Inbox", "Knowledge", "Settings", "Live", "Insights", "Queue", "Say hello"]) expect(reached.some((found) => found.startsWith(name)), name).toBe(true);
   expect(await page.locator(".chip").first().evaluate((node) => Number.parseFloat(getComputedStyle(node).transitionDuration))).toBeLessThan(0.001);
 });
+
+test("a page whose stream went silent, as after a sleep, opens another and reads everything again", async ({ page, stack }) => {
+  const api = await stack.setUp();
+  await starter(api);
+  // The stream names what changed lately; after a longer sleep the page has only its own reading to go by.
+  await page.route("**/v1/events*", (route) => route.continue({ url: `${stack.url}/v1/events` }));
+  await page.clock.install();
+  const asked: string[] = [];
+  page.on("request", (request) => asked.push(request.url().includes("/v1/events") ? "stream" : /"type":"([^"]+)"/u.exec(request.postData() ?? "")?.[1] ?? ""));
+  await signIn(page, stack);
+  await page.waitForLoadState("networkidle");
+  const before = asked.length;
+  await page.clock.fastForward(60_000);
+  await expect.poll(() => asked.slice(before).filter((one) => one === "stream").length).toBe(1);
+  await expect.poll(() => asked.slice(asked.lastIndexOf("stream"))).toContain("overview");
+});

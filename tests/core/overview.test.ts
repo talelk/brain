@@ -89,8 +89,8 @@ describe("overview", () => {
     expect(workspace?.lastActivityAt).toBe(clock.now);
     expect(view.needsYou.map((need) => need.needs?.kind).sort()).toEqual(["approval", "sign-off"]);
     const call = view.needsYou.find((need) => need.needs?.kind === "approval");
-    expect(call).toMatchObject({ rootId: operate, goalTitle: "Operate", workspaceName: "Alpha", approval: { tool: "deploy.restart", state: "pending", subject: { input: { container: "db" } } } });
-    expect(view.needsYou.find((need) => need.needs?.kind === "sign-off")?.approval).toBeNull();
+    expect(call).toMatchObject({ rootId: operate, goalTitle: "Operate", workspaceName: "Alpha", tool: "deploy.restart" });
+    expect(view.needsYou.find((need) => need.needs?.kind === "sign-off")?.tool).toBeNull();
     expect(queued).not.toBe(operate);
     await ann.command("task.stop", { workspaceId: alpha.workspaceId, taskId: queued });
   });
@@ -98,11 +98,11 @@ describe("overview", () => {
   it("lists a call as soon as it waits, and the attempts running now with their agent, step and age", async () => {
     let seen: Overview | undefined;
     driver.script({ operator: async ({ tool }) => { await tool("deploy.restart", { container: "web" }); seen = await ann.query("overview", {}); return { outcome: "held" as const, result: "Waiting." }; } });
-    await goal(ann, alpha.workspaceId, "operate");
+    const held = await goal(ann, alpha.workspaceId, "operate");
     const view = seen as Overview;
     // While the runner still waits for the answer, the call is already something to approve.
-    const waiting = view.needsYou.filter((need) => need.approval?.subject.input && JSON.stringify(need.approval.subject.input).includes("web"));
-    expect(waiting).toMatchObject([{ needs: { kind: "approval" }, state: "needs_you", goalTitle: "Operate", workspaceName: "Alpha" }]);
+    const waiting = view.needsYou.filter((need) => need.rootId === held);
+    expect(waiting).toMatchObject([{ needs: { kind: "approval" }, tool: "deploy.restart", state: "needs_you", goalTitle: "Operate", workspaceName: "Alpha" }]);
     expect(view.running).toMatchObject([{ agent: "operator", kind: "work", workspaceName: "Alpha", goalTitle: "Operate", stepId: "restart", microUsd: 0, startedAt: clock.now }]);
     expect((await ann.query("overview", {})).running).toEqual([]);
   });
