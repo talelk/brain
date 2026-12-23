@@ -157,7 +157,7 @@ export function until<T>(read: () => T | undefined, what: string): Promise<T> {
       clearTimeout(limit);
       resolve(found);
     };
-    const stop = onChanged(db(), look);
+    const stop = onChanged(db(), 0, look);
     const limit = setTimeout(() => { stop(); reject(new Error(`never happened: ${what}`)); }, 30_000);
     look();
   });

@@ -122,6 +122,8 @@ function staticResponse(file: string, path: string, acceptEncoding: string): Res
 
 /** An answer smaller than this goes as it is: it fits the first packet, compressed or not. */
 const SMALL_ANSWER = 1400;
+/** The furthest back a page that opens its stream is told what changed. A page open for longer reads everything again when its stream comes back. */
+const LONGEST_AGO_MS = 60_000;
 const brotli = promisify(brotliCompress);
 const gzipped = promisify(gzip);
 /** A JSON answer, compressed beside the event loop when it is worth it: what a page reads shrinks to a fifth or less on the way. */
@@ -255,10 +257,12 @@ export async function createGovernor(options: GovernorOptions): Promise<Governor
   });
 
   // One stream per signed-in page: a `changed` frame names a workspace that has something new, and the page reads it again. A `ping` frame
-  // every 15 seconds lets the page tell a quiet stream from a dead one.
+  // every 15 seconds lets the page tell a quiet stream from a dead one. A page reads before its stream is open: `ago` says how many
+  // milliseconds ago it began, and what changed since then is named at once, or it would stay unseen until something else changes.
   app.get("/v1/events", async (c) => {
     const user = await gov.auth.user(c.req.raw.headers);
     if (!user) throw new BrainError("UNAUTHENTICATED", "Sign in first");
+    const ago = Math.min(Math.max(Number(c.req.query("ago")) || 0, 0), LONGEST_AGO_MS);
     const encoder = new TextEncoder();
     let end = (): void => undefined;
     const stream = new ReadableStream<Uint8Array>({
@@ -266,7 +270,7 @@ export async function createGovernor(options: GovernorOptions): Promise<Governor
         const send = (frame: string): void => {
           try { controller.enqueue(encoder.encode(frame)); } catch { end(); }
         };
-        const stop = onChanged(db, (workspaceIds) => {
+        const stop = onChanged(db, ago, (workspaceIds) => {
           // Worked out again only once who may see what changed.
           const mine = visibleWorkspaces(gov, user.id);
           for (const workspaceId of workspaceIds) if (mine.some((workspace) => workspace.id === workspaceId)) send(`event: changed\ndata: ${JSON.stringify({ workspaceId })}\n\n`);

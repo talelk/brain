@@ -31,6 +31,8 @@ export const reached = (ok: boolean): void => { if (signals().unreachable === ok
 
 const listeners = new Set<Listener>();
 let source: EventSource | undefined;
+/** Whether a stream was open before, since someone signed in: the next one follows a gap. */
+let opened = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let pulse: ReturnType<typeof setInterval> | undefined;
 let check: ReturnType<typeof setInterval> | undefined;
@@ -76,7 +78,7 @@ export function connectLive(enabled: boolean): void {
   patch({ open: false });
   clearInterval(pulse);
   clearInterval(check);
-  if (!enabled) return;
+  if (!enabled) { opened = false; return; }
   pulse = setInterval(() => { if (source?.readyState !== EventSource.OPEN && document.visibilityState === "visible") invalidate(); }, FALLBACK_MS);
   // A stream can die without a word (a laptop that slept, a proxy that dropped it): silence opens a new one. After a request that did
   // not arrive, a read asks again, so one lost request does not leave the page saying it is offline.
@@ -85,12 +87,12 @@ export function connectLive(enabled: boolean): void {
     if (silent(signals(), Date.now())) connectLive(true);
     else if (signals().unreachable && document.visibilityState === "visible") invalidate();
   }, CHECK_MS);
-  source = new EventSource("/v1/events", { withCredentials: true });
+  // What changed since the page began to read, while the stream was not open yet, is told first.
+  source = new EventSource(`/v1/events?ago=${Math.ceil(performance.now())}`, { withCredentials: true });
   const heard = (): void => patch({ open: true, heardAt: Date.now() });
   source.addEventListener("changed", (event) => { heard(); invalidate(false, (JSON.parse((event as MessageEvent<string>).data) as { workspaceId: string }).workspaceId); });
   source.addEventListener("ping", heard);
-  // The Governor ends a stream every few minutes; the browser reconnects by itself, and one read covers the gap.
-  let opened = false;
+  // The Governor ends a stream every few minutes and the browser reconnects by itself; a silent or refused one is opened again above. One read covers the gap.
   source.addEventListener("open", () => { heard(); reached(true); if (opened) invalidate(); opened = true; });
   // A refused connection (a restart behind a proxy) closes the stream for good: open it again after a pause. A read says at once
   // whether the Governor is gone or only the stream.

@@ -153,9 +153,9 @@ describe("roles", () => {
   });
 
   it("a change in a workspace reaches the event stream of its members only", async () => {
-    /** A stream, read until it says `wanted` or `deadline` passes; what it said so far. */
-    const open = async (client: Client) => {
-      const reader = ((await client.fetch("/v1/events")).body as ReadableStream<Uint8Array>).getReader();
+    /** A stream, read until it says `wanted` or `deadline` passes; what it said since it was last asked. */
+    const open = async (client: Client, ago = 0) => {
+      const reader = ((await client.fetch(`/v1/events?ago=${ago}`)).body as ReadableStream<Uint8Array>).getReader();
       let text = "";
       const until = async (wanted: string, ms: number): Promise<string> => {
         const deadline = Date.now() + ms;
@@ -163,7 +163,9 @@ describe("roles", () => {
           const chunk = await Promise.race([reader.read(), new Promise<undefined>((resolve) => setTimeout(resolve, 100))]);
           if (chunk?.value) text += new TextDecoder().decode(chunk.value);
         }
-        return text;
+        const said = text;
+        text = "";
+        return said;
       };
       return { until, close: () => void reader.cancel() };
     };
@@ -174,7 +176,15 @@ describe("roles", () => {
     await harness.admin.command("file.write", memory("streamed"));
     expect(await forViewer.until("event: changed", 10_000)).toContain(`event: changed\ndata: {"workspaceId":"${workspaceId}"}`);
     // Sent to both at once if at all: the outsider's stream is read a moment longer than the viewer's needed.
-    expect(await forOutsider.until("event: changed", 500)).not.toContain("event: changed");
+    expect(await forOutsider.until(workspaceId, 500)).not.toContain(workspaceId);
+    // A page reads before its stream is open: one that began to read before the change is told of it, one that began after is not, nor is an outsider.
+    const [late, after, lateOutsider] = await Promise.all([open(viewer, 20_000), open(viewer), open(outsider, 20_000)]);
+    expect(await late.until("event: changed", 10_000)).toContain(`event: changed\ndata: {"workspaceId":"${workspaceId}"}`);
+    expect(await after.until(workspaceId, 500)).not.toContain(workspaceId);
+    expect(await lateOutsider.until(workspaceId, 500)).not.toContain(workspaceId);
+    late.close();
+    after.close();
+    lateOutsider.close();
     forViewer.close();
     forOutsider.close();
   });

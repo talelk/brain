@@ -466,7 +466,8 @@ dispatcher lets a token call only what `TOKEN_MAY` names, all of it published an
 `access.ts` gives it its one role in its one workspace; a request carrying a token that no longer holds is refused even beside a
 session cookie. Its audit actor is `token`, id `token:<id>`. `GET /v1/events` is server-sent events: one
 `changed` frame per workspace when anything changed (the client reads again what may show it), and a `ping` frame every
-15 seconds, so a page tells a quiet stream from a dead one. A runner enrolled or removed says `changed` for every active
+15 seconds, so a page tells a quiet stream from a dead one. A page reads before its stream is open: `?ago=<ms>` says how long ago it
+began, and what changed since is named as soon as the stream opens. A runner enrolled or removed says `changed` for every active
 workspace.
 
 A query's answer larger than a packet is sent compressed (Brotli, else gzip, at a fast level, beside the event loop) to a
@@ -2131,7 +2132,7 @@ waits in each, and offers New workspace to an instance admin. The top bar says w
 (`data/live.ts`, `lib/link.ts`: live while the stream is heard, reconnecting when it is closed or silent for 40 seconds,
 offline when the browser says so or a request did not arrive) and opens search; offline, a banner says so, submit
 buttons are disabled and the goal box keeps its words per workspace (`lib/draft.ts`). A `changed` frame has the mounted
-queries read again, those of `ONE_WORKSPACE` only when it names their workspace; each sends the name of the answer it
+queries read again, those of `ONE_WORKSPACE` only when it names their workspace, and a stream that opens after another ended has them all read again; each sends the name of the answer it
 holds and keeps it when told 304 (`data/api.ts`). Search (`components/Palette.tsx`,
 Cmd-K) is a combobox of actions (New goal, Open inbox), pages, the open workspace's sections and workspaces, matched by
 `lib/commands.ts`, and goals found by the server (`tasks.list` with `search`, every workspace).
