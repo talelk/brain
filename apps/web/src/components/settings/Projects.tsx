@@ -2,7 +2,7 @@ import { Show, untrack, type JSX } from "solid-js";
 import type { WorkspaceBrief } from "@brain/contracts";
 import { usePlace } from "../../data/session";
 import { t } from "../../i18n";
-import { ProjectsForm } from "../forms";
+import { ProjectsForm } from "./ProjectsForm";
 import { Disclosure } from "../ui/Disclosure";
 import { FileEditor } from "../things/FileEditor";
 

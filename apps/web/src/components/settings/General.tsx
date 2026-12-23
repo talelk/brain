@@ -2,7 +2,7 @@ import { createSignal, Show, untrack, type JSX } from "solid-js";
 import type { WorkspaceBrief } from "@brain/contracts";
 import { usePlace } from "../../data/session";
 import { t } from "../../i18n";
-import { SettingsForm } from "../forms";
+import { SettingsForm } from "./SettingsForm";
 import { LimitsPanel } from "../Limits";
 import { BaselineChanges, PackUpdates } from "../Packs";
 import { Disclosure } from "../ui/Disclosure";

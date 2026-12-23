@@ -8,7 +8,7 @@ import { human, t } from "../../i18n";
 import { translated } from "../../lib/format";
 import { paths } from "../../lib/files";
 import { isSlug, slugify } from "../../lib/model";
-import { AgentForm } from "../forms";
+import { AgentForm } from "./AgentForm";
 import { LimitsPanel } from "../Limits";
 import { Things, ThingPane, type Creation, type Thing } from "../things/Things";
 import { FileEditor, ModeSwitch } from "../things/FileEditor";
