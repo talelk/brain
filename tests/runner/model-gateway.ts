@@ -60,9 +60,10 @@ export const LONG_STEPS: CompactingStep[] = [{ say: long("EARLY-NARRATION", 4_00
 
 /**
  * A gateway for a session long enough to be compacted: Pi's own requests for a summary are told apart and answered (refused when there is
- * no summary), every other request takes the next step. `seen` holds the messages of the requests that took a step.
+ * no summary), every other request takes the next step. `seen` holds the messages of the requests that took a step; `asked` is told of each
+ * request for a summary, before it is answered.
  */
-export async function compactingGateway(steps: CompactingStep[], summary: string | undefined): Promise<{ baseUrl: string; seen: Message[][]; summaries: () => number }> {
+export async function compactingGateway(steps: CompactingStep[], summary: string | undefined, asked?: () => void): Promise<{ baseUrl: string; seen: Message[][]; summaries: () => number }> {
   const seen: Message[][] = [];
   let summaries = 0;
   const server = createServer((request, response) => {
@@ -77,6 +78,7 @@ export async function compactingGateway(steps: CompactingStep[], summary: string
       };
       if (raw.includes("You are a context summarization assistant")) {
         summaries += 1;
+        asked?.();
         if (summary === undefined) refuse(); else reply({ role: "assistant", content: summary }, "stop", 100);
         return;
       }

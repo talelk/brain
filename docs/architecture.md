@@ -1574,8 +1574,10 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   shared notes, the answers and the handoff. A session that cannot
   be opened or holds no conversation starts a new one from the whole task, and says so (a compacted session reopens as its
   summary and the turns Pi kept; a compaction that failed is not reported as one). A resume with `compact` compacts the
-  reopened session before it prompts, and starts a new one from the record when it cannot. Pi's totals count the whole
-  conversation, so a resumed session counts on from `used` (what the same attempt had used by its save point; nothing for
+  reopened session before it prompts, and starts a new one from the record when it cannot. A conversation that would pass
+  `compactAt` of the window with the note added is compacted too: before a session's first request Pi checks neither the note
+  nor what followed the last reply. When that compaction fails, a conversation that still fits the window goes on as it is.
+  Pi's totals count the whole conversation, so a resumed session counts on from `used` (what the same attempt had used by its save point; nothing for
   another attempt) and leaves out whatever else the file holds. The empty reply Pi writes where a session was ended to
   yield is no turn. The fixture's session file lists the commands it finished, and it runs none of them again.
 - **Unknown calls** (`tasks/reconcile.ts`; docs/model.md, "A tool"). A call is **open** while its end is not known: an
