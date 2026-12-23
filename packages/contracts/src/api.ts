@@ -1045,8 +1045,8 @@ export interface Inbox {
   /** The caller's daily digest; left out when they turned it off or the day had nothing. */
   readonly digest?: DailyDigest;
 }
-/** A task that waits for a person, with the workspace it is in and, for a call to approve, the approval itself. */
-export interface OverviewNeed extends TaskSummary { readonly workspaceName: string; readonly workspaceSlug: string; readonly approval: Approval | null }
+/** A task that waits for a person, with the workspace it is in and, for a call to approve, its tool: the call itself, which may hold whole files, is the inbox's and the task's to show. */
+export interface OverviewNeed extends TaskSummary { readonly workspaceName: string; readonly workspaceSlug: string; readonly tool: string | null }
 /** One attempt running now. */
 export interface OverviewRun {
   readonly attemptId: string;

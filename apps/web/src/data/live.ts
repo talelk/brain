@@ -35,6 +35,9 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let pulse: ReturnType<typeof setInterval> | undefined;
 let check: ReturnType<typeof setInterval> | undefined;
 let lastFlush = 0;
+/** How often something may have changed so far: an answer asked for before the last time may be older than what it says. */
+let changes = 0;
+export const changeCount = (): number => changes;
 /** What changed since the last round of reads: some workspaces, or anything. */
 let changed: Set<string> | "anything" = new Set();
 
@@ -54,6 +57,7 @@ function flush(): void {
  * the person just sent).
  */
 export function invalidate(now = false, workspaceId?: string): void {
+  changes += 1;
   if (workspaceId === undefined) changed = "anything";
   else if (changed !== "anything") changed.add(workspaceId);
   if (now) { clearTimeout(timer); flush(); return; }

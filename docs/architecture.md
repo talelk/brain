@@ -2149,6 +2149,12 @@ pages share, grouped by which use it, a group under 8 KB (`entriesAwareMergeThre
 only when asked comes when asked (search, saving a case, a goal's plan and timeline, a file's frontmatter reader,
 the invitation page). Pages come ahead of use (`src/lib/preload.ts`): the Inbox and a goal's page once the browser is
 idle after the current page, any other when a link to it is pointed at or focused, and the highlighted result of search.
+Code that is needed and gone (Brain was deployed again) loads the new app once; code only fetched ahead of its use that does not
+arrive leaves the page, and what is typed there, as it is.
+Nothing a person reads or is about to press moves when a late answer lands: a page draws its first part once every answer that
+decides its height has come (`settled` of `data/api.ts`: on Home what stops work, the last goals and the workspace), and a step's
+sheet its decision and its record together (`formsReady`). `tests/browser/steady.test.ts` opens the pages with each answer
+arriving on its own and fails when what is on one moves by more than 0.1 (the browser's layout shift).
 The stylesheet scans only the design system's components the app uses (the resource check fails one it misses). A reload
 paints from the tab's last `me` and asks again behind it; a page that waits shows grey blocks in the shape of its
 content. Pages that show no tool files ask for a workspace's `brief` view, and nothing asks for a list of every file or memory
@@ -2156,7 +2162,8 @@ content. Pages that show no tool files ask for a workspace's `brief` view, and n
   by its `name`), the Files tab by `workspace.files` a folder and a page at a time with a tree that reads a folder when it opens, and the
   things of a thing's pane (an agent's, a tool's, a skill's, a Play's, an entry's files) by `prefix`. One question asked by more than one
   component is one read of the workspace's place (`brief`, `health`), and a query's key is a memo so that a new object asking the same
-  question reads nothing again: a navigation asks for the overview once.
+  question reads nothing again: a navigation asks for the overview once. Parts of a page that ask one question one after another share its
+  answer for two seconds, until something changes (`changeCount` of `data/live.ts`) or it is asked again on purpose.
 
 ### Screens
 

@@ -1,6 +1,7 @@
 import { ASK_INPUT, ASK_PLAY } from "@brain/contracts/setup";
 import { command, query } from "../data/api";
 import { subscribe } from "../data/live";
+import { questionsOf } from "../data/questions";
 import type { AskRecord, Source } from "./thread";
 
 /** The thread's reads and its one write, through the same queries and command every page of the app uses. */
@@ -19,7 +20,7 @@ export function webSource(workspaceId: () => string, goal: string): Source {
       const found: string[] = [];
       let cursor: string | undefined;
       while (found.length <= limit) {
-        const page = await query("tasks.list", { workspaceId: workspaceId(), about: goal, order: "newest", limit: Math.min(200, limit + 1 - found.length), ...(cursor === undefined ? {} : { cursor }) });
+        const page = await query("tasks.list", { ...questionsOf(workspaceId(), goal, Math.min(200, limit + 1 - found.length)), ...(cursor === undefined ? {} : { cursor }) });
         found.push(...page.tasks.map((task) => task.id));
         if (page.next === null) break;
         cursor = page.next;

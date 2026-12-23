@@ -23,8 +23,12 @@ export type PageName = keyof typeof pages;
 /** The page an address opens. */
 export const pageAt = (pathname: string): PageName => pageOf(pathname) as PageName;
 
+/** Downloads ahead of use whose failure is nobody's yet. */
+let ahead = 0;
 /** Downloads a page's code ahead of its use; a failure is left for the page's own load to report. */
-export const preload = (name: PageName): void => void pages[name]().catch(() => undefined);
+export const preload = (name: PageName): void => { ahead += 1; void pages[name]().then(() => { ahead -= 1; }, () => undefined); };
+/** Whether code that did not arrive was only asked for ahead of its use: the page a person is on, and what they typed there, then stays. */
+export const onlyAhead = (): boolean => { if (ahead === 0) return false; ahead -= 1; return true; };
 
 /** The page a link of this app leads to, preloaded as the person reaches for it: pointing, touching or moving the keyboard there. */
 function reached(event: Event): void {

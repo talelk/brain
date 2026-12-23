@@ -3,6 +3,7 @@ import { Dynamic } from "solid-js/web";
 import { Button } from "@talelk/newui-atoms";
 import type { Task } from "@brain/contracts";
 import { ApiFailure, useQuery } from "../data/api";
+import { questionsOf } from "../data/questions";
 import { usePlace } from "../data/session";
 import { t } from "../i18n";
 import { hasEnded, needsOf } from "../lib/progress";
@@ -75,8 +76,8 @@ function Light(props: { record: Task; onAsk: (words: string | undefined) => void
 
 export function GoalAsk(props: { record: Task }): JSX.Element {
   const place = usePlace();
-  /** Whether anyone asked this goal anything: one row is enough to know. */
-  const asked = useQuery("tasks.list", () => ({ workspaceId: place.id(), about: props.record.id, limit: 1 }));
+  /** Whether anyone asked this goal anything: read as the conversation reads it, so that drawing it asks nothing again. */
+  const asked = useQuery("tasks.list", () => questionsOf(place.id(), props.record.id));
   /** What the person did in the light composer: asked (with the words), or opened the full composer (without), perhaps to attach documents. */
   const [engaged, setEngaged] = createSignal<{ readonly start: string | undefined; readonly attach: boolean } | undefined>();
   /** A goal that waits for this person has its conversation drawn at once: the pause that leads to the decision is the conversation's. */

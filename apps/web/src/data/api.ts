@@ -1,7 +1,7 @@
 import { createMemo, createRenderEffect, createSignal, on, onCleanup, type Accessor } from "solid-js";
 import type { ApiError, ApiResponse, CommandOutputs, CommandRequest, CommandType, ErrorCode, Problem, QueryOutputs, QueryRequest, QueryType } from "@brain/contracts";
 import { ONE_WORKSPACE } from "@brain/contracts/live";
-import { invalidate, markFresh, reached, subscribe } from "./live";
+import { changeCount, invalidate, markFresh, reached, subscribe } from "./live";
 
 /** A refusal from the Governor, or a request that never reached it (`NETWORK`). */
 export class ApiFailure extends Error {
@@ -25,17 +25,22 @@ function send(path: string, text: string, have: string | undefined): Promise<Res
   return early.catch(ask);
 }
 
-/** Queries on their way, by their text: readers that ask the same question at once share one request. */
-const flying = new Map<string, Promise<Answer<unknown>>>();
+/** How long an answer serves the next who asks the same: long enough for the parts of one page, which ask as each is drawn. */
+const SHARED_MS = 2000;
+/**
+ * Queries on their way or just answered, by their text: the parts of a page that ask the same question share one request, as long as nothing
+ * changed since it was made. What an attempt says grows without a change being told, so it is always asked for.
+ */
+const answered = new Map<string, Promise<Answer<unknown>>>();
 function post<O>(path: string, body: unknown, have?: string): Promise<Answer<O>> {
   if (path !== "/v1/query") return post1<O>(path, body, have);
-  const id = `${have ?? ""}\n${JSON.stringify(body)}`;
-  const shared = flying.get(id);
+  const id = `${changeCount()}\n${have ?? ""}\n${JSON.stringify(body)}`;
+  const shared = answered.get(id);
   if (shared) return shared as Promise<Answer<O>>;
   const made = post1<O>(path, body, have);
-  flying.set(id, made);
-  const done = (): void => { flying.delete(id); };
-  made.then(done, done);
+  answered.set(id, made);
+  const done = (): void => { answered.delete(id); };
+  made.then(() => ((body as { type?: QueryType }).type === "task.events" ? done() : void setTimeout(done, SHARED_MS)), done);
   return made;
 }
 async function post1<O>(path: string, body: unknown, have?: string): Promise<Answer<O>> {
@@ -113,7 +118,8 @@ function useRead<T>(asked: Accessor<string | undefined>, ask: (have: string | un
     read();
   }));
   onCleanup(subscribe({ read, ...(of ? { of } : {}) }));
-  return { data, error, refetch: read };
+  // Asked again on purpose (a sign-in, a retry): no answer given before serves.
+  return { data, error, refetch: () => { answered.clear(); read(); } };
 }
 
 /**
@@ -122,6 +128,9 @@ function useRead<T>(asked: Accessor<string | undefined>, ask: (have: string | un
  */
 export const useAnswered = useRead;
 export const askFirst = <T extends QueryType>(type: T, input: QueryRequest<T>, have: string | undefined): Promise<Answer<QueryOutputs[T]>> => post<QueryOutputs[T]>("/v1/query", { type, input }, have);
+
+/** Whether each of these reads has said something, an answer or a refusal: what stands under them is drawn then, so that none of them pushes it down later. */
+export const settled = (...reads: ReadonlyArray<Loaded<unknown>>): boolean => reads.every((read) => read.data() !== undefined || read.error() !== undefined);
 
 /** Something read by more than one query, or none, kept fresh as a query is. */
 export const useLive = <T>(key: Accessor<string | undefined>, load: () => Promise<T>, of?: () => string | undefined): Loaded<T> =>

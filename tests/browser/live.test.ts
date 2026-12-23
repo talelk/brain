@@ -119,8 +119,8 @@ test("Live shows the runner's lane, the numbers of the flow, what just happened 
   await page.getByRole("button", { name: "Flow", exact: true }).click();
   await expect(page.getByTestId("stage-queued")).toBeVisible();
   // The person approves the call while the page is open: the attempt leaves its slot in the colour of its end, the goal rings once, the flow counts it and the feed says so.
-  const need = (await api.query("overview", {})).needsYou[0];
-  await api.command("approval.decide", { workspaceId: workspace.id, approvalId: need?.approval?.id ?? "", decision: "approve", subjectDigest: need?.approval?.subjectDigest ?? "" });
+  const call = (await api.query("inbox", {})).items.find((item) => item.approval)?.approval;
+  await api.command("approval.decide", { workspaceId: workspace.id, approvalId: call?.id ?? "", decision: "approve", subjectDigest: call?.subjectDigest ?? "" });
   const leaving = page.locator('[data-testid="live-run"][data-ending]');
   await expect(leaving).toHaveCount(1, { timeout: 20_000 });
   await expect(page.getByTestId("live-celebration")).toContainText("Restart a container");
