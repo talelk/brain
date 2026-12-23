@@ -13,7 +13,7 @@ import { linesOf } from "../../lib/lines";
 import { VerifyRows } from "../VerifyRows";
 import { ScheduleEditor } from "../Schedule";
 import { Disclosure } from "../ui/Disclosure";
-import { Group, InputRows, Problems, SaveBar, fromRows, names, problemsOf, strip, toRows, useChanged, useWrite } from "../forms";
+import { Group, InputRows, SaveBar, fromRows, names, strip, toRows, useChanged, useWrite } from "../forms";
 
 const blankStep = (agent: string): StepSpec => ({ id: "", agent, goal: "", after: [], requires: [], max_rounds: LIMIT_DEFAULTS.max_rounds, approve: false });
 
@@ -64,7 +64,6 @@ export function PlayForm(props: { name: string; initial: PlayFile; isNew: boolea
   return (
     <form onSubmit={(event) => { event.preventDefault(); save(); }}>
       <Group title={t("play.what")}>
-        <Problems items={problemsOf(write, paths.play(props.name))} />
         <TextInput size="md" label={t("field.title")} value={play.title} onInput={(event) => setPlay("title", event.currentTarget.value)} required maxlength={200} disabled={props.readOnly} />
         <Textarea size="md" label={t("field.description")} rows={2} value={play.description} onInput={(event) => setPlay("description", event.currentTarget.value)} disabled={props.readOnly} />
       </Group>
@@ -140,7 +139,7 @@ export function PlayForm(props: { name: string; initial: PlayFile; isNew: boolea
           <div class="max-w-sm"><TextInput size="md" class="t-code" label={t("play.trigger.event")} placeholder="github.issues.opened" value={when()} onInput={(event) => setWhen(event.currentTarget.value)} required disabled={props.readOnly} /></div>
         </Show>
       </Group>
-      <Show when={!props.readOnly}><SaveBar write={write} onSave={save} shown={[paths.play(props.name)]} disabled={!(props.isNew || form.changed())} /></Show>
+      <Show when={!props.readOnly}><SaveBar write={write} onSave={save} disabled={!(props.isNew || form.changed())} /></Show>
     </form>
   );
 }

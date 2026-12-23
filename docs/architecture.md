@@ -2288,7 +2288,8 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   drawn with narrower boxes, and read as the list of handoffs where even that would be cut; counts stand clear of the
   boxes, and the others are named under it; the handoffs are read from the Plays' steps and the recent
   tasks, with no query of its own. **Projects** says what a project is when there is none, and offers Save once
-  something changed. **Health** (`components/settings/Health.tsx`): runners (their memory and CPU held and the most a sandbox gets;
+  something changed. Save in a form, the Play's too, takes the person to a field in sight that needs a value and has none, and
+  sends nothing; what the Governor refuses is listed beside Save (`SaveBar`). **Health** (`components/settings/Health.tsx`): runners (their memory and CPU held and the most a sandbox gets;
   engines, capabilities, host commands and
   Remove under each one's Details, for an instance admin), Add a runner closed, models, per notification channel what
   waits, the last error and the next try (`components/Deliveries.tsx`), the audit record and its check, backups, and for

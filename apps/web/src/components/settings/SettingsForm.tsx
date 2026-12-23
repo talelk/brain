@@ -6,12 +6,12 @@ import type { Snapshot } from "@brain/contracts";
 import { usePlace, useSession } from "../../data/session";
 import { isolate } from "../../lib/format";
 import { t, tn } from "../../i18n";
-import { paths, type Model } from "../../lib/files";
+import type { Model } from "../../lib/files";
 import { Choice, ListField, NumberField, Rows } from "../fields";
 import { PushStatus } from "../bits";
 import { DataSelect } from "../DataLevel";
 import { Disclosure } from "../ui/Disclosure";
-import { Group, Problems, SaveBar, SecretField, problemsOf, useBrain, useChanged } from "../forms";
+import { Group, SaveBar, SecretField, useBrain, useChanged } from "../forms";
 
 /** The time zone this browser is in: what a workspace's clock is most likely to be. */
 const browserZone = (): string => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; } };
@@ -40,7 +40,6 @@ export function SettingsForm(props: { snapshot: Snapshot; readOnly: boolean }): 
   return (
     <form onSubmit={(event) => { event.preventDefault(); save("Change the settings"); }}>
       <div class="flex flex-col gap-4 pb-5">
-        <Problems items={problemsOf(write, paths.brain)} />
         <TextInput size="md" label={t("field.name")} value={brain.name} onInput={(event) => set("name", event.currentTarget.value)} required maxlength={100} disabled={props.readOnly} />
         <Textarea size="md" label={t("field.description")} description={t("settings.description.help")} rows={2} value={brain.description} onInput={(event) => set("description", event.currentTarget.value)} disabled={props.readOnly} />
         <Choice label={t("visibility.title")} value={brain.visibility ?? "private"} onChange={(value) => set("visibility", value)} disabled={props.readOnly}
@@ -159,7 +158,7 @@ export function SettingsForm(props: { snapshot: Snapshot; readOnly: boolean }): 
         </Show>
         <p class="t-text text-ink-2">{t("settings.packs", { packs: brain.packs.join(", ") || t("fields.none") })}</p>
       </More>
-      <Show when={!props.readOnly}><SaveBar write={write} onSave={() => save("Change the settings")} shown={[paths.brain]} disabled={!form.changed()} /></Show>
+      <Show when={!props.readOnly}><SaveBar write={write} onSave={() => save("Change the settings")} disabled={!form.changed()} /></Show>
     </form>
   );
 }

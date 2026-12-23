@@ -1,11 +1,10 @@
-import { lazy, createEffect, createSignal, For, on, Show, untrack, type Accessor, type JSX, Suspense } from "solid-js";
+import { lazy, createEffect, createSignal, on, Show, untrack, type Accessor, type JSX, Suspense } from "solid-js";
 import { createStore, unwrap } from "solid-js/store";
 import { Button, Switch, TextInput } from "@talelk/newui-atoms";
 import { Select, toast } from "@talelk/newui-molecules";
 import type { InputSpec, Problem, Snapshot } from "@brain/contracts";
 import { type ApiFailure, command, useAction, useQuery, type Action } from "../data/api";
 import { usePlace } from "../data/session";
-import { said } from "../lib/said";
 import { t } from "../i18n";
 import { brainOf, brainToml, paths, type Brain } from "../lib/files";
 import { CodeEditor } from "./CodeEditor";
@@ -43,11 +42,16 @@ export function useChanged(held: Accessor<string>): { readonly changed: Accessor
 const elsewhere = (problems: readonly Problem[], shown: readonly string[]): Problem[] => problems.filter((problem) => !shown.includes(problem.path));
 export const problemsOf = (write: Write, path: string): Problem[] => (write.error()?.problems ?? []).filter((problem) => problem.path === path);
 
+/** The first field in sight that needs a value and has none; one in a closed section is left to the refusal, which names it. */
+const missing = (form: HTMLFormElement | null): HTMLInputElement | undefined =>
+  ([...(form?.elements ?? [])] as HTMLInputElement[]).find((field) => field.validity?.valueMissing && field.checkVisibility());
+
+/** Save, and what a refusal says beside it. A field left empty is said by the browser, at the field and in its language, and nothing is sent. */
 export function SaveBar(props: { write: Write; onSave: () => void; shown?: readonly string[]; disabled?: boolean; label?: string; /** Beside Save, such as Cancel. */ extra?: JSX.Element }): JSX.Element {
   return (
     <div class="mt-6 flex flex-col gap-3 border-t border-rule pt-5">
       <Failure error={props.write.error()} problems={elsewhere(props.write.error()?.problems ?? [], props.shown ?? [])} />
-      <div class="flex flex-wrap gap-2"><Button variant="solid" theme="blue" size="md" loading={props.write.busy()} disabled={offline() || props.disabled} onClick={props.onSave}>{props.label ?? t("action.save")}</Button>{props.extra}</div>
+      <div class="flex flex-wrap gap-2"><Button variant="solid" theme="blue" size="md" loading={props.write.busy()} disabled={offline() || props.disabled} onClick={(event) => { const field = missing(event.currentTarget.form); if (field) field.reportValidity(); else props.onSave(); }}>{props.label ?? t("action.save")}</Button>{props.extra}</div>
     </div>
   );
 }
@@ -59,7 +63,6 @@ export const Group = (props: { title: string; text?: string; children: JSX.Eleme
     <div class="mt-4 flex flex-col gap-4">{props.children}</div>
   </section>
 );
-export const Problems = (props: { items: readonly Problem[] }): JSX.Element => <Show when={props.items.length > 0}><ul class="flex flex-col gap-1 rounded-card bg-bad-soft px-4 py-3 t-text text-bad" role="alert"><For each={props.items}>{(problem) => <li>{said(problem.message)}</li>}</For></ul></Show>;
 
 /** Markdown with a preview: a prompt, a memory entry. */
 export function MarkdownEditor(props: { value: string; onChange: (value: string) => void; label: string; /** A heading above already says what the text is. */ hideLabel?: boolean; problems?: readonly Problem[]; readOnly?: boolean }): JSX.Element {

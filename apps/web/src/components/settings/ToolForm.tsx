@@ -13,7 +13,7 @@ import { Choice, ListField, NumberField } from "../fields";
 import { Failure } from "../ui/states";
 import { NetworkField } from "../Trust";
 import { Disclosure } from "../ui/Disclosure";
-import { Group, InputRows, Problems, SaveBar, fromRows, problemsOf, strip, toRows, useChanged, useFileText, useWrite } from "../forms";
+import { Group, InputRows, SaveBar, fromRows, problemsOf, strip, toRows, useChanged, useFileText, useWrite } from "../forms";
 
 /** How long answers are reused, as the form offers it. */
 const CACHE_TIMES = ["15m", "1h", "6h", "1d", "7d"] as const;
@@ -39,7 +39,6 @@ export function ToolForm(props: { name: string; initial: ToolFile; isNew: boolea
   return (
     <form onSubmit={(event) => { event.preventDefault(); save(); }}>
       <Group title={t("tool.what")}>
-        <Problems items={problemsOf(write, paths.tool(props.name))} />
         <Textarea size="md" label={t("field.description")} description={t("tool.description.help")} rows={4} value={tool.description} onInput={(event) => setTool("description", event.currentTarget.value)} required disabled={props.readOnly} />
         <Choice label={t("tool.effect")} value={tool.effect} onChange={(value) => setTool("effect", value)} disabled={props.readOnly} options={EFFECTS.map((effect) => ({ value: effect, label: t(`effect.${effect}`), help: t(`effect.${effect}.help`), disabled: EFFECTS.indexOf(effect) < EFFECTS.indexOf(floor()) }))} />
         <Show when={Object.hasOwn(EFFECT_FLOOR, props.name)}><p class="t-text text-ink-2">{t("tool.effect.floor", { effect: t(`effect.${floor()}`) })}</p></Show>
@@ -93,7 +92,7 @@ export function ToolForm(props: { name: string; initial: ToolFile; isNew: boolea
           </Disclosure>
         </Show>
       </div>
-      <Show when={!props.readOnly}><SaveBar write={write} onSave={save} shown={[paths.tool(props.name), paths.script(props.name)]} disabled={(scripted() && script() === undefined) || !(props.isNew || form.changed() || (scripted() && scriptEdit.changed()))} /></Show>
+      <Show when={!props.readOnly}><SaveBar write={write} onSave={save} shown={[paths.script(props.name)]} disabled={(scripted() && script() === undefined) || !(props.isNew || form.changed() || (scripted() && scriptEdit.changed()))} /></Show>
     </form>
   );
 }

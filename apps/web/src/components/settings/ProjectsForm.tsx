@@ -4,14 +4,14 @@ import type { Snapshot } from "@brain/contracts";
 import { useQuery } from "../../data/api";
 import { usePlace } from "../../data/session";
 import { t } from "../../i18n";
-import { brainOf, paths, type Project } from "../../lib/files";
+import { brainOf, type Project } from "../../lib/files";
 import { onGithub, projectNameOf } from "../../lib/repo";
 import { LinesField, Rows } from "../fields";
 import { Empty } from "../ui/states";
 import { AnyHostBadge, NetworkField } from "../Trust";
 import { DataBadge, DataSelect } from "../DataLevel";
 import { Disclosure } from "../ui/Disclosure";
-import { Problems, SaveBar, SecretField, problemsOf, useBrain } from "../forms";
+import { SaveBar, SecretField, useBrain } from "../forms";
 
 /** The repositories agents work on: the projects of `brain.toml`. */
 export function ProjectsForm(props: { snapshot: Snapshot; readOnly: boolean }): JSX.Element {
@@ -29,7 +29,6 @@ export function ProjectsForm(props: { snapshot: Snapshot; readOnly: boolean }): 
   const changed = (): boolean => JSON.stringify(brain.projects) !== JSON.stringify(brainOf(props.snapshot).projects);
   return (
     <form onSubmit={(event) => { event.preventDefault(); save("Change the projects"); }}>
-      <Problems items={problemsOf(write, paths.brain)} />
       <Show when={brain.projects.length > 0 || changed()} fallback={
         <Empty bordered icon="lucide-folder-git-2" title={t("projects.none")} description={t("projects.none.text")} action={<Show when={!props.readOnly}><Button variant="solid" theme="blue" size="md" iconLeft="lucide-plus" onClick={() => set("projects", [blank()])}>{t("projects.add")}</Button></Show>} />
       }>
@@ -52,7 +51,7 @@ export function ProjectsForm(props: { snapshot: Snapshot; readOnly: boolean }): 
           </div>
         )}
       </Rows>
-        <Show when={!props.readOnly && changed()}><SaveBar write={write} onSave={() => save("Change the projects")} shown={[paths.brain]} extra={<Button variant="ghost" size="md" onClick={() => { set("projects", structuredClone(brainOf(props.snapshot).projects) as Project[]); write.clear(); }}>{t("action.cancel")}</Button>} /></Show>
+        <Show when={!props.readOnly && changed()}><SaveBar write={write} onSave={() => save("Change the projects")} extra={<Button variant="ghost" size="md" onClick={() => { set("projects", structuredClone(brainOf(props.snapshot).projects) as Project[]); write.clear(); }}>{t("action.cancel")}</Button>} /></Show>
       </Show>
     </form>
   );

@@ -12,7 +12,7 @@ import { ENGINES, NATIVE_LEVELS } from "../../lib/model";
 import { Choice, NumberField, PickMany } from "../fields";
 import { Failure } from "../ui/states";
 import { Disclosure } from "../ui/Disclosure";
-import { Group, MarkdownEditor, Problems, SaveBar, problemsOf, strip, useChanged, useFileText, useWrite } from "../forms";
+import { Group, MarkdownEditor, SaveBar, problemsOf, strip, useChanged, useFileText, useWrite } from "../forms";
 
 /** What an agent is and may use: its `agent.toml` and its prompt. */
 export function AgentForm(props: { name: string; initial: AgentFile; isNew: boolean; snapshot: Snapshot; readOnly: boolean; onSaved: () => void }): JSX.Element {
@@ -27,7 +27,6 @@ export function AgentForm(props: { name: string; initial: AgentFile; isNew: bool
   return (
     <form onSubmit={(event) => { event.preventDefault(); save(); }}>
       <Group title={t("agent.what")}>
-        <Problems items={problemsOf(write, paths.agent(props.name))} />
         <Textarea size="md" label={t("field.description")} description={t("agent.description.help")} rows={2} value={agent.description} onInput={(event) => setAgent("description", event.currentTarget.value)} required disabled={props.readOnly} />
       </Group>
       <Group title={t("agent.tools")} text={t("agent.tools.text")}>
@@ -67,7 +66,7 @@ export function AgentForm(props: { name: string; initial: AgentFile; isNew: bool
           </Disclosure>
         </Show>
       </div>
-      <Show when={!props.readOnly}><SaveBar write={write} onSave={save} shown={[paths.agent(props.name), paths.prompt(props.name)]} disabled={prompt() === undefined || !(props.isNew || form.changed() || promptEdit.changed())} /></Show>
+      <Show when={!props.readOnly}><SaveBar write={write} onSave={save} shown={[paths.prompt(props.name)]} disabled={prompt() === undefined || !(props.isNew || form.changed() || promptEdit.changed())} /></Show>
     </form>
   );
 }
