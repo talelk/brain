@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { PiEngine } from "../../apps/runner/src/engines/pi";
 import type { EngineEvent, EngineSessionSpec, EngineUsage } from "../../apps/runner/src/engines/port";
 import { bareRepository, tempDir } from "./git-repo";
-import { compactingGateway, gateway, LONG_STEPS, NOTE_TOOL, type Seen, smallWindow, type Step, textOf } from "./model-gateway";
+import { compactingGateway, type CompactingStep, gateway, LONG_STEPS, NOTE_TOOL, type Seen, smallWindow, type Step, textOf } from "./model-gateway";
 import { runnerWorld } from "./world";
 
 /** The Pi adapter against the real Pi library and a scripted model gateway on loopback. */
@@ -281,6 +281,91 @@ describe("a Pi session that is compacted", () => {
     expect(next.gov.eventsOf(again.attemptId, "text").map((event) => event.text).join("\n")).not.toContain("could not be compacted");
     const compacted = next.gov.eventsOf(again.attemptId, "savepoint").at(-1)?.session;
     expect(new TextDecoder().decode(next.gov.blobs.get(compacted!.digest))).toContain("SUMMARY-ON-RESUME");
+  });
+
+  /** One run of the engine on a window of 20,000 tokens, from the session `saved` when there is one, and the session's file as it leaves it. */
+  async function runOn(model: Awaited<ReturnType<typeof compactingGateway>>, saved?: { file: string; note: string }, signal = new AbortController().signal) {
+    const stateDir = tempDir("pi-state");
+    const used: EngineUsage = { inputTokens: 5_000, outputTokens: 50, cachedInputTokens: 0, microUsd: 0, turns: 2 };
+    const sessionFile = join(stateDir, "pi", "sessions", "resume.jsonl");
+    if (saved) { mkdirSync(join(stateDir, "pi", "sessions"), { recursive: true }); writeFileSync(sessionFile, saved.file); }
+    const engine = new PiEngine();
+    const events: EngineEvent[] = [];
+    await engine.start({
+      attemptId: "a1", instructions: "You are a test agent.", task: "THE-WHOLE-TASK", model: { baseUrl: model.baseUrl, token: "attempt-token", name: "main", contextTokens: 20_000, compactAt: 0.7 }, native: "none", outDir: stateDir, stateDir,
+      tools: [NOTE_TOOL], limits: { timeoutMs: 60_000, maxTokens: 0, maxMicroUsd: 0, maxTurns: 20 }, ...(saved ? { resume: { sessionFile, calls: [], note: saved.note, used } } : {}),
+    }, signal);
+    // Read to its end whatever happens to the signal: what is asked of the model after a cancel counts too.
+    for await (const event of engine.events(new AbortController().signal)) { events.push(event); if (event.kind === "tool.request") await engine.toolResult(event.callId, '{"id":"note-1"}'); }
+    await engine.dispose();
+    const named = events.filter((event) => event.kind === "session").at(-1)!.file;
+    return { events, used, file: readFileSync(join(stateDir, named), "utf8"), said: events.filter((event) => event.kind === "text").map((event) => event.text).join("\n") };
+  }
+  const away: CompactingStep = { fail: async () => undefined };
+  const noteOf = (tokens: number): string => `NOTE-OF-THE-RECORD ${"word ".repeat((tokens * 4) / 5)}`;
+  /** A conversation of 12,000 tokens, under the 14,000 at which Pi compacts by itself, whose next request found the model away. */
+  const nearlyFull = async (): Promise<string> => {
+    const model = await compactingGateway([LONG_STEPS[0]!, { ...LONG_STEPS[1]!, context: 12_000 }, away], "never asked");
+    const { file } = await runOn(model);
+    expect(model.summaries()).toBe(0);
+    return file;
+  };
+
+  it("is compacted before it goes on when the note of what happened since would take it past its share of the window", async () => {
+    const file = await nearlyFull();
+    const model = await compactingGateway([{ say: "Finished." }], "SUMMARY-ON-RESUME");
+    const again = await runOn(model, { file, note: noteOf(3_000) });
+    expect(model.summaries()).toBeGreaterThan(0);
+    const sent = model.seen[0]!.map(textOf);
+    expect(sent.join("\n")).toContain("SUMMARY-ON-RESUME");
+    expect(sent.join("\n")).not.toContain("EARLY-NARRATION");
+    expect(sent.at(-1)).toContain("NOTE-OF-THE-RECORD");
+    expect(again.events.at(-1)).toEqual({ kind: "stopped", reason: "completed" });
+    // What the attempt had used stands, and the summary is counted on top of it.
+    expect(again.events.filter((event) => event.kind === "usage").every((event) => event.inputTokens > again.used.inputTokens && event.turns >= again.used.turns)).toBe(true);
+
+    const fits = await compactingGateway([{ say: "Finished." }], "never asked");
+    await runOn(fits, { file, note: noteOf(500) });
+    expect(fits.summaries()).toBe(0);
+    expect(fits.seen[0]!.map(textOf).join("\n")).toContain("EARLY-NARRATION");
+  });
+
+  it("goes on as it is when it cannot be compacted and still fits, and else in a new session from the record", async () => {
+    const file = await nearlyFull();
+    const fits = await compactingGateway([{ say: "Finished." }], undefined);
+    const kept = await runOn(fits, { file, note: noteOf(3_000) });
+    expect(fits.summaries()).toBeGreaterThan(0);
+    expect(fits.seen[0]!.map(textOf).join("\n")).toContain("EARLY-NARRATION");
+    expect(kept.said).not.toContain("a new one starts from the record");
+    expect(kept.events.at(-1)).toEqual({ kind: "stopped", reason: "completed" });
+
+    const over = await compactingGateway([{ say: "Finished." }], undefined);
+    const anew = await runOn(over, { file, note: noteOf(9_000) });
+    expect(over.seen).toHaveLength(1);
+    expect(over.seen[0]!.map(textOf).slice(1)).toEqual(["THE-WHOLE-TASK"]);
+    expect(anew.said).toContain("a new one starts from the record");
+  });
+
+  it("is measured by its messages when no reply has said its size since it was compacted", async () => {
+    const compacted = await runOn(await compactingGateway([...LONG_STEPS, away], "FIRST-SUMMARY"));
+    const once = await compactingGateway([away], "never asked");
+    const reopened = await runOn(once, { file: compacted.file, note: noteOf(7_000) });
+    expect(once.summaries()).toBe(0);
+    const model = await compactingGateway([{ say: "Finished." }], "SECOND-SUMMARY");
+    await runOn(model, { file: reopened.file, note: noteOf(7_000) });
+    expect(model.summaries()).toBeGreaterThan(0);
+    expect(model.seen[0]!.map(textOf).join("\n")).toContain("SECOND-SUMMARY");
+  });
+
+  it("asks the model nothing more once it is stopped while it is compacted", async () => {
+    const file = await nearlyFull();
+    const stop = new AbortController();
+    const model = await compactingGateway([{ say: "Finished." }], "too late", () => stop.abort("stopped"));
+    const stopped = await runOn(model, { file, note: noteOf(3_000) }, stop.signal);
+    expect(model.summaries()).toBe(1);
+    expect(model.seen).toEqual([]);
+    expect(stopped.said).toBe("");
+    expect(stopped.events.at(-1)).toMatchObject({ kind: "stopped", reason: "error" });
   });
 
   it("reports no compaction when the summary could not be written", async () => {

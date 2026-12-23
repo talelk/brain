@@ -6,7 +6,7 @@ import { engineFailureDetail, QUOTA_TEXT } from "./failure-detail";
 import { holdsCompleteObject } from "./json-reply";
 import { finalTurnNotice, overAllowanceReason, wrapUpReason } from "./limits";
 import { loadLibrary, probeLibrary } from "./library";
-import type { EngineAdapter, EngineEvent, EngineSessionSpec, EngineUsage, NativeToolNames } from "./port";
+import type { EngineAdapter, EngineEvent, EngineResume, EngineSessionSpec, EngineUsage, NativeToolNames } from "./port";
 import { answerFor, boundedToolText, engineToolDescription, ToolRequests } from "./tool-calls";
 
 const PACKAGE = "@earendil-works/pi-coding-agent";
@@ -19,6 +19,7 @@ const PROVIDER = "brain";
 
 type PiSession = {
   dispose: () => void; abort: () => Promise<void>; abortRetry: () => void; compact: () => Promise<unknown>; prompt: (text: string, options?: { images?: Array<{ type: "image"; data: string; mimeType: string }> }) => Promise<void>; steer: (text: string) => Promise<unknown>;
+  messages: readonly unknown[]; getContextUsage: () => { tokens: number | null } | undefined;
   getSessionStats: () => { assistantMessages: number; tokens: { input: number; output: number; cacheRead: number; total: number }; cost: number };
   subscribe: (listener: (event: SessionEvent) => void) => void;
   agent: { onPayload?: (payload: unknown, model: unknown) => Promise<unknown> | unknown; prepareNextTurnWithContext?: (turn: unknown, signal?: AbortSignal) => Promise<unknown> | unknown };
@@ -43,6 +44,8 @@ function resultText(result: SessionEvent["result"]): string {
  * whose calls go to the runner.
  */
 const windowOf = (spec: EngineSessionSpec): number => spec.model.contextTokens ?? MODEL_DEFAULTS.context_tokens;
+/** The share of the window at which a conversation is compacted. */
+const compactAtOf = (spec: EngineSessionSpec): number => spec.model.compactAt ?? MODEL_DEFAULTS.compact_at;
 
 /** Sets variables of this process and returns what puts the earlier values back. */
 function withEnv(added: Readonly<Record<string, string>>): () => void {
@@ -123,19 +126,35 @@ export class PiEngine implements EngineAdapter {
 
   private push(event: EngineEvent): void { this.stream.push(event); }
 
-  /** Compacts a reopened conversation that outgrew the model's window; one that cannot be compacted gives way to a new session from the record. */
-  private async compactOrStartAnew(spec: EngineSessionSpec): Promise<void> {
+  /**
+   * Makes room in a reopened conversation for the note it is about to be given. Before a session's first request Pi looks only at the size its
+   * last reply gave, not at what came after it nor at the note, so one that would pass its share of the window with them is compacted here, as
+   * is one that outgrew the window. One that cannot be compacted goes on as it is while it fits, and else gives way to a new session from the record.
+   */
+  private async makeRoom(spec: EngineSessionSpec, { compact = false, note, used }: EngineResume, signal: AbortSignal): Promise<void> {
+    const holds = await this.holdsWith(note);
+    if (!compact && holds <= windowOf(spec) * compactAtOf(spec)) return;
     try {
       await this.session!.compact();
     } catch (error) {
+      signal.throwIfAborted();
+      if (!compact && holds <= windowOf(spec)) return;
       this.push({ kind: "text", channel: "diagnostic", text: `The saved session could not be compacted (${error instanceof Error ? error.message.slice(0, 200) : "unknown error"}): a new one starts from the record.` });
       this.session!.dispose();
       const { resume: _resume, ...anew } = spec;
       this.reopened = false;
       this.session = await this.openSession(anew);
       // The new session counts on from what the attempt had used.
-      this.countFrom(spec.resume!.used);
+      this.countFrom(used);
     }
+  }
+
+  /** How many tokens the open conversation holds with `note` added. Pi knows no size after a compaction until the model replies again: its messages are then measured one by one. */
+  private async holdsWith(note: string): Promise<number> {
+    const { estimateTokens } = await loadLibrary<typeof import("@earendil-works/pi-coding-agent")>(PACKAGE);
+    const sizeOf = (message: unknown): number => estimateTokens(message as Parameters<typeof estimateTokens>[0]);
+    const held = this.session!.getContextUsage()?.tokens ?? this.session!.messages.reduce<number>((sum, message) => sum + sizeOf(message), 0);
+    return held + sizeOf({ role: "user", content: note });
   }
 
   /** The saved conversation with its open calls answered, or undefined, said in the events, when Pi cannot go on from it. */
@@ -175,7 +194,7 @@ export class PiEngine implements EngineAdapter {
     const settings = SettingsManager.create(cwd, agentDir);
     // Pi compacts the conversation when it passes `window - reserveTokens`: the share of the window left free is room for the next tool result and reply.
     const window = windowOf(spec);
-    settings.applyOverrides({ retry: { provider: { maxRetries: 1, maxRetryDelayMs: 1 } }, compaction: { enabled: true, reserveTokens: Math.round(window * (1 - (spec.model.compactAt ?? MODEL_DEFAULTS.compact_at))), keepRecentTokens: Math.min(20_000, Math.round(window * 0.1)) } });
+    settings.applyOverrides({ retry: { provider: { maxRetries: 1, maxRetryDelayMs: 1 } }, compaction: { enabled: true, reserveTokens: Math.round(window * (1 - compactAtOf(spec))), keepRecentTokens: Math.min(20_000, Math.round(window * 0.1)) } });
     const runtime = await ModelRuntime.create({ modelsPath: modelsFile, authPath: join(agentDir, "auth.json") });
     const model = runtime.getModel(PROVIDER as never, spec.model.name as never);
     if (!model) {
@@ -339,19 +358,21 @@ export class PiEngine implements EngineAdapter {
     void this.session?.steer(finalTurnNotice(why, spec.limits.maxTokens - this.usage().total)).catch(() => undefined);
   }
 
-  private async complete(spec: EngineSessionSpec, stream: EngineEventStream): Promise<void> {
+  private async complete(spec: EngineSessionSpec, stream: EngineEventStream, signal: AbortSignal): Promise<void> {
     try {
       this.session = await this.openSession(spec);
       if (spec.resume) this.countFrom(spec.resume.used);
       // What a reopened conversation holds already is no turn of this run: the first look at the limits counts on from it.
       this.tokensAtLastCheck = this.usage().total;
-      if (this.reopened && spec.resume!.compact) await this.compactOrStartAnew(spec);
+      if (this.reopened) await this.makeRoom(spec, spec.resume!, signal);
       // Words given while the session was opening are queued before the model is first asked.
       this.listening = true;
       for (const text of this.steered.keys()) await this.session!.steer(text);
       // The instructions are the session's system prompt already; sending them again as the first message would send them every turn.
       // The pictures of the goal go with the first message of a new conversation; a reopened one holds them already.
       const images = this.reopened ? [] : (spec.images ?? []).map((image) => ({ type: "image" as const, data: readFileSync(image.file).toString("base64"), mimeType: image.mediaType }));
+      // Stopped while the session was opened or compacted: there was no request to cut off, and none is made.
+      signal.throwIfAborted();
       await this.session!.prompt(this.reopened ? spec.resume!.note : spec.task, images.length > 0 ? { images } : undefined);
       // What was used is reported whether or not the attempt succeeded: a stopped attempt spent its tokens too.
       this.reportUsage();
@@ -385,7 +406,7 @@ export class PiEngine implements EngineAdapter {
     this.base = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, microUsd: 0, turns: 0, total: 0 };
     this.stream = new EngineEventStream();
     signal.addEventListener("abort", () => { void this.cancel(); }, { once: true });
-    void this.complete(spec, this.stream);
+    void this.complete(spec, this.stream, signal);
   }
 
   events(signal: AbortSignal): AsyncIterable<EngineEvent> { return this.stream.read(signal); }
