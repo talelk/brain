@@ -41,4 +41,4 @@ Run `doc.pages` on the file. Correct every problem it names and run it again unt
 - does a diagram say what goes where and in what order, with a label on each part?
 - do the title and what is under it say the same thing?
 
-A page you have not looked at is not finished.
+A page you have not looked at is not finished, and pictures older than your last change show another file: draw and look again after it.
