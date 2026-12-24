@@ -11,8 +11,8 @@ id = "plan"
 agent = "researcher"
 outputs.parts = { type = "array", items = { type = "object" }, required = true }
 goal = """
-Split this question into 2 to 5 parts that can be searched separately and together answer it. Search a little first, to \
-know the names and words of the subject. Each part is an object with `title` and `goal`: what to find, the actors and \
+Split this question into 2 to 4 parts that can be searched separately and together answer it. No fact belongs to two \
+parts: others search them at the same time. Search a little first, to know the names and words of the subject. Each part is an object with `title` and `goal`: what to find, the actors and \
 words to search, the languages, and where else to look.
 
 The question:

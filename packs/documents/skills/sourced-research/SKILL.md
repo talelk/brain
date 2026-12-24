@@ -10,6 +10,11 @@ description: "How to research a subject in the press and on official sites and r
 1. Write the question as names and words the press would use. Search each with `news.search`: in the language of the country, then in English, with and without the country, and by the name of each actor (company, bank, ministry, product, supplier). Six searches is a start, not an end.
 2. Then go to those who know: the actor's own site, the regulator, the statistics office, the official journal, an encyclopedia for the background. Open them with `web.fetch`; `web.render` when a page comes back empty.
 3. A search that finds nothing is a result. Say what was looked for and where.
+4. `news.search` is your search engine. A general search engine, a site's own search page (`?s=...`) or an archive's index mostly refuse a program or list nothing: try one once, never a second.
+
+## Stop
+
+Stop searching when three searches in a row bring no page you had not seen, and in any case after about thirty searches and pages for one part. Then write what you have. Ten facts that hold are worth more than a hundred pages opened, and everything you opened is read again at each of your turns.
 
 ## Open before you use
 
