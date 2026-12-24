@@ -991,9 +991,10 @@ and, apart from them, 1,000 files of proofs).
   change of the plan had it done again, the
   outcome of calls a person decided after an attempt ended), the answers to its questions and every direction of its
   root, never cut; the results of the tasks it waits for (the copies of a `for_each` step each on their own) sharing
-  48,000 characters, at least 4,000 each; every note of Brain on its root and the newest 20 of agents; the three best
+  48,000 characters, at least 4,000 each; for a round after the first, the answer of its last run that came to its end
+  (`context.previous`, 48,000 characters); every note of Brain on its root and the newest 20 of agents; the three best
   `memory_index` matches of the words of its title and goal; the date where the workspace is (`task.today`); and the agents, tools and Plays only for a plan and a
-  set-up, the agents alone for work with `task.create`. What it cuts (results, older agent notes, results under review
+  set-up, the agents alone for work with `task.create`. What it cuts (results, the answer before, older agent notes, results under review
   and their calls, a wait's payload, a replanned task's words) it stores whole for an agent that reads files, as
   artifacts of kind `context` linked to the attempt (never served to people or listed, dropped when the task ends),
   and names in `context.referenced`; the runner writes them under `/work/.workspace/context/` and the task text says

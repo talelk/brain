@@ -569,6 +569,7 @@ export const ar: Catalog = {
   "given.part.outcome": "معنى الإنجاز",
   "given.part.directions": "توجيهات الأشخاص",
   "given.part.findings": "الملاحظات السابقة",
+  "given.part.previous": "إجابته في الجولة السابقة",
   "given.part.results": "نتائج الخطوات السابقة",
   "given.part.memory": "ذاكرة مساحة العمل",
   "given.part.notes": "الملاحظات المشتركة",

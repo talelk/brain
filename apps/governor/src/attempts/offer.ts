@@ -16,7 +16,7 @@ import { levelOf, modelsAt } from "./cleared";
 import { assembleContext, type Assembly, type Gathered, MEMORY_HITS } from "./context";
 import { routesAmong } from "./models";
 import { verifyTools } from "./placement";
-import { answersOf, boardOf, findingsOf, handedTo, keptBefore, type NoteRow, resultsFor, reviewOf } from "./record";
+import { answersOf, boardOf, findingsOf, handedTo, type NoteRow, resultsFor, reviewOf, runBefore } from "./record";
 import { resumeOf, runStart } from "./savepoint";
 import { baseCommits, credentialOf, earlierState, inheritedStates, stateOf, storeTokenOf } from "./states";
 
@@ -111,7 +111,7 @@ function outcomeFor({ gov, task, payload }: Subject): Offered["outcome"] {
 interface Told { readonly context: Offered; readonly findings: string[]; readonly results: Offered["results"]; readonly said: number; readonly record: Assembly["record"] | undefined }
 
 /** Gathers what the record, the goal and the memory say to the attempt. What is cut is stored whole, for as long as the task runs, and named in the offer. */
-function contextOf(subject: Subject, review: NonNullable<Offered["review"]>, resumes: boolean): Told {
+function contextOf(subject: Subject, review: NonNullable<Offered["review"]>, resumes: boolean, before = ""): Told {
   const { gov, attempt, task, agent, payload, composed } = subject;
   const { db } = gov;
   const outcome = outcomeFor(subject);
@@ -130,7 +130,7 @@ function contextOf(subject: Subject, review: NonNullable<Offered["review"]>, res
   const words = composed ? [...wordsOf(`${task.title} ${task.goal}`)].join(" ") : "";
   const memory = searchMemory(gov, attempt.workspace_id, words, MEMORY_HITS).map(({ name, title, text }) => ({ name, title, text }));
   const rest = {
-    results, directions: directions.map(plain), ...(documents.length > 0 ? { documents } : {}), answers, ...(waits.length > 0 ? { waits } : {}), ...(handed ? { handoff: handed } : {}), ...(payload.replan ? { replan: replanOffer(gov, task, attempt) } : {}),
+    results, ...(before === "" ? {} : { previous: { result: before } }), directions: directions.map(plain), ...(documents.length > 0 ? { documents } : {}), answers, ...(waits.length > 0 ? { waits } : {}), ...(handed ? { handoff: handed } : {}), ...(payload.replan ? { replan: replanOffer(gov, task, attempt) } : {}),
     ...(outcome ? { outcome } : {}), ...(payload.verification ? { verification: payload.verification } : {}), ...(review.length > 0 ? { review } : {}), ...(memory.length > 0 ? { memory } : {}),
   };
   const told = { findings, results, said: Math.max(0, ...directions.map((note) => note.id)) };
@@ -169,9 +169,10 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
   const tools = toolsOf(subject, hosts);
   const code = codeOf(subject, review, hosts);
   const saved = resumeOf(gov, task, attempt);
-  const { context, findings, results, said, record } = contextOf(subject, review, saved !== undefined);
+  const before = attempt.kind === "work" && task.round > 1 ? runBefore(db, attempt) : undefined;
+  const { context, findings, results, said, record } = contextOf(subject, review, saved !== undefined, before?.result);
   // An agent that cannot write files has only its answer: what Brain kept of the one before is not its to go on from.
-  const kept = attempt.kind === "work" && task.round > 1 && !saved && agent.native === "all" ? keptBefore(db, attempt) : [];
+  const kept = !saved && agent.native === "all" ? before?.kept ?? [] : [];
 
   const offered = [...review.flatMap((entry) => [...(entry.diff ? [entry.diff] : []), ...entry.files]), ...results.flatMap((entry) => entry.files ?? []), ...kept].map((file) => file.digest).concat(saved?.digests ?? [], (context.referenced ?? []).map((file) => file.digest));
   const withheldHosts = [...hosts.withheldFrom].sort();

@@ -21,10 +21,10 @@ const KEPT = "SELECT l.name, l.digest, a.bytes FROM artifact_links l JOIN artifa
 /** The files an attempt kept as results. */
 const keptBy = (db: Db, attemptId: string): NamedBlob[] => db.prepare(KEPT).all(attemptId) as NamedBlob[];
 
-/** What the last run of this work that came to its end kept, for the round that goes on from it. */
-export function keptBefore(db: Db, attempt: AttemptRow): NamedBlob[] {
-  const earlier = db.prepare("SELECT id FROM attempts WHERE task_id=? AND kind='work' AND candidate IS ? AND id != ? AND state='succeeded' ORDER BY rowid DESC LIMIT 1").get(attempt.task_id, attempt.candidate, attempt.id) as { id: string } | undefined;
-  return earlier ? keptBy(db, earlier.id) : [];
+/** The last run of this work that came to its end, for the round that goes on from it: what it answered, and what it kept. */
+export function runBefore(db: Db, attempt: AttemptRow): { result: string; kept: NamedBlob[] } | undefined {
+  const earlier = db.prepare("SELECT id, result FROM attempts WHERE task_id=? AND kind='work' AND candidate IS ? AND id != ? AND state='succeeded' ORDER BY rowid DESC LIMIT 1").get(attempt.task_id, attempt.candidate, attempt.id) as { id: string; result: string | null } | undefined;
+  return earlier && { result: earlier.result ?? "", kept: keptBy(db, earlier.id) };
 }
 
 /** How much of the files of the tasks it waits for an attempt is given, over all of them. */

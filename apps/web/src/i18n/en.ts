@@ -471,6 +471,7 @@ export const en = {
   "given.part.outcome": "What done means",
   "given.part.directions": "Directions from people",
   "given.part.findings": "Earlier findings",
+  "given.part.previous": "Its answer of the round before",
   "given.part.results": "Results of earlier steps",
   "given.part.memory": "Workspace memory",
   "given.part.notes": "Shared notes",
