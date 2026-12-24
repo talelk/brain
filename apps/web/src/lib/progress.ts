@@ -277,6 +277,10 @@ export const resultFiles = (record: Pick<Task, "artifacts">): Task["artifacts"][
   return [...latest.values()];
 };
 
+/** The same files with what was asked for first: one saved at the top before one in a folder (pages, data, charts), and of each the last saved. */
+export const handedOver = (record: Pick<Task, "artifacts">): Task["artifacts"][number][] =>
+  resultFiles(record).toReversed().sort((a, b) => Number(a.name.includes("/")) - Number(b.name.includes("/")));
+
 /** A record narrowed to what one task of it did itself: its attempts, and what they and their checks left. */
 export function partOf(record: Task, taskId: string): Task {
   // What a long record leaves out is said of the goal; of one task of it only how many earlier runs there were, which numbers the rest.
