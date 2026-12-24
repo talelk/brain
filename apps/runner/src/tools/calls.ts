@@ -1,10 +1,13 @@
+import { join } from "node:path";
 import { expectHolds, VERIFY_TAIL_CHARS, type ApprovalState, type AttemptEventBody, type BrainToolResponse, type JobOffer, type JsonValue, type OfferTool, type ReportedOutcome, type VerificationRow, type VerifyItem } from "@brain/contracts";
 import { schemaProblem } from "@brain/contracts/validate";
 import { isJsonObject } from "../engines/json-reply";
-import { boundedToolText } from "../engines/tool-calls";
+import { boundedToolText, wholeToolText } from "../engines/tool-calls";
 import { type GovernorClient, isLeaseLost } from "../governor-client";
 import { LauncherRefusal, type Launcher } from "../launcher-client";
 import type { Yields } from "../engines/yields";
+import { writeInside } from "../working-copy";
+import { ANSWERS } from "../workspace-files";
 import { type ApprovalVerdict, type ApprovalWait, waitForApproval } from "./approval";
 import { Mocks } from "./mocks";
 import { runScriptTool, runToolProof, type ToolRunResult } from "./script";
@@ -28,6 +31,8 @@ export interface ToolCallsDeps {
   readonly client: Pick<GovernorClient, "toolCall" | "approval" | "brainTool" | "secret" | "blob">;
   readonly launcher: Launcher | undefined;
   readonly attemptDir: string;
+  /** Where the agent finds the working copy, when it reads files: an answer too long for the model is then kept whole beside it. */
+  readonly readsAt?: string;
   readonly emit: (event: AttemptEventBody) => void;
   /** Pushes the working copy's state to the git store and uploads its diff, before a call with an effect is asked for: the Governor may need them (a pull request is opened from the state). */
   readonly syncState: () => Promise<void>;
@@ -137,8 +142,14 @@ export class ToolCalls {
       await this.deps.delivered();
       if (!this.deps.yields?.atOnce) await this.deps.saved();
     }
-    const reused = result.reusedFrom === undefined ? "" : `\n[Reused: the same call was answered at ${new Date(result.reusedFrom).toISOString()}, and nothing was run now.]`;
-    return `${boundedToolText(result.output)}${reused}`;
+    const remark = result.reusedFrom === undefined ? "" : `\n[Reused: the same call was answered at ${new Date(result.reusedFrom).toISOString()}, and nothing was run now.]`;
+    return boundedToolText(result.output, { keepWhole: () => this.keepWhole(callId, result.output), remark });
+  }
+
+  /** Keeps an answer whole for an agent that reads files, and says where it reads it. */
+  private keepWhole(callId: string, output: JsonValue): string | undefined {
+    const { attemptDir, readsAt } = this.deps;
+    return readsAt !== undefined && writeInside(join(attemptDir, "work"), ANSWERS, `${callId}.txt`, wholeToolText(output)) ? `${readsAt}/${ANSWERS}/${callId}.txt` : undefined;
   }
 
   /** A `read` tool whose answers are reused: Brain is asked first, and answers from an earlier run of the same call when it may. */

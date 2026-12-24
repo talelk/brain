@@ -83,6 +83,25 @@ describe("the Pi adapter", () => {
     expect(none.events.at(-1)).toEqual({ kind: "stopped", reason: "completed" });
   });
 
+  it("shows the model whole lines of a long file and the line to go on from, so that nothing between two parts is skipped", async () => {
+    const lines = Array.from({ length: 1_500 }, (_unused, at) => `line ${at + 1} ${"of the terms ".repeat(3)}`);
+    const shown = async (offset?: number): Promise<string> => {
+      const { seen } = await run("all", [{ tool: "write", args: { path: "terms.txt", content: `${lines.join("\n")}\n` } }, { tool: "read", args: { path: "terms.txt", ...(offset === undefined ? {} : { offset }) } }, { text: "Read." }]);
+      return textOf(seen.at(-1)!.messages.at(-1));
+    };
+    const read: string[] = [];
+    for (let from = 1, parts = 0; parts < 10; parts += 1) {
+      const text = await shown(from === 1 ? undefined : from);
+      expect(text.length).toBeLessThanOrEqual(16_000);
+      const next = /\n\n\[Lines (\d+)-(\d+) are shown\. Use offset=(\d+) to continue\.\]$/u.exec(text);
+      read.push(...text.replace(/\n\n\[[^\]]*\]$/u, "").trimEnd().split("\n"));
+      if (!next) break;
+      expect(Number(next[1])).toBe(from);
+      from = Number(next[3]);
+    }
+    expect(read.map((line) => line.trimEnd())).toEqual(lines.map((line) => line.trimEnd()));
+  });
+
   it("stops a session that keeps calling tools past the agent's turns, with the numbers as the reason", async () => {
     const ran = await run("all", Array.from({ length: 8 }, (_unused, index) => ({ tool: "bash", args: { command: `echo ${index}` } })), { maxTurns: 3 });
     expect(ran.events.at(-1)).toMatchObject({ kind: "stopped", reason: "limit" });

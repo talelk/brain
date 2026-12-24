@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # doc.extract: plain text of one PDF, DOCX, XLSX, PPTX or image file under /work.
-#   stdin:  {"path": "/work/...", "max_chars": 20000}
-#   stdout: {"path", "format", "pages", "text", "truncated", "ocr", "note"}
+#   stdin:  {"path": "/work/..."}
+#   stdout: {"path", "format", "pages", "ocr", "note", "truncated", "text"}
 # An image, a PDF with no text layer and the pictures inside a DOCX or PPTX are read by text recognition (tesseract, English, French and
 # Arabic, no network): a picture is checked from its header before it is decoded, shrunk or enlarged to a size the recognition reads, made
 # upright (EXIF orientation, then tesseract orientation detection) and stretched in contrast; time, pages, pictures and output are bounded.
@@ -44,9 +44,6 @@ root = os.environ.get("DOC_EXTRACT_ROOT", "/work")
 path = v.get("path")
 if not isinstance(path, str) or not path or "\x00" in path:
     fail("path must be text")
-limit = v.get("max_chars", 20000)
-if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100000:
-    fail("max_chars must be a whole number from 1 to 100000")
 real = os.path.realpath(path)
 if not (real + "/").startswith(os.path.realpath(root) + "/"):
     fail("the file must be under /work")
@@ -60,6 +57,8 @@ pages = None
 def local(tag):
     return tag.rsplit("}", 1)[-1]
 
+# What a tool may answer is 1 MiB (the sandbox that runs it): the text is cut before the answer is lost.
+MAX_ANSWER = 900_000
 # What an Office file may expand to (a zip bomb is a small file that holds a great deal): a part, all the parts read together, how many parts, sheets and slides.
 MAX_PART = 25_000_000
 MAX_READ_TOTAL = 80_000_000
@@ -275,8 +274,9 @@ try:
         if r.returncode != 0:
             fail("the PDF could not be read: " + r.stderr.decode("utf-8", "replace")[:200].strip())
         text = r.stdout.decode("utf-8", "replace")
-        pages = text.count("\f")
-        text = text.replace("\f", "\n\n").strip()
+        sheets = text.split("\f")
+        pages = len(sheets) - 1
+        text = "\n\n".join("## Page %d\n%s" % (number, sheet.strip("\n")) for number, sheet in enumerate(sheets, 1) if sheet.strip())
         if not text:
             text = scan_pages(real, pages)
             if not text:
@@ -448,12 +448,21 @@ try:
 except (zipfile.BadZipFile, KeyError, ET.ParseError):
     fail("the file is not a valid " + ext[1:].upper() + " file")
 
-out = {"path": path, "format": fmt, "text": text[:limit], "truncated": len(text) > limit}
+whole = len(text)
+while (size := len(json.dumps(text, ensure_ascii=False).encode("utf-8", "replace"))) > MAX_ANSWER:
+    text = text[:int(len(text) * MAX_ANSWER / size * 0.99)]
+if len(text) < whole:
+    remarks.append("the document is longer than one answer holds: only the first %d of %d characters are here" % (len(text), whole))
+
+# The text comes last: a reader shown only the start of the answer has all the rest of it.
+out = {"path": path, "format": fmt}
 if pages is not None:
     out["pages"] = pages
 if state["ocr"]:
     out["ocr"] = True
 if remarks:
     out["note"] = "; ".join(remarks)[:500]
-print(json.dumps(out))
+out["truncated"] = len(text) < whole
+out["text"] = text
+sys.stdout.buffer.write(json.dumps(out, ensure_ascii=False).encode("utf-8", "replace") + b"\n")
 '

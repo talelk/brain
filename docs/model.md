@@ -733,8 +733,10 @@ before it is decoded and a picture over 50 million pixels or 20,000 on a side is
 picture, a decompression bomb, costs nothing); it is turned upright from its EXIF orientation and then from what tesseract
 finds of its orientation, put in grey and stretched in contrast (a faint photograph is read), and made at least 1,500 and at
 most 4,000 pixels long; an Office file is read to at most 25 MB a part and 80 MB in all (a zip bomb is refused as too large), 2,000 parts, 50 sheets and 300 slides; a picture
-inside a file is opened only as PNG, JPEG, GIF or WebP; a colour picture is at most 16 million pixels (grey 50); the whole run has 95 seconds (the tool's limit is 120), one thread, and the answer is the
-usual 20,000 characters or the caller's `max_chars` (at most 100,000). The answer adds two optional outputs: `ocr` (true when
+inside a file is opened only as PNG, JPEG, GIF or WebP; a colour picture is at most 16 million pixels (grey 50); the whole run has 95 seconds (the tool's limit is 120), one thread. **The answer is the whole text**, with
+`## Page N` before each page of a PDF, up to about 900 KB (what a tool may answer); a longer document is cut there, `truncated` is
+true and `note` says how much of it is given. An agent that is shown only the beginning reads the rest from the file its answer is
+kept in (see What an agent is given). The answer adds two optional outputs: `ocr` (true when
 some of the text was recognised from pictures: it can hold mistakes) and `note` (what was not read: the pages and
 pictures left out, a time limit, "no text found"). A picture with no text is **not an error**: `text` is empty and `note`
 says "no text found in the picture". A file that is damaged or is not an image is `{"error"}`. The engine sandbox image
@@ -850,7 +852,10 @@ shapes, `template-*` memory) lets a new domain be written from the same parts.
    a goal about the workspace's own files can be done.
    The task text tells every agent what is kept (the project folders under `/work`, and the files in `/out`;
    a file written anywhere else is lost when the attempt ends) and not to search the rest of the
-   file system, and what the model is sent of one tool's answer is bounded, Pi's own tools included.
+   file system, and what the model is sent of one tool's answer is bounded (16,000 characters), Pi's own tools included.
+   What is cut there is not lost either: for an agent that reads files the whole answer is a file under
+   `/work/.workspace/context/answers`, which the cut answer names, and a file it reads in parts is shown in whole lines with the line to go
+   on from. These files are of the running attempt and not kept; the record of the call is.
    A task starts with the files of the tasks it waits for: an agent that can read files finds what each
    was accepted with under `/work/.workspace/results/<task>` (copies to read, 200 files and 64 MB in all).
    A new round starts with `/out` as the round before left it, for an agent that can write files: it
@@ -880,7 +885,8 @@ shapes, `template-*` memory) lets a new domain be written from the same parts.
    whose first line starts with `BLOCKED:` is the agent saying it cannot do the task as it is set
    up: it goes back the same way, with its reason, and the reviewer is not asked. Every agent is
    told so in its task text; both count as rounds, so they end at the step's limit and a person
-   is asked. A block reason or a failed check that comes back unchanged ends the rounds at once,
+   is asked. Work that could not be done is never done because the result says so honestly: the `checker` fails such a
+   result too. Work that was done and found nothing is a result. A block reason or a failed check that comes back unchanged ends the rounds at once,
    with the reason said. Only what is surely wrong goes back: a name may hold `*`, and a sentence
    that says a file is absent claims none, so what is in doubt is left to the reviewer, who is given
    the files kept. An agent that cannot write files has only its answer to save, so when its result

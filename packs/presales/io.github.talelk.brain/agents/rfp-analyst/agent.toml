@@ -1,9 +1,11 @@
 description = "Reads a terms-of-reference document and extracts requirements, deadlines, evaluation criteria and risks as JSON. Also checks a drafted response against the requirements."
 native = "read"
-tools = ["doc.extract", "memory.search", "task.note", "web.fetch", "web.render"]
+tools = ["doc.extract", "goal.get", "goal.list", "memory.search", "task.note", "web.fetch", "web.render"]
 
 [limits]
 spend_usd = 0.75
+# A document of 150 pages, read to its end in parts: every part is sent again with each turn that follows.
+tokens = 6000000
 
 [translations.fr]
 description = "Lit un cahier des charges et en extrait les exigences, les échéances, les critères d'évaluation et les risques en JSON. Vérifie aussi une réponse rédigée face aux exigences."

@@ -90,7 +90,7 @@ assert code == 0 and out["format"] == "docx" and out["text"] == "Hello world\nSe
 code, out = run({"path": f"{work}/b.xlsx"})
 assert code == 0 and out["text"] == "## Stock\nitem\tqty\nbolt\t12", out
 code, out = run({"path": f"{work}/c.pdf"})
-assert code == 0 and out["format"] == "pdf" and out["pages"] == 2 and "Page two text" in out["text"], out
+assert code == 0 and out["format"] == "pdf" and out["pages"] == 2 and out["text"] == "## Page 1\nPage one text\n\n## Page 2\nPage two text", out
 code, out = run({"path": f"{work}/f.pptx"})
 assert code == 0 and out["format"] == "pptx" and out["text"] == "## Slide 1: Quarterly review\nFirst point\nSecond point\nitem\tqty\nbolt\t12\nNotes:\nSay thanks\n\n## Slide 2: Second in file\nonly text", out
 # Pictures need Pillow, as the tool does: where it is not installed they are not proved here (the tool sandbox image has it).
@@ -133,8 +133,15 @@ if Image is not None:
         "ppt/slides/_rels/slide1.xml.rels": f'<Relationships {REL}><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/></Relationships>'}, "ppt/media/image1.png")
     code, out = run({"path": f"{work}/pic.pptx"})
     assert code == 0 and out["text"] == "## Slide 1: Chart\nText in pictures (recognised):\nwords in a picture 1500 by 642", out
-code, out = run({"path": f"{work}/a.docx", "max_chars": 5})
-assert code == 0 and out["text"] == "Hello" and out["truncated"] is True, out
+# A long document is given whole, and one longer than an answer may be says how much of it is there.
+def book(name, line, count):
+    make(name, {"word/document.xml": f'<w:document {W}><w:body>' + f"<w:p><w:r><w:t>{line}</w:t></w:r></w:p>" * count + "</w:body></w:document>"})
+book("long.docx", "The bidder shall say how.", 10_000)
+code, out = run({"path": f"{work}/long.docx"})
+assert code == 0 and out["text"].count("shall") == 10_000 and out["truncated"] is False and list(out)[-1] == "text", (code, str(out)[:300])
+book("longer.docx", "يجب على العارض أن يبيّن الطريقة", 40_000)
+code, out = run({"path": f"{work}/longer.docx"})
+assert code == 0 and out["truncated"] is True and "only the first %d of" % len(out["text"]) in out["note"] and len(json.dumps(out, ensure_ascii=False).encode()) < 1_000_000, (code, str(out)[:300])
 
 for payload in [
     {"path": f"{work}/d.docx"},          # not a zip
@@ -144,7 +151,6 @@ for payload in [
     {"path": f"{work}/missing.pdf"},
     {"path": "/etc/passwd"},             # outside /work
     {"path": f"{work}/../a.docx"},
-    {"path": f"{work}/a.docx", "max_chars": 0},
     {"path": 7},
     {},
     "not json",

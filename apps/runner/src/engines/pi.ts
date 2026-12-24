@@ -3,11 +3,11 @@ import { join, relative } from "node:path";
 import { MAX_REPLY_TOKENS, MODEL_DEFAULTS, type JsonValue, type ResumeCall } from "@brain/contracts";
 import { EngineEventStream } from "./event-stream";
 import { engineFailureDetail, QUOTA_TEXT } from "./failure-detail";
-import { holdsCompleteObject } from "./json-reply";
+import { decodeModelJson, holdsCompleteObject } from "./json-reply";
 import { finalTurnNotice, overAllowanceReason, wrapUpReason } from "./limits";
 import { loadLibrary, probeLibrary } from "./library";
 import type { EngineAdapter, EngineEvent, EngineResume, EngineSessionSpec, EngineUsage, NativeToolNames } from "./port";
-import { answerFor, boundedToolText, engineToolDescription, ToolRequests } from "./tool-calls";
+import { answerFor, boundedFileText, boundedToolText, engineToolDescription, ToolRequests } from "./tool-calls";
 
 const PACKAGE = "@earendil-works/pi-coding-agent";
 
@@ -63,8 +63,16 @@ function withEnv(added: Readonly<Record<string, string>>): () => void {
 function boundToolMessages(payload: unknown): unknown {
   const messages = (payload as { messages?: unknown } | null)?.messages;
   if (!Array.isArray(messages)) return payload;
-  for (const message of messages as Array<{ role?: string; content?: unknown }>) {
-    if (message.role === "tool" && typeof message.content === "string") message.content = boundedToolText(message.content);
+  /** The first line each `read` of a file asked for, by the call's id. */
+  const reads = new Map<string, number>();
+  for (const message of messages as Array<{ role?: string; content?: unknown; tool_call_id?: string; tool_calls?: ReadonlyArray<{ id: string; function?: { name?: string; arguments?: string } }> }>) {
+    for (const { id, function: call } of message.tool_calls ?? []) {
+      const offset = call?.name === "read" ? (decodeModelJson(call.arguments ?? "")?.value as { offset?: unknown } | undefined)?.offset : undefined;
+      if (call?.name === "read") reads.set(id, typeof offset === "number" && offset > 0 ? Math.floor(offset) : 1);
+    }
+    if (message.role !== "tool" || typeof message.content !== "string") continue;
+    const from = reads.get(message.tool_call_id ?? "");
+    message.content = from === undefined ? boundedToolText(message.content) : boundedFileText(message.content, from);
   }
   return payload;
 }

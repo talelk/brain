@@ -129,6 +129,7 @@ async function carryOut(run: Run, picked: Picked | undefined, sandboxAvailable: 
   const suspends = offer.kind === "work" && picked !== undefined && capabilitiesOfPicked(picked).yields;
   const tools = new ToolCalls({
     offer, client, launcher: cfg.launcher, attemptDir, emit: counted, signal, unsandboxedForTests: cfg.unsandboxedForTests === true, yields, suspends,
+    ...(offer.agent.native === "none" ? {} : { readsAt: pathsOf(picked, attemptDir).work }),
     // Before a call with an effect: a save point, and the diff uploaded, so the Governor has both for the call. After it, another.
     ...(offer.kind === "work" && picked !== undefined && !suspends ? { leavesAfterMs: cfg.heldGraceMs ?? HELD_GRACE_MS } : {}),
     syncState: async () => { await sofar.save?.sync(); }, saved: async () => { await sofar.save?.keep(); }, delivered: telling.delivered, leased: (value) => { hidden.push(value); },

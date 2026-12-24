@@ -81,6 +81,9 @@ export async function placeFiles(client: { blob(ref: BlobRef): Promise<Uint8Arra
   return { placed, missing };
 }
 
+/** Beside the working copy: where the whole of a tool's answer is kept when the model is shown only its beginning. */
+export const ANSWERS = ".workspace/context/answers";
+
 /** Writes under `dir` the texts that hold whole what the offer cut, each at the name the task text gives it. */
 export async function placeContext(client: { blob(ref: BlobRef): Promise<Uint8Array> }, referenced: NonNullable<JobOffer["context"]["referenced"]>, dir: string): Promise<void> {
   for (const file of referenced) {
