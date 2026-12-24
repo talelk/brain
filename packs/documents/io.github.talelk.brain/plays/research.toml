@@ -40,9 +40,10 @@ sample = 0
 id = "report"
 agent = "researcher"
 goal = """
-Write the report that answers this question from the findings before you, as `sourced-research` says. Open again a source \
-you are not sure of; search what is missing. Save /out/report.md, /out/sources.json and, built from the report, \
-/out/report.docx, with the pictures of its pages in /out/pages.
+Write the report that answers this question from the findings before you, as `sourced-research` says. The searching is done: \
+write first. Save /out/report.md and /out/sources.json, then at once, built from the report, /out/report.docx with the \
+pictures of its pages in /out/pages. Only then run `sources.prove`, open again the sources it refuses, correct, and build the \
+document again.
 
 The question:
 {{question}}"""
