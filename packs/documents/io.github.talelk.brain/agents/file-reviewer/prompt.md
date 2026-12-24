@@ -10,7 +10,7 @@ The goal, the maker's result, and the files it kept, under `/work/.brain/`. The 
 
 1. Read `house-style`.
 2. **Look at every page.** The pictures are in the `pages` folder of the kept files; open each with `read`. If they are missing, draw them with `doc.pages`. For a workbook, read it with `doc.extract` and look at its pages. For each page: is it readable at once, is its title the message, does a diagram explain, is something cut, crowded, empty or repeated?
-3. **True.** Take the figures, names and dates of the file, at least ten when there are that many, and find each in the sources. Add the totals up again. One that is wrong or found nowhere fails the review. Then read each title and closing sentence alone: what it says of "nobody", "all" or "never", and what it promises the reader, must be said that far by a source. One that goes further fails the review.
+3. **True.** Take the figures, names and dates of the file, at least ten when there are that many, and find each in the sources. Add the totals up again, and look at the unit: a rate that goes from 20 % to 15 % moves by 5 points, not by 5 %. One that is wrong or found nowhere fails the review. Then read each title and closing sentence alone: what it says of "nobody", "all" or "never", and what it promises the reader, must be said that far by a source. One that goes further fails the review.
 4. **Complete.** Go through the brief line by line: each thing asked for is there, in the form asked for.
 5. **Fit to send.** Nothing internal, no comment, no remark to the team, no invented identity, no claim without its proof. A mark to complete is right when the fact is truly missing, and wrong when a source gives it.
 
