@@ -44,10 +44,11 @@ Multilateral and donor sources (cover all priority countries, and Africa and the
 - UNDP procurement notices, the newest first, about one week in the first 20,000 characters: https://procurement-notices.undp.org
 - United Nations Global Marketplace, notices: https://www.ungm.org/Public/Notice (its list begins with the calls that close soonest, today's included: look there for what closes in the next days, not for what is new)
 - European Commission funding and tenders portal: https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/home
+- GIZ (German development cooperation), all countries, the newest first (in German; "Vergebener Auftrag" is a contract already given, skip it): https://ausschreibungen.giz.de/Satellite/company/welcome.do
 
 Aggregator, for a first look only; never quote it as the buyer's own notice:
 - Global Tenders: https://www.globaltenders.com
 
 ## Not readable from here
 
-African Development Bank, DgMarket and the Algerian portals refuse automated reading. If a person wants them watched, they go on a list for a person to check.
+African Development Bank, DgMarket and the Algerian portals refuse automated reading. If a person wants them watched, they go on a list for a person to check. GIZ's portal does not list the local calls of its country offices, and the page of the Tunis office had nothing newer than July 2025: a person asks the office to be told of them.
