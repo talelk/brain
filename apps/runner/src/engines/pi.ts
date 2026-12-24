@@ -270,6 +270,8 @@ export class PiEngine implements EngineAdapter {
       if (text) this.push({ kind: "text", channel: "diagnostic", text });
       return;
     }
+    // A whole reply after one that was cut: what was wrong is over. Left standing it would switch the limits off and fail a finished answer.
+    if (this.failure?.reason === "error") this.failure = undefined;
     this.output = text;
     if (text) this.push({ kind: "text", channel: narration ? "diagnostic" : "assistant", text });
     // A reasoning model can spend its whole output allowance thinking and never write the answer; say so instead of "no output".

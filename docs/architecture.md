@@ -1794,7 +1794,8 @@ first attempt that needs one loads it. A library that does not load fails that a
 the infrastructure; the runner heartbeats at once without the engine, writes one line with the reason, and offers it
 again only after a restart. A sandboxed engine whose library does not load fails its attempt the same way. Neither
 library waits out a model that fails: each makes the call once more and ends, so that the attempt frees its slot and the
-Governor says when it is tried again. Claude is told not to ask the model for a title of its session.
+Governor says when it is tried again. A whole reply to that second call puts the first one's end behind it: the session
+goes on, its limits hold and its answer is the result. Claude is told not to ask the model for a title of its session.
 
 **Ending on purpose** (`engines/yields.ts`, `engines/run.ts`). An attempt is asked to end at the next turn boundary (a
 slice at 90% of its time, a drain, a change of the plan, a pause or a hand-over heard on `ack` or `renew`, every 15 s,
