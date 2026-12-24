@@ -9,7 +9,7 @@ import { human, t, tn } from "../i18n";
 import { useNow } from "../lib/clock";
 import { bytes, costOf, count, dateTime, deedText, duration, isolate, money, quoted, sentenceStart, shortHash, spentSentence, titleOf, tokens } from "../lib/format";
 import { Ago } from "./ui/Ago";
-import { activeMs, hasEnded, headlineOf, judgesResult, lastDeed, leafSteps, needsOf, nowOf, replanning, resultFiles, segmentOf, paintOf, stepsOf, STRIPED_FROM, tally, underWay, type Step } from "../lib/progress";
+import { activeMs, handedOver, hasEnded, headlineOf, judgesResult, lastDeed, leafSteps, needsOf, nowOf, replanning, resultFiles, segmentOf, paintOf, stepsOf, STRIPED_FROM, tally, underWay, type Step } from "../lib/progress";
 import { goalName, said } from "../lib/said";
 import { TaskDecision } from "./Decision";
 import { GoalLimits } from "./GoalLimits";
@@ -156,7 +156,7 @@ const Cell = (props: { label: string; value: string; note?: string | undefined }
  */
 export function GoalRail(props: { record: Task; more: boolean; /** The proof stands in the side panel of the thread; the evidence view holds it itself. */ proof: boolean }): JSX.Element {
   const now = useNow(1000);
-  const files = () => resultFiles(props.record);
+  const files = () => handedOver(props.record);
   /** What a run used is what its replays did; its own goal does no work. */
   const run = () => (props.record.evaluation === "run" ? props.record.report : null);
   const since = (): number => (props.record.finishedAt ?? now()) - props.record.createdAt;
@@ -193,8 +193,8 @@ export function GoalRail(props: { record: Task; more: boolean; /** The proof sta
         <section aria-label={t("goal.deliverables")} class="rounded-card border border-rule bg-sheet px-4 py-3" data-testid="goal-deliverables">
           <h2 class="mb-1.5 t-text font-semibold text-ink-2">{t("goal.deliverables")}</h2>
           <ul class="flex flex-col gap-1">
-            {/* A long goal shows what it saved last. */}
-            <For each={files().toReversed().slice(0, 8)}>
+            {/* A long goal shows the files asked for, then what it saved last. */}
+            <For each={files().slice(0, 8)}>
               {(file) => (
                 <li class="flex items-center gap-2 t-text">
                   <Icon name="lucide-file-down" class="size-4 shrink-0 text-ink-3" />

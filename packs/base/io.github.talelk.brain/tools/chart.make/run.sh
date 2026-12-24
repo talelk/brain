@@ -134,12 +134,20 @@ else:
     if kind == "barh":
         ax.set_yticks(ticks)
         ax.set_yticklabels(labels)
+        # The first row is read first: at the top.
+        ax.invert_yaxis()
     else:
         ax.set_xticks(ticks)
         ax.set_xticklabels(labels, rotation=30 if len(rows) > 6 else 0, ha="right" if len(rows) > 6 else "center")
 if kind != "pie":
-    ax.set_xlabel(shape(v.get("xlabel", xcol if kind != "barh" else "")))
-    ax.set_ylabel(shape(v.get("ylabel", "" if n > 1 else ys[0])))
+    # Bars that lie down swap the axes: each label stays with its column.
+    names, values = (ax.yaxis, ax.xaxis) if kind == "barh" else (ax.xaxis, ax.yaxis)
+    names.set_label_text(shape(v.get("xlabel", xcol)))
+    values.set_label_text(shape(v.get("ylabel", "" if n > 1 else ys[0])))
+    # Amounts are written out (1 250 000), never as 1.25 with a 1e6 in the corner.
+    for axis in (ax.xaxis, ax.yaxis) if kind == "scatter" else (values,):
+        if max(abs(x) for x in axis.get_view_interval()) >= 10000:
+            axis.set_major_formatter(lambda x, _: f"{x:,.0f}".replace(",", "\u00a0"))
     if n > 1:
         ax.legend(frameon=False)
     ax.grid(axis="x" if kind == "barh" else "y", alpha=0.3)

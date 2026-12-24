@@ -2316,8 +2316,8 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   kept said first, Pause or Resume, Stop or Retry) and four tabs (`?view=`). One grid for every view: the head and a
   column of at most 760 px start at the same edge, with a 280 px rail beside them where the page's content box is at least
   1100 px (a container query), else cost and time under the head and the rest after the column (the rail's two parts are
-  grid areas of their own). The rail holds cost and time on every view, and limits, deliverables and "Progress saved" on
-  the summary and the evidence; the plan and the timeline widen under the tabs to the end of the page. The scroller keeps
+  grid areas of their own). The rail holds cost and time on every view, and limits, deliverables (eight of them: those saved
+  at the top before those in a folder, the last saved first) and "Progress saved" on the summary and the evidence; the plan and the timeline widen under the tabs to the end of the page. The scroller keeps
   the room of its scroll bar (`scrollbar-gutter`), so nothing moves between a short view and a long one. It and the plan read
   `task.get` with `view: "summary"`; the evidence (`Steps.tsx`, grouped by step) and the timeline read it whole. A step
   (`?link=`) opens in a side sheet (`StepSheet`, 560 px at most, the whole screen on a phone) with its own record. The
