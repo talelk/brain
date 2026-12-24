@@ -202,9 +202,12 @@ def write(slide, x, y, w, h, runs, sizes=(16,), bold=False, colour="ink", align=
     paragraphs = [(runs, bold, colour)] if isinstance(runs, str) else runs
     whole = "\n".join(p[0] for p in paragraphs)
     size = fit(whole, sizes, any(p[1] for p in paragraphs), w, h, what)
-    box = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
-    fill_text(box.text_frame, paragraphs, size, align, anchor, font)
+    place_text(slide, x, y, w, h, paragraphs, size, align, anchor, font)
     return size
+
+
+def place_text(slide, x, y, w, h, paragraphs, size, align="start", anchor="top", font="font"):
+    fill_text(slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h)).text_frame, paragraphs, size, align, anchor, font)
 
 
 def fill_text(frame, paragraphs, size, align="start", anchor="top", font="font"):
@@ -274,21 +277,23 @@ def order(count):
     return list(range(count))[::-1] if RTL else list(range(count))
 
 
-def points(slide, s, what, x, y, w, h, key="points", most=6):
+def points_of(s, what, w, h, key="points", most=6):
+    """The points of a slide as (head, text), and the size at which every one of them fits."""
     got = items(s, key, what, 1, most)
-    if not got:
+    pairs = [(text_of(p.get("head"), what + " point", False), text_of(p.get("text"), what + " point", False)) if isinstance(p, dict) else ("", text_of(p, what + " point")) for p in got or []]
+    sizes = (24, 22, 20, 18, 16, 14, 13) if len(pairs) <= 3 else (20, 18, 16, 14, 13)
+    return pairs, min((fit(head + ("\n" if head and body else "") + body, sizes, bool(head), w - 0.45, h / len(pairs) - 0.12, f"{what}, point {at + 1}") for at, (head, body) in enumerate(pairs)), default=0)
+
+
+def points(slide, pairs, size, x, y, w, h):
+    if not pairs:
         return
-    each = h / len(got)
-    pairs = [(text_of(p.get("head"), what + " point", False), text_of(p.get("text"), what + " point", False)) if isinstance(p, dict) else ("", text_of(p, what + " point")) for p in got]
-    sizes = (24, 22, 20, 18, 16, 14, 13) if len(got) <= 3 else (20, 18, 16, 14, 13)
-    size = min(fit(head + ("\n" if head and body else "") + body, sizes, bool(head), w - 0.45, each - 0.12, f"{what}, point {at + 1}") for at, (head, body) in enumerate(pairs))
     # Points keep together: a short list does not spread over the whole height.
-    each = min(each, max(lines_of(head + ("\n" if head and body else "") + body, size, bool(head), w - 0.45)[0] for head, body in pairs) * size * 1.2 / 72 + (0.55 if len(got) <= 3 else 0.38))
+    each = min(h / len(pairs), max(lines_of(head + ("\n" if head and body else "") + body, size, bool(head), w - 0.45)[0] for head, body in pairs) * size * 1.2 / 72 + (0.55 if len(pairs) <= 3 else 0.38))
     for at, (head, body) in enumerate(pairs):
         top = y + at * each
         shape(slide, MSO_SHAPE.RECTANGLE, (x + w - 0.07) if RTL else x, top + 0.04, 0.07, each - 0.22, fill="accent" if at % 2 == 0 else "second")
-        box = slide.shapes.add_textbox(Inches(x if RTL else x + 0.3), Inches(top), Inches(w - 0.45), Inches(each - 0.12))
-        fill_text(box.text_frame, ([(head, True, "ink")] if head else []) + ([(body, False, "muted" if head else "ink")] if body else []), size)
+        place_text(slide, x if RTL else x + 0.3, top, w - 0.45, each - 0.12, ([(head, True, "ink")] if head else []) + ([(body, False, "muted" if head else "ink")] if body else []), size)
 
 
 def takeaway(slide, s, what):
@@ -502,15 +507,21 @@ def put_figures(slide, s, what, y, bottom):
     gap, cw = 0.3, (W - 2 * MX - 0.3 * (per - 1)) / per
     ch = min(2.9 if down == 1 else 2.3, (bottom - y - gap * (down - 1)) / down)
     start = y + max(0, (bottom - y - ch * down - gap * (down - 1)) / 2 * 0.6)
+    cards = []
     for at, f in enumerate(got):
-        f = f if isinstance(f, dict) else {}
+        f, which = f if isinstance(f, dict) else {}, f"{what}, figure {at + 1}"
+        cards.append((text_of(f.get("value"), which), [(text_of(f.get("label"), which), True, "ink")] + ([(text_of(f["detail"], what), False, "muted")] if f.get("detail") else []), which))
+    # Cards side by side are read together: one size for their figures and one for their words.
+    big = min(fit(value, (48, 44, 40, 36, 32, 28, 24), True, cw - 0.5, ch * 0.4, which) for value, _, which in cards)
+    small = min(fit("\n".join(p[0] for p in words), (18, 17, 16, 15, 14, 13), True, cw - 0.5, ch * 0.6 - 0.35, which + " words") for _, words, which in cards)
+    for at, (value, words, _) in enumerate(cards):
         row, place = at // per, at % per
         place = per - 1 - place if RTL else place
         x, top = MX + place * (cw + gap), start + row * (ch + gap)
         shape(slide, MSO_SHAPE.ROUNDED_RECTANGLE, x, top, cw, ch, fill="wash")
         shape(slide, MSO_SHAPE.RECTANGLE, x, top + 0.2, 0.08, ch - 0.4, fill="accent" if at % 2 == 0 else "second")
-        write(slide, x + 0.3, top + 0.18, cw - 0.5, ch * 0.4, text_of(f.get("value"), f"{what}, figure {at + 1}"), (48, 44, 40, 36, 32, 28, 24), True, "accent" if at % 2 == 0 else "second", anchor="middle", what=f"{what}, figure {at + 1}", font="head")
-        write(slide, x + 0.3, top + 0.2 + ch * 0.4, cw - 0.5, ch * 0.6 - 0.35, [(text_of(f.get("label"), f"{what}, figure {at + 1}"), True, "ink")] + ([(text_of(f["detail"], what), False, "muted")] if f.get("detail") else []), (18, 17, 16, 15, 14, 13), what=f"{what}, figure {at + 1} words")
+        place_text(slide, x + 0.3, top + 0.18, cw - 0.5, ch * 0.4, [(value, True, "accent" if at % 2 == 0 else "second")], big, anchor="middle", font="head")
+        place_text(slide, x + 0.3, top + 0.2 + ch * 0.4, cw - 0.5, ch * 0.6 - 0.35, words, small)
 
 
 def title_sizes(w, h):
@@ -570,7 +581,13 @@ for number, s in enumerate(slides, 1):
     if template and not BARE:
         at_foot = [p for p in slide.placeholders if kind_of(p) == "BODY" and p.top / IN > 0.8 * H and not p.text_frame.text.strip()]
         if at_foot and spec.get("footer"):
-            at_foot[0].text_frame.text = text_of(spec.get("footer"), "footer", False)
+            at_foot[0].text_frame.text = said = text_of(spec.get("footer"), "footer", False)
+            # The foot of a master is one line, often small, narrow and with its letters set apart.
+            style = next((r for p in layout.placeholders if p.placeholder_format.idx == at_foot[0].placeholder_format.idx for r in p._element.iter(qn("a:defRPr"))), None)
+            size, apart = (int(style.get(k) or usual) / 100 if style is not None else usual / 100 for k, usual in (("sz", 1200), ("spc", 0)))
+            long, room = face(size, False).getlength(said) / 4 + apart * len(said), (at_foot[0].width / IN - 0.2) * 72
+            if long > room and not any(p.startswith("footer:") for p in problems):
+                problems.append(f"footer: {len(said)} characters, and the foot of the template holds about {int(len(said) * room / long)} on its one line")
         # A slide does not take the page number of its layout by itself.
         for p in layout.placeholders:
             if kind_of(p) == "SLIDE_NUMBER" and kind != "cover":
@@ -586,7 +603,7 @@ for number, s in enumerate(slides, 1):
         if kind in ("points", "closing"):
             side = s.get("picture") or s.get("chart")
             w = (W - 2 * MX) * (0.47 if side else 1)
-            points(slide, s, what, W - MX - w if RTL else MX, y, w, end - y)
+            points(slide, *points_of(s, what, w, end - y), W - MX - w if RTL else MX, y, w, end - y)
             x2, w2 = (MX if RTL else MX + w + 0.35), W - 2 * MX - w - 0.35
             if s.get("picture"):
                 put_picture(slide, s["picture"], x2, y, w2, end - y, what)
@@ -609,11 +626,13 @@ for number, s in enumerate(slides, 1):
                 write(slide, MX, end - under + 0.05, W - 2 * MX, under - 0.05, text_of(s["caption"], what), (14, 13, 12), False, "muted", "center", what=what + ", caption")
         elif kind == "compare":
             w = (W - 2 * MX - 0.4) / 2
+            told = {side: points_of(s.get(side) if isinstance(s.get(side), dict) else {}, f"{what}, {side}", w - 0.5, end - y - 0.9) for side in ("left", "right")}
+            size = min(one for _, one in told.values())
             for place, side in enumerate(("right", "left") if RTL else ("left", "right")):
                 half, x = s.get(side) if isinstance(s.get(side), dict) else {}, MX + place * (w + 0.4)
                 shape(slide, MSO_SHAPE.ROUNDED_RECTANGLE, x, y, w, end - y, fill="wash")
                 write(slide, x + 0.25, y + 0.12, w - 0.5, 0.45, text_of(half.get("title"), f"{what}, {side} title"), (20, 18, 16), True, "accent" if side == "left" else "second", anchor="middle", what=f"{what}, {side} title")
-                points(slide, half, f"{what}, {side}", x + 0.25, y + 0.75, w - 0.5, end - y - 0.9)
+                points(slide, told[side][0], size, x + 0.25, y + 0.75, w - 0.5, end - y - 0.9)
         if not template and not BARE:
             foot = text_of(spec.get("footer"), "footer", False)
             if foot:
