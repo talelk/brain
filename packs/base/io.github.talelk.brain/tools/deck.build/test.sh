@@ -79,7 +79,7 @@ assert [s.slide_layout.name for s in made.slides] == ["Content", "Content"] and 
 # A text that does not fit is said, with the slide, and nothing is written.
 long = "far too many words for one small box " * 90
 code, out = run({"source": deck([{"layout": "figures", "title": "F", "figures": [{"value": "1", "label": long}]}, {"layout": "diagram", "title": "D", "columns": [{"nodes": [{"id": "a", "label": "A"}]}, {"nodes": [{"id": "b", "label": "B"}]}], "links": [{"from": "a", "to": "c"}]}, {"layout": "odd", "title": "x"}], "bad"), "name": "bad.pptx"})
-assert code == 2 and "slide 1" in out["problems"][0] and "characters" in out["problems"][0] and "slide 2" in out["problems"][1] and "slide 3" in out["problems"][2], out
+assert code == 2 and list(out) == ["error"] and all(x in out["error"] for x in ("slide 1", "characters", "slide 2", "slide 3")), out
 code, out = run({"source": deck([{"layout": "cover", "title": "عرض تجريبي"}, {"layout": "points", "title": "النقاط", "points": ["الأولى", "الثانية"]}], "ar")})
 assert code == 0, out
 

@@ -12,7 +12,7 @@ plan {periods: [...], rows: [{label, from, to, text}], milestones: [{at, label}]
 compare {left: {title, points}, right: {title, points}}; picture {picture: a PNG or JPEG path, caption}; closing {points}. \
 With "bare": true the slides have no title and no footer: use it to draw a diagram or a plan that goes into a Word document as a picture (doc.pages with trim). \
 A text that does not fit is refused, with the slide and how many characters fit: shorten it or make two slides. \
-Returns {"path", "slides", "bytes"}, or {"error", "problems": [...]}."""
+Returns {"path", "slides", "bytes"}, or {"error": every correction to make}."""
 effect = "read"
 timeout_seconds = 120
 needs = ["bash", "python3"]

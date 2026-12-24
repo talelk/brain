@@ -16,8 +16,8 @@ IN = 914400
 problems = []
 
 
-def fail(why, **more):
-    print(json.dumps({"error": why, **more}, ensure_ascii=False))
+def fail(why):
+    print(json.dumps({"error": why}, ensure_ascii=False))
     sys.exit(2)
 
 
@@ -623,7 +623,8 @@ for number, s in enumerate(slides, 1):
         slide.notes_slide.notes_text_frame.text = str(s["notes"])
 
 if problems:
-    fail("the deck was not made: " + str(len(problems)) + " things to correct in the source", problems=problems[:40])
+    # Brain hands an agent the `error` of a tool that refuses and nothing else, so every correction is in it.
+    fail(f"the deck was not made, {len(problems)} to correct in the source: " + "; ".join(problems[:40]))
 if isinstance(spec.get("title"), str):
     deck.core_properties.title = spec["title"][:250]
 deck.core_properties.author = str(spec.get("author") or "")[:120]
