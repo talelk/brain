@@ -1,0 +1,13 @@
+description = "Looks at a finished file page by page as the person who will receive it: is it true to its sources, complete, readable and free of anything internal? Passes it or sends it back with what to correct."
+native = "read"
+tools = ["memory.search", "task.note", "doc.extract", "doc.pages"]
+skills = ["house-style"]
+
+[limits]
+spend_usd = 0.75
+
+[translations.fr]
+description = "Regarde un fichier fini page par page, comme la personne qui le recevra : est-il fidèle à ses sources, complet, lisible et sans rien d'interne ? L'accepte ou le renvoie avec ce qu'il faut corriger."
+
+[translations.ar]
+description = "ينظر إلى ملف جاهز صفحة صفحة كما ينظر إليه من سيستلمه: هل هو أمين لمصادره وكامل وسهل القراءة وخالٍ من كل ما هو داخلي؟ يقبله أو يعيده مع ما يجب تصحيحه."

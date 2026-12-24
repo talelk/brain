@@ -1,0 +1,53 @@
+description = """
+Works out every formula of an Excel workbook of /out and writes the results in it, so that they show in any viewer, and gives them to \
+you to check. Use it after you wrote or changed a workbook that holds formulas (openpyxl writes a formula without its result). Styles, widths, \
+pictures and formulas stay as they are. Returns {"path", "formulas": how many, "clean", "values": {"Sheet!A1": result, ...}, \
+"errors": [{"cell", "value"}] for each #REF!, #DIV/0! and the like}, or {"error": "<why>"}."""
+effect = "read"
+timeout_seconds = 150
+needs = ["bash", "python3"]
+network = []
+secrets = []
+
+[inputs.path]
+type = "string"
+description = "The .xlsx file under /out."
+required = true
+
+[outputs.path]
+type = "string"
+description = "The workbook."
+required = true
+
+[outputs.formulas]
+type = "integer"
+description = "How many formulas it holds."
+required = true
+
+[outputs.clean]
+type = "boolean"
+description = "True when no formula gives an error."
+required = true
+
+[outputs.values]
+type = "object"
+description = "The result of each formula by its cell, at most 300."
+required = true
+
+[outputs.errors]
+type = "array"
+items = { type = "object" }
+description = "The cells whose formula gives an error."
+required = true
+
+[translations.fr]
+description = "Calcule toutes les formules d'un classeur Excel de /out et y écrit les résultats, pour qu'ils s'affichent partout, et les renvoie pour contrôle. Les styles, largeurs, images et formules restent tels quels. Signale chaque erreur (#REF!, #DIV/0!)."
+
+[translations.fr.inputs.path]
+description = "Le fichier .xlsx sous /out."
+
+[translations.ar]
+description = "يحسب كل صيغ مصنّف Excel في /out ويكتب نتائجها فيه لتظهر في أي عارض، ويعيدها للتحقق. تبقى الأنماط والعروض والصور والصيغ كما هي. ويذكر كل خطأ (#REF! و#DIV/0!)."
+
+[translations.ar.inputs.path]
+description = "ملف .xlsx تحت /out."

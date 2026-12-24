@@ -757,7 +757,7 @@ engine carries images; the decision is a table:
 | The model says `images = true` | Engine | The agent gets |
 |---|---|---|
 | no | any | the words of the picture through `doc.extract`, and a line that there is an image it cannot see, with the reason |
-| yes | Pi (`pi`) | the pictures, as image parts of its first message (the model is registered as taking images) |
+| yes | Pi (`pi`) | the pictures, as image parts of its first message, and those it opens itself (the model is registered as taking images) |
 | yes | Claude (`claude`) | the pictures, as image blocks of its first message |
 | yes | an ACP agent (`opencode`, `codex`) | the pictures, as image blocks of the prompt, only if the agent says `promptCapabilities.image` at `initialize`; else as for "no" |
 | yes | the fixture (tests only) | the pictures, which it counts (`FIXTURE see`) |

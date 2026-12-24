@@ -88,4 +88,4 @@ try:
     shutil.copyfile(whole, real)
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
-print(json.dumps({"path": path, "formulas": count, "values": values, "errors": errors[:50]}, ensure_ascii=False))
+print(json.dumps({"path": path, "formulas": count, "clean": not errors, "values": values, "errors": errors[:50]}, ensure_ascii=False))

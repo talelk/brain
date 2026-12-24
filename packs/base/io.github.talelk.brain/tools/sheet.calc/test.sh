@@ -32,7 +32,7 @@ days["A5"] = "=SUM(A1:A4)"
 bill["A3"].font, bill["A3"].number_format, bill.column_dimensions["A"].width = Font(bold=True), "#,##0.000", 31
 book.save(tmp + "/out/f.xlsx")
 code, out = run({"path": tmp + "/out/f.xlsx"})
-assert code == 0 and out["formulas"] == 5 and out["errors"] == [], out
+assert code == 0 and out["formulas"] == 5 and out["clean"] is True and out["errors"] == [], out
 assert out["values"]["Facture!A3"] == 1350 and out["values"]["Facture!A4"] == 256.5 and out["values"]["Facture!A5"] == "grand", out
 seen, kept = load_workbook(tmp + "/out/f.xlsx", data_only=True)["Facture"], load_workbook(tmp + "/out/f.xlsx")["Facture"]
 assert seen["A3"].value == 1350 and kept["A3"].value == "=A1*A2" and kept["A3"].font.bold and kept.column_dimensions["A"].width == 31

@@ -1,0 +1,74 @@
+description = """
+Builds a PowerPoint deck (pptx) in /out from a JSON file that says what each slide holds. You write the words and the figures; \
+the tool decides sizes, places and colours, and draws native charts, tables and diagrams a person can edit. The JSON: \
+{"title", "footer", "slides": [...]}. Every slide has "layout" and "title" (a full sentence: the message of the slide), and may have \
+"takeaway" (one sentence at the foot) and "notes" (what the speaker says). The layouts and what each needs: \
+cover {subtitle, date}; section {text}; points {points: 1 to 6 of {head, text} or text, and "picture" or "chart" beside them}; \
+figures {figures: 1 to 6 of {value, label, detail}}; \
+chart {chart: {type: bar|stacked|barh|line|pie, categories: [...], series: [{name, values: [...]}], highlight: a category}}; \
+table {columns: 2 to 8, rows: up to 14 lists of cells, total: true when the last row is a total}; \
+diagram {columns: 2 to 6 of {title, nodes: 1 to 6 of {id, label, detail, strong}}, links: [{from, to, label, strong, both}]}: columns go in reading order; \
+plan {periods: [...], rows: [{label, from, to, text}], milestones: [{at, label}]}, where from, to and at are period numbers from 1; \
+compare {left: {title, points}, right: {title, points}}; picture {picture: a PNG or JPEG path, caption}; closing {points}. \
+With "bare": true the slides have no title and no footer: use it to draw a diagram or a plan that goes into a Word document as a picture (doc.pages with trim). \
+A text that does not fit is refused, with the slide and how many characters fit: shorten it or make two slides. \
+Returns {"path", "slides", "bytes"}, or {"error", "problems": [...]}."""
+effect = "read"
+timeout_seconds = 120
+needs = ["bash", "python3"]
+network = []
+secrets = []
+
+[inputs.source]
+type = "string"
+description = "The JSON file, under /work or /out."
+required = true
+
+[inputs.name]
+type = "string"
+description = "The deck's path inside /out, ending with .pptx. The source's name with .pptx when left out."
+required = false
+
+[inputs.template]
+type = "string"
+description = "A PowerPoint master (.pptx or .potx) under /work or /out whose layouts, colours, fonts and logo are kept; its own slides are not. A plain light look when left out."
+required = false
+
+[outputs.path]
+type = "string"
+description = "The deck in /out."
+required = true
+
+[outputs.slides]
+type = "integer"
+description = "How many slides it has."
+required = true
+
+[outputs.bytes]
+type = "integer"
+description = "Its size."
+required = true
+
+[translations.fr]
+description = "Construit une présentation PowerPoint (pptx) dans /out à partir d'un fichier JSON qui dit ce que contient chaque diapositive. L'outil décide des tailles, des places et des couleurs, et dessine des graphiques, tableaux et schémas natifs, modifiables. Dispositions : cover, section, points, figures, chart, table, diagram, plan, compare, picture, closing. Un texte qui ne tient pas est refusé, avec la diapositive et le nombre de caractères possibles."
+
+[translations.fr.inputs.source]
+description = "Le fichier JSON, sous /work ou /out."
+
+[translations.fr.inputs.name]
+description = "Le chemin de la présentation dans /out, finissant par .pptx. Le nom de la source avec .pptx si omis."
+
+[translations.fr.inputs.template]
+description = "Un masque PowerPoint (.pptx ou .potx) sous /work ou /out dont on garde les dispositions, couleurs, polices et logo ; ses diapositives ne sont pas reprises. Un style clair et sobre si omis."
+
+[translations.ar]
+description = "يبني عرض PowerPoint (pptx) في /out من ملف JSON يحدّد محتوى كل شريحة. تقرّر الأداة الأحجام والمواضع والألوان، وترسم مخططات وجداول ورسومًا قابلة للتعديل. التخطيطات: cover وsection وpoints وfigures وchart وtable وdiagram وplan وcompare وpicture وclosing. يُرفض النص الذي لا يتسع له المكان، مع ذكر الشريحة وعدد الأحرف الممكن."
+
+[translations.ar.inputs.source]
+description = "ملف JSON، تحت /work أو /out."
+
+[translations.ar.inputs.name]
+description = "مسار العرض داخل /out، وينتهي بـ .pptx. اسم المصدر مع .pptx إذا تُرك فارغًا."
+
+[translations.ar.inputs.template]
+description = "قالب PowerPoint (.pptx أو .potx) تحت /work أو /out تُحفظ تخطيطاته وألوانه وخطوطه وشعاره، دون شرائحه. مظهر فاتح بسيط إذا تُرك فارغًا."

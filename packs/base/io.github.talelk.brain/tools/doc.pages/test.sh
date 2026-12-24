@@ -42,7 +42,7 @@ Image.new("RGB", (60, 40), "red").save(tmp + "/small.png")
 bad.shapes.add_picture(tmp + "/small.png", Inches(4), Inches(4.5), width=Inches(4))
 deck.save(tmp + "/out/deck.pptx")
 code, out = run({"source": tmp + "/out/deck.pptx"})
-assert code == 0 and out["count"] == 2 and out["to_fill"] == 1, out
+assert code == 0 and out["count"] == 2 and out["to_fill"] == 1 and out["clean"] is False, out
 assert out["pages"] == ["/out/pages/deck/page-01.png", "/out/pages/deck/page-02.png"], out
 assert os.path.getsize(tmp + "/out/pages/deck/page-02.png") > 1000
 assert not [p for p in out["problems"] if p["page"] == 1], out
@@ -56,7 +56,7 @@ one.add_heading("Offer", 1)
 one.add_paragraph("مرحبا بالعالم and plain words.")
 one.save(tmp + "/work/deck.docx")
 code, out = run({"source": tmp + "/work/deck.docx", "folder": "pages/deck"})
-assert code == 0 and out["count"] == 1 and out["problems"] == [], out
+assert code == 0 and out["count"] == 1 and out["clean"] is True and out["problems"] == [], out
 assert sorted(os.listdir(tmp + "/out/pages/deck")) == ["page-01.png"]
 
 from PIL import Image as Pic

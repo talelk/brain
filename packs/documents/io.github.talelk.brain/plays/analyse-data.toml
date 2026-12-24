@@ -1,0 +1,36 @@
+title = "Analyse a file of data"
+description = "From a data file and a question to a report of what matters, with charts and full tables. Code runs the analysis again and looks up every number of the report among its figures."
+
+[inputs.question]
+type = "string"
+required = true
+description = "What you want to know and for which decision. Attach the data (CSV, Excel or JSON)."
+
+[[step]]
+id = "analyse"
+agent = "data-analyst"
+goal = """
+Analyse the data given with the goal and answer this question, as `data-insights` says:
+
+{{question}}
+
+Save the unchanged data in /out/data, the script as /out/analysis.py, its figures as /out/figures.json, the report as \
+/out/report.md and, built from it, as /out/report.docx, and the pictures of its pages in /out/pages."""
+verify = [
+  { file = "report.docx" },
+  { tool = "figures.prove", expect = "result.clean == true" },
+  { tool = "doc.pages", with = { source = "/out/report.docx" }, expect = "result.clean == true" },
+]
+review_by = "file-reviewer"
+max_rounds = 3
+target_score = 0.8
+
+[translations.fr]
+title = "Analyser un fichier de données"
+description = "D'un fichier de données et d'une question à un rapport de l'essentiel, avec graphiques et tableaux complets. Le code refait l'analyse et cherche chaque nombre du rapport parmi ses chiffres."
+inputs.question.description = "Ce que vous voulez savoir et pour quelle décision. Joindre les données (CSV, Excel ou JSON)."
+
+[translations.ar]
+title = "تحليل ملف بيانات"
+description = "من ملف بيانات وسؤال إلى تقرير بأهم ما فيه، مع مخططات وجداول كاملة. يعيد الكود التحليل ويبحث عن كل رقم في التقرير ضمن أرقامه."
+inputs.question.description = "ما تريد معرفته ولأي قرار. أرفق البيانات (CSV أو Excel أو JSON)."

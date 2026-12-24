@@ -1,0 +1,105 @@
+description = """
+Draws the pages of a Word, PowerPoint, Excel (as it prints) or PDF file as pictures in /out, and says what is wrong on them: text that runs off the page, \
+words on top of each other, text too small for a slide, a blurred picture, an empty placeholder, a filler text. Use it on every document \
+before handing it over: correct each problem, then open the pictures (your `read` tool shows them when your model sees pictures) and look at \
+them as the reader will. With "trim" it cuts the white around a drawing, which makes a picture to place in a document (ask for 200 dpi then). \
+It changes nothing in the file. Returns {"path", "count": pages in all, "pages": [the pictures], "clean", "problems": [{"page", "what"}], \
+"to_fill": how many marks such as [TO COMPLETE] or [À COMPLÉTER] are left for a person}, or {"error": "<why>"}."""
+effect = "read"
+timeout_seconds = 180
+needs = ["bash", "python3"]
+network = []
+secrets = []
+
+[inputs.source]
+type = "string"
+description = "The .docx, .pptx, .xlsx or .pdf file, under /work or /out."
+required = true
+
+[inputs.folder]
+type = "string"
+description = "The folder of the pictures inside /out. pages/<the file's name> when left out."
+required = false
+
+[inputs.max_pages]
+type = "integer"
+description = "The most pages to draw, from 1 to 60. 40 when left out."
+required = false
+
+[inputs.dpi]
+type = "integer"
+description = "The sharpness, from 40 to 220. 80 when left out, enough to look at a page; 200 for a picture to place in a document."
+required = false
+
+[inputs.trim]
+type = "boolean"
+description = "True to cut the white around what is drawn."
+required = false
+
+[outputs.path]
+type = "string"
+description = "The file drawn."
+required = true
+
+[outputs.count]
+type = "integer"
+description = "Its pages."
+required = true
+
+[outputs.pages]
+type = "array"
+items = { type = "string" }
+description = "The pictures in /out, in order."
+required = true
+
+[outputs.clean]
+type = "boolean"
+description = "True when no problem was found."
+required = true
+
+[outputs.problems]
+type = "array"
+items = { type = "object" }
+description = "What is wrong, each with its `page` and `what`."
+required = true
+
+[outputs.to_fill]
+type = "integer"
+description = "Marks left for a person to fill."
+required = true
+
+[translations.fr]
+description = "Dessine les pages d'un fichier Word, PowerPoint, Excel ou PDF en images dans /out, et dit ce qui n'y va pas : texte qui sort de la page, mots superposés, texte trop petit, image floue, zone vide, texte de remplissage. Ne change rien au fichier."
+
+[translations.fr.inputs.source]
+description = "Le fichier .docx, .pptx, .xlsx ou .pdf, sous /work ou /out."
+
+[translations.fr.inputs.folder]
+description = "Le dossier des images dans /out. pages/<nom du fichier> si omis."
+
+[translations.fr.inputs.max_pages]
+description = "Le nombre maximal de pages à dessiner, de 1 à 60. 40 si omis."
+
+[translations.fr.inputs.dpi]
+description = "La finesse, de 40 à 220. 80 si omis, assez pour regarder une page ; 200 pour une image à placer dans un document."
+
+[translations.fr.inputs.trim]
+description = "Vrai pour couper le blanc autour du dessin."
+
+[translations.ar]
+description = "يرسم صفحات ملف Word أو PowerPoint أو Excel أو PDF صورًا في /out، ويذكر ما فيها من خلل: نص يتجاوز الصفحة، كلمات متراكبة، نص صغير جدًا، صورة غير واضحة، خانة فارغة، نص حشو. لا يغيّر الملف."
+
+[translations.ar.inputs.source]
+description = "ملف .docx أو .pptx أو .xlsx أو .pdf، تحت /work أو /out."
+
+[translations.ar.inputs.folder]
+description = "مجلد الصور داخل /out. ‏pages/<اسم الملف> إذا تُرك فارغًا."
+
+[translations.ar.inputs.max_pages]
+description = "أقصى عدد من الصفحات يُرسم، من 1 إلى 60. ‏40 إذا تُرك فارغًا."
+
+[translations.ar.inputs.dpi]
+description = "الدقة، من 40 إلى 220. ‏80 إذا تُرك فارغًا، وتكفي للنظر إلى الصفحة؛ و200 لصورة توضع في مستند."
+
+[translations.ar.inputs.trim]
+description = "صحيح لقص البياض حول الرسم."

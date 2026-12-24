@@ -63,7 +63,7 @@ made = Presentation(tmp + "/out/d.pptx")
 assert made.slide_width == Inches(12) and len(made.slides) == 3 and made.slides[0].shapes.title.text == "A deck", made.slide_width
 
 # A text that does not fit is said, with the slide, and nothing is written.
-long = "far too many words for one small box " * 20
+long = "far too many words for one small box " * 90
 code, out = run({"source": deck([{"layout": "figures", "title": "F", "figures": [{"value": "1", "label": long}]}, {"layout": "diagram", "title": "D", "columns": [{"nodes": [{"id": "a", "label": "A"}]}, {"nodes": [{"id": "b", "label": "B"}]}], "links": [{"from": "a", "to": "c"}]}, {"layout": "odd", "title": "x"}], "bad"), "name": "bad.pptx"})
 assert code == 2 and "slide 1" in out["problems"][0] and "characters" in out["problems"][0] and "slide 2" in out["problems"][1] and "slide 3" in out["problems"][2], out
 code, out = run({"source": deck([{"layout": "cover", "title": "عرض تجريبي"}, {"layout": "points", "title": "النقاط", "points": ["الأولى", "الثانية"]}], "ar")})

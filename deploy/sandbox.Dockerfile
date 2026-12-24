@@ -5,7 +5,7 @@
 # The deliverable tools write into /out (the launcher mounts it read-write for a tool run): pandoc and LibreOffice (Writer, Impress and
 # Calc, headless, no Java) turn Markdown into docx, pdf and html for doc.build, draw the pages for doc.pages and work out the formulas for
 # sheet.calc; Carlito has the widths of Calibri, so deck.build measures and doc.pages draws a text as PowerPoint will; python-docx, python-pptx and openpyxl (sheet.build) and
-# matplotlib with arabic-reshaper and python-bidi (chart.make) are pinned; the Noto fonts (Latin and Arabic) make Arabic text render.
+# matplotlib with arabic-reshaper and python-bidi (chart.make) are pinned, and pandas, with which figures.prove runs an analysis again; the Noto fonts (Latin and Arabic) make Arabic text render.
 # chromium and playwright (python, no bundled browser) give web.render a headless browser for pages that build themselves with JavaScript.
 # The launcher runs it once per call with a read-only root, no capabilities, resource limits, the tool's files at /tools and a network
 # only through the egress proxy; nothing here may assume more.
@@ -16,6 +16,6 @@ RUN apt-get update \
     tesseract-ocr tesseract-ocr-eng tesseract-ocr-fra tesseract-ocr-ara tesseract-ocr-osd \
     pandoc libreoffice-writer libreoffice-impress libreoffice-calc fonts-noto-core fonts-dejavu-core fonts-crosextra-carlito chromium \
  && rm -rf /var/lib/apt/lists/*
-RUN pip install --no-cache-dir python-docx==1.1.2 python-pptx==1.0.2 openpyxl==3.1.5 matplotlib==3.10.0 arabic-reshaper==3.0.0 python-bidi==0.6.3 playwright==1.65.2
+RUN pip install --no-cache-dir python-docx==1.1.2 python-pptx==1.0.2 openpyxl==3.1.5 matplotlib==3.10.0 pandas==3.1.2 arabic-reshaper==3.0.0 python-bidi==0.6.3 playwright==1.65.2
 WORKDIR /tmp
 CMD ["sleep", "infinity"]

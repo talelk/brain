@@ -9,12 +9,13 @@ conventions the pack files rely on, so the code that loads and runs them matches
 
 | Pack | Requires | Agents | Tools | Plays |
 |---|---|---|---|---|
-| `base` | | planner, checker, worker, workspace-builder, workspace-healer, distiller, optimizer, answerer, grill-partner, translator-fr-ar | doc.extract, doc.build, chart.make, sheet.build, task.create, task.note, task.ask, task.wait, memory.search, memory.propose, git.open-pr, message.send, workspace.fix, workspace.stats, goal.list, goal.get, goal.propose, goal.show, history.describe, history.search, history.read, web.fetch, web.render | hello, set-up, ask, optimize (weekly, shipped paused) |
+| `base` | | planner, checker, worker, workspace-builder, workspace-healer, distiller, optimizer, answerer, grill-partner, translator-fr-ar | doc.extract, doc.build, deck.build, doc.pages, chart.make, sheet.build, sheet.calc, task.create, task.note, task.ask, task.wait, memory.search, memory.propose, git.open-pr, message.send, workspace.fix, workspace.stats, goal.list, goal.get, goal.propose, goal.show, history.describe, history.search, history.read, web.fetch, web.render | hello, set-up, ask, optimize (weekly, shipped paused) |
 | `software-factory` | base | analyst, developer, reviewer, release-manager, triager, doc-writer, security-reviewer | github.issue-read, github.issue-comment, github.label, github.pr-status | fix-issue, build-feature, review-pull-request, dependency-check, triage-new-issues |
 | `sre` | base | sre-operator, incident-analyst, evaluator | host.status, host.logs, host.disk, host.cert-expiry, host.backup-status, http.check, host.restart, host.redeploy | keep-healthy, incident-triage, weekly-report |
 | `platform` | base | capitalizer, syncer | platform.workspaces, platform.tasks, platform.task, platform.file, platform.repeats, platform.tool-drift | capitalize, sync-tools |
 | `customer-operations` | base | router, billing-agent, technical-agent, generalist, quality-reviewer | | handle-request, improve-answers |
-| `presales` | base | rfp-analyst, response-writer, solution-architect | | analyze-rfp, draft-response, tender-watch |
+| `documents` | base | file-maker, file-reviewer, data-analyst | figures.prove | make-deck, make-document, fill-workbook, analyse-data |
+| `presales` | base, documents | rfp-analyst, response-writer, solution-architect | register.prove | analyze-rfp, draft-response, tender-watch |
 | `data-engineering` | base | lineage-analyst, dbt-reviewer, data-quality-checker | | review-dbt-change, nightly-quality-check |
 | `frontend-qa` | base | browser-walkthrough, visual-reviewer | | walkthrough-after-change, regression-sweep |
 | `security` | base | security-analyst, remediator, evidence-reviewer | osv.query | scan-dependencies, fix-vulnerability |
@@ -75,7 +76,7 @@ script tool with at most one secret, named for the system, and one host in `netw
 **Memory.** An entry the workspace must copy and fill in is named `template-<what>`; every
 other entry is a rule or a lesson that agents read as it is. Both exist in French and Arabic.
 
-**Skills.** A procedure agents follow (how to verify a change, the form of a pull request) is a
+**Skills.** A procedure agents follow (how to verify a change, the form of a pull request, the house style of a file) is a
 skill (`skills/<name>/SKILL.md`), listed by the agents that follow it. Agents read it in
 English; it has no translation.
 
@@ -316,7 +317,12 @@ docs/model.md, "Evaluation cases"): Test replays them, and a release asks for a 
 |---|---|---|
 | `web.fetch` (base) | `url`* (https only), `max_chars` (1 to 20000, default 8000) | `{"url", "final_url", "status", "content_type", "text", "truncated"}` |
 | `doc.extract` (base) | `path`* (a PDF, DOCX, XLSX, PPTX or image under /work) | `{"format", "pages", "ocr", "note", "truncated", "text"}` or `{"error"}`: the whole text, a PDF's with `## Page N` before each page; PDF needs `pdftotext`; images, scans and the pictures of Word and PowerPoint need `tesseract` (English, French, Arabic, orientation data), `pdftoppm` and Pillow in the sandbox image |
-| `doc.build` (base) | `source`* (Markdown under /work or /out), `format`* (docx, pptx, pdf, html), `name` (path in /out), `title` | `{"path", "format", "bytes"}`; a deck has one slide per H2; needs `pandoc` and `soffice` |
+| `doc.build` (base) | `source`* (Markdown under /work or /out), `format`* (docx, pdf, html), `name` (path in /out), `title`, `template` (a letterhead .docx), `toc` | `{"path", "format", "bytes"}`; needs `pandoc` and `soffice` |
+| `deck.build` (base) | `source`* (JSON: the slides, each with its layout and words), `name`, `template` (a master .pptx or .potx) | `{"path", "slides", "bytes"}`, or `{"error", "problems"}` when a text does not fit; native charts, tables and shapes; needs python-pptx |
+| `doc.pages` (base) | `source`* (DOCX, PPTX, XLSX or PDF under /work or /out), `folder`, `max_pages` (1 to 60), `dpi` (40 to 220), `trim` | `{"path", "count", "pages", "clean", "problems": [{"page", "what"}], "to_fill"}`; needs `soffice` and `pdftoppm` |
+| `sheet.calc` (base) | `path`* (an .xlsx under /out) | `{"path", "formulas", "clean", "values", "errors"}`; writes the results in the cells and touches nothing else; needs `soffice` with Calc |
+| `figures.prove` (documents) | `script`, `figures`, `report` (under /out; `analysis.py`, `figures.json`, `report.md`) | `{"clean", "figures", "numbers", "changed", "unproven"}`: runs the analysis again and looks up each number of the report; the sandbox image has pandas |
+| `register.prove` (presales) | `requirements`* (the analysis's), `register`* (an .xlsx under /out) | `{"clean", "expected", "rows", "to_complete", "problems"}`: a row, answered, per requirement; a range of codes asks for one each |
 | `chart.make` (base) | `data`* (CSV or JSON), `type` (bar, barh, line, pie, scatter), `name`, `title`, `x`, `y`, `xlabel`, `ylabel` | `{"png", "svg", "rows", "series"}` in /out; needs matplotlib, Arabic labels use arabic-reshaper and python-bidi |
 | `sheet.build` (base) | `data`* (CSV or JSON), `name` (path in /out), `sheet` | `{"path", "rows", "columns"}`; a styled, frozen, filtered header; needs openpyxl |
 | `web.render` (base) | `url`* (https only), `max_chars` (1 to 20000, default 8000), `wait_ms` (0 to 15000, default 3000) | `{"url", "final_url", "status", "title", "text", "links": [{"text", "href"}], "truncated"}`; needs chromium and playwright in the sandbox image |
@@ -325,7 +331,7 @@ docs/model.md, "Evaluation cases"): Test replays them, and a release asks for a 
 | `github.issue-comment`, `github.label` (software-factory, write) | repository, number, text or `add`/`remove` | the comment or the labels afterwards |
 | `http.check` (sre) | `url`* (http or https) | `{"url", "ok", "status", "time_ms"}`, plus `"redirect"` or `"error"`. No answer at all is a finding: `ok` false, `status` 0, exit 0. |
 
-The three deliverable tools (`doc.build`, `chart.make`, `sheet.build`) are `effect = "read"` with `network = []`:
+The tools that make or prove a file (`doc.build`, `deck.build`, `doc.pages`, `chart.make`, `sheet.build`, `sheet.calc`, `figures.prove`, `register.prove`) are `effect = "read"` with `network = []`:
 they read only under /work and /out and write only under /out, which the tool sandbox mounts writable
 (the task keeps what is there as artifacts). Their `test.sh` builds real files in a temporary folder and is
 skipped with a message where `pandoc`, `soffice`, matplotlib or openpyxl is missing.

@@ -1,18 +1,19 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "presales",
-  "description": "Answering public tenders and RFPs: an analyst reads the terms of reference, an architect sizes the solution, a writer drafts the response from the analysis and the workspace's memory, and the analyst checks it against the requirements. A Play looks for new tenders every weekday.",
+  "description": "Answering public tenders and RFPs: an analyst reads the terms of reference, an architect sizes the solution, a writer drafts the response from the analysis and the workspace's memory, and the analyst checks it against the requirements; it is then made into a Word document and a register with one row per requirement. A Play looks for new tenders every weekday.",
   "extensions": {
     "io.github.talelk.brain": {
       "requires": [
-        "base"
+        "base",
+        "documents"
       ],
       "translations": {
         "fr": {
-          "description": "Répondre aux appels d'offres publics et aux RFP : un analyste lit le cahier des charges, un architecte dimensionne la solution, un rédacteur prépare la réponse à partir de l'analyse et de la mémoire de l'espace de travail, et l'analyste la vérifie face aux exigences. Un Play cherche les nouveaux appels d'offres du lundi au vendredi."
+          "description": "Répondre aux appels d'offres publics et aux RFP : un analyste lit le cahier des charges, un architecte dimensionne la solution, un rédacteur prépare la réponse à partir de l'analyse et de la mémoire de l'espace de travail, et l'analyste la vérifie face aux exigences ; elle devient ensuite un document Word et un registre avec une ligne par exigence. Un Play cherche les nouveaux appels d'offres du lundi au vendredi."
         },
         "ar": {
-          "description": "الرد على المناقصات العمومية وطلبات تقديم العروض (RFP): يقرأ المحلل كراس الشروط، ويقدّر المهندس المعماري الحل، ويصوغ كاتب الرد انطلاقًا من التحليل وذاكرة مساحة العمل، ثم يتحقق المحلل منه مقابل المتطلبات. ويبحث Play عن المناقصات الجديدة من الاثنين إلى الجمعة."
+          "description": "الرد على المناقصات العمومية وطلبات تقديم العروض (RFP): يقرأ المحلل كراس الشروط، ويقدّر المهندس المعماري الحل، ويصوغ كاتب الرد انطلاقًا من التحليل وذاكرة مساحة العمل، ثم يتحقق المحلل منه مقابل المتطلبات؛ ثم يصبح مستند Word وسجلًا فيه سطر لكل متطلب. ويبحث Play عن المناقصات الجديدة من الاثنين إلى الجمعة."
         }
       }
     }

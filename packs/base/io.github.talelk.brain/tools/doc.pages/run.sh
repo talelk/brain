@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# doc.pages: a Word, PowerPoint or PDF file of /work or /out becomes one PNG a page in /out, with what is wrong on the pages.
+# doc.pages: a Word, PowerPoint, Excel or PDF file of /work or /out becomes one PNG a page in /out, with what is wrong on the pages.
 #   stdin:  {"source": "/out/offer.pptx", "folder": "pages/offer", "max_pages": 40, "dpi": 80, "trim": false}
-#   stdout: {"path", "count", "pages": [...], "problems": [{"page", "what"}], "to_fill": n}
+#   stdout: {"path", "count", "pages": [...], "clean": true, "problems": [{"page", "what"}], "to_fill": n}
 # LibreOffice draws the file as a PDF, pdftoppm draws its pages, and pdftotext says where each word stands: a word outside the page, words
 # on top of each other, text too small for a slide and blurred pictures are found by measure, never by a model. DOC_PAGES_WORK and
 # DOC_PAGES_OUT are for test.sh only: they replace /work and /out.
@@ -32,8 +32,8 @@ if not os.path.isfile(real):
     fail("no such file")
 stem, ext = os.path.splitext(os.path.basename(real))
 ext = ext.lower()
-if ext not in (".docx", ".pptx", ".pdf"):
-    fail("the source must be a .docx, .pptx or .pdf file")
+if ext not in (".docx", ".pptx", ".xlsx", ".pdf"):
+    fail("the source must be a .docx, .pptx, .xlsx or .pdf file")
 if not isinstance(most, int) or isinstance(most, bool) or not 1 <= most <= 60:
     fail("max_pages must be a whole number from 1 to 60")
 dpi, trim = v.get("dpi", 80), v.get("trim", False)
@@ -151,5 +151,5 @@ finally:
     shutil.rmtree(tmp, ignore_errors=True)
 if not pages:
     fail("no page was drawn")
-print(json.dumps({"path": source, "count": len(sheets), "pages": pages, "problems": problems, "to_fill": len(re.findall(r"(?i)\[\s*(?:à|a)\s+compl[ée]ter|\[\s*to\s+(?:be\s+)?(?:fill|complete)", text))}, ensure_ascii=False))
+print(json.dumps({"path": source, "count": len(sheets), "pages": pages, "clean": not problems, "problems": problems, "to_fill": len(re.findall(r"(?i)\[\s*(?:à|a)\s+compl[ée]ter|\[\s*to\s+(?:be\s+)?(?:fill|complete)", text))}, ensure_ascii=False))
 '

@@ -1,0 +1,35 @@
+title = "Fill or continue an Excel workbook"
+description = "From the last invoice, timesheet or estimate, or from a brief alone, to the next workbook: only what must change is changed, the formulas stay alive, and code works them all out."
+
+[inputs.brief]
+type = "string"
+required = true
+description = "What the workbook must hold: the period, the quantities, what changes from the last one. Attach the workbook to continue."
+
+[[step]]
+id = "workbook"
+agent = "file-maker"
+goal = """
+Make the Excel workbook of this brief, as `workbook` says. When a workbook is given with the goal, continue it: start \
+from that file and change only what must change. Save it as /out/workbook.xlsx. Work out its formulas with sheet.calc, \
+work the totals out again yourself, and look at it as it prints.
+
+The brief:
+{{brief}}"""
+verify = [
+  { file = "workbook.xlsx" },
+  { tool = "sheet.calc", with = { path = "/out/workbook.xlsx" }, expect = "result.clean == true" },
+]
+review_by = "file-reviewer"
+max_rounds = 3
+target_score = 0.8
+
+[translations.fr]
+title = "Remplir ou continuer un classeur Excel"
+description = "De la dernière facture, feuille de temps ou estimation, ou d'un simple brief, au classeur suivant : seul ce qui doit changer change, les formules restent actives et le code les calcule toutes."
+inputs.brief.description = "Ce que le classeur doit contenir : la période, les quantités, ce qui change par rapport au dernier. Joindre le classeur à continuer."
+
+[translations.ar]
+title = "تعبئة مصنّف Excel أو استكماله"
+description = "من آخر فاتورة أو جدول أوقات أو تقدير، أو من طلب فقط، إلى المصنّف التالي: لا يتغيّر إلا ما يجب أن يتغيّر، وتبقى الصيغ فعّالة ويحسبها الكود كلها."
+inputs.brief.description = "ما يجب أن يتضمنه المصنّف: الفترة والكميات وما يتغيّر عن الأخير. أرفق المصنّف الذي يُستكمل."
