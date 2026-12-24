@@ -22,18 +22,38 @@ def run(payload):
 src = tmp + "/work/a.md"
 code, out = run({"source": src, "format": "docx", "name": "sub/dir/a.docx"})
 assert code == 0 and out["path"] == "/out/sub/dir/a.docx" and zipfile.is_zipfile(tmp + "/out/sub/dir/a.docx"), out
-code, out = run({"source": src, "format": "pptx"})
-assert code == 0 and out["path"] == "/out/a.pptx", out
-with zipfile.ZipFile(tmp + "/out/a.pptx") as z:
-    slides = [n for n in z.namelist() if n.startswith("ppt/slides/slide") and n.endswith(".xml")]
-assert len(slides) == 3, slides  # title slide + one per H2
 code, out = run({"source": src, "format": "html", "title": "T"})
 assert code == 0 and "<li>" in open(tmp + "/out/a.html", encoding="utf-8").read(), out
 if os.environ.get("HAVE_SOFFICE"):
     code, out = run({"source": src, "format": "pdf"})
     assert code == 0 and open(tmp + "/out/a.pdf", "rb").read(5) == b"%PDF-", out
 
+# A document to send: tables with a header, the contents with their pages, and the template's own header and margins.
+from docx import Document
+from docx.shared import Cm
+house = Document()
+house.sections[0].left_margin = Cm(4)
+house.sections[0].header.paragraphs[0].text = "HOUSE HEADER"
+house.save(tmp + "/work/house.docx")
+long = tmp + "/work/long.md"
+open(long, "w", encoding="utf-8").write("# Le contexte\n\n" + "Une phrase de la réponse. " * 700 + "\n\n# Les coûts\n\n| Poste | Jours |\n|---|---|\n| Étude | 12 |\n\nFin de la réponse et des annexes.\n")
+if os.environ.get("HAVE_SOFFICE"):
+    code, out = run({"source": long, "format": "docx", "template": tmp + "/work/house.docx", "toc": True})
+    assert code == 0, out
+    made = Document(tmp + "/out/long.docx")
+    said = [p.text for p in made.paragraphs]
+    assert "Table des matières" in said and "Le contexte\t2" in said, said[:6]
+    assert int(next(t for t in said if t.startswith("Les coûts\t")).split("\t")[1]) > 2, said[:6]
+    assert made.sections[0].header.paragraphs[0].text == "HOUSE HEADER" and abs(made.sections[0].left_margin - Cm(4)) < 2000
+    assert "tblHeader" in made.tables[0].rows[0]._tr.xml and "w:shd" in made.tables[0].rows[0]._tr.xml
+open(tmp + "/work/code.md", "w").write("# A\n\n```mermaid\ngraph TD; A-->B\n```\n")
+open(tmp + "/work/lost.md", "w").write("# A\n\n![x](/out/none.png)\n")
+
 for payload in [
+    {"source": tmp + "/work/code.md", "format": "docx"},
+    {"source": tmp + "/work/lost.md", "format": "docx"},
+    {"source": src, "format": "pptx"},
+    {"source": src, "format": "docx", "template": "/etc/passwd"},
     {"source": src, "format": "exe"},
     {"source": src, "format": "docx", "name": "../x.docx"},
     {"source": src, "format": "docx", "name": "/abs.docx"},

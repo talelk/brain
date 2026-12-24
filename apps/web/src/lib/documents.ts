@@ -16,6 +16,8 @@ export const isImage = (path: string): boolean => IMAGES.has(extensionOf(path));
 export const isMarkdown = (path: string): boolean => ["md", "markdown"].includes(extensionOf(path));
 /** What Brain reads as configuration: changing it changes what agents do. */
 export const isConfiguration = (path: string): boolean => path === "brain.toml" || /^(?:agents|tools|plays|skills|memory)\//u.test(path);
+/** A file of a skill's `assets/`: a template or a logo, of any kind. */
+export const isAsset = (path: string): boolean => /^skills\/[^/]+\/assets\//u.test(path);
 /** Where the bytes of a file are downloaded from. */
 export const downloadUrl = (workspaceId: string, path: string): string => `/v1/workspaces/${workspaceId}/files/${path.split("/").map(encodeURIComponent).join("/")}`;
 

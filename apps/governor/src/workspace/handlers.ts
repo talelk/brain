@@ -113,6 +113,12 @@ function wholeCharacters(start: Uint8Array): Uint8Array {
   return start.length - at < needs ? start.subarray(0, at) : start;
 }
 
+/** A document, or a file of a skill's `assets/` (a template, a logo): Brain reads nothing of either. */
+function mayBeBytes(path: string): boolean {
+  const kind = classifyPath(path);
+  return kind?.kind === "document" || (kind?.kind === "skill" && kind.file.startsWith("assets/"));
+}
+
 /** The bytes of a written file. Documents may arrive as base64; the limits are on the bytes, and are checked here whatever the caller. */
 function bytesOf(files: CommandInput<"file.write">["files"]): Map<string, Uint8Array> {
   const bytes = new Map<string, Uint8Array>();
@@ -121,7 +127,7 @@ function bytesOf(files: CommandInput<"file.write">["files"]): Map<string, Uint8A
   for (const file of files) {
     let content: Uint8Array;
     if (file.encoding === "base64") {
-      if (classifyPath(file.path)?.kind !== "document") { refused.push({ path: file.path, message: "only a document can be sent as bytes; Brain's own files are text" }); continue; }
+      if (!mayBeBytes(file.path)) { refused.push({ path: file.path, message: "only a document or a file of a skill's assets/ can be sent as bytes; Brain's own files are text" }); continue; }
       if (file.content.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/u.test(file.content)) { refused.push({ path: file.path, message: "the content is not valid base64" }); continue; }
       content = new Uint8Array(Buffer.from(file.content, "base64"));
     } else {

@@ -161,6 +161,7 @@ function specOf(run: Run, picked: Picked, parts: Parts, copy: WorkingCopy | unde
     task: composeTask(offer, places, given.reviewed, given.reviewedFiles, resumed?.restored) + first,
     ...(seesFiles(run) ? { workDir: paths.work } : {}),
     ...(pictures.seen.length > 0 ? { images: pictures.seen } : {}),
+    ...(picked.route?.images === true ? { seesPictures: true } : {}),
     tools: [...shown.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema, effect: tool.effect })), ...(discovery?.meta ?? [])],
     // One session is one slice of the work: the runner's time for it, or less where the goal limits its active time.
     limits: { timeoutMs: Math.min(cfg.attemptTimeoutMs, offer.agent.limits.activeMs ?? Number.POSITIVE_INFINITY), maxTokens: offer.agent.limits.tokens, maxMicroUsd: offer.agent.limits.spendMicroUsd, maxTurns: offer.agent.limits.turns, ...(offer.kind === "check" || offer.kind === "judge" ? { maxOutputTokens: VERDICT_OUTPUT_TOKENS } : {}) },

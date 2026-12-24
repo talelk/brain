@@ -8,7 +8,7 @@ import { ApiFailure, command, query, useAction, useQuery } from "../data/api";
 import { createPaged } from "../data/paged";
 import { usePlace } from "../data/session";
 import { t, tn } from "../i18n";
-import { DEFAULT_FOLDER, MAX_EDITED, MAX_FILE, MAX_UPLOAD, base64Of, cleanPath, downloadUrl, extensionOf, folderOf, isConfiguration, isImage, isMarkdown, mb, nameOk, pathOk, rowsOf, type Row } from "../lib/documents";
+import { DEFAULT_FOLDER, MAX_EDITED, MAX_FILE, MAX_UPLOAD, base64Of, cleanPath, downloadUrl, extensionOf, folderOf, isAsset, isConfiguration, isImage, isMarkdown, mb, nameOk, pathOk, rowsOf, type Row } from "../lib/documents";
 import { ago, bytes } from "../lib/format";
 import { previewOf } from "@brain/contracts/media";
 import { downloadZip } from "../lib/zip";
@@ -287,8 +287,8 @@ export function FilesTab(props: { readOnly: boolean }): JSX.Element {
     if (accepted.length === 0 || (into !== "" && !pathOk(into))) return;
     const uploads = await Promise.all(accepted.map(async (file): Promise<Upload> => {
       const path = into === "" ? file.name : `${into}/${file.name}`;
-      // Brain's own files are text; any other document is bytes.
-      return isConfiguration(path) ? { path, content: await file.text() } : { path, content: base64Of(await file.arrayBuffer()), encoding: "base64" };
+      // Brain's own files are text; a document and a file of a skill's assets are bytes.
+      return isConfiguration(path) && !isAsset(path) ? { path, content: await file.text() } : { path, content: base64Of(await file.arrayBuffer()), encoding: "base64" };
     }));
     const replaces = (await Promise.all(uploads.map(async (upload) => ((await present(upload.path)) ? upload.path : undefined)))).filter((path): path is string => path !== undefined);
     if (replaces.length > 0) setPending({ uploads, replaces });

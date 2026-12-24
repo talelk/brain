@@ -46,6 +46,8 @@ export interface EngineSessionSpec {
   readonly tools: readonly EngineTool[];
   /** The pictures the model is sent with the task. Only for an engine with `images`, and only when the agent's model declares that it accepts them. */
   readonly images?: readonly EngineImage[];
+  /** The agent's model declares that it accepts pictures: the engine's own `read` of a picture file shows it to the model. */
+  readonly seesPictures?: boolean;
   readonly limits: EngineLimits;
   /** Only for an engine with `nativeResume`: reopen this session and go on in it. `task` is still the whole task, for a session that cannot be reopened. */
   readonly resume?: EngineResume;

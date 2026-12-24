@@ -69,6 +69,15 @@ describe("a picture an engine's own tool reads", () => {
     expect(JSON.stringify(seen[1]!.messages)).not.toMatch(/image_url|base64/u);
     expect(JSON.stringify(seen[1]!.messages)).toContain("model does not support images");
   });
+
+  it("is shown to a model that declares it accepts images, with no picture given to the goal: a reviewer looks at the pages it checks", async () => {
+    const dir = tempDir("pi-sees");
+    writeFileSync(join(dir, "page-1.png"), PNG);
+    const { baseUrl, seen } = await gateway([{ tool: "read", args: { path: "page-1.png" } }, { text: "A grey square." }]);
+    const events = await finish(new PiEngine(), { ...spec(dir, baseUrl, []), native: "read", workDir: dir, seesPictures: true });
+    expect(events.at(-1)).toEqual({ kind: "stopped", reason: "completed" });
+    expect(JSON.stringify(seen[1]!.messages)).toMatch(/image_url/u);
+  });
 });
 
 describe("a picture sent through Claude", () => {
