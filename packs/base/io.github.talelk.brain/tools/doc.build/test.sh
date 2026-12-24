@@ -66,11 +66,11 @@ assert used <= known, used - known
 foot = made.sections[0].footer
 assert foot.paragraphs[0].text == "HOUSE FOOT" and "PAGE" in foot._element.xml and made.sections[0].bottom_margin > bare.sections[0].bottom_margin
 grid = [int(x.get(W + "w")) for x in made.tables[0]._tbl.tblGrid]
-assert grid[1] > 2 * grid[0] and grid[0] >= 700, grid
+assert grid[1] > 2 * grid[0] and grid[0] >= 3 * 150 + 4 * 110 + 260, grid
 order = [x.tag.split("}")[1] for x in made.tables[0]._tbl.tblPr]
 assert order.index("tblBorders") < order.index("tblLook"), order
 # Amounts are aligned on their last digit and never cut by the end of a line; the text column takes the room that is left, and a date is no amount.
-open(tmp + "/work/amounts.md", "w", encoding="utf-8").write("# A\n\nA total of 1 143 643 890 TND, 86,4 % of it on one line.\n\n| Buyer | Awards in all | Value (TND) | Share | First |\n|---|---|---|---|---|\n| Ministry C | 283 | 23 957 323 | 15,4 % | 2025-01-03 |\n| Office A | 304 | 24 348 477 | – | 2025-01-02 |\n\nAfter the table.\n")
+open(tmp + "/work/amounts.md", "w", encoding="utf-8").write("# A\n\nA total of 1 143 643 890 TND, 86,4 % of it on one line.\n\n| Buyer | Awards in all | Value (TND) | Share | First |\n|---|---|---|---|---|\n| Ministry C | 283–304 | 23 957 323 | 15,4 % | 2025-01-03 |\n| Office A | 304 | 24 348 477 | – | 2025-01-02 |\n\nAfter the table.\n")
 code, out = run({"source": tmp + "/work/amounts.md", "format": "docx"})
 assert code == 0, out
 made = Document(tmp + "/out/amounts.docx")

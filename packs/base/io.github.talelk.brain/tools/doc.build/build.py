@@ -81,8 +81,8 @@ def to_pdf(path):
     return made
 
 
-# A cell that holds an amount, with its sign and its unit: 1 234 567, -12,5 %, 9 000 TND.
-AMOUNT = re.compile(r"[~≈<>±+−–-]?\s?\d[\d\s.,]*(?:%|€|\$|£|[^\W\d]{1,5})?$")
+# A cell that holds an amount, with its sign and its unit, or a range of two: 1 234 567, -12,5 %, 9 000 TND, 18–22.
+AMOUNT = re.compile(r"[~≈<>±+−–-]?\s?\d[\d\s.,–]*(?:%|€|\$|£|[^\W\d]{1,5})?$")
 
 
 def finish(path, toc):
@@ -174,9 +174,10 @@ def finish(path, toc):
             for cell, amount in zip(row.cells, amounts):
                 for p in cell.paragraphs if amount else ():
                     p.alignment = WD_ALIGN_PARAGRAPH.LEFT if rtl else WD_ALIGN_PARAGRAPH.RIGHT
-        word = [max(len(w) for row in rows for w in re.split(r"[ \t\n]+", row[c])) for c in range(count)]
+        # Capitals and signs are wider than the other letters.
+        word = [max(sum(150 if x.isupper() or x in "+=%@&" else 110 for x in w) for row in rows for w in re.split(r"[ \t\n]+", row[c])) for c in range(count)]
         long = [max(len(row[c]) for row in rows) for c in range(count)]
-        least = [min(110 * w + 260, page // 2) for w in word]
+        least = [min(w + 260, page // 2) for w in word]
         wants = [min(100 * n + 260, page) for n in long]
         spare = page - sum(least)
         if spare < 0:
