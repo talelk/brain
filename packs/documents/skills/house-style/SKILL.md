@@ -9,7 +9,7 @@ description: "How a finished file looks and reads: the master and letterhead to 
 
 Look in this skill's `assets/` folder first (`/work/.workspace/skills/house-style/assets/`). When it is there, use it:
 
-- `master.pptx` or `master.potx`: the `template` of every `deck.build`;
+- `master.pptx` or `master.potx`: the `template` of every `deck.build` (its layouts named Cover, Section and Content are used as such);
 - `letterhead.docx` or `letterhead.dotx`: the `template` of every `doc.build`;
 - `notes.md`: what this workspace wants of its files. It comes before this page.
 

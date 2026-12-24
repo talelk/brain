@@ -1,6 +1,6 @@
 """Lays out a deck. The caller says what a slide holds; sizes, places and colours are decided here, and a text that does not fit is refused
 with the number of characters to take out, never shrunk until nobody can read it."""
-import json, os, re, sys, zipfile
+import copy, json, os, re, sys, zipfile
 from lxml import etree
 from PIL import ImageFont
 from pptx import Presentation
@@ -81,6 +81,28 @@ for key, value in (spec.get("theme") or {}).items():
         if key in ("font", "head") or re.fullmatch(r"[0-9A-Fa-f]{6}", value):
             look[key] = value
 rgb = lambda key: RGBColor.from_string(look.get(key, key).upper())
+
+
+def contrast(one, other):
+    """How well one colour is read on another, from 1 to 21 (WCAG)."""
+    def light(hexa):
+        parts = [int(hexa[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+        return sum(k * (c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4) for k, c in zip((0.2126, 0.7152, 0.0722), parts))
+    a, b = sorted((light(look.get(one, one)), light(look.get(other, other))), reverse=True)
+    return (a + 0.05) / (b + 0.05)
+
+
+def readable(tone):
+    """A brand's bright colour, darkened as far as a text in it asks for on a light ground."""
+    hexa = look.get(tone, tone)
+    while contrast(hexa, "wash") < 4.5:
+        hexa = "".join(f"{int(int(hexa[i:i + 2], 16) * 0.92):02X}" for i in (0, 2, 4))
+    return hexa
+
+
+# Text in the accent colours, and text on a ground filled with them.
+look["accent text"], look["second text"] = readable("accent"), readable("second")
+on = lambda ground: "FFFFFF" if contrast("FFFFFF", ground) >= 3 else "ink"
 PALETTE = [look["accent"], look["second"], "4C8C6B", "8A6BB0", "C24D52", "5B8DB8", "B09A3E", "6B7680"]
 
 deck = Presentation(template) if template else Presentation()
@@ -89,31 +111,52 @@ if template:
     for one in list(ids):
         deck.part.drop_rel(one.rId)
         ids.remove(one)
+    for holder in (deck.part.package, deck.part):
+        for rel in list(holder._rels.values()):
+            if rel.is_external or rel.reltype.rsplit("/", 1)[-1] in ("extended-properties", "custom-properties", "thumbnail", "customXml", "authors", "commentAuthors", "tags"):
+                holder.drop_rel(rel.rId)
+    known = deck.core_properties
+    known.author = known.last_modified_by = known.title = known.subject = known.keywords = known.comments = known.category = ""
+    for old in deck.part._element.findall(qn("p:extLst")):
+        deck.part._element.remove(old)
 else:
     deck.slide_width, deck.slide_height = Inches(13.333), Inches(7.5)
 W, H = deck.slide_width / IN, deck.slide_height / IN
 
 
-def layout_for(cover):
-    """The template's own layout: its title slide for the cover, else one with a title and nothing else to fill."""
-    kinds = [(l, [p.placeholder_format.type for p in l.placeholders]) for l in deck.slide_layouts]
-    title = lambda t: str(t).split(" ")[0] in ("TITLE", "CENTER_TITLE")
-    extra = lambda t: str(t).split(" ")[0] not in ("TITLE", "CENTER_TITLE", "DATE", "FOOTER", "SLIDE_NUMBER")
-    if cover:
-        for l, types in kinds:
-            if any(str(t).startswith("CENTER_TITLE") for t in types):
-                return l
-    fits = [l for l, types in kinds if any(title(t) for t in types) and not any(extra(t) for t in types)]
-    return fits[0] if fits else kinds[-1][0]
+kind_of = lambda holder: str(holder.placeholder_format.type).split(" ")[0]
+IS_TITLE, IS_FOOT = ("TITLE", "CENTER_TITLE"), ("DATE", "FOOTER", "SLIDE_NUMBER")
+
+
+def layouts_of():
+    """The template's layout for each role: by its name (Cover, Section, Content, or words like them), else the one that asks for the least beside a title."""
+    every = [(l, [kind_of(p) for p in l.placeholders]) for l in deck.slide_layouts]
+    titled = [(l, kinds) for l, kinds in every if any(k in IS_TITLE for k in kinds)] or every
+
+    def asks(one):
+        """What stands in the way of the content: a title that is not a wide band at the top, places to fill, decoration."""
+        title = next((p for p in one[0].placeholders if kind_of(p) in IS_TITLE and p.width is not None and p.top is not None), None)
+        band = title is not None and title.width / IN > 0.6 * W and (title.top + title.height) / IN < 0.3 * H
+        return (not band, sum(k not in IS_TITLE + IS_FOOT for k in one[1]), len(one[0].shapes))
+
+    named = lambda *patterns: next((l for pattern in patterns for l, _ in titled if re.search(pattern, l.name, re.I)), None)
+    cover = named(r"^cover$", r"cover|title.?slide|couverture|diapositive de titre") or next((l for l, kinds in titled if "CENTER_TITLE" in kinds), titled[0][0])
+    content = named(r"^content$", r"^title.only$|^titre seul$") or min(titled, key=asks)[0]
+    return {"cover": cover, "section": named(r"^section$", r"section") or cover, "content": content}
+
+
+ROLES = layouts_of()
 
 
 FACES = {}
 def face(size, bold):
+    """The face a text is measured with: Carlito has the widths of Calibri; for a font this image does not have, a wide one, so that it fits in the real one."""
     key = (round(size * 4), bold)
     if key not in FACES:
-        for path in (["/usr/share/fonts/truetype/crosextra/Carlito-Bold.ttf"] if bold else ["/usr/share/fonts/truetype/crosextra/Carlito-Regular.ttf"]) + ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "DejaVuSans.ttf"]:
+        dejavu, carlito = "dejavu/DejaVuSans" + ("-Bold" if bold else "") + ".ttf", "crosextra/Carlito-" + ("Bold" if bold else "Regular") + ".ttf"
+        for path in (carlito, dejavu) if look["font"] in ("Calibri", "Carlito") else (dejavu, carlito):
             try:
-                FACES[key] = ImageFont.truetype(path, round(size * 4))
+                FACES[key] = ImageFont.truetype("/usr/share/fonts/truetype/" + path, round(size * 4))
                 break
             except OSError:
                 continue
@@ -167,7 +210,8 @@ def write(slide, x, y, w, h, runs, sizes=(16,), bold=False, colour="ink", align=
 def fill_text(frame, paragraphs, size, align="start", anchor="top", font="font"):
     frame.word_wrap = True
     frame.margin_left = frame.margin_right = frame.margin_top = frame.margin_bottom = 0
-    frame.vertical_anchor = {"top": MSO_ANCHOR.TOP, "middle": MSO_ANCHOR.MIDDLE, "bottom": MSO_ANCHOR.BOTTOM}[anchor]
+    if anchor is not None:
+        frame.vertical_anchor = {"top": MSO_ANCHOR.TOP, "middle": MSO_ANCHOR.MIDDLE, "bottom": MSO_ANCHOR.BOTTOM}[anchor]
     for at, (text, strong, tone) in enumerate(paragraphs):
         p = frame.paragraphs[0] if at == 0 else frame.add_paragraph()
         arabic = bool(re.search(r"[֐-ࣿ]", text))
@@ -176,7 +220,8 @@ def fill_text(frame, paragraphs, size, align="start", anchor="top", font="font")
             p._p.get_or_add_pPr().set("rtl", "1")
         r = p.add_run()
         r.text, r.font.size, r.font.bold, r.font.name = text, Pt(size), strong, look[font]
-        r.font.color.rgb = rgb(tone)
+        if tone is not None:
+            r.font.color.rgb = rgb({"accent": "accent text", "second": "second text"}.get(tone, tone))
 
 
 def shape(slide, kind, x, y, w, h, fill=None, line=None, weight=1):
@@ -216,6 +261,12 @@ def items(slide, key, what, least, most):
 
 MX = 0.6
 TOP, BOTTOM = 1.55, H - 0.65
+if template and not BARE:
+    own = [x for x in ROLES["content"].shapes if x.top is not None and x.left is not None]
+    heads = [x.left / IN for x in own if x.is_placeholder and kind_of(x) in IS_TITLE]
+    feet = [x.top / IN for x in own if 0.8 * H < x.top / IN < H]
+    MX = min(max(heads[0], 0.35), 1.6) if heads else MX
+    BOTTOM = min([BOTTOM, *[y - 0.12 for y in feet]])
 
 
 def order(count):
@@ -340,7 +391,7 @@ def put_diagram(slide, s, what, y, bottom):
             s2 = shape(slide, MSO_SHAPE.ROUNDED_RECTANGLE, x, top, cw, nh, fill="accent" if strong else "FFFFFF", line="accent", weight=1.25)
             label, detail = text_of(n.get("label"), f"{what}, column {at + 1} box {row + 1}"), text_of(n.get("detail"), what, False)
             size = fit(label + ("\n" + detail if detail else ""), (15, 14, 13, 12, 11), True, cw - 0.2, nh - 0.1, f"{what}, box “{label[:30]}”")
-            fill_text(s2.text_frame, [(label, True, "FFFFFF" if strong else "ink")] + ([(detail, False, "FFFFFF" if strong else "muted")] if detail else []), size, "center", "middle")
+            fill_text(s2.text_frame, [(label, True, on("accent") if strong else "ink")] + ([(detail, False, on("accent") if strong else "muted")] if detail else []), size, "center", "middle")
             s2.text_frame.margin_left = s2.text_frame.margin_right = Inches(0.08)
             where[str(n.get("id") or label)] = (s2, place, x, top, nh)
     for l in s.get("links") or []:
@@ -389,7 +440,7 @@ def put_plan(slide, s, what, y, bottom):
             continue
         bar = shape(slide, MSO_SHAPE.ROUNDED_RECTANGLE, min(col(a), col(b)) + 0.04, top + rh * 0.14, pw * (b - a + 1) - 0.08, rh * 0.72, fill=PALETTE[at % 2])
         if r.get("text"):
-            fill_text(bar.text_frame, [(str(r["text"]), False, "FFFFFF")], fit(str(r["text"]), (13, 12, 11, 10), False, pw * (b - a + 1) - 0.24, rh * 0.72, f"{what}, bar {at + 1}"), "center", "middle")
+            fill_text(bar.text_frame, [(str(r["text"]), False, on(PALETTE[at % 2]))], fit(str(r["text"]), (13, 12, 11, 10), False, pw * (b - a + 1) - 0.24, rh * 0.72, f"{what}, bar {at + 1}"), "center", "middle")
     base = y + 0.42 + rh * len(rows) + 0.08
     for m in marks:
         if not isinstance(m.get("at"), int) or not 1 <= m["at"] <= len(periods):
@@ -436,7 +487,7 @@ def put_table(slide, s, what, y, bottom):
         for c, t in enumerate(r):
             cell = table.cell(at, c)
             cell.fill.solid(); cell.fill.fore_color.rgb = rgb("accent" if at == 0 else "wash" if last or at % 2 == 0 else "FFFFFF")
-            fill_text(cell.text_frame, [(t, at == 0 or last, "FFFFFF" if at == 0 else "ink")], size, "end" if c > 0 and at > 0 and number.match(t) else "start", "middle")
+            fill_text(cell.text_frame, [(t, at == 0 or last, on("accent") if at == 0 else "ink")], size, "end" if c > 0 and at > 0 and number.match(t) else "start", "middle")
             cell.vertical_anchor = MSO_ANCHOR.MIDDLE
             cell.margin_left = cell.margin_right = Inches(0.1)
             cell.margin_top = cell.margin_bottom = Inches(0.04)
@@ -462,6 +513,15 @@ def put_figures(slide, s, what, y, bottom):
         write(slide, x + 0.3, top + 0.2 + ch * 0.4, cw - 0.5, ch * 0.6 - 0.35, [(text_of(f.get("label"), f"{what}, figure {at + 1}"), True, "ink")] + ([(text_of(f["detail"], what), False, "muted")] if f.get("detail") else []), (18, 17, 16, 15, 14, 13), what=f"{what}, figure {at + 1} words")
 
 
+def title_sizes(w, h):
+    """The titles of a deck have one size: the largest at which each of them fits; one that never fits is reported with its slide."""
+    said = [str(s.get("title") or "") for s in slides if s.get("layout") not in ("cover", "section")]
+    for size in (30, 28, 26, 24, 22, 20):
+        if all(count * size * 1.2 / 72 <= h and not wide for count, wide in (lines_of(t, size, True, w) for t in said)):
+            return (size,)
+    return (20,)
+
+
 LAYOUTS = ("cover", "section", "points", "figures", "chart", "table", "diagram", "plan", "compare", "picture", "closing")
 for number, s in enumerate(slides, 1):
     kind = s.get("layout")
@@ -469,7 +529,8 @@ for number, s in enumerate(slides, 1):
     if kind not in LAYOUTS:
         problems.append(f"{what}: `layout` must be one of {', '.join(LAYOUTS)}")
         continue
-    slide = deck.slides.add_slide(layout_for(kind == "cover"))
+    layout = ROLES[kind if kind in ("cover", "section") else "content"]
+    slide = deck.slides.add_slide(layout)
     title = "" if BARE else text_of(s.get("title"), what + ": title")
     holder = slide.shapes.title
     if kind in ("cover", "section") and not template:
@@ -478,29 +539,42 @@ for number, s in enumerate(slides, 1):
     if kind in ("cover", "section") and (not template or holder is None):
         if holder is not None:
             holder._element.getparent().remove(holder._element)
-        light = "FFFFFF" if kind == "section" else "ink"
+        light = on("accent") if kind == "section" else "ink"
         write(slide, 1.1, 2.1, W - 2.2, 1.7, title, (44, 40, 36, 32, 28), True, light, anchor="bottom", what=what + ", title", font="head")
         below = [text_of(s.get(k), what, False) for k in ("subtitle", "text", "date") if s.get(k)]
         if below:
-            write(slide, 1.1, 4.0, W - 2.2, 1.6, [(t, False, "FFFFFF" if kind == "section" else "muted") for t in below], (22, 20, 18, 16), what=what + ", subtitle")
+            write(slide, 1.1, 4.0, W - 2.2, 1.6, [(t, False, light if kind == "section" else "muted") for t in below], (22, 20, 18, 16), what=what + ", subtitle")
     elif BARE:
         if holder is not None:
             holder._element.getparent().remove(holder._element)
             holder = None
     elif holder is None:
-        write(slide, MX, 0.42, W - 2 * MX, 0.95, title, (30, 28, 26, 24, 22), True, "ink", anchor="middle", what=what + ", title", font="head")
+        write(slide, MX, 0.42, W - 2 * MX, 0.95, title, title_sizes(W - 2 * MX, 0.95), True, "ink", anchor="middle", what=what + ", title", font="head")
     else:
+        opening = kind in ("cover", "section")
         if not template:
             holder.left, holder.top, holder.width, holder.height = Inches(MX), Inches(0.42), Inches(W - 2 * MX), Inches(0.95)
-        size = fit(title, (30, 28, 26, 24, 22, 20), True, holder.width / IN - 0.2, holder.height / IN - 0.05, what + ", title")
-        fill_text(holder.text_frame, [(title, True, "ink")], size, anchor="middle", font="head")
-        if kind in ("cover", "section"):
-            rest = [p for p in slide.placeholders if p.placeholder_format.idx != 0 and p.placeholder_format.idx < 10]
+        w, h = holder.width / IN - 0.2, max(holder.height / IN - 0.05, 0.45)
+        size = fit(title, (40, 36, 32, 28, 26, 24, 22, 20) if opening else title_sizes(w, h), True, w, h, what + ", title")
+        # A cover may be dark: its title keeps the colour and the place the master gives it.
+        fill_text(holder.text_frame, [(title, True, None if opening else "ink")], size, anchor=None if opening else "middle", font="head")
+        if opening:
+            rest = [p for p in slide.placeholders if kind_of(p) in ("SUBTITLE", "BODY", "OBJECT") and p.width / IN > 2 and p.width > p.height and p.top >= holder.top]
+            rest.sort(key=lambda p: p.top)
             below = "\n".join(text_of(s.get(k), what, False) for k in ("subtitle", "text", "date") if s.get(k))
             if below and rest:
                 rest[0].text_frame.text = below
+                fit(below, (20, 18, 16, 14), False, rest[0].width / IN - 0.2, max(rest[0].height / IN, 0.6), what + ", subtitle")
             elif below:
                 write(slide, holder.left / IN, (holder.top + holder.height) / IN + 0.15, holder.width / IN, 1.2, below, (20, 18, 16), False, "muted", what=what + ", subtitle")
+    if template and not BARE:
+        at_foot = [p for p in slide.placeholders if kind_of(p) == "BODY" and p.top / IN > 0.8 * H and not p.text_frame.text.strip()]
+        if at_foot and spec.get("footer"):
+            at_foot[0].text_frame.text = text_of(spec.get("footer"), "footer", False)
+        # A slide does not take the page number of its layout by itself.
+        for p in layout.placeholders:
+            if kind_of(p) == "SLIDE_NUMBER" and kind != "cover":
+                slide.shapes._spTree.append(copy.deepcopy(p._element))
     # A placeholder nobody filled would show "Click to add text".
     for p in list(slide.placeholders):
         if p.has_text_frame and not p.text_frame.text.strip():

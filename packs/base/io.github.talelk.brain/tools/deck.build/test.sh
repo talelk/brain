@@ -9,7 +9,7 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/work" "$tmp/out"
 
 DECK_BUILD_WORK="$tmp/work" DECK_BUILD_OUT="$tmp/out" python3 - "$here/run.sh" "$tmp" <<'CHECKS'
-import json, subprocess, sys
+import json, subprocess, sys, zipfile
 from PIL import Image
 from pptx import Presentation
 from pptx.util import Inches
@@ -61,6 +61,20 @@ code, out = run({"source": deck(every[:3]), "template": tmp + "/work/master.pptx
 assert code == 0, out
 made = Presentation(tmp + "/out/d.pptx")
 assert made.slide_width == Inches(12) and len(made.slides) == 3 and made.slides[0].shapes.title.text == "A deck", made.slide_width
+# What the master says of its authors and of the slides it had goes to no one; its layouts are taken by their role; bright brand colours are darkened for text.
+house.core_properties.author, house.core_properties.title = "Someone", "Offer to another client"
+house.slide_layouts[5]._element.cSld.set("name", "Content")
+theme = [r.target_part for r in house.slide_masters[0].part.rels.values() if r.reltype.endswith("/theme")][0]
+theme._blob = theme.blob.replace(b"4F81BD", b"28C6FF")
+house.save(tmp + "/work/master.pptx")
+code, out = run({"source": deck([{"layout": "points", "title": "One", "points": ["a"]}, {"layout": "figures", "title": "A longer title that takes more room than the first", "figures": [{"value": "61", "label": "x"}]}]), "template": tmp + "/work/master.pptx"})
+assert code == 0, out
+with zipfile.ZipFile(tmp + "/out/d.pptx") as z:
+    text = {n: z.read(n).decode("utf-8", "replace") for n in z.namelist() if n.endswith(".xml")}
+    assert not any("Someone" in t or "another client" in t for t in text.values()) and "docProps/app.xml" not in text, sorted(text)
+    assert "28C6FF" not in text["ppt/slides/slide2.xml"].split("<a:t>61</a:t>")[0].rsplit("<a:rPr", 1)[1]
+made = Presentation(tmp + "/out/d.pptx")
+assert [s.slide_layout.name for s in made.slides] == ["Content", "Content"] and len({s.shapes.title.text_frame.paragraphs[0].runs[0].font.size for s in made.slides}) == 1
 
 # A text that does not fit is said, with the slide, and nothing is written.
 long = "far too many words for one small box " * 90

@@ -8,12 +8,13 @@
 # and the project's `network` needs only its package registry.
 # An engine script that builds a deliverable in /out can import python-docx, python-pptx, openpyxl, matplotlib and pandas (pinned, as in
 # deploy/sandbox.Dockerfile); pandoc and LibreOffice are only in the tool sandbox, where doc.build runs.
+# Debian 13 brings Python 3.13: a skill's scripts may ask for 3.12, which Debian 12 does not have.
 # A browser is here too (Playwright 1.65.1 and its Chromium, in /opt/playwright), for the frontend-qa pack: a script run by the shell
 # uses `require("playwright")` through NODE_PATH and launches Chromium with --no-sandbox (the container is already the sandbox).
 # Build from the repository root: docker build -f deploy/engine-sandbox.Dockerfile -t brain-sandbox-engine .
 # An ACP agent (OpenCode, a Codex ACP adapter) is not part of this image: add its binary in a derived image and name it with
 # BRAIN_OPENCODE_COMMAND / BRAIN_CODEX_COMMAND there (the launcher passes no command to the container).
-FROM node:24-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
+FROM node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6
 RUN apt-get update \
  && apt-get install -y --no-install-recommends bash ca-certificates curl git ripgrep fd-find \
     build-essential python3 python3-pip fonts-noto-core \

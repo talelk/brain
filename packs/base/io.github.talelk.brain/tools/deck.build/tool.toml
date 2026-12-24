@@ -31,7 +31,7 @@ required = false
 
 [inputs.template]
 type = "string"
-description = "A PowerPoint master (.pptx or .potx) under /work or /out whose layouts, colours, fonts and logo are kept; its own slides are not. A plain light look when left out."
+description = "A PowerPoint master (.pptx or .potx) under /work or /out whose layouts, colours, fonts and logo are kept; its own slides are not. Layouts named Cover, Section and Content are used as such, else the closest are. A plain light look when left out."
 required = false
 
 [outputs.path]
