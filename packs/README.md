@@ -14,7 +14,7 @@ conventions the pack files rely on, so the code that loads and runs them matches
 | `sre` | base | sre-operator, incident-analyst, evaluator | host.status, host.logs, host.disk, host.cert-expiry, host.backup-status, http.check, host.restart, host.redeploy | keep-healthy, incident-triage, weekly-report |
 | `platform` | base | capitalizer, syncer | platform.workspaces, platform.tasks, platform.task, platform.file, platform.repeats, platform.tool-drift | capitalize, sync-tools |
 | `customer-operations` | base | router, billing-agent, technical-agent, generalist, quality-reviewer | | handle-request, improve-answers |
-| `presales` | base | rfp-analyst, response-writer, solution-architect | | analyze-rfp, draft-response, weekly-tender-watch |
+| `presales` | base | rfp-analyst, response-writer, solution-architect | | analyze-rfp, draft-response, tender-watch |
 | `data-engineering` | base | lineage-analyst, dbt-reviewer, data-quality-checker | | review-dbt-change, nightly-quality-check |
 | `frontend-qa` | base | browser-walkthrough, visual-reviewer | | walkthrough-after-change, regression-sweep |
 | `security` | base | security-analyst, remediator, evidence-reviewer | osv.query | scan-dependencies, fix-vulnerability |
@@ -65,7 +65,7 @@ script tool with at most one secret, named for the system, and one host in `netw
   (`fix-issue`, `handle-request`).
 - *Sweep*: a `[trigger] schedule`, a collecting step and a reporting step (one step may do
   both). `requires` names only entries the workspace writes itself (`regression-sweep`,
-  `weekly-tender-watch`), so the sweep is skipped, not failed, until they exist; no pack ships
+  `tender-watch`), so the sweep is skipped, not failed, until they exist; no pack ships
   an entry that matches it. No two scheduled Plays have the same schedule (`keep-healthy`
   runs every 15 minutes); the Monday morning slots are 06:00 to 09:00 in steps of 15
   minutes.
@@ -227,7 +227,7 @@ Implemented by the Governor. Each declares its inputs and outputs in its `tool.t
 - `workspace.stats` takes nothing and answers, of the calling task's workspace only, what its record shows could be done
   better: `{"days", "minimum", "kinds", "findings", "routes", "files"}`, money in millionths of a dollar (docs/model.md,
   "Improving how work is done").
-- `goal.list` and `goal.get` are the read tools of the Play `ask` (`answerer`), of the calling task's workspace only (`goal.propose` and `goal.show` below are its two for a conversation).
+- `goal.list` and `goal.get` are the read tools of the Play `ask` (`answerer`), of the calling task's workspace only; `tender-watch` (`rfp-analyst`) reads its earlier runs with them (`goal.propose` and `goal.show` below are its two for a conversation).
   `goal.list` takes `days` (7, at most 90), `state`, `query` (words the title, words or result must all contain) and `limit` (20,
   at most 50) and answers `{"goals": [{"id", "title", "state", "play", "created", "goal", "result", "cost_usd", "link"}],
   "withheld"?, "cut"?, "back_to"?}` (`cut` is true when only the newest 300 goals were looked at, back to `back_to`); `goal.get` takes the full `id` and answers the goal with its `steps`, latest `checks`, `failures` and first
@@ -315,7 +315,7 @@ docs/model.md, "Evaluation cases"): Test replays them, and a release asks for a 
 | Tool | Input | Output |
 |---|---|---|
 | `web.fetch` (base) | `url`* (https only), `max_chars` (1 to 20000, default 8000) | `{"url", "final_url", "status", "content_type", "text", "truncated"}` |
-| `doc.extract` (base) | `path`* (a PDF, DOCX, XLSX, PPTX or image under /work), see its file | `{"text", "ocr", "note", ...}` or `{"error"}`; PDF needs `pdftotext`; images, scans and the pictures of Word and PowerPoint need `tesseract` (English, French, Arabic, orientation data), `pdftoppm` and Pillow in the sandbox image |
+| `doc.extract` (base) | `path`* (a PDF, DOCX, XLSX, PPTX or image under /work) | `{"format", "pages", "ocr", "note", "truncated", "text"}` or `{"error"}`: the whole text, a PDF's with `## Page N` before each page; PDF needs `pdftotext`; images, scans and the pictures of Word and PowerPoint need `tesseract` (English, French, Arabic, orientation data), `pdftoppm` and Pillow in the sandbox image |
 | `doc.build` (base) | `source`* (Markdown under /work or /out), `format`* (docx, pptx, pdf, html), `name` (path in /out), `title` | `{"path", "format", "bytes"}`; a deck has one slide per H2; needs `pandoc` and `soffice` |
 | `chart.make` (base) | `data`* (CSV or JSON), `type` (bar, barh, line, pie, scatter), `name`, `title`, `x`, `y`, `xlabel`, `ylabel` | `{"png", "svg", "rows", "series"}` in /out; needs matplotlib, Arabic labels use arabic-reshaper and python-bidi |
 | `sheet.build` (base) | `data`* (CSV or JSON), `name` (path in /out), `sheet` | `{"path", "rows", "columns"}`; a styled, frozen, filtered header; needs openpyxl |

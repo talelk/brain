@@ -1,12 +1,14 @@
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import type { JobOffer, OfferTool } from "@brain/contracts";
 import { describe, expect, it } from "vitest";
 import { pickEngine } from "../../apps/runner/src/attempt";
-import { engineToolName, toolNameNote } from "../../apps/runner/src/engines/tool-calls";
+import { boundedFileText, boundedToolText, engineToolName, toolNameNote } from "../../apps/runner/src/engines/tool-calls";
 import { composeTask } from "../../apps/runner/src/task-text";
 import { ToolCalls } from "../../apps/runner/src/tools/calls";
 import { scriptResult, secretEnvName } from "../../apps/runner/src/tools/script";
+import { writeInside } from "../../apps/runner/src/working-copy";
+import { tempDir } from "./git-repo";
 import { ECHO_SCRIPT, markerScript, runnerWorld } from "./world";
 
 const SCHEMA = { type: "object", properties: { container: { type: "string" }, lines: { type: "integer" }, mode: { type: "string", enum: ["fast", "slow"] }, tags: { type: "array", items: { type: "string" } } }, required: ["container"], additionalProperties: false };
@@ -271,6 +273,54 @@ describe("what was cut", () => {
     const blind = composeTask(offer, { out: "/out" });
     expect(blind).toContain("the whole\n[cut: 44 characters in all]\n");
     expect(blind).toContain("[7 earlier notes of agents are not shown]");
+  });
+
+  it("of a tool's answer is kept whole in a file for an agent that reads files, which is told where; one that reads none is told to ask for less", async () => {
+    const { gov, runner } = await runnerWorld();
+    const script = `#!/usr/bin/env bash\ncat > /dev/null\npython3 -c 'import json; print(json.dumps({"pages": 9, "text": "clause\\n" * 4000 + "sentinel-end"}))'\n`;
+    const file = ".workspace/context/answers/long-f1-call-1.txt";
+    const reads = gov.offer({ attemptId: "long", agent: { native: "read" }, tools: [gov.tool("doc.read", { script })], task: { goal: `FIXTURE tool doc.read {}\nFIXTURE reply %last%` } });
+    const whole = gov.offer({ attemptId: "whole", agent: { native: "read" }, tools: [gov.tool("doc.read", { script })], task: { goal: `FIXTURE tool doc.read {}\nFIXTURE read ${file.replace("long", "whole")}\nFIXTURE reply %last%` } });
+    const blind = gov.offer({ agent: { native: "none" }, tools: [gov.tool("doc.read", { script })], task: { goal: "FIXTURE tool doc.read {}\nFIXTURE reply %last%" } });
+    for (let at = 0; at < 3; at++) await runner.runOnce();
+    const told = gov.completions.get(reads.attemptId)!.result;
+    expect(told).toContain(`/work/${file}: search it, or read it part by part`);
+    expect(told).not.toContain("sentinel-end");
+    expect(told.length).toBeLessThanOrEqual(16_000);
+    // The text is a file of lines, not one line of JSON.
+    expect(gov.completions.get(whole.attemptId)!.result).toMatch(/^pages: 9\ntext: \nclause\nclause\n[\s\S]*sentinel-end/u);
+    expect(gov.completions.get(blind.attemptId)!.result).toMatch(/Ask for something narrower if the rest matters\.\]$/u);
+    // What is said beside the answer is counted with it.
+    const remark = `\n[Reused: ${"x".repeat(90)}]`;
+    const reused = boundedToolText("x".repeat(15_950), { keepWhole: () => "/work/a.txt", remark });
+    expect([reused.length <= 16_000, reused.includes("/work/a.txt"), reused.endsWith(remark)]).toEqual([true, true, true]);
+  });
+
+  it("of a file whose first line alone is too long is cut like any answer, for no line number leads into it", () => {
+    const cut = boundedFileText("x".repeat(40_000), 1);
+    expect([cut.length, cut.includes("Use offset")]).toEqual([16_000, false]);
+    expect(boundedFileText(`first\n${"x".repeat(40_000)}`, 7)).toBe("first\n\n[Lines 7-7 are shown. Use offset=8 to continue.]");
+  });
+
+  it("is never written along a path the agent changed while it ran", () => {
+    const root = tempDir("work");
+    const elsewhere = tempDir("elsewhere");
+    mkdirSync(join(root, ".workspace/context/answers"), { recursive: true });
+    expect(writeInside(root, ".workspace/context/answers", "a.txt", "whole")).toBe(true);
+    expect(readFileSync(join(root, ".workspace/context/answers/a.txt"), "utf8")).toBe("whole");
+    // The file it would write is there already, as a link: nothing is written through it.
+    symlinkSync(join(elsewhere, "taken"), join(root, ".workspace/context/answers/b.txt"));
+    expect(writeInside(root, ".workspace/context/answers", "b.txt", "whole")).toBe(false);
+    // The folder, or one above it, is a link now.
+    rmSync(join(root, ".workspace"), { recursive: true });
+    mkdirSync(join(elsewhere, "context/answers"), { recursive: true });
+    symlinkSync(elsewhere, join(root, ".workspace"));
+    expect(writeInside(root, ".workspace/context/answers", "a.txt", "whole")).toBe(false);
+    unlinkSync(join(root, ".workspace"));
+    mkdirSync(join(root, ".workspace/context"), { recursive: true });
+    symlinkSync(join(elsewhere, "context/answers"), join(root, ".workspace/context/answers"));
+    expect(writeInside(root, ".workspace/context/answers", "a.txt", "whole")).toBe(false);
+    expect([existsSync(join(elsewhere, "taken")), readdirSync(join(elsewhere, "context/answers"))]).toEqual([false, []]);
   });
 
   it("says in the attempt's record that the definition files could not be given", async () => {

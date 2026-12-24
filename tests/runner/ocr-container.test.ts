@@ -78,15 +78,14 @@ open(W + "/script.png", "wb").write(b"<svg xmlns=\"http://www.w3.org/2000/svg\">
 open(W + "/note.svg", "wb").write(b"<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>")
 
 results = {}
-def run(name, path, extra=None):
+def run(name, path):
     started = time.time()
-    r = subprocess.run(["bash", "/tools/run.sh"], input=json.dumps(dict({"path": path}, **(extra or {}))), capture_output=True, text=True)
+    r = subprocess.run(["bash", "/tools/run.sh"], input=json.dumps({"path": path}), capture_output=True, text=True)
     results[name] = {"code": r.returncode, "out": json.loads(r.stdout or "{}"), "seconds": round(time.time() - started, 1)}
 for name, path in [("en", "en.png"), ("fr", "fr.jpg"), ("ar", "ar.png"), ("rot90", "rot90.png"), ("rot180", "rot180.png"), ("rot270", "rot270.png"), ("low", "low.png"), ("empty", "empty.png"),
                    ("scan", "scan.pdf"), ("scan2", "scan2.pdf"), ("gps", "photo.jpg"), ("deck", "deck.pptx"), ("report", "report.docx"),
                    ("huge", "huge.png"), ("wide", "wide.png"), ("colour", "colour.png"), ("bomb", "bomb.xlsx"), ("corrupt", "corrupt.png"), ("script", "script.png"), ("svg", "note.svg")]:
     run(name, W + "/" + path)
-run("capped", W + "/en.png", {"max_chars": 10})
 print(json.dumps(results))
 `;
 
@@ -135,12 +134,10 @@ describe.skipIf(!IMAGE)("doc.extract reads pictures in the tool sandbox image", 
     expect(text("report")).toContain("77");
   });
 
-  it("never returns what the file says about its camera or place, and cuts at max_chars", () => {
+  it("never returns what the file says about its camera or place", () => {
     expect(text("gps")).toContain("4821");
     const whole = JSON.stringify(answers["gps"]);
     expect(whole).not.toMatch(/SecretCameraMaker|GPS|latitude|36\.0/iu);
-    expect(answers["capped"]?.out).toMatchObject({ truncated: true });
-    expect(text("capped")).toHaveLength(10);
   });
 
   it("refuses a picture that claims a huge size, a damaged file and an SVG with script, without reading any of it", () => {

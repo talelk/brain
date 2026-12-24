@@ -26,16 +26,41 @@ export function toolNameNote(tools: ReadonlyArray<{ readonly name: string }>): s
 export const engineToolDescription = (tool: EngineTool): string => `[${tool.name}] ${tool.description}`.trim();
 
 /**
- * What one tool answer may weigh in the model's context. The whole answer is in the attempt's events; the model sees at most this much,
- * because every character is sent again with every later turn of the attempt.
+ * What one tool answer may weigh in the model's context. The model sees at most this much of it, because every character is sent again with
+ * every later turn of the attempt.
  */
 const TOOL_RESULT_CHARS = 16_000;
 
-/** The text a model is shown for a tool answer: as it is when short, else its beginning and a plain note of what was left out. */
-export function boundedToolText(output: JsonValue, limit: number = TOOL_RESULT_CHARS): string {
+/**
+ * The text a model is shown for a tool answer: as it is when short, else its beginning and a plain note of what was left out, together no
+ * longer than the bound, so that bounding it again changes nothing. `keepWhole` keeps the whole answer where the agent can read it and gives
+ * that place, or nothing; `remark` is always shown, after the answer.
+ */
+export function boundedToolText(output: JsonValue, { keepWhole, remark = "" }: { keepWhole?: () => string | undefined; remark?: string } = {}): string {
   const text = typeof output === "string" ? output : JSON.stringify(output) ?? "null";
-  if (text.length <= limit) return text;
-  return `${text.slice(0, limit)}\n[cut: the answer is ${text.length} characters long and only the first ${limit} are shown; ask for something narrower if the rest matters]`;
+  if (text.length + remark.length <= TOOL_RESULT_CHARS) return text + remark;
+  const file = keepWhole?.();
+  const rest = file === undefined ? "Ask for something narrower if the rest matters." : `The whole answer is in the file ${file}: search it, or read it part by part, to its end when all of it matters.`;
+  const note = `\n[cut: only the beginning of an answer of ${text.length} characters is shown. ${rest}]${remark}`;
+  return text.slice(0, TOOL_RESULT_CHARS - note.length) + note;
+}
+
+/** The part of a file a model is shown when it read more than the bound from line `from` on: whole lines, and the line to go on from. */
+export function boundedFileText(text: string, from: number): string {
+  if (text.length <= TOOL_RESULT_CHARS) return text;
+  const end = text.lastIndexOf("\n", TOOL_RESULT_CHARS - 100);
+  // The first line alone is longer than the bound: no line number leads into it.
+  if (end <= 0) return boundedToolText(text);
+  const shown = text.slice(0, end);
+  const next = from + shown.split("\n").length;
+  return `${shown}\n\n[Lines ${from}-${next - 1} are shown. Use offset=${next} to continue.]`;
+}
+
+/** A whole tool answer as a file to read line by line: a text field stands as it is written, not as one line of JSON. */
+export function wholeToolText(output: JsonValue): string {
+  if (typeof output === "string") return output;
+  if (output === null || typeof output !== "object" || Array.isArray(output)) return JSON.stringify(output, null, 2);
+  return Object.entries(output).map(([name, value]) => (typeof value === "string" ? `${name}: ${value.includes("\n") ? "\n" : ""}${value}` : `${name}: ${JSON.stringify(value, null, 2)}`)).join("\n");
 }
 
 /**

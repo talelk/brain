@@ -1,0 +1,33 @@
+title = "Tender watch"
+description = "Every weekday, check the tender sources the workspace allows and list the calls that fit the company and were not listed before, with deadlines and a first view of whether to respond."
+
+[trigger]
+schedule = "15 7 * * 1-5"
+
+[[step]]
+id = "watch"
+agent = "rfp-analyst"
+requires = ["tender-sources*"]
+goal = """
+List the public tenders that fit this consultancy and that this watch has not listed yet. \
+First see what it listed: goal.list with the query "tender watch" and 30 days, then goal.get \
+for the newest ones that are done. Find in memory (memory.search, the entry named tender-sources) the \
+tender sources to watch, the company's domains and the exclusion rules, then read each \
+source with web.fetch and max_chars 20000; when a page comes back empty because it builds itself with JavaScript, read it \
+with web.render instead. If a fetch is refused or fails, say which address and why; do \
+not work around it. For \
+each fitting call, give the title, buyer, reference, submission deadline, address, and \
+one line on why it fits and the main risk. Mark each recommended, maybe or skip. List a call \
+again only when its deadline or its documents changed, and say what changed. Report \
+only what the pages say. Begin the result with one line that names the reference of every call \
+listed, for the next run to know them; if nothing is new, say so in one line instead. If no source at all could be read, the first \
+line of the result is `BLOCKED:` and why. Post the recommended \
+ones as one note with task.note."""
+
+[translations.fr]
+title = "Veille des appels d'offres"
+description = "Du lundi au vendredi, consulter les sources d'appels d'offres autorisées par l'espace de travail et lister les appels adaptés à l'entreprise qui n'ont pas encore été signalés, avec leurs échéances et un premier avis sur l'opportunité de répondre."
+
+[translations.ar]
+title = "مراقبة المناقصات"
+description = "من الاثنين إلى الجمعة، الاطلاع على مصادر المناقصات التي تسمح بها مساحة العمل وسرد المناقصات الملائمة للشركة التي لم تُذكر من قبل، مع مواعيدها ورأي أولي في جدوى المشاركة."

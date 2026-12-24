@@ -997,7 +997,10 @@ and, apart from them, 1,000 files of proofs).
   and their calls, a wait's payload, a replanned task's words) it stores whole for an agent that reads files, as
   artifacts of kind `context` linked to the attempt (never served to people or listed, dropped when the task ends),
   and names in `context.referenced`; the runner writes them under `/work/.workspace/context/` and the task text says
-  where beside each cut. The attempt's payload keeps `context {chars, parts, omitted, tools?}` of its latest offer, to
+  where beside each cut. A tool's answer longer than the 16,000 characters a model is sent (`engines/tool-calls.ts`) is written there
+  whole by the runner, as `answers/<call>.txt`, for an agent that reads files, and the note at the cut names it; the folder is opened
+  without following a link and must still be where the runner made it, so an agent that swapped it is only told the plain note. Pi's own
+  `read` is cut at a whole line and says the next `offset`. The attempt's payload keeps `context {chars, parts, omitted, tools?}` of its latest offer, to
   which the runner's status events add what it could not place (`omitted`) and how many tools it presented (`tools`);
   `task.get` returns it with `view: "full"`. An `act` and a check that verifies by running are given no context. The
   newest 1,000 agent notes are listed; older ones are counted, and read only to write notes.md whole for an agent that reads files.
@@ -1775,7 +1778,7 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   attempts/<attempt>/work/<project>/   working copy at the project's branch head
   attempts/<attempt>/state/            engine state; a reopened session is put at <engine>/sessions/resume.jsonl
   attempts/<attempt>/out/              files the agent wants kept as artifacts
-  attempts/<attempt>/work/.workspace/  the workspace's files, the agent's skills and, under context/, what the offer cut and, under results/<task>/, the files of the tasks it waits for, to read
+  attempts/<attempt>/work/.workspace/  the workspace's files, the agent's skills and, under context/, what the offer cut and the whole of long tool answers (answers/) and, under results/<task>/, the files of the tasks it waits for, to read
   attempts/<attempt>/work/.brain/      diffs and files of the results under review
   attempts/<attempt>/git/              the runner's own index and objects for the diff and state commit
   attempts/<attempt>/tools/<tool>/     a tool's files, mounted at /tools
@@ -2471,7 +2474,7 @@ platform administrator, and Health's Add a runner takes the domains of the token
   `tests/runner/tools.test.ts` and the sandbox without mounts in `sandbox.test.ts`.
 - `tests/runner/discovery.test.ts`: what a session lists, searching, and calls by name with their checks and approvals.
 - `tests/unit/context.test.ts` and `tests/core/context.test.ts`: what an attempt is given, what is cut and kept whole,
-  and its record.
+  and its record; `tests/runner/tools.test.ts` a long tool answer kept whole, `pi.test.ts` a long file read in parts.
 - `tests/core/placement.test.ts` (admission by memory and CPU, smaller work passing and the ten-minute hold, the clamp, the
   step up after a sandbox ran out of memory, places ahead per set of runners), `tests/unit/resources.test.ts` (profiles and
   reservations) and `tests/runner/sandbox.test.ts` (what a sandbox is given, a container killed for memory).

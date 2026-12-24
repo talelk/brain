@@ -5,7 +5,7 @@ import type { EngineAdapter, EngineImage } from "./engines/port";
 import { chooseImages, imageDelivery, type ImagesChosen } from "./images";
 import { DOCUMENTS, type Run, say } from "./run";
 import type { ReviewPatch } from "./task-text";
-import { placeContext, placeDocuments, placeFiles, placeSkills, placeWorkspaceFiles } from "./workspace-files";
+import { ANSWERS, placeContext, placeDocuments, placeFiles, placeSkills, placeWorkspaceFiles } from "./workspace-files";
 
 /**
  * What an agent is given beside its working copy (docs/architecture.md section 8), placed in the attempt's folder before its session starts:
@@ -98,6 +98,8 @@ export async function placeGiven(run: Run, paths: Paths): Promise<Given> {
   // What the offer cut is placed beside them, whole.
   const referenced = reads ? offer.context.referenced : undefined;
   if (referenced) await placeContext(client, referenced, work(run, ".workspace", "context"));
+  // Made before the agent runs: nothing is made later along a path it may have changed.
+  if (reads) mkdirSync(work(run, ANSWERS), { recursive: true });
   // The files the tasks this one waits for were accepted with, each task's in a folder of its own.
   const resultFiles = new Map<string, string>();
   for (const result of reads ? offer.context.results : []) {

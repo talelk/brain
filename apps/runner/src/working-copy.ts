@@ -1,4 +1,4 @@
-import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, type BigIntStats } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, writeFileSync, type BigIntStats } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import { mediaTypeOf, type OfferProject, gitAuthorization, isSlug } from "@brain/contracts";
 import { execa } from "execa";
@@ -338,6 +338,21 @@ export function openedInside<T>(root: string, path: string, read: (descriptor: n
     const stat = fstatSync(descriptor, { bigint: true });
     return stat.isFile() && readlinkSync(`/proc/self/fd/${descriptor}`).startsWith(within) ? read(descriptor, stat) : undefined;
   } finally { closeSync(descriptor); }
+}
+
+/**
+ * Writes a new file into `folder` of `root` while the agent may be running, which can have swapped any part of the path for a link: the
+ * folder is opened, what was opened is asked where it really lies, and the file is made in that. False when it is not where it should be.
+ */
+export function writeInside(root: string, folder: string, name: string, text: string): boolean {
+  let descriptor: number;
+  try { descriptor = openSync(join(root, folder), constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW); } catch { return false; }
+  try {
+    const opened = `/proc/self/fd/${descriptor}`;
+    if (readlinkSync(opened) !== join(realpathSync(root), folder)) return false;
+    writeFileSync(`${opened}/${name}`, text, { flag: "wx", mode: 0o444 });
+    return true;
+  } catch { return false; } finally { closeSync(descriptor); }
 }
 
 export interface OutputFile { readonly name: string; readonly bytes: Uint8Array; readonly mediaType: string }

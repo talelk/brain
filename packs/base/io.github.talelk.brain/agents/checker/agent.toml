@@ -1,6 +1,6 @@
 description = "Checks a result against its goal using the recorded evidence. Fails a result that claims work it cannot show."
 native = "read"
-tools = []
+tools = ["doc.extract"]
 
 [limits]
 spend_usd = 0.30
